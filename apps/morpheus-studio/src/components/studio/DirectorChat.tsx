@@ -531,7 +531,7 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
         ) : null}
         {thinking ? (
           <div className="studio-thinking" role="status" data-testid="chat-thinking">
-            <span className="studio-dots" aria-hidden="true"><i /><i /><i /></span>{label.cli}{label.model ? ` · ${label.model}` : ''} is thinking
+            <span className="studio-dots" aria-hidden="true"><i /><i /><i /></span>{label.cli}{label.model ? ` · ${label.model}` : ''} is working in this project folder
           </div>
         ) : null}
       </div>

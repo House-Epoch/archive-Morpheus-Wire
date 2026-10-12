@@ -3,9 +3,9 @@ import pytest
 from pipeline.media.higgsfield_routes import route_for_media
 
 
-def test_initial_image_uses_soul_then_z_image():
+def test_initial_image_uses_soul_cinematic_then_z_image():
     route = route_for_media(has_base_image=False, media_kind="image")
-    assert route["model"] == "text2image_soul_v2"
+    assert route["model"] == "soul_cinematic"
     assert route["fallback"] == "z_image"
 
 

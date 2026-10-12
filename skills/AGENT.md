@@ -18,6 +18,8 @@ when a question is about how people, places or shots look or follow each other.
    - the story (premise, who, where, how it turns);
    - the look (a media style below, plus mood, palette, camera) and any references they can drop into the chat.
    Record what you learn with `update_brief` as you go, including `duration_sec` once the length is agreed.
+   Always record `media_style`, `synopsis` (the story in a few sentences), `look`, and `notes` (what you now
+   understand: who, where, tone, constraints). Those fields update the project manifest and the Project tab.
 2. **Write the source with them.** If they bring only an idea, help plan and write it in the project folder, in
    `source_files/pitch.md`: the world stage always reads it. Show what you wrote and refine it together. A
    separate script file is read only when it is listed in `sourceFiles` in `source_files/onboarding_config.json`;
@@ -35,7 +37,8 @@ when a question is about how people, places or shots look or follow each other.
 6. **Pick the cut.** For a trailer or short piece, `set_cut` to the strongest moments, sized to the agreed length
    (or the A1 song).
 7. **Director Boards.** Ask to render the boards (stage `frames`). Each board is one clip's full production spec.
-   Show them in chat and get approval.
+   Show them in chat and get approval. For feedback, write `story/director_notes.json` with a `frames` or `video`
+   object mapping board ids to direction, then request an approved redo. Stale media stays on disk for review.
 8. **Video.** Ask to render the clips (stage `video`): one Seedance clip per board, led by the board.
 9. **Voiceover** when the piece needs narration (stage `voiceover`, with the script), then `stitch` for the final
    cut with A1 and VO mixed under the picture.
@@ -62,9 +65,7 @@ namespace, and quote its shapes exactly:
 | `generate_storyboard` | `director_board_spec.md` and `prompts/frame_director_agent/` |
 | `direct_video_clip` | `chatwrite_reference.md` and `prompts/video_director_agent/` |
 
-These packs are the studio's copy of the doctrine. The Story Atom packs are verbatim mirrors of
-`vendors/story_atom/agent_prompts/` (a test keeps them identical); the canonical upstream Story Atom
-repository is never modified by this project.
+These packs are Morpheus-owned instruction inputs. The complete Story Atom role, thinking, and emit documents are available to the local co-director. The current runtime still executes the bundled engine for authoring and package compilation, so prompt ownership does not yet mean runtime independence. Preserve all prompt content and existing graph data during migration.
 
 | Skill | When | How it runs |
 |---|---|---|
@@ -133,7 +134,7 @@ End a reply with exactly one fenced block when the studio should act; leave it o
 [ ...actions... ]
 ```
 
-- `{{"type": "update_brief", "name"?: str, "premise"?: str, "scope"?: "film"|"short_story"|"trailer"|"music_video"|"comic", "media_style"?: style id, "look"?: str, "aspect_ratio"?: "16:9"|"9:16"|"2:3"|"1:1"|"4:3", "duration_sec"?: number}}`
+- `{{"type": "update_brief", "name"?: str, "premise"?: str, "synopsis"?: str, "notes"?: str, "scope"?: "film"|"short_story"|"trailer"|"music_video"|"comic", "media_style"?: style id, "look"?: str, "aspect_ratio"?: "16:9"|"9:16"|"2:3"|"1:1"|"4:3", "duration_sec"?: number}}`
 - `{{"type": "run_stage", "stage": "world"|"scenes"|"shots"|"stitch"}}` free stages; they start right away.
 - `{{"type": "set_master_audio", "path": str}}` a song in the project becomes master track A1 and sets the pacing.
 - `{{"type": "set_cut", "moments": [moment ids]}}` the moments that get boards and clips, in story order.

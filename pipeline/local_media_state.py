@@ -14,6 +14,31 @@ class LocalMediaStateError(RuntimeError):
     pass
 
 
+def style_brief_handoff(project_root: Path) -> str:
+    """Identity for a style moodboard made before any chronology exists.
+
+    Story plates, boards and clips stay bound to the CHR handoff. A moodboard
+    only borrows the agreed look, so it can be reserved against this digest.
+    """
+    try:
+        manifest = json.loads((project_root / "project.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise LocalMediaStateError("Project manifest is unreadable before a style moodboard.") from exc
+    context = (manifest.get("meta") or {}).get("conversation_context") if isinstance(manifest.get("meta"), dict) else {}
+    if not isinstance(context, dict):
+        context = {}
+    brief = {
+        "kind": "style_brief",
+        "style": manifest.get("media_style") or "",
+        "look": str(context.get("look") or "").strip(),
+        "premise": str(context.get("synopsis") or context.get("premise") or "").strip(),
+        "duration": context.get("agreed_duration_seconds"),
+    }
+    if not brief["look"] or not brief["premise"]:
+        raise LocalMediaStateError("Record the look and synopsis before rendering a style moodboard.")
+    return hashlib.sha256(json.dumps(brief, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def agreed_video_duration_seconds(project_root: Path) -> float:
     """Return the persisted project duration agreement, never a credit cap."""
     try:
@@ -89,7 +114,9 @@ class LocalMediaLedger:
         tmp.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, self.path)
 
-    def bind_handoff(self, handoff_sha256: str) -> dict[str, Any]:
+    def bind_handoff(self, handoff_sha256: str, *, kind: str = "chr") -> dict[str, Any]:
+        if kind not in {"chr", "style_brief"}:
+            raise LocalMediaStateError(f"Unknown media handoff kind: {kind}")
         with advisory_path_lock(self.lock, timeout_seconds=0):
             state = self._load()
             previous = state.get("handoff_sha256")
@@ -100,6 +127,7 @@ class LocalMediaLedger:
                     raise LocalMediaStateError("A render is still in progress for the previous story; wait for it to finish.")
                 state.setdefault("previous_handoffs", []).append(previous)
             state["handoff_sha256"] = handoff_sha256
+            state["handoff_kind"] = kind
             state["revision"] = int(state.get("revision", 0)) + 1
             self._save(state)
             return state
@@ -123,6 +151,14 @@ class LocalMediaLedger:
     def current_handoff(self) -> str:
         with advisory_path_lock(self.lock, timeout_seconds=0):
             return str(self._load().get("handoff_sha256") or "")
+
+    def handoff_kind(self) -> str:
+        """``chr`` once the chronology is bound. Older ledgers with only a hash are chronology bindings."""
+        with advisory_path_lock(self.lock, timeout_seconds=0):
+            state = self._load()
+            if not state.get("handoff_sha256"):
+                return ""
+            return str(state.get("handoff_kind") or "chr")
 
     def checkpoint(self, item_id: str, *, artifact: Path, metadata: dict[str, Any] | None = None) -> dict[str, Any]:
         with advisory_path_lock(self.lock, timeout_seconds=0):

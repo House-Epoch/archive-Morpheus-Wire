@@ -10,9 +10,9 @@ from typing import Any
 
 HIGGSFIELD_MEDIA_ROUTES: dict[str, dict[str, Any]] = {
     "initial_image": {
-        "model": "text2image_soul_v2",
+        "model": "soul_cinematic",
         "fallback": "z_image",
-        "display_name": "Higgsfield Soul 2.0",
+        "display_name": "Soul Cinematic",
         "fallback_display_name": "Z Image",
         "params": {"prompt": True, "image_references": "optional", "aspect_ratio": "supported"},
     },
@@ -41,14 +41,14 @@ HIGGSFIELD_MEDIA_ROUTES: dict[str, dict[str, Any]] = {
     },
     "director_board": {
         "model": "gpt_image_2_5",
-        "variant": "flare",
+        "variant": "sunburst",
         "fallback": "nano_banana_2_1",
-        "display_name": "GPT Image 2.5 (Flare) · 16:9 Director Board",
+        "display_name": "GPT Image 2.5 (Sunburst) · 16:9 Director Board",
         "fallback_display_name": "Nano Banana 2.1",
         "params": {
             "prompt": True,
             "image_references": "required",
-            "variant": "flare",
+            "variant": "sunburst",
             "aspect_ratio": "16:9",
         },
     },

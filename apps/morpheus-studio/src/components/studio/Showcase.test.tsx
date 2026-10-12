@@ -11,7 +11,7 @@ const moment = (n: number, extra: Partial<StudioView['moments'][number]> = {}) =
 });
 
 const studio: StudioView = {
-  brief: { name: 'Neon Bazaar', scope: 'trailer', style: 'chiaroscuro_live', aspect: '16:9', premise: 'A courier runs.', logline: '', look: '', durationSec: 20, coverUrl: null },
+  brief: { name: 'Neon Bazaar', scope: 'trailer', style: 'chiaroscuro_live', aspect: '16:9', premise: 'A courier runs.', synopsis: 'A courier runs the night market.', notes: 'Wet streets. No guns.', logline: '', look: 'sodium lamps', durationSec: 20, coverUrl: null },
   cast: [{ id: 'cast_a', name: 'The Courier', description: 'Lean runner.', imageUrl: '/api/projects/p/file/cast/a.png', source: 'Generated', moments: [1, 2] }],
   locations: [{ id: 'loc_market', name: 'the night market', description: '', imageUrl: null, source: null, moments: [1, 2], tourUrl: null }],
   props: [],
@@ -48,6 +48,10 @@ describe('Showcase', () => {
     expect(screen.getByRole('heading', { name: 'Neon Bazaar' })).toBeTruthy();
     expect(screen.getByText('Trailer')).toBeTruthy();
     expect(screen.getByText('Storyboard frames finished.')).toBeTruthy();
+    expect(screen.getByText('A courier runs the night market.')).toBeTruthy();
+    expect(screen.getByTestId('project-notes').textContent).toBe('Wet streets. No guns.');
+    expect(screen.getByTestId('project-chronology').textContent).toContain('Moment 1 line');
+    expect(screen.getByTestId('project-chronology').textContent).toContain('chr_0002');
   });
 
   it('shows the world, and shift-click points the director at a card', () => {

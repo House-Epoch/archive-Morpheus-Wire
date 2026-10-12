@@ -62,10 +62,17 @@ export interface StudioMoment {
   boardId?: string | null; clipStart?: number;
 }
 
+/** One authored Story Atom graph node from waves 1 through 3.5. */
+export interface StudioGraphNode {
+  id: string; wave: string; type: string; title: string; authoredBy: string; scope: string | null;
+  fields: Record<string, unknown>; body: string;
+}
+
 export interface StudioView {
-  brief: { name: string; scope: string | null; style: string | null; aspect: string | null; premise: string; logline: string; look: string; durationSec: number | null; coverUrl: string | null; moodboardUrl?: string | null };
+  brief: { name: string; scope: string | null; style: string | null; aspect: string | null; premise: string; synopsis?: string; notes?: string; logline: string; look: string; durationSec: number | null; coverUrl: string | null; moodboardUrl?: string | null };
   cast: StudioEntity[]; locations: StudioEntity[]; props: StudioEntity[];
   moments: StudioMoment[];
+  authoredGraph?: StudioGraphNode[];
   boards?: StudioBoard[];
   audio: { id: string; kind?: string; name: string; url: string | null; durationSec?: number | null; offsetSec?: number }[];
   finalCut: { url: string | null; durationSec: number | null; name: string } | null;

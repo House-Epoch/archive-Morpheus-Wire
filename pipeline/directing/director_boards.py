@@ -15,6 +15,7 @@ leads with the board and the same references.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -27,6 +28,7 @@ from pipeline.directing.story_text import entity_names, humanize, project_look
 from pipeline.media.reference_determinism import is_reference_satisfied
 from pipeline.media.reference_plates import moodboard, plate, tour
 from pipeline.media_style import resolve_media_style_prefix
+from pipeline.directing import media_revision as revisions
 
 CLIP_MAX_SECONDS = 30.0      # one board = one Seedance clip; a ceiling, never a target
 SHOTS_PER_BOARD = 6
@@ -90,6 +92,7 @@ class Shot:
     positions: list[str] = field(default_factory=list)
     dialogue: list[dict[str, str]] = field(default_factory=list)
     continuity: str = ""
+    direction: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -105,6 +108,7 @@ class Board:
     props: list[dict[str, str]]
     shots: list[Shot]
     references: list[str]
+    plan_revision: str = ""
 
     def image(self, root: Path) -> Path:
         return root / "frames" / "director_boards" / f"{self.id}.png"
@@ -124,7 +128,13 @@ def moment_seconds(root: Path, count: int) -> float:
         agreed = float(((manifest.get("meta") or {}).get("conversation_context") or {}).get("agreed_duration_seconds") or 0)
     except (OSError, ValueError, TypeError):
         agreed = 0.0
-    return max(2.0, agreed / count) if agreed and count else 5.0
+    seconds = agreed / count if agreed and count else 5.0
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("The agreed running time must be a positive finite duration.")
+    if seconds > CLIP_MAX_SECONDS:
+        raise ValueError("A story moment exceeds the 30-second clip ceiling. Split its action into additional "
+                         "authored moments before rendering; the engine will not truncate the story.")
+    return seconds
 
 
 def _turns(root: Path) -> set[str]:
@@ -161,23 +171,29 @@ def _blocks(root: Path, context: StoryContext, events: list[dict[str, Any]], sec
 def _dialogue(root: Path, event: dict[str, Any], names: dict[str, str]) -> list[dict[str, str]]:
     nodes = load_nodes(root)
     lines = []
-    for item in event.get("dialogue") or []:
+    for index, item in enumerate(event.get("dialogue") or [], 1):
         if not isinstance(item, dict):
             continue
-        node = nodes.get(str(item.get("cid") or item.get("dlg_id") or ""), {})
+        dialogue_id = str(item.get("cid") or item.get("dlg_id") or item.get("id") or "")
+        node = nodes.get(dialogue_id, {})
         speaker = str(item.get("speaker_name") or names.get(str(item.get("speaker") or node.get("speaker") or ""), "") or "Speaker")
         text = str(item.get("text") or item.get("line") or node.get("line") or "").strip()
+        if not text:
+            raise ValueError(f"Spoken line {index} in {event.get('cid')} has no authoritative text.")
         if text:
             voice = ", ".join(v for v in (str(node.get("delivery") or item.get("delivery") or ""), str(node.get("tone") or "")) if v)
-            lines.append({"speaker": speaker, "line": text, "voice": voice,
-                          "on_screen": "no" if str(node.get("mode") or "") in ("narration", "voiceover") else "yes"})
+            off_screen = (item.get("on_screen") is False or node.get("on_screen") is False
+                          or node.get("narration") is True or str(node.get("mode") or "") in ("narration", "voiceover"))
+            lines.append({"cid": dialogue_id or f"speech_{event.get('cid')}_{index}",
+                          "speaker": speaker, "line": text, "voice": voice,
+                          "on_screen": "no" if off_screen else "yes"})
     return lines
 
 
 def _state_plate(root: Path, cast_id: str, moment: str) -> tuple[str, Path]:
     """The wardrobe state this moment calls for, else the base plate."""
     for state_id, node in variants(root, "state_", cast_id):
-        if moment in applies(node) and is_reference_satisfied(plate(root, "cast", state_id)):
+        if moment in applies(node):
             return str(node.get("name") or state_id), plate(root, "cast", state_id)
     return "base look", plate(root, "cast", cast_id)
 
@@ -189,7 +205,11 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
     seconds = moment_seconds(root, len(events))
     boards = []
     for index, block in enumerate(_blocks(root, context, events, seconds), 1):
-        duration = round(seconds * len(block), 1)
+        duration = seconds * len(block)
+        if duration < 4 or not math.isclose(duration, round(duration), abs_tol=1e-6):
+            raise ValueError("Each contained clip needs an agreed whole-second duration from 4 to 30 seconds. "
+                             "Adjust the cut or its duration before rendering; clips are never padded.")
+        duration = float(round(duration))
         place_id = next((ids[0] for ids in (event_location_ids(context, e) for e in block) if ids), "")
         place = context.locations.get(place_id, {})
         cast_ids = list(dict.fromkeys(c for e in block for c in (e.get("cast_ids") or []) if c in context.cast))
@@ -199,25 +219,34 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
 
         cast = []
         for cid in cast_ids:
-            state, ref = _state_plate(root, cid, str(block[0].get("cid")))
+            states = [_state_plate(root, cid, str(event.get("cid"))) for event in block
+                      if cid in (event.get("cast_ids") or [])]
+            state = "; ".join(dict.fromkeys(s for s, _ in states))
             cast.append({"letter": letters[cid], "id": cid, "name": names.get(cid, cid), "state": state,
                          "description": str(context.cast[cid].get("description") or "")})
-            references.append(ref)
+            references.extend(ref for _, ref in states)
         props = []
         for pid in prop_ids:
             modes = [(m, n) for m, n in variants(root, "mode_", pid)
                      if any(m in map(str, e.get("participants") or []) for e in block)]
-            mode_id, mode = modes[0] if modes else ("", {})
-            props.append({"id": pid, "name": names.get(pid, pid), "state": str(mode.get("name") or "as introduced")})
-            references.append(plate(root, "props", mode_id) if mode_id and is_reference_satisfied(plate(root, "props", mode_id))
-                              else plate(root, "props", pid))
+            props.append({"id": pid, "name": names.get(pid, pid),
+                          "state": "; ".join(str(n.get("name") or m) for m, n in modes) or "as introduced"})
+            references.extend(plate(root, "props", m) for m, _ in modes)
+            if not modes:
+                references.append(plate(root, "props", pid))
         if place_id:
-            references += [plate(root, "locations", place_id), tour(root, place_id)]
+            references.append(plate(root, "locations", place_id))
+            if is_reference_satisfied(tour(root, place_id)):
+                references.append(tour(root, place_id))
             for sub_id, _ in variants(root, "subloc_", place_id):
                 if any(sub_id in map(str, e.get("participants") or []) for e in block):
                     references.append(plate(root, "locations", sub_id))
-        references.append(moodboard(root))
-        references = [r for r in dict.fromkeys(references) if is_reference_satisfied(r)][:MAX_REFERENCES]
+        if is_reference_satisfied(moodboard(root)):
+            references.append(moodboard(root))
+        references = list(dict.fromkeys(references))
+        if len(references) > MAX_REFERENCES:
+            raise ValueError("This board exceeds the reference budget. Split the cut before rendering; "
+                             "required identities and states will not be silently dropped.")
 
         # Six shots over the block's moments: every moment gets at least one, longer runs split.
         per_moment = [SHOTS_PER_BOARD // len(block) + (1 if i < SHOTS_PER_BOARD % len(block) else 0) for i in range(len(block))]
@@ -225,6 +254,7 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
         t = 0.0
         for m_index, (event, count) in enumerate(zip(block, per_moment)):
             dialogue = _dialogue(root, event, names)
+            dialogue_offset = 0
             line = humanize(str(event.get("line") or ""), names)
             notes = humanize(str(event.get("movement_notes") or ""), names).strip().rstrip(".")
             beats = [line.rstrip("."), *([notes] if notes else []),
@@ -233,13 +263,16 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
                 n = len(shots)
                 size, angle, movement = COVERAGE[n % len(COVERAGE)]
                 length = seconds / count
+                line_count = len(dialogue) // count + int(part < len(dialogue) % count)
+                speech = dialogue[dialogue_offset:dialogue_offset + line_count]
+                dialogue_offset += line_count
                 in_moment = [c for c in cast_ids if c in (event.get("cast_ids") or [])]
                 shots.append(Shot(
                     id=f"S{n + 1:02d}", start=round(t, 2), end=round(t + length, 2), moment=str(event.get("cid")),
                     action=beats[min(part, len(beats) - 1)],
                     size=size, angle=angle, movement=movement, camera=f"C{n + 1}",
                     positions=[f"{letters[c]}{m_index + 1}" for c in in_moment],
-                    dialogue=dialogue[part::count],
+                    dialogue=speech,
                     continuity="; ".join(f"{names.get(c, c)}: {_state_plate(root, c, str(event.get('cid')))[0]}" for c in in_moment)))
                 t += length
         boards.append(Board(
@@ -247,11 +280,39 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
             place=str(place.get("name") or "the setting"), place_description=str(place.get("description") or ""),
             lighting=str(place.get("lighting") or ""), cast=cast, props=props, shots=shots,
             references=[r.relative_to(root).as_posix() for r in references]))
+    validate_coverage(root, context, boards)
     return boards
 
 
+def validate_coverage(root: Path, context: StoryContext, boards: list[Board]) -> dict[str, Any]:
+    """Every agreed cut moment and utterance, exactly once and in order."""
+    events = select_events(root, context.events)
+    expected = [str(e.get("cid") or "") for e in events]
+    if not expected or any(not cid for cid in expected) or len(set(expected)) != len(expected):
+        raise ValueError("The cut must contain unique, identified story moments.")
+    if [cid for board in boards for cid in board.moments] != expected:
+        raise ValueError("Director Boards do not cover every agreed cut moment in order.")
+    names = entity_names(context)
+    for event in events:
+        actual = [d for b in boards for s in b.shots if s.moment == event["cid"] for d in s.dialogue]
+        if actual != _dialogue(root, event, names):
+            raise ValueError(f"Dialogue coverage differs from the source for {event['cid']}.")
+    for board in boards:
+        clip_seconds(board)
+        if ([s.id for s in board.shots] != [f"S{n:02d}" for n in range(1, SHOTS_PER_BOARD + 1)]
+                or abs(board.shots[0].start) > 0.01
+                or abs(board.shots[-1].end - board.duration) > 0.01
+                or any(abs(a.end - b.start) > 0.01 for a, b in zip(board.shots, board.shots[1:]))
+                or {s.moment for s in board.shots} != set(board.moments)):
+            raise ValueError(f"Board {board.id} has missing, overlapping or unassigned coverage.")
+    return {"format": "morpheus.coverage/1", "cut_moments": expected,
+            "duration_seconds": sum(b.duration for b in boards),
+            "boards": [{"id": b.id, "moments": b.moments, "duration_seconds": b.duration,
+                        "references": b.references, "shots": [asdict(s) for s in b.shots]} for b in boards]}
+
+
 def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
-    style = resolve_media_style_prefix(None, context.media_style)
+    style = resolve_media_style_prefix(context.media_style_prefix, context.media_style)
     look = project_look(root)
     lines = [
         f"{style} {TEMPLATE}", LAYOUT, "",
@@ -266,7 +327,11 @@ def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
                      + (f" Positions: {', '.join(shot.positions)}." if shot.positions else "")
                      + (f" Dialogue: {speech}." if speech else "")
                      + (f" Continuity: {shot.continuity}." if shot.continuity else ""))
+        if shot.direction:
+            lines.append(shot.direction["renderer_prompt"])
     lines += [
+        "", "ATTACHED INGREDIENTS, IN PROVIDER INPUT ORDER:",
+        *[f"Image {index}: {Path(ref).name} ({ref})" for index, ref in enumerate(board.references, 1)],
         "", f"TOP-DOWN SCENE MAP of {board.place} with a scale bar: character positions "
         + ", ".join(f"{c['letter']}1–{c['letter']}{len(board.moments)} ({c['name']})" for c in board.cast)
         + f"; camera positions C1–C{len(board.shots)} with viewing cones and dashed trajectories; solid arrows for movement.",
@@ -303,30 +368,155 @@ def cut_cells(root: Path, board: Board) -> list[Path]:
     return out
 
 
+def production_note(root: Path, stage: str, board_id: str) -> str:
+    notes = revisions.read_json(root / "story" / "director_notes.json") or {}
+    return str((notes.get(stage) or {}).get(board_id) or "")
+
+
+def board_revision(root: Path, context: StoryContext, board: Board) -> str:
+    from pipeline.directing.director_runtime import doctrine_revision
+    plan = asdict(board)
+    plan["plan_revision"] = ""
+    for shot in plan["shots"]:
+        shot["direction"] = {}
+    return revisions.input_revision(root, plan=plan, prompt=board_prompt(root, context, board),
+                                    references=board.references,
+                                    route={"model": "gpt_image_2_5", "variant": "sunburst",
+                                           "doctrine": doctrine_revision("image_director"),
+                                           "note": production_note(root, "frames", board.id)})
+
+
+def _revision_stamp(revision: str) -> dict[str, str]:
+    return {key: revision for key in ("story_revision", "coverage_revision", "look_revision", "catalog_revision",
+                                     "board_revision", "capability_revision", "budget_revision", "branch_id")}
+
+
+def frame_task(root: Path, context: StoryContext, board: Board, shot: Shot, revision: str) -> dict[str, Any]:
+    from pipeline.directing.director_runtime import reference_library
+    frame_id = f"{board.id}_{shot.id}"
+    context_id = f"context_{frame_id}_{revision[:16]}"
+    library = reference_library(root, board.references)
+    event = next(e for e in context.events if e.get("cid") == shot.moment)
+    active = {_state_plate(root, c, shot.moment)[1].stem for c in event.get("cast_ids") or []}
+    active.update(event.get("participants") or [])
+    locked = {"schema_version": "1.0.0", "decision_id": "direction_" + frame_id, "frame_id": frame_id,
+              "revision": _revision_stamp(revision), "intent_sha256": revisions.digest(asdict(shot)),
+              "context_manifest_id": context_id, "look_snapshot_id": "look_" + revision,
+              "operation": "generate", "base_artifact_id": None, "observed_artifact_ids": []}
+    return {"context_id": context_id, "locked": locked, "reference_library": library,
+            "allowed_variant_ids": sorted(active), "TARGET_SLICE": event, "TARGET_FRAME": asdict(shot),
+            "base_shot": {"action": shot.action},
+            "allowed_changes": ["shot_size", "angle", "lens_intent", "camera_height", "camera_axis",
+                                "composition", "focus", "performance", "motion_phase"],
+            "look": resolve_media_style_prefix(context.media_style_prefix, context.media_style) + " " + project_look(root),
+            "director_note": production_note(root, "frames", board.id)}
+
+
+def accepted_board(root: Path, context: StoryContext, planned: Board) -> Board | None:
+    """Resolve the exact accepted spec paired with its image, never a newly inferred spec."""
+    revision = board_revision(root, context, planned)
+    image = planned.image(root)
+    spec = image.with_suffix(".json")
+    receipt = revisions.read_json(revisions.receipt_path(image)) or {}
+    if (not is_reference_satisfied(image) or not revisions.is_current(image, revision)
+            or receipt.get("spec_sha256") != revisions.file_digest(spec)):
+        return None
+    data = revisions.read_json(spec)
+    if not data or data.get("plan_revision") != revision:
+        return None
+    return Board(**{**data, "shots": [Shot(**s) for s in data["shots"]]})
+
+
+def _assert_current_plan(root: Path, context: StoryContext, board_id: str, revision: str) -> None:
+    saved = revisions.read_json(root / "story_context.json")
+    current_context = StoryContext.from_dict(saved) if saved is not None else context
+    current = next((b for b in plan_boards(root, current_context) if b.id == board_id), None)
+    if not current or board_revision(root, current_context, current) != revision:
+        raise ValueError("The board's inputs changed during direction or rendering. Review the new plan first.")
+
+
+def _promote_board(root: Path, context: StoryContext, board: Board, candidate: Path) -> None:
+    _assert_current_plan(root, context, board.id, board.plan_revision)
+    revisions.promote(candidate, board.image(root))
+    cut_cells(root, board)
+    spec = board.image(root).with_suffix(".json")
+    revisions.write_json(spec, asdict(board))
+    revisions.checkpoint(board.image(root), board.plan_revision, spec_sha256=revisions.file_digest(spec))
+
+
+def _recover_board(root: Path, context: StoryContext, planned: Board) -> bool:
+    revision = board_revision(root, context, planned)
+    for candidate in revisions.attempt_directory(planned.image(root)).glob(f"*/{planned.id}.png"):
+        spec = candidate.with_suffix(".json")
+        receipt = revisions.read_json(revisions.receipt_path(candidate)) or {}
+        if (not revisions.is_current(candidate, revision)
+                or receipt.get("spec_sha256") != revisions.file_digest(spec)):
+            continue
+        data = revisions.read_json(spec)
+        if data and data.get("plan_revision") == revision:
+            board = Board(**{**data, "shots": [Shot(**s) for s in data["shots"]]})
+            _promote_board(root, context, board, candidate)
+            return True
+    return False
+
+
 def render_boards(root: Path, context: StoryContext, adapter: Any, *, redo: Iterable[str] = (),
+                  director: Any = None,
                   progress: Callable[[str, int], None] | None = None) -> dict[str, Any]:
     """Render missing boards (or those asked again), cut their cells and save each board's spec."""
     root = Path(root).resolve()
     redo = set(redo)
     boards = plan_boards(root, context)
+    revisions.write_json(root / "story" / "coverage.json", validate_coverage(root, context, boards))
     made, kept, failed = [], [], []
     for index, board in enumerate(boards, 1):
-        spec = board.image(root).with_suffix(".json")
-        spec.parent.mkdir(parents=True, exist_ok=True)
-        spec.write_text(json.dumps(asdict(board), indent=2, ensure_ascii=False), encoding="utf-8")
         again = "all" in redo or board.id in redo or any(m in redo for m in board.moments)
+        if not again and not accepted_board(root, context, board):
+            try:
+                if _recover_board(root, context, board):
+                    kept.append(board.id)
+                    continue
+            except Exception as exc:
+                failed.append({"board": board.id, "error": str(exc)[:300]})
+                continue
         if is_reference_satisfied(board.image(root)) and not again:
-            kept.append(board.id)
+            if accepted_board(root, context, board):
+                kept.append(board.id)
+            else:
+                failed.append({"board": board.id, "error": "Its inputs changed or its render has no revision receipt. "
+                               "Review the new plan and explicitly redo this board; existing media was preserved."})
             continue
         if progress:
             progress(f"Director board {index}/{len(boards)}", int(100 * index / max(1, len(boards))))
         try:
+            missing = [r for r in board.references if not is_reference_satisfied(revisions.project_path(root, r))]
+            if missing:
+                raise ValueError("Required reference images are missing: " + ", ".join(missing))
+            from pipeline.directing.director_runtime import LocalDirector
+            director = director or LocalDirector(root)
+            revision = board_revision(root, context, board)
+            capability = adapter.model_capabilities("gpt_image_2_5")
+            for shot in board.shots:
+                task = frame_task(root, context, board, shot, revision)
+                task["model_capability"] = capability
+                shot.direction = director.decide("image_director", task)
+                design = shot.direction["shot"]
+                shot.size, shot.angle = design["shot_size"], design["angle"]
+                # A still's motion_phase is an instant, not invented camera travel.
+                shot.movement = "camera movement authored by the clip director"
+            board.plan_revision = revision
+            _assert_current_plan(root, context, board.id, revision)
+            candidate = revisions.candidate_path(board.image(root))
             adapter.render_image(
-                model="gpt_image_2_5", prompt=board_prompt(root, context, board), destination=board.image(root),
+                model="gpt_image_2_5", prompt=board_prompt(root, context, board), destination=candidate,
                 job_key=f"board:{board.id}", references=[root / r for r in board.references],
                 extra_args=["--variant", "sunburst", "--quality", "high", "--resolution", "4k", "--aspect_ratio", "16:9"],
                 fallback="nano_banana_2_1", fallback_args=["--resolution", "4k", "--aspect_ratio", "16:9"])
-            cut_cells(root, board)
+            if not is_reference_satisfied(candidate):
+                raise ValueError("The provider returned a missing or corrupt Director Board.")
+            revisions.write_json(candidate.with_suffix(".json"), asdict(board))
+            revisions.checkpoint(candidate, revision, spec_sha256=revisions.file_digest(candidate.with_suffix(".json")))
+            _promote_board(root, context, board, candidate)
             made.append(board.id)
         except Exception as exc:  # noqa: BLE001 - the report names what failed
             failed.append({"board": board.id, "error": str(exc)[:300]})
@@ -348,15 +538,16 @@ def clip_path(root: Path, board: Board) -> Path:
 
 
 def clip_seconds(board: Board) -> int:
-    """Whole seconds for the provider: the board's contained duration, 4 s at the least."""
-    import math
-
-    return int(min(CLIP_MAX_SECONDS, max(4, math.ceil(board.duration - 1e-9))))
+    """Validate the authored duration rather than silently truncating or padding it."""
+    if (not math.isfinite(board.duration) or not 4 <= board.duration <= CLIP_MAX_SECONDS
+            or not math.isclose(board.duration, round(board.duration), abs_tol=1e-6)):
+        raise ValueError("The board duration must be an agreed whole number of seconds from 4 to 30.")
+    return int(round(board.duration))
 
 
 def clip_prompt(root: Path, context: StoryContext, board: Board) -> str:
     """Leads with the Director Board, names every reference by file, then the timed shots and the spoken lines."""
-    style = resolve_media_style_prefix(None, context.media_style)
+    style = resolve_media_style_prefix(context.media_style_prefix, context.media_style)
     refs = [f"Image 1 ({board.image(root).name}) is the DIRECTOR BOARD: follow its six frames in order, its map's "
             "character and camera positions and its continuity notes. Never show the board, its text or its labels."]
     for n, ref in enumerate(board.references, 2):
@@ -381,7 +572,28 @@ def clip_prompt(root: Path, context: StoryContext, board: Board) -> str:
     return "\n".join(lines)
 
 
+def clip_task(root: Path, board: Board, revision: str) -> dict[str, Any]:
+    from pipeline.directing.director_runtime import reference_library
+    context_id = f"context_clip_{board.id}_{revision[:16]}"
+    library = reference_library(root, [board.image(root).relative_to(root).as_posix(), *board.references])
+    timing = [{"utterance_id": f"utterance_{board.id}_{s.id}_{n}", "start_ms": round(s.start * 1000),
+               "end_ms": round(s.end * 1000), "delivery": d["voice"] or "natural delivery"}
+              for s in board.shots for n, d in enumerate(s.dialogue, 1)]
+    locked = {"schema_version": "1.0.0", "decision_id": "direction_clip_" + board.id,
+              "clip_id": "clip_" + board.id, "revision": _revision_stamp(revision),
+              "context_manifest_id": context_id, "look_snapshot_id": "look_" + board.plan_revision,
+              "chr_ids": board.moments, "selected_frame_ids": [f"{board.id}_{s.id}" for s in board.shots],
+              "previous_clip_artifact_id": None, "previous_observation_id": None,
+              "operation": "storyboard_interpretation", "target_duration_ms": clip_seconds(board) * 1000,
+              "dialogue_timing": timing, "transition": "cut"}
+    return {"context_id": context_id, "locked": locked, "reference_library": library,
+            "TARGET_CLIP": asdict(board), "base_design": locked,
+            "allowed_changes": ["start_condition", "end_condition", "camera_motion", "performance"],
+            "director_note": production_note(root, "video", board.id)}
+
+
 def render_clips(root: Path, context: StoryContext, adapter: Any, *, redo: Iterable[str] = (),
+                 director: Any = None,
                  progress: Callable[[str, int], None] | None = None) -> dict[str, Any]:
     """Render each board's clip once (or again when asked); boards must be rendered first."""
     root = Path(root).resolve()
@@ -391,21 +603,82 @@ def render_clips(root: Path, context: StoryContext, adapter: Any, *, redo: Itera
     for index, board in enumerate(boards, 1):
         target = clip_path(root, board)
         again = "all" in redo or board.id in redo or target.stem in redo or any(m in redo for m in board.moments)
-        if target.is_file() and target.stat().st_size > 10_000 and not again:
-            kept.append(board.id)
-            continue
         if not is_reference_satisfied(board.image(root)):
             failed.append({"board": board.id, "error": "its Director Board is not rendered yet"})
             continue
+        accepted = accepted_board(root, context, board)
+        if not accepted:
+            failed.append({"board": board.id, "error": "Its Director Board is stale or has no revision receipt. "
+                           "Review and redo the board before video."})
+            continue
+        board = accepted
+        from pipeline.directing.director_runtime import LocalDirector
+        revision = clip_revision(root, context, board)
+        if not again and not revisions.is_current(target, revision):
+            recovered = next((p for p in revisions.attempt_directory(target).glob(f"*/{target.name}")
+                              if revisions.is_current(p, revision)), None)
+            if recovered:
+                revisions.promote(recovered, target)
+                revisions.checkpoint(target, revision)
+                kept.append(board.id)
+                continue
+        if target.is_file() and target.stat().st_size > 10_000 and not again:
+            if revisions.is_current(target, revision):
+                kept.append(board.id)
+            else:
+                failed.append({"board": board.id, "error": "This clip no longer matches its board or references. "
+                               "Review and explicitly redo it; existing media was preserved."})
+            continue
         if progress:
             progress(f"Clip {index}/{len(boards)} ({clip_seconds(board)}s)", int(100 * index / max(1, len(boards))))
-        prompt = clip_prompt(root, context, board)
-        board.image(root).with_name(f"{board.id}.video_prompt.txt").write_text(prompt, encoding="utf-8")
         try:
-            adapter.render_video(prompt=prompt, destination=target, job_key=f"video:{board.id}",
+            director = director or LocalDirector(root)
+            task = clip_task(root, board, revision)
+            task["model_capability"] = adapter.model_capabilities("seedance_2_5")
+            direction = director.decide("video_director", task)
+            prompt = clip_prompt(root, context, board) + "\n" + "\n".join(
+                f"{label}: {direction[key]}" for label, key in
+                (("START", "start_condition"), ("END", "end_condition"),
+                 ("CAMERA", "camera_motion"), ("PERFORMANCE", "performance")))
+            board.image(root).with_name(f"{board.id}.video_prompt.txt").write_text(prompt, encoding="utf-8")
+            _assert_current_plan(root, context, board.id, board.plan_revision)
+            if not accepted_board(root, context, next(b for b in plan_boards(root, context) if b.id == board.id)):
+                raise ValueError("The board changed during clip direction; review it before video.")
+            candidate = revisions.candidate_path(target)
+            adapter.render_video(prompt=prompt, destination=candidate, job_key=f"video:{board.id}",
                                  references=[board.image(root), *(root / r for r in board.references)],
                                  duration=clip_seconds(board))
+            revisions.checkpoint(candidate, revision)
+            _assert_current_plan(root, context, board.id, board.plan_revision)
+            current = accepted_board(root, context, next(b for b in plan_boards(root, context) if b.id == board.id))
+            if current is None or clip_revision(root, context, current) != revision:
+                raise ValueError("Clip inputs changed during rendering; the candidate was preserved for review.")
+            revisions.promote(candidate, target)
+            revisions.checkpoint(target, revision)
             made.append(board.id)
         except Exception as exc:  # noqa: BLE001 - the report names what failed
             failed.append({"board": board.id, "error": str(exc)[:300]})
     return {"made": made, "kept": kept, "failed": failed, "clips": [clip_path(root, b).name for b in boards]}
+
+
+def clip_revision(root: Path, context: StoryContext, board: Board) -> str:
+    from pipeline.directing.director_runtime import doctrine_revision
+    return revisions.input_revision(root, plan=asdict(board), prompt=clip_prompt(root, context, board),
+                                    references=[board.image(root).relative_to(root).as_posix(), *board.references],
+                                    route={"model": "seedance_2_5", "doctrine": doctrine_revision("video_director"),
+                                           "note": production_note(root, "video", board.id)})
+
+
+def current_clips(root: Path, context: StoryContext) -> list[Path]:
+    """The only valid assembly order; missing and obsolete clips stop export."""
+    boards = plan_boards(root, context)
+    result = []
+    for planned in boards:
+        board = accepted_board(root, context, planned)
+        if not board:
+            raise ValueError(f"Director Board {planned.id} is missing or stale; the full cut cannot be assembled.")
+        path = clip_path(root, board)
+        if not revisions.is_current(path, clip_revision(root, context, board)):
+            raise ValueError(f"Clip for {board.id} is missing or stale; the full cut cannot be assembled.")
+        result.append(path)
+    return result

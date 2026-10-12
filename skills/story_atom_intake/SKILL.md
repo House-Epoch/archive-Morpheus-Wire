@@ -20,14 +20,23 @@ description: Turn the agreed story source into the Story Atom world (waves up to
 
 Free and read-only at any time: `python -m cli.morpheus_cli status <project> --json`.
 
+## Runtime ownership status
+
+The prompt packs in this skill are Morpheus-owned instruction inputs. The
+current `run_stage` implementation still executes the bundled Story Atom v1.5
+engine for graph authoring, validation, resumable calls, SQLite writes, and
+generation-package compilation. It is not yet an independent Morpheus CLI
+orchestrator. Preserve the full role, thinking, emit, shared-context, and
+philosophy files during that migration. Existing `story_atom/<project-id>`
+SQLite stores and `graph/project_graph.json` files remain project data and must
+stay readable throughout it.
+
 ## The full prompt packs
 
-This skill carries the complete Story Atom prompt corpus for waves 0.5–3.5 under `prompts/` — every agent's
+This skill carries the Morpheus-owned prompt corpus for waves 0.5–3.5 under `prompts/` — every included agent's
 full `1_role.md`, `2_emit.md` and `3_thinking.md`, plus `shared_context/` (scope and creative-freedom packs)
 and `PHILOSOPHY.md`. **Read the agent's three documents before you author in its namespace**; the summaries
-below are only the map. The packs are verbatim copies of `vendors/story_atom/agent_prompts/` (kept in lockstep
-by `tests/test_story_atom_skill_prompts.py`); the canonical upstream is the Story Atom repository, which this
-project never modifies.
+below are only the map. The packs are Morpheus-owned copies of the Story Atom prompt doctrine. This skill includes 23 of the 36 graph-agent folders present in the current runtime. Later graph roles for scenes, beats, pages/panels, frames/blocking, atmosphere, sound effects, and layered video directing are currently loaded from the bundled runtime. The storyboard and video director skills are separate Morpheus-local operations and do not replace those graph roles.
 
 | Wave | Agents (`prompts/agents/<name>/`) | Authors |
 |---|---|---|
@@ -42,8 +51,7 @@ project never modifies.
 | 3.4 | `arc_agent` | `arc_` |
 | 3.5 | `viewer_agent`, `movement_action_agent`, `states_agent`, `presence_agent` | `vw_`, `mov_`, `state_` + `state_trigger_`, presence `applies` patches |
 
-Waves 4+ (scenes, beats, frames, blocking, video) run in the `scenes` and `shots` stages; their prompts stay
-in the vendored runtime, which loads them itself.
+Waves 4+ (scenes, beats, frames, blocking, video) currently run in the `scenes` and `shots` stages through the same bundled runtime. Move those instructions and execution contracts into Morpheus-owned skills before removing that runtime. Existing authored handoff JSON remains readable by Morpheus.
 
 ## What the world holds
 - cast (`cast_*`), places (`loc_*`), props (`prop_*`), and the moments in order (`chr_*`);

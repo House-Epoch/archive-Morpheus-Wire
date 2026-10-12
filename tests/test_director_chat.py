@@ -78,6 +78,16 @@ def test_apply_brief_updates_manifest_and_context(project: Path) -> None:
     assert manifest["scope"] == "trailer"
     assert manifest["meta"]["conversation_context"] == {"premise": "A courier steals a voice.", "look": "neon noir"}
     assert (project / "source" / "raw_prompt.txt").read_text(encoding="utf-8") == "A courier steals a voice."
+    chat.apply_brief(project, {"type": "update_brief", "synopsis": "She steals it at the lock.", "notes": "Keep it under 30 seconds. Live action."})
+    manifest = json.loads((project / "project.json").read_text(encoding="utf-8"))
+    context = manifest["meta"]["conversation_context"]
+    assert context["synopsis"] == "She steals it at the lock."
+    assert context["notes"] == "Keep it under 30 seconds. Live action."
+    assert context["premise"] == "A courier steals a voice."
+    markdown = (project / "project_manifest.md").read_text(encoding="utf-8")
+    assert "She steals it at the lock." in markdown
+    assert "Keep it under 30 seconds. Live action." in markdown
+    assert "**Scope**: `trailer`" in markdown
 
 
 def test_prompt_keeps_newest_turns_within_budget(project: Path) -> None:
@@ -219,7 +229,7 @@ def test_set_cut_keeps_existing_moments_in_story_order(project: Path, monkeypatc
     _story(project)
     monkeypatch.setattr(chat.CodexCLIAdapter, "locate_binary", lambda self: "codex")
     monkeypatch.setattr(chat, "run_cli", lambda *a, **k: (
-        'Four beats.\n```morpheus-actions\n[{"type":"set_cut","moments":["chr_0004","chr_0002","chr_9999"]}]\n```'))
+        'Four beats.\n```morpheus-actions\n[{"type":"set_cut","moments":["chr_0004","chr_0002"]}]\n```'))
     result = chat.send(project, provider_id="codex", model="", effort="", text="cut it")
     assert result["actions"] == [{"type": "set_cut", "moments": ["chr_0002", "chr_0004"]}]
     assert read_cut(project) == ["chr_0002", "chr_0004"]

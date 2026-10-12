@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Download, FolderOpen, Play, Plus } from 'lucide-react';
 import { useMorpheusStore } from '../../store';
-import type { SelectedItem, StudioEntity, StudioMoment, StudioView } from '../../types';
+import type { SelectedItem, StudioEntity, StudioGraphNode, StudioMoment, StudioView } from '../../types';
 import { useStageRun } from '../../lib/stageRun';
 import { clock, momentSeconds, timelineMoments } from './studioMedia';
 import './showcase.css';
@@ -73,6 +73,60 @@ function ago(at: string): string {
   return minutes < 1440 ? `${Math.round(minutes / 60)}h` : `${Math.round(minutes / 1440)}d`;
 }
 
+function GraphValue({ value }: { value: unknown }) {
+  if (value === null || value === undefined || value === '') return <span className="sc-faint">—</span>;
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return <span>{String(value)}</span>;
+  if (Array.isArray(value)) {
+    if (!value.length) return <span className="sc-faint">—</span>;
+    return <ul className="sc-graph-list">{value.map((item, index) => <li key={index}><GraphValue value={item} /></li>)}</ul>;
+  }
+  if (typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (!entries.length) return <span className="sc-faint">—</span>;
+    return <dl className="sc-graph-fields">{entries.map(([key, item]) => (
+      <div key={key}><dt>{key.replace(/_/g, ' ')}</dt><dd><GraphValue value={item} /></dd></div>
+    ))}</dl>;
+  }
+  return <span>{String(value)}</span>;
+}
+
+const WAVE_LABEL: Record<string, string> = {
+  '1': 'Wave 1 · The ground', '2': 'Wave 2 · The entities', '2.2': 'Wave 2.2 · Extras and crowds',
+  '2.5': 'Wave 2.5 · Dialogue', '2.7': 'Wave 2.7 · Story-space and themes',
+  '3': 'Wave 3 · Chronicle and readings', '3.4': 'Wave 3.4 · Arc', '3.5': 'Wave 3.5 · Continuity and performance',
+};
+const GRAPH_TYPE_LABEL: Record<string, string> = {
+  syn: 'Synopsis', aes: 'Aesthetic', vis: 'Visual register', cul: 'Culture', spc: 'Species',
+  cast: 'Character', age: 'Age', xtr: 'Extra', crd: 'Crowd', loc: 'Location', subloc: 'Sublocation',
+  prop: 'Prop', mode: 'Prop mode', dlg: 'Source dialogue', dlgx: 'Authored dialogue', cho: 'Choreography',
+  chr: 'Chronicle moment', lane: 'Story lane', rel: 'Relation', fac: 'Faction', nar: 'Narrative',
+  ke: 'Key event', cfl: 'Conflict', thm: 'Theme', lore: 'Lore', arc: 'Character arc', vw: 'Viewpoint',
+  mov: 'Movement and action', state: 'Character state', state_trigger: 'State trigger',
+};
+
+function AuthoredGraphNode({ node }: { node: StudioGraphNode }) {
+  const fields = Object.entries(node.fields ?? {}).filter(([key]) => key !== 'cid');
+  return (
+    <details className="sc-graph-node">
+      <summary>
+        <span className="sc-graph-node-title">{node.title || node.id}</span>
+        <span className="sc-mono sc-faint">{node.id}</span>
+        <span className="sc-tag">{GRAPH_TYPE_LABEL[node.type] ?? node.type.replace(/_/g, ' ')}</span>
+      </summary>
+      <div className="sc-graph-node-body">
+        <div className="sc-graph-meta">
+          {node.authoredBy ? <span>Authored by <b>{node.authoredBy.replace(/_/g, ' ')}</b></span> : null}
+          {node.scope ? <span>Scope <b>{node.scope}</b></span> : null}
+        </div>
+        {fields.length ? <dl className="sc-graph-fields">{fields.map(([key, value]) => (
+          <div key={key}><dt>{key.replace(/_/g, ' ')}</dt><dd><GraphValue value={value} /></dd></div>
+        ))}</dl> : null}
+        {node.body ? <div className="sc-graph-prose"><h4>Authored text</h4><p>{node.body}</p></div> : null}
+      </div>
+    </details>
+  );
+}
+
 // ---------------------------------------------------------------------------
 
 function ProjectTab({ studio }: { studio: StudioView }) {
@@ -86,6 +140,10 @@ function ProjectTab({ studio }: { studio: StudioView }) {
   const placeName = (m: StudioMoment) => studio.locations.find((l) => l.id === m.locationIds[0])?.name ?? `Moment ${m.seq}`;
   const { brief } = studio;
   const starts = seconds.map((_, i) => seconds.slice(0, i).reduce((a, b) => a + b, 0));
+  const graphByWave = (studio.authoredGraph ?? []).reduce<Record<string, StudioGraphNode[]>>((groups, node) => {
+    (groups[node.wave] ??= []).push(node);
+    return groups;
+  }, {});
   return (
     <div className="sc-stack">
       <div className="sc-brief">
@@ -99,7 +157,9 @@ function ProjectTab({ studio }: { studio: StudioView }) {
             {brief.durationSec ? <span className="sc-chip is-mono">{clock(brief.durationSec)}</span> : null}
             {master ? <span className="sc-chip is-mono">A1 · {clock(master.durationSec ?? 0)}</span> : null}
           </div>
-          {brief.premise || brief.logline ? <p>{brief.logline || brief.premise}</p> : null}
+          {brief.synopsis || brief.logline || brief.premise ? <p>{brief.synopsis || brief.logline || brief.premise}</p> : null}
+          {brief.look ? <p className="sc-faint">{brief.look}</p> : null}
+          {brief.notes ? <p className="sc-notes" data-testid="project-notes">{brief.notes}</p> : null}
         </div>
       </div>
 
@@ -132,6 +192,43 @@ function ProjectTab({ studio }: { studio: StudioView }) {
           </div>
         ) : <p className="sc-faint">The timeline fills in once the story is written.</p>}
         {master ? <Waveform url={master.url} bars={96} tone="amber" label="Master track A1 waveform" /> : null}
+      </section>
+
+      <section className="sc-card" data-testid="project-authored-graph">
+        <div className="sc-card-head">
+          <h2>Story graph · Waves 1–3.5</h2>
+          <span className="sc-mono sc-faint">{(studio.authoredGraph ?? []).length} authored nodes</span>
+        </div>
+        {Object.entries(graphByWave).length ? Object.entries(graphByWave).map(([wave, nodes]) => (
+          <details key={wave} className="sc-graph-wave">
+            <summary>
+              <span>{WAVE_LABEL[wave] ?? `Wave ${wave}`}</span>
+              <span className="sc-mono sc-faint">{nodes.length}</span>
+            </summary>
+            <div className="sc-graph-nodes">{nodes.map((node) => <AuthoredGraphNode key={node.id} node={node} />)}</div>
+          </details>
+        )) : <p className="sc-faint">The persisted story graph appears here as Story Atom authors waves 1–3.5.</p>}
+      </section>
+
+      <section className="sc-card" data-testid="project-chronology">
+        <h2>Chronology</h2>
+        {studio.moments.length ? studio.moments.map((m) => {
+          const who = [...m.castIds.map((id) => studio.cast.find((c) => c.id === id)?.name ?? id),
+            ...m.locationIds.map((id) => studio.locations.find((l) => l.id === id)?.name ?? id)].filter(Boolean);
+          return (
+            <article key={m.id} className="sc-chrono">
+              <header>
+                <span className="sc-mono">{m.id}</span>
+                {m.inCut ? <span className="sc-tag is-accent">In the cut</span> : null}
+                {who.length ? <span className="sc-faint">{who.join(' · ')}</span> : null}
+              </header>
+              <p>{m.line}</p>
+              {m.dialogue.map((d, i) => (
+                <p key={`${m.id}-${i}`} className="sc-dialogue-line"><b>{d.speaker || 'Speaker'}.</b> {d.text}</p>
+              ))}
+            </article>
+          );
+        }) : <p className="sc-faint">The chronology appears once the story is written.</p>}
       </section>
 
       <div className="sc-two">

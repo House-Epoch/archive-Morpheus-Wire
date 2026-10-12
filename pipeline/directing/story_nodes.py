@@ -58,7 +58,7 @@ def load_nodes(project_dir: Path | str) -> dict[str, dict[str, Any]]:
 
 def owner(node: dict[str, Any]) -> str:
     """The cast member, prop or place a variant belongs to."""
-    for key in ("cast_id", "prop_id"):
+    for key in ("cast_id", "prop_id", "location_id", "loc_id", "parent_id"):
         if node.get(key):
             return str(node[key])
     for edge in node.get("edges") or []:

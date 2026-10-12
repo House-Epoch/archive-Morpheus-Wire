@@ -123,6 +123,7 @@ def test_voiceover_renders_registers_vo_and_falls_back(project: Path, tmp_path: 
 
 
 def test_director_voiceover_card_saves_the_script(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(voiceover, "list_voices", lambda: [{"id": "v1", "name": "Grady", "voice_type": "preset"}])
     monkeypatch.setattr(chat.CodexCLIAdapter, "locate_binary", lambda self: "codex")
     monkeypatch.setattr(chat, "run_cli", lambda *a, **k: (
         'Here is a VO.\n```morpheus-actions\n[{"type":"request_approval","stage":"voiceover","title":"Trailer VO",'

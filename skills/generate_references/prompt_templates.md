@@ -1,14 +1,12 @@
 # Reference plates: the full prompt templates
 
-These are the exact prompt structures the `references` stage builds in `pipeline/media/reference_plates.py`
-(`plan_plates`). Every prompt is assembled by `_join`: parts joined with `. `, emptied parts dropped, one
-trailing period. Every prompt **leads with the project's media-style sentence and its power words**
-(`resolve_media_style_prefix`). A director note from `references/notes.json` is inserted per plate id where
-shown as `{note}`.
+`pipeline/media/reference_prompts.py` assembles each prompt from the project's canonical media style,
+the matching Morpheus-owned preset section, then authored graph fields. A director note from
+`references/notes.json` is inserted per plate id when present.
 
 Constants:
 
-- `NAME_TAG` = `, top right corner, black text, written in apostrophes, '<Name>', with white background label`
+- Labels are stamped after rendering by `pipeline/media/reference_tagger.py`.
 - `REAL_PERSON` (live-action styles only) = `A real person photographed on set: natural human proportions,
   realistic skin tone and texture, a believable face; never a caricature, sculpture, puppet or figurine`
 - `STYLE_NOTE` (appended when the moodboard is attached as a reference) = `The image stamped STYLE REFERENCE
@@ -16,7 +14,7 @@ Constants:
 
 ## People — base plate (`cast_<id>.png`)
 
-Model: Soul 2 (`text2image_soul_v2`, `--aspect_ratio 3:4`; fallback Z Image). Text only, no references.
+Model: Soul Cinematic (`soul_cinematic`, `--aspect_ratio 3:4 --quality 2k`; fallback Z Image). Text only, no references.
 
 ```
 <style>. Full-body character reference of <name>, standing upright and facing the camera, arms relaxed at
@@ -47,29 +45,36 @@ background. <note>. <NAME_TAG> <STYLE_NOTE if moodboard attached>
 
 ## Props — base plate (`prop_<id>.png`)
 
-Model: Z Image (`z_image`, `--aspect_ratio 1:1`; fallback Soul 2). Text only.
+Model: Z Image (`z_image`, `--aspect_ratio 1:1`; fallback Soul Cinematic). Text only.
 
 ```
-<style>. Object reference of <name>. <description>. <note>. Centered on a plain neutral background, no
-people, no text.
+<style>
+prop_build preset body from ref_prop.md
+Subject: <name>.
+Description: <authored description>.
+Authored function: <function>.
+Director note: <note>.
 ```
 
 ## Props — mode (`mode_<id>.png`), edited from the base
 
-```
-<style>. The same object as the reference image, <name>, now <mode name>. <appearance>. <note>. Same design
-and materials, plain neutral background, no people, no text. <STYLE_NOTE if moodboard attached>
-```
+The mode prompt uses `prop_mode` preset body, then subject, base description, authored function, mode
+appearance, and director note. The moodboard style note is appended when that reference is attached.
 
 ## Places — base plate (`loc_<id>.png`)
 
-Model: Soul 2 (`--aspect_ratio 16:9`; fallback Z Image). Text only — unless the place names another place
+Model: Soul Cinematic (`soul_cinematic`, `--aspect_ratio 16:9 --quality 2k`; fallback Z Image). Text only — unless the place names another place
 (the rocks *below the lighthouse*), in which case it is **edited from that place's plate** with GPT Image
 2.5 so the shared landmark is identical, and the prompt gains: `Where <other> is in view it is exactly the
 <other> in the reference image: same design, materials and colours`.
 
 ```
-<style>. Wide establishing view of <name>. <description>. <lighting>. <note>. Empty of people, no text.
+<style>
+One empty wide establishing identity reference, landscape 16:9, no people.
+Subject: <name>.
+Description: <description>.
+Place: facing, lighting, exterior, interior.
+Orbital: bearing_<key>=<authored view>.
 ```
 
 ## Places — sublocation (`subloc_<id>.png`), edited from the place's plate
@@ -94,6 +99,7 @@ people, no text or labels. <STYLE_NOTE if attached>
 
 - Render order is first images before the edits made from them; a plate whose base is missing fails with
   `its first image is missing` and does not block the rest.
-- A plate already on disk (decodable, over 10 KB — `is_reference_satisfied`) is never made again unless its
-  id (or `all`) is in `redo`.
+- A valid plate with a matching prompt/source revision receipt is kept. A valid plate without a matching receipt
+  is preserved and reported stale; explicitly review and `redo` that id to replace it.
+- Readable labels are stamped deterministically after generation.
 - People are always upright and clothed: their story wardrobe, or practical clothes that suit them.

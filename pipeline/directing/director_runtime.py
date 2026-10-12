@@ -1,0 +1,236 @@
+"""Execute the skill's full director doctrine through the selected local CLI.
+
+The skill emit tables own structure. Pinned story, references and revisions own
+identity; model decisions own cinematic direction. Invalid decisions never render.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any, Callable
+
+from jsonschema import Draft202012Validator
+
+from pipeline.directing.media_revision import digest, file_digest, project_path, read_json, write_json
+
+SKILLS = Path(__file__).resolve().parents[2] / "skills"
+PACKS = {"image_director": ("generate_storyboard", "frame_director_agent"),
+         "video_director": ("direct_video_clip", "video_director_agent")}
+
+
+def doctrine(role: str) -> str:
+    skill, agent = PACKS[role]
+    pack = SKILLS / skill / "prompts" / agent
+    names = ("1_role.md", "3_thinking.md", "2_emit.md")
+    if role == "image_director":
+        names += ("4_renderer_prompt.md",)
+    texts = [(pack / name).read_text(encoding="utf-8") for name in names]
+    extra = "director_board_spec.md" if role == "image_director" else "chatwrite_reference.md"
+    return "\n\n".join([*texts, (SKILLS / skill / extra).read_text(encoding="utf-8")])
+
+
+def doctrine_revision(role: str) -> str:
+    return digest(doctrine(role))
+
+
+def _field_schema(description: str) -> dict[str, Any]:
+    text = description.strip()
+    if text.startswith("exactly "):
+        return {"const": text.removeprefix("exactly ").strip('"`')}
+    if text.startswith("one of:"):
+        return {"enum": re.findall(r"`([^`]+)`", text)}
+    if text.startswith("array of "):
+        child = text.removeprefix("array of ").split(";", 1)[0]
+        # String-array patterns belong to items, not to the array itself.
+        parts = text.split("; ")
+        pattern = next((p for p in parts if p.startswith("pattern ")), "")
+        item = _field_schema(child + ("; " + pattern if child == "string" and pattern else ""))
+        value: dict[str, Any] = {"type": "array", "items": item}
+        minimum = re.search(r"minimum (\d+) items", text)
+        if minimum:
+            value["minItems"] = int(minimum[1])
+        if "unique values" in text:
+            value["uniqueItems"] = True
+        return value
+    nullable = "or null" in text or "null otherwise" in text
+    if text.startswith("string"):
+        value = {"type": "string"}
+        pattern = re.search(r"pattern `([^`]+)`", text)
+        length = re.search(r"minimum length (\d+)", text)
+        if pattern:
+            value["pattern"] = pattern[1]
+        if length:
+            value["minLength"] = int(length[1])
+    elif text.startswith("integer"):
+        value = {"type": "integer"}
+        minimum = re.search(r"minimum (\d+)", text)
+        if minimum:
+            value["minimum"] = int(minimum[1])
+    else:
+        target = text.split()[0]
+        if not re.fullmatch(r"[A-Z][A-Za-z]+", target):
+            raise ValueError(f"Unsupported director contract type: {text}")
+        value = {"$ref": f"#/$defs/{target}"}
+    return {"anyOf": [value, {"type": "null"}]} if nullable else value
+
+
+def emit_schema(role: str) -> dict[str, Any]:
+    """Compile the exact field contract tables instead of maintaining a second schema."""
+    skill, agent = PACKS[role]
+    text = (SKILLS / skill / "prompts" / agent / "2_emit.md").read_text(encoding="utf-8")
+    definitions: dict[str, Any] = {}
+    for name, section in re.findall(r"### ([A-Za-z]+)\n(.*?)(?=\n### |\n## |\Z)", text, re.S):
+        fields = {field: _field_schema(description) for field, description in
+                  re.findall(r"^\| `([^`]+)` \| (.*?) \|\s*$", section, re.M)}
+        if fields:
+            definitions[name] = {"type": "object", "properties": fields,
+                                 "required": list(fields), "additionalProperties": False}
+    if "AgentEnvelope" not in definitions:
+        raise ValueError("The director skill has no usable emit contract.")
+    if role == "image_director":
+        # The bundled release-1.1 amendment extends the older emit table.
+        amendment = (SKILLS / skill / "prompts" / agent / "4_renderer_prompt.md").read_text(encoding="utf-8")
+        if "| `renderer_prompt` |" not in amendment:
+            raise ValueError("The renderer-prompt amendment is missing its required contract.")
+        definition = definitions["FrameDirection"]
+        definition["properties"]["renderer_prompt"] = {"type": ["string", "null"], "minLength": 1}
+        definition["required"].append("renderer_prompt")
+    return {"$ref": "#/$defs/AgentEnvelope", "$defs": definitions,
+            "allOf": [{"if": {"properties": {"status": {"const": "ready"}}},
+                       "then": {"properties": {"result": {"type": "object"},
+                                               "missing_ids": {"maxItems": 0}, "errors": {"maxItems": 0}}},
+                       "else": {"properties": {"result": {"type": "null"}}}}]}
+
+
+def validate_decision(role: str, envelope: Any, task: dict[str, Any]) -> dict[str, Any]:
+    Draft202012Validator(emit_schema(role)).validate(envelope)
+    if envelope["context_id"] != task["context_id"]:
+        raise ValueError("Director returned a stale context identity.")
+    if envelope["status"] != "ready":
+        raise ValueError(f"Director {envelope['status']}: {envelope['decision_summary']}")
+    result = envelope["result"]
+    for key, value in task["locked"].items():
+        if result.get(key) != value:
+            raise ValueError(f"Director changed locked {key}.")
+    if result["decision_summary"] != envelope["decision_summary"]:
+        raise ValueError("Director decision summaries disagree.")
+    library = {item["binding_id"]: item for item in task["reference_library"]}
+    used = set()
+    for reference in result["references"]:
+        candidate = library.get(reference["binding_id"])
+        if not candidate or reference["binding_id"] in used:
+            raise ValueError("Director returned an unknown or repeated reference binding.")
+        used.add(reference["binding_id"])
+        if any(reference[k] != candidate[k] for k in ("artifact_id", "variant_id", "role")):
+            raise ValueError("Director changed a reference's identity, variant or role.")
+    if role == "image_director":
+        if not isinstance(result["renderer_prompt"], str) or not result["renderer_prompt"].strip():
+            raise ValueError("Generate requires an authored renderer prompt.")
+        if result["shot"]["action"] != task["base_shot"]["action"]:
+            raise ValueError("Director rewrote the authored action.")
+        if not set(result["visible_variant_ids"]).issubset(task["allowed_variant_ids"]):
+            raise ValueError("Director introduced an unauthored or future visible variant.")
+        if result["base_artifact_id"] is not None or result["observed_artifact_ids"]:
+            raise ValueError("No accepted predecessor was supplied for this board cell.")
+    elif [r["binding_id"] for r in result["references"]] != list(library):
+        raise ValueError("The board-led clip must retain its ordered reference bindings.")
+    return result
+
+
+def reference_library(root: Path, paths: list[str]) -> list[dict[str, Any]]:
+    library = []
+    for index, relative in enumerate(paths, 1):
+        path = project_path(root, relative)
+        stem = path.stem
+        role = ("storyboard" if "director_boards" in path.parts else "look" if "style" in path.parts
+                else "state" if stem.startswith(("state_", "age_", "mode_"))
+                else "identity" if "cast" in path.parts else "place")
+        library.append({"binding_id": f"ref_{index:02d}", "provider_index": index,
+                        "artifact_id": "asset_" + digest([relative, file_digest(path)]),
+                        "variant_id": stem if stem.startswith(("cast_", "state_", "age_", "mode_", "loc_", "subloc_", "prop_")) else None,
+                        "role": role, "path": relative})
+    return library
+
+
+class LocalDirector:
+    """A read-only reasoning call, with the same subscription selection as authoring."""
+
+    def __init__(self, root: Path, call: Callable[..., Any] | None = None):
+        self.root = Path(root).resolve()
+        self.call = call or self._run
+
+    def _run(self, *, prompt: str, images: list[str], request_id: str) -> dict[str, Any]:
+        from core.local_workspace_registry import DEFAULT_DATABASE, get_global_model_config
+        from pipeline.llm.director_chat import PROVIDERS, provider_command, resolve_effort, run_cli
+
+        selection = get_global_model_config(Path(os.getenv("MORPHEUS_LOCAL_WORKSPACE_DB") or DEFAULT_DATABASE))
+        if not selection:
+            raise ValueError("Choose a local CLI model in Local Providers before directing media.")
+        provider = PROVIDERS.get(selection["providerId"])
+        if not provider:
+            raise ValueError("The selected local CLI is unavailable for media direction.")
+        binary = provider.adapter().locate_binary()
+        if not binary:
+            raise ValueError(f"{provider.label} is not installed.")
+        request = project_path(self.root, f"work/director_calls/{request_id}.request.md")
+        request.parent.mkdir(parents=True, exist_ok=True)
+        request.write_text(prompt, encoding="utf-8")
+        # Stdin providers receive all doctrine verbatim. Argv providers read the
+        # same complete request file, avoiding Windows command-length truncation.
+        launch = prompt if provider.stdin_prompt else (
+            f"Read the complete request in {request.relative_to(self.root).as_posix()} and every referenced image. "
+            "Return the requested JSON object only. Do not modify files or run media generation.")
+        cmd, stdin = provider_command(provider, binary, selection["modelId"],
+                                      resolve_effort(provider, selection["reasoningEffort"]), launch,
+                                      [project_path(self.root, p) for p in images], self.root)
+        raw = run_cli(cmd, stdin, self.root, 600)
+        if raw.startswith("```json") and raw.endswith("```"):
+            raw = raw[7:-3].strip()
+        value = json.loads(raw)
+        if not isinstance(value, dict):
+            raise ValueError("The local director must return one JSON object.")
+        return value
+
+    def decide(self, role: str, task: dict[str, Any]) -> dict[str, Any]:
+        content = doctrine(role)
+        key = digest({"doctrine": content, "task": task})
+        path = project_path(self.root, f"work/director_calls/{key}.decision.json")
+        cached = read_json(path)
+        if cached:
+            return validate_decision(role, cached, task)
+        images = [r["path"] for r in task["reference_library"]]
+        prompt = (content + "\n\n# Local Director Board runtime binding\n"
+                  "This task directs one assigned cell or one board-led clip. A cell is a composition proposal "
+                  "inside a single composite board request, not a separately accepted image. No previous accepted "
+                  "frame or clip observation is supplied; never invent one. The locked fields are immutable. "
+                  "Use only the supplied references and return the skill's exact AgentEnvelope, including the "
+                  "bundled renderer_prompt amendment for image decisions. Renderer prompts are inserted verbatim "
+                  "under their cell in the board request. Reference numbers use provider_index in the complete "
+                  "board input order, not a newly numbered subset. "
+                  "Do not modify project files or launch generation.\n\nPINNED TASK:\n"
+                  + json.dumps(task, ensure_ascii=False, indent=2))
+        envelope = self.call(prompt=prompt, images=images, request_id=key)
+        result = validate_decision(role, envelope, task)
+        write_json(path, envelope)
+        return result
+
+    def describe_style(self, images: list[str]) -> str:
+        revision = digest({p: file_digest(project_path(self.root, p)) for p in images})
+        path = project_path(self.root, f"work/director_calls/style_{revision}.decision.json")
+        value = read_json(path)
+        if value is None:
+            skill = SKILLS / "media_style_moodboard"
+            prompt = ((skill / "SKILL.md").read_text(encoding="utf-8") + "\n\n"
+                      + (skill / "emit.md").read_text(encoding="utf-8")
+                      + "\nDescribe the visual style of every supplied image: medium, linework, materials, lens, "
+                      "palette, light and texture. Exclude its people, objects and story content. Return only "
+                      "{\"style_description\": a nonempty detailed string, \"source_images\": the exact paths below}. "
+                      "Do not generate media or modify files.\n" + json.dumps(images))
+            value = self.call(prompt=prompt, images=images, request_id="style_" + revision)
+        if (set(value) != {"style_description", "source_images"} or value["source_images"] != images
+                or not isinstance(value["style_description"], str) or len(value["style_description"].strip()) < 20):
+            raise ValueError("The style description must identify every supplied image and contain concrete visual detail.")
+        write_json(path, value)
+        return value["style_description"]

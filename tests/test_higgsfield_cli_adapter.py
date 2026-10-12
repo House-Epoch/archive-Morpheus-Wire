@@ -166,6 +166,43 @@ def test_every_real_life_style_leads_with_live_action():
         assert resolve_media_style_prefix(None, style).startswith("live action"), style
 
 
+def test_a_moodboard_can_render_from_the_agreed_brief_before_any_chronology(tmp_path: Path) -> None:
+    from pipeline.local_media_state import LocalMediaStateError, style_brief_handoff
+
+    source = tmp_path / "provider.png"
+    source.write_bytes(b"style-sample")
+    os.environ["MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED"] = "1"
+    (tmp_path / "project.json").write_text(json.dumps({
+        "media_style": "live_clear",
+        "meta": {"conversation_context": {
+            "premise": "Mara closes the sea gate.",
+            "look": "live action, real life, sodium dock lights",
+            "agreed_duration_seconds": 30,
+        }},
+    }), encoding="utf-8")
+    adapter = HiggsfieldCLIAdapter()
+    adapter.locate_binary = lambda: "fake-higgsfield"
+
+    def run(_binary, args, timeout=20):
+        if args == ["version"]:
+            return subprocess.CompletedProcess(args, 0, "higgsfield 1.1.26\n", "")
+        if args[:2] == ["generate", "cost"]:
+            return subprocess.CompletedProcess(args, 0, json.dumps({"credits": 0.12}), "")
+        return subprocess.CompletedProcess(args, 0, json.dumps([{"id": "job", "result_url": source.as_uri()}]), "")
+
+    adapter._run = run
+    destination = tmp_path / "references" / "style" / "samples" / "sample_01.png"
+    adapter.render_image(model="text2image_soul_v2", prompt="live action harbor", destination=destination, job_key="moodboard:1")
+    assert destination.read_bytes() == b"style-sample"
+    assert LocalMediaLedger(tmp_path).current_handoff() == style_brief_handoff(tmp_path)
+    try:
+        adapter.render_image(model="text2image_soul_v2", prompt="a plate", destination=tmp_path / "plate.png", job_key="cast:cast_a")
+    except LocalMediaStateError as exc:
+        assert "CHR-bound" in str(exc)
+    else:
+        raise AssertionError("A story plate rendered without a chronology handoff.")
+
+
 def test_every_style_carries_its_power_words():
     from pipeline.media_style import MEDIA_STYLE_PREFIX
     power = {"live_": "live action, real life", "_3d": "unreal video game asset render", "anime": "anime",

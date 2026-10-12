@@ -12,4 +12,6 @@ references/style/
 ```
 
 Creator images come from `references/dropbox/` (first three images, by name). The moodboard is kept once made:
-a decodable PNG over 10 KB is never rendered again unless redone.
+a decodable PNG over 10 KB with a matching input/content receipt is never rendered again unless redone.
+Changed or unreceipted grids are preserved and require an explicit approved redo.
+Visual style descriptions and validated source image paths are cached under `work/director_calls/`.

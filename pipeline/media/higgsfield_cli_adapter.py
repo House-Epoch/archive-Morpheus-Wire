@@ -29,13 +29,19 @@ from pipeline.handlers.models import (
 from pipeline.media.higgsfield_ratios import select_reference_ratio
 from pipeline.media.higgsfield_routes import HIGGSFIELD_MEDIA_ROUTES
 from pipeline.directing.event_location import SEEDANCE_MAX_REFERENCES
-from pipeline.local_media_state import LocalMediaLedger, LocalMediaStateError, agreed_video_duration_seconds
+from pipeline.local_media_state import (
+    LocalMediaLedger,
+    LocalMediaStateError,
+    agreed_video_duration_seconds,
+    style_brief_handoff,
+)
 
 
 # Image quality by purpose. GPT Image defaults to "low"; Soul renders at 2k.
 IMAGE_QUALITY = {
     "gpt_image_2_5": {"frame": "high", "reference": "medium"},
     "text2image_soul_v2": {"frame": "2k", "reference": "2k"},
+    "soul_cinematic": {"frame": "2k", "reference": "2k"},
 }
 
 
@@ -276,9 +282,18 @@ class HiggsfieldCLIAdapter:
         if duration_seconds is not None and duration_seconds > agreed_video_duration_seconds(project_root):
             raise LocalMediaStateError("Requested video duration exceeds the project agreement; user scope expansion is required.")
         ledger = LocalMediaLedger(project_root)
-        handoff = ledger.current_handoff()
-        if not handoff:
-            raise LocalMediaStateError("A current CHR-bound local media ledger is required before Higgsfield submission.")
+        if job_key.startswith("moodboard:"):
+            # Style samples may run before any chronology. They bind the agreed brief until a CHR handoff replaces it.
+            if ledger.handoff_kind() == "chr" and ledger.current_handoff():
+                handoff = ledger.current_handoff()
+            else:
+                handoff = style_brief_handoff(project_root)
+                if ledger.current_handoff() != handoff:
+                    ledger.bind_handoff(handoff, kind="style_brief")
+        else:
+            handoff = ledger.current_handoff() if ledger.handoff_kind() == "chr" else ""
+            if not handoff:
+                raise LocalMediaStateError("A current CHR-bound local media ledger is required before Higgsfield submission.")
         quote = self.estimate_cost(model=model, prompt=prompt, extra_args=extra_args)["credits"]
         ledger.reserve(job_key, handoff_sha256=handoff, quote=quote)
         return ledger, float(quote)

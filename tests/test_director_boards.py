@@ -6,6 +6,7 @@ import pytest
 
 from pipeline.directing import director_boards as db
 from pipeline.directing.story_context import StoryContext
+from tests.support.director_runtime import director
 
 
 
@@ -84,14 +85,22 @@ def test_boards_carry_the_state_the_moment_calls_for_and_lead_the_clip(tmp_path:
     calls = []
 
     class Adapter:
+        def model_capabilities(self, model):
+            return {"model": model, "max_image_references": 14}
+
+        def render_image(self, **kwargs):
+            calls.append(kwargs)
+            _png(kwargs["destination"])
+
         def render_video(self, **kwargs):
             calls.append(kwargs)
             kwargs["destination"].parent.mkdir(parents=True, exist_ok=True)
             kwargs["destination"].write_bytes(b"0" * 20_000)
 
     assert db.render_clips(tmp_path, ctx, Adapter())["failed"] == [{"board": "board_01", "error": "its Director Board is not rendered yet"}]
-    _png(board.image(tmp_path))
-    result = db.render_clips(tmp_path, ctx, Adapter())
+    assert db.render_boards(tmp_path, ctx, Adapter(), director=director(tmp_path))["made"] == ["board_01"]
+    calls.clear()
+    result = db.render_clips(tmp_path, ctx, Adapter(), director=director(tmp_path))
     assert result["made"] == ["board_01"]
     assert calls[0]["references"][0] == board.image(tmp_path)
     assert calls[0]["duration"] == 6
@@ -112,6 +121,58 @@ def test_a_creators_photo_becomes_the_plate_and_lists_what_to_redo(tmp_path: Pat
         swap_plate(tmp_path, ctx, "cast_nobody", photo)
 
 
+def test_a_person_plate_carries_the_authored_age_body(tmp_path: Path) -> None:
+    from pipeline.media.reference_plates import plan_plates
+
+    nodes = {"age_runner_adult": {
+        "band": "adult",
+        "build": "lean through the waist",
+        "height": "171 cm",
+        "face": "long oval face",
+        "hair": "cut just below the jaw. Colour belongs to cast_runner.",
+        "marks": "freckle cluster beneath the left eye",
+        "edges": [{"type": "belongs_to", "to": "cast_runner"}],
+    }}
+    ctx = _project(tmp_path, seconds=6, events=[_event(1, "loc_market")], nodes=nodes)
+    ctx.cast = {"cast_runner": {
+        "cid": "cast_runner", "name": "The Runner", "gender": "female",
+        "description": "harbor engineer", "eyes": "grey-green", "hair": "dark ash brown", "skin": "freckled beige",
+    }}
+    prompt = {p.cid: p for p in plan_plates(tmp_path, ctx)}["cast_runner"].prompt
+    assert prompt.lower().startswith("live action")
+    assert "minimal neutral clothing" in prompt
+    assert prompt.index("Full-body shot") < prompt.index("Subject:")
+    assert prompt.index("Subject:") < prompt.index("build=lean through the waist")
+    assert "build=lean through the waist" in prompt
+    assert "height=171 cm" in prompt
+    assert "face=long oval face" in prompt
+    assert "marks=freckle cluster beneath the left eye" in prompt
+    assert "eyes=grey-green" in prompt
+    assert "belongs to cast_runner" not in prompt
+
+
+def test_a_place_plate_carries_the_authored_orbital(tmp_path: Path) -> None:
+    from pipeline.media.reference_plates import plan_plates
+
+    ctx = _project(tmp_path, seconds=6, events=[_event(1, "loc_market")], nodes={})
+    ctx.locations = {"loc_dock": {
+        "cid": "loc_dock", "name": "the dry dock",
+        "description": "a recessed concrete chamber",
+        "facing": "toward the sea gate",
+        "orbital": {"000": "the mouth between concrete abutments", "180": "the landward apron"},
+    }}
+    prompt = {p.cid: p for p in plan_plates(tmp_path, ctx)}["loc_dock"].prompt
+    assert prompt.lower().startswith("live action")
+    assert "One empty wide establishing identity reference" in prompt
+    assert "Location reference grid" not in prompt
+    assert prompt.index("One empty wide establishing") < prompt.index("Subject:")
+    assert prompt.index("Subject:") < prompt.index("bearing_000=")
+    assert "bearing_000=the mouth between concrete abutments" in prompt
+    assert "bearing_180=the landward apron" in prompt
+    assert "facing=toward the sea gate" in prompt
+    assert "a recessed concrete chamber" in prompt
+
+
 def test_people_are_clothed_and_a_named_landmark_is_shared(tmp_path: Path) -> None:
     from pipeline.media.reference_plates import plan_plates
 
@@ -121,7 +182,7 @@ def test_people_are_clothed_and_a_named_landmark_is_shared(tmp_path: Path) -> No
     (tmp_path / "references" / "notes.json").write_text('{"cast_runner": "a yellow oilskin coat"}', encoding="utf-8")
     plates = {p.cid: p for p in plan_plates(tmp_path, ctx)}
     runner = plates["cast_runner"].prompt
-    assert "standing upright" in runner and "Fully clothed" in runner and "a yellow oilskin coat" in runner
+    assert "minimal neutral clothing" in runner and "a yellow oilskin coat" in runner
     assert "never a caricature" in runner  # live-action style
     order = [p.cid for p in plan_plates(tmp_path, ctx)]
     assert order.index("loc_tower") < order.index("loc_rocks")

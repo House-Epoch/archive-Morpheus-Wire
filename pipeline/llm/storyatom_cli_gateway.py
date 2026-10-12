@@ -101,7 +101,7 @@ class StoryAtomCLIGateway:
         selection_source: str = "global_config",
         configured_selection: dict[str, str] | None = None,
         working_directory: str = "",
-        call_timeout_seconds: float = 540.0,
+        call_timeout_seconds: float = 900.0,
     ) -> None:
         self.provider_id = provider_id
         self.model_id = model_id

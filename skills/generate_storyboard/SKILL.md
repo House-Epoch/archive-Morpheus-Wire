@@ -9,7 +9,8 @@ description: Render one Director Board per clip, a single 16:9 production spec i
 `python -m cli.morpheus_cli boards <project>`.
 
 ## Run
-`request_approval` with stage `frames`. Boards already rendered are kept. To remake chosen boards:
+`request_approval` with stage `frames`. Only boards with matching input and artifact receipts are kept.
+Changed or legacy media is preserved for review; explicitly redo it to accept the new plan. To remake chosen boards:
 `"redo": ["board_02"]` (a moment id remakes the board that holds it; `"all"` remakes every board).
 
 ## The full prompt pack
@@ -39,3 +40,10 @@ prop modes, the place, its tour and sublocations, and the moodboard.
 
 After rendering, the six frames are cut out as the storyboard cells, and `frames/storyboard.pdf` is rebuilt.
 Show the boards in chat and get approval before video.
+
+The local CLI now executes the full director pack for every cell, including the renderer-prompt amendment.
+Its validated FrameDirection and authored renderer prompt control that cell in the composite request.
+Write board feedback under `frames` in `story/director_notes.json` before asking for a redo.
+Every applicable wardrobe and prop state is an ingredient; missing or over-budget sets stop before spending.
+`story/coverage.json` verifies that all agreed cut moments and dialogue are covered in order.
+See `docs/DIRECTOR_RUNTIME.md` for the explicit composite-board binding and recovery contract.

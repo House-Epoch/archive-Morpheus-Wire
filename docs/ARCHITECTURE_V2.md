@@ -74,7 +74,7 @@ The Settings › Media page reads this table directly, so the UI shows what actu
 | Route | Primary | Fallback | Notes |
 | :--- | :--- | :--- | :--- |
 | `base_image_edit` — cast portraits & variants | GPT Image 2.5, Flare variant (`gpt_image_2_5`, variant `flare`) | Nano Banana 2 Lite (`nano_banana_2_lite`) | Image references required; tagging suffix enforced |
-| `initial_image` — props, locations, new images | Higgsfield Soul 2.0 (`text2image_soul_v2`) | Z Image (`z_image`) | |
+| `initial_image` — props, locations, new images | Soul Cinematic (`soul_cinematic`) | Z Image (`z_image`) | |
 | `video` | Seedance 2.5 (`seedance_2_5`) | Grok Video 1.5 (`grok_video_v15`) | 480p, standard bitrate |
 | Comic pages | not wired | — | No comic-page route exists yet |
 

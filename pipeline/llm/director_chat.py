@@ -487,13 +487,18 @@ def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for action in actions:
         kind = action.get("type")
         if kind == "update_brief":
-            fields = {k: action[k].strip() for k in ("name", "premise", "scope", "media_style", "look", "aspect_ratio")
+            fields = {k: action[k].strip() for k in ("name", "premise", "synopsis", "notes", "scope", "media_style", "look", "aspect_ratio")
                       if isinstance(action.get(k), str) and action[k].strip()}
+            if len(fields.get("notes", "")) > 4000:
+                fields["notes"] = fields["notes"][:4000].rstrip()
+            if len(fields.get("synopsis", "")) > 2000:
+                fields["synopsis"] = fields["synopsis"][:2000].rstrip()
+            if fields.get("synopsis") and not fields.get("premise"):
+                fields["premise"] = fields["synopsis"]
             if fields.get("scope") and fields["scope"] not in SCOPES:
                 fields.pop("scope")
-            if fields.get("media_style") and fields["media_style"] not in _style_ids():
-                # A free-text style is still useful direction; keep it as the look.
-                fields.setdefault("look", fields.pop("media_style"))
+            if len(fields.get("media_style", "")) > 1200:
+                fields.pop("media_style")
             if fields.get("aspect_ratio") and fields["aspect_ratio"] not in {"16:9", "9:16", "2:3", "1:1", "4:3", "3:4"}:
                 fields.pop("aspect_ratio")
             duration = action.get("duration_sec")
@@ -593,14 +598,19 @@ def apply_brief(root: Path, action: dict[str, Any]) -> None:
         manifest = project.get_manifest()
         manifest.name = action["name"].strip()[:120]
         project.save_manifest(manifest)
-    if action.get("premise") or action.get("look") or action.get("duration_sec"):
-        project.update_project_context(premise=action.get("premise"), look=action.get("look"),
-                                       agreed_duration_seconds=action.get("duration_sec"))
+    if any(action.get(key) for key in ("premise", "synopsis", "notes", "look", "duration_sec")):
+        project.update_project_context(
+            premise=action.get("premise"), synopsis=action.get("synopsis"), notes=action.get("notes"),
+            look=action.get("look"), agreed_duration_seconds=action.get("duration_sec"))
     if action.get("premise"):
         raw = root / "source" / "raw_prompt.txt"
         if not (root / "source" / "source_script.txt").is_file():
             raw.parent.mkdir(parents=True, exist_ok=True)
             raw.write_text(action["premise"], encoding="utf-8")
+    # The markdown manifest is what the next launch reads. Refresh it now, not on the next turn.
+    from pipeline.context_primer import generate_project_manifest_md
+
+    generate_project_manifest_md(root)
 
 
 # ---------------------------------------------------------------------------

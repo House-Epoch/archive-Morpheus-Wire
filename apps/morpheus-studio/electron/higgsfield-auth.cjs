@@ -52,11 +52,23 @@ function createHiggsfieldAuth(readStatus) {
         message: 'Complete Higgsfield sign-in and account approval in your browser, then check the connection.' };
       session = current;
       lastCheck = null;
-      // Launch the supported OAuth flow, allowing the CLI to open its browser.
-      // Suppress all stdout/stderr, including OAuth URLs and account labels.
+      // Pipe the CLI so we can open the sign-in page ourselves. A detached hidden
+      // process reports that it exited immediately and never brings the page forward.
       current.process = spawn(info.path, ['auth', 'login', '--no-color'], {
-        shell: false, windowsHide: true, stdio: 'ignore',
+        shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
       });
+      let opened = false;
+      const reveal = (chunk) => {
+        if (opened) return;
+        const text = chunk.toString();
+        const match = text.match(/file:\/\/\/\S+\.html|https?:\/\/\S+/);
+        if (!match) return;
+        opened = true;
+        const target = match[0].replace(/[),.;]+$/, '');
+        spawn('cmd.exe', ['/c', 'start', '', target], { windowsHide: true, stdio: 'ignore' });
+      };
+      current.process.stdout.on('data', reveal);
+      current.process.stderr.on('data', reveal);
       current.timer = setTimeout(() => {
         finish(current, 'timed_out', 'Browser sign-in timed out after five minutes. Start sign-in again.');
         current.process.kill();

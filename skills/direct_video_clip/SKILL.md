@@ -14,6 +14,11 @@ before directing or redoing a clip.
 `request_approval` with stage `video`; say how many clips and how many seconds. Clips that exist are kept. To remake
 one: `"redo": ["board_02"]`. Then a voiceover if the piece needs narration, then `run_stage` `stitch`.
 
+Reuse requires a receipt matching the current accepted board, ingredients, notes and doctrine.
+The full local CLI video-director pack executes before submission; its validated VideoDirection controls the clip.
+Feedback belongs under `video` in `story/director_notes.json`. Final assembly refuses missing or stale clips;
+every board in the agreed cut must be represented. Legacy media is retained until explicitly redone.
+
 ## How a clip is made
 - **One clip per board**, as long as the board's contained duration (whole seconds, 4 s at the least, 30 s at most).
 - **References, in order:** the Director Board is image 1, then the board's own references (people in their state,

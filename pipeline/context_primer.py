@@ -124,7 +124,9 @@ def generate_project_manifest_md(project_dir: Path) -> str:
     if cut_path.is_file():
         try:
             cut_data = json.loads(cut_path.read_text(encoding="utf-8"))
-            if isinstance(cut_data, list):
+            if isinstance(cut_data, dict):
+                cut_moments = cut_data.get("moments") or []
+            elif isinstance(cut_data, list):
                 cut_moments = cut_data
         except Exception:
             pass
@@ -155,8 +157,27 @@ def generate_project_manifest_md(project_dir: Path) -> str:
         f"- **Aspect Ratio**: `{aspect_ratio}`",
         f"- **Creative Freedom**: `{creative_freedom}`",
         "",
-        "## Stage Statuses",
+        "## Conversation notes",
     ]
+    conversation = {}
+    meta = manifest_data.get("meta") if isinstance(manifest_data.get("meta"), dict) else {}
+    if isinstance(meta.get("conversation_context"), dict):
+        conversation = meta["conversation_context"]
+    synopsis = conversation.get("synopsis") or conversation.get("premise") or ""
+    if synopsis:
+        lines.append(f"- **Synopsis**: {synopsis}")
+    if conversation.get("look"):
+        lines.append(f"- **Look**: {conversation['look']}")
+    if conversation.get("notes"):
+        lines.append(f"- **Story notes**: {conversation['notes']}")
+    if conversation.get("agreed_duration_seconds"):
+        lines.append(f"- **Agreed duration**: {conversation['agreed_duration_seconds']}s")
+    if len(lines) == lines.index("## Conversation notes") + 1:
+        lines.append("- Nothing recorded yet. The director writes style, synopsis and story notes here as you talk.")
+    lines.extend([
+        "",
+        "## Stage Statuses",
+    ])
     for stage in ("world", "scenes", "shots", "references", "frames", "video", "voiceover", "stitch"):
         st = phases.get(stage, {}).get("status", "pending") if isinstance(phases, dict) else "pending"
         lines.append(f"- **{stage.capitalize()}**: `{st}`")
@@ -200,8 +221,24 @@ def generate_project_manifest_md(project_dir: Path) -> str:
         "",
         "## Timeline & Cut Sequence",
         f"- **Total Story Events**: {len(events_list)}",
-        f"- **Moments in Cut ({len(cut_moments)})**: {', '.join(cut_moments[:20]) if cut_moments else 'All moments active'}",
+        f"- **Moments in Cut ({len(cut_moments)})**: {', '.join(str(m) for m in cut_moments[:20]) if cut_moments else 'All moments active'}",
+        "",
+        "## Chronology",
     ])
+    if events_list:
+        for event in events_list[:40]:
+            if not isinstance(event, dict):
+                continue
+            cid = event.get("cid") or "?"
+            line = str(event.get("line") or "").strip()
+            lines.append(f"- `{cid}`: {line}" if line else f"- `{cid}`")
+            dialogue = event.get("dialogue") if isinstance(event.get("dialogue"), list) else []
+            for spoken in dialogue[:4]:
+                if isinstance(spoken, dict) and spoken.get("text"):
+                    speaker = spoken.get("speaker_name") or spoken.get("speaker") or "Speaker"
+                    lines.append(f"  - **{speaker}**: \"{spoken.get('text')}\"")
+    else:
+        lines.append("- The chronology appears once the world stage writes it.")
 
     # Wave ≤3.5 variants: wardrobe states, ages, prop modes, sublocations, state triggers
     if isinstance(variants_map, dict) and variants_map:

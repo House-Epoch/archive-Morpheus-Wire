@@ -32,20 +32,25 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from pipeline.directing.story_context import StoryContext
-from pipeline.directing.story_nodes import variants
 from pipeline.media.reference_determinism import is_reference_satisfied
+from pipeline.media.reference_prompts import (
+    cast_age_prompt,
+    cast_base_prompt,
+    cast_state_prompt,
+    location_prompt,
+    location_tour_prompt,
+    prop_prompt,
+)
+from pipeline.media.reference_tagger import stamp_reference_label
 from pipeline.media_style import resolve_media_style_prefix
 
 NAME_TAG = ", top right corner, black text, written in apostrophes, '{name}', with white background label"
-# Live action: descriptive words about age and weathering must read as a real person, not exaggerated.
-REAL_PERSON = ("A real person photographed on set: natural human proportions, realistic skin tone and texture, "
-               "a believable face; never a caricature, sculpture, puppet or figurine")
 TOUR_ROWS = ("wide", "medium", "close")
 TOUR_ANGLES = ("high", "eye", "low")
 STYLE_NOTE = ("The image stamped STYLE REFERENCE is a palette, light and texture guide only: "
               "never copy its content or its stamp.")
 
-SOUL, Z_IMAGE, GPT, NANO = "text2image_soul_v2", "z_image", "gpt_image_2_5", "nano_banana_2_1"
+SOUL_CINEMA, Z_IMAGE, GPT, NANO = "soul_cinematic", "z_image", "gpt_image_2_5", "nano_banana_2_1"
 
 
 def plate(root: Path, kind: str, cid: str) -> Path:
@@ -105,6 +110,15 @@ class Plate:
     fallback_args: list[str] = field(default_factory=list)
     base: Path | None = None       # the first image this one is edited from
     after: Callable[[Path], None] | None = None
+    label: str = ""
+
+
+def _context_variants(context: StoryContext, prefix: str, owner_id: str) -> list[tuple[str, dict[str, Any]]]:
+    """Use variants from the same extracted graph snapshot as the base entities."""
+    return sorted(
+        (cid, node) for cid, node in context.variants.items()
+        if cid.startswith(prefix) and str(node.get("owner") or "") == owner_id
+    )
 
 
 def _join(*parts: Any) -> str:
@@ -139,7 +153,7 @@ def _cut_tour(location_id: str, root: Path) -> Callable[[Path], None]:
 
 def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
     """Every plate in render order: first images before the edits made from them."""
-    style = resolve_media_style_prefix(None, context.media_style)
+    style = resolve_media_style_prefix(context.media_style_prefix, context.media_style)
     direction = notes(root)
     live = style.lower().startswith("live action")
     landmarks = _landmarks(context)
@@ -147,55 +161,45 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
 
     for cid, cast in context.cast.items():
         name = str(cast.get("name") or cid)
-        ages = variants(root, "age_", cid)
-        age = ages[0][1] if ages else {}
+        ages = _context_variants(context, "age_", cid)
+        primary_age_id = str(cast.get("primary_age_id") or cast.get("age_id") or "")
+        age = next((value for age_id, value in ages if age_id == primary_age_id), {})
         base = plate(root, "cast", cid)
-        clothing = cast.get("clothing") or "practical everyday clothes that suit who they are and the story's world"
         plates.append(Plate(
-            key=f"cast:{cid}", kind="cast", cid=cid, path=base, model=SOUL, args=["--aspect_ratio", "3:4"],
+            key=f"cast:{cid}", kind="cast", cid=cid, path=base, model=SOUL_CINEMA,
+            args=["--aspect_ratio", "3:4", "--quality", "2k"],
             fallback=Z_IMAGE, fallback_args=["--aspect_ratio", "3:4"],
-            prompt=_join(style, f"Full-body character reference of {name}, standing upright and facing the camera, "
-                         "arms relaxed at the sides, head to feet in frame", cast.get("description"),
-                         age.get("face"), age.get("build"), age.get("height"), age.get("hair") or cast.get("hair"),
-                         f"eyes {cast['eyes']}" if cast.get("eyes") else "", f"skin {cast['skin']}" if cast.get("skin") else "",
-                         age.get("marks"), f"Fully clothed, wearing {clothing}", REAL_PERSON if live else "",
-                         direction.get(cid),
-                         "Even soft light, plain light-grey studio background, no other people, no props")
-            + NAME_TAG.format(name=name)))
-        for age_id, other in ages[1:]:
+            prompt=cast_base_prompt(style, cast, age, note=direction.get(cid, ""), live=live),
+            label=name))
+        for age_id, other in ages:
+            if age_id == primary_age_id:
+                continue
             plates.append(Plate(
                 key=f"cast:{age_id}", kind="cast", cid=age_id, path=plate(root, "cast", age_id), model=GPT,
                 args=_edit_args("3:4"), fallback=NANO, fallback_args=["--aspect_ratio", "3:4"], base=base,
-                prompt=_join(style, f"The same person as the reference image, {name}, at the {other.get('band') or 'other'} age of life",
-                             other.get("face"), other.get("build"), other.get("hair"),
-                             "Keep their identity; change only age. Full body, standing upright, fully clothed, plain light-grey background",
-                             direction.get(age_id))
-                + NAME_TAG.format(name=name)))
-        for state_id, state in variants(root, "state_", cid):
+                prompt=cast_age_prompt(style, name, other, note=direction.get(age_id, "")), label=name))
+        for state_id, state in _context_variants(context, "state_", cid):
             plates.append(Plate(
                 key=f"cast:{state_id}", kind="cast", cid=state_id, path=plate(root, "cast", state_id), model=GPT,
                 args=_edit_args("3:4"), fallback=NANO, fallback_args=["--aspect_ratio", "3:4"], base=base,
-                prompt=_join(style, f"The same person as the reference image, {name}, same face, body and age",
-                             f"Change only the wardrobe and condition: {state.get('name') or ''}", state.get("wardrobe"),
-                             state.get("condition"), "Full body, standing upright, plain light-grey background",
-                             direction.get(state_id))
-                + NAME_TAG.format(name=name)))
+                prompt=cast_state_prompt(style, name, state, note=direction.get(state_id, "")), label=name))
 
     for cid, prop in context.props.items():
         name = str(prop.get("name") or cid)
         base = plate(root, "props", cid)
         plates.append(Plate(
             key=f"prop:{cid}", kind="props", cid=cid, path=base, model=Z_IMAGE, args=["--aspect_ratio", "1:1"],
-            fallback=SOUL, fallback_args=["--aspect_ratio", "1:1"],
-            prompt=_join(style, f"Object reference of {name}", prop.get("description"), direction.get(cid),
-                         "Centered on a plain neutral background, no people, no text")))
-        for mode_id, mode in variants(root, "mode_", cid):
+            fallback=SOUL_CINEMA, fallback_args=["--aspect_ratio", "1:1", "--quality", "2k"],
+            prompt=prop_prompt(style, name, str(prop.get("description") or ""),
+                               function=str(prop.get("function") or ""), note=direction.get(cid, "")), label=name))
+        for mode_id, mode in _context_variants(context, "mode_", cid):
             plates.append(Plate(
                 key=f"prop:{mode_id}", kind="props", cid=mode_id, path=plate(root, "props", mode_id), model=GPT,
                 args=_edit_args("1:1"), fallback=NANO, fallback_args=["--aspect_ratio", "1:1"], base=base,
-                prompt=_join(style, f"The same object as the reference image, {name}, now {mode.get('name') or mode_id}",
-                             mode.get("appearance"), direction.get(mode_id),
-                             "Same design and materials, plain neutral background, no people, no text")))
+                prompt=prop_prompt(
+                    style, name, str(prop.get("description") or ""),
+                    appearance=str(mode.get("appearance") or ""), function=str(prop.get("function") or ""),
+                    note=direction.get(mode_id, "")), label=name))
 
     order = sorted(context.locations, key=lambda cid: cid in landmarks)
     for cid in order:
@@ -208,65 +212,88 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
             plates.append(Plate(
                 key=f"location:{cid}", kind="locations", cid=cid, path=base, model=GPT, args=_edit_args("16:9"),
                 fallback=NANO, fallback_args=["--aspect_ratio", "16:9"], base=plate(root, "locations", landmark),
-                prompt=_join(style, f"Wide establishing view of {name}", location.get("description"), location.get("lighting"),
-                             f"Where {other} is in view it is exactly the {other} in the reference image: same design, "
-                             "materials and colours", direction.get(cid), "Empty of people, no text")))
+                prompt=location_prompt(style, location, note=direction.get(cid, ""), landmark=other), label=name))
         else:
             plates.append(Plate(
-                key=f"location:{cid}", kind="locations", cid=cid, path=base, model=SOUL, args=["--aspect_ratio", "16:9"],
+                key=f"location:{cid}", kind="locations", cid=cid, path=base, model=SOUL_CINEMA,
+                args=["--aspect_ratio", "16:9", "--quality", "2k"],
                 fallback=Z_IMAGE, fallback_args=["--aspect_ratio", "16:9"],
-                prompt=_join(style, f"Wide establishing view of {name}", location.get("description"), location.get("lighting"),
-                             direction.get(cid), "Empty of people, no text")))
-        for sub_id, sub in variants(root, "subloc_", cid):
+                prompt=location_prompt(style, location, note=direction.get(cid, "")), label=name))
+        for sub_id, sub in _context_variants(context, "subloc_", cid):
             plates.append(Plate(
                 key=f"location:{sub_id}", kind="locations", cid=sub_id, path=plate(root, "locations", sub_id), model=GPT,
                 args=_edit_args("16:9"), fallback=NANO, fallback_args=["--aspect_ratio", "16:9"], base=base,
-                prompt=_join(style, f"{sub.get('name') or sub_id}, a place inside {name} as seen in the reference image",
-                             sub.get("description"), direction.get(sub_id),
-                             "Same materials and lighting as the reference, wide view, empty of people, no text")))
+                prompt=location_prompt(style, sub, note=direction.get(sub_id, ""), parent=name),
+                label=str(sub.get("name") or name)))
         plates.append(Plate(
             key=f"tour:{cid}", kind="locations", cid=f"{cid}_tour", path=tour(root, cid), model=GPT,
             args=_edit_args("1:1"), fallback=NANO, fallback_args=["--aspect_ratio", "1:1"], base=base,
-            after=_cut_tour(cid, root),
-            prompt=_join(style, f"Shot-spectrum reference sheet of {name}, the same place as the reference image",
-                         "A 3 by 3 grid of nine equal views separated by thin white gutters: rows are wide, medium and close "
-                         "detail; columns are high angle, eye level and low angle",
-                         "Identical architecture, materials and lighting in every cell, empty of people, no text or labels")))
+            after=_cut_tour(cid, root), prompt=location_tour_prompt(style, name), label=name))
     return plates
 
 
 def render_plates(root: Path, context: StoryContext, adapter: Any, *, redo: Iterable[str] = (),
                   progress: Callable[[str, int], None] | None = None) -> dict[str, Any]:
     """Render what is missing (or asked again), in order. Returns what was made and skipped."""
+    from pipeline.directing import media_revision as revisions
+
+    root = Path(root).resolve()
     redo = set(redo)
     plates = plan_plates(root, context)
     style_ref = moodboard(root)
     made, kept, failed = [], [], []
     for index, item in enumerate(plates, 1):
         again = "all" in redo or item.cid in redo or item.key.split(":", 1)[1] in redo
-        if is_reference_satisfied(item.path) and not again:
-            kept.append(item.key)
-            continue
         if item.base and not is_reference_satisfied(item.base):
             failed.append({"key": item.key, "error": "its first image is missing"})
             continue
-        if progress:
-            progress(f"Rendering {item.key} ({index}/{len(plates)})", int(100 * index / max(1, len(plates))))
         references = [item.base] if item.base else []
-        prompt = item.prompt
         if references and is_reference_satisfied(style_ref):
             references.append(style_ref)
+        prompt = item.prompt
+        if item.base and style_ref in references:
             prompt = f"{prompt} {STYLE_NOTE}"
+        revision = _plate_revision(root, item, prompt, references=references)
+        if is_reference_satisfied(item.path) and not again:
+            if revisions.is_current(item.path, revision):
+                kept.append(item.key)
+            else:
+                failed.append({"key": item.key,
+                               "error": "A valid plate exists without a current prompt/source revision receipt. "
+                                        "It was preserved; explicitly redo this id after review."})
+            continue
+        if progress:
+            progress(f"Rendering {item.key} ({index}/{len(plates)})", int(100 * index / max(1, len(plates))))
         try:
             path = adapter.render_image(model=item.model, prompt=prompt, destination=item.path, job_key=f"ref:{item.key}",
                                         references=references, extra_args=item.args,
                                         fallback=item.fallback, fallback_args=item.fallback_args)
             if item.after:
                 item.after(path)
+            stamp_reference_label(path, item.label)
+            if item.key.startswith("tour:"):
+                for view in tour_views(root, item.cid.removesuffix("_tour")):
+                    stamp_reference_label(view, item.label)
+                    revisions.checkpoint(view, revisions.digest([revision, view.name]), parent_revision=revision)
+            revisions.checkpoint(path, revision, label=item.label)
             made.append(item.key)
         except Exception as exc:  # noqa: BLE001 - keep going; the report names what failed
             failed.append({"key": item.key, "error": str(exc)[:300]})
     return {"made": made, "kept": kept, "failed": failed, "total": len(plates)}
+
+
+def _plate_revision(root: Path, item: Plate, prompt: str, *, references: list[Path]) -> str:
+    from pipeline.directing import media_revision as revisions
+
+    relative_references = [path.resolve().relative_to(root).as_posix() for path in references]
+    return revisions.input_revision(
+        root,
+        plan={"key": item.key, "cid": item.cid, "label": item.label, "prompt": prompt},
+        prompt=prompt,
+        references=relative_references,
+        route={"model": item.model, "args": item.args, "fallback": item.fallback,
+               "fallback_args": item.fallback_args},
+    )
 
 
 def swap_plate(root: Path, context: StoryContext, cid: str, image: Path) -> dict[str, Any]:

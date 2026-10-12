@@ -8,7 +8,10 @@ def test_studio_view_reads_world_moments_and_media_from_files(tmp_path: Path) ->
     root = tmp_path / "neon"
     (root / "story").mkdir(parents=True)
     (root / "project.json").write_text(json.dumps({"name": "Neon", "scope": "trailer", "media_style": "live_clear",
-        "aspect_ratio": "16:9", "meta": {"conversation_context": {"premise": "A courier runs.", "agreed_duration_seconds": 20}}}))
+        "aspect_ratio": "16:9", "meta": {"conversation_context": {
+            "premise": "A courier runs.", "synopsis": "A courier runs the night market.",
+            "notes": "Wet streets. No guns.", "look": "live action, real life, sodium lamps",
+            "agreed_duration_seconds": 20}}}))
     (root / "story_context.json").write_text(json.dumps({
         "project_id": "p", "name": "Neon", "scope": "trailer", "media_style": "live_clear", "aspect_ratio": "16:9",
         "cast": {"cast_a": {"cid": "cast_a", "name": "The Courier"}},
@@ -24,6 +27,9 @@ def test_studio_view_reads_world_moments_and_media_from_files(tmp_path: Path) ->
 
     view = studio_view(root)
     assert view["brief"]["premise"] == "A courier runs." and view["brief"]["durationSec"] == 20
+    assert view["brief"]["synopsis"] == "A courier runs the night market."
+    assert view["brief"]["notes"] == "Wet streets. No guns."
+    assert view["brief"]["look"] == "live action, real life, sodium lamps"
     assert view["cast"][0]["imageUrl"].startswith("/api/projects/neon/file/cast/composites/cast_a_ref.png?v=")
     assert view["cast"][0]["moments"] == [1, 2]
     assert view["locations"][0]["imageUrl"] is None

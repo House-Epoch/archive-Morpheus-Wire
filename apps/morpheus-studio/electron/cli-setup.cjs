@@ -112,4 +112,12 @@ function runSetup(id, step, { spawnProcess = spawn, timeoutMs = 20 * 60 * 1000 }
   });
 }
 
-module.exports = { RECIPES, recipeSummary, setupScript, runSetup, userEnv };
+/** Open a setup step in its own console and return the process without waiting. */
+function openSetupWindow(id, step, { spawnProcess = spawn } = {}) {
+  if (process.platform !== 'win32') throw new Error('One-click setup is available on Windows.');
+  const script = setupScript(id, step);
+  return spawnProcess('powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encode(script)],
+    { detached: true, windowsHide: false, stdio: 'ignore', env: userEnv() });
+}
+
+module.exports = { RECIPES, recipeSummary, setupScript, runSetup, openSetupWindow, userEnv };

@@ -31,6 +31,16 @@ This file keeps only the standing contract.
 - Story Atom is vendored as plain files in `vendors/story_atom`, tracked and edited in
   this repository; there is no submodule and nothing is pushed to the Story Atom repo.
 
+
+## Decoupling status
+
+The role, thinking, and emit prompt copies under `skills/story_atom_intake/prompts/` are Morpheus-owned inputs. The runtime is not yet independent: `pipeline.storyatom.local_cli` adds `vendors/story_atom` to `sys.path` and runs the vendor package; `SubprocessStoryAtomEngine` sets its working directory there; `pipeline.storyatom.skill_prompts` monkey-patches the vendor prompt loader and falls back to its prompts for waves not copied; `core.local_project` still reads vendor Store APIs; package recovery still uses vendor Store and handoff compilers.
+
+`pipeline/storyatom/v15_graph.py` already provides a Morpheus-owned, read-only SQLite projector for current nodes and can preserve the existing graph JSON boundary. The Store schema has been copied to `pipeline/storyatom/store_schema.sql`, and project graph reconstruction now locates that Morpheus-owned schema. No existing project database or media is migrated or rewritten by this extraction.
+
+Remaining cutover work: replace `pipeline.storyatom.adapter` stage execution with a Morpheus-owned CLI orchestrator that sends the full skill prompt documents to the configured CLI, validates complete structured responses, writes the compatible v1.5 Store and audit ledgers, and resumes safely from existing checkpoints. The existing `story_atom_intake` skill contains 23 of 36 vendor agent folders (world/outline through wave 3.5), plus the shared scope and creative-freedom packs. It lacks `scene_agent`, `cuts_agent`, `page_agent`, `beat_agent`, `panel_agent`, `frame_agent`, `blocking_agent`, `atmosphere_agent`, `sfx_agent`, `clip_planner_agent`, `video_acting_agent`, `video_motion_agent`, and `assistant_agent`. The storyboard and video skills have separate Morpheus director prompts, but these do not provide all missing graph-authoring roles. Decide which later stages stay Morpheus directors and which graph roles need owned skill packs and runtime contracts before removing the vendor. Replace package compilation with a Morpheus-owned implementation that preserves cast/reference, location tours, comic handoffs, v2 frame/clip semantics, gaps, scopes, and deterministic authoring revisions. Remove `skill_prompts.py` vendor fallback and the runtime vendor files only after the migrated consumers and old project fixtures are verified.
+
+Clarification required before runtime removal: does “remove vendor” mean remove the bundled Story Atom runtime code, or remove dependence on its upstream prompt repository while retaining the compatible runtime? Either path must preserve current project databases and handoff contracts. Full runtime replacement also needs Morpheus-owned prompts/contracts for the thirteen later graph-agent roles listed above.
 ## Semantic authority
 
 - `store.db` in the sandbox is the authoring authority; `project_graph.json`

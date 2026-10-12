@@ -318,6 +318,7 @@ class LocalPipelineRunner:
         result = await _asyncio.to_thread(
             render_moodboard, self.project_dir, HiggsfieldCLIAdapter(), style=manifest.media_style or "live_clear",
             look=project_look(self.project_dir), premise=str(context.get("premise") or manifest.name),
+            notes=str(context.get("notes") or ""),
             redo=bool(redo), progress=progress_callback)
         return {"ok": True, "stage": "moodboard", **result}
 
@@ -334,7 +335,7 @@ class LocalPipelineRunner:
         from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
         from pipeline.media.reference_plates import plate, render_plates
 
-        context = load_story_context(self.project_dir)
+        context = load_story_context(self.project_dir, refresh=True)
         result = await _asyncio.to_thread(render_plates, self.project_dir, context, HiggsfieldCLIAdapter(),
                                           redo=redo or (), progress=progress_callback)
         # Point the story context at each entity's first image for every downstream reader.
@@ -345,9 +346,10 @@ class LocalPipelineRunner:
         save_story_context(self.project_dir, context)
         from pipeline.context_primer import ensure_reference_catalog_pdf
         ensure_reference_catalog_pdf(self.project_dir)
-        if result["failed"] and not result["made"] and not result["kept"]:
-            raise LocalRunnerError("No reference could be rendered: " + result["failed"][0]["error"])
-        self.project.update_phase("media", "references_completed", details={"references": result})
+        status = "references_partial" if result["failed"] else "references_completed"
+        self.project.update_phase("media", status, details={"references": result})
+        if result["failed"]:
+            raise LocalRunnerError("Reference coverage is incomplete: " + result["failed"][0]["error"])
         return {"ok": True, "stage": "references", **result}
 
     async def run_render_frames(self, progress_callback: Optional[Callable[[str, int], None]] = None,
@@ -379,12 +381,13 @@ class LocalPipelineRunner:
         if stage == "frames":
             from pipeline.context_primer import ensure_storyboard_pdf
             ensure_storyboard_pdf(self.project_dir)
-        if result["failed"] and not result["made"] and not result["kept"]:
-            raise LocalRunnerError(f"No {stage} could be rendered: " + result["failed"][0]["error"])
         director = "frame_director" if stage == "frames" else "video_director"
-        receipt = self._persist_director_execution(director, "completed", handoff_path=handoff_path, result=result,
+        status = "partial" if result["failed"] else "completed"
+        receipt = self._persist_director_execution(director, status, handoff_path=handoff_path, result=result,
                                                    operation=operation)
-        self.project.update_phase("media", f"{stage}_completed", details={director: receipt})
+        self.project.update_phase("media", f"{stage}_{status}", details={director: receipt})
+        if result["failed"]:
+            raise LocalRunnerError(f"{stage.capitalize()} coverage is incomplete: " + result["failed"][0]["error"])
         return {"ok": True, "stage": stage, **result}
 
     def run_stitch_video(self, output_name: str = "final_film.mp4", progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
@@ -393,16 +396,12 @@ class LocalPipelineRunner:
         if progress_callback:
             progress_callback("Locating rendered clips for stitching...", 10)
 
-        clips_dir = self.project_dir / "video" / "clips"
-        if not clips_dir.is_dir():
-            raise LocalRunnerError(f"No video clips directory found at {clips_dir}")
-
-        clip_files = sorted([p for p in clips_dir.glob("clip_*.mp4") if p.is_file() and p.stat().st_size > 0])
-        if not clip_files:
-            clip_files = sorted([p for p in clips_dir.glob("*.mp4") if p.is_file() and p.stat().st_size > 0])
-
-        if not clip_files:
-            raise LocalRunnerError(f"No rendered MP4 clips found in {clips_dir} to stitch")
+        self._verify_handoff_current()
+        from pipeline.directing.director_boards import current_clips
+        try:
+            clip_files = current_clips(self.project_dir, load_story_context(self.project_dir))
+        except ValueError as exc:
+            raise LocalRunnerError(str(exc)) from exc
 
         export_dir = self.project_dir / "export"
         export_dir.mkdir(parents=True, exist_ok=True)

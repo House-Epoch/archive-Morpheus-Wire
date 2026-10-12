@@ -19,6 +19,17 @@ from pipeline.directing.story_nodes import variants
 from pipeline.directing.story_text import entity_names, humanize
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
+_GRAPH_TYPE_LABELS = {
+    "syn": "Synopsis", "aes": "Aesthetic", "vis": "Visual register", "cul": "Culture",
+    "spc": "Species", "cast": "Character", "age": "Age", "xtr": "Extra",
+    "crd": "Crowd", "loc": "Location", "subloc": "Sublocation", "prop": "Prop",
+    "mode": "Prop mode", "dlg": "Source dialogue", "dlgx": "Authored dialogue",
+    "cho": "Choreography", "chr": "Chronicle moment", "lane": "Story lane",
+    "rel": "Relation", "fac": "Faction", "nar": "Narrative", "ke": "Key event",
+    "cfl": "Conflict", "thm": "Theme", "lore": "Lore", "arc": "Character arc",
+    "vw": "Viewpoint", "mov": "Movement and action", "state": "Character state",
+    "state_trigger": "State trigger",
+}
 
 
 def _read_json(path: Path) -> Any:
@@ -26,6 +37,55 @@ def _read_json(path: Path) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def _authored_graph(root: Path) -> list[dict[str, Any]]:
+    """Read Story Atom's persisted authored nodes through wave 3.5.
+
+    The graph JSON is the existing project authority. This read model does not
+    regenerate it from a vendor store or infer missing story facts.
+    """
+    from core.storyatom_paths import resolve_story_atom_graph_path
+
+    graph_path = resolve_story_atom_graph_path(root)
+    graph = _read_json(graph_path) if graph_path else None
+    nodes = graph.get("nodes") if isinstance(graph, dict) else None
+    if not isinstance(nodes, list):
+        return []
+
+    out: list[dict[str, Any]] = []
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        raw_wave = node.get("wave")
+        try:
+            wave = float(raw_wave)
+        except (TypeError, ValueError):
+            continue
+        if not 1 <= wave <= 3.5:
+            continue
+        fields = node.get("fields") if isinstance(node.get("fields"), dict) else {}
+        cid = str(node.get("cid") or fields.get("cid") or "").strip()
+        if not cid:
+            continue
+        node_type = str(node.get("type") or "node")
+        display = node.get("display")
+        title = display.strip() if isinstance(display, str) and display.strip() else next((
+            fields[key].strip() for key in ("title", "name", "label", "line")
+            if isinstance(fields.get(key), str) and fields[key].strip()
+        ), _GRAPH_TYPE_LABELS.get(node_type, node_type.replace("_", " ").title()))
+        out.append({
+            "id": cid,
+            "wave": str(raw_wave),
+            "type": node_type,
+            "title": title,
+            "authoredBy": str(node.get("authored_by") or ""),
+            "scope": node.get("scope"),
+            "fields": fields,
+            "body": str(node.get("body") or ""),
+        })
+    out.sort(key=lambda item: (float(item["wave"]), item["type"], item["id"]))
+    return out
 
 
 def _url(root: Path, rel: str | Path | None) -> str | None:
@@ -201,6 +261,8 @@ def studio_view(project_dir: Path | str) -> dict[str, Any]:
             "name": manifest.get("name") or root.name,
             "scope": manifest.get("scope"), "style": manifest.get("media_style"), "aspect": manifest.get("aspect_ratio"),
             "premise": brief.get("premise") or (context.premise if context else "") or "",
+            "synopsis": brief.get("synopsis") or brief.get("premise") or (context.premise if context else "") or "",
+            "notes": brief.get("notes") or "",
             "logline": (context.logline if context else "") or "",
             "look": brief.get("look") or "",
             "durationSec": brief.get("agreed_duration_seconds"),
@@ -209,6 +271,7 @@ def studio_view(project_dir: Path | str) -> dict[str, Any]:
         },
         **(_entities(root, context, context.events) if context else {"cast": [], "locations": [], "props": []}),
         "moments": moments,
+        "authoredGraph": _authored_graph(root),
         "boards": boards,
         "audio": _audio(root),
         "finalCut": _final_cut(root),

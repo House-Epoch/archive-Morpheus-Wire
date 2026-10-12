@@ -2,9 +2,22 @@ import { useEffect, useState } from 'react';
 import { Download, LogIn, RefreshCw } from 'lucide-react';
 
 type Recipes = Awaited<ReturnType<ElectronAPI['cliSetupRecipes']>>;
+const FALLBACK_RECIPES = {
+  claude: { label: 'Claude Code', canInstall: true, canUpdate: true, canLogin: true, canToken: true },
+  codex: { label: 'Codex', canInstall: true, canUpdate: true, canLogin: true, canToken: false },
+  agy: { label: 'Gemini CLI (Antigravity)', canInstall: false, canUpdate: true, canLogin: true, canToken: false },
+  grok: { label: 'Grok CLI', canInstall: false, canUpdate: true, canLogin: true, canToken: false },
+  kimi: { label: 'Kimi Code', canInstall: false, canUpdate: true, canLogin: true, canToken: false },
+  higgsfield: { label: 'Higgsfield CLI', canInstall: true, canUpdate: true, canLogin: true, canToken: false },
+} as Recipes;
 let recipesCache: Promise<Recipes> | null = null;
 function loadRecipes(): Promise<Recipes> {
-  if (!recipesCache) recipesCache = window.electronAPI?.cliSetupRecipes?.().catch(() => ({} as Recipes)) ?? Promise.resolve({} as Recipes);
+  if (!recipesCache) {
+    const request = window.electronAPI?.cliSetupRecipes?.();
+    recipesCache = request
+      ? request.catch(() => { recipesCache = null; return FALLBACK_RECIPES; })
+      : Promise.resolve(FALLBACK_RECIPES);
+  }
   return recipesCache;
 }
 
@@ -22,7 +35,7 @@ export function CliSetupButton({ id, installed, onDone, compact = false }: {
   const [running, setRunning] = useState<null | 'install' | 'update' | 'login'>(null);
   const [result, setResult] = useState<string | null>(null);
   useEffect(() => { void loadRecipes().then(setRecipes); }, []);
-  const recipe = recipes?.[id];
+  const recipe = recipes?.[id] ?? FALLBACK_RECIPES[id];
   if (!recipe || !window.electronAPI?.runCliSetup) return null;
 
   const run = async (step: 'install' | 'update' | 'login') => {

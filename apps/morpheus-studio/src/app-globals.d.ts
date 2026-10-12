@@ -16,7 +16,7 @@ interface DirectorChatTarget { id: string; label: string; kind: string; path?: s
 type LocalRunOutcome = { run_id: string; stage: string; outcome: 'succeeded' | 'failed' | 'cancelled'; at: string; error: string | null };
 
 type DirectorChatAction =
-  | { type: 'update_brief'; name?: string; premise?: string; scope?: string; media_style?: string; look?: string; aspect_ratio?: string }
+  | { type: 'update_brief'; name?: string; premise?: string; synopsis?: string; notes?: string; scope?: string; media_style?: string; look?: string; aspect_ratio?: string }
   | { type: 'run_stage'; stage: 'world' | 'scenes' | 'shots' | 'stitch' }
   | { type: 'set_cut'; moments: string[] }
   | { type: 'set_master_audio'; path: string; track?: { track: string; name?: string; duration_sec?: number; blocks?: number } }

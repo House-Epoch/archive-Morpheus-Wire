@@ -550,9 +550,9 @@ class LocalProject:
         import json
         import sqlite3
 
-        schema_path = Path(__file__).resolve().parents[1] / "vendors" / "story_atom" / "storyatom" / "store" / "schema.sql"
+        schema_path = Path(__file__).resolve().parents[1] / "pipeline" / "storyatom" / "store_schema.sql"
         if not schema_path.is_file():
-            raise RuntimeError(f"Cannot locate Story Atom schema at {schema_path}")
+            raise RuntimeError(f"Cannot locate Morpheus story graph schema at {schema_path}")
         schema_sql = schema_path.read_text(encoding="utf-8")
 
         if sandbox_dir is None:

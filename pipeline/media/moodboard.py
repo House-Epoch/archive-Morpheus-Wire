@@ -192,32 +192,61 @@ _DROPPED = (".png", ".jpg", ".jpeg", ".webp")
 
 
 def render_moodboard(project_dir: Path, adapter: Any, *, style: str, look: str, premise: str,
-                     redo: bool = False, progress: Any = None) -> dict[str, Any]:
+                     notes: str = "", redo: bool = False, progress: Any = None, director: Any = None) -> dict[str, Any]:
     """The media-style moodboard skill. Kept once made unless asked again."""
     from pipeline.media.reference_plates import moodboard
     from pipeline.media.reference_determinism import is_reference_satisfied
     from pipeline.media_style import resolve_media_style_prefix
+    from pipeline.directing import media_revision as revisions
+    from pipeline.directing.director_runtime import LocalDirector
 
     root = Path(project_dir).resolve()
     target = moodboard(root)
-    if is_reference_satisfied(target) and not redo:
-        return {"made": [], "kept": [str(target.relative_to(root).as_posix())]}
     prefix = resolve_media_style_prefix(None, style)
+    dropped = sorted(p for p in (root / "references" / "dropbox").glob("*")
+                     if p.is_file() and p.suffix.lower() in _DROPPED)[:3]
+    dropped_paths = [p.relative_to(root).as_posix() for p in dropped]
+    visual_style = (director or LocalDirector(root)).describe_style(dropped_paths) if dropped else ""
+    revision = revisions.input_revision(root, plan={"style": style, "look": look, "premise": premise,
+                                                    "notes": notes, "samples": SAMPLE_SUBJECTS},
+                                        prompt=prefix + visual_style, references=dropped_paths,
+                                        route={"model": "text2image_soul_v2", "fallback": "z_image"})
+    if is_reference_satisfied(target) and not redo:
+        if not revisions.is_current(target, revision):
+            raise ValueError("The moodboard's style inputs changed or it has no revision receipt. "
+                             "Review and explicitly redo it; the existing grid was preserved.")
+        return {"made": [], "kept": [str(target.relative_to(root).as_posix())]}
     samples_dir = target.parent / "samples"
     samples: list[Path] = []
     for index, subject in enumerate(SAMPLE_SUBJECTS, 1):
         if progress:
             progress(f"Style sample {index}/{len(SAMPLE_SUBJECTS)}", int(90 * index / len(SAMPLE_SUBJECTS)))
         destination = samples_dir / f"sample_{index:02d}.png"
-        prompt = f"{prefix} {look} {subject}, from a story about: {premise}. No text, no logos, no watermark."
+        constraints = f" Story constraints: {notes}." if notes.strip() else ""
+        prompt = (f"{prefix} {look} {visual_style} {subject}, from a story about: {premise}.{constraints} "
+                  "Borrow only the described visual styling, not the uploaded image's people or objects. "
+                  "Adults only when people appear. No text, no logos, no watermark.")
+        sample_revision = revisions.digest([revision, index, prompt])
+        if not redo and is_reference_satisfied(destination) and revisions.is_current(destination, sample_revision):
+            samples.append(destination)
+            continue
         samples.append(adapter.render_image(model="text2image_soul_v2", prompt=prompt.strip(), destination=destination,
                                             job_key=f"moodboard:{index}", extra_args=["--aspect_ratio", "16:9"],
                                             fallback="z_image", fallback_args=["--aspect_ratio", "16:9"]))
+        if not is_reference_satisfied(destination):
+            raise ValueError(f"Style sample {index} is missing or corrupt; the grid was not accepted.")
+        revisions.checkpoint(destination, sample_revision)
     # The creator's own references join the grid: they are the style to match.
-    dropped = sorted(p for p in (root / "references" / "dropbox").glob("*") if p.suffix.lower() in _DROPPED)[:3]
-    images = [Image.open(p) for p in [*dropped, *samples]]
+    images = []
+    for path in [*dropped, *samples]:
+        with Image.open(path) as image:
+            images.append(image.copy())
     grid = stitch_moodboard_grid(images, columns=3 if len(images) <= 9 else 4)
     target.parent.mkdir(parents=True, exist_ok=True)
-    grid.save(target, format="PNG", optimize=True)
-    grid.save(target.with_suffix(".pdf"), format="PDF", resolution=150)
+    for output, fmt, options in ((target, "PNG", {"optimize": True}),
+                                 (target.with_suffix(".pdf"), "PDF", {"resolution": 150})):
+        temporary = output.with_name("." + output.name + ".tmp")
+        grid.save(temporary, format=fmt, **options)
+        temporary.replace(output)
+    revisions.checkpoint(target, revision)
     return {"made": [target.relative_to(root).as_posix()], "kept": [], "samples": len(samples), "creator_references": len(dropped)}

@@ -265,7 +265,12 @@ function HiggsfieldSection({ onRoutes }: { onRoutes: () => void }) {
     window.dispatchEvent(new Event('morpheus:higgsfield-changed'));
   }, [api]);
 
-  useEffect(() => { void read(false).catch(() => setError('Higgsfield status is unavailable.')); }, [read]);
+  useEffect(() => {
+    void read(false).catch(() => {
+      setStatus({ installed: true, authenticated: false, state: 'unchecked', version: null, paid_generation_verified: false, message: 'Status could not be read. You can still open Higgsfield sign-in.' });
+      setError('Higgsfield status is unavailable. Connect still opens the sign-in window.');
+    });
+  }, [read]);
   useEffect(() => {
     if (!awaiting) return;
     const timer = window.setInterval(() => { void read(false).catch(() => undefined); }, 2000);
@@ -280,7 +285,12 @@ function HiggsfieldSection({ onRoutes }: { onRoutes: () => void }) {
     setBusy(true); setError(null);
     try {
       if (action === 'check') await read(true);
-      else setLogin(action === 'connect' ? await api.authorizeHiggsfieldCLI() : await api.cancelHiggsfieldCLILogin(login?.session_id ?? ''));
+      else if (action === 'cancel') setLogin(await api.cancelHiggsfieldCLILogin(login?.session_id ?? ''));
+      else {
+        const started = await api.authorizeHiggsfieldCLI();
+        setLogin(started);
+        if (started?.state !== 'awaiting_browser') await read(false);
+      }
     } catch {
       setError('The Higgsfield CLI did not respond. Check that it is installed, then try again.');
     } finally { setBusy(false); }
@@ -326,7 +336,7 @@ function HiggsfieldSection({ onRoutes }: { onRoutes: () => void }) {
           <div className="studio-hf-row">
             <span className="studio-hf-icon is-warn" aria-hidden="true"><Link2 size={22} /></span>
             <div><h2>{status ? 'Not connected' : 'Checking…'}</h2><p className="studio-faint">{status?.message || 'Nothing can render until you connect. Chat, story and storyboard text still work.'}</p></div>
-            <button type="button" className="studio-btn-primary is-lg" onClick={() => void act('connect')} disabled={busy || !status} data-testid="hf-connect">
+            <button type="button" className="studio-btn-primary is-lg" onClick={() => void act('connect')} disabled={busy} data-testid="hf-connect">
               <ExternalLink size={15} aria-hidden="true" />Connect to Higgsfield
             </button>
           </div>
