@@ -540,6 +540,8 @@ def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
             moments = [str(m).strip() for m in action["moments"] if isinstance(m, (str, int)) and str(m).strip()]
             if moments:
                 valid.append({"type": kind, "moments": moments[:60]})
+        elif kind == "set_clip_audio" and isinstance(action.get("muted"), list):
+            valid.append({"type": kind, "muted": [str(c).strip() for c in action["muted"] if str(c).strip()][:60]})
         elif kind == "set_master_audio" and isinstance(action.get("path"), str) and attachment_kind(action["path"]) == "audio":
             valid.append({"type": kind, "path": action["path"].strip()})
         elif kind == "generate_cover":
@@ -839,6 +841,10 @@ def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
                 from pipeline.directing.cut import save_cut
 
                 action["moments"] = save_cut(root, action["moments"], _story(root).get("events") or [])
+            elif action["type"] == "set_clip_audio":
+                from pipeline.media.clip_audio import set_muted_clips
+
+                action["muted"] = set_muted_clips(root, action["muted"])
             elif action["type"] == "set_master_audio":
                 from pipeline.media.audio_tracks import set_master_audio
 

@@ -172,8 +172,8 @@ def compose_timed_voiceover(project_root: Path, lines: list[dict[str, Any]], *, 
 def mix_tracks_under_video(video: Path, tracks: list[dict[str, Any]], project_root: Path, output: Path) -> Path:
     """Lay A1 (music) and VO (voiceover) under a cut. Music ducks under the voice.
 
-    With A1 present the song replaces the clips' own audio; otherwise the clips'
-    audio is the bed. The result is trimmed to the picture.
+    The clips' own sound stays in the bed with the music under it (a clip the edit muted is already silent);
+    the voice ducks both. The result is trimmed to the picture.
     """
     root = Path(project_root)
     by_id = {t["track"]: t for t in tracks}
@@ -188,10 +188,16 @@ def mix_tracks_under_video(video: Path, tracks: list[dict[str, Any]], project_ro
             inputs[track_id] = len(inputs) + 1
     filters = []
     bed = None
-    if "A1" in inputs:
+    clip_sound = _has_audio_stream(video)
+    if "A1" in inputs and clip_sound:
+        filters.append(f"[{inputs['A1']}:a]atrim=0:{duration:.3f},asetpts=PTS-STARTPTS,volume=0.6[music]")
+        filters.append("[0:a]volume=0.9[clips]")
+        filters.append("[clips][music]amix=inputs=2:duration=first:normalize=0[bed]")
+        bed = "[bed]"
+    elif "A1" in inputs:
         filters.append(f"[{inputs['A1']}:a]atrim=0:{duration:.3f},asetpts=PTS-STARTPTS,volume=0.85[bed]")
         bed = "[bed]"
-    elif _has_audio_stream(video):
+    elif clip_sound:
         filters.append("[0:a]volume=0.9[bed]")
         bed = "[bed]"
     if "VO" in inputs:

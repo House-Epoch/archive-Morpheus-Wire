@@ -427,6 +427,13 @@ class LocalPipelineRunner:
         if progress_callback:
             progress_callback(f"Concatenating {len(clip_files)} clips via ffmpeg...", 50)
 
+        # Each clip keeps its native sound unless the edit mutes it; a muted or soundless clip joins with silence.
+        from pipeline.media.clip_audio import edit_ready, muted_clips
+
+        muted = set(muted_clips(self.project_dir))
+        work = export_dir / ".edit"
+        clip_files = [edit_ready(cf, work, mute=cf.stem in muted) for cf in clip_files]
+
         concat_list = out_path.with_suffix(".concat.txt")
         lines = []
         for cf in clip_files:
@@ -465,6 +472,9 @@ class LocalPipelineRunner:
                 raise LocalRunnerError(f"ffmpeg video stitch failed: {proc.stderr[:1000]}")
 
         concat_list.unlink(missing_ok=True)
+        import shutil
+
+        shutil.rmtree(work, ignore_errors=True)
 
         # Lay the project's audio tracks under the cut: the song (A1) and the
         # voiceover (VO), with the music ducking under the voice.
@@ -484,6 +494,7 @@ class LocalPipelineRunner:
             "output_path": str(out_path),
             "size_bytes": out_path.stat().st_size,
             "audio_tracks": [t["track"] for t in tracks],
+            "muted_clips": sorted(muted),
         }
         self.project.update_phase("export", "completed", details=result)
         if progress_callback:

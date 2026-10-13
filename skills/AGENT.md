@@ -142,6 +142,9 @@ End a reply with exactly one fenced block when the studio should act; leave it o
 - `{{"type": "run_stage", "stage": "stitch"}}` the final cut; it starts right away.
 - `{{"type": "set_master_audio", "path": str}}` a song in the project becomes master track A1 and sets the pacing.
 - `{{"type": "set_cut", "moments": [moment ids]}}` the moments that get boards and clips, in story order.
+- `{{"type": "set_clip_audio", "muted": [clip ids]}}` while layering audio in the edit: these clips play silent in the
+  stitched film (`[]` unmutes all). Clips are rendered with native sound; every other clip keeps it under music and
+  voiceover.
 - `{{"type": "generate_cover"}}` stamps the shelf poster when the context says the cover is ready (`"force": true` only when asked for a new one).
 - `{{"type": "request_approval", "stage": "moodboard"|"references"|"frames"|"video", "title": str, "summary": str, "redo"?: [ids]|"all"}}` paid media; the creator sees a card and decides. `redo` remakes only what they asked to change.
 - `{{"type": "request_approval", "stage": "voiceover", "title": str, "summary": str, "script": [{{"text": str, "voice": str}}]}}` a voiceover on track VO; pick voices from the context's voice list.

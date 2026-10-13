@@ -37,5 +37,9 @@ every board in the agreed cut must be represented. Legacy media is retained unti
   is, then the six shots as a timeline `[00:00.0–00:01.7] S01: wide establishing, eye level, slow push-in. …`.
   Every spoken line is written out in full with the speaker, on screen (lip-synced) or off (voiceover), and their
   vocal quality and delivery, and is spoken in order. The world stays alive behind the action; no on-screen text.
-- **Seedance 2.5** (`seedance_2_5`, mode `omni_reference`), 480p standard bitrate unless the creator asks for more.
+- **Seedance 2.5** (`seedance_2_5`, mode `omni_reference`), 480p standard bitrate unless the creator asks for more,
+  with **native audio on**: the clip carries the sound of what is on screen (ambience, weather, footsteps, breathing,
+  handled objects) and its on-screen lines, lip-synced; no music or narration. Muting is an edit-time choice:
+  `set_clip_audio` lists clips that play silent when music and voiceover are layered; the rest keep their sound
+  under them. (The Grok Video fallback has no audio, so a clip that falls back is silent.)
 - Each clip's prompt is saved next to its board as `board_NN.video_prompt.txt`.

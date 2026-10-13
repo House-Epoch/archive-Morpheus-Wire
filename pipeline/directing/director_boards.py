@@ -821,14 +821,18 @@ def clip_prompt(root: Path, context: StoryContext, board: Board) -> str:
             lines.append(f"    {d['speaker']} ({where}{'; ' + d['voice'] if d['voice'] else ''}) says: \"{d['line']}\"")
     timed_voiceover = [d for shot in board.shots for d in shot.dialogue if "timing_start_sec" in d]
     if timed_voiceover:
-        lines.append("OFF-SCREEN VOICEOVER CUES (separate timed track; do not synthesize audio in the clip):")
+        lines.append("OFF-SCREEN VOICEOVER CUES (a separate timed track laid over the clip; do not voice these lines):")
         lines.extend(f"[{_clock(d['timing_start_sec'])}–{_clock(d['moment_end_sec'])}] "
                      f"{d['speaker']}: \"{d['line']}\"" for d in timed_voiceover)
     spoken = [d for shot in board.shots for d in shot.dialogue if "timing_start_sec" not in d]
     if spoken:
         lines.append("Every quoted line is spoken in full, in this order, by the named speaker, in the voice described.")
+    # Clips are rendered with their own native sound; muting a clip is an edit-time choice when audio is layered.
     lines.append("Keep the world alive behind the action: background movement, weather and light. "
-                 "Do not generate speech, narration, music or sound effects; audio is handled as a separate track. "
+                 "NATIVE SOUND: generate the sound of what is on screen, in sync with it: the place's ambience and "
+                 "weather, footsteps, breathing and the objects the characters handle"
+                 + (", and every quoted line spoken, lip-synced to its speaker" if spoken else "")
+                 + ". No music, narration or sound the picture does not motivate. "
                  "No on-screen text, captions, subtitles or watermarks.")
     return "\n".join(lines)
 
