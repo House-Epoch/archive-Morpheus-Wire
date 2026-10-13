@@ -23,6 +23,7 @@ from typing import Any, Callable, Iterable
 
 from pipeline.directing.cut import select_events
 from pipeline.directing.event_location import event_location_ids
+from pipeline.directing.ingredient_sheets import KINDS, build_sheet
 from pipeline.directing.story_context import StoryContext
 from pipeline.directing.story_nodes import applies, load_nodes, variants
 from pipeline.directing.story_text import entity_names, humanize, project_look
@@ -97,6 +98,7 @@ class Board:
     shots: list[Shot]
     references: list[str]
     plan_revision: str = ""
+    sheets: list[dict[str, Any]] = field(default_factory=list)
 
     def image(self, root: Path) -> Path:
         return root / "frames" / "director_boards" / f"{self.id}.png"
@@ -234,7 +236,8 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
         place = context.locations.get(place_id, {})
         cast_ids, prop_ids = touched(root, context, block)
         letters = {cid: chr(ord("A") + i) for i, cid in enumerate(cast_ids)}
-        references: list[Path] = []
+        rel = lambda path: path.relative_to(root).as_posix()  # noqa: E731
+        rows: dict[str, list[dict[str, Any]]] = {kind: [] for kind in KINDS}
 
         cast = []
         for cid in cast_ids:
@@ -243,7 +246,8 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
             state = "; ".join(dict.fromkeys(s for s, _ in states))
             cast.append({"letter": letters[cid], "id": cid, "name": names.get(cid, cid), "state": state,
                          "description": str(context.cast[cid].get("description") or "")})
-            references.extend(ref for _, ref in states)
+            rows["cast"].append({"id": cid, "label": f"{letters[cid]} {names.get(cid, cid)}: {state}",
+                                 "plates": list(dict.fromkeys(rel(ref) for _, ref in states))})
         props = []
         for pid in prop_ids:
             modes = [(m, n) for m, n in variants(root, "mode_", pid)
@@ -251,22 +255,35 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
             props.append({"id": pid, "name": names.get(pid, pid),
                           "state": "; ".join(str(n.get("name") or m) for m, n in modes) or "as introduced"})
             # The prop itself, then each mode the moments show it in.
-            if is_reference_satisfied(plate(root, "props", pid)) or not modes:
-                references.append(plate(root, "props", pid))
-            references.extend(plate(root, "props", m) for m, _ in modes)
-        if place_id:
-            references.append(plate(root, "locations", place_id))
-            if is_reference_satisfied(tour(root, place_id)):
-                references.append(tour(root, place_id))
-            for sub_id, _ in variants(root, "subloc_", place_id):
-                if any(sub_id in map(str, e.get("participants") or []) for e in block):
-                    references.append(plate(root, "locations", sub_id))
-        # Every other place the board's moments reach (a run from the market into the alley) is attached too.
-        for other in dict.fromkeys(i for e in block for i in event_location_ids(context, e) if i != place_id):
-            if is_reference_satisfied(plate(root, "locations", other)):
-                references.append(plate(root, "locations", other))
-                if is_reference_satisfied(tour(root, other)):
-                    references.append(tour(root, other))
+            plates = [plate(root, "props", pid)] if is_reference_satisfied(plate(root, "props", pid)) or not modes else []
+            plates += [plate(root, "props", m) for m, _ in modes]
+            rows["props"].append({"id": pid, "label": names.get(pid, pid), "plates": [rel(x) for x in plates]})
+        # The board's place first, then every other place its moments reach (a run from the market into the alley).
+        places = list(dict.fromkeys([*([place_id] if place_id else []),
+                                     *(i for e in block for i in event_location_ids(context, e))]))
+        for loc in places:
+            if loc != place_id and not is_reference_satisfied(plate(root, "locations", loc)):
+                continue
+            plates = [plate(root, "locations", loc)]
+            plates += [plate(root, "locations", sub_id) for sub_id, _ in variants(root, "subloc_", loc)
+                       if any(sub_id in map(str, e.get("participants") or []) for e in block)]
+            if is_reference_satisfied(tour(root, loc)):
+                plates.append(tour(root, loc))
+            rows["locations"].append({"id": loc, "label": names.get(loc, loc), "plates": [rel(x) for x in plates]})
+
+        # One stitched sheet per type; until every plate on a sheet exists, its plates go as they are,
+        # so a missing plate still stops the board before anything is spent.
+        sheets: list[dict[str, Any]] = []
+        references: list[Path] = []
+        for kind in KINDS:
+            if not rows[kind]:
+                continue
+            built = build_sheet(root, kind, rows[kind])
+            if built is None:
+                references += [root / x for row in rows[kind] for x in row["plates"]]
+                continue
+            sheets.append({"kind": kind, "path": rel(built), "rows": rows[kind]})
+            references.append(built)
         if is_reference_satisfied(moodboard(root)):
             references.append(moodboard(root))
         references = list(dict.fromkeys(references))
@@ -320,7 +337,7 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
             id=f"board_{index:02d}", index=index, moments=[str(e.get("cid")) for e in block], duration=duration,
             place=str(place.get("name") or "the setting"), place_description=str(place.get("description") or ""),
             lighting=str(place.get("lighting") or ""), cast=cast, props=props, shots=shots,
-            references=[r.relative_to(root).as_posix() for r in references]))
+            references=[r.relative_to(root).as_posix() for r in references], sheets=sheets))
     validate_coverage(root, context, boards)
     return boards
 
@@ -401,7 +418,7 @@ def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
                      f"{d['speaker']}: \"{d['line']}\"" for d in timed_voiceover)
     lines += [
         "", "ATTACHED INGREDIENTS, IN PROVIDER INPUT ORDER:",
-        *[f"Image {index}: {Path(ref).name} ({ref})" for index, ref in enumerate(board.references, 1)],
+        *attached_lines(board),
         "", f"TOP-DOWN SCENE MAP of {board.place} with a scale bar: character positions "
         + ", ".join(f"{c['letter']}1–{c['letter']}{len(board.moments)} ({c['name']})" for c in board.cast)
         + f"; camera positions C1–C{len(board.shots)} with viewing cones and dashed trajectories; solid arrows for movement.",
@@ -414,8 +431,10 @@ def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
         f"GLOBAL CONSTRAINTS: aspect 16:9, target duration {board.duration:.1f}s, {FRAME_RATE} fps, style: {style.strip()} "
         "Depth cues: foreground, midground, background layering.",
         "INVARIANTS: no character jumps between frames, no prop or layout drift, identical IDs in every panel.",
-        "The reference images are the cast (name-tagged), the props, the place, its six-view tour and a STYLE "
-        "REFERENCE grid (palette, light and texture only; never copy its content or its stamp).",
+        "The reference images are stitched sheets, one per type: the cast (one row per person, in the state each "
+        "moment calls for), the props (one row per prop: the prop, then its modes) and the places (one row per "
+        "place: the place, its sublocations, then its six-view tour); every panel carries its name stamp. The last "
+        "is a STYLE REFERENCE grid (palette, light and texture only; never copy its content or its stamp).",
         "", *story_moments(root, context, board),
     ]
     return "\n".join(lines)
@@ -433,11 +452,48 @@ def _sentences(text: str, limit: int) -> str:
     return out
 
 
+def ingredient_plates(board: Board) -> list[str]:
+    """Every source plate the board carries, on a sheet or on its own, in input order."""
+    on_sheet = {sheet["path"]: sheet for sheet in board.sheets}
+    return [x for ref in board.references
+            for x in ([p for row in on_sheet[ref]["rows"] for p in row["plates"]] if ref in on_sheet else [ref])]
+
+
+def panels(board: Board) -> dict[str, str]:
+    """Where each plate sits among the attached images: ``Image 1, row 2, panel 1``, or ``Image 4``."""
+    out: dict[str, str] = {}
+    on_sheet = {sheet["path"]: sheet for sheet in board.sheets}
+    for index, ref in enumerate(board.references, 1):
+        sheet = on_sheet.get(ref)
+        if not sheet:
+            out.setdefault(Path(ref).stem, f"Image {index}")
+            continue
+        for number, row in enumerate(sheet["rows"], 1):
+            for panel, plate_rel in enumerate(row["plates"], 1):
+                out.setdefault(Path(plate_rel).stem, f"Image {index}, row {number}, panel {panel}")
+    return out
+
+
+def attached_lines(board: Board) -> list[str]:
+    on_sheet = {sheet["path"]: sheet for sheet in board.sheets}
+    lines = []
+    for index, ref in enumerate(board.references, 1):
+        sheet = on_sheet.get(ref)
+        if not sheet:
+            lines.append(f"Image {index}: {Path(ref).name} ({ref})")
+            continue
+        lines.append(f"Image {index}: {sheet['kind'].upper()} SHEET ({ref})")
+        for number, row in enumerate(sheet["rows"], 1):
+            lines.append(f"   row {number}: {row['label']} - panels: "
+                         + ", ".join(f"{panel} {Path(x).stem}" for panel, x in enumerate(row["plates"], 1)))
+    return lines
+
+
 def story_moments(root: Path, context: StoryContext, board: Board) -> list[str]:
     """The board's chr_ moments as the graph wrote them, each with its cast, location and props tagged to the
     attached image that shows them."""
-    attached = {Path(ref).stem: index for index, ref in enumerate(board.references, 1)}
-    tag = lambda cid: f" (Image {attached[cid]})" if cid in attached else ""  # noqa: E731
+    attached = panels(board)
+    tag = lambda cid: f" ({attached[cid]})" if cid in attached else ""  # noqa: E731
     name = lambda pool, cid: str((pool.get(cid) or {}).get("name") or cid)  # noqa: E731
     events = {str(e.get("cid")): e for e in context.events}
     lines = [f"STORY MOMENTS FROM THE GRAPH ({len(board.moments)}, in order; each line exactly as authored):"]
@@ -736,8 +792,17 @@ def clip_prompt(root: Path, context: StoryContext, board: Board) -> str:
     style = resolve_media_style_prefix(context.media_style_prefix, context.media_style)
     refs = [f"Image 1 ({board.image(root).name}) is the DIRECTOR BOARD: follow its six frames in order, its map's "
             "character and camera positions and its continuity notes. Never show the board, its text or its labels."]
+    on_sheet = {sheet["path"]: sheet for sheet in board.sheets}
+    what = {"cast": "the people, one row each in the state the clip calls for, matched by their name tags (a tag never "
+                    "appears)", "props": "the props, one row each: the prop, then its modes",
+            "locations": "the places, one row each: the place, its sublocations, then its six-view tour"}
     for n, ref in enumerate(board.references, 2):
         name = Path(ref).name
+        sheet = on_sheet.get(ref)
+        if sheet:
+            rows = "; ".join(f"row {i}: {row['label']}" for i, row in enumerate(sheet["rows"], 1))
+            refs.append(f"Image {n} ({name}) is the {sheet['kind'].upper()} SHEET, {what[sheet['kind']]} ({rows}).")
+            continue
         kind = ("STYLE REFERENCE: palette, light and texture only" if "style" in ref else
                 "the place's six-view tour" if name.endswith("_tour.png") else
                 "a person, matched by the name tag (the tag never appears)" if "/cast/" in ref else

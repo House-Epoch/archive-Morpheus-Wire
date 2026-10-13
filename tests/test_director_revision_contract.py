@@ -111,7 +111,9 @@ def test_every_costume_state_is_attached_to_the_board_request(tmp_path):
     ctx, media = project(tmp_path, nodes=nodes), Media()
     _plates(tmp_path, "cast/state_red.png", "cast/state_blue.png")
     render(tmp_path, ctx, media)
-    supplied = {p.name for p in media.images[0]["references"]}
+    board = db.plan_boards(tmp_path, ctx)[0]
+    assert [Path(p) for p in media.images[0]["references"]] == [tmp_path / r for r in board.references]
+    supplied = {Path(p).name for p in db.ingredient_plates(board)}
     assert {"state_red.png", "state_blue.png", "loc_market.png", "loc_market_tour.png", "moodboard.png"} <= supplied
     data = json.loads((tmp_path / "frames/director_boards/board_01.json").read_text())
     assert {s["continuity"] for s in data["shots"]} == {"The Runner: red coat", "The Runner: blue coat"}

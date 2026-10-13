@@ -75,11 +75,13 @@ def test_boards_carry_the_state_the_moment_calls_for_and_lead_the_clip(tmp_path:
 
     board = db.plan_boards(tmp_path, ctx)[0]
     assert board.cast[0]["state"] == "rain-soaked"
-    assert board.references == ["references/cast/state_runner_wet.png", "references/locations/loc_market.png",
-                                "references/locations/loc_market_tour.png", "references/style/moodboard.png"]
+    assert db.ingredient_plates(board) == ["references/cast/state_runner_wet.png", "references/locations/loc_market.png",
+                                           "references/locations/loc_market_tour.png", "references/style/moodboard.png"]
+    # One stitched sheet per type, then the moodboard.
+    assert [Path(r).name.split("_")[0] for r in board.references] == ["cast", "locations", "moodboard.png"]
 
     prompt = db.clip_prompt(tmp_path, ctx, board)
-    assert prompt.index("board_01.png") < prompt.index("state_runner_wet.png")
+    assert prompt.index("board_01.png") < prompt.index(Path(board.references[0]).name) < prompt.index("CAST SHEET")
     assert 'The Runner (on screen, lips synced; breathless whisper) says: "Run."' in prompt
 
     calls = []

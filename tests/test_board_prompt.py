@@ -36,17 +36,19 @@ def test_the_prompt_is_style_then_preset_then_board_then_its_moments(tmp_path):
     moments = prompt[prompt.index("STORY MOMENTS FROM THE GRAPH"):]
     # Each chr_ line is the graph's, word for word, and its ingredients are tagged to the attached images.
     assert "2. chr_0002 [S04, S05, S06]: cast_runner ducks from loc_market into loc_alley with prop_box held." in moments
-    images = {Path(ref).stem: i for i, ref in enumerate(board.references, 1)}
-    assert (f"location: loc_market = the market (Image {images['loc_market']}), tour (Image {images['loc_market_tour']})"
-            f" -> loc_alley = the alley (Image {images['loc_alley']}), tour (Image {images['loc_alley_tour']})") in moments
-    assert f"props: prop_box = the box (Image {images['prop_box']})" in moments
+    # Cast, props, places: one sheet each, then the moodboard if there is one.
+    assert [Path(r).name.split("_")[0] for r in board.references] == ["cast", "props", "locations"]
+    assert ("location: loc_market = the market (Image 3, row 1, panel 1), tour (Image 3, row 1, panel 2)"
+            " -> loc_alley = the alley (Image 3, row 2, panel 1), tour (Image 3, row 2, panel 2)") in moments
+    assert "props: prop_box = the box (Image 2, row 1, panel 1)" in moments
+    assert "   row 2: the alley - panels: 1 loc_alley, 2 loc_alley_tour" in prompt
 
 
 def test_a_moment_in_the_rain_shows_the_condition_plate_not_the_dry_outfit(tmp_path):
     ctx, board = _board(tmp_path)
-    assert "references/cast/state_runner_wet.png" in board.references
-    assert "references/cast/state_runner_dry.png" not in board.references
-    assert "cast_runner = The Runner, soaked by rain (Image 1)" in db.board_prompt(tmp_path, ctx, board)
+    assert "references/cast/state_runner_wet.png" in db.ingredient_plates(board)
+    assert "references/cast/state_runner_dry.png" not in db.ingredient_plates(board)
+    assert "cast_runner = The Runner, soaked by rain (Image 1, row 1, panel 1)" in db.board_prompt(tmp_path, ctx, board)
 
 
 def test_the_director_is_told_the_board_references_are_pinned(tmp_path):
@@ -73,7 +75,8 @@ def test_every_touched_person_and_prop_is_an_input(tmp_path):
     board = db.plan_boards(tmp_path, ctx)[0]
     for ref in ("cast/state_runner_dry.png", "cast/cast_guard.png", "props/prop_box.png", "props/mode_box_open.png",
                 "props/prop_lamp.png", "locations/loc_market.png"):
-        assert f"references/{ref}" in board.references, ref
+        assert f"references/{ref}" in db.ingredient_plates(board), ref
+    assert len(board.references) == 3  # three sheets carry all seven plates
 
 
 def test_a_board_that_falls_back_stays_4k_at_its_quality():

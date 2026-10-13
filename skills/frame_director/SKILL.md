@@ -59,10 +59,12 @@ Banana 2.1 if it fails). Its prompt is, in order: the media style; the preset, `
 Director Board specification, verbatim); this board in a fixed layout (header band, six frames in two rows of
 three, then the map, character sheets, environment, props, lighting and global constraints); then the board's
 1–6 `chr_` moments exactly as the graph wrote them, each with its cast, locations and props tagged to the attached
-image that shows them. It carries every reference its clip uses (at most 13): each person in the state the moment
-calls for (a condition such as rain over the outfit it lies on), prop modes, every place the moments reach with
-its tour and sublocations, and the moodboard. The program pins these references; the cell director returns them
-unchanged.
+image, row and panel that shows them. Every ingredient the moments touch goes in: each person in the state the
+moment calls for (a condition such as rain over the outfit it lies on), each prop and the modes shown, every place
+the moments reach with its sublocations and tour. They are stitched into one sheet per type
+(`frames/director_boards/ingredients/`: cast, props, locations, one row each), so a board sends at most four
+images: the three sheets and the moodboard. The clip sends the board first, then the same sheets. The program pins
+these references; the cell director returns them unchanged.
 
 After rendering, the six frames are cut out as the storyboard cells, and `frames/storyboard.pdf` is rebuilt.
 Show the boards in chat and get approval before video.

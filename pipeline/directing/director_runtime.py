@@ -150,12 +150,14 @@ def reference_library(root: Path, paths: list[str]) -> list[dict[str, Any]]:
     for index, relative in enumerate(paths, 1):
         path = project_path(root, relative)
         stem = path.stem
-        role = ("storyboard" if "director_boards" in path.parts else "look" if "style" in path.parts
+        sheet = "ingredients" in path.parts
+        role = ("identity" if sheet and stem.startswith("cast_") else "place" if sheet
+                else "storyboard" if "director_boards" in path.parts else "look" if "style" in path.parts
                 else "state" if stem.startswith(("state_", "age_", "mode_"))
                 else "identity" if "cast" in path.parts else "place")
         library.append({"binding_id": f"ref_{index:02d}", "provider_index": index,
                         "artifact_id": "asset_" + digest([relative, file_digest(path)]),
-                        "variant_id": stem if stem.startswith(("cast_", "state_", "age_", "mode_", "loc_", "subloc_", "prop_")) else None,
+                        "variant_id": stem if not sheet and stem.startswith(("cast_", "state_", "age_", "mode_", "loc_", "subloc_", "prop_")) else None,
                         "role": role, "path": relative})
     return library
 
