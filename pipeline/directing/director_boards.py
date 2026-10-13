@@ -34,6 +34,7 @@ from pipeline.directing import media_revision as revisions
 
 CLIP_MAX_SECONDS = 30.0      # one board = one Seedance clip; a ceiling, never a target
 SHOTS_PER_BOARD = 6
+CELL_DIRECTION_CHARS = 1400   # per directed cell in the board prompt; GPT Image takes about 32,000 characters
 MAX_REFERENCES = 13          # Seedance takes 14 images; the board itself leads
 FRAME_RATE = 24
 
@@ -410,7 +411,8 @@ def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
                      + (f" Dialogue: {speech}." if speech else "")
                      + (f" Continuity: {shot.continuity}." if shot.continuity else ""))
         if shot.direction:
-            lines.append(shot.direction["renderer_prompt"])
+            # A cell's direction, cut to whole sentences, keeps six cells and the preset under the renderer's limit.
+            lines.append(_sentences(shot.direction["renderer_prompt"], CELL_DIRECTION_CHARS))
     timed_voiceover = [d for shot in board.shots for d in shot.dialogue if "timing_start_sec" in d]
     if timed_voiceover:
         lines += ["", "OFF-SCREEN NARRATION CUES (cue each line at its story moment; audio is mixed separately):"]

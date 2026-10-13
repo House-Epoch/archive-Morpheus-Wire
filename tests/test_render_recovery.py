@@ -86,3 +86,26 @@ def test_the_chain_keeps_the_ratio_and_skips_models_already_tried():
     assert recovery_attempts(["soul_cinematic", "z_image"], ["--aspect_ratio", "3:4", "--quality", "2k"], editing=False) == [
         ("nano_banana_2_1", ["--aspect_ratio", "3:4"]), ("gpt_image_2_5", ["--aspect_ratio", "3:4", "--quality", "medium"])]
     assert recovery_attempts(["gpt_image_2_5"], [], editing=True) == [("nano_banana_2_1", [])]
+
+
+def test_a_long_prompt_reaches_the_cli_through_a_json_file(tmp_path):
+    seen: list[str] = []
+    adapter, created = _adapter(tmp_path, rejects=set())
+    inner = adapter._run
+
+    def run(binary, args, timeout=20):
+        value = args[args.index("--prompt") + 1] if "--prompt" in args else ""
+        if value.startswith("@"):
+            seen.append(json.loads(Path(value[1:]).read_text(encoding="utf-8")))
+        return inner(binary, args, timeout)
+
+    adapter._run = run
+    board = "Director Board " * 3000  # past the Windows command-line limit
+    adapter.render_image(model="gpt_image_2_5", prompt=board, destination=tmp_path / "board.png", job_key="board:board_01",
+                         extra_args=["--aspect_ratio", "16:9"])
+    assert seen == [board, board]  # the price check and the job both read the whole prompt from the file
+    assert created[0][1][created[0][1].index("--prompt") + 1].startswith("@")
+    assert not list(Path(seen and created[0][1][created[0][1].index("--prompt") + 1][1:]).parent.glob("morpheus_prompt_*"))
+    adapter.render_image(model="gpt_image_2_5", prompt="short", destination=tmp_path / "p.png", job_key="ref:cast:a",
+                         extra_args=["--aspect_ratio", "3:4"])
+    assert created[-1][1][created[-1][1].index("--prompt") + 1] == "short"

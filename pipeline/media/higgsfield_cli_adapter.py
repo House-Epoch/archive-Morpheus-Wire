@@ -11,8 +11,10 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import time
-from typing import Any
+from contextlib import contextmanager
+from typing import Any, Iterator
 from urllib.parse import unquote, urlparse
 from urllib.request import urlopen
 
@@ -76,6 +78,27 @@ def recovery_attempts(tried: list[str], args: list[str], *, editing: bool) -> li
                                  *(["--resolution", resolution] if resolution and model in RESOLUTION_MODELS else []),
                                  *extra]))
     return attempts
+
+
+# Windows caps a whole command line near 32,767 characters, and a Director Board prompt (the preset, the board
+# and six directed cells) passes that. A long prompt goes to the CLI as ``--prompt @file``: the CLI reads the
+# file as JSON, so it holds the prompt as one JSON string.
+INLINE_PROMPT_LIMIT = 4000
+
+
+@contextmanager
+def prompt_arg(prompt: str) -> Iterator[str]:
+    """The ``--prompt`` value: the prompt itself, or ``@`` a temporary JSON file holding it."""
+    if len(prompt) <= INLINE_PROMPT_LIMIT:
+        yield prompt
+        return
+    handle, name = tempfile.mkstemp(prefix="morpheus_prompt_", suffix=".json")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            json.dump(prompt, stream, ensure_ascii=False)
+        yield "@" + name
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 def cli_reason(response: subprocess.CompletedProcess) -> str:
@@ -237,7 +260,8 @@ class HiggsfieldCLIAdapter:
         status = self.status()
         if not status["installed"]:
             raise RuntimeError(status["message"])
-        response = self._run(status["path"], ["generate", "cost", model, "--prompt", prompt, *(extra_args or []), "--json"])
+        with prompt_arg(prompt) as value:
+            response = self._run(status["path"], ["generate", "cost", model, "--prompt", value, *(extra_args or []), "--json"])
         if response.returncode:
             reason = cli_reason(response)
             raise HiggsfieldProviderError(f"Higgsfield cost estimate for {model} failed (CLI exit {response.returncode})"
@@ -306,11 +330,12 @@ class HiggsfieldCLIAdapter:
         binary = self.locate_binary()
         if not binary:
             raise RuntimeError("Official Higgsfield CLI is not installed.")
-        args = ["generate", "create", model, "--prompt", prompt, *(extra_args or []), "--wait", "--json"]
-        for reference in references:
-            args.extend(["--image-references", str(reference)])
         started = time.monotonic()
-        response = self._run(binary, args, timeout=1800)
+        with prompt_arg(prompt) as value:
+            args = ["generate", "create", model, "--prompt", value, *(extra_args or []), "--wait", "--json"]
+            for reference in references:
+                args.extend(["--image-references", str(reference)])
+            response = self._run(binary, args, timeout=1800)
         if response.returncode:
             reason = cli_reason(response)
             raise HiggsfieldProviderError(f"Higgsfield CLI generation failed (exit {response.returncode})"
@@ -518,7 +543,9 @@ class HiggsfieldCLIAdapter:
         if not binary:
             raise RuntimeError("Official Higgsfield CLI is not installed.")
         started = time.monotonic()
-        response = self._run(binary, ["generate", "create", model, "--prompt", prompt, *extra_args, "--wait", "--json"], timeout=1800)
+        with prompt_arg(prompt) as value:
+            response = self._run(binary, ["generate", "create", model, "--prompt", value, *extra_args, "--wait", "--json"],
+                                 timeout=1800)
         if response.returncode:
             reason = cli_reason(response)
             raise HiggsfieldProviderError(f"Higgsfield CLI video generation failed (exit {response.returncode})"
