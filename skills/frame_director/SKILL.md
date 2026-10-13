@@ -1,12 +1,34 @@
 ---
-name: generate_storyboard
-description: Render one Director Board per clip, a single 16:9 production spec image with six timed shots, a top-down map, character sheets, environment, props, lighting and constraints, and cut its six frames out as the storyboard.
+name: frame_director
+description: The frame director. Directs the story's frames as Director Boards that together cover the full span of the events: one 16:9 production-spec image per clip with six timed shots, a top-down map, character sheets, environment, props, lighting and constraints; each board inspected, tuned when needed, and its ending carried into the next.
 ---
 
-# Director Boards
+# Frame director: Director Boards
 
-**When:** the references are approved and the cut is chosen (`set_cut`). Check the plan first; it is free:
-`python -m cli.morpheus_cli boards <project>`.
+**When:** next after Story Atom and the references: the references are approved and the cut is chosen
+(`set_cut`). The boards cover every moment of the cut, in order, with no gaps (`story/coverage.json` proves it).
+Check the plan first; it is free: `python -m cli.morpheus_cli boards <project>`.
+
+**What a board looks like:** `example_director_board.webp` is the reference example: the header band, six timed
+frames in two rows of three with camera and action captions, the top-down map with character and camera
+positions and movement arrows, character sheets with expressions, the environment perspective, the prop
+breakdown and the lighting swatch. Never attach it to a generation; it shows the layout, not content.
+
+## The loop (the frame director harness)
+For each board, in story order:
+1. **Ingredients:** every reference its span uses (people in the state each moment calls for, props in their
+   modes, the place, its tour and sublocations, the moodboard).
+2. **Direct:** the frame director pack directs each of the six cells. It is handed `PREVIOUS_OBSERVATION`, what
+   the previous board was seen to end on (who is where, wardrobe, props, light), and opens from it unless the
+   story cuts away.
+3. **Render:** one ChatGPT Image 2.5 Sunburst generation with every ingredient.
+4. **Inspect:** the director looks at the board against the six tests (story, spatial, character, camera,
+   environment, completeness) and writes what it sees and how it ends to `board_NN.inspection.json`.
+5. **Tune:** if a test failed in a way one edit can fix, one image edit makes it while it is cheaper than a new
+   board, then it is inspected again.
+6. **Accept:** the six cells are cut out as the storyboard and `frames/storyboard.pdf` is rebuilt; the board's
+   observed ending becomes the next board's memory. Boards already accepted are kept, and their inspection
+   still carries forward.
 
 ## Run
 `request_approval` with stage `frames`. Only boards with matching input and artifact receipts are kept.

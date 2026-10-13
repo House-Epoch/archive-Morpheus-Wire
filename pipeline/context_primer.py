@@ -42,7 +42,7 @@ IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp"})
 SKILLS_DIR = REPO_ROOT / "skills"
 AGENT_TEMPLATE = SKILLS_DIR / "AGENT.md"
 # The Chat-Write video doctrine, vendored with the 30 s seam-contained duration rule.
-VIDEO_DOCTRINE = SKILLS_DIR / "direct_video_clip" / "chatwrite_reference.md"
+VIDEO_DOCTRINE = SKILLS_DIR / "video_director" / "chatwrite_reference.md"
 
 
 def generate_agent_md(project_dir: Path) -> str:

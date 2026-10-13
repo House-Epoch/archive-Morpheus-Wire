@@ -21,8 +21,8 @@ def _fold(path: Path) -> bytes:
 
 
 def test_director_prompt_packs_folded_into_skills() -> None:
-    frame_pack = SKILLS_DIR / "generate_storyboard" / "prompts" / "frame_director_agent"
-    video_pack = SKILLS_DIR / "direct_video_clip" / "prompts" / "video_director_agent"
+    frame_pack = SKILLS_DIR / "frame_director" / "prompts" / "frame_director_agent"
+    video_pack = SKILLS_DIR / "video_director" / "prompts" / "video_director_agent"
     for pack_file in PACK_FILES + ("4_renderer_prompt.md",):
         source = REPO_ROOT / "agent_prompts" / "agents" / "frame_director_agent" / pack_file
         assert _fold(frame_pack / pack_file) == _fold(source), f"frame director pack drifted: {pack_file}"
@@ -33,7 +33,7 @@ def test_director_prompt_packs_folded_into_skills() -> None:
 
 def test_every_skill_is_complete() -> None:
     expected = {"story_atom", "media_style_moodboard", "generate_references",
-                "swap_reference_plate", "generate_storyboard", "direct_video_clip"}
+                "swap_reference_plate", "frame_director", "video_director"}
     found = {p.name for p in SKILLS_DIR.iterdir() if p.is_dir()}
     assert expected <= found
     for skill in sorted(expected):
@@ -52,7 +52,7 @@ def test_agent_md_points_at_the_full_packs() -> None:
 
 
 def test_storyboard_skill_holds_the_director_board_spec() -> None:
-    spec = (SKILLS_DIR / "generate_storyboard" / "director_board_spec.md").read_text(encoding="utf-8")
+    spec = (SKILLS_DIR / "frame_director" / "director_board_spec.md").read_text(encoding="utf-8")
     for required in ("Spatial Choreography Map", "Character Continuity Sheet", "Quality and Validation",
                      "Reusable Generation Template", "DIRECTOR BOARD"):
         assert required in spec, f"director_board_spec.md is missing: {required}"

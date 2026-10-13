@@ -16,8 +16,14 @@ from jsonschema import Draft202012Validator
 from pipeline.directing.media_revision import digest, file_digest, project_path, read_json, write_json
 
 SKILLS = Path(__file__).resolve().parents[2] / "skills"
-PACKS = {"image_director": ("generate_storyboard", "frame_director_agent"),
-         "video_director": ("direct_video_clip", "video_director_agent")}
+PACKS = {"image_director": ("frame_director", "frame_director_agent"),
+         "video_director": ("video_director", "video_director_agent")}
+
+# What the directors check every render against: the Director Board spec's six tests, and a clip's
+# fidelity to its board. The observed end state carries into the next board or clip.
+BOARD_CHECKS = ("story_continuity", "spatial_consistency", "character_consistency", "camera_consistency",
+                "environmental_consistency", "instruction_completeness")
+CLIP_CHECKS = ("follows_board", "character_consistency", "spoken_lines_present", "no_text_or_board_visible")
 
 
 def doctrine(role: str) -> str:
@@ -203,8 +209,10 @@ class LocalDirector:
         images = [r["path"] for r in task["reference_library"]]
         prompt = (content + "\n\n# Local Director Board runtime binding\n"
                   "This task directs one assigned cell or one board-led clip. A cell is a composition proposal "
-                  "inside a single composite board request, not a separately accepted image. No previous accepted "
-                  "frame or clip observation is supplied; never invent one. The locked fields are immutable. "
+                  "inside a single composite board request, not a separately accepted image. When "
+                  "PREVIOUS_OBSERVATION is supplied it is what the previous accepted board or clip was seen to end "
+                  "on: open from that state (positions, wardrobe, props, light) unless the story cuts away. When it "
+                  "is absent there is none; never invent one. The locked fields are immutable. "
                   "Use only the supplied references and return the skill's exact AgentEnvelope, including the "
                   "bundled renderer_prompt amendment for image decisions. Renderer prompts are inserted verbatim "
                   "under their cell in the board request. Reference numbers use provider_index in the complete "
@@ -214,6 +222,39 @@ class LocalDirector:
         envelope = self.call(prompt=prompt, images=images, request_id=key)
         result = validate_decision(role, envelope, task)
         write_json(path, envelope)
+        return result
+
+    def inspect(self, kind: str, subject_id: str, images: list[str], context: dict[str, Any]) -> dict[str, Any]:
+        """Look at a rendered board (or a clip's frames) and report what is there, as the director's memory.
+
+        Returns ``observation``, ``end_state`` (who is where, wardrobe, props, light at the end),
+        ``checks`` (each test passed or not), ``needs_tuning`` and ``tuning_instruction``. Cached by
+        the images, so an unchanged render is never inspected twice.
+        """
+        checks = BOARD_CHECKS if kind == "board" else CLIP_CHECKS
+        revision = digest({"kind": kind, "images": {p: file_digest(project_path(self.root, p)) for p in images}})
+        path = project_path(self.root, f"work/director_calls/inspect_{subject_id}_{revision[:24]}.json")
+        value = read_json(path)
+        if value is None:
+            prompt = (
+                f"You are the {'frame' if kind == 'board' else 'video'} director inspecting a render you directed. "
+                f"Open every image below ({', '.join(images)}) and compare it with the intent.\n\n"
+                "INTENT:\n" + json.dumps(context, ensure_ascii=False, indent=2) + "\n\n"
+                "Return only one JSON object: {\"observation\": what is actually visible, concretely; "
+                "\"end_state\": where each character is, what they wear and hold, prop states and the light at the "
+                "end, for the next one to continue from; \"checks\": {" + ", ".join(f'\"{c}\": true|false' for c in checks)
+                + "}; \"needs_tuning\": true only when a check failed in a way one image edit can fix; "
+                "\"tuning_instruction\": the single edit to make, or \"\"}. Do not modify files or run generation.")
+            value = self.call(prompt=prompt, images=images, request_id=f"inspect_{subject_id}_{revision[:24]}")
+        if not isinstance(value, dict) or not isinstance(value.get("observation"), str):
+            raise ValueError("The inspection must report an observation.")
+        result = {"observation": str(value.get("observation") or "").strip(),
+                  "end_state": str(value.get("end_state") or "").strip(),
+                  "checks": {c: bool((value.get("checks") or {}).get(c, True)) for c in checks},
+                  "needs_tuning": bool(value.get("needs_tuning")),
+                  "tuning_instruction": str(value.get("tuning_instruction") or "").strip(),
+                  "images": images}
+        write_json(path, result)
         return result
 
     def describe_style(self, images: list[str]) -> str:

@@ -37,8 +37,8 @@ instructions and operation-specific reviewed contracts take precedence.
   `ms.frame-director-turn-*`) was confirmed orphaned by source search and by the
   missing loader. The two live agent packs (`frame_director_agent`,
   `video_director_agent`) are folded into the skills as the operative doctrine —
-  `skills/generate_storyboard/prompts/frame_director_agent/` and
-  `skills/direct_video_clip/prompts/video_director_agent/` — with
+  `skills/frame_director/prompts/frame_director_agent/` and
+  `skills/video_director/prompts/video_director_agent/` — with
   `tests/test_skill_prompt_packs.py` keeping the copies byte-exact.
   `agent_prompts/` is retained as an immutable historical archive (immutable
   releases may still be referenced by durable runs or cold recovery); no runtime

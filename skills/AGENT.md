@@ -35,10 +35,13 @@ when a question is about how people, places or shots look or follow each other.
    those ids. Plates that exist are never made twice.
 6. **Pick the cut.** For a trailer or short piece, `set_cut` to the strongest moments, sized to the agreed length
    (or the A1 song).
-7. **Director Boards.** Ask to render the boards (stage `frames`). Each board is one clip's full production spec.
+7. **Frame director: Director Boards.** Ask to render the boards (stage `frames`). Each board is one clip's full
+   production spec; together they cover every moment of the cut. The frame director renders them in order,
+   inspects each, tunes what fails, and carries each board's ending into the next.
    Show them in chat and get approval. For feedback, write `story/director_notes.json` with a `frames` or `video`
    object mapping board ids to direction, then request an approved redo. Stale media stays on disk for review.
-8. **Video.** Ask to render the clips (stage `video`): one Seedance clip per board, led by the board.
+8. **Video director.** Ask to render the clips (stage `video`): one Seedance clip per board, led by the board,
+   each inspected and its ending carried into the next.
 9. **Voiceover** when the piece needs narration (stage `voiceover`, with the script), then `stitch` for the final
    cut with A1 and VO mixed under the picture.
 
@@ -61,8 +64,8 @@ namespace, and quote its shapes exactly:
 | `media_style_moodboard` | the style's power words (below) and the moodboard emit shape |
 | `generate_references` | `prompt_templates.md` — every plate's exact prompt structure |
 | `swap_reference_plate` | the swap contract in its `SKILL.md` |
-| `generate_storyboard` | `director_board_spec.md` and `prompts/frame_director_agent/` |
-| `direct_video_clip` | `chatwrite_reference.md` and `prompts/video_director_agent/` |
+| `frame_director` | `director_board_spec.md` and `prompts/frame_director_agent/` |
+| `video_director` | `chatwrite_reference.md` and `prompts/video_director_agent/` |
 
 Story Atom's own agent prompts live inside its engine (`story_atom/engine/agent_prompts/`); Story Atom reads them
 itself when it runs. You do not need them to launch it.
@@ -73,8 +76,8 @@ itself when it runs. You do not need them to launch it.
 | `media_style_moodboard` | After the world, before references | `request_approval` stage `moodboard` |
 | `generate_references` | After the moodboard is approved | `request_approval` stage `references` (`redo`: plate ids) |
 | `swap_reference_plate` | The creator gives a photo for a person, place or prop | `python -m cli.morpheus_cli swap <project> <id> <image>`, then `request_approval` stage `references` with `redo` set to the variants it lists |
-| `generate_storyboard` | References approved, cut chosen | `request_approval` stage `frames` (`redo`: board or moment ids) |
-| `direct_video_clip` | Boards approved | `request_approval` stage `video` (`redo`: board ids) |
+| `frame_director` | References approved, cut chosen | `request_approval` stage `frames` (`redo`: board or moment ids) |
+| `video_director` | Boards approved | `request_approval` stage `video` (`redo`: board ids) |
 
 Free, read-only commands you may run in the terminal at any time:
 - `python -m cli.morpheus_cli status <project> --json`: stages and media on disk.

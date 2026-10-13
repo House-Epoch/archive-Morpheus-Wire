@@ -7,8 +7,27 @@ from pathlib import Path
 from pipeline.directing.director_runtime import LocalDirector
 
 
+# Inspections the double has been asked for, in order; add a subject to TUNE_ONCE to make it need one edit.
+INSPECTIONS: list[dict] = []
+# Director tasks the double has been handed, in order.
+TASKS: list[dict] = []
+TUNE_ONCE: set[str] = set()
+
+
+def inspection(prompt: str, images: list[str], request_id: str) -> dict:
+    subject = request_id.split("_", 1)[1].rsplit("_", 1)[0]
+    INSPECTIONS.append({"subject": subject, "images": images, "prompt": prompt})
+    tune = subject in TUNE_ONCE
+    TUNE_ONCE.discard(subject)
+    return {"observation": f"{subject} shows the planned action.", "end_state": f"{subject} ends at the doorway.",
+            "checks": {}, "needs_tuning": tune, "tuning_instruction": "Fix the map labels." if tune else ""}
+
+
 def answer(prompt: str, images: list[str], request_id: str) -> dict:
+    if request_id.startswith("inspect_"):
+        return inspection(prompt, images, request_id)
     task = json.loads(prompt.split("PINNED TASK:\n", 1)[1])
+    TASKS.append(task)
     role = "image_director" if "frame_id" in task["locked"] else "video_director"
     result = {**task["locked"], "preserve": [], "change": [], "decision_summary": "Hold the story's required action and identity."}
     result["references"] = [{**{k: r[k] for k in ("binding_id", "artifact_id", "variant_id", "role")},

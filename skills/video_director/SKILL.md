@@ -1,14 +1,24 @@
 ---
-name: direct_video_clip
-description: Render one Seedance 2.5 clip per Director Board, led by the board, with every reference named by file and a timestamped shot timeline that spells out who says each line and how.
+name: video_director
+description: The video director. Renders one Seedance 2.5 clip per accepted Director Board, led by the board, with every reference named by file and a timestamped shot timeline that spells out who says each line and how; each clip inspected and its ending carried into the next.
 ---
 
-# Video from Director Boards
+# Video director: one clip per Director Board
 
-**When:** the boards are approved. The full video doctrine (Chat-Write) is in `chatwrite_reference.md` and is
-appended to `agent.md`. The clip director's full prompt pack — `1_role.md`, `2_emit.md`, `3_thinking.md`,
-folded in from the retired `agent_prompts/` release library — is in `prompts/video_director_agent/`; read it
-before directing or redoing a clip.
+**When:** next after the frame director: the boards are approved. The full video doctrine (Chat-Write) is in
+`chatwrite_reference.md` and is appended to `agent.md`. The clip director's full prompt pack (`1_role.md`,
+`2_emit.md`, `3_thinking.md`) is in `prompts/video_director_agent/`; read it before directing or redoing a clip.
+
+## The loop (the video director harness)
+For each board, in story order:
+1. **Condition:** the accepted board is image 1, then its ingredients.
+2. **Direct:** the video director pack authors the clip's start, end, camera motion and performance. It is
+   handed `PREVIOUS_OBSERVATION`, how the previous clip was seen to end, and opens from it.
+3. **Render:** one Seedance 2.5 clip at the board's duration.
+4. **Inspect:** the director looks at the clip's first, middle and last frames (did it follow the board, keep the
+   people, speak the lines, show no text) and writes what it sees and how it ends to `clip_NN.inspection.json`.
+5. **Carry:** that ending is the next clip's memory. Clips already accepted are kept, and their inspection still
+   carries forward.
 
 ## Run
 `request_approval` with stage `video`; say how many clips and how many seconds. Clips that exist are kept. To remake

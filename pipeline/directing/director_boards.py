@@ -436,7 +436,8 @@ def _revision_stamp(revision: str) -> dict[str, str]:
                                      "board_revision", "capability_revision", "budget_revision", "branch_id")}
 
 
-def frame_task(root: Path, context: StoryContext, board: Board, shot: Shot, revision: str) -> dict[str, Any]:
+def frame_task(root: Path, context: StoryContext, board: Board, shot: Shot, revision: str,
+               previous: dict[str, Any] | None = None) -> dict[str, Any]:
     from pipeline.directing.director_runtime import reference_library
     frame_id = f"{board.id}_{shot.id}"
     context_id = f"context_{frame_id}_{revision[:16]}"
@@ -454,7 +455,45 @@ def frame_task(root: Path, context: StoryContext, board: Board, shot: Shot, revi
             "allowed_changes": ["shot_size", "angle", "lens_intent", "camera_height", "camera_axis",
                                 "composition", "focus", "performance", "motion_phase"],
             "look": resolve_media_style_prefix(context.media_style_prefix, context.media_style) + " " + project_look(root),
-            "director_note": production_note(root, "frames", board.id)}
+            "director_note": production_note(root, "frames", board.id),
+            **({"PREVIOUS_OBSERVATION": previous} if previous else {})}
+
+
+def inspection_path(root: Path, board: Board, kind: str = "board") -> Path:
+    if kind == "board":
+        return board.image(root).with_name(f"{board.id}.inspection.json")
+    return clip_path(root, board).with_name(f"{clip_path(root, board).stem}.inspection.json")
+
+
+def board_intent(board: Board) -> dict[str, Any]:
+    return {"board": board.id, "place": board.place, "duration_sec": board.duration,
+            "cast": [{"id": c["letter"], "name": c["name"], "state": c["state"]} for c in board.cast],
+            "props": board.props, "shots": [{"id": s.id, "time": [s.start, s.end], "action": s.action,
+                                             "positions": s.positions, "dialogue": s.dialogue} for s in board.shots]}
+
+
+def inspect_board(root: Path, director: Any, board: Board, image: Path | None = None) -> dict[str, Any]:
+    """The frame director looks at its board: what is there, how it ends, and whether it needs a fix."""
+    image = image or board.image(root)
+    result = director.inspect("board", board.id, [image.relative_to(root).as_posix()], board_intent(board))
+    revisions.write_json(inspection_path(root, board), result)
+    return result
+
+
+def tune_board(root: Path, adapter: Any, board: Board, candidate: Path, instruction: str) -> Path:
+    """One image edit while it is cheaper than a new board: keep everything, fix what failed."""
+    tuned = candidate.with_name(candidate.stem + ".tuned.png")
+    adapter.render_image(
+        model="gpt_image_2_5", destination=tuned, job_key=f"board_tune:{board.id}",
+        prompt=("Keep the layout, every panel, the six frames, the map, the sheets, the labels and the style of "
+                f"image 1 exactly. Change only this: {instruction}"),
+        references=[candidate, *(root / r for r in board.references)],
+        extra_args=["--variant", "sunburst", "--quality", "high", "--resolution", "4k", "--aspect_ratio", "16:9"],
+        fallback="nano_banana_2_1", fallback_args=["--resolution", "4k", "--aspect_ratio", "16:9"])
+    if not is_reference_satisfied(tuned):
+        raise ValueError("The tuning edit returned a missing or corrupt board.")
+    tuned.replace(candidate)
+    return candidate
 
 
 def accepted_board(root: Path, context: StoryContext, planned: Board) -> Board | None:
@@ -513,8 +552,13 @@ def render_boards(root: Path, context: StoryContext, adapter: Any, *, redo: Iter
     redo = set(redo)
     boards = plan_boards(root, context)
     revisions.write_json(root / "story" / "coverage.json", validate_coverage(root, context, boards))
-    made, kept, failed = [], [], []
+    made, kept, failed, tuned = [], [], [], []
+    # The frame director's memory: what the previous board was seen to end on.
+    previous: dict[str, Any] | None = None
     for index, board in enumerate(boards, 1):
+        if previous is None and index > 1:
+            earlier = revisions.read_json(inspection_path(root, boards[index - 2]))
+            previous = {"board": boards[index - 2].id, **earlier} if earlier else None
         again = "all" in redo or board.id in redo or any(m in redo for m in board.moments)
         if not again and not accepted_board(root, context, board):
             try:
@@ -542,7 +586,9 @@ def render_boards(root: Path, context: StoryContext, adapter: Any, *, redo: Iter
             revision = board_revision(root, context, board)
             capability = adapter.model_capabilities("gpt_image_2_5")
             for shot in board.shots:
-                task = frame_task(root, context, board, shot, revision)
+                task = frame_task(root, context, board, shot, revision,
+                                  {k: previous[k] for k in ("board", "observation", "end_state") if k in previous}
+                                  if previous else None)
                 task["model_capability"] = capability
                 shot.direction = director.decide("image_director", task)
                 design = shot.direction["shot"]
@@ -559,13 +605,27 @@ def render_boards(root: Path, context: StoryContext, adapter: Any, *, redo: Iter
                 fallback="nano_banana_2_1", fallback_args=["--resolution", "4k", "--aspect_ratio", "16:9"])
             if not is_reference_satisfied(candidate):
                 raise ValueError("The provider returned a missing or corrupt Director Board.")
+            # Inspect, and tune once while an edit is cheaper than a new board.
+            seen = director.inspect("board", board.id, [candidate.relative_to(root).as_posix()], board_intent(board))
+            if seen["needs_tuning"] and seen["tuning_instruction"]:
+                if progress:
+                    progress(f"Tuning board {index}: {seen['tuning_instruction'][:60]}", int(100 * index / max(1, len(boards))))
+                tune_board(root, adapter, board, candidate, seen["tuning_instruction"])
+                seen = director.inspect("board", board.id, [candidate.relative_to(root).as_posix()], board_intent(board))
+                tuned.append(board.id)
             revisions.write_json(candidate.with_suffix(".json"), asdict(board))
             revisions.checkpoint(candidate, revision, spec_sha256=revisions.file_digest(candidate.with_suffix(".json")))
             _promote_board(root, context, board, candidate)
+            revisions.write_json(inspection_path(root, board), seen)
+            previous = {"board": board.id, **seen}
             made.append(board.id)
+            # The living storyboard grows board by board.
+            from pipeline.context_primer import ensure_storyboard_pdf
+            ensure_storyboard_pdf(root)
         except Exception as exc:  # noqa: BLE001 - the report names what failed
             failed.append({"board": board.id, "error": str(exc)[:300]})
-    return {"made": made, "kept": kept, "failed": failed, "boards": [b.id for b in boards]}
+            previous = None
+    return {"made": made, "kept": kept, "failed": failed, "tuned": tuned, "boards": [b.id for b in boards]}
 
 
 def load_board(root: Path, board_id: str) -> dict[str, Any] | None:
@@ -625,7 +685,7 @@ def clip_prompt(root: Path, context: StoryContext, board: Board) -> str:
     return "\n".join(lines)
 
 
-def clip_task(root: Path, board: Board, revision: str) -> dict[str, Any]:
+def clip_task(root: Path, board: Board, revision: str, previous: dict[str, Any] | None = None) -> dict[str, Any]:
     from pipeline.directing.director_runtime import reference_library
     context_id = f"context_clip_{board.id}_{revision[:16]}"
     library = reference_library(root, [board.image(root).relative_to(root).as_posix(), *board.references])
@@ -638,13 +698,15 @@ def clip_task(root: Path, board: Board, revision: str) -> dict[str, Any]:
               "clip_id": "clip_" + board.id, "revision": _revision_stamp(revision),
               "context_manifest_id": context_id, "look_snapshot_id": "look_" + board.plan_revision,
               "chr_ids": board.moments, "selected_frame_ids": [f"{board.id}_{s.id}" for s in board.shots],
-              "previous_clip_artifact_id": None, "previous_observation_id": None,
+              "previous_clip_artifact_id": (previous or {}).get("clip"),
+              "previous_observation_id": (f"observation_{previous['clip']}" if previous else None),
               "operation": "storyboard_interpretation", "target_duration_ms": clip_seconds(board) * 1000,
               "dialogue_timing": timing, "transition": "cut"}
     return {"context_id": context_id, "locked": locked, "reference_library": library,
             "TARGET_CLIP": asdict(board), "base_design": locked,
             "allowed_changes": ["start_condition", "end_condition", "camera_motion", "performance"],
-            "director_note": production_note(root, "video", board.id)}
+            "director_note": production_note(root, "video", board.id),
+            **({"PREVIOUS_OBSERVATION": previous} if previous else {})}
 
 
 def render_clips(root: Path, context: StoryContext, adapter: Any, *, redo: Iterable[str] = (),
@@ -655,7 +717,13 @@ def render_clips(root: Path, context: StoryContext, adapter: Any, *, redo: Itera
     redo = set(redo)
     boards = plan_boards(root, context)
     made, kept, failed = [], [], []
+    # The video director's memory: how the previous clip was seen to end.
+    previous: dict[str, Any] | None = None
     for index, board in enumerate(boards, 1):
+        if previous is None and index > 1:
+            earlier = revisions.read_json(inspection_path(root, boards[index - 2], "clip"))
+            previous = ({"clip": clip_path(root, boards[index - 2]).stem,
+                         **{k: earlier[k] for k in ("observation", "end_state") if k in earlier}} if earlier else None)
         target = clip_path(root, board)
         again = "all" in redo or board.id in redo or target.stem in redo or any(m in redo for m in board.moments)
         if not is_reference_satisfied(board.image(root)):
@@ -688,7 +756,7 @@ def render_clips(root: Path, context: StoryContext, adapter: Any, *, redo: Itera
             progress(f"Clip {index}/{len(boards)} ({clip_seconds(board)}s)", int(100 * index / max(1, len(boards))))
         try:
             director = director or LocalDirector(root)
-            task = clip_task(root, board, revision)
+            task = clip_task(root, board, revision, previous)
             task["model_capability"] = adapter.model_capabilities("seedance_2_5")
             direction = director.decide("video_director", task)
             prompt = clip_prompt(root, context, board) + "\n" + "\n".join(
@@ -710,10 +778,39 @@ def render_clips(root: Path, context: StoryContext, adapter: Any, *, redo: Itera
                 raise ValueError("Clip inputs changed during rendering; the candidate was preserved for review.")
             revisions.promote(candidate, target)
             revisions.checkpoint(target, revision)
+            # Inspect the clip's opening, middle and last frame; its ending opens the next clip.
+            seen = director.inspect("clip", target.stem, clip_frames(root, target), {
+                "board": board.id, "intent": board_intent(board), "direction": {k: direction[k] for k in
+                ("start_condition", "end_condition", "camera_motion", "performance")}})
+            revisions.write_json(inspection_path(root, board, "clip"), seen)
+            previous = {"clip": target.stem, "observation": seen["observation"], "end_state": seen["end_state"]}
             made.append(board.id)
         except Exception as exc:  # noqa: BLE001 - the report names what failed
             failed.append({"board": board.id, "error": str(exc)[:300]})
+            previous = None
     return {"made": made, "kept": kept, "failed": failed, "clips": [clip_path(root, b).name for b in boards]}
+
+
+def clip_frames(root: Path, clip: Path) -> list[str]:
+    """Stills from a clip's start, middle and end, for the video director to look at."""
+    import subprocess
+
+    out_dir = root / "work" / "director_calls" / "clip_frames"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(clip)],
+                           capture_output=True, text=True, timeout=30)
+    try:
+        length = float(probe.stdout.strip())
+    except ValueError:
+        length = 0.0
+    frames = []
+    for label, at in (("start", 0.1), ("middle", length / 2), ("end", max(0.0, length - 0.1))):
+        target = out_dir / f"{clip.stem}_{label}.png"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{at:.2f}", "-i", str(clip), "-frames:v", "1",
+                        str(target)], capture_output=True, timeout=60)
+        if target.is_file():
+            frames.append(target.relative_to(root).as_posix())
+    return frames
 
 
 def clip_revision(root: Path, context: StoryContext, board: Board) -> str:

@@ -80,8 +80,8 @@ def test_skills_directory_packaging() -> None:
         "media_style_moodboard",
         "generate_references",
         "swap_reference_plate",
-        "generate_storyboard",
-        "direct_video_clip",
+        "frame_director",
+        "video_director",
     ]
 
     for skill_name in expected_skills:
