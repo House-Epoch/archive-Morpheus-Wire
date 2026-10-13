@@ -5,6 +5,7 @@ The subscription CLI is a different transport from the paid REST executor.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -309,7 +310,7 @@ class HiggsfieldCLIAdapter:
     def _persist_result(result_url: str, destination: Path) -> Path:
         parsed = urlparse(result_url)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        temporary = destination.with_name(f".{destination.name}.higgsfield-download")
+        temporary = destination.with_name(f".{destination.name}.dl")  # short: Windows paths stop at 260
         if parsed.scheme == "file":
             raw_path = unquote(parsed.path)
             if os.name == "nt" and raw_path.startswith("/") and len(raw_path) > 2 and raw_path[2] == ":":
@@ -380,6 +381,33 @@ class HiggsfieldCLIAdapter:
         ledger.reserve(job_key, handoff_sha256=handoff, quote=quote)
         return ledger, float(quote)
 
+    @staticmethod
+    def job_signature(model: str, prompt: str, args: list[str], references: list[Path] | tuple[Path, ...] = ()) -> str:
+        """The exact job: model, prompt, settings and the bytes of every input image."""
+        hashed = [hashlib.sha256(Path(r).read_bytes()).hexdigest() if Path(r).is_file() else str(r) for r in references]
+        return hashlib.sha256(json.dumps([model, prompt, args, hashed], ensure_ascii=False).encode("utf-8")).hexdigest()
+
+    def _paid_result(self, destination: Path, job_key: str, signature: str, kind: str) -> Path | None:
+        """A job Higgsfield finished and billed but we failed to save: fetch it again instead of paying twice."""
+        project_root = next((p for p in [destination.parent, *destination.parents] if (p / "project.json").is_file()), None)
+        if project_root is None:
+            return None
+        ledger = LocalMediaLedger(project_root)
+        item = ledger.get(job_key) or {}
+        for record in reversed([*(item.get("history") or []), item]):
+            meta = record.get("metadata") or {}
+            if record.get("status") != "failed" or meta.get("signature") != signature or not meta.get("result_url"):
+                continue
+            try:
+                path = self._persist_result(str(meta["result_url"]), destination)
+            except Exception:  # noqa: BLE001 - an expired link means rendering again
+                continue
+            ledger.reserve(job_key, handoff_sha256=ledger.current_handoff(), quote=0.0)
+            self._complete_submission(ledger, job_key, path, 0.0, {"kind": kind, "model": meta.get("model"),
+                                                                    "recovered_job_id": meta.get("job_id")})
+            return path
+        return None
+
     def render_image(self, *, model: str, prompt: str, destination: Path, job_key: str,
                      references: list[Path] | tuple[Path, ...] = (), extra_args: list[str] | None = None,
                      fallback: str | None = None, fallback_args: list[str] | None = None) -> Path:
@@ -392,7 +420,12 @@ class HiggsfieldCLIAdapter:
         attempts += recovery_attempts([m for m, _ in attempts], list(extra_args or []), editing=bool(references))
         last: Exception | None = None
         failures: list[str] = []
+        kind = job_key.split(":", 1)[0]
         for attempt_model, args in attempts:
+            signature = self.job_signature(attempt_model, prompt, args, references)
+            recovered = self._paid_result(destination, job_key, signature, kind)
+            if recovered:
+                return recovered
             try:
                 ledger, quote = self._prepare_submission(model=attempt_model, prompt=prompt, extra_args=args,
                                                          destination=destination, job_key=job_key)
@@ -402,16 +435,23 @@ class HiggsfieldCLIAdapter:
                 continue
             try:
                 payload = self._create_image_job(model=attempt_model, prompt=prompt, references=list(references), extra_args=args)
-                path = self._persist_result(payload["_result_url"], destination)
-                self._complete_submission(ledger, job_key, path, quote, {"kind": job_key.split(":", 1)[0], "model": attempt_model})
-                return path
             except HiggsfieldProviderError as exc:
                 ledger.fail(job_key=job_key, error=str(exc), metadata={"model": attempt_model})
                 failures.append(f"{attempt_model}: {exc}")
                 last = exc
+                continue
             except Exception as exc:  # local failures must not trigger another paid render
                 ledger.fail(job_key=job_key, error=str(exc))
                 raise
+            try:
+                path = self._persist_result(payload["_result_url"], destination)
+            except Exception as exc:  # paid but not saved: keep the result so a retry fetches it, never re-renders it
+                ledger.fail(job_key=job_key, error=str(exc), metadata={
+                    "model": attempt_model, "signature": signature, "result_url": payload["_result_url"],
+                    "job_id": payload.get("id")})
+                raise
+            self._complete_submission(ledger, job_key, path, quote, {"kind": kind, "model": attempt_model})
+            return path
         raise RuntimeError(f"{job_key} could not be rendered by any model: " + " | ".join(failures or [str(last)]))
 
     def render_video(self, *, prompt: str, destination: Path, job_key: str, references: list[Path] | tuple[Path, ...],
@@ -435,6 +475,10 @@ class HiggsfieldCLIAdapter:
         last: Exception | None = None
         failures: list[str] = []
         for attempt_model, args in attempts:
+            signature = self.job_signature(attempt_model, prompt, args, selected_references)
+            recovered = self._paid_result(destination, job_key, signature, "video")
+            if recovered:
+                return recovered
             try:
                 ledger, quote = self._prepare_submission(model=attempt_model, prompt=prompt, extra_args=args,
                     destination=destination, job_key=job_key, duration_seconds=int(duration))
@@ -454,8 +498,10 @@ class HiggsfieldCLIAdapter:
                 raise
             try:
                 path = self._persist_result(payload["_result_url"], destination)
-            except Exception as exc:
-                ledger.fail(job_key=job_key, error=str(exc))
+            except Exception as exc:  # paid but not saved: keep the result so a retry fetches it, never re-renders it
+                ledger.fail(job_key=job_key, error=str(exc), metadata={
+                    "model": attempt_model, "signature": signature, "result_url": payload["_result_url"],
+                    "job_id": payload.get("id")})
                 raise
             self._complete_submission(ledger, job_key, path, quote, {"kind": "video", "model": attempt_model})
             return path

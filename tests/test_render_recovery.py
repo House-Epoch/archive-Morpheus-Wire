@@ -109,3 +109,32 @@ def test_a_long_prompt_reaches_the_cli_through_a_json_file(tmp_path):
     adapter.render_image(model="gpt_image_2_5", prompt="short", destination=tmp_path / "p.png", job_key="ref:cast:a",
                          extra_args=["--aspect_ratio", "3:4"])
     assert created[-1][1][created[-1][1].index("--prompt") + 1] == "short"
+
+
+def test_a_paid_render_that_failed_to_save_is_fetched_again_not_paid_twice(tmp_path):
+    adapter, created = _adapter(tmp_path, rejects=set())
+    real_persist = adapter._persist_result
+    calls = {"n": 0}
+
+    def flaky(url, destination):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise FileNotFoundError("the path was too long")
+        return real_persist(url, destination)
+
+    adapter._persist_result = flaky
+    args = dict(model="gpt_image_2_5", prompt="board", destination=tmp_path / "board.png", job_key="board:board_01",
+                extra_args=["--aspect_ratio", "16:9"])
+    with pytest.raises(FileNotFoundError):
+        adapter.render_image(**args)
+    failed = LocalMediaLedger(tmp_path).get("board:board_01")
+    assert failed["status"] == "failed" and failed["metadata"]["result_url"] and len(created) == 1
+
+    assert adapter.render_image(**args).read_bytes() == b"image"
+    assert len(created) == 1  # no second job
+    item = LocalMediaLedger(tmp_path).get("board:board_01")
+    assert item["status"] == "completed" and item["quote"] == 0.0 and item["metadata"]["model"] == "gpt_image_2_5"
+
+    # A different prompt is a different job: it renders.
+    adapter.render_image(**{**args, "prompt": "another board", "job_key": "board:board_02"})
+    assert len(created) == 2

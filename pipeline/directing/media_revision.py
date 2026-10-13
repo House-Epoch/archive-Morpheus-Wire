@@ -69,15 +69,27 @@ def checkpoint(artifact: Path, revision: str, **metadata: Any) -> None:
 
 def candidate_path(artifact: Path) -> Path:
     """Immutable provider output; promotion never destroys the recoverable attempt."""
-    return attempt_directory(artifact) / uuid.uuid4().hex / artifact.name
+    return attempt_directory(artifact) / uuid.uuid4().hex[:12] / artifact.name
 
 
-def attempt_directory(artifact: Path) -> Path:
+# Attempt folders are kept short: a project deep in a Windows folder tree plus two full hashes ran past the
+# 260-character path limit, and a paid render failed to save.
+ATTEMPT_ID_CHARS = 16
+
+
+def attempt_directory(artifact: Path, *, legacy: bool = False) -> Path:
     artifact = artifact.resolve()
     root = next((p for p in artifact.parents if (p / "project.json").is_file()), None)
     if root is None:
         raise ValueError("A project manifest is required for a recoverable render attempt.")
-    return project_path(root, Path("work/media_attempts") / digest(artifact.relative_to(root).as_posix()))
+    name = digest(artifact.relative_to(root).as_posix())
+    return project_path(root, Path("work/media_attempts") / (name if legacy else name[:ATTEMPT_ID_CHARS]))
+
+
+def attempts(artifact: Path) -> list[Path]:
+    """Every saved attempt of this artifact, in the short folders and in the older full-length ones."""
+    return [found for legacy in (False, True)
+            for found in attempt_directory(artifact, legacy=legacy).glob(f"*/{Path(artifact).name}")]
 
 
 def promote(candidate: Path, artifact: Path) -> None:

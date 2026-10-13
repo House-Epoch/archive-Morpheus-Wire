@@ -669,7 +669,7 @@ def _promote_board(root: Path, context: StoryContext, board: Board, candidate: P
 
 def _recover_board(root: Path, context: StoryContext, planned: Board) -> bool:
     revision = board_revision(root, context, planned)
-    for candidate in revisions.attempt_directory(planned.image(root)).glob(f"*/{planned.id}.png"):
+    for candidate in revisions.attempts(planned.image(root)):
         spec = candidate.with_suffix(".json")
         receipt = revisions.read_json(revisions.receipt_path(candidate)) or {}
         if (not revisions.is_current(candidate, revision)
@@ -887,7 +887,7 @@ def render_clips(root: Path, context: StoryContext, adapter: Any, *, redo: Itera
         from pipeline.directing.director_runtime import LocalDirector
         revision = clip_revision(root, context, board)
         if not again and not revisions.is_current(target, revision):
-            recovered = next((p for p in revisions.attempt_directory(target).glob(f"*/{target.name}")
+            recovered = next((p for p in revisions.attempts(target)
                               if revisions.is_current(p, revision)), None)
             if recovered:
                 revisions.promote(recovered, target)
