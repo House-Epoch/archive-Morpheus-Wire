@@ -39,6 +39,34 @@ def _read_json(path: Path) -> Any:
         return None
 
 
+# A node's id prefix is its type; the two-part prefixes first.
+_TWO_PART_TYPES = ("state_trigger",)
+
+
+def _live_graph_nodes(root: Path, graph_path: Path | None) -> list[dict[str, Any]] | None:
+    """Story Atom's graph read straight from its store while it writes (the JSON projection lands at the end).
+
+    None when the persisted ``project_graph.json`` is at least as new as the store.
+    """
+    from pipeline.directing.story_nodes import _store, load_nodes
+
+    store = _store(root)
+    if store is None:
+        return None
+    wal = store.with_name(store.name + "-wal")
+    stamp = max(store.stat().st_mtime, wal.stat().st_mtime if wal.is_file() else 0.0)
+    if graph_path is not None and graph_path.is_file() and graph_path.stat().st_mtime >= stamp:
+        return None
+    out = []
+    for cid, fields in load_nodes(root).items():
+        tags = fields.get("tags") if isinstance(fields.get("tags"), dict) else {}
+        node_type = next((t for t in _TWO_PART_TYPES if cid.startswith(t + "_")), cid.split("_", 1)[0])
+        out.append({"cid": cid, "type": node_type, "wave": tags.get("wave"), "authored_by": tags.get("authored_by"),
+                    "scope": tags.get("scope"),
+                    "fields": {k: v for k, v in fields.items() if k not in ("tags", "edges", "cid")}})
+    return out
+
+
 def _authored_graph(root: Path) -> list[dict[str, Any]]:
     """Read Story Atom's persisted authored nodes through wave 3.5.
 
@@ -48,7 +76,8 @@ def _authored_graph(root: Path) -> list[dict[str, Any]]:
     from core.storyatom_paths import resolve_story_atom_graph_path
 
     graph_path = resolve_story_atom_graph_path(root)
-    graph = _read_json(graph_path) if graph_path else None
+    live = _live_graph_nodes(root, graph_path)
+    graph = {"nodes": live} if live is not None else (_read_json(graph_path) if graph_path else None)
     nodes = graph.get("nodes") if isinstance(graph, dict) else None
     if not isinstance(nodes, list):
         return []
@@ -254,6 +283,12 @@ def studio_view(project_dir: Path | str) -> dict[str, Any]:
     meta = manifest.get("meta") if isinstance(manifest.get("meta"), dict) else {}
     brief = meta.get("conversation_context") if isinstance(meta.get("conversation_context"), dict) else {}
     context = load_story_context(root) if (root / "story_context.json").is_file() else None
+    # While Story Atom runs (or before its first summary lands) the graph itself is shown, part by part.
+    from pipeline.storyatom.live import live_context, story_progress
+
+    progress = story_progress(root)
+    if (progress and progress["running"]) or not (context and (context.cast or context.events)):
+        context = live_context(root, context) or context
     boards = _boards(root)
     moments = _moments(root, context, boards) if context else []
     return {
@@ -273,6 +308,7 @@ def studio_view(project_dir: Path | str) -> dict[str, Any]:
         "moments": moments,
         "authoredGraph": _authored_graph(root),
         "boards": boards,
+        "storyProgress": progress,
         "audio": _audio(root),
         "finalCut": _final_cut(root),
         "activity": _activity(root),

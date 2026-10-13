@@ -35,9 +35,13 @@ def test_story_atom_sources_are_the_conversation_the_uploads_and_the_notes(proje
     (box / "backstory.md").write_text("The keeper's son was lost in the 1962 storm.", encoding="utf-8")
     (box / "song.mp3").write_bytes(b"ID3")  # audio is the master track, not story source
 
+    chat.apply_brief(project, {"type": "update_brief", "scope": "short_story", "media_style": "claymation"})
     form = chat.apply_story_form(project, {"creative_freedom": "strict", "dialogue_policy": "No lines."})
 
     assert form["creativeFreedom"] == "strict" and form["dialoguePolicy"] == "No lines."
+    # The chat's project settings are the form's settings.
+    launch = json.loads((project / "source_files" / "onboarding_config.json").read_text(encoding="utf-8"))
+    assert launch["mediaStyle"] == "claymation" and launch["projectScope"] == "short_story"
     assert form["sources"] == ["source_files/pitch.md", "source_files/conversation.md", "references/dropbox/backstory.md"]
     conversation = (project / "source_files" / "conversation.md").read_text(encoding="utf-8")
     assert "**Creator:** Make it wondrous" in conversation and "**Director:** Warm amber" in conversation

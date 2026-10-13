@@ -607,6 +607,15 @@ def apply_story_form(root: Path, action: dict[str, Any]) -> dict[str, Any]:
     sources = assemble_sources(root)
     path = root / "source_files" / "onboarding_config.json"
     form = _read_json(path) or {}
+    # The project settings the chat chose are the form's settings: one source, project.json.
+    manifest = _read_json(root / "project.json") or {}
+    meta = manifest.get("meta") if isinstance(manifest.get("meta"), dict) else {}
+    for field_name, value in (("projectScope", manifest.get("scope")), ("scope", manifest.get("scope")),
+                              ("mediaStyle", manifest.get("media_style")), ("aspectRatio", manifest.get("aspect_ratio")),
+                              ("projectName", manifest.get("name")),
+                              ("conversationContext", meta.get("conversation_context"))):
+        if value:
+            form[field_name] = value
     for key, field_name in FORM_FIELDS.items():
         if key in action:
             form[field_name] = action[key]

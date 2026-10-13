@@ -188,3 +188,29 @@
 .sc-board { display: block; width: 100%; padding: 0; border: 1px solid var(--sc-line, rgba(255,255,255,0.08)); border-radius: 12px; overflow: hidden; background: none; cursor: pointer; margin-bottom: 12px; }
 .sc-board img { display: block; width: 100%; height: auto; }
 .sc-board.is-pointed { outline: 2px solid var(--sc-accent, #7c9cff); outline-offset: 2px; }
+
+/* Story Atom progress: waves fill in as each agent's part of the story lands */
+.sc-progress { height: 4px; border-radius: 999px; background: var(--sc-line-2); overflow: hidden; }
+.sc-progress span { display: block; height: 100%; background: var(--sc-accent); transition: width 0.6s ease; }
+.sc-waves { display: flex; flex-direction: column; gap: 8px; }
+.sc-wave-row { display: grid; grid-template-columns: 76px 1fr; gap: 10px; align-items: center; }
+.sc-wave-row.is-waiting { opacity: 0.45; }
+@media (max-width: 560px) { .sc-wave-row { grid-template-columns: 1fr; gap: 4px; } }
+.sc-wave-row > .sc-mono { white-space: nowrap; }
+
+/* Story wiki: the graph by subject; entries fade in as Story Atom writes them */
+.sc-wiki-toc { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-wiki-toc a { text-decoration: none; gap: 6px; }
+.sc-wiki-section { border-top: 1px solid var(--sc-line); padding-top: 10px; }
+.sc-wiki-section > summary { display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-weight: 700; color: var(--sc-ink); margin-bottom: 8px; }
+.sc-wiki-entries { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.sc-wiki-entry { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--sc-line); border-radius: 10px; background: rgba(215, 234, 255, 0.02); animation: sc-wiki-in 0.5s ease; scroll-margin-top: 12px; }
+.sc-wiki-entry header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.sc-wiki-entry h4 { margin: 0; font-size: 13px; color: var(--sc-ink); overflow-wrap: anywhere; }
+.sc-wiki-summary { margin: 0; color: var(--sc-sub); font-size: 12px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.sc-wiki-more > summary { cursor: pointer; color: var(--sc-faint); font-size: 11px; font-weight: 700; }
+.sc-wiki-more[open] > summary { margin-bottom: 8px; }
+.sc-wiki-more .sc-graph-fields > div { grid-template-columns: minmax(90px, 130px) minmax(0, 1fr); }
+.sc-live { color: var(--sc-accent); }
+@keyframes sc-wiki-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sc-wiki-entry { animation: none; } }

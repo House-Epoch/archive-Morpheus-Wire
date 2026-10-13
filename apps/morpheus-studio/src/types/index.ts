@@ -68,11 +68,18 @@ export interface StudioGraphNode {
   fields: Record<string, unknown>; body: string;
 }
 
+export interface StoryProgress {
+  running: boolean; status: string; error: string;
+  waves: { wave: string; agents: { id: string; label: string; done: boolean }[] }[];
+}
+
 export interface StudioView {
   brief: { name: string; scope: string | null; style: string | null; aspect: string | null; premise: string; synopsis?: string; notes?: string; logline: string; look: string; durationSec: number | null; coverUrl: string | null; moodboardUrl?: string | null };
   cast: StudioEntity[]; locations: StudioEntity[]; props: StudioEntity[];
   moments: StudioMoment[];
   authoredGraph?: StudioGraphNode[];
+  /** Story Atom's current run: each wave's agents as they finish. Null when there is no run. */
+  storyProgress?: StoryProgress | null;
   boards?: StudioBoard[];
   audio: { id: string; kind?: string; name: string; url: string | null; durationSec?: number | null; offsetSec?: number }[];
   finalCut: { url: string | null; durationSec: number | null; name: string } | null;

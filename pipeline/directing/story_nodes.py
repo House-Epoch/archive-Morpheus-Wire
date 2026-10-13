@@ -17,6 +17,12 @@ from typing import Any
 
 
 def _store(project_dir: Path) -> Path | None:
+    """The graph of record: the store in Story Atom's current sandbox (the newest, by its own rule)."""
+    from core.storyatom_paths import find_story_atom_sandbox
+
+    sandbox = find_story_atom_sandbox(project_dir)
+    if sandbox is not None and (sandbox / "store.db").is_file():
+        return sandbox / "store.db"
     stores = sorted((Path(project_dir) / "story_atom").glob("proj_*/store.db"))
     return stores[0] if stores else None
 
@@ -53,7 +59,10 @@ def load_nodes(project_dir: Path | str) -> dict[str, dict[str, Any]]:
     store = _store(Path(project_dir))
     if not store:
         return {}
-    return _load(str(store), store.stat().st_mtime)
+    # Story Atom writes through SQLite's write-ahead log mid-run; its changes count too.
+    wal = store.with_name(store.name + "-wal")
+    stamp = max(store.stat().st_mtime, wal.stat().st_mtime if wal.is_file() else 0.0)
+    return _load(str(store), stamp)
 
 
 def owner(node: dict[str, Any]) -> str:
