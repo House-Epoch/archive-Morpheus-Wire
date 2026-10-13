@@ -16,10 +16,10 @@ import { ChatResults } from './ChatResults';
 
 const STAGE_LABEL: Record<string, string> = {
   story: 'Story Atom', world: 'World', scenes: 'Scenes', shots: 'Shots', stitch: 'Final cut', moodboard: 'Style moodboard',
-  references: 'Reference plates', frames: 'Director Boards', video: 'Video', voiceover: 'Voiceover',
+  references: 'Reference plates', frames: 'Director Boards', video: 'Video', voiceover: 'Voiceover', clip_edit: 'Surgical clip edit',
 };
 // What a redo remakes, per paid stage.
-const REDO_UNIT: Record<string, string> = { references: 'plate', frames: 'board', video: 'clip' };
+const REDO_UNIT: Record<string, string> = { references: 'plate', frames: 'board', video: 'clip', clip_edit: 'clip segment' };
 const STARTERS = ['Music video from a track', 'Short film from a script', 'Comic book', 'Trailer'];
 const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
 
@@ -241,7 +241,7 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
   // After a stage stops the director gets one turn to recover; a second stop in
   // a row waits for the creator instead of looping.
   const handleActions = useCallback(async (actions: DirectorChatAction[] = [], recovering = false) => {
-    if (actions.some((a) => a.type === 'update_brief' || a.type === 'set_master_audio' || a.type === 'set_cut' || a.type === 'generate_cover')) {
+    if (actions.some((a) => a.type === 'update_brief' || a.type === 'graph_node' || a.type === 'set_master_audio' || a.type === 'set_cut' || a.type === 'generate_cover')) {
       window.dispatchEvent(new Event('morpheus:local-outline-accepted-change'));
     }
     // Launching Story Atom runs its whole authoring pass as one stage.

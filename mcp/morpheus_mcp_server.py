@@ -512,6 +512,12 @@ class MorpheusMCPServer:
                         required=True,
                     ),
                     MCPToolParameter(
+                        name="reference_images",
+                        type="array",
+                        description="Optional replacement reference image paths or entity plate IDs (e.g. ['cast_elena', 'references/props/prop_sword.png']) passed as --image-references to Seedance 2.5.",
+                        required=False,
+                    ),
+                    MCPToolParameter(
                         name="model_id",
                         type="string",
                         description="Video model ID (default 'seedance_2_5').",
@@ -527,6 +533,23 @@ class MorpheusMCPServer:
                     ),
                 ],
                 handler=self._tool_surgical_video_edit,
+            )
+        )
+
+        # Tool 13b: Live Conversational Graph Node Upsert
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_graph_node",
+                description="Create or update any node in the Story Atom graph (cast_, loc_, prop_, world_, syn_, aes_, state_, age_, mode_, subloc_, chr_, dlg_, rel_) with its fields, prose body, and edges so the Project tab graph expands live during conversation.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="cid", type="string", description="Node CID (e.g. cast_elena, loc_observatory, prop_compass, state_elena_coated).", required=True),
+                    MCPToolParameter(name="node_type", type="string", description="Node type (cast, location, prop, world, state, age, mode, subloc, chr, dlg, rel).", required=False, default=""),
+                    MCPToolParameter(name="fields", type="string", description="JSON object of authored fields (name, role, archetype, appearance, wardrobe, backstory, motivations, voice, etc.).", required=True),
+                    MCPToolParameter(name="body", type="string", description="Optional extended prose profile or scene notes.", required=False, default=""),
+                    MCPToolParameter(name="edges", type="array", description="Optional list of edge dicts {'to_cid': ..., 'type': ...}.", required=False),
+                ],
+                handler=self._tool_graph_node,
             )
         )
 
@@ -1017,6 +1040,9 @@ class MorpheusMCPServer:
         edit_instruction = args["edit_instruction"]
         start_sec = float(args["start_sec"])
         end_sec = float(args["end_sec"])
+        refs = args.get("reference_images") or []
+        if isinstance(refs, str):
+            refs = [refs]
         model_id = args.get("model_id", "seedance_2_5")
         dry_run = bool(args.get("dry_run", False))
         if os.environ.get("MORPHEUS_DIRECTOR_CHAT") == "1" and not dry_run:
@@ -1030,6 +1056,8 @@ class MorpheusMCPServer:
                 edit_start_sec=start_sec,
                 edit_end_sec=end_sec,
                 output_path=output_path,
+                reference_images=list(refs),
+                project_dir=local_proj.root,
                 model=model_id,
                 dry_run=dry_run,
             )
@@ -1040,6 +1068,40 @@ class MorpheusMCPServer:
             }
         except Exception as e:
             return {"error": f"Surgical video edit failed: {e}"}
+
+    async def _tool_graph_node(self, args: dict[str, Any]) -> dict[str, Any]:
+        project_id = args["project_path_or_id"]
+        local_proj = self._resolve_local_project(project_id)
+        if local_proj is None:
+            return {"error": f"Local project not found at: {project_id}"}
+        cid = str(args.get("cid") or "").strip()
+        node_type = str(args.get("node_type") or "").strip()
+        raw_fields = args.get("fields") or "{}"
+        try:
+            fields = json.loads(raw_fields) if isinstance(raw_fields, str) else dict(raw_fields)
+        except Exception as e:
+            return {"error": f"Invalid fields JSON: {e}"}
+        body = str(args.get("body") or "")
+        edges = args.get("edges") if isinstance(args.get("edges"), list) else None
+        from pipeline.storyatom.graph_edit import upsert_node
+        try:
+            edit = upsert_node(
+                local_proj.root,
+                cid,
+                node_type or None,
+                fields,
+                body=body,
+                edges=edges,
+                reason="MCP morpheus_graph_node",
+            )
+            return {
+                "status": "graphed",
+                "cid": edit.changed_cids[0] if edit.changed_cids else cid,
+                "edit": edit.to_dict(),
+                "message": f"Node '{cid}' graphed into project Story Atom graph.",
+            }
+        except Exception as e:
+            return {"error": f"Failed to graph node '{cid}': {e}"}
 
     async def _tool_inspect_video_for_edit(self, args: dict[str, Any]) -> dict[str, Any]:
         local_proj = self._resolve_local_project(args["project_path_or_id"])
@@ -1138,8 +1200,14 @@ class MorpheusMCPServer:
                 sys.stdout.flush()
 
 
-if __name__ == "__main__":
+def main() -> int:
     from core import cli_credentials
+
     cli_credentials.apply()
     server = MorpheusMCPServer()
     asyncio.run(server.run_stdio())
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

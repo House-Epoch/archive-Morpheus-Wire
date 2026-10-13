@@ -32,7 +32,7 @@ def test_director_prompt_packs_folded_into_skills() -> None:
 
 
 def test_every_skill_is_complete() -> None:
-    expected = {"story_atom", "media_style_moodboard", "generate_references",
+    expected = {"graph_cast", "story_atom", "media_style_moodboard", "generate_references",
                 "swap_reference_plate", "frame_director", "video_director"}
     found = {p.name for p in SKILLS_DIR.iterdir() if p.is_dir()}
     assert expected <= found

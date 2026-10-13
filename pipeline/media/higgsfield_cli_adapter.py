@@ -150,15 +150,23 @@ class HiggsfieldCLIAdapter:
     def locate_binary(self) -> str | None:
         # Never use `hf`: it commonly resolves to Hugging Face on this machine.
         candidate = shutil.which("higgsfield")
-        if not candidate:
-            return None
-        path = Path(candidate)
-        if path.suffix.lower() in {".cmd", ".ps1"}:
-            # Official npm wrapper delegates to this native binary. Resolve it
-            # directly so neither shell interpolation nor wrapper grandchildren
-            # are involved in OAuth cancellation.
-            path = path.parent / "node_modules" / "@higgsfield" / "cli" / "vendor" / "hf.exe"
-        return str(path.resolve()) if path.is_file() else None
+        if candidate:
+            path = Path(candidate)
+            if path.suffix.lower() in {".cmd", ".ps1"}:
+                # Official npm wrapper delegates to this native binary. Resolve it
+                # directly so neither shell interpolation nor wrapper grandchildren
+                # are involved in OAuth cancellation.
+                path = path.parent / "node_modules" / "@higgsfield" / "cli" / "vendor" / "hf.exe"
+            if path.is_file():
+                return str(path.resolve())
+        home = Path.home()
+        for fallback in (
+            home / "AppData" / "Roaming" / "npm" / "node_modules" / "@higgsfield" / "cli" / "vendor" / "hf.exe",
+            home / ".local" / "bin" / "higgsfield",
+        ):
+            if fallback.is_file():
+                return str(fallback.resolve())
+        return None
 
     def authorize_browser(self) -> dict[str, Any]:
         """Launch browser OAuth authorization via Higgsfield CLI to connect personal subscription credits."""

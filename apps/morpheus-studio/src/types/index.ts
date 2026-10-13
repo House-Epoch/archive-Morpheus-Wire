@@ -62,10 +62,16 @@ export interface StudioMoment {
   boardId?: string | null; clipStart?: number;
 }
 
-/** One authored Story Atom graph node from waves 1 through 3.5. */
+/** One authored Story Atom graph node from waves 1 through 3.5 or live director chat. */
 export interface StudioGraphNode {
   id: string; wave: string; type: string; title: string; authoredBy: string; scope: string | null;
-  fields: Record<string, unknown>; body: string;
+  fields: Record<string, unknown>; body: string; imageUrl?: string | null;
+}
+
+export interface StudioGraphEdge {
+  source: string;
+  target: string;
+  type: string;
 }
 
 export interface StoryProgress {
@@ -78,6 +84,7 @@ export interface StudioView {
   cast: StudioEntity[]; locations: StudioEntity[]; props: StudioEntity[];
   moments: StudioMoment[];
   authoredGraph?: StudioGraphNode[];
+  authoredEdges?: StudioGraphEdge[];
   /** Story Atom's current run: each wave's agents as they finish. Null when there is no run. */
   storyProgress?: StoryProgress | null;
   boards?: StudioBoard[];

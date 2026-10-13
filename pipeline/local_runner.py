@@ -512,6 +512,43 @@ class LocalPipelineRunner:
             progress_callback(f"Voiceover ready ({result['track']['duration_sec']:.1f}s)", 100)
         return {"ok": True, "track": result["track"], "model": result["model"], "quoted_credits": result["quoted_credits"]}
 
+    def run_clip_edit(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
+        """Execute an approved surgical video clip edit (trim -> Seedance 2.5 -> splice)."""
+        self._prepare_local_execution()
+        if not self.media_authorized:
+            self._require_local_media_authorization()
+        from pipeline.media.clip_edit import edit_node_clip, load_pending_clip_edit
+
+        spec = load_pending_clip_edit(self.project_dir)
+        if progress_callback:
+            progress_callback(
+                f"Cutting segment [{spec['start_sec']:.1f}s-{spec['end_sec']:.1f}s] and sending to {spec.get('model') or 'seedance_2_5'}...",
+                30,
+            )
+        video_path = Path(spec["video_path"])
+        if not video_path.is_absolute():
+            video_path = (self.project_dir / video_path).resolve()
+        output_path = Path(spec["output_path"]) if spec.get("output_path") else video_path
+        if not output_path.is_absolute():
+            output_path = (self.project_dir / output_path).resolve()
+        report = edit_node_clip(
+            video_path,
+            spec["edit_instruction"],
+            edit_start_sec=float(spec["start_sec"]),
+            edit_end_sec=float(spec["end_sec"]),
+            output_path=output_path,
+            reference_images=spec.get("reference_images") or [],
+            project_dir=self.project_dir,
+            model=str(spec.get("model") or "seedance_2_5"),
+            dry_run=False,
+        )
+        if progress_callback:
+            progress_callback(
+                f"Surgical clip edit spliced ({report['touched_seconds']}s touched, {report['saved_seconds']}s saved).",
+                100,
+            )
+        return {"ok": True, "stage": "clip_edit", **report}
+
     async def run_full_pipeline(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
         """Run the ordered sequence: story, moodboard, references, Director Boards, clips."""
         if not self.media_authorized:

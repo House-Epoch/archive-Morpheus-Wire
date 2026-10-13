@@ -43,6 +43,33 @@ def _read_json(path: Path) -> Any:
 
 # A node's id prefix is its type; the two-part prefixes first.
 _TWO_PART_TYPES = ("state_trigger",)
+_DEFAULT_WAVE_BY_PREFIX = {
+    "syn_": "1", "aes_": "1", "world_": "1", "vis_": "1", "cul_": "1", "spc_": "1",
+    "cast_": "1", "loc_": "1", "prop_": "1",
+    "age_": "2", "state_": "2", "mode_": "2", "subloc_": "2", "rel_": "2", "arc_": "2",
+    "chr_": "3", "cho_": "3", "mov_": "3",
+    "dlg_": "3.5", "dlgx_": "3.5",
+}
+
+
+def _infer_wave(cid: str, raw_wave: Any) -> tuple[float, str] | None:
+    if raw_wave is not None and str(raw_wave).strip().lower() not in ("", "none"):
+        text = str(raw_wave).strip()
+        if text.lower() == "morpheus":
+            return 1.0, "1"
+        try:
+            w = float(text)
+            if 0.0 <= w <= 3.5:
+                return w, text
+            return None
+        except (TypeError, ValueError):
+            pass
+    for prefix, default_w in _DEFAULT_WAVE_BY_PREFIX.items():
+        if cid.startswith(prefix):
+            return float(default_w), default_w
+    if cid.startswith(("image_", "frame_", "video_", "board_")):
+        return None
+    return 1.0, "1"
 
 
 def _live_graph_nodes(root: Path, graph_path: Path | None) -> list[dict[str, Any]] | None:
@@ -50,6 +77,7 @@ def _live_graph_nodes(root: Path, graph_path: Path | None) -> list[dict[str, Any
 
     None when the persisted ``project_graph.json`` is at least as new as the store.
     """
+    import sqlite3
     from pipeline.directing.story_nodes import _store, load_nodes
 
     store = _store(root)
@@ -59,22 +87,46 @@ def _live_graph_nodes(root: Path, graph_path: Path | None) -> list[dict[str, Any
     stamp = max(store.stat().st_mtime, wal.stat().st_mtime if wal.is_file() else 0.0)
     if graph_path is not None and graph_path.is_file() and graph_path.stat().st_mtime >= stamp:
         return None
+    meta_by_cid: dict[str, dict[str, Any]] = {}
+    try:
+        con = sqlite3.connect(f"file:{store}?mode=ro", uri=True)
+        try:
+            cols = {row[1] for row in con.execute("PRAGMA table_info(nodes)").fetchall()}
+            select_cols = ["cid"] + [c for c in ("type", "wave", "authored_by", "scope", "body") if c in cols]
+            if len(select_cols) > 1:
+                for row in con.execute(f"SELECT {', '.join(select_cols)} FROM nodes WHERE is_current = 1").fetchall():
+                    meta_by_cid[str(row[0])] = dict(zip(select_cols[1:], row[1:]))
+        finally:
+            con.close()
+    except Exception:
+        pass
     out = []
     for cid, fields in load_nodes(root).items():
         tags = fields.get("tags") if isinstance(fields.get("tags"), dict) else {}
-        node_type = next((t for t in _TWO_PART_TYPES if cid.startswith(t + "_")), cid.split("_", 1)[0])
-        out.append({"cid": cid, "type": node_type, "wave": tags.get("wave"), "authored_by": tags.get("authored_by"),
-                    "scope": tags.get("scope"),
-                    "fields": {k: v for k, v in fields.items() if k not in ("tags", "edges", "cid")}})
+        row_meta = meta_by_cid.get(cid) or {}
+        node_type = str(row_meta.get("type") or next((t for t in _TWO_PART_TYPES if cid.startswith(t + "_")), cid.split("_", 1)[0]))
+        out.append({
+            "cid": cid,
+            "type": node_type,
+            "wave": row_meta.get("wave") or tags.get("wave"),
+            "authored_by": row_meta.get("authored_by") or tags.get("authored_by") or "",
+            "scope": row_meta.get("scope") or tags.get("scope"),
+            "body": row_meta.get("body") or "",
+            "fields": {k: v for k, v in fields.items() if k not in ("tags", "edges", "cid")},
+        })
     return out
 
 
-def _authored_graph(root: Path) -> list[dict[str, Any]]:
-    """Read Story Atom's persisted authored nodes through wave 3.5.
+def _node_image_url(root: Path, cid: str, fields: dict[str, Any]) -> str | None:
+    ref = fields.get("reference_image")
+    candidates = [ref] if isinstance(ref, str) and ref.strip() else []
+    for folder in ("references/cast", "references/locations", "references/props"):
+        candidates.append(f"{folder}/{cid}.png")
+    return _first(root, *candidates)
 
-    The graph JSON is the existing project authority. This read model does not
-    regenerate it from a vendor store or infer missing story facts.
-    """
+
+def _authored_graph(root: Path) -> list[dict[str, Any]]:
+    """Read Story Atom's persisted authored nodes through wave 3.5."""
     from core.storyatom_paths import resolve_story_atom_graph_path
 
     graph_path = resolve_story_atom_graph_path(root)
@@ -88,35 +140,107 @@ def _authored_graph(root: Path) -> list[dict[str, Any]]:
     for node in nodes:
         if not isinstance(node, dict):
             continue
-        raw_wave = node.get("wave")
-        try:
-            wave = float(raw_wave)
-        except (TypeError, ValueError):
-            continue
-        if not 1 <= wave <= 3.5:
-            continue
         fields = node.get("fields") if isinstance(node.get("fields"), dict) else {}
         cid = str(node.get("cid") or fields.get("cid") or "").strip()
         if not cid:
             continue
-        node_type = str(node.get("type") or "node")
+        wave_info = _infer_wave(cid, node.get("wave"))
+        if wave_info is None:
+            continue
+        wave_num, wave_str = wave_info
+        node_type = str(node.get("type") or next((t for t in _TWO_PART_TYPES if cid.startswith(t + "_")), cid.split("_", 1)[0]) or "node")
+        if node_type == "location":
+            node_type = "loc"
         display = node.get("display")
         title = display.strip() if isinstance(display, str) and display.strip() else next((
             fields[key].strip() for key in ("title", "name", "label", "line")
             if isinstance(fields.get(key), str) and fields[key].strip()
         ), _GRAPH_TYPE_LABELS.get(node_type, node_type.replace("_", " ").title()))
-        out.append({
+        image_url = _node_image_url(root, cid, fields)
+        entry: dict[str, Any] = {
             "id": cid,
-            "wave": str(raw_wave),
+            "wave": wave_str,
             "type": node_type,
             "title": title,
             "authoredBy": str(node.get("authored_by") or ""),
             "scope": node.get("scope"),
             "fields": fields,
             "body": str(node.get("body") or ""),
-        })
-    out.sort(key=lambda item: (float(item["wave"]), item["type"], item["id"]))
+            "_sort_wave": wave_num,
+        }
+        if image_url:
+            entry["imageUrl"] = image_url
+        out.append(entry)
+    out.sort(key=lambda item: (item.pop("_sort_wave", 1.0), item["type"], item["id"]))
     return out
+
+
+def _authored_edges(root: Path, authored_nodes: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Build explicit and cross-reference edges between authored Story Atom nodes."""
+    from core.storyatom_paths import resolve_story_atom_graph_path
+    from pipeline.directing.story_nodes import _store, owner
+
+    valid_ids = {str(n["id"]) for n in authored_nodes if n.get("id")}
+    if not valid_ids:
+        return []
+
+    edges: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    def add_edge(src: str, dst: str, rel: str) -> None:
+        if not src or not dst or src == dst or src not in valid_ids or dst not in valid_ids:
+            return
+        pair = (src, dst, rel or "related_to")
+        if pair not in seen:
+            seen.add(pair)
+            edges.append({"source": src, "target": dst, "type": rel or "related_to"})
+
+    graph_path = resolve_story_atom_graph_path(root)
+    graph = _read_json(graph_path) if graph_path else None
+    if isinstance(graph, dict) and isinstance(graph.get("edges"), list):
+        for raw in graph["edges"]:
+            if isinstance(raw, dict):
+                add_edge(str(raw.get("from_cid") or ""), str(raw.get("to_cid") or ""), str(raw.get("type") or "related_to"))
+
+    store = _store(root)
+    if store is not None:
+        import sqlite3
+
+        try:
+            con = sqlite3.connect(f"file:{store}?mode=ro", uri=True)
+            try:
+                tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+                if "edges" in tables:
+                    for src, dst, rel in con.execute("SELECT from_cid, to_cid, type FROM edges").fetchall():
+                        add_edge(str(src or ""), str(dst or ""), str(rel or "related_to"))
+            finally:
+                con.close()
+        except Exception:
+            pass
+
+    cid_pattern = re.compile(r"\b(?:cast|loc|prop|subloc|state|age|mode|chr|dlg|syn|aes|world|rel)_[A-Za-z0-9_]+\b")
+    for node in authored_nodes:
+        nid = str(node["id"])
+        fields = node.get("fields") if isinstance(node.get("fields"), dict) else {}
+        parent_id = owner(fields)
+        if parent_id:
+            add_edge(parent_id, nid, "has_variant")
+        blob = json.dumps(fields, ensure_ascii=False) + " " + str(node.get("body") or "")
+        for ref_cid in cid_pattern.findall(blob):
+            if ref_cid != nid and ref_cid in valid_ids:
+                rel = "appears_in" if nid.startswith("chr_") else "references"
+                add_edge(nid, ref_cid, rel)
+
+    # Connect top-level entities to the root synopsis/world hub if not already connected
+    hub = next((str(n["id"]) for n in authored_nodes if str(n["id"]).startswith(("syn_", "world_"))), None)
+    if hub:
+        connected = {e["source"] for e in edges} | {e["target"] for e in edges}
+        for node in authored_nodes:
+            nid = str(node["id"])
+            if nid != hub and (nid.startswith(("cast_", "loc_", "prop_", "aes_")) or nid not in connected):
+                add_edge(hub, nid, "anchors")
+
+    return edges
 
 
 def _url(root: Path, rel: str | Path | None) -> str | None:
@@ -296,6 +420,7 @@ def studio_view(project_dir: Path | str) -> dict[str, Any]:
         context = live_context(root, context) or context
     boards = _boards(root)
     moments = _moments(root, context, boards) if context else []
+    authored_graph = _authored_graph(root)
     return {
         "brief": {
             "name": manifest.get("name") or root.name,
@@ -311,7 +436,8 @@ def studio_view(project_dir: Path | str) -> dict[str, Any]:
         },
         **(_entities(root, context, context.events) if context else {"cast": [], "locations": [], "props": []}),
         "moments": moments,
-        "authoredGraph": _authored_graph(root),
+        "authoredGraph": authored_graph,
+        "authoredEdges": _authored_edges(root, authored_graph),
         "boards": boards,
         "storyProgress": progress,
         "audio": _audio(root),

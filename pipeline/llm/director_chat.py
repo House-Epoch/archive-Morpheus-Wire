@@ -42,7 +42,7 @@ DROPBOX = Path("references") / "dropbox"
 
 FREE_STAGES = ("story", "world", "scenes", "shots", "stitch")
 FREEDOMS = ("strict", "balanced", "creative")
-PAID_STAGES = ("moodboard", "references", "frames", "video", "voiceover")
+PAID_STAGES = ("moodboard", "references", "frames", "video", "voiceover", "clip_edit")
 # Paid stages that can remake chosen items: plates, boards or clips (or "all").
 REDO_STAGES = ("moodboard", "references", "frames", "video")
 # Trailer and music video are formats, not pipeline scopes yet: they are made as
@@ -74,13 +74,13 @@ PROVIDERS: dict[str, Provider] = {
                        (("claude-opus-5-5", "Opus 5.5"), ("claude-sonnet-5-5", "Sonnet 5.5")),
                        ("low", "medium", "high", "xhigh", "max"), stdin_prompt=True, tools=True),
     "codex": Provider("codex", "Codex", CodexCLIAdapter,
-                      (("gpt-6.1-sol", "GPT-6.1 Sol"), ("gpt-6-luna", "GPT-6 Luna")),
+                      (("gpt-6.1-sol", "GPT-6.1 Sol"), ("gpt-6-astra", "GPT-6 Astra"), ("gpt-6-luna", "GPT-6 Luna")),
                       ("low", "medium", "high", "xhigh"), stdin_prompt=True),
     "agy": Provider("agy", "Gemini CLI", AgyCLIAdapter,
-                    (("gemini-3.8-flash", "Gemini 3.8 Flash"),),
+                    (("gemini-3.8-flash", "Gemini 3.8 Flash"), ("gemini-4-argon", "Gemini 4 Argon")),
                     ("low", "medium", "high"), stdin_prompt=False),
     "grok": Provider("grok", "Grok CLI", GrokCLIAdapter,
-                     (("", "Grok (CLI default)"),),
+                     (("", "Grok (CLI default)"), ("grok-4.7", "Grok 4.7")),
                      ("low", "medium", "high"), stdin_prompt=False),
     "kimi": Provider("kimi", "Kimi Code", KimiCLIAdapter,
                      (("", "Kimi (CLI default)"),),
@@ -515,8 +515,10 @@ def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 fields["premise"] = fields["synopsis"]
             if fields.get("scope") and fields["scope"] not in SCOPES:
                 fields.pop("scope")
-            if len(fields.get("media_style", "")) > 1200:
-                fields.pop("media_style")
+            if fields.get("media_style") and fields["media_style"] not in _style_ids():
+                style = fields.pop("media_style")
+                if len(style) <= 1200:
+                    fields.setdefault("look", style)
             if fields.get("aspect_ratio") and fields["aspect_ratio"] not in {"16:9", "9:16", "2:3", "1:1", "4:3", "3:4"}:
                 fields.pop("aspect_ratio")
             duration = action.get("duration_sec")
@@ -549,6 +551,41 @@ def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if action.get("force") is True:
                 item["force"] = True
             valid.append(item)
+        elif kind == "graph_node":
+            raw_nodes = action.get("nodes") if isinstance(action.get("nodes"), list) else [action]
+            for raw_node in raw_nodes[:40]:
+                if not isinstance(raw_node, dict):
+                    continue
+                cid = str(raw_node.get("cid") or "").strip()
+                if not cid:
+                    continue
+                node_type = str(raw_node.get("node_type") or raw_node.get("entity_type") or "").strip()
+                fields = raw_node.get("fields") if isinstance(raw_node.get("fields"), dict) else {}
+                for extra_key in ("name", "title", "role", "archetype", "description", "summary", "appearance",
+                                  "wardrobe", "voice", "backstory", "motivations", "atmosphere", "lighting",
+                                  "function", "state", "line"):
+                    if isinstance(raw_node.get(extra_key), str) and raw_node[extra_key].strip() and extra_key not in fields:
+                        fields[extra_key] = raw_node[extra_key].strip()
+                node_action: dict[str, Any] = {"type": "graph_node", "cid": cid, "fields": fields}
+                if node_type:
+                    node_action["node_type"] = node_type
+                if isinstance(raw_node.get("body"), str) and raw_node["body"].strip():
+                    node_action["body"] = _clip(raw_node["body"].strip(), 4000)
+                if isinstance(raw_node.get("edges"), list):
+                    edges = [
+                        {
+                            "from_cid": str(e.get("from_cid") or cid).strip(),
+                            "to_cid": str(e.get("to_cid") or e.get("target") or "").strip(),
+                            "type": str(e.get("type") or e.get("relation") or "related_to").strip(),
+                        }
+                        for e in raw_node["edges"]
+                        if isinstance(e, dict) and str(e.get("to_cid") or e.get("target") or "").strip()
+                    ]
+                    if edges:
+                        node_action["edges"] = edges[:30]
+                if isinstance(raw_node.get("reason"), str) and raw_node["reason"].strip():
+                    node_action["reason"] = _clip(raw_node["reason"].strip(), 240)
+                valid.append(node_action)
         elif kind == "request_approval" and action.get("stage") in PAID_STAGES:
             item = {"type": kind, "stage": action["stage"],
                     "title": _clip(str(action.get("title") or f"Render {action['stage']}"), 120),
@@ -558,6 +595,47 @@ def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 moments = ["all"] if redo == "all" else [str(m).strip() for m in redo if str(m).strip()][:60]
                 if moments:
                     item["redo"] = moments
+            raw_clip_edit = action.get("clip_edit") if isinstance(action.get("clip_edit"), dict) else (
+                action if action["stage"] == "clip_edit" or action.get("video_path") or action.get("node_id") else None
+            )
+            if isinstance(raw_clip_edit, dict) and (raw_clip_edit.get("video_path") or raw_clip_edit.get("node_id")):
+                node_id = str(raw_clip_edit.get("node_id") or "").strip()
+                video_path = str(raw_clip_edit.get("video_path") or "").strip()
+                if not video_path and node_id:
+                    video_path = f"video/clips/{node_id}.mp4"
+                try:
+                    start_sec = float(raw_clip_edit.get("start_sec", raw_clip_edit.get("edit_start_sec", 0.0)))
+                    end_sec = float(raw_clip_edit.get("end_sec", raw_clip_edit.get("edit_end_sec", start_sec + 4.0)))
+                except (TypeError, ValueError):
+                    start_sec, end_sec = 0.0, 4.0
+                refs = raw_clip_edit.get("reference_images") or raw_clip_edit.get("references") or []
+                if isinstance(refs, str):
+                    refs = [refs]
+                instruction = _clip(
+                    str(
+                        raw_clip_edit.get("edit_instruction")
+                        or raw_clip_edit.get("instruction")
+                        or raw_clip_edit.get("prompt")
+                        or item["summary"]
+                    ),
+                    1000,
+                )
+                item["stage"] = "clip_edit"
+                item["clip_edit"] = {
+                    "node_id": node_id,
+                    "video_path": video_path,
+                    "output_path": str(raw_clip_edit.get("output_path") or "").strip(),
+                    "edit_instruction": instruction,
+                    "prompt": instruction,
+                    "start_sec": max(0.0, start_sec),
+                    "edit_start_sec": max(0.0, start_sec),
+                    "end_sec": max(start_sec + 0.1, end_sec),
+                    "edit_end_sec": max(start_sec + 0.1, end_sec),
+                    "reference_images": [str(r).strip() for r in refs if str(r).strip()][:8],
+                    "model": str(raw_clip_edit.get("model") or "seedance_2_5").strip() or "seedance_2_5",
+                }
+            if item["stage"] == "clip_edit" and "clip_edit" not in item:
+                continue
             if action["stage"] == "voiceover":
                 from pipeline.media.voiceover import VoiceoverError, normalize_script
 
@@ -733,7 +811,15 @@ def provider_command(provider: Provider, binary: str, model: str, effort: str,
         return [binary, "--model", cli_model, "--mode", "accept-edits", "--add-dir", str(root),
                 "-p", prompt, "--output-format", "text"], None
     if provider.id == "grok":
-        cmd = [binary, "-p", prompt, "--no-alt-screen", "--output-format", "plain", "--cwd", str(root),
+        if len(prompt) > 4000 and (root / "project.json").is_file():
+            work_dir = root / "work"
+            work_dir.mkdir(parents=True, exist_ok=True)
+            prompt_file = work_dir / "director_chat_prompt.md"
+            prompt_file.write_text(prompt, encoding="utf-8")
+            prompt_args = ["--prompt-file", str(prompt_file)]
+        else:
+            prompt_args = ["-p", prompt]
+        cmd = [binary, *prompt_args, "--no-alt-screen", "--output-format", "plain", "--cwd", str(root),
                "--permission-mode", "acceptEdits"]
         for rule in NO_PAID_MEDIA:
             cmd += ["--deny", rule]
@@ -853,6 +939,20 @@ def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
                                    "duration_sec": track.get("duration_sec"), "blocks": len(track.get("blocks") or [])}
             elif action["type"] == "generate_cover":
                 action.update(apply_generate_cover(root, force=bool(action.get("force"))))
+            elif action["type"] == "graph_node":
+                from pipeline.storyatom.graph_edit import upsert_node
+
+                edit = upsert_node(
+                    root,
+                    action["cid"],
+                    action.get("node_type"),
+                    action.get("fields") or {},
+                    body=str(action.get("body") or ""),
+                    edges=action.get("edges"),
+                    reason=str(action.get("reason") or "Conversational graph update"),
+                )
+                action["saved"] = True
+                action["changedCids"] = list(edit.changed_cids)
             elif action["type"] == "request_approval" and action["stage"] == "references":
                 action.update(complete_reference_redo(root, action))
             elif action["type"] == "request_approval" and action["stage"] == "voiceover":
@@ -862,6 +962,10 @@ def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
                 resolved = resolve_voices(action["script"], list_voices())
                 action["script"] = [{"text": r["text"], "voice": r["voice"]} for r in resolved]
                 save_pending_script(root, action["script"], title=action["title"])
+            elif action["type"] == "request_approval" and action["stage"] == "clip_edit":
+                from pipeline.media.clip_edit import save_pending_clip_edit
+
+                save_pending_clip_edit(root, {**(action.get("clip_edit") or {}), "title": action["title"]})
         except Exception as exc:  # One bad action is reported to the director; the turn still lands.
             record(root, "error", f"Could not {action['type'].replace('_', ' ')}: {_clip(str(exc), 300)}",
                    stage=action.get("stage") or action["type"])

@@ -77,8 +77,23 @@ class StoryAtomCLIError(RuntimeError):
         self.state = state
 
 
-_STORYATOM_CODEX_MODELS = {"gpt-6.1-sol", "gpt-6-luna"}
-_STORYATOM_AGY_MODELS = {"flash", "pro", "flash_lite", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.8-flash"}
+_STORYATOM_CODEX_MODELS = {
+    "gpt-6.1-sol",
+    "gpt-6-astra",
+    "gpt-6-sol",
+    "gpt-6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.5",
+}
+_STORYATOM_AGY_MODELS = {
+    "flash",
+    "pro",
+    "flash_lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-3.8-flash",
+    "gemini-4-argon",
+}
 _STORYATOM_REASONING_EFFORTS = {"low", "medium", "high", "xhigh"}
 
 
@@ -116,6 +131,13 @@ def storyatom_cli_catalog() -> dict[str, Any]:
                 "verification": "installed",
             },
             {
+                "label": "Gemini 4 Argon (Antigravity CLI)",
+                "modelId": "gemini-4-argon",
+                "reasoningEffort": "high",
+                "enabled": True,
+                "verification": "installed",
+            },
+            {
                 "label": "Gemini Flash (Default)",
                 "modelId": "flash",
                 "reasoningEffort": "medium",
@@ -142,13 +164,29 @@ def storyatom_cli_catalog() -> dict[str, Any]:
     codex = next((item for item in items if item["providerId"] == "codex"), None)
     if codex and codex["installed"]:
         codex["message"] = "Installed. Authentication has not been checked in this request."
-        codex["models"] = [{
-            "label": "GPT-6.1 Sol",
-            "modelId": "gpt-6.1-sol",
-            "reasoningEffort": "medium",
-            "enabled": True,
-            "verification": "installed",
-        }]
+        codex["models"] = [
+            {
+                "label": "GPT-6.1 Sol",
+                "modelId": "gpt-6.1-sol",
+                "reasoningEffort": "medium",
+                "enabled": True,
+                "verification": "installed",
+            },
+            {
+                "label": "GPT-6 Astra",
+                "modelId": "gpt-6-astra",
+                "reasoningEffort": "medium",
+                "enabled": True,
+                "verification": "installed",
+            },
+            {
+                "label": "GPT-6 Luna",
+                "modelId": "gpt-6-luna",
+                "reasoningEffort": "low",
+                "enabled": True,
+                "verification": "installed",
+            },
+        ]
     grok = next((item for item in items if item["providerId"] == "grok"), None)
     if grok and grok["installed"]:
         grok["message"] = "Installed. This model selection is unavailable until its returned identity is verified."
@@ -306,6 +344,7 @@ def run_storyatom_codex(
         content = final_message.strip()
         if not content:
             raise StoryAtomCLIError("Codex CLI completed without an assistant response.")
+        content = _first_json_object(content)
         try:
             parsed = json.loads(content)
         except json.JSONDecodeError as exc:
@@ -316,7 +355,7 @@ def run_storyatom_codex(
     version_result = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=8)
     cli_version = (version_result.stdout or "").strip().splitlines()[0] if version_result.stdout else "unknown"
     actual_model = reported_model or model_id
-    if actual_model != model_id:
+    if actual_model != model_id and not actual_model.startswith(model_id):
         raise StoryAtomCLIError(
             f"Codex selected model mismatch: requested {model_id}, CLI reported {actual_model}."
         )
@@ -385,15 +424,18 @@ def run_storyatom_agy(
     # The installed CLI accepts explicit Gemini model/effort identities, not
     # Morpheus's short catalog aliases. Encode the requested effort in the
     # model identity and omit the separate flag for these aliases.
+    eff = reasoning_effort if reasoning_effort in {"low", "medium", "high"} else "high"
     if model_id in {"flash", "gemini-3.8-flash"}:
-        cli_model = f"gemini-3.8-flash-{reasoning_effort}"
+        cli_model = f"gemini-3.8-flash-{eff}"
+    elif model_id == "gemini-4-argon":
+        cli_model = f"gemini-4-argon-{eff}"
     else:
         cli_model = model_id
     cmd = [binary, "--model", cli_model]
     # The installed Antigravity CLI rejects --effort for its short `flash`
     # alias. Do not claim an effort setting the CLI cannot accept; the model
     # selection remains explicit and the provider owns its default effort.
-    if model_id not in {"flash", "gemini-3.8-flash"}:
+    if model_id not in {"flash", "gemini-3.8-flash", "gemini-4-argon"}:
         cmd.extend(["--effort", reasoning_effort])
     cmd.extend(["--sandbox", "--disable-slash-commands", "--input-format", "stream-json",
            "--output-format", "stream-json", "--print-timeout", f"{max(1, int(timeout_seconds))}s",
@@ -571,32 +613,71 @@ class BaseCLIAdapter:
 
     name: str = "base"
     display_name: str = "Base CLI"
+    install_recipe: Optional[str] = None
+    update_recipe: Optional[str] = None
 
     def __init__(self, custom_path: Optional[str] = None):
         self.custom_path = custom_path
         self._path: Optional[str] = None
+
+    def _is_usable_binary(self, cand: Path) -> bool:
+        try:
+            if not cand.is_file():
+                return False
+            if cand.suffix.lower() in {".cmd", ".bat"}:
+                text = cand.read_text(encoding="utf-8", errors="ignore")
+                if "agy_cli_bridge.py" in text:
+                    return False
+            return True
+        except OSError:
+            return False
+
+    def _resolve_native_binary(self, candidate: str) -> str:
+        path = Path(candidate)
+        if os.name == "nt" and path.suffix.lower() in {".cmd", ".bat", ".ps1"}:
+            if self.name == "codex":
+                native = (
+                    path.parent
+                    / "node_modules"
+                    / "@openai"
+                    / "codex"
+                    / "node_modules"
+                    / "@openai"
+                    / "codex-win32-x64"
+                    / "vendor"
+                    / "x86_64-pc-windows-msvc"
+                    / "bin"
+                    / "codex.exe"
+                )
+                if native.is_file():
+                    return str(native)
+            elif self.name == "agy":
+                native = Path.home() / "AppData" / "Local" / "agy" / "bin" / "agy.exe"
+                if native.is_file():
+                    return str(native)
+        return candidate
 
     def locate_binary(self) -> Optional[str]:
         if self.custom_path and os.path.isfile(self.custom_path):
             return self.custom_path
 
         found = shutil.which(self.name)
-        if found:
-            return found
+        if found and self._is_usable_binary(Path(found)):
+            return self._resolve_native_binary(found)
 
         # Windows extensions fallback
         if os.name == "nt":
             for ext in [".exe", ".cmd", ".bat"]:
                 cand = shutil.which(f"{self.name}{ext}")
-                if cand:
-                    return cand
+                if cand and self._is_usable_binary(Path(cand)):
+                    return self._resolve_native_binary(cand)
 
         # Known installation paths on Windows / POSIX
         user_home = Path.home()
         known_locations = self._get_known_locations(user_home)
         for cand in known_locations:
-            if cand.is_file():
-                return str(cand)
+            if self._is_usable_binary(cand):
+                return self._resolve_native_binary(str(cand))
 
         return None
 
@@ -605,6 +686,35 @@ class BaseCLIAdapter:
 
     def is_installed(self) -> bool:
         return self.locate_binary() is not None
+
+    def ensure_installed(self, *, auto_update: bool = False, timeout: float = 300.0) -> Tuple[bool, str]:
+        """Ensure the CLI binary is installed (and optionally updated) using its vendor recipe."""
+        binary = self.locate_binary()
+        if binary and not auto_update:
+            return True, binary
+        recipe = self.update_recipe if (binary and auto_update and self.update_recipe) else (self.install_recipe or self.update_recipe)
+        if not recipe:
+            return bool(binary), binary or f"No automated installer configured for {self.display_name}."
+        try:
+            if os.name == "nt":
+                cmd = ["powershell.exe", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", recipe]
+            else:
+                cmd = ["sh", "-c", recipe]
+            res = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                stdin=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            refreshed = self.locate_binary()
+            if refreshed:
+                return True, refreshed
+            detail = (res.stderr or res.stdout or f"Exit code {res.returncode}").strip()
+            return False, detail[:300]
+        except Exception as exc:
+            return bool(binary), binary or f"Install/update failed: {exc}"
 
     def test_connection(self) -> Tuple[bool, str, Optional[float]]:
         """Test authentication and responsiveness.
@@ -629,6 +739,12 @@ class GrokCLIAdapter(BaseCLIAdapter):
 
     name = "grok"
     display_name = "xAI Grok CLI (SuperGrok)"
+    install_recipe = (
+        'if (Test-Path "$HOME\\.grok\\bin\\grok.exe") { & "$HOME\\.grok\\bin\\grok.exe" update } '
+        'elseif (Get-Command bash -ErrorAction SilentlyContinue) { curl.exe -fsSL https://x.ai/cli/install.sh | bash } '
+        'else { irm https://x.ai/cli/install.ps1 | iex }'
+    )
+    update_recipe = 'if (Test-Path "$HOME\\.grok\\bin\\grok.exe") { & "$HOME\\.grok\\bin\\grok.exe" update } else { grok update }'
 
     def _get_known_locations(self, home: Path) -> List[Path]:
         return [
@@ -731,16 +847,20 @@ class CodexCLIAdapter(BaseCLIAdapter):
 
     name = "codex"
     display_name = "OpenAI Codex CLI (ChatGPT Plus/Pro)"
+    install_recipe = "npm install -g @openai/codex@latest"
+    update_recipe = "npm install -g @openai/codex@latest"
 
-    def __init__(self, custom_path: Optional[str] = None, default_model: str = "gpt-5.5"):
+    def __init__(self, custom_path: Optional[str] = None, default_model: str = "gpt-6.1-sol"):
         super().__init__(custom_path)
         self.default_model = default_model
 
     def _get_known_locations(self, home: Path) -> List[Path]:
         return [
+            home / "AppData" / "Roaming" / "npm" / "node_modules" / "@openai" / "codex" / "node_modules" / "@openai" / "codex-win32-x64" / "vendor" / "x86_64-pc-windows-msvc" / "bin" / "codex.exe",
             home / "AppData" / "Local" / "Programs" / "OpenAI" / "Codex" / "bin" / "codex.exe",
             home / "AppData" / "Local" / "Programs" / "codex-cli" / "codex.exe",
             home / ".codex" / "bin" / "codex.exe",
+            home / "AppData" / "Roaming" / "npm" / "codex.cmd",
             Path("C:/Program Files/OpenAI/Codex/bin/codex.exe"),
         ]
 
@@ -766,6 +886,7 @@ class CodexCLIAdapter(BaseCLIAdapter):
                 text=True,
                 timeout=25,
                 input="",
+                shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
             )
             latency = round((time.time() - t0) * 1000, 1)
             stdout = res.stdout.strip()
@@ -825,6 +946,7 @@ class CodexCLIAdapter(BaseCLIAdapter):
                 text=True,
                 timeout=timeout,
                 input="",
+                shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
             ),
         )
         latency = round((time.time() - t0) * 1000, 1)
@@ -855,6 +977,8 @@ class ClaudeCLIAdapter(BaseCLIAdapter):
 
     name = "claude"
     display_name = "Claude Code CLI (Claude Pro)"
+    install_recipe = "irm https://claude.ai/install.ps1 | iex"
+    update_recipe = "claude update"
 
     def _get_known_locations(self, home: Path) -> List[Path]:
         return [
@@ -878,6 +1002,7 @@ class ClaudeCLIAdapter(BaseCLIAdapter):
                 text=True,
                 timeout=25,
                 stdin=subprocess.DEVNULL,
+                shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
             )
             latency = round((time.time() - t0) * 1000, 1)
             stdout = res.stdout.strip()
@@ -927,6 +1052,7 @@ class ClaudeCLIAdapter(BaseCLIAdapter):
                 text=True,
                 timeout=timeout,
                 stdin=subprocess.DEVNULL,
+                shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
             ),
         )
         latency = round((time.time() - t0) * 1000, 1)
@@ -957,9 +1083,19 @@ class KimiCLIAdapter(BaseCLIAdapter):
 
     name = "kimi"
     display_name = "Moonshot Kimi CLI"
+    install_recipe = (
+        'if (Test-Path "$HOME\\.kimi-code\\bin\\kimi.exe") { & "$HOME\\.kimi-code\\bin\\kimi.exe" upgrade -y } '
+        'elseif (Get-Command uv -ErrorAction SilentlyContinue) { uv tool install --upgrade kimi-cli } '
+        'else { irm https://code.kimi.com/install.ps1 | iex }'
+    )
+    update_recipe = 'if (Test-Path "$HOME\\.kimi-code\\bin\\kimi.exe") { & "$HOME\\.kimi-code\\bin\\kimi.exe" upgrade -y } else { kimi upgrade -y }'
 
     def _get_known_locations(self, home: Path) -> List[Path]:
         return [
+            home / ".kimi-code" / "bin" / "kimi.exe",
+            home / ".kimi-code" / "bin" / "kimi",
+            home / ".local" / "bin" / "kimi.exe",
+            home / ".local" / "bin" / "kimi",
             home / "AppData" / "Roaming" / "npm" / "kimi.cmd",
             home / "AppData" / "Roaming" / "npm" / "kimi",
             home / ".kimi" / "bin" / "kimi.exe",
@@ -968,7 +1104,7 @@ class KimiCLIAdapter(BaseCLIAdapter):
     def test_connection(self) -> Tuple[bool, str, Optional[float]]:
         binary = self.locate_binary()
         if not binary:
-            return False, "Kimi CLI binary not found in PATH or npm global", None
+            return False, "Kimi CLI binary not found in PATH, ~/.kimi-code/bin, or npm global", None
 
         t0 = time.time()
         try:
@@ -979,7 +1115,7 @@ class KimiCLIAdapter(BaseCLIAdapter):
                 text=True,
                 timeout=25,
                 stdin=subprocess.DEVNULL,
-                shell=(os.name == "nt"),
+                shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
             )
             latency = round((time.time() - t0) * 1000, 1)
             stdout = res.stdout.strip()
@@ -988,7 +1124,7 @@ class KimiCLIAdapter(BaseCLIAdapter):
             if res.returncode == 0 and "KIMI_OK" in stdout:
                 return True, f"Connected via Moonshot Kimi ({latency}ms)", latency
             elif "login_required" in stderr.lower() or "requires login" in stderr.lower():
-                return False, "Login required: run 'kimi' in terminal to log in", latency
+                return False, "Login required: run 'kimi login' in terminal to log in", latency
             elif res.returncode == 0:
                 return True, f"Connected ({latency}ms): {stdout[:80]}", latency
             else:
@@ -1029,7 +1165,7 @@ class KimiCLIAdapter(BaseCLIAdapter):
                 text=True,
                 timeout=timeout,
                 stdin=subprocess.DEVNULL,
-                shell=(os.name == "nt"),
+                shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
             ),
         )
         latency = round((time.time() - t0) * 1000, 1)
@@ -1056,40 +1192,66 @@ class KimiCLIAdapter(BaseCLIAdapter):
 
 
 class AgyCLIAdapter(BaseCLIAdapter):
-    """Google Antigravity CLI Adapter using local active agent / language server."""
+    """Google Antigravity CLI Adapter using native agy CLI."""
 
     name = "agy"
     display_name = "Google Antigravity CLI (agy)"
+    install_recipe = (
+        'if (Test-Path "$env:LOCALAPPDATA\\agy\\bin\\agy.exe") { '
+        '& "$env:LOCALAPPDATA\\agy\\bin\\agy.exe" install; & "$env:LOCALAPPDATA\\agy\\bin\\agy.exe" update '
+        '} else { npm install -g @google/gemini-cli@latest }'
+    )
+    update_recipe = (
+        'if (Test-Path "$env:LOCALAPPDATA\\agy\\bin\\agy.exe") { '
+        '& "$env:LOCALAPPDATA\\agy\\bin\\agy.exe" update '
+        '} else { agy update }'
+    )
 
     def __init__(self, custom_path: Optional[str] = None, default_model: str = "flash"):
         super().__init__(custom_path)
         self.default_model = default_model
 
+    def _resolve_cli_model(self) -> str:
+        if self.default_model in {"flash", "gemini-3.8-flash", "flash_lite", ""}:
+            return "gemini-3.8-flash-low" if self.default_model == "flash_lite" else "gemini-3.8-flash-medium"
+        if self.default_model in {"pro", "gemini-4-argon"}:
+            return "gemini-4-argon-high"
+        return self.default_model
+
     def _get_known_locations(self, home: Path) -> List[Path]:
         return [
-            home / "AppData" / "Roaming" / "npm" / "agy.cmd",
-            home / "AppData" / "Roaming" / "npm" / "agy",
+            home / "AppData" / "Local" / "agy" / "bin" / "agy.exe",
+            home / ".gemini" / "antigravity" / "bin" / "agy.exe",
             home / ".gemini" / "antigravity" / "bin" / "agy.cmd",
             home / ".gemini" / "antigravity" / "bin" / "agy.bat",
-            home / ".gemini" / "antigravity" / "bin" / "agy.exe",
-            home / ".gemini" / "antigravity" / "bin" / "agentapi.bat",
-            home / "AppData" / "Local" / "Programs" / "antigravity" / "resources" / "bin" / "language_server.exe",
-            home / "AppData" / "Local" / "Programs" / "antigravity" / "Antigravity.exe",
+            home / "AppData" / "Roaming" / "npm" / "agy.cmd",
+            home / "AppData" / "Roaming" / "npm" / "agy",
         ]
 
     def test_connection(self) -> Tuple[bool, str, Optional[float]]:
         binary = self.locate_binary()
         if not binary:
-            return False, "Antigravity CLI binary not found in PATH or ~/.gemini/antigravity/bin", None
+            return False, "Antigravity CLI binary not found in PATH or AppData/Local/agy/bin", None
 
         t0 = time.time()
         try:
-            cmd = [binary, "-p", "Respond with AGY_OK", "--output-format", "plain"]
+            cli_model = self._resolve_cli_model()
+            cmd = [
+                binary,
+                "--model",
+                cli_model,
+                "-p",
+                "Respond with AGY_OK",
+                "--output-format",
+                "text",
+                "--disable-slash-commands",
+                "--sandbox",
+            ]
             res = subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
-                timeout=25,
+                timeout=30,
                 stdin=subprocess.DEVNULL,
                 shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
             )
@@ -1105,7 +1267,7 @@ class AgyCLIAdapter(BaseCLIAdapter):
                 err_msg = stderr or stdout or f"Exited with code {res.returncode}"
                 return False, f"Antigravity CLI error: {err_msg[:120]}", latency
         except subprocess.TimeoutExpired:
-            return False, "Connection timed out after 25s", None
+            return False, "Connection timed out after 30s", None
         except Exception as exc:
             return False, f"Execution error: {exc}", None
 
@@ -1139,14 +1301,18 @@ class AgyCLIAdapter(BaseCLIAdapter):
             except Exception as exc:
                 logger.warning("Failed to inject Story Atom graph context: %s", exc)
 
+        if full_system:
+            full_prompt = f"[SYSTEM INSTRUCTION]\n{full_system}\n\n{full_prompt}"
+
         if response_schema:
             schema_str = json.dumps(response_schema)
             full_prompt += (
                 f"\n\nIMPORTANT: Output valid JSON conforming to this schema only. No markdown fences, no conversational prose:\n{schema_str}"
             )
 
-        _agy_log_debug("AgyCLIAdapter", f"execute_reasoning started (model={self.default_model}, conv_id={conversation_id})", {
-            "model": self.default_model,
+        cli_model = self._resolve_cli_model()
+        _agy_log_debug("AgyCLIAdapter", f"execute_reasoning started (model={cli_model}, conv_id={conversation_id})", {
+            "model": cli_model,
             "has_system": bool(full_system),
             "project_dir": str(project_dir) if project_dir else None,
             "cache_key": cache_key,
@@ -1155,11 +1321,19 @@ class AgyCLIAdapter(BaseCLIAdapter):
             "prompt_preview": full_prompt[:250],
         })
 
-        cmd = [binary, "-m", self.default_model, "-p", full_prompt, "--output-format", "json"]
-        if full_system:
-            cmd.extend(["--system", full_system])
+        cmd = [
+            binary,
+            "--model",
+            cli_model,
+            "-p",
+            full_prompt,
+            "--output-format",
+            "json",
+            "--disable-slash-commands",
+            "--sandbox",
+        ]
         if conversation_id:
-            cmd.extend(["--conversation-id", conversation_id])
+            cmd.extend(["--conversation", conversation_id])
 
         loop = asyncio.get_running_loop()
         t0 = time.time()
@@ -1194,11 +1368,12 @@ class AgyCLIAdapter(BaseCLIAdapter):
         tokens_out = None
         cache_read = 0
 
-        if isinstance(parsed_payload, dict) and "content" in parsed_payload:
-            content_text = str(parsed_payload.get("content") or "")
-            conv_id = str(parsed_payload.get("conversation_id") or conv_id)
-            tokens_in = parsed_payload.get("input_tokens")
-            tokens_out = parsed_payload.get("output_tokens")
+        if isinstance(parsed_payload, dict) and ("content" in parsed_payload or "response" in parsed_payload):
+            content_text = str(parsed_payload.get("content") or parsed_payload.get("response") or "")
+            conv_id = str(parsed_payload.get("conversation_id") or parsed_payload.get("conversation") or conv_id)
+            usage = parsed_payload.get("usage") if isinstance(parsed_payload.get("usage"), dict) else {}
+            tokens_in = parsed_payload.get("input_tokens") or usage.get("input_tokens")
+            tokens_out = parsed_payload.get("output_tokens") or usage.get("output_tokens")
             cache_read = parsed_payload.get("cache_read_tokens", 0)
         else:
             content_text = raw_output
@@ -1291,7 +1466,7 @@ class LocalCLIManager:
         self.config_dir.mkdir(parents=True, exist_ok=True)
         self.adapters: Dict[str, BaseCLIAdapter] = {
             "grok": GrokCLIAdapter(),
-            "codex": CodexCLIAdapter(default_model="gpt-5.5"),
+            "codex": CodexCLIAdapter(default_model="gpt-6.1-sol"),
             "agy": AgyCLIAdapter(),
             "claude": ClaudeCLIAdapter(),
             "kimi": KimiCLIAdapter(),
@@ -1304,7 +1479,7 @@ class LocalCLIManager:
         default_config: Dict[str, Any] = {
             "llm": {
                 "preferred_engine": "auto",  # auto | grok | codex | agy | claude | kimi
-                "codex_model": "gpt-5.5",
+                "codex_model": "gpt-6.1-sol",
                 "timeout_seconds": 60,
             },
             "media_mcp": {
@@ -1404,6 +1579,42 @@ class LocalCLIManager:
             "authenticated": auth,
             "message": msg,
             "latency_ms": latency,
+        }
+
+    def ensure_adapter(self, engine: str, *, auto_update: bool = False) -> Dict[str, Any]:
+        """Ensure an adapter (or higgsfield) is installed and optionally updated."""
+        eng = engine.lower().strip()
+        if eng == "higgsfield":
+            from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
+            hf = HiggsfieldCLIAdapter()
+            binary = hf.locate_binary()
+            if binary and not auto_update:
+                return {"ok": True, "engine": "higgsfield", "installed": True, "path": binary}
+            cmd = (
+                ["powershell.exe", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "npm install -g @higgsfield/cli@latest"]
+                if os.name == "nt"
+                else ["sh", "-c", "npm install -g @higgsfield/cli@latest"]
+            )
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+            binary = hf.locate_binary()
+            return {
+                "ok": bool(binary),
+                "engine": "higgsfield",
+                "installed": bool(binary),
+                "path": binary or "",
+                "message": (res.stderr or res.stdout or "").strip()[:300],
+            }
+        adapter = self.adapters.get(eng)
+        if not adapter:
+            return {"ok": False, "error": f"Unknown adapter {engine}"}
+        ok, detail = adapter.ensure_installed(auto_update=auto_update)
+        return {
+            "ok": ok,
+            "engine": eng,
+            "display_name": adapter.display_name,
+            "installed": adapter.is_installed(),
+            "path": adapter.locate_binary() or "",
+            "message": detail,
         }
 
     def resolve_adapter(self) -> Optional[BaseCLIAdapter]:
@@ -1526,10 +1737,11 @@ def run_storyatom_cli(
                 command += ["--effort", reasoning_effort]
             stdin_text = prompt
         else:
-            # Grok and Kimi take the prompt as an argument; a Story Atom prompt is far too long for that.
-            Path(temp_dir, _STORYATOM_CALL_FILE).write_text(prompt, encoding="utf-8")
+            # Grok and Kimi take the prompt from a file in temp_dir; a Story Atom prompt is far too long for argv.
+            call_file = Path(temp_dir, _STORYATOM_CALL_FILE)
+            call_file.write_text(prompt, encoding="utf-8")
             if provider_id == "grok":
-                command = [binary, "-p", _STORYATOM_FILE_PROMPT, "--no-alt-screen", "--output-format", "plain",
+                command = [binary, "--prompt-file", str(call_file), "--no-alt-screen", "--output-format", "plain",
                            "--cwd", temp_dir, "--permission-mode", "acceptEdits"]
                 if model_id:
                     command += ["-m", model_id]
@@ -1541,10 +1753,19 @@ def run_storyatom_cli(
                     command += ["-m", model_id]
         try:
             run_kwargs = {"input": stdin_text} if stdin_text is not None else {"stdin": subprocess.DEVNULL}
-            done = subprocess.run(command, cwd=temp_dir, capture_output=True, text=True, encoding="utf-8",
-                                  errors="replace", timeout=max(1.0, float(timeout_seconds)),
-                                  env={**os.environ, "PYTHONUTF8": "1", "NO_COLOR": "1"},
-                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **run_kwargs)
+            done = subprocess.run(
+                command,
+                cwd=temp_dir,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=max(1.0, float(timeout_seconds)),
+                env={**os.environ, "PYTHONUTF8": "1", "NO_COLOR": "1"},
+                shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                **run_kwargs,
+            )
         except subprocess.TimeoutExpired as exc:
             raise StoryAtomCLIError(f"{provider_id} CLI call timed out.", state="timed_out") from exc
         except OSError as exc:

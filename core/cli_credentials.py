@@ -115,13 +115,28 @@ def apply(env: MutableMapping[str, str] | None = None, path: Path | None = None)
     return env
 
 
+def _locate_cli(name: str) -> str | None:
+    exe = shutil.which(name)
+    if exe:
+        return exe
+    try:
+        from pipeline.llm.local_cli_adapters import get_local_cli_manager
+        adapter = get_local_cli_manager().adapters.get(name)
+        if adapter:
+            return adapter.locate_binary()
+    except Exception:
+        pass
+    return None
+
+
 def _probe(cmd: list[str], timeout: float = 30) -> tuple[int, str]:
-    exe = shutil.which(cmd[0])
+    exe = _locate_cli(cmd[0])
     if not exe:
         return -1, ""
     try:
         done = subprocess.run([exe, *cmd[1:]], capture_output=True, text=True, timeout=timeout,
-                              stdin=subprocess.DEVNULL, env=apply(dict(os.environ)))
+                              stdin=subprocess.DEVNULL, env=apply(dict(os.environ)),
+                              shell=(os.name == "nt" and exe.lower().endswith((".cmd", ".bat"))))
         return done.returncode, (done.stdout + done.stderr).strip()
     except (OSError, subprocess.TimeoutExpired):
         return -2, ""
@@ -133,7 +148,7 @@ def status() -> dict[str, Any]:
     home = Path.home()
     out: dict[str, Any] = {"store": str(store_path()), "clis": {}}
     for cli in LOGIN:
-        installed = shutil.which(LOGIN[cli][0]) is not None
+        installed = _locate_cli(LOGIN[cli][0]) is not None
         entry: dict[str, Any] = {"installed": installed, "saved": sorted(k for k in saved if KEYS[k] == cli),
                                  "login": " ".join(LOGIN[cli])}
         if not installed:
@@ -150,7 +165,7 @@ def status() -> dict[str, Any]:
             entry.update(signed_in=code == 0 and "not logged" not in text.lower(), detail=text.splitlines()[0] if text else "")
         else:
             stores = {"grok": [home / ".grok" / "auth.json"], "kimi": [home / ".kimi-code" / "credentials" / "kimi-code.json", home / ".kimi" / "credentials" / "kimi-code.json"],
-                      "agy": [home / ".gemini" / "oauth_creds.json"]}[cli]
+                      "agy": [home / ".gemini" / "oauth_creds.json", home / "AppData" / "Local" / "agy" / "bin" / "agy.exe"]}[cli]
             found = any(p.exists() for p in stores) or bool(entry["saved"])
             entry.update(signed_in=found if cli != "agy" else None,
                          detail="Saved login found" if found else ("Use Test to check" if cli == "agy" else "No saved login"))

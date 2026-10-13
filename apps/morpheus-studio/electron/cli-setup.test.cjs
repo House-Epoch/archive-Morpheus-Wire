@@ -17,11 +17,14 @@ test('sign-in only skips the install step', () => {
   assert.ok(script.includes('claude auth login'));
 });
 
-test('CLIs without a known installer refuse to install but still update', () => {
-  assert.throws(() => setupScript('grok', 'install'), /installed from its vendor/);
-  assert.ok(setupScript('grok', 'update').includes('grok update'));
-  assert.equal(recipeSummary().grok.canInstall, false);
-  assert.equal(recipeSummary().higgsfield.canInstall, true);
+test('all supported CLIs provide automated install and update recipes', () => {
+  const summary = recipeSummary();
+  for (const id of ['claude', 'codex', 'agy', 'grok', 'kimi', 'higgsfield']) {
+    assert.equal(summary[id].canInstall, true, `${id} should support install`);
+    assert.equal(summary[id].canUpdate, true, `${id} should support update`);
+    assert.ok(setupScript(id, 'install').length > 20);
+    assert.ok(setupScript(id, 'update').length > 20);
+  }
 });
 
 test('unknown CLIs and steps are rejected', async () => {

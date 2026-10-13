@@ -194,9 +194,11 @@ class LocalDirector:
                                       resolve_effort(provider, selection["reasoningEffort"]), launch,
                                       [project_path(self.root, p) for p in images], self.root)
         raw = run_cli(cmd, stdin, self.root, 600)
-        if raw.startswith("```json") and raw.endswith("```"):
-            raw = raw[7:-3].strip()
-        value = json.loads(raw)
+        from pipeline.llm.local_cli_adapters import _extract_json_from_text, _first_json_object
+
+        value = _extract_json_from_text(raw)
+        if not isinstance(value, dict):
+            value = json.loads(_first_json_object(raw))
         if not isinstance(value, dict):
             raise ValueError("The local director must return one JSON object.")
         return value

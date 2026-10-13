@@ -61,6 +61,10 @@ class GraphEdit:
     actor: str
     changed_cids: tuple[str, ...]
 
+    @property
+    def graph_path(self) -> Path:
+        return self.path
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "path": self.path.as_posix(),
@@ -290,6 +294,112 @@ def set_node_fields(
     return apply_graph_edit(project_dir, _mutate, reason=reason, actor=actor)
 
 
+NODE_PREFIXES: dict[str, str] = {
+    "cast": "cast_",
+    "character": "cast_",
+    "location": "loc_",
+    "loc": "loc_",
+    "prop": "prop_",
+    "world": "world_",
+    "synopsis": "syn_",
+    "syn": "syn_",
+    "aesthetic": "aes_",
+    "aes": "aes_",
+    "state": "state_",
+    "age": "age_",
+    "mode": "mode_",
+    "sublocation": "subloc_",
+    "subloc": "subloc_",
+    "chr": "chr_",
+    "event": "chr_",
+    "moment": "chr_",
+    "dialogue": "dlg_",
+    "dlg": "dlg_",
+    "relationship": "rel_",
+    "rel": "rel_",
+}
+
+PREFIX_WAVES: dict[str, str] = {
+    "syn_": "1",
+    "aes_": "1",
+    "world_": "1",
+    "cast_": "1",
+    "loc_": "1",
+    "prop_": "1",
+    "state_": "2",
+    "age_": "2",
+    "mode_": "2",
+    "subloc_": "2",
+    "rel_": "2",
+    "chr_": "3",
+    "dlg_": "3.5",
+}
+
+
+def _wave_for_cid(cid: str, default: str = "1") -> str:
+    for prefix, wave in PREFIX_WAVES.items():
+        if cid.startswith(prefix):
+            return wave
+    return default
+
+
+def ensure_project_graph(project_dir: Path | str) -> Path:
+    """Return the active Story Atom graph path, initializing a fresh graph if none exists yet."""
+    existing = resolve_project_graph_path(project_dir)
+    if existing is not None:
+        return existing
+    root = Path(project_dir).resolve()
+    manifest_path = root / "project.json"
+    manifest: dict[str, Any] = {}
+    if manifest_path.is_file():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = {}
+    project_id = str(manifest.get("id") or "sw_local").strip() or "sw_local"
+    from core.storyatom_paths import find_story_atom_sandbox
+
+    sandbox = find_story_atom_sandbox(root) or (root / "story_atom" / project_id)
+    graph_dir = sandbox / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    target = graph_dir / "project_graph.json"
+    meta = manifest.get("meta") if isinstance(manifest.get("meta"), dict) else {}
+    ctx = meta.get("conversation_context") if isinstance(meta.get("conversation_context"), dict) else {}
+    title = str(manifest.get("name") or "Untitled Project")
+    synopsis = str(ctx.get("synopsis") or ctx.get("premise") or "")
+    seed_node = {
+        "cid": "syn_01",
+        "type": "syn",
+        "wave": "1",
+        "authored_by": "morpheus",
+        "fields": {
+            "cid": "syn_01",
+            "name": title,
+            "title": title,
+            "synopsis": synopsis,
+            "premise": str(ctx.get("premise") or synopsis),
+            "scope": str(manifest.get("scope") or "film"),
+            "media_style": str(manifest.get("media_style") or "live_clear"),
+        },
+        "rehydrated": {
+            "fields": {
+                "cid": "syn_01",
+                "name": title,
+                "title": title,
+                "synopsis": synopsis,
+            }
+        },
+    }
+    payload = {
+        "schema": "storyatom.graph/v1.5",
+        "project": title,
+        "nodes": [seed_node],
+        "edges": [],
+    }
+    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return target
+
+
 def create_node(
     project_dir: Path | str,
     cid: str,
@@ -302,8 +412,7 @@ def create_node(
     """Append one authored entity node to the active Story Atom graph."""
     target = str(cid or "").strip()
     kind = str(node_type or "").strip().lower().rstrip("s")
-    prefixes = {"cast": "cast_", "location": "loc_", "prop": "prop_"}
-    expected = prefixes.get(kind)
+    expected = NODE_PREFIXES.get(kind)
     if expected is None:
         raise GraphEditError(f"unsupported Story Atom node type: {node_type}")
     if not target.startswith(expected):
@@ -330,6 +439,103 @@ def create_node(
             }
         )
         return (target,)
+
+    return apply_graph_edit(project_dir, _mutate, reason=reason, actor=actor)
+
+
+def upsert_node(
+    project_dir: Path | str,
+    cid: str,
+    node_type: str | None = None,
+    fields: dict[str, Any] | None = None,
+    *,
+    body: str = "",
+    edges: list[dict[str, Any]] | None = None,
+    reason: str = "Conversational graph update",
+    actor: str = "morpheus",
+) -> GraphEdit:
+    """Create or update a Story Atom node (and optional edges), initializing the graph if needed.
+
+    Used by the conversational agent to progressively build and expand the story graph
+    in real time as character names, traits, wardrobe, locations, props, and beats emerge.
+    """
+    raw_cid = str(cid or "").strip()
+    if not raw_cid:
+        raise GraphEditError("upsert_node requires a non-empty cid")
+    raw_kind = str(node_type or "").strip().lower().rstrip("s")
+    if not raw_kind:
+        raw_kind = raw_cid.split("_", 1)[0].lower() if "_" in raw_cid else "cast"
+    prefix = NODE_PREFIXES.get(raw_kind, f"{raw_kind}_")
+    if not raw_cid.startswith(prefix) and "_" not in raw_cid:
+        raw_cid = f"{prefix}{raw_cid}"
+    canonical_type = prefix.rstrip("_")
+    if canonical_type == "loc":
+        canonical_type = "location"
+
+    ensure_project_graph(project_dir)
+    authored = {str(k): v for k, v in (fields or {}).items() if str(k) not in ("cid", "id") and v is not None}
+
+    def _mutate(graph: dict[str, Any]) -> tuple[str, ...]:
+        nodes = graph.setdefault("nodes", [])
+        if not isinstance(nodes, list):
+            raise GraphEditError("Story Atom graph carries no node registry")
+        found = False
+        for node in nodes:
+            if not isinstance(node, dict) or str(node.get("cid") or "") != raw_cid:
+                continue
+            current = node.get("fields") if isinstance(node.get("fields"), dict) else {}
+            merged = {"cid": raw_cid, **current, **authored}
+            node["fields"] = merged
+            if body:
+                node["body"] = str(body)
+            rehydrated = node.get("rehydrated")
+            if isinstance(rehydrated, dict) and isinstance(rehydrated.get("fields"), dict):
+                rehydrated["fields"] = {**rehydrated["fields"], **authored}
+            else:
+                node["rehydrated"] = {"fields": dict(merged)}
+            found = True
+            break
+
+        if not found:
+            node_fields = {"cid": raw_cid, **authored}
+            new_node: dict[str, Any] = {
+                "cid": raw_cid,
+                "type": canonical_type,
+                "wave": _wave_for_cid(raw_cid, "1"),
+                "authored_by": actor,
+                "fields": node_fields,
+                "rehydrated": {"fields": dict(node_fields)},
+            }
+            if body:
+                new_node["body"] = str(body)
+            nodes.append(new_node)
+
+        if edges:
+            graph_edges = graph.setdefault("edges", [])
+            if isinstance(graph_edges, list):
+                existing_keys = {
+                    (str(e.get("from_cid") or ""), str(e.get("to_cid") or ""), str(e.get("type") or ""))
+                    for e in graph_edges
+                    if isinstance(e, dict)
+                }
+                for edge in edges:
+                    if not isinstance(edge, dict):
+                        continue
+                    from_cid = str(edge.get("from_cid") or raw_cid).strip()
+                    to_cid = str(edge.get("to_cid") or edge.get("target") or "").strip()
+                    rel_type = str(edge.get("type") or edge.get("relation") or "related_to").strip()
+                    if from_cid and to_cid and (from_cid, to_cid, rel_type) not in existing_keys:
+                        graph_edges.append(
+                            {
+                                "from_cid": from_cid,
+                                "to_cid": to_cid,
+                                "type": rel_type,
+                                "authored_by": f"agent:{actor}",
+                                "evidence": str(edge.get("evidence") or ""),
+                            }
+                        )
+                        existing_keys.add((from_cid, to_cid, rel_type))
+        return (raw_cid,)
 
     return apply_graph_edit(project_dir, _mutate, reason=reason, actor=actor)
 
@@ -379,12 +585,15 @@ __all__ = [
     "BACKUP_DIR_NAME",
     "GraphEdit",
     "GraphEditError",
+    "NODE_PREFIXES",
     "apply_graph_edit",
     "backup_dir",
     "create_node",
     "delete_node",
+    "ensure_project_graph",
     "list_graph_backups",
     "resolve_project_graph_path",
     "restore_graph_backup",
     "set_node_fields",
+    "upsert_node",
 ]

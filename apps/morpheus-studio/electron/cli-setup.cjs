@@ -19,9 +19,24 @@ const RECIPES = {
     update: 'npm install -g @openai/codex@latest',
     login: 'codex login',
   },
-  agy: { label: 'Gemini CLI (Antigravity)', install: null, update: 'agy update', login: 'agy' },
-  grok: { label: 'Grok CLI', install: null, update: 'grok update', login: 'grok login' },
-  kimi: { label: 'Kimi Code', install: null, update: 'kimi upgrade', login: 'kimi login' },
+  agy: {
+    label: 'Gemini CLI (Antigravity)',
+    install: 'if (Test-Path "$env:LOCALAPPDATA\\agy\\bin\\agy.exe") { & "$env:LOCALAPPDATA\\agy\\bin\\agy.exe" install; & "$env:LOCALAPPDATA\\agy\\bin\\agy.exe" update } else { npm install -g @google/gemini-cli@latest }',
+    update: 'if (Test-Path "$env:LOCALAPPDATA\\agy\\bin\\agy.exe") { & "$env:LOCALAPPDATA\\agy\\bin\\agy.exe" update } else { agy update }',
+    login: 'agy',
+  },
+  grok: {
+    label: 'Grok CLI',
+    install: 'if (Test-Path "$HOME\\.grok\\bin\\grok.exe") { & "$HOME\\.grok\\bin\\grok.exe" update } elseif (Get-Command bash -ErrorAction SilentlyContinue) { curl.exe -fsSL https://x.ai/cli/install.sh | bash } else { irm https://x.ai/cli/install.ps1 | iex }',
+    update: 'if (Test-Path "$HOME\\.grok\\bin\\grok.exe") { & "$HOME\\.grok\\bin\\grok.exe" update } else { grok update }',
+    login: 'grok login',
+  },
+  kimi: {
+    label: 'Kimi Code',
+    install: 'if (Test-Path "$HOME\\.kimi-code\\bin\\kimi.exe") { & "$HOME\\.kimi-code\\bin\\kimi.exe" upgrade -y } elseif (Get-Command uv -ErrorAction SilentlyContinue) { uv tool install --upgrade kimi-cli } else { irm https://code.kimi.com/install.ps1 | iex }',
+    update: 'if (Test-Path "$HOME\\.kimi-code\\bin\\kimi.exe") { & "$HOME\\.kimi-code\\bin\\kimi.exe" upgrade -y } else { kimi upgrade -y }',
+    login: 'kimi login',
+  },
   higgsfield: {
     label: 'Higgsfield CLI',
     install: 'npm install -g @higgsfield/cli@latest',

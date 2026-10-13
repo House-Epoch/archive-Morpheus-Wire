@@ -222,6 +222,8 @@ def cmd_run(args: argparse.Namespace) -> int:
                 res = runner.run_stitch_video(progress_callback=on_progress)
             elif stage == "voiceover":
                 res = runner.run_voiceover(on_progress)
+            elif stage == "clip_edit":
+                res = runner.run_clip_edit(on_progress)
             elif stage == "all":
                 res = asyncio.run(runner.run_full_pipeline(on_progress))
             else:
@@ -439,6 +441,137 @@ def cmd_session(args: argparse.Namespace) -> int:
 
 
 
+def cmd_mcp(_args: argparse.Namespace) -> int:
+    """Start the Morpheus stdio MCP server."""
+    from mcp.morpheus_mcp_server import main as mcp_main
+
+    return mcp_main()
+
+
+def cmd_graph_node(args: argparse.Namespace) -> int:
+    """Create or update a Story Atom node (and optional edges) in the project graph."""
+    from pipeline.storyatom.graph_edit import GraphEditError, upsert_node
+
+    project_dir = Path(args.project_dir).resolve()
+    fields: dict[str, object] = {}
+    if getattr(args, "fields", ""):
+        try:
+            parsed = json.loads(args.fields)
+            if isinstance(parsed, dict):
+                fields.update(parsed)
+        except ValueError as exc:
+            print(f"Error: --fields must be valid JSON object: {exc}", file=sys.stderr)
+            return 1
+    if getattr(args, "name", ""):
+        fields["name"] = args.name
+    edges: list[dict[str, str]] = []
+    for raw_edge in getattr(args, "edge", None) or []:
+        to_cid, _, rel_type = str(raw_edge).partition(":")
+        if to_cid.strip():
+            edges.append({"from_cid": args.cid, "to_cid": to_cid.strip(), "type": rel_type.strip() or "related_to"})
+    try:
+        edit = upsert_node(
+            project_dir,
+            args.cid,
+            getattr(args, "type", "") or None,
+            fields,
+            body=getattr(args, "body", "") or "",
+            edges=edges or None,
+            reason=getattr(args, "reason", "CLI graph-node") or "CLI graph-node",
+        )
+    except GraphEditError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    payload = {"ok": True, **edit.to_dict()}
+    print(json.dumps(payload, indent=2 if not args.json else None))
+    return 0
+
+
+def cmd_inspect_clip(args: argparse.Namespace) -> int:
+    """Extract timestamped review stills from a video clip to locate a surgical edit touchpoint."""
+    from pipeline.media.video_review import VideoReviewError, inspect_video_for_edit
+
+    project_dir = Path(args.project_dir).resolve()
+    try:
+        res = inspect_video_for_edit(project_dir, args.video_path, args.request or "", float(args.interval))
+    except VideoReviewError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"ok": True, **res}, indent=2 if not args.json else None))
+    return 0
+
+
+def cmd_edit_clip(args: argparse.Namespace) -> int:
+    """Plan or execute a surgical video clip edit (trim -> Seedance 2.5 -> splice)."""
+    from pipeline.media.clip_edit import edit_node_clip, save_pending_clip_edit
+
+    project_dir = Path(args.project_dir).resolve()
+    dry_run = bool(args.dry_run) or not bool(args.authorize_media)
+    if args.authorize_media and os.environ.get("MORPHEUS_DIRECTOR_AGENT") == "1":
+        print("Paid media starts only from the creator's approval in the studio; ask with request_approval.",
+              file=sys.stderr)
+        return 3
+    if args.authorize_media:
+        os.environ["MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED"] = "1"
+    spec = {
+        "video_path": args.video_path,
+        "output_path": args.output or "",
+        "edit_instruction": args.instruction,
+        "start_sec": float(args.start),
+        "end_sec": float(args.end),
+        "reference_images": list(args.ref or []),
+        "model": args.model or "seedance_2_5",
+    }
+    if (project_dir / "project.json").is_file():
+        save_pending_clip_edit(project_dir, spec)
+    try:
+        res = edit_node_clip(
+            args.video_path,
+            args.instruction,
+            edit_start_sec=float(args.start),
+            edit_end_sec=float(args.end),
+            output_path=args.output or None,
+            reference_images=list(args.ref or []),
+            project_dir=project_dir if (project_dir / "project.json").is_file() else None,
+            model=args.model or "seedance_2_5",
+            dry_run=dry_run,
+        )
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"ok": True, **res}, indent=2 if not args.json else None))
+    return 0
+
+
+def cmd_review_dialogue(args: argparse.Namespace) -> int:
+    """Transcribe a rendered clip with local Whisper and verify expected dialogue lines word-for-word."""
+    from pipeline.media.video_review import VideoReviewError, review_dialogue
+
+    project_dir = Path(args.project_dir).resolve()
+    try:
+        res = review_dialogue(project_dir, args.video_path, list(args.line or []))
+    except VideoReviewError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"ok": True, **res}, indent=2 if not args.json else None))
+    return 0
+
+
+def cmd_sync_audio(args: argparse.Namespace) -> int:
+    """Register master audio on Track A1 and compute bar-aligned slices + 16-band onset fingerprint."""
+    from pipeline.media.audio_sync import auto_slice_timeline_audio, register_master_audio
+
+    project_dir = Path(args.project_dir).resolve()
+    try:
+        reg = register_master_audio(project_dir, args.audio_path, bpm=float(args.bpm))
+        slices = auto_slice_timeline_audio(reg["abs_path"], bpm=float(args.bpm), target_composite_sec=float(args.chunk_sec))
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"ok": True, "track": reg, "slices_count": len(slices), "slices": slices}, indent=2 if not args.json else None))
+    return 0
+
+
 def cmd_adapters(args: argparse.Namespace) -> int:
     """Inspect local CLI subscriptions and the official Higgsfield CLI."""
     action = getattr(args, "adapter_action", None)
@@ -469,6 +602,15 @@ def cmd_adapters(args: argparse.Namespace) -> int:
             print(f"{res.get('display_name', args.engine)}: {'PASS' if res.get('ok') else 'FAIL'} - {res.get('message')}")
         return 0 if res.get("ok") else 1
 
+    if action == "ensure-llm":
+        from pipeline.llm.local_cli_adapters import get_local_cli_manager
+        res = get_local_cli_manager().ensure_adapter(args.engine, auto_update=bool(args.update))
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"{args.engine}: {'READY' if res.get('ok') else 'FAIL'} ({res.get('action')}) - {res.get('binary') or res.get('error')}")
+        return 0 if res.get("ok") else 1
+
     if action == "cli-auth":
         from core import cli_credentials
         result = cli_credentials.status()
@@ -487,7 +629,7 @@ def cmd_adapters(args: argparse.Namespace) -> int:
         print(json.dumps({"ok": True, "key": args.key, "store": str(cli_credentials.store_path())}))
         return 0
 
-    print("Choose an adapters action: test-llm, cli-auth, save-credential, forget-credential, higgsfield-status, "
+    print("Choose an adapters action: test-llm, ensure-llm, cli-auth, save-credential, forget-credential, higgsfield-status, "
           "higgsfield-account, higgsfield-routes.", file=sys.stderr)
     return 1
 
@@ -499,6 +641,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    # MCP server subcommand
+    p_mcp = subparsers.add_parser("mcp", help="Run the Morpheus stdio MCP server")
+    p_mcp.set_defaults(func=cmd_mcp)
+
     # Adapters Subcommands
     p_ad = subparsers.add_parser("adapters", help="Inspect local CLIs and the Higgsfield CLI")
     ad_subs = p_ad.add_subparsers(dest="adapter_action", required=False)
@@ -507,6 +653,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_ad_test.add_argument("engine", choices=["grok", "codex", "agy", "claude", "kimi"], help="Engine to test")
     p_ad_test.add_argument("--json", action="store_true", help="Output JSON")
     p_ad_test.set_defaults(func=cmd_adapters)
+
+    p_ad_ensure = ad_subs.add_parser("ensure-llm", help="Auto-install or update a local CLI binary")
+    p_ad_ensure.add_argument("engine", choices=["grok", "codex", "agy", "claude", "kimi", "higgsfield"], help="CLI to install/update")
+    p_ad_ensure.add_argument("--update", action="store_true", help="Run vendor update recipe even if binary is present")
+    p_ad_ensure.add_argument("--json", action="store_true", help="Output JSON")
+    p_ad_ensure.set_defaults(func=cmd_adapters)
 
     p_ad_auth = ad_subs.add_parser("cli-auth", help="Sign-in state of each agent CLI (no secrets)")
     p_ad_auth.add_argument("--json", action="store_true", help="Output JSON")
@@ -547,6 +699,55 @@ def build_parser() -> argparse.ArgumentParser:
     p_swap.add_argument("plate_id", help="Person, place, prop or variant id (e.g. cast_courier, state_courier_wet)")
     p_swap.add_argument("image", help="Path to the image to use")
     p_swap.set_defaults(func=cmd_swap)
+
+    p_graph_node = subparsers.add_parser("graph-node", help="Create or update a Story Atom node and its fields/edges live")
+    p_graph_node.add_argument("project_dir")
+    p_graph_node.add_argument("cid", help="Node CID (e.g. cast_elena, loc_bridge, prop_lantern)")
+    p_graph_node.add_argument("--type", default="", help="Node type (cast, location, prop, world, state, age, mode, subloc, chr, dlg, rel)")
+    p_graph_node.add_argument("--name", default="", help="Entity display name")
+    p_graph_node.add_argument("--fields", default="", help="JSON object of authored fields")
+    p_graph_node.add_argument("--body", default="", help="Extended prose description")
+    p_graph_node.add_argument("--edge", action="append", default=[], help="Edge in 'to_cid:relation' format (repeatable)")
+    p_graph_node.add_argument("--reason", default="CLI graph-node", help="Edit rationale")
+    p_graph_node.add_argument("--json", action="store_true", help="Output compact JSON")
+    p_graph_node.set_defaults(func=cmd_graph_node)
+
+    p_inspect_clip = subparsers.add_parser("inspect-clip", help="Sample timestamped stills from a clip to locate an edit window")
+    p_inspect_clip.add_argument("project_dir")
+    p_inspect_clip.add_argument("video_path", help="Video clip path")
+    p_inspect_clip.add_argument("--request", default="", help="Edit request description")
+    p_inspect_clip.add_argument("--interval", type=float, default=1.0, help="Seconds between sampled stills (default 1.0)")
+    p_inspect_clip.add_argument("--json", action="store_true", help="Output compact JSON")
+    p_inspect_clip.set_defaults(func=cmd_inspect_clip)
+
+    p_edit_clip = subparsers.add_parser("edit-clip", help="Surgical touchpoint video edit (trim -> Seedance 2.5 -> splice)")
+    p_edit_clip.add_argument("project_dir")
+    p_edit_clip.add_argument("video_path", help="Source video clip path")
+    p_edit_clip.add_argument("--start", type=float, required=True, help="Edit window start in seconds")
+    p_edit_clip.add_argument("--end", type=float, required=True, help="Edit window end in seconds")
+    p_edit_clip.add_argument("--instruction", required=True, help="Frame-relative visual edit instruction")
+    p_edit_clip.add_argument("--ref", action="append", default=[], help="Replacement reference plate CID or image path (repeatable)")
+    p_edit_clip.add_argument("--output", default="", help="Output video path (defaults to <stem>.edited.mp4)")
+    p_edit_clip.add_argument("--model", default="seedance_2_5", help="Video model ID (default seedance_2_5)")
+    p_edit_clip.add_argument("--dry-run", action="store_true", help="Plan and stage pending clip edit without paid rendering")
+    p_edit_clip.add_argument("--authorize-media", action="store_true", help="Authorize paid Seedance 2.5 execution")
+    p_edit_clip.add_argument("--json", action="store_true", help="Output compact JSON")
+    p_edit_clip.set_defaults(func=cmd_edit_clip)
+
+    p_rev_dlg = subparsers.add_parser("review-dialogue", help="Verify spoken lines in a clip using local Whisper")
+    p_rev_dlg.add_argument("project_dir")
+    p_rev_dlg.add_argument("video_path", help="Video clip path")
+    p_rev_dlg.add_argument("--line", action="append", required=True, help="Expected spoken line (repeatable)")
+    p_rev_dlg.add_argument("--json", action="store_true", help="Output compact JSON")
+    p_rev_dlg.set_defaults(func=cmd_review_dialogue)
+
+    p_sync_aud = subparsers.add_parser("sync-audio", help="Register master track A1 and compute bar-aligned slices + 16-band onset profile")
+    p_sync_aud.add_argument("project_dir")
+    p_sync_aud.add_argument("audio_path", help="Audio file path")
+    p_sync_aud.add_argument("--bpm", type=float, default=120.0, help="Track tempo in BPM (default 120)")
+    p_sync_aud.add_argument("--chunk-sec", type=float, default=30.0, help="Target slice duration in seconds (default 30)")
+    p_sync_aud.add_argument("--json", action="store_true", help="Output compact JSON")
+    p_sync_aud.set_defaults(func=cmd_sync_audio)
 
     p_session = subparsers.add_parser("session", help="Launch a local CLI session primed with project active context")
     p_session.add_argument("project_dir", help="Path to project directory")
@@ -592,7 +793,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument(
         "--stage",
         required=True,
-        choices=["story", "world", "scenes", "shots", "moodboard", "references", "frames", "video", "voiceover", "stitch", "all"],
+        choices=["story", "world", "scenes", "shots", "moodboard", "references", "frames", "video", "voiceover", "clip_edit", "stitch", "all"],
         help="Stage to execute",
     )
     p_run.add_argument("--json", action="store_true", help="Stream progress events as JSON lines")

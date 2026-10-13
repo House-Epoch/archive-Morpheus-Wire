@@ -67,7 +67,7 @@ def test_cli_location_route_maps_result_to_canonical_location_output(tmp_path):
     assert output.image_path == tmp_path / "locations" / "loc_1_grid.png"
     assert output.image_path.read_bytes() == b"grid-image"
     assert json.loads(log.read_text(encoding="utf-8"))[0:4] == [
-        "generate", "create", "text2image_soul_v2", "--prompt",
+        "generate", "create", "soul_cinematic", "--prompt",
     ]
 
 

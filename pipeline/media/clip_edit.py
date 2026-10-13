@@ -232,6 +232,86 @@ def inspect_video_for_touchpoint(
     }
 
 
+PENDING_CLIP_EDIT = Path("video") / "pending_clip_edit.json"
+
+
+def _infer_project_dir(video_path: Path) -> Path | None:
+    for parent in [video_path.parent, *video_path.parents]:
+        if (parent / "project.json").is_file():
+            return parent
+    return None
+
+
+def _resolve_reference_images(
+    reference_images: list[Path | str] | None,
+    project_dir: Path | None,
+) -> list[Path]:
+    """Resolve file paths or entity/variant plate CIDs (e.g. cast_elena) to on-disk PNGs."""
+    if not reference_images:
+        return []
+    resolved: list[Path] = []
+    for raw in reference_images:
+        text = str(raw or "").strip()
+        if not text:
+            continue
+        candidate = Path(text)
+        if candidate.is_file():
+            resolved.append(candidate.resolve())
+            continue
+        if project_dir is not None:
+            rel_candidate = (project_dir / text).resolve()
+            if rel_candidate.is_file():
+                resolved.append(rel_candidate)
+                continue
+            try:
+                from pipeline.media.reference_plates import plate_for_id
+
+                plate_path = plate_for_id(project_dir, text)
+                if plate_path is not None and plate_path.is_file():
+                    resolved.append(plate_path.resolve())
+                    continue
+            except Exception:
+                pass
+            for folder in ("references/cast", "references/locations", "references/props", "references/dropbox"):
+                for ext in (".png", ".jpg", ".jpeg", ".webp"):
+                    p = project_dir / folder / f"{text}{ext}"
+                    if p.is_file():
+                        resolved.append(p.resolve())
+                        break
+    # Deduplicate while preserving order
+    unique: list[Path] = []
+    seen: set[str] = set()
+    for p in resolved:
+        key = p.as_posix()
+        if key not in seen:
+            seen.add(key)
+            unique.append(p)
+    return unique
+
+
+def format_surgical_edit_prompt(
+    edit_instruction: str,
+    plan: dict[str, Any],
+    reference_images: list[Path] | None = None,
+) -> str:
+    """Build a frame-relative touchpoint prompt for Seedance 2.5 video-to-video."""
+    refs = list(reference_images or [])
+    fix_start = float(plan.get("fix_start") or 0.0)
+    fix_end = float(plan.get("fix_end") or plan.get("duration_sec") or 0.0)
+    dur = float(plan.get("duration_sec") or max(0.1, fix_end - fix_start))
+    parts: list[str] = []
+    if refs:
+        ref_labels = ", ".join(f"reference image {idx + 1} ({p.name})" for idx, p in enumerate(refs))
+        parts.append(f"Use {ref_labels} as the exact visual identity/appearance reference.")
+    parts.append(
+        f"From {fix_start:.1f}s to {fix_end:.1f}s in this {dur:.1f}s video segment: {edit_instruction.strip().rstrip('.')}."
+    )
+    parts.append(
+        "Preserve the original camera trajectory, surrounding environment, lighting continuity, and motion outside the edited subject."
+    )
+    return " ".join(parts)
+
+
 def edit_node_clip(
     original_video_path: Path | str,
     edit_instruction: str,
@@ -239,25 +319,40 @@ def edit_node_clip(
     edit_start_sec: float,
     edit_end_sec: float,
     output_path: Path | str | None = None,
+    reference_images: list[Path | str] | None = None,
+    project_dir: Path | str | None = None,
     model: str = "seedance_2_5",
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Surgical touchpoint video edit.
+    """Surgical touchpoint video edit ("trim -> fix -> splice").
 
-    1. Plans segment with 0.5s handles.
-    2. Cuts segment out.
-    3. Dispatches segment through Seed Diffuse 2.5 (seedance_2_5).
-    4. Splices corrected segment back into original clip.
-    5. Returns audit report.
+    1. Plans segment with 0.5s handles around [edit_start_sec, edit_end_sec].
+    2. Cuts only that segment out via ffmpeg.
+    3. Dispatches the cropped segment + any replacement reference plates
+       (--image-references) through Seedance 2.5 (seedance_2_5) video_to_video.
+    4. Frame-accurately splices the corrected segment back into the original clip.
+    5. Returns audit report with token/seconds savings.
     """
     orig_path = Path(original_video_path)
+    proj_root = Path(project_dir).resolve() if project_dir else _infer_project_dir(orig_path)
+    if not orig_path.is_file() and proj_root is not None:
+        candidate = (proj_root / orig_path).resolve()
+        if candidate.is_file():
+            orig_path = candidate
     if not orig_path.is_file():
         raise FileNotFoundError(f"Original video not found: {orig_path}")
 
     info = get_stream_info(orig_path)
     plan = plan_edit_segment(info["duration_sec"], edit_start_sec, edit_end_sec)
+    resolved_refs = _resolve_reference_images(reference_images, proj_root)
+    formatted_prompt = format_surgical_edit_prompt(edit_instruction, plan, resolved_refs)
 
-    out_file = Path(output_path) if output_path else orig_path.parent / f"{orig_path.stem}.edited.mp4"
+    if output_path:
+        out_file = Path(output_path)
+        if not out_file.is_absolute() and proj_root is not None:
+            out_file = (proj_root / out_file).resolve()
+    else:
+        out_file = orig_path.parent / f"{orig_path.stem}.edited.mp4"
 
     # Temporary paths for cut piece and fixed piece
     temp_dir = Path(tempfile.gettempdir())
@@ -267,20 +362,22 @@ def edit_node_clip(
     # 1. Cut segment
     cut_segment(orig_path, plan["seg_start"], plan["seg_end"], cut_path, dry_run=dry_run)
 
-    # 2. Dispatch to Seed Diffuse 2.5 via Higgsfield CLI (or copy if dry_run/mock)
+    # 2. Dispatch to Seedance 2.5 via Higgsfield CLI (or copy if dry_run/mock)
     if not dry_run and os.getenv("MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED") == "1":
         from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
 
         adapter = HiggsfieldCLIAdapter()
         args = [
-            "--mode", "video_to_video",
+            "--mode", "video_edit",
             "--resolution", "480p",
             "--bitrate_mode", "standard",
             "--video-references", str(cut_path),
         ]
+        for ref in resolved_refs:
+            args.extend(["--image-references", str(ref)])
         job = adapter._create_video_job(
             model=model,
-            prompt=edit_instruction,
+            prompt=formatted_prompt,
             extra_args=args,
         )
         adapter._persist_result(job["_result_url"], fixed_path)
@@ -309,6 +406,8 @@ def edit_node_clip(
         "original_video": str(orig_path),
         "output_video": str(out_file),
         "edit_instruction": edit_instruction,
+        "formatted_prompt": formatted_prompt,
+        "reference_images": [str(p) for p in resolved_refs],
         "model_used": model,
         "plan": plan,
         "touchpoint": {
@@ -322,12 +421,64 @@ def edit_node_clip(
     }
 
 
+def save_pending_clip_edit(
+    project_dir: Path | str,
+    spec: dict[str, Any] | None = None,
+    **kwargs: Any,
+) -> Path:
+    """Persist a pending surgical clip edit specification for creator approval."""
+    root = Path(project_dir).resolve()
+    target = root / PENDING_CLIP_EDIT
+    target.parent.mkdir(parents=True, exist_ok=True)
+    merged: dict[str, Any] = {**(spec or {}), **kwargs}
+    node_id = str(merged.get("node_id") or "").strip()
+    video_path = str(merged.get("video_path") or "").strip()
+    if not video_path and node_id:
+        video_path = f"video/clips/{node_id}.mp4"
+    instruction = str(
+        merged.get("edit_instruction")
+        or merged.get("instruction")
+        or merged.get("prompt")
+        or ""
+    ).strip()
+    start_sec = float(merged.get("start_sec", merged.get("edit_start_sec", 0.0)))
+    end_sec = float(merged.get("end_sec", merged.get("edit_end_sec", 4.0)))
+    payload = {
+        "node_id": node_id,
+        "video_path": video_path,
+        "output_path": str(merged.get("output_path") or "").strip(),
+        "edit_instruction": instruction,
+        "prompt": instruction,
+        "start_sec": start_sec,
+        "edit_start_sec": start_sec,
+        "end_sec": end_sec,
+        "edit_end_sec": end_sec,
+        "reference_images": [str(r).strip() for r in (merged.get("reference_images") or []) if str(r).strip()],
+        "model": str(merged.get("model") or "seedance_2_5"),
+        "title": str(merged.get("title") or "Surgical clip edit"),
+    }
+    target.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return target
+
+
+def load_pending_clip_edit(project_dir: Path | str) -> dict[str, Any]:
+    root = Path(project_dir).resolve()
+    target = root / PENDING_CLIP_EDIT
+    if not target.is_file():
+        raise FileNotFoundError("No pending surgical clip edit found for this project.")
+    return json.loads(target.read_text(encoding="utf-8"))
+
+
 __all__ = [
     "EDIT_HANDLE_SEC",
+    "PENDING_CLIP_EDIT",
     "cut_segment",
     "edit_node_clip",
+    "format_surgical_edit_prompt",
     "get_stream_info",
     "inspect_video_for_touchpoint",
+    "load_pending_clip_edit",
     "plan_edit_segment",
+    "save_pending_clip_edit",
     "splice_segment",
 ]

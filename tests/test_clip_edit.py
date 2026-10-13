@@ -71,7 +71,8 @@ def test_cut_and_splice_segment(tmp_path: Path) -> None:
     assert 5.8 <= out_info["duration_sec"] <= 6.2
 
 
-def test_inspect_and_edit_node_clip(tmp_path: Path) -> None:
+def test_inspect_and_edit_node_clip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED", raising=False)
     src = _make_dummy_mp4(tmp_path / "full_take.mp4", duration_sec=8)
     
     inspection = inspect_video_for_touchpoint(
@@ -98,3 +99,62 @@ def test_inspect_and_edit_node_clip(tmp_path: Path) -> None:
     assert report["touched_seconds"] == 4.0  # (2.0 - 0.5 to 5.0 + 0.5 = 1.5 to 5.5 = 4.0s)
     assert report["saved_seconds"] >= 3.8
     assert report["cost_efficiency_percent"] >= 45.0
+
+
+def test_surgical_actor_swap_with_reference_images(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from pipeline.media.clip_edit import load_pending_clip_edit, save_pending_clip_edit
+    from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
+
+    src = _make_dummy_mp4(tmp_path / "video" / "clips" / "chr_0001.mp4", duration_sec=8)
+    ref_plate = tmp_path / "references" / "cast" / "cast_new_actor.png"
+    ref_plate.parent.mkdir(parents=True, exist_ok=True)
+    ref_plate.write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * 64)
+
+    pending = save_pending_clip_edit(
+        tmp_path,
+        node_id="chr_0001",
+        edit_start_sec=2.0,
+        edit_end_sec=4.5,
+        prompt="Replace the courier with cast_new_actor keeping identical camera motion and lighting",
+        reference_images=["cast_new_actor"],
+    )
+    assert pending.is_file()
+    loaded = load_pending_clip_edit(tmp_path)
+    assert loaded is not None
+    assert loaded["node_id"] == "chr_0001"
+    assert loaded["reference_images"] == ["cast_new_actor"]
+
+    captured: dict[str, object] = {}
+
+    def fake_create_video_job(self, *, model: str, prompt: str, extra_args: list[str]):
+        captured["model"] = model
+        captured["prompt"] = prompt
+        captured["extra_args"] = extra_args
+        # Return the cut segment URI as the rendered replacement
+        cut_idx = extra_args.index("--video-references") + 1
+        return {"id": "job_swap_1", "_result_url": Path(extra_args[cut_idx]).as_uri()}
+
+    monkeypatch.setenv("MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED", "1")
+    monkeypatch.setattr(HiggsfieldCLIAdapter, "_create_video_job", fake_create_video_job)
+
+    report = edit_node_clip(
+        src,
+        edit_instruction=loaded["prompt"],
+        edit_start_sec=loaded["edit_start_sec"],
+        edit_end_sec=loaded["edit_end_sec"],
+        reference_images=loaded["reference_images"],
+        project_dir=tmp_path,
+    )
+    assert Path(report["output_video"]).is_file()
+    assert len(report["reference_images"]) == 1
+    assert report["reference_images"][0].endswith("cast_new_actor.png")
+    assert "Preserve the original camera trajectory" in report["formatted_prompt"]
+    assert "Use reference image 1 (cast_new_actor.png)" in report["formatted_prompt"]
+    assert captured["model"] == "seedance_2_5"
+    extra_args = list(captured["extra_args"])  # type: ignore[arg-type]
+    assert "--mode" in extra_args and extra_args[extra_args.index("--mode") + 1] == "video_edit"
+    assert "--video-references" in extra_args
+    assert "--image-references" in extra_args
+    assert extra_args[extra_args.index("--image-references") + 1].endswith("cast_new_actor.png")
+
+

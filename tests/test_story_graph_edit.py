@@ -182,3 +182,46 @@ def test_a_failed_edit_leaves_the_graph_intact(tmp_path: Path) -> None:
     assert path.read_text(encoding="utf-8") == before
 
 
+def test_upsert_node_initializes_and_expands_graph(tmp_path: Path) -> None:
+    """Conversational turns can create and expand character, place, and prop nodes live from scratch."""
+    from pipeline.storyatom.graph_edit import upsert_node
+    from pipeline.studio_view import studio_view
+
+    project = tmp_path / "live_proj"
+    project.mkdir(parents=True, exist_ok=True)
+    (project / "project.json").write_text(json.dumps({"name": "Live Vault", "scope": "music_video"}), encoding="utf-8")
+
+    res1 = upsert_node(
+        project,
+        "cast_elena",
+        "cast",
+        {"name": "Elena Vance", "role": "Lead vocalist", "appearance": "Silver jacket"},
+        body="Lead singer on the rain-soaked stage.",
+    )
+    assert res1.changed_cids == ("cast_elena",)
+    assert res1.graph_path.is_file()
+
+    # Expanding the same character node merges new fields without losing existing ones
+    upsert_node(
+        project,
+        "cast_elena",
+        "cast",
+        {"wardrobe": "Chrome trench coat", "voice": "Electric soprano"},
+        edges=[{"source": "cast_elena", "target": "loc_stage", "type": "LOCATED_AT"}],
+    )
+    upsert_node(
+        project,
+        "loc_stage",
+        "loc",
+        {"name": "Neon Stage", "atmosphere": "Laser fog"},
+    )
+
+    view = studio_view(project)
+    graph_by_id = {n["id"]: n for n in view["authoredGraph"]}
+    assert "cast_elena" in graph_by_id
+    assert graph_by_id["cast_elena"]["title"] == "Elena Vance"
+    assert graph_by_id["cast_elena"]["fields"]["role"] == "Lead vocalist"
+    assert graph_by_id["cast_elena"]["fields"]["wardrobe"] == "Chrome trench coat"
+    assert any(e["source"] == "cast_elena" and e["target"] == "loc_stage" for e in view["authoredEdges"])
+
+

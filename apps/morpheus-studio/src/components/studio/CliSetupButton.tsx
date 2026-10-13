@@ -5,9 +5,9 @@ type Recipes = Awaited<ReturnType<ElectronAPI['cliSetupRecipes']>>;
 const FALLBACK_RECIPES = {
   claude: { label: 'Claude Code', canInstall: true, canUpdate: true, canLogin: true, canToken: true },
   codex: { label: 'Codex', canInstall: true, canUpdate: true, canLogin: true, canToken: false },
-  agy: { label: 'Gemini CLI (Antigravity)', canInstall: false, canUpdate: true, canLogin: true, canToken: false },
-  grok: { label: 'Grok CLI', canInstall: false, canUpdate: true, canLogin: true, canToken: false },
-  kimi: { label: 'Kimi Code', canInstall: false, canUpdate: true, canLogin: true, canToken: false },
+  agy: { label: 'Gemini CLI (Antigravity)', canInstall: true, canUpdate: true, canLogin: true, canToken: false },
+  grok: { label: 'Grok CLI', canInstall: true, canUpdate: true, canLogin: true, canToken: false },
+  kimi: { label: 'Kimi Code', canInstall: true, canUpdate: true, canLogin: true, canToken: false },
   higgsfield: { label: 'Higgsfield CLI', canInstall: true, canUpdate: true, canLogin: true, canToken: false },
 } as Recipes;
 let recipesCache: Promise<Recipes> | null = null;

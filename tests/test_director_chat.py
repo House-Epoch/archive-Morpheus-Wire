@@ -341,3 +341,38 @@ def test_the_top_bar_model_is_the_model_for_everything(tmp_path: Path, monkeypat
             if k in ("providerId", "modelId", "reasoningEffort")} == {"providerId": "grok", "modelId": "", "reasoningEffort": "high"}
     chat.use_model("codex", "gpt-6.1-sol", "max")  # Codex has no "max": it runs at xhigh
     assert get_global_model_config(tmp_path / "workspace.sqlite3")["reasoningEffort"] == "xhigh"
+
+
+def test_graph_node_and_clip_edit_actions_in_director_chat(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from pipeline.media.clip_edit import load_pending_clip_edit
+    from pipeline.studio_view import studio_view
+
+    monkeypatch.setattr(chat.CodexCLIAdapter, "locate_binary", lambda self: "codex")
+    monkeypatch.setattr(chat, "run_cli", lambda *a, **k: (
+        'Graphed Elena and queued the surgical swap.\n'
+        '```morpheus-actions\n'
+        '[\n'
+        '  {"type":"graph_node","cid":"cast_elena","node_type":"cast","fields":{"name":"Elena Vance","role":"Protagonist","wardrobe":"Crimson coat"},"body":"Lead courier."},\n'
+        '  {"type":"request_approval","stage":"clip_edit","title":"Swap actor in chr_0001 (1.5s–3.5s)","summary":"Cuts 2.0s window + 0.5s handles and sends to Seedance 2.5.","node_id":"chr_0001","edit_start_sec":1.5,"edit_end_sec":3.5,"prompt":"Replace actor with Elena Vance","reference_images":["cast_elena"]}\n'
+        ']\n```'
+    ))
+    result = chat.send(project, provider_id="codex", model="gpt-6.1-sol", effort="medium", text="Add Elena and swap her into clip 1")
+    assert result["ok"] is True
+    assert result["actions"][0]["type"] == "graph_node"
+    assert result["actions"][0]["saved"] is True
+    assert result["actions"][1]["type"] == "request_approval"
+    assert result["actions"][1]["stage"] == "clip_edit"
+
+    view = studio_view(project)
+    elena = next((n for n in view["authoredGraph"] if n["id"] == "cast_elena"), None)
+    assert elena is not None
+    assert elena["title"] == "Elena Vance"
+    assert elena["fields"]["wardrobe"] == "Crimson coat"
+
+    pending = load_pending_clip_edit(project)
+    assert pending is not None
+    assert pending["node_id"] == "chr_0001"
+    assert pending["edit_start_sec"] == 1.5
+    assert pending["edit_end_sec"] == 3.5
+    assert pending["reference_images"] == ["cast_elena"]
+
