@@ -188,33 +188,30 @@ function StoryAtomProgress({ progress }: { progress: StoryProgress }) {
   const done = agents.filter((a) => a.done).length;
   const active = progress.waves.find((w) => w.agents.some((a) => !a.done));
   return (
-    <section className="sc-card" data-testid="story-progress" aria-live="polite">
+    <aside className="sc-card sc-waves-card" data-testid="story-progress" aria-live="polite">
       <div className="sc-card-head">
-        <h2>Story Atom is writing the story</h2>
+        <h2>Story Atom</h2>
         <span className="sc-mono sc-faint">{done}/{agents.length}</span>
       </div>
       <div className="sc-progress" role="progressbar" aria-valuemin={0} aria-valuemax={agents.length} aria-valuenow={done}>
         <span style={{ width: `${agents.length ? (done / agents.length) * 100 : 0}%` }} />
       </div>
-      <div className="sc-waves">
+      <ol className="sc-waves">
         {progress.waves.map((w) => {
-          const finished = w.agents.every((a) => a.done);
-          const state = finished ? 'done' : w === active ? 'active' : 'waiting';
+          const finished = w.agents.filter((a) => a.done).length;
+          const state = finished === w.agents.length ? 'done' : w === active ? 'active' : 'waiting';
+          const writing = w.agents.filter((a) => !a.done).map((a) => a.label).join(', ');
           return (
-            <div key={w.wave} className={`sc-wave-row is-${state}`}>
-              <span className="sc-mono sc-faint">Wave {w.wave}</span>
-              <span className="sc-chips">
-                {w.agents.map((a) => (
-                  <span key={a.id} className={`sc-chip${a.done ? ' is-accent' : ''}${!a.done && state === 'active' ? ' sc-stripe' : ''}`}>
-                    {a.done ? '✓ ' : ''}{a.label}
-                  </span>
-                ))}
-              </span>
-            </div>
+            <li key={w.wave} className={`sc-wave-row is-${state}`} title={w.agents.map((a) => `${a.done ? '✓' : '·'} ${a.label}`).join('\n')}>
+              <i className={state === 'active' ? 'sc-stripe' : undefined} aria-hidden="true" />
+              <span className="sc-wave-name">Wave {w.wave}</span>
+              <span className="sc-mono sc-faint">{finished}/{w.agents.length}</span>
+              {state === 'active' && writing ? <span className="sc-wave-now">{writing}</span> : null}
+            </li>
           );
         })}
-      </div>
-    </section>
+      </ol>
+    </aside>
   );
 }
 
@@ -231,24 +228,28 @@ function ProjectTab({ studio }: { studio: StudioView }) {
   const starts = seconds.map((_, i) => seconds.slice(0, i).reduce((a, b) => a + b, 0));
   return (
     <div className="sc-stack">
-      <div className="sc-brief">
-        {brief.coverUrl ? <img className="sc-cover" src={brief.coverUrl} alt={`${brief.name} cover`} /> : null}
-        <div className="sc-brief-main">
-          <h1>{brief.name}</h1>
-          <div className="sc-chips">
-            {brief.scope ? <span className="sc-chip is-accent">{SCOPE_LABEL[brief.scope] ?? brief.scope}</span> : null}
-            {brief.style ? <span className="sc-chip">{STYLE_LABEL[brief.style] ?? brief.style.replace(/_/g, ' ')}</span> : null}
-            {brief.aspect ? <span className="sc-chip">{brief.aspect}</span> : null}
-            {brief.durationSec ? <span className="sc-chip is-mono">{clock(brief.durationSec)}</span> : null}
-            {master ? <span className="sc-chip is-mono">A1 · {clock(master.durationSec ?? 0)}</span> : null}
+      <div className={`sc-top${studio.storyProgress?.waves.length ? ' has-waves' : ''}`}>
+        <div className="sc-brief sc-card">
+          {brief.coverUrl ? <img className="sc-cover" src={brief.coverUrl} alt={`${brief.name} cover`} /> : null}
+          <div className="sc-brief-main">
+            <h1>{brief.name}</h1>
+            <div className="sc-chips">
+              {brief.scope ? <span className="sc-chip is-accent">{SCOPE_LABEL[brief.scope] ?? brief.scope}</span> : null}
+              {brief.style ? <span className="sc-chip">{STYLE_LABEL[brief.style] ?? brief.style.replace(/_/g, ' ')}</span> : null}
+              {brief.aspect ? <span className="sc-chip">{brief.aspect}</span> : null}
+              {brief.durationSec ? <span className="sc-chip is-mono">{clock(brief.durationSec)}</span> : null}
+              {master ? <span className="sc-chip is-mono">A1 · {clock(master.durationSec ?? 0)}</span> : null}
+            </div>
+            {brief.synopsis || brief.logline || brief.premise ? <p>{brief.synopsis || brief.logline || brief.premise}</p> : null}
+            {brief.look ? <p className="sc-faint">{brief.look}</p> : null}
+            {brief.notes ? <p className="sc-notes" data-testid="project-notes">{brief.notes}</p> : null}
           </div>
-          {brief.synopsis || brief.logline || brief.premise ? <p>{brief.synopsis || brief.logline || brief.premise}</p> : null}
-          {brief.look ? <p className="sc-faint">{brief.look}</p> : null}
-          {brief.notes ? <p className="sc-notes" data-testid="project-notes">{brief.notes}</p> : null}
         </div>
+        {studio.storyProgress?.waves.length ? <StoryAtomProgress progress={studio.storyProgress} /> : null}
       </div>
 
-      {studio.storyProgress?.running ? <StoryAtomProgress progress={studio.storyProgress} /> : null}
+      <StoryWiki nodes={studio.authoredGraph ?? []} writing={Boolean(studio.storyProgress?.running)} />
+
 
       <section className="sc-card">
         <div className="sc-card-head">
@@ -280,8 +281,6 @@ function ProjectTab({ studio }: { studio: StudioView }) {
         ) : <p className="sc-faint">The timeline fills in once the story is written.</p>}
         {master ? <Waveform url={master.url} bars={96} tone="amber" label="Master track A1 waveform" /> : null}
       </section>
-
-      <StoryWiki nodes={studio.authoredGraph ?? []} writing={Boolean(studio.storyProgress?.running)} />
 
       <section className="sc-card" data-testid="project-chronology">
         <h2>Chronology</h2>
