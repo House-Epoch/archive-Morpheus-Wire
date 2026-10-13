@@ -48,3 +48,23 @@ def test_the_studio_shows_the_story_as_each_part_lands(tmp_path: Path) -> None:
     moments = studio_view(root)["moments"]
     assert [m["line"] for m in moments] == ["Robot Gardener waters the flower"]
     assert moments[0]["castIds"] == ["cast_robot"]
+
+
+def test_a_per_chunk_or_per_scope_agent_counts_as_finished(tmp_path: Path) -> None:
+    from pipeline.storyatom.live import story_progress
+
+    LocalProject.initialize(target_dir=tmp_path / "p", name="Rooftop", scope="short_story", media_style="claymation",
+                            raw_prompt="A robot waters a flower.")
+    root = tmp_path / "p"
+    _sandbox(root, {"cast_robot": {"name": "Robot"}})
+    sandbox = root / "story_atom" / "proj_live"
+    chunk = sandbox / "agents" / "wave_2" / "cast_agent"
+    chunk.mkdir(parents=True, exist_ok=True)
+    (chunk / "source_rows_0001_0038_dlg_0001_1000.output.json").write_text("{}", encoding="utf-8")
+    scoped = sandbox / "agents" / "wave_3" / "chrono_agent" / "short-film"
+    scoped.mkdir(parents=True, exist_ok=True)
+    (scoped / "main.output.json").write_text("{}", encoding="utf-8")
+    (sandbox / "run_report.json").write_text(json.dumps({"waves": [{"wave": "1", "agents": [{"agent": "synopsis_agent"}]}]}),
+                                             encoding="utf-8")
+    done = {a["id"] for w in story_progress(root)["waves"] for a in w["agents"] if a["done"]}
+    assert {"synopsis_agent", "cast_agent", "chrono_agent"} <= done

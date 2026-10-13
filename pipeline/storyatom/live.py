@@ -66,9 +66,16 @@ def story_progress(root: Path) -> dict[str, Any] | None:
     status = _read_json(sandbox / "status.json") if sandbox else None
     if not isinstance(status, dict):
         return None
+    # Story Atom's run report names each agent as it completes, in the order it ran. Per-chunk and
+    # per-scope agents write their output under other names, so the file scan is only the fallback.
     done: dict[str, set[str]] = {}
-    for output in (sandbox / "agents").glob("wave_*/*/main.output.json"):
-        done.setdefault(output.parent.parent.name.removeprefix("wave_"), set()).add(output.parent.name)
+    report = _read_json(sandbox / "run_report.json")
+    for wave in (report or {}).get("waves") or [] if isinstance(report, dict) else []:
+        for agent in wave.get("agents") or []:
+            done.setdefault(str(wave.get("wave")), set()).add(str(agent.get("agent")))
+    for output in (sandbox / "agents").glob("wave_*/*/**/*.output.json"):
+        agent_dir = next(parent for parent in output.parents if parent.parent.name.startswith("wave_"))
+        done.setdefault(agent_dir.parent.name.removeprefix("wave_"), set()).add(agent_dir.name)
     roster = _wave_roster()
     waves = []
     for wave in [str(w) for w in status.get("waves") or []]:
