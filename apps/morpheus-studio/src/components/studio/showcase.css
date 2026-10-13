@@ -180,7 +180,15 @@
 .sc-moodboard { margin: 0; border-radius: 12px; overflow: hidden; border: 1px solid var(--sc-line, rgba(255,255,255,0.08)); }
 .sc-moodboard img { display: block; width: 100%; height: auto; }
 .sc-variants { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 10px; }
-.sc-variant { width: 28px; height: 28px; border-radius: 6px; overflow: hidden; background: rgba(255,255,255,0.06); }
+.sc-variant { width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: 6px; overflow: hidden; background: rgba(255,255,255,0.06); cursor: pointer; }
+.sc-variant:hover { border-color: rgba(215, 234, 255, 0.35); }
+.sc-variant.is-on { border-color: var(--sc-accent); }
+.sc-entity-hit { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+.sc-entity-step { position: absolute; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 1px solid rgba(215, 234, 255, 0.18); border-radius: 50%; background: rgba(8, 12, 20, 0.62); color: var(--sc-ink); cursor: pointer; opacity: 0.8; }
+.sc-entity-step:hover, .sc-entity-step:focus-visible { opacity: 1; }
+.sc-entity-step.is-prev { left: 6px; }
+.sc-entity-step.is-next { right: 6px; }
+.sc-entity-count { position: absolute; right: 8px; bottom: 8px; padding: 1px 6px; border-radius: 999px; background: rgba(8, 12, 20, 0.62); font-size: 11px; }
 .sc-variant img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .sc-variant-none { display: block; width: 100%; height: 100%; background: repeating-linear-gradient(45deg, rgba(255,255,255,0.05) 0 4px, transparent 4px 8px); }
 

@@ -125,6 +125,16 @@ def _context_variants(context: StoryContext, prefix: str, owner_id: str) -> list
     )
 
 
+def _worn_over(nodes: dict[str, Any], state_id: str, siblings: set[str]) -> str:
+    """The outfit a condition state lies on: the sibling wardrobe state it cites, if any."""
+    node = nodes.get(state_id) or {}
+    if str(node.get("kind") or "") != "condition":
+        return ""
+    return next((str(e.get("to")) for e in node.get("edges") or []
+                 if isinstance(e, dict) and e.get("to") in siblings and e.get("to") != state_id
+                 and str((nodes.get(e.get("to")) or {}).get("kind") or "") != "condition"), "")
+
+
 def _join(*parts: Any) -> str:
     out = []
     for part in parts:
@@ -188,11 +198,17 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
                 key=f"cast:{age_id}", kind="cast", cid=age_id, path=plate(root, "cast", age_id), model=GPT,
                 args=_edit_args("3:4"), fallback=NANO, fallback_args=["--aspect_ratio", "3:4"], base=base,
                 prompt=cast_age_prompt(style, name, other, note=direction.get(age_id, "")), label=name))
-        for state_id, state in _context_variants(context, "state_", cid):
+        states = _context_variants(context, "state_", cid)
+        worn = {state_id: _worn_over(nodes, state_id, {s for s, _ in states}) for state_id, _ in states}
+        for state_id, state in sorted(states, key=lambda s: bool(worn[s[0]])):  # outfits before what lies on them
+            authored = nodes.get(state_id) or {}
+            state = {**state, **({"carried": authored["carried"]} if authored.get("carried") else {})}
             plates.append(Plate(
                 key=f"cast:{state_id}", kind="cast", cid=state_id, path=plate(root, "cast", state_id), model=GPT,
-                args=_edit_args("3:4"), fallback=NANO, fallback_args=["--aspect_ratio", "3:4"], base=base,
-                prompt=cast_state_prompt(style, name, state, note=direction.get(state_id, ""), nodes=nodes),
+                args=_edit_args("3:4"), fallback=NANO, fallback_args=["--aspect_ratio", "3:4"],
+                base=plate(root, "cast", worn[state_id]) if worn[state_id] else base,
+                prompt=cast_state_prompt(style, name, state, note=direction.get(state_id, ""), nodes=nodes,
+                                         condition=bool(worn[state_id])),
                 label=name))
 
     for cid, prop in context.props.items():

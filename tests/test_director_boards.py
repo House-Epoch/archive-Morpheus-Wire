@@ -125,7 +125,7 @@ def test_a_creators_photo_becomes_the_plate_and_lists_what_to_redo(tmp_path: Pat
 def test_plates_follow_the_sep_1_program_style_then_lead_then_graph(tmp_path: Path) -> None:
     """Each plate: the style's plate sentence, the role's lead instruction, then the authored fields."""
     from pipeline.media.reference_plates import plan_plates
-    from pipeline.media.reference_prompts import CAST_BASE_LEAD, LOCATION_LEAD, PROP_LEAD
+    from pipeline.media.reference_prompts import CAST_BASE_GUARD, CAST_BASE_LEAD, LOCATION_LEAD, PROP_LEAD
     from pipeline.media_style import MEDIA_STYLE_PREFIX
 
     nodes = {
@@ -147,9 +147,11 @@ def test_plates_follow_the_sep_1_program_style_then_lead_then_graph(tmp_path: Pa
 
     cast = plates["cast_runner"].prompt.split("\n")
     assert cast[0] == style and cast[1] == CAST_BASE_LEAD
-    assert cast[2].startswith("name: The Runner. description: harbor engineer. hair: dark ash brown")
-    assert "Species: human. an ordinary adult human. a female human body" in cast[2]
+    # The bare body: no role name (it draws the job's gear) and no species prose for a person.
+    assert cast[2].startswith("person: female. description: harbor engineer. hair: dark ash brown")
+    assert "The Runner" not in cast[2] and "Species" not in cast[2]
     assert "Coloring: skin: freckled beige, eyes: grey-green" in cast[2]
+    assert cast[2].endswith(CAST_BASE_GUARD)
 
     state = plates["state_runner_wet"].prompt
     assert "wardrobe: top: oilskin coat, footwear: rubber boots" in state and "condition: soaked" in state
@@ -159,6 +161,39 @@ def test_plates_follow_the_sep_1_program_style_then_lead_then_graph(tmp_path: Pa
 
     place = plates["loc_dock"].prompt.split("\n")
     assert place[1] == LOCATION_LEAD and place[2] == "name: the dry dock. description: a recessed concrete chamber"
+
+
+def test_the_base_plate_is_the_bare_body_and_a_condition_lies_on_its_outfit(tmp_path: Path) -> None:
+    """Story prose in a species node, source talk and the age node's body: what reaches the base plate."""
+    from pipeline.media.reference_plates import plan_plates
+    from pipeline.media.reference_prompts import CAST_CONDITION_LEAD, cast_base_prompt
+
+    nodes = {
+        "spc_person": {"name": "person", "general": "A person running, carrying a parcel, in a yellow rain jacket."},
+        "spc_gnome": {"name": "garden gnome", "general": "Knee-high, with a conical red cap grown from the scalp."},
+        "state_runner_dry": {"kind": "wardrobe", "edges": [{"to": "cast_runner", "type": "belongs_to"}]},
+        "state_runner_wet": {"kind": "condition", "edges": [{"to": "state_runner_dry", "type": "cites"}]},
+    }
+    age = {"band": "adult", "build": "Lean and long-limbed.", "face": "A narrow face. An authored choice, not the source's.",
+           "height": "170 cm barefoot; an authored continuity measurement, not a source measurement."}
+    cast = {"cid": "cast_runner", "name": "The courier", "gender": "female", "genotype": "spc_person",
+            "description": "A woman with a narrow face."}
+    body = cast_base_prompt("live", cast, age, nodes=nodes).split("\n")[2]
+    assert body.startswith("person: adult female. build: Lean and long-limbed. height: 170 cm barefoot. face: A narrow face.")
+    assert "parcel" not in body and "jacket" not in body and "courier" not in body
+    assert "source" not in body and "authored" not in body and "description:" not in body
+    gnome = cast_base_prompt("live", {**cast, "genotype": "spc_gnome"}, age, nodes=nodes)
+    assert "Species: garden gnome. Knee-high, with a conical red cap grown from the scalp" in gnome
+
+    ctx = _project(tmp_path, seconds=6, events=[_event(1, "loc_market")], nodes=nodes)
+    ctx.variants = {"state_runner_wet": {"name": "rain-soaked", "condition": "soaked", "owner": "cast_runner"},
+                    "state_runner_dry": {"name": "working", "wardrobe": {"top": "oilskin coat"}, "owner": "cast_runner"}}
+    order = [p for p in plan_plates(tmp_path, ctx) if p.kind == "cast"]
+    assert [p.cid for p in order][-2:] == ["state_runner_dry", "state_runner_wet"]
+    wet = order[-1]
+    assert wet.base == tmp_path / "references" / "cast" / "state_runner_dry.png"
+    assert wet.prompt.split("\n")[1] == CAST_CONDITION_LEAD and "condition: soaked" in wet.prompt
+    assert order[-2].base == tmp_path / "references" / "cast" / "cast_runner.png"
 
 
 def test_a_note_directs_its_plate_and_a_named_landmark_is_shared(tmp_path: Path) -> None:

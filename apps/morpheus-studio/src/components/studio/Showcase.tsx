@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Download, FolderOpen, Play, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, FolderOpen, Play, Plus } from 'lucide-react';
 import { useMorpheusStore } from '../../store';
 import type { SelectedItem, StoryProgress, StudioEntity, StudioGraphNode, StudioMoment, StudioView } from '../../types';
 import { useStageRun } from '../../lib/stageRun';
@@ -332,24 +332,40 @@ function ProjectTab({ studio }: { studio: StudioView }) {
 
 function EntityCard({ entity, type, ratio, note }: { entity: StudioEntity; type: SelectedItem['type']; ratio: string; note: string }) {
   const { ring, point } = usePointing();
+  // The base plate first, then each state or mode; the chevrons and thumbnails choose which one fills the card.
+  const frames = [{ id: entity.id, name: entity.name, imageUrl: entity.imageUrl }, ...(entity.variants ?? [])];
+  const [shown, setShown] = useState(0);
+  const at = Math.min(shown, frames.length - 1);
+  const frame = frames[at];
+  const step = (by: number) => () => setShown((at + by + frames.length) % frames.length);
   return (
-    <button type="button" className={`sc-entity${ring(entity.id)}`} onClick={point({ type, id: entity.id, name: entity.name })}
-      title="Shift-click to point the director at this">
+    <div className={`sc-entity${ring(frame.id)}`}>
       <span className="sc-entity-media">
-        {entity.imageUrl ? <img src={entity.imageUrl} alt={entity.name} style={{ aspectRatio: ratio }} /> : <Shimmer ratio={ratio} label="Not rendered yet" />}
-        {entity.source ? <span className={`sc-badge${entity.source === 'Your photo' ? ' is-yours' : ''}`}>{entity.source}</span> : null}
+        <button type="button" className="sc-entity-hit" onClick={point({ type, id: frame.id, name: frame.name })}
+          title="Shift-click to point the director at this">
+          {frame.imageUrl ? <img src={frame.imageUrl} alt={frame.name} style={{ aspectRatio: ratio }} /> : <Shimmer ratio={ratio} label="Not rendered yet" />}
+        </button>
+        {entity.source && at === 0 ? <span className={`sc-badge${entity.source === 'Your photo' ? ' is-yours' : ''}`}>{entity.source}</span> : null}
+        {frames.length > 1 ? (
+          <>
+            <button type="button" className="sc-entity-step is-prev" onClick={step(-1)} aria-label={`Previous image of ${entity.name}`}><ChevronLeft size={16} aria-hidden="true" /></button>
+            <button type="button" className="sc-entity-step is-next" onClick={step(1)} aria-label={`Next image of ${entity.name}`}><ChevronRight size={16} aria-hidden="true" /></button>
+            <span className="sc-entity-count sc-mono">{at + 1}/{frames.length}</span>
+          </>
+        ) : null}
       </span>
-      <span className="sc-entity-text"><b>{entity.name}</b><span>{note}</span></span>
-      {entity.variants?.length ? (
-        <span className="sc-variants">
-          {entity.variants.map((v) => (
-            <span key={v.id} className="sc-variant" title={v.name}>
+      <span className="sc-entity-text"><b>{entity.name}</b><span>{at ? frame.name : note}</span></span>
+      {frames.length > 1 ? (
+        <span className="sc-variants" role="group" aria-label={`Images of ${entity.name}`}>
+          {frames.map((v, i) => (
+            <button key={v.id} type="button" className={`sc-variant${i === at ? ' is-on' : ''}`} title={i ? v.name : `${v.name} — base`}
+              aria-pressed={i === at} onClick={(e) => { point({ type, id: v.id, name: v.name })(e); if (!e.shiftKey) setShown(i); }}>
               {v.imageUrl ? <img src={v.imageUrl} alt={v.name} /> : <span className="sc-variant-none" aria-label={`${v.name}, not rendered yet`} />}
-            </span>
+            </button>
           ))}
         </span>
       ) : null}
-    </button>
+    </div>
   );
 }
 
