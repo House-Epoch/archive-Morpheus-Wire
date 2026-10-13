@@ -152,7 +152,7 @@ def carried_line(row: Mapping[str, Any], nodes: Mapping[str, Mapping[str, Any]] 
             continue
         prop = nodes.get(cid) if cid.startswith("prop_") else None
         label = _text((prop or {}).get("name") or cid)
-        look = physical((prop or {}).get("description") or (prop or {}).get("appearance"))
+        look = unsourced((prop or {}).get("description") or (prop or {}).get("appearance"))
         parts.append(f"{label}: {look}".strip(": "))
     return "; ".join(parts)
 
@@ -163,74 +163,106 @@ def _with_note(parts: list[str], note: str) -> str:
     return ". ".join(part for part in parts if part)
 
 
-# Sentences Story Atom writes about its own reasoning ("an authored continuity choice, not a source
-# measurement"); an image model reads them as content, so the base plate drops them.
-_META = re.compile(r"\b(source|authored|established|continuity|interpretation|implied|evidence)\b", re.I)
-HUMAN_SPECIES = frozenset({"person", "people", "human", "humans", "human being", "homo sapiens"})
-# The base plate is the bare body: what the person wears, holds or does belongs to their states.
-CAST_BASE_GUARD = "Hands empty and relaxed at the sides; no props, outerwear, uniform or work gear"
-# Body fields in plate order; the age node owns the body, the cast node adds what it alone authors.
-CAST_BODY_KEYS = ("description", "build", "height", "face", "eyes", "hair", "skin", "marks")
+# ---------------------------------------------------------------------------
+# Cast plates: the August program (Morpheus Wire main, Aug 31 2026 ``91defb1e``,
+# ``pipeline/storyatom/packages/instruction.py``). The base plate's body is Story Atom's packaged
+# identity fields, one ``key: value`` line each, species included, so a cat is drawn as a cat.
+# Age and state plates are edits of the base under the August presets below.
+
+# Story Atom writes notes about its own sourcing into descriptive fields ("these specifics are
+# authored continuity choices rather than details established by the source"); a renderer reads
+# them as content, so those sentences are dropped. Nothing else in a field is touched.
+_SOURCING = re.compile(r"\b(source|authored)\b", re.I)
+# The base plate is the bare body; what the character wears, holds or does belongs to its states.
+CAST_BASE_GUARD = "Hands empty and relaxed at the sides; no props, outerwear, uniform or work gear."
+CAST_AGE_LOCK = ("Edit only age-authorized physical characteristics. Preserve recognizable facial identity, "
+                 "species, permanent anatomy, marks, and canonical coloring. One full-body age identity "
+                 "reference, head to toe, neutral pose, plain background.")
+CAST_STATE_LOCK = ("Use the supplied cast image as absolute authority for age and permanent appearance. Change "
+                   "only the exact authored wardrobe, carried objects, headware/hair styling that is "
+                   "clothing-level, and temporary surface condition (wet cloth, dirt, damp hems). Do not change "
+                   "age, face shape, facial features, skin, body proportions, species, permanent anatomy, marks, "
+                   "or canonical coloring. Ignore any wording that would age, youth, or redesign the person - "
+                   "keep the input person exactly. One full-body wardrobe/state reference, same person and age "
+                   "as the input image, neutral pose, plain background.")
+# A condition (wet, muddy, wounded) is laid over the outfit it cites, never in place of it.
+CAST_CONDITION_LEAD = ("Edit image: keep the same person, outfit, pose, framing and background; "
+                       "apply only this condition to them.")
+# August state plates took ``wardrobe`` and ``carried``; ``condition`` is added so a condition state
+# says what the condition is.
+CAST_STATE_KEYS = ("wardrobe", "carried", "condition")
+CAST_AGE_KEYS = ("build", "height", "face", "hair", "marks")
 
 
-def physical(text: Any) -> str:
-    """The text without the sentences that talk about sources and authorship."""
+def unsourced(text: Any) -> str:
+    """The text without Story Atom's sentences about where a detail came from."""
     kept = []
     for sentence in re.split(r"(?<=[.!?])\s+", _text(text)):
-        if _META.search(sentence):  # "165 cm barefoot; an authored measurement" keeps "165 cm barefoot"
-            sentence = sentence.split(";", 1)[0].strip() + "." if ";" in sentence else ""
-            sentence = "" if _META.search(sentence) else sentence
+        if _SOURCING.search(sentence):  # "165 cm barefoot; an authored measurement" keeps "165 cm barefoot"
+            head = sentence.split(";", 1)[0].strip() if ";" in sentence else ""
+            sentence = "" if not head or _SOURCING.search(head) else head + "."
         if sentence:
             kept.append(sentence)
     return " ".join(kept).strip()
 
 
-def _is_human(cast: Mapping[str, Any], nodes: Mapping[str, Mapping[str, Any]]) -> bool:
-    raw = cast.get("genotype") or cast.get("species")
-    cid = _text(raw.get("species") or raw.get("id") if isinstance(raw, dict) else raw).split(",", 1)[0].strip()
-    name = _text((nodes.get(cid) or {}).get("name")) or cid.removeprefix("spc_").replace("_", " ")
-    return not name or name.lower() in HUMAN_SPECIES
+def render_value(value: Any) -> str:
+    """August ``_render_value``: a bag becomes ``k: v; k: v``, a list ``a, b``."""
+    if isinstance(value, dict):
+        return "; ".join(f"{key}: {render_value(item)}" for key, item in value.items() if item not in (None, "", [], {}))
+    if isinstance(value, (list, tuple)):
+        return ", ".join(render_value(item) for item in value if item not in (None, "", [], {}))
+    return unsourced(value)
 
 
-def cast_base_prompt(style: str, cast: Mapping[str, Any], age: Mapping[str, Any] | None = None, *,
-                     note: str = "", live: bool = False, nodes: Mapping[str, Mapping[str, Any]] | None = None) -> str:
-    """The identity base plate: the bare body from the cast and its age, then coloring.
+def field_lines(fields: Mapping[str, Any]) -> str:
+    """August ``_dict_lines``: one ``key: value`` line per authored field, in order."""
+    lines = [f"{key}: {render_value(value)}" for key, value in fields.items() if value not in (None, "", [], {})]
+    return "\n".join(line for line in lines if not line.endswith(": "))
 
-    No name (a role name such as "The courier" draws the job's gear) and, for people, no species
-    line: a human species node is story prose (what they carry and wear), not anatomy.
-    """
-    nodes, age = nodes or {}, age or {}
-    who = " ".join(p for p in (_text(age.get("band") or age.get("label")), _text(cast.get("gender"))) if p)
-    lines = [f"person: {who}"] if who else []
-    # The age node holds the full body; the cast's summary would only describe the same face twice.
-    keys = [k for k in CAST_BODY_KEYS if k != "description" or not (age.get("build") or age.get("face"))]
-    for key in keys:
-        parts = [physical(src.get(key)) for src in (cast, age) if not isinstance(src.get(key), (dict, list))]
-        text = " ".join(dict.fromkeys(p.rstrip(".") + "." for p in parts if p)).rstrip(".")
-        if text:
-            lines.append(f"{key}: {text}")
-    if not _is_human(cast, nodes):
-        lines.append(physical(species_line(cast, nodes)))
-    lines += [color_line(cast), CAST_BASE_GUARD]
-    body = _with_note(lines, note) or _text(cast.get("cid"))
+
+def cast_identity_fields(cast: Mapping[str, Any], age: Mapping[str, Any] | None = None,
+                         species: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Story Atom's packaged cast-base fields (engine ``storyatom/package/contracts.py``), for a
+    graph without packages: the cast's own lines, the primary age's body, genotype, gender, species."""
+    age, spc = age or {}, species or {}
+    ordered = [("name", cast.get("name")), ("label", cast.get("label")), ("description", cast.get("description")),
+               ("appearance", cast.get("appearance")), ("physical_description", cast.get("physical_description")),
+               ("color", cast.get("color")) if cast.get("color") not in (None, "", [], {})
+               else ("phenotype", cast.get("phenotype"))]
+    ordered += [(key, age.get(key) or cast.get(key)) for key in ("build", "face", "hair", "marks")]
+    ordered.append(("genotype", cast.get("genotype")) if cast.get("genotype") not in (None, "", [], {})
+                   else ("species", cast.get("species")))
+    ordered += [("gender", cast.get("gender")), ("spc_name", spc.get("name")), ("spc_general", spc.get("general"))]
+    return {key: value for key, value in ordered if value not in (None, "", [], {})}
+
+
+def _note(note: str) -> str:
+    return f"Director note: {_text(note)}" if _text(note) else ""
+
+
+def cast_base_prompt(style: str, fields: Mapping[str, Any], *, note: str = "") -> str:
+    """The identity base plate: the August lead, then the packaged identity fields, species included."""
+    body = "\n".join(part for part in (field_lines(fields), CAST_BASE_GUARD, _note(note)) if part)
     return compose_generation_prompt(style, CAST_BASE_LEAD, body)
 
 
-def cast_age_prompt(style: str, name: str, age: Mapping[str, Any], *, note: str = "") -> str:
-    """Another age of life: the age-change preset with the age label; the base image is the person."""
-    label = _text(age.get("band") or age.get("label") or age.get("name") or age.get("stage")) or "this age of life"
-    return compose_generation_prompt(style, age_change_prompt(label), _with_note([], note))
+def cast_age_prompt(style: str, age: Mapping[str, Any], *, note: str = "") -> str:
+    """Another age of life, edited from the base: the August age preset, then the age's authored body."""
+    preset = "\n".join((age_change_prompt("the exact age of life authored below"), CAST_AGE_LOCK))
+    body = field_lines({key: age.get(key) for key in CAST_AGE_KEYS})
+    return compose_generation_prompt(style, preset, "\n".join(p for p in (body, _note(note)) if p))
 
 
-def cast_state_prompt(style: str, name: str, state: Mapping[str, Any], *, note: str = "",
+def cast_state_prompt(style: str, state: Mapping[str, Any], *, note: str = "",
                       nodes: Mapping[str, Mapping[str, Any]] | None = None, condition: bool = False) -> str:
-    """A wardrobe state (the outfit-change preset, then its garments), or a condition laid over one."""
-    details = [physical(line) for line in detail_lines(state, STATE_DETAIL_KEYS)]
-    carried = carried_line(state, nodes)
-    if carried:
-        details.append(f"carried: {carried}")
-    body = _with_note(details, note) or _text(state.get("cid"))
-    return compose_generation_prompt(style, CAST_CONDITION_LEAD if condition else outfit_change_prompt(), body)
+    """A wardrobe state under the August outfit preset, or a condition laid over the outfit it cites."""
+    fields: dict[str, Any] = {key: state.get(key) for key in CAST_STATE_KEYS}
+    if isinstance(fields["wardrobe"], dict):
+        fields["wardrobe"] = {k: v for k, v in fields["wardrobe"].items() if k not in WARDROBE_LABEL_KEYS}
+    fields["carried"] = carried_line(state, nodes)  # the prop's name and look, not its id
+    preset = CAST_CONDITION_LEAD if condition else "\n".join((outfit_change_prompt(), CAST_STATE_LOCK))
+    return compose_generation_prompt(style, preset, "\n".join(p for p in (field_lines(fields), _note(note)) if p))
 
 
 def prop_prompt(style: str, name: str, description: str, *, note: str = "", appearance: str = "",

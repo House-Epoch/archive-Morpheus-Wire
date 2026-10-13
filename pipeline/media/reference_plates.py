@@ -36,6 +36,7 @@ from pipeline.media.reference_determinism import is_reference_satisfied
 from pipeline.media.reference_prompts import (
     cast_age_prompt,
     cast_base_prompt,
+    cast_identity_fields,
     cast_state_prompt,
     location_prompt,
     location_tour_prompt,
@@ -125,6 +126,40 @@ def _context_variants(context: StoryContext, prefix: str, owner_id: str) -> list
     )
 
 
+def packaged_cast_fields(root: Path) -> dict[str, dict[str, Any]]:
+    """``cast_id -> fields`` from Story Atom's generation packages (the August cast-base source)."""
+    from core.storyatom_paths import find_story_atom_sandbox
+
+    sandbox = find_story_atom_sandbox(root)
+    out: dict[str, dict[str, Any]] = {}
+    for path in sorted((Path(sandbox) / "graph").glob("generation_packages*.json")) if sandbox else []:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8")).get("packages") or []
+        except (OSError, ValueError, AttributeError):
+            continue
+        for package in raw.values() if isinstance(raw, dict) else raw:
+            if not isinstance(package, dict) or package.get("package_kind") != "cast_base":
+                continue
+            contract = package.get("reference_contract") or {}
+            generation = ((contract.get("gen_reference") or {}).get("generation") or {}) if isinstance(contract, dict) else {}
+            fields = generation.get("fields") or package.get("generation_fields")
+            if isinstance(fields, dict) and package.get("cast_id"):
+                out.setdefault(str(package["cast_id"]), fields)
+    return out
+
+
+def _cast_fields(packaged: dict[str, dict[str, Any]], nodes: dict[str, Any], cid: str, cast: dict[str, Any],
+                 primary_age_id: str) -> dict[str, Any]:
+    """The packaged fields, or the same fields built from the graph when Story Atom packaged none."""
+    if cid in packaged:
+        return packaged[cid]
+    row = {**cast, **(nodes.get(cid) or {})}
+    genotype = row.get("genotype") or row.get("species")
+    spc_id = str((genotype.get("species") or genotype.get("id")) if isinstance(genotype, dict) else genotype or "")
+    spc_id = spc_id.split(",", 1)[0].strip()
+    return cast_identity_fields(row, nodes.get(primary_age_id), nodes.get(spc_id) if spc_id.startswith("spc_") else None)
+
+
 def _worn_over(nodes: dict[str, Any], state_id: str, siblings: set[str]) -> str:
     """The outfit a condition state lies on: the sibling wardrobe state it cites, if any."""
     node = nodes.get(state_id) or {}
@@ -177,6 +212,7 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
     from pipeline.directing.story_nodes import load_nodes
 
     nodes = load_nodes(root)  # species and carried props resolve against the graph
+    packaged = packaged_cast_fields(root)  # Story Atom's own cast-base fields, when it packaged them
     plates: list[Plate] = []
 
     for cid, cast in context.cast.items():
@@ -189,7 +225,8 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
             key=f"cast:{cid}", kind="cast", cid=cid, path=base, model=SOUL_CINEMA,
             args=["--aspect_ratio", "3:4", "--quality", "2k"],
             fallback=Z_IMAGE, fallback_args=["--aspect_ratio", "3:4"],
-            prompt=cast_base_prompt(style, cast, age, note=direction.get(cid, ""), live=live, nodes=nodes),
+            prompt=cast_base_prompt(style, _cast_fields(packaged, nodes, cid, cast, primary_age_id),
+                                    note=direction.get(cid, "")),
             label=name))
         for age_id, other in ages:
             if age_id == primary_age_id:
@@ -197,17 +234,17 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
             plates.append(Plate(
                 key=f"cast:{age_id}", kind="cast", cid=age_id, path=plate(root, "cast", age_id), model=GPT,
                 args=_edit_args("3:4"), fallback=NANO, fallback_args=["--aspect_ratio", "3:4"], base=base,
-                prompt=cast_age_prompt(style, name, other, note=direction.get(age_id, "")), label=name))
+                prompt=cast_age_prompt(style, {**other, **(nodes.get(age_id) or {})}, note=direction.get(age_id, "")),
+                label=name))
         states = _context_variants(context, "state_", cid)
         worn = {state_id: _worn_over(nodes, state_id, {s for s, _ in states}) for state_id, _ in states}
         for state_id, state in sorted(states, key=lambda s: bool(worn[s[0]])):  # outfits before what lies on them
-            authored = nodes.get(state_id) or {}
-            state = {**state, **({"carried": authored["carried"]} if authored.get("carried") else {})}
+            state = {**state, **(nodes.get(state_id) or {})}  # the authored node: wardrobe, condition, carried
             plates.append(Plate(
                 key=f"cast:{state_id}", kind="cast", cid=state_id, path=plate(root, "cast", state_id), model=GPT,
                 args=_edit_args("3:4"), fallback=NANO, fallback_args=["--aspect_ratio", "3:4"],
                 base=plate(root, "cast", worn[state_id]) if worn[state_id] else base,
-                prompt=cast_state_prompt(style, name, state, note=direction.get(state_id, ""), nodes=nodes,
+                prompt=cast_state_prompt(style, state, note=direction.get(state_id, ""), nodes=nodes,
                                          condition=bool(worn[state_id])),
                 label=name))
 

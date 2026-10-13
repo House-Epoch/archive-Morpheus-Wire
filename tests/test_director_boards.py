@@ -147,14 +147,14 @@ def test_plates_follow_the_sep_1_program_style_then_lead_then_graph(tmp_path: Pa
 
     cast = plates["cast_runner"].prompt.split("\n")
     assert cast[0] == style and cast[1] == CAST_BASE_LEAD
-    # The bare body: no role name (it draws the job's gear) and no species prose for a person.
-    assert cast[2].startswith("person: female. description: harbor engineer. hair: dark ash brown")
-    assert "The Runner" not in cast[2] and "Species" not in cast[2]
-    assert "Coloring: skin: freckled beige, eyes: grey-green" in cast[2]
-    assert cast[2].endswith(CAST_BASE_GUARD)
+    # The August program: Story Atom's cast-base fields, one line each, species included.
+    assert cast[2:] == ["name: The Runner", "description: harbor engineer",
+                        "color: skin: freckled beige; eyes: grey-green", "hair: dark ash brown",
+                        "genotype: spc_human", "gender: female", "spc_name: human",
+                        "spc_general: an ordinary adult human", CAST_BASE_GUARD]
 
     state = plates["state_runner_wet"].prompt
-    assert "wardrobe: top: oilskin coat, footwear: rubber boots" in state and "condition: soaked" in state
+    assert "wardrobe: top: oilskin coat; footwear: rubber boots" in state and "condition: soaked" in state
 
     prop = plates["prop_core"].prompt.split("\n")
     assert prop[1] == PROP_LEAD and prop[2] == "name: the voice core. description: a brass sphere. function: speaks"
@@ -163,37 +163,51 @@ def test_plates_follow_the_sep_1_program_style_then_lead_then_graph(tmp_path: Pa
     assert place[1] == LOCATION_LEAD and place[2] == "name: the dry dock. description: a recessed concrete chamber"
 
 
-def test_the_base_plate_is_the_bare_body_and_a_condition_lies_on_its_outfit(tmp_path: Path) -> None:
-    """Story prose in a species node, source talk and the age node's body: what reaches the base plate."""
+def test_cast_plates_take_story_atoms_packaged_fields_and_the_august_presets(tmp_path: Path) -> None:
+    """A cat stays a cat; sourcing notes are dropped; a condition lies on the outfit it cites."""
     from pipeline.media.reference_plates import plan_plates
-    from pipeline.media.reference_prompts import CAST_CONDITION_LEAD, cast_base_prompt
+    from pipeline.media.reference_prompts import CAST_CONDITION_LEAD, CAST_STATE_LOCK
 
     nodes = {
-        "spc_person": {"name": "person", "general": "A person running, carrying a parcel, in a yellow rain jacket."},
-        "spc_gnome": {"name": "garden gnome", "general": "Knee-high, with a conical red cap grown from the scalp."},
-        "state_runner_dry": {"kind": "wardrobe", "edges": [{"to": "cast_runner", "type": "belongs_to"}]},
-        "state_runner_wet": {"kind": "condition", "edges": [{"to": "state_runner_dry", "type": "cites"}]},
+        "spc_cat": {"name": "domestic cat", "general": "A small quadruped feline with retractable claws and a long tail."},
+        "age_tabby_adult": {"build": "Lean adult cat. This build is an authored choice.", "face": "Broad cheeks."},
+        "state_tabby_dry": {"kind": "wardrobe", "wardrobe": {"accessory": "a red collar", "register": "pet"}},
+        "state_tabby_wet": {"kind": "condition", "condition": "fur slicked by rain",
+                            "edges": [{"to": "state_tabby_dry", "type": "cites"}]},
     }
-    age = {"band": "adult", "build": "Lean and long-limbed.", "face": "A narrow face. An authored choice, not the source's.",
-           "height": "170 cm barefoot; an authored continuity measurement, not a source measurement."}
-    cast = {"cid": "cast_runner", "name": "The courier", "gender": "female", "genotype": "spc_person",
-            "description": "A woman with a narrow face."}
-    body = cast_base_prompt("live", cast, age, nodes=nodes).split("\n")[2]
-    assert body.startswith("person: adult female. build: Lean and long-limbed. height: 170 cm barefoot. face: A narrow face.")
-    assert "parcel" not in body and "jacket" not in body and "courier" not in body
-    assert "source" not in body and "authored" not in body and "description:" not in body
-    gnome = cast_base_prompt("live", {**cast, "genotype": "spc_gnome"}, age, nodes=nodes)
-    assert "Species: garden gnome. Knee-high, with a conical red cap grown from the scalp" in gnome
-
     ctx = _project(tmp_path, seconds=6, events=[_event(1, "loc_market")], nodes=nodes)
-    ctx.variants = {"state_runner_wet": {"name": "rain-soaked", "condition": "soaked", "owner": "cast_runner"},
-                    "state_runner_dry": {"name": "working", "wardrobe": {"top": "oilskin coat"}, "owner": "cast_runner"}}
-    order = [p for p in plan_plates(tmp_path, ctx) if p.kind == "cast"]
-    assert [p.cid for p in order][-2:] == ["state_runner_dry", "state_runner_wet"]
-    wet = order[-1]
-    assert wet.base == tmp_path / "references" / "cast" / "state_runner_dry.png"
-    assert wet.prompt.split("\n")[1] == CAST_CONDITION_LEAD and "condition: soaked" in wet.prompt
-    assert order[-2].base == tmp_path / "references" / "cast" / "cast_runner.png"
+    ctx.cast = {"cast_tabby": {"cid": "cast_tabby", "name": "Miso", "genotype": "spc_cat", "gender": "female",
+                               "primary_age_id": "age_tabby_adult", "color": {"coat": "orange tabby"}}}
+    ctx.variants = {"state_tabby_wet": {"name": "rained on", "owner": "cast_tabby"},
+                    "state_tabby_dry": {"name": "at home", "owner": "cast_tabby"}}
+    plates = [p for p in plan_plates(tmp_path, ctx) if p.kind == "cast"]
+    base = plates[0].prompt
+    assert "spc_name: domestic cat" in base and "retractable claws" in base
+    assert "build: Lean adult cat." in base and "authored" not in base and "face: Broad cheeks." in base
+
+    dry, wet = plates[-2], plates[-1]
+    assert [dry.cid, wet.cid] == ["state_tabby_dry", "state_tabby_wet"]
+    assert CAST_STATE_LOCK in dry.prompt and "wardrobe: accessory: a red collar" in dry.prompt
+    assert "register" not in dry.prompt
+    assert wet.base == tmp_path / "references" / "cast" / "state_tabby_dry.png"
+    assert CAST_CONDITION_LEAD in wet.prompt and "condition: fur slicked by rain" in wet.prompt
+
+
+def test_the_cast_base_takes_story_atoms_package_when_there_is_one(tmp_path: Path) -> None:
+    from pipeline.media.reference_plates import packaged_cast_fields
+
+    graph = tmp_path / "story_atom" / "proj_x" / "graph"
+    graph.mkdir(parents=True)
+    (graph / "generation_packages.json").write_text(json.dumps({"packages": [{
+        "package_kind": "cast_base", "cast_id": "cast_a",
+        "reference_contract": {"gen_reference": {"generation": {"fields": {"name": "A", "spc_name": "cat"}}}}}]}))
+    import core.storyatom_paths as paths
+    original = paths.find_story_atom_sandbox
+    paths.find_story_atom_sandbox = lambda root: graph.parent
+    try:
+        assert packaged_cast_fields(tmp_path) == {"cast_a": {"name": "A", "spc_name": "cat"}}
+    finally:
+        paths.find_story_atom_sandbox = original
 
 
 def test_a_note_directs_its_plate_and_a_named_landmark_is_shared(tmp_path: Path) -> None:

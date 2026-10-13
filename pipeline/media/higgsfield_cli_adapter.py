@@ -49,6 +49,37 @@ class HiggsfieldProviderError(RuntimeError):
     """The provider/model failed to return a usable generation result."""
 
 
+# When a render is rejected or fails at the provider, the job goes on to the next model that can do it:
+# first the caller's own fallback, then these, in order, skipping any already tried.
+IMAGE_RECOVERY = {
+    "create": ("soul_cinematic", "z_image", "nano_banana_2_1", "gpt_image_2_5"),  # nothing to edit from
+    "edit": ("nano_banana_2_1", "gpt_image_2_5"),                                 # edits keep their input image
+}
+RECOVERY_ARGS = {"soul_cinematic": ["--quality", "2k"], "gpt_image_2_5": ["--quality", "medium"]}
+
+
+def recovery_attempts(tried: list[str], args: list[str], *, editing: bool) -> list[tuple[str, list[str]]]:
+    """The models still left to try, each with the job's aspect ratio and its own quality flag."""
+    ratio = next((args[i + 1] for i, a in enumerate(args[:-1]) if a == "--aspect_ratio"), "")
+    return [(model, [*(["--aspect_ratio", ratio] if ratio else []), *RECOVERY_ARGS.get(model, [])])
+            for model in IMAGE_RECOVERY["edit" if editing else "create"] if model not in tried]
+
+
+def cli_reason(response: subprocess.CompletedProcess) -> str:
+    """What the CLI said about a failed job: its last error line, or the job's status and error fields."""
+    try:
+        payload = json.loads(response.stdout or "")
+        job = payload[0] if isinstance(payload, list) and payload else payload
+        if isinstance(job, dict):
+            said = [str(job.get(k)) for k in ("status", "error", "message", "detail") if job.get(k)]
+            if said:
+                return ": ".join(said)[:300]
+    except ValueError:
+        pass
+    lines = [line.strip() for line in f"{response.stderr or ''}\n{response.stdout or ''}".splitlines() if line.strip()]
+    return (lines[-1] if lines else "")[:300]
+
+
 def quality_args(model: str, purpose: str) -> list[str]:
     quality = IMAGE_QUALITY.get(model, {}).get(purpose)
     return ["--quality", quality] if quality else []
@@ -195,7 +226,9 @@ class HiggsfieldCLIAdapter:
             raise RuntimeError(status["message"])
         response = self._run(status["path"], ["generate", "cost", model, "--prompt", prompt, *(extra_args or []), "--json"])
         if response.returncode:
-            raise RuntimeError("Higgsfield cost estimate failed (CLI exit %s)." % response.returncode)
+            reason = cli_reason(response)
+            raise HiggsfieldProviderError(f"Higgsfield cost estimate for {model} failed (CLI exit {response.returncode})"
+                                          + (f": {reason}" if reason else "."))
         payload = json.loads(response.stdout)
         if not isinstance(payload, dict) or not isinstance(payload.get("credits"), (int, float)):
             raise RuntimeError("Higgsfield cost estimate returned no reliable credit value.")
@@ -266,7 +299,9 @@ class HiggsfieldCLIAdapter:
         started = time.monotonic()
         response = self._run(binary, args, timeout=1800)
         if response.returncode:
-            raise HiggsfieldProviderError(f"Higgsfield CLI generation failed (exit {response.returncode}).")
+            reason = cli_reason(response)
+            raise HiggsfieldProviderError(f"Higgsfield CLI generation failed (exit {response.returncode})"
+                                          + (f": {reason}" if reason else "."))
         try:
             payload = json.loads(response.stdout)
         except ValueError as exc:
@@ -274,7 +309,9 @@ class HiggsfieldCLIAdapter:
         try:
             result_url = self._result_url(payload)
         except RuntimeError as exc:
-            raise HiggsfieldProviderError("Higgsfield CLI generation returned no usable result.") from exc
+            reason = cli_reason(response)
+            raise HiggsfieldProviderError("Higgsfield CLI generation returned no usable result"
+                                          + (f": {reason}" if reason else ".")) from exc
         normalized = payload[0] if isinstance(payload, list) else payload
         normalized["_elapsed_s"] = time.monotonic() - started
         normalized["_result_url"] = result_url
@@ -308,24 +345,36 @@ class HiggsfieldCLIAdapter:
     def render_image(self, *, model: str, prompt: str, destination: Path, job_key: str,
                      references: list[Path] | tuple[Path, ...] = (), extra_args: list[str] | None = None,
                      fallback: str | None = None, fallback_args: list[str] | None = None) -> Path:
-        """One image through the CLI: reserve on the ledger, render, save, receipt. Tries `fallback` once."""
+        """One image through the CLI: reserve on the ledger, render, save, receipt.
+
+        A rejected or failed job moves on: to ``fallback``, then down ``IMAGE_RECOVERY`` (edits stay edits),
+        until one model returns an image. Local failures stop at once; they would only fail again, paid.
+        """
         attempts = [(model, list(extra_args or []))] + ([(fallback, list(fallback_args or []))] if fallback else [])
+        attempts += recovery_attempts([m for m, _ in attempts], list(extra_args or []), editing=bool(references))
         last: Exception | None = None
+        failures: list[str] = []
         for attempt_model, args in attempts:
-            ledger, quote = self._prepare_submission(model=attempt_model, prompt=prompt, extra_args=args,
-                                                     destination=destination, job_key=job_key)
+            try:
+                ledger, quote = self._prepare_submission(model=attempt_model, prompt=prompt, extra_args=args,
+                                                         destination=destination, job_key=job_key)
+            except HiggsfieldProviderError as exc:  # this model will not take the job; nothing was spent
+                failures.append(f"{attempt_model}: {exc}")
+                last = exc
+                continue
             try:
                 payload = self._create_image_job(model=attempt_model, prompt=prompt, references=list(references), extra_args=args)
                 path = self._persist_result(payload["_result_url"], destination)
                 self._complete_submission(ledger, job_key, path, quote, {"kind": job_key.split(":", 1)[0], "model": attempt_model})
                 return path
             except HiggsfieldProviderError as exc:
-                ledger.fail(job_key=job_key, error=str(exc))
+                ledger.fail(job_key=job_key, error=str(exc), metadata={"model": attempt_model})
+                failures.append(f"{attempt_model}: {exc}")
                 last = exc
             except Exception as exc:  # local failures must not trigger another paid render
                 ledger.fail(job_key=job_key, error=str(exc))
                 raise
-        raise RuntimeError(f"{job_key} could not be rendered: {last}")
+        raise RuntimeError(f"{job_key} could not be rendered by any model: " + " | ".join(failures or [str(last)]))
 
     def render_video(self, *, prompt: str, destination: Path, job_key: str, references: list[Path] | tuple[Path, ...],
                      duration: int) -> Path:
@@ -346,13 +395,20 @@ class HiggsfieldCLIAdapter:
         if model != self.video_model_fallback:
             attempts.append((self.video_model_fallback, fallback_args))
         last: Exception | None = None
+        failures: list[str] = []
         for attempt_model, args in attempts:
-            ledger, quote = self._prepare_submission(model=attempt_model, prompt=prompt, extra_args=args,
-                destination=destination, job_key=job_key, duration_seconds=int(duration))
+            try:
+                ledger, quote = self._prepare_submission(model=attempt_model, prompt=prompt, extra_args=args,
+                    destination=destination, job_key=job_key, duration_seconds=int(duration))
+            except HiggsfieldProviderError as exc:  # this model will not take the job; nothing was spent
+                failures.append(f"{attempt_model}: {exc}")
+                last = exc
+                continue
             try:
                 payload = self._create_video_job(model=attempt_model, prompt=prompt, extra_args=args)
             except HiggsfieldProviderError as exc:
-                ledger.fail(job_key=job_key, error=str(exc))
+                ledger.fail(job_key=job_key, error=str(exc), metadata={"model": attempt_model})
+                failures.append(f"{attempt_model}: {exc}")
                 last = exc
                 continue
             except Exception as exc:  # local failures must not trigger another paid render
@@ -365,7 +421,7 @@ class HiggsfieldCLIAdapter:
                 raise
             self._complete_submission(ledger, job_key, path, quote, {"kind": "video", "model": attempt_model})
             return path
-        raise RuntimeError(f"{job_key} could not be rendered: {last}")
+        raise RuntimeError(f"{job_key} could not be rendered by any model: " + " | ".join(failures or [str(last)]))
 
     @staticmethod
     def _complete_submission(ledger: LocalMediaLedger, job_key: str, artifact: Path, quote: float, metadata: dict[str, Any]) -> None:
@@ -451,7 +507,9 @@ class HiggsfieldCLIAdapter:
         started = time.monotonic()
         response = self._run(binary, ["generate", "create", model, "--prompt", prompt, *extra_args, "--wait", "--json"], timeout=1800)
         if response.returncode:
-            raise HiggsfieldProviderError(f"Higgsfield CLI video generation failed (exit {response.returncode}).")
+            reason = cli_reason(response)
+            raise HiggsfieldProviderError(f"Higgsfield CLI video generation failed (exit {response.returncode})"
+                                          + (f": {reason}" if reason else "."))
         try:
             payload = json.loads(response.stdout)
         except ValueError as exc:
@@ -459,7 +517,9 @@ class HiggsfieldCLIAdapter:
         try:
             result_url = self._result_url(payload)
         except RuntimeError as exc:
-            raise HiggsfieldProviderError("Higgsfield CLI video generation returned no usable result.") from exc
+            reason = cli_reason(response)
+            raise HiggsfieldProviderError("Higgsfield CLI video generation returned no usable result"
+                                          + (f": {reason}" if reason else ".")) from exc
         normalized = payload[0] if isinstance(payload, list) else payload
         normalized["_elapsed_s"] = time.monotonic() - started
         normalized["_result_url"] = result_url
