@@ -330,3 +330,14 @@ def test_a_direct_higgsfield_call_from_the_agent_is_refused(tmp_path: Path, monk
     name = "higgsfield.cmd" if os.name == "nt" else "higgsfield"
     result = subprocess.run([str(guard / name), "generate", "create", "seedance_2_5"], capture_output=True, text=True)
     assert result.returncode == 3 and "request_approval" in result.stderr
+
+
+def test_the_top_bar_model_is_the_model_for_everything(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from core.local_workspace_registry import get_global_model_config
+
+    monkeypatch.setenv("MORPHEUS_LOCAL_WORKSPACE_DB", str(tmp_path / "workspace.sqlite3"))
+    chat.use_model("grok", "", "high")
+    assert {k: v for k, v in get_global_model_config(tmp_path / "workspace.sqlite3").items()
+            if k in ("providerId", "modelId", "reasoningEffort")} == {"providerId": "grok", "modelId": "", "reasoningEffort": "high"}
+    chat.use_model("codex", "gpt-6.1-sol", "max")  # Codex has no "max": it runs at xhigh
+    assert get_global_model_config(tmp_path / "workspace.sqlite3")["reasoningEffort"] == "xhigh"

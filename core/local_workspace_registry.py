@@ -20,7 +20,7 @@ from typing import Any
 SCHEMA_VERSION = 5
 DEFAULT_DATABASE = Path.home() / ".morpheuswire" / "local_workspace.sqlite3"
 
-SUPPORTED_OUTLINE_SELECTIONS = {
+_LEGACY_OUTLINE_SELECTIONS = {
     ("codex", "gpt-6.1-sol", "medium"),
     ("codex", "gpt-6-luna", "low"),
     ("agy", "gemini-3.8-flash", "high"),
@@ -33,6 +33,33 @@ SUPPORTED_OUTLINE_SELECTIONS = {
     ("agy", "pro", "medium"),
     ("agy", "flash_lite", "low"),
 }
+
+
+class _ChatModelSelections:
+    """One model for everything: any CLI, model and effort the studio's model menu offers.
+
+    The menu is the director chat's provider list; Story Atom, the directors and the chat
+    all run on the same selection. The earlier Codex/Gemini outline combinations stay valid.
+    """
+
+    def _combos(self) -> set[tuple[str, str, str]]:
+        from pipeline.llm.director_chat import PROVIDERS
+
+        combos = set(_LEGACY_OUTLINE_SELECTIONS)
+        for provider_id, provider in PROVIDERS.items():
+            for model_id, _label in provider.models:
+                for effort in provider.efforts or ("",):
+                    combos.add((provider_id, model_id, effort))
+        return combos
+
+    def __contains__(self, selection: object) -> bool:
+        return selection in self._combos()
+
+    def __iter__(self):
+        return iter(sorted(self._combos()))
+
+
+SUPPORTED_OUTLINE_SELECTIONS = _ChatModelSelections()
 
 
 class RegistryConflict(ValueError):

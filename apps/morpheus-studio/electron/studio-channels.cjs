@@ -134,6 +134,9 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
         '--reasoning-effort', reasoningEffort, '--expected-revision', String(expectedRevision ?? 0)]),
 
     'chat:models': () => chat.models(),
+    // The top-bar choice is the one model: chat, Story Atom and the directors all run on it.
+    'chat:useModel': ({ provider, model, effort }) => engine(['-m', 'cli.morpheus_cli', 'chat', 'use-model',
+      '--provider', String(provider), '--model', String(model || ''), '--effort', String(effort || '')]),
     'chat:history': ({ projectDir }) => chat.history(projectDir),
     'chat:attach': ({ projectDir, files }) => chat.attach(projectDir, files),
     'chat:upload': ({ projectDir, items }) => chat.upload(projectDir, items),

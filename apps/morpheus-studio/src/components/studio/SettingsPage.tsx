@@ -76,9 +76,9 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
 
   return (
     <div className="studio-settings-stack">
-      <header><h1>Models</h1><p>The director runs through a CLI on this computer. Switching models keeps the conversation.</p></header>
+      <header><h1>Models</h1><p>One model runs everything: the director chat, Story Atom and the directors, through a CLI on this computer. Switching keeps the conversation.</p></header>
       <section className="studio-card">
-        <h2>Default for new chats</h2>
+        <h2>The model for everything</h2>
         <div className="studio-grid-2">
           <label className="studio-field">
             <span>Model</span>
@@ -143,7 +143,6 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
         })}
       </section>
       <ClaudeTokenCard auth={auth} onChange={() => void readAuth()} />
-      <StoryModelCard />
     </div>
   );
 }
@@ -193,46 +192,6 @@ function ClaudeTokenCard({ auth, onChange }: { auth: CliAuthStatus | null; onCha
         </>
       )}
       {state ? <p className="studio-faint" role="status">{state}</p> : null}
-    </section>
-  );
-}
-
-const STORY_MODEL_LABEL: Record<string, string> = {
-  'codex:gpt-6.1-sol': 'Codex · GPT-6.1 Sol', 'codex:gpt-6-luna': 'Codex · GPT-6 Luna',
-  'agy:gemini-3.8-flash': 'Gemini 3.8 Flash', 'agy:flash': 'Gemini Flash', 'agy:pro': 'Gemini Pro', 'agy:flash_lite': 'Gemini Flash Lite',
-};
-const storyKey = (o: Partial<StoryModelOption>) => `${o.providerId}:${o.modelId}:${o.reasoningEffort}`;
-
-/** Which CLI writes the story in the World stage; the chat model is chosen separately. */
-function StoryModelCard() {
-  const api = window.electronAPI;
-  const [config, setConfig] = useState<StoryModelConfig | null>(null);
-  const [state, setState] = useState<string | null>(null);
-  useEffect(() => { void api?.getStoryModel().then(setConfig).catch(() => setState('The story model could not be read.')); }, [api]);
-  const choose = async (key: string) => {
-    const option = config?.options.find((o) => storyKey(o) === key);
-    if (!option || !api) return;
-    try {
-      const saved = await api.setStoryModel({ ...option, expectedRevision: config?.configRevision ?? 0 });
-      setConfig({ ...saved, options: config?.options ?? [] });
-      setState('Saved');
-    } catch { setState('The story model could not be saved.'); }
-  };
-  return (
-    <section className="studio-card">
-      <h2>Story writing</h2>
-      <p className="studio-faint">The CLI that writes the world, cast and story when a World stage runs.</p>
-      <label className="studio-field">
-        <span>Model</span>
-        <select value={config ? storyKey(config) : ''} onChange={(e) => void choose(e.target.value)} data-testid="settings-story-model" disabled={!config}>
-          {(config?.options ?? []).map((o) => (
-            <option key={storyKey(o)} value={storyKey(o)}>
-              {STORY_MODEL_LABEL[`${o.providerId}:${o.modelId}`] ?? `${o.providerId} · ${o.modelId}`} · {o.reasoningEffort}
-            </option>
-          ))}
-        </select>
-      </label>
-      {state ? <p className={state === 'Saved' ? 'studio-good' : 'studio-form-error'} role="status">{state === 'Saved' ? <Check size={13} /> : null} {state}</p> : null}
     </section>
   );
 }

@@ -1,9 +1,9 @@
 import { create } from 'zustand';
 
 /**
- * The CLI, model and effort that drive the director chat. One app-wide choice
- * shared by the top-bar switcher and the chat; every turn sends it, so a switch
- * applies from the next message on and the transcript keeps the conversation.
+ * The CLI, model and effort that drive everything: the director chat, Story Atom and the
+ * directors. One app-wide choice made in the top bar; each change is saved as the model
+ * every run uses, and the chat sends it with every turn.
  */
 export type ChatEffort = 'low' | 'medium' | 'high' | 'max';
 
@@ -43,6 +43,7 @@ export const useChatModel = create<ChatModelState>((set, get) => ({
     const selection = { ...get().selection, ...next };
     set({ selection });
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(selection)); } catch { /* best effort */ }
+    void window.electronAPI?.useModel?.(selection)?.catch(() => undefined);
   },
   loadProviders: async () => {
     const api = window.electronAPI;
@@ -58,6 +59,9 @@ export const useChatModel = create<ChatModelState>((set, get) => ({
         get().setSelection({ provider: installed[0].providerId, model: installed[0].models[0]?.modelId ?? '' });
       } else if (match && !match.models.some((m) => m.modelId === current.model)) {
         get().setSelection({ model: match.models[0]?.modelId ?? '' });
+      } else {
+        // Keep the saved model in step with the top bar from the first moment.
+        void api.useModel?.(current)?.catch(() => undefined);
       }
     } catch {
       set({ loaded: true });

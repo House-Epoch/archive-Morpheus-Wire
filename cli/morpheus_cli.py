@@ -262,6 +262,8 @@ def cmd_chat(args: argparse.Namespace) -> int:
     try:
         if args.chat_action == "models":
             result: object = chat.catalog()
+        elif args.chat_action == "use-model":
+            result = chat.use_model(args.provider, args.model or "", args.effort or "")
         elif args.chat_action == "history":
             result = {"messages": chat.history(Path(args.project_dir))}
         elif args.chat_action == "attach":
@@ -593,6 +595,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_chat = subparsers.add_parser("chat", help="Director chat for a local project")
     chat_subs = p_chat.add_subparsers(dest="chat_action", required=True)
     chat_subs.add_parser("models", help="List installed chat CLIs and their models")
+    p_chat_use = chat_subs.add_parser("use-model", help="Use this CLI and model for everything: chat, Story Atom, directors")
+    p_chat_use.add_argument("--provider", required=True)
+    p_chat_use.add_argument("--model", default="")
+    p_chat_use.add_argument("--effort", default="")
     p_chat_hist = chat_subs.add_parser("history", help="Print the project's chat transcript")
     p_chat_hist.add_argument("project_dir")
     p_chat_att = chat_subs.add_parser("attach", help="Copy files into the project's DropBox")

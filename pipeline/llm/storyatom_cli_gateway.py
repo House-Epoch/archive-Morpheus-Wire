@@ -23,6 +23,7 @@ from pipeline.llm.local_cli_adapters import (
     StoryAtomCLIError,
     _agy_log_debug,
     run_storyatom_agy,
+    run_storyatom_cli,
     run_storyatom_codex,
 )
 
@@ -219,7 +220,17 @@ class StoryAtomCLIGateway:
                             response_schema=_emit_schema_for_call("\n\n".join(user_parts)),
                         )
                     else:
-                        raise StoryAtomCLIError(f"Story Atom CLI provider {owner.provider_id!r} is not enabled.", state="unavailable")
+                        # Claude Code, Grok or Kimi: whichever model the studio has selected.
+                        result = run_storyatom_cli(
+                            provider_id=owner.provider_id,
+                            model_id=owner.model_id,
+                            reasoning_effort=str(request.get("reasoning_effort") or owner.reasoning_effort),
+                            system=system,
+                            user="\n\n".join(user_parts),
+                            timeout_seconds=owner.call_timeout_seconds,
+                            cancelled=threading.Event(),
+                            working_directory=Path(owner.working_directory) if owner.working_directory else None,
+                        )
                     _agy_log_debug("StoryAtomCLIGateway", f"Gateway provider call succeeded (call_id={call_id})", {
                         "elapsed_ms": result.elapsed_ms,
                         "invocation_id": result.invocation_id,

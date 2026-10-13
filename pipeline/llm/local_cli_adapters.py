@@ -1471,3 +1471,111 @@ def get_local_cli_manager() -> LocalCLIManager:
     if _global_manager is None:
         _global_manager = LocalCLIManager()
     return _global_manager
+
+
+# Story Atom on the other agent CLIs, so whatever model is selected in the studio runs everything.
+_STORYATOM_CALL_FILE = "storyatom_call.md"
+_STORYATOM_FILE_PROMPT = (
+    f"Read the file {_STORYATOM_CALL_FILE} in the current folder and follow it exactly. "
+    "Reply with only the JSON object it asks for: no markdown fences, no commentary."
+)
+
+
+def _first_json_object(text: str) -> str:
+    """The JSON object in a CLI's reply (fences and stray prose stripped)."""
+    text = text.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", text).strip()
+    try:
+        json.loads(text)
+        return text
+    except json.JSONDecodeError:
+        start, end = text.find("{"), text.rfind("}")
+        return text[start:end + 1] if 0 <= start < end else text
+
+
+def run_storyatom_cli(
+    *,
+    provider_id: str,
+    model_id: str,
+    reasoning_effort: str,
+    system: str,
+    user: str,
+    timeout_seconds: float,
+    cancelled: threading.Event,
+    working_directory: Path | None = None,
+) -> StoryAtomCLIResult:
+    """One JSON-only Story Atom call on Claude Code, Grok or Kimi, with the studio's selected model."""
+    adapters = {"claude": ClaudeCLIAdapter, "grok": GrokCLIAdapter, "kimi": KimiCLIAdapter}
+    if provider_id not in adapters:
+        raise StoryAtomCLIError(f"Story Atom CLI provider {provider_id!r} is not enabled.", state="unavailable")
+    binary = adapters[provider_id]().locate_binary()
+    if not binary:
+        raise StoryAtomCLIError(f"{provider_id} CLI is not installed.", state="unavailable")
+    invocation_id = str(uuid.uuid4())
+    started = time.monotonic()
+    prompt = (f"{system}\n\n{user}\n\nReturn only the JSON object required by the instructions above. "
+              "Do not include markdown fences or commentary.")
+    with tempfile.TemporaryDirectory(prefix=f"morpheus-storyatom-{provider_id}-") as temp_dir:
+        stdin_text = None
+        if provider_id == "claude":
+            command = [binary, "-p", "--output-format", "json", "--tools", ""]
+            if model_id:
+                command += ["--model", model_id]
+            if reasoning_effort:
+                command += ["--effort", reasoning_effort]
+            stdin_text = prompt
+        else:
+            # Grok and Kimi take the prompt as an argument; a Story Atom prompt is far too long for that.
+            Path(temp_dir, _STORYATOM_CALL_FILE).write_text(prompt, encoding="utf-8")
+            if provider_id == "grok":
+                command = [binary, "-p", _STORYATOM_FILE_PROMPT, "--no-alt-screen", "--output-format", "plain",
+                           "--cwd", temp_dir, "--permission-mode", "acceptEdits"]
+                if model_id:
+                    command += ["-m", model_id]
+                if reasoning_effort:
+                    command += ["--reasoning-effort", reasoning_effort]
+            else:
+                command = [binary, "-p", _STORYATOM_FILE_PROMPT, "--output-format", "text", "--yolo"]
+                if model_id:
+                    command += ["-m", model_id]
+        try:
+            run_kwargs = {"input": stdin_text} if stdin_text is not None else {"stdin": subprocess.DEVNULL}
+            done = subprocess.run(command, cwd=temp_dir, capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", timeout=max(1.0, float(timeout_seconds)),
+                                  env={**os.environ, "PYTHONUTF8": "1", "NO_COLOR": "1"},
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **run_kwargs)
+        except subprocess.TimeoutExpired as exc:
+            raise StoryAtomCLIError(f"{provider_id} CLI call timed out.", state="timed_out") from exc
+        except OSError as exc:
+            raise StoryAtomCLIError(f"{provider_id} CLI could not start: {exc}", state="unavailable") from exc
+        if cancelled.is_set():
+            raise StoryAtomCLIError(f"{provider_id} CLI call cancelled.", state="cancelled")
+        if done.returncode != 0:
+            details = (done.stderr or done.stdout or "").strip()[-1200:]
+            if re.search(r"login|unauthori[sz]ed|not authenticated|auth required|expired", details, re.I):
+                raise StoryAtomCLIError(f"{provider_id} CLI authentication is required.", state="auth_required")
+            raise StoryAtomCLIError(details or f"{provider_id} CLI exited with code {done.returncode}")
+        reply, input_tokens, output_tokens, actual_model = done.stdout, None, None, model_id
+        if provider_id == "claude":
+            try:
+                envelope = json.loads(done.stdout)
+                reply = str(envelope.get("result") or "")
+                usage = envelope.get("usage") or {}
+                input_tokens, output_tokens = usage.get("input_tokens"), usage.get("output_tokens")
+                actual_model = next(iter(envelope.get("modelUsage") or {}), model_id) or model_id
+            except (ValueError, AttributeError):
+                reply = done.stdout
+        content = _first_json_object(reply)
+        try:
+            parsed = json.loads(content)
+        except json.JSONDecodeError as exc:
+            raise StoryAtomCLIError(f"{provider_id} CLI returned invalid JSON: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise StoryAtomCLIError(f"{provider_id} CLI response must be one JSON object.")
+    return StoryAtomCLIResult(
+        provider_id=provider_id, requested_model_id=model_id, actual_model_id=actual_model or model_id,
+        model_identity_source=f"{provider_id}_model_flag_accepted", reasoning_effort=reasoning_effort,
+        invocation_id=invocation_id, content=content, input_tokens=input_tokens, output_tokens=output_tokens,
+        cli_version="", elapsed_ms=round((time.monotonic() - started) * 1000), completion_status="completed",
+        sandbox_policy="temp-folder", approval_policy="never")

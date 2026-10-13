@@ -127,6 +127,23 @@ def catalog() -> dict[str, Any]:
     return {"providers": items}
 
 
+def use_model(provider_id: str, model: str, effort: str) -> dict[str, Any]:
+    """Make this the one model everything runs on: the chat, Story Atom and the directors."""
+    from core.local_workspace_registry import DEFAULT_DATABASE, get_global_model_config, set_global_model_config
+
+    provider = PROVIDERS.get(provider_id)
+    if provider is None:
+        raise DirectorChatError(f"Unknown provider: {provider_id}")
+    model_ids = [mid for mid, _ in provider.models]
+    model = model if model in model_ids else model_ids[0]
+    resolved = resolve_effort(provider, effort)
+    database = Path(os.environ.get("MORPHEUS_LOCAL_WORKSPACE_DB") or DEFAULT_DATABASE)
+    current = get_global_model_config(database) or {}
+    if (current.get("providerId"), current.get("modelId"), current.get("reasoningEffort")) == (provider_id, model, resolved):
+        return current
+    return set_global_model_config(database, provider_id, model, resolved, int(current.get("configRevision") or 0))
+
+
 def resolve_effort(provider: Provider, requested: str) -> str:
     """Map the studio's Low/Med/High/Max onto what this CLI accepts."""
     if not provider.efforts:

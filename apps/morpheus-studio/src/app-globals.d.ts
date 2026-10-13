@@ -73,6 +73,8 @@ interface ElectronAPI {
   initProject: (options: { targetDir?: string; name?: string; scope?: string; style?: string; prompt?: string }) => Promise<{ ok: boolean; targetDir: string; root: string; error?: string }>;
 
   chatModels: () => Promise<{ ok: boolean; providers: DirectorChatProvider[] }>;
+  /** Make this the one model for everything: chat, Story Atom and the directors. */
+  useModel: (selection: { provider: string; model: string; effort: string }) => Promise<unknown>;
   chatHistory: (projectDir: string) => Promise<{ ok: boolean; messages: DirectorChatMessage[] }>;
   chatAttach: (projectDir: string, files: string[]) => Promise<{ ok: boolean; attachments?: DirectorChatAttachment[]; error?: string }>;
   chatUpload: (projectDir: string, items: { name: string; data: string }[]) => Promise<{ ok: boolean; attachments?: DirectorChatAttachment[]; error?: string }>;
