@@ -234,7 +234,8 @@ class LocalDirector:
         the images, so an unchanged render is never inspected twice.
         """
         checks = BOARD_CHECKS if kind == "board" else CLIP_CHECKS
-        revision = digest({"kind": kind, "images": {p: file_digest(project_path(self.root, p)) for p in images}})
+        revision = digest({"kind": kind, "images": {p: file_digest(project_path(self.root, p)) for p in images},
+                           "context": context})  # a new take or a new intent is a new look
         path = project_path(self.root, f"work/director_calls/inspect_{subject_id}_{revision[:24]}.json")
         value = read_json(path)
         if value is None:

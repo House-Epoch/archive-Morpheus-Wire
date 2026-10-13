@@ -29,7 +29,7 @@ class Media:
     def render_video(self, **kwargs):
         self.clips.append(kwargs)
         kwargs["destination"].parent.mkdir(parents=True, exist_ok=True)
-        kwargs["destination"].write_bytes(b"video" * 4_000)
+        kwargs["destination"].write_bytes(str(kwargs.get("job_key")).encode() * 2_000)  # each job its own bytes
         return kwargs["destination"]
 
 

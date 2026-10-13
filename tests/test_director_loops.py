@@ -71,3 +71,25 @@ def test_the_studio_shows_a_board_with_its_inspection_beside_it(tmp_path):
     db.render_boards(tmp_path, ctx, media, director=double.director(tmp_path))
     assert (tmp_path / "frames/director_boards/board_01.inspection.json").is_file()
     assert [b["id"] for b in _boards(tmp_path)] == ["board_01", "board_02"]
+
+
+def test_a_clip_that_skips_its_board_is_retaken_once(tmp_path):
+    double.INSPECTIONS.clear()
+    ctx, media = _two_boards(tmp_path), Media()
+    db.render_boards(tmp_path, ctx, media, director=double.director(tmp_path))
+    double.OFF_BOARD_ONCE.add("clip_01")
+    result = db.render_clips(tmp_path, ctx, media, director=double.director(tmp_path))
+    assert result["retaken"] == ["board_01"] and result["made"] == ["board_01", "board_02"]
+    retake = [v for v in media.clips if v["job_key"] == "video_retake:board_01"]
+    assert len(retake) == 1 and "RETAKE: the previous take did not follow the board" in retake[0]["prompt"]
+    assert "clip_01 stops before the turn" in retake[0]["prompt"]
+    assert [i["subject"] for i in double.INSPECTIONS if i["subject"].startswith("clip")] == ["clip_01", "clip_01", "clip_02"]
+
+
+def test_the_next_clip_is_told_a_gap_at_the_join_is_a_cut(tmp_path):
+    ctx, media = _two_boards(tmp_path), Media()
+    db.render_boards(tmp_path, ctx, media, director=double.director(tmp_path))
+    board = db.plan_boards(tmp_path, ctx)[1]
+    task = db.clip_task(tmp_path, board, "r" * 64, {"clip": "clip_01", "observation": "o", "end_state": "outside"})
+    assert task["JOIN_RULE"] == db.JOIN_RULE and "not missing context" in task["JOIN_RULE"]
+    assert "JOIN_RULE" not in db.clip_task(tmp_path, db.plan_boards(tmp_path, ctx)[0], "r" * 64, None)

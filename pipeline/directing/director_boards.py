@@ -859,7 +859,15 @@ def clip_task(root: Path, board: Board, revision: str, previous: dict[str, Any] 
             "TARGET_CLIP": {**asdict(board), "pinned_references": pinned_references(library)}, "base_design": locked,
             "allowed_changes": ["start_condition", "end_condition", "camera_motion", "performance"],
             "director_note": production_note(root, "video", board.id),
-            **({"PREVIOUS_OBSERVATION": previous} if previous else {})}
+            **({"PREVIOUS_OBSERVATION": previous, "JOIN_RULE": JOIN_RULE} if previous else {})}
+
+
+# Clips join on a cut. The previous clip's ending is evidence for continuity, not a gate: where it does not reach
+# this board's opening, the cut covers the gap and the clip still opens on its own board.
+JOIN_RULE = ("The transition into this clip is a cut. Carry from PREVIOUS_OBSERVATION only what persists across a cut: "
+             "wardrobe and its condition, props and their state, light, weather and screen direction. If its end_state "
+             "does not reach this board's first frame (a different position or place), the cut covers that gap: open on "
+             "this board's first frame as drawn. That is not missing context; do not return needs_context for it.")
 
 
 def render_clips(root: Path, context: StoryContext, adapter: Any, *, redo: Iterable[str] = (),
@@ -869,7 +877,7 @@ def render_clips(root: Path, context: StoryContext, adapter: Any, *, redo: Itera
     root = Path(root).resolve()
     redo = set(redo)
     boards = plan_boards(root, context)
-    made, kept, failed = [], [], []
+    made, kept, failed, retaken = [], [], [], []
     # The video director's memory: how the previous clip was seen to end.
     previous: dict[str, Any] | None = None
     for index, board in enumerate(boards, 1):
@@ -932,16 +940,40 @@ def render_clips(root: Path, context: StoryContext, adapter: Any, *, redo: Itera
             revisions.promote(candidate, target)
             revisions.checkpoint(target, revision)
             # Inspect the clip's opening, middle and last frame; its ending opens the next clip.
-            seen = director.inspect("clip", target.stem, clip_frames(root, target), {
-                "board": board.id, "intent": board_intent(board), "direction": {k: direction[k] for k in
-                ("start_condition", "end_condition", "camera_motion", "performance")}})
+            intent = {"board": board.id, "intent": board_intent(board), "direction": {k: direction[k] for k in
+                      ("start_condition", "end_condition", "camera_motion", "performance")}}
+            seen = director.inspect("clip", target.stem, clip_frames(root, target), intent)
+            if (seen.get("checks") or {}).get("follows_board") is False:
+                # One retake while the board is unfollowed: a clip that skips its beats breaks every join after it.
+                if progress:
+                    progress(f"Retaking clip {index}: it did not follow its board", int(100 * index / max(1, len(boards))))
+                retake = candidate.with_name(f"retake_{candidate.name}")
+                adapter.render_video(prompt=retake_prompt(prompt, board, seen), destination=retake,
+                                     job_key=f"video_retake:{board.id}",
+                                     references=[board.image(root), *(root / r for r in board.references)],
+                                     duration=clip_seconds(board))
+                revisions.checkpoint(retake, revision)
+                revisions.promote(retake, target)
+                revisions.checkpoint(target, revision)
+                seen = director.inspect("clip", target.stem, clip_frames(root, target), {**intent, "take": 2})
+                retaken.append(board.id)
             revisions.write_json(inspection_path(root, board, "clip"), seen)
             previous = {"clip": target.stem, "observation": seen["observation"], "end_state": seen["end_state"]}
             made.append(board.id)
         except Exception as exc:  # noqa: BLE001 - the report names what failed
             failed.append({"board": board.id, "error": str(exc)[:300]})
             previous = None
-    return {"made": made, "kept": kept, "failed": failed, "clips": [clip_path(root, b).name for b in boards]}
+    return {"made": made, "kept": kept, "failed": failed, "retaken": retaken,
+            "clips": [clip_path(root, b).name for b in boards]}
+
+
+def retake_prompt(prompt: str, board: Board, seen: dict[str, Any]) -> str:
+    """The clip prompt again, told what the first take showed and that every beat must play."""
+    beats = "; ".join(f"{s.id} [{_clock(s.start)}-{_clock(s.end)}] {s.action}" for s in board.shots)
+    note = str(seen.get("tuning_instruction") or "").strip()
+    return (f"{prompt}\nRETAKE: the previous take did not follow the board. It showed: {seen.get('observation', '')} "
+            f"This take must play every beat of the board, in order and in its time: {beats}."
+            + (f" {note}" if note else ""))
 
 
 def clip_frames(root: Path, clip: Path) -> list[str]:

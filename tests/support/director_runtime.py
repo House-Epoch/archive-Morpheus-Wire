@@ -12,6 +12,8 @@ INSPECTIONS: list[dict] = []
 # Director tasks the double has been handed, in order.
 TASKS: list[dict] = []
 TUNE_ONCE: set[str] = set()
+# Clips whose first take the double reports as not following its board.
+OFF_BOARD_ONCE: set[str] = set()
 
 
 def inspection(prompt: str, images: list[str], request_id: str) -> dict:
@@ -19,8 +21,11 @@ def inspection(prompt: str, images: list[str], request_id: str) -> dict:
     INSPECTIONS.append({"subject": subject, "images": images, "prompt": prompt})
     tune = subject in TUNE_ONCE
     TUNE_ONCE.discard(subject)
-    return {"observation": f"{subject} shows the planned action.", "end_state": f"{subject} ends at the doorway.",
-            "checks": {}, "needs_tuning": tune, "tuning_instruction": "Fix the map labels." if tune else ""}
+    off = subject in OFF_BOARD_ONCE
+    OFF_BOARD_ONCE.discard(subject)
+    return {"observation": f"{subject} {'stops before the turn' if off else 'shows the planned action'}.",
+            "end_state": f"{subject} ends at the doorway.", "checks": {"follows_board": False} if off else {},
+            "needs_tuning": tune, "tuning_instruction": "Fix the map labels." if tune else ""}
 
 
 def answer(prompt: str, images: list[str], request_id: str) -> dict:
