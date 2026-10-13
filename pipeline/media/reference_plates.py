@@ -307,21 +307,16 @@ def render_plates(root: Path, context: StoryContext, adapter: Any, *, redo: Iter
     from pipeline.directing import media_revision as revisions
 
     root = Path(root).resolve()
-    redo = set(redo)
     plates = plan_plates(root, context)
     style_ref = moodboard(root)
+    redo = set(complete_redo(root, plates, redo)["redo"])
     made, kept, failed = [], [], []
     for index, item in enumerate(plates, 1):
         again = "all" in redo or item.cid in redo or item.key.split(":", 1)[1] in redo
         if item.base and not is_reference_satisfied(item.base):
             failed.append({"key": item.key, "error": "its first image is missing"})
             continue
-        references = [item.base] if item.base else []
-        if references and is_reference_satisfied(style_ref):
-            references.append(style_ref)
-        prompt = item.prompt
-        if item.base and style_ref in references:
-            prompt = f"{prompt} {STYLE_NOTE}"
+        prompt, references = _plate_inputs(item, style_ref)
         revision = _plate_revision(root, item, prompt, references=references)
         if is_reference_satisfied(item.path) and not again:
             if revisions.is_current(item.path, revision):
@@ -349,6 +344,48 @@ def render_plates(root: Path, context: StoryContext, adapter: Any, *, redo: Iter
         except Exception as exc:  # noqa: BLE001 - keep going; the report names what failed
             failed.append({"key": item.key, "error": str(exc)[:300]})
     return {"made": made, "kept": kept, "failed": failed, "total": len(plates)}
+
+
+def _plate_inputs(item: Plate, style_ref: Path) -> tuple[str, list[Path]]:
+    """The prompt and input images a plate renders from: its base and the moodboard for an edit."""
+    references = [item.base] if item.base else []
+    if references and is_reference_satisfied(style_ref):
+        references.append(style_ref)
+    prompt = f"{item.prompt} {STYLE_NOTE}" if item.base and style_ref in references else item.prompt
+    return prompt, references
+
+
+def complete_redo(root: Path, plates: list[Plate], redo: Iterable[str]) -> dict[str, Any]:
+    """What a references run must remake so it does not stop half way, and why each was added.
+
+    A director's note changes its plate's prompt, so that plate is redone with the note. Remaking a
+    plate changes the input of every plate edited from it (its states, modes, tour), so those follow.
+    """
+    from pipeline.directing import media_revision as revisions
+
+    root = Path(root).resolve()
+    asked = [str(r) for r in redo]
+    if "all" in asked:
+        return {"redo": asked, "added": {}}
+    chosen = {p.cid for p in plates if p.cid in asked or p.key.split(":", 1)[1] in asked}
+    added: dict[str, str] = {}
+    directed, style_ref = notes(root), moodboard(root)
+    for item in plates:
+        if item.cid in chosen or item.cid not in directed or not is_reference_satisfied(item.path):
+            continue
+        if not item.base or is_reference_satisfied(item.base):
+            prompt, references = _plate_inputs(item, style_ref)
+            if not revisions.is_current(item.path, _plate_revision(root, item, prompt, references=references)):
+                chosen.add(item.cid)
+                added[item.cid] = "your note changed it"
+    by_path = {p.path: p for p in plates}
+    for item in plates:  # plan order puts every base before what is edited from it
+        parent = by_path.get(item.base) if item.base else None
+        if parent and parent.cid in chosen and item.cid not in chosen and is_reference_satisfied(item.path):
+            chosen.add(item.cid)
+            added[item.cid] = f"made from {parent.label or parent.cid}"
+    ordered = [p.cid for p in plates if p.cid in chosen]
+    return {"redo": [*ordered, *(r for r in asked if r not in ordered and r not in chosen)], "added": added}
 
 
 def _plate_revision(root: Path, item: Plate, prompt: str, *, references: list[Path]) -> str:

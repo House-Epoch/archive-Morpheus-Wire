@@ -77,6 +77,13 @@ function createLocalPipeline({ python, cwd, database, verifyProject, finishCance
       proc.once('error', () => { active.delete(id); reject(new Error('The local Python runtime could not start.')); });
       proc.once('close', async code => {
         decode(buffered);
+        if (result?.busy) {
+          // Another run holds this project; this one never started, so there is no run state of ours to finalize.
+          active.delete(id);
+          record({ run_id: id, stage, outcome: 'busy', exit_code: code });
+          reject(new Error(String(result.error || 'Another run is already working on this project.')));
+          return;
+        }
         if (code !== 0 || !result?.ok) {
           try {
             await runJsonProcess(python(), ['-B', '-m', 'cli.morpheus_cli', 'local-run-state', inspection.path,

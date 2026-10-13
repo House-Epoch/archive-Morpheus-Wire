@@ -567,6 +567,20 @@ def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return valid
 
 
+def complete_reference_redo(root: Path, action: dict[str, Any]) -> dict[str, Any]:
+    """Add the plates a references card must also remake (noted plates, and what is made from a remade
+    plate), and say so on the card, so the creator approves the whole run and it does not stop half way."""
+    from pipeline.directing.story_context import load_story_context
+    from pipeline.media.reference_plates import complete_redo, plan_plates
+
+    plan = complete_redo(root, plan_plates(root, load_story_context(root)), action.get("redo") or [])
+    if not plan["added"]:
+        return {}
+    also = "; ".join(f"{cid} ({why})" for cid, why in plan["added"].items())
+    return {"redo": plan["redo"][:60], "added": plan["added"],
+            "summary": _clip(" ".join(p for p in (action.get("summary") or "", f"Also remaking: {also}.") if p), 600)}
+
+
 def _existing_cover(root: Path) -> str | None:
     for rel in ("project_cover.png", "reports/project_cover.png"):
         path = root / rel
@@ -833,6 +847,8 @@ def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
                                    "duration_sec": track.get("duration_sec"), "blocks": len(track.get("blocks") or [])}
             elif action["type"] == "generate_cover":
                 action.update(apply_generate_cover(root, force=bool(action.get("force"))))
+            elif action["type"] == "request_approval" and action["stage"] == "references":
+                action.update(complete_reference_redo(root, action))
             elif action["type"] == "request_approval" and action["stage"] == "voiceover":
                 from pipeline.media.voiceover import list_voices, resolve_voices, save_pending_script
 

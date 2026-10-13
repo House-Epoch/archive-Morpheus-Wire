@@ -147,6 +147,11 @@ def _local_failure_message(error: object) -> str:
     return cause[-1000:]
 
 
+RUN_BUSY_MESSAGE = ("Another run is already working on this project. Nothing was started or spent; "
+                    "try again when it finishes.")
+RUN_BUSY_EXIT = 3
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     """Run an authoring or rendering stage against a project."""
     from pipeline.local_runner import LocalPipelineRunner, LocalRunnerError
@@ -180,9 +185,23 @@ def cmd_run(args: argparse.Namespace) -> int:
     requested = {m.strip() for m in (args.redo or "").split(",") if m.strip()}
     redo_all = "all" in requested
     redo = requested - {"all"}
+    from contextlib import ExitStack
+
+    from core.file_lock import advisory_path_lock
+
+    # One run per project. Taking the lock is checked on its own: a timeout inside a stage is a failure,
+    # but a held lock only means another run is already working here, and nothing of ours needs undoing.
+    held = ExitStack()
     try:
-        from core.file_lock import advisory_path_lock
-        with advisory_path_lock(project_dir / "local_pipeline", timeout_seconds=0):
+        held.enter_context(advisory_path_lock(project_dir / "local_pipeline", timeout_seconds=0))
+    except TimeoutError:
+        if args.json:
+            print(json.dumps({"ok": False, "busy": True, "stage": stage, "error": RUN_BUSY_MESSAGE}))
+        else:
+            print(f"Execution Error: {RUN_BUSY_MESSAGE}", file=sys.stderr)
+        return RUN_BUSY_EXIT
+    try:
+        with held:
             if stage == "story":
                 res = runner.run_stage_story(on_progress)
             elif stage == "world":
