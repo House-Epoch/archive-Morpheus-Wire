@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -56,26 +57,13 @@ LAYOUT = (
 CELL_BAND = (0.08, 0.62)     # top and bottom of the frames band, as fractions of height
 CELL_PICTURE = 0.78          # the picture's share of each cell's height; the caption is below
 
-# The reusable generation template (Director Board spec, section 5).
-TEMPLATE = (
-    "Generate a comprehensive cinematic DIRECTOR BOARD as one unified high-resolution landscape image. Use the "
-    "provided scene description and visual references to construct a complete, spatially coherent, temporally "
-    "ordered video-production specification. Include six sequential cinematic storyboard frames with timestamps, "
-    "shot identifiers, camera descriptions, character actions, expressions, and concise explanatory captions beneath "
-    "each frame. Include a detailed top-down architectural scene map with a scale bar identifying all significant "
-    "characters, furniture, props, entrances, and environmental features. Represent character movements with "
-    "numbered positions and solid directional arrows. Represent camera positions, viewing directions and fields of "
-    "view, and movement trajectories with distinct symbols and dashed arrows. Ensure every storyboard shot "
-    "corresponds to identifiable character and camera positions on the map. Include character reference sheets "
-    "showing front, three-quarter, side and rear views with key expressions, consistent clothing, facial features "
-    "and proportions. Include one wide environmental perspective with scale markers demonstrating geometry, "
-    "furniture placement, depth and relative scale. Include a visual prop inventory with each prop's state. Include "
-    "a lighting and mood reference with palette swatches, key and fill direction and shadow softness. Include a "
-    "small global constraints block. Maintain strict visual, spatial, temporal, character and prop continuity "
-    "throughout: no character jumps, no prop or layout drift, every ID consistent across every panel. Use "
-    "professional production-design typography, readable annotations, consistent identifiers and clearly separated "
-    "visual sections. The result must stand alone as a visual specification of the intended video sequence."
-)
+# The Director Board preset: the full specification, verbatim, from the frame_director skill. It leads
+# every board prompt; the board's own prompt and its story moments follow it.
+PRESET_PATH = Path(__file__).resolve().parents[2] / "skills" / "frame_director" / "director_board_preset.md"
+
+
+def board_preset() -> str:
+    return PRESET_PATH.read_text(encoding="utf-8").strip()
 
 
 @dataclass
@@ -190,11 +178,41 @@ def _dialogue(root: Path, event: dict[str, Any], names: dict[str, str]) -> list[
     return lines
 
 
+def _event_cast(event: dict[str, Any]) -> list[str]:
+    return list(dict.fromkeys([*(event.get("cast_ids") or []),
+                               *(str(p) for p in event.get("participants") or [] if str(p).startswith("cast_"))]))
+
+
+def touched(root: Path, context: StoryContext, block: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
+    """Every person and prop the board's moments touch: named in the moment, taking part in it, shown in one
+    of its modes, or carried in the state a person is in at that moment."""
+    cast_ids: list[str] = []
+    prop_ids: list[str] = []
+    for event in block:
+        moment = str(event.get("cid"))
+        people = [c for c in _event_cast(event) if c in context.cast]
+        cast_ids += people
+        prop_ids += [*(event.get("prop_ids") or []),
+                     *(str(p) for p in event.get("participants") or [] if str(p).startswith("prop_"))]
+        prop_ids += [str((context.variants.get(str(m)) or {}).get("owner") or "")
+                     for m in event.get("participants") or [] if str(m).startswith("mode_")]
+        for person in people:
+            for _, node in variants(root, "state_", person):
+                if moment in applies(node):
+                    carried = node.get("carried") or []
+                    prop_ids += [str(c.get("cid") or c.get("id")) if isinstance(c, dict) else str(c)
+                                 for c in ([carried] if isinstance(carried, str) else carried)]
+    return (list(dict.fromkeys(cast_ids)),
+            list(dict.fromkeys(p for p in prop_ids if p in context.props)))
+
+
 def _state_plate(root: Path, cast_id: str, moment: str) -> tuple[str, Path]:
-    """The wardrobe state this moment calls for, else the base plate."""
-    for state_id, node in variants(root, "state_", cast_id):
-        if moment in applies(node):
-            return str(node.get("name") or state_id), plate(root, "cast", state_id)
+    """The state this moment calls for, else the base plate. A condition (wet, muddy) is drawn over its
+    outfit, so when both apply the condition's plate is the one that shows the moment."""
+    current = [(state_id, node) for state_id, node in variants(root, "state_", cast_id) if moment in applies(node)]
+    current.sort(key=lambda item: str(item[1].get("kind") or "") != "condition")
+    for state_id, node in current:
+        return str(node.get("name") or state_id), plate(root, "cast", state_id)
     return "base look", plate(root, "cast", cast_id)
 
 
@@ -214,15 +232,14 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
         duration = float(round(duration))
         place_id = next((ids[0] for ids in (event_location_ids(context, e) for e in block) if ids), "")
         place = context.locations.get(place_id, {})
-        cast_ids = list(dict.fromkeys(c for e in block for c in (e.get("cast_ids") or []) if c in context.cast))
-        prop_ids = list(dict.fromkeys(p for e in block for p in (e.get("prop_ids") or []) if p in context.props))
+        cast_ids, prop_ids = touched(root, context, block)
         letters = {cid: chr(ord("A") + i) for i, cid in enumerate(cast_ids)}
         references: list[Path] = []
 
         cast = []
         for cid in cast_ids:
             states = [_state_plate(root, cid, str(event.get("cid"))) for event in block
-                      if cid in (event.get("cast_ids") or [])]
+                      if cid in _event_cast(event)]
             state = "; ".join(dict.fromkeys(s for s, _ in states))
             cast.append({"letter": letters[cid], "id": cid, "name": names.get(cid, cid), "state": state,
                          "description": str(context.cast[cid].get("description") or "")})
@@ -233,9 +250,10 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
                      if any(m in map(str, e.get("participants") or []) for e in block)]
             props.append({"id": pid, "name": names.get(pid, pid),
                           "state": "; ".join(str(n.get("name") or m) for m, n in modes) or "as introduced"})
-            references.extend(plate(root, "props", m) for m, _ in modes)
-            if not modes:
+            # The prop itself, then each mode the moments show it in.
+            if is_reference_satisfied(plate(root, "props", pid)) or not modes:
                 references.append(plate(root, "props", pid))
+            references.extend(plate(root, "props", m) for m, _ in modes)
         if place_id:
             references.append(plate(root, "locations", place_id))
             if is_reference_satisfied(tour(root, place_id)):
@@ -243,6 +261,12 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
             for sub_id, _ in variants(root, "subloc_", place_id):
                 if any(sub_id in map(str, e.get("participants") or []) for e in block):
                     references.append(plate(root, "locations", sub_id))
+        # Every other place the board's moments reach (a run from the market into the alley) is attached too.
+        for other in dict.fromkeys(i for e in block for i in event_location_ids(context, e) if i != place_id):
+            if is_reference_satisfied(plate(root, "locations", other)):
+                references.append(plate(root, "locations", other))
+                if is_reference_satisfied(tour(root, other)):
+                    references.append(tour(root, other))
         if is_reference_satisfied(moodboard(root)):
             references.append(moodboard(root))
         references = list(dict.fromkeys(references))
@@ -354,7 +378,8 @@ def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
     style = resolve_media_style_prefix(context.media_style_prefix, context.media_style)
     look = project_look(root)
     lines = [
-        f"{style} {TEMPLATE}", LAYOUT, "",
+        style.strip(), "", "DIRECTOR BOARD PRESET:", board_preset(), "",
+        "THIS BOARD:", LAYOUT, "",
         f"HEADER: DIRECTOR BOARD {board.index:02d} — {context.name} | Scene: {board.place} | Duration {board.duration:.1f}s "
         f"| Cast: {', '.join(f'{c['letter']} = {c['name']}' for c in board.cast) or 'none'} | Style: {look or context.media_style}",
         "", "STORYBOARD (six frames, two rows of three):",
@@ -380,7 +405,8 @@ def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
         "", f"TOP-DOWN SCENE MAP of {board.place} with a scale bar: character positions "
         + ", ".join(f"{c['letter']}1–{c['letter']}{len(board.moments)} ({c['name']})" for c in board.cast)
         + f"; camera positions C1–C{len(board.shots)} with viewing cones and dashed trajectories; solid arrows for movement.",
-        "CHARACTER SHEETS: " + ("; ".join(f"{c['letter']} {c['name']} — {c['state']}: {c['description'][:160]}" for c in board.cast)
+        "CHARACTER SHEETS: " + ("; ".join(f"{c['letter']} {c['name']} — {c['state']}: {_sentences(c['description'], 360).rstrip('.')}"
+                                          for c in board.cast)
                                 or "no characters") + ". Match the attached name-tagged reference plates exactly.",
         f"ENVIRONMENT PERSPECTIVE: {board.place}. {board.place_description[:400]} Scale markers.",
         "PROPS: " + ("; ".join(f"{p['name']} ({p['state']})" for p in board.props) or "none") + ".",
@@ -390,8 +416,55 @@ def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
         "INVARIANTS: no character jumps between frames, no prop or layout drift, identical IDs in every panel.",
         "The reference images are the cast (name-tagged), the props, the place, its six-view tour and a STYLE "
         "REFERENCE grid (palette, light and texture only; never copy its content or its stamp).",
+        "", *story_moments(root, context, board),
     ]
     return "\n".join(lines)
+
+
+def _sentences(text: str, limit: int) -> str:
+    """Whole sentences up to ``limit`` characters, without Story Atom's notes about its sources."""
+    from pipeline.media.reference_prompts import unsourced
+
+    out = ""
+    for sentence in re.split(r"(?<=[.!?])\s+", unsourced(text)):
+        if out and len(out) + len(sentence) + 1 > limit:
+            break
+        out = f"{out} {sentence}".strip()
+    return out
+
+
+def story_moments(root: Path, context: StoryContext, board: Board) -> list[str]:
+    """The board's chr_ moments as the graph wrote them, each with its cast, location and props tagged to the
+    attached image that shows them."""
+    attached = {Path(ref).stem: index for index, ref in enumerate(board.references, 1)}
+    tag = lambda cid: f" (Image {attached[cid]})" if cid in attached else ""  # noqa: E731
+    name = lambda pool, cid: str((pool.get(cid) or {}).get("name") or cid)  # noqa: E731
+    events = {str(e.get("cid")): e for e in context.events}
+    lines = [f"STORY MOMENTS FROM THE GRAPH ({len(board.moments)}, in order; each line exactly as authored):"]
+    for number, cid in enumerate(board.moments, 1):
+        event = events.get(cid) or {}
+        shots = ", ".join(s.id for s in board.shots if s.moment == cid)
+        lines.append(f"{number}. {cid}" + (f" [{shots}]" if shots else "") + f": {event.get('line') or ''}")
+        cast = []
+        moment_cast, moment_props = touched(root, context, [event])
+        for cast_id in moment_cast:
+            state, path = _state_plate(root, cast_id, cid)
+            cast.append(f"{cast_id} = {name(context.cast, cast_id)}, {state}{tag(path.stem)}")
+        places = event_location_ids(context, event) or ([str(event["location_id"])] if event.get("location_id") else [])
+        where = " -> ".join(f"{place} = {name(context.locations, place)}{tag(place)}"
+                            + (f", tour{tag(place + '_tour')}" if place + "_tour" in attached else "")
+                            for place in places) or "none"
+        props = []
+        for prop in moment_props:
+            # A prop shown in one of its modes is tagged to that mode's plate.
+            modes = [m for m in attached if m.startswith("mode_")
+                     and str((context.variants.get(m) or {}).get("owner") or "") == prop]
+            shown = next((m for m in modes if m in map(str, event.get("participants") or [])), None) or (
+                None if prop in attached else next(iter(modes), None))
+            props.append(f"{prop} = {name(context.props, prop)}{tag(prop)}"
+                         + (f", {name(context.variants, shown)}{tag(shown)}" if shown else ""))
+        lines.append(f"   Ingredients - cast: {'; '.join(cast) or 'none'} | location: {where} | props: {'; '.join(props) or 'none'}")
+    return lines
 
 
 def cut_cells(root: Path, board: Board) -> list[Path]:
@@ -450,13 +523,21 @@ def frame_task(root: Path, context: StoryContext, board: Board, shot: Shot, revi
               "context_manifest_id": context_id, "look_snapshot_id": "look_" + revision,
               "operation": "generate", "base_artifact_id": None, "observed_artifact_ids": []}
     return {"context_id": context_id, "locked": locked, "reference_library": library,
-            "allowed_variant_ids": sorted(active), "TARGET_SLICE": event, "TARGET_FRAME": asdict(shot),
+            "reference_selection": "locked",
+            "allowed_variant_ids": sorted(active), "TARGET_SLICE": event,
+            "TARGET_FRAME": {**asdict(shot), "pinned_references": pinned_references(library)},
             "base_shot": {"action": shot.action},
             "allowed_changes": ["shot_size", "angle", "lens_intent", "camera_height", "camera_axis",
                                 "composition", "focus", "performance", "motion_phase"],
             "look": resolve_media_style_prefix(context.media_style_prefix, context.media_style) + " " + project_look(root),
             "director_note": production_note(root, "frames", board.id),
             **({"PREVIOUS_OBSERVATION": previous} if previous else {})}
+
+
+def pinned_references(library: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every attached image, as the bindings the director must return unchanged: the program, not the
+    director, chooses a board's ingredients."""
+    return [{k: ref[k] for k in ("binding_id", "artifact_id", "variant_id", "role")} for ref in library]
 
 
 def inspection_path(root: Path, board: Board, kind: str = "board") -> Path:
@@ -703,7 +784,8 @@ def clip_task(root: Path, board: Board, revision: str, previous: dict[str, Any] 
               "operation": "storyboard_interpretation", "target_duration_ms": clip_seconds(board) * 1000,
               "dialogue_timing": timing, "transition": "cut"}
     return {"context_id": context_id, "locked": locked, "reference_library": library,
-            "TARGET_CLIP": asdict(board), "base_design": locked,
+            "reference_selection": "locked",
+            "TARGET_CLIP": {**asdict(board), "pinned_references": pinned_references(library)}, "base_design": locked,
             "allowed_changes": ["start_condition", "end_condition", "camera_motion", "performance"],
             "director_note": production_note(root, "video", board.id),
             **({"PREVIOUS_OBSERVATION": previous} if previous else {})}

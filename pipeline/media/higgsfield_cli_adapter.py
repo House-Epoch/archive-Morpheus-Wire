@@ -56,13 +56,26 @@ IMAGE_RECOVERY = {
     "edit": ("nano_banana_2_1", "gpt_image_2_5"),                                 # edits keep their input image
 }
 RECOVERY_ARGS = {"soul_cinematic": ["--quality", "2k"], "gpt_image_2_5": ["--quality", "medium"]}
+# Models that take a ``--resolution`` (1k, 2k, 4k); the job's own resolution carries to them.
+RESOLUTION_MODELS = frozenset({"gpt_image_2_5", "nano_banana_2_1"})
 
 
 def recovery_attempts(tried: list[str], args: list[str], *, editing: bool) -> list[tuple[str, list[str]]]:
-    """The models still left to try, each with the job's aspect ratio and its own quality flag."""
-    ratio = next((args[i + 1] for i, a in enumerate(args[:-1]) if a == "--aspect_ratio"), "")
-    return [(model, [*(["--aspect_ratio", ratio] if ratio else []), *RECOVERY_ARGS.get(model, [])])
-            for model in IMAGE_RECOVERY["edit" if editing else "create"] if model not in tried]
+    """The models still left to try, each with the job's aspect ratio and resolution, and the job's quality
+    on GPT Image (else that model's own quality flag)."""
+    value = lambda flag: next((args[i + 1] for i, a in enumerate(args[:-1]) if a == flag), "")  # noqa: E731
+    ratio, resolution, quality = value("--aspect_ratio"), value("--resolution"), value("--quality")
+    attempts = []
+    for model in IMAGE_RECOVERY["edit" if editing else "create"]:
+        if model in tried:
+            continue
+        extra = list(RECOVERY_ARGS.get(model, []))
+        if model == "gpt_image_2_5" and quality in {"low", "medium", "high", "xhigh", "max"}:
+            extra = ["--quality", quality]
+        attempts.append((model, [*(["--aspect_ratio", ratio] if ratio else []),
+                                 *(["--resolution", resolution] if resolution and model in RESOLUTION_MODELS else []),
+                                 *extra]))
+    return attempts
 
 
 def cli_reason(response: subprocess.CompletedProcess) -> str:

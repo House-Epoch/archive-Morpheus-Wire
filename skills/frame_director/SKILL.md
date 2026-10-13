@@ -55,10 +55,14 @@ Changed or legacy media is preserved for review; explicitly redo it to accept th
 
 ## How a board is rendered
 One generation: ChatGPT Image 2.5 **Sunburst** (`gpt_image_2_5`, variant `sunburst`, quality high, 4k, 16:9; Nano
-Banana 2.1 if it fails). Its prompt is the Director Board template plus the board's data, in a fixed layout: header
-band, six frames in two rows of three, then the map, character sheets, environment, props, lighting and global
-constraints. It carries every reference its clip uses (at most 13): each person in the state the moment calls for,
-prop modes, the place, its tour and sublocations, and the moodboard.
+Banana 2.1 if it fails). Its prompt is, in order: the media style; the preset, `director_board_preset.md` (the full
+Director Board specification, verbatim); this board in a fixed layout (header band, six frames in two rows of
+three, then the map, character sheets, environment, props, lighting and global constraints); then the board's
+1–6 `chr_` moments exactly as the graph wrote them, each with its cast, locations and props tagged to the attached
+image that shows them. It carries every reference its clip uses (at most 13): each person in the state the moment
+calls for (a condition such as rain over the outfit it lies on), prop modes, every place the moments reach with
+its tour and sublocations, and the moodboard. The program pins these references; the cell director returns them
+unchanged.
 
 After rendering, the six frames are cut out as the storyboard cells, and `frames/storyboard.pdf` is rebuilt.
 Show the boards in chat and get approval before video.
