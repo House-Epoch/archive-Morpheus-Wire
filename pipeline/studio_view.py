@@ -8,7 +8,9 @@ are served from verified project folders only.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
+from dataclasses import fields as dataclass_fields
 from pathlib import Path
 from typing import Any
 
@@ -179,11 +181,14 @@ def _boards(root: Path) -> list[dict[str, Any]]:
     from pipeline.directing.director_boards import Board, Shot, clip_path
 
     out = []
+    # Only the board specs (board_01.json), not the inspections saved beside them (board_01.inspection.json).
     for spec in sorted((root / "frames" / "director_boards").glob("board_*.json")):
         data = _read_json(spec)
-        if not isinstance(data, dict):
+        if not re.fullmatch(r"board_\d+", spec.stem) or not isinstance(data, dict):
             continue
-        board = Board(**{**data, "shots": [Shot(**shot) for shot in data.get("shots") or []]})
+        fields = {f.name for f in dataclass_fields(Board)}
+        board = Board(**{**{k: v for k, v in data.items() if k in fields},
+                         "shots": [Shot(**shot) for shot in data.get("shots") or []]})
         clip = clip_path(root, board)
         out.append({
             "id": board.id, "index": board.index, "place": board.place, "durationSec": board.duration,

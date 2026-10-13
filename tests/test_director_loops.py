@@ -62,3 +62,12 @@ def test_each_clip_opens_from_how_the_previous_clip_ended(tmp_path):
     first = next(t for t in clip_tasks if t["clip_id"] == "clip_board_01")
     assert first["previous_clip_artifact_id"] is None
     assert second["previous_clip_artifact_id"] == "clip_01" and second["previous_observation_id"] == "observation_clip_01"
+
+
+def test_the_studio_shows_a_board_with_its_inspection_beside_it(tmp_path):
+    from pipeline.studio_view import _boards
+
+    ctx, media = _two_boards(tmp_path), Media()
+    db.render_boards(tmp_path, ctx, media, director=double.director(tmp_path))
+    assert (tmp_path / "frames/director_boards/board_01.inspection.json").is_file()
+    assert [b["id"] for b in _boards(tmp_path)] == ["board_01", "board_02"]
