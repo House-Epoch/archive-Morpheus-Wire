@@ -120,6 +120,8 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 700,
     rollupOptions: {
+      // The studio, and the launch splash Electron shows before the studio has loaded.
+      input: { index: path.resolve(__dirname, 'index.html'), splash: path.resolve(__dirname, 'splash.html') },
       output: {
         // Stable vendor chunks cache independently between releases.
         manualChunks: (id) => {

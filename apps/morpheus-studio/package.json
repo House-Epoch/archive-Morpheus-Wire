@@ -1,8 +1,8 @@
 {
   "name": "morpheus-studio",
   "private": true,
-  "version": "0.4.13",
-  "description": "Morpheus Wire local studio",
+  "version": "0.5.0",
+  "description": "Morpheus Wire: story to screen, on your own machine",
   "homepage": "https://github.com/houseepoch/Morpheus-Wire-IO",
   "repository": {
     "type": "git",
@@ -24,7 +24,9 @@
     "build:exe": "npm run build:electron && node scripts/build-exe.mjs",
     "lint": "eslint .",
     "test": "vitest run src --configLoader runner",
-    "preview": "vite preview --configLoader runner"
+    "preview": "vite preview --configLoader runner",
+    "build:runtime": "python scripts/prepare_runtime.py",
+    "build:brand": "electron scripts/brand/render-brand.cjs installer/brand/raw && python scripts/brand/compose_brand.py installer/brand/raw installer electron/assets public"
   },
   "dependencies": {
     "lucide-react": "^0.562.0",
@@ -62,9 +64,10 @@
   },
   "build": {
     "appId": "io.morpheuswire.studio",
-    "productName": "Morpheus Studio",
+    "productName": "Morpheus Wire",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "installer"
     },
     "files": [
       "dist/**/*",
@@ -73,9 +76,17 @@
     ],
     "win": {
       "target": [
-        "nsis"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
-      "icon": "electron/assets/icon.ico"
+      "icon": "installer/icon.ico",
+      "executableName": "Morpheus Wire",
+      "requestedExecutionLevel": "asInvoker",
+      "legalTrademarks": "Morpheus Wire"
     },
     "mac": {
       "icon": "electron/assets/icon.png"
@@ -85,9 +96,24 @@
     },
     "nsis": {
       "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
       "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Morpheus Wire",
+      "menuCategory": false,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "installer/icon.ico",
+      "uninstallerIcon": "installer/icon.ico",
+      "installerHeaderIcon": "installer/icon.ico",
+      "installerSidebar": "installer/installerSidebar.bmp",
+      "uninstallerSidebar": "installer/uninstallerSidebar.bmp",
+      "installerHeader": "installer/installerHeader.bmp",
+      "include": "installer/installer.nsh",
+      "uninstallDisplayName": "Morpheus Wire",
+      "artifactName": "Morpheus-Wire-Setup-${version}.${ext}"
     },
     "extraResources": [
       {
@@ -156,8 +182,22 @@
       {
         "from": "../../requirements.txt",
         "to": "backend/requirements.txt"
+      },
+      {
+        "from": "build/runtime/python",
+        "to": "python",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc"
+        ]
+      },
+      {
+        "from": "build/runtime/bin",
+        "to": "bin"
       }
     ],
-    "electronDist": "node_modules/electron/dist"
+    "electronDist": "node_modules/electron/dist",
+    "copyright": "Copyright © 2026 House Epoch"
   }
 }

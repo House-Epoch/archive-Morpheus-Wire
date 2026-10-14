@@ -20,13 +20,19 @@ function enginePython() {
   return fs.existsSync(exe) ? exe : null;
 }
 
-/** Settings override, then a dev repo venv, then the studio's own engine, then PATH. */
+/** The Python the installer ships beside the backend (resources/python), packages included. */
+function bundledPython(root) {
+  const exe = path.join(root, '..', 'python', process.platform === 'win32' ? 'python.exe' : 'bin/python3');
+  return fs.existsSync(exe) ? exe : null;
+}
+
+/** Settings override, then a dev repo venv, then the bundled engine, then the studio's own engine, then PATH. */
 function findPython({ settings, root }) {
   const configured = settings?.servers?.pythonPath;
   if (configured && configured !== 'auto' && fs.existsSync(configured)) return configured;
   const repoVenv = path.join(root, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
   if (fs.existsSync(repoVenv)) return repoVenv;
-  return enginePython() || 'python';
+  return bundledPython(root) || enginePython() || 'python';
 }
 
 /** Can this interpreter import the engine? Answers in a second or two. */
@@ -80,4 +86,4 @@ function defaultProjectsDir({ packaged, documentsPath }) {
   return packaged ? path.join(documentsPath, 'Morpheus Projects') : null;
 }
 
-module.exports = { ENGINE_DIR, backendRoot, enginePython, findPython, engineStatus, setupScript, runEngineSetup, defaultProjectsDir };
+module.exports = { ENGINE_DIR, backendRoot, bundledPython, enginePython, findPython, engineStatus, setupScript, runEngineSetup, defaultProjectsDir };
