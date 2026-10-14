@@ -10,6 +10,9 @@ const { createHiggsfieldAuth } = require('./higgsfield-auth.cjs');
 const { recipeSummary, runSetup } = require('./cli-setup.cjs');
 const { engineStatus, runEngineSetup } = require('./engine.cjs');
 
+// The demo's identity (pipeline/demo_project.py DEMO_ID).
+const DEMO_PROJECT_ID = 'proj_d3e0a11ce5a1';
+
 function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, projectsRoot, scanRepoProjects, packaged = false, chatTimeout }) {
   const activeProjectDirs = new Map();
   const engine = (args, options = {}) => runJsonProcess(python(), ['-B', ...args], {
@@ -186,6 +189,10 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
     // Harbor Light, the demo the tour opens: copied once into the projects folder from the bundle
     // the installer ships (resources/demo) or, in development, the one build:demo prepares.
     'demo:ensure': () => {
+      // A Harbor Light the studio already knows (a copy from another projects folder, say a
+      // development run) is the one to open: a second copy would share its identity.
+      const known = activeProjectDirs.get(DEMO_PROJECT_ID);
+      if (known && fs.existsSync(path.join(known, 'project.json'))) return { ok: true, path: known, installed: false };
       const bundle = packaged
         ? path.join(repoRoot, '..', 'demo', 'harbor_light')
         : path.join(repoRoot, 'apps', 'morpheus-studio', 'build', 'demo', 'harbor_light');

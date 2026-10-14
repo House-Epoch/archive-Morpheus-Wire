@@ -9,7 +9,7 @@ import { Splash } from './studio/Splash';
 import { StudioTopBar } from './studio/StudioTopBar';
 import { queueFirstTurn } from './studio/directorTurns';
 import { GuidedTour } from './tour/GuidedTour';
-import { HelpButton } from './tour/HelpButton';
+import { HelpButton, OPEN_TOUR_EVENT } from './tour/HelpButton';
 import { markTourSeen, tourSeen, type TourActions } from './tour/tourSteps';
 import './studio/studio.css';
 
@@ -145,10 +145,15 @@ export function LocalDesktopWorkspace() {
     },
   }), [ensureDemo, goProjects, openPath]);
 
-  // The first time the studio opens on this computer, the tour offers itself.
+  // The first time the studio opens on this computer, the tour offers itself; the help button replays it.
   useEffect(() => {
     if (!splash && !tourSeen()) setTouring(true);
   }, [splash]);
+  useEffect(() => {
+    const open = () => setTouring(true);
+    window.addEventListener(OPEN_TOUR_EVENT, open);
+    return () => window.removeEventListener(OPEN_TOUR_EVENT, open);
+  }, []);
 
   if (splash) return <Splash />;
 
@@ -178,7 +183,7 @@ export function LocalDesktopWorkspace() {
           )}
         </div>
       </main>
-      <HelpButton onClick={() => setTouring(true)} />
+      {inProject && !settings ? null : <HelpButton />}
       {touring ? <GuidedTour actions={tourActions} onClose={() => { markTourSeen(); setTouring(false); }} /> : null}
     </div>
   );

@@ -70,21 +70,30 @@
 .mw-tour-next:disabled { opacity: 0.6; cursor: default; }
 .mw-tour-next:focus-visible, .mw-tour-back:focus-visible, .mw-tour-skip:focus-visible { outline: 2px solid #b9a6ff; outline-offset: 2px; }
 
-/* Help: a small red ring with a question mark, bottom left, on every screen. */
+/* Help: a small red ring with a question mark, bottom left on every screen. In a project it is part of
+   the chat composer, on its top-right corner at half size; the move between the two is animated from
+   HelpButton (it travels from where it was). */
 .mw-help {
   position: fixed; left: 16px; bottom: 12px; z-index: 900; display: grid; place-items: center;
   width: 30px; height: 30px; padding: 0; border: 1.5px solid #ff5a64; border-radius: 50%;
-  background: transparent; color: #ff5a64; cursor: pointer;
-  transition: box-shadow 0.2s, transform 0.2s, background-color 0.2s;
+  background: transparent; color: #ff5a64; cursor: pointer; transition: box-shadow 0.2s, background-color 0.2s;
 }
 .mw-help-mark { font-size: 15px; font-weight: 800; line-height: 1; transform: translateY(0.5px); }
-.mw-help:hover, .mw-help:focus-visible { outline: none; transform: translateY(-1px); background-color: rgba(255, 90, 100, 0.08); box-shadow: 0 0 0 4px rgba(255, 90, 100, 0.12), 0 0 18px rgba(255, 90, 100, 0.35); }
+.mw-help:hover, .mw-help:focus-visible { outline: none; background-color: rgba(255, 90, 100, 0.08); box-shadow: 0 0 0 4px rgba(255, 90, 100, 0.12), 0 0 18px rgba(255, 90, 100, 0.35); }
+/* On the composer's top-right corner, straddling its edge; filled with the composer's colour so the
+   edge does not run through the ring. */
+.mw-help.is-docked { position: absolute; left: auto; bottom: auto; top: -8px; right: 14px; z-index: 2; width: 16px; height: 16px; border-width: 1.25px; background: var(--st-panel, #0b121c); }
+.mw-help.is-docked .mw-help-mark { font-size: 9px; }
+.mw-help.is-docked:hover, .mw-help.is-docked:focus-visible { background: #1a0f14; box-shadow: 0 0 0 3px rgba(255, 90, 100, 0.14), 0 0 12px rgba(255, 90, 100, 0.35); }
 .mw-help-tip {
   position: absolute; left: calc(100% + 10px); top: 50%; padding: 6px 10px; border-radius: 8px; white-space: nowrap;
   background: rgba(12, 17, 27, 0.95); border: 1px solid rgba(255, 90, 100, 0.25); color: #e6e9f2; font-size: 12px; font-weight: 600;
   opacity: 0; transform: translate(-4px, -50%); pointer-events: none; transition: opacity 0.18s, transform 0.18s;
 }
+/* On the composer the tip opens above the button, inside the chat column. */
+.mw-help.is-docked .mw-help-tip { left: auto; right: -6px; top: auto; bottom: calc(100% + 8px); transform: translateY(4px); }
 .mw-help:hover .mw-help-tip, .mw-help:focus-visible .mw-help-tip { opacity: 1; transform: translate(0, -50%); }
+.mw-help.is-docked:hover .mw-help-tip, .mw-help.is-docked:focus-visible .mw-help-tip { transform: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .mw-tour-hole, .mw-tour-card, .mw-help { transition: none; }

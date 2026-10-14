@@ -8,6 +8,7 @@ import { projectRelativePath, takeFirstTurn } from './directorTurns';
 import { resultKind, studioMedia } from './studioMedia';
 import { ChatResults } from './ChatResults';
 import { coverRouteLine } from './coverArt';
+import { HelpButton } from '../tour/HelpButton';
 
 /**
  * The director chat drives a local project. Turns run through the CLI picked in
@@ -640,6 +641,7 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
       <div className="studio-composer-wrap">
         {notice ? <div className="studio-notice" role="alert">{notice}<button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}><X size={13} /></button></div> : null}
         <div className="studio-composer">
+          <HelpButton docked />
           {(targets.length || pending.length || uploading) ? (
             <div className="studio-composer-chips">
               {targets.map((t) => (

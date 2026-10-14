@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GuidedTour } from './GuidedTour';
-import { HelpButton } from './HelpButton';
+import { HelpButton, OPEN_TOUR_EVENT } from './HelpButton';
 import { markTourSeen, tourSeen, type TourActions, type TourStep } from './tourSteps';
 
 const actions = (): TourActions => ({
@@ -90,12 +90,17 @@ describe('guided tour', () => {
     expect(tourSeen()).toBe(true);
   });
 
-  it('the help button replays the tour', () => {
-    const onClick = vi.fn();
-    render(<HelpButton onClick={onClick} />);
+  it('the help button asks the studio to replay the tour, in the corner or on the composer', () => {
+    const open = vi.fn();
+    window.addEventListener(OPEN_TOUR_EVENT, open);
+    const { rerender } = render(<HelpButton />);
     const button = screen.getByRole('button', { name: 'Help: take the guided tour again' });
     expect(screen.getByRole('tooltip').textContent).toBe('Anytime you need help, click this button');
+    expect(button.className).toBe('mw-help');
     fireEvent.click(button);
-    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(1);
+    rerender(<HelpButton docked />);
+    expect(screen.getByTestId('help-button').className).toBe('mw-help is-docked');
+    window.removeEventListener(OPEN_TOUR_EVENT, open);
   });
 });
