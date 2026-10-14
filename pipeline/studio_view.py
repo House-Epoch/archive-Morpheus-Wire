@@ -501,8 +501,9 @@ def workspace_snapshot(project_id: str, project_dir: Path | str) -> dict[str, An
             "progress": project_progress(view),
             "createdAt": manifest.get("created_at") or _iso(created),
             "updatedAt": _iso(changed),
-            # No cover yet: the first rendered frame makes the poster.
-            "coverImageUrl": brief["coverUrl"] or next((m["frameUrl"] for m in view["moments"] if m["frameUrl"]), None),
+            # No cover yet: the studio draws the project's own stand-in. Frames are multi-panel
+            # Director Boards with labels, never posters; the cover is rendered before the boards.
+            "coverImageUrl": brief["coverUrl"],
             "mediaStyle": brief["style"],
             "projectScope": brief["scope"],
         },
