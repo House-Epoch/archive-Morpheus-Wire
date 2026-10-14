@@ -180,7 +180,12 @@
         var loaded = Array.from(document.querySelectorAll('script[src*="/assets/index-"]')).map(function (s) {
           return s.getAttribute('src') || '';
         })[0];
-        if (!loaded) return;
+        // Compare like with like: the installed app's HTML says "./assets/index-…" while the match
+        // below reads "/assets/index-…". Comparing the raw src made every check a "new bundle" and
+        // reloaded the window once a minute.
+        var hashed = loaded && loaded.match(/\/assets\/index-[A-Za-z0-9_-]+\.js/);
+        if (!hashed) return;
+        loaded = hashed[0];
         var lastSeen = loaded;
         var inFlight = false;
         var STORAGE_KEY = 'morpheus:bundle:reloaded-at';
