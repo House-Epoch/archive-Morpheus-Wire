@@ -193,7 +193,7 @@
 .studio-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); animation: studio-pulse 1.2s ease-in-out infinite; }
 .studio-dots i:nth-child(2) { animation-delay: 0.2s; }
 .studio-dots i:nth-child(3) { animation-delay: 0.4s; }
-.studio-composer-wrap { flex: none; padding: 10px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+.studio-composer-wrap { flex: none; padding: 10px 16px 50px; /* the strip below holds the help button */ display: flex; flex-direction: column; gap: 8px; }
 .studio-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(243, 191, 116, 0.1); color: #ffe0b0; font-size: 12.5px; }
 .studio-notice button { border: 0; background: transparent; color: inherit; cursor: pointer; display: grid; place-items: center; }
 .studio-composer { display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 8px 14px; border: 1px solid var(--st-line-2); border-radius: 16px; background: var(--st-panel); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); }

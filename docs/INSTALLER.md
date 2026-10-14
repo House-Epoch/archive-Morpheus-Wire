@@ -44,6 +44,24 @@ Electron start its default app instead of the studio.
   is missing.
 - Uninstall keeps projects (`Documents\Morpheus Projects`) and settings (`~/.morpheuswire`).
 
+## First run: guided tour and the Harbor Light demo
+
+The first time the studio opens on a computer, a guided tour offers itself (skip it with "Not now").
+It spotlights one part of the studio at a time and drives the real screens: connecting a model CLI
+and its browser sign-in (Settings → Models), choosing the model, connecting Higgsfield and reading
+the credits, starting a project, then Harbor Light — a finished 10-second demo film — to show how to
+talk to the director, how to ask for changes, and what the Project (graph and its eye filters),
+World, Media and Video tabs show. The small red **?** at the bottom left replays it at any time.
+
+The demo ships inside the installer (`resources/demo/harbor_light`) and is copied into the projects
+folder (`Morpheus Projects\harbor_light_demo`) the first time the tour needs it. It is prepared at
+build time from a finished project by `pipeline/demo_project.py prepare`: working leftovers are
+dropped, it gets its own project identity and the name "Harbor Light", its director conversation is
+the curated one in `pipeline/demo/harbor_light_chat.jsonl`, and absolute paths become a placeholder
+that `install` fills with the person's folder. `build:exe` prepares it when `build/demo` is missing,
+from `MORPHEUS_DEMO_SOURCE` (default `projects/routing_verify_harbor_light_hfmszqpr`); without a
+source the installer is built without the demo and the tour skips those steps.
+
 ## Restart
 
 **File → Restart Morpheus Wire** (Ctrl+Shift+R) is a clean restart: it stops every process the

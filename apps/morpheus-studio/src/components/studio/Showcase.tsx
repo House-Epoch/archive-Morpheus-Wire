@@ -66,7 +66,10 @@ function EntityCard({ entity, type, ratio, note }: { entity: StudioEntity; type:
   const { ring, point } = usePointing();
   // The base plate first, then each state or mode; the chevrons and thumbnails choose which one fills the card.
   const frames = [{ id: entity.id, name: entity.name, imageUrl: entity.imageUrl }, ...(entity.variants ?? [])];
-  const [shown, setShown] = useState(0);
+  // A character's base plate is a technical identity reference; the card opens on them dressed for
+  // the story (their first rendered wardrobe state) when there is one.
+  const dressed = type === 'cast' ? frames.findIndex((f, i) => i > 0 && f.id.startsWith('state_') && f.imageUrl) : -1;
+  const [shown, setShown] = useState(dressed > 0 ? dressed : 0);
   const at = Math.min(shown, frames.length - 1);
   const frame = frames[at];
   const step = (by: number) => () => setShown((at + by + frames.length) % frames.length);

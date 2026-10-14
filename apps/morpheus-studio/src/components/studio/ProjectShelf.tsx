@@ -289,6 +289,11 @@ export function ProjectShelf({
   // Loading starts after mount; the results arrive asynchronously.
   useEffect(() => { queueMicrotask(() => void load()); }, [load]);
   useEffect(() => {
+    const reload = () => void load();
+    window.addEventListener('morpheus:projects-changed', reload);
+    return () => window.removeEventListener('morpheus:projects-changed', reload);
+  }, [load]);
+  useEffect(() => {
     void window.electronAPI?.getSettings().then((s) => setDefaultDir(s?.workspace?.defaultProjectsDir || null)).catch(() => undefined);
   }, []);
 

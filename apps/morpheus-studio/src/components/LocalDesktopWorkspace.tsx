@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { projectFromSnapshot, useMorpheusStore } from '../store';
 import type { Project, WorkspaceSnapshot } from '../types';
@@ -8,6 +8,9 @@ import { SettingsPage, type SettingsSection } from './studio/SettingsPage';
 import { Splash } from './studio/Splash';
 import { StudioTopBar } from './studio/StudioTopBar';
 import { queueFirstTurn } from './studio/directorTurns';
+import { GuidedTour } from './tour/GuidedTour';
+import { HelpButton } from './tour/HelpButton';
+import { markTourSeen, tourSeen, type TourActions } from './tour/tourSteps';
 import './studio/studio.css';
 
 const ProjectWorkspace = lazy(() =>
@@ -42,6 +45,7 @@ export function LocalDesktopWorkspace() {
   const [showNew, setShowNew] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [touring, setTouring] = useState(false);
 
   const openProject = useCallback((project: Project) => {
     if (!project.localPath) { toast.error('This project has no folder on this computer.'); return; }
@@ -113,13 +117,38 @@ export function LocalDesktopWorkspace() {
     }
   };
 
-  const goProjects = () => {
+  const goProjects = useCallback(() => {
     const state = useMorpheusStore.getState();
     state.clearSelection();
     state.selectProject(null);
     state.setCurrentView('home');
     setSettings(null);
-  };
+  }, []);
+
+  // Harbor Light, the demo the tour walks through: copied into the projects folder on first use.
+  const ensureDemo = useCallback(async (): Promise<string | null> => {
+    const result = await window.electronAPI?.ensureDemoProject?.().catch(() => null);
+    if (!result?.ok || !result.path) return null;
+    if (result.installed) window.dispatchEvent(new Event('morpheus:projects-changed'));
+    return result.path;
+  }, []);
+
+  const tourActions = useMemo<TourActions>(() => ({
+    openSettings: (section) => setSettings(section),
+    closeSettings: () => setSettings(null),
+    goProjects,
+    ensureDemo: async () => Boolean(await ensureDemo()),
+    openDemo: async () => {
+      const demo = await ensureDemo();
+      if (!demo) return false;
+      try { await openPath(demo); return true; } catch { return false; }
+    },
+  }), [ensureDemo, goProjects, openPath]);
+
+  // The first time the studio opens on this computer, the tour offers itself.
+  useEffect(() => {
+    if (!splash && !tourSeen()) setTouring(true);
+  }, [splash]);
 
   if (splash) return <Splash />;
 
@@ -149,6 +178,8 @@ export function LocalDesktopWorkspace() {
           )}
         </div>
       </main>
+      <HelpButton onClick={() => setTouring(true)} />
+      {touring ? <GuidedTour actions={tourActions} onClose={() => { markTourSeen(); setTouring(false); }} /> : null}
     </div>
   );
 }

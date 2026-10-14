@@ -195,6 +195,13 @@
       {
         "from": "build/runtime/bin",
         "to": "bin"
+      },
+      {
+        "from": "build/demo",
+        "to": "demo",
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "electronDist": "node_modules/electron/dist",

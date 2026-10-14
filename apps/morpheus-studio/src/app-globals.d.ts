@@ -121,6 +121,8 @@ interface ElectronAPI {
   getEngineStatus: () => Promise<EngineStatus>;
   setupEngine: () => Promise<{ ok: boolean; exitCode?: number | null }>;
   restartApp: () => Promise<void>;
+  /** Copy the Harbor Light demo into the projects folder once; `installed` is true on that first copy. */
+  ensureDemoProject: () => Promise<{ ok: boolean; path?: string; installed?: boolean; error?: string }>;
 }
 
 interface CliAuthStatus {

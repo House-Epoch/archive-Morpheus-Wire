@@ -2,7 +2,7 @@
 // programmatic API. Going through the API instead of the CLI keeps the build
 // reproducible in any shell — including environments where `node` is an
 // Electron-as-node shim, whose argv layout breaks the CLI's yargs parsing.
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,22 @@ if (!existsSync(new URL('../build/runtime/python/python.exe', import.meta.url)) 
   const python = process.env.MORPHEUS_BUILD_PYTHON || 'python';
   const prepared = spawnSync(python, ['scripts/prepare_runtime.py'], { cwd: projectDir, stdio: 'inherit' });
   if (prepared.status !== 0) throw new Error('The bundled runtime could not be prepared; see the output above.');
+}
+
+// The demo the first-run tour opens (Harbor Light), prepared once from a finished project.
+const demoBundle = new URL('../build/demo/harbor_light/project.json', import.meta.url);
+if (!existsSync(demoBundle)) {
+  const repoRoot = path.resolve(projectDir, '..', '..');
+  const source = process.env.MORPHEUS_DEMO_SOURCE || path.join(repoRoot, 'projects', 'routing_verify_harbor_light_hfmszqpr');
+  if (existsSync(path.join(source, 'project.json'))) {
+    const python = process.env.MORPHEUS_BUILD_PYTHON || 'python';
+    const prepared = spawnSync(python, ['-B', '-m', 'pipeline.demo_project', 'prepare', source, fileURLToPath(new URL('../build/demo/harbor_light', import.meta.url))],
+      { cwd: repoRoot, stdio: 'inherit' });
+    if (prepared.status !== 0) throw new Error('The demo project could not be prepared; see the output above.');
+  } else {
+    mkdirSync(new URL('../build/demo', import.meta.url), { recursive: true });
+    console.warn(`  • no demo project: ${source} not found; the tour will skip the demo (set MORPHEUS_DEMO_SOURCE)`);
+  }
 }
 
 /**

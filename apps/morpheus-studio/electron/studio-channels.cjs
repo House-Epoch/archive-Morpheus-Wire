@@ -183,6 +183,15 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
       settingsPath: settingsFile,
     }),
     'engine:setup': () => runEngineSetup(repoRoot),
+    // Harbor Light, the demo the tour opens: copied once into the projects folder from the bundle
+    // the installer ships (resources/demo) or, in development, the one build:demo prepares.
+    'demo:ensure': () => {
+      const bundle = packaged
+        ? path.join(repoRoot, '..', 'demo', 'harbor_light')
+        : path.join(repoRoot, 'apps', 'morpheus-studio', 'build', 'demo', 'harbor_light');
+      const target = path.join(projectsRoot() ?? path.join(repoRoot, 'projects'), 'harbor_light_demo');
+      return engine(['-m', 'pipeline.demo_project', 'install', bundle, target, '--json'], { timeoutMs: 180000 });
+    },
   };
 
   return {

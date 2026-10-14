@@ -77,6 +77,7 @@ if (typeof window !== 'undefined' && !window.electronAPI) {
     getEngineStatus: () => invoke('engine:status'),
     setupEngine: () => invoke('engine:setup'),
     restartApp: async () => window.location.reload(),
+    ensureDemoProject: () => invoke('demo:ensure'),
   };
   window.electronAPI = api;
 }
