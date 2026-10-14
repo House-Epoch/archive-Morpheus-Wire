@@ -128,9 +128,26 @@ class StoryContext:
         )
 
 
-def _resolve_cast_reference(root: Path, cast_id: str) -> Optional[str]:
+def _resolve_cast_reference(root: Path, cast_id: str, explicit: Optional[str] = None) -> Optional[str]:
     """Find local rendered reference image for a character."""
-    # 1. State/Composite variants
+    for ref_dir in (root / "references" / "cast", root / "references" / "characters"):
+        if ref_dir.is_dir():
+            for f in (
+                ref_dir / f"{cast_id}.png",
+                ref_dir / f"{cast_id}_ref.png",
+                ref_dir / f"{cast_id}.jpg",
+            ):
+                if f.is_file():
+                    return f.relative_to(root).as_posix()
+            matches = [
+                m for m in ref_dir.glob(f"{cast_id}*.*")
+                if m.is_file() and m.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+                and not m.name.endswith("_source.png")
+            ]
+            if matches:
+                return matches[0].relative_to(root).as_posix()
+
+    # State/Composite variants
     composites_dir = root / "cast" / "composites"
     variants_dir = root / "cast" / "variants"
     if variants_dir.is_dir():
@@ -148,19 +165,10 @@ def _resolve_cast_reference(root: Path, cast_id: str) -> Optional[str]:
         if matches:
             return matches[0].relative_to(root).as_posix()
 
-    # 2. Project references directory
-    ref_char_dir = root / "references" / "characters"
-    if ref_char_dir.is_dir():
-        for f in [
-            ref_char_dir / f"{cast_id}.png",
-            ref_char_dir / f"{cast_id}_ref.png",
-            ref_char_dir / f"{cast_id}.jpg",
-        ]:
-            if f.is_file():
-                return f.relative_to(root).as_posix()
-        matches = list(ref_char_dir.glob(f"{cast_id}*.*"))
-        if matches:
-            return matches[0].relative_to(root).as_posix()
+    if explicit:
+        candidate = (root / explicit).resolve()
+        if candidate.is_file() and candidate.is_relative_to(root.resolve()):
+            return candidate.relative_to(root.resolve()).as_posix()
     return None
 
 

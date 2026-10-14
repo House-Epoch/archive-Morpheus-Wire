@@ -301,6 +301,28 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
     return plates
 
 
+def _is_user_supplied_current(path: Path) -> bool:
+    from pipeline.directing import media_revision as revisions
+
+    receipt = revisions.read_json(revisions.receipt_path(path)) or {}
+    return bool(
+        receipt.get("user_supplied")
+        and path.is_file()
+        and receipt.get("artifact_sha256") == revisions.file_digest(path)
+    )
+
+
+def _infer_plate_kind(cid: str) -> str | None:
+    token = str(cid or "").strip()
+    if token.startswith(("cast_", "state_", "age_")):
+        return "cast"
+    if token.startswith(("loc_", "subloc_")):
+        return "locations"
+    if token.startswith(("prop_", "mode_")):
+        return "props"
+    return None
+
+
 def render_plates(root: Path, context: StoryContext, adapter: Any, *, redo: Iterable[str] = (),
                   progress: Callable[[str, int], None] | None = None) -> dict[str, Any]:
     """Render what is missing (or asked again), in order. Returns what was made and skipped."""
@@ -316,10 +338,13 @@ def render_plates(root: Path, context: StoryContext, adapter: Any, *, redo: Iter
         if item.base and not is_reference_satisfied(item.base):
             failed.append({"key": item.key, "error": "its first image is missing"})
             continue
-        prompt, references = _plate_inputs(item, style_ref)
+        prompt, references = _plate_inputs(item, style_ref, redo_base=again)
         revision = _plate_revision(root, item, prompt, references=references)
         if is_reference_satisfied(item.path) and not again:
             if revisions.is_current(item.path, revision):
+                kept.append(item.key)
+            elif _is_user_supplied_current(item.path):
+                revisions.checkpoint(item.path, revision, user_supplied=True, label=item.label)
                 kept.append(item.key)
             else:
                 failed.append({"key": item.key,
@@ -329,9 +354,13 @@ def render_plates(root: Path, context: StoryContext, adapter: Any, *, redo: Iter
         if progress:
             progress(f"Rendering {item.key} ({index}/{len(plates)})", int(100 * index / max(1, len(plates))))
         try:
-            path = adapter.render_image(model=item.model, prompt=prompt, destination=item.path, job_key=f"ref:{item.key}",
-                                        references=references, extra_args=item.args,
-                                        fallback=item.fallback, fallback_args=item.fallback_args)
+            model = GPT if (not item.base and references) else item.model
+            args = _edit_args("3:4" if item.kind == "cast" else ("1:1" if item.kind == "props" else "16:9")) if (not item.base and references) else item.args
+            fallback = NANO if (not item.base and references) else item.fallback
+            fallback_args = ["--aspect_ratio", "3:4" if item.kind == "cast" else ("1:1" if item.kind == "props" else "16:9")] if (not item.base and references) else item.fallback_args
+            path = adapter.render_image(model=model, prompt=prompt, destination=item.path, job_key=f"ref:{item.key}",
+                                        references=references, extra_args=args,
+                                        fallback=fallback, fallback_args=fallback_args)
             if item.after:
                 item.after(path)
             stamp_reference_label(path, item.label)
@@ -346,12 +375,17 @@ def render_plates(root: Path, context: StoryContext, adapter: Any, *, redo: Iter
     return {"made": made, "kept": kept, "failed": failed, "total": len(plates)}
 
 
-def _plate_inputs(item: Plate, style_ref: Path) -> tuple[str, list[Path]]:
+def _plate_inputs(item: Plate, style_ref: Path, *, redo_base: bool = False) -> tuple[str, list[Path]]:
     """The prompt and input images a plate renders from: its base and the moodboard for an edit."""
-    references = [item.base] if item.base else []
+    base_ref = item.base
+    if base_ref is None and redo_base:
+        source_copy = item.path.with_name(f"{item.cid}_source.png")
+        if is_reference_satisfied(source_copy):
+            base_ref = source_copy
+    references = [base_ref] if base_ref else []
     if references and is_reference_satisfied(style_ref):
         references.append(style_ref)
-    prompt = f"{item.prompt} {STYLE_NOTE}" if item.base and style_ref in references else item.prompt
+    prompt = f"{item.prompt} {STYLE_NOTE}" if base_ref and style_ref in references else item.prompt
     return prompt, references
 
 
@@ -402,24 +436,80 @@ def _plate_revision(root: Path, item: Plate, prompt: str, *, references: list[Pa
     )
 
 
-def swap_plate(root: Path, context: StoryContext, cid: str, image: Path) -> dict[str, Any]:
+def swap_plate(
+    root: Path,
+    context: StoryContext,
+    cid: str,
+    image: Path,
+    *,
+    allow_unplanned: bool = False,
+) -> dict[str, Any]:
     """Put the creator's image in as a plate; return the plates edited from it, which now need redoing.
 
     The image replaces the plate as given (a person, place or prop, or one of their variants); every
     plate made from it (states, ages, modes, sublocations, a place's tour) is listed for a redo so the
-    likeness carries through.
+    likeness carries through. Works both before and after Story Atom has authored the full graph.
     """
     from PIL import Image
+    from pipeline.directing import media_revision as revisions
+    from pipeline.directing.story_nodes import load_nodes
 
     root = Path(root).resolve()
     plates = {item.cid: item for item in plan_plates(root, context)}
     item = plates.get(cid)
+    nodes = load_nodes(root)
     if item is None:
-        raise ValueError(f"{cid} is not a person, place or prop in this story.")
+        kind = _infer_plate_kind(cid)
+        if kind is None or (cid not in nodes and not allow_unplanned):
+            raise ValueError(f"{cid} is not a person, place or prop in this story.")
+        target_path = plate(root, kind, cid)
+        node_info = nodes.get(cid) or {}
+        label = str(node_info.get("name") or "")
+    else:
+        target_path = item.path
+        label = item.label
+
     with Image.open(image) as picture:
         picture.load()
-        item.path.parent.mkdir(parents=True, exist_ok=True)
-        picture.convert("RGB").save(item.path)
-    dependents = [p.cid for p in plates.values() if p.base is not None and p.base == item.path]
-    return {"plate": item.path.relative_to(root).as_posix(), "redo": dependents}
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        rgb = picture.convert("RGB")
+        rgb.save(target_path)
+        source_copy = target_path.with_name(f"{cid}_source.png")
+        if image.resolve() != source_copy.resolve():
+            rgb.save(source_copy)
+
+    if label:
+        try:
+            stamp_reference_label(target_path, label)
+        except Exception:
+            pass
+
+    try:
+        style_ref = moodboard(root)
+        if item is not None:
+            prompt, references = _plate_inputs(item, style_ref)
+            rev = _plate_revision(root, item, prompt, references=references)
+        else:
+            rev = revisions.digest({"user_supplied": cid, "sha256": revisions.file_digest(target_path)})
+        revisions.checkpoint(target_path, rev, user_supplied=True, label=label or cid)
+    except Exception:
+        pass
+
+    rel_plate = target_path.relative_to(root).as_posix()
+    if cid in nodes:
+        try:
+            from pipeline.storyatom.graph_edit import set_node_fields
+
+            set_node_fields(
+                root,
+                cid,
+                {"reference_image": rel_plate},
+                reason=f"Assigned reference plate {rel_plate}",
+            )
+        except Exception:
+            pass
+
+    dependents = [p.cid for p in plates.values() if p.base is not None and p.base == target_path]
+    return {"plate": rel_plate, "redo": dependents}
+
 

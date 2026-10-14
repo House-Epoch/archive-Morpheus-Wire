@@ -474,6 +474,7 @@ def upsert_node(
 
     ensure_project_graph(project_dir)
     authored = {str(k): v for k, v in (fields or {}).items() if str(k) not in ("cid", "id") and v is not None}
+    raw_ref_image = str(authored.pop("image", None) or authored.get("reference_image") or "").strip()
 
     def _mutate(graph: dict[str, Any]) -> tuple[str, ...]:
         nodes = graph.setdefault("nodes", [])
@@ -537,7 +538,19 @@ def upsert_node(
                         existing_keys.add((from_cid, to_cid, rel_type))
         return (raw_cid,)
 
-    return apply_graph_edit(project_dir, _mutate, reason=reason, actor=actor)
+    edit = apply_graph_edit(project_dir, _mutate, reason=reason, actor=actor)
+    if raw_ref_image:
+        try:
+            root = Path(project_dir).resolve()
+            img_path = (root / raw_ref_image).resolve()
+            if img_path.is_file() and img_path.is_relative_to(root):
+                from pipeline.directing.story_context import load_story_context
+                from pipeline.media.reference_plates import swap_plate
+
+                swap_plate(root, load_story_context(root), raw_cid, img_path, allow_unplanned=True)
+        except Exception:
+            LOGGER.warning("Could not install reference plate for %s from %s", raw_cid, raw_ref_image, exc_info=True)
+    return edit
 
 
 def _contains_reference(value: Any, target: str) -> bool:

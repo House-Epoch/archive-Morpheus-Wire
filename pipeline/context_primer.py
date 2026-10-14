@@ -217,15 +217,22 @@ def generate_project_manifest_md(project_dir: Path) -> str:
         elif isinstance(p, str):
             lines.append(f"  - {p}")
 
+    world_status = phases.get("world", {}).get("status", "pending") if isinstance(phases, dict) else "pending"
     lines.extend([
         "",
         "## Timeline & Cut Sequence",
-        f"- **Total Story Events**: {len(events_list)}",
+        f"- **Total Story Events**: {len(events_list)}" + (
+            " *(preliminary conversational seed beats — Story Atom world stage has NOT completed yet; emit `launch_story_atom` to build the full Story Atom graph)*"
+            if events_list and world_status != "completed"
+            else ""
+        ),
         f"- **Moments in Cut ({len(cut_moments)})**: {', '.join(str(m) for m in cut_moments[:20]) if cut_moments else 'All moments active'}",
         "",
         "## Chronology",
     ])
     if events_list:
+        if world_status != "completed":
+            lines.append("- *Note: The beats below are preliminary conversational seed beats. Story Atom (`world` stage) has not completed yet — emit `launch_story_atom` to build the full Story Atom chronology.*")
         for event in events_list[:40]:
             if not isinstance(event, dict):
                 continue

@@ -19,7 +19,8 @@ const studio: StudioView = {
   locations: [{ id: 'loc_rocks', name: 'the black rocks', description: 'Wet basalt.', imageUrl: null, source: null, moments: [1, 2], tourUrl: null }],
   props: [{ id: 'prop_bottle', name: 'the glowing bottle', description: 'Sea-green glass.', imageUrl: null, source: null, moments: [2] }],
   moments: [
-    moment(1, { frameUrl: '/api/projects/p/file/frames/f1.png', clipUrl: '/api/projects/p/file/clips/c1.mp4', clipSec: 1 }),
+    moment(1, { frameUrl: '/api/projects/p/file/frames/f1.png', clipUrl: '/api/projects/p/file/clips/c1.mp4', clipSec: 1,
+      dialogue: [{ speaker: 'The Old Keeper', text: 'Who left you here?' }] }),
     moment(2, { frameUrl: '/api/projects/p/file/frames/f2.png' }),
     moment(3),
   ],
@@ -31,6 +32,10 @@ const studio: StudioView = {
     node('rel_0001', 'rel', { from: 'cast_keeper', to: 'loc_rocks', type: 'residence', statement: 'The keeper lives above the rocks.' }, '3'),
     node('chr_0002', 'chr', { line: 'surf reveals prop_bottle', grain_check: 'The hook: the tide gives up something warm.' }, '3'),
     node('vw_0002', 'vw', { chr_id: 'chr_0002', tension: 'Will the sea take it back before anyone sees?' }, '3.5'),
+    node('chr_0003', 'chr', { line: 'cast_keeper turns away', extent: ['r0016', 'r0018'] }, '3'),
+    node('dlgx_chr_0002_0001', 'dlgx', { chr_id: 'chr_0002', seq: 1, speaker: 'cast_keeper', addressee: [], text: 'Not tonight, sea.',
+      delivery: 'Low and dry, almost to himself, eyes on the water.' }, '3.2'),
+    node('dlg_0001', 'dlg', { speaker_gap: { expression: 'The narrator' }, line: 'Some lights are meant to be kept.', extent: [17, 17], mode: 'narration' }, '2.5'),
   ],
   storyProgress: { running: true, status: 'running', error: '', waves: [
     { wave: '1', agents: [{ id: 'synopsis_agent', label: 'Synopsis', done: true }] },
@@ -75,6 +80,34 @@ describe('story graph layout', () => {
   });
 });
 
+describe('dialogue on the graph', () => {
+  const { nodes, edges, entityById } = buildVaultGraph(studio);
+  const layout = layoutStoryGraph(nodes, edges, studio.moments);
+  const at = (id: string) => layout.placed.get(id)!;
+  const linked = (a: string, b: string) => edges.some((e) => (e.source === a && e.target === b) || (e.source === b && e.target === a));
+
+  it('hangs every line over the moment it is said in, nearest the moment, and links it to who says it', () => {
+    expect(at('dlgx_chr_0002_0001')).toMatchObject({ x: at('chr_0002').x, role: 'line' });
+    expect(at('dlgx_chr_0002_0001').y).toBeGreaterThan(at('vw_0002').y);
+    expect(at('dlgx_chr_0002_0001').y).toBeLessThan(at('chr_0002').y);
+    expect(linked('dlgx_chr_0002_0001', 'cast_keeper')).toBe(true);
+    expect(linked('dlgx_chr_0002_0001', 'chr_0002')).toBe(true);
+  });
+
+  it('places a line lifted from the source at the moment covering that stretch of the source', () => {
+    expect(at('dlg_0001')).toMatchObject({ x: at('chr_0003').x, role: 'line' });
+    expect(linked('dlg_0001', 'chr_0003')).toBe(true);
+  });
+
+  it('turns dialogue a moment carries into lines of its own, said by the cast member it names', () => {
+    expect(at('dlgx_chr_0001_0001')).toMatchObject({ x: at('chr_0001').x, role: 'line' });
+    expect(linked('dlgx_chr_0001_0001', 'cast_keeper')).toBe(true);
+    const names = nodeNames(studio, nodes, entityById);
+    expect(names.get('dlgx_chr_0002_0001')).toBe('The Old Keeper: “Not tonight, sea.”');
+    expect(names.get('dlg_0001')).toBe('The narrator: “Some lights are meant to be kept.”');
+  });
+});
+
 describe('Project tab', () => {
   beforeEach(() => useMorpheusStore.setState({ studio, selectedItems: [], comicPages: [] }));
   afterEach(cleanup);
@@ -116,6 +149,20 @@ describe('Project tab', () => {
     expect(overlay.textContent).toContain('Will the sea take it back before anyone sees?');
     fireEvent.click(within(overlay).getByRole('button', { name: /Next moment/ }));
     expect(screen.getByTestId('graph-overlay').textContent).toContain('No frame yet');
+  });
+
+  it('lists the dialogue of a moment and opens a line with who says it, to whom and when', () => {
+    render(<Showcase />);
+    expect(screen.getByRole('button', { name: 'Dialogue' })).toBeTruthy();
+    fireEvent.click(screen.getAllByTestId('moment-card')[1]);
+    const lines = within(screen.getByTestId('graph-overlay')).getByTestId('graph-overlay-dialogue');
+    fireEvent.click(within(lines).getByRole('button', { name: /Not tonight, sea\./ }));
+    const overlay = screen.getByTestId('graph-overlay');
+    expect(within(overlay).getByTestId('graph-overlay-line').textContent).toBe('Not tonight, sea.');
+    expect(within(overlay).getByRole('heading', { name: 'The Old Keeper' })).toBeTruthy();
+    expect(overlay.textContent).toContain('Low and dry, almost to himself');
+    fireEvent.click(within(overlay).getByRole('button', { name: /The Keeper does thing 2/ }));
+    expect(screen.getByTestId('graph-overlay').textContent).toContain('Moment 02');
   });
 
   it('shows Story Atom as a ring while it writes and opens its waves', () => {

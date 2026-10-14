@@ -129,7 +129,12 @@ def catalog() -> dict[str, Any]:
 
 def use_model(provider_id: str, model: str, effort: str) -> dict[str, Any]:
     """Make this the one model everything runs on: the chat, Story Atom and the directors."""
-    from core.local_workspace_registry import DEFAULT_DATABASE, get_global_model_config, set_global_model_config
+    from core.local_workspace_registry import (
+        DEFAULT_DATABASE,
+        _sync_local_settings_files,
+        get_global_model_config,
+        set_global_model_config,
+    )
 
     provider = PROVIDERS.get(provider_id)
     if provider is None:
@@ -140,6 +145,11 @@ def use_model(provider_id: str, model: str, effort: str) -> dict[str, Any]:
     database = Path(os.environ.get("MORPHEUS_LOCAL_WORKSPACE_DB") or DEFAULT_DATABASE)
     current = get_global_model_config(database) or {}
     if (current.get("providerId"), current.get("modelId"), current.get("reasoningEffort")) == (provider_id, model, resolved):
+        try:
+            if database.resolve() == DEFAULT_DATABASE.resolve():
+                _sync_local_settings_files(provider_id, model, resolved)
+        except Exception:
+            pass
         return current
     return set_global_model_config(database, provider_id, model, resolved, int(current.get("configRevision") or 0))
 
@@ -363,9 +373,16 @@ def project_context(root: Path) -> str:
     if refs:
         lines.append("Reference files (newest first): " + ", ".join(refs))
     moments = _moments(root)
+    world_status = str((phases.get("world") or {}).get("status") or "pending")
     if moments:
-        lines.append("Story moments (* = in the cut; frames and video render the cut, or every moment if there is none):\n"
-                     + "\n".join(moments))
+        if world_status == "completed":
+            lines.append("Story moments (* = in the cut; frames and video render the cut, or every moment if there is none):\n"
+                         + "\n".join(moments))
+        else:
+            lines.append(
+                f"Preliminary conversational seed beats (Story Atom world stage is {world_status}, NOT completed yet — emit launch_story_atom to build the full Story Atom graph):\n"
+                + "\n".join(moments)
+            )
     counts = _media_counts(root)
     lines.append("Media on disk: " + ", ".join(f"{k}={v}" for k, v in counts.items()))
     try:
@@ -433,9 +450,24 @@ def prime(root: Path) -> tuple[str, str]:
     return generate_agent_md(root), generate_project_manifest_md(root)
 
 
+def _is_stale_image_adapter_error(text: str) -> bool:
+    lowered = text.lower().replace("’", "'")
+    return (
+        "does not support image input" in lowered
+        or "rejected image input" in lowered
+        or "accept image" in lowered
+        or "supports images" in lowered
+        or "image-capable adapter" in lowered
+        or "xai cli adapter" in lowered
+        or "text-only cli adapter" in lowered
+    )
+
+
 def _format_turn(message: dict[str, Any]) -> str:
     role = message.get("role")
     content = _clip(str(message.get("content") or ""), 2000)
+    if _is_stale_image_adapter_error(content):
+        return ""
     if role == "user":
         extra = []
         for att in message.get("attachments") or []:
@@ -475,7 +507,7 @@ def build_prompt(root: Path, messages: list[dict[str, Any]], budget: int) -> str
         used += len(turn) + 2
     kept.reverse()
     if len(kept) < len(turns):
-        kept.insert(0, f"(…{len(turns) - len(kept)} earlier messages omitted)")
+        kept.insert(0, f"(…{len(turns) - len(turns[:len(turns) - len(kept)]) if False else len(turns) - len(kept)} earlier messages omitted)")
     return head + "\n\n".join(kept) + tail
 
 
@@ -546,6 +578,11 @@ def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
             valid.append({"type": kind, "muted": [str(c).strip() for c in action["muted"] if str(c).strip()][:60]})
         elif kind == "set_master_audio" and isinstance(action.get("path"), str) and attachment_kind(action["path"]) == "audio":
             valid.append({"type": kind, "path": action["path"].strip()})
+        elif kind == "swap_plate":
+            cid = str(action.get("cid") or action.get("plate_id") or "").strip()
+            path = str(action.get("path") or action.get("image") or action.get("reference_image") or "").strip()
+            if cid and path and attachment_kind(path) == "image":
+                valid.append({"type": "swap_plate", "cid": cid, "path": path})
         elif kind == "generate_cover":
             item: dict[str, Any] = {"type": kind}
             if action.get("force") is True:
@@ -560,10 +597,11 @@ def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 if not cid:
                     continue
                 node_type = str(raw_node.get("node_type") or raw_node.get("entity_type") or "").strip()
-                fields = raw_node.get("fields") if isinstance(raw_node.get("fields"), dict) else {}
+                fields = dict(raw_node.get("fields")) if isinstance(raw_node.get("fields"), dict) else {}
                 for extra_key in ("name", "title", "role", "archetype", "description", "summary", "appearance",
                                   "wardrobe", "voice", "backstory", "motivations", "atmosphere", "lighting",
-                                  "function", "state", "line"):
+                                  "function", "state", "line", "hair", "eyes", "skin", "gender",
+                                  "reference_image", "image"):
                     if isinstance(raw_node.get(extra_key), str) and raw_node[extra_key].strip() and extra_key not in fields:
                         fields[extra_key] = raw_node[extra_key].strip()
                 node_action: dict[str, Any] = {"type": "graph_node", "cid": cid, "fields": fields}
@@ -959,6 +997,15 @@ def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
                 track = set_master_audio(root, Path(action["path"]))
                 action["track"] = {"track": track["track"], "name": track.get("name"),
                                    "duration_sec": track.get("duration_sec"), "blocks": len(track.get("blocks") or [])}
+            elif action["type"] == "swap_plate":
+                from pipeline.directing.story_context import load_story_context
+                from pipeline.media.reference_plates import swap_plate
+
+                img_path = (root / action["path"]).resolve()
+                if not img_path.is_file() or not img_path.is_relative_to(root):
+                    raise DirectorChatError(f"Reference image not found in project: {action['path']}")
+                swapped = swap_plate(root, load_story_context(root), action["cid"], img_path, allow_unplanned=True)
+                action.update(swapped)
             elif action["type"] == "generate_cover":
                 action.update(apply_generate_cover(root, force=bool(action.get("force"))))
             elif action["type"] == "graph_node":

@@ -1603,7 +1603,20 @@ class LocalCLIManager:
         self.config_file.write_text(json.dumps(self.config, indent=2), encoding="utf-8")
 
     def get_preferred_engine(self) -> str:
-        return self.config.get("llm", {}).get("preferred_engine", "auto").lower()
+        configured = self.config.get("llm", {}).get("preferred_engine", "auto").lower()
+        if configured != "auto" and configured in self.adapters:
+            return configured
+        try:
+            from core.local_workspace_registry import DEFAULT_DATABASE, get_global_model_config
+            db_path = Path(os.environ.get("MORPHEUS_LOCAL_WORKSPACE_DB") or DEFAULT_DATABASE)
+            if db_path.is_file():
+                global_cfg = get_global_model_config(db_path) or {}
+                provider_id = str(global_cfg.get("providerId") or "").lower().strip()
+                if provider_id in self.adapters:
+                    return provider_id
+        except Exception:
+            pass
+        return configured
 
     def set_preferred_engine(self, engine: str) -> None:
         valid = ["auto", "grok", "codex", "agy", "claude", "kimi"]
@@ -1621,7 +1634,7 @@ class LocalCLIManager:
         for key, adapter in self.adapters.items():
             installed = adapter.is_installed()
             binary_path = adapter.locate_binary() or ""
-            is_active = (pref == key) or (pref == "auto" and key in ["grok", "codex", "agy"])
+            is_active = (pref == key) or (pref == "auto" and key in ["codex", "agy", "claude"])
 
             if live_test and installed:
                 auth, msg, latency = adapter.test_connection()
@@ -1717,8 +1730,8 @@ class LocalCLIManager:
                 return cand
             return None
 
-        # Auto-selection cascade: prioritize Grok, Codex, and AGY (known live auth)
-        for name in ["grok", "codex", "agy", "claude", "kimi"]:
+        # Auto-selection cascade: prioritize Codex, AGY, Claude before Grok/Kimi
+        for name in ["codex", "agy", "claude", "grok", "kimi"]:
             cand = self.adapters.get(name)
             if cand and cand.is_installed():
                 auth, _, _ = cand.test_connection()
@@ -1726,7 +1739,7 @@ class LocalCLIManager:
                     return cand
 
         # Fallback to any installed if testing was skipped
-        for name in ["grok", "codex", "agy", "claude", "kimi"]:
+        for name in ["codex", "agy", "claude", "grok", "kimi"]:
             cand = self.adapters.get(name)
             if cand and cand.is_installed():
                 return cand

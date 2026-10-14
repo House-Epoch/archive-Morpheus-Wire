@@ -58,3 +58,74 @@ def test_one_launch_runs_story_atom_through_to_the_shot_handoff(project: Path, m
         monkeypatch.setattr(LocalPipelineRunner, name, lambda self, progress=None, n=name: calls.append(n) or {"ok": True})
     result = LocalPipelineRunner(project).run_stage_story()
     assert calls == ["run_stage_world", "run_stage_scenes", "run_stage_shots"] and result["stage"] == "story"
+
+
+def test_dropped_images_assign_directly_to_graph_and_never_route_to_story_atom(project: Path) -> None:
+    from PIL import Image
+    from pipeline.storyatom.adapter import select_intake_files, stage1_complete
+    from pipeline.storyatom.graph_edit import upsert_node
+
+    box = project / "references" / "dropbox"
+    box.mkdir(parents=True, exist_ok=True)
+    portrait = box / "cast_mei_ref.png"
+    Image.new("RGB", (64, 64), (120, 80, 60)).save(portrait)
+
+    chat.record(
+        project,
+        "user",
+        "Use this portrait for Mei and keep her in period clothing.",
+        attachments=[{"kind": "image", "path": "references/dropbox/cast_mei_ref.png"}],
+    )
+    upsert_node(
+        project,
+        "cast_mei",
+        "cast",
+        {
+            "name": "Mei",
+            "appearance": "Young East Asian woman, warm brown eyes, dark wavy hair",
+            "wardrobe": "Dark crimson silk hanfu with silver orchid embroidery",
+            "reference_image": "references/dropbox/cast_mei_ref.png",
+        },
+    )
+    upsert_node(project, "loc_pavilion", "location", {"name": "Lu Xian Pavilion"})
+    upsert_node(project, "chr_0001", "chr", {"line": "Mei enters the pavilion."})
+
+    form = chat.apply_story_form(project, {"creative_freedom": "balanced"})
+    assert "references/dropbox/cast_mei_ref.png" not in form["sources"]
+    intake = [p.relative_to(project.resolve()).as_posix() for p in select_intake_files(project)]
+    assert "references/dropbox/cast_mei_ref.png" not in intake
+    assert (project / "references" / "cast" / "cast_mei.png").is_file()
+    assert (project / "references" / "cast" / "cast_mei_source.png").is_file()
+
+    # Conversational seed nodes alone must not trick stage1_complete into skipping Story Atom.
+    sandbox = next((project / "story_atom").iterdir())
+    assert stage1_complete(sandbox, "trailer") is False
+
+
+def test_top_bar_model_drives_story_atom_and_local_cli_manager_without_xai_fallback(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from core.local_workspace_registry import set_global_model_config
+    from pipeline.context_primer import generate_project_manifest_md
+    from pipeline.llm.local_cli_adapters import LocalCLIManager
+    from pipeline.storyatom.adapter import SubprocessStoryAtomEngine
+    from pipeline.storyatom.graph_edit import upsert_node
+
+    db_path = tmp_path / "workspace.sqlite3"
+    monkeypatch.setenv("MORPHEUS_LOCAL_WORKSPACE_DB", str(db_path))
+    set_global_model_config(db_path, "codex", "gpt-6-luna", "medium", 0)
+
+    engine = SubprocessStoryAtomEngine()
+    assert engine.model_selection["providerId"] == "codex"
+    assert engine.model_selection["modelId"] == "gpt-6-luna"
+
+    mgr = LocalCLIManager(config_path=tmp_path / "adapters.json")
+    assert mgr.get_preferred_engine() == "codex"
+
+    upsert_node(project, "chr_0001", "chr", {"line": "Mei watches the orchids."})
+    ctx = chat.project_context(project)
+    assert "Preliminary conversational seed beats" in ctx
+    manifest_md = generate_project_manifest_md(project)
+    assert "preliminary conversational seed beats" in manifest_md.lower()
+
+

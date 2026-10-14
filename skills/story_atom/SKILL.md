@@ -19,12 +19,18 @@ Learn, a question or two at a time, until you could write the story down:
 Record it as you go with `update_brief`: `scope`, `media_style`, `aspect_ratio`, `duration_sec`, `premise`,
 `synopsis`, `look` and `notes`. These are the project settings; the studio copies them into the launch form.
 
-## 2. The source is everything the creator gave
-At launch the studio gathers Story Atom's source for you: the **whole conversation**
-(`source_files/conversation.md`, rewritten each launch), **every document and image the creator dropped into the
-chat** (`references/dropbox/`), and **your notes** in `source_files/pitch.md`. Write those notes as prose: the
-story as you both understand it, then a short section on tone, constraints and what must or must not happen. Show
-them to the creator and refine them until they agree. You never copy their files or the chat into the notes.
+## 2. The source is text-only (describe dropped images in text and assign them to the graph)
+At launch the studio gathers Story Atom's text source for you: the **whole conversation**
+(`source_files/conversation.md`, rewritten each launch), **every text document the creator dropped into the
+chat** (`references/dropbox/`), and **your notes** in `source_files/pitch.md`.
+- **Images are never sent to Story Atom.** When the creator drops an image (`references/dropbox/*.png`, `.jpg`, etc.),
+  inspect the image, write a clear text description of its visual traits (facial features, hair, build, clothing,
+  architecture, mood) into `source_files/pitch.md` and the entity's `graph_node` fields, and assign the image directly
+  to the graph node (`"reference_image": "references/dropbox/..."` or `swap_plate`). Never ask the creator to switch
+  adapters for image input.
+- Write `source_files/pitch.md` as prose: the story as you both understand it, then a short section on tone,
+  constraints and what must or must not happen. Show them to the creator and refine them until they agree. You never
+  copy their text files or the chat verbatim into the notes.
 
 ## 3. Fill the form and launch
 When the source is agreed, end your reply with:

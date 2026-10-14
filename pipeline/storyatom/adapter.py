@@ -963,6 +963,14 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
     def __init__(self, *, app_dir: Path | None = None, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS, model_selection: dict[str, Any] | None = None, run_id: str | None = None) -> None:
         self.app_dir = Path(app_dir).resolve() if app_dir is not None else None
         self.timeout_seconds = float(timeout_seconds)
+        if model_selection is None:
+            try:
+                from core.local_workspace_registry import DEFAULT_DATABASE, get_global_model_config
+                db_path = Path(os.environ.get("MORPHEUS_LOCAL_WORKSPACE_DB") or DEFAULT_DATABASE)
+                if db_path.is_file():
+                    model_selection = get_global_model_config(db_path) or {}
+            except Exception:
+                model_selection = {}
         self.model_selection = dict(model_selection or {})
         self.run_id = run_id or ""
 
@@ -1240,14 +1248,23 @@ def current_authoring_revision(
 
 
 def select_intake_files(project_dir: Path | str, *, checkpoint: Path | None = None) -> list[Path]:
+    from pipeline.storyatom.sources import IMAGE_SOURCE_SUFFIXES, strip_sandbox_image_assets
+
     root = Path(project_dir).resolve()
+    strip_sandbox_image_assets(root)
     source_dir = root / "source_files"
     config = read_onboarding_config(root)
     selected: list[Path] = []
     seen: set[Path] = set()
 
     def _add(candidate: Path) -> None:
-        if not candidate.is_file() or candidate.name in INTERNAL_SOURCE_NAMES or candidate.suffix.lower() not in SUPPORTED_SOURCE_SUFFIXES:
+        suffix = candidate.suffix.lower()
+        if (
+            not candidate.is_file()
+            or candidate.name in INTERNAL_SOURCE_NAMES
+            or suffix not in SUPPORTED_SOURCE_SUFFIXES
+            or suffix in IMAGE_SOURCE_SUFFIXES
+        ):
             return
         resolved = candidate.resolve()
         if resolved in seen:
@@ -1503,18 +1520,39 @@ def _checkpoint_stage1_config(sandbox_dir: Path, config: dict, scope: str) -> di
     return {**config, "creativeFreedom": freedom, "expandPrompt": expand, "scope": saved_scope}
 
 
+def _failed_at_call_zero(sandbox_dir: Path) -> bool:
+    try:
+        report_path = sandbox_dir / "run_report.json"
+        status_path = sandbox_dir / "status.json"
+        if report_path.is_file() and status_path.is_file():
+            run_report = json.loads(path_read_text(report_path))
+            status_doc = json.loads(path_read_text(status_path))
+            if (
+                isinstance(run_report, dict)
+                and isinstance(status_doc, dict)
+                and int(run_report.get("call_count") or 0) == 0
+                and str(status_doc.get("status") or "").strip().lower() == "failed"
+            ):
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -> StoryAtomRunResult:
     root = Path(project_dir).resolve(); engine = engine or SubprocessStoryAtomEngine(); config = read_onboarding_config(root)
     project_id = storyatom_project_id(root, config); sandbox = sandbox_root(root); sandbox_dir = sandbox / project_id
     scope = project_scope(root, config); budget = project_frame_budget_int(root, config)
-    if intake_complete(sandbox_dir):
+    if intake_complete(sandbox_dir) and not _failed_at_call_zero(sandbox_dir):
         config = _checkpoint_stage1_config(sandbox_dir, config, scope)
     from pipeline.source_authority import SourceAuthorityError
+    from pipeline.storyatom.sources import strip_sandbox_image_assets
+    had_sandbox_images = strip_sandbox_image_assets(root)
     try:
         files = select_intake_files(root, checkpoint=sandbox_dir)
     except SourceAuthorityError as exc:
         raise StoryAtomStageError(f"SOURCE_AUTHORITY_REPAIR: {exc}") from exc
-    if intake_complete(sandbox_dir) and stage1_complete(sandbox_dir, scope):
+    if not had_sandbox_images and intake_complete(sandbox_dir) and stage1_complete(sandbox_dir, scope):
         _clear_retry_checkpoint(sandbox_dir)
         logger.info(
             "storyatom_stage1_resume_from_complete_checkpoint project_id=%s sandbox=%s",
@@ -1529,7 +1567,7 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
             project_id=project_id,
             stdout_tail="resumed from complete authored checkpoint",
         )
-    if not intake_complete(sandbox_dir):
+    if had_sandbox_images or not intake_complete(sandbox_dir) or _failed_at_call_zero(sandbox_dir):
         if not files:
             raise StoryAtomStageError(f"no ingestable source files found under {root / 'source_files'}")
         intake_result = engine.intake(

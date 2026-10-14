@@ -131,7 +131,8 @@ def _authored_graph(root: Path) -> list[dict[str, Any]]:
 
     graph_path = resolve_story_atom_graph_path(root)
     live = _live_graph_nodes(root, graph_path)
-    graph = {"nodes": live} if live is not None else (_read_json(graph_path) if graph_path else None)
+    # An empty store (a run that has not written yet, or a sandbox left empty) never hides the graph on disk.
+    graph = {"nodes": live} if live else (_read_json(graph_path) if graph_path else None)
     nodes = graph.get("nodes") if isinstance(graph, dict) else None
     if not isinstance(nodes, list):
         return []

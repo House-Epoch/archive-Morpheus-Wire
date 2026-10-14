@@ -265,8 +265,15 @@ class OpenAICompatClient:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
+        local_cli_provider = os.environ.get("STORYATOM_LOCAL_CLI_PROVIDER", "").strip()
+        local_cli_model = os.environ.get("STORYATOM_LOCAL_CLI_MODEL", "").strip()
+        effective_provider = (
+            f"{local_cli_provider} ({local_cli_model})"
+            if local_cli_provider and local_cli_model
+            else (local_cli_provider or self.provider)
+        )
         # Maximize xAI prompt-cache hits across multi-phase pipeline calls
-        if self.provider == "xai" and self.conv_id:
+        if self.provider == "xai" and not local_cli_provider and self.conv_id:
             headers["x-grok-conv-id"] = self.conv_id
 
         url = f"{self.base_url}/chat/completions"
@@ -275,9 +282,9 @@ class OpenAICompatClient:
         if resp.status_code >= 400:
             detail = (resp.text or "")[:800]
             raise LlmError(
-                f"{self.provider} HTTP {resp.status_code}: {detail}",
+                f"{effective_provider} HTTP {resp.status_code}: {detail}",
                 status_code=resp.status_code,
-                provider=self.provider,
+                provider=local_cli_provider or self.provider,
                 body=detail,
             )
         data = resp.json()
@@ -301,11 +308,11 @@ class OpenAICompatClient:
             usage_raw.setdefault("requested_service_tier", self.service_tier)
         return LlmResult(
             content=cleaned,
-            model=data.get("model") or self.model,
+            model=data.get("model") or local_cli_model or self.model,
             finish_reason=choice.get("finish_reason"),
             input_tokens=usage_raw.get("prompt_tokens") or usage_raw.get("input_tokens"),
             output_tokens=usage_raw.get("completion_tokens") or usage_raw.get("output_tokens"),
-            provider=self.provider,
+            provider=local_cli_provider or self.provider,
             usage_raw=usage_raw,
         )
 
@@ -436,6 +443,37 @@ async def chat_json_chrono(
     """
     cfg = pool.config
     chrono_retry = replace(retry, attempts=1)
+    local_cli_base_url = os.environ.get("STORYATOM_LOCAL_CLI_BASE_URL", "").strip()
+    if local_cli_base_url:
+        local_cli_provider = os.environ.get("STORYATOM_LOCAL_CLI_PROVIDER", "openai").strip() or "openai"
+        local_cli_model = os.environ.get("STORYATOM_LOCAL_CLI_MODEL", "").strip() or (
+            getattr(cfg, "openai_model", None) or "gpt-5.6-sol"
+        ).strip()
+        local_cli_effort = os.environ.get("STORYATOM_LOCAL_CLI_REASONING_EFFORT", "").strip() or CHRONO_OPENAI_EFFORT
+        local_cli_token = (
+            os.environ.get("STORYATOM_LOCAL_CLI_TOKEN", "").strip()
+            or (getattr(cfg, "openai_api", None) or "").strip()
+            or (getattr(cfg, "xai_api_key", None) or "").strip()
+            or "local-cli"
+        )
+        single = pool.explicit_client(
+            provider=local_cli_provider,
+            model=local_cli_model,
+            api_key=local_cli_token,
+            base_url=local_cli_base_url,
+            max_output_tokens=int(getattr(cfg, "openai_max_output_tokens", 128_000)),
+            timeout=CHRONO_SINGLE_LANE_TIMEOUT_SECONDS,
+        )
+        return await chat_json_with_retry(
+            single,
+            system,
+            user,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            images=images,
+            reasoning_effort=local_cli_effort,
+            retry=chrono_retry,
+        )
     openai_key = (getattr(cfg, "openai_api", None) or "").strip()
     # When OpenAI is unavailable there is only one provider lane. Give that
     # lane nearly the whole embedding lease instead of preserving time for a

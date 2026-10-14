@@ -12,7 +12,7 @@ export const SCOPE_LABEL: Record<string, string> = {
 export const GRAPH_TYPE_LABEL: Record<string, string> = {
   syn: 'Synopsis', aes: 'Aesthetic', vis: 'Visual register', cul: 'Culture', spc: 'Species',
   cast: 'Character', age: 'Age', xtr: 'Extra', crd: 'Crowd', loc: 'Location', subloc: 'Sublocation',
-  prop: 'Prop', mode: 'Prop mode', dlg: 'Source dialogue', dlgx: 'Authored dialogue', cho: 'Choreography',
+  prop: 'Prop', mode: 'Prop mode', dlg: 'Source dialogue', dlgx: 'Dialogue', cho: 'Choreography',
   chr: 'Moment', lane: 'Story lane', rel: 'Relationship', fac: 'Faction', nar: 'Narrative',
   ke: 'Key event', cfl: 'Conflict', thm: 'Theme', lore: 'Lore', arc: 'Character arc', vw: 'Viewpoint',
   mov: 'Movement', state: 'Character state', state_trigger: 'State trigger',
@@ -29,14 +29,15 @@ const AGENT_LABEL: Record<string, string> = {
   director: 'Director', director_chat: 'Director',
 };
 
-export type GraphCategory = 'people' | 'places' | 'props' | 'world' | 'story';
+export type GraphCategory = 'people' | 'places' | 'props' | 'world' | 'story' | 'dialogue';
 
 export const GRAPH_CATEGORIES: { id: GraphCategory; label: string; color: string; types: string[] }[] = [
-  { id: 'people', label: 'Characters', color: '#f3bf74', types: ['cast', 'age', 'state', 'state_trigger', 'xtr', 'crd', 'arc', 'dlg', 'dlgx'] },
+  { id: 'people', label: 'Characters', color: '#f3bf74', types: ['cast', 'age', 'state', 'state_trigger', 'xtr', 'crd', 'arc'] },
   { id: 'places', label: 'Places', color: '#3bd4a0', types: ['loc', 'subloc', 'cho'] },
   { id: 'props', label: 'Props', color: '#9b85ff', types: ['prop', 'mode'] },
   { id: 'world', label: 'World', color: '#65d3ff', types: ['syn', 'aes', 'vis', 'cul', 'spc', 'lore', 'fac'] },
   { id: 'story', label: 'Story', color: '#ff7eb6', types: ['chr', 'lane', 'nar', 'ke', 'cfl', 'thm', 'rel', 'mov', 'vw'] },
+  { id: 'dialogue', label: 'Dialogue', color: '#c9d6ff', types: ['dlg', 'dlgx'] },
 ];
 
 export function nodeCategory(type: string): { id: GraphCategory; label: string; color: string } {
@@ -46,6 +47,51 @@ export function nodeCategory(type: string): { id: GraphCategory; label: string; 
 export function agentLabel(authoredBy: string): string {
   if (!authoredBy) return '';
   return AGENT_LABEL[authoredBy] ?? capitalize(authoredBy.replace(/_agent$/, '').replace(/_/g, ' '));
+}
+
+export const DIALOGUE_TYPES = ['dlg', 'dlgx'];
+
+/** A source-line range ("r0016", 16, or [16, 18]) as numbers. */
+function sourceRange(extent: unknown): [number, number] | null {
+  const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' ? Number(v.replace(/^r0*/i, '') || NaN) : NaN);
+  const parts = Array.isArray(extent) ? extent.map(num) : [num(extent)];
+  const ok = parts.filter((v) => Number.isFinite(v));
+  return ok.length ? [Math.min(...ok), Math.max(...ok)] : null;
+}
+
+/**
+ * When a line of dialogue is said: the moment it was written for (`chr_id`), the moment that lists it,
+ * or, for a line lifted from the source, the moment whose stretch of the source it falls in.
+ */
+export function dialogueMoment(line: StudioGraphNode, moments: StudioGraphNode[]): string | null {
+  const f = line.fields ?? {};
+  const ids = new Set(moments.map((m) => m.id));
+  const direct = typeof f.chr_id === 'string' ? f.chr_id : line.id.match(/chr_\d+/)?.[0];
+  if (direct && ids.has(direct)) return direct;
+  const listing = moments.find((m) => Array.isArray(m.fields?.dialogue) && (m.fields.dialogue as unknown[]).includes(line.id));
+  if (listing) return listing.id;
+  const range = sourceRange(f.extent);
+  if (!range) return null;
+  const hit = moments.find((m) => {
+    const r = sourceRange(m.fields?.extent);
+    return r && r[0] <= range[1] && range[0] <= r[1];
+  });
+  return hit?.id ?? null;
+}
+
+/** Who says a line: a cast member or extra by id, a name the source gives, or the narrator. */
+export function dialogueSpeaker(line: StudioGraphNode): { id: string | null; name: string } {
+  const f = line.fields ?? {};
+  const id = typeof f.speaker === 'string' && /^[a-z]+_/.test(f.speaker) ? f.speaker : null;
+  const gap = f.speaker_gap && typeof f.speaker_gap === 'object' ? (f.speaker_gap as Record<string, unknown>).expression : null;
+  const named = typeof f.speaker_name === 'string' ? f.speaker_name : typeof f.speaker === 'string' && !id ? f.speaker : typeof gap === 'string' ? gap : '';
+  return { id, name: named || (f.mode === 'narration' ? 'Narrator' : '') };
+}
+
+/** The words of a line, as written. */
+export function dialogueText(line: StudioGraphNode): string {
+  const f = line.fields ?? {};
+  return String(f.text ?? f.line ?? line.body ?? '').trim();
 }
 
 /** Every node the project knows, with the cast, places, props and moments the files hold even before Story Atom writes them. */
@@ -99,6 +145,24 @@ export function buildVaultGraph(studio: StudioView): {
     });
   }
 
+  // Dialogue the moments carry but the graph has no line for yet becomes lines of its own.
+  const momentNodes = Array.from(byId.values()).filter((n) => n.type === 'chr');
+  const spoken = new Set(Array.from(byId.values()).filter((n) => DIALOGUE_TYPES.includes(n.type))
+    .map((n) => dialogueMoment(n, momentNodes)).filter(Boolean));
+  const castByName = new Map(studio.cast.map((c) => [c.name.trim().toLowerCase(), c.id]));
+  for (const m of studio.moments) {
+    if (spoken.has(m.id)) continue;
+    m.dialogue.forEach((d, i) => {
+      const id = `dlgx_${m.id}_${String(i + 1).padStart(4, '0')}`;
+      if (byId.has(id) || !d.text?.trim()) return;
+      const speaker = castByName.get((d.speaker || '').trim().toLowerCase());
+      byId.set(id, {
+        id, wave: '3.2', type: 'dlgx', title: d.text, authoredBy: 'director', scope: studio.brief.scope,
+        fields: { text: d.text, chr_id: m.id, seq: i + 1, ...(speaker ? { speaker } : { speaker_name: d.speaker || '' }) }, body: '',
+      });
+    });
+  }
+
   const nodes = Array.from(byId.values());
   const seen = new Set<string>();
   const edges: StudioGraphEdge[] = [];
@@ -116,6 +180,14 @@ export function buildVaultGraph(studio: StudioView): {
   }
   for (const n of nodes) {
     for (const ref of mentionedIds(`${JSON.stringify(n.fields ?? {})} ${n.body ?? ''}`)) addEdge(n.id, ref, 'references');
+  }
+  // A line of dialogue hangs off the moment it is said in and the one who says it.
+  const chrs = nodes.filter((n) => n.type === 'chr');
+  for (const n of nodes) {
+    if (!DIALOGUE_TYPES.includes(n.type)) continue;
+    const when = dialogueMoment(n, chrs), who = dialogueSpeaker(n).id;
+    if (when) addEdge(n.id, when, 'said_in');
+    if (who) addEdge(n.id, who, 'said_by');
   }
   const syn = nodes.find((n) => n.type === 'syn');
   if (syn) {
@@ -162,6 +234,7 @@ export function nodeNames(studio: StudioView, nodes: StudioGraphNode[], entityBy
     if (n.type === 'syn') names.set(n.id, studio.brief.name || title || 'Synopsis');
     else if (entity?.name) names.set(n.id, capitalize(entity.name));
     else if (n.type === 'chr' && momentById.get(n.id)?.line) names.set(n.id, capitalize(momentById.get(n.id)!.line));
+    else if (DIALOGUE_TYPES.includes(n.type)) continue;
     else if (str(n.fields?.name) && !['mode', 'age', 'state', 'subloc'].includes(n.type)) names.set(n.id, capitalize(str(n.fields?.name)));
     else if (title && !GENERIC_TITLES.has(title.toLowerCase()) && !['mode', 'age', 'state', 'subloc', 'chr'].includes(n.type) && !isId(title)) names.set(n.id, capitalize(title));
   }
@@ -188,6 +261,12 @@ export function nodeNames(studio: StudioView, nodes: StudioGraphNode[], entityBy
     const label = GRAPH_TYPE_LABEL[n.type] ?? capitalize(n.type.replace(/_/g, ' '));
     let name = '';
     if (n.type === 'chr') name = capitalize(resolveIds(str(f.line) || n.body || n.title || n.id, names));
+    else if (DIALOGUE_TYPES.includes(n.type)) {
+      const sp = dialogueSpeaker(n);
+      const who = (sp.id && (nameOf(sp.id) || humanizeId(sp.id, sp.id.split('_')[0]))) || sp.name;
+      const said = `“${resolveIds(dialogueText(n), names)}”`;
+      name = who ? `${who}: ${said}` : said;
+    }
     else if (['mode', 'age', 'state', 'subloc'].includes(n.type)) {
       const own = nameOf(ownerOf(n));
       const part = str(f.name) || str(f.band) || str(f.stage) || humanizeId(n.id, n.type);
@@ -235,13 +314,16 @@ const SUMMARY_KEYS: Record<string, string[]> = {
   spc: ['capabilities', 'general'], lore: ['account'], nar: ['spine'], ke: ['weight', 'why'], cfl: ['resolution'],
   thm: ['statement'], cho: ['activity', 'relation'], chr: ['line'], rel: ['statement'], arc: ['to', 'from'],
   mov: ['description'], vw: ['tension'], age: ['build', 'face'], mode: ['appearance', 'cause'], lane: ['name'],
+  dlg: ['line'], dlgx: ['text'],
 };
 const GENERAL_SUMMARY = ['synopsis', 'logline', 'premise', 'statement', 'spine', 'definition', 'description', 'account',
   'register', 'activity', 'appearance', 'line', 'summary', 'text', 'general', 'wants'];
 const SKIP_KEYS = new Set(['cid', 'name', 'title', 'grain', 'lane', 'lane_seq', 'first_seen', 'kind', 'attested', 'branch',
   'gender', 'band', 'stage', 'toolAction', 'toolSummary', 'chr_id', 'cast_id', 'prop_id', 'loc_id', 'location_id', 'place',
-  'genotype', 'role', 'scale', 'facing', 'from_chr', 'resolution_kind', 'relation', 'type', 'reference_source', 'moments', 'delivery']);
+  'genotype', 'role', 'scale', 'facing', 'from_chr', 'resolution_kind', 'relation', 'type', 'reference_source', 'moments',
+  'speaker', 'speaker_name', 'speaker_gap', 'addressee', 'seq', 'mode', 'freedom', 'ambient', 'voice_source', 'tense']);
 const FACET_LABEL: Record<string, string> = {
+  delivery: 'Delivery', tone: 'Tone', warrant: 'Why it is said', access: 'Whose head it enters', distance: 'Distance',
   grain_check: 'Why it is here', tension: 'What the audience feels', ends_on: 'Ends on', turns_on: 'Turns on',
   not_this: 'Not this', moral_line: 'Will never', under_pressure: 'Under pressure', palette_logic: 'Palette',
   light_behaviour: 'Light', signature_image: 'Signature image', period_characteristics: 'Period', changes: 'What changes',
@@ -252,7 +334,7 @@ const FACET_LABEL: Record<string, string> = {
 };
 
 const FACET_ORDER = ['contradiction', 'wants', 'moral_line', 'turns_on', 'changes', 'costs', 'ends_on', 'not_this', 'why', 'weight',
-  'grain_check', 'tension', 'palette_logic', 'light_behaviour', 'signature_image', 'residue', 'from', 'to', 'cost', 'visible',
+  'grain_check', 'tension', 'delivery', 'tone', 'warrant', 'palette_logic', 'light_behaviour', 'signature_image', 'residue', 'from', 'to', 'cost', 'visible',
   'appearance', 'description', 'atmosphere', 'under_pressure', 'tells', 'performance'];
 const facetRank = (key: string) => {
   const i = FACET_ORDER.indexOf(key);
@@ -301,7 +383,7 @@ export function momentStory(chrId: string, nodes: StudioGraphNode[], names: Map<
 // Layout: the synopsis at the centre, the world around it, characters, places and props on an
 // arc above, what belongs to them gathered round them, and every moment on one straight timeline.
 
-export type NodeRole = 'center' | 'hub' | 'world' | 'story' | 'satellite' | 'moment' | 'stack';
+export type NodeRole = 'center' | 'hub' | 'world' | 'story' | 'satellite' | 'moment' | 'stack' | 'line';
 export interface PlacedNode { id: string; x: number; y: number; size: number; role: NodeRole }
 export interface GraphLayout {
   placed: Map<string, PlacedNode>;
@@ -317,7 +399,7 @@ const OWNER_PREFIX: Record<string, string[]> = {
   age: ['cast'], state: ['cast'], state_trigger: ['cast'], arc: ['cast'], dlg: ['cast'], dlgx: ['cast'],
   mode: ['prop'], subloc: ['loc'], cho: ['loc', 'cast'], lore: ['loc', 'prop', 'cast'],
 };
-const SIZE: Record<NodeRole, number> = { center: 88, hub: 60, world: 16, story: 18, satellite: 14, moment: 28, stack: 10 };
+const SIZE: Record<NodeRole, number> = { center: 88, hub: 60, world: 16, story: 18, satellite: 14, moment: 28, stack: 10, line: 16 };
 
 export function layoutStoryGraph(nodes: StudioGraphNode[], edges: StudioGraphEdge[], moments: StudioMoment[]): GraphLayout {
   const placed = new Map<string, PlacedNode>();
@@ -353,7 +435,7 @@ export function layoutStoryGraph(nodes: StudioGraphNode[], edges: StudioGraphEdg
   const ownerHub = (n: StudioGraphNode): string | null => {
     const prefixes = OWNER_PREFIX[n.type];
     if (!prefixes) return null;
-    for (const key of ['cast_id', 'prop_id', 'location_id', 'loc_id', 'parent_id', 'owner', 'place']) {
+    for (const key of ['cast_id', 'prop_id', 'location_id', 'loc_id', 'parent_id', 'owner', 'place', 'speaker']) {
       const v = n.fields?.[key];
       if (typeof v === 'string' && hubIds.has(v)) return v;
     }
@@ -370,6 +452,7 @@ export function layoutStoryGraph(nodes: StudioGraphNode[], edges: StudioGraphEdg
     return null;
   };
   const ownerMoment = (n: StudioGraphNode): string | null => {
+    if (DIALOGUE_TYPES.includes(n.type)) return dialogueMoment(n, chrs);
     if (!STACK_TYPES.includes(n.type)) return null;
     const direct = typeof n.fields?.chr_id === 'string' ? (n.fields.chr_id as string) : n.id.match(/chr_\d+/)?.[0] ?? null;
     if (direct && chrIds.has(direct)) return direct;
@@ -435,12 +518,23 @@ export function layoutStoryGraph(nodes: StudioGraphNode[], edges: StudioGraphEdg
   let timeline: GraphLayout['timeline'] = null;
   if (chrs.length) {
     const slot = chrs.length <= 12 ? 150 : chrs.length <= 30 ? 120 : 96;
-    const y = lowest + 130;
+    // Over each moment, its lines of dialogue in the order they are said, then what the viewer feels and how it moves.
+    const rank = (n: StudioGraphNode) => (DIALOGUE_TYPES.includes(n.type) ? 0 : 1);
+    const seq = (n: StudioGraphNode) => Number(n.fields?.seq ?? 0);
+    const columns = new Map(chrs.map((c) => [c.id, (stacks.get(c.id) ?? [])
+      .sort((a, b) => rank(a) - rank(b) || seq(a) - seq(b) || a.type.localeCompare(b.type) || a.id.localeCompare(b.id))]));
+    const step = (n: StudioGraphNode) => (rank(n) === 0 ? 26 : 22);
+    const tallest = Math.max(0, ...Array.from(columns.values()).map((col) => col.reduce((h, n) => h + step(n), 0)));
+    const y = lowest + Math.max(130, tallest + 70);
     const x0 = (-chrs.length * slot) / 2;
     chrs.forEach((n, i) => {
       const x = x0 + (i + 0.5) * slot;
       put(n.id, x, y, 'moment');
-      (stacks.get(n.id) ?? []).sort((a, b) => a.type.localeCompare(b.type)).forEach((s, k) => put(s.id, x, y - 34 - k * 22, 'stack'));
+      let up = 36;
+      for (const s of columns.get(n.id) ?? []) {
+        put(s.id, x, y - up, rank(s) === 0 ? 'line' : 'stack');
+        up += step(s);
+      }
     });
     timeline = { y, axisY: y + 44, x0, slot, ids: chrs.map((n) => n.id) };
   }

@@ -5,8 +5,8 @@ import type { SelectedItem, StoryProgress, StudioEntity, StudioGraphNode, Studio
 import { useStageRun } from '../../lib/stageRun';
 import { clock, momentSeconds, timelineMoments } from './studioMedia';
 import {
-  GRAPH_CATEGORIES, GRAPH_TYPE_LABEL, agentLabel, buildVaultGraph, layoutStoryGraph, momentStates, momentStory,
-  nodeCategory, nodeNames, nodeUnderstanding, type GraphCategory, type GraphLayout, type MomentState,
+  DIALOGUE_TYPES, GRAPH_CATEGORIES, GRAPH_TYPE_LABEL, agentLabel, buildVaultGraph, dialogueMoment, dialogueSpeaker, dialogueText,
+  layoutStoryGraph, momentStates, momentStory, nodeCategory, nodeNames, nodeUnderstanding, type GraphCategory, type GraphLayout, type MomentState,
 } from './storyGraph';
 import './projectGraph.css';
 
@@ -136,7 +136,9 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
     window.clearTimeout(flyTimer.current);
     if (fly) flyTimer.current = window.setTimeout(() => world.classList.remove('is-flying'), 480);
     world.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
+    // Labels and lines divide by this to stay one size on screen at any zoom.
     stage.style.setProperty('--pg-z', String(z));
+    stage.style.setProperty('--pg-k', String(clamp(z, MIN_Z, 2.2)));
     const grid = clamp(28 * z, 14, 64);
     stage.style.backgroundSize = `${grid}px ${grid}px`;
     stage.style.backgroundPosition = `calc(50% + ${(x % grid).toFixed(1)}px) calc(50% + ${(y % grid).toFixed(1)}px)`;
@@ -144,18 +146,17 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
     setDetail(z >= 1.25);
   }, []);
 
-  const fit = useCallback((fly: boolean) => {
+  const fit = useCallback((fly: boolean, b: GraphLayout['bounds'] = layout.bounds, maxZ = 1.15) => {
     const stage = stageRef.current;
     if (!stage) return;
     const { width, height } = stage.getBoundingClientRect();
     if (!width || !height) return;
-    const b = layout.bounds;
     // Leave room for the controls: a panel on the left, or one row along the bottom when the graph is narrow.
     const narrow = width <= NARROW;
     const filters = stage.querySelector('.pg-filters')?.getBoundingClientRect();
     const left = narrow ? 16 : 172, right = 24, bottom = narrow ? 76 : 24;
     const top = filters ? filters.bottom - stage.getBoundingClientRect().top + 12 : 64;
-    const z = clamp(Math.min((width - left - right) / (b.maxX - b.minX), (height - top - bottom) / (b.maxY - b.minY)), MIN_Z, 1.15);
+    const z = clamp(Math.min((width - left - right) / (b.maxX - b.minX), (height - top - bottom) / (b.maxY - b.minY)), MIN_Z, maxZ);
     cam.current = { z, x: (left - right) / 2 - ((b.minX + b.maxX) / 2) * z, y: (top - bottom) / 2 - ((b.minY + b.maxY) / 2) * z };
     apply(fly);
   }, [apply, layout.bounds]);
@@ -185,6 +186,26 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
     move({ z: z2, x: x * k, y: y * k }, true);
   };
   const panBy = (dx: number, dy: number) => move({ ...cam.current, x: cam.current.x + dx, y: cam.current.y + dy }, true);
+
+  // A filter zooms to what it isolates; dialogue brings the moments it is said in along with it.
+  const fitCategory = (cat: GraphCategory | 'all') => {
+    if (cat === 'all') { touched.current = false; fit(true); return; }
+    const ids = nodes.filter((n) => nodeCategory(n.type).id === cat).map((n) => n.id);
+    if (cat === 'dialogue') {
+      for (const id of [...ids]) adjacency.get(id)?.forEach((x) => { if (byId.get(x)?.type === 'chr') ids.push(x); });
+    }
+    const placed = ids.map((id) => layout.placed.get(id)).filter((p): p is NonNullable<typeof p> => !!p);
+    // Lines read along the timeline; one with no moment (beside its speaker) does not pull the view away from them.
+    const onTimeline = placed.filter((p) => p.role === 'line' || p.role === 'moment');
+    const pts = cat === 'dialogue' && onTimeline.some((p) => p.role === 'line') ? onTimeline : placed;
+    if (!pts.length) return;
+    const b = {
+      minX: Math.min(...pts.map((p) => p.x - p.size / 2)) - 60, maxX: Math.max(...pts.map((p) => p.x + p.size / 2)) + (cat === 'dialogue' ? 200 : 60),
+      minY: Math.min(...pts.map((p) => p.y - p.size / 2)) - 40, maxY: Math.max(...pts.map((p) => p.y + p.size / 2)) + 40,
+    };
+    touched.current = true;
+    fit(true, b, 1.6);
+  };
 
   const focus = useCallback((id: string) => {
     const p = layout.placed.get(id), stage = stageRef.current;
@@ -269,6 +290,8 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
   const active = overlay && overlay.kind !== 'atom' ? overlay.id : hover;
   const hood = active ? adjacency.get(active) ?? new Set<string>() : null;
   const categories = GRAPH_CATEGORIES.filter((c) => nodes.some((n) => c.types.includes(n.type)));
+  // A filter that isolates a handful of nodes names them all, whatever the zoom.
+  const isolatedFew = filter !== 'all' && !active && nodes.filter((n) => nodeCategory(n.type).id === filter).length <= 40;
   const dimmed = (id: string, type: string) => (active ? id !== active && !hood!.has(id) : filter !== 'all' && nodeCategory(type).id !== filter);
 
   return (
@@ -309,7 +332,7 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
             const dim = dimmed(n.id, n.type);
             const selected = overlay && overlay.kind !== 'atom' && overlay.id === n.id;
             const name = names.get(n.id) ?? n.id;
-            const showLabel = p.role === 'center' || p.role === 'hub' || detail || hover === n.id || (!!active && !dim);
+            const showLabel = p.role === 'center' || p.role === 'hub' || detail || hover === n.id || (!!active && !dim) || (isolatedFew && !dim);
             return (
               <Fragment key={n.id}>
                 <button
@@ -323,11 +346,12 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
                   onMouseEnter={() => setHover(n.id)}
                   onMouseLeave={() => setHover((h) => (h === n.id ? null : h))}
                 >
-                  {img ? <img src={img} alt="" draggable={false} /> : moment ? <span>{pad2(moment.seq)}</span> : null}
+                  {img ? <img src={img} alt="" draggable={false} /> : moment ? <span>{pad2(moment.seq)}</span> : p.role === 'line' ? <span aria-hidden="true">”</span> : null}
                 </button>
                 {showLabel ? (
-                  <span className={`pg-label is-${p.role}${dim ? ' is-dim' : ''}`} style={{ left: p.x, top: p.y + p.size / 2 }} aria-hidden="true">
-                    {truncate(name, p.role === 'moment' ? 30 : 36)}
+                  <span className={`pg-label is-${p.role}${dim ? ' is-dim' : ''}`} aria-hidden="true"
+                    style={p.role === 'line' || p.role === 'stack' ? { left: p.x + p.size / 2, top: p.y } : { left: p.x, top: p.y + p.size / 2 }}>
+                    {truncate(name, p.role === 'moment' || p.role === 'line' ? 30 : 36)}
                   </span>
                 ) : null}
               </Fragment>
@@ -343,7 +367,7 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
           <div className="pg-filters" role="group" aria-label="Show on the graph" data-ui>
             {[{ id: 'all' as const, label: 'Everything', color: '#a4b5c8' }, ...categories].map((c) => (
               <button key={c.id} type="button" aria-pressed={filter === c.id} className={filter === c.id ? 'is-on' : ''}
-                style={{ '--c': c.color } as CSSProperties} onClick={() => { setFilter(c.id); setOverlay(null); }}>
+                style={{ '--c': c.color } as CSSProperties} onClick={() => { setFilter(c.id); setOverlay(null); fitCategory(c.id); }}>
                 <i aria-hidden="true" />{c.label}
               </button>
             ))}
@@ -513,8 +537,58 @@ function PointButton({ item }: { item: SelectedItem }) {
   );
 }
 
+/** The lines said in a moment, in the order they are said. */
+function momentLines(props: OverlayProps, chrId: string): StudioGraphNode[] {
+  const chrs = props.nodes.filter((n) => n.type === 'chr');
+  return props.nodes.filter((n) => DIALOGUE_TYPES.includes(n.type) && dialogueMoment(n, chrs) === chrId)
+    .sort((a, b) => Number(a.fields?.seq ?? 0) - Number(b.fields?.seq ?? 0) || a.id.localeCompare(b.id));
+}
+
+function speakerName(props: OverlayProps, line: StudioGraphNode): string {
+  const sp = dialogueSpeaker(line);
+  return (sp.id && props.names.get(sp.id)) || sp.name || 'Unattributed';
+}
+
+/** A line of dialogue: the words, who says them, to whom, and when. */
+function lineView(props: OverlayProps, id: string) {
+  const n = props.byId.get(id)!;
+  const chrs = props.nodes.filter((x) => x.type === 'chr');
+  const when = dialogueMoment(n, chrs);
+  const m = when ? props.momentById.get(when) : undefined;
+  const sp = dialogueSpeaker(n);
+  const to = (Array.isArray(n.fields?.addressee) ? (n.fields.addressee as unknown[]) : []).filter((x): x is string => typeof x === 'string' && props.byId.has(x));
+  const { facets } = nodeUnderstanding(n, props.names, 5);
+  const by = agentLabel(n.authoredBy);
+  return {
+    head: { color: nodeCategory(n.type).color, kind: GRAPH_TYPE_LABEL[n.type] ?? 'Dialogue',
+      meta: [m ? `Moment ${pad2(m.seq)}` : '', `Wave ${n.wave}`, by].filter(Boolean).join(' · '), title: speakerName(props, n) },
+    body: (
+      <>
+        <blockquote className="pg-quote" data-testid="graph-overlay-line">{dialogueText(n)}</blockquote>
+        <section>
+          <h3>Who says it</h3>
+          {sp.id && props.byId.has(sp.id) ? <Chips ids={[sp.id]} props={props} /> : <p>{sp.name || 'The source does not say.'}</p>}
+        </section>
+        {to.length ? <section><h3>To</h3><Chips ids={to} props={props} /></section> : null}
+        {when ? (
+          <section>
+            <h3>When</h3>
+            <button type="button" className="pg-when" onClick={() => props.onOpen(when)}>
+              <span className="pg-tile">{m?.frameUrl ? <img src={m.frameUrl} alt="" /> : null}<span>{pad2(m?.seq ?? 0)}</span></span>
+              <span>{props.names.get(when)}</span>
+            </button>
+          </section>
+        ) : null}
+        {facets.map((f) => <section key={f.key}><h3>{f.label}</h3><p>{f.text}</p></section>)}
+      </>
+    ),
+    foot: null,
+  };
+}
+
 function nodeView(props: OverlayProps, id: string) {
   const n = props.byId.get(id)!;
+  if (DIALOGUE_TYPES.includes(n.type)) return lineView(props, id);
   const cat = nodeCategory(n.type);
   const name = props.names.get(id) ?? id;
   const entity = props.entityById.get(id);
@@ -593,6 +667,7 @@ function momentView(props: OverlayProps, id: string) {
     .filter((x) => props.byId.has(x));
   const seq = m?.seq ?? i + 1;
   const point = m ? pointableMoment(m) : null;
+  const lines = momentLines(props, id);
   return {
     head: { color: nodeCategory('chr').color, kind: `Moment ${pad2(seq)}`,
       meta: `${clock(start)}–${clock(start + (seconds[at] ?? 0))} · ${STATE_LABEL[state]}`, title: props.names.get(id) ?? n.title },
@@ -608,10 +683,14 @@ function momentView(props: OverlayProps, id: string) {
         {story.why ? <section><h3>Why it is here</h3><p>{story.why}</p></section> : null}
         {story.feel ? <section><h3>What the audience feels</h3><p>{story.feel}</p></section> : null}
         {story.motion ? <section><h3>How it moves</h3><p>{story.motion}</p></section> : null}
-        {m?.dialogue.length ? (
-          <section>
+        {lines.length ? (
+          <section data-testid="graph-overlay-dialogue">
             <h3>Dialogue</h3>
-            {m.dialogue.map((d, k) => <p key={k} className="pg-line"><b>{d.speaker || 'Speaker'}.</b> {d.text}</p>)}
+            {lines.map((l) => (
+              <button key={l.id} type="button" className="pg-line" onClick={() => props.onOpen(l.id)}>
+                <b>{speakerName(props, l)}</b><span>{dialogueText(l)}</span>
+              </button>
+            ))}
           </section>
         ) : null}
         {who.length ? <section><h3>Who and where</h3><Chips ids={who} props={props} /></section> : null}

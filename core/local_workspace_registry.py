@@ -298,6 +298,47 @@ def get_global_model_config(database: Path) -> dict[str, Any] | None:
         connection.close()
 
 
+def _sync_local_settings_files(provider_id: str, model_id: str, reasoning_effort: str) -> None:
+    """Keep ~/.morpheuswire/adapters_config.json and settings.json aligned with the top-bar model."""
+    home_dir = DEFAULT_DATABASE.parent
+    try:
+        adapters_file = home_dir / "adapters_config.json"
+        adapters_data: dict[str, Any] = {}
+        if adapters_file.is_file():
+            try:
+                loaded = json.loads(adapters_file.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    adapters_data = loaded
+            except Exception:
+                adapters_data = {}
+        llm_block = adapters_data.get("llm")
+        if not isinstance(llm_block, dict):
+            llm_block = {}
+            adapters_data["llm"] = llm_block
+        llm_block["preferred_engine"] = provider_id
+        llm_block["model_id"] = model_id
+        llm_block["reasoning_effort"] = reasoning_effort
+        adapters_file.parent.mkdir(parents=True, exist_ok=True)
+        adapters_file.write_text(json.dumps(adapters_data, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    try:
+        settings_file = home_dir / "settings.json"
+        if settings_file.is_file():
+            loaded = json.loads(settings_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                llm_settings = loaded.get("llm")
+                if not isinstance(llm_settings, dict):
+                    llm_settings = {}
+                    loaded["llm"] = llm_settings
+                llm_settings["providerId"] = provider_id
+                llm_settings["modelId"] = model_id
+                llm_settings["reasoningEffort"] = reasoning_effort
+                settings_file.write_text(json.dumps(loaded, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
 def set_global_model_config(
     database: Path,
     provider_id: str,
@@ -330,6 +371,11 @@ def set_global_model_config(
             (provider_id, model_id, reasoning_effort, revision, now),
         )
         connection.execute("COMMIT")
+        try:
+            if Path(database).resolve() == DEFAULT_DATABASE.resolve():
+                _sync_local_settings_files(provider_id, model_id, reasoning_effort)
+        except Exception:
+            pass
         return {
             "providerId": provider_id,
             "modelId": model_id,

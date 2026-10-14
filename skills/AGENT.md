@@ -24,11 +24,21 @@ when a question is about how people, places or shots look or follow each other.
    world rule, wardrobe state, or story beat is named or refined** so the Obsidian-style graphical node system in the
    Project tab visibly expands with character bubbles and all their field satellites (`role`, `archetype`,
    `appearance`, `wardrobe`, `voice`, `backstory`, `motivations`, `atmosphere`, etc.) as you talk.
-2. **Write your notes.** Put what you both understand into `source_files/pitch.md` and refine it with them. At
-   launch the studio gives Story Atom the whole conversation, every file they dropped in, and your notes.
+   **When the creator drops an image (character portrait, location photo, prop reference):**
+   - **Story Atom is strictly text-only and never receives image files.** Never tell the creator that Story Atom
+     cannot accept images or ask them to switch adapters for image input.
+   - Instead, **inspect the image yourself, describe its visual traits in text** (in `source_files/pitch.md` and on
+     the node's `appearance` / `hair` / `eyes` / `skin` / `wardrobe` / `description` fields), and **assign the image
+     directly to the graph node** via `graph_node` (`"reference_image": "references/dropbox/..."`) or `swap_plate`
+     (`{{"type": "swap_plate", "cid": "cast_...", "path": "references/dropbox/..."}}`). That installs the image
+     directly into `references/<kind>/<cid>.png` (and keeps `<cid>_source.png` as the identity base if the plate is
+     later edited into period clothing or variants).
+2. **Write your notes.** Put what you both understand into `source_files/pitch.md` (including thorough text
+   descriptions of any visual references the creator dropped in) and refine it with them. At launch the studio gives
+   Story Atom the whole conversation, every text document they dropped in, and your notes.
 3. **Story Atom.** When the source is agreed, fill the launch form and launch Story Atom with
-   `launch_story_atom` (the `story_atom` skill). It runs its whole authoring operation on its own (cast, places,
-   props, their ages, states, modes and sublocations, dialogue, the chronology) and returns the graph that
+   `launch_story_atom` (the `story_atom` skill). It runs its whole authoring operation on its own from text (cast,
+   places, props, their ages, states, modes and sublocations, dialogue, the chronology) and returns the graph that
    everything after it is made from. Never run its waves one by one.
 4. **Style moodboard.** Ask to render the moodboard (`request_approval` stage `moodboard`): nine style samples in
    the project's style, plus the creator's dropped images, gridded and stamped STYLE REFERENCE. Show it in chat
@@ -36,7 +46,9 @@ when a question is about how people, places or shots look or follow each other.
 5. **References.** Ask to render the reference plates (stage `references`). Open them, show them in chat, ask
    what to change. To change a plate, write what should change into `references/notes.json` (plate id → direction,
    e.g. `{{"cast_old_keeper": "weathered navy wool coat and oilskin trousers"}}`), then ask again with `redo` set to
-   those ids. Plates that exist are never made twice.
+   those ids. Plates that exist (including user-supplied plates assigned via `graph_node` or `swap_plate`) are never
+   made twice unless explicitly listed in `redo` (when redoing a user-supplied plate, its `<cid>_source.png` photo
+   is automatically used as the identity base).
 6. **Pick the cut.** For a trailer or short piece, `set_cut` to the strongest moments, sized to the agreed length
    (or the A1 song).
 7. **Frame director: Director Boards.** Ask to render the boards (stage `frames`). Each board is one clip's full

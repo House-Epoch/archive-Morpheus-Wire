@@ -503,6 +503,56 @@ def _accept_authored_empty_cast(report: GraphReadiness, sandbox_dir: Path) -> Gr
     )
 
 
+def _has_only_conversational_seed_outline(
+    sandbox_dir: Path,
+    graph: Mapping[str, Any] | None,
+) -> bool:
+    """True when outline chr_ nodes are only conversational seed nodes or Story Atom failed at call 0."""
+    try:
+        report_path = sandbox_dir / "run_report.json"
+        status_path = sandbox_dir / "status.json"
+        if report_path.is_file() and status_path.is_file():
+            run_report = json.loads(path_read_text(report_path))
+            status_doc = json.loads(path_read_text(status_path))
+            if (
+                isinstance(run_report, dict)
+                and isinstance(status_doc, dict)
+                and int(run_report.get("call_count") or 0) == 0
+                and _text(status_doc.get("status")).lower() == "failed"
+            ):
+                return True
+    except Exception:  # noqa: BLE001
+        pass
+
+    nodes = list((graph or {}).get("nodes") or []) if isinstance(graph, Mapping) else []
+    chr_nodes = [n for n in nodes if isinstance(n, Mapping) and _cid_of(n).startswith("chr_")]
+    if not chr_nodes:
+        return False
+    seed_authors = {"morpheus", "agent:morpheus"}
+    if not all(_text(n.get("authored_by")) in seed_authors for n in chr_nodes):
+        return False
+    # Check store.db as well in case chrono_agent wrote to store.db before packaging
+    db_path = sandbox_dir / "store.db"
+    if db_path.is_file() and db_path.stat().st_size > 0:
+        import sqlite3
+
+        try:
+            uri = db_path.resolve().as_posix()
+            con = sqlite3.connect(f"file:{uri}?mode=ro", uri=True)
+            try:
+                row = con.execute(
+                    "SELECT 1 FROM nodes WHERE is_current=1 AND cid LIKE 'chr_%' "
+                    "AND COALESCE(authored_by, '') NOT IN ('morpheus', 'agent:morpheus') LIMIT 1"
+                ).fetchone()
+                if row is not None:
+                    return False
+            finally:
+                con.close()
+        except Exception:  # noqa: BLE001
+            pass
+    return True
+
+
 def inspect_sandbox(sandbox_dir: Path | str, scope: str = "") -> GraphReadiness:
     """Measure a Story Atom sandbox without opening a Morpheus project."""
     from pipeline.storyatom.v15_graph import (
@@ -536,6 +586,19 @@ def inspect_sandbox(sandbox_dir: Path | str, scope: str = "") -> GraphReadiness:
         inspect_graph(graph, scope=scope, store_cids=store),
         root,
     )
+    if report.outline.complete and _has_only_conversational_seed_outline(root, graph):
+        seed_issue = (
+            "authoring_incomplete@chrono_agent:main; Story Atom has not authored the outline chronology yet "
+            "(only conversational seed nodes exist)"
+        )
+        report = replace(
+            report,
+            outline=replace(
+                report.outline,
+                complete=False,
+                issues=report.outline.issues + (seed_issue,),
+            ),
+        )
     from pipeline.storyatom.authoring_checkpoint import OUTLINE_WAVES, unfinished_authorship
 
     unfinished = unfinished_authorship(

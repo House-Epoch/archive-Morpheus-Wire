@@ -60,3 +60,21 @@ def test_studio_view_reads_story_atom_flat_graph_nodes(tmp_path: Path) -> None:
     assert graph["thm_wonder"]["wave"] == "2.7" and graph["thm_wonder"]["authoredBy"] == "thematic_agent"
     assert graph["rel_0001"]["type"] == "rel" and graph["rel_0001"]["fields"]["type"] == "residence"
     assert graph["vw_0001"]["fields"]["tension"] == "Is anyone here?" and "tags" not in graph["vw_0001"]["fields"]
+
+
+def test_studio_view_reads_the_graph_file_when_the_story_store_is_empty(tmp_path: Path, monkeypatch) -> None:
+    """A Story Atom store with no nodes yet (newer than the graph file) must not blank the project's graph."""
+    import pipeline.studio_view as sv
+
+    root = tmp_path / "pulse"
+    (root / "graph").mkdir(parents=True)
+    (root / "project.json").write_text(json.dumps({"name": "Pulse", "scope": "trailer"}))
+    (root / "graph" / "project_graph.json").write_text(json.dumps({"format": "storyatom.graph/v1.5", "nodes": [
+        {"cid": "dlgx_chr_0005_0001", "chr_id": "chr_0005", "speaker": "xtr_patron", "text": "Hey! Watch the table!",
+         "tags": {"authored_by": "dlgx_agent", "wave": "3.2"}},
+    ]}))
+    monkeypatch.setattr(sv, "_live_graph_nodes", lambda *_: [])
+
+    graph = {n["id"]: n for n in studio_view(root)["authoredGraph"]}
+    assert graph["dlgx_chr_0005_0001"]["fields"]["text"] == "Hey! Watch the table!"
+    assert graph["dlgx_chr_0005_0001"]["type"] == "dlgx" and graph["dlgx_chr_0005_0001"]["wave"] == "3.2"
