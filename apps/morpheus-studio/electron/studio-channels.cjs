@@ -3,7 +3,7 @@
 // `ctx.progress` receives pipeline progress where the host can deliver it.
 const fs = require('node:fs');
 const path = require('node:path');
-const { runJsonProcess, verifiedWorkspace, registerVerifiedProject, localMediaFile } = require('./local-projects.cjs');
+const { runJsonProcess, stopAllProcesses, verifiedWorkspace, registerVerifiedProject, localMediaFile } = require('./local-projects.cjs');
 const { createLocalPipeline } = require('./local-pipeline.cjs');
 const { createDirectorChat } = require('./director-chat.cjs');
 const { createHiggsfieldAuth } = require('./higgsfield-auth.cjs');
@@ -188,7 +188,12 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
     handlers,
     // Project media URLs resolve only to files inside verified project folders.
     mediaFile: (url) => localMediaFile(activeProjectDirs, url),
-    dispose: () => higgsfield.dispose(),
+    // Stop everything this studio started (running stages, engine and model CLI calls, sign-in),
+    // so a restart comes back clean and a quit leaves nothing running.
+    dispose: async () => {
+      higgsfield.dispose();
+      await Promise.allSettled([pipeline.stopAll(), stopAllProcesses()]);
+    },
   };
 }
 

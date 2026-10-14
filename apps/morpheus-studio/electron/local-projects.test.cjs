@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
-const { runJsonProcess, verifiedWorkspace, registerVerifiedProject, containedProjectFile, localMediaFile } = require('./local-projects.cjs');
+const { runJsonProcess, stopAllProcesses, verifiedWorkspace, registerVerifiedProject, containedProjectFile, localMediaFile } = require('./local-projects.cjs');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-local-preservation-'));
@@ -124,4 +124,14 @@ test('output bounds and timeouts terminate only the spawned read process', async
     await assert.rejects(result);
     assert.equal(process.killed, true);
   }
+});
+
+test('a restart stops engine processes that are still running', async () => {
+  // A real child that would otherwise run for a minute.
+  const pending = runJsonProcess(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { timeoutMs: 120000 });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  const started = Date.now();
+  await stopAllProcesses();
+  await assert.rejects(pending);
+  assert.ok(Date.now() - started < 15000, 'the process tree should stop at once');
 });

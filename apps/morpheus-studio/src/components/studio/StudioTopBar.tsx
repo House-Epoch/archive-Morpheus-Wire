@@ -124,7 +124,7 @@ export function StudioTopBar({
       <div className="studio-topbar-left">
         <button type="button" className="studio-brand" onClick={onProjects} aria-label="All projects" data-testid="topbar-projects">
           <span className="studio-brand-mark"><AnimatedLogo size={30} density="low" strokeMul={2.4} /></span>
-          <span className="studio-brand-name studio-hide-sm">Morpheus</span>
+          <span className="studio-brand-name studio-hide-sm">Morpheus<em>Wire</em></span>
         </button>
         {projectName ? (
           <>

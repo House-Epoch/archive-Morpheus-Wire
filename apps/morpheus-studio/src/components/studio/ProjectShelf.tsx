@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpDown, FileText, FolderOpen, Image as ImageIcon, Music, Play, Plus, Search, Video, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import {
+  ArrowDownAZ, ArrowRight, ArrowUpDown, Check, ChevronDown, Clock, FileText, FolderOpen, Image as ImageIcon, Music, Play, Plus,
+  Search, Shapes, TrendingUp, Video, X, type LucideIcon,
+} from 'lucide-react';
 import { MEDIA_STYLES, type Project } from '../../types';
 import { projectFromSnapshot } from '../../store';
 
@@ -186,6 +189,72 @@ function NewProjectDialog({
   );
 }
 
+const SORT_OPTIONS: { key: SortKey; label: string; Icon: LucideIcon }[] = [
+  { key: 'recent', label: 'Recently opened', Icon: Clock },
+  { key: 'name', label: 'Name A–Z', Icon: ArrowDownAZ },
+  { key: 'type', label: 'Type', Icon: Shapes },
+  { key: 'progress', label: 'Furthest along', Icon: TrendingUp },
+];
+
+/** The shelf's sort control: a button that opens a listbox popover (arrows, Home/End, Enter, Escape). */
+function SortMenu({ value, onChange }: { value: SortKey; onChange: (key: SortKey) => void }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const current = SORT_OPTIONS.find((o) => o.key === value) ?? SORT_OPTIONS[0];
+
+  useEffect(() => {
+    if (!open) return;
+    listRef.current?.focus();
+    const away = (e: PointerEvent) => { if (!rootRef.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+
+  const show = () => { setActive(Math.max(0, SORT_OPTIONS.findIndex((o) => o.key === value))); setOpen(true); };
+  const choose = (key: SortKey) => { onChange(key); setOpen(false); buttonRef.current?.focus(); };
+  const onKey = (e: ReactKeyboardEvent<HTMLUListElement>) => {
+    const last = SORT_OPTIONS.length - 1;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => (i >= last ? 0 : i + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => (i <= 0 ? last : i - 1)); }
+    else if (e.key === 'Home') { e.preventDefault(); setActive(0); }
+    else if (e.key === 'End') { e.preventDefault(); setActive(last); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(SORT_OPTIONS[active].key); }
+    else if (e.key === 'Escape') { e.preventDefault(); setOpen(false); buttonRef.current?.focus(); }
+    else if (e.key === 'Tab') setOpen(false);
+  };
+
+  return (
+    <div className="studio-sort" ref={rootRef}>
+      <button ref={buttonRef} type="button" className="studio-sort-button" aria-haspopup="listbox" aria-expanded={open}
+        aria-label={`Sort projects: ${current.label}`} data-testid="shelf-sort"
+        onClick={() => (open ? setOpen(false) : show())}
+        onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); show(); } }}>
+        <ArrowUpDown size={15} aria-hidden="true" />
+        <span>{current.label}</span>
+        <ChevronDown size={14} className="studio-sort-caret" aria-hidden="true" />
+      </button>
+      {open ? (
+        <ul ref={listRef} className="studio-sort-menu" role="listbox" tabIndex={-1} aria-label="Sort projects"
+          aria-activedescendant={`shelf-sort-${SORT_OPTIONS[active].key}`} onKeyDown={onKey}>
+          <li className="studio-sort-menu-label" role="presentation">Sort by</li>
+          {SORT_OPTIONS.map(({ key, label, Icon }, index) => (
+            <li key={key} id={`shelf-sort-${key}`} role="option" aria-selected={key === value}
+              className={`studio-sort-option${index === active ? ' is-active' : ''}`} data-testid={`shelf-sort-${key}`}
+              onPointerEnter={() => setActive(index)} onClick={() => choose(key)}>
+              <Icon size={15} aria-hidden="true" />
+              {label}
+              <Check size={15} className="studio-sort-check" aria-hidden="true" />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 export function ProjectShelf({
   onOpen,
   onCreate,
@@ -318,16 +387,7 @@ export function ProjectShelf({
             <span className="sr-only">Search projects</span>
             <input type="search" placeholder="Search projects" value={query} onChange={(e) => setQuery(e.target.value)} data-testid="shelf-search" />
           </label>
-          <label className="studio-sort">
-            <ArrowUpDown size={15} aria-hidden="true" />
-            <span className="sr-only">Sort projects</span>
-            <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} data-testid="shelf-sort">
-              <option value="recent">Recently opened</option>
-              <option value="name">Name A–Z</option>
-              <option value="type">Type</option>
-              <option value="progress">Furthest along</option>
-            </select>
-          </label>
+          <SortMenu value={sort} onChange={setSort} />
         </div>
 
         {projects === null ? <p className="studio-faint" role="status">Reading your projects…</p> : null}

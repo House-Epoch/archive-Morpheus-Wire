@@ -47,6 +47,17 @@ const RECIPES = {
 
 const USER_CLI_BINS = '"$HOME\\.local\\bin;$HOME\\.grok\\bin;$HOME\\.kimi-code\\bin;$HOME\\.kimi\\bin;$env:APPDATA\\npm;$env:LOCALAPPDATA\\agy\\bin"';
 
+// Codex, Higgsfield and the Gemini CLI install through npm. A fresh machine may have no Node.js:
+// install the LTS with winget first, then reload PATH so npm is found in the same window.
+const NODE_PREREQUISITE = [
+  "if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {",
+  "  Write-Host 'Installing Node.js LTS (needed to install this CLI)...' -ForegroundColor Cyan",
+  "  if (Get-Command winget -ErrorAction SilentlyContinue) { winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements }",
+  "  else { Write-Host 'Install Node.js LTS from https://nodejs.org, then press Install again.' -ForegroundColor Yellow }",
+  "  $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')",
+  "}",
+].join('\n');
+
 function recipeSummary() {
   return Object.fromEntries(Object.entries(RECIPES).map(([id, r]) => [id, {
     label: r.label, canInstall: Boolean(r.install), canUpdate: Boolean(r.update), canLogin: Boolean(r.login), canToken: Boolean(r.token),
@@ -77,6 +88,7 @@ function setupScript(id, step) {
     `$env:Path = ${USER_CLI_BINS} + ';' + $env:Path`,
   ];
   if (first) {
+    if (/\bnpm\b/.test(first)) lines.push(NODE_PREREQUISITE);
     lines.push(
       `Write-Host '${step === 'install' ? 'Installing' : 'Updating'} ${recipe.label}...' -ForegroundColor Cyan`,
       first,
