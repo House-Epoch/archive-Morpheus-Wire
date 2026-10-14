@@ -32,9 +32,24 @@ every board in the agreed cut must be represented. Legacy media is retained unti
 ## How a clip is made
 - **One clip per board**, ideally covering a full **30-second** scene span (whole seconds, 4 s at the least, 30 s target/max).
 - **References, in strict input order:**
-  - **Input 1 (`Image 1`) is ALWAYS the rendered Director Board (`board_NN.png`)** — the master visual blueprint whose 6 frames (`S01`–`S06`) define the 6 sequential anchoring moments/cuts, camera blocking (`Cam A`–`Cam F`), and floor-plan trajectories for the entire clip.
-  - **Inputs 2+ (`Image 2..N`)** are the supporting reference ingredients thrown in alongside the board (character sheet with wardrobe states, prop sheet with modes, location sheet with sublocations and 6-view tour, and the style moodboard), up to 14 images total.
-- **The prompt** leads with the style sentence and the Director Board (`Image 1`), then names every supporting reference ingredient by file name and role, then runs the six anchoring-moment shots as a timestamped timeline `[00:00.0–00:05.0] S01 (1. ESTABLISHING SHOT (Cam A)): wide establishing, eye level, slow push-in. …`.
-  Every spoken line is written out in full with the speaker, on screen (lip-synced) or off (voiceover), and their vocal quality and delivery, and is spoken in order. The world stays alive behind the action; no on-screen text.
+  - **Input 1 (`Image 1`) is ALWAYS the rendered Director Board (`board_NN.png`)** — the strongest visual driver whose
+    6 frames (`S01`–`S06`) define the 6 sequential anchoring moments/cuts, camera blocking (`Cam A`–`Cam F`), and
+    floor-plan trajectories for the entire clip.
+  - **Inputs 2+ (`Image 2..N`)** are the supporting reference ingredients thrown in alongside the board to reinforce
+    identity and quality (character sheet with wardrobe states, prop sheet with modes, location sheet with sublocations
+    and 6-view tour, and the style moodboard), up to 14 images total.
+- **The structured timestamped prompt (`board_NN.video_prompt.txt`)** leads with the style sentence and the Director
+  Board (`Image 1`), names every supporting reference ingredient by file name and role, and then drives Seedance 2.5
+  through five coordinated sections:
+  1. **`TIMELINE:`** — the six anchoring-moment windows `[mm:ss.s–mm:ss.s] S01..S06` (plus every `chr_` story beat when
+     a board spans more than 6 `chr_` moments), detailing shot size, camera angle, movement, action, directed composition,
+     focus, performance, motion phase, and every spoken line in full with speaker, on-screen (lip-synced) or off-screen
+     (voiceover), and vocal delivery.
+  2. **`START:`** — the exact opening composition and physical momentum in `S01` at `0.00s`.
+  3. **`END:`** — the exact closing composition, alignment, and prop state in `S06` at the end of the clip.
+  4. **`CAMERA:`** — timecoded camera choreography across `S01`–`S06` (`C1`–`C6`), specifying how each viewpoint tracks,
+     holds, pans, or cuts across the floor plan.
+  5. **`PERFORMANCE:`** — timecoded physical acting and movement choreography across the entire span (weight transfer,
+     stride, breathing, eyelines, continuous prop grip, and environmental interaction).
 - **Seedance 2.5** (`seedance_2_5`, mode `omni_reference`), 480p standard bitrate unless the creator asks for more, with **native audio on**: the clip carries the sound of what is on screen (ambience, weather, footsteps, breathing, handled objects) and its on-screen lines, lip-synced; no music or narration. Muting is an edit-time choice: `set_clip_audio` lists clips that play silent when music and voiceover are layered; the rest keep their sound under them. (The Grok Video fallback has no audio, so a clip that falls back is silent.)
 - Each clip's prompt is saved next to its board as `board_NN.video_prompt.txt`.

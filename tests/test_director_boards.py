@@ -273,4 +273,57 @@ def test_director_board_six_anchoring_moments_and_input_one(tmp_path: Path) -> N
         assert label in cp
 
 
+def test_more_than_six_chr_moments_fit_into_one_30s_board_with_six_key_anchors_and_full_timeline(tmp_path: Path) -> None:
+    events = [
+        _event(
+            i,
+            "loc_market",
+            line=f"The Runner weaves past stall {i}",
+            movement_notes=f"Camera tracks lateral stride {i}",
+            dialogue=[{"cid": f"dlg_{i:04d}", "speaker_name": "The Runner", "text": f"Beat {i}."}] if i in (1, 5, 10) else [],
+        )
+        for i in range(1, 11)
+    ]
+    ctx = _project(
+        tmp_path,
+        seconds=30,
+        events=events,
+        nodes={e["cid"]: {"lane": "lane_1"} for e in events},
+    )
+    boards = db.plan_boards(tmp_path, ctx)
+    # All 10 chr_ moments (3s each = 30s) stay in a single 30-second Director Board
+    assert len(boards) == 1
+    board = boards[0]
+    assert board.duration == 30.0
+    assert len(board.moments) == 10
+    assert len(board.shots) == 6
+    # Opening and closing moments are anchored in S01 and S06
+    assert board.shots[0].moment == "chr_0001"
+    assert board.shots[-1].moment == "chr_0010"
+    # Every spoken line across the 10 moments is preserved in order
+    assert [d["line"] for s in board.shots for d in s.dialogue] == ["Beat 1.", "Beat 5.", "Beat 10."]
 
+    cp = db.clip_prompt(tmp_path, ctx, board)
+    assert "CHRONOLOGICAL STORY BEATS ACROSS THE CLIP:" in cp
+    for i in range(1, 11):
+        assert f"chr_{i:04d}: The Runner weaves past stall {i}" in cp
+
+
+def test_fewer_than_six_moments_use_progressive_action_phases_without_filler(tmp_path: Path) -> None:
+    events = [
+        _event(1, "loc_market", line="The Runner sprints across the wet cobblestones", movement_notes="Camera tracks oblique profile"),
+        _event(2, "loc_market", line="The Runner ducks sharply into the narrow alley mouth", movement_notes="Boots plant and pivot on wet stone"),
+    ]
+    ctx = _project(
+        tmp_path,
+        seconds=10,
+        events=events,
+        nodes={e["cid"]: {"lane": "lane_1"} for e in events},
+    )
+    board = db.plan_boards(tmp_path, ctx)[0]
+    actions = [s.action for s in board.shots]
+    assert len(actions) == 6
+    # Never emit the old hardcoded filler string
+    assert all("Reaction and detail coverage of the same beat" not in a for a in actions)
+    # Each shot within the same moment has a distinct progressive phase
+    assert len(set(actions)) == 6

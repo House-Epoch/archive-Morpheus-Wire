@@ -231,7 +231,9 @@ def generate_project_manifest_md(project_dir: Path) -> str:
                 continue
             cid = event.get("cid") or "?"
             line = str(event.get("line") or "").strip()
-            lines.append(f"- `{cid}`: {line}" if line else f"- `{cid}`")
+            notes = str(event.get("movement_notes") or "").strip()
+            note_suffix = f" *(Staging/Camera: {notes})*" if notes else ""
+            lines.append((f"- `{cid}`: {line}{note_suffix}") if line else f"- `{cid}`{note_suffix}")
             dialogue = event.get("dialogue") if isinstance(event.get("dialogue"), list) else []
             for spoken in dialogue[:4]:
                 if isinstance(spoken, dict) and spoken.get("text"):

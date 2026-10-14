@@ -46,16 +46,18 @@ Changed or legacy media is preserved for review; explicitly redo it to accept th
 
 ## How boards are planned
 - **One board = one contained scene clip (ideally a full 30-second span).** Consecutive moments of the cut share a
-  board while they stay **contained**: the same place, the same story lane, no arc turn, up to six anchoring moments,
-  and up to a **30-second span** (ideally 6 anchoring moments × 5 seconds = 30 seconds per Director Board). The first
-  natural seam ends the board.
+  board while they stay **contained**: the same place, the same story lane, no arc turn, and up to a **30-second span**.
+  A board is **not** artificially capped at 6 `chr_` moments: any number of `chr_` moments that fit inside the 30-second
+  window belong to the board, and the first natural seam ends the board.
 - Each moment's time is its share of the agreed running time (`duration_sec` in the brief). Structure scenes so each
-  board ideally covers a full 30-second dramatic unit across its 6 anchoring frames.
-- **Six anchoring-moment frames S01–S06** across the board's moments (`1. ESTABLISHING SHOT`, `2. APPROACH / MOVEMENT`,
-  `3. DIALOGUE / ACTION - PART 1`, `4. ESCALATION / SHIFT`, `5. CLIMAX / DIALOGUE - PART 2`, `6. REACTION / LANDING`),
-  every moment at least one, with timestamps, coverage (size, angle, movement), camera IDs `C1`–`C6` (`Cam A`–`Cam F`),
-  character positions `A1…`, dialogue (speaker, quoted line, delivery), and continuity tags (each person's wardrobe
-  state for that moment).
+  board ideally covers a full 30-second dramatic unit.
+- **Six anchoring-moment frames `S01`–`S06`** represent the 6 most sensitive visual anchoring points / cuts across the
+  board's duration (`1. ESTABLISHING SHOT`, `2. APPROACH / MOVEMENT`, `3. DIALOGUE / ACTION - PART 1`,
+  `4. ESCALATION / SHIFT`, `5. CLIMAX / DIALOGUE - PART 2`, `6. REACTION / LANDING`), with `[start–end]` timestamps,
+  directed camera coverage (size, angle, lens intent, height, axis, composition, focus, performance, motion phase),
+  camera IDs `C1`–`C6` (`Cam A`–`Cam F`), character positions `A1…`, dialogue (speaker, quoted line, delivery), and
+  continuity tags (each person's wardrobe state for that moment). Every `chr_` beat in the board's window is also
+  written out with its exact `[mm:ss.s–mm:ss.s]` timecode.
 
 ## How a board is rendered
 One generation: ChatGPT Image 2.5 **Sunburst** (`gpt_image_2_5`, variant `sunburst`, quality high, 4k, 16:9; Nano

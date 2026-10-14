@@ -211,6 +211,48 @@ class LocalDirector:
         if cached:
             return validate_decision(role, cached, task)
         images = [r["path"] for r in task["reference_library"]]
+        if role == "image_director":
+            heuristic_guide = (
+                "### Visual & Photographic Directing Heuristics (Cell within a Composite Director Board)\n"
+                "- **Think as a Cinematographer & Blocking Director**: You are directing one of six sequential anchoring "
+                "stills (`S01`–`S06`) inside a unified 16:9 Director Board (`BOARD_TIMELINE_CONTEXT`). Read "
+                "`BOARD_TIMELINE_CONTEXT` (`all_six_anchor_slots`, `board_moments`, and `directed_preceding_cells`) so your "
+                "cell forms a deliberate, escalating visual progression across the entire duration rather than repeating "
+                "the same framing or staging.\n"
+                "- **Candid In-World Observation & 180-Degree Axis**: Stage subjects with three-quarter, profile, "
+                "over-the-shoulder, low/high oblique, or environmental perspectives where eyelines and body weight engage "
+                "with scene partners, props, and architecture—never posed frontal portraits staring into the lens unless "
+                "dramatically motivated. Respect the 180-degree screen-direction axis established in `directed_preceding_cells`.\n"
+                "- **Depth Layering & Lens Intent**: Articulate foreground, midground, and background planes, focal separation, "
+                "camera height relative to the subject's posture, and motivated lighting direction.\n"
+                "- **Physicality & Motion Phase**: Capture a single decisive instant of physical momentum (weight transfer, "
+                "hand-prop contact, breath tension, torso lean, foot plant, turn initiation) that visually anchors its "
+                "`[start_sec–end_sec]` timestamp window on the board and maps cleanly to the top-down floor plan (`positions`).\n"
+                "- **Author a Rich `renderer_prompt`**: Write a concrete, evocative, photography-grounded `renderer_prompt` "
+                "that specifies framing, camera angle/height, subject posture and expression, prop contact, spatial geometry, "
+                "and reference-sheet fidelity so the rendered Director Board cell captures every visual nuance."
+            )
+        else:
+            heuristic_guide = (
+                "### Visual, Photographic & Timestamped Motion Directing Heuristics (Board-Led Video Clip)\n"
+                "- **The Rendered Director Board (`Image 1` / `ref_01`) Is Your Strongest Visual Driver**: Open and study "
+                "the rendered Director Board image (`ref_01`), its `BOARD_INSPECTION` report, and the supporting ingredient "
+                "sheets (`ref_02+`: cast states, prop modes, location + 6-view tour, style moodboard). Your `START` "
+                "(`start_condition`), `END` (`end_condition`), `CAMERA` (`camera_motion`), and `PERFORMANCE` (`performance`) "
+                "blocks are appended directly beneath the timestamped `TIMELINE:` prompt to drive Seedance 2.5.\n"
+                "- **`start_condition` (`START`)**: Anchor the exact opening frame (`S01`) as drawn on the Director Board—"
+                "who is where on screen (screen-left/right/depth), posture, direction of travel, wardrobe/prop grip, light, "
+                "and immediate momentum at `0.00s`.\n"
+                "- **`end_condition` (`END`)**: Anchor the exact final frame (`S06`) at the end of the clip's duration—where "
+                "bodies, eyelines, and props settle or continue moving, so the next clip can cut cleanly from this exit state.\n"
+                "- **`camera_motion` (`CAMERA`)**: Write explicit, timecoded camera choreography across `S01`–`S06` (`C1`–`C6` "
+                "/ `Cam A`–`Cam F`), detailing for each `[start–end]` window how the camera tracks, holds, pans, cranes, or "
+                "cuts between the board's six viewpoints while maintaining lead room, ground connection, and spatial axis.\n"
+                "- **`performance` (`PERFORMANCE`)**: Write explicit, timecoded physical choreography across the clip's "
+                "duration (`From 0.00 to X.XX seconds...`), translating every `chr_` beat into visible weight transfer, stride, "
+                "breathing/exertion, micro-expressions, eyeline shifts, continuous prop handling (no handoffs/duplication), "
+                "and environmental interaction (rain, footsteps, fabric response, light)."
+            )
         prompt = (content + "\n\n# Local Director Board runtime binding\n"
                   "This task directs one assigned cell or one board-led clip. A cell is a composition proposal "
                   "inside a single composite board request, not a separately accepted image. When "
@@ -221,7 +263,8 @@ class LocalDirector:
                   "bundled renderer_prompt amendment for image decisions. Renderer prompts are inserted verbatim "
                   "under their cell in the board request. Reference numbers use provider_index in the complete "
                   "board input order, not a newly numbered subset. "
-                  "Do not modify project files or launch generation.\n\nPINNED TASK:\n"
+                  "Do not modify project files or launch generation.\n\n"
+                  + heuristic_guide + "\n\nPINNED TASK:\n"
                   + json.dumps(task, ensure_ascii=False, indent=2))
         envelope = self.call(prompt=prompt, images=images, request_id=key)
         result = validate_decision(role, envelope, task)
@@ -241,15 +284,27 @@ class LocalDirector:
         path = project_path(self.root, f"work/director_calls/inspect_{subject_id}_{revision[:24]}.json")
         value = read_json(path)
         if value is None:
+            inspect_focus = (
+                "Verify specifically: (1) all 6 storyboard cells S01–S06 match their timestamped actions, camera angles, "
+                "and character blocking without duplicated or missing subjects; (2) the top-down floor plan map (`A1..`, "
+                "`C1..C6` / `Cam A..Cam F`) agrees with the 6 cells' geometry and movement paths; (3) character identity, "
+                "wardrobe states, and props remain consistent with the ingredient sheets across all panels; and (4) how "
+                "frame S06 leaves the scene so the video director and next board can anchor to it."
+                if kind == "board" else
+                "Verify specifically: (1) the clip's opening, middle, and ending frames faithfully follow the Director Board's "
+                "S01–S06 progression, camera blocking, and character paths; (2) character facial identity, wardrobe state, and "
+                "prop grip remain continuous; (3) no storyboard grid lines, UI labels, or captions leaked onto the video frame."
+            )
             prompt = (
                 f"You are the {'frame' if kind == 'board' else 'video'} director inspecting a render you directed. "
-                f"Open every image below ({', '.join(images)}) and compare it with the intent.\n\n"
+                f"Open every image below ({', '.join(images)}) and compare it with the intent.\n"
+                f"{inspect_focus}\n\n"
                 "INTENT:\n" + json.dumps(context, ensure_ascii=False, indent=2) + "\n\n"
-                "Return only one JSON object: {\"observation\": what is actually visible, concretely; "
-                "\"end_state\": where each character is, what they wear and hold, prop states and the light at the "
-                "end, for the next one to continue from; \"checks\": {" + ", ".join(f'\"{c}\": true|false' for c in checks)
+                "Return only one JSON object: {\"observation\": what is actually visible across the frames/panels, concretely; "
+                "\"end_state\": where each character is, their facing/momentum, what they wear and hold, prop states and the light at the "
+                "end, for the next stage or board to continue from; \"checks\": {" + ", ".join(f'\"{c}\": true|false' for c in checks)
                 + "}; \"needs_tuning\": true only when a check failed in a way one image edit can fix; "
-                "\"tuning_instruction\": the single edit to make, or \"\"}. Do not modify files or run generation.")
+                "\"tuning_instruction\": the single concrete visual edit to make, or \"\"}. Do not modify files or run generation.")
             value = self.call(prompt=prompt, images=images, request_id=f"inspect_{subject_id}_{revision[:24]}")
         if not isinstance(value, dict) or not isinstance(value.get("observation"), str):
             raise ValueError("The inspection must report an observation.")

@@ -146,12 +146,28 @@ def _turns(root: Path) -> set[str]:
             for turn in node.get("turns") or [] if isinstance(turn, dict) and turn.get("chr_id")}
 
 
+def _select_anchor_indices(count: int, target: int = SHOTS_PER_BOARD) -> list[int]:
+    """Pick the ``target`` most sensitive anchoring moment indices across ``count`` story moments.
+
+    Always anchors the opening (0) and closing (count - 1) moments, distributing intermediate
+    cuts evenly across the span so the 6 board cells represent the key visual turning points.
+    """
+    if count <= 0:
+        return []
+    if count <= target:
+        return list(range(count))
+    return [round(i * (count - 1) / (target - 1)) for i in range(target)]
+
+
 def _blocks(root: Path, context: StoryContext, events: list[dict[str, Any]], seconds: float) -> list[list[dict[str, Any]]]:
-    """Consecutive moments contained in one clip.
+    """Consecutive moments contained in one clip (up to a 30-second span).
 
     A clip holds together while the place, the story lane and the beat hold; it ends at
     the first natural seam (another place, another lane, an arc turn) or when one more
-    moment would pass CLIP_MAX_SECONDS or six moments. Clips are never padded to the cap.
+    moment would pass CLIP_MAX_SECONDS (30s). A board is NOT artificially capped at 6
+    chr_ moments: any number of chr_ moments that fit inside the 30-second window can
+    be grouped into one board, and the 6 board frames (S01–S06) will be chosen as the
+    key visual anchoring points across that duration. Clips are never padded to the cap.
     """
     nodes, turns = load_nodes(root), _turns(root)
 
@@ -162,7 +178,7 @@ def _blocks(root: Path, context: StoryContext, events: list[dict[str, Any]], sec
     blocks: list[list[dict[str, Any]]] = []
     for event in events:
         block = blocks[-1] if blocks else []
-        fits = len(block) < SHOTS_PER_BOARD and (len(block) + 1) * seconds <= CLIP_MAX_SECONDS
+        fits = (len(block) + 1) * seconds <= CLIP_MAX_SECONDS + 1e-6
         contained = block and seam(block[-1]) == seam(event) and str(event.get("cid")) not in turns
         if fits and contained:
             block.append(event)
@@ -229,6 +245,35 @@ def _state_plate(root: Path, cast_id: str, moment: str) -> tuple[str, Path]:
     for state_id, node in current:
         return str(node.get("name") or state_id), plate(root, "cast", state_id)
     return "base look", plate(root, "cast", cast_id)
+
+
+def _progressive_action_beats(line: str, notes: str, count: int) -> list[str]:
+    """Derive ``count`` distinct, progressive visual anchoring beats from a moment's authored action
+    and movement notes without falling back to repetitive filler boilerplate."""
+    base = line.rstrip(".").strip()
+    move = notes.rstrip(".").strip()
+    if count <= 1:
+        return [f"{base}. {move}".strip(". ") if move and move.lower() not in base.lower() else base]
+    # Split compound sentences or clauses when the author wrote multiple phases inside one chr_ moment.
+    clauses = [c.strip().rstrip(".") for c in re.split(r"(?<=[.;])\s+|\s+then\s+|\s+as\s+|\s+while\s+",
+                                                       f"{base}. {move}" if move else base) if c.strip()]
+    if len(clauses) >= count:
+        # Group clauses across the requested count so every part advances the action.
+        out = []
+        for idx in range(count):
+            start_i = idx * len(clauses) // count
+            end_i = (idx + 1) * len(clauses) // count
+            out.append(". ".join(clauses[start_i:max(start_i + 1, end_i)]))
+        return out
+    phases = [
+        base,
+        f"{move} ({base})" if move else f"Initiating movement and spatial progression: {base}",
+        f"Mid-beat shift in posture, gaze, and physical momentum as {base[0].lower() + base[1:] if len(base) > 1 else base}",
+        f"Close physical detail and tactile contact during the ongoing action: {base}",
+        f"Peak inflection and weight transfer across the space: {move or base}",
+        f"Settling into the exit posture and directional alignment after {base[0].lower() + base[1:] if len(base) > 1 else base}",
+    ]
+    return phases[:count]
 
 
 def plan_boards(root: Path, context: StoryContext) -> list[Board]:
@@ -304,12 +349,11 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
             raise ValueError("This board exceeds the reference budget. Split the cut before rendering; "
                              "required identities and states will not be silently dropped.")
 
-        # Six shots over the block's moments: every moment gets at least one, longer runs split.
-        per_moment = [SHOTS_PER_BOARD // len(block) + (1 if i < SHOTS_PER_BOARD % len(block) else 0) for i in range(len(block))]
         shots: list[Shot] = []
         t = 0.0
         block_start = event_indices[str(block[0].get("cid") or "")] * seconds
-        for m_index, (event, count) in enumerate(zip(block, per_moment)):
+
+        def _prepare_event_dialogue(event: dict[str, Any]) -> list[dict[str, Any]]:
             dialogue = _dialogue(root, event, names)
             moment_start = event_indices[str(event.get("cid") or "")] * seconds - block_start
             for line_index, item in enumerate(dialogue):
@@ -324,27 +368,61 @@ def plan_boards(root: Path, context: StoryContext) -> list[Board]:
                         raise ValueError(f"Voiceover cue {item['cid']} does not fall within its story moment.")
                     dialogue[line_index] = {**item, "timing_start_sec": cue_start - block_start,
                                             "moment_end_sec": moment_start + seconds}
-            dialogue_offset = 0
-            shot_dialogue = dialogue
-            line = humanize(str(event.get("line") or ""), names)
-            notes = humanize(str(event.get("movement_notes") or ""), names).strip().rstrip(".")
-            beats = [line.rstrip("."), *([notes] if notes else []),
-                     "Reaction and detail coverage of the same beat, the action carried on unbroken"]
-            for part in range(count):
-                n = len(shots)
+            return dialogue
+
+        if len(block) <= SHOTS_PER_BOARD:
+            # Six anchoring shots distributed across the block's moments: every moment gets at least one,
+            # and multi-shot moments get progressive action phases rather than repetitive filler.
+            per_moment = [SHOTS_PER_BOARD // len(block) + (1 if i < SHOTS_PER_BOARD % len(block) else 0)
+                          for i in range(len(block))]
+            for m_index, (event, count) in enumerate(zip(block, per_moment)):
+                shot_dialogue = _prepare_event_dialogue(event)
+                dialogue_offset = 0
+                line = humanize(str(event.get("line") or ""), names)
+                notes = humanize(str(event.get("movement_notes") or ""), names)
+                beats = _progressive_action_beats(line, notes, count)
+                for part in range(count):
+                    n = len(shots)
+                    size, angle, movement = COVERAGE[n % len(COVERAGE)]
+                    length = seconds / count
+                    line_count = len(shot_dialogue) // count + int(part < len(shot_dialogue) % count)
+                    speech = shot_dialogue[dialogue_offset:dialogue_offset + line_count]
+                    dialogue_offset += line_count
+                    in_moment = [c for c in cast_ids if c in _event_cast(event)]
+                    shots.append(Shot(
+                        id=f"S{n + 1:02d}", start=round(t, 2), end=round(t + length, 2), moment=str(event.get("cid")),
+                        action=beats[min(part, len(beats) - 1)],
+                        size=size, angle=angle, movement=movement, camera=f"C{n + 1}",
+                        positions=[f"{letters[c]}{m_index + 1}" for c in in_moment],
+                        dialogue=speech,
+                        continuity="; ".join(f"{names.get(c, c)}: {_state_plate(root, c, str(event.get('cid')))[0]}" for c in in_moment)))
+                    t += length
+        else:
+            # More than 6 chr_ moments fit inside this board's 30-second window!
+            # Partition the block into 6 contiguous groups around the 6 most sensitive visual anchoring points
+            # so S01–S06 anchor the 6 key cuts while every chr_ moment and dialogue line is preserved in order.
+            anchors = _select_anchor_indices(len(block), SHOTS_PER_BOARD)
+            for n in range(SHOTS_PER_BOARD):
+                start_idx = anchors[n] if n == 0 else (anchors[n - 1] + anchors[n]) // 2 + 1
+                end_idx = len(block) if n == SHOTS_PER_BOARD - 1 else (anchors[n] + anchors[n + 1]) // 2 + 1
+                group = block[start_idx:end_idx] or [block[anchors[n]]]
+                anchor_event = block[anchors[n]]
                 size, angle, movement = COVERAGE[n % len(COVERAGE)]
-                length = seconds / count
-                line_count = len(shot_dialogue) // count + int(part < len(shot_dialogue) % count)
-                speech = shot_dialogue[dialogue_offset:dialogue_offset + line_count]
-                dialogue_offset += line_count
-                in_moment = [c for c in cast_ids if c in (event.get("cast_ids") or [])]
+                length = seconds * len(group)
+                speech = [d for ev in group for d in _prepare_event_dialogue(ev)]
+                in_moment = list(dict.fromkeys(c for ev in group for c in cast_ids if c in _event_cast(ev)))
+                group_actions = []
+                for ev in group:
+                    ev_line = humanize(str(ev.get("line") or ""), names).rstrip(".")
+                    ev_notes = humanize(str(ev.get("movement_notes") or ""), names).strip().rstrip(".")
+                    group_actions.append(f"{ev_line} ({ev_notes})" if ev_notes and ev_notes.lower() not in ev_line.lower() else ev_line)
                 shots.append(Shot(
-                    id=f"S{n + 1:02d}", start=round(t, 2), end=round(t + length, 2), moment=str(event.get("cid")),
-                    action=beats[min(part, len(beats) - 1)],
+                    id=f"S{n + 1:02d}", start=round(t, 2), end=round(t + length, 2), moment=str(anchor_event.get("cid")),
+                    action="; then ".join(a for a in group_actions if a),
                     size=size, angle=angle, movement=movement, camera=f"C{n + 1}",
-                    positions=[f"{letters[c]}{m_index + 1}" for c in in_moment],
+                    positions=[f"{letters[c]}{anchors[n] + 1}" for c in in_moment],
                     dialogue=speech,
-                    continuity="; ".join(f"{names.get(c, c)}: {_state_plate(root, c, str(event.get('cid')))[0]}" for c in in_moment)))
+                    continuity="; ".join(f"{names.get(c, c)}: {_state_plate(root, c, str(anchor_event.get('cid')))[0]}" for c in in_moment)))
                 t += length
         boards.append(Board(
             id=f"board_{index:02d}", index=index, moments=[str(e.get("cid")) for e in block], duration=duration,
@@ -384,19 +462,24 @@ def validate_coverage(root: Path, context: StoryContext, boards: list[Board]) ->
     if [cid for board in boards for cid in board.moments] != expected:
         raise ValueError("Director Boards do not cover every agreed cut moment in order.")
     names = entity_names(context)
-    for event in events:
-        actual = [d for b in boards for s in b.shots if s.moment == event["cid"] for d in s.dialogue]
-        actual_core = [{key: d.get(key, "") for key in ("cid", "speaker", "line", "voice", "on_screen")}
-                       for d in actual]
-        if actual_core != _dialogue(root, event, names):
-            raise ValueError(f"Dialogue coverage differs from the source for {event['cid']}.")
+    for board in boards:
+        board_events = [e for e in events if str(e.get("cid")) in board.moments]
+        expected_board_dlg = [d for e in board_events for d in _dialogue(root, e, names)]
+        actual_board_dlg = [{key: d.get(key, "") for key in ("cid", "speaker", "line", "voice", "on_screen")}
+                            for s in board.shots for d in s.dialogue]
+        if actual_board_dlg != expected_board_dlg:
+            raise ValueError(f"Dialogue coverage differs from the source for {board.id}.")
     for board in boards:
         clip_seconds(board)
+        shot_moments = {s.moment for s in board.shots}
+        valid_moments = (shot_moments == set(board.moments)
+                         if len(board.moments) <= SHOTS_PER_BOARD
+                         else shot_moments.issubset(set(board.moments)) and len(shot_moments) == SHOTS_PER_BOARD)
         if ([s.id for s in board.shots] != [f"S{n:02d}" for n in range(1, SHOTS_PER_BOARD + 1)]
                 or abs(board.shots[0].start) > 0.01
                 or abs(board.shots[-1].end - board.duration) > 0.01
                 or any(abs(a.end - b.start) > 0.01 for a, b in zip(board.shots, board.shots[1:]))
-                or {s.moment for s in board.shots} != set(board.moments)):
+                or not valid_moments):
             raise ValueError(f"Board {board.id} has missing, overlapping or unassigned coverage.")
     return {"format": "morpheus.coverage/1", "cut_moments": expected,
             "duration_seconds": sum(b.duration for b in boards),
@@ -419,8 +502,17 @@ def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
         anchor_label = ANCHOR_LABELS[idx % len(ANCHOR_LABELS)]
         speech = " ".join(f"{d['speaker']}: \"{d['line']}\"" for d in shot.dialogue
                            if "timing_start_sec" not in d)
+        design = (shot.direction or {}).get("shot") or {}
+        comp_detail = "; ".join(
+            f"{label}: {design[key]}"
+            for label, key in (("Lens", "lens_intent"), ("Height", "camera_height"), ("Axis", "camera_axis"),
+                               ("Composition", "composition"), ("Focus", "focus"), ("Performance", "performance"),
+                               ("Phase", "motion_phase"))
+            if design.get(key)
+        )
         lines.append(f"- {shot.id} ({anchor_label}) [{_clock(shot.start)}–{_clock(shot.end)}] {shot.size}, {shot.angle}, camera {shot.camera} "
                      f"{shot.movement}. Action: {shot.action}."
+                     + (f" Staging & Camera: {comp_detail}." if comp_detail else "")
                      + (f" Positions: {', '.join(shot.positions)}." if shot.positions else "")
                      + (f" Dialogue: {speech}." if speech else "")
                      + (f" Continuity: {shot.continuity}." if shot.continuity else ""))
@@ -507,17 +599,24 @@ def attached_lines(board: Board) -> list[str]:
 
 
 def story_moments(root: Path, context: StoryContext, board: Board) -> list[str]:
-    """The board's chr_ moments as the graph wrote them, each with its cast, location and props tagged to the
-    attached image that shows them."""
+    """The board's chr_ moments as the graph wrote them, each with its timecode window, cast, location and props
+    tagged to the attached image that shows them."""
     attached = panels(board)
     tag = lambda cid: f" ({attached[cid]})" if cid in attached else ""  # noqa: E731
     name = lambda pool, cid: str((pool.get(cid) or {}).get("name") or cid)  # noqa: E731
     events = {str(e.get("cid")): e for e in context.events}
-    lines = [f"STORY MOMENTS FROM THE GRAPH ({len(board.moments)}, in order; each line exactly as authored):"]
+    names = entity_names(context)
+    moment_len = board.duration / max(1, len(board.moments))
+    lines = [f"STORY MOMENTS FROM THE GRAPH ({len(board.moments)}, in order; each line timestamped across the {board.duration:.1f}s board):"]
     for number, cid in enumerate(board.moments, 1):
         event = events.get(cid) or {}
-        shots = ", ".join(s.id for s in board.shots if s.moment == cid)
-        lines.append(f"{number}. {cid}" + (f" [{shots}]" if shots else "") + f": {event.get('line') or ''}")
+        m_start = (number - 1) * moment_len
+        m_end = number * moment_len
+        shots = ", ".join(s.id for s in board.shots if s.moment == cid or (s.start < m_end - 0.01 and s.end > m_start + 0.01))
+        ev_line = humanize(str(event.get("line") or ""), names)
+        ev_notes = humanize(str(event.get("movement_notes") or ""), names).strip()
+        lines.append(f"{number}. [{_clock(m_start)}–{_clock(m_end)}] {cid}" + (f" [anchored by {shots}]" if shots else "")
+                     + f": {ev_line}" + (f" | Movement: {ev_notes}" if ev_notes else ""))
         cast = []
         moment_cast, moment_props = touched(root, context, [event])
         for cast_id in moment_cast:
@@ -589,8 +688,19 @@ def frame_task(root: Path, context: StoryContext, board: Board, shot: Shot, revi
     context_id = f"context_{frame_id}_{revision[:16]}"
     library = reference_library(root, board.references)
     event = next(e for e in context.events if e.get("cid") == shot.moment)
+    board_events = [e for e in context.events if str(e.get("cid")) in board.moments]
     active = {_state_plate(root, c, shot.moment)[1].stem for c in event.get("cast_ids") or []}
     active.update(event.get("participants") or [])
+    for bev in board_events:
+        if any(str(bev.get("cid")) == shot.moment or (shot.action and str(bev.get("line") or "")[:24] in shot.action) for _ in (1,)):
+            active.update(_state_plate(root, c, str(bev.get("cid")))[1].stem for c in bev.get("cast_ids") or [])
+            active.update(bev.get("participants") or [])
+    prior_cells = [
+        {"id": s.id, "time": [s.start, s.end], "moment": s.moment, "action": s.action,
+         "camera": s.camera, "positions": s.positions,
+         "directed_shot": (s.direction or {}).get("shot")}
+        for s in board.shots if s.id < shot.id and s.direction
+    ]
     locked = {"schema_version": "1.0.0", "decision_id": "direction_" + frame_id, "frame_id": frame_id,
               "revision": _revision_stamp(revision), "intent_sha256": revisions.digest(asdict(shot)),
               "context_manifest_id": context_id, "look_snapshot_id": "look_" + revision,
@@ -598,6 +708,20 @@ def frame_task(root: Path, context: StoryContext, board: Board, shot: Shot, revi
     return {"context_id": context_id, "locked": locked, "reference_library": library,
             "reference_selection": "locked",
             "allowed_variant_ids": sorted(active), "TARGET_SLICE": event,
+            "BOARD_TIMELINE_CONTEXT": {
+                "board_id": board.id,
+                "duration_sec": board.duration,
+                "place": board.place,
+                "lighting": board.lighting,
+                "board_moments": board_events,
+                "all_six_anchor_slots": [
+                    {"id": s.id, "anchor_role": ANCHOR_LABELS[idx % len(ANCHOR_LABELS)],
+                     "start_sec": s.start, "end_sec": s.end, "moment": s.moment,
+                     "camera": s.camera, "positions": s.positions, "action": s.action}
+                    for idx, s in enumerate(board.shots)
+                ],
+                "directed_preceding_cells": prior_cells,
+            },
             "TARGET_FRAME": {**asdict(shot), "pinned_references": pinned_references(library)},
             "base_shot": {"action": shot.action},
             "allowed_changes": ["shot_size", "angle", "lens_intent", "camera_height", "camera_axis",
@@ -831,12 +955,32 @@ def clip_prompt(root: Path, context: StoryContext, board: Board) -> str:
              "TIMELINE (six anchoring moments across the clip):"]
     for idx, shot in enumerate(board.shots):
         anchor_label = ANCHOR_LABELS[idx % len(ANCHOR_LABELS)]
-        lines.append(f"[{_clock(shot.start)}–{_clock(shot.end)}] {shot.id} ({anchor_label}): {shot.size}, {shot.angle}, {shot.movement}. {shot.action}.")
+        design = (shot.direction or {}).get("shot") or {}
+        directed_detail = "; ".join(
+            f"{label}: {design[key]}"
+            for label, key in (("composition", "composition"), ("focus", "focus"),
+                               ("performance", "performance"), ("motion phase", "motion_phase"))
+            if design.get(key)
+        )
+        lines.append(f"[{_clock(shot.start)}–{_clock(shot.end)}] {shot.id} ({anchor_label}): {shot.size}, {shot.angle}, {shot.movement}. {shot.action}."
+                     + (f" ({directed_detail}.)" if directed_detail else ""))
         for d in shot.dialogue:
             if "timing_start_sec" in d:
                 continue
             where = "on screen, lips synced" if d["on_screen"] == "yes" else "voiceover, off screen"
             lines.append(f"    {d['speaker']} ({where}{'; ' + d['voice'] if d['voice'] else ''}) says: \"{d['line']}\"")
+    if len(board.moments) > SHOTS_PER_BOARD:
+        events_by_cid = {str(e.get("cid")): e for e in context.events}
+        names = entity_names(context)
+        moment_len = board.duration / len(board.moments)
+        lines.append("CHRONOLOGICAL STORY BEATS ACROSS THE CLIP:")
+        for m_idx, cid in enumerate(board.moments):
+            ev = events_by_cid.get(cid) or {}
+            m_start, m_end = m_idx * moment_len, (m_idx + 1) * moment_len
+            ev_line = humanize(str(ev.get("line") or ""), names).rstrip(".")
+            ev_notes = humanize(str(ev.get("movement_notes") or ""), names).strip().rstrip(".")
+            lines.append(f"[{_clock(m_start)}–{_clock(m_end)}] {cid}: {ev_line}"
+                         + (f" — {ev_notes}." if ev_notes else "."))
     timed_voiceover = [d for shot in board.shots for d in shot.dialogue if "timing_start_sec" in d]
     if timed_voiceover:
         lines.append("OFF-SCREEN VOICEOVER CUES (a separate timed track laid over the clip; do not voice these lines):")
@@ -864,6 +1008,7 @@ def clip_task(root: Path, board: Board, revision: str, previous: dict[str, Any] 
                "end_ms": round(float(d.get("moment_end_sec", s.end)) * 1000),
                "delivery": d["voice"] or "natural delivery"}
               for s in board.shots for d in s.dialogue]
+    board_inspection = revisions.read_json(inspection_path(root, board, "board"))
     locked = {"schema_version": "1.0.0", "decision_id": "direction_clip_" + board.id,
               "clip_id": "clip_" + board.id, "revision": _revision_stamp(revision),
               "context_manifest_id": context_id, "look_snapshot_id": "look_" + board.plan_revision,
@@ -875,6 +1020,7 @@ def clip_task(root: Path, board: Board, revision: str, previous: dict[str, Any] 
     return {"context_id": context_id, "locked": locked, "reference_library": library,
             "reference_selection": "locked",
             "TARGET_CLIP": {**asdict(board), "pinned_references": pinned_references(library)}, "base_design": locked,
+            "BOARD_INSPECTION": board_inspection,
             "allowed_changes": ["start_condition", "end_condition", "camera_motion", "performance"],
             "director_note": production_note(root, "video", board.id),
             **({"PREVIOUS_OBSERVATION": previous, "JOIN_RULE": JOIN_RULE} if previous else {})}
