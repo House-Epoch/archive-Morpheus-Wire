@@ -1,12 +1,13 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Eye, EyeOff, LocateFixed, Minus, Play, Plus, X } from 'lucide-react';
 import { useMorpheusStore } from '../../store';
-import type { SelectedItem, StoryProgress, StudioEntity, StudioGraphNode, StudioMoment, StudioView } from '../../types';
+import type { SelectedItem, StoryProgress, StudioEntity, StudioGraphEdge, StudioGraphNode, StudioMoment, StudioView } from '../../types';
 import { useStageRun } from '../../lib/stageRun';
 import { clock, momentSeconds, timelineMoments } from './studioMedia';
 import {
   DIALOGUE_TYPES, GRAPH_CATEGORIES, GRAPH_TYPE_LABEL, agentLabel, buildVaultGraph, dialogueMoment, dialogueSpeaker, dialogueText,
   layoutStoryGraph, momentStates, momentStory, nodeCategory, nodeNames, nodeUnderstanding, type GraphCategory, type GraphLayout, type MomentState,
+  type PlacedNode,
 } from './storyGraph';
 import './projectGraph.css';
 
@@ -16,7 +17,7 @@ import './projectGraph.css';
 type Overlay = { kind: 'node'; id: string } | { kind: 'moment'; id: string } | { kind: 'atom' };
 interface Camera { z: number; x: number; y: number }
 
-const MIN_Z = 0.25;
+const MIN_Z = 0.12;
 const MAX_Z = 3.2;
 const STATE_LABEL: Record<MomentState, string> = { written: 'Written', frame: 'Frame', rendering: 'Rendering', clip: 'Clip' };
 /** At or below this graph width the controls fold into one row (projectGraph.css @container pg). */
@@ -90,6 +91,97 @@ function useHiddenCategories(project: string): [Set<GraphCategory>, (next: Set<G
   return [hidden, save];
 }
 
+/** Layouts already worked out for a graph, one per set of hidden kinds, so showing a kind again is instant. */
+const layoutCache = new WeakMap<StudioGraphNode[], Map<string, GraphLayout>>();
+
+/** The graph laid out afresh with only the kinds that are shown, so what is left spreads into the space the rest gave up. */
+function visibleLayout(nodes: StudioGraphNode[], edges: StudioGraphEdge[], moments: StudioMoment[], hiddenKey: string): GraphLayout {
+  let byHidden = layoutCache.get(nodes);
+  if (!byHidden) layoutCache.set(nodes, (byHidden = new Map()));
+  const cached = byHidden.get(hiddenKey);
+  if (cached) return cached;
+  const hidden = new Set(hiddenKey.split(',').filter(Boolean));
+  const keep = nodes.filter((n) => !hidden.has(nodeCategory(n.type).id));
+  const ids = new Set(keep.map((n) => n.id));
+  const layout = layoutStoryGraph(keep, edges.filter((e) => ids.has(e.source) && ids.has(e.target)), moments);
+  byHidden.set(hiddenKey, layout);
+  return layout;
+}
+
+interface Spot { x: number; y: number; size: number }
+const GLIDE_MS = 640;
+/** Ease in and out (the cubic), calm at both ends. */
+const GLIDE_EASE = 'cubic-bezier(0.65, 0, 0.35, 1)';
+const nodeTransform = (p: Spot) => `translate(${p.x - p.size / 2}px, ${p.y - p.size / 2}px)`;
+/** A line's or a stack's name sits beside it; every other name sits under its node. */
+const labelTransform = (p: Spot, beside: boolean) => (beside
+  ? `translate(${p.x + p.size / 2}px, ${p.y}px) translateY(-50%)`
+  : `translate(${p.x}px, ${p.y + p.size / 2}px) translateX(-50%)`);
+const besideRole = (p: PlacedNode) => p.role === 'line' || p.role === 'stack';
+const lerp = (a: Spot, b: Spot, k: number): Spot => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, size: a.size + (b.size - a.size) * k });
+
+/**
+ * When the layout changes, every node glides from where it is on screen to its new place, with its lines and its name, instead
+ * of jumping. A node that was not on screen grows out of a neighbour that was; the first time, the whole graph blooms out of
+ * the middle. React renders the final places; the browser animates the nodes and names there (Web Animations, so a big graph
+ * stays smooth), and the lines follow them frame by frame at the same eased pace.
+ */
+function useGlide(worldRef: RefObject<HTMLDivElement | null>, layout: GraphLayout, originOf: (id: string, onScreen: Map<string, Spot>) => Spot | null) {
+  const onScreen = useRef(new Map<string, Spot>());
+  useLayoutEffect(() => {
+    const world = worldRef.current;
+    const target = new Map(Array.from(layout.placed, ([id, p]) => [id, { x: p.x, y: p.y, size: p.size }]));
+    const before = onScreen.current;
+    const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!world || still || typeof world.animate !== 'function' || typeof requestAnimationFrame !== 'function') { onScreen.current = target; return; }
+    const from = new Map<string, Spot>();
+    for (const [id, to] of target) {
+      const was = before.get(id) ?? (before.size ? originOf(id, before) : null);
+      from.set(id, was ?? (before.size ? { ...to, size: to.size * 0.3 } : { x: to.x * 0.12, y: to.y * 0.12, size: to.size * 0.4 }));
+    }
+    const moves = (id: string) => { const a = from.get(id), b = target.get(id); return !!a && !!b && (a.x !== b.x || a.y !== b.y || a.size !== b.size); };
+    const timing: KeyframeAnimationOptions = { duration: GLIDE_MS, easing: GLIDE_EASE };
+    const anims: Animation[] = [];
+    world.querySelectorAll<HTMLElement>('[data-node]').forEach((el) => {
+      const id = el.dataset.node!;
+      if (!moves(id)) return;
+      const a = from.get(id)!, b = target.get(id)!;
+      // The node already has its new size; it starts scaled to the size it was.
+      anims.push(el.animate([
+        { transform: `${nodeTransform({ ...a, size: b.size })} scale(${a.size / b.size})` },
+        { transform: `${nodeTransform(b)} scale(1)` },
+      ], timing));
+    });
+    const beside = new Set(Array.from(layout.placed.values()).filter(besideRole).map((p) => p.id));
+    world.querySelectorAll<HTMLElement>('[data-label]').forEach((el) => {
+      const id = el.dataset.label!;
+      // A name too small to read at this zoom just moves; animating every hidden name would only cost frames.
+      if (!moves(id) || (before.has(id) && getComputedStyle(el).opacity === '0')) return;
+      anims.push(el.animate([{ transform: labelTransform(from.get(id)!, beside.has(id)) }, { transform: labelTransform(target.get(id)!, beside.has(id)) }], timing));
+    });
+    const lines = Array.from(world.querySelectorAll<SVGLineElement>('line[data-s]'));
+    const pace = anims[0];
+    let frame = 0;
+    const draw = (first = false) => {
+      const progress = pace?.effect?.getComputedTiming().progress;
+      const done = !pace || (!first && (pace.playState === 'finished' || progress == null));
+      const k = done ? 1 : first ? 0 : progress!;
+      const cur = new Map<string, Spot>();
+      for (const [id, to] of target) cur.set(id, k === 1 ? to : lerp(from.get(id)!, to, k));
+      for (const line of lines) {
+        const a = cur.get(line.dataset.s!), b = cur.get(line.dataset.t!);
+        if (!a || !b) continue;
+        line.setAttribute('x1', String(a.x)); line.setAttribute('y1', String(a.y));
+        line.setAttribute('x2', String(b.x)); line.setAttribute('y2', String(b.y));
+      }
+      onScreen.current = cur;
+      if (!done) frame = requestAnimationFrame(() => draw());
+    };
+    draw(true);
+    return () => { cancelAnimationFrame(frame); anims.forEach((a) => a.cancel()); };
+  }, [layout, worldRef, originOf]);
+}
+
 /** Nodes that joined the graph while it was on screen pulse for a while. */
 function useFreshNodes(ids: string[]): Set<string> {
   const known = useRef<Set<string> | null>(null);
@@ -118,7 +210,9 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
   const running = useStageRun();
   const { nodes, edges, entityById } = useMemo(() => buildVaultGraph(studio), [studio]);
   const names = useMemo(() => nodeNames(studio, nodes, entityById), [studio, nodes, entityById]);
-  const layout = useMemo(() => layoutStoryGraph(nodes, edges, studio.moments), [nodes, edges, studio.moments]);
+  const [hidden, setHidden] = useHiddenCategories(studio.brief.name);
+  const hiddenKey = Array.from(hidden).sort().join(',');
+  const layout = useMemo(() => visibleLayout(nodes, edges, studio.moments, hiddenKey), [nodes, edges, studio.moments, hiddenKey]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const adjacency = useMemo(() => {
     const out = new Map<string, Set<string>>();
@@ -136,13 +230,12 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [filter, setFilter] = useState<GraphCategory | 'all'>('all');
-  const [hidden, setHidden] = useHiddenCategories(studio.brief.name);
-  const [detail, setDetail] = useState(false);
 
   const stageRef = useRef<HTMLElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<HTMLSpanElement>(null);
   const cam = useRef<Camera>({ z: 0.9, x: 0, y: 0 });
+  const shownZ = useRef(0.9);
   const touched = useRef(false);
   const drag = useRef<{ id: number; sx: number; sy: number; ox: number; oy: number; moved: boolean; button: number } | null>(null);
   const flyTimer = useRef(0);
@@ -152,9 +245,15 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
     const world = worldRef.current, stage = stageRef.current;
     if (!world || !stage) return;
     const { z, x, y } = cam.current;
+    // Names are sized for the zoom the camera ends at; while it flies a long way in or out they fade, then come back sized right.
+    const rescale = fly && Math.abs(Math.log(z / shownZ.current)) > 0.12;
+    shownZ.current = z;
     world.classList.toggle('is-flying', fly);
+    // A camera that moves at once (a drag, the wheel, a refit on resize) ends any flight, and the names come straight back.
+    if (!fly) stage.classList.remove('is-rescaling');
+    else if (rescale) stage.classList.add('is-rescaling');
     window.clearTimeout(flyTimer.current);
-    if (fly) flyTimer.current = window.setTimeout(() => world.classList.remove('is-flying'), 480);
+    if (fly) flyTimer.current = window.setTimeout(() => { world.classList.remove('is-flying'); stage.classList.remove('is-rescaling'); }, 480);
     world.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
     // Labels and lines divide by this to stay one size on screen at any zoom.
     stage.style.setProperty('--pg-z', String(z));
@@ -163,8 +262,17 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
     stage.style.backgroundSize = `${grid}px ${grid}px`;
     stage.style.backgroundPosition = `calc(50% + ${(x % grid).toFixed(1)}px) calc(50% + ${(y % grid).toFixed(1)}px)`;
     if (zoomRef.current) zoomRef.current.textContent = `${Math.round(z * 100)}%`;
-    setDetail(z >= 1.25);
   }, []);
+
+  // A node coming back grows out of a neighbour already on screen.
+  const originOf = useCallback((id: string, onScreen: Map<string, Spot>): Spot | null => {
+    for (const other of adjacency.get(id) ?? []) {
+      const at = onScreen.get(other);
+      if (at) return { x: at.x, y: at.y, size: 4 };
+    }
+    return null;
+  }, [adjacency]);
+  useGlide(worldRef, layout, originOf);
 
   const fit = useCallback((fly: boolean, b: GraphLayout['bounds'] = layout.bounds, maxZ = 1.15) => {
     const stage = stageRef.current;
@@ -174,12 +282,13 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
     // Leave room for the controls: a panel on the left, or one row along the bottom when the graph is narrow.
     const narrow = width <= NARROW;
     const filters = stage.querySelector('.pg-filters')?.getBoundingClientRect();
-    const left = narrow ? 16 : 172, right = 24, bottom = narrow ? 76 : 24;
+    // The timeline's title keeps its size on screen however far out the camera is, so it gets room of its own.
+    const left = (narrow ? 16 : 172) + (b === layout.bounds && layout.timeline ? 64 : 0), right = 24, bottom = narrow ? 76 : 24;
     const top = filters ? filters.bottom - stage.getBoundingClientRect().top + 12 : 64;
     const z = clamp(Math.min((width - left - right) / (b.maxX - b.minX), (height - top - bottom) / (b.maxY - b.minY)), MIN_Z, maxZ);
     cam.current = { z, x: (left - right) / 2 - ((b.minX + b.maxX) / 2) * z, y: (top - bottom) / 2 - ((b.minY + b.maxY) / 2) * z };
     apply(fly);
-  }, [apply, layout.bounds]);
+  }, [apply, layout.bounds, layout.timeline]);
 
   // Fit the whole story until the creator moves the camera; as the graph grows it eases out to show it all.
   const fitted = useRef(false);
@@ -312,8 +421,8 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
   const categories = GRAPH_CATEGORIES.filter((c) => nodes.some((n) => c.types.includes(n.type)));
   // A filter that isolates a handful of nodes names them all, whatever the zoom.
   const isolatedFew = filter !== 'all' && !active && nodes.filter((n) => nodeCategory(n.type).id === filter).length <= 40;
-  // A hidden kind leaves the graph, with every line that touches it; the rest keeps its place.
-  const shown = (id: string) => { const n = byId.get(id); return !!n && !hidden.has(nodeCategory(n.type).id); };
+  // A hidden kind leaves the graph with every line that touches it; the rest is laid out again, glides into the space it
+  // gave up, and the camera fits the new shape.
   const toggleHidden = (cat: GraphCategory | 'all') => {
     const all = categories.map((c) => c.id);
     const next = new Set(hidden);
@@ -322,6 +431,7 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
       else all.forEach((id) => next.add(id));
     } else if (next.has(cat)) next.delete(cat);
     else next.add(cat);
+    touched.current = false;
     setHidden(next);
     if (filter !== 'all' && next.has(filter)) setFilter('all');
     if (overlay && overlay.kind !== 'atom' && next.has(nodeCategory(byId.get(overlay.id)?.type ?? '').id)) setOverlay(null);
@@ -348,33 +458,41 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
           <svg className="pg-edges" aria-hidden="true" width="1" height="1">
             {edges.map((e) => {
               const a = layout.placed.get(e.source), b = layout.placed.get(e.target);
-              if (!a || !b || !shown(e.source) || !shown(e.target)) return null;
+              if (!a || !b) return null;
               const lit = !!active && (e.source === active || e.target === active);
               const faint = active ? !lit : filter !== 'all' && nodeCategory(byId.get(e.source)!.type).id !== filter && nodeCategory(byId.get(e.target)!.type).id !== filter;
-              const color = lit ? nodeCategory(byId.get(active!)!.type).color : undefined;
-              return <line key={`${e.source}>${e.target}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
-                className={lit ? 'is-lit' : faint ? 'is-faint' : undefined} style={color ? { stroke: color } : undefined} />;
+              // A line from a node to what it hangs off takes the owner's colour, so each group reads as one.
+              const owner = a.parent === b.id ? b.id : b.parent === a.id ? a.id : null;
+              const kin = !lit && !faint && owner ? nodeCategory(byId.get(owner)!.type).color : undefined;
+              const color = lit ? nodeCategory(byId.get(active!)!.type).color : kin;
+              return <line key={`${e.source}>${e.target}`} data-s={e.source} data-t={e.target} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
+                className={lit ? 'is-lit' : faint ? 'is-faint' : kin ? 'is-kin' : undefined} style={color ? { stroke: color } : undefined} />;
             })}
           </svg>
           {layout.timeline ? <TimelineAxis layout={layout} studio={studio} momentById={momentById} states={states} dim={!!active && byId.get(active)?.type !== 'chr'} /> : null}
           {nodes.map((n) => {
             const p = layout.placed.get(n.id);
-            if (!p || !shown(n.id)) return null;
+            if (!p) return null;
             const cat = nodeCategory(n.type);
             const moment = n.type === 'chr' ? momentById.get(n.id) : undefined;
             const img = n.type === 'chr' ? moment?.frameUrl ?? null : p.role === 'center' || p.role === 'hub' ? n.imageUrl ?? null : null;
             const dim = dimmed(n.id, n.type);
             const selected = overlay && overlay.kind !== 'atom' && overlay.id === n.id;
             const name = names.get(n.id) ?? n.id;
-            const showLabel = p.role === 'center' || p.role === 'hub' || detail || hover === n.id || (!!active && !dim) || (isolatedFew && !dim);
+            // A node is named once the zoom makes it big enough to read, hubs and the synopsis well before the rest
+            // (projectGraph.css); the hovered node and whatever is lit or isolated are always named.
+            const named = hover === n.id || (!!active && !dim) || (isolatedFew && !dim);
+            const reads = p.size * (p.role === 'center' ? 2.4 : p.role === 'hub' ? 1.6 : 1);
             return (
               <Fragment key={n.id}>
                 <button
                   type="button"
                   data-node={n.id}
+                  data-x={Math.round(p.x)}
+                  data-y={Math.round(p.y)}
                   data-testid="graph-node"
-                  className={`pg-node is-${p.role}${dim ? ' is-dim' : ''}${selected ? ' is-selected' : ''}${fresh.has(n.id) ? ' is-fresh' : ''}${moment ? ` is-${states.get(n.id)}` : ''}`}
-                  style={{ left: p.x - p.size / 2, top: p.y - p.size / 2, width: p.size, height: p.size, '--c': cat.color } as CSSProperties}
+                  className={`pg-node is-${p.role}${img ? ' has-img' : ''}${dim ? ' is-dim' : ''}${selected ? ' is-selected' : ''}${fresh.has(n.id) ? ' is-fresh' : ''}${moment ? ` is-${states.get(n.id)}` : ''}`}
+                  style={{ transform: nodeTransform(p), width: p.size, height: p.size, '--c': cat.color } as CSSProperties}
                   aria-label={`${GRAPH_TYPE_LABEL[n.type] ?? n.type}: ${name}`}
                   onClick={() => open(n.id)}
                   onMouseEnter={() => setHover(n.id)}
@@ -382,12 +500,10 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
                 >
                   {img ? <img src={img} alt="" draggable={false} /> : moment ? <span>{pad2(moment.seq)}</span> : p.role === 'line' ? <span aria-hidden="true">”</span> : null}
                 </button>
-                {showLabel ? (
-                  <span className={`pg-label is-${p.role}${dim ? ' is-dim' : ''}`} aria-hidden="true"
-                    style={p.role === 'line' || p.role === 'stack' ? { left: p.x + p.size / 2, top: p.y } : { left: p.x, top: p.y + p.size / 2 }}>
-                    {truncate(name, p.role === 'moment' || p.role === 'line' ? 30 : 36)}
-                  </span>
-                ) : null}
+                <span data-label={n.id} className={`pg-label is-${p.role}${named ? ' is-named' : ''}${dim ? ' is-dim' : ''}`} aria-hidden="true"
+                  style={{ transform: labelTransform(p, besideRole(p)), '--s': reads } as CSSProperties}>
+                  {truncate(name, p.role === 'moment' || p.role === 'line' ? 30 : 36)}
+                </span>
               </Fragment>
             );
           })}

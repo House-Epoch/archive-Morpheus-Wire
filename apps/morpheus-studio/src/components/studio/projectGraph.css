@@ -15,37 +15,49 @@
 
 .pg-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .pg-edges line { stroke: #8fa3b8; stroke-opacity: 0.11; stroke-width: calc(1.4px / max(0.6, var(--pg-z))); transition: stroke-opacity 0.25s; }
+.pg-edges line.is-kin { stroke-opacity: 0.2; }
 .pg-edges line.is-lit { stroke-opacity: 0.85; }
 .pg-edges line.is-faint { stroke-opacity: 0.04; }
 
+/* Nodes and names are placed by transform (the layout glides them there); a node's size is how linked it is. */
 .pg-node {
-  position: absolute; padding: 0; border-radius: 50%; border: 2px solid var(--c); background: var(--c); color: #ffd6ea;
+  position: absolute; left: 0; top: 0; padding: 0; border-radius: 50%; border: 2px solid var(--c); background: var(--c); color: #ffd6ea;
   display: flex; align-items: center; justify-content: center; overflow: visible; cursor: pointer;
   font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; font-weight: 500;
-  transition: opacity 0.25s, box-shadow 0.2s, filter 0.2s;
+  transition: opacity 0.25s, box-shadow 0.2s, filter 0.2s; animation: pg-appear 0.5s ease-out;
 }
+@keyframes pg-appear { from { opacity: 0; } }
 .pg-node:hover { filter: brightness(1.18); }
 .pg .pg-node:focus-visible { outline: 2px solid var(--sc-accent); outline-offset: 3px; }
 .pg-node img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; pointer-events: none; }
-.pg-node.is-center, .pg-node.is-hub { border-width: 3px; background: var(--sc-card); box-shadow: 0 0 0 6px color-mix(in srgb, var(--c) 14%, transparent); }
+.pg-node.is-center, .pg-node.is-hub { box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 16%, transparent), 0 0 24px color-mix(in srgb, var(--c) 22%, transparent); }
+.pg-node.has-img { border-width: 3px; background: var(--sc-card); }
 .pg-node.is-moment { background: var(--sc-card); }
 .pg-node.is-moment span { pointer-events: none; }
 .pg-node.is-stack { border-width: 1.5px; opacity: 0.75; }
 .pg-node.is-line { border-radius: 6px 6px 6px 2px; border-width: 1.5px; color: #0b121c; font-family: Georgia, serif; font-size: 13px; font-weight: 700; line-height: 1; }
 .pg-node.is-line span { transform: translateY(3px); pointer-events: none; }
 .pg-node.is-selected { box-shadow: 0 0 0 3px #060b12, 0 0 0 6px var(--c); }
-.pg-node.is-dim, .pg-label.is-dim { opacity: 0.14; }
+.pg-node.is-dim { opacity: 0.14; }
 .pg-node.is-fresh::after {
   content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid var(--c); pointer-events: none;
   animation: pg-pulse 2s ease-out infinite;
 }
 @keyframes pg-pulse { from { transform: scale(1); opacity: 0.75; } to { transform: scale(2.2); opacity: 0; } }
 
+/* A name fades in as the zoom makes its node big enough on screen to read (--s is the node's size, hubs counted bigger);
+   the hovered node and what is lit are always named, and a dimmed name fades with its node. */
 .pg-label {
-  position: absolute; transform: translateX(-50%); padding-top: calc(5px / var(--pg-k)); white-space: nowrap; pointer-events: none;
-  font-size: calc(12px / var(--pg-k)); font-weight: 600; color: #c4d2e2; text-shadow: 0 1px 3px #060b12, 0 0 8px #060b12; transition: opacity 0.25s;
+  position: absolute; left: 0; top: 0; padding-top: calc(5px / var(--pg-k)); white-space: nowrap; pointer-events: none;
+  font-size: calc(12px / var(--pg-k)); font-weight: 600; color: #c4d2e2; text-shadow: 0 1px 3px #060b12, 0 0 8px #060b12;
+  --pg-read: clamp(0, calc((var(--s, 16) * var(--pg-z) - 17) / 9), 1); opacity: var(--pg-read); transition: opacity 0.3s;
+  animation: pg-appear 0.5s ease-out;
 }
-.pg-label.is-line, .pg-label.is-stack { transform: translateY(-50%); padding: 0 0 0 calc(6px / var(--pg-k)); }
+.pg-label.is-named { opacity: 1; }
+.pg-label.is-dim { opacity: calc(var(--pg-read) * 0.14); }
+.pg-label.is-named.is-dim { opacity: 0.14; }
+.pg-label.is-line, .pg-label.is-stack { padding: 0 0 0 calc(6px / var(--pg-k)); }
+.pg-stage.is-rescaling .pg-label { opacity: 0; transition-duration: 0.12s; }
 .pg-label.is-line { color: #dbe3ff; font-style: italic; }
 .pg-label.is-center, .pg-label.is-hub { font-size: calc(14px / var(--pg-k)); font-weight: 800; color: var(--sc-ink); }
 
@@ -272,6 +284,6 @@
   .pg-strip { padding: 8px 12px 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pg-world.is-flying, .pg-overlay { transition: none; animation: none; }
+  .pg-world.is-flying, .pg-overlay, .pg-node, .pg-label { transition: none; animation: none; }
   .pg-node.is-fresh::after, .pg-atom-note b i, .pg-card.is-rendering, .pg-media.is-rendering { animation: none; }
 }

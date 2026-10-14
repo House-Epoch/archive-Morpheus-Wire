@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMorpheusStore } from '../../store';
-import type { StudioGraphNode, StudioMoment, StudioView } from '../../types';
+import type { StudioGraphEdge, StudioGraphNode, StudioMoment, StudioView } from '../../types';
 import { Showcase } from './Showcase';
-import { buildVaultGraph, layoutStoryGraph, nodeNames, nodeUnderstanding } from './storyGraph';
+import { NODE_SIZE, buildVaultGraph, degreeSize, layoutStoryGraph, nodeCategory, nodeNames, nodeUnderstanding, type GraphLayout } from './storyGraph';
 
 const moment = (n: number, extra: Partial<StudioMoment> = {}): StudioMoment => ({
   id: `chr_${String(n).padStart(4, '0')}`, seq: n, line: `The Keeper does thing ${n}`, inCut: false, locationIds: ['loc_rocks'], castIds: ['cast_keeper'],
@@ -77,6 +77,83 @@ describe('story graph layout', () => {
     const cast = nodeUnderstanding(nodes.find((n) => n.id === 'cast_keeper')!, names);
     expect(cast.summary).toBe('Patient, austere and observant.');
     expect(cast.facets.map((f) => f.label)).toEqual(['Contradiction']);
+  });
+});
+
+describe('the graph as a map', () => {
+  // Three characters, each with nine things only they link to, tied to the synopsis and to each other.
+  const nodes: StudioGraphNode[] = [node('syn_main', 'syn', {}, '1')];
+  const edges: StudioGraphEdge[] = [];
+  const hubs = ['cast_ada', 'cast_bo', 'cast_cy'];
+  for (const c of hubs) {
+    nodes.push(node(c, 'cast', {}));
+    edges.push({ source: 'syn_main', target: c, type: 'anchors' });
+    for (let i = 0; i < 9; i++) {
+      nodes.push(node(`ke_${c.slice(5)}_${i}`, 'ke', {}, '3'));
+      edges.push({ source: c, target: `ke_${c.slice(5)}_${i}`, type: 'related_to' });
+    }
+  }
+  edges.push({ source: 'cast_ada', target: 'cast_bo', type: 'related_to' }, { source: 'cast_bo', target: 'cast_cy', type: 'related_to' });
+  const layout = layoutStoryGraph(nodes, edges, []);
+  const at = (id: string) => layout.placed.get(id)!;
+  const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+  const positions = (l: GraphLayout) => Array.from(l.placed.values()).map((p) => `${p.id}@${p.x},${p.y},${p.size}`).sort();
+
+  it('sizes a node by how many links it has, growing with the square root, between a floor and a ceiling', () => {
+    expect(degreeSize(0)).toBe(NODE_SIZE.min);
+    expect(degreeSize(100000)).toBe(NODE_SIZE.max);
+    for (let d = 1; d < 120; d++) expect(degreeSize(d)).toBeGreaterThanOrEqual(degreeSize(d - 1));
+    expect(degreeSize(16) - degreeSize(4)).toBe(degreeSize(64) - degreeSize(16) - 12);
+    expect(at('cast_bo')).toMatchObject({ degree: 12, size: degreeSize(12), role: 'hub' });
+    expect(at('ke_bo_0')).toMatchObject({ degree: 1, size: degreeSize(1), role: 'satellite' });
+    expect(at('cast_bo').size).toBeGreaterThan(at('cast_ada').size);
+  });
+
+  it('settles the same graph to the same picture, whatever order it arrives in, without chance', () => {
+    const random = vi.spyOn(Math, 'random');
+    const again = layoutStoryGraph(nodes, edges, []);
+    const shuffled = layoutStoryGraph([...nodes].reverse(), [...edges].reverse(), []);
+    expect(random).not.toHaveBeenCalled();
+    random.mockRestore();
+    expect(positions(again)).toEqual(positions(layout));
+    expect(positions(shuffled)).toEqual(positions(layout));
+  });
+
+  it('pulls the most linked nodes in together and lets the least linked reach out round their own hub', () => {
+    const leaves = nodes.filter((n) => n.type === 'ke').map((n) => at(n.id));
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    const origin = { x: 0, y: 0 };
+    expect(mean(hubs.map((h) => dist(at(h), origin)))).toBeLessThan(mean(leaves.map((p) => dist(p, origin))));
+    // Characters of about the same weight each head their own cluster, even though they are linked.
+    for (const h of hubs) expect(at(h)).toMatchObject({ cluster: h, parent: null });
+    for (const leaf of leaves) expect(leaf).toMatchObject({ cluster: `cast_${leaf.id.split('_')[1]}`, parent: `cast_${leaf.id.split('_')[1]}` });
+    // Each character's own things gather round it, nearer to it than to any other character.
+    for (const h of hubs) {
+      const mine = leaves.filter((p) => p.cluster === h);
+      const middle = { x: mean(mine.map((p) => p.x)), y: mean(mine.map((p) => p.y)) };
+      for (const other of hubs.filter((o) => o !== h)) expect(dist(middle, at(h))).toBeLessThan(dist(middle, at(other)));
+      expect(mean(mine.map((p) => dist(p, at(h))))).toBeLessThan(Math.min(...hubs.filter((o) => o !== h).map((o) => mean(mine.map((p) => dist(p, at(o)))))));
+    }
+    // Nothing overlaps.
+    const all = Array.from(layout.placed.values());
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length; j++) expect(dist(all[i], all[j])).toBeGreaterThanOrEqual((all[i].size + all[j].size) / 2);
+    }
+  });
+
+  it('lays out again with only what is shown, so the rest spreads into the space a hidden kind gave up', () => {
+    const { nodes: full, edges: links } = buildVaultGraph(studio);
+    const keep = full.filter((n) => nodeCategory(n.type).id !== 'dialogue');
+    const ids = new Set(keep.map((n) => n.id));
+    const whole = layoutStoryGraph(full, links, studio.moments);
+    const shown = layoutStoryGraph(keep, links.filter((e) => ids.has(e.source) && ids.has(e.target)), studio.moments);
+    expect(shown.placed.size).toBe(keep.length);
+    expect(Array.from(shown.placed.keys()).some((id) => !ids.has(id))).toBe(false);
+    // With no lines stacked over the moments what is left over each closes up, and the rest moves and resizes to its new links.
+    expect(Array.from(shown.placed.values()).some((p) => p.role === 'line')).toBe(false);
+    expect(shown.placed.get('vw_0002')!.y - shown.timeline!.y).toBeGreaterThan(whole.placed.get('vw_0002')!.y - whole.timeline!.y);
+    expect(shown.placed.get('cast_keeper')!.degree).toBeLessThan(whole.placed.get('cast_keeper')!.degree);
+    expect(shown.placed.get('cast_keeper')!.size).toBeLessThan(whole.placed.get('cast_keeper')!.size);
   });
 });
 
@@ -189,6 +266,32 @@ describe('Project tab', () => {
     expect(screen.queryAllByTestId('graph-node')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Show everything on the graph' }));
     expect(screen.getAllByTestId('graph-node')).toHaveLength(before.length);
+    localStorage.clear();
+  });
+
+  it('lays the graph out again for what is left when a kind is hidden, and back exactly when it is shown', () => {
+    localStorage.clear();
+    render(<Showcase />);
+    const where = () => new Map(screen.getAllByTestId('graph-node').map((n) => [n.getAttribute('data-node'), `${n.getAttribute('data-x')},${n.getAttribute('data-y')},${(n as HTMLElement).style.width}`]));
+    const first = where();
+    expect(screen.getByTestId('graph-timeline')).toBeTruthy();
+
+    // Hiding the story takes the moments, and with them the timeline; the rest is laid out afresh.
+    fireEvent.click(screen.getByRole('button', { name: 'Hide story on the graph' }));
+    const hidden = where();
+    expect(screen.queryByTestId('graph-timeline')).toBeNull();
+    expect(Array.from(hidden.keys()).every((id) => first.has(id))).toBe(true);
+    expect(Array.from(hidden).filter(([id, at]) => first.get(id) !== at).length).toBeGreaterThan(hidden.size / 2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show story on the graph' }));
+    expect(where()).toEqual(first);
+
+    // Names fade while the camera flies a long way in or out, and come straight back once it moves without flying.
+    const stage = screen.getByTestId('project-graph-stage');
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(stage.classList.contains('is-rescaling')).toBe(true);
+    fireEvent.wheel(stage, { deltaY: 100 });
+    expect(stage.classList.contains('is-rescaling')).toBe(false);
     localStorage.clear();
   });
 
