@@ -7,17 +7,22 @@ existing OpenAI-compatible transport to a selected local CLI process.
 
 from __future__ import annotations
 
-import json
+import base64
 import copy
+import hashlib
+import json
 import logging
+import os
 import re
 import secrets
+import tempfile
 import threading
 import time
 import uuid
-from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 from pipeline.llm.local_cli_adapters import (
     StoryAtomCLIError,
@@ -29,6 +34,101 @@ from pipeline.llm.local_cli_adapters import (
 
 logger = logging.getLogger("morpheus.llm.storyatom_cli_gateway")
 MAX_BODY_BYTES = 16 * 1024 * 1024
+
+_MIME_EXT = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/jpg": "jpg",
+    "image/webp": "webp",
+    "image/gif": "gif",
+}
+
+
+def _find_matching_project_image(working_directory: str, raw_bytes: bytes, digest: str) -> Path | None:
+    """If the base64 image matches an existing file in the project or sandbox, return its real path."""
+    if not working_directory:
+        return None
+    base = Path(working_directory)
+    roots = [base]
+    for parent in base.parents:
+        if (parent / "project.json").is_file() or (parent / "project_manifest.json").is_file():
+            roots.insert(0, parent)
+            break
+    target_size = len(raw_bytes)
+    seen: set[Path] = set()
+    for root in roots:
+        for folder_name in ("references", "source_files", "cast", "locations", "props", "frames", "."):
+            folder = root if folder_name == "." else root / folder_name
+            if not folder.is_dir():
+                continue
+            try:
+                candidates = folder.rglob("*") if folder_name != "." else folder.glob("*")
+                for cand in candidates:
+                    if cand in seen or not cand.is_file():
+                        continue
+                    seen.add(cand)
+                    if cand.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+                        continue
+                    if cand.stat().st_size == target_size and hashlib.sha256(cand.read_bytes()).hexdigest() == digest:
+                        return cand.resolve()
+            except OSError:
+                continue
+    return None
+
+
+def _materialize_image_part(part: dict[str, Any], working_directory: str, index: int) -> Path | None:
+    """Translate an OpenAI image part (data URI, file:// URI, or path) into a local image file path."""
+    raw_url = ""
+    img_field = part.get("image_url") or part.get("input_image") or part.get("image")
+    if isinstance(img_field, dict):
+        raw_url = str(img_field.get("url") or img_field.get("path") or "").strip()
+    elif isinstance(img_field, str):
+        raw_url = img_field.strip()
+    else:
+        raw_url = str(part.get("url") or part.get("path") or "").strip()
+
+    if not raw_url:
+        return None
+
+    if raw_url.startswith("data:"):
+        header, _, b64_data = raw_url.partition(",")
+        if not b64_data:
+            return None
+        mime_match = re.match(r"^data:([^;]+)", header, re.I)
+        mime = (mime_match.group(1).lower() if mime_match else "image/png").strip()
+        ext = _MIME_EXT.get(mime, "png")
+        try:
+            raw_bytes = base64.b64decode(b64_data)
+        except Exception:
+            return None
+        digest = hashlib.sha256(raw_bytes).hexdigest()
+        existing = _find_matching_project_image(working_directory, raw_bytes, digest)
+        if existing is not None:
+            return existing
+        base_dir = Path(working_directory).resolve() if working_directory else Path(tempfile.gettempdir())
+        out_dir = base_dir / ".storyatom_cli_images"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_path = out_dir / f"reference_{index:02d}_{digest[:12]}.{ext}"
+        if not out_path.is_file():
+            out_path.write_bytes(raw_bytes)
+        return out_path.resolve()
+
+    if raw_url.startswith("file://"):
+        parsed = urlparse(raw_url)
+        raw_path = unquote(parsed.path)
+        if os.name == "nt" and raw_path.startswith("/") and len(raw_path) > 2 and raw_path[2] == ":":
+            raw_path = raw_path[1:]
+        cand = Path(raw_path)
+        return cand.resolve() if cand.exists() else cand
+
+    cand = Path(raw_url)
+    if not cand.is_absolute() and working_directory:
+        rel_cand = (Path(working_directory) / cand).resolve()
+        if rel_cand.exists():
+            return rel_cand
+    return cand.resolve() if cand.exists() else cand
+
+
 # Story Atom's shared emit mandate: nodes are identified by cid; creative
 # fields remain unrestricted and are validated by the owning agent contract.
 STORYATOM_EMIT_SCHEMA = {
@@ -173,28 +273,41 @@ class StoryAtomCLIGateway:
                     if isinstance(message, dict) and message.get("role") == "system"
                 )
                 user_parts: list[str] = []
+                image_paths: list[Path] = []
                 for message in messages:
                     if not isinstance(message, dict) or message.get("role") != "user":
                         continue
                     content = message.get("content") or ""
                     if isinstance(content, list):
-                        if any(part.get("type") != "text" for part in content if isinstance(part, dict)):
-                            self._send(422, {"error": {"message": "This selected CLI adapter does not support image input."}})
-                            return
-                        user_parts.extend(str(part.get("text") or "") for part in content if isinstance(part, dict))
+                        for part in content:
+                            if not isinstance(part, dict):
+                                continue
+                            part_type = str(part.get("type") or "")
+                            if part_type in {"text", "input_text"}:
+                                text_val = str(part.get("text") or "")
+                                if text_val:
+                                    user_parts.append(text_val)
+                            elif part_type in {"image_url", "input_image", "image"} or "image_url" in part:
+                                img_path = _materialize_image_part(part, owner.working_directory, len(image_paths) + 1)
+                                if img_path is not None:
+                                    image_paths.append(img_path)
+                                    user_parts.append(f"[Reference image {len(image_paths)} path: {img_path.as_posix()}]")
+                            elif "text" in part:
+                                user_parts.append(str(part.get("text") or ""))
                     else:
                         user_parts.append(str(content))
                 call_id = str(uuid.uuid4())
                 created = int(time.time())
                 logger.info(
-                    "provider_call_started run_id=%s invocation_id=%s provider_id=%s model_id=%s stage=story_atom_outline",
-                    owner.run_id, call_id, owner.provider_id, owner.model_id,
+                    "provider_call_started run_id=%s invocation_id=%s provider_id=%s model_id=%s images=%d stage=story_atom_outline",
+                    owner.run_id, call_id, owner.provider_id, owner.model_id, len(image_paths),
                 )
                 _agy_log_debug("StoryAtomCLIGateway", f"Gateway received chat request (run_id={owner.run_id}, call_id={call_id})", {
                     "provider_id": owner.provider_id,
                     "model_id": owner.model_id,
                     "reasoning_effort": owner.reasoning_effort,
                     "user_parts_count": len(user_parts),
+                    "image_paths": [p.as_posix() for p in image_paths],
                     "user_text_len": sum(len(p) for p in user_parts),
                 })
                 try:
@@ -207,6 +320,7 @@ class StoryAtomCLIGateway:
                             timeout_seconds=owner.call_timeout_seconds,
                             cancelled=threading.Event(),
                             working_directory=Path(owner.working_directory) if owner.working_directory else None,
+                            images=image_paths,
                         )
                     elif owner.provider_id in ("agy", "antigravity"):
                         result = run_storyatom_agy(
@@ -218,6 +332,7 @@ class StoryAtomCLIGateway:
                             cancelled=threading.Event(),
                             working_directory=Path(owner.working_directory) if owner.working_directory else None,
                             response_schema=_emit_schema_for_call("\n\n".join(user_parts)),
+                            images=image_paths,
                         )
                     else:
                         # Claude Code, Grok or Kimi: whichever model the studio has selected.
@@ -230,6 +345,7 @@ class StoryAtomCLIGateway:
                             timeout_seconds=owner.call_timeout_seconds,
                             cancelled=threading.Event(),
                             working_directory=Path(owner.working_directory) if owner.working_directory else None,
+                            images=image_paths,
                         )
                     _agy_log_debug("StoryAtomCLIGateway", f"Gateway provider call succeeded (call_id={call_id})", {
                         "elapsed_ms": result.elapsed_ms,
