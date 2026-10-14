@@ -6,9 +6,17 @@ const { RECIPES, recipeSummary, setupScript, runSetup } = require('./cli-setup.c
 test('install runs the vendor command, reloads PATH, then signs in', () => {
   const script = setupScript('codex', 'install');
   const install = script.indexOf(RECIPES.codex.install);
-  const path = script.indexOf("GetEnvironmentVariable('Path','User')");
+  const path = script.indexOf("GetEnvironmentVariable('Path','User')", install);
   const login = script.indexOf(RECIPES.codex.login);
   assert.ok(install > 0 && path > install && login > path);
+});
+
+test('an npm-based install makes sure Node.js is there first', () => {
+  const script = setupScript('codex', 'install');
+  const node = script.indexOf('OpenJS.NodeJS.LTS');
+  assert.ok(node > 0 && node < script.indexOf(RECIPES.codex.install));
+  assert.ok(!setupScript('claude', 'install').includes('OpenJS.NodeJS.LTS'));
+  assert.ok(!setupScript('codex', 'login').includes('OpenJS.NodeJS.LTS'));
 });
 
 test('sign-in only skips the install step', () => {

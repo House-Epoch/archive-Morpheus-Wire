@@ -3,6 +3,25 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
+// Every engine process still running, so a restart or quit can stop them all.
+const liveProcesses = new Set();
+
+/** Stop a process and everything it started (engine runs spawn CLIs of their own). */
+function stopProcessTree(proc) {
+  if (!proc?.pid || proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve();
+  if (process.platform !== 'win32') { proc.kill('SIGTERM'); return Promise.resolve(); }
+  return new Promise((resolve) => {
+    const killer = spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    killer.once('error', () => resolve());
+    killer.once('close', () => resolve());
+  });
+}
+
+/** Stop every engine process started through runJsonProcess. */
+function stopAllProcesses() {
+  return Promise.allSettled([...liveProcesses].map(stopProcessTree));
+}
+
 function runJsonProcess(python, args, options = {}) {
   const { cwd, spawnProcess = spawn, timeoutMs = 30000,
     maxStdoutBytes = 16 * 1024 * 1024, maxStderrBytes = 64 * 1024, input, env } = options;
@@ -28,8 +47,9 @@ function runJsonProcess(python, args, options = {}) {
         cwd, shell: false, windowsHide: true,
         env: { ...global.process.env, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1', ...(env || {}) },
       });
+      liveProcesses.add(process);
       timer = setTimeout(() => stop('Local project read timed out.'), timeoutMs);
-      process.on('error', () => finish(new Error('The local Python runtime could not start.')));
+      process.on('error', () => { liveProcesses.delete(process); finish(new Error('The local Python runtime could not start.')); });
       if (input !== undefined) {
         process.stdin.on('error', () => stop('Local project input could not be sent.'));
         process.stdin.end(input, 'utf8');
@@ -44,6 +64,7 @@ function runJsonProcess(python, args, options = {}) {
         if (stderrBytes > maxStderrBytes) stop('Local project diagnostics exceeded the read limit.');
       });
       process.on('close', code => {
+        liveProcesses.delete(process);
         if (settled) return;
         if (code !== 0) return finish(new Error('Local project recall failed. Existing files were not reinitialized.'));
         try { finish(null, JSON.parse(Buffer.concat(stdout).toString('utf8'))); }
@@ -122,4 +143,4 @@ function localMediaFile(activeDirs, url) {
   return null;
 }
 
-module.exports = { runJsonProcess, verifiedWorkspace, registerVerifiedProject, containedProjectFile, localMediaFile };
+module.exports = { runJsonProcess, stopProcessTree, stopAllProcesses, verifiedWorkspace, registerVerifiedProject, containedProjectFile, localMediaFile };

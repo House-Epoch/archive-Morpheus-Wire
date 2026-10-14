@@ -123,6 +123,10 @@ function createLocalPipeline({ python, cwd, database, verifyProject, finishCance
     if (item.stage === 'world') await finishCancelled(runId);
     return { ok: true, run_id: runId };
   }
-  return { run, cancel, state };
+  /** Cancel every running stage (restart and quit): each is recorded as cancelled, not failed. */
+  function stopAll() {
+    return Promise.allSettled([...active.keys()].map(cancel));
+  }
+  return { run, cancel, stopAll, state };
 }
 module.exports = { createLocalPipeline };

@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { pathToFileURL } = require('url');
+const { spawnSync } = require('child_process');
 const { rendererBoundary, APP_ORIGIN } = require('./renderer-boundary.cjs');
 const { handleAppRequest } = require('./app-protocol.cjs');
 const { resolveAppIcon } = require('./app-icon.cjs');
@@ -42,6 +43,15 @@ function projectsRoot() {
   if (typeof configured === 'string' && configured.trim()) return path.resolve(configured.trim());
   return defaultProjectsDir({ packaged: app.isPackaged, documentsPath: app.getPath('documents') });
 }
+// The installed app carries FFmpeg in resources/bin; every engine process finds it on PATH.
+if (app.isPackaged) {
+  const bundledBin = path.join(process.resourcesPath, 'bin');
+  if (fs.existsSync(bundledBin)) process.env.PATH = `${bundledBin}${path.delimiter}${process.env.PATH || ''}`;
+  // The bundled Python carries its own packages; a user's own site-packages must not shadow them.
+  process.env.PYTHONNOUSERSITE = '1';
+  // Story text is full of typographic characters; never let a legacy console code page reject them.
+  process.env.PYTHONUTF8 = '1';
+}
 // Every engine process inherits this, so `init auto` lands somewhere writable.
 const initialProjectsRoot = projectsRoot();
 if (initialProjectsRoot && !process.env.MORPHEUS_PROJECTS_DIR) process.env.MORPHEUS_PROJECTS_DIR = initialProjectsRoot;
@@ -54,6 +64,10 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
 ]);
 let mainWindow;
+let splashWindow = null;
+let splashShownAt = 0;
+// The launch splash stays long enough for the mark to read, then hands over to the studio.
+const SPLASH_MIN_MS = 2600;
 
 function handleTrusted(channel, handler) {
   ipcMain.handle(channel, (event, args) => {
@@ -93,11 +107,24 @@ handleTrusted('settings:openFile', async () => {
   shell.showItemInFolder(SETTINGS_FILE);
   return { ok: true, path: SETTINGS_FILE };
 });
-// One restart path for the menu and the renderer: stop the studio channels
-// (engine processes, MCP sessions), then relaunch the whole app. Everything the
-// app spawned comes back fresh because each channel starts its own process.
+/** PATH as Windows has it now (machine, then user), or null when it cannot be read. */
+function currentWindowsPath() {
+  if (process.platform !== 'win32') return null;
+  const read = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')"],
+  { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  const value = read.status === 0 ? String(read.stdout || '').trim().replace(/;+$/, '') : '';
+  return value || null;
+}
+
+// One restart path for the menu and the renderer: stop everything the studio
+// started (running stages, engine and model CLI processes, sign-in), then
+// relaunch the whole app on a fresh PATH, so tools installed or updated from
+// Settings during this session (Node.js, model CLIs, Higgsfield) are found.
 async function restartApp() {
   try { await studio.dispose(); } catch {}
+  const fresh = currentWindowsPath();
+  if (fresh) process.env.PATH = fresh; // the relaunched app prepends its bundled tools again
   app.relaunch();
   app.exit(0);
 }
@@ -106,6 +133,53 @@ handleTrusted('app:restart', () => { restartApp(); });
 
 // ---------------------------------------------------------------------------
 // Window
+
+/** The animated Morpheus Wire mark, on screen at once while the studio loads behind it. */
+function createSplash() {
+  const icon = resolveAppIcon();
+  splashWindow = new BrowserWindow({
+    width: 560, height: 380, frame: false, transparent: true, resizable: false, maximizable: false,
+    minimizable: false, fullscreenable: false, center: true, alwaysOnTop: true, skipTaskbar: true,
+    title: 'Morpheus Wire', backgroundColor: '#00000000', ...(icon ? { icon } : {}),
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+  });
+  // Shown at once: the window stays transparent until the mark paints, and the studio (whose own
+  // first paint is just as quick) waits out the splash's minimum from here.
+  splashShownAt = Date.now();
+  splashWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  splashWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+  splashWindow.on('closed', () => { splashWindow = null; });
+  const query = `?v=${encodeURIComponent(app.getVersion())}`;
+  const builtSplash = fs.existsSync(path.join(rendererDist, 'splash.html'));
+  if ((process.env.NODE_ENV === 'production' || app.isPackaged) && builtSplash) {
+    splashWindow.loadURL(`${APP_ORIGIN}/splash.html${query}`).catch(() => splashWindow?.close());
+  } else {
+    splashWindow.loadURL(`${rendererDevUrl}/splash.html${query}`).catch(() => {
+      if (builtSplash) splashWindow?.loadURL(`${APP_ORIGIN}/splash.html${query}`).catch(() => splashWindow?.close());
+      else splashWindow?.close();
+    });
+  }
+}
+
+/** Show the studio once it has painted and the splash has had its moment; the splash fades out. */
+function revealMain() {
+  const wait = splashWindow && splashShownAt ? Math.max(0, SPLASH_MIN_MS - (Date.now() - splashShownAt)) : 0;
+  setTimeout(() => {
+    mainWindow?.show();
+    const splash = splashWindow;
+    if (!splash) return;
+    let opacity = 1;
+    const fade = setInterval(() => {
+      opacity -= 0.1;
+      if (opacity <= 0 || splash.isDestroyed()) {
+        clearInterval(fade);
+        if (!splash.isDestroyed()) splash.close();
+        return;
+      }
+      splash.setOpacity(opacity);
+    }, 22);
+  }, wait);
+}
 
 function createWindow() {
   const appIconPath = resolveAppIcon();
@@ -127,7 +201,7 @@ function createWindow() {
     ...position,
     minWidth: 1024,
     minHeight: 700,
-    title: 'Morpheus Studio',
+    title: 'Morpheus Wire',
     backgroundColor: '#060b12',
     // Native framed window: the caption bar carries minimize, maximize/restore
     // and close with the platform's spacing, and the menu bar stays visible.
@@ -150,7 +224,7 @@ function createWindow() {
   });
   if (saved.windowMaximized) mainWindow.maximize();
   // Paint only when the UI is ready, so the window never flashes a blank frame.
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.once('ready-to-show', () => revealMain());
   // Remember the frame for the next launch (and for Restart).
   mainWindow.on('close', () => {
     if (!mainWindow) return;
@@ -186,7 +260,7 @@ function buildAppMenu() {
       { type: 'separator' },
       // Relaunches the Electron app and every process it drives (engine
       // channels, MCP sessions); each starts fresh on the way back up.
-      { label: 'Restart Morpheus Studio', accelerator: 'CmdOrCtrl+Shift+R', click: () => { restartApp(); } },
+      { label: 'Restart Morpheus Wire', accelerator: 'CmdOrCtrl+Shift+R', click: () => { restartApp(); } },
       { type: 'separator' },
       { role: 'quit' },
     ] },
@@ -206,6 +280,7 @@ app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('io.morpheuswire.studio');
   Menu.setApplicationMenu(buildAppMenu());
   protocol.handle('app', (request) => handleAppRequest(request, { distDir: rendererDist, mediaFile: studio.mediaFile }));
+  createSplash();
   // On the dev server, project media URLs are redirected to the verified local files.
   session.defaultSession.webRequest.onBeforeRequest(
     { urls: ['http://*/api/projects/*/file/*', 'http://*/api/projects/*/thumbnail/*', 'http://*/bridge/projects/*/cover*'] },
