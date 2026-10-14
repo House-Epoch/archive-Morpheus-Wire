@@ -497,8 +497,9 @@ class HiggsfieldCLIAdapter:
         if duration_seconds is not None and duration_seconds > agreed_video_duration_seconds(project_root):
             raise LocalMediaStateError("Requested video duration exceeds the project agreement; user scope expansion is required.")
         ledger = LocalMediaLedger(project_root)
-        if job_key.startswith("moodboard:"):
-            # Style samples may run before any chronology. They bind the agreed brief until a CHR handoff replaces it.
+        if job_key.startswith(("moodboard:", "cover:")):
+            # Style samples and cover art may run before any chronology. They bind the agreed brief until a CHR
+            # handoff replaces it.
             if ledger.handoff_kind() == "chr" and ledger.current_handoff():
                 handoff = ledger.current_handoff()
             else:

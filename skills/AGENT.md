@@ -249,8 +249,11 @@ End a reply with exactly one fenced block when the studio should act; leave it o
 - `{{"type": "set_clip_audio", "muted": [clip ids]}}` while layering audio in the edit: these clips play silent in the
   stitched film (`[]` unmutes all). Clips are rendered with native sound; every other clip keeps it under music and
   voiceover.
-- `{{"type": "generate_cover"}}` stamps the shelf poster when the context says the cover is ready (`"force": true` only when asked for a new one).
-- `{{"type": "request_approval", "stage": "moodboard"|"references"|"frames"|"video", "title": str, "summary": str, "redo"?: [ids]|"all"}}` paid media; the creator sees a card and decides. `redo` remakes only what they asked to change.
+- `{{"type": "generate_cover", "prompt"?: str}}` proposes cover art: the creator gets a cover card (one paid 2:3 image). With
+  the moodboard and lead plates on disk it is made from them (GPT Image 2.5 Flare, the style reference last); before
+  that, from the words alone (Soul 2.0). The first Director Boards or video run of a project with no cover makes one
+  first by itself, so say so on that card. Never offer to replace a cover the creator uploaded or chose unless asked.
+- `{{"type": "request_approval", "stage": "moodboard"|"references"|"cover"|"frames"|"video", "title": str, "summary": str, "redo"?: [ids]|"all", "prompt"?: str}}` paid media; the creator sees a card and decides. `redo` remakes only what they asked to change; `prompt` is the cover's direction.
 - `{{"type": "request_approval", "stage": "clip_edit", "title": str, "summary": str, "clip_edit": {{"video_path": str, "start_sec": number, "end_sec": number, "edit_instruction": str, "reference_images"?: [plate ids or paths], "output_path"?: str}}}}` surgical touchpoint video edit: cuts `[start_sec - 0.5s, end_sec + 0.5s]`, sends it + `reference_images` to Seedance 2.5, and splices it back into the clip.
 - `{{"type": "request_approval", "stage": "voiceover", "title": str, "summary": str, "script": [{{"text": str, "voice": str}}]}}` a voiceover on track VO; pick voices from the context's voice list.
 

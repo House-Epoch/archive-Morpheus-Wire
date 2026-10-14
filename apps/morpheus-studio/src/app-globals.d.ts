@@ -22,8 +22,14 @@ type DirectorChatAction =
   | { type: 'launch_story_atom'; creative_freedom?: 'strict' | 'balanced' | 'creative'; expand_prompt?: boolean; dialogue_policy?: string }
   | { type: 'set_cut'; moments: string[] }
   | { type: 'set_master_audio'; path: string; track?: { track: string; name?: string; duration_sec?: number; blocks?: number } }
+  // Older transcripts: the director now proposes cover art on a `cover` approval card.
   | { type: 'generate_cover'; force?: boolean; cover?: string; score?: number; skipped?: string }
-  | { type: 'request_approval'; stage: 'moodboard' | 'references' | 'frames' | 'video' | 'voiceover' | 'clip_edit'; title: string; summary: string; script?: { text: string; voice?: string }[]; redo?: string[]; node_id?: string; edit_start_sec?: number; edit_end_sec?: number; prompt?: string; reference_images?: string[] };
+  | { type: 'request_approval'; stage: 'moodboard' | 'references' | 'cover' | 'frames' | 'video' | 'voiceover' | 'clip_edit'; title: string; summary: string; script?: { text: string; voice?: string }[]; redo?: string[]; node_id?: string; edit_start_sec?: number; edit_end_sec?: number; prompt?: string; reference_images?: string[]; use_ingredients?: boolean; plan?: CoverPlan };
+/** How a cover render is routed (pipeline/media/cover_art.py). */
+interface CoverPlan {
+  route: 'base' | 'edit'; model: string; modelName: string; fallback: string; fallbackName: string;
+  ingredients: { id: string; kind: string; name: string }[]; styleReference: boolean;
+}
 interface DirectorChatMessage {
   id: string;
   role: 'user' | 'assistant' | 'activity' | 'error';
@@ -80,7 +86,9 @@ interface ElectronAPI {
   chatHistory: (projectDir: string) => Promise<{ ok: boolean; messages: DirectorChatMessage[] }>;
   chatAttach: (projectDir: string, files: string[]) => Promise<{ ok: boolean; attachments?: DirectorChatAttachment[]; error?: string }>;
   chatUpload: (projectDir: string, items: { name: string; data: string }[]) => Promise<{ ok: boolean; attachments?: DirectorChatAttachment[]; error?: string }>;
-  chatSetCover: (projectDir: string, path: string) => Promise<{ ok: boolean; cover?: string; error?: string }>;
+  chatSetCover: (projectDir: string, path: string) => Promise<{ ok: boolean; cover?: string; source?: string; error?: string }>;
+  /** Save what the next `cover` stage renders; returns how it will be routed. Free: rendering is `runStage('cover')`. */
+  chatCoverRequest: (projectDir: string, request: { prompt: string; useIngredients: boolean }) => Promise<{ ok: boolean; plan?: CoverPlan; error?: string }>;
   chatRecord: (projectDir: string, content: string, role?: 'activity' | 'error', stage?: string) => Promise<{ ok: boolean; message?: DirectorChatMessage }>;
   chatSend: (request: {
     projectDir: string; provider: string; model: string; effort: string; text: string;

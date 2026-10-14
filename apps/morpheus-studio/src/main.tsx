@@ -37,6 +37,7 @@ if (typeof window !== 'undefined' && !window.electronAPI) {
     chatAttach: (projectDir, files) => invoke('chat:attach', { projectDir, files }),
     chatUpload: (projectDir, items) => invoke('chat:upload', { projectDir, items }),
     chatSetCover: (projectDir, path) => invoke('chat:cover', { projectDir, path }),
+    chatCoverRequest: (projectDir, request) => invoke('chat:coverRequest', { projectDir, ...request }),
     chatRecord: (projectDir, content, role = 'activity', stage = '') => invoke('chat:record', { projectDir, content, role, stage }),
     chatSend: (request) => invoke('chat:send', request),
 

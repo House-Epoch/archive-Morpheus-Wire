@@ -196,8 +196,9 @@ def test_set_cover_only_accepts_project_images(project: Path, tmp_path: Path) ->
     src = tmp_path / "cover.jpg"
     Image.new("RGB", (20, 30), "purple").save(src)
     att = chat.attach(project, [str(src)])[0]
-    assert chat.set_cover(project, att["path"]) == {"cover": "project_cover.png"}
+    assert chat.set_cover(project, att["path"]) == {"cover": "project_cover.png", "source": "upload"}
     assert (project / "project_cover.png").is_file()
+    assert (project / "project_cover.png.receipt.json").is_file()
     with pytest.raises(chat.DirectorChatError):
         chat.set_cover(project, "../outside.png")
 
@@ -253,28 +254,31 @@ def test_a_stopped_stage_reaches_the_director_but_turn_errors_do_not(project: Pa
     assert "did not answer" not in prompt
 
 
-def test_generate_cover_action_is_local_and_once(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_generate_cover_becomes_a_paid_cover_card(project: Path) -> None:
+    # Cover art is a paid render: the director proposes it and the creator approves the card.
     assert chat.validate_actions([
         {"type": "generate_cover"},
-        {"type": "generate_cover", "force": True},
-        {"type": "generate_cover", "force": "yes"},
-    ]) == [{"type": "generate_cover"}, {"type": "generate_cover", "force": True}, {"type": "generate_cover"}]
-    with pytest.raises(chat.DirectorChatError):
-        chat.apply_generate_cover(project)
+        {"type": "generate_cover", "prompt": "  Mara on the harbor wall  ", "force": True},
+        {"type": "request_approval", "stage": "cover", "title": "A new cover", "use_ingredients": False},
+    ]) == [
+        {"type": "request_approval", "stage": "cover", "title": "Cover art",
+         "summary": "Render the project's cover art from its cast, places and look (one image).",
+         "prompt": "", "use_ingredients": True},
+        {"type": "request_approval", "stage": "cover", "title": "Cover art",
+         "summary": "Render the project's cover art from its cast, places and look (one image).",
+         "prompt": "Mara on the harbor wall", "use_ingredients": True},
+        {"type": "request_approval", "stage": "cover", "title": "A new cover", "summary": "", "prompt": "",
+         "use_ingredients": False},
+    ]
+    assert "Cover art: none yet" in chat.build_prompt(project, [], 60000)
 
-    def fake_gen(root: Path, **kwargs: object) -> dict[str, str]:
-        assert kwargs.get("allow_remote") is False
-        dest = root / "reports" / "project_cover.png"
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(b"\x89PNG\r\n" + b"x" * 32)
-        return {"cover_path": "reports/project_cover.png"}
 
-    monkeypatch.setattr("pipeline.project_cover.check_cover_ingredients", lambda root: {"ready": True, "score": 0.8, "message": "ready"})
-    monkeypatch.setattr("pipeline.project_cover.generate_theatrical_movie_cover", fake_gen)
-    stamped = chat.apply_generate_cover(project)
-    assert stamped["cover"] == "reports/project_cover.png"
-    assert chat.apply_generate_cover(project)["skipped"] == "present"
-    assert "skipped" not in chat.apply_generate_cover(project, force=True)
+def test_request_cover_saves_what_the_cover_stage_renders(project: Path) -> None:
+    saved = chat.request_cover(project, "A lantern on black water", use_ingredients=True)
+    # No style moodboard yet, so the cover is a first image from the words alone.
+    assert saved["plan"]["route"] == "base" and saved["plan"]["model"] == "text2image_soul_v2"
+    request = json.loads((project / "covers" / "request.json").read_text(encoding="utf-8"))
+    assert request["prompt"] == "A lantern on black water" and request["source"] == "prompted"
 
 
 def test_first_dropped_song_becomes_track_a1(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -306,7 +310,7 @@ def test_every_turn_is_primed_with_the_contract_and_the_manifest(project: Path) 
     assert "read `agent.md`" in short and "Creator: hello" in short and len(short) <= chat.ARGV_CONTEXT_CHARS
     context = chat.project_context(project)
     assert "Media style prefix" in context
-    assert "Movie cover:" in context
+    assert "Cover art:" in context
 
 
 def test_brief_records_the_agreed_running_time(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:

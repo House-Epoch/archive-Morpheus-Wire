@@ -51,6 +51,10 @@ function createDirectorChat({ python, cwd, database, verifyProjectPath, timeoutS
       }
     },
     cover: async (projectDir, relativePath) => chat(['cover', await verifyProjectPath(projectDir), String(relativePath || '')]),
+    // What the next `cover` stage renders: the creator's words, and whether the story's plates go in.
+    coverRequest: async (projectDir, { prompt = '', useIngredients = true } = {}) =>
+      chat(['cover-request', await verifyProjectPath(projectDir)],
+        { input: JSON.stringify({ prompt: String(prompt || '').slice(0, 2000), use_ingredients: useIngredients !== false }) }),
     record: async ({ projectDir, content, role = 'activity', stage = '' }) =>
       chat(['record', await verifyProjectPath(projectDir), '--role', role === 'error' ? 'error' : 'activity',
         '--content', String(content || '').slice(0, 2000), '--stage', String(stage || '').slice(0, 40)]),

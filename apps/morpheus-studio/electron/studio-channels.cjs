@@ -150,6 +150,7 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
     'chat:attach': ({ projectDir, files }) => chat.attach(projectDir, files),
     'chat:upload': ({ projectDir, items }) => chat.upload(projectDir, items),
     'chat:cover': ({ projectDir, path: relativePath }) => chat.cover(projectDir, relativePath),
+    'chat:coverRequest': ({ projectDir, prompt, useIngredients }) => chat.coverRequest(projectDir, { prompt, useIngredients }),
     'chat:record': (request) => chat.record(request),
     'chat:send': (request) => chat.send(request),
 
