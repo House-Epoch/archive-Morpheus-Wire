@@ -39,3 +39,24 @@ def test_studio_view_reads_world_moments_and_media_from_files(tmp_path: Path) ->
     assert first["locationIds"] == ["loc_market"] and first["frameUrl"] and first["clipUrl"] is None
     assert first["dialogue"] == [{"speaker": "The Courier", "text": "Go."}]
     assert view["finalCut"] is None and view["audio"] == []
+
+
+def test_studio_view_reads_story_atom_flat_graph_nodes(tmp_path: Path) -> None:
+    """Story Atom's own projection keeps each node's fields on the node and its provenance under `tags`."""
+    root = tmp_path / "bottle"
+    (root / "graph").mkdir(parents=True)
+    (root / "project.json").write_text(json.dumps({"name": "Bottle", "scope": "trailer"}))
+    (root / "graph" / "project_graph.json").write_text(json.dumps({"format": "storyatom.graph/v1.5", "nodes": [
+        {"cid": "thm_wonder", "name": "wonder pierces solitude", "statement": "The heart yields.",
+         "tags": {"authored_by": "thematic_agent", "wave": "2.7", "scope": "trailer"}},
+        {"cid": "rel_0001", "type": "residence", "from": "cast_keeper", "to": "loc_lighthouse",
+         "tags": {"authored_by": "relation_agent", "wave": "3"}},
+        {"cid": "vw_0001", "chr_id": "chr_0001", "tension": "Is anyone here?", "tags": {"authored_by": "viewer_agent", "wave": "3.5"}},
+    ], "edges": []}))
+
+    graph = {n["id"]: n for n in studio_view(root)["authoredGraph"]}
+    assert graph["thm_wonder"]["title"] == "wonder pierces solitude"
+    assert graph["thm_wonder"]["fields"]["statement"] == "The heart yields."
+    assert graph["thm_wonder"]["wave"] == "2.7" and graph["thm_wonder"]["authoredBy"] == "thematic_agent"
+    assert graph["rel_0001"]["type"] == "rel" and graph["rel_0001"]["fields"]["type"] == "residence"
+    assert graph["vw_0001"]["fields"]["tension"] == "Is anyone here?" and "tags" not in graph["vw_0001"]["fields"]

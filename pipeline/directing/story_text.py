@@ -34,12 +34,23 @@ def _words(token: str) -> str:
     return token.split("_", 1)[1].replace("_", " ")
 
 
+def _named(match: re.Match[str], names: Mapping[str, str]) -> str:
+    """The id's name, minus any of its leading words the sentence already says ("the glowing prop_bottle")."""
+    name = names.get(match.group(0)) or _words(match.group(0))
+    before = match.string[:match.start()].lower()
+    words = name.split(" ")
+    for k in range(len(words) - 1, 0, -1):
+        if before.endswith(" ".join(words[:k]).lower() + " "):
+            return " ".join(words[k:])
+    return name
+
+
 def humanize(text: str, names: Mapping[str, str] | None = None) -> str:
     names = names or {}
     text = _MOMENT_RANGE.sub(lambda m: f"moments {int(m.group(1))}–{int(m.group(2))}", text or "")
     text = _MOMENT.sub(lambda m: f"moment {int(m.group(1))}", text)
-    text = _ENTITY.sub(lambda m: names.get(m.group(0)) or _words(m.group(0)), text)
-    return _STATE.sub(lambda m: names.get(m.group(0)) or _words(m.group(0)), text)
+    text = _ENTITY.sub(lambda m: _named(m, names), text)
+    return _STATE.sub(lambda m: _named(m, names), text)
 
 
 def project_look(project_dir: Any) -> str:

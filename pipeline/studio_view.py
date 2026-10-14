@@ -140,15 +140,19 @@ def _authored_graph(root: Path) -> list[dict[str, Any]]:
     for node in nodes:
         if not isinstance(node, dict):
             continue
-        fields = node.get("fields") if isinstance(node.get("fields"), dict) else {}
+        # Story Atom's own projection (storyatom.graph/v1.5) keeps a node's fields on the node itself
+        # and who wrote it under `tags`; there a `type` is a field (a relation's kind), not the node's type.
+        flat = not isinstance(node.get("fields"), dict)
+        fields = {k: v for k, v in node.items() if k not in ("cid", "tags", "edges")} if flat else node["fields"]
+        meta = node.get("tags") if flat and isinstance(node.get("tags"), dict) else node
         cid = str(node.get("cid") or fields.get("cid") or "").strip()
         if not cid:
             continue
-        wave_info = _infer_wave(cid, node.get("wave"))
+        wave_info = _infer_wave(cid, meta.get("wave"))
         if wave_info is None:
             continue
         wave_num, wave_str = wave_info
-        node_type = str(node.get("type") or next((t for t in _TWO_PART_TYPES if cid.startswith(t + "_")), cid.split("_", 1)[0]) or "node")
+        node_type = str((None if flat else node.get("type")) or next((t for t in _TWO_PART_TYPES if cid.startswith(t + "_")), cid.split("_", 1)[0]) or "node")
         if node_type == "location":
             node_type = "loc"
         display = node.get("display")
@@ -162,8 +166,8 @@ def _authored_graph(root: Path) -> list[dict[str, Any]]:
             "wave": wave_str,
             "type": node_type,
             "title": title,
-            "authoredBy": str(node.get("authored_by") or ""),
-            "scope": node.get("scope"),
+            "authoredBy": str(meta.get("authored_by") or ""),
+            "scope": meta.get("scope"),
             "fields": fields,
             "body": str(node.get("body") or ""),
             "_sort_wave": wave_num,
