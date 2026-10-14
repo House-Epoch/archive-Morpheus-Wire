@@ -45,8 +45,6 @@
 ; SetCtlColors (Modern UI un-themes them only in high-contrast mode). So each page's SHOW
 ; callback walks the page's controls, un-themes those that draw their own text, and colors them.
 
-Var mwWalkAll
-
 !macro MW_DARK_FUNCTIONS UN
   ; The window frame: the strip behind the buttons and the branding line.
   Function ${UN}mwDarkFrame
@@ -59,27 +57,14 @@ Var mwWalkAll
     Pop $0
   FunctionEnd
 
-  ; Inner pages: every control.
+  ; Inner pages: every control on the page.
   Function ${UN}mwDarkPage
-    StrCpy $mwWalkAll 1
-    Call ${UN}mwDarkWalk
-  FunctionEnd
-
-  ; Welcome and finish: Modern UI already colors the text and link; only check boxes need help.
-  Function ${UN}mwDarkFullPage
-    StrCpy $mwWalkAll 0
-    Call ${UN}mwDarkWalk
-  FunctionEnd
-
-  Function ${UN}mwDarkWalk
     Push $0
     Push $1
     Push $2
     Push $3
     FindWindow $0 "#32770" "" $HWNDPARENT
-    ${If} $mwWalkAll = 1
-      SetCtlColors $0 "${MW_TEXT}" "${MW_BG}"
-    ${EndIf}
+    SetCtlColors $0 "${MW_TEXT}" "${MW_BG}"
     System::Call 'user32::GetWindow(p r0, i 5) p .r1' ; GW_CHILD
     ${DoWhile} $1 P<> 0
       System::Call 'user32::GetClassNameW(p r1, w .r2, i 64) i'
@@ -92,16 +77,14 @@ Var mwWalkAll
           System::Call 'UXTHEME::SetWindowTheme(p r1, w " ", w " ")'
           SetCtlColors $1 "${MW_TEXT}" "${MW_BG}"
         ${EndIf}
-      ${ElseIf} $mwWalkAll = 1
-        ${If} $2 == "Static"
-          SetCtlColors $1 "${MW_SOFT}" "${MW_BG}"
-        ${ElseIf} $2 == "Edit"
-          SetCtlColors $1 "${MW_TEXT}" "${MW_FIELD}"
-        ${ElseIf} $2 == "msctls_progress32"
-          System::Call 'UXTHEME::SetWindowTheme(p r1, w " ", w " ")'
-          SendMessage $1 0x0409 0 ${MW_ACCENT_REF} ; PBM_SETBARCOLOR
-          SendMessage $1 0x2001 0 ${MW_FIELD_REF}  ; PBM_SETBKCOLOR
-        ${EndIf}
+      ${ElseIf} $2 == "Static"
+        SetCtlColors $1 "${MW_SOFT}" "${MW_BG}"
+      ${ElseIf} $2 == "Edit"
+        SetCtlColors $1 "${MW_TEXT}" "${MW_FIELD}"
+      ${ElseIf} $2 == "msctls_progress32"
+        System::Call 'UXTHEME::SetWindowTheme(p r1, w " ", w " ")'
+        SendMessage $1 0x0409 0 ${MW_ACCENT_REF} ; PBM_SETBARCOLOR
+        SendMessage $1 0x2001 0 ${MW_FIELD_REF}  ; PBM_SETBKCOLOR
       ${EndIf}
       System::Call 'user32::GetWindow(p r1, i 2) p .r1' ; GW_HWNDNEXT
     ${Loop}
@@ -138,13 +121,23 @@ Var mwWalkAll
   !insertmacro MUI_PAGEDECLARATION_INSTFILES
 !macroend
 
+; Finish: Modern UI colors its text and link, but un-themes the Run check box only in high-contrast
+; mode, so its label stays black. The page declares $mui.FinishPage.Run, so the fix follows it.
 !macroundef MUI_PAGE_FINISH
 !macro MUI_PAGE_FINISH
-  !ifndef MUI_PAGE_CUSTOMFUNCTION_SHOW
-    !define MUI_PAGE_CUSTOMFUNCTION_SHOW mwDarkFullPage
+  !ifndef HIDE_RUN_AFTER_FINISH
+    !ifndef MUI_PAGE_CUSTOMFUNCTION_SHOW
+      !define MUI_PAGE_CUSTOMFUNCTION_SHOW mwFinishShow
+    !endif
   !endif
   !insertmacro MUI_PAGE_INIT
   !insertmacro MUI_PAGEDECLARATION_FINISH
+  !ifndef HIDE_RUN_AFTER_FINISH
+    Function mwFinishShow
+      System::Call 'UXTHEME::SetWindowTheme(p $mui.FinishPage.Run, w " ", w " ")'
+      SetCtlColors $mui.FinishPage.Run "${MW_TEXT}" "${MW_BG}"
+    FunctionEnd
+  !endif
 !macroend
 
 !macroundef MUI_UNPAGE_INSTFILES
@@ -154,15 +147,6 @@ Var mwWalkAll
   !endif
   !insertmacro MUI_UNPAGE_INIT
   !insertmacro MUI_PAGEDECLARATION_INSTFILES
-!macroend
-
-!macroundef MUI_UNPAGE_FINISH
-!macro MUI_UNPAGE_FINISH
-  !ifndef MUI_PAGE_CUSTOMFUNCTION_SHOW
-    !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.mwDarkFullPage
-  !endif
-  !insertmacro MUI_UNPAGE_INIT
-  !insertmacro MUI_PAGEDECLARATION_FINISH
 !macroend
 
 !macro customWelcomePage
