@@ -42,7 +42,7 @@ DROPBOX = Path("references") / "dropbox"
 
 FREE_STAGES = ("story", "world", "scenes", "shots", "stitch")
 FREEDOMS = ("strict", "balanced", "creative")
-PAID_STAGES = ("moodboard", "references", "frames", "video", "voiceover", "clip_edit")
+PAID_STAGES = ("moodboard", "references", "cover", "frames", "video", "voiceover", "clip_edit")
 # Paid stages that can remake chosen items: plates, boards or clips (or "all").
 REDO_STAGES = ("moodboard", "references", "frames", "video")
 # Trailer and music video are formats, not pipeline scopes yet: they are made as
@@ -247,20 +247,27 @@ def attach(root: Path, sources: list[str]) -> list[dict[str, Any]]:
 
 
 def set_cover(root: Path, relative_path: str) -> dict[str, Any]:
-    """Use an image already in the project as its 2:3 shelf cover."""
-    root = _require_project(root)
-    source = (root / relative_path).resolve()
-    if root not in source.parents or not source.is_file() or attachment_kind(source.name) != "image":
-        raise DirectorChatError("Choose an image inside this project for the cover.")
-    target = root / "project_cover.png"
-    try:
-        from PIL import Image
+    """Use an image in the project (an upload, an earlier cover) as its 2:3 cover art."""
+    from pipeline.media.cover_art import choose_cover
 
-        with Image.open(source) as image:
-            image.convert("RGB").save(target, format="PNG")
-    except Exception:
-        shutil.copy2(source, target)
-    return {"cover": target.name}
+    root = _require_project(root)
+    if attachment_kind(str(relative_path or "")) != "image":
+        raise DirectorChatError("Choose an image inside this project for the cover.")
+    try:
+        return choose_cover(root, relative_path)
+    except ValueError as exc:
+        raise DirectorChatError(str(exc)) from exc
+
+
+def request_cover(root: Path, prompt: str = "", *, use_ingredients: bool = True) -> dict[str, Any]:
+    """Save what the next ``cover`` stage renders (the Cover art tab) and say how it will be routed."""
+    from pipeline.media.cover_art import save_request
+
+    root = _require_project(root)
+    try:
+        return save_request(root, prompt=prompt, use_ingredients=use_ingredients, source="prompted")
+    except ValueError as exc:
+        raise DirectorChatError(str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -393,15 +400,9 @@ def project_context(root: Path) -> str:
     except Exception:
         pass
     try:
-        from pipeline.project_cover import check_cover_ingredients
+        from pipeline.media.cover_art import cover_summary
 
-        cover = check_cover_ingredients(root)
-        present = _existing_cover(root)
-        lines.append(
-            f"Movie cover: score {cover.get('score')}/1.0"
-            + (" ready" if cover.get("ready") else f" missing {', '.join(cover.get('missing') or ['ingredients'])}")
-            + (f"; file {present}" if present else "; no poster file yet")
-        )
+        lines.append(cover_summary(root))
     except Exception:
         pass
     for label, rel in (("Reference catalog", "references/catalog.pdf"), ("Storyboard PDF", "frames/storyboard.pdf")):
@@ -586,10 +587,11 @@ def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if cid and path and attachment_kind(path) == "image":
                 valid.append({"type": "swap_plate", "cid": cid, "path": path})
         elif kind == "generate_cover":
-            item: dict[str, Any] = {"type": kind}
-            if action.get("force") is True:
-                item["force"] = True
-            valid.append(item)
+            # Cover art is a paid render: the director proposes it, the creator approves the card.
+            valid.extend(validate_actions([{**action, "type": "request_approval", "stage": "cover",
+                                            "title": action.get("title") or "Cover art",
+                                            "summary": action.get("summary") or "Render the project's cover art "
+                                            "from its cast, places and look (one image)."}]))
         elif kind == "graph_node":
             raw_nodes = action.get("nodes") if isinstance(action.get("nodes"), list) else [action]
             for raw_node in raw_nodes[:40]:
@@ -676,6 +678,9 @@ def validate_actions(actions: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 }
             if item["stage"] == "clip_edit" and "clip_edit" not in item:
                 continue
+            if action["stage"] == "cover":
+                item["prompt"] = _clip(" ".join(str(action.get("prompt") or "").split()), 2000)
+                item["use_ingredients"] = action.get("use_ingredients") is not False
             if action["stage"] == "voiceover":
                 from pipeline.media.voiceover import VoiceoverError, normalize_script
 
@@ -699,29 +704,6 @@ def complete_reference_redo(root: Path, action: dict[str, Any]) -> dict[str, Any
     also = "; ".join(f"{cid} ({why})" for cid, why in plan["added"].items())
     return {"redo": plan["redo"][:60], "added": plan["added"],
             "summary": _clip(" ".join(p for p in (action.get("summary") or "", f"Also remaking: {also}.") if p), 600)}
-
-
-def _existing_cover(root: Path) -> str | None:
-    for rel in ("project_cover.png", "reports/project_cover.png"):
-        path = root / rel
-        if path.is_file() and path.stat().st_size > 0:
-            return rel
-    return None
-
-
-def apply_generate_cover(root: Path, *, force: bool = False) -> dict[str, Any]:
-    """Stamp the 2:3 shelf poster once ingredients are ready. Local art only."""
-    from pipeline.project_cover import check_cover_ingredients, generate_theatrical_movie_cover
-
-    root = _require_project(root)
-    check = check_cover_ingredients(root)
-    if not check.get("ready"):
-        raise DirectorChatError(str(check.get("message") or "Cover ingredients are not ready."))
-    existing = _existing_cover(root)
-    if existing and not force:
-        return {"cover": existing, "score": check.get("score"), "skipped": "present"}
-    result = generate_theatrical_movie_cover(root, force_regenerate=True, allow_remote=False)
-    return {"cover": result.get("cover_path") or "reports/project_cover.png", "score": check.get("score")}
 
 
 def adopt_dropped_audio(root: Path, attachments: list[dict[str, Any]] | None) -> dict[str, Any] | None:
@@ -1008,8 +990,6 @@ def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
                     raise DirectorChatError(f"Reference image not found in project: {action['path']}")
                 swapped = swap_plate(root, load_story_context(root), action["cid"], img_path, allow_unplanned=True)
                 action.update(swapped)
-            elif action["type"] == "generate_cover":
-                action.update(apply_generate_cover(root, force=bool(action.get("force"))))
             elif action["type"] == "graph_node":
                 from pipeline.storyatom.graph_edit import upsert_node
 
@@ -1026,6 +1006,13 @@ def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
                 action["changedCids"] = list(edit.changed_cids)
             elif action["type"] == "request_approval" and action["stage"] == "references":
                 action.update(complete_reference_redo(root, action))
+            elif action["type"] == "request_approval" and action["stage"] == "cover":
+                from pipeline.media.cover_art import save_request
+
+                # The card shows how the cover will be made; approving it renders exactly this request.
+                action["plan"] = save_request(root, prompt=action.get("prompt") or "",
+                                              use_ingredients=action.get("use_ingredients", True),
+                                              source="director")["plan"]
             elif action["type"] == "request_approval" and action["stage"] == "voiceover":
                 from pipeline.media.voiceover import list_voices, resolve_voices, save_pending_script
 

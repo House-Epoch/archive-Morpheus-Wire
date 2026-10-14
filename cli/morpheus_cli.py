@@ -214,6 +214,8 @@ def cmd_run(args: argparse.Namespace) -> int:
                 res = asyncio.run(runner.run_moodboard(on_progress, redo=requested))
             elif stage == "references":
                 res = asyncio.run(runner.run_render_references(on_progress, redo=requested))
+            elif stage == "cover":
+                res = asyncio.run(runner.run_cover(on_progress))
             elif stage == "frames":
                 res = asyncio.run(runner.run_render_frames(on_progress, force=redo_all, redo=redo))
             elif stage == "video":
@@ -291,6 +293,14 @@ def cmd_chat(args: argparse.Namespace) -> int:
             result = {"attachments": chat.attach(Path(args.project_dir), args.files)}
         elif args.chat_action == "cover":
             result = chat.set_cover(Path(args.project_dir), args.path)
+        elif args.chat_action == "cover-request":
+            try:
+                sys.stdin.reconfigure(encoding="utf-8")
+            except Exception:
+                pass
+            payload = json.loads(sys.stdin.read() or "{}")
+            result = chat.request_cover(Path(args.project_dir), str(payload.get("prompt") or ""),
+                                        use_ingredients=payload.get("use_ingredients") is not False)
         elif args.chat_action == "record":
             result = {"message": chat.record(Path(args.project_dir), args.role, args.content, stage=args.stage or None)}
         else:
@@ -793,7 +803,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument(
         "--stage",
         required=True,
-        choices=["story", "world", "scenes", "shots", "moodboard", "references", "frames", "video", "voiceover", "clip_edit", "stitch", "all"],
+        choices=["story", "world", "scenes", "shots", "moodboard", "references", "cover", "frames", "video", "voiceover", "clip_edit", "stitch", "all"],
         help="Stage to execute",
     )
     p_run.add_argument("--json", action="store_true", help="Stream progress events as JSON lines")
@@ -827,6 +837,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_chat_cover = chat_subs.add_parser("cover", help="Use a project image as the shelf cover")
     p_chat_cover.add_argument("project_dir")
     p_chat_cover.add_argument("path", help="Image path relative to the project")
+    p_chat_cover_req = chat_subs.add_parser("cover-request",
+                                            help="Save what the next cover stage renders; reads {prompt, use_ingredients} JSON on stdin")
+    p_chat_cover_req.add_argument("project_dir")
     p_chat_rec = chat_subs.add_parser("record", help="Append a studio activity line")
     p_chat_rec.add_argument("project_dir")
     p_chat_rec.add_argument("--role", default="activity", choices=["activity", "error"])

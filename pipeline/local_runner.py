@@ -330,6 +330,34 @@ class LocalPipelineRunner:
             redo=bool(redo), progress=progress_callback)
         return {"ok": True, "stage": "moodboard", **result}
 
+    async def run_cover(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
+        """The cover-art skill: one 2:3 cover from the pending request (the Cover art tab or a cover card)."""
+        self._prepare_local_execution()
+        if not self.media_authorized:
+            self._require_local_media_authorization()
+        import asyncio as _asyncio
+        from pipeline.media import cover_art
+        from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
+
+        request = cover_art.pending_request(self.project_dir)
+        result = await _asyncio.to_thread(cover_art.render_cover, self.project_dir, HiggsfieldCLIAdapter(),
+                                          prompt=request["prompt"], use_ingredients=request["use_ingredients"],
+                                          source=request["source"], progress=progress_callback)
+        cover_art.clear_request(self.project_dir)
+        logger.info("Cover art rendered for %s: %s", self.project_dir.name, result)
+        return {"ok": True, "stage": "cover", **result}
+
+    def _ensure_cover(self, adapter: Any, context: Any = None,
+                      progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
+        """Cover art comes before a project's first boards or clips: made from its plates, never over one it has."""
+        from pipeline.media.cover_art import ensure_cover
+
+        # The stage's own progress follows; the cover keeps to its first few percent.
+        progress = (lambda message, percent: progress_callback(message, min(5, percent // 20))) if progress_callback else None
+        cover = ensure_cover(self.project_dir, adapter, context=context, progress=progress)
+        logger.info("Cover art before media for %s: %s", self.project_dir.name, cover)
+        return cover
+
     async def run_render_references(self, progress_callback: Optional[Callable[[str, int], None]] = None,
                                     redo: Optional[set[str]] = None) -> Dict[str, Any]:
         """The generate-references skill: every missing plate, deterministically (pipeline/media/reference_plates.py)."""
@@ -354,15 +382,6 @@ class LocalPipelineRunner:
         save_story_context(self.project_dir, context)
         from pipeline.context_primer import ensure_reference_catalog_pdf
         ensure_reference_catalog_pdf(self.project_dir)
-        # The shelf poster is a local deterministic deliverable. Keep it after
-        # successful references so its title card can use the completed project
-        # context, without introducing another paid media request.
-        if not result["failed"]:
-            from pipeline.llm.director_chat import apply_generate_cover
-            try:
-                result["cover"] = {"status": "completed", **apply_generate_cover(self.project_dir)}
-            except Exception as exc:
-                result["cover"] = {"status": "failed", "error": str(exc)[:500]}
         status = "references_partial" if result["failed"] else "references_completed"
         self.project.update_phase("media", status, details={"references": result})
         if result["failed"]:
@@ -393,8 +412,11 @@ class LocalPipelineRunner:
         from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
 
         context = load_story_context(self.project_dir)
+        adapter = HiggsfieldCLIAdapter()
+        cover = await _asyncio.to_thread(self._ensure_cover, adapter, context, progress_callback)
         result = await _asyncio.to_thread(getattr(director_boards, operation), self.project_dir, context,
-                                          HiggsfieldCLIAdapter(), redo=redo or (), progress=progress_callback)
+                                          adapter, redo=redo or (), progress=progress_callback)
+        result["cover"] = cover
         if stage == "frames":
             from pipeline.context_primer import ensure_storyboard_pdf
             ensure_storyboard_pdf(self.project_dir)
@@ -518,8 +540,10 @@ class LocalPipelineRunner:
         if not self.media_authorized:
             self._require_local_media_authorization()
         from pipeline.media.clip_edit import edit_node_clip, load_pending_clip_edit
+        from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
 
         spec = load_pending_clip_edit(self.project_dir)
+        cover = self._ensure_cover(HiggsfieldCLIAdapter(), progress_callback=progress_callback)
         if progress_callback:
             progress_callback(
                 f"Cutting segment [{spec['start_sec']:.1f}s-{spec['end_sec']:.1f}s] and sending to {spec.get('model') or 'seedance_2_5'}...",
@@ -547,7 +571,7 @@ class LocalPipelineRunner:
                 f"Surgical clip edit spliced ({report['touched_seconds']}s touched, {report['saved_seconds']}s saved).",
                 100,
             )
-        return {"ok": True, "stage": "clip_edit", **report}
+        return {"ok": True, "stage": "clip_edit", **report, "cover": cover}
 
     async def run_full_pipeline(self, progress_callback: Optional[Callable[[str, int], None]] = None) -> Dict[str, Any]:
         """Run the ordered sequence: story, moodboard, references, Director Boards, clips."""

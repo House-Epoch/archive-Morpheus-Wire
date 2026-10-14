@@ -20,11 +20,11 @@ Morpheus Wire v2 is a chat-driven local studio. One running conversation per pro
 - **Actions, not claims**: the director ends a reply with a fenced `morpheus-actions` block:
   - `update_brief` — name, premise, scope, style id, free-text look, aspect ratio (applied immediately).
   - `run_stage` — free authoring stages `world`, `scenes`, `shots`, `stitch`; the app runs them with live progress and hands the result back for the next turn.
-  - `generate_cover` — stamps the official 2:3 shelf poster once the ingredient score is ready.
+  - `generate_cover` — proposes cover art on a paid approval card (`pipeline/media/cover_art.py`).
   - `set_master_audio` — designates an ingested track as Master Track A1 to drive pacing and cut rhythm.
   - `set_cut` — authoritative moment sequencing before shot framing.
   - `request_approval` — paid media stages `references`, `frames`, `video`, `voiceover`; the creator sees a card and clicks **Render**. Paid generation never starts without that click (`--authorize-media`).
-- **CLI surface**: `python -m cli.morpheus_cli chat models|history|attach|cover|record|send`.
+- **CLI surface**: `python -m cli.morpheus_cli chat models|history|attach|cover|cover-request|record|send`.
 - **Desktop/browser bridge**: `apps/morpheus-studio/electron/director-chat.cjs` is shared by the Electron main process and the Vite local-dev bridge (`/local-dev-ipc`), so the browser build exercises the same path.
 
 ## Core Operational Doctrines
@@ -32,7 +32,7 @@ Morpheus Wire v2 is a chat-driven local studio. One running conversation per pro
 ### 1. Conversational Intake, Co-Director Persona & Cover Generation
 - The onboarding scope wizard is retired. The AI operates as a **Free Co-Director** who converses with the creator to understand intent, helps write and refine source files (`source/source_script.txt`, `source/grid.txt`), and dynamically updates scope (`film`, `short_story`, `comic`, `trailer`).
 - **Wave 0–3.5 Continuity**: Story Atom Waves 0 through 3.5 run identically regardless of scope; only Wave 4 branches by deliverable.
-- **Movie Cover Generation in Chat**: As soon as sufficient ingredients are established in conversation, the Director proactively triggers `generate_cover` (`pipeline/project_cover.py`), establishing the project poster on the studio shelf.
+- **Cover art**: the Media tab's Cover art view uploads or prompts the 2:3 cover (`project_cover.png`, receipt beside it); the director proposes one with `generate_cover`, and the first Director Boards or clips of a project with no cover render one from its lead plates with the style reference last (`pipeline/media/cover_art.py`). Until then the shelf shows a seeded, animated stand-in.
 
 ### 2. Mood Board Style Grid & Media Style Power Words
 - **Early Intake Mood Board**: If references are dropped during intake, Soul 2 (`text2image_soul_v2` / `SOL`) generates 9-12 matching stylistic sample images arranged in a grid with a large, slanted diagonal watermark across the center: **`STYLE REFERENCE`** (bold black lettering with white outline). This conditions diffusion models to borrow lighting and mood without copying content literally.

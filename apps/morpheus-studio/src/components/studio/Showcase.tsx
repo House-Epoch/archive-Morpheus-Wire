@@ -5,6 +5,7 @@ import type { SelectedItem, StudioEntity, StudioMoment, StudioView } from '../..
 import { useStageRun } from '../../lib/stageRun';
 import { clock, momentSeconds, timelineMoments } from './studioMedia';
 import { ProjectTab } from './ProjectGraph';
+import { CoverArtTab } from './CoverArtTab';
 import './showcase.css';
 
 type Tab = 'project' | 'world' | 'media' | 'video';
@@ -151,8 +152,8 @@ function WorldTab({ studio, onAdd }: { studio: StudioView; onAdd: () => void }) 
 function MediaTab({ studio }: { studio: StudioView }) {
   const { ring, point } = usePointing();
   const pages = studio.comicPages ?? [];
-  const [sub, setSub] = useState<'storyboard' | 'comics'>('storyboard');
-  const view = pages.length ? sub : 'storyboard';
+  const [sub, setSub] = useState<'storyboard' | 'comics' | 'cover'>('storyboard');
+  const view = sub === 'cover' || pages.length ? sub : 'storyboard';
   const moments = timelineMoments(studio);
   const seconds = momentSeconds(studio, moments);
   // Consecutive moments in one place form a group.
@@ -171,8 +172,10 @@ function MediaTab({ studio }: { studio: StudioView }) {
         <button type="button" role="tab" aria-selected={view === 'storyboard'} className={view === 'storyboard' ? 'is-on' : ''} onClick={() => setSub('storyboard')}>Storyboard</button>
         <button type="button" role="tab" aria-selected={view === 'comics'} disabled={!pages.length} title={pages.length ? '' : 'No comic pages yet'}
           className={view === 'comics' ? 'is-on' : ''} onClick={() => setSub('comics')}>Comics</button>
+        <button type="button" role="tab" aria-selected={view === 'cover'} className={view === 'cover' ? 'is-on' : ''} onClick={() => setSub('cover')}
+          data-testid="media-tab-cover">Cover art</button>
       </div>
-      {view === 'comics' ? (
+      {view === 'cover' ? <CoverArtTab studio={studio} /> : view === 'comics' ? (
         <div className="sc-grid-4">
           {pages.map((p) => (
             <figure key={p.id} className="sc-page"><img src={p.imageUrl} alt={`Page ${p.number}`} /><figcaption>Page {p.number}</figcaption></figure>

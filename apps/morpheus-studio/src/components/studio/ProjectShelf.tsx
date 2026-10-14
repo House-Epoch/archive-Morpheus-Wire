@@ -3,8 +3,9 @@ import {
   ArrowDownAZ, ArrowRight, ArrowUpDown, Check, ChevronDown, Clock, FileText, FolderOpen, Image as ImageIcon, Music, Play, Plus,
   Search, Shapes, TrendingUp, Video, X, type LucideIcon,
 } from 'lucide-react';
-import { MEDIA_STYLES, type Project } from '../../types';
+import type { Project } from '../../types';
 import { projectFromSnapshot } from '../../store';
+import { CoverStandIn } from './CoverStandIn';
 
 type SortKey = 'recent' | 'name' | 'type' | 'progress';
 
@@ -18,12 +19,6 @@ function typeLabel(project: Project) {
   return SCOPE_LABEL[String(scope)] ?? 'Project';
 }
 
-function posterFor(project: Project): string {
-  if (project.coverImageUrl) return project.coverImageUrl;
-  const style = MEDIA_STYLES.find((s) => s.id === project.mediaStyle);
-  return style?.thumbnailUrl && ['/media-styles/claymation.jpg', '/media-styles/2d_animation.jpg', '/media-styles/western_comic.jpg'].indexOf(style.thumbnailUrl) < 0
-    ? style.thumbnailUrl : '/media-styles/live_clear.jpg';
-}
 
 function openedAt(project: Project) {
   return new Date(project.lastOpenedAt || project.updatedAt || 0).getTime();
@@ -41,10 +36,11 @@ function relative(time: number) {
 }
 
 function Poster({ project, className }: { project: Project; className?: string }) {
-  const src = posterFor(project);
-  // A poster that fails to load falls back to style art until the project's poster changes.
+  const src = project.coverImageUrl ?? null;
+  // No cover yet, or one that fails to load: the project's own stand-in until its cover changes.
   const [failed, setFailed] = useState<string | null>(null);
-  return <img className={className} src={failed === src ? '/media-styles/live_clear.jpg' : src} alt="" loading="lazy" onError={() => setFailed(src)} />;
+  if (!src || failed === src) return <CoverStandIn seed={project.id} className={className} still={className === 'studio-feature-backdrop'} />;
+  return <img className={className} src={src} alt="" loading="lazy" onError={() => setFailed(src)} />;
 }
 
 export interface NewProjectRequest {

@@ -79,8 +79,22 @@ export interface StoryProgress {
   waves: { wave: string; agents: { id: string; label: string; done: boolean }[] }[];
 }
 
+/** The project's cover art (pipeline/media/cover_art.py). No path: the shelf shows the stand-in. */
+export interface StudioCover {
+  path: string | null; url: string | null;
+  source: 'upload' | 'chosen' | 'prompted' | 'director' | 'auto' | 'legacy' | null;
+  model: string | null; route: 'base' | 'edit' | null; prompt: string; ingredients: string[]; createdAt: string | null;
+  /** The earlier cover (under covers/) the current one is a copy of. */
+  file: string | null;
+  /** Earlier renders and uploads, newest first; any can be picked again. */
+  history: { path: string; url: string | null }[];
+  /** The plates a render from the story would use, and whether the style reference is ready. */
+  available: { id: string; kind: string; name: string }[];
+  styleReference: boolean;
+}
+
 export interface StudioView {
-  brief: { name: string; scope: string | null; style: string | null; aspect: string | null; premise: string; synopsis?: string; notes?: string; logline: string; look: string; durationSec: number | null; coverUrl: string | null; moodboardUrl?: string | null };
+  brief: { name: string; scope: string | null; style: string | null; aspect: string | null; premise: string; synopsis?: string; notes?: string; logline: string; look: string; durationSec: number | null; coverUrl: string | null; moodboardUrl?: string | null; cover?: StudioCover | null };
   cast: StudioEntity[]; locations: StudioEntity[]; props: StudioEntity[];
   moments: StudioMoment[];
   authoredGraph?: StudioGraphNode[];

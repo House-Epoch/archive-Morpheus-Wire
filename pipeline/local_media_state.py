@@ -35,7 +35,7 @@ def style_brief_handoff(project_root: Path) -> str:
         "duration": context.get("agreed_duration_seconds"),
     }
     if not brief["look"] or not brief["premise"]:
-        raise LocalMediaStateError("Record the look and synopsis before rendering a style moodboard.")
+        raise LocalMediaStateError("Record the look and synopsis before rendering a style moodboard or cover art.")
     return hashlib.sha256(json.dumps(brief, sort_keys=True).encode("utf-8")).hexdigest()
 
 

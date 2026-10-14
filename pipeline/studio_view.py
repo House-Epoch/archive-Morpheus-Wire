@@ -411,6 +411,15 @@ def _final_cut(root: Path) -> dict[str, Any] | None:
     return {"url": _url(root, films[0].relative_to(root)), "durationSec": _duration(films[0]), "name": films[0].name} if films else None
 
 
+def _cover(root: Path, context: StoryContext | None) -> dict[str, Any]:
+    """The Cover art tab: the cover (None while the shelf shows its stand-in), its source, earlier covers."""
+    from pipeline.media.cover_art import cover_state
+
+    state = cover_state(root, context)
+    return {**state, "url": _url(root, state["path"]),
+            "history": [{"path": rel, "url": _url(root, rel)} for rel in state["history"]]}
+
+
 def studio_view(project_dir: Path | str) -> dict[str, Any]:
     root = Path(project_dir).resolve()
     manifest = _read_json(root / "project.json") or {}
@@ -426,6 +435,7 @@ def studio_view(project_dir: Path | str) -> dict[str, Any]:
     boards = _boards(root)
     moments = _moments(root, context, boards) if context else []
     authored_graph = _authored_graph(root)
+    cover = _cover(root, context)
     return {
         "brief": {
             "name": manifest.get("name") or root.name,
@@ -436,7 +446,8 @@ def studio_view(project_dir: Path | str) -> dict[str, Any]:
             "logline": (context.logline if context else "") or "",
             "look": brief.get("look") or "",
             "durationSec": brief.get("agreed_duration_seconds"),
-            "coverUrl": _first(root, "project_cover.png", "reports/project_cover.png"),
+            "coverUrl": cover["url"],
+            "cover": cover,
             "moodboardUrl": _url(root, "references/style/moodboard.png"),
         },
         **(_entities(root, context, context.events) if context else {"cast": [], "locations": [], "props": []}),

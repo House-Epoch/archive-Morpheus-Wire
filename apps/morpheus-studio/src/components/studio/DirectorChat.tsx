@@ -7,6 +7,7 @@ import { announceStageRun } from '../../lib/stageRun';
 import { projectRelativePath, takeFirstTurn } from './directorTurns';
 import { resultKind, studioMedia } from './studioMedia';
 import { ChatResults } from './ChatResults';
+import { coverRouteLine } from './coverArt';
 
 /**
  * The director chat drives a local project. Turns run through the CLI picked in
@@ -16,7 +17,7 @@ import { ChatResults } from './ChatResults';
 
 const STAGE_LABEL: Record<string, string> = {
   story: 'Story Atom', world: 'World', scenes: 'Scenes', shots: 'Shots', stitch: 'Final cut', moodboard: 'Style moodboard',
-  references: 'Reference plates', frames: 'Director Boards', video: 'Video', voiceover: 'Voiceover', clip_edit: 'Surgical clip edit',
+  references: 'Reference plates', cover: 'Cover art', frames: 'Director Boards', video: 'Video', voiceover: 'Voiceover', clip_edit: 'Surgical clip edit',
 };
 // What a redo remakes, per paid stage.
 const REDO_UNIT: Record<string, string> = { references: 'plate', frames: 'board', video: 'clip', clip_edit: 'clip segment' };
@@ -577,6 +578,9 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
                         <ol className="studio-approval-script">
                           {a.script.map((line, j) => <li key={j}>{line.voice ? <b>{line.voice}</b> : null}{line.text}</li>)}
                         </ol>
+                      ) : null}
+                      {a.stage === 'cover' && a.plan ? (
+                        <p className="studio-approval-meta">{coverRouteLine({ ...a.plan, ingredients: a.plan.ingredients.map((i) => i.name) })}</p>
                       ) : null}
                       <p className="studio-approval-meta">
                         {STAGE_LABEL[a.stage]}{a.redo?.length ? ` · redoes ${a.redo.includes('all') ? 'all of them' : `${a.redo.length} ${REDO_UNIT[a.stage] ?? 'item'}${a.redo.length === 1 ? '' : 's'}`}` : ''} · uses Higgsfield credits
