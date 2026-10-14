@@ -1,0 +1,156 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { useMorpheusStore } from '../../store';
+import type { StudioGraphNode, StudioMoment, StudioView } from '../../types';
+import { Showcase } from './Showcase';
+import { buildVaultGraph, layoutStoryGraph, nodeNames, nodeUnderstanding } from './storyGraph';
+
+const moment = (n: number, extra: Partial<StudioMoment> = {}): StudioMoment => ({
+  id: `chr_${String(n).padStart(4, '0')}`, seq: n, line: `The Keeper does thing ${n}`, inCut: false, locationIds: ['loc_rocks'], castIds: ['cast_keeper'],
+  frameUrl: null, clipUrl: null, clipSec: null, dialogue: [], ...extra,
+});
+const node = (id: string, type: string, fields: Record<string, unknown>, wave = '2', title = ''): StudioGraphNode => ({
+  id, wave, type, title: title || id, authoredBy: `${type}_agent`, scope: 'trailer', fields, body: '',
+});
+
+const studio: StudioView = {
+  brief: { name: 'Lighthouse Bottle', scope: 'trailer', style: 'live_clear', aspect: '16:9', premise: 'A keeper finds a bottle.', synopsis: '', logline: '', look: '', durationSec: 8, coverUrl: null },
+  cast: [{ id: 'cast_keeper', name: 'The Old Keeper', description: 'Stooped and patient.', imageUrl: '/api/projects/p/file/cast/keeper.png', source: null, moments: [1, 2] }],
+  locations: [{ id: 'loc_rocks', name: 'the black rocks', description: 'Wet basalt.', imageUrl: null, source: null, moments: [1, 2], tourUrl: null }],
+  props: [{ id: 'prop_bottle', name: 'the glowing bottle', description: 'Sea-green glass.', imageUrl: null, source: null, moments: [2] }],
+  moments: [
+    moment(1, { frameUrl: '/api/projects/p/file/frames/f1.png', clipUrl: '/api/projects/p/file/clips/c1.mp4', clipSec: 1 }),
+    moment(2, { frameUrl: '/api/projects/p/file/frames/f2.png' }),
+    moment(3),
+  ],
+  authoredGraph: [
+    node('syn_main', 'syn', { premise: 'An old keeper finds a glowing bottle in the surf and lets himself wonder.' }, '1', 'Synopsis'),
+    node('cast_keeper', 'cast', { disposition: 'Patient, austere and observant.', contradiction: 'Hardened by isolation, yet open to wonder.' }, '2', 'Character'),
+    node('age_keeper_elder', 'age', { band: 'elder', build: 'Broad-shouldered with a forward stoop and heavy hands.' }),
+    node('thm_wonder', 'thm', { name: 'wonder pierces solitude', statement: 'A life of routine cannot keep cast_keeper from wonder.' }, '2.7'),
+    node('rel_0001', 'rel', { from: 'cast_keeper', to: 'loc_rocks', type: 'residence', statement: 'The keeper lives above the rocks.' }, '3'),
+    node('chr_0002', 'chr', { line: 'surf reveals prop_bottle', grain_check: 'The hook: the tide gives up something warm.' }, '3'),
+    node('vw_0002', 'vw', { chr_id: 'chr_0002', tension: 'Will the sea take it back before anyone sees?' }, '3.5'),
+  ],
+  storyProgress: { running: true, status: 'running', error: '', waves: [
+    { wave: '1', agents: [{ id: 'synopsis_agent', label: 'Synopsis', done: true }] },
+    { wave: '3.5', agents: [{ id: 'viewer_agent', label: 'Viewer', done: true }, { id: 'movement_action_agent', label: 'Movement', done: false }] },
+  ] },
+  audio: [], finalCut: null, activity: [], references: [], comicPages: [],
+};
+
+describe('story graph layout', () => {
+  const { nodes, edges, entityById } = buildVaultGraph(studio);
+  const layout = layoutStoryGraph(nodes, edges, studio.moments);
+
+  it('lays every moment out on one straight timeline, evenly spaced, in story order, under the rest of the graph', () => {
+    const t = layout.timeline!;
+    expect(t.ids).toEqual(['chr_0001', 'chr_0002', 'chr_0003']);
+    const placed = t.ids.map((id) => layout.placed.get(id)!);
+    expect(new Set(placed.map((p) => p.y)).size).toBe(1);
+    expect(placed[1].x - placed[0].x).toBeCloseTo(placed[2].x - placed[1].x);
+    const others = Array.from(layout.placed.values()).filter((p) => p.role !== 'moment' && p.role !== 'stack');
+    expect(Math.max(...others.map((p) => p.y))).toBeLessThan(placed[0].y);
+    expect(t.axisY).toBeGreaterThan(placed[0].y);
+  });
+
+  it('keeps what belongs to a moment over it and what belongs to a character beside them', () => {
+    expect(layout.placed.get('vw_0002')!.x).toBe(layout.placed.get('chr_0002')!.x);
+    const keeper = layout.placed.get('cast_keeper')!, elder = layout.placed.get('age_keeper_elder')!;
+    expect(Math.hypot(elder.x - keeper.x, elder.y - keeper.y)).toBeLessThan(160);
+    expect(layout.placed.get('syn_main')).toMatchObject({ x: 0, y: 0, role: 'center' });
+  });
+
+  it('names nodes the way the creator knows them and explains them in sentences', () => {
+    const names = nodeNames(studio, nodes, entityById);
+    expect(names.get('cast_keeper')).toBe('The Old Keeper');
+    expect(names.get('chr_0002')).toBe('The Keeper does thing 2');
+    expect(names.get('rel_0001')).toBe('The Old Keeper and the black rocks · residence');
+    expect(names.get('age_keeper_elder')).toBe('The Old Keeper, elder');
+    const thm = nodeUnderstanding(nodes.find((n) => n.id === 'thm_wonder')!, names);
+    expect(thm.summary).toBe('A life of routine cannot keep the Old Keeper from wonder.');
+    const cast = nodeUnderstanding(nodes.find((n) => n.id === 'cast_keeper')!, names);
+    expect(cast.summary).toBe('Patient, austere and observant.');
+    expect(cast.facets.map((f) => f.label)).toEqual(['Contradiction']);
+  });
+});
+
+describe('Project tab', () => {
+  beforeEach(() => useMorpheusStore.setState({ studio, selectedItems: [], comicPages: [] }));
+  afterEach(cleanup);
+
+  it('is the story graph: no brief, wiki or chronology cards, just the graph and the moment strip', () => {
+    render(<Showcase />);
+    expect(screen.getByTestId('project-graph')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Synopsis: Lighthouse Bottle' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Character: The Old Keeper' })).toBeTruthy();
+    expect(screen.getByTestId('graph-timeline').textContent).toContain('Timeline');
+    expect(screen.queryByTestId('story-wiki')).toBeNull();
+    expect(screen.queryByTestId('project-chronology')).toBeNull();
+    expect(screen.queryByText(/field details/)).toBeNull();
+    const cards = screen.getAllByTestId('moment-card');
+    expect(cards.map((c) => c.className)).toEqual([
+      expect.stringContaining('is-clip'), expect.stringContaining('is-frame'), expect.stringContaining('is-written')]);
+    expect(cards[2].textContent).toContain('The Keeper does thing 3');
+  });
+
+  it('opens a node as a card over the graph, explains it, and explores to its neighbours', () => {
+    render(<Showcase />);
+    fireEvent.click(screen.getByRole('button', { name: 'Character: The Old Keeper' }));
+    const overlay = screen.getByTestId('graph-overlay');
+    expect(within(overlay).getByRole('heading', { name: 'The Old Keeper' })).toBeTruthy();
+    expect(within(overlay).getByTestId('graph-overlay-summary').textContent).toBe('Patient, austere and observant.');
+    expect(overlay.textContent).toContain('Hardened by isolation, yet open to wonder.');
+    fireEvent.click(within(within(overlay).getByTestId('graph-overlay-links')).getByRole('button', { name: /wonder pierces solitude/i }));
+    expect(within(screen.getByTestId('graph-overlay')).getByRole('heading', { name: 'Wonder pierces solitude' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('graph-overlay')).toBeNull();
+  });
+
+  it('opens a moment from its card with what the graph knows about it, and steps through the timeline', () => {
+    render(<Showcase />);
+    fireEvent.click(screen.getAllByTestId('moment-card')[1]);
+    const overlay = screen.getByTestId('graph-overlay');
+    expect(overlay.textContent).toContain('Moment 02');
+    expect(overlay.textContent).toContain('The hook: the tide gives up something warm.');
+    expect(overlay.textContent).toContain('Will the sea take it back before anyone sees?');
+    fireEvent.click(within(overlay).getByRole('button', { name: /Next moment/ }));
+    expect(screen.getByTestId('graph-overlay').textContent).toContain('No frame yet');
+  });
+
+  it('shows Story Atom as a ring while it writes and opens its waves', () => {
+    render(<Showcase />);
+    const ring = within(screen.getByTestId('story-progress')).getByRole('button', { name: /Story Atom is 67% through/ });
+    fireEvent.click(ring);
+    const overlay = screen.getByTestId('graph-overlay');
+    expect(overlay.textContent).toContain('Writing wave 3.5');
+    expect(overlay.textContent).toContain('Movement');
+  });
+
+  it('hides the ring when Story Atom is not writing', () => {
+    useMorpheusStore.setState({ studio: { ...studio, storyProgress: { ...studio.storyProgress!, running: false, status: 'done' } } });
+    render(<Showcase />);
+    expect(screen.queryByTestId('story-progress')).toBeNull();
+  });
+
+  it('zooms with the wheel without scrolling the page', () => {
+    render(<Showcase />);
+    const stage = screen.getByTestId('project-graph-stage');
+    const notPrevented = fireEvent.wheel(stage, { deltaY: -200 });
+    expect(notPrevented).toBe(false);
+    expect(screen.getByTestId('graph-zoom').textContent).toBe('121%');
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    expect(screen.getByTestId('graph-zoom').textContent).toBe('97%');
+  });
+
+  it('pages the moment strip instead of scrolling it', () => {
+    const many = Array.from({ length: 11 }, (_, i) => moment(i + 1));
+    useMorpheusStore.setState({ studio: { ...studio, moments: many, authoredGraph: [] } });
+    render(<Showcase />);
+    expect(screen.getAllByTestId('moment-card')).toHaveLength(8);
+    expect(screen.getByTestId('timeline-page').textContent).toBe('1 / 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Next moments' }));
+    expect(screen.getAllByTestId('moment-card')).toHaveLength(3);
+    expect(screen.getAllByTestId('moment-card')[0].textContent).toContain('09');
+  });
+});
