@@ -28,7 +28,7 @@ function createLocalPipeline({ python, cwd, database, verifyProject, finishCance
       last_run: lastRuns.get(inspection.path) ?? null };
   }
   async function run({ projectDir, stage, runId, testModelOverride, mediaAuthorized = false, redo = [] }, onProgress = () => {}) {
-    const stages = new Set(['story', 'world', 'scenes', 'shots', 'moodboard', 'references', 'frames', 'video', 'voiceover', 'stitch', 'all']);
+    const stages = new Set(['story', 'world', 'scenes', 'shots', 'moodboard', 'references', 'frames', 'video', 'voiceover', 'clip_edit', 'stitch', 'all']);
     if (!stages.has(stage)) throw new Error('Choose a supported local pipeline stage.');
     const inspection = await verifyProject(projectDir);
     if (inspection?.outcome !== 'ok') throw new Error('Open an existing, valid local project before running a stage.');
@@ -41,7 +41,7 @@ function createLocalPipeline({ python, cwd, database, verifyProject, finishCance
     const args = ['-B', '-m', 'cli.morpheus_cli', 'run', inspection.path, '--stage', stage, '--json'];
     if (mediaAuthorized === true) args.push('--authorize-media');
     const moments = (Array.isArray(redo) ? redo : []).filter(m => typeof m === 'string' && /^[\w-]{1,64}$/.test(m)).slice(0, 60);
-    if (moments.length && ['references', 'moodboard', 'frames', 'video'].includes(stage)) args.push('--redo', moments.join(','));
+    if (moments.length && ['references', 'moodboard', 'frames', 'video', 'clip_edit'].includes(stage)) args.push('--redo', moments.join(','));
     if (testModelOverride) args.push('--test-provider', String(testModelOverride.providerId || ''),
       '--test-model', String(testModelOverride.modelId || ''), '--test-effort', String(testModelOverride.reasoningEffort || ''));
     return new Promise((resolve, reject) => {

@@ -9,9 +9,13 @@ const { runJsonProcess } = require('./local-projects.cjs');
 
 const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
 
-function createDirectorChat({ python, cwd, verifyProjectPath, timeoutSeconds = () => 600 }) {
+function createDirectorChat({ python, cwd, database, verifyProjectPath, timeoutSeconds = () => 600 }) {
   const chat = (args, options = {}) =>
-    runJsonProcess(python(), ['-B', '-m', 'cli.morpheus_cli', 'chat', ...args], { cwd, ...options });
+    runJsonProcess(python(), ['-B', '-m', 'cli.morpheus_cli', 'chat', ...args], {
+      cwd,
+      env: database ? { MORPHEUS_LOCAL_WORKSPACE_DB: database, ...(options.env || {}) } : options.env,
+      ...options,
+    });
 
   async function attach(projectDir, files) {
     if (!Array.isArray(files) || files.length < 1 || files.length > 20 ||

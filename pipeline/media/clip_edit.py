@@ -362,23 +362,24 @@ def edit_node_clip(
     # 1. Cut segment
     cut_segment(orig_path, plan["seg_start"], plan["seg_end"], cut_path, dry_run=dry_run)
 
-    # 2. Dispatch to Seedance 2.5 via Higgsfield CLI (or copy if dry_run/mock)
-    if not dry_run and os.getenv("MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED") == "1":
-        from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
+    # 2. Deterministically resolve Seedance 2.5 video_edit mode and API path from the video ingredient + image refs
+    from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter, build_seedance_video_args
 
+    spec = build_seedance_video_args(
+        references=[cut_path, *resolved_refs],
+        resolution="480p",
+        bitrate_mode="standard",
+        generate_audio=True,
+    )
+    resolved_model = model or spec["model"]
+
+    # 3. Dispatch to Seedance 2.5 via Higgsfield CLI (or copy if dry_run/mock)
+    if not dry_run and os.getenv("MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED") == "1":
         adapter = HiggsfieldCLIAdapter()
-        args = [
-            "--mode", "video_edit",
-            "--resolution", "480p",
-            "--bitrate_mode", "standard",
-            "--video-references", str(cut_path),
-        ]
-        for ref in resolved_refs:
-            args.extend(["--image-references", str(ref)])
         job = adapter._create_video_job(
-            model=model,
+            model=resolved_model,
             prompt=formatted_prompt,
-            extra_args=args,
+            extra_args=spec["primary_args"],
         )
         adapter._persist_result(job["_result_url"], fixed_path)
     else:
@@ -387,7 +388,7 @@ def edit_node_clip(
             import shutil
             shutil.copy2(cut_path, fixed_path)
 
-    # 3. Splice back in
+    # 4. Splice back in
     splice_segment(orig_path, fixed_path, plan["seg_start"], plan["seg_end"], out_file, dry_run=dry_run)
 
     # Cleanup temp cuts
@@ -407,8 +408,11 @@ def edit_node_clip(
         "output_video": str(out_file),
         "edit_instruction": edit_instruction,
         "formatted_prompt": formatted_prompt,
-        "reference_images": [str(p) for p in resolved_refs],
-        "model_used": model,
+        "reference_images": [str(p) for p in spec["image_references"]],
+        "video_references": [str(p) for p in spec["video_references"]],
+        "model_used": resolved_model,
+        "mode_used": spec["mode"],
+        "api_path": spec["api_path"],
         "plan": plan,
         "touchpoint": {
             "start_sec": edit_start_sec,

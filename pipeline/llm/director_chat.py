@@ -829,7 +829,20 @@ def provider_command(provider: Provider, binary: str, model: str, effort: str,
             cmd += ["--reasoning-effort", effort]
         return cmd, None
     if provider.id == "kimi":
-        cmd = [binary, "-p", prompt, "--output-format", "text", "--yolo", "--add-dir", str(root)]
+        from core.cli_credentials import heal_kimi_config
+        heal_kimi_config()
+        if len(prompt) > 4000 and (root / "project.json").is_file():
+            work_dir = root / "work"
+            work_dir.mkdir(parents=True, exist_ok=True)
+            prompt_file = work_dir / "director_chat_prompt.md"
+            prompt_file.write_text(prompt, encoding="utf-8")
+            kimi_prompt = (
+                "Read the file work/director_chat_prompt.md in this project folder and follow its "
+                "instructions to reply to the creator."
+            )
+        else:
+            kimi_prompt = prompt
+        cmd = [binary, "-p", kimi_prompt, "--output-format", "text", "--yolo", "--add-dir", str(root)]
         if model:
             cmd += ["-m", model]
         return cmd, None
@@ -855,13 +868,18 @@ def paid_media_guard() -> Path:
 
 
 def run_cli(cmd: list[str], stdin_text: str | None, cwd: Path, timeout: float) -> str:
+    from core import cli_credentials
+
+    base_env = dict(cli_credentials.apply(dict(os.environ)))
+    exe = str(cmd[0]) if cmd else ""
     proc = subprocess.Popen(
         cmd, cwd=str(cwd), stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
         # MORPHEUS_DIRECTOR_AGENT: the engine refuses paid media for anything the agent runs, and the
         # guard folder answers any direct `higgsfield` call the same way.
-        env={**os.environ, "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1", "MORPHEUS_DIRECTOR_AGENT": "1",
-             "PATH": str(paid_media_guard()) + os.pathsep + os.environ.get("PATH", "")},
+        env={**base_env, "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1", "MORPHEUS_DIRECTOR_AGENT": "1",
+             "PATH": str(paid_media_guard()) + os.pathsep + base_env.get("PATH", "")},
+        shell=(os.name == "nt" and exe.lower().endswith((".cmd", ".bat"))),
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     try:
@@ -893,6 +911,10 @@ def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
     model_ids = {mid for mid, _ in provider.models}
     model = model if model in model_ids else provider.models[0][0]
     effort = resolve_effort(provider, effort)
+    try:
+        use_model(provider_id, model, effort)
+    except Exception:
+        pass
     if not continue_turn and not (text or "").strip() and not attachments:
         raise DirectorChatError("Write a message or attach a file.")
 

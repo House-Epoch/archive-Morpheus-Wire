@@ -211,3 +211,43 @@ def test_every_style_carries_its_power_words():
         for marker, words in power.items():
             if marker in style:
                 assert prefix.startswith(words) or words in prefix, (style, words)
+
+
+def test_cli_video_edit_route_deterministic_when_video_ingredient_present(tmp_path: Path):
+    source = tmp_path / "provider_edited.mp4"
+    source.write_bytes(b"edited-video")
+    base_clip = tmp_path / "segment.mp4"
+    base_clip.write_bytes(b"source-video")
+    cast_ref = tmp_path / "cast_replacement.png"
+    cast_ref.write_bytes(b"new-actor")
+
+    adapter, log = _fake_cli(tmp_path, source)
+
+    # 1. render_video with a video ingredient in references
+    dest = tmp_path / "video" / "clips" / "edited_clip.mp4"
+    adapter.render_video(
+        prompt="Replace the courier with cast_replacement.png",
+        destination=dest,
+        job_key="video_edit:clip_01",
+        references=[base_clip, cast_ref],
+        duration=5,
+    )
+    args = json.loads(log.read_text(encoding="utf-8"))
+    assert args[:4] == ["generate", "create", "seedance_2_5", "--prompt"]
+    assert args[args.index("--mode") + 1] == "video_edit"
+    assert [args[i + 1] for i, a in enumerate(args) if a == "--video-references"] == [str(base_clip)]
+    assert [args[i + 1] for i, a in enumerate(args) if a == "--image-references"] == [str(cast_ref)]
+
+    # 2. generate(VideoClipInput) with a video ingredient in reference_images
+    output = __import__("asyncio").run(adapter.generate(VideoClipInput(
+        frame_id="frame_edit_1",
+        dialogue_text="",
+        motion_prompt="Swap actor in segment",
+        reference_images=[base_clip, cast_ref],
+        output_dir=tmp_path,
+        suggested_duration=5,
+    )))
+    assert output.success is True
+    assert output.provider_receipt["mode"] == "video_edit"
+    assert output.provider_receipt["api_path"] == "bytedance/seedance-2.5/video-edit"
+

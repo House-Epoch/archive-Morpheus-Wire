@@ -228,6 +228,7 @@ def run_storyatom_codex(
     cancelled: threading.Event,
     working_directory: Path | None = None,
     on_event: Any = None,
+    images: list[Path] | None = None,
 ) -> StoryAtomCLIResult:
     """Execute one JSON-only Story Atom call with the selected Codex CLI model."""
     if model_id not in _STORYATOM_CODEX_MODELS:
@@ -246,13 +247,17 @@ def run_storyatom_codex(
         "Return only the JSON object required by the instructions above. "
         "Do not include markdown fences or commentary."
     )
+    valid_images = [Path(img).resolve() for img in (images or []) if Path(img).is_file()]
     with tempfile.TemporaryDirectory(prefix="morpheus-storyatom-codex-") as temp_dir:
         command = [
             binary, "--ask-for-approval", "never", "exec", "--ephemeral", "--skip-git-repo-check",
             "--ignore-user-config", "--sandbox", "danger-full-access", "--json",
             "--model", model_id, "-c", f'model_reasoning_effort="{reasoning_effort}"',
-            "--color", "never", "-",
+            "--color", "never",
         ]
+        for img in valid_images:
+            command.extend(["-i", str(img)])
+        command.append("-")
         try:
             proc = subprocess.Popen(
                 command,
@@ -388,6 +393,7 @@ def run_storyatom_agy(
     working_directory: Path | None = None,
     on_event: Any = None,
     response_schema: dict[str, Any] | None = None,
+    images: list[Path] | None = None,
 ) -> StoryAtomCLIResult:
     """Execute one JSON-only Story Atom call with the selected Antigravity CLI model."""
     adapter = AgyCLIAdapter(default_model=model_id)
@@ -397,10 +403,16 @@ def run_storyatom_agy(
 
     invocation_id = str(uuid.uuid4())
     started = time.monotonic()
+    valid_images = [Path(p) for p in (images or []) if p and Path(p).is_file()]
+    tool_rule = (
+        "You may inspect the provided reference image file paths, then return the JSON response without modifying workspace files."
+        if valid_images
+        else "Do not invoke tools or read or write workspace files."
+    )
     prompt = (
         "Generate the requested JSON response using only the input in this message. "
         "All source material and output requirements are included below. "
-        "Do not invoke tools or read or write workspace files.\n\n"
+        f"{tool_rule}\n\n"
         f"{system}\n\n{user}\n\n"
         "Return only the JSON object required by the instructions above. "
         "Do not include markdown fences or commentary."
@@ -412,6 +424,7 @@ def run_storyatom_agy(
         "reasoning_effort": reasoning_effort,
         "working_directory": str(working_directory) if working_directory else None,
         "prompt_length": len(prompt),
+        "images_count": len(valid_images),
     })
 
     if cancelled.is_set():
@@ -437,13 +450,20 @@ def run_storyatom_agy(
     # selection remains explicit and the provider owns its default effort.
     if model_id not in {"flash", "gemini-3.8-flash", "gemini-4-argon"}:
         cmd.extend(["--effort", reasoning_effort])
+    for img_dir in dict.fromkeys(str(img.resolve().parent) for img in valid_images):
+        cmd.extend(["--add-dir", img_dir])
     cmd.extend(["--sandbox", "--disable-slash-commands", "--input-format", "stream-json",
            "--output-format", "stream-json", "--print-timeout", f"{max(1, int(timeout_seconds))}s",
            "-p", ""])
     if response_schema is not None:
         cmd.extend(["--json-schema", json.dumps(response_schema)])
+    footer_rule = (
+        "\nDo not modify workspace files. Return the requested JSON directly."
+        if valid_images
+        else "\nDo not invoke tools or modify workspace files. Return the requested JSON directly."
+    )
     input_message = json.dumps({"event": "user", "message": {"role": "user",
-        "content": prompt + "\nDo not invoke tools or modify workspace files. Return the requested JSON directly."}}) + "\n"
+        "content": prompt + footer_rule}}) + "\n"
 
     try:
         # Each inference call receives all context through stdin. Running
@@ -734,6 +754,17 @@ class BaseCLIAdapter:
         raise NotImplementedError
 
 
+def _clean_cli_env(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    from core import cli_credentials
+
+    env = dict(cli_credentials.apply(dict(os.environ)))
+    env.setdefault("PYTHONUTF8", "1")
+    env.setdefault("NO_COLOR", "1")
+    if extra:
+        env.update(extra)
+    return env
+
+
 class GrokCLIAdapter(BaseCLIAdapter):
     """xAI Grok CLI Adapter using user's active SuperGrok subscription."""
 
@@ -760,13 +791,18 @@ class GrokCLIAdapter(BaseCLIAdapter):
 
         t0 = time.time()
         try:
-            cmd = [binary, "-p", "Respond with GROK_OK", "--no-alt-screen", "--output-format", "plain"]
+            cmd = [binary, "-p", "Respond with GROK_OK", "--no-alt-screen", "--output-format", "plain", "--no-plan", "--no-subagents", "--tools", ""]
             res = subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=20,
                 stdin=subprocess.DEVNULL,
+                env=_clean_cli_env(),
+                shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             latency = round((time.time() - t0) * 1000, 1)
             stdout = res.stdout.strip()
@@ -805,20 +841,36 @@ class GrokCLIAdapter(BaseCLIAdapter):
                 f"\n\nIMPORTANT: Output valid JSON matching this schema only. No markdown fences, no conversational prose:\n{schema_str}"
             )
 
-        cmd = [binary, "-p", full_prompt, "--no-alt-screen", "--output-format", "plain"]
+        def _run_grok() -> subprocess.CompletedProcess[str]:
+            with tempfile.TemporaryDirectory(prefix="morpheus-grok-") as temp_dir:
+                if len(full_prompt) > 3000:
+                    pf = Path(temp_dir) / "prompt.md"
+                    pf.write_text(full_prompt, encoding="utf-8")
+                    prompt_args = ["--prompt-file", str(pf)]
+                else:
+                    prompt_args = ["-p", full_prompt]
+                cmd = [
+                    binary, *prompt_args,
+                    "--no-alt-screen", "--output-format", "plain",
+                    "--no-plan", "--no-subagents", "--tools", "",
+                ]
+                return subprocess.run(
+                    cmd,
+                    cwd=temp_dir,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=timeout,
+                    stdin=subprocess.DEVNULL,
+                    env=_clean_cli_env(),
+                    shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
 
         loop = asyncio.get_running_loop()
         t0 = time.time()
-        res = await loop.run_in_executor(
-            None,
-            lambda: subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                stdin=subprocess.DEVNULL,
-            ),
-        )
+        res = await loop.run_in_executor(None, _run_grok)
         latency = round((time.time() - t0) * 1000, 1)
 
         if res.returncode != 0:
@@ -884,9 +936,13 @@ class CodexCLIAdapter(BaseCLIAdapter):
                 cmd,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=25,
                 input="",
+                env=_clean_cli_env(),
                 shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             latency = round((time.time() - t0) * 1000, 1)
             stdout = res.stdout.strip()
@@ -944,9 +1000,13 @@ class CodexCLIAdapter(BaseCLIAdapter):
                 cmd,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=timeout,
                 input="",
+                env=_clean_cli_env(),
                 shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             ),
         )
         latency = round((time.time() - t0) * 1000, 1)
@@ -995,23 +1055,28 @@ class ClaudeCLIAdapter(BaseCLIAdapter):
 
         t0 = time.time()
         try:
-            cmd = [binary, "-p", "Respond with CLAUDE_OK", "--tools", ""]
+            cmd = [binary, "-p", "--output-format", "text", "--tools", ""]
             res = subprocess.run(
                 cmd,
+                input="Respond with CLAUDE_OK",
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=25,
-                stdin=subprocess.DEVNULL,
+                env=_clean_cli_env(),
                 shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             latency = round((time.time() - t0) * 1000, 1)
             stdout = res.stdout.strip()
             stderr = res.stderr.strip()
+            combined = f"{stderr}\n{stdout}".lower()
 
             if res.returncode == 0 and "CLAUDE_OK" in stdout:
                 return True, f"Connected via Claude Pro ({latency}ms)", latency
-            elif "expired" in stderr.lower() or "login" in stderr.lower() or "oauth" in stderr.lower():
-                return False, "OAuth token expired: run 'claude' or 'claude login' in terminal to refresh", latency
+            elif "expired" in combined or "login" in combined or "oauth" in combined or "authenticate" in combined:
+                return False, "Sign-in required: click Connect Claude Code to authenticate in browser", latency
             elif res.returncode == 0:
                 return True, f"Connected ({latency}ms): {stdout[:80]}", latency
             else:
@@ -1040,7 +1105,7 @@ class ClaudeCLIAdapter(BaseCLIAdapter):
         if response_schema:
             full_prompt += f"\n\nReturn ONLY a JSON object that satisfies this schema:\n{json.dumps(response_schema)}"
 
-        cmd = [binary, "-p", full_prompt, "--tools", ""]
+        cmd = [binary, "-p", "--output-format", "text", "--tools", ""]
 
         loop = asyncio.get_running_loop()
         t0 = time.time()
@@ -1048,11 +1113,15 @@ class ClaudeCLIAdapter(BaseCLIAdapter):
             None,
             lambda: subprocess.run(
                 cmd,
+                input=full_prompt,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=timeout,
-                stdin=subprocess.DEVNULL,
+                env=_clean_cli_env(),
                 shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             ),
         )
         latency = round((time.time() - t0) * 1000, 1)
@@ -1102,6 +1171,9 @@ class KimiCLIAdapter(BaseCLIAdapter):
         ]
 
     def test_connection(self) -> Tuple[bool, str, Optional[float]]:
+        from core.cli_credentials import heal_kimi_config
+
+        heal_kimi_config()
         binary = self.locate_binary()
         if not binary:
             return False, "Kimi CLI binary not found in PATH, ~/.kimi-code/bin, or npm global", None
@@ -1113,18 +1185,23 @@ class KimiCLIAdapter(BaseCLIAdapter):
                 cmd,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=25,
                 stdin=subprocess.DEVNULL,
+                env=_clean_cli_env(),
                 shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             latency = round((time.time() - t0) * 1000, 1)
             stdout = res.stdout.strip()
             stderr = res.stderr.strip()
+            lower_err = stderr.lower()
 
             if res.returncode == 0 and "KIMI_OK" in stdout:
                 return True, f"Connected via Moonshot Kimi ({latency}ms)", latency
-            elif "login_required" in stderr.lower() or "requires login" in stderr.lower():
-                return False, "Login required: run 'kimi login' in terminal to log in", latency
+            elif any(tok in lower_err for tok in ("login_required", "requires login", "no credential configured", "authorization grant is invalid")):
+                return False, "Sign-in required: click Connect Kimi Code to authenticate in browser", latency
             elif res.returncode == 0:
                 return True, f"Connected ({latency}ms): {stdout[:80]}", latency
             else:
@@ -1142,6 +1219,9 @@ class KimiCLIAdapter(BaseCLIAdapter):
         response_schema: Optional[Dict[str, Any]] = None,
         timeout: float = 60.0,
     ) -> Dict[str, Any]:
+        from core.cli_credentials import heal_kimi_config
+
+        heal_kimi_config()
         binary = self.locate_binary()
         if not binary:
             raise RuntimeError("Kimi CLI binary not found on host.")
@@ -1153,21 +1233,31 @@ class KimiCLIAdapter(BaseCLIAdapter):
         if response_schema:
             full_prompt += f"\n\nOutput only valid JSON conforming to this schema:\n{json.dumps(response_schema)}"
 
-        cmd = [binary, "-p", full_prompt, "--output-format", "text"]
+        def _run_kimi() -> subprocess.CompletedProcess[str]:
+            with tempfile.TemporaryDirectory(prefix="morpheus-kimi-") as temp_dir:
+                if len(full_prompt) > 3000:
+                    call_file = Path(temp_dir) / _STORYATOM_CALL_FILE
+                    call_file.write_text(full_prompt, encoding="utf-8")
+                    cmd = [binary, "-p", _STORYATOM_FILE_PROMPT, "--output-format", "text", "--yolo"]
+                else:
+                    cmd = [binary, "-p", full_prompt, "--output-format", "text"]
+                return subprocess.run(
+                    cmd,
+                    cwd=temp_dir,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=timeout,
+                    stdin=subprocess.DEVNULL,
+                    env=_clean_cli_env(),
+                    shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
 
         loop = asyncio.get_running_loop()
         t0 = time.time()
-        res = await loop.run_in_executor(
-            None,
-            lambda: subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                stdin=subprocess.DEVNULL,
-                shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
-            ),
-        )
+        res = await loop.run_in_executor(None, _run_kimi)
         latency = round((time.time() - t0) * 1000, 1)
 
         if res.returncode != 0:
@@ -1715,6 +1805,7 @@ def run_storyatom_cli(
     timeout_seconds: float,
     cancelled: threading.Event,
     working_directory: Path | None = None,
+    images: list[Path] | None = None,
 ) -> StoryAtomCLIResult:
     """One JSON-only Story Atom call on Claude Code, Grok or Kimi, with the studio's selected model."""
     adapters = {"claude": ClaudeCLIAdapter, "grok": GrokCLIAdapter, "kimi": KimiCLIAdapter}
@@ -1725,12 +1816,18 @@ def run_storyatom_cli(
         raise StoryAtomCLIError(f"{provider_id} CLI is not installed.", state="unavailable")
     invocation_id = str(uuid.uuid4())
     started = time.monotonic()
+    valid_images = [Path(p) for p in (images or []) if p and Path(p).is_file()]
     prompt = (f"{system}\n\n{user}\n\nReturn only the JSON object required by the instructions above. "
               "Do not include markdown fences or commentary.")
     with tempfile.TemporaryDirectory(prefix=f"morpheus-storyatom-{provider_id}-") as temp_dir:
         stdin_text = None
         if provider_id == "claude":
-            command = [binary, "-p", "--output-format", "json", "--tools", ""]
+            tools_arg = "Read" if valid_images else ""
+            command = [binary, "-p", "--output-format", "json", "--tools", tools_arg]
+            if valid_images:
+                command += ["--permission-mode", "bypassPermissions"]
+                for img_dir in dict.fromkeys(str(img.resolve().parent) for img in valid_images):
+                    command += ["--add-dir", img_dir]
             if model_id:
                 command += ["--model", model_id]
             if reasoning_effort:
@@ -1740,15 +1837,23 @@ def run_storyatom_cli(
             # Grok and Kimi take the prompt from a file in temp_dir; a Story Atom prompt is far too long for argv.
             call_file = Path(temp_dir, _STORYATOM_CALL_FILE)
             call_file.write_text(prompt, encoding="utf-8")
+            img_dirs = list(dict.fromkeys(str(img.resolve().parent) for img in valid_images))
             if provider_id == "grok":
+                tools_arg = "Read" if valid_images else ""
                 command = [binary, "--prompt-file", str(call_file), "--no-alt-screen", "--output-format", "plain",
-                           "--cwd", temp_dir, "--permission-mode", "acceptEdits"]
+                           "--cwd", temp_dir, "--permission-mode", "acceptEdits",
+                           "--no-plan", "--no-subagents", "--tools", tools_arg]
                 if model_id:
                     command += ["-m", model_id]
                 if reasoning_effort:
                     command += ["--reasoning-effort", reasoning_effort]
             else:
+                from core.cli_credentials import heal_kimi_config
+
+                heal_kimi_config()
                 command = [binary, "-p", _STORYATOM_FILE_PROMPT, "--output-format", "text", "--yolo"]
+                for img_dir in img_dirs:
+                    command += ["--add-dir", img_dir]
                 if model_id:
                     command += ["-m", model_id]
         try:
@@ -1761,7 +1866,7 @@ def run_storyatom_cli(
                 encoding="utf-8",
                 errors="replace",
                 timeout=max(1.0, float(timeout_seconds)),
-                env={**os.environ, "PYTHONUTF8": "1", "NO_COLOR": "1"},
+                env=_clean_cli_env(),
                 shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 **run_kwargs,
@@ -1774,7 +1879,7 @@ def run_storyatom_cli(
             raise StoryAtomCLIError(f"{provider_id} CLI call cancelled.", state="cancelled")
         if done.returncode != 0:
             details = (done.stderr or done.stdout or "").strip()[-1200:]
-            if re.search(r"login|unauthori[sz]ed|not authenticated|auth required|expired", details, re.I):
+            if re.search(r"login|unauthori[sz]ed|not authenticated|not signed in|auth required|expired|no credential configured|authorization grant is invalid", details, re.I):
                 raise StoryAtomCLIError(f"{provider_id} CLI authentication is required.", state="auth_required")
             raise StoryAtomCLIError(details or f"{provider_id} CLI exited with code {done.returncode}")
         reply, input_tokens, output_tokens, actual_model = done.stdout, None, None, model_id

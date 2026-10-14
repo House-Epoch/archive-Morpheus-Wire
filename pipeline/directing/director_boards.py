@@ -38,7 +38,7 @@ CELL_DIRECTION_CHARS = 1400   # per directed cell in the board prompt; GPT Image
 MAX_REFERENCES = 13          # Seedance takes 14 images; the board itself leads
 FRAME_RATE = 24
 
-# Coverage across a board's six shots: size, angle, camera movement.
+# Coverage across a board's six anchoring moments: size, angle, camera movement.
 COVERAGE = (
     ("wide establishing", "eye level", "slow push-in"),
     ("medium", "eye level", "tracking with the action"),
@@ -48,13 +48,25 @@ COVERAGE = (
     ("close-up", "eye level", "slow dolly out"),
 )
 
+# Each of the 6 frames in a Director Board represents an anchoring moment / cut across the clip's span (ideally 30s).
+ANCHOR_LABELS = (
+    "1. ESTABLISHING SHOT (Cam A)",
+    "2. APPROACH / MOVEMENT (Cam B)",
+    "3. DIALOGUE / ACTION - PART 1 (Cam C)",
+    "4. ESCALATION / SHIFT (Cam D)",
+    "5. CLIMAX / DIALOGUE - PART 2 (Cam E)",
+    "6. REACTION / LANDING (Cam F)",
+)
+
 # Layout the board is rendered in, so its six frames can be cut out exactly.
 LAYOUT = (
     "STRICT LAYOUT: a header band across the top 8% of the image. Directly below it, the six storyboard frames in "
     "two rows of three, filling the full width and the band from 8% to 62% of the image height; each frame is a "
-    "16:9 picture with its caption strip under it inside its own cell. The bottom 38% holds, left to right: the "
-    "top-down scene map, the character continuity sheets, then a column with the environment perspective, prop "
-    "inventory and lighting & mood swatches."
+    "16:9 picture with its numbered anchoring-moment banner at the top of the cell and its Camera + Action/Dialogue "
+    "caption strip under it inside its own cell. The bottom 38% holds, left to right: the top-down scene map "
+    "(floor plan with Cam A–Cam F viewing cones and character paths), the character continuity sheets (front/side/back "
+    "turnarounds + labeled facial expressions), then a column with the environment perspective, prop breakdown and "
+    "lighting & mood swatches."
 )
 CELL_BAND = (0.08, 0.62)     # top and bottom of the frames band, as fractions of height
 CELL_PICTURE = 0.78          # the picture's share of each cell's height; the caption is below
@@ -398,14 +410,16 @@ def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
     lines = [
         style.strip(), "", "DIRECTOR BOARD PRESET:", board_preset(), "",
         "THIS BOARD:", LAYOUT, "",
-        f"HEADER: DIRECTOR BOARD {board.index:02d} — {context.name} | Scene: {board.place} | Duration {board.duration:.1f}s "
-        f"| Cast: {', '.join(f'{c['letter']} = {c['name']}' for c in board.cast) or 'none'} | Style: {look or context.media_style}",
-        "", "STORYBOARD (six frames, two rows of three):",
+        f"HEADER: DIRECTOR BOARD {board.index:02d} — {context.name} | Scene: \"{board.place}\" | Duration {board.duration:.1f}s "
+        f"| Cast: {', '.join(f'{c['letter']} = {c['name']}' for c in board.cast) or 'none'} | Style: {look or context.media_style} "
+        "| Goal: Visual reference for video generation | \"Same Scene. Multiple Perspectives. Full Context.\"",
+        "", "STORYBOARD (six sequential anchoring-moment frames, two rows of three):",
     ]
-    for shot in board.shots:
+    for idx, shot in enumerate(board.shots):
+        anchor_label = ANCHOR_LABELS[idx % len(ANCHOR_LABELS)]
         speech = " ".join(f"{d['speaker']}: \"{d['line']}\"" for d in shot.dialogue
                            if "timing_start_sec" not in d)
-        lines.append(f"- {shot.id} [{_clock(shot.start)}–{_clock(shot.end)}] {shot.size}, {shot.angle}, camera {shot.camera} "
+        lines.append(f"- {shot.id} ({anchor_label}) [{_clock(shot.start)}–{_clock(shot.end)}] {shot.size}, {shot.angle}, camera {shot.camera} "
                      f"{shot.movement}. Action: {shot.action}."
                      + (f" Positions: {', '.join(shot.positions)}." if shot.positions else "")
                      + (f" Dialogue: {speech}." if speech else "")
@@ -421,14 +435,15 @@ def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
     lines += [
         "", "ATTACHED INGREDIENTS, IN PROVIDER INPUT ORDER:",
         *attached_lines(board),
-        "", f"TOP-DOWN SCENE MAP of {board.place} with a scale bar: character positions "
+        "", f"TOP-DOWN SCENE MAP (FLOOR PLAN) of {board.place} with a scale bar: character positions "
         + ", ".join(f"{c['letter']}1–{c['letter']}{len(board.moments)} ({c['name']})" for c in board.cast)
-        + f"; camera positions C1–C{len(board.shots)} with viewing cones and dashed trajectories; solid arrows for movement.",
-        "CHARACTER SHEETS: " + ("; ".join(f"{c['letter']} {c['name']} — {c['state']}: {_sentences(c['description'], 360).rstrip('.')}"
-                                          for c in board.cast)
-                                or "no characters") + ". Match the attached name-tagged reference plates exactly.",
+        + f"; camera positions C1 (Cam A Start)–C{len(board.shots)} (Cam F End) with viewing cones and dashed trajectories; solid arrows for character movement paths.",
+        "CHARACTER SHEETS (TURNAROUNDS & FACIAL EXPRESSIONS): "
+        + ("; ".join(f"{c['letter']} {c['name']} (Front / Side / Back + key facial expressions) — {c['state']}: {_sentences(c['description'], 360).rstrip('.')}"
+                     for c in board.cast)
+           or "no characters") + ". Match the attached name-tagged reference plates exactly.",
         f"ENVIRONMENT PERSPECTIVE: {board.place}. {board.place_description[:400]} Scale markers.",
-        "PROPS: " + ("; ".join(f"{p['name']} ({p['state']})" for p in board.props) or "none") + ".",
+        "PROPS (PROP BREAKDOWN): " + ("; ".join(f"{p['name']} ({p['state']})" for p in board.props) or "none") + ".",
         f"LIGHTING & MOOD: {board.lighting or 'motivated practical light'}. {look}",
         f"GLOBAL CONSTRAINTS: aspect 16:9, target duration {board.duration:.1f}s, {FRAME_RATE} fps, style: {style.strip()} "
         "Depth cues: foreground, midground, background layering.",
@@ -792,8 +807,10 @@ def clip_seconds(board: Board) -> int:
 def clip_prompt(root: Path, context: StoryContext, board: Board) -> str:
     """Leads with the Director Board, names every reference by file, then the timed shots and the spoken lines."""
     style = resolve_media_style_prefix(context.media_style_prefix, context.media_style)
-    refs = [f"Image 1 ({board.image(root).name}) is the DIRECTOR BOARD: follow its six frames in order, its map's "
-            "character and camera positions and its continuity notes. Never show the board, its text or its labels."]
+    refs = [f"Image 1 ({board.image(root).name}) is the DIRECTOR BOARD (primary visual specification): follow its six "
+            "anchoring-moment frames S01–S06 in chronological order, its top-down floor plan's character paths and "
+            "camera positions (Cam A–Cam F / C1–C6), and its continuity notes. Never show the board grid, its text "
+            "or its labels on screen."]
     on_sheet = {sheet["path"]: sheet for sheet in board.sheets}
     what = {"cast": "the people, one row each in the state the clip calls for, matched by their name tags (a tag never "
                     "appears)", "props": "the props, one row each: the prop, then its modes",
@@ -811,9 +828,10 @@ def clip_prompt(root: Path, context: StoryContext, board: Board) -> str:
                 "a prop" if "/props/" in ref else "the place")
         refs.append(f"Image {n} ({name}) is {kind}.")
     lines = [f"{style} One continuous {clip_seconds(board)}-second clip in {board.place}.", " ".join(refs), "",
-             "TIMELINE:"]
-    for shot in board.shots:
-        lines.append(f"[{_clock(shot.start)}–{_clock(shot.end)}] {shot.id}: {shot.size}, {shot.angle}, {shot.movement}. {shot.action}.")
+             "TIMELINE (six anchoring moments across the clip):"]
+    for idx, shot in enumerate(board.shots):
+        anchor_label = ANCHOR_LABELS[idx % len(ANCHOR_LABELS)]
+        lines.append(f"[{_clock(shot.start)}–{_clock(shot.end)}] {shot.id} ({anchor_label}): {shot.size}, {shot.angle}, {shot.movement}. {shot.action}.")
         for d in shot.dialogue:
             if "timing_start_sec" in d:
                 continue

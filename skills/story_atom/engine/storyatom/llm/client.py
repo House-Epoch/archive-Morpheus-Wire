@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
@@ -145,10 +146,15 @@ class OpenAICompatClient:
         self.timeout = timeout
         self.conv_id = conv_id
         self.service_tier = (service_tier or "").strip().lower() or None
+        local_cli_gateway = bool(os.environ.get("STORYATOM_LOCAL_CLI_BASE_URL", "").strip())
         self.accepts_images = (
-            provider not in PROVIDERS_REJECTING_IMAGES
-            if accepts_images is None
-            else accepts_images
+            True
+            if local_cli_gateway and accepts_images is None
+            else (
+                provider not in PROVIDERS_REJECTING_IMAGES
+                if accepts_images is None
+                else accepts_images
+            )
         )
         # One client for the whole run, not one per call. A fresh AsyncClient per
         # request opens a new TLS session every time and under a parallel fan-out

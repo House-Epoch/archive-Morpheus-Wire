@@ -12,7 +12,11 @@ const { engineStatus, runEngineSetup } = require('./engine.cjs');
 
 function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, projectsRoot, scanRepoProjects, packaged = false, chatTimeout }) {
   const activeProjectDirs = new Map();
-  const engine = (args, options = {}) => runJsonProcess(python(), ['-B', ...args], { cwd: repoRoot, ...options });
+  const engine = (args, options = {}) => runJsonProcess(python(), ['-B', ...args], {
+    cwd: repoRoot,
+    ...options,
+    env: { ...(workspaceDb ? { MORPHEUS_LOCAL_WORKSPACE_DB: workspaceDb } : {}), ...(options.env || {}) },
+  });
   const registry = (args) => engine(['-m', 'core.local_workspace_registry', '--database', workspaceDb, ...args]);
 
   async function inspect(projectDirs, includeContents = false) {
@@ -95,7 +99,7 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
     finishCancelled: (runId) => registry(['finish-outline-run', '--run-id', runId, '--state', 'cancelled', '--error', 'Cancelled from the studio.']),
   });
   const chat = createDirectorChat({
-    python, cwd: repoRoot, timeoutSeconds: chatTimeout,
+    python, cwd: repoRoot, database: workspaceDb, timeoutSeconds: chatTimeout,
     verifyProjectPath: async (projectDir) => (await verifiedPath(projectDir)).path,
   });
   const higgsfield = createHiggsfieldAuth((live) => engine(['-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-status', '--json', ...(live ? ['--live'] : [])]));
@@ -123,8 +127,13 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
       return { ...result, targetDir: result.root };
     },
 
-    'pipeline:runStage': ({ projectDir, stage, authorized, redo }, ctx = {}) =>
-      pipeline.run({ projectDir, stage, mediaAuthorized: authorized === true, redo }, ctx.progress || (() => {})),
+    'pipeline:runStage': async ({ projectDir, stage, authorized, redo, provider, model, effort }, ctx = {}) => {
+      if (provider) {
+        await engine(['-m', 'cli.morpheus_cli', 'chat', 'use-model',
+          '--provider', String(provider), '--model', String(model || ''), '--effort', String(effort || '')]).catch(() => undefined);
+      }
+      return pipeline.run({ projectDir, stage, mediaAuthorized: authorized === true, redo }, ctx.progress || (() => {}));
+    },
     'pipeline:getRunState': ({ projectDir }) => pipeline.state(projectDir),
     'pipeline:cancel': ({ runId }) => pipeline.cancel(runId),
     // The CLI that writes the story (World stage); the director chat picks its own model.

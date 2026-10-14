@@ -5,7 +5,7 @@ const { spawn } = require('node:child_process');
 
 function runJsonProcess(python, args, options = {}) {
   const { cwd, spawnProcess = spawn, timeoutMs = 30000,
-    maxStdoutBytes = 16 * 1024 * 1024, maxStderrBytes = 64 * 1024, input } = options;
+    maxStdoutBytes = 16 * 1024 * 1024, maxStderrBytes = 64 * 1024, input, env } = options;
   return new Promise((resolve, reject) => {
     let process;
     let timer;
@@ -26,7 +26,7 @@ function runJsonProcess(python, args, options = {}) {
     try {
       process = spawnProcess(python, args, {
         cwd, shell: false, windowsHide: true,
-        env: { ...global.process.env, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' },
+        env: { ...global.process.env, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1', ...(env || {}) },
       });
       timer = setTimeout(() => stop('Local project read timed out.'), timeoutMs);
       process.on('error', () => finish(new Error('The local Python runtime could not start.')));

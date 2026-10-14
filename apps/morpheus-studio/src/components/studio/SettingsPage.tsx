@@ -132,7 +132,7 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
                   {signedIn ? 'Signed in' : signedIn === false ? 'Signed out' : 'Sign-in unknown'}
                 </span>
               ) : null}
-              <CliSetupButton id={p.providerId} installed={p.installed} onDone={() => { void loadProviders(); void readAuth(); }} />
+              <CliSetupButton id={p.providerId} installed={p.installed} signedIn={signedIn} onDone={() => { void loadProviders(); void readAuth(); }} />
               {p.installed ? (
                 <button type="button" className="studio-btn-ghost" disabled={result === 'running'} onClick={() => void test(p.providerId)}>
                   {result === 'running' ? 'Testing…' : 'Test'}

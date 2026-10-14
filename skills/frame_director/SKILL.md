@@ -45,26 +45,32 @@ Changed or legacy media is preserved for review; explicitly redo it to accept th
   frame is directed: sequential visual reality, model-aware generate/edit/reuse, and the emit contract.
 
 ## How boards are planned
-- One board is one clip. Consecutive moments of the cut share a board while they stay **contained**: the same
-  place, the same story lane, no arc turn, at most six moments, and at most a **30-second ceiling**. The first
-  natural seam ends the board. Clips are never padded toward 30 seconds.
-- Each moment's time is its share of the agreed running time (`duration_sec` in the brief).
-- Six shots S01–S06 across the board's moments, every moment at least one, with timestamps, coverage (size,
-  angle, movement), camera IDs C1–C6, character positions A1…, dialogue (speaker, line, delivery), and continuity
-  tags (each person's wardrobe state for that moment).
+- **One board = one contained scene clip (ideally a full 30-second span).** Consecutive moments of the cut share a
+  board while they stay **contained**: the same place, the same story lane, no arc turn, up to six anchoring moments,
+  and up to a **30-second span** (ideally 6 anchoring moments × 5 seconds = 30 seconds per Director Board). The first
+  natural seam ends the board.
+- Each moment's time is its share of the agreed running time (`duration_sec` in the brief). Structure scenes so each
+  board ideally covers a full 30-second dramatic unit across its 6 anchoring frames.
+- **Six anchoring-moment frames S01–S06** across the board's moments (`1. ESTABLISHING SHOT`, `2. APPROACH / MOVEMENT`,
+  `3. DIALOGUE / ACTION - PART 1`, `4. ESCALATION / SHIFT`, `5. CLIMAX / DIALOGUE - PART 2`, `6. REACTION / LANDING`),
+  every moment at least one, with timestamps, coverage (size, angle, movement), camera IDs `C1`–`C6` (`Cam A`–`Cam F`),
+  character positions `A1…`, dialogue (speaker, quoted line, delivery), and continuity tags (each person's wardrobe
+  state for that moment).
 
 ## How a board is rendered
 One generation: ChatGPT Image 2.5 **Sunburst** (`gpt_image_2_5`, variant `sunburst`, quality high, 4k, 16:9; Nano
 Banana 2.1 if it fails). Its prompt is, in order: the media style; the preset, `director_board_preset.md` (the full
-Director Board specification, verbatim); this board in a fixed layout (header band, six frames in two rows of
-three, then the map, character sheets, environment, props, lighting and global constraints); then the board's
-1–6 `chr_` moments exactly as the graph wrote them, each with its cast, locations and props tagged to the attached
-image, row and panel that shows them. Every ingredient the moments touch goes in: each person in the state the
-moment calls for (a condition such as rain over the outfit it lies on), each prop and the modes shown, every place
-the moments reach with its sublocations and tour. They are stitched into one sheet per type
-(`frames/director_boards/ingredients/`: cast, props, locations, one row each), so a board sends at most four
-images: the three sheets and the moodboard. The clip sends the board first, then the same sheets. The program pins
-these references; the cell director returns them unchanged.
+Director Board specification, verbatim); this board in a fixed layout (header band with `"Same Scene. Multiple
+Perspectives. Full Context."`, six anchoring-moment frames in two rows of three, then the top-down floor plan map,
+character turnaround + expression sheets, environment perspective, prop breakdown, lighting & mood swatches, and global
+constraints); then the board's 1–6 `chr_` moments exactly as the graph wrote them, each with its cast, locations and
+props tagged to the attached image, row and panel that shows them. Every ingredient the moments touch goes in: each
+person in the state the moment calls for (a condition such as rain over the outfit it lies on), each prop and the modes
+shown, every place the moments reach with its sublocations and tour. They are stitched into one sheet per type
+(`frames/director_boards/ingredients/`: cast, props, locations, one row each), so a board sends at most four images:
+the three sheets and the moodboard. **For video generation, the rendered Director Board is ALWAYS Input 1 (`Image 1`),
+followed by `Image 2+` (the same character, prop, location, and style ingredient sheets).** The program pins these
+references; the cell director returns them unchanged.
 
 After rendering, the six frames are cut out as the storyboard cells, and `frames/storyboard.pdf` is rebuilt.
 Show the boards in chat and get approval before video.

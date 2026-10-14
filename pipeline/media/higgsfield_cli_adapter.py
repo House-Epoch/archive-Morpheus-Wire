@@ -30,7 +30,13 @@ from pipeline.handlers.models import (
     VideoClipOutput,
 )
 from pipeline.media.higgsfield_ratios import select_reference_ratio
-from pipeline.media.higgsfield_routes import HIGGSFIELD_MEDIA_ROUTES
+from pipeline.media.higgsfield_routes import (
+    HIGGSFIELD_MEDIA_ROUTES,
+    has_video_ingredient,
+    is_video_ingredient,
+    partition_video_ingredients,
+    route_for_media,
+)
 from pipeline.directing.event_location import SEEDANCE_MAX_REFERENCES
 from pipeline.local_media_state import (
     LocalMediaLedger,
@@ -122,6 +128,102 @@ def quality_args(model: str, purpose: str) -> list[str]:
     return ["--quality", quality] if quality else []
 
 
+def build_seedance_video_args(
+    *,
+    references: list[Path | str] | tuple[Path | str, ...] = (),
+    video_references: list[Path | str] | tuple[Path | str, ...] = (),
+    audio_references: list[Path | str] | tuple[Path | str, ...] = (),
+    duration: int | float | None = None,
+    resolution: str = "480p",
+    bitrate_mode: str = "standard",
+    generate_audio: bool = True,
+) -> dict[str, Any]:
+    """Deterministically build Seedance 2.5 CLI args, mode, and API path from ingredients.
+
+    - If any video ingredient is present (in ``references`` or ``video_references``):
+      uses ``--mode video_edit``, ``--video-references <video>``, and API path
+      ``bytedance/seedance-2.5/video-edit``.
+    - Otherwise (image/audio ingredients only):
+      uses ``--mode omni_reference``, ``--image-references <image>``, and API path
+      ``bytedance/seedance-2.5/reference-to-video`` (or ``t2v`` when no ingredients).
+    """
+    image_refs, video_refs, audio_refs = partition_video_ingredients(
+        references,
+        video_references=video_references,
+        audio_references=audio_references,
+    )
+    editing = bool(video_refs)
+    route = route_for_media(media_kind="video", has_base_video=editing)
+    dur_args = ["--duration", str(int(round(duration)))] if duration is not None else []
+    shared = ["--resolution", resolution, *dur_args]
+
+    if editing:
+        # Seedance 2.5 CEL rule: mode 'video_edit' requires exactly one video reference,
+        # and at most 30 image references.
+        primary_video = video_refs[0]
+        selected_images = image_refs[:30]
+        selected_audios = audio_refs[:10]
+        mode = str(route.get("mode") or "video_edit")
+        api_path = str(route.get("api_path") or "bytedance/seedance-2.5/video-edit")
+        primary_args = [
+            *shared,
+            "--bitrate_mode", bitrate_mode,
+            "--mode", mode,
+            "--generate_audio", "true" if generate_audio else "false",
+            "--video-references", str(primary_video),
+        ]
+        for img in selected_images:
+            primary_args += ["--image-references", str(img)]
+        for aud in selected_audios:
+            primary_args += ["--audio-references", str(aud)]
+        fallback_model = str(route.get("fallback") or "kling_video_edit")
+        fallback_args = ["--mode", "pro", "--video-references", str(primary_video)]
+        for img in selected_images:
+            fallback_args += ["--image-references", str(img)]
+        all_refs = [primary_video, *selected_images, *selected_audios]
+    else:
+        selected_images = image_refs[:SEEDANCE_MAX_REFERENCES]
+        selected_audios = audio_refs[:10]
+        has_refs = bool(selected_images or selected_audios)
+        mode = str(route.get("mode") or "omni_reference") if has_refs else "t2v"
+        api_path = (
+            str(route.get("api_path") or "bytedance/seedance-2.5/reference-to-video")
+            if has_refs
+            else str(route.get("t2v_api_path") or "bytedance/seedance-2.5/text-to-video")
+        )
+        primary_args = [
+            *shared,
+            "--bitrate_mode", bitrate_mode,
+            "--mode", mode,
+            "--generate_audio", "true" if generate_audio else "false",
+        ]
+        for img in selected_images:
+            primary_args += ["--image-references", str(img)]
+        for aud in selected_audios:
+            primary_args += ["--audio-references", str(aud)]
+        fallback_model = str(route.get("fallback") or "grok_video_v15")
+        fallback_args = list(shared)
+        for img in selected_images:
+            fallback_args += ["--image-references", str(img)]
+        for aud in selected_audios:
+            fallback_args += ["--audio-references", str(aud)]
+        all_refs = [*selected_images, *selected_audios]
+
+    return {
+        "editing": editing,
+        "model": str(route["model"]),
+        "mode": mode,
+        "api_path": api_path,
+        "primary_args": primary_args,
+        "fallback_model": fallback_model,
+        "fallback_args": fallback_args,
+        "image_references": selected_images,
+        "video_references": [video_refs[0]] if editing else [],
+        "audio_references": selected_audios,
+        "all_references": all_refs,
+    }
+
+
 class HiggsfieldCLIAdapter:
     """Paid Higgsfield transport through the official CLI only.
 
@@ -138,6 +240,10 @@ class HiggsfieldCLIAdapter:
     location_model = HIGGSFIELD_MEDIA_ROUTES["initial_image"]["model"]
     video_model = HIGGSFIELD_MEDIA_ROUTES["video"]["model"]
     video_model_fallback = HIGGSFIELD_MEDIA_ROUTES["video"]["fallback"]
+    video_edit_model = HIGGSFIELD_MEDIA_ROUTES["video_edit"]["model"]
+    video_edit_mode = HIGGSFIELD_MEDIA_ROUTES["video_edit"]["mode"]
+    video_edit_api_path = HIGGSFIELD_MEDIA_ROUTES["video_edit"]["api_path"]
+    video_edit_fallback = HIGGSFIELD_MEDIA_ROUTES["video_edit"]["fallback"]
     video_resolution = "480p"
     video_bitrate = "standard"
 
@@ -462,29 +568,40 @@ class HiggsfieldCLIAdapter:
             return path
         raise RuntimeError(f"{job_key} could not be rendered by any model: " + " | ".join(failures or [str(last)]))
 
-    def render_video(self, *, prompt: str, destination: Path, job_key: str, references: list[Path] | tuple[Path, ...],
-                     duration: int) -> Path:
-        """One Seedance omni-reference clip: the references in order (the Director Board first), 480p economy."""
-        model = os.getenv("MORPHEUS_HIGGSFIELD_VIDEO_MODEL", "seedance_2_5")
-        selected_references = list(dict.fromkeys(references))[:SEEDANCE_MAX_REFERENCES]
-        shared = ["--resolution", "480p", "--duration", str(int(duration))]
-        primary_args = [*shared, "--bitrate_mode", "standard", "--mode", "omni_reference",
-                        "--generate_audio", "true"]
-        for reference in selected_references:
-            primary_args += ["--image-references", str(reference)]
-        # Grok Video 1.5 accepts references, resolution and duration. It does
-        # not expose Seedance's mode or bitrate parameters.
-        fallback_args = list(shared)
-        for reference in selected_references:
-            fallback_args += ["--image-references", str(reference)]
+    def render_video(self, *, prompt: str, destination: Path, job_key: str,
+                     references: list[Path] | tuple[Path, ...] = (),
+                     duration: int,
+                     video_references: list[Path] | tuple[Path, ...] = (),
+                     audio_references: list[Path] | tuple[Path, ...] = ()) -> Path:
+        """Render or edit one Seedance 2.5 clip at 480p economy.
+
+        Deterministically selects ``--mode video_edit`` + ``--video-references`` (and API path
+        ``bytedance/seedance-2.5/video-edit``) whenever a video ingredient is part of the
+        ingredients; otherwise uses ``--mode omni_reference`` + ``--image-references``.
+        """
+        spec = build_seedance_video_args(
+            references=references,
+            video_references=video_references,
+            audio_references=audio_references,
+            duration=int(duration),
+            resolution=self.video_resolution,
+            bitrate_mode=self.video_bitrate,
+            generate_audio=True,
+        )
+        model = os.getenv("MORPHEUS_HIGGSFIELD_VIDEO_MODEL", spec["model"])
+        selected_references = spec["all_references"]
+        primary_args = spec["primary_args"]
+        fallback_model = spec["fallback_model"]
+        fallback_args = spec["fallback_args"]
         attempts = [(model, primary_args)]
-        if model != self.video_model_fallback:
-            attempts.append((self.video_model_fallback, fallback_args))
+        if model != fallback_model:
+            attempts.append((fallback_model, fallback_args))
         last: Exception | None = None
         failures: list[str] = []
+        kind = "video_edit" if spec["editing"] else "video"
         for attempt_model, args in attempts:
             signature = self.job_signature(attempt_model, prompt, args, selected_references)
-            recovered = self._paid_result(destination, job_key, signature, "video")
+            recovered = self._paid_result(destination, job_key, signature, kind)
             if recovered:
                 return recovered
             try:
@@ -497,7 +614,7 @@ class HiggsfieldCLIAdapter:
             try:
                 payload = self._create_video_job(model=attempt_model, prompt=prompt, extra_args=args)
             except HiggsfieldProviderError as exc:
-                ledger.fail(job_key=job_key, error=str(exc), metadata={"model": attempt_model})
+                ledger.fail(job_key=job_key, error=str(exc), metadata={"model": attempt_model, "mode": spec["mode"], "api_path": spec["api_path"]})
                 failures.append(f"{attempt_model}: {exc}")
                 last = exc
                 continue
@@ -508,10 +625,13 @@ class HiggsfieldCLIAdapter:
                 path = self._persist_result(payload["_result_url"], destination)
             except Exception as exc:  # paid but not saved: keep the result so a retry fetches it, never re-renders it
                 ledger.fail(job_key=job_key, error=str(exc), metadata={
-                    "model": attempt_model, "signature": signature, "result_url": payload["_result_url"],
+                    "model": attempt_model, "mode": spec["mode"], "api_path": spec["api_path"],
+                    "signature": signature, "result_url": payload["_result_url"],
                     "job_id": payload.get("id")})
                 raise
-            self._complete_submission(ledger, job_key, path, quote, {"kind": "video", "model": attempt_model})
+            self._complete_submission(ledger, job_key, path, quote, {
+                "kind": kind, "model": attempt_model, "mode": spec["mode"], "api_path": spec["api_path"],
+            })
             return path
         raise RuntimeError(f"{job_key} could not be rendered by any model: " + " | ".join(failures or [str(last)]))
 
@@ -568,28 +688,38 @@ class HiggsfieldCLIAdapter:
             return FrameOutput(success=True, model_used="gpt_image_2_5", elapsed_s=payload["_elapsed_s"], frame_id=inp.frame_id, image_path=path,
                 resolution="1K", refs_used=[str(p) for p in inp.reference_images])
         if isinstance(inp, VideoClipInput):
-            if not inp.frame_image_path or not inp.frame_image_path.is_file():
+            explicit_videos = ([inp.base_video_path] if inp.base_video_path else []) + list(inp.reference_videos or [])
+            combined_refs = ([inp.frame_image_path] if inp.frame_image_path else []) + list(inp.reference_images or [])
+            has_video = bool(explicit_videos) or has_video_ingredient(combined_refs)
+            if not has_video and (not inp.frame_image_path or not inp.frame_image_path.is_file()):
                 raise ValueError("Higgsfield video requires the accepted Frame Director image.")
             destination = inp.output_dir / "video" / "clips" / f"{inp.frame_id}.mp4"
-            # The opening frame leads; the plan's locations, cast and props follow, up to the model's limit.
-            references = list(dict.fromkeys([inp.frame_image_path, *inp.reference_images]))[:SEEDANCE_MAX_REFERENCES]
-            args = ["--resolution", "480p", "--bitrate_mode", "standard", "--duration", str(inp.suggested_duration),
-                    "--mode", "omni_reference", "--generate_audio", "true"]
-            for reference in references:
-                args += ["--image-references", str(reference)]
+            spec = build_seedance_video_args(
+                references=combined_refs,
+                video_references=explicit_videos,
+                duration=inp.suggested_duration,
+                resolution="480p",
+                bitrate_mode="standard",
+                generate_audio=True,
+            )
+            args = spec["primary_args"]
             prompt = inp.motion_prompt.strip()
             if inp.dialogue_text.strip():
                 prompt = f"{prompt}\nSpoken dialogue: {inp.dialogue_text.strip()}"
-            model = os.getenv("MORPHEUS_HIGGSFIELD_VIDEO_MODEL", "seedance_2_5")
+            model = os.getenv("MORPHEUS_HIGGSFIELD_VIDEO_MODEL", spec["model"])
+            kind = "video_edit" if spec["editing"] else "video"
             ledger, quote = self._prepare_submission(model=model, prompt=prompt, extra_args=args, destination=destination, job_key=f"video:{inp.frame_id}:{destination.name}", duration_seconds=inp.suggested_duration)
             try:
                 payload = self._create_video_job(model=model, prompt=prompt, extra_args=args)
                 path = self._persist_result(payload["_result_url"], destination)
-                self._complete_submission(ledger, f"video:{inp.frame_id}:{destination.name}", path, quote, {"kind": "video", "model": model})
+                self._complete_submission(ledger, f"video:{inp.frame_id}:{destination.name}", path, quote, {
+                    "kind": kind, "model": model, "mode": spec["mode"], "api_path": spec["api_path"],
+                })
             except Exception as exc:
                 ledger.fail(job_key=f"video:{inp.frame_id}:{destination.name}", error=str(exc)); raise
             return VideoClipOutput(success=True, model_used="seedance_2_5", elapsed_s=payload["_elapsed_s"], frame_id=inp.frame_id,
-                video_path=path, duration=inp.suggested_duration, resolution="480p", provider_url=payload["_result_url"])
+                video_path=path, duration=inp.suggested_duration, resolution="480p", provider_url=payload["_result_url"],
+                provider_receipt={"mode": spec["mode"], "api_path": spec["api_path"]})
         raise TypeError(f"Higgsfield CLI adapter does not support {type(inp).__name__}.")
 
     def _create_video_job(self, *, model: str, prompt: str, extra_args: list[str]) -> dict[str, Any]:

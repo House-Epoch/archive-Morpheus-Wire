@@ -107,22 +107,32 @@ The project's style sentence leads every picture prompt; the studio adds it for 
 - `2d_animation`: `2D animation`; `claymation`: `claymation`; `western_comic`: `western comic`.
 Lighting, palette and time of day belong to the scene, not to the style sentence.
 
-## Director Boards
+## Director Boards: Your Primary Visual Goal & Blueprint
 
-A Director Board is one 16:9 image that fully specifies one clip: a header (scene, duration, style, cast,
-location); six sequential shots S01–S06 with timestamps, camera notes, action, dialogue and continuity tags; a
-top-down map with a scale bar, character positions (A1, A2…), camera positions (C1…) and movement arrows; character
-sheets; the environment in perspective; props and their states; a lighting and mood swatch; and global constraints
-(aspect, duration, frame rate, style, depth cues). IDs never change between panels; nobody jumps, nothing drifts.
+Everything you gather in conversation, graph in the Project tab (`graph_node`), and render as reference plates (`references`)
+has one overarching goal: **constructing an accurate, comprehensive Director Board (`frames` stage) that drives video generation.**
 
-Each board is one ChatGPT Image 2.5 Sunburst generation carrying every reference its clip uses: the cast in the
-wardrobe state each moment calls for, the place, its six-view tour and sublocations, prop modes and the
-moodboard. Its six frames are cut out as the storyboard cells.
+A **Director Board** (`board_NN.png`) is a single 16:9 4K composite production specification ("*Same Scene. Multiple Perspectives. Full Context.*") containing:
+1. **Header Band**: Scene title, tone, setting, characters (`A = ...`, `B = ...`), target duration, style, and goal (`Visual reference for video generation`).
+2. **Six Sequential Anchoring-Moment Frames (`S01`–`S06`, 3×2 grid)**:
+   Each frame inside the Director Board represents an **anchoring moment / cut** in the video sequence across the board's time span:
+   - **`S01` — 1. ESTABLISHING SHOT (`Cam A`)**: Wide angle establishing spatial geography, lighting, and initial blocking.
+   - **`S02` — 2. APPROACH / MOVEMENT (`Cam B`)**: Medium tracking shot following character movement along the floor-plan path.
+   - **`S03` — 3. DIALOGUE / ACTION - PART 1 (`Cam C`)**: Over-the-shoulder (OTS) or medium close-up capturing the first key exchange or action beat (with quoted dialogue in the caption).
+   - **`S04` — 4. ESCALATION / SHIFT (`Cam D`)**: Low-angle or dynamic medium shot capturing the turn, prop interaction, or escalation.
+   - **`S05` — 5. CLIMAX / DIALOGUE - PART 2 (`Cam E`)**: Reverse OTS or close-up on the responder delivering the climax line or action.
+   - **`S06` — 6. REACTION / LANDING (`Cam F`)**: Extreme close-up (ECU) or landing shot holding the final emotional/spatial state that hands off to the next board.
+   Beneath each frame is a concise `Camera:` + `Action:` caption strip (including quoted spoken lines).
+3. **Bottom Production Reference Strip**:
+   - **TOP-DOWN MAP (FLOOR PLAN)**: Architectural overhead layout with room boundaries, furniture/props, character movement trajectories (`Path 1`, `Path 2` / `A1→A6`), and camera placements `Cam A (Start)` through `Cam F (End)` (`C1`–`C6`) with viewing cones.
+   - **CHARACTER REFERENCE**: Full-body turnarounds (`Front`, `Side`, `Back`) + labeled **Facial Expressions** (`Determined`, `Angry`, `Smug`, `Shocked`, etc.) matched to the attached name-tagged reference plates.
+   - **ENVIRONMENT REFERENCE (PERSPECTIVE VIEW)**: Wide architectural perspective establishing depth, scale, and geometry.
+   - **PROP BREAKDOWN**: Close-up visual inventory of interactive objects and their states/modes.
+   - **LIGHTING & MOOD**: Key light, rim light, atmosphere, and color palette swatches.
 
-**Duration and containment.** One board is one clip, up to a 30-second ceiling. A clip lasts as long as one
-contained unit of story holds together (one place, one continuous stretch of time, one beat) and ends at its
-first natural seam: a change of place, a time jump, an arc turn, a section change in the music, the end of an
-exchange. Never pad toward 30 seconds; never break a contained unit early.
+**Spanning a Full 30 Seconds per Director Board:**
+- Ideally, **one Director Board covers a full 30-second span of video** (~5 seconds per anchoring frame `S01`–`S06`, or 6 contained story moments × 5s = 30s).
+- When structuring `source_files/pitch.md`, graphing story moments (`chr_`), setting `duration_sec` in `update_brief`, and picking `set_cut`, plan contained scene blocks of **6 anchoring moments per location/lane** so each Director Board naturally spans up to **30 seconds** without premature cuts or wasted fragments. A board ends only at a true narrative seam (a new location, a time jump, a major arc turn, or a musical section boundary on Track A1) or at the 30-second ceiling.
 
 ## Music Videos, Audio Sync, and Dialogue Orchestration
 
@@ -161,13 +171,20 @@ prop, changing a coat color, or fixing a 3-second gesture or line:
    (`seedance_2_5` `video_to_video` at 480p), and frame-accurately splices the corrected piece back into the
    original clip — saving token/video cost instead of re-rendering the entire clip.
 
-## Video
+## Video: Director Board as Input 1 + Supporting Ingredients
 
-The clip prompt leads with the Director Board (image 1), names every other reference by its file name, then runs
-the six shots as a timestamped timeline. Every spoken line is written out in full with who says it, whether on
-screen or off, and their vocal quality and delivery. Seedance 2.5 renders at 480p economy unless the creator asks
-for more. The full video doctrine is appended below. It was written for ScreenPlug; read its tools as Morpheus
-actions:
+When generating video (`stage: "video"`):
+- **Input 1 (`Image 1`) is ALWAYS the rendered Director Board (`board_NN.png`)** — it serves as the master visual
+  specification for the entire clip, anchoring the 6 sequential moments/cuts (`S01`–`S06`), the floor-plan camera
+  blocking (`Cam A`–`Cam F`), and the spatial continuity.
+- **Inputs 2+ (`Image 2..N`) are the rest of the ingredients thrown in alongside it**: the stitched `CAST SHEET`
+  (every character in the exact wardrobe/condition state the clip calls for), `PROPS SHEET` (every prop and its active
+  modes), `LOCATIONS SHEET` (the environment, sublocations, and 6-view tour), and the `STYLE REFERENCE` moodboard.
+- The clip prompt leads with the Director Board (`Image 1`), names every other reference ingredient by its file name
+  and role, then runs the six anchoring moments (`S01`–`S06`) as a timestamped timeline across the clip's duration
+  (ideally up to 30 seconds). Every spoken line is written out in full with who says it, whether on screen or off,
+  and their vocal quality and delivery. Seedance 2.5 renders at 480p economy unless the creator asks for more. The
+  full video doctrine is appended below. It was written for ScreenPlug; read its tools as Morpheus actions:
 
 | Doctrine says | In Morpheus |
 |---|---|

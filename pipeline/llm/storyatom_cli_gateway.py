@@ -314,7 +314,7 @@ class StoryAtomCLIGateway:
                     if owner.provider_id == "codex":
                         result = run_storyatom_codex(
                             model_id=owner.model_id,
-                            reasoning_effort=str(request.get("reasoning_effort") or owner.reasoning_effort),
+                            reasoning_effort=owner.reasoning_effort,
                             system=system,
                             user="\n\n".join(user_parts),
                             timeout_seconds=owner.call_timeout_seconds,
@@ -325,7 +325,7 @@ class StoryAtomCLIGateway:
                     elif owner.provider_id in ("agy", "antigravity"):
                         result = run_storyatom_agy(
                             model_id=owner.model_id,
-                            reasoning_effort=str(request.get("reasoning_effort") or owner.reasoning_effort),
+                            reasoning_effort=owner.reasoning_effort,
                             system=system,
                             user="\n\n".join(user_parts),
                             timeout_seconds=owner.call_timeout_seconds,
@@ -339,7 +339,7 @@ class StoryAtomCLIGateway:
                         result = run_storyatom_cli(
                             provider_id=owner.provider_id,
                             model_id=owner.model_id,
-                            reasoning_effort=str(request.get("reasoning_effort") or owner.reasoning_effort),
+                            reasoning_effort=owner.reasoning_effort,
                             system=system,
                             user="\n\n".join(user_parts),
                             timeout_seconds=owner.call_timeout_seconds,
@@ -371,7 +371,7 @@ class StoryAtomCLIGateway:
                             "actual_model_id": result.actual_model_id,
                             "model_identity_source": result.model_identity_source,
                             "selected_reasoning_effort": owner.reasoning_effort,
-                            "actual_reasoning_effort": str(request.get("reasoning_effort") or owner.reasoning_effort),
+                            "actual_reasoning_effort": owner.reasoning_effort,
                             "cli_version": result.cli_version,
                             "elapsed_ms": result.elapsed_ms,
                             "completion_status": result.completion_status,

@@ -24,21 +24,28 @@ Secondary output	A human-readable directing reference
 
 
 2. Required Visual Components
-A. Sequential Storyboard
-Minimum six frames arranged chronologically.
+A. Sequential Storyboard (Six Anchoring Moments)
+Six sequential frames arranged chronologically in a 3×2 grid, ideally spanning a full 30-second scene unit (~5 seconds per anchoring moment):
+- Frame 1 (S01 — 1. ESTABLISHING SHOT / Cam A): Wide angle establishing the environment, lighting, and initial character positions.
+- Frame 2 (S02 — 2. APPROACH / MOVEMENT / Cam B): Medium tracking shot following the primary movement or entrance across the floor plan.
+- Frame 3 (S03 — 3. DIALOGUE / ACTION - PART 1 / Cam C): Over-the-shoulder (OTS) or medium close-up capturing the opening exchange or action beat.
+- Frame 4 (S04 — 4. ESCALATION / SHIFT / Cam D): Low-angle or dynamic medium shot capturing the physical turn, prop interaction, or shift in tension.
+- Frame 5 (S05 — 5. CLIMAX / DIALOGUE - PART 2 / Cam E): Reverse OTS or close-up on the responder delivering the key line or decisive action.
+- Frame 6 (S06 — 6. REACTION / LANDING / Cam F): Extreme close-up (ECU) or landing shot holding the final expression and spatial state that hands off to the next board.
+
 Each frame must contain:
-1. Shot ID: Unique identifier, such as S01.
-2. Timestamp: Beginning and ending time.
+1. Shot ID & Anchoring Role Banner: Unique identifier and dramatic role at the top of the cell (e.g., `1. ESTABLISHING SHOT`, `S01`).
+2. Timestamp: Beginning and ending time within the board's duration (up to 30.0s).
 3. Visual composition: What the camera sees.
-4. Shot type: Wide, medium, close-up, etc.
-5. Camera angle: Eye-level, overhead, low-angle, etc.
+4. Shot type: Wide, medium, OTS, close-up, ECU, etc.
+5. Camera angle & ID: Eye-level, overhead, low-angle, with camera label (`Cam A`–`Cam F` / `C1`–`C6`).
 6. Camera movement: Static, dolly, pan, orbit, tracking.
 7. Character action: What each character does.
 8. Character expression: Emotional state and visible reaction.
-9. Dialogue: Spoken words, when applicable.
+9. Dialogue: Spoken words in quotes when applicable.
 10. Continuity state: Positions and conditions carried into the next frame.
-Every frame includes a text description immediately underneath.
-Important: Storyboard frames represent moments in one continuous scene, not independent compositions.
+Every frame includes a structured `Camera:` and `Action:` caption strip immediately underneath.
+Important: Storyboard frames represent anchoring moments in one continuous scene, not independent compositions.
 B. Spatial Choreography Map
 A top-down diagram representing the physical environment.
 Required elements:

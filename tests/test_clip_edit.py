@@ -151,10 +151,13 @@ def test_surgical_actor_swap_with_reference_images(tmp_path: Path, monkeypatch: 
     assert "Preserve the original camera trajectory" in report["formatted_prompt"]
     assert "Use reference image 1 (cast_new_actor.png)" in report["formatted_prompt"]
     assert captured["model"] == "seedance_2_5"
+    assert report["mode_used"] == "video_edit"
+    assert report["api_path"] == "bytedance/seedance-2.5/video-edit"
     extra_args = list(captured["extra_args"])  # type: ignore[arg-type]
     assert "--mode" in extra_args and extra_args[extra_args.index("--mode") + 1] == "video_edit"
     assert "--video-references" in extra_args
     assert "--image-references" in extra_args
     assert extra_args[extra_args.index("--image-references") + 1].endswith("cast_new_actor.png")
+
 
 

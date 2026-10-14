@@ -247,3 +247,30 @@ def test_a_place_tour_is_its_six_authored_degree_views_on_a_2x3_sheet(tmp_path: 
     item.after(sheet)
     assert [p.name for p in tour_views(tmp_path, "loc_dock")] == [f"loc_dock_orb_{b:03d}.png" for b in range(0, 360, 60)]
     assert Image.open(tour_views(tmp_path, "loc_dock")[0]).size == (210, 135)
+
+
+def test_director_board_six_anchoring_moments_and_input_one(tmp_path: Path) -> None:
+    assert len(db.ANCHOR_LABELS) == 6
+    assert db.ANCHOR_LABELS[0] == "1. ESTABLISHING SHOT (Cam A)"
+    assert db.ANCHOR_LABELS[-1] == "6. REACTION / LANDING (Cam F)"
+
+    events = [_event(i, "loc_market", line=f"Anchor moment {i}") for i in range(1, 7)]
+    ctx = _project(
+        tmp_path,
+        seconds=30,
+        events=events,
+        nodes={e["cid"]: {"lane": "lane_1"} for e in events},
+    )
+    boards = db.plan_boards(tmp_path, ctx)
+    assert len(boards) == 1
+    assert boards[0].duration == 30.0
+    bp = db.board_prompt(tmp_path, ctx, boards[0])
+    for label in db.ANCHOR_LABELS:
+        assert label in bp
+    cp = db.clip_prompt(tmp_path, ctx, boards[0])
+    assert "Image 1 (board_01.png) is the DIRECTOR BOARD (primary visual specification)" in cp
+    for label in db.ANCHOR_LABELS:
+        assert label in cp
+
+
+

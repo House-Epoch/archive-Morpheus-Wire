@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
-import { ArrowUp, Check, Crosshair, FileText, Image as ImageIcon, Music, Paperclip, RotateCcw, Video, X } from 'lucide-react';
+import { ArrowUp, Check, Crosshair, FileText, Image as ImageIcon, LogIn, Music, Paperclip, RotateCcw, Video, X } from 'lucide-react';
 import { useMorpheusStore } from '../../store';
 import { selectionLabel, useChatModel } from '../../store/chatModel';
 import { BrandMark } from './BrandMark';
@@ -24,6 +24,12 @@ const STARTERS = ['Music video from a track', 'Short film from a script', 'Comic
 const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
 
 interface StageRun { stage: string; percent: number; message: string }
+
+function isCliOperationalMessage(message: DirectorChatMessage): boolean {
+  if (message.role !== 'error') return false;
+  if (!message.stage || ['story', 'world', 'scenes', 'shots'].includes(message.stage)) return true;
+  return /cli|not installed|not connected|sign[- ]?in|signed out|auth|login|unauthori|expired|did not answer|empty reply|exited with code|provider|model/i.test(message.content);
+}
 
 function KindIcon({ kind, size = 14 }: { kind?: string; size?: number }) {
   if (kind === 'image') return <ImageIcon size={size} aria-hidden="true" />;
@@ -57,7 +63,7 @@ function renderText(text: string) {
 
 export function DirectorChat({ projectDir }: { projectDir: string }) {
   const api = window.electronAPI;
-  const { selection, providers } = useChatModel();
+  const { selection, providers, loaded, loadProviders } = useChatModel();
   const selectedItems = useMorpheusStore((s) => s.selectedItems);
   const clearSelection = useMorpheusStore((s) => s.clearSelection);
   const toggleItemSelection = useMorpheusStore((s) => s.toggleItemSelection);
@@ -73,6 +79,9 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
   const [decided, setDecided] = useState<Record<string, 'approved' | 'declined'>>({});
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [cliAuth, setCliAuth] = useState<CliAuthStatus | null>(null);
+  const [connectingCli, setConnectingCli] = useState(false);
+  const [cliSetupStatus, setCliSetupStatus] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -82,6 +91,42 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
   dirRef.current = projectDir;
 
   const label = selectionLabel(providers, selection);
+  const currentProvider = providers.find((p) => p.providerId === selection.provider);
+  const cliSignedIn = cliAuth?.clis?.[selection.provider]?.signed_in;
+
+  const refreshCliAuth = useCallback(() => {
+    void api?.getCliAuth?.().then(setCliAuth).catch(() => setCliAuth(null));
+  }, [api]);
+
+  useEffect(() => {
+    setCliSetupStatus(null);
+    refreshCliAuth();
+  }, [selection.provider, refreshCliAuth]);
+
+  const connectCurrentCli = async () => {
+    if (!api?.runCliSetup || connectingCli) return;
+    setConnectingCli(true);
+    setCliSetupStatus('Opening browser sign-in — finish connecting in your browser…');
+    try {
+      const step = currentProvider && !currentProvider.installed ? 'install' : 'login';
+      const outcome = await api.runCliSetup(selection.provider, step);
+      setCliSetupStatus(outcome?.timedOut ? 'Still waiting for browser sign-in…' : outcome?.ok ? 'Connected — rechecking…' : 'Check the sign-in window to finish.');
+    } catch (error) {
+      setCliSetupStatus(error instanceof Error ? error.message : String(error));
+    } finally {
+      setConnectingCli(false);
+      void loadProviders();
+      refreshCliAuth();
+    }
+  };
+
+  const openProviderMenu = () => {
+    const switcher = document.querySelector<HTMLButtonElement>('[data-testid="model-switcher"]');
+    if (switcher) {
+      switcher.focus();
+      switcher.click();
+    }
+  };
 
   // Shift-clicked media in the showcase becomes what the next message points at.
   const targets: (DirectorChatTarget & { thumb?: string })[] = useMemo(() => {
@@ -215,7 +260,10 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
     announceStageRun({ active: true, stage });
     let outcome: 'done' | 'failed' | 'stopped' = 'failed';
     try {
-      const result = await api.runStage({ projectDir, stage, authorized, redo });
+      const result = await api.runStage({
+        projectDir, stage, authorized, redo,
+        provider: selection.provider, model: selection.model, effort: selection.effort,
+      });
       outcome = result?.cancelled ? 'stopped' : 'done';
       await api.chatRecord(projectDir, outcome === 'stopped' ? `${name} stopped at your request.` : `${name} finished.`);
     } catch (error) {
@@ -230,7 +278,7 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
       await refresh();
     }
     return outcome;
-  }, [api, projectDir, refresh]);
+  }, [api, projectDir, selection, refresh]);
 
   const stopStage = async () => {
     const state = await api?.getLocalRunState(projectDir).catch(() => null);
@@ -404,6 +452,8 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
 
   const busy = thinking || Boolean(stageRun);
   const lastAssistantId = [...messages].reverse().find((m) => m.role === 'assistant')?.id;
+  const lastCliIssueId = [...messages].reverse().find(isCliOperationalMessage)?.id;
+  const cliDisconnected = loaded && ((currentProvider && !currentProvider.installed) || cliSignedIn === false);
   // Each kind of result shows its media once, under the latest line that made it.
   const latestResult = new Map<string, string>();
   for (const m of messages) {
@@ -476,6 +526,30 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
             );
           }
           if (message.role === 'error') {
+            if (isCliOperationalMessage(message)) {
+              if (message.id !== lastCliIssueId) return null;
+              return (
+                <div key={message.id} className="studio-cli-prompt" role="status" data-testid="chat-cli-prompt">
+                  <div className="studio-cli-prompt-body">
+                    <strong>Current selected CLI ({label.cli}) is not connected</strong>
+                    <p>Current selected CLI ({label.cli}) is not connected. Please connect below or select a different provider up above.</p>
+                    {cliSetupStatus ? <small className="studio-cli-prompt-note">{cliSetupStatus}</small> : null}
+                  </div>
+                  <div className="studio-cli-prompt-actions">
+                    <button type="button" className="studio-btn-primary is-sm" disabled={connectingCli} onClick={() => void connectCurrentCli()} data-testid="chat-cli-connect">
+                      <LogIn size={13} aria-hidden="true" />
+                      {connectingCli ? 'Connecting…' : currentProvider && !currentProvider.installed ? `Install & connect ${label.cli}` : `Connect ${label.cli}`}
+                    </button>
+                    <button type="button" className="studio-btn-ghost is-sm" onClick={openProviderMenu} data-testid="chat-cli-switch">
+                      Select a different provider
+                    </button>
+                    <button type="button" className="studio-btn-ghost is-sm" onClick={() => void retry(message)} disabled={busy}>
+                      <RotateCcw size={13} aria-hidden="true" />Try again
+                    </button>
+                  </div>
+                </div>
+              );
+            }
             return (
               <div key={message.id} className="studio-error" role="alert" data-testid="chat-error">
                 <span>{message.content}</span>
@@ -521,6 +595,25 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
             </div>
           );
         })}
+
+        {!loading && cliDisconnected && !lastCliIssueId ? (
+          <div className="studio-cli-prompt" role="status" data-testid="chat-cli-prompt">
+            <div className="studio-cli-prompt-body">
+              <strong>Current selected CLI ({label.cli}) is not connected</strong>
+              <p>Current selected CLI ({label.cli}) is not connected. Please connect below or select a different provider up above.</p>
+              {cliSetupStatus ? <small className="studio-cli-prompt-note">{cliSetupStatus}</small> : null}
+            </div>
+            <div className="studio-cli-prompt-actions">
+              <button type="button" className="studio-btn-primary is-sm" disabled={connectingCli} onClick={() => void connectCurrentCli()} data-testid="chat-cli-connect">
+                <LogIn size={13} aria-hidden="true" />
+                {connectingCli ? 'Connecting…' : currentProvider && !currentProvider.installed ? `Install & connect ${label.cli}` : `Connect ${label.cli}`}
+              </button>
+              <button type="button" className="studio-btn-ghost is-sm" onClick={openProviderMenu} data-testid="chat-cli-switch">
+                Select a different provider
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {stageRun ? (
           <div className="studio-live" role="status" data-testid="chat-stage-run">

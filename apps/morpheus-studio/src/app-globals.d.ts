@@ -29,6 +29,7 @@ interface DirectorChatMessage {
   role: 'user' | 'assistant' | 'activity' | 'error';
   content: string;
   at: string;
+  stage?: string;
   model?: string;
   effort?: string;
   attachments?: DirectorChatAttachment[];
@@ -87,7 +88,7 @@ interface ElectronAPI {
   }) => Promise<{ ok: boolean; error?: string; user?: DirectorChatMessage; message?: DirectorChatMessage; actions?: DirectorChatAction[] }>;
 
   /** Run one pipeline stage. Paid stages need `authorized`; `redo` re-renders existing frames or clips. */
-  runStage: (request: { projectDir: string; stage: string; authorized?: boolean; redo?: string[] }) => Promise<{ ok: boolean; run_id?: string; cancelled?: boolean }>;
+  runStage: (request: { projectDir: string; stage: string; authorized?: boolean; redo?: string[]; provider?: string; model?: string; effort?: string }) => Promise<{ ok: boolean; run_id?: string; cancelled?: boolean }>;
   getLocalRunState: (projectDir: string) => Promise<{ project_id: string; phases: Record<string, { status: string; updated_at?: string | null; error?: string | null }>; active_run: { run_id: string; stage: string } | null; last_run: LocalRunOutcome | null }>;
   cancelStage: (runId: string) => Promise<{ ok: boolean; message?: string }>;
   onPipelineProgress: (callback: (data: { event: string; message: string; percent: number }) => void) => () => void;

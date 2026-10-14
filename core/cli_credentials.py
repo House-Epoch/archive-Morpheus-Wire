@@ -32,13 +32,15 @@ KEYS = {
     "ANTHROPIC_API_KEY": "claude",
     "OPENAI_API_KEY": "codex",
     "XAI_API_KEY": "grok",
+    "KIMI_API_KEY": "kimi",
+    "MOONSHOT_API_KEY": "kimi",
 }
 # Login commands each CLI owns; run once in a terminal, their own stores persist.
 LOGIN = {
-    "claude": ["claude", "setup-token"],
+    "claude": ["claude", "auth", "login"],
     "codex": ["codex", "login"],
-    "grok": ["grok", "login"],
-    "kimi": ["kimi", "login"],
+    "grok": ["grok", "login", "--oauth"],
+    "kimi": ["kimi", "login", "--region", "global"],
     "agy": ["agy"],
 }
 # Present only when the engine was started from inside a Claude Code session.
@@ -115,6 +117,51 @@ def apply(env: MutableMapping[str, str] | None = None, path: Path | None = None)
     return env
 
 
+def heal_kimi_config(home: Path | None = None) -> None:
+    """Fix deprecated v1 keys in ~/.kimi-code/config.toml so Kimi v2 runs without stderr warnings."""
+    home = home or Path.home()
+    cfg = home / ".kimi-code" / "config.toml"
+    if not cfg.is_file():
+        return
+    try:
+        raw = cfg.read_text(encoding="utf-8")
+        updated = raw.replace("max_retries_per_step", "max_attempts_per_step")
+        updated = re.sub(r"(?m)^default_thinking\s*=\s*(true|false)\s*\r?\n", "", updated)
+        if updated != raw:
+            cfg.write_text(updated, encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _kimi_signed_in(home: Path, saved_keys: list[str]) -> tuple[bool, str]:
+    heal_kimi_config(home)
+    if saved_keys or os.environ.get("KIMI_API_KEY") or os.environ.get("MOONSHOT_API_KEY"):
+        return True, "API key configured"
+    v2_dir = home / ".kimi-code"
+    cred_files = (
+        [v2_dir / "credentials" / "kimi-code.json"]
+        if v2_dir.is_dir()
+        else [home / ".kimi" / "credentials" / "kimi-code.json"]
+    )
+    for cred_file in cred_files:
+        if cred_file.is_file():
+            try:
+                data = json.loads(cred_file.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and (str(data.get("access_token") or "").strip() or str(data.get("refresh_token") or "").strip()):
+                    return True, "Kimi OAuth credentials found"
+            except (OSError, ValueError):
+                pass
+    for cfg in (v2_dir / "config.toml", home / ".kimi" / "config.toml"):
+        if cfg.is_file():
+            try:
+                text = cfg.read_text(encoding="utf-8")
+                if re.search(r'(?m)^\s*api_key\s*=\s*"[^"\s]+"', text):
+                    return True, "API key in config.toml"
+            except OSError:
+                pass
+    return False, "Not signed in"
+
+
 def _locate_cli(name: str) -> str | None:
     exe = shutil.which(name)
     if exe:
@@ -136,7 +183,8 @@ def _probe(cmd: list[str], timeout: float = 30) -> tuple[int, str]:
     try:
         done = subprocess.run([exe, *cmd[1:]], capture_output=True, text=True, timeout=timeout,
                               stdin=subprocess.DEVNULL, env=apply(dict(os.environ)),
-                              shell=(os.name == "nt" and exe.lower().endswith((".cmd", ".bat"))))
+                              shell=(os.name == "nt" and exe.lower().endswith((".cmd", ".bat"))),
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return done.returncode, (done.stdout + done.stderr).strip()
     except (OSError, subprocess.TimeoutExpired):
         return -2, ""
@@ -154,20 +202,36 @@ def status() -> dict[str, Any]:
         if not installed:
             entry.update(signed_in=False, detail="Not installed")
         elif cli == "claude":
-            code, text = _probe(["claude", "auth", "status"])
+            code, text = _probe(["claude", "auth", "status"], timeout=10)
             try:
                 info = json.loads(text[text.index("{"):])
-                entry.update(signed_in=bool(info.get("loggedIn")), detail=str(info.get("authMethod") or ""))
+                logged_in = bool(info.get("loggedIn")) or bool(entry["saved"])
+                detail = str(info.get("authMethod") or ("saved token" if entry["saved"] else ""))
+                entry.update(signed_in=logged_in, detail=detail)
             except ValueError:
-                entry.update(signed_in=code == 0, detail="")
+                entry.update(signed_in=(code == 0 or bool(entry["saved"])), detail="")
         elif cli == "codex":
-            code, text = _probe(["codex", "login", "status"])
-            entry.update(signed_in=code == 0 and "not logged" not in text.lower(), detail=text.splitlines()[0] if text else "")
+            code, text = _probe(["codex", "login", "status"], timeout=10)
+            entry.update(signed_in=(code == 0 and "not logged" not in text.lower()) or bool(entry["saved"]),
+                         detail=text.splitlines()[0] if text else "")
+        elif cli == "grok":
+            code, text = _probe(["grok", "models"], timeout=10)
+            lower = text.lower()
+            has_key = bool(entry["saved"]) or bool(os.environ.get("XAI_API_KEY"))
+            if "you are logged in" in lower:
+                entry.update(signed_in=True, detail=text.splitlines()[0].strip())
+            elif "not authenticated" in lower or "not signed in" in lower:
+                entry.update(signed_in=has_key, detail="API key configured" if has_key else "Not signed in")
+            else:
+                auth_file = home / ".grok" / "auth.json"
+                found = (auth_file.is_file() and auth_file.stat().st_size > 2) or has_key
+                entry.update(signed_in=found, detail="Saved login found" if found else "Not signed in")
+        elif cli == "kimi":
+            signed_in, detail = _kimi_signed_in(home, entry["saved"])
+            entry.update(signed_in=signed_in, detail=detail)
         else:
-            stores = {"grok": [home / ".grok" / "auth.json"], "kimi": [home / ".kimi-code" / "credentials" / "kimi-code.json", home / ".kimi" / "credentials" / "kimi-code.json"],
-                      "agy": [home / ".gemini" / "oauth_creds.json", home / "AppData" / "Local" / "agy" / "bin" / "agy.exe"]}[cli]
+            stores = [home / ".gemini" / "oauth_creds.json", home / "AppData" / "Local" / "agy" / "bin" / "agy.exe"]
             found = any(p.exists() for p in stores) or bool(entry["saved"])
-            entry.update(signed_in=found if cli != "agy" else None,
-                         detail="Saved login found" if found else ("Use Test to check" if cli == "agy" else "No saved login"))
+            entry.update(signed_in=None, detail="Use Test to check" if found else "No saved login")
         out["clis"][cli] = entry
     return out

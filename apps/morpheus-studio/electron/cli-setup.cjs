@@ -29,13 +29,13 @@ const RECIPES = {
     label: 'Grok CLI',
     install: 'if (Test-Path "$HOME\\.grok\\bin\\grok.exe") { & "$HOME\\.grok\\bin\\grok.exe" update } elseif (Get-Command bash -ErrorAction SilentlyContinue) { curl.exe -fsSL https://x.ai/cli/install.sh | bash } else { irm https://x.ai/cli/install.ps1 | iex }',
     update: 'if (Test-Path "$HOME\\.grok\\bin\\grok.exe") { & "$HOME\\.grok\\bin\\grok.exe" update } else { grok update }',
-    login: 'grok login',
+    login: 'grok login --oauth 2>&1 | ForEach-Object { Write-Host $_; if (-not $grokBrowserOpened -and "$_" -match "(https://auth\\.x\\.ai/\\S+)") { $grokBrowserOpened = $true; Start-Process $Matches[1] } }',
   },
   kimi: {
     label: 'Kimi Code',
     install: 'if (Test-Path "$HOME\\.kimi-code\\bin\\kimi.exe") { & "$HOME\\.kimi-code\\bin\\kimi.exe" upgrade -y } elseif (Get-Command uv -ErrorAction SilentlyContinue) { uv tool install --upgrade kimi-cli } else { irm https://code.kimi.com/install.ps1 | iex }',
     update: 'if (Test-Path "$HOME\\.kimi-code\\bin\\kimi.exe") { & "$HOME\\.kimi-code\\bin\\kimi.exe" upgrade -y } else { kimi upgrade -y }',
-    login: 'kimi login',
+    login: 'kimi login --region global',
   },
   higgsfield: {
     label: 'Higgsfield CLI',
@@ -45,13 +45,15 @@ const RECIPES = {
   },
 };
 
+const USER_CLI_BINS = '"$HOME\\.local\\bin;$HOME\\.grok\\bin;$HOME\\.kimi-code\\bin;$HOME\\.kimi\\bin;$env:APPDATA\\npm;$env:LOCALAPPDATA\\agy\\bin"';
+
 function recipeSummary() {
   return Object.fromEntries(Object.entries(RECIPES).map(([id, r]) => [id, {
     label: r.label, canInstall: Boolean(r.install), canUpdate: Boolean(r.update), canLogin: Boolean(r.login), canToken: Boolean(r.token),
   }]));
 }
 
-/** Build the PowerShell script for one setup run. `step` is install | update | login. */
+/** Build the PowerShell script for one setup run. `step` is install | update | login | token. */
 function setupScript(id, step) {
   const recipe = RECIPES[id];
   if (!recipe) throw new Error('Unknown CLI.');
@@ -59,6 +61,7 @@ function setupScript(id, step) {
     if (!recipe.token) throw new Error(`${recipe.label} has no long-lived token.`);
     return [
       "$Host.UI.RawUI.WindowTitle = 'Morpheus - " + recipe.label + " token'",
+      `$env:Path = ${USER_CLI_BINS} + ';' + $env:Path`,
       `Write-Host 'Creating a long-lived ${recipe.label} token - finish in your browser.' -ForegroundColor Cyan`,
       recipe.token,
       "Write-Host ''",
@@ -71,6 +74,7 @@ function setupScript(id, step) {
   const lines = [
     "$Host.UI.RawUI.WindowTitle = 'Morpheus - " + recipe.label + " setup'",
     "$ErrorActionPreference = 'Continue'",
+    `$env:Path = ${USER_CLI_BINS} + ';' + $env:Path`,
   ];
   if (first) {
     lines.push(
@@ -78,7 +82,16 @@ function setupScript(id, step) {
       first,
       "if (-not $?) { Write-Host 'The install step reported a problem; trying sign-in anyway.' -ForegroundColor Yellow }",
       // A fresh install changes PATH; reload it so the sign-in step finds the CLI.
-      "$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')",
+      `$env:Path = ${USER_CLI_BINS} + ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`,
+    );
+  } else {
+    lines.push(
+      `$env:Path = ${USER_CLI_BINS} + ';' + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`,
+    );
+  }
+  if (id === 'kimi') {
+    lines.push(
+      'if (Test-Path "$HOME\\.kimi-code\\config.toml") { (Get-Content "$HOME\\.kimi-code\\config.toml" -Raw).Replace("max_retries_per_step","max_attempts_per_step") | Set-Content "$HOME\\.kimi-code\\config.toml" -NoNewline }',
     );
   }
   if (recipe.login) {

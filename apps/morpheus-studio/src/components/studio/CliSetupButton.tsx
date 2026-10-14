@@ -25,9 +25,10 @@ function loadRecipes(): Promise<Recipes> {
  * One click: install (or update) the CLI with its vendor's own command, then
  * start its browser sign-in. Runs in a terminal window the person can see.
  */
-export function CliSetupButton({ id, installed, onDone, compact = false }: {
+export function CliSetupButton({ id, installed, signedIn, onDone, compact = false }: {
   id: string;
   installed: boolean;
+  signedIn?: boolean | null;
   onDone?: () => void;
   compact?: boolean;
 }) {
@@ -52,14 +53,17 @@ export function CliSetupButton({ id, installed, onDone, compact = false }: {
     }
   };
 
-  const primary: { step: 'install' | 'update'; label: string; icon: typeof Download } | null = installed
-    ? (recipe.canUpdate ? { step: 'update', label: 'Update & sign in', icon: RefreshCw } : null)
-    : (recipe.canInstall ? { step: 'install', label: 'Install & sign in', icon: Download } : null);
+  const needsSignInOnly = installed && signedIn === false && recipe.canLogin;
+  const primary: { step: 'install' | 'update' | 'login'; label: string; icon: typeof Download } | null = !installed
+    ? (recipe.canInstall ? { step: 'install', label: 'Install & sign in', icon: Download } : null)
+    : needsSignInOnly
+      ? { step: 'login', label: 'Connect & sign in', icon: LogIn }
+      : (recipe.canUpdate ? { step: 'update', label: 'Update & sign in', icon: RefreshCw } : null);
 
   return (
     <span className={`studio-setup${compact ? ' is-compact' : ''}`} data-testid={`cli-setup-${id}`}>
       {running ? (
-        <span className="studio-setup-running" role="status"><span className="studio-spinner is-sm" aria-hidden="true" />Finish in the terminal window…</span>
+        <span className="studio-setup-running" role="status"><span className="studio-spinner is-sm" aria-hidden="true" />Finish in your browser…</span>
       ) : (
         <>
           {primary ? (
@@ -67,7 +71,9 @@ export function CliSetupButton({ id, installed, onDone, compact = false }: {
               <primary.icon size={14} aria-hidden="true" />{primary.label}
             </button>
           ) : !installed ? <span className="studio-faint studio-setup-note">Install it from its vendor, then Rescan</span> : null}
-          {installed && recipe.canLogin ? (
+          {installed && needsSignInOnly && recipe.canUpdate ? (
+            <button type="button" className="studio-btn-ghost" onClick={() => void run('update')}><RefreshCw size={14} aria-hidden="true" />Update</button>
+          ) : installed && !needsSignInOnly && recipe.canLogin ? (
             <button type="button" className="studio-btn-ghost" onClick={() => void run('login')}><LogIn size={14} aria-hidden="true" />Sign in</button>
           ) : null}
         </>

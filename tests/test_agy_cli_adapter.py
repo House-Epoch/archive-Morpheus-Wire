@@ -222,3 +222,82 @@ def test_agy_graph_cache_inquiry():
     locs = adapter.inquire_graph(sandbox_path, "locations")
     assert isinstance(locs, list)
     assert len(locs) > 0
+
+
+def test_storyatom_gateway_translates_images_and_enforces_top_bar_effort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import base64
+    import urllib.request
+    from pipeline.llm import storyatom_cli_gateway
+
+    tiny_png = base64.b64encode(
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
+    ).decode("ascii")
+
+    captured: dict = {}
+
+    def fake_run_cli(**kwargs):
+        captured.update(kwargs)
+        return StoryAtomCLIResult(
+            provider_id=kwargs["provider_id"],
+            requested_model_id=kwargs["model_id"],
+            actual_model_id=kwargs["model_id"],
+            model_identity_source="claude_cli_bridge",
+            reasoning_effort=kwargs["reasoning_effort"],
+            invocation_id=kwargs.get("invocation_id", "inv-1"),
+            content=json.dumps({"ok": True}),
+            input_tokens=10,
+            output_tokens=10,
+            cli_version="claude 1.0",
+            elapsed_ms=10,
+            completion_status="completed",
+            sandbox_policy="native-cli-bridge",
+            approval_policy="never",
+        )
+
+    monkeypatch.setattr(storyatom_cli_gateway, "run_storyatom_cli", fake_run_cli)
+
+    gw = storyatom_cli_gateway.StoryAtomCLIGateway(
+        provider_id="claude",
+        model_id="claude-opus-4-6",
+        reasoning_effort="high",
+        run_id="test-run",
+        working_directory=str(tmp_path),
+    ).start()
+    try:
+        body = json.dumps({
+            "model": "some-other-model",
+            "reasoning_effort": "low",
+            "messages": [
+                {"role": "system", "content": "Analyze the scene."},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Use this reference board."},
+                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{tiny_png}"}},
+                    ],
+                },
+            ],
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            f"{gw.base_url}/chat/completions",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {gw.token}",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            assert resp.status == 200
+    finally:
+        gw.close()
+
+    assert captured["provider_id"] == "claude"
+    assert captured["model_id"] == "claude-opus-4-6"
+    assert captured["reasoning_effort"] == "high"
+    assert len(captured["images"]) == 1
+    assert captured["images"][0].exists()
+    assert f"[Reference image 1 path: {captured['images'][0].as_posix()}]" in captured["user"]
+
+
+
