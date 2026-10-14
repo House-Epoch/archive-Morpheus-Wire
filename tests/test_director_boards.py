@@ -50,10 +50,32 @@ def test_clips_end_at_natural_seams_and_never_pass_thirty_seconds(tmp_path: Path
     ctx = _project(tmp_path, seconds=60, events=events, nodes=nodes)   # 10 s per moment
 
     boards = db.plan_boards(tmp_path, ctx)
-    # Three market moments fill 30 s; the fourth starts a new clip; the alley is a new place; chr_0006 is an arc turn.
-    assert [b.moments for b in boards] == [["chr_0001", "chr_0002", "chr_0003"], ["chr_0004"], ["chr_0005"], ["chr_0006"]]
+    # Three market moments fill 30 s; the fourth starts a new clip; the alley is a new place. Its two moments fit one
+    # clip, so the arc turn at chr_0006 is a beat inside that board, not a cut.
+    assert [b.moments for b in boards] == [["chr_0001", "chr_0002", "chr_0003"], ["chr_0004"], ["chr_0005", "chr_0006"]]
     assert all(b.duration <= db.CLIP_MAX_SECONDS for b in boards)
     assert all(len(b.shots) == db.SHOTS_PER_BOARD for b in boards)
+
+
+def test_a_short_film_in_one_place_is_one_clip_whatever_its_arc_turns(tmp_path: Path) -> None:
+    # A 10-second film written as eight moments with arc turns at 2.5 s, 5 s and 8.75 s.
+    events = [_event(i, "loc_market") for i in range(1, 9)]
+    nodes = {e["cid"]: {"lane": "lane_1"} for e in events}
+    nodes["arc_runner"] = {"cast_id": "cast_runner",
+                           "turns": [{"chr_id": "chr_0003"}, {"chr_id": "chr_0005"}, {"chr_id": "chr_0008"}]}
+    ctx = _project(tmp_path, seconds=10, events=events, nodes=nodes)
+    boards = db.plan_boards(tmp_path, ctx)
+    assert [b.moments for b in boards] == [[f"chr_000{i}" for i in range(1, 9)]]
+    assert [b.duration for b in boards] == [10.0]
+
+
+def test_a_run_past_the_ceiling_is_cut_at_an_arc_turn_that_leaves_two_whole_clips(tmp_path: Path) -> None:
+    events = [_event(i, "loc_market") for i in range(1, 9)]   # 48 s: 6 s per moment
+    nodes = {e["cid"]: {"lane": "lane_1"} for e in events}
+    nodes["arc_runner"] = {"cast_id": "cast_runner", "turns": [{"chr_id": "chr_0004"}]}
+    ctx = _project(tmp_path, seconds=48, events=events, nodes=nodes)
+    assert [b.moments for b in db.plan_boards(tmp_path, ctx)] == [
+        [f"chr_000{i}" for i in range(1, 4)], [f"chr_000{i}" for i in range(4, 9)]]
 
 
 def test_a_short_contained_moment_is_not_padded(tmp_path: Path) -> None:

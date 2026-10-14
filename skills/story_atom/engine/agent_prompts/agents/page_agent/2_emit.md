@@ -41,14 +41,7 @@ Agent: `page_agent`.
 {
   "nodes": [
     {
-      "cid": "page_0021",
-      "tags": {
-        "wave": "4",
-        "kind": "compose",
-        "scope": "comic",
-        "authored_by": "page_agent"
-      },
-      "number": 21,
+      "cid": "page_0021", "number": 21,
       "recto_verso": "recto",
       "events": ["chr_0031", "chr_0032"],
       "turn_hook": "Sett's face turned away; the door already open; his answer not on the page.",
@@ -67,7 +60,6 @@ Agent: `page_agent`.
       ]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

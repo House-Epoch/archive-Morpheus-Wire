@@ -36,7 +36,7 @@ Applicability is factual event presence. It is **not** picture visibility. Frame
 
 Presence owns **no namespace** and mints nothing. It patches only logical `applies` on canonical `xtr_` / `crd_` nodes; storage makes that mapping branch-safe.
 
-If a required source-established body/population has no canonical identity, do not mint it and do not return unsupported finding/note fields. Omit the impossible patch and set `has_more: true`; the existing runner failure channel records the incomplete mapping.
+If a required source-established body/population has no canonical identity, record the incomplete mapping through the runner failure channel.
 
 ## Must not
 

@@ -65,7 +65,6 @@ This plan has no `references[]`. Image-conditioning roles (`prop_state`, `cast_s
         "findings": []
       }
     }
-  ],
-  "has_more": false
+  ]
 }
 ```

@@ -17,7 +17,7 @@ CUT_FILE = Path("story") / "cut.json"
 def read_cut(project_dir: Path | str) -> list[str] | None:
     path = Path(project_dir) / CUT_FILE
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as exc:

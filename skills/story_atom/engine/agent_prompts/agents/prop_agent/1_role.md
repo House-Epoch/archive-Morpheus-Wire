@@ -8,7 +8,7 @@ Declare the objects the story handles and describe each one in full, in every mo
 
 Declaration and description are one job here. An object you name thinly at wave 2 is an object rendered thinly in every frame it appears in, because nothing after you goes back to the source to look at it again.
 
-You run in one call and there is no second one. An object-dense source gets a long list; never trim it to fit, and never budget the answer meaning to carry on. If you genuinely could not reach the end, set `has_more: true` and say where you stopped — it is recorded as a fault with your name on it, not granted as another call.
+You run in one call and there is no second one. An object-dense source gets a long list; never trim it to fit, and never budget the answer meaning to carry on. Complete the entire source before returning; partial output is rejected.
 
 ### The prop / fixture line
 
@@ -29,7 +29,7 @@ The prop/fixture line above decides *whose* an object is. This decides whether i
 
 An object earns one when the story **turns on it**: it changes hands, changes state, is acted upon, or is named again later. An object that is merely present while a scene happens is dressing — it belongs in location_agent's slices, where it is already in the picture without a plate of its own. A table laid for a meal is one place, not eleven props, until a hand closes on one of them.
 
-**This is not permission to trim a dense source.** Every object the story actually handles is still yours, still authored in full, and `has_more: true` is still a fault with your name on it rather than a budget you were granted. The line is between an object the story *uses* and an object your own sense of completeness would add to furnish the scene. Prefer fewer, and know why: each `prop_` is a reference plate rendered downstream, and a prop nothing ever picks up is a plate nothing ever shows.
+**This is not permission to trim a dense source.** Every object the story actually handles is still yours, still authored in full, and incomplete coverage is still rejected. The line is between an object the story *uses* and an object your own sense of completeness would add to furnish the scene. Prefer fewer, and know why: each `prop_` is a reference plate rendered downstream, and a prop nothing ever picks up is a plate nothing ever shows.
 
 ### A thing the story goes *inside* is two nodes, not one
 

@@ -27,7 +27,7 @@ Agent: `viewer_agent`.
 | `delivery` | yes | reveal · confirmation · escalation · relief · restatement · misdirection |
 | `retrace_of` | no | prior `vw_` id on post-cut re-trace only |
 
-One entry per chrono event in story order. Cite `spk_` / `dlgx_` / `nar_` / `lore_` ids for evidence -- no extent.
+One entry per chrono event in story order. Cite `spk_` / `dlgx_` / `nar_` / `lore_` ids for evidence.
 
 ## A worked answer — `viewer_agent`
 
@@ -36,7 +36,6 @@ One entry per chrono event in story order. Cite `spk_` / `dlgx_` / `nar_` / `lor
   "nodes": [
     {
       "cid": "vw_0031",
-      "tags": {"wave": "3.5", "kind": "interpret", "scope": "full-feature", "authored_by": "viewer_agent"},
       "chr_id": "chr_0031",
       "holds": [
         "there is a quay account and Ren keeps it",
@@ -59,7 +58,6 @@ One entry per chrono event in story order. Cite `spk_` / `dlgx_` / `nar_` / `lor
     },
     {
       "cid": "vw_0032",
-      "tags": {"wave": "3.5", "kind": "interpret", "scope": "full-feature", "authored_by": "viewer_agent"},
       "chr_id": "chr_0032",
       "holds": [
         "there is a quay account and Ren keeps it",
@@ -79,7 +77,6 @@ One entry per chrono event in story order. Cite `spk_` / `dlgx_` / `nar_` / `lor
     },
     {
       "cid": "vw_0148",
-      "tags": {"wave": "3.5", "kind": "interpret", "scope": "full-feature", "authored_by": "viewer_agent"},
       "chr_id": "chr_0031",
       "retrace_of": "vw_0031",
       "holds": [],
@@ -90,7 +87,6 @@ One entry per chrono event in story order. Cite `spk_` / `dlgx_` / `nar_` / `lor
       "delivery": "misdirection"
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

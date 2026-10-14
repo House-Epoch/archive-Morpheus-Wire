@@ -14,14 +14,56 @@ from pathlib import Path
 from core.windows_path import path_for_io, path_is_dir, path_is_file, path_stat
 
 
+# Morpheus names a project's scope one way; Story Atom names its scoped export another
+# (``film`` is written as ``project_graph.feature-length.json``).
+WIRE_SCOPE_TO_STORYATOM: dict[str, str] = {
+    "film": "feature-length",
+    "short_story": "short-film",
+    "comic": "comic",
+    "trailer": "trailer",
+    "music_video": "short-film",
+}
+_SANDBOX_MARKER = ".morpheuswire_storyatom_project_id.json"
+
+
+def _safe_scope(scope: object) -> str | None:
+    value = str(scope or "").strip().lower()
+    return value if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", value) else None
+
+
+def export_scopes(scope: object) -> list[str]:
+    """The tokens a scoped export may carry for this scope, Story Atom's own first."""
+    token = _safe_scope(scope)
+    if not token:
+        return []
+    return list(dict.fromkeys([WIRE_SCOPE_TO_STORYATOM.get(token, token), token]))
+
+
 def _active_scope(project_dir: Path | str) -> str | None:
     """Return a safe media-scope token from the Morpheus project manifest."""
     try:
         manifest = json.loads((Path(project_dir) / "project.json").read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):
         return None
-    scope = str(manifest.get("scope") or "").strip().lower()
-    return scope if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", scope) else None
+    return _safe_scope(manifest.get("scope"))
+
+
+def _marked_sandbox(root: Path) -> Path | None:
+    """The sandbox the launcher recorded for this project, when it holds a graph or a store."""
+    try:
+        marker = json.loads((root / _SANDBOX_MARKER).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    name = str(marker.get("projectId") or "") if isinstance(marker, dict) else ""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", name):
+        return None
+    child = root / name
+    try:
+        if path_is_dir(child) and (path_is_dir(child / "graph") or path_is_file(child / "store.db")):
+            return child
+    except OSError:
+        return None
+    return None
 
 
 def find_story_atom_sandbox(project_dir: Path | str) -> Path | None:
@@ -32,6 +74,11 @@ def find_story_atom_sandbox(project_dir: Path | str) -> Path | None:
             return None
     except OSError:
         return None
+    # The run's own sandbox, named by the launcher. Newest-by-mtime alone picks the director's seed
+    # outline, which is rewritten after the run and so looks newer than the finished export.
+    marked = _marked_sandbox(root)
+    if marked is not None:
+        return marked
 
     def stamp(child: Path) -> float:
         graph = child / "graph"
@@ -114,8 +161,7 @@ def resolve_story_atom_graph_path(project_dir: Path | str) -> Path | None:
     sandbox = find_story_atom_sandbox(project_dir)
     if sandbox is not None:
         graph_dir = sandbox / "graph"
-        scope = _active_scope(project_dir)
-        if scope:
+        for scope in export_scopes(_active_scope(project_dir)):
             scoped = graph_dir / f"project_graph.{scope}.json"
             if path_is_file(scoped):
                 try:

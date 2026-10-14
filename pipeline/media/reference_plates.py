@@ -51,7 +51,8 @@ NAME_TAG = ", top right corner, black text, written in apostrophes, '{name}', wi
 STYLE_NOTE = ("The image stamped STYLE REFERENCE is a palette, light and texture guide only: "
               "never copy its content or its stamp.")
 
-SOUL_CINEMA, Z_IMAGE, GPT, NANO = "soul_cinematic", "z_image", "gpt_image_2_5", "nano_banana_2_1"
+# First images: Soul 2 (people, places) or Z Image (props). Every edit: GPT Image 2.5 Flare, else Nano Banana 2.1.
+SOUL2, Z_IMAGE, GPT, NANO = "text2image_soul_v2", "z_image", "gpt_image_2_5", "nano_banana_2_1"
 
 
 def plate(root: Path, kind: str, cid: str) -> Path:
@@ -73,6 +74,21 @@ def _tour_targets(root: Path, location_id: str, view_ids: list[str]) -> list[Pat
 
 def moodboard(root: Path) -> Path:
     return root / "references" / "style" / "moodboard.png"
+
+
+def style_last(root: Path, references: Iterable[Path | str]) -> list[Path]:
+    """A multi-ingredient job's input images with the project's STYLE REFERENCE last, once.
+
+    The stamped moodboard drives the colour, light, texture and rendering of every GPT Image 2.5,
+    Nano Banana 2.1 and Seedance job, so it always rides as the final input image. A job that would
+    go without it stops here, before anything is priced or spent.
+    """
+    style = moodboard(Path(root))
+    if not is_reference_satisfied(style):
+        raise ValueError("The style reference (references/style/moodboard.png) is missing. Render the style "
+                         "moodboard first: every GPT Image, Nano Banana and Seedance job carries it as its last input.")
+    key = style.resolve()
+    return [*(Path(r) for r in references if Path(r).resolve() != key), style]
 
 
 def notes(root: Path) -> dict[str, str]:
@@ -222,7 +238,7 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
         age = next((value for age_id, value in ages if age_id == primary_age_id), {})
         base = plate(root, "cast", cid)
         plates.append(Plate(
-            key=f"cast:{cid}", kind="cast", cid=cid, path=base, model=SOUL_CINEMA,
+            key=f"cast:{cid}", kind="cast", cid=cid, path=base, model=SOUL2,
             args=["--aspect_ratio", "3:4", "--quality", "2k"],
             fallback=Z_IMAGE, fallback_args=["--aspect_ratio", "3:4"],
             prompt=cast_base_prompt(style, _cast_fields(packaged, nodes, cid, cast, primary_age_id),
@@ -255,7 +271,7 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
                           for mid, m in _context_variants(context, "mode_", cid))
         plates.append(Plate(
             key=f"prop:{cid}", kind="props", cid=cid, path=base, model=Z_IMAGE, args=["--aspect_ratio", "1:1"],
-            fallback=SOUL_CINEMA, fallback_args=["--aspect_ratio", "1:1", "--quality", "2k"],
+            fallback=SOUL2, fallback_args=["--aspect_ratio", "1:1", "--quality", "2k"],
             prompt=prop_prompt(style, name, str(prop.get("description") or ""),
                                function=str(prop.get("function") or ""), note=direction.get(cid, ""), modes=modes),
             label=name))
@@ -282,7 +298,7 @@ def plan_plates(root: Path, context: StoryContext) -> list[Plate]:
                 prompt=location_prompt(style, location, note=direction.get(cid, ""), landmark=other), label=name))
         else:
             plates.append(Plate(
-                key=f"location:{cid}", kind="locations", cid=cid, path=base, model=SOUL_CINEMA,
+                key=f"location:{cid}", kind="locations", cid=cid, path=base, model=SOUL2,
                 args=["--aspect_ratio", "16:9", "--quality", "2k"],
                 fallback=Z_IMAGE, fallback_args=["--aspect_ratio", "16:9"],
                 prompt=location_prompt(style, location, note=direction.get(cid, "")), label=name))
@@ -425,14 +441,20 @@ def complete_redo(root: Path, plates: list[Plate], redo: Iterable[str]) -> dict[
 def _plate_revision(root: Path, item: Plate, prompt: str, *, references: list[Path]) -> str:
     from pipeline.directing import media_revision as revisions
 
+    use_edit = not item.base and bool(references)
+    ratio = "3:4" if item.kind == "cast" else ("1:1" if item.kind == "props" else "16:9")
+    model = GPT if use_edit else item.model
+    args = _edit_args(ratio) if use_edit else item.args
+    fallback = NANO if use_edit else item.fallback
+    fallback_args = ["--aspect_ratio", ratio] if use_edit else item.fallback_args
     relative_references = [path.resolve().relative_to(root).as_posix() for path in references]
     return revisions.input_revision(
         root,
         plan={"key": item.key, "cid": item.cid, "label": item.label, "prompt": prompt},
         prompt=prompt,
         references=relative_references,
-        route={"model": item.model, "args": item.args, "fallback": item.fallback,
-               "fallback_args": item.fallback_args},
+        route={"model": model, "args": args, "fallback": fallback,
+               "fallback_args": fallback_args},
     )
 
 

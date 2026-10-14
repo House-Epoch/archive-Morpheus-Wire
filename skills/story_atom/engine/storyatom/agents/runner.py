@@ -773,6 +773,27 @@ async def call_agent(
             False, problems, truncated=truncated,
         )
 
+    if HAS_MORE_KEY in raw:
+        _has_more(spec, raw, problems)
+        return AgentResult(
+            [], raw, usage, payload.prefix_hash, True, result.content,
+            True, problems,
+        )
+
+    if HAS_MORE_KEY in raw:
+        _has_more(spec, raw, problems, truncated=truncated)
+        return AgentResult(
+            [],
+            raw,
+            usage,
+            payload.prefix_hash,
+            True,
+            result.content,
+            False if spec.name in VIDEO_AGENT_NAMES else True,
+            problems,
+            truncated=truncated,
+        )
+
     roster = _read_roster(spec, raw, problems=problems)
     cid_writes: list[str] = []
     patch_writes: list[str] = []
@@ -858,10 +879,25 @@ def _write_nodes(
         if not isinstance(item, dict):
             problems.append(f"{spec.name}: nodes[{index}] is not an object")
             continue
+        item = dict(item)
         cid = item.get(CID_KEY)
         if not isinstance(cid, str) or not cid.strip():
             problems.append(f"{spec.name}: nodes[{index}] has no usable cid")
             continue
+        if spec.name == "chrono_agent" and cid.startswith("chr_"):
+            for k in ("grain", "sweep_close"):
+                item.pop(k, None)
+            participants = item.get("participants", [])
+            dialogue = item.get("dialogue", [])
+            if isinstance(participants, list) and isinstance(dialogue, list) and not item.get("edges"):
+                item["edges"] = [
+                    {"to": ref, "type": "delivers"}
+                    for ref in dialogue if isinstance(ref, str)
+                ] + [
+                    {"to": ref, "type": "participates_in"}
+                    for ref in participants
+                    if isinstance(ref, str) and not ref.startswith("mode_")
+                ]
         edge_problem = _required_node_edge_problem(spec, item)
         if edge_problem:
             problems.append(f"{spec.name}: {cid} — {edge_problem}; node refused")
@@ -1235,15 +1271,12 @@ def _has_more(
     *,
     truncated: bool = False,
 ) -> bool:
-    if truncated:
+    # Retain the internal result flag for historical receipt readers; new
+    # authored envelopes never contain a model-controlled completion flag.
+    if HAS_MORE_KEY in raw:
+        problems.append(f"{spec.name}: return one complete response")
         return True
-    if HAS_MORE_KEY not in raw:
-        return False
-    value = raw[HAS_MORE_KEY]
-    if isinstance(value, bool):
-        return value
-    problems.append(f"{spec.name}: has_more is not boolean")
-    return False
+    return truncated
 
 
 def _tags(
@@ -1262,6 +1295,8 @@ def _tags(
     given = item.get(TAGS_KEY)
     if isinstance(given, dict):
         for key, value in given.items():
+            if key in {_WAVE_TAG, _KIND_TAG, _AUTHOR_TAG, _SCOPE_TAG, _FREEDOM_TAG}:
+                continue
             tags[str(key)] = (
                 value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
             )

@@ -248,114 +248,144 @@ def run_storyatom_codex(
         "Do not include markdown fences or commentary."
     )
     valid_images = [Path(img).resolve() for img in (images or []) if Path(img).is_file()]
-    with tempfile.TemporaryDirectory(prefix="morpheus-storyatom-codex-") as temp_dir:
-        command = [
-            binary, "--ask-for-approval", "never", "exec", "--ephemeral", "--skip-git-repo-check",
-            "--ignore-user-config", "--sandbox", "danger-full-access", "--json",
-            "--model", model_id, "-c", f'model_reasoning_effort="{reasoning_effort}"',
-            "--color", "never",
-        ]
-        for img in valid_images:
-            command.extend(["-i", str(img)])
-        command.append("-")
-        try:
-            proc = subprocess.Popen(
-                command,
-                cwd=str(working_directory.resolve()) if working_directory else temp_dir,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                bufsize=1,
-                shell=False,
-                env={**os.environ, "PYTHONUTF8": "1"},
-                creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0),
-                start_new_session=(os.name != "nt"),
+    last_json_err: Exception | None = None
+    for attempt in range(2):
+        with tempfile.TemporaryDirectory(prefix="morpheus-storyatom-codex-") as temp_dir:
+            command = [
+                binary, "--ask-for-approval", "never", "exec", "--ephemeral", "--skip-git-repo-check",
+                "--ignore-user-config", "--sandbox", "danger-full-access", "--json",
+                "--model", model_id, "-c", f'model_reasoning_effort="{reasoning_effort}"',
+                "--color", "never",
+            ]
+            for img in valid_images:
+                command.extend(["-i", str(img)])
+            command.append("-")
+            try:
+                proc = subprocess.Popen(
+                    command,
+                    cwd=str(working_directory.resolve()) if working_directory else temp_dir,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
+                    shell=False,
+                    env={**os.environ, "PYTHONUTF8": "1"},
+                    creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0),
+                    start_new_session=(os.name != "nt"),
+                )
+            except OSError as exc:
+                raise StoryAtomCLIError(f"Codex CLI could not start: {exc}", state="unavailable") from exc
+
+            output_lines: queue.Queue[str | None] = queue.Queue()
+            stderr_lines: list[str] = []
+
+            def pump_stdout() -> None:
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    output_lines.put(line)
+                output_lines.put(None)
+
+            def pump_stderr() -> None:
+                assert proc.stderr is not None
+                for line in proc.stderr:
+                    stderr_lines.append(line)
+                    if len(stderr_lines) > 100:
+                        del stderr_lines[: len(stderr_lines) - 100]
+
+            stdout_thread = threading.Thread(target=pump_stdout, name=f"codex-{invocation_id}-stdout", daemon=True)
+            stderr_thread = threading.Thread(target=pump_stderr, name=f"codex-{invocation_id}-stderr", daemon=True)
+            stdout_thread.start()
+            stderr_thread.start()
+            assert proc.stdin is not None
+            attempt_prompt = prompt if attempt == 0 else (
+                prompt + "\n\nCRITICAL: Your previous response was invalid, incomplete, or had a JSON syntax error. "
+                "Output strictly valid RFC 8259 JSON with a non-empty `nodes` array and no `has_more` key."
             )
-        except OSError as exc:
-            raise StoryAtomCLIError(f"Codex CLI could not start: {exc}", state="unavailable") from exc
+            proc.stdin.write(attempt_prompt)
+            proc.stdin.close()
 
-        output_lines: queue.Queue[str | None] = queue.Queue()
-        stderr_lines: list[str] = []
-
-        def pump_stdout() -> None:
-            assert proc.stdout is not None
-            for line in proc.stdout:
-                output_lines.put(line)
-            output_lines.put(None)
-
-        def pump_stderr() -> None:
-            assert proc.stderr is not None
-            for line in proc.stderr:
-                stderr_lines.append(line)
-                if len(stderr_lines) > 100:
-                    del stderr_lines[: len(stderr_lines) - 100]
-
-        stdout_thread = threading.Thread(target=pump_stdout, name=f"codex-{invocation_id}-stdout", daemon=True)
-        stderr_thread = threading.Thread(target=pump_stderr, name=f"codex-{invocation_id}-stderr", daemon=True)
-        stdout_thread.start()
-        stderr_thread.start()
-        assert proc.stdin is not None
-        proc.stdin.write(prompt)
-        proc.stdin.close()
-
-        usage: dict[str, Any] = {}
-        reported_model = ""
-        turn_completed = False
-        final_message = ""
-        deadline = started + max(1.0, float(timeout_seconds))
-        stream_done = False
-        while proc.poll() is None or not stream_done:
-            if cancelled.is_set():
-                _terminate_cli_process(proc)
-                raise StoryAtomCLIError("Codex CLI call cancelled.", state="cancelled")
-            if time.monotonic() >= deadline:
-                _terminate_cli_process(proc)
-                raise StoryAtomCLIError("Codex CLI call timed out.", state="timed_out")
+            usage: dict[str, Any] = {}
+            reported_model = ""
+            turn_completed = False
+            final_message = ""
+            deadline = started + max(1.0, float(timeout_seconds))
+            stream_done = False
+            while proc.poll() is None or not stream_done:
+                if cancelled.is_set():
+                    _terminate_cli_process(proc)
+                    raise StoryAtomCLIError("Codex CLI call cancelled.", state="cancelled")
+                if time.monotonic() >= deadline:
+                    _terminate_cli_process(proc)
+                    raise StoryAtomCLIError("Codex CLI call timed out.", state="timed_out")
+                try:
+                    line = output_lines.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                if line is None:
+                    stream_done = True
+                    continue
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                event_type = event.get("type")
+                item = event.get("item")
+                if event_type == "item.completed" and isinstance(item, dict) and item.get("type") == "agent_message":
+                    final_message = str(item.get("text") or final_message)
+                if event_type == "turn.completed":
+                    usage = event.get("usage") if isinstance(event.get("usage"), dict) else {}
+                    turn_completed = True
+                if isinstance(event.get("model"), str):
+                    reported_model = event["model"]
+                if on_event and event_type in {"item.started", "item.completed", "turn.completed", "turn.failed"}:
+                    on_event({"invocationId": invocation_id, "type": event_type})
+            stdout_thread.join(timeout=2)
+            stderr_thread.join(timeout=2)
+            completion_status = "completed"
+            if proc.returncode != 0 and turn_completed and final_message:
+                completion_status = "turn_completed_with_cli_shutdown_warning"
+            elif proc.returncode != 0:
+                details = "".join(stderr_lines).strip()[-1200:]
+                if re.search(r"login|unauthori[sz]ed|not authenticated|auth required", details, re.I):
+                    raise StoryAtomCLIError("Codex CLI authentication is required.", state="auth_required")
+                raise StoryAtomCLIError(details or f"Codex CLI exited with code {proc.returncode}")
+            content = final_message.strip()
+            if not content:
+                last_json_err = StoryAtomCLIError("Codex CLI completed without an assistant response.")
+                if attempt == 0 and time.monotonic() + 5.0 < deadline and not cancelled.is_set():
+                    continue
+                raise last_json_err
+            content = _first_json_object(content)
             try:
-                line = output_lines.get(timeout=0.1)
-            except queue.Empty:
+                parsed = json.loads(content)
+            except json.JSONDecodeError as exc:
+                last_json_err = StoryAtomCLIError(f"Codex CLI returned invalid JSON: {exc}")
+                if attempt == 0 and time.monotonic() + 5.0 < deadline and not cancelled.is_set():
+                    continue
+                raise last_json_err from exc
+            if not isinstance(parsed, dict):
+                raise StoryAtomCLIError("Codex CLI response must be one JSON object.")
+            if (
+                attempt == 0
+                and time.monotonic() + 5.0 < deadline
+                and not cancelled.is_set()
+                and isinstance(parsed.get("nodes"), list)
+                and len(parsed["nodes"]) == 0
+                and "roster" not in parsed
+                and (
+                    "has_more" in parsed
+                    or "Author the complete chronological event index" in prompt
+                    or "Author the complete transient appearance registry" in prompt
+                    or "Find the natural story seams and bag" in prompt
+                    or "Open every chr_ named in the scene" in prompt
+                    or "Draw every assigned evt_ at least once" in prompt
+                )
+            ):
                 continue
-            if line is None:
-                stream_done = True
-                continue
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            event_type = event.get("type")
-            item = event.get("item")
-            if event_type == "item.completed" and isinstance(item, dict) and item.get("type") == "agent_message":
-                final_message = str(item.get("text") or final_message)
-            if event_type == "turn.completed":
-                usage = event.get("usage") if isinstance(event.get("usage"), dict) else {}
-                turn_completed = True
-            if isinstance(event.get("model"), str):
-                reported_model = event["model"]
-            if on_event and event_type in {"item.started", "item.completed", "turn.completed", "turn.failed"}:
-                on_event({"invocationId": invocation_id, "type": event_type})
-        stdout_thread.join(timeout=2)
-        stderr_thread.join(timeout=2)
-        completion_status = "completed"
-        if proc.returncode != 0 and turn_completed and final_message:
-            completion_status = "turn_completed_with_cli_shutdown_warning"
-        elif proc.returncode != 0:
-            details = "".join(stderr_lines).strip()[-1200:]
-            if re.search(r"login|unauthori[sz]ed|not authenticated|auth required", details, re.I):
-                raise StoryAtomCLIError("Codex CLI authentication is required.", state="auth_required")
-            raise StoryAtomCLIError(details or f"Codex CLI exited with code {proc.returncode}")
-        content = final_message.strip()
-        if not content:
-            raise StoryAtomCLIError("Codex CLI completed without an assistant response.")
-        content = _first_json_object(content)
-        try:
-            parsed = json.loads(content)
-        except json.JSONDecodeError as exc:
-            raise StoryAtomCLIError(f"Codex CLI returned invalid JSON: {exc}") from exc
-        if not isinstance(parsed, dict):
-            raise StoryAtomCLIError("Codex CLI response must be one JSON object.")
+            break
 
     version_result = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=8)
     cli_version = (version_result.stdout or "").strip().splitlines()[0] if version_result.stdout else "unknown"
@@ -1796,7 +1826,7 @@ _STORYATOM_FILE_PROMPT = (
 
 
 def _first_json_object(text: str) -> str:
-    """The JSON object in a CLI's reply (fences and stray prose stripped)."""
+    """The JSON object in a CLI's reply (fences and stray prose stripped, minor syntax repaired)."""
     text = text.strip()
     if text.startswith("```"):
         text = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", text).strip()
@@ -1804,8 +1834,19 @@ def _first_json_object(text: str) -> str:
         json.loads(text)
         return text
     except json.JSONDecodeError:
-        start, end = text.find("{"), text.rfind("}")
-        return text[start:end + 1] if 0 <= start < end else text
+        pass
+    start, end = text.find("{"), text.rfind("}")
+    candidate = text[start:end + 1] if 0 <= start < end else text
+    try:
+        parsed = json.loads(candidate, strict=False)
+        return json.dumps(parsed, ensure_ascii=False)
+    except json.JSONDecodeError:
+        repaired = re.sub(r",\s*([}\]])", r"\1", candidate)
+        try:
+            parsed = json.loads(repaired, strict=False)
+            return json.dumps(parsed, ensure_ascii=False)
+        except json.JSONDecodeError:
+            return candidate
 
 
 def run_storyatom_cli(
@@ -1832,86 +1873,94 @@ def run_storyatom_cli(
     valid_images = [Path(p) for p in (images or []) if p and Path(p).is_file()]
     prompt = (f"{system}\n\n{user}\n\nReturn only the JSON object required by the instructions above. "
               "Do not include markdown fences or commentary.")
-    with tempfile.TemporaryDirectory(prefix=f"morpheus-storyatom-{provider_id}-") as temp_dir:
-        stdin_text = None
-        if provider_id == "claude":
-            tools_arg = "Read" if valid_images else ""
-            command = [binary, "-p", "--output-format", "json", "--tools", tools_arg]
-            if valid_images:
-                command += ["--permission-mode", "bypassPermissions"]
-                for img_dir in dict.fromkeys(str(img.resolve().parent) for img in valid_images):
-                    command += ["--add-dir", img_dir]
-            if model_id:
-                command += ["--model", model_id]
-            if reasoning_effort:
-                command += ["--effort", reasoning_effort]
-            stdin_text = prompt
-        else:
-            # Grok and Kimi take the prompt from a file in temp_dir; a Story Atom prompt is far too long for argv.
-            call_file = Path(temp_dir, _STORYATOM_CALL_FILE)
-            call_file.write_text(prompt, encoding="utf-8")
-            img_dirs = list(dict.fromkeys(str(img.resolve().parent) for img in valid_images))
-            if provider_id == "grok":
+    last_json_error: StoryAtomCLIError | None = None
+    for _attempt in range(2):
+        with tempfile.TemporaryDirectory(prefix=f"morpheus-storyatom-{provider_id}-") as temp_dir:
+            stdin_text = None
+            if provider_id == "claude":
                 tools_arg = "Read" if valid_images else ""
-                command = [binary, "--prompt-file", str(call_file), "--no-alt-screen", "--output-format", "plain",
-                           "--cwd", temp_dir, "--permission-mode", "acceptEdits",
-                           "--no-plan", "--no-subagents", "--tools", tools_arg]
+                command = [binary, "-p", "--output-format", "json", "--tools", tools_arg]
+                if valid_images:
+                    command += ["--permission-mode", "bypassPermissions"]
+                    for img_dir in dict.fromkeys(str(img.resolve().parent) for img in valid_images):
+                        command += ["--add-dir", img_dir]
                 if model_id:
-                    command += ["-m", model_id]
+                    command += ["--model", model_id]
                 if reasoning_effort:
-                    command += ["--reasoning-effort", reasoning_effort]
+                    command += ["--effort", reasoning_effort]
+                stdin_text = prompt
             else:
-                from core.cli_credentials import heal_kimi_config
+                # Grok and Kimi take the prompt from a file in temp_dir; a Story Atom prompt is far too long for argv.
+                call_file = Path(temp_dir, _STORYATOM_CALL_FILE)
+                call_file.write_text(prompt, encoding="utf-8")
+                img_dirs = list(dict.fromkeys(str(img.resolve().parent) for img in valid_images))
+                if provider_id == "grok":
+                    tools_arg = "Read" if valid_images else ""
+                    command = [binary, "--prompt-file", str(call_file), "--no-alt-screen", "--output-format", "plain",
+                               "--cwd", temp_dir, "--permission-mode", "acceptEdits",
+                               "--no-plan", "--no-subagents", "--tools", tools_arg]
+                    if model_id:
+                        command += ["-m", model_id]
+                    if reasoning_effort:
+                        command += ["--reasoning-effort", reasoning_effort]
+                else:
+                    from core.cli_credentials import heal_kimi_config
 
-                heal_kimi_config()
-                command = [binary, "-p", _STORYATOM_FILE_PROMPT, "--output-format", "text", "--yolo"]
-                for img_dir in img_dirs:
-                    command += ["--add-dir", img_dir]
-                if model_id:
-                    command += ["-m", model_id]
-        try:
-            run_kwargs = {"input": stdin_text} if stdin_text is not None else {"stdin": subprocess.DEVNULL}
-            done = subprocess.run(
-                command,
-                cwd=temp_dir,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=max(1.0, float(timeout_seconds)),
-                env=_clean_cli_env(),
-                shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                **run_kwargs,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise StoryAtomCLIError(f"{provider_id} CLI call timed out.", state="timed_out") from exc
-        except OSError as exc:
-            raise StoryAtomCLIError(f"{provider_id} CLI could not start: {exc}", state="unavailable") from exc
-        if cancelled.is_set():
-            raise StoryAtomCLIError(f"{provider_id} CLI call cancelled.", state="cancelled")
-        if done.returncode != 0:
-            details = (done.stderr or done.stdout or "").strip()[-1200:]
-            if re.search(r"login|unauthori[sz]ed|not authenticated|not signed in|auth required|expired|no credential configured|authorization grant is invalid", details, re.I):
-                raise StoryAtomCLIError(f"{provider_id} CLI authentication is required.", state="auth_required")
-            raise StoryAtomCLIError(details or f"{provider_id} CLI exited with code {done.returncode}")
-        reply, input_tokens, output_tokens, actual_model = done.stdout, None, None, model_id
-        if provider_id == "claude":
+                    heal_kimi_config()
+                    command = [binary, "-p", _STORYATOM_FILE_PROMPT, "--output-format", "text", "--yolo"]
+                    for img_dir in img_dirs:
+                        command += ["--add-dir", img_dir]
+                    if model_id:
+                        command += ["-m", model_id]
             try:
-                envelope = json.loads(done.stdout)
-                reply = str(envelope.get("result") or "")
-                usage = envelope.get("usage") or {}
-                input_tokens, output_tokens = usage.get("input_tokens"), usage.get("output_tokens")
-                actual_model = next(iter(envelope.get("modelUsage") or {}), model_id) or model_id
-            except (ValueError, AttributeError):
-                reply = done.stdout
-        content = _first_json_object(reply)
-        try:
-            parsed = json.loads(content)
-        except json.JSONDecodeError as exc:
-            raise StoryAtomCLIError(f"{provider_id} CLI returned invalid JSON: {exc}") from exc
-        if not isinstance(parsed, dict):
-            raise StoryAtomCLIError(f"{provider_id} CLI response must be one JSON object.")
+                run_kwargs = {"input": stdin_text} if stdin_text is not None else {"stdin": subprocess.DEVNULL}
+                done = subprocess.run(
+                    command,
+                    cwd=temp_dir,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=max(1.0, float(timeout_seconds)),
+                    env=_clean_cli_env(),
+                    shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    **run_kwargs,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise StoryAtomCLIError(f"{provider_id} CLI call timed out.", state="timed_out") from exc
+            except OSError as exc:
+                raise StoryAtomCLIError(f"{provider_id} CLI could not start: {exc}", state="unavailable") from exc
+            if cancelled.is_set():
+                raise StoryAtomCLIError(f"{provider_id} CLI call cancelled.", state="cancelled")
+            if done.returncode != 0:
+                details = (done.stderr or done.stdout or "").strip()[-1200:]
+                if re.search(r"login|unauthori[sz]ed|not authenticated|not signed in|auth required|expired|no credential configured|authorization grant is invalid", details, re.I):
+                    raise StoryAtomCLIError(f"{provider_id} CLI authentication is required.", state="auth_required")
+                raise StoryAtomCLIError(details or f"{provider_id} CLI exited with code {done.returncode}")
+            reply, input_tokens, output_tokens, actual_model = done.stdout, None, None, model_id
+            if provider_id == "claude":
+                try:
+                    envelope = json.loads(done.stdout)
+                    reply = str(envelope.get("result") or "")
+                    usage = envelope.get("usage") or {}
+                    input_tokens, output_tokens = usage.get("input_tokens"), usage.get("output_tokens")
+                    actual_model = next(iter(envelope.get("modelUsage") or {}), model_id) or model_id
+                except (ValueError, AttributeError):
+                    reply = done.stdout
+            content = _first_json_object(reply)
+            try:
+                parsed = json.loads(content)
+            except json.JSONDecodeError as exc:
+                last_json_error = StoryAtomCLIError(f"{provider_id} CLI returned invalid JSON: {exc}")
+                continue
+            if not isinstance(parsed, dict):
+                last_json_error = StoryAtomCLIError(f"{provider_id} CLI response must be one JSON object.")
+                continue
+            break
+    else:
+        assert last_json_error is not None
+        raise last_json_error
     return StoryAtomCLIResult(
         provider_id=provider_id, requested_model_id=model_id, actual_model_id=actual_model or model_id,
         model_identity_source=f"{provider_id}_model_flag_accepted", reasoning_effort=reasoning_effort,

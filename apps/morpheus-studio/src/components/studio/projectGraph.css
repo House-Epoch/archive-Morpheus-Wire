@@ -66,13 +66,24 @@
 
 /* Floating controls on the graph */
 .pg-filters { position: absolute; top: 14px; left: 16px; right: 300px; display: flex; flex-wrap: wrap; gap: 6px; }
-.pg-filters button {
-  height: 34px; padding: 0 12px; display: inline-flex; align-items: center; gap: 8px; border-radius: 999px;
-  border: 1px solid var(--sc-line-2); background: rgba(11, 18, 28, 0.86); color: var(--sc-sub); font-size: 12px; font-weight: 700; backdrop-filter: blur(6px);
+/* Each kind is one pill: its name isolates it, its eye shows or hides it. */
+.pg-pill {
+  height: 34px; display: inline-flex; align-items: stretch; border-radius: 999px; overflow: hidden;
+  border: 1px solid var(--sc-line-2); background: rgba(11, 18, 28, 0.86); backdrop-filter: blur(6px);
 }
-.pg-filters button i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
-.pg-filters button:hover { color: var(--sc-ink); border-color: rgba(215, 234, 255, 0.3); }
-.pg-filters button.is-on { color: var(--sc-ink); border-color: var(--c); background: rgba(215, 234, 255, 0.10); }
+.pg-pill button { display: inline-flex; align-items: center; border: none; background: transparent; color: var(--sc-sub); font-size: 12px; font-weight: 700; }
+.pg-pill .pg-pick { gap: 8px; padding: 0 6px 0 12px; }
+.pg-pill .pg-eye { padding: 0 11px 0 7px; color: var(--sc-faint); }
+.pg-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.pg-pill:hover { border-color: rgba(215, 234, 255, 0.3); }
+.pg-pill button:hover:not(:disabled) { color: var(--sc-ink); }
+.pg-pill button:focus-visible { outline: 2px solid var(--c); outline-offset: -2px; border-radius: 999px; }
+.pg-pill.is-on { border-color: var(--c); background: rgba(215, 234, 255, 0.10); }
+.pg-pill.is-on .pg-pick { color: var(--sc-ink); }
+.pg-pill.is-hidden { border-style: dashed; background: rgba(11, 18, 28, 0.6); }
+.pg-pill.is-hidden .pg-pick { color: var(--sc-faint); text-decoration: line-through; cursor: default; }
+.pg-pill.is-hidden i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
+.pg-pill.is-hidden .pg-eye { color: var(--sc-sub); }
 
 .pg-hud {
   position: absolute; left: 16px; top: 50%; transform: translateY(-50%); width: 140px; display: flex; flex-direction: column; gap: 8px; padding: 8px;
@@ -248,7 +259,9 @@
   .pg-pad button, .pg-zoom button { height: 40px; width: 36px; }
   .pg-zoom { grid-template-columns: 36px 44px 36px; }
   .pg-filters { right: 96px; }
-  .pg-filters button { height: 32px; padding: 0 10px; }
+  .pg-pill { height: 32px; }
+  .pg-pill .pg-pick { padding: 0 4px 0 10px; }
+  .pg-pill .pg-eye { padding: 0 9px 0 5px; }
   .pg-atom-note { display: none; }
   .pg-overlay, .pg-overlay.is-below { top: 12px; bottom: 12px; width: auto; left: 12px; right: 12px; max-width: none; z-index: 2; }
   .pg-legend { display: none; }

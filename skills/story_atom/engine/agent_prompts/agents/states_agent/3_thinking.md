@@ -10,7 +10,7 @@
 | 5 | wave-3 — `lane_` + canonical `chr_` timing, faction attire, and other registries |
 | 7 | this role prompt |
 | 8 | the output mandate |
-| 9 | your slice — featured cast this call covers |
+| 9 | the complete featured cast and their authored event/age bindings |
 | 10 | the ask |
 
 Your task is to make transient appearance truth complete enough that any later visual subdivision can ask, “What does this person look like at this exact canonical moment?” and receive one unambiguous answer.

@@ -26,7 +26,7 @@ Agent: `visuals_agent`.
 | `texture` | yes | surfaces, condition, edge behaviour -- never manufacture of the image |
 | `depth` | yes | layer separation; what stays readable behind a person |
 | `signature_image` | yes | one recurring composition (what/where/light), not a plot moment |
-| `evidence[]` | yes | evidence ranges, never extent |
+| `evidence[]` | yes | evidence ranges |
 | `kind` | yes | `stated` · `implied` |
 
 ### `palette` roles (closed; never rename)
@@ -47,14 +47,7 @@ Described values, not hex/Kelvin/f-stops.
 {
   "nodes": [
     {
-      "cid": "vis_main",
-      "tags": {
-        "wave": "1",
-        "kind": "interpret",
-        "scope": "full-feature",
-        "authored_by": "visuals_agent"
-      },
-      "palette": {
+      "cid": "vis_main", "palette": {
         "ground": {"value": "cold green-grey like harbour water under cloud", "where": "water, wet stone, sky, most exteriors"},
         "flesh": {"value": "weathered and ruddy at hands and face, bloodless elsewhere", "where": "hands and faces"},
         "accent": {"value": "tarnished brass, warm and low", "where": "ledger clasp, counting-house lamp, good-coat buttons"},
@@ -71,7 +64,6 @@ Described values, not hex/Kelvin/f-stops.
       "kind": "implied"
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

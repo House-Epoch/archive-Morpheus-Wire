@@ -24,8 +24,8 @@ Agent: `relation_agent`.
 | `from` / `to` | yes | existing entity ids (any namespace); kinship requires singular persons both ends |
 | `statement` | yes | free prose -- what the relation is in the story's terms |
 | `evidence[]` | cond | prefer `spk_` when spoken and attested; empty on graph-authored |
-| `span` | cond | coordinate range where it holds when source-backed; omit on graph-authored |
-| `warrant` / `authored_from` | graph | graph-authored relations only -- omit forged `span` / evidence |
+| `span` | cond | coordinate range where it holds when source-backed |
+| `warrant` / `authored_from` | graph | graph-authored relations only |
 | `asymmetric` | yes | boolean -- whether it runs the same both ways |
 | `contested` | yes | boolean -- source disagrees; record, do not resolve |
 | `edges[]` | no | e.g. `participates_in` endpoints |
@@ -40,7 +40,7 @@ Agent: `relation_agent`.
 | `evidence[]` | yes | same rules as edges |
 | `missing_endpoint` | yes | prose naming the undeclared end |
 
-`dangling[]` is envelope-level. Omit `dangling` when every endpoint exists — do not emit `"dangling": null`. Do not invent `fac_` -- name the group in `statement`. Membership into `cul_` may cite the id.
+`dangling[]` is envelope-level. Do not invent `fac_` -- name the group in `statement`. Membership into `cul_` may cite the id.
 
 ## A worked answer — `relation_agent`
 
@@ -48,9 +48,7 @@ Agent: `relation_agent`.
 {
   "nodes": [
     {
-      "cid": "rel_0114",
-      "tags": {"wave": "3", "kind": "extract", "scope": "full-feature", "authored_by": "relation_agent"},
-      "type": "obligation",
+      "cid": "rel_0114", "type": "obligation",
       "from": "cast_sett",
       "to": "cast_ren",
       "statement": "Sett owes against the quay account for eleven years. Both know the size; neither says it aloud in company.",
@@ -64,9 +62,7 @@ Agent: `relation_agent`.
       ]
     },
     {
-      "cid": "rel_0115",
-      "tags": {"wave": "3", "kind": "extract", "scope": "full-feature", "authored_by": "relation_agent"},
-      "type": "address",
+      "cid": "rel_0115", "type": "address",
       "from": "cast_ren",
       "to": "cast_sett",
       "statement": "Ren uses no name alone and the full name before clerks. The switch is the relation.",
@@ -76,9 +72,7 @@ Agent: `relation_agent`.
       "contested": false
     },
     {
-      "cid": "rel_0116",
-      "tags": {"wave": "3", "kind": "extract", "scope": "full-feature", "authored_by": "relation_agent"},
-      "type": "membership",
+      "cid": "rel_0116", "type": "membership",
       "from": "cast_ren",
       "to": "cul_harbour_idiom",
       "statement": "Offers the left hand and keeps his back to the room rather than the water.",
@@ -89,14 +83,7 @@ Agent: `relation_agent`.
     },
     {
       "cid": "rel_0117",
-      "tags": {
-        "wave": "3",
-        "kind": "extract",
-        "scope": "full-feature",
-        "authored_by": "relation_agent",
-        "attested": "required",
-        "freedom": "balanced"
-      },
+      "tags": {"attested": "required", "freedom": "balanced"},
       "type": "obligation",
       "from": "cast_ren",
       "to": "cast_sett",
@@ -121,7 +108,6 @@ Agent: `relation_agent`.
       "evidence": ["spk_dlg_0044_0001", "r0501-r0504"],
       "missing_endpoint": "the father, \"the old man at the yard\", never given a scene"
     }
-  ],
-  "has_more": false
+  ]
 }
 ```

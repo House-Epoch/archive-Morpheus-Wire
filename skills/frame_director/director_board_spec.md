@@ -271,7 +271,7 @@ The Director Board serves as the visual contract connecting the intended scene t
 
 ## 8. Morpheus production rules
 
-- **One board is one clip.** One ChatGPT Image 2.5 Sunburst generation carries every reference its clip
+- **One board is one clip.** One ChatGPT Image 2.5 Flare generation (4K; Nano Banana 2.1 if it fails) carries every reference its clip
   uses: the cast in the wardrobe state each moment calls for, the place, its six-view tour and
   sublocations, prop modes, and the moodboard. The board's six frames are cut out as the storyboard cells.
 - **Final check — enforce temporal and spatial invariants:** no character jumps, no prop or layout drift,

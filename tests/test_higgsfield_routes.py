@@ -3,9 +3,9 @@ import pytest
 from pipeline.media.higgsfield_routes import route_for_media
 
 
-def test_initial_image_uses_soul_cinematic_then_z_image():
+def test_initial_image_uses_soul_2_then_z_image():
     route = route_for_media(has_base_image=False, media_kind="image")
-    assert route["model"] == "soul_cinematic"
+    assert route["model"] == "text2image_soul_v2"
     assert route["fallback"] == "z_image"
 
 
@@ -41,7 +41,10 @@ def test_comic_pages_and_voiceover_have_real_routes():
 def test_adapter_models_come_from_the_route_table():
     from pipeline.media.higgsfield_cli_adapter import HiggsfieldCLIAdapter
 
-    assert HiggsfieldCLIAdapter.cast_model_fallback == "nano_banana_2_1"
+    assert HiggsfieldCLIAdapter.cast_model == "text2image_soul_v2"
+    assert HiggsfieldCLIAdapter.cast_model_fallback == "z_image"
+    assert HiggsfieldCLIAdapter.cast_edit_model == "gpt_image_2_5"
+    assert HiggsfieldCLIAdapter.cast_edit_model_fallback == "nano_banana_2_1"
     assert HiggsfieldCLIAdapter.comic_model == "gpt_image_2_5"
     assert HiggsfieldCLIAdapter.video_model_fallback == "grok_video_v15"
     assert HiggsfieldCLIAdapter.video_edit_mode == "video_edit"

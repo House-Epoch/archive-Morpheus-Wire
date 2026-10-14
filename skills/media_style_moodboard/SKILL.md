@@ -1,6 +1,6 @@
 ---
 name: media_style_moodboard
-description: Render the project's STYLE REFERENCE moodboard (nine Soul samples plus the creator's images) that every later image borrows its palette, light and texture from.
+description: Render the project's STYLE REFERENCE moodboard (six Soul 2 samples of different scenes plus the creator's images) that every later image borrows its palette, light and texture from.
 ---
 
 # Style moodboard
@@ -14,8 +14,9 @@ To make it again after feedback: `request_approval` stage `moodboard` with `"red
 `look` first so the new samples follow the feedback).
 
 ## What it makes
-- Nine Soul 2 (`text2image_soul_v2`, 2k, 16:9) samples in the project's media style and look: the world, a
-  portrait, materials, key light and palette, action, an interior, a hero object, people in the setting, a quiet frame.
+- Six independent Soul 2 (`text2image_soul_v2`, 2k, 16:9; Z Image if it fails) samples, text only, each a
+  different scene in the project's one media style and look: a wide exterior, an interior, people, nature, night
+  light, a close detail. The scenes are not the story's; they give a broad reference for how the style renders.
 - Up to three images the creator dropped into the chat join the grid: they are the style to match.
   The local CLI first inspects and describes their styling; every Soul sample carries that description.
   Successful samples are retained across retries using input-bound receipts.

@@ -376,3 +376,10 @@ def test_graph_node_and_clip_edit_actions_in_director_chat(project: Path, monkey
     assert pending["edit_end_sec"] == 3.5
     assert pending["reference_images"] == ["cast_elena"]
 
+
+
+def test_cli_file_citations_never_reach_the_creator():
+    from pipeline.llm.director_chat import split_actions
+
+    reply, _ = split_actions('Fix those? :codex-file-citation{path="D:\\p\\frames\\storyboard.pdf" purpose="source"}\n\nDone.')
+    assert reply == "Fix those?\n\nDone."

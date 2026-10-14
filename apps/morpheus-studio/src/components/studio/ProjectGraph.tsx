@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, LocateFixed, Minus, Play, Plus, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Eye, EyeOff, LocateFixed, Minus, Play, Plus, X } from 'lucide-react';
 import { useMorpheusStore } from '../../store';
 import type { SelectedItem, StoryProgress, StudioEntity, StudioGraphNode, StudioMoment, StudioView } from '../../types';
 import { useStageRun } from '../../lib/stageRun';
@@ -71,6 +71,25 @@ function progressOf(progress: StoryProgress) {
     writing: active ? active.agents.filter((a) => !a.done).map((a) => a.label) : [] };
 }
 
+/** The kinds of node the creator has hidden on this project's graph, remembered on this computer. */
+function useHiddenCategories(project: string): [Set<GraphCategory>, (next: Set<GraphCategory>) => void] {
+  const key = `morpheus.graph.hidden.${project}`;
+  const read = useCallback((): Set<GraphCategory> => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) ?? '[]');
+      const known = new Set<string>(GRAPH_CATEGORIES.map((c) => c.id));
+      return new Set(Array.isArray(saved) ? saved.filter((id): id is GraphCategory => known.has(id)) : []);
+    } catch { return new Set(); }
+  }, [key]);
+  const [hidden, setHidden] = useState<Set<GraphCategory>>(read);
+  useEffect(() => { setHidden(read()); }, [read]);
+  const save = useCallback((next: Set<GraphCategory>) => {
+    setHidden(next);
+    try { localStorage.setItem(key, JSON.stringify(Array.from(next))); } catch { /* the choice still holds for this view */ }
+  }, [key]);
+  return [hidden, save];
+}
+
 /** Nodes that joined the graph while it was on screen pulse for a while. */
 function useFreshNodes(ids: string[]): Set<string> {
   const known = useRef<Set<string> | null>(null);
@@ -117,6 +136,7 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [filter, setFilter] = useState<GraphCategory | 'all'>('all');
+  const [hidden, setHidden] = useHiddenCategories(studio.brief.name);
   const [detail, setDetail] = useState(false);
 
   const stageRef = useRef<HTMLElement>(null);
@@ -292,6 +312,20 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
   const categories = GRAPH_CATEGORIES.filter((c) => nodes.some((n) => c.types.includes(n.type)));
   // A filter that isolates a handful of nodes names them all, whatever the zoom.
   const isolatedFew = filter !== 'all' && !active && nodes.filter((n) => nodeCategory(n.type).id === filter).length <= 40;
+  // A hidden kind leaves the graph, with every line that touches it; the rest keeps its place.
+  const shown = (id: string) => { const n = byId.get(id); return !!n && !hidden.has(nodeCategory(n.type).id); };
+  const toggleHidden = (cat: GraphCategory | 'all') => {
+    const all = categories.map((c) => c.id);
+    const next = new Set(hidden);
+    if (cat === 'all') {
+      if (all.every((id) => hidden.has(id))) all.forEach((id) => next.delete(id));
+      else all.forEach((id) => next.add(id));
+    } else if (next.has(cat)) next.delete(cat);
+    else next.add(cat);
+    setHidden(next);
+    if (filter !== 'all' && next.has(filter)) setFilter('all');
+    if (overlay && overlay.kind !== 'atom' && next.has(nodeCategory(byId.get(overlay.id)?.type ?? '').id)) setOverlay(null);
+  };
   const dimmed = (id: string, type: string) => (active ? id !== active && !hood!.has(id) : filter !== 'all' && nodeCategory(type).id !== filter);
 
   return (
@@ -314,7 +348,7 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
           <svg className="pg-edges" aria-hidden="true" width="1" height="1">
             {edges.map((e) => {
               const a = layout.placed.get(e.source), b = layout.placed.get(e.target);
-              if (!a || !b) return null;
+              if (!a || !b || !shown(e.source) || !shown(e.target)) return null;
               const lit = !!active && (e.source === active || e.target === active);
               const faint = active ? !lit : filter !== 'all' && nodeCategory(byId.get(e.source)!.type).id !== filter && nodeCategory(byId.get(e.target)!.type).id !== filter;
               const color = lit ? nodeCategory(byId.get(active!)!.type).color : undefined;
@@ -325,7 +359,7 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
           {layout.timeline ? <TimelineAxis layout={layout} studio={studio} momentById={momentById} states={states} dim={!!active && byId.get(active)?.type !== 'chr'} /> : null}
           {nodes.map((n) => {
             const p = layout.placed.get(n.id);
-            if (!p) return null;
+            if (!p || !shown(n.id)) return null;
             const cat = nodeCategory(n.type);
             const moment = n.type === 'chr' ? momentById.get(n.id) : undefined;
             const img = n.type === 'chr' ? moment?.frameUrl ?? null : p.role === 'center' || p.role === 'hub' ? n.imageUrl ?? null : null;
@@ -365,12 +399,23 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
 
         {categories.length > 1 ? (
           <div className="pg-filters" role="group" aria-label="Show on the graph" data-ui>
-            {[{ id: 'all' as const, label: 'Everything', color: '#a4b5c8' }, ...categories].map((c) => (
-              <button key={c.id} type="button" aria-pressed={filter === c.id} className={filter === c.id ? 'is-on' : ''}
-                style={{ '--c': c.color } as CSSProperties} onClick={() => { setFilter(c.id); setOverlay(null); fitCategory(c.id); }}>
-                <i aria-hidden="true" />{c.label}
-              </button>
-            ))}
+            {[{ id: 'all' as const, label: 'Everything', color: '#a4b5c8' }, ...categories].map((c) => {
+              const off = c.id === 'all' ? categories.every((x) => hidden.has(x.id)) : hidden.has(c.id);
+              return (
+                <span key={c.id} className={`pg-pill${filter === c.id ? ' is-on' : ''}${off ? ' is-hidden' : ''}`}
+                  style={{ '--c': c.color } as CSSProperties} data-testid="graph-filter">
+                  <button type="button" className="pg-pick" aria-pressed={filter === c.id} disabled={off}
+                    onClick={() => { setFilter(c.id); setOverlay(null); fitCategory(c.id); }}>
+                    <i aria-hidden="true" />{c.label}
+                  </button>
+                  <button type="button" className="pg-eye" aria-pressed={!off} title={off ? `Show ${c.label.toLowerCase()}` : `Hide ${c.label.toLowerCase()}`}
+                    aria-label={`${off ? 'Show' : 'Hide'} ${c.id === 'all' ? 'everything' : c.label.toLowerCase()} on the graph`}
+                    onClick={() => toggleHidden(c.id)}>
+                    {off ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+                  </button>
+                </span>
+              );
+            })}
           </div>
         ) : null}
 

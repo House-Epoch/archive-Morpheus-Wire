@@ -5,13 +5,14 @@ identity; model decisions own cinematic direction. Invalid decisions never rende
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
 from pathlib import Path
 from typing import Any, Callable
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 
 from pipeline.directing.media_revision import digest, file_digest, project_path, read_json, write_json
 
@@ -110,7 +111,35 @@ def emit_schema(role: str) -> dict[str, Any]:
                        "else": {"properties": {"result": {"type": "null"}}}}]}
 
 
+def json_objects(text: str) -> list[dict[str, Any]]:
+    """Every complete top-level JSON object in a reply, in order (prose and fences between them skipped)."""
+    decoder = json.JSONDecoder(strict=False)
+    found: list[dict[str, Any]] = []
+    index = text.find("{")
+    while index != -1:
+        try:
+            value, end = decoder.raw_decode(text, index)
+        except ValueError:
+            index = text.find("{", index + 1)
+            continue
+        if isinstance(value, dict):
+            found.append(value)
+        index = text.find("{", end)
+    return found
+
+
+# Locked bookkeeping the program owns: eight copies of a 64-character revision hash, the intent and look
+# digests, and the fixed empty predecessor fields. A model cannot be trusted to copy them character for
+# character, and their staleness is already caught by ``context_id``; they are restored from the pinned
+# task. The task's identity (decision, frame, context manifest) must still come back exactly.
+RUNTIME_OWNED_LOCKS = frozenset({"schema_version", "revision", "intent_sha256", "look_snapshot_id", "operation",
+                                 "base_artifact_id", "observed_artifact_ids"})
+
+
 def validate_decision(role: str, envelope: Any, task: dict[str, Any]) -> dict[str, Any]:
+    if isinstance(envelope, dict) and isinstance(envelope.get("result"), dict):
+        for key in RUNTIME_OWNED_LOCKS & set(task["locked"]):
+            envelope["result"][key] = copy.deepcopy(task["locked"][key])
     Draft202012Validator(emit_schema(role)).validate(envelope)
     if envelope["context_id"] != task["context_id"]:
         raise ValueError("Director returned a stale context identity.")
@@ -194,13 +223,15 @@ class LocalDirector:
                                       resolve_effort(provider, selection["reasoningEffort"]), launch,
                                       [project_path(self.root, p) for p in images], self.root)
         raw = run_cli(cmd, stdin, self.root, 600)
-        from pipeline.llm.local_cli_adapters import _extract_json_from_text, _first_json_object
+        from pipeline.llm.local_cli_adapters import _extract_json_from_text
 
         value = _extract_json_from_text(raw)
         if not isinstance(value, dict):
-            value = json.loads(_first_json_object(raw))
-        if not isinstance(value, dict):
-            raise ValueError("The local director must return one JSON object.")
+            found = json_objects(raw)
+            if not found:
+                raise ValueError("The local director must return one JSON object.")
+            # Several objects (a draft and its correction, or the answer and a note): the fullest, latest is the answer.
+            value = max(enumerate(found), key=lambda item: (len(item[1]), item[0]))[1]
         return value
 
     def decide(self, role: str, task: dict[str, Any]) -> dict[str, Any]:
@@ -258,7 +289,9 @@ class LocalDirector:
                   "inside a single composite board request, not a separately accepted image. When "
                   "PREVIOUS_OBSERVATION is supplied it is what the previous accepted board or clip was seen to end "
                   "on: open from that state (positions, wardrobe, props, light) unless the story cuts away. When it "
-                  "is absent there is none; never invent one. The locked fields are immutable. "
+                  "is absent there is none; never invent one. The locked fields are immutable: copy every field of "
+                  "PINNED TASK.locked into result exactly as given (base_artifact_id stays null and "
+                  "observed_artifact_ids stays [] when locked that way; they are not the references you looked at). "
                   "Use only the supplied references and return the skill's exact AgentEnvelope, including the "
                   "bundled renderer_prompt amendment for image decisions. Renderer prompts are inserted verbatim "
                   "under their cell in the board request. Reference numbers use provider_index in the complete "
@@ -267,7 +300,23 @@ class LocalDirector:
                   + heuristic_guide + "\n\nPINNED TASK:\n"
                   + json.dumps(task, ensure_ascii=False, indent=2))
         envelope = self.call(prompt=prompt, images=images, request_id=key)
-        result = validate_decision(role, envelope, task)
+        try:
+            result = validate_decision(role, envelope, task)
+        except (ValueError, ValidationError) as exc:
+            # A director that says the task cannot be done (needs_replan, blocked) has answered; only a ready
+            # answer that broke the contract is asked again.
+            if isinstance(envelope, dict) and envelope.get("status") not in (None, "ready"):
+                raise
+            # One correction, never a silent repair: the director is told exactly why its answer was refused and
+            # answers the same pinned task again, which must then pass the same checks.
+            reason = str(getattr(exc, "message", None) or exc)[:600]
+            note = ("YOUR PREVIOUS ANSWER WAS REFUSED: " + reason + "\nAnswer the same PINNED TASK again. Copy every "
+                    "field of PINNED TASK.locked into result exactly as given (base_artifact_id stays null and "
+                    "observed_artifact_ids stays [] when they are locked that way); they record what was supplied, "
+                    "not what you looked at.")
+            envelope = self.call(prompt=prompt.replace("\n\nPINNED TASK:\n", f"\n\n{note}\n\nPINNED TASK:\n", 1),
+                                 images=images, request_id=key + "_retry")
+            result = validate_decision(role, envelope, task)
         write_json(path, envelope)
         return result
 

@@ -132,14 +132,13 @@ def _materialize_image_part(part: dict[str, Any], working_directory: str, index:
 # Story Atom's shared emit mandate: nodes are identified by cid; creative
 # fields remain unrestricted and are validated by the owning agent contract.
 STORYATOM_EMIT_SCHEMA = {
-    "type": "object", "required": ["nodes", "edges", "has_more"],
+    "type": "object", "required": ["nodes", "edges"],
     # Agents may publish contract-specific coverage/dangling metadata.
     "additionalProperties": True,
     "properties": {
         "nodes": {"type": "array", "items": {"type": "object", "required": ["cid"],
             "properties": {"cid": {"type": "string"}}, "additionalProperties": True}},
         "edges": {"type": "array", "items": {"type": "object"}},
-        "has_more": {"type": "boolean"},
     },
 }
 
@@ -151,10 +150,9 @@ def _emit_schema_for_call(user: str) -> dict[str, Any]:
     Do not rewrite identifiers or supply any authored node content.
     """
     if "**What is yours.** You mint nothing and you have no prefix. You patch" in user:
-        return {"type": "object", "required": ["patches", "has_more"],
+        return {"type": "object", "required": ["patches"],
             "additionalProperties": True, "properties": {
-                "patches": {"type": "array", "items": {"type": "object"}},
-                "has_more": {"type": "boolean"}}}
+                "patches": {"type": "array", "items": {"type": "object"}}}}
     schema = copy.deepcopy(STORYATOM_EMIT_SCHEMA)
     # The location contract makes the parent edge load-bearing for every
     # sublocation. Keep the provider from returning a structurally incomplete

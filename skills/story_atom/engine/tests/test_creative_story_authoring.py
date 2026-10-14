@@ -115,7 +115,9 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
     def test_creative_chrono_has_an_explicit_source_less_event_shape(self) -> None:
         text = _prompt("chrono_agent", "creative", "feature-length")
         self.assertIn("Literal source coverage is a floor", text)
-        self.assertIn("graph-authored event omits `extent`", text)
+        self.assertIn("pair of source row bounds for a source-backed happening", text)
+        self.assertNotIn("omit `extent`", text)
+        self.assertNotIn("has_more", text)
         self.assertIn('"authored_from": ["nar_0001", "ke_0004", "cfl_0002"]', text)
         self.assertIn('"warrant":', text)
         self.assertIn('"attested": "required"', text)

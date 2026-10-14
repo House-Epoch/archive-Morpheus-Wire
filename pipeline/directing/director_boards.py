@@ -7,7 +7,7 @@ positions; character continuity sheets; the environment; props and their states;
 lighting and mood; and global constraints.
 
 The board's data is canonical and built here from the story first (moments,
-cut, variants, dialogue), then rendered in one GPT Image 2.5 Sunburst request
+cut, variants, dialogue), then rendered in one GPT Image 2.5 Flare request at 4K (Nano Banana 2.1 if it fails)
 carrying every reference the clip uses. Its six frames are cut out as the
 storyboard cells, so each cell maps to the moment it shows. The video stage then
 leads with the board and the same references.
@@ -33,8 +33,10 @@ from pipeline.media_style import resolve_media_style_prefix
 from pipeline.directing import media_revision as revisions
 
 CLIP_MAX_SECONDS = 30.0      # one board = one Seedance clip; a ceiling, never a target
+CLIP_MIN_SECONDS = 4.0       # Seedance renders whole seconds from 4 up
 SHOTS_PER_BOARD = 6
 CELL_DIRECTION_CHARS = 1400   # per directed cell in the board prompt; GPT Image takes about 32,000 characters
+BOARD_PROMPT_CHARS = 31000    # the whole board request; GPT Image 2.5 refuses a prompt past about 32,000
 MAX_REFERENCES = 13          # Seedance takes 14 images; the board itself leads
 FRAME_RATE = 24
 
@@ -162,12 +164,14 @@ def _select_anchor_indices(count: int, target: int = SHOTS_PER_BOARD) -> list[in
 def _blocks(root: Path, context: StoryContext, events: list[dict[str, Any]], seconds: float) -> list[list[dict[str, Any]]]:
     """Consecutive moments contained in one clip (up to a 30-second span).
 
-    A clip holds together while the place, the story lane and the beat hold; it ends at
-    the first natural seam (another place, another lane, an arc turn) or when one more
-    moment would pass CLIP_MAX_SECONDS (30s). A board is NOT artificially capped at 6
-    chr_ moments: any number of chr_ moments that fit inside the 30-second window can
-    be grouped into one board, and the 6 board frames (S01–S06) will be chosen as the
-    key visual anchoring points across that duration. Clips are never padded to the cap.
+    A clip holds together while the place and the story lane hold; another place or another
+    lane always starts a new clip. Moments in one place and lane that fit inside
+    CLIP_MAX_SECONDS (30s) are one clip: an arc turn inside them is a beat the board shows,
+    not a cut. A run longer than the ceiling is cut, at the latest arc turn that leaves both
+    sides whole clips of at least CLIP_MIN_SECONDS, else at the ceiling. A board is NOT
+    artificially capped at 6 chr_ moments: any number of chr_ moments that fit inside the
+    30-second window can be grouped into one board, and the 6 board frames (S01–S06) will be
+    chosen as the key visual anchoring points across that duration. Clips are never padded.
     """
     nodes, turns = load_nodes(root), _turns(root)
 
@@ -175,15 +179,25 @@ def _blocks(root: Path, context: StoryContext, events: list[dict[str, Any]], sec
         places = event_location_ids(context, event)
         return (places[0] if places else "", str(nodes.get(str(event.get("cid")), {}).get("lane") or ""))
 
-    blocks: list[list[dict[str, Any]]] = []
+    def stands_alone(count: int) -> bool:
+        span = count * seconds
+        return span >= CLIP_MIN_SECONDS - 1e-6 and math.isclose(span, round(span), abs_tol=1e-6)
+
+    runs: list[list[dict[str, Any]]] = []
     for event in events:
-        block = blocks[-1] if blocks else []
-        fits = (len(block) + 1) * seconds <= CLIP_MAX_SECONDS + 1e-6
-        contained = block and seam(block[-1]) == seam(event) and str(event.get("cid")) not in turns
-        if fits and contained:
-            block.append(event)
+        if runs and seam(runs[-1][-1]) == seam(event):
+            runs[-1].append(event)
         else:
-            blocks.append([event])
+            runs.append([event])
+    per_clip = max(1, int((CLIP_MAX_SECONDS + 1e-6) // seconds))
+    blocks: list[list[dict[str, Any]]] = []
+    for run in runs:
+        while len(run) > per_clip:
+            cut = next((i for i in range(per_clip, 0, -1) if str(run[i].get("cid")) in turns
+                        and stands_alone(i) and stands_alone(len(run) - i)), per_clip)
+            blocks.append(run[:cut])
+            run = run[cut:]
+        blocks.append(run)
     return blocks
 
 
@@ -437,7 +451,7 @@ def _scheduled_voiceover(root: Path) -> dict[str, dict[str, Any]]:
     """Read explicit narrator cue starts from the pending creator-review script."""
     path = root / "media" / "audio" / "voiceover_script.json"
     try:
-        lines = json.loads(path.read_text(encoding="utf-8")).get("lines") or []
+        lines = json.loads(path.read_text(encoding="utf-8-sig")).get("lines") or []
     except (OSError, ValueError, TypeError):
         return {}
     out = {}
@@ -488,6 +502,16 @@ def validate_coverage(root: Path, context: StoryContext, boards: list[Board]) ->
 
 
 def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
+    """The board request, whole. When six directed cells push it past what GPT Image takes, each cell's
+    direction is cut back, whole sentences at a time, until the board fits; nothing else is dropped."""
+    for cell_chars in (CELL_DIRECTION_CHARS, 1000, 700, 450, 250):
+        prompt = _board_prompt(root, context, board, cell_chars)
+        if len(prompt) <= BOARD_PROMPT_CHARS:
+            break
+    return prompt
+
+
+def _board_prompt(root: Path, context: StoryContext, board: Board, cell_chars: int) -> str:
     style = resolve_media_style_prefix(context.media_style_prefix, context.media_style)
     look = project_look(root)
     lines = [
@@ -518,7 +542,7 @@ def board_prompt(root: Path, context: StoryContext, board: Board) -> str:
                      + (f" Continuity: {shot.continuity}." if shot.continuity else ""))
         if shot.direction:
             # A cell's direction, cut to whole sentences, keeps six cells and the preset under the renderer's limit.
-            lines.append(_sentences(shot.direction["renderer_prompt"], CELL_DIRECTION_CHARS))
+            lines.append(_sentences(shot.direction["renderer_prompt"], cell_chars))
     timed_voiceover = [d for shot in board.shots for d in shot.dialogue if "timing_start_sec" in d]
     if timed_voiceover:
         lines += ["", "OFF-SCREEN NARRATION CUES (cue each line at its story moment; audio is mixed separately):"]
@@ -671,7 +695,7 @@ def board_revision(root: Path, context: StoryContext, board: Board) -> str:
         shot["direction"] = {}
     return revisions.input_revision(root, plan=plan, prompt=board_prompt(root, context, board),
                                     references=board.references,
-                                    route={"model": "gpt_image_2_5", "variant": "sunburst",
+                                    route={"model": "gpt_image_2_5", "variant": "flare",
                                            "doctrine": doctrine_revision("image_director"),
                                            "note": production_note(root, "frames", board.id)})
 
@@ -766,7 +790,7 @@ def tune_board(root: Path, adapter: Any, board: Board, candidate: Path, instruct
         prompt=("Keep the layout, every panel, the six frames, the map, the sheets, the labels and the style of "
                 f"image 1 exactly. Change only this: {instruction}"),
         references=[candidate, *(root / r for r in board.references)],
-        extra_args=["--variant", "sunburst", "--quality", "high", "--resolution", "4k", "--aspect_ratio", "16:9"],
+        extra_args=["--variant", "flare", "--quality", "high", "--resolution", "4k", "--aspect_ratio", "16:9"],
         fallback="nano_banana_2_1", fallback_args=["--resolution", "4k", "--aspect_ratio", "16:9"])
     if not is_reference_satisfied(tuned):
         raise ValueError("The tuning edit returned a missing or corrupt board.")
@@ -879,7 +903,7 @@ def render_boards(root: Path, context: StoryContext, adapter: Any, *, redo: Iter
             adapter.render_image(
                 model="gpt_image_2_5", prompt=board_prompt(root, context, board), destination=candidate,
                 job_key=f"board:{board.id}", references=[root / r for r in board.references],
-                extra_args=["--variant", "sunburst", "--quality", "high", "--resolution", "4k", "--aspect_ratio", "16:9"],
+                extra_args=["--variant", "flare", "--quality", "high", "--resolution", "4k", "--aspect_ratio", "16:9"],
                 fallback="nano_banana_2_1", fallback_args=["--resolution", "4k", "--aspect_ratio", "16:9"])
             if not is_reference_satisfied(candidate):
                 raise ValueError("The provider returned a missing or corrupt Director Board.")

@@ -32,6 +32,13 @@ If yes:
 Do nothing.
 If no:
 Determine the minimum complete dialogue necessary to make it work.
+JUDGING SUPPLIED DIALOGUE
+Judge each `dlg_` by **mode**, never by whether an id is attached to the happening.
+A `quoted` or `spoken` `dlg_` is a supplied line: the words exist, they are chunked into `spk_` tags, and they can be performed as written. Protect it.
+A reported `dlg_` (mode `indirect` or `implied`, or a `narration` whose line reports that someone spoke) is not a supplied line; it is a verbal act that still needs words.
+A quoted sibling on the same happening does not cover a reported saying beside it. The quote is one person's line; the report records that another person spoke and withholds what they said. Both are on the page. Only one is playable. Write the other.
+A story told mostly in reported speech is not a quiet story. It is a story whose dialogue is entirely your job: implied moments need words, and silence there is a defect, not restraint.
+When you write the words for a reported `dlg_`, carry its id in `rewords` so the graph can show the report was performed.
 OUTPUT AUTHORITY
 The payload provides emit.md.
 emit.md is the absolute contract governing what you may emit.

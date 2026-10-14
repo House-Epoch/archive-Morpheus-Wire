@@ -32,7 +32,8 @@ def file_digest(path: Path) -> str:
 
 def read_json(path: Path) -> dict[str, Any] | None:
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        # utf-8-sig: a note the director saved from PowerShell starts with a BOM and must still be read.
+        value = json.loads(path.read_text(encoding="utf-8-sig"))
         return value if isinstance(value, dict) else None
     except (OSError, ValueError):
         return None

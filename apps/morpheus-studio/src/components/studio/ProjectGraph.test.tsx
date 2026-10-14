@@ -165,6 +165,33 @@ describe('Project tab', () => {
     expect(screen.getByTestId('graph-overlay').textContent).toContain('Moment 02');
   });
 
+  it('hides a kind of node with the eye in its pill, remembers it, and shows it again', () => {
+    localStorage.clear();
+    render(<Showcase />);
+    const isLine = (n: HTMLElement) => /^(Source dialogue|Dialogue):/.test(n.getAttribute('aria-label') ?? '');
+    const before = screen.getAllByTestId('graph-node');
+    const lines = before.filter(isLine).length;
+    expect(lines).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide dialogue on the graph' }));
+    expect(screen.getAllByTestId('graph-node')).toHaveLength(before.length - lines);
+    expect(screen.getAllByTestId('graph-node').some(isLine)).toBe(false);
+    expect(screen.getByRole('button', { name: 'Dialogue' }).hasAttribute('disabled')).toBe(true);
+    expect(JSON.parse(localStorage.getItem('morpheus.graph.hidden.Lighthouse Bottle') ?? '[]')).toEqual(['dialogue']);
+
+    cleanup();
+    render(<Showcase />);
+    expect(screen.getAllByTestId('graph-node')).toHaveLength(before.length - lines);
+    fireEvent.click(screen.getByRole('button', { name: 'Show dialogue on the graph' }));
+    expect(screen.getAllByTestId('graph-node')).toHaveLength(before.length);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide everything on the graph' }));
+    expect(screen.queryAllByTestId('graph-node')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Show everything on the graph' }));
+    expect(screen.getAllByTestId('graph-node')).toHaveLength(before.length);
+    localStorage.clear();
+  });
+
   it('shows Story Atom as a ring while it writes and opens its waves', () => {
     render(<Showcase />);
     const ring = within(screen.getByTestId('story-progress')).getByRole('button', { name: /Story Atom is 67% through/ });

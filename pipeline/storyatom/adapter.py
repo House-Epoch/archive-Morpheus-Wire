@@ -38,6 +38,7 @@ from core.vendor_pins import (
     submodule_initialized,
     story_atom_dir,
 )
+from core.storyatom_paths import WIRE_SCOPE_TO_STORYATOM as _WIRE_SCOPE_TO_STORYATOM
 from core.windows_path import path_for_io, path_is_dir, path_is_file, path_read_text, path_write_bytes_atomic
 from pipeline.project_runtime_config import project_scopes_from_config, read_onboarding_config
 
@@ -160,13 +161,7 @@ def storyatom_authors_pages(project_dir: Path | str, config: dict | None = None)
     return scope_authors_pages(project_scope(project_dir, config))
 
 
-WIRE_SCOPE_TO_STORYATOM: dict[str, str] = {
-    "film": "feature-length",
-    "short_story": "short-film",
-    "comic": "comic",
-    "trailer": "trailer",
-    "music_video": "short-film",
-}
+WIRE_SCOPE_TO_STORYATOM: dict[str, str] = dict(_WIRE_SCOPE_TO_STORYATOM)
 WIRE_FREEDOM_TO_STORYATOM: dict[str, str] = {
     "strict": "strict", "balanced": "balanced", "creative": "creative",
 }

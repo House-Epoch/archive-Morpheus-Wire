@@ -148,8 +148,10 @@ class StubPrompts:
         return f"# OUTPUT\n{agent} returns one JSON object."
 
 
-def answer(nodes=(), *, has_more=False, **extra) -> str:
-    payload = {"nodes": list(nodes), "has_more": has_more}
+def answer(nodes=(), *, has_more=None, **extra) -> str:
+    payload = {"nodes": list(nodes)}
+    if has_more is not None:
+        payload["has_more"] = has_more
     payload.update(extra)
     return json.dumps(payload, ensure_ascii=False)
 
@@ -178,6 +180,14 @@ class RunnerTestCase(unittest.TestCase):
             self.store.write_node(
                 cid=f"cast_{name}", type="cast", wave="2", authored_by="cast_agent",
                 run="run1", fields={"name": name.title()},
+            )
+
+    def seed_scenes(self, *names: str) -> None:
+        for name in names:
+            self.store.write_node(
+                cid=f"scene_{name}", type="scene", wave="4",
+                authored_by="scene_agent", run="run1", scope="full-feature",
+                fields={"events": []},
             )
 
     def runner(self, responder, *, policy=None, cls=WaveRunner, **kwargs) -> WaveRunner:
@@ -218,7 +228,7 @@ class TestPresenceWorkingSet(RunnerTestCase):
             fields={"line": "The second clerk carries the ledger.", "participants": ["xtr_clerk"]},
         )
         runner = self.runner(
-            lambda _n, _user: json.dumps({"patches": [], "has_more": False})
+            lambda _n, _user: json.dumps({"patches": []})
         )
 
         self.run_async(runner.run_agent(AGENTS["presence_agent"]))
@@ -277,10 +287,10 @@ class TestChronoWorkingSet(RunnerTestCase):
         self.assertIn("Required speech-tag claim checklist", slice_text)
         self.assertIn("spk_dlg_0001_0001 parent=dlg_0001", slice_text)
         self.assertIn("every spk_ id printed above must occur exactly once", slice_text)
-        self.assertIn("candidate for its own chr_", slice_text)
+        self.assertIn("its own dedicated chr_", slice_text)
         self.assertIn("parallel happening", slice_text)
         self.assertIn("spk_ speech tag", self.client.asks()[0])
-        self.assertIn("candidate chr_", self.client.asks()[0])
+        self.assertIn("dedicated chr_", self.client.asks()[0])
 
 
 class TestStateAndBeatIdentityWorkingSets(RunnerTestCase):
@@ -348,22 +358,15 @@ class TestStateAndBeatIdentityWorkingSets(RunnerTestCase):
 class TestPriming(RunnerTestCase):
 
     def test_the_first_call_of_a_fanout_runs_alone_then_the_rest_open(self) -> None:
-        """One priming call, then the parallelism — never a cold fan-out.
+        """One priming call, then the parallelism — never a cold fan-out."""
+        self.seed_scenes("ren", "sett", "mar", "voss")
+        runner = self.runner(lambda n, user: answer([{"cid": f"beat_{n}"}]))
 
-        `states_agent` runs one call per `cast_`. Fired cold, all four miss the
-        cache and the source is paid for four times.
-        """
-        self.seed_cast("ren", "sett", "mar", "voss")
-        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}]))
-
-        report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
+        report = self.run_async(runner.run_agent(AGENTS["beat_agent"]))
 
         self.assertEqual(len(report.calls), 4)
-        # Nothing else was running when the first call started, and nothing else
-        # started while it ran.
         self.assertEqual(self.client.entry_in_flight[0], 1)
         self.assertEqual(self.client.peak_while_priming, 1)
-        # And once it landed, the other three went out together.
         self.assertGreater(self.client.peak, 1)
         self.assertTrue(report.calls[0].priming)
         self.assertFalse(any(call.priming for call in report.calls[1:]))
@@ -385,22 +388,22 @@ class TestPriming(RunnerTestCase):
         self.assertGreater(self.client.peak, 1)
 
     def test_a_fanout_varies_the_ask_and_never_the_payload(self) -> None:
-        self.seed_cast("ren", "sett", "mar")
-        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}]))
+        self.seed_scenes("ren", "sett", "mar")
+        runner = self.runner(lambda n, user: answer([{"cid": f"beat_{n}"}]))
 
-        report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
+        report = self.run_async(runner.run_agent(AGENTS["beat_agent"]))
 
         hashes = {call.prefix_hash for call in report.calls}
         self.assertEqual(len(hashes), 1)
         self.assertEqual(len(set(self.client.asks())), 3)
 
     def test_concurrency_is_bounded_by_the_configured_maximum(self) -> None:
-        self.seed_cast("a", "b", "c", "d", "e", "f", "g")
+        self.seed_scenes("a", "b", "c", "d", "e", "f", "g")
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"state_{n}"}]), max_concurrency=2
+            lambda n, user: answer([{"cid": f"beat_{n}"}]), max_concurrency=2
         )
 
-        self.run_async(runner.run_agent(AGENTS["states_agent"]))
+        self.run_async(runner.run_agent(AGENTS["beat_agent"]))
 
         self.assertEqual(self.client.attempts, 7)
         self.assertLessEqual(self.client.peak, 2)
@@ -440,23 +443,18 @@ class TestPrefixAssertion(RunnerTestCase):
                     return dataclasses.replace(payload, prefix_hash="deadbeefdeadbeef")
                 return payload
 
-        self.seed_cast("ren", "sett")
+        self.seed_scenes("ren", "sett")
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"state_{n}"}]), cls=Tampered
+            lambda n, user: answer([{"cid": f"beat_{n}"}]), cls=Tampered
         )
 
         with self.assertRaises(PrefixMismatch) as caught:
-            self.run_async(runner.run_agent(AGENTS["states_agent"]))
+            self.run_async(runner.run_agent(AGENTS["beat_agent"]))
         self.assertIn("deadbeefdead", str(caught.exception))
         self.assertIn("9 and 10", str(caught.exception))
 
     def test_stopping_the_run_stops_the_calls(self) -> None:
-        """A raise that leaves the fan-out running has not stopped anything.
-
-        Six targets, one call at a time. The mismatch surfaces on the second and
-        the other four are cancelled before they reach the wire — which is the
-        difference between stopping a run and reporting one.
-        """
+        """A raise that leaves the fan-out running has not stopped anything."""
 
         class Tampered(WaveRunner):
             calls = 0
@@ -468,23 +466,21 @@ class TestPrefixAssertion(RunnerTestCase):
                     return dataclasses.replace(payload, prefix_hash="deadbeefdeadbeef")
                 return payload
 
-        self.seed_cast("a", "b", "c", "d", "e", "f")
+        self.seed_scenes("a", "b", "c", "d", "e", "f")
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"state_{n}"}]), cls=Tampered,
+            lambda n, user: answer([{"cid": f"beat_{n}"}]), cls=Tampered,
             max_concurrency=1,
         )
 
         with self.assertRaises(PrefixMismatch):
-            self.run_async(runner.run_agent(AGENTS["states_agent"]))
-        # The priming call, the call that mismatched, and at most one that was
-        # already on the wire when the raise landed. The rest never left.
+            self.run_async(runner.run_agent(AGENTS["beat_agent"]))
         self.assertLessEqual(self.client.attempts, 3)
 
     def test_a_matching_prefix_is_recorded_from_the_priming_call(self) -> None:
-        self.seed_cast("ren", "sett")
-        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}]))
+        self.seed_scenes("ren", "sett")
+        runner = self.runner(lambda n, user: answer([{"cid": f"beat_{n}"}]))
 
-        report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
+        report = self.run_async(runner.run_agent(AGENTS["beat_agent"]))
 
         self.assertTrue(report.prefix_hash)
         self.assertEqual(report.prefix_hash, report.calls[0].prefix_hash)
@@ -495,18 +491,7 @@ class TestPrefixAssertion(RunnerTestCase):
 # --------------------------------------------------------------------------- #
 
 class TestOneCallPerTarget(RunnerTestCase):
-    """The agent is the driver: one call, and it owns its own completeness.
-
-    There was a continuation loop here — `has_more` sent the same payload again
-    with an ask naming what had been covered — and the live run it existed for is
-    why it is gone. Neither agent that used it was ever truncated: every pass came
-    back `finish_reason: stop`, chrono spent three calls on 8,006 output tokens
-    against a ceiling of 131,072, and dialogue never reached roughly 40% of the
-    speech in the source after seven passes whose whole purpose was completeness.
-
-    So the properties that matter now are: one target is one call, `has_more` is a
-    fault on the report rather than a loop, and no band trims anything.
-    """
+    """The agent is the driver: one call, and it owns its own completeness."""
 
     def test_a_single_target_produces_exactly_one_call(self) -> None:
         runner = self.runner(lambda n, user: answer([{"cid": f"chr_{n:04d}"}]))
@@ -528,57 +513,38 @@ class TestOneCallPerTarget(RunnerTestCase):
         self.assertTrue(report.calls[0].has_more)
         joined = " ".join(report.problems)
         self.assertIn("chrono_agent", joined)
-        self.assertIn("did not finish", joined)
-        self.assertIn("no second call", joined)
-        # A problem and not a note: an agent that says it did not finish its job
-        # has not done its job, and the gate reads `problems`.
+        self.assertIn("complete response", joined)
         self.assertEqual(report.notes, [])
-        # What it did write is still written — the flag reports, it does not undo.
-        self.assertEqual(report.cid_writes, ["chr_0001"])
+        self.assertEqual(report.cid_writes, [])
 
-    def test_dialogue_uses_disjoint_agent_authored_source_slices_without_repair(self) -> None:
+    def test_dialogue_extracts_whole_source_once_in_source_order(self) -> None:
         self.grid = Grid(
             rows=reflow("\n".join(f"Short source row {n}." for n in range(1, 206)), "pitch.md"),
             files=["pitch.md"],
         )
+        (self.tmp / "source").mkdir()
+        (self.tmp / "source/grid.json").write_text(json.dumps(self.grid.to_dict()), encoding="utf-8")
 
         def respond(_n, user):
-            match = re.search(r"Owned id space: dlg_(\d+) through dlg_(\d+)", user)
-            self.assertIsNotNone(match)
-            cid = f"dlg_{int(match.group(1)):04d}"
-            return answer([{"cid": cid, "line": f"authored in {cid}", "extent": [1, 1]}])
+            self.assertIn("r0205", user)
+            return answer([
+                {"cid": "dlg_0001", "line": "Short source row 1.", "extent": [1, 1], "mode": "narration"},
+                {"cid": "dlg_0002", "line": "Short source row 205.", "extent": [205, 205], "mode": "narration"},
+            ], coverage={"last_row_examined": 205, "source_last_row": 205, "silent": []})
 
-        runner = self.runner(respond)
-        report = self.run_async(runner.run_agent(AGENTS["dialogue_agent"]))
+        report = self.run_async(self.runner(respond).run_agent(AGENTS["dialogue_agent"]))
+        self.assertEqual(self.client.attempts, 1)
+        self.assertEqual([call.target for call in report.calls], [None])
+        self.assertEqual(report.cid_writes, ["dlg_0001", "dlg_0002"])
 
-        self.assertEqual(len(report.calls), 2)
-        self.assertEqual([call.target for call in report.calls], [
-            "source_rows_0001_0200_dlg_0001_1000",
-            "source_rows_0201_0205_dlg_1001_2000",
-        ])
-        prompts = [user for _system, user in self.client.prompts]
-        self.assertIn("DIALOGUE SOURCE SLICE — r0001-r0200", prompts[0])
-        self.assertIn("DIALOGUE SOURCE SLICE — r0201-r0205", prompts[1])
-        self.assertEqual(report.cid_writes, ["dlg_0001", "dlg_1001"])
-        self.assertEqual(
-            {node.fields.get("line") for node in self.store.nodes(prefix="dlg_")},
-            {"authored in dlg_0001", "authored in dlg_1001"},
-        )
-        self.assertFalse(any(node.authored_by == "dialogue_sweep" for node in self.store.nodes(prefix="dlg_")))
-
-    def test_every_target_of_a_fanout_reports_its_own_unfinished_call(self) -> None:
+    def test_states_reports_one_unfinished_global_call(self) -> None:
         self.seed_cast("ren", "sett")
-        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}], has_more=True))
-
+        runner = self.runner(lambda n, user: answer(has_more=True))
         report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
-
-        self.assertEqual(len(report.calls), 2)
-        self.assertEqual(self.client.attempts, 2)
-        unfinished = [p for p in report.problems if "did not finish" in p]
-        self.assertEqual(len(unfinished), 2)
-        joined = " ".join(unfinished)
-        self.assertIn("cast_ren", joined)
-        self.assertIn("cast_sett", joined)
+        self.assertEqual(len(report.calls), 1)
+        self.assertEqual(self.client.attempts, 1)
+        self.assertTrue(report.calls[0].has_more)
+        self.assertIsNone(report.calls[0].target)
 
     def test_a_truncated_answer_is_reported_and_never_continued(self) -> None:
         """`finish_reason: length` is the provider saying the same thing.
@@ -838,7 +804,6 @@ class TestVerbatim(RunnerTestCase):
                 {"cid": "frame_0001", "field": "position", "value": {"ren": "left"}},
                 {"cid": "frame_0001", "field": "sound", "value": "gulls"},
             ],
-            "has_more": False,
         })
         runner = self.runner(lambda n, user: payload)
         report = self.run_async(runner.run_agent(AGENTS["blocking_agent"]))
@@ -888,7 +853,6 @@ class TestVerbatim(RunnerTestCase):
                     "type": "includes_background",
                 },
             ],
-            "has_more": False,
         })
         runner = self.runner(lambda n, user: payload)
         report = self.run_async(runner.run_agent(AGENTS["atmosphere_agent"]))
@@ -973,8 +937,7 @@ class TestWaveSevenSlice(RunnerTestCase):
 
     def patch(self, cid: str, value: str) -> str:
         return json.dumps(
-            {"patches": [{"cid": cid, "field": "position", "value": value}],
-             "has_more": False}
+            {"patches": [{"cid": cid, "field": "position", "value": value}]}
         )
 
     def test_two_chunk_calls_of_one_lens_assemble_one_prefix(self) -> None:
@@ -1079,7 +1042,7 @@ class TestWaveSevenSlice(RunnerTestCase):
             run="run1", scope=self.policy.scope.name,
             fields={"number": 3, "events": ["chr_0003"]},
         )
-        runner = self.runner(lambda n, user: json.dumps({"patches": [], "has_more": False}))
+        runner = self.runner(lambda n, user: json.dumps({"patches": []}))
 
         self.run_async(runner.run_agent(AGENTS["blocking_agent"]))
 
@@ -1167,8 +1130,7 @@ class TestChunkHandoff(RunnerTestCase):
             ]
             return json.dumps(
                 {"patches": [{"cid": cid, "field": field, "value": value}
-                             for cid in frames],
-                 "has_more": False}
+                             for cid in frames]}
             )
         return responder
 
@@ -1389,7 +1351,7 @@ class TestWorkingSet(RunnerTestCase):
             authored_by="frame_agent", run="run1", scope=self.policy.scope.name,
             fields={"evt_id": "chr_0001", "shot": "wide"},
         )
-        runner = self.runner(lambda n, user: json.dumps({"patches": [], "has_more": False}))
+        runner = self.runner(lambda n, user: json.dumps({"patches": []}))
 
         self.run_async(runner.run_agent(AGENTS["blocking_agent"]))
 
@@ -1697,33 +1659,27 @@ class TestArtifactsAndEvents(RunnerTestCase):
         self.assertNotIn("# SOURCE", call)
 
     def test_one_target_is_one_set_of_files_and_nothing_overwrites_anything(self) -> None:
-        """The slug is the target, because a target is asked exactly once.
+        """The slug is the target, because a target is asked exactly once."""
+        self.seed_scenes("ren", "sett", "mar")
+        runner = self.runner(lambda n, user: answer([{"cid": f"beat_{n}"}]))
+        self.run_async(runner.run_agent(AGENTS["beat_agent"]))
 
-        v1 wrote one filename per phase and every pass overwrote the one before
-        it, so a reader concluded an agent had never been sent the context it was
-        sent. The pass number that fixed that is gone with the loop, and what
-        makes that safe is that no target gets a second call.
-        """
-        self.seed_cast("ren", "sett", "mar")
-        runner = self.runner(lambda n, user: answer([{"cid": f"state_{n}"}]))
-        self.run_async(runner.run_agent(AGENTS["states_agent"]))
-
-        directory = self.tmp / "agents" / "wave_3.5" / "states_agent"
+        directory = self.tmp / "agents" / "wave_5" / "beat_agent"
         names = sorted(path.name for path in directory.iterdir() if path.suffix == ".json")
         self.assertEqual(
             names,
-            ["cast_mar.output.json", "cast_mar.problems.json", "cast_mar.usage.json",
-             "cast_ren.output.json", "cast_ren.problems.json", "cast_ren.usage.json",
-             "cast_sett.output.json", "cast_sett.problems.json", "cast_sett.usage.json"],
+            ["scene_mar.output.json", "scene_mar.problems.json", "scene_mar.usage.json",
+             "scene_ren.output.json", "scene_ren.problems.json", "scene_ren.usage.json",
+             "scene_sett.output.json", "scene_sett.problems.json", "scene_sett.usage.json"],
         )
 
     def test_progress_events_report_the_shape_of_the_run(self) -> None:
         seen: list[dict] = []
-        self.seed_cast("ren", "sett")
+        self.seed_scenes("ren", "sett")
         runner = self.runner(
-            lambda n, user: answer([{"cid": f"state_{n}"}]), on_event=seen.append
+            lambda n, user: answer([{"cid": f"beat_{n}"}], patches=[]), on_event=seen.append
         )
-        self.run_async(runner.run(["3.5"]))
+        self.run_async(runner.run(["5"]))
 
         kinds = [event["event"] for event in seen]
         self.assertEqual(kinds[0], "run.start")
@@ -1736,14 +1692,6 @@ class TestArtifactsAndEvents(RunnerTestCase):
         self.assertEqual(len(priming), 1)
 
     def test_the_roster_decides_whether_an_agent_runs_at_all(self) -> None:
-        """`agents_for` is the dispatch view, and `run_agent` asks it by name.
-
-        The roster resolves the exclusive wave-4 branch, the wave a trailer
-        skips, and — where it declares one — a wave a freedom tier gates
-        outright. A gated wave makes **no call**: an agent that ran and emitted
-        nothing is indistinguishable from one that ran and drifted, and the
-        emptiness of the namespace is the only way that tier can be checked.
-        """
         gated = [spec for spec in AGENTS.values() if getattr(spec, "freedom_gated", False)]
         if not gated:
             self.skipTest("this roster gates no wave on the freedom tier")
@@ -1768,7 +1716,7 @@ class TestArtifactsAndEvents(RunnerTestCase):
 
     def test_an_empty_fanout_container_is_reported_rather_than_invented(self) -> None:
         runner = self.runner(lambda n, user: answer())
-        report = self.run_async(runner.run_agent(AGENTS["states_agent"]))
+        report = self.run_async(runner.run_agent(AGENTS["beat_agent"]))
 
         self.assertEqual(report.calls, [])
         self.assertEqual(self.client.attempts, 0)
@@ -1780,33 +1728,13 @@ class TestArtifactsAndEvents(RunnerTestCase):
 # --------------------------------------------------------------------------- #
 
 class TestDiagnosticsSurvive(RunnerTestCase):
-    """The problems a run records have to be readable after it dies.
-
-    A live run over a 1,503-row episode recorded ninety-one problems across four
-    agents at waves 3.2 to 6, then raised `PrefixMismatch` at wave 7 before
-    anything printed them. `status.json` held `"problems": 2` — a count, and a
-    stale one, because the run that would have updated it never returned. The
-    per-call `output.json` files held what each agent *returned* and nothing
-    about what the runner had said back. So the only copy of ninety-one
-    diagnostic sentences was console output on a crashed process, and diagnosing
-    the three defects underneath them meant paying for the pipeline twice.
-
-    None of this is new information: every sentence tested here was already
-    computed. What is tested is that it reaches disk before the thing that needs
-    it happens.
-    """
+    """The problems a run records have to be readable after it dies."""
 
     #: A node object with no `cid`, which `agents.runner` reports and does not
     #: write. One problem per call, and the sentence is the agent's own.
     NAMELESS = {"note": "declared without an id"}
 
     def test_a_run_that_raises_leaves_the_earlier_waves_problems_on_disk(self) -> None:
-        """Wave 1's diagnostics survive wave 2 dying on top of them.
-
-        The wave-2 failure is a 400, which `llm.client` does not retry — so it
-        comes out of `_parallel` as a raise, which is the shape a `PrefixMismatch`
-        has and the shape that lost ninety-one messages in the live run.
-        """
         def responder(n, user):
             if "cast_agent" in user:
                 return LlmError("that request was malformed", status_code=400,
@@ -1833,17 +1761,9 @@ class TestDiagnosticsSurvive(RunnerTestCase):
             ["aesthetic_agent", "cultures_agent", "species_agent",
              "synopsis_agent", "visuals_agent"],
         )
-        # And the wave it died in is in the file too, named, rather than the run
-        # ending at the last wave that happened to finish.
         self.assertIn("2", [wave["wave"] for wave in document["waves"]])
 
     def test_the_run_report_is_written_before_the_run_is_over(self) -> None:
-        """Written as the run goes, checked while it is still going.
-
-        A file written only at the end is a file the crashing case never gets,
-        which is the whole of this defect. The event hook fires mid-run, so it
-        can read what is on disk at that moment.
-        """
         seen: list[tuple[str, int, int]] = []
 
         def watch(event: dict) -> None:
@@ -1856,10 +1776,6 @@ class TestDiagnosticsSurvive(RunnerTestCase):
         runner = self.runner(lambda n, user: answer([self.NAMELESS]), on_event=watch)
         self.run_async(runner.run(["1", "2"]))
 
-        # At each wave boundary the file already holds every problem the run has
-        # recorded so far — the running total, not a total written at the end.
-        # Asserted against the wave's own event rather than a literal, so a row
-        # added to the roster does not make this test wrong about the mechanism.
         self.assertEqual([wave for wave, _, _ in seen], ["1", "2"])
         running = 0
         for _wave, this_wave, on_disk in seen:
@@ -1876,18 +1792,13 @@ class TestDiagnosticsSurvive(RunnerTestCase):
         path = self.tmp / "agents" / "wave_2" / "cast_agent" / "main.problems.json"
         stored = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(stored["problems"], report.calls[0].problems)
-        # Two faults in one answer: a malformed id that was stored anyway, and a
-        # node with no id that could not be.
         self.assertEqual(len(stored["problems"]), 2)
-        # Enough of the call to place the sentences without opening a second file,
-        # and a pointer to the bytes they are about.
         self.assertEqual(stored["agent"], "cast_agent")
         self.assertIsNone(stored["target"])
         self.assertEqual(stored["output"], "main.output.json")
         self.assertEqual(stored["writes"], ["cast_Ren Smith"])
 
     def test_a_clean_call_still_writes_an_empty_problems_file(self) -> None:
-        """Absent must not be able to mean either "clean" or "never recorded"."""
         runner = self.runner(lambda n, user: answer([{"cid": "cast_ren"}]))
         self.run_async(runner.run_agent(AGENTS["cast_agent"]))
 
@@ -1896,7 +1807,6 @@ class TestDiagnosticsSurvive(RunnerTestCase):
         self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["problems"], [])
 
     def test_the_count_agrees_with_the_detail_it_points_at(self) -> None:
-        """`problem_count` is what `status.json` records, totalled from the lists."""
         runner = self.runner(lambda n, user: answer([self.NAMELESS]))
         report = self.run_async(runner.run(["1"]))
 
@@ -1914,20 +1824,12 @@ class TestDiagnosticsSurvive(RunnerTestCase):
         self.assertEqual(document["run"], "run1")
 
     def test_a_call_that_recorded_nothing_is_not_repeated_in_the_run_report(self) -> None:
-        """The run-level file is the problems; the per-call files are the whole set.
-
-        Four hundred empty lists in here would bury the sixteen that are not, and
-        the agent's `dir` says where the rest live.
-        """
         def responder(n, user):
-            # The priming call writes a malformed id — stored as written,
-            # reported beside the write. The two calls behind it are clean.
-            cid = "state_Bad Id" if n == 1 else f"state_named_{n}"
-            return answer([{"cid": cid}])
+            return answer([{"cid": "beat_Bad Id"}]) if n == 1 else answer()
 
-        self.seed_cast("ren", "sett", "mar")
+        self.seed_scenes("ren", "sett", "mar")
         runner = self.runner(responder)
-        self.run_async(runner.run_agent(AGENTS["states_agent"]))
+        self.run_async(runner.run_agent(AGENTS["beat_agent"]))
 
         document = json.loads(
             (self.tmp / "run_report.json").read_text(encoding="utf-8")
@@ -1936,16 +1838,15 @@ class TestDiagnosticsSurvive(RunnerTestCase):
             agent
             for wave in document["waves"]
             for agent in wave["agents"]
-            if agent["agent"] == "states_agent"
+            if agent["agent"] == "beat_agent"
         )
         self.assertEqual(states["calls"], 3)
         self.assertEqual(len(states["by_call"]), 1)
-        self.assertEqual(states["dir"], "agents/wave_3.5/states_agent")
+        self.assertEqual(states["dir"], "agents/wave_5/beat_agent")
         self.assertTrue(
             states["by_call"][0]["problems_file"].endswith(".problems.json")
         )
-        # All three calls still left their own file, clean ones included.
-        directory = self.tmp / "agents" / "wave_3.5" / "states_agent"
+        directory = self.tmp / "agents" / "wave_5" / "beat_agent"
         self.assertEqual(len(list(directory.glob("*.problems.json"))), 3)
 
     def test_the_report_records_the_gate_a_run_stopped_at(self) -> None:
@@ -1961,11 +1862,6 @@ class TestDiagnosticsSurvive(RunnerTestCase):
         self.assertTrue(document["waves"][0]["gate_path"].endswith("1.json"))
 
     def test_the_live_report_is_readable_after_the_run_raises(self) -> None:
-        """`runner.report` is the object `run()` would have returned.
-
-        The caller that catches the exception is the one that has to write the
-        status file, and it cannot write a count it was never handed.
-        """
         def responder(n, user):
             if "cast_agent" in user:
                 return LlmError("that request was malformed", status_code=400,

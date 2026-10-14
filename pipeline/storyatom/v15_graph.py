@@ -15,7 +15,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
-from core.storyatom_paths import find_story_atom_sandbox
+from core.storyatom_paths import export_scopes, find_story_atom_sandbox
 from core.windows_path import path_for_io, path_is_file
 
 # Public compatibility name used throughout the Story Atom layer.  The
@@ -554,8 +554,8 @@ def _load_packaged_graph_files(
 ) -> dict[str, Any] | None:
     """Prefer the active scope's package, then media leaves/richest graph."""
     graph_dir = path_for_io(Path(sandbox_dir) / "graph", force=True)
-    active_scope = _normalise_scope(scope)
-    if active_scope:
+    # Story Atom's own scope token first: a ``film`` project's export is ``project_graph.feature-length.json``.
+    for active_scope in export_scopes(scope):
         scoped_path = graph_dir / f"project_graph.{active_scope}.json"
         if scoped_path.is_file():
             try:

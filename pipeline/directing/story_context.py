@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -278,6 +279,23 @@ def _extract_variants(
     return out
 
 
+_QUOTES = "\"'“”‘’«»"
+
+
+def _spoken_text(text: str) -> str:
+    """The words as spoken: a source's wrapping quotation marks are not part of the line."""
+    text = str(text or "").strip()
+    while len(text) > 1 and text[0] in _QUOTES and text[-1] in _QUOTES:
+        text = text[1:-1].strip()
+    return text
+
+
+def _line_key(text: str) -> str:
+    """Compare lines by their words, not by quotes, case or closing punctuation."""
+    words = re.sub(r"[‘’]", "'", _spoken_text(text)).lower()
+    return " ".join(words.split()).rstrip(".!?…,;: ")
+
+
 def _extract_dialogue_roster(root: Path, events_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Every spoken line in the world, with delivery and the moments it attaches to."""
     from pipeline.directing.story_nodes import load_nodes
@@ -438,6 +456,7 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
         # Sort chronologically by lane_seq or cid
         chr_nodes.sort(key=lambda n: n.get("lane_seq", 0) or n.get("cid", ""))
 
+        previous_lines: set[tuple[str, str]] = set()
         for i, node in enumerate(chr_nodes, start=1):
             cid = node.get("cid") or node.get("id") or f"chr_{i:04d}"
             participants = node.get("participants") or []
@@ -447,17 +466,27 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
 
             # Resolve attached dialogue
             dlgs: List[Dict[str, str]] = []
+            spoken: set[tuple[str, str]] = set()
             for d_id in node.get("dialogue") or []:
                 d_node = sa.node(d_id)
                 if d_node:
-                    text = d_node.get("text") or d_node.get("line") or d_node.get("source_quote") or ""
+                    text = _spoken_text(d_node.get("text") or d_node.get("line") or d_node.get("source_quote") or "")
                     speaker = d_node.get("speaker_display") or d_node.get("speaker") or ""
+                    key = (str(d_node.get("speaker") or ""), _line_key(text))
+                    # One line the sources restate (a pitch's premise and its beats, the chat) is one
+                    # delivery: the same speaker saying the same words again in the very next moment is a
+                    # second attestation, not a second take.
+                    if key[1] and key in previous_lines:
+                        spoken.add(key)
+                        continue
+                    spoken.add(key)
                     dlgs.append({
                         "id": d_id,
                         "text": text,
                         "speaker_id": d_node.get("speaker") or "",
                         "speaker_name": speaker,
                     })
+            previous_lines = spoken
 
             events_list.append(asdict(StoryEvent(
                 cid=cid,

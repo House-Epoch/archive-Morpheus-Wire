@@ -73,10 +73,16 @@ The Settings › Media page reads this table directly, so the UI shows what actu
 
 | Route | Primary | Fallback | Notes |
 | :--- | :--- | :--- | :--- |
-| `base_image_edit` — cast portraits & variants | GPT Image 2.5, Flare variant (`gpt_image_2_5`, variant `flare`) | Nano Banana 2 Lite (`nano_banana_2_lite`) | Image references required; tagging suffix enforced |
-| `initial_image` — props, locations, new images | Soul Cinematic (`soul_cinematic`) | Z Image (`z_image`) | |
+| `base_image_edit` — every image made from an input image (variants, edits) | GPT Image 2.5, Flare variant (`gpt_image_2_5`, variant `flare`) | Nano Banana 2.1 (`nano_banana_2_1`) | Image references required; tagging suffix enforced |
+| `initial_image` — first images of cast, locations, props; style-reference samples | Soul 2 (`text2image_soul_v2`) | Z Image (`z_image`) | Text only; props lead with Z Image |
+| `director_board` — full shot-planning boards | GPT Image 2.5, Flare variant, 4K | Nano Banana 2.1, 4K | Image references required; never a text-only model |
 | `video` | Seedance 2.5 (`seedance_2_5`) | Grok Video 1.5 (`grok_video_v15`) | 480p, standard bitrate |
 | Comic pages | not wired | — | No comic-page route exists yet |
+
+The two image families never mix: a text-only first image falls back only to Soul 2 / Z Image, and anything made
+from input images falls back only to GPT Image 2.5 Flare / Nano Banana 2.1. Every GPT Image, Nano Banana and Seedance
+job carries the project's stamped style reference (`references/style/moodboard.png`) as its **last** input image; the
+adapter adds it if a caller left it out and refuses the job, before pricing, when the project has none yet.
 
 ### Provider Transports
 - **Higgsfield**: the official CLI (`@higgsfield/cli`, `higgsfield`) consumes the creator's own credits. Sign-in is `higgsfield auth login` (browser).

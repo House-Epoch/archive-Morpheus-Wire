@@ -7,7 +7,7 @@ from storyatom.canon import NAMESPACES, TAG_VOCABULARY
 from storyatom.policy import SCOPE_KEYS, resolve_policy
 from storyatom.waves.spec import (
     AGENTS, CHAINED_HANDOFFS, CHUNK_HANDOFFS, DEEPSEEK_WAVES,
-    FANOUT_NONE, FANOUT_PER_CHUNK, FANOUT_PER_ENTITY, FANOUT_PER_SOURCE_CHUNK,
+    FANOUT_NONE, FANOUT_PER_CHUNK, FANOUT_PER_ENTITY,
     FANOUT_SHAPES, FRAME_WAVE, GATED_WAVE, HANDOFF_BOUNDARY_FRAME,
     HANDOFF_EXIT_STATE, IMAGE_WAVES,
     NODES, PATCHES, PATCH_FIELDS, ROSTER_PLAN, ROSTER_SHAPES, SCOPE,
@@ -74,6 +74,10 @@ class NamespaceOwnershipTests(unittest.TestCase):
         for prefix, namespace in NAMESPACES.items():
             with self.subTest(prefix=prefix):
                 owners = [spec.name for wave in WAVE_ORDER for spec in agents_at(wave) if prefix in spec.namespaces]
+                if prefix == "spk_":
+                    self.assertEqual(owners, [])
+                    self.assertEqual(namespace.agent, "speech_tags")
+                    continue
                 if prefix in PACKAGE_NAMESPACES:
                     self.assertEqual(owners, [])
                     self.assertEqual(namespace.agent, PACKAGE_AUTHOR)
@@ -117,7 +121,7 @@ class CausalOrderTests(unittest.TestCase):
         self.assertLess(WAVE_ORDER.index("2.2"), WAVE_ORDER.index("2.5"))
         self.assertLess(WAVE_ORDER.index("2.5"), WAVE_ORDER.index("2.7"))
         self.assertIn("xtr_", AGENTS["dialogue_agent"].load_bearing)
-        self.assertEqual(AGENTS["dialogue_agent"].fanout, FANOUT_PER_SOURCE_CHUNK)
+        self.assertEqual(AGENTS["dialogue_agent"].fanout, FANOUT_NONE)
 
     def test_prechrono_siblings_are_independent(self) -> None:
         thematic = AGENTS["thematic_agent"]; choreography = AGENTS["choreography_agent"]
@@ -223,7 +227,6 @@ class PatchAuthorityTests(unittest.TestCase):
 class FanoutTests(unittest.TestCase):
     def test_declared_entity_fanouts(self) -> None:
         expected = {
-            "states_agent": "cast_",
             "beat_agent": "scene_",
             "panel_agent": "page_",
         }

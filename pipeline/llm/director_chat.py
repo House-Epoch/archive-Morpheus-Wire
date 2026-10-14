@@ -516,6 +516,8 @@ def build_prompt(root: Path, messages: list[dict[str, Any]], budget: int) -> str
 # ---------------------------------------------------------------------------
 
 ACTION_BLOCK = re.compile(r"```morpheus-actions\s*([\s\S]*?)```", re.IGNORECASE)
+# The Codex CLI cites files it read as ``:codex-file-citation{path="..." purpose="..."}``; the creator never sees them.
+CLI_CITATION = re.compile(r"\s*:codex-file-citation\{[^{}]*\}")
 
 
 def split_actions(text: str) -> tuple[str, list[dict[str, Any]]]:
@@ -528,7 +530,7 @@ def split_actions(text: str) -> tuple[str, list[dict[str, Any]]]:
         for item in parsed if isinstance(parsed, list) else [parsed]:
             if isinstance(item, dict) and isinstance(item.get("type"), str):
                 actions.append(item)
-    reply = ACTION_BLOCK.sub("", text or "").strip()
+    reply = CLI_CITATION.sub("", ACTION_BLOCK.sub("", text or "")).strip()
     return reply, actions
 
 

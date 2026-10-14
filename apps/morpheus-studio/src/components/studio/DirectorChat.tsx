@@ -25,10 +25,12 @@ const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
 
 interface StageRun { stage: string; percent: number; message: string }
 
+// Only a message about the CLI itself offers Connect; a program fault (a Python exception) is never a sign-in
+// problem, whatever stage it stopped. Whole words, so "clip" and "authoring" are not mistaken for CLI and auth.
 function isCliOperationalMessage(message: DirectorChatMessage): boolean {
   if (message.role !== 'error') return false;
-  if (!message.stage || ['story', 'world', 'scenes', 'shots'].includes(message.stage)) return true;
-  return /cli|not installed|not connected|sign[- ]?in|signed out|auth|login|unauthori|expired|did not answer|empty reply|exited with code|provider|model/i.test(message.content);
+  if (/\b[A-Z]\w*(?:Error|Exception)\b:|Traceback/.test(message.content)) return false;
+  return /\bcli\b|not installed|not connected|sign[- ]?in|signed out|\bauth(?:entication|orization)?\b|\blog ?in\b|unauthori[sz]ed|expired|did not answer|empty reply/i.test(message.content);
 }
 
 function KindIcon({ kind, size = 14 }: { kind?: string; size?: number }) {

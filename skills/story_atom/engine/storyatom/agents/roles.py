@@ -403,10 +403,12 @@ def _mandate_body(agent: str) -> str:
 
 
 _VERBATIM = (
-    "Everything you return is stored exactly as you wrote it. No code corrects an "
-    "id, coerces a shape, fills a default, dedupes a list or re-asks because an "
-    "answer looked wrong. A key nobody named below is kept verbatim; a key that is "
-    "missing stays missing."
+    "Everything you return is stored as you wrote it, with runtime metadata "
+    "(`tags.wave`, `tags.kind`, `tags.scope`, `tags.authored_by`, and deterministic "
+    "`chr_` edges) owned by the runner. No code corrects an id, coerces a shape, "
+    "fills an authored default, dedupes a list or re-asks because an answer looked "
+    "wrong. A key nobody named below is kept verbatim; a key that is missing stays "
+    "missing."
 )
 
 
@@ -461,8 +463,7 @@ failed answer.
 ```json
 {{
   "{NODES_KEY}": [ … ],
-  "{EDGES_KEY}": [ … ],
-  "{HAS_MORE_KEY}": false
+  "{EDGES_KEY}": [ … ]
 }}
 ```
 
@@ -487,8 +488,8 @@ re-asks you, and nothing repairs it.
 |---|---|
 | `{CID_KEY}` | **required.** The id you mint, in {minted}. |
 | `{BODY_KEY}` | optional prose. |
-| `{TAGS_KEY}` | optional tags object. |
-| `{EDGES_KEY}` | optional edge list. |
+| `{TAGS_KEY}` | optional semantic tags only; runtime stamps `wave`, `kind`, `scope`, and `authored_by`. |
+| `{EDGES_KEY}` | optional edge list unless your role prompt states edges are derived. |
 | anything else | **yours.** Stored exactly as written. |
 
 Mint only in {minted}.
@@ -498,11 +499,6 @@ Mint only in {minted}.
 ```json
 {{"from": "<cid>", "to": "<cid>", "type": "cites", "evidence": "why", "span": [412, 428]}}
 ```
-
-## `{HAS_MORE_KEY}`
-
-**This is your only call.** It must be a JSON boolean. `false` says you finished.
-`true` records that you did not finish; no second call is made.
 {_roster_mandate(spec)}"""
 
 
@@ -524,8 +520,7 @@ A roster row is planning data, not a graph node. It goes under `{ROSTER_KEY}`:
 ```json
 {{
   "{ROSTER_KEY}": [ {{ "{unit}": 1, … }}, {{ "{unit}": 2, … }} ],
-  "{NODES_KEY}": [],
-  "{HAS_MORE_KEY}": false
+  "{NODES_KEY}": []
 }}
 ```
 
@@ -571,8 +566,7 @@ sibling `video_` leaf.
       "field": "{field}",
       "value": {{ "...": "the complete authored object required by your emit contract" }}
     }}
-  ],
-  "{HAS_MORE_KEY}": false
+  ]
 }}
 ```
 
@@ -617,8 +611,7 @@ You patch fields on nodes that already exist. You mint nothing.
 {{
   "{PATCHES_KEY}": [
     {{"{CID_KEY}": "frame_scene_0012_0003", "field": "position", "value": …}}
-  ],
-  "{HAS_MORE_KEY}": false
+  ]
 }}
 ```
 

@@ -49,9 +49,19 @@ def test_cli_cast_route_builds_documented_command_and_persists_result(tmp_path):
     assert output.image_path == destination
     assert destination.read_bytes() == b"provider-image"
     args = json.loads(log.read_text(encoding="utf-8"))
-    assert args[:6] == ["generate", "create", "gpt_image_2_5", "--prompt", "live_clear person", "--aspect_ratio"]
-    assert output.model_used == "gpt_image_2_5"
-    assert args[6:] == ["9:16", "--quality", "medium", "--wait", "--json"]
+    assert args[:6] == ["generate", "create", "text2image_soul_v2", "--prompt", "live_clear person", "--aspect_ratio"]
+    assert output.model_used == "text2image_soul_v2"
+    assert args[6:] == ["9:16", "--quality", "2k", "--wait", "--json"]
+
+    edited_dest = tmp_path / "cast" / "state_1.png"
+    edit_output = __import__("asyncio").run(adapter.generate(CastImageInput(
+        cast_id="cast_1", prompt="live_clear person in oilskin", media_style="live_clear",
+        base_image=destination, output_dir=tmp_path, output_path=edited_dest,
+    )))
+    assert edit_output.success is True
+    assert edit_output.model_used == "gpt_image_2_5"
+    edit_args = json.loads(log.read_text(encoding="utf-8"))
+    assert edit_args[:8] == ["generate", "create", "gpt_image_2_5", "--prompt", "live_clear person in oilskin", "--variant", "flare", "--aspect_ratio"]
 
 
 def test_cli_location_route_maps_result_to_canonical_location_output(tmp_path):
@@ -67,7 +77,7 @@ def test_cli_location_route_maps_result_to_canonical_location_output(tmp_path):
     assert output.image_path == tmp_path / "locations" / "loc_1_grid.png"
     assert output.image_path.read_bytes() == b"grid-image"
     assert json.loads(log.read_text(encoding="utf-8"))[0:4] == [
-        "generate", "create", "soul_cinematic", "--prompt",
+        "generate", "create", "text2image_soul_v2", "--prompt",
     ]
 
 
@@ -222,6 +232,10 @@ def test_cli_video_edit_route_deterministic_when_video_ingredient_present(tmp_pa
     cast_ref.write_bytes(b"new-actor")
 
     adapter, log = _fake_cli(tmp_path, source)
+    from tests.test_director_boards import _png
+
+    style = tmp_path / "references" / "style" / "moodboard.png"
+    _png(style)
 
     # 1. render_video with a video ingredient in references
     dest = tmp_path / "video" / "clips" / "edited_clip.mp4"
@@ -236,7 +250,7 @@ def test_cli_video_edit_route_deterministic_when_video_ingredient_present(tmp_pa
     assert args[:4] == ["generate", "create", "seedance_2_5", "--prompt"]
     assert args[args.index("--mode") + 1] == "video_edit"
     assert [args[i + 1] for i, a in enumerate(args) if a == "--video-references"] == [str(base_clip)]
-    assert [args[i + 1] for i, a in enumerate(args) if a == "--image-references"] == [str(cast_ref)]
+    assert [args[i + 1] for i, a in enumerate(args) if a == "--image-references"] == [str(cast_ref), str(style)]
 
     # 2. generate(VideoClipInput) with a video ingredient in reference_images
     output = __import__("asyncio").run(adapter.generate(VideoClipInput(

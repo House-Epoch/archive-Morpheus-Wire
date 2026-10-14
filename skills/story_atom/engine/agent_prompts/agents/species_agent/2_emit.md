@@ -30,7 +30,7 @@ Agent: `species_agent`.
 | `limits` | yes | what it cannot do -- required pressure for downstream |
 | `sensory` | yes | how it perceives, esp. where unlike human |
 | `reproduction_and_kinship` | yes | only where source establishes it *and* it bears on how members stand |
-| `evidence[]` | yes | first-use / claim evidence (not extents) |
+| `evidence[]` | yes | first-use / claim evidence |
 | `kind` | yes | `stated` · `implied` |
 
 ### `aliases[]`
@@ -54,14 +54,7 @@ Agent: `species_agent`.
 {
   "nodes": [
     {
-      "cid": "spc_human",
-      "tags": {
-        "wave": "1",
-        "kind": "declare",
-        "scope": "full-feature",
-        "authored_by": "species_agent"
-      },
-      "name": "human",
+      "cid": "spc_human", "name": "human",
       "aliases": [
         {"expression": "the harbour folk", "first_seen": "r0009"},
         {"expression": "men of the quay", "first_seen": "r0041"}
@@ -83,7 +76,6 @@ Agent: `species_agent`.
       "kind": "implied"
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

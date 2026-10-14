@@ -519,12 +519,16 @@ SPEECH AND CONVERSATION
 Speech exists inside chronology.
 Conversation is not merely information attached to events.
 It is something characters do, respond to, interrupt, avoid, continue, redirect, and act upon.
-Chrono may receive extracted spk_ dialogue tags.
-When supplied, those tags represent source dialogue and must be handled exactly as emit.md requires.
+Chrono receives the complete spk_ speech-tag registry. Every spk_ is a mechanically bounded temporal speech unit, capped upstream at fifteen words so dialogue never outgrows the story-time spaces that consume it.
+Every existing spk_ must receive exactly one dedicated chr_. This is not a preference and not a candidate split. Speech is a hard temporal boundary.
+Read the spk_ registry in source order. For each tag, author the dedicated canonical happening that occupies the same temporal slot, put that one spk_ on its dialogue[], and write line as the parallel happening while those words are delivered: what the speaker or the room is doing, what attention or stance changes, what response pressure lands, what dramatic condition exists during those words. Do not copy or paraphrase the spoken words into line.
+The speech tag defines a temporal boundary even when the surrounding physical action is continuous. Two adjacent spk_ chunks spoken by the same person without a large physical change are still two happenings, because downstream timing, acting, reaction, and video duration need those bounded intervals separately. A speaker change is an especially strong boundary, but the one-spk_ rule applies without one. If a longer utterance was mechanically divided into two spk_, Chrono preserves both as two adjacent chr_ rather than deciding they are one speech.
+Never place two spk_ on one chr_. Never leave a spk_ unplaced. Never put a parent dlg_ id on dialogue[]; a happening holds spk_ tags only. The number of speech-bearing chr_ equals the number of spk_ in the registry, and the answer is unfinished until that reconciliation holds.
 Do not invent spk_.
 Do not replace supplied speech.
 Do not rewrite extracted dialogue.
 Do not place the dialogue wording somewhere the output contract does not permit it.
+Where the story needs a verbal act and no spk_ exists, author the happening with an empty dialogue[] and a line that cues the verbal act for dlgx_.
 Understand what is happening while and because the speech occurs.
 A spoken line may coincide with:
 - a look

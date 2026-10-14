@@ -15,7 +15,7 @@ plain background). The 3D sentence carries the power words `unreal video game as
 `references/notes.json` is appended to its plate. Labels are stamped after rendering.
 
 ## People: base plate (`cast_<id>.png`)
-Soul Cinematic, 3:4, text only.
+Soul 2 (`text2image_soul_v2`), 3:4, text only; Z Image if it fails.
 - Lead: `White gray gradient background fullbody image of this character in safe undergarments, neutral pose.`
 - Details: the cast node's `name, label, description, appearance, physical_description, wardrobe, condition, color,
   build, face, hair, marks`, then `Species: <spc_ name>. <general>. <the field for this person's sex>`, then
@@ -42,7 +42,7 @@ GPT Image 2.5 edit of the prop plate.
 - Details: the mode's authored appearance.
 
 ## Places: establishing plate (`loc_<id>.png`) and sublocations (`subloc_<id>.png`)
-Soul Cinematic, 16:9; a sublocation, or a place that names another place, is a GPT Image 2.5 edit of that plate.
+Soul 2 (`text2image_soul_v2`), 16:9 (Z Image if it fails); a sublocation, or a place that names another place, is a GPT Image 2.5 edit of that plate.
 - Lead: `One empty wide establishing identity reference, landscape 16:9, no people.`
 - Details: `name, label, description`; a sublocation leads with `Main location: <name> — <description>`; a place
   sharing a landmark adds `Where <landmark> is in view it is exactly the <landmark> in the reference image`.

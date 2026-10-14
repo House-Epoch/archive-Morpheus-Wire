@@ -779,7 +779,7 @@ class Tags(unittest.TestCase):
         self.assertEqual(len(found), 1, "one edit, not one per tag namespace")
         self.assertEqual(found[0].count, 4)
 
-    def test_the_worked_example_teaching_it_routes_to_missing_example(self):
+    def test_runtime_tag_repetition_does_not_blame_the_corrected_example(self):
         run = run_of(
             ("viewer_agent", [call({
                 "nodes": [viewer_node(tags={"wave": "3.5"})], "has_more": False,
@@ -788,7 +788,7 @@ class Tags(unittest.TestCase):
         )
         found = [f for f in C.check_tags(run)
                  if f.check == C.TAGS_PROVENANCE_REEMITTED]
-        self.assertEqual(found[0].fix_class, C.FIX_MISSING_EXAMPLE)
+        self.assertEqual(found[0].fix_class, C.FIX_PROMPT_WORDING)
         self.assertIn("agents/viewer_agent/2_emit.md", found[0].prompt)
 
 

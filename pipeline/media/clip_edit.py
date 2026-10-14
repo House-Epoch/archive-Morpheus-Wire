@@ -300,9 +300,14 @@ def format_surgical_edit_prompt(
     fix_end = float(plan.get("fix_end") or plan.get("duration_sec") or 0.0)
     dur = float(plan.get("duration_sec") or max(0.1, fix_end - fix_start))
     parts: list[str] = []
-    if refs:
-        ref_labels = ", ".join(f"reference image {idx + 1} ({p.name})" for idx, p in enumerate(refs))
+    style = [idx for idx, p in enumerate(refs) if p.name == "moodboard.png"]
+    identity = [(idx, p) for idx, p in enumerate(refs) if idx not in style]
+    if identity:
+        ref_labels = ", ".join(f"reference image {idx + 1} ({p.name})" for idx, p in identity)
         parts.append(f"Use {ref_labels} as the exact visual identity/appearance reference.")
+    for idx in style:
+        parts.append(f"Reference image {idx + 1} is the STYLE REFERENCE: match its colour, light, texture and "
+                     "rendering only; never copy its content or its stamp.")
     parts.append(
         f"From {fix_start:.1f}s to {fix_end:.1f}s in this {dur:.1f}s video segment: {edit_instruction.strip().rstrip('.')}."
     )
@@ -345,6 +350,11 @@ def edit_node_clip(
     info = get_stream_info(orig_path)
     plan = plan_edit_segment(info["duration_sec"], edit_start_sec, edit_end_sec)
     resolved_refs = _resolve_reference_images(reference_images, proj_root)
+    if proj_root is not None and not dry_run:
+        # The style reference rides last, as on every Seedance, GPT Image and Nano Banana job.
+        from pipeline.media.reference_plates import style_last
+
+        resolved_refs = style_last(proj_root, resolved_refs)
     formatted_prompt = format_surgical_edit_prompt(edit_instruction, plan, resolved_refs)
 
     if output_path:

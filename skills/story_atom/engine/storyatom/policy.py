@@ -487,8 +487,9 @@ class ScopePolicy:
     # The wave-3 input to chrono_agent. A LOGIC, NEVER A LIMIT: it defines what
     # one event is and says nothing about how many there may be.
     event_grain_directive: str
-    # What has_more means here. "Prefer over-segmentation" is right for a feature
-    # and contradicts a trailer, which selects rather than covers.
+    # How wave-4 containers divide or select from the chronology.
+    # "Exhaustive sequence grouping" is right for a feature and contradicts a
+    # trailer, which selects rather than covers.
     segmentation_directive: str
     # "Block every spoken line" is right for a feature and wrong for a trailer,
     # where a line is a stinger.
@@ -712,18 +713,20 @@ class RunPolicy:
                 f"{frames} angles on the paragraph.",
                 "",
                 f"Write toward on the order of **{happenings} distinct happenings**. "
-                "Cover every seed row with honest source-backed events (extent + "
-                "real dlg_ claims). Then **author the rest as graph-authored "
-                "events**: no extent, no invented dlg_, `warrant` + "
-                "`authored_from` naming the exact upstream ids (syn_ / nar_ / "
-                "cfl_ / ke_ / thm_) that require them. Tag `attested: required` "
-                "and `freedom: creative`.",
+                "On `chrono_agent`, cover every seed row with honest source-backed "
+                "events (`extent` + real `spk_` claims), then **author the rest as "
+                "graph-authored events**: no `extent`, no invented `spk_`, "
+                "`warrant` + `authored_from` naming the exact upstream ids "
+                "(`syn_` / `nar_` / `cfl_` / `ke_` / `thm_`) that require them. "
+                "On `thematic_agent`, never emit `extent`; use `warrant` + "
+                "`authored_from` when a thematic element is graph-authored. Tag "
+                "`attested: required`.",
                 "",
                 "Graph-authored hours are **plot the seed never narrated**: a "
                 "prior cause, a second pressure, a midpoint choice and its cost, "
                 "an aftermath, a thread that returns. They are not a finer slice "
                 "of a sentence already covered. Splitting one seed beat into two "
-                "extents to hit the count is a failed pass.",
+                "events to hit the count is a failed pass.",
                 "",
                 "Keep this seed's people and dramatic center. Grow a **full "
                 "authored story** from it; do not swap in a different premise. "
@@ -1346,7 +1349,7 @@ class RunPolicy:
             "## Coverage vs density (do not confuse them)",
             f"- {scope.coverage_rule}",
             "",
-            "## Segmentation — what has_more means here",
+            "## Segmentation",
             f"- {scope.segmentation_directive}",
             "",
             "## Pacing (rhythm is not produced by density)",
@@ -1530,8 +1533,8 @@ SCOPES: dict[str, ScopePolicy] = {
             "Group the chrono index into natural dramatic sequences — several chr_ "
             "events per scene is the default. Every movement of the film is placed "
             "somewhere; consecutive events of one continuous sequence share a scene. "
-            "Never one scene per chr_ bullet. "
-            "Set has_more=true while the feature still has ungrouped story."
+            "Never one scene per chr_ bullet. Return the complete scene sequence in "
+            "this single response."
         ),
         dialogue_directive=(
             "Every spoken line is placed, by speaker, on the container that delivers it. "
@@ -1596,7 +1599,7 @@ SCOPES: dict[str, ScopePolicy] = {
             "Read the synopsis and arcs for the story's shape, then group. Fold a "
             "movement into a neighbour when it would not earn its own scene. "
             "If scene count approaches chr_ count, you have not grouped. "
-            "Set has_more=true only while arc-bearing sequences are still missing."
+            "Return every arc-bearing sequence in this single response."
         ),
         dialogue_directive=(
             "Every spoken line is placed, by speaker, on the container that delivers it. "
@@ -1653,7 +1656,7 @@ SCOPES: dict[str, ScopePolicy] = {
             "Prefer fewer containers with more inside them — a scene is a sequence, "
             "several chr_ events thick, never one bullet per scene. Skip tourism; "
             "keep (and group) the hours that charge the center. "
-            "Set has_more=true only while the center is not yet fully realised."
+            "Realise the complete center in this single response."
         ),
         dialogue_directive=(
             "Every spoken line is placed, by speaker, on the container that delivers it. "
@@ -1723,7 +1726,7 @@ SCOPES: dict[str, ScopePolicy] = {
         ),
         segmentation_directive=(
             "Segment into pages. Each page is composed as a whole and ends on a turn. "
-            "Set has_more=true while the issue still has pages to run."
+            "Return all pages of the issue in this single response."
         ),
         dialogue_directive=(
             "Place every spoken line by speaker, with a lettering style on each "
@@ -1815,8 +1818,8 @@ SCOPES: dict[str, ScopePolicy] = {
         segmentation_directive=(
             "SELECT, do not cover. Segment by the movements of the cut — hook, promise, "
             "escalation, button — never by the source's chapters, and never to represent "
-            "material just because it exists. has_more=true means another trailer movement "
-            "is needed, NOT that source material remains unrepresented. Do not resolve the story."
+            "material just because it exists. Return the complete trailer movement sequence "
+            "in this single response without resolving the story."
         ),
         dialogue_directive=(
             "Dialogue is a stinger, not coverage. Most shots carry no spoken line at all; "

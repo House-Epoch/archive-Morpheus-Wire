@@ -30,7 +30,7 @@ Agent: `states_agent`.
 | `cause` | yes | prose **plus** `chr_` ids that produced the change |
 | `applies[]` | yes | `chr_` ids covered -- one lane; wardrobe bases non-overlapping per cast/chr |
 | `lane` | yes | `lane_` id of those applies |
-| `carried[]` | yes | `prop_` ids on person (may be empty) |
+| `carried[]` | yes | exact declared `prop_` ids on person (may be empty); never invent an ID for an undeclared source object |
 | `first_shown` | cond | first source evidence coord; omit when cultural/factional with no page desc |
 | `edges[]` | yes | `belongs_to` cast; `cites` culture/faction when used; `applies_over` each `applies[]` chr |
 
@@ -61,7 +61,7 @@ Every featured `(chr_, cast_)` in the working set must resolve to exactly one wa
   "nodes": [
     {
       "cid": "state_ren_harbourmaster_walked_the_sea_wall",
-      "tags": {"wave": "3.5", "kind": "compose", "scope": "full-feature", "authored_by": "states_agent", "dress_source": "cultural"},
+      "tags": {"dress_source": "cultural"},
       "cast_id": "cast_ren_harbourmaster",
       "age_id": "age_ren_harbourmaster_adult",
       "name": "in the rain after the squall",
@@ -90,7 +90,7 @@ Every featured `(chr_, cast_)` in the working set must resolve to exactly one wa
     },
     {
       "cid": "state_ren_harbourmaster_after_the_all_night_count",
-      "tags": {"wave": "3.5", "kind": "compose", "scope": "full-feature", "authored_by": "states_agent", "dress_source": "stated"},
+      "tags": {"dress_source": "stated"},
       "cast_id": "cast_ren_harbourmaster",
       "age_id": "age_ren_harbourmaster_adult",
       "name": "after the all-night count",
@@ -117,7 +117,6 @@ Every featured `(chr_, cast_)` in the working set must resolve to exactly one wa
       ]
     }
   ],
-  "edges": [],
-  "has_more": false
+  "edges": []
 }
 ```

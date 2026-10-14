@@ -129,12 +129,13 @@ def partition_video_ingredients(
 
 
 HIGGSFIELD_MEDIA_ROUTES: dict[str, dict[str, Any]] = {
+    # First images are text-only: Soul 2, or Z Image. Anything made from an input image is an edit.
     "initial_image": {
-        "model": "soul_cinematic",
+        "model": "text2image_soul_v2",
         "fallback": "z_image",
-        "display_name": "Soul Cinematic",
+        "display_name": "Higgsfield Soul 2.0",
         "fallback_display_name": "Z Image",
-        "params": {"prompt": True, "image_references": "optional", "aspect_ratio": "supported"},
+        "params": {"prompt": True, "image_references": "none", "aspect_ratio": "supported"},
     },
     "base_image_edit": {
         "model": "gpt_image_2_5",
@@ -161,14 +162,15 @@ HIGGSFIELD_MEDIA_ROUTES: dict[str, dict[str, Any]] = {
     },
     "director_board": {
         "model": "gpt_image_2_5",
-        "variant": "sunburst",
+        "variant": "flare",
         "fallback": "nano_banana_2_1",
-        "display_name": "GPT Image 2.5 (Sunburst) · 16:9 Director Board",
+        "display_name": "GPT Image 2.5 (Flare) · 16:9 Director Board · 4K",
         "fallback_display_name": "Nano Banana 2.1",
         "params": {
             "prompt": True,
             "image_references": "required",
-            "variant": "sunburst",
+            "variant": "flare",
+            "resolution": "4k",
             "aspect_ratio": "16:9",
         },
     },

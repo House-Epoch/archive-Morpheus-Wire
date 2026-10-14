@@ -21,7 +21,7 @@ For each board, in story order:
 2. **Direct:** the frame director pack directs each of the six cells. It is handed `PREVIOUS_OBSERVATION`, what
    the previous board was seen to end on (who is where, wardrobe, props, light), and opens from it unless the
    story cuts away.
-3. **Render:** one ChatGPT Image 2.5 Sunburst generation with every ingredient.
+3. **Render:** one ChatGPT Image 2.5 Flare generation at 4K with every ingredient (Nano Banana 2.1 if it fails).
 4. **Inspect:** the director looks at the board against the six tests (story, spatial, character, camera,
    environment, completeness) and writes what it sees and how it ends to `board_NN.inspection.json`.
 5. **Tune:** if a test failed in a way one edit can fix, one image edit makes it while it is cheaper than a new
@@ -60,7 +60,7 @@ Changed or legacy media is preserved for review; explicitly redo it to accept th
   written out with its exact `[mm:ss.s–mm:ss.s]` timecode.
 
 ## How a board is rendered
-One generation: ChatGPT Image 2.5 **Sunburst** (`gpt_image_2_5`, variant `sunburst`, quality high, 4k, 16:9; Nano
+One generation: ChatGPT Image 2.5 **Flare** (`gpt_image_2_5`, variant `flare`, quality high, 4k, 16:9; Nano
 Banana 2.1 if it fails). Its prompt is, in order: the media style; the preset, `director_board_preset.md` (the full
 Director Board specification, verbatim); this board in a fixed layout (header band with `"Same Scene. Multiple
 Perspectives. Full Context."`, six anchoring-moment frames in two rows of three, then the top-down floor plan map,

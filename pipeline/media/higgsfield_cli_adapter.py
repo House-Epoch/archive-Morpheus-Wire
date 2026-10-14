@@ -50,7 +50,7 @@ from pipeline.local_media_state import (
 IMAGE_QUALITY = {
     "gpt_image_2_5": {"frame": "high", "reference": "medium"},
     "text2image_soul_v2": {"frame": "2k", "reference": "2k"},
-    "soul_cinematic": {"frame": "2k", "reference": "2k"},
+    "soul_cinematic": {"frame": "2k", "reference": "2k"},  # not routed; kept for old ledgers
 }
 
 
@@ -59,12 +59,15 @@ class HiggsfieldProviderError(RuntimeError):
 
 
 # When a render is rejected or fails at the provider, the job goes on to the next model that can do it:
-# first the caller's own fallback, then these, in order, skipping any already tried.
+# first the caller's own fallback, then these, in order, skipping any already tried. The two families
+# never mix: first images (text only) are Soul 2 or Z Image; anything made from an input image (edits,
+# variants, Director Boards) is GPT Image 2.5 Flare or Nano Banana 2.1.
 IMAGE_RECOVERY = {
-    "create": ("soul_cinematic", "z_image", "nano_banana_2_1", "gpt_image_2_5"),  # nothing to edit from
-    "edit": ("nano_banana_2_1", "gpt_image_2_5"),                                 # edits keep their input image
+    "create": ("text2image_soul_v2", "z_image"),     # nothing to edit from
+    "edit": ("gpt_image_2_5", "nano_banana_2_1"),    # edits keep their input image
 }
-RECOVERY_ARGS = {"soul_cinematic": ["--quality", "2k"], "gpt_image_2_5": ["--quality", "medium"]}
+EDIT_MODELS = frozenset(IMAGE_RECOVERY["edit"])
+RECOVERY_ARGS = {"text2image_soul_v2": ["--quality", "2k"], "gpt_image_2_5": ["--variant", "flare", "--quality", "medium"]}
 # Models that take a ``--resolution`` (1k, 2k, 4k); the job's own resolution carries to them.
 RESOLUTION_MODELS = frozenset({"gpt_image_2_5", "nano_banana_2_1"})
 
@@ -80,7 +83,7 @@ def recovery_attempts(tried: list[str], args: list[str], *, editing: bool) -> li
             continue
         extra = list(RECOVERY_ARGS.get(model, []))
         if model == "gpt_image_2_5" and quality in {"low", "medium", "high", "xhigh", "max"}:
-            extra = ["--quality", quality]
+            extra = ["--variant", "flare", "--quality", quality]
         attempts.append((model, [*(["--aspect_ratio", ratio] if ratio else []),
                                  *(["--resolution", resolution] if resolution and model in RESOLUTION_MODELS else []),
                                  *extra]))
@@ -123,6 +126,19 @@ def cli_reason(response: subprocess.CompletedProcess) -> str:
     return (lines[-1] if lines else "")[:300]
 
 
+def _with_style_reference(destination: Path, references: Any) -> list[Path]:
+    """A project job's input images with the project's STYLE REFERENCE last (see reference_plates.style_last)."""
+    from pipeline.media.reference_plates import style_last
+
+    root = next((p for p in [Path(destination).parent, *Path(destination).parents] if (p / "project.json").is_file()), None)
+    return style_last(root, references) if root is not None else [Path(r) for r in references]
+
+
+def _keep_last(images: list[Any], cap: int) -> list[Any]:
+    """At most ``cap`` images; over the cap the last one (the style reference) still goes."""
+    return images if len(images) <= cap else [*images[:cap - 1], images[-1]]
+
+
 def quality_args(model: str, purpose: str) -> list[str]:
     quality = IMAGE_QUALITY.get(model, {}).get(purpose)
     return ["--quality", quality] if quality else []
@@ -161,7 +177,7 @@ def build_seedance_video_args(
         # Seedance 2.5 CEL rule: mode 'video_edit' requires exactly one video reference,
         # and at most 30 image references.
         primary_video = video_refs[0]
-        selected_images = image_refs[:30]
+        selected_images = _keep_last(image_refs, 30)
         selected_audios = audio_refs[:10]
         mode = str(route.get("mode") or "video_edit")
         api_path = str(route.get("api_path") or "bytedance/seedance-2.5/video-edit")
@@ -182,7 +198,7 @@ def build_seedance_video_args(
             fallback_args += ["--image-references", str(img)]
         all_refs = [primary_video, *selected_images, *selected_audios]
     else:
-        selected_images = image_refs[:SEEDANCE_MAX_REFERENCES]
+        selected_images = _keep_last(image_refs, SEEDANCE_MAX_REFERENCES)
         selected_audios = audio_refs[:10]
         has_refs = bool(selected_images or selected_audios)
         mode = str(route.get("mode") or "omni_reference") if has_refs else "t2v"
@@ -233,8 +249,10 @@ class HiggsfieldCLIAdapter:
     """
 
     # Model ids come from the route table so the UI, docs and adapter agree.
-    cast_model = HIGGSFIELD_MEDIA_ROUTES["base_image_edit"]["model"]
-    cast_model_fallback = HIGGSFIELD_MEDIA_ROUTES["base_image_edit"]["fallback"]
+    cast_model = HIGGSFIELD_MEDIA_ROUTES["initial_image"]["model"]
+    cast_model_fallback = HIGGSFIELD_MEDIA_ROUTES["initial_image"]["fallback"]
+    cast_edit_model = HIGGSFIELD_MEDIA_ROUTES["base_image_edit"]["model"]
+    cast_edit_model_fallback = HIGGSFIELD_MEDIA_ROUTES["base_image_edit"]["fallback"]
     comic_model = HIGGSFIELD_MEDIA_ROUTES["comic_page"]["model"]
     prop_model = "z_image"
     location_model = HIGGSFIELD_MEDIA_ROUTES["initial_image"]["model"]
@@ -529,9 +547,18 @@ class HiggsfieldCLIAdapter:
 
         A rejected or failed job moves on: to ``fallback``, then down ``IMAGE_RECOVERY`` (edits stay edits),
         until one model returns an image. Local failures stop at once; they would only fail again, paid.
+        The family is the primary model's: a board or edit never falls back to a text-only model.
         """
+        editing = model in EDIT_MODELS or bool(references)
+        if references and model not in EDIT_MODELS:
+            raise ValueError(f"{job_key}: {model} renders from text only; an image made from inputs is an edit "
+                             f"({' or '.join(IMAGE_RECOVERY['edit'])}).")
+        if editing:
+            references = _with_style_reference(destination, references)
         attempts = [(model, list(extra_args or []))] + ([(fallback, list(fallback_args or []))] if fallback else [])
-        attempts += recovery_attempts([m for m, _ in attempts], list(extra_args or []), editing=bool(references))
+        if any((m in EDIT_MODELS) != editing for m, _ in attempts):
+            raise ValueError(f"{job_key}: its fallback crosses image families ({model} -> {fallback}).")
+        attempts += recovery_attempts([m for m, _ in attempts], list(extra_args or []), editing=editing)
         last: Exception | None = None
         failures: list[str] = []
         kind = job_key.split(":", 1)[0]
@@ -579,6 +606,7 @@ class HiggsfieldCLIAdapter:
         ``bytedance/seedance-2.5/video-edit``) whenever a video ingredient is part of the
         ingredients; otherwise uses ``--mode omni_reference`` + ``--image-references``.
         """
+        references = _with_style_reference(destination, references)
         spec = build_seedance_video_args(
             references=references,
             video_references=video_references,
@@ -645,10 +673,10 @@ class HiggsfieldCLIAdapter:
         if isinstance(inp, CastImageInput):
             destination = inp.output_path or (inp.output_dir / "cast" / "composites" / f"{inp.cast_id}_ref.png")
             references = [inp.base_image] if inp.base_image else []
-            model = "gpt_image_2_5" if inp.base_image else os.getenv("MORPHEUS_HIGGSFIELD_CAST_MODEL", self.cast_model)
+            model = self.cast_edit_model if inp.base_image else os.getenv("MORPHEUS_HIGGSFIELD_CAST_MODEL", self.cast_model)
             ratio = select_reference_ratio("cast", self._supported_ratios(model))["selected"]
             extra = ["--aspect_ratio", str(inp.aspect_ratio or ratio), *quality_args(model, "reference")]
-            if inp.base_image:
+            if inp.base_image and model == "gpt_image_2_5":
                 extra.insert(0, "flare")
                 extra.insert(0, "--variant")
             ledger, quote = self._prepare_submission(model=model, prompt=inp.prompt, extra_args=extra, destination=destination, job_key=f"cast:{inp.cast_id}:{destination.name}")
@@ -663,9 +691,12 @@ class HiggsfieldCLIAdapter:
         if isinstance(inp, LocationGridInput):
             destination = inp.output_dir / "locations" / f"{inp.location_id}_grid.png"
             references = [inp.base_image] if inp.base_image else []
-            ratio = select_reference_ratio("location", self._supported_ratios(os.getenv("MORPHEUS_HIGGSFIELD_LOCATION_MODEL", self.location_model)))["selected"]
-            model = os.getenv("MORPHEUS_HIGGSFIELD_LOCATION_MODEL", self.location_model)
-            extra = ["--aspect_ratio", str(ratio)]
+            model = self.cast_edit_model if inp.base_image else os.getenv("MORPHEUS_HIGGSFIELD_LOCATION_MODEL", self.location_model)
+            ratio = select_reference_ratio("location", self._supported_ratios(model))["selected"]
+            extra = ["--aspect_ratio", str(ratio), *quality_args(model, "reference")]
+            if inp.base_image and model == "gpt_image_2_5":
+                extra.insert(0, "flare")
+                extra.insert(0, "--variant")
             ledger, quote = self._prepare_submission(model=model, prompt=inp.prompt, extra_args=extra, destination=destination, job_key=f"location:{inp.location_id}:{destination.name}")
             try:
                 payload = self._create_image_job(model=model, prompt=inp.prompt, references=references, extra_args=extra)
@@ -673,7 +704,7 @@ class HiggsfieldCLIAdapter:
                 self._complete_submission(ledger, f"location:{inp.location_id}:{destination.name}", path, quote, {"kind": "location", "model": model})
             except Exception as exc:
                 ledger.fail(job_key=f"location:{inp.location_id}:{destination.name}", error=str(exc)); raise
-            return LocationGridOutput(success=True, model_used=self.location_model, elapsed_s=payload["_elapsed_s"], location_id=inp.location_id, image_path=path)
+            return LocationGridOutput(success=True, model_used=model, elapsed_s=payload["_elapsed_s"], location_id=inp.location_id, image_path=path)
         if isinstance(inp, FrameInput):
             destination = inp.output_dir / "frames" / "composed" / f"{inp.frame_id}.png"
             ratio = select_reference_ratio("location", self._supported_ratios("gpt_image_2_5"))["selected"]

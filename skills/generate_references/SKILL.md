@@ -17,7 +17,7 @@ prompt/source revision receipt is reported as stale and requires an explicit `re
 To remake chosen plates after feedback: `"redo": ["cast_courier", "state_courier_wet"]` (or `"all"`).
 
 ## How each plate is made
-- **First images from text alone.** People and places use Soul Cinematic (`soul_cinematic`, 2k): people
+- **First images from text alone.** People and places use Soul 2 (`text2image_soul_v2`, 2k): people
   full-body 3:4 on plain grey, places as a wide empty establishing view, 16:9. If it fails, Z Image (`z_image`).
   Props use Z Image, 1:1.
 - **Every later image of the same person, prop or place is edited from its first image** with GPT Image 2.5 Flare

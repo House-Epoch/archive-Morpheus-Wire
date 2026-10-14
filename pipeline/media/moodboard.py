@@ -1,7 +1,9 @@
 """Morpheus Wire — Early Intake Moodboard Generator & Style Watermarking Engine.
 
-Produces 9–12 style sample images exploring lighting, color harmony, and texture,
-stitches them into a single contact grid, and stamps a prominent diagonal watermark:
+Produces six independent style samples (Soul 2, else Z Image, text only): six different
+scenes, each in the project's one media style, so later images get a broad reference
+point for the look rather than any one scene. They are stitched into a single grid,
+and the grid is stamped with a prominent diagonal watermark:
 'STYLE REFERENCE' (bold black lettering with white outline) across the entirety of the image.
 
 This guarantees multimodal diffusion models (Seedance 2.5, GPT Image 2.5 Flare)
@@ -24,7 +26,7 @@ LOGGER = logging.getLogger("morpheuswire.moodboard")
 CELL_WIDTH = 480
 CELL_HEIGHT = 270  # 16:9 ratio
 GRID_COLUMNS = 3
-DEFAULT_SAMPLE_COUNT = 9  # 3x3 grid (or 12 for 3x4)
+DEFAULT_SAMPLE_COUNT = 6  # 3x2 grid
 
 
 def find_system_font(size: int = 48, bold: bool = True) -> ImageFont.ImageFont:
@@ -176,18 +178,53 @@ def _fit_and_crop(img: Image.Image, target_w: int, target_h: int) -> Image.Image
     return resized.crop((left, top, left + target_w, top + target_h))
 
 
-# The skill: nine Soul samples of the project's style, stamped as one grid.
-SAMPLE_SUBJECTS = (
-    "a wide establishing view of the story's world",
-    "a close portrait of a main character",
-    "a detail study of materials, surfaces and textures",
-    "a study of the key light and the palette",
-    "a moment of action and movement",
-    "an interior space",
-    "a hero object in close-up",
-    "people moving through the setting",
-    "a quiet atmospheric frame",
+# The skill: six Soul 2 samples, each a different scene in the same media style, stamped as one grid.
+# The scenes are not the story's: they show how the style renders a range of places, people, light and
+# materials. One scene comes from each kind, chosen per project (stable across retries).
+SCENE_KINDS = (
+    ("a wide exterior: a rain-slicked city street at dusk",
+     "a wide exterior: a rocky coastline under gathering storm clouds",
+     "a wide exterior: a fishing harbor with moored boats at golden hour",
+     "a wide exterior: a snowy mountain village at blue hour"),
+    ("an interior: a cluttered artisan workshop with tools on the walls",
+     "an interior: a quiet kitchen in soft morning light",
+     "an interior: a library aisle between tall wooden shelves",
+     "an interior: a dim candlelit hall with stone columns"),
+    ("people: a close portrait of an adult stranger lit by a window",
+     "people: two adults talking at a cafe table, medium shot",
+     "people: adults waiting on a crowded train platform",
+     "people: an adult walking alone through a market, full figure"),
+    ("nature: a sunlit forest clearing between tall trees",
+     "nature: a still lake at dawn with mist on the water",
+     "nature: a field of tall grass under a wide sky",
+     "nature: an overgrown glass greenhouse full of plants"),
+    ("night light: a neon-lit alley after rain",
+     "night light: a busy night market under hanging lamps",
+     "night light: a rooftop over a dense city skyline at night",
+     "night light: a lone streetlamp on an empty road"),
+    ("close detail: a still life of fruit, glassware and cloth on a wooden table",
+     "close detail: weathered hands holding an old brass instrument",
+     "close detail: worn leather, metal and fabric textures side by side",
+     "close detail: a desk of paper, ink and small objects in raking light"),
 )
+SAMPLE_SUBJECTS = tuple(kind[0] for kind in SCENE_KINDS)  # the default set, when no project seed is given
+
+
+def sample_subjects(seed: str) -> tuple[str, ...]:
+    """Six different scenes, one of each kind, picked by the project's seed."""
+    import random
+
+    rng = random.Random(seed)
+    return tuple(rng.choice(kind) for kind in SCENE_KINDS)
+
+
+def sample_prompt(*, prefix: str, look: str, visual_style: str, subject: str) -> str:
+    """One standalone frame of the media style; a style reference, never a scene from the story."""
+    return (f"{prefix} {look} {visual_style} {subject}. One single standalone frame rendered fully in this "
+            "media style: its palette, light, texture and rendering. Adults only when people appear. "
+            "No panels, no borders, no text, no logos, no watermark.").replace("  ", " ").strip()
+
+
 _DROPPED = (".png", ".jpg", ".jpeg", ".webp")
 
 
@@ -207,8 +244,8 @@ def render_moodboard(project_dir: Path, adapter: Any, *, style: str, look: str, 
                      if p.is_file() and p.suffix.lower() in _DROPPED)[:3]
     dropped_paths = [p.relative_to(root).as_posix() for p in dropped]
     visual_style = (director or LocalDirector(root)).describe_style(dropped_paths) if dropped else ""
-    revision = revisions.input_revision(root, plan={"style": style, "look": look, "premise": premise,
-                                                    "notes": notes, "samples": SAMPLE_SUBJECTS},
+    subjects = sample_subjects(revisions.digest([style, look, root.name]))
+    revision = revisions.input_revision(root, plan={"style": style, "look": look, "samples": subjects},
                                         prompt=prefix + visual_style, references=dropped_paths,
                                         route={"model": "text2image_soul_v2", "fallback": "z_image"})
     if is_reference_satisfied(target) and not redo:
@@ -218,20 +255,18 @@ def render_moodboard(project_dir: Path, adapter: Any, *, style: str, look: str, 
         return {"made": [], "kept": [str(target.relative_to(root).as_posix())]}
     samples_dir = target.parent / "samples"
     samples: list[Path] = []
-    for index, subject in enumerate(SAMPLE_SUBJECTS, 1):
+    for index, subject in enumerate(subjects, 1):
         if progress:
-            progress(f"Style sample {index}/{len(SAMPLE_SUBJECTS)}", int(90 * index / len(SAMPLE_SUBJECTS)))
+            progress(f"Style sample {index}/{len(subjects)}", int(90 * index / len(subjects)))
         destination = samples_dir / f"sample_{index:02d}.png"
-        constraints = f" Story constraints: {notes}." if notes.strip() else ""
-        prompt = (f"{prefix} {look} {visual_style} {subject}, from a story about: {premise}.{constraints} "
-                  "Borrow only the described visual styling, not the uploaded image's people or objects. "
-                  "Adults only when people appear. No text, no logos, no watermark.")
+        prompt = sample_prompt(prefix=prefix, look=look, visual_style=visual_style, subject=subject)
         sample_revision = revisions.digest([revision, index, prompt])
         if not redo and is_reference_satisfied(destination) and revisions.is_current(destination, sample_revision):
             samples.append(destination)
             continue
-        samples.append(adapter.render_image(model="text2image_soul_v2", prompt=prompt.strip(), destination=destination,
-                                            job_key=f"moodboard:{index}", extra_args=["--aspect_ratio", "16:9"],
+        samples.append(adapter.render_image(model="text2image_soul_v2", prompt=prompt, destination=destination,
+                                            job_key=f"moodboard:{index}",
+                                            extra_args=["--aspect_ratio", "16:9", "--quality", "2k"],
                                             fallback="z_image", fallback_args=["--aspect_ratio", "16:9"]))
         if not is_reference_satisfied(destination):
             raise ValueError(f"Style sample {index} is missing or corrupt; the grid was not accepted.")

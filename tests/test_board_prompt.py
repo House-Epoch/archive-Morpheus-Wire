@@ -34,8 +34,8 @@ def test_the_prompt_is_style_then_preset_then_board_then_its_moments(tmp_path):
     assert order == sorted(order) and prompt.startswith("live action")
 
     moments = prompt[prompt.index("STORY MOMENTS FROM THE GRAPH"):]
-    # Each chr_ line is the graph's, word for word, and its ingredients are tagged to the attached images.
-    assert "2. chr_0002 [S04, S05, S06]: cast_runner ducks from loc_market into loc_alley with prop_box held." in moments
+    # Each chr_ line is humanized and timestamped, and its ingredients are tagged to the attached images.
+    assert "2. [00:04.0–00:08.0] chr_0002 [anchored by S04, S05, S06]: The Runner ducks from the market into the alley with the box held." in moments
     # Cast, props, places: one sheet each, then the moodboard if there is one.
     assert [Path(r).name.split("_")[0] for r in board.references] == ["cast", "props", "locations"]
     assert ("location: loc_market = the market (Image 3, row 1, panel 1), tour (Image 3, row 1, panel 2)"
@@ -82,8 +82,19 @@ def test_every_touched_person_and_prop_is_an_input(tmp_path):
 def test_a_board_that_falls_back_stays_4k_at_its_quality():
     from pipeline.media.higgsfield_cli_adapter import recovery_attempts
 
-    board_args = ["--variant", "sunburst", "--quality", "high", "--resolution", "4k", "--aspect_ratio", "16:9"]
+    board_args = ["--variant", "flare", "--quality", "high", "--resolution", "4k", "--aspect_ratio", "16:9"]
     assert recovery_attempts(["nano_banana_2_1"], board_args, editing=True) == [
-        ("gpt_image_2_5", ["--aspect_ratio", "16:9", "--resolution", "4k", "--quality", "high"])]
+        ("gpt_image_2_5", ["--aspect_ratio", "16:9", "--resolution", "4k", "--variant", "flare", "--quality", "high"])]
     assert recovery_attempts(["gpt_image_2_5"], board_args, editing=True) == [
         ("nano_banana_2_1", ["--aspect_ratio", "16:9", "--resolution", "4k"])]
+
+
+def test_six_long_cell_directions_still_fit_the_renderer(tmp_path):
+    ctx, board = _board(tmp_path)
+    sentence = "Mara stands at the seaward edge of the quay with the lantern held out over the dark water. "
+    for shot in board.shots:
+        shot.direction = {"renderer_prompt": sentence * 40, "shot": {}}
+    prompt = db.board_prompt(tmp_path, ctx, board)
+    assert len(prompt) <= db.BOARD_PROMPT_CHARS
+    # Every cell keeps some of its direction, cut at a whole sentence.
+    assert prompt.count(sentence.strip()) >= len(board.shots)

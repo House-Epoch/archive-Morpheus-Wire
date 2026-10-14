@@ -20,7 +20,7 @@ FANOUT_PER_CHUNK = "per_chunk"
 FANOUT_PER_SOURCE_CHUNK = "per_source_chunk"
 FANOUT_SHAPES = (
     FANOUT_NONE, FANOUT_ROSTER_THEN_EACH, FANOUT_PER_ENTITY,
-    FANOUT_PER_CHUNK, FANOUT_PER_SOURCE_CHUNK,
+    FANOUT_PER_CHUNK,
 )
 HANDOFF_NONE = "none"
 HANDOFF_BOUNDARY_FRAME = "boundary_frame"
@@ -118,18 +118,18 @@ _TABLE = (
     _spec("location_agent","2","declare",("loc_","subloc_"),(SOURCE,"cul_","aes_","vis_")),
     _spec("prop_agent","2","declare",("prop_","mode_"),(SOURCE,"cul_","aes_")),
     _spec("body_roster_agent","2.2","declare",("xtr_","crd_"),(SOURCE,"cast_","spc_","cul_","aes_")),
-    _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_","xtr_"),fanout=FANOUT_PER_SOURCE_CHUNK,fanout_over=SOURCE),
+    _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_","xtr_","crd_"),fanout=FANOUT_NONE),
     _spec("thematic_agent","2.7","interpret",("nar_","ke_","cfl_","thm_"),(SOURCE,"cast_","loc_","prop_","spk_")),
     _spec("choreography_agent","2.7","extract",("cho_",),(SOURCE,"cast_","xtr_","crd_","spc_","loc_","subloc_","prop_","spk_")),
     _spec("chrono_agent","3","index",("chr_","lane_"),(SOURCE,"exp_","cast_","xtr_","crd_","loc_","prop_","spk_","nar_","ke_","cfl_","thm_","cho_",SCOPE),scope_sensitive=True),
     _spec("relation_agent","3","extract",("rel_",),(SOURCE,"cast_","spk_")),
-    _spec("faction_agent","3","declare",("fac_",),(SOURCE,"cast_","cul_")),
+    _spec("faction_agent","3","declare",("fac_",),(SOURCE,"cast_","xtr_","crd_","cul_","loc_")),
     _spec("lore_agent","3","interpret",("lore_",),(SOURCE,"loc_","prop_","cul_","spk_")),
     _spec("dlgx_agent","3.2","compose",("dlgx_",),("cast_","spk_","chr_","rel_","cfl_"),fanout=FANOUT_NONE,scope_sensitive=True),
     _spec("arc_agent","3.4","interpret",("arc_",),("rel_","chr_","cast_","spk_","dlgx_","fac_"),scope_sensitive=True),
     _spec("viewer_agent","3.5","interpret",("vw_",),("chr_","nar_","spk_","dlgx_","lore_"),scope_sensitive=True),
     _spec("movement_action_agent","3.5","compose",("mov_",),("chr_","arc_","loc_","subloc_","cast_","xtr_","crd_","prop_","rel_","spk_","dlgx_","cho_"),scope_sensitive=True),
-    _spec("states_agent","3.5","compose",("state_","state_trigger_"),("cast_","age_","cul_","fac_","lane_","chr_","prop_",SOURCE),fanout=FANOUT_PER_ENTITY,fanout_over="cast_",scope_sensitive=True),
+    _spec("states_agent","3.5","compose",("state_","state_trigger_"),("cast_","age_","cul_","fac_","lane_","chr_","prop_",SOURCE),fanout=FANOUT_NONE,scope_sensitive=True),
     _spec("presence_agent","3.5","compose",(),(SOURCE,"chr_","lane_","cast_","xtr_","crd_","spc_","loc_","subloc_","spk_","dlgx_"),scope_sensitive=True,patches_field="applies"),
     _spec("scene_agent","4","compose",("scene_",),("syn_","chr_","nar_","ke_","arc_","vw_",SCOPE),scope_sensitive=True),
     _spec("cuts_agent","4","compose",("cut_",),("syn_","chr_","nar_","ke_","arc_","vw_","spk_","dlgx_",SCOPE),scope_sensitive=True),
@@ -146,6 +146,7 @@ _TABLE = (
 )
 
 AGENTS = {s.name:s for s in _TABLE}
+GLOBAL_SEMANTIC_AGENTS = frozenset(s.name for s in _TABLE if float(s.wave) < 4)
 PATCH_TARGETS = ("frame_","panel_")
 PATCH_FIELDS = tuple(dict.fromkeys(f for s in _TABLE if s.wave == PATCH_WAVE for f in s.patch_fields))
 EXPAND_PROMPT_WAVE = "0.5"

@@ -197,6 +197,33 @@ def _source_text(grid: "Grid") -> str:
         "Every row is addressable: r0412 is a row, r0412c04-r0412c37 a span inside "
         "one. Cite what you claim."
     )
+    planning = []
+    for name, lo, hi in grid.file_bounds():
+        first = grid.row(lo)
+        marked = first is not None and first.text.strip() == "<!-- morpheus-source-role: production_context -->"
+        # Earlier Morpheus checkpoints used this generated header before an
+        # explicit role marker existed. A filename alone never assigns a role.
+        legacy = first is not None and first.text.strip() == "# The conversation" and any(
+            row is not None and row.text.strip().startswith("Everything the creator and the director said")
+            for row in (grid.row(r) for r in range(lo + 1, min(hi, lo + 4) + 1))
+        )
+        if marked or legacy:
+            planning.append(f"- {name}, r{lo:04d}-r{hi:04d}: production_context")
+    if planning:
+        header += "\n\n# SOURCE DOCUMENT ROLES\n" + "\n".join(planning) + (
+            "\nThese document ranges are production planning context, not an enacted scene or transcript "
+            "inside the story. Use their world facts, story intent, look and constraints. Creator/director "
+            "turn labels identify the authors of planning messages, never cast members or film speakers. "
+            "Their requests, questions, approvals and production instructions are not dialogue or narration, "
+            "even when quotation marks or speaker-style tags surround them. Do not mint dlg_ or speaker "
+            "gaps for those planning turns. A description of a silent image is not a narrator's spoken line. "
+            "Only language explicitly requested to be spoken, thought, sung or written within the story may "
+            "be extracted from these ranges. Preserve its exact wording and attribute it to the requested "
+            "in-story speaker, not the planning author. Prefer the canonical pitch or uploaded script's "
+            "attestation when the same fictional line is already supplied there; do not extract its planning "
+            "repetition as another delivery. Examine every row and retain honest coverage, including ranges "
+            "that yield no language nodes.\n"
+        )
     return header + "\n\n" + grid.render()
 
 

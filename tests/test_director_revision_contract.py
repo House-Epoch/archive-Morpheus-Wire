@@ -191,17 +191,57 @@ def test_full_prompt_and_emit_validation_control_real_renderer_fields(tmp_path):
         validate_decision("image_director", envelope, task)
 
 
-@pytest.mark.parametrize("change", ["revision", "frame_id", "context_manifest_id"])
+def test_a_refused_decision_is_asked_once_more_with_the_reason(tmp_path):
+    ctx = project(tmp_path)
+    board = db.plan_boards(tmp_path, ctx)[0]
+    task = db.frame_task(tmp_path, ctx, board, board.shots[0], db.board_revision(tmp_path, ctx, board))
+    prompts = []
+
+    def call(**kwargs):
+        prompts.append(kwargs["prompt"])
+        envelope = answer(**kwargs)
+        if len(prompts) == 1:  # the first answer renames the cell it was asked to direct
+            envelope["result"]["frame_id"] = "board_01_S09"
+        return envelope
+
+    result = LocalDirector(tmp_path, call=call).decide("image_director", task)
+    assert result["frame_id"] == task["locked"]["frame_id"] and len(prompts) == 2
+    assert "REFUSED: Director changed locked frame_id." in prompts[1]
+
+    def stubborn(**kwargs):
+        envelope = answer(**kwargs)
+        envelope["result"]["frame_id"] = "board_01_S09"
+        return envelope
+
+    other = db.frame_task(tmp_path, ctx, board, board.shots[1], db.board_revision(tmp_path, ctx, board))
+    with pytest.raises(ValueError, match="locked frame_id"):
+        LocalDirector(tmp_path, call=stubborn).decide("image_director", other)
+
+
+@pytest.mark.parametrize("change", ["frame_id", "context_manifest_id", "decision_id"])
 def test_director_cannot_change_locked_identities(tmp_path, change):
     ctx = project(tmp_path)
     board = db.plan_boards(tmp_path, ctx)[0]
     task = db.frame_task(tmp_path, ctx, board, board.shots[0], db.board_revision(tmp_path, ctx, board))
     envelope = answer(prompt="PINNED TASK:\n" + json.dumps(task), images=[], request_id="fixture")
-    if change == "revision":
-        envelope["result"][change]["story_revision"] = "stale"
-    else:
-        envelope["result"][change] = "other"
+    envelope["result"][change] = "other"
     with pytest.raises(ValueError, match="locked"):
+        validate_decision("image_director", envelope, task)
+
+
+def test_locked_bookkeeping_is_the_programs_and_a_stale_context_still_fails(tmp_path):
+    ctx = project(tmp_path)
+    board = db.plan_boards(tmp_path, ctx)[0]
+    task = db.frame_task(tmp_path, ctx, board, board.shots[0], db.board_revision(tmp_path, ctx, board))
+    envelope = answer(prompt="PINNED TASK:\n" + json.dumps(task), images=[], request_id="fixture")
+    # A model that mistypes one of eight 64-character hashes, or lists what it looked at, is not answering
+    # another task: the program restores what it owns.
+    envelope["result"]["revision"]["story_revision"] = task["locked"]["revision"]["story_revision"][:40]
+    envelope["result"]["observed_artifact_ids"] = ["artifact_cast_sheet"]
+    result = validate_decision("image_director", envelope, task)
+    assert result["revision"] == task["locked"]["revision"] and result["observed_artifact_ids"] == []
+    envelope["context_id"] = "context_other"
+    with pytest.raises(ValueError, match="stale context"):
         validate_decision("image_director", envelope, task)
 
 
@@ -216,11 +256,16 @@ def test_uploaded_style_is_described_before_soul_samples_and_retry_reuses_sample
 
     media = Media()
     result = render_moodboard(tmp_path, media, style="anime_clean", look="", premise="A courier", director=Style())
-    assert result["samples"] == 9 and result["creator_references"] == 1
+    assert result["samples"] == 6 and result["creator_references"] == 1
     assert style_calls == [["references/dropbox/style.png"]]
     assert all("fine ink outlines" in call["prompt"] for call in media.images)
     assert render_moodboard(tmp_path, media, style="anime_clean", look="", premise="A courier", director=Style())["kept"]
-    assert len(media.images) == 9
+    assert len(media.images) == 6
+    # Six independent text-only Soul 2 samples of six different scenes; never the story, never an edit.
+    assert {call["model"] for call in media.images} == {"text2image_soul_v2"}
+    assert len({call["prompt"] for call in media.images}) == 6
+    assert not any(call.get("references") for call in media.images)
+    assert all("A courier" not in call["prompt"] for call in media.images)
 
 
 def test_style_description_rejects_an_omitted_uploaded_image(tmp_path):
@@ -277,8 +322,8 @@ def test_moodboard_retry_keeps_the_successful_samples(tmp_path):
         render_moodboard(tmp_path, first, style="live_clear", look="", premise="A courier")
     retry = Media()
     result = render_moodboard(tmp_path, retry, style="live_clear", look="", premise="A courier")
-    assert result["samples"] == 9
-    assert len(retry.images) == 7
+    assert result["samples"] == 6
+    assert len(retry.images) == 4
 
 
 def test_cached_dialogue_id_resolves_delivery_and_keeps_narration_off_screen(tmp_path):
@@ -288,3 +333,22 @@ def test_cached_dialogue_id_resolves_delivery_and_keeps_narration_off_screen(tmp
     line = db.plan_boards(tmp_path, ctx)[0].shots[0].dialogue[0]
     assert line["cid"] == "dlg_narrator"
     assert line["voice"] == "quiet narration" and line["on_screen"] == "no"
+
+
+def test_a_reply_with_a_draft_and_its_correction_reads_as_the_correction():
+    from pipeline.directing.director_runtime import json_objects
+
+    draft = {"context_id": "c1", "status": "ready", "result": {"observed_artifact_ids": ["x"]}}
+    fixed = {"context_id": "c1", "status": "ready", "result": {"observed_artifact_ids": []}, "decision_summary": "Hold."}
+    raw = json.dumps(draft) + "\nCorrected:\n```json\n" + json.dumps(fixed) + '\n```\n{"note": "done"}'
+    found = json_objects(raw)
+    assert len(found) == 3
+    assert max(enumerate(found), key=lambda item: (len(item[1]), item[0]))[1] == fixed
+    assert json_objects('say {"a": "a { brace"} then {broken') == [{"a": "a { brace"}]
+
+
+def test_a_note_saved_with_a_bom_still_reaches_the_board(tmp_path):
+    notes = tmp_path / "story" / "director_notes.json"
+    notes.parent.mkdir(parents=True)
+    notes.write_bytes(b"\xef\xbb\xbf" + json.dumps({"frames": {"board_01": "One lantern only."}}).encode("utf-8"))
+    assert db.production_note(tmp_path, "frames", "board_01") == "One lantern only."

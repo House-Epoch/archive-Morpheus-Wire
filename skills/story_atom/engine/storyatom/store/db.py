@@ -369,14 +369,21 @@ class Store:
             author = _author(authored_by)
 
             if previous is None:
+                next_ver = int(
+                    cur.execute(
+                        "SELECT COALESCE(MAX(version), 0) + 1 FROM nodes"
+                        " WHERE project = ? AND cid = ? AND ifnull(scope, '') = ifnull(?, '')",
+                        (self.project, cid, scope),
+                    ).fetchone()[0]
+                )
                 guid = canon.new_guid()
                 cur.execute(
                     "INSERT INTO nodes (guid, cid, project, run, type, wave, scope,"
                     " authored_by, version, is_current, fields, body, locked, stale,"
                     " stale_reason, cid_history, created_at)"
-                    " VALUES (?,?,?,?,?,?,?,?,1,1,?,?,'[]',0,'','[]',?)",
+                    " VALUES (?,?,?,?,?,?,?,?,?,1,?,?,'[]',0,'','[]',?)",
                     (guid, cid, self.project, run, type, wave, scope, authored_by,
-                     _dumps(fields), body, now),
+                     next_ver, _dumps(fields), body, now),
                 )
                 for name, value in fields.items():
                     self._patch(cur, cid, name, ABSENT, value, author=author, run=run,
@@ -439,6 +446,54 @@ class Store:
                             run=run, kind=STALE, at=now)
             self._write_tags(cur, stored_cid, tags)
             return guid
+
+    def retire_speech_tag(self, cid: str, *, run: str) -> bool:
+        """Retire an obsolete mechanical child while retaining its version and audit."""
+        with self._lock, self._conn:
+            cur = self._conn.cursor()
+            row = self._identity_row(cur, cid, None)
+            if row is None:
+                return False
+            if not cid.startswith("spk_") or row["authored_by"] != "speech_tags":
+                raise ValueError("Only mechanically authored speech tags may be retired")
+            if json.loads(row["locked"]):
+                raise LockedFieldError(f"{cid}: locked speech tag requires explicit reconciliation")
+            cur.execute("UPDATE nodes SET is_current = 0 WHERE guid = ?", (row["guid"],))
+            self._patch(cur, cid, "is_current", True, False, author="store:speech_tags",
+                        run=run, kind=WRITE, at=_now())
+            return True
+
+    def retire_authored_nodes(
+        self,
+        *,
+        authored_by: str,
+        scope: str | None = None,
+        run: str,
+        keep_cids: set[str] | None = None,
+    ) -> list[str]:
+        """Retire unlocked current nodes from a prior run of *authored_by* before a clean rerun."""
+        retired: list[str] = []
+        with self._lock, self._conn:
+            cur = self._conn.cursor()
+            rows = cur.execute(
+                "SELECT guid, cid, locked FROM nodes"
+                " WHERE project = ? AND is_current = 1 AND authored_by = ?"
+                " AND (? IS NULL OR scope IS NULL OR scope = ?)",
+                (self.project, authored_by, scope, scope),
+            ).fetchall()
+            now = _now()
+            for row in rows:
+                if keep_cids is not None and row["cid"] in keep_cids:
+                    continue
+                if json.loads(row["locked"]):
+                    continue
+                cur.execute("UPDATE nodes SET is_current = 0 WHERE guid = ?", (row["guid"],))
+                self._patch(
+                    cur, row["cid"], "is_current", True, False,
+                    author=f"store:rerun:{authored_by}", run=run, kind=WRITE, at=now,
+                )
+                retired.append(row["cid"])
+        return retired
 
     def write_edge(
         self,

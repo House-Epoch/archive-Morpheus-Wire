@@ -121,7 +121,7 @@ from pathlib import Path
 from typing import Any
 
 from storyatom import canon
-from storyatom.agents.runner import AgentResult, MintLedger, call_agent
+from storyatom.agents.runner import AgentResult, MintLedger, _patch_targets, call_agent
 from storyatom.config import DEFAULT_GATE_WAVES
 from storyatom.context import assembly, working_set
 from storyatom.context.assembly import Payload, Segment
@@ -132,13 +132,16 @@ from storyatom.sandbox import paths as P
 from storyatom.store.query import registry
 from storyatom.waves.gates import GatePayload, is_resumed, open_gate, sandbox_of, write_gate
 from storyatom.waves.spec import (
+    AGENTS,
     FANOUT_NONE,
     FANOUT_PER_CHUNK,
     FANOUT_PER_ENTITY,
     FANOUT_PER_SOURCE_CHUNK,
     FANOUT_ROSTER_THEN_EACH,
+    GLOBAL_SEMANTIC_AGENTS,
     HANDOFF_EXIT_STATE,
     HANDOFF_NONE,
+    NODES,
     PATCH_FIELDS,
     PATCH_TARGETS,
     PATCH_WAVE,
@@ -625,6 +628,14 @@ class WaveRunner:
         elif rest:
             await self._parallel(
                 [self._run_target(ctx, target, primer=primer) for target in rest]
+            )
+
+        if spec.emits == NODES and spec.fanout == FANOUT_NONE and report.cid_writes:
+            self.store.retire_authored_nodes(
+                authored_by=spec.name,
+                scope=ctx.scope,
+                run=self.run_id,
+                keep_cids=set(report.cid_writes),
             )
 
         self._emit(
@@ -1134,11 +1145,16 @@ class WaveRunner:
         orientation here, ahead of the working set. It is not an authored scene
         allocation, quota, or cap.
         """
-        if spec.fanout == FANOUT_PER_SOURCE_CHUNK and target:
-            return self._dialogue_source_slice(target)
-        if spec.name == "states_agent" and target:
-            return self._states_working_set(target)
         if not target:
+            if spec.name == "dialogue_agent":
+                return self._identity_working_set()
+            if spec.name == "states_agent":
+                return "\n\n".join(
+                    self._states_working_set(node.cid)
+                    for node in registry(self.store, "cast_", scope=self.policy.scope.name)
+                )
+            if spec.name == "faction_agent":
+                return self._identity_working_set()
             if spec.name == "presence_agent":
                 return self._presence_working_set()
             if spec.name == "chrono_agent":
@@ -1146,6 +1162,8 @@ class WaveRunner:
             if spec.name == "movement_action_agent":
                 return self._movement_working_set()
             return ""
+        if spec.name == "states_agent" and target:
+            return self._states_working_set(target)
         planned = self._plans.get((spec.name, target))
         if planned is not None:
             return planned
@@ -1195,24 +1213,18 @@ class WaveRunner:
             lines.extend(handoff)
         return "\n".join(lines)
 
-    def _dialogue_source_slice(self, target: str) -> str:
-        """Exact non-overlapping source rows and collision-free dlg ordinal space."""
-        match = re.fullmatch(
-            r"source_rows_(\d+)_(\d+)_dlg_(\d+)_(\d+)", target
-        )
-        if match is None:
-            return f"{target}\n  (invalid mechanical dialogue slice label)"
-        lo, hi, id_lo, id_hi = (int(value) for value in match.groups())
-        return "\n".join(
-            [
-                f"## DIALOGUE SOURCE SLICE — r{lo:04d}-r{hi:04d}",
-                f"Owned id space: dlg_{id_lo:04d} through dlg_{id_hi:04d}",
-                "Only deliveries whose extent begins inside this inclusive row range "
-                "belong to this call. The slices beside you are non-overlapping.",
-                "",
-                self.grid.slice(lo, hi),
-            ]
-        )
+    def _identity_working_set(self) -> str:
+        """Keep the complete canonical body roster beside identity-bearing asks."""
+        lines = [
+            "## EXACT BODY IDENTITIES",
+            "Copy these stored IDs byte-for-byte in speaker, addressee and member "
+            "references. cast_, xtr_ and crd_ are distinct identities, not "
+            "interchangeable prefixes. Never promote or re-slug a reference.",
+        ]
+        for prefix in ("cast_", "xtr_", "crd_"):
+            for node in registry(self.store, prefix, scope=self.policy.scope.name):
+                lines.extend(self._source_body_lines(node))
+        return "\n".join(lines)
 
     def _presence_working_set(self) -> str:
         """Repeat the exact roster and scoped index next to presence's ask.
@@ -1222,9 +1234,8 @@ class WaveRunner:
         existed in the shared registries, but hundreds of thousands of characters away
         from the ask; a live call returned an empty patch list for a non-empty roster.
 
-        This is mechanical proximity only. Every stored field is rendered by
-        ``_node_lines`` unchanged; no field selection, inference, validation, filtering,
-        or identity repair occurs here.
+        Source body fields are repeated unchanged. Presence's own downstream
+        assignment fields are outputs, not inputs to this whole-scope call.
         """
         scope = self.policy.scope.name
         roster = [
@@ -1240,7 +1251,7 @@ class WaveRunner:
         ]
         if roster:
             for node in roster:
-                lines.extend(self._node_lines(node))
+                lines.extend(self._source_body_lines(node))
                 lines.append("")
         else:
             lines.append("(empty)")
@@ -1254,8 +1265,8 @@ class WaveRunner:
     def _chrono_working_set(self) -> str:
         """Repeat exact identity and speech-tag registries beside Chrono's ask.
 
-        This is mechanical proximity only. Every stored field and id is rendered
-        unchanged, with no validation, selection, inference, renaming, or repair.
+        Source fields and IDs are unchanged. Later Presence assignments are not
+        source identity inputs to Chrono.
         """
         from storyatom.package.speech_tags import speech_tags_for_dialogue
 
@@ -1306,7 +1317,7 @@ class WaveRunner:
         lines.append(f"Canonical entity identities ({len(identities)}):")
         if identities:
             for node in identities:
-                lines.extend(self._node_lines(node))
+                lines.extend(self._source_body_lines(node))
                 lines.append("")
         else:
             lines.extend(["(empty)", ""])
@@ -1328,11 +1339,11 @@ class WaveRunner:
                 ],
                 "",
                 "Closure obligation: every spk_ id printed above must occur exactly "
-                "once across the chrono index's dialogue[] fields. Treat each spk_ as "
-                "a candidate for its own chr_ whose line describes the parallel "
+                "once across the chrono index's dialogue[] fields. Give each spk_ "
+                "its own dedicated chr_ whose line describes the parallel "
                 "happening while those words are spoken. Distinct spk_ records remain "
-                "distinct claims even when their parent dlg_ extents overlap; share "
-                "one chr_ only when the parallel happening is one inseparable motion.",
+                "distinct claims even when their parent dlg_ extents overlap; never "
+                "share one chr_ across multiple spk_ tags.",
             ]
         )
         return "\n".join(lines).rstrip()
@@ -1605,6 +1616,15 @@ class WaveRunner:
             lines.extend(f"  {cid}" for cid in found.unresolved)
             lines.append("")
         return lines
+
+    def _source_body_lines(self, node: Any) -> list[str]:
+        presence = AGENTS["presence_agent"]
+        held = (
+            (*presence.patch_fields, "applies_by_scope")
+            if node.cid.startswith(_patch_targets(presence))
+            else ()
+        )
+        return self._node_lines(node, withhold=held)
 
     def _node_lines(self, node: Any, *, withhold: Sequence[str] = ()) -> list[str]:
         """One node, as the store holds it: its id, its fields, its edges.
@@ -1919,6 +1939,24 @@ class WaveRunner:
         and the run that skipped this sentence lost 142 of 212 frames to it. See
         `_id_space`.
         """
+        if spec.name == "viewer_agent":
+            return (
+                "This is your only call for the complete authored chronology. Use the "
+                "chr_ events and supplied narrative, speech and lore registries, not raw "
+                "source. Cover every chr_ exactly once in story order with its exact "
+                "chr_id and matching vw_ ordinal. Begin with empty audience knowledge "
+                "and carry holds through the whole trace. Return one JSON object with "
+                "nodes and edges. Partial coverage fails."
+            )
+        if spec.name == "dialogue_agent":
+            return (
+                "Extract all source-reported speech from the whole coordinate-normalized "
+                "source in this single call. Emit dlg_ records in source order with exact "
+                "source coordinates and canonical speaker identities, or explicitly "
+                "unresolved speakers. Do not invent or rewrite dialogue, decide chronology, "
+                "or author performance. Do not split lines for timing: mechanical spk_ "
+                "segmentation follows extraction."
+            )
         ask_prefix = ""
         freedom_tier = getattr(getattr(self.policy, "freedom", None), "tier", "")
         if freedom_tier == "creative":
@@ -1930,9 +1968,9 @@ class WaveRunner:
                     "things under pressure, choosing, paying for it — then write that "
                     "story as the event list. Covering every source row is the floor, "
                     "not the piece. Most of a short seed's index should be "
-                    "graph-authored hours the seed never narrated (omit extent; "
-                    "warrant + authored_from). Do not split one seed sentence into "
-                    "two extents to look bigger. Never fake a source coordinate or a "
+                    "graph-authored hours the seed never narrated "
+                    "(warrant + authored_from). Do not split one seed sentence into "
+                    "two source-backed events to look bigger. Never fake a source coordinate or a "
                     "dialogue id. If a commissioned size is in this payload, write "
                     "toward that many distinct happenings.\n\n"
                 )
@@ -1965,8 +2003,8 @@ class WaveRunner:
                     "relationship development, aftermath, consequences, and earned "
                     "payoffs. Source coverage is the floor, not the whole outline, but "
                     "do not replace the story with a more novel one. Source-backed "
-                    "events keep honest extents and exact dlg_ claims; graph-authored "
-                    "fulfillment events omit extent and carry honest upstream graph "
+                    "events keep honest source ranges and exact dlg_ claims; graph-authored "
+                    "fulfillment events carry honest upstream graph "
                     "provenance.\n\n"
                 )
             elif spec.name == "dlgx_agent":
@@ -1988,9 +2026,9 @@ class WaveRunner:
                         "changing which story is being told.\n\n"
                     )
 
-        if spec.name == "states_agent" and target:
+        if spec.name == "states_agent":
             return (
-                f"Author {target}'s complete transient appearance registry now. Enumerate every "
+                "Author the complete transient appearance registry for all cast now. Enumerate every "
                 "(chr_, cast_) pair in the EXACT STATE COVERAGE WORKING SET and make "
                 "each resolve to exactly one wardrobe-base state for the exact authored "
                 "age; reuse a state's applies[] across unchanged events, author changes "
@@ -2002,9 +2040,8 @@ class WaveRunner:
                 "it with baseline body, posture, gait, face, skin, eyes, or build. "
                 "Garment fit never licenses body description. Mint nothing outside "
                 "state_/state_trigger_. This "
-                "is the only call for this cast. Every emitted state cid must retain "
-                "this exact cast owner."
-                + _id_space(spec, target)
+                "is the only call for the whole cast. Every emitted state must name "
+                "its exact canonical cast owner."
             )
         if spec.name == "chrono_agent" and target is None:
             speech_count = len(registry(self.store, "spk_", scope=self.policy.scope.name))
@@ -2016,8 +2053,8 @@ class WaveRunner:
                 f"or omitted claim. The dialogue[] arrays must contain exactly "
                 f"{speech_count} total spk_ entries because the mechanical speech-tag "
                 "registry contains that many distinct ids. Overlapping parent extents do "
-                "not merge records: preserve every distinct spk_ id and treat each as a "
-                "candidate chr_ with a parallel-happening line. Use every entity id with its exact "
+                "not merge records: preserve every distinct spk_ id and give each its own "
+                "dedicated chr_ with a parallel-happening line. Use every entity id with its exact "
                 "declared prefix and spelling. This is your only call; there is no "
                 "second one, and no code repairs the answer."
             )
@@ -2056,14 +2093,6 @@ class WaveRunner:
                 + showcase
                 + " This is your only call; there is no second one, and no code selects "
                 "or repairs the answer."
-            )
-        if target and spec.fanout == FANOUT_PER_SOURCE_CHUNK:
-            return (
-                f"Extract every source-authored delivery owned by {target} and nothing "
-                "outside it. Sweep every row in the exact slice, emit each delivery "
-                "once in source order, and use only the dlg ordinal space printed in "
-                "the slice. Do not copy a delivery whose extent begins in a sibling "
-                "slice, and do not stop early."
             )
         if target and spec.roster_emits == ROSTER_PLAN:
             # A plan target is not an entity, so it is not asked for as one. The
@@ -2170,8 +2199,8 @@ class WaveRunner:
             "This is your only call and there is no second one. Read the whole source "
             "and answer for all of it — nothing continues you, nothing asks you again, "
             "and no later call goes back for what you leave out. Do not budget the "
-            "answer and do not stop early meaning to carry on. `has_more: true` asks "
-            "for nothing; it records against this run that you did not finish."
+            "answer and do not stop early meaning to carry on. Return the complete "
+            "answer; partial coverage is rejected."
         )
 
     def _image_parts(self) -> list[tuple[Path, str]]:

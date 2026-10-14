@@ -110,6 +110,10 @@ def test_surgical_actor_swap_with_reference_images(tmp_path: Path, monkeypatch: 
     ref_plate.parent.mkdir(parents=True, exist_ok=True)
     ref_plate.write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * 64)
 
+    from tests.test_director_boards import _png
+
+    style = tmp_path / "references" / "style" / "moodboard.png"
+    _png(style)
     pending = save_pending_clip_edit(
         tmp_path,
         node_id="chr_0001",
@@ -146,8 +150,11 @@ def test_surgical_actor_swap_with_reference_images(tmp_path: Path, monkeypatch: 
         project_dir=tmp_path,
     )
     assert Path(report["output_video"]).is_file()
-    assert len(report["reference_images"]) == 1
+    # The cast plate, then the style reference last, described as style only.
+    assert len(report["reference_images"]) == 2
     assert report["reference_images"][0].endswith("cast_new_actor.png")
+    assert report["reference_images"][1].endswith("moodboard.png")
+    assert "Reference image 2 is the STYLE REFERENCE" in report["formatted_prompt"]
     assert "Preserve the original camera trajectory" in report["formatted_prompt"]
     assert "Use reference image 1 (cast_new_actor.png)" in report["formatted_prompt"]
     assert captured["model"] == "seedance_2_5"
@@ -158,6 +165,7 @@ def test_surgical_actor_swap_with_reference_images(tmp_path: Path, monkeypatch: 
     assert "--video-references" in extra_args
     assert "--image-references" in extra_args
     assert extra_args[extra_args.index("--image-references") + 1].endswith("cast_new_actor.png")
+    assert [extra_args[i + 1] for i, a in enumerate(extra_args) if a == "--image-references"][-1].endswith("moodboard.png")
 
 
 
