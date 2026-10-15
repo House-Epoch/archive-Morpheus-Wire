@@ -69,10 +69,10 @@ export function MediaProviders({ origin, token, notice }: { origin: string; toke
   return (
     <div className="cc-media">
       {/* "Connected" only once this account's list confirms it; the sign-in may belong to another account. */}
-      {notice.status === 'connected' ? (!providers ? null : returned?.connection ? <p role="status" className="cc-banner is-on"><Dot color="#66e89d" />{named} is connected.</p>
-        : <p role="alert" className="cc-banner is-wait"><Dot color="#f3bf74" />{named} was connected to a different Morpheus Wire account than the one signed in here. Set up again to connect it to this account.</p>)
-        : notice.status === 'denied' ? <p role="status" className="cc-banner is-wait"><Dot color="#f3bf74" />{named} sign-in was cancelled. Nothing was connected.</p>
-        : notice.status === 'error' ? <p role="alert" className="cc-banner is-bad"><Dot color="#ff9f9f" />{named} did not connect. {REASONS[notice.reason || ''] || notice.reason || ''}</p> : null}
+      {notice.status === 'connected' ? (!providers ? null : returned?.connection ? <p role="status" className="cc-notice is-on"><Dot color="#66e89d" />{named} is connected.</p>
+        : <p role="alert" className="cc-notice is-wait"><Dot color="#f3bf74" />{named} was connected to a different Morpheus Wire account than the one signed in here. Set up again to connect it to this account.</p>)
+        : notice.status === 'denied' ? <p role="status" className="cc-notice is-wait"><Dot color="#f3bf74" />{named} sign-in was cancelled. Nothing was connected.</p>
+        : notice.status === 'error' ? <p role="alert" className="cc-notice is-bad"><Dot color="#ff9f9f" />{named} did not connect. {REASONS[notice.reason || ''] || notice.reason || ''}</p> : null}
       {error && <p role="alert" className="splash-error">{error}</p>}
       <div className="cc-row">
         <h3 id="cc-providers">Media providers</h3>
