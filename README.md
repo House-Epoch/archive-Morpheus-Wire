@@ -102,6 +102,8 @@ See `.env.example`.
 - `SUPABASE_URL` and `SUPABASE_SECRET_KEY`
 - `TERMS_VERSION`: consent requires the current beta terms.
 - `OAUTH_REDIRECT_URIS_JSON`: extra callbacks.
+- `OPENAI_APPS_CHALLENGE`: OpenAI's domain-verification token for a ChatGPT plugin submission, served as plain text at
+  `/.well-known/openai-apps-challenge` (404 when unset).
 
 ## Commands
 
