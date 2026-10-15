@@ -3,6 +3,7 @@ import type { EmailOtpType, Session, SupabaseClient } from '@supabase/supabase-j
 import { AnimatedLogo } from './brand/MorpheusLogo';
 import { api, formatBytes, formatDate, loadConfig, supabaseFor, type AccountStatus, type Me, type SiteConfig, type Terms } from './config';
 import { Branding } from './Branding';
+import { ChatGPTConnect } from './ChatGPTConnect';
 
 const Arrow = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>;
 
@@ -214,6 +215,7 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
         </div>
       ) : null}
       <nav>
+        {config.chatgpt ? <button type="button" onClick={() => go('chatgpt')}>Install in ChatGPT</button> : null}
         <button type="button" className={route === 'settings' ? 'is-on' : ''} onClick={() => go('settings')} data-testid="nav-settings">Settings</button>
         {team ? <button type="button" className={route === '' ? 'is-on' : ''} onClick={() => go('')} data-testid="nav-download">Download</button> : null}
         {team ? <button type="button" className={route === 'branding' ? 'is-on' : ''} onClick={() => go('branding')} data-testid="nav-branding">Brand files</button> : null}
@@ -305,6 +307,12 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
     );
   }
 
+  if (route.split('?')[0] === 'chatgpt' && config.chatgpt && token && (me.accepted || !new URLSearchParams(route.split('?')[1] || '').has('review_terms'))) {
+    return <Splash stage="chatgpt" compact line="Connect ChatGPT" version={release.version} aside={aside}>
+      <ChatGPTConnect config={config.chatgpt} token={token} canGrant={me.accepted} request={new URLSearchParams(route.split('?')[1] || '').get('request')} />
+    </Splash>;
+  }
+
   // Signed in, current terms not yet accepted: read them, as stored, and accept.
   if (!me.accepted) {
     return (
@@ -384,6 +392,7 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
         {busy ? 'Preparing…' : release.available ? 'Download' : 'Coming soon'}
         {release.available && formatBytes(release.sizeBytes) ? <small>{formatBytes(release.sizeBytes)}</small> : null}
       </button>
+      {config.chatgpt ? <button type="button" className="splash-button is-wide" onClick={() => go('chatgpt')}>Install in ChatGPT</button> : null}
       {started ? <p className="splash-hint">If Windows warns you, choose More info, then Run anyway.</p> : null}
       {problem}
       <p className="splash-hint is-quiet">Signed in as {me.email}</p>
