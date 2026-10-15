@@ -45,11 +45,24 @@ export function oauthRoutes(app, repo, config) {
     return m[1];
   };
 
+  // Rejections are logged with the callback's origin and path (never codes, states or tokens) so a host's new
+  // callback shape shows up in the logs instead of as a bare 400.
+  const where = uri => { try { const u = new URL(uri); return (u.origin + u.pathname).slice(0, 200); } catch { return String(uri).slice(0, 80); } };
+  const rejected = (step, error, detail) => { if (!config.test) console.log(JSON.stringify({ event: 'oauth_rejected', step, error, ...detail })); };
+
   // Dynamic registration. Every client is public and uses PKCE, whatever auth method it asked for.
   app.post(['/oauth/register', '/register'], async (req, res) => {
-    const p = z.object({ client_name: z.string().trim().min(1).max(120).default('MCP client'), redirect_uris: z.array(z.string()).min(1).max(5) }).strip().parse(req.body);
+    const parsed = z.object({ client_name: z.string().trim().min(1).max(120).default('MCP client'), redirect_uris: z.array(z.string()).min(1).max(5) }).strip().safeParse(req.body);
+    if (!parsed.success) {
+      rejected('register', 'invalid_client_metadata', { fields: parsed.error.issues.map(i => i.path.join('.') || 'body').slice(0, 5) });
+      return res.status(400).json({ error: 'invalid_client_metadata' });
+    }
+    const p = parsed.data;
     const redirects = p.redirect_uris.map(redirectAllowed);
-    if (redirects.some(x => !x)) return res.status(400).json({ error: 'invalid_redirect_uri' });
+    if (redirects.some(x => !x)) {
+      rejected('register', 'invalid_redirect_uri', { client_name: p.client_name.slice(0, 60), redirect_uris: p.redirect_uris.map(where) });
+      return res.status(400).json({ error: 'invalid_redirect_uri' });
+    }
     const id = nonce();
     await repo.oauth('register', { id, name: p.client_name, redirect_uris: redirects });
     res.status(201).json({ client_id: id, client_name: p.client_name, redirect_uris: redirects, token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] });
@@ -57,15 +70,23 @@ export function oauthRoutes(app, repo, config) {
 
   app.get(['/oauth/authorize', '/authorize'], async (req, res) => {
     if (!config.homepage) return res.status(503).json({ error: 'homepage_not_configured' });
-    const p = z.object({
+    const parsed = z.object({
       client_id: bounded, redirect_uri: z.string(), resource: z.string().optional(), response_type: z.literal('code'), state: z.string().max(512).default(''),
       code_challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/), code_challenge_method: z.literal('S256'), scope: z.string().max(200).optional(),
-    }).strip().parse(req.query);
-    if (p.resource !== undefined && !sameResource(p.resource)) return res.status(400).json({ error: 'invalid_target' });
+    }).strip().safeParse(req.query);
+    if (!parsed.success) {
+      rejected('authorize', 'invalid_request', { fields: parsed.error.issues.map(i => i.path.join('.') || 'query').slice(0, 5) });
+      return res.status(400).json({ error: 'invalid_request' });
+    }
+    const p = parsed.data;
+    if (p.resource !== undefined && !sameResource(p.resource)) { rejected('authorize', 'invalid_target', { resource: where(p.resource) }); return res.status(400).json({ error: 'invalid_target' }); }
     const redirect = redirectAllowed(p.redirect_uri);
-    if (!redirect) return res.status(400).json({ error: 'invalid_redirect_uri' });
+    if (!redirect) { rejected('authorize', 'invalid_redirect_uri', { redirect_uri: where(p.redirect_uri) }); return res.status(400).json({ error: 'invalid_redirect_uri' }); }
     const requested = p.scope ? p.scope.split(' ').filter(Boolean) : SCOPES;
-    if (!requested.length || requested.some(s => !SCOPES.includes(s)) || new Set(requested).size !== requested.length) return res.status(400).json({ error: 'invalid_scope' });
+    if (!requested.length || requested.some(s => !SCOPES.includes(s)) || new Set(requested).size !== requested.length) {
+      rejected('authorize', 'invalid_scope', { scope: p.scope.slice(0, 200) });
+      return res.status(400).json({ error: 'invalid_scope' });
+    }
     const request = nonce();
     await repo.oauth('authorize', { hash: hash(request), client_id: p.client_id, redirect_uri: redirect, resource, state: p.state, challenge: p.code_challenge, scopes: requested });
     res.redirect(302, config.homepage + '/#/connectors?request=' + request + '&service=' + encodeURIComponent(issuer));

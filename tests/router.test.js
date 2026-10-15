@@ -8,7 +8,7 @@ const mcp = { ui: null };
 
 test('tier 1 hosts get the inline app only from a service that has one', () => {
   const chatgpt = negotiate({ clientInfo: { name: 'openai-mcp' }, scopes: ALL, service: sdk });
-  assert.deepEqual([chatgpt.host, chatgpt.surface, chatgpt.ui_mime, chatgpt.media_drive, chatgpt.reasoning], ['chatgpt', 'inline_app', 'text/html+skybridge', 'stream_and_sync', 'read_write']);
+  assert.deepEqual([chatgpt.host, chatgpt.surface, chatgpt.ui_mime, chatgpt.media_drive, chatgpt.reasoning], ['chatgpt', 'inline_app', 'text/html;profile=mcp-app', 'stream_and_sync', 'read_write']);
   const claude = negotiate({ oauthClientName: 'Claude', scopes: ALL, service: sdk });
   assert.deepEqual([claude.host, claude.ui_mime, claude.signals[0]], ['claude', 'text/html;profile=mcp-app', 'oauth_client']);
   const fallback = negotiate({ clientInfo: { name: 'openai-mcp' }, scopes: ALL, service: mcp });

@@ -53,7 +53,7 @@ export const reasoningTools = [
     },
   },
   {
-    name: 'open_workspace', title: 'Open workspace', bucket: 'reasoning', scope: 'projects:read', render: 'workspace', readOnly: true, ui: true,
+    name: 'open_workspace', title: 'Morpheus Wire', bucket: 'reasoning', scope: 'projects:read', render: 'workspace', readOnly: true, ui: true, entrypoints: ['thread', 'global'],
     description: 'Show a project\'s workspace: story graph (nodes show their linked images), cast, places and props, media and documents. Without project_id it shows the project library.',
     run: async (ctx, p) => {
       if (!p.project_id) {

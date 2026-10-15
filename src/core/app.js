@@ -1,5 +1,6 @@
 import express from 'express';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -25,6 +26,8 @@ export function safeError(error) {
   return PUBLIC_ERRORS.has(m) ? m : 'Operation failed; retry or reconnect.';
 }
 
+const MARK = readFileSync(new URL('../brand/morpheus-mark.svg', import.meta.url), 'utf8');
+
 function instructions(profile) {
   const base = 'Morpheus Wire keeps story projects, the Story Atom graph, media and documents. Story facts live in the graph: change it with graph_node and link images to nodes with link_node_media.';
   if (profile.orchestrate === 'server_batched') return base + ' Prefer the run_* tools: each runs a whole multi-step job on the server in one call and returns a receipt.';
@@ -41,6 +44,7 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
   config.providersReady = sealed.ready;
   const providers = providerClient({ config, store: repo.provider, sealed, ...(discover ? { discover } : {}) });
   const memory = clientMemory();
+  const icon = { src: config.issuer + '/brand/morpheus-mark.svg', mimeType: 'image/svg+xml', sizes: ['any'] };
   const app = express();
   app.disable('x-powered-by');
 
@@ -74,6 +78,8 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
   app.get(['/health', '/healthz'], (_q, s) => s.json({ status: 'ok', service: config.name, role: config.role, version: config.version }));
   app.get('/readyz', async (_q, s) => { const ready = await repo.ready().catch(() => false); s.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' }); });
   app.get('/', (_q, s) => s.type('text').send(config.name + ': Morpheus Wire MCP endpoint at ' + config.resource));
+  // The Morpheus mark: server and entrypoint icon in host navigation.
+  app.get('/brand/morpheus-mark.svg', (_q, s) => s.set('Cache-Control', 'public, max-age=86400').type('image/svg+xml').send(MARK));
   app.get('/connection-catalog', (_q, s) => s.set('Access-Control-Allow-Origin', '*').json(catalog(config)));
   app.get('/.well-known/openai-apps-challenge', (_q, s) => config.openaiChallenge ? s.type('text/plain').send(config.openaiChallenge) : s.status(404).type('text').send('Not found'));
 
@@ -134,10 +140,10 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
   });
 
   function mcpServer({ profile, identity, token, requestId }) {
-    const server = new Server({ name: config.name, version: config.version },
+    const server = new Server({ name: config.name, version: config.version, title: 'Morpheus Wire', icons: [icon] },
       { capabilities: { tools: {}, ...(config.ui ? { resources: {} } : {}) }, instructions: instructions(profile) });
     const ctx = { repo, token, resource: config.resource, ws: workspace(repo, token, config.resource), config, profile, identity, providers };
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsFor(profile).map(t => descriptor(t, profile)) }));
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsFor(profile).map(t => descriptor(t, profile, { icon })) }));
     server.setRequestHandler(CallToolRequestSchema, async request => {
       const tool = toolByName(request.params.name);
       if (!tool) return renderError({ message: 'unknown_tool', profile });
@@ -161,6 +167,8 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
         'openai/widgetDescription': 'The Morpheus Wire workspace: story graph with node images, world, media and documents.',
         'openai/widgetPrefersBorder': true,
         'openai/widgetCSP': { connect_domains: csp, resource_domains: csp },
+        // Inline in the chat by default; the side tab and sidebar entrypoints open it as the full inspector.
+        'openai/ui': { availableDisplayModes: ['inline', 'fullscreen'], preferredDisplayMode: 'inline' },
       };
       const listed = () => (profile.surface === 'inline_app' ? [{ uri: UI_URI, name: 'Morpheus Wire workspace', mimeType: profile.ui_mime, _meta: resourceMeta }] : []);
       server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: listed() }));

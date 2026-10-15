@@ -31,9 +31,10 @@ export function toolsFor(profile) {
 
 const INVOKING = { open_workspace: ['Opening the workspace…', 'Workspace ready'], graph_node: ['Updating the graph…', 'Graph updated'], link_node_media: ['Linking the image…', 'Image linked'], list_media: ['Loading media…', 'Media loaded'] };
 
-export function descriptor(t, profile) {
+export function descriptor(t, profile, { icon } = {}) {
   const securitySchemes = t.scopes.length || t.name !== 'service_status' ? [{ type: 'oauth2', scopes: t.scopes }] : [{ type: 'noauth' }];
   const meta = { securitySchemes };
+  let entry = false;
   if (profile.surface === 'inline_app') {
     if (t.ui) {
       meta.ui = { resourceUri: UI_URI };
@@ -41,6 +42,9 @@ export function descriptor(t, profile) {
       meta['openai/outputTemplate'] = UI_URI;
       if (INVOKING[t.name]) [meta['openai/toolInvocation/invoking'], meta['openai/toolInvocation/invoked']] = INVOKING[t.name];
     }
+    // ChatGPT entrypoints (openai/mcp-extensions): "thread" puts the inspector in a conversation's side tab, beside
+    // the chat; "global" adds it to the sidebar. Both open the tool with {} arguments.
+    if (t.ui && t.entrypoints) { meta['openai/ui'] = { entrypoints: t.entrypoints.map(type => ({ type })) }; entry = true; }
     if (t.ui || t.widget) meta['openai/widgetAccessible'] = true;
     if (APP_ONLY.has(t.name)) meta.ui = { ...meta.ui, visibility: ['app'] };
   }
@@ -51,6 +55,7 @@ export function descriptor(t, profile) {
     inputSchema: z.toJSONSchema(t.input, { target: 'draft-7', io: 'input' }),
     annotations: { title: t.title, readOnlyHint: Boolean(t.readOnly), destructiveHint: Boolean(t.destructive), idempotentHint: !t.mutation || t.name !== 'reserve_media_upload', openWorldHint: Boolean(t.openWorld) },
     securitySchemes,
+    ...(entry && icon ? { icons: [icon] } : {}),
     _meta: meta,
   };
 }

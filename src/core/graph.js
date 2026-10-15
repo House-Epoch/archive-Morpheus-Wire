@@ -47,6 +47,8 @@ export function view(graph) {
   const nodes = graph.nodes.map(n => ({
     cid: n.cid, type: n.type, wave: n.wave ?? WAVE_OF[n.type] ?? null, category: categoryOf(n.type), label: labelOf(n),
     media_id: mediaOf(n), links: degree.get(n.cid) || 0, summary: typeof n.body === 'string' ? n.body.slice(0, 160) : null,
+    // Timeline position when the author set one; otherwise the inspector keeps graph order.
+    order: Number.isFinite(n.fields?.order) ? n.fields.order : Number.isFinite(n.fields?.sequence) ? n.fields.sequence : null,
   }));
   const counts = Object.fromEntries(CATEGORIES.map(c => [c, nodes.filter(n => n.category === c).length]));
   return { nodes, edges: graph.edges.map(e => ({ from_cid: e.from_cid, to_cid: e.to_cid, type: e.type || 'related_to' })), counts };
