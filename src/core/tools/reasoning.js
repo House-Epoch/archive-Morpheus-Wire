@@ -54,7 +54,7 @@ export const reasoningTools = [
   },
   {
     name: 'open_workspace', title: 'Morpheus Wire', bucket: 'reasoning', scope: 'projects:read', render: 'workspace', readOnly: true, ui: true, entrypoints: ['thread', 'global'],
-    description: 'Show a project\'s workspace: story graph (nodes show their linked images), cast, places and props, media and documents. Without project_id it shows the project library.',
+    description: 'Show a project\'s workspace in the chat, with an inspector for the story graph (nodes show their linked images), media, the scene timeline and video. Without project_id it shows the project library.',
     run: async (ctx, p) => {
       if (!p.project_id) {
         const data = strip(await ctx.ws.gateway('list_projects', { limit: 100, offset: 0 }));
