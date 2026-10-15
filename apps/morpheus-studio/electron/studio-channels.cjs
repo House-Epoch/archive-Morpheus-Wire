@@ -158,7 +158,30 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
     'chat:send': (request) => chat.send(request),
 
     'adapters:setupRecipes': () => recipeSummary(),
-    'adapters:setup': ({ id, step }) => runSetup(String(id), String(step)),
+    // The setup result says what exists on disk; the sign-in state comes from the CLI itself.
+    'adapters:setup': async ({ id, step }) => {
+      const { token, ...result } = await runSetup(String(id), String(step));
+      if (token) {
+        try {
+          await engine(['-m', 'cli.morpheus_cli', 'adapters', 'save-credential', '--key', 'CLAUDE_CODE_OAUTH_TOKEN'], { input: token });
+          result.message = 'Long-lived token created and saved.';
+        } catch (error) {
+          result.ok = false;
+          result.message = `Token was created but could not be saved: ${error instanceof Error ? error.message : error}`;
+        }
+      }
+      if (result.installed && id !== 'higgsfield') {
+        try {
+          const auth = await engine(['-m', 'cli.morpheus_cli', 'adapters', 'cli-auth', '--json'], { timeoutMs: 120000 });
+          const entry = auth?.clis?.[String(id)];
+          if (entry) {
+            result.signedIn = entry.signed_in ?? null;
+            result.authDetail = entry.detail || '';
+          }
+        } catch { /* sign-in stays unverified */ }
+      }
+      return result;
+    },
     // Sign-in state of each agent CLI, and the long-lived credentials kept in ~/.morpheuswire/cli.env.
     'adapters:cliAuth': () => engine(['-m', 'cli.morpheus_cli', 'adapters', 'cli-auth', '--json'], { timeoutMs: 120000 }),
     'adapters:saveCredential': ({ key, value }) => {

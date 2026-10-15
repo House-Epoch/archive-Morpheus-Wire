@@ -1,4 +1,7 @@
 *.sh text eol=lf
+# CMD labels and goto misbehave with LF line endings.
+*.cmd text eol=crlf
+*.bat text eol=crlf
 docs/morpheus_wire_v0.2.1.md -whitespace
 # Frozen package-smoke graphs were captured with CRLF output. Their raw source
 # hashes are part of the trace contract, so force the same bytes on every OS;

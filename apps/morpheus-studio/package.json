@@ -197,6 +197,10 @@
         "to": "bin"
       },
       {
+        "from": "installer/deps",
+        "to": "deps"
+      },
+      {
         "from": "build/demo",
         "to": "demo",
         "filter": [

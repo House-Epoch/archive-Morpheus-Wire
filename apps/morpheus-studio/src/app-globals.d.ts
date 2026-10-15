@@ -103,8 +103,37 @@ interface ElectronAPI {
   getStoryModel: () => Promise<StoryModelConfig>;
   setStoryModel: (selection: StoryModelOption & { expectedRevision: number }) => Promise<StoryModelConfig>;
 
-  cliSetupRecipes: () => Promise<Record<string, { label: string; canInstall: boolean; canUpdate: boolean; canLogin: boolean; canToken?: boolean }>>;
-  runCliSetup: (id: string, step: 'install' | 'update' | 'login' | 'token') => Promise<{ ok: boolean; id: string; step: string; exitCode?: number | null; timedOut?: boolean }>;
+  cliSetupRecipes: () => Promise<Record<string, {
+    label: string;
+    installCommand?: string;
+    updateCommand?: string;
+    launchCommand?: string;
+    loginCommand?: string;
+    canInstall: boolean;
+    canUpdate: boolean;
+    canLogin: boolean;
+    canToken?: boolean;
+  }>>;
+  runCliSetup: (id: string, step: 'install' | 'update' | 'login' | 'token') => Promise<{
+    ok: boolean;
+    id: string;
+    step: string;
+    exitCode?: number | null;
+    timedOut?: boolean;
+    browserOpened?: boolean;
+    message?: string;
+    /** The CLI was found on disk after the run, and where. */
+    installed?: boolean;
+    binaryPath?: string | null;
+    installExit?: number | null;
+    loginExit?: number | null;
+    /** Folders this run added to the user PATH. */
+    pathAdded?: string[];
+    logPath?: string;
+    /** Sign-in as the CLI itself reports it after the run; null when it cannot say. */
+    signedIn?: boolean | null;
+    authDetail?: string;
+  }>;
   testLLM: (engine: string) => Promise<{ ok: boolean; message: string; latency_ms?: number }>;
   getCliAuth: () => Promise<CliAuthStatus>;
   saveCliCredential: (key: string, value: string) => Promise<{ ok: boolean; key: string; store: string }>;

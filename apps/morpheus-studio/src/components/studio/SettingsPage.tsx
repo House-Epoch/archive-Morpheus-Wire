@@ -107,6 +107,11 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
             sec
           </span>
         </div>
+        {current && auth?.clis[current.providerId]?.signed_in === false ? (
+          <p className="studio-faint" style={{ color: 'var(--studio-amber, #e5a93c)', marginTop: 8 }} role="alert">
+            Sign-in required for {current.label}. Click &ldquo;Connect & sign in&rdquo; below to launch browser authentication.
+          </p>
+        ) : null}
       </section>
       <section className="studio-card is-list">
         <div className="studio-card-head">
@@ -122,15 +127,19 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
               <span className="studio-list-icon" aria-hidden="true"><Terminal size={16} /></span>
               <div className="studio-list-main">
                 <strong>{p.label}</strong>
-                <code>{p.installed ? p.path : 'not found on PATH'}</code>
+                <code>{p.installed ? p.path : 'not found on PATH (native CMD install available)'}</code>
                 {result && result !== 'running' ? <small className={result.ok ? 'is-good' : 'is-bad'}>{result.message}</small> : null}
               </div>
-              <span className={`studio-tag ${p.installed ? 'is-good' : ''}`}>{p.installed ? (p.tools ? 'Found · tools' : 'Found') : 'Not installed'}</span>
-              {p.installed && auth ? (
-                <span className={`studio-tag ${signedIn ? 'is-good' : signedIn === false ? 'is-bad' : ''}`} data-testid="settings-cli-auth"
-                  title={auth.clis[p.providerId]?.detail}>
-                  {signedIn ? 'Signed in' : signedIn === false ? 'Signed out' : 'Sign-in unknown'}
-                </span>
+              <span className={`studio-tag ${p.installed ? 'is-good' : 'is-bad'}`}>{p.installed ? (p.tools ? 'Found · tools' : 'Found') : 'Not installed'}</span>
+              {p.installed ? (
+                auth ? (
+                  <span className={`studio-tag ${signedIn ? 'is-good' : signedIn === false ? 'is-bad' : ''}`} data-testid="settings-cli-auth"
+                    title={auth.clis[p.providerId]?.detail}>
+                    {signedIn ? 'Signed in' : signedIn === false ? 'Signed out' : 'Sign-in unknown'}
+                  </span>
+                ) : (
+                  <span className="studio-tag">Checking sign-in…</span>
+                )
               ) : null}
               <CliSetupButton id={p.providerId} installed={p.installed} signedIn={signedIn} onDone={() => { void loadProviders(); void readAuth(); }} />
               {p.installed ? (
@@ -177,8 +186,11 @@ function ClaudeTokenCard({ auth, onChange }: { auth: CliAuthStatus | null; onCha
       ) : (
         <>
           <div className="studio-row">
-            <span>1. Create a token (opens a window and your browser)</span>
-            <button type="button" className="studio-btn-ghost" onClick={() => void act(() => api.runCliSetup('claude', 'token'), 'Paste the token below')}>Get token</button>
+            <span>1. Create a token (opens your browser; saved automatically)</span>
+            <button type="button" className="studio-btn-ghost" onClick={() => void act(async () => {
+              const outcome = await api.runCliSetup('claude', 'token');
+              if (!outcome.ok) throw new Error(outcome.message || 'The token was not created.');
+            }, 'Token created and saved')}>Get token</button>
           </div>
           <div className="studio-row">
             <label htmlFor="st-claude-token">2. Paste it here</label>
