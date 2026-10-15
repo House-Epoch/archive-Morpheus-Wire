@@ -76,11 +76,13 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
     const url = trustedSetup(setup.url);
     if (url) window.open(url, '_blank', 'noopener,noreferrer');
   };
-  const revoke = (c: Connection) => {
-    const origin = origins[c.service];
-    if (!origin || busy) return;
+  // Revokes every active authorization this agent holds, on either service.
+  const revokeHost = (id: string) => {
+    if (busy) return;
+    const targets = active.filter(c => hostOf(c.client_name) === id && origins[c.service]);
     setBusy(true); setError('');
-    void call(origin, '/oauth/connections/revoke', { id: c.id }).then(refresh).catch(e => setError(e.message)).finally(() => setBusy(false));
+    void Promise.all(targets.map(c => call(origins[c.service] as string, '/oauth/connections/revoke', { id: c.id })))
+      .then(refresh).catch(e => setError(e.message)).finally(() => setBusy(false));
   };
 
   const chosen = catalog?.hosts.find(h => h.id === pending);
@@ -88,13 +90,12 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
   const pick = (next: 'reasoning' | 'media') => { setTab(next); document.getElementById('cc-tab-' + next)?.focus(); };
   return (
     <div className="cloud-connectors" data-testid="cloud-connectors">
-      <p className="splash-hint cc-intro">Bring your reasoning host and your media providers. Keep your projects, graph and media in Morpheus Wire.</p>
       <div className="cc-tabs" role="tablist" aria-label="Connector type"
         onKeyDown={e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); pick(tab === 'reasoning' ? 'media' : 'reasoning'); } }}>
         {(['reasoning', 'media'] as const).map(id => (
           <button key={id} type="button" role="tab" id={'cc-tab-' + id} aria-controls={'cc-panel-' + id} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
             onClick={() => setTab(id)} data-testid={'tab-' + id}>
-            {id === 'reasoning' ? 'Reasoning' : 'Media'}<small>{id === 'reasoning' ? 'ChatGPT, Claude, Gemini, Grok, Kimi, Grokbot' : 'Higgsfield, Runway'}</small>
+            {id === 'reasoning' ? 'Reasoning' : 'Media'}<small>{id === 'reasoning' ? 'ChatGPT, Claude, Gemini, Grok, Kimi, Grokbot and other agents' : 'Higgsfield, Runway'}</small>
           </button>
         ))}
       </div>
@@ -115,7 +116,7 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
               <div key={host.id} className={'cc-host' + (isOn ? ' is-on' : '')} data-testid={'host-' + host.id}>
                 <div className="cc-card-top">
                   <div className="cc-host-name"><span className="cc-mono" aria-hidden="true">{MONOGRAM[host.id] ?? host.name.slice(0, 2)}</span>{host.name}</div>
-                  <StatusLight on={isOn} />
+                  <StatusLight on={isOn} name={host.name} busy={busy} onRevoke={() => revokeHost(host.id)} />
                 </div>
                 <div className="cc-tier">
                   <span style={{ color: s.color }}><Dot color={s.color} />{s.label}</span>
@@ -143,17 +144,6 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
         <p className="cc-note">{catalog?.instruction ?? "Copy this link and add it to your agent's Custom MCP option."}</p>
       </section>
 
-      {active.length ? (
-        <section className="cc-panel" aria-labelledby="cc-grants">
-          <h3 id="cc-grants">Your authorized agents</h3>
-          {active.map(c => (
-            <div key={c.service + c.id} className="cc-grant">
-              <span>{c.client_name} <small>· morpheus-cloud-{c.service} · {new Date(c.created_at).toLocaleDateString()}</small></span>
-              <button type="button" className="splash-link" disabled={busy} onClick={() => revoke(c)}>Revoke</button>
-            </div>
-          ))}
-        </section>
-      ) : null}
       </div>
 
       <div role="tabpanel" id="cc-panel-media" aria-labelledby="cc-tab-media" hidden={tab !== 'media'} className="cc-tabpanel">

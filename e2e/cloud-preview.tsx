@@ -28,6 +28,9 @@ window.fetch = ((input: RequestInfo | URL) => {
     { id: 'higgsfield', name: 'Higgsfield', about: 'Image and video generation', mcpUrl: 'https://mcp.higgsfield.ai/mcp', connection: null },
     { id: 'runway', name: 'Runway', about: 'Video generation and editing', mcpUrl: 'https://mcp.runwayml.com/mcp', connection: { scope: 'api:read_write', created_at: '2026-10-15T10:00:00Z', updated_at: '2026-10-15T10:00:00Z', refreshable: true } },
   ] });
+  // Layout fixture only: the live site opens the provider's own sign-in page here.
+  if (/\/providers\/[a-z]+\/(start|disconnect)$/.test(url)) return Promise.resolve(new Response(JSON.stringify({ error: 'Preview only: on app.morpheuswire.io this opens the provider sign-in.' }), { status: 400, headers: { 'content-type': 'application/json' } }));
+  if (url.endsWith('/oauth/connections/revoke')) return json({ ok: true });
   if (url.endsWith('/providers/runway/check')) return json({ provider: 'runway', server: 'Runway', tools: ['generate_video', 'generate_image', 'upscale_video', 'list_assets', 'get_task'] });
   if (url.includes('/oauth/requests/')) return json({ client_name: 'gemini-cli', scopes: ['projects:read', 'projects:write'], redirect_host: 'localhost:7777', prior_approval: false });
   if (url.includes('/portal/workspace/')) return json({
@@ -45,7 +48,7 @@ const view = new URLSearchParams(window.location.search).get('view') || 'connect
 createRoot(document.getElementById('root')!).render(<>
   <main className={'splash is-compact ' + (view === 'consent' ? '' : 'is-xwide')}>
     <h1 className="splash-name"><span>MORPHEUS</span><em>WIRE</em></h1>
-    <p className="splash-line">{view === 'workspace' ? 'Your project' : 'Connect your agent'}</p>
+    {view === 'workspace' ? <p className="splash-line">Your project</p> : null}
     <div className="splash-body">
       {view === 'consent' ? <Consent services={services} token="fixture-only" request={'r'.repeat(43)} service={mcp} canGrant />
         : view === 'workspace' ? <Workspace services={services} token="fixture-only" project="11111111-1111-4111-8111-111111111111" service={mcp} />

@@ -84,7 +84,7 @@ export function MediaProviders({ origin, token, notice }: { origin: string; toke
             <div key={p.id} className={'cc-host cc-provider' + (p.connection ? ' is-on' : '')} data-testid={'provider-' + p.id}>
               <div className="cc-card-top">
                 <div className="cc-host-name"><span className="cc-mono" aria-hidden="true">{MONO[p.id] ?? p.name.slice(0, 2)}</span>{p.name}</div>
-                <StatusLight on={Boolean(p.connection)} />
+                <StatusLight on={Boolean(p.connection)} name={p.name} busy={Boolean(busy)} onRevoke={() => disconnect(p.id)} />
               </div>
               <div className="cc-tier"><small>{p.about}</small><small><code>{new URL(p.mcpUrl).host}</code></small></div>
               {p.connection ? (
@@ -94,7 +94,6 @@ export function MediaProviders({ origin, token, notice }: { origin: string; toke
                     : c?.error ? <p className="cc-note cc-bad">{c.error}</p> : c ? <p role="status" className="cc-note">Checking…</p> : null}
                   <div className="cc-provider-actions">
                     <button type="button" className="splash-link" disabled={Boolean(busy)} onClick={() => void check(p.id)}>Check connection</button>
-                    <button type="button" className="splash-link" disabled={Boolean(busy)} onClick={() => disconnect(p.id)}>Disconnect</button>
                   </div>
                 </>
               ) : (
