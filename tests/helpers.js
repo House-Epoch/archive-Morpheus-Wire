@@ -9,6 +9,7 @@ export async function fixture(){
  await db.exec(await readFile(new URL('../migrations/20261015082149_mwcp_workspace_oauth.sql',import.meta.url),'utf8'));
  await db.exec(await readFile(new URL('../migrations/20261015200000_mwcp_v03_router.sql',import.meta.url),'utf8'));
  await db.exec(await readFile(new URL('../migrations/20261015220000_mwcp_v04_providers.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../migrations/20261015230000_mwcp_v05_provider_return.sql',import.meta.url),'utf8'));
  await db.query("insert into public.mwcp_clients values('client','Local test','[\"https://chatgpt.com/connector_platform_oauth_redirect\"]')");
  for(let i=0;i<2;i++){
   const c=(await db.query("insert into public.mwcp_connections(owner_user_id,client_id,resource,scopes) values($1,'client','https://plugin.test/mcp',array['projects:read','projects:write','media:read','media:write']) returning id",[users[i]])).rows[0];

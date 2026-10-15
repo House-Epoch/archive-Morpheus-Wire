@@ -111,17 +111,26 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
     const { connections } = await providers.list(await person(req));
     res.json({ configured: sealed.ready, providers: PROVIDERS.map(p => ({ id: p.id, name: p.name, about: p.about, mcpUrl: p.mcpUrl, connection: connections.find(c => c.provider === p.id) || null })) });
   });
-  app.post('/providers/:provider/start', async (req, res) => res.json(await providers.start(provider(req), await person(req))));
+  // The Origin header was checked against browserOrigins above.
+  app.post('/providers/:provider/start', async (req, res) => res.json(await providers.start(provider(req), await person(req), req.get('origin'))));
   app.get('/providers/:provider/check', async (req, res) => res.json(await providers.check(provider(req), await person(req))));
   app.post('/providers/:provider/disconnect', async (req, res) => res.json(await providers.disconnect(provider(req), await person(req))));
   app.get('/providers/:provider/callback', async (req, res) => {
     const p = provider(req);
-    const back = (status, reason) => res.redirect(302, (config.homepage || config.issuer) + '/#/connectors?tab=media&provider=' + p.id + '&status=' + status + (reason ? '&reason=' + encodeURIComponent(reason) : ''));
-    if (req.query.error) return back(req.query.error === 'access_denied' ? 'denied' : 'error', String(req.query.error).slice(0, 60));
+    // Back to the homepage address the sign-in started on: each address keeps its own sign-in.
+    let home = config.homepage || config.issuer;
+    const back = (status, reason) => res.redirect(302, home + '/#/connectors?tab=media&provider=' + p.id + '&status=' + status + (reason ? '&reason=' + encodeURIComponent(reason) : ''));
+    const failed = error => { if (!config.test) console.log(JSON.stringify({ event: 'provider_callback_failed', provider: p.id, code: error.message, detail: error.detail })); back('error', safeError(error)); };
+    const denied = req.query.error ? (req.query.error === 'access_denied' ? 'denied' : 'error') : null;
     const code = String(req.query.code || ''), state = String(req.query.state || '');
-    if (!code || !/^[A-Za-z0-9_-]{43}$/.test(state)) return back('error', 'invalid_request');
-    try { await providers.callback(p, { code, state }); back('connected'); }
-    catch (error) { if (!config.test) console.log(JSON.stringify({ event: 'provider_callback_failed', provider: p.id, code: error.message, detail: error.detail })); back('error', safeError(error)); }
+    let auth = null;
+    if (/^[A-Za-z0-9_-]{43}$/.test(state)) {
+      try { auth = await providers.take(p, state); } catch (error) { if (!denied) return failed(error); }
+      if (auth && config.browserOrigins.has(auth.return_origin)) home = auth.return_origin;
+    }
+    if (denied) return back(denied, String(req.query.error).slice(0, 60));
+    if (!auth || !code) return back('error', 'invalid_request');
+    try { await providers.exchange(p, auth, code); back('connected'); } catch (error) { failed(error); }
   });
 
   function mcpServer({ profile, identity, token, requestId }) {

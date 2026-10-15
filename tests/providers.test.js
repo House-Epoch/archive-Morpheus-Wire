@@ -120,6 +120,29 @@ test('connect a media provider: start, provider sign-in, callback, check, refres
   } finally { await s.close(); await fake.close(); }
 });
 
+test('the provider callback returns to the homepage address the sign-in started on', async () => {
+  const fake = await fakeProvider();
+  const s = await stack({ env: { PROVIDER_TOKEN_KEY: KEY, HOMEPAGE_ALLOWED_ORIGINS_JSON: '["https://www.home.test"]' }, discover: fake.discover });
+  const startOn = async origin => {
+    const start = await fetch(s.url + '/providers/runway/start', { method: 'POST', headers: { ...home, origin } }).then(r => r.json());
+    const back = new URL((await fetch(start.url, { redirect: 'manual' })).headers.get('location'));
+    return { callback: s.url + back.pathname + back.search, state: back.searchParams.get('state') };
+  };
+  try {
+    const www = await startOn('https://www.home.test');
+    assert.equal((await fetch(www.callback, { redirect: 'manual' })).headers.get('location'), 'https://www.home.test/#/connectors?tab=media&provider=runway&status=connected');
+
+    const cancelled = await startOn('https://www.home.test');
+    const denied = await fetch(s.url + '/providers/runway/callback?error=access_denied&state=' + cancelled.state, { redirect: 'manual' });
+    assert.equal(denied.headers.get('location'), 'https://www.home.test/#/connectors?tab=media&provider=runway&status=denied&reason=access_denied');
+
+    // An address that is no longer allowed falls back to the main homepage.
+    const stale = await startOn('https://www.home.test');
+    await s.db.query("update public.mwcp_provider_auth set return_origin='https://gone.test' where used_at is null");
+    assert.match((await fetch(stale.callback, { redirect: 'manual' })).headers.get('location'), /^https:\/\/home\.test\/#\/connectors\?tab=media&provider=runway&status=connected$/);
+  } finally { await s.close(); await fake.close(); }
+});
+
 test('without a token key the provider routes say so', async () => {
   const s = await stack();
   try {

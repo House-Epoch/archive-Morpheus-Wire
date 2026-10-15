@@ -113,20 +113,23 @@ export function providerClient({ config, store, sealed, discover = discovery() }
   const secretAuth = c => (c.client_secret ? { client_secret: c.client_secret } : {});
 
   return {
-    // Step 1: the homepage asks for an authorize URL for the signed-in person.
-    async start(provider, owner) {
+    // Step 1: the homepage asks for an authorize URL for the signed-in person. returnOrigin is the homepage address
+    // they started on, so the callback lands back on that address's sign-in.
+    async start(provider, owner, returnOrigin = null) {
       if (!sealed.ready) throw fail('providers_not_configured', 503);
       const d = await discover(provider);
       const c = await client(provider, d);
       const state = nonce(), verifier = nonce();
-      await store('auth_put', { state_hash: hash(state), owner, provider: provider.id, authorization_server: d.issuer, client_id: c.client_id, redirect_uri: c.redirect_uri, verifier_enc: sealed.seal(verifier) });
+      await store('auth_put', { state_hash: hash(state), owner, provider: provider.id, authorization_server: d.issuer, client_id: c.client_id, redirect_uri: c.redirect_uri,
+        verifier_enc: sealed.seal(verifier), return_origin: returnOrigin });
       const url = new URL(d.as.authorization_endpoint);
       for (const [k, v] of Object.entries({ response_type: 'code', client_id: c.client_id, redirect_uri: c.redirect_uri, scope: provider.scopes.join(' '), state, code_challenge: challenge(verifier), code_challenge_method: 'S256', resource: d.resource })) url.searchParams.set(k, v);
       return { url: url.href };
     },
-    // Step 2: the provider redirects back with a code; exchange it and keep the tokens sealed.
-    async callback(provider, { code, state }) {
-      const auth = await store('auth_take', { state_hash: hash(state), provider: provider.id });
+    // Step 2: the provider redirects back. take() spends the state (single use) and says who started and where;
+    // exchange() trades the code for tokens and keeps them sealed.
+    take: (provider, state) => store('auth_take', { state_hash: hash(state), provider: provider.id }),
+    async exchange(provider, auth, code) {
       const d = await discover(provider);
       const c = await client(provider, d);
       const t = await form(d.as.token_endpoint, { grant_type: 'authorization_code', code, redirect_uri: auth.redirect_uri, client_id: auth.client_id, code_verifier: sealed.open(auth.verifier_enc), resource: d.resource, ...secretAuth(c) });
