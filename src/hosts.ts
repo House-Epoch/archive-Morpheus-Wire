@@ -27,8 +27,10 @@ export const SCOPE_LABEL: Record<string, string> = {
 /**
  * Where Set up sends each agent (checked against each host's docs, 2026-10-15). Only Claude documents a link that
  * opens its add-connector form already filled in; the rest open their own connector page with the link copied.
+ * ChatGPT's custom MCP form has no prefill link; once Morpheus Wire is published in its plugin directory,
+ * chatgptListing (CHATGPT_PLUGIN_URL) sends people to that listing, where they only Install and Connect.
  */
-export function setupFor(id: string, mcpUrl: string): { url: string | null; prefilled: boolean; steps: string[] } {
+export function setupFor(id: string, mcpUrl: string, chatgptListing: string | null = null): { url: string | null; prefilled: boolean; steps: string[] } {
   const signIn = 'Sign in to Morpheus Wire once and approve. Next time it reconnects without asking.';
   switch (id) {
     case 'claude':
@@ -38,7 +40,12 @@ export function setupFor(id: string, mcpUrl: string): { url: string | null; pref
         steps: ['Claude opens its custom connector form with Morpheus Wire already filled in.', 'Select Add, then Connect.', signIn],
       };
     case 'chatgpt':
-      return { url: 'https://chatgpt.com/plugins', prefilled: false, steps: ['ChatGPT opens Plugins. Select +, then Add custom MCP server.', 'Paste the link (already copied), choose OAuth and create it.', signIn] };
+      if (chatgptListing) return { url: chatgptListing, prefilled: true, steps: ['ChatGPT opens the Morpheus Wire plugin.', 'Select Install plugin, then Connect.', signIn] };
+      return {
+        url: 'https://chatgpt.com/plugins', prefilled: false,
+        steps: ['ChatGPT opens Plugins. Select Add, then Add custom MCP server.', 'Name it Morpheus Wire and paste the link (already copied) under Connection. Authentication stays OAuth.',
+          'Tick I understand and want to continue, then Create as a plugin.', signIn],
+      };
     case 'gemini':
       return { url: 'https://gemini.google.com/apps', prefilled: false, steps: ['Gemini opens Connected apps. Choose Custom apps and add one.', 'Paste the link (already copied); Gemini signs in with OAuth.', 'In Gemini CLI instead: gemini mcp add --transport http -s user morpheus-wire <link>', signIn] };
     case 'grok':

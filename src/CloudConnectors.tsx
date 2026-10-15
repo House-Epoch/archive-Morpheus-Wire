@@ -26,6 +26,8 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
   const [busy, setBusy] = useState(false);
 
   const origins = useMemo(() => ({ mcp: services.mcp.pluginOrigin, sdk: services.sdk?.pluginOrigin ?? null }), [services]);
+  // ChatGPT plugin directory listing, once published (CHATGPT_PLUGIN_URL on the homepage service).
+  const listing = services.sdk?.installUrl ?? null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,7 +72,7 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
   };
   // Claude: its connector form opens already filled in. Others: the link is copied and their connector page opens.
   const connect = (host: Host) => {
-    const setup = setupFor(host.id, host.mcpUrl);
+    const setup = setupFor(host.id, host.mcpUrl, listing);
     if (!setup.prefilled) void copy(host.mcpUrl, host.id);
     setPending(host.id);
     const url = trustedSetup(setup.url);
@@ -130,7 +132,7 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
         </div>
         {chosen && !connected(chosen.id) && (
           <ol className="cc-steps" aria-label={'Steps for ' + chosen.name}>
-            {setupFor(chosen.id, chosen.mcpUrl).steps.map((step, i) => <li key={i}>{step}</li>)}
+            {setupFor(chosen.id, chosen.mcpUrl, listing).steps.map((step, i) => <li key={i}>{step}</li>)}
             <li className="cc-steps-link">Link: <code>{chosen.mcpUrl}</code> <button type="button" className="splash-link" onClick={() => void copy(chosen.mcpUrl, chosen.id)}>{copied === chosen.id ? 'Copied' : 'Copy link'}</button></li>
           </ol>
         )}

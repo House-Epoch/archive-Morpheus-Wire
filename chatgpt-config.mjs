@@ -5,10 +5,19 @@ export function serviceConfig(value, name) {
   return { pluginOrigin: u.origin, mcpUrl: u.origin + '/mcp', installUrl: null };
 }
 
+// The published Morpheus Wire listing in ChatGPT's plugin directory, e.g. https://chatgpt.com/plugins/plugin_asdk_app_…
+export function chatgptListing(value) {
+  if (!value) return null;
+  const u = new URL(value);
+  if (u.protocol !== 'https:' || u.host !== 'chatgpt.com' || !/^\/plugins\/plugin_[A-Za-z0-9_]{8,128}$/.test(u.pathname) || u.search || u.hash) throw Error('Invalid CHATGPT_PLUGIN_URL');
+  return u.href;
+}
+
 // morpheus-cloud-sdk (ChatGPT and Claude inline app). CHATGPT_PLUGIN_ORIGIN is the older name of the same setting.
+// installUrl: ChatGPT's Set up opens this listing (Install, then Connect) instead of the custom MCP form.
 export function sdkConfig(env) {
   const value = env.MORPHEUS_SDK_ORIGIN || env.CHATGPT_PLUGIN_ORIGIN;
-  return value ? serviceConfig(value, 'MORPHEUS_SDK_ORIGIN') : null;
+  return value ? { ...serviceConfig(value, 'MORPHEUS_SDK_ORIGIN'), installUrl: chatgptListing(env.CHATGPT_PLUGIN_URL) } : null;
 }
 
 // morpheus-cloud-mcp (general MCP service).
