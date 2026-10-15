@@ -1,0 +1,147 @@
+{
+  "timestamp": "2026-10-15T08:27:27.986Z",
+  "checks": [
+    {
+      "name": "/health",
+      "ok": true,
+      "details": {
+        "status": "ok",
+        "service": "morpheuswire-chatgpt-plugin",
+        "version": "0.2.0"
+      }
+    },
+    {
+      "name": "/readyz",
+      "ok": true,
+      "details": {
+        "status": "ready"
+      }
+    },
+    {
+      "name": "OAuth issuer",
+      "ok": true
+    },
+    {
+      "name": "MCP resource audience",
+      "ok": true
+    },
+    {
+      "name": "MCP initialize",
+      "ok": true,
+      "details": {
+        "name": "morpheuswire",
+        "version": "0.2.0"
+      }
+    },
+    {
+      "name": "Live tool catalog",
+      "ok": true,
+      "details": [
+        "service_status",
+        "get_profile",
+        "list_projects",
+        "create_project",
+        "open_project",
+        "list_documents",
+        "read_document",
+        "write_document",
+        "read_graph",
+        "query_graph",
+        "save_graph",
+        "list_media",
+        "reserve_media_upload",
+        "finalize_media_upload",
+        "select_media",
+        "refresh_media_preview",
+        "list_workflow_instructions",
+        "read_workflow_instruction"
+      ]
+    },
+    {
+      "name": "Wire OAuth security descriptors",
+      "ok": true
+    },
+    {
+      "name": "Profile contract",
+      "ok": true
+    },
+    {
+      "name": "MCP Apps resource declared",
+      "ok": true
+    },
+    {
+      "name": "Bundled UI resource",
+      "ok": true,
+      "details": {
+        "uri": "ui://morpheus/workspace.html",
+        "bytes": 856410
+      }
+    },
+    {
+      "name": "Private tool rejects anonymous",
+      "ok": true
+    },
+    {
+      "name": "Invalid credential fails closed",
+      "ok": true
+    },
+    {
+      "name": "Unregistered callback rejected",
+      "ok": true
+    },
+    {
+      "name": "Cross-origin authorization rejected",
+      "ok": true
+    },
+    {
+      "name": "Consent preflight https://morpheuswire.io",
+      "ok": true
+    },
+    {
+      "name": "Homepage health https://morpheuswire.io",
+      "ok": true
+    },
+    {
+      "name": "Homepage HTML https://morpheuswire.io",
+      "ok": true
+    },
+    {
+      "name": "Homepage connection feature https://morpheuswire.io",
+      "ok": true
+    },
+    {
+      "name": "Consent preflight https://app.morpheuswire.io",
+      "ok": true
+    },
+    {
+      "name": "Homepage health https://app.morpheuswire.io",
+      "ok": true
+    },
+    {
+      "name": "Homepage HTML https://app.morpheuswire.io",
+      "ok": true
+    },
+    {
+      "name": "Homepage connection feature https://app.morpheuswire.io",
+      "ok": true
+    },
+    {
+      "name": "Unchanged brand asset /brand/morpheus-mark.svg",
+      "ok": true
+    },
+    {
+      "name": "Unchanged brand asset /brand/morpheus-app-icon.png",
+      "ok": true
+    },
+    {
+      "name": "Unchanged brand asset /favicon.ico",
+      "ok": true
+    }
+  ],
+  "passed": 25,
+  "total": 25,
+  "limitations": [
+    "HTTP-only verification. No browser or native host UI testing.",
+    "No user OAuth consent performed and no private production project or media data read."
+  ]
+}

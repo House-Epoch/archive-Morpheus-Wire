@@ -40,3 +40,11 @@ The Supabase advisor reported no new ERROR-level finding. The new clients, reque
 ## Recovery
 
 Do not delete project tables or the media bucket to roll back code. Railway retains prior deployments. The original bootstrap can be restored independently of the homepage. Revoke a connection to remove future MCP access without deleting durable user projects. Do not reapply the initial migration over an existing schema; use a new reviewed additive migration for future changes.
+
+## Final homepage and combined production acceptance
+
+Homepage deployment `1b9443aa-5ec4-4a9a-89f2-ce56b3080303` reached SUCCESS from commit `8ee6a8a7148a1a5a609375f16fb025df85d22024`. Combined live HTTP acceptance at `2026-10-15T08:27:27.986Z` passed **25 of 25 checks**, including the added ChatGPT connection configuration on both `morpheuswire.io` and `app.morpheuswire.io`. Both health endpoints report installer availability. The three branding asset hashes still match the pre-change baseline. See `evidence/production-acceptance.json` for every check and explicit limitations.
+
+The original reference checkout still has HEAD `cb9dec548d3a5b1b8a0c42ae9e2eae26a03913e6` and a clean working tree. No Electron changes were made. The private plugin's configuration and retained icon were verified by readback after upgrading to 0.2.0.
+
+The deployed service/UI-resource/API verification is complete for this bounded release. The actual user's ChatGPT OAuth consent, host visual rendering, production media playback, native mobile support, and full native Story Atom runtime conversion remain outside the verified result. The next acceptance step is opening the updated private plugin, completing real Morpheus sign-in/consent, and creating a first project. Package update and HTTP readiness are not substitutes for that user-authorized test.
