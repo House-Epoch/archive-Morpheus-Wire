@@ -17,7 +17,7 @@ export const toolByName = name => TOOLS.find(t => t.name === name) || null;
 const APP_ONLY = new Set(['reserve_media_upload', 'finalize_media_upload', 'select_media', 'refresh_media_preview']);
 // What a one-call-per-turn host sees besides the macros.
 const BATCHED = new Set(['service_status', 'get_profile', 'list_projects', 'create_project', 'open_workspace', 'list_documents', 'read_document',
-  'get_project_context', 'get_media_delivery', 'get_workflow_contract', 'get_stage_doctrine', 'verify_workspace']);
+  'get_project_context', 'get_media_delivery', 'list_media_providers', 'get_workflow_contract', 'get_stage_doctrine', 'verify_workspace']);
 
 export function toolsFor(profile) {
   return TOOLS.filter(t => {

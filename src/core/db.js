@@ -39,6 +39,7 @@ export function repository(db) {
     owner: (token, scope, resource) => rpc('mwcp_owner', { p_hash: hash(token), p_scope: scope, p_resource: resource }),
     context: (token, resource) => rpc('mwcp_token_context', { p_hash: hash(token), p_resource: resource }),
     oauth: (action, p) => rpc('mwcp_oauth', { action, p }),
+    provider: (action, p) => rpc('mwcp_provider', { action, p }),
     ready: async () => {
       if (!db) return false;
       const { error } = await db.from('mwcp_projects').select('id').limit(0);

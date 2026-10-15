@@ -48,6 +48,7 @@ export const schemas = {
   }).strict(),
   verify_workspace: z.object({ ...project, ...session }).strict(),
   list_media: z.object({ ...project, ...page, ...session }).strict(),
+  list_media_providers: z.object({}).strict(),
   reserve_media_upload: z.object({ ...project, ...idem, filename: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/).refine(s => !s.includes('..')), mime_type: mime, size: z.number().int().min(1).max(52428800), metadata: z.record(z.string(), z.unknown()).default({}) }).strict(),
   finalize_media_upload: z.object({ ...project, ...idem, asset_id: id }).strict(),
   select_media: z.object({ ...project, ...idem, ...session, asset_id: id, expected_selection_revision: rev }).strict(),

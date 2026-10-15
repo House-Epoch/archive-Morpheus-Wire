@@ -67,6 +67,22 @@ Graph documents keep the desktop shape (`storyatom.graph/v1.5`: nodes `{cid, typ
 The cloud service does not run the Story Atom wave engine, local models or paid media generation. Hosts author the
 graph with the tools above, using the pinned doctrine.
 
+## Media providers (Higgsfield, Runway)
+
+Morpheus Wire connects to each provider's MCP server as an OAuth client (`src/core/providers.js`): standard discovery
+(protected-resource metadata → first authorization server), dynamic client registration, PKCE S256 and the `resource`
+parameter. The homepage drives it with the person's session:
+
+- `POST /providers/:id/start` → the provider's authorize URL
+- `GET /providers/:id/callback` (the provider redirects here) → `#/connectors?tab=media&provider=…&status=…`
+- `GET /providers/:id/check` → signs in to the provider's MCP server with the stored token and lists its tools
+- `GET /providers/connections`, `POST /providers/:id/disconnect`
+
+Tokens and PKCE verifiers are sealed with AES-256-GCM (`PROVIDER_TOKEN_KEY`, 32 bytes base64, the same on both
+services) before they reach Supabase (`mwcp_provider_*`, service role only), and refresh a minute before expiry.
+Agents see connections through `list_media_providers`. Generation is not dispatched from here yet; it needs the
+paid-stage approval step.
+
 ## Data
 
 Supabase project `morpheus-wire` (`kvxxkubbdhexasypmvil`). The migrations in `migrations/` carry the version numbers
