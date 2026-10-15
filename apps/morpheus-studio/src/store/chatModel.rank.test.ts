@@ -7,14 +7,23 @@ const provider = (providerId: string, installed: boolean) =>
 describe('rankProviders', () => {
   it('lists connected CLIs first and greys out the rest with a reason', () => {
     const ranked = rankProviders(
-      [provider('grok', false), provider('claude', true), provider('kimi', true), provider('codex', true)],
-      { claude: true, kimi: false, codex: null },
+      [provider('agy', false), provider('claude', true), provider('higgs', true), provider('codex', true)],
+      { claude: true, higgs: false, codex: null },
     );
     expect(ranked.map((r) => [r.provider.providerId, r.connected, r.reason])).toEqual([
       ['claude', true, ''],
       ['codex', true, ''], // sign-in unknown still counts as connected
-      ['grok', false, 'Not installed'],
-      ['kimi', false, 'Signed out'],
+      ['agy', false, 'Not installed'],
+      ['higgs', false, 'Signed out'],
+    ]);
+  });
+
+  it('never offers a coming-soon CLI, even installed and signed in', () => {
+    const ranked = rankProviders([provider('grok', true), provider('kimi', true), provider('claude', true)], { grok: true, kimi: true, claude: true });
+    expect(ranked.map((r) => [r.provider.providerId, r.connected, r.reason])).toEqual([
+      ['claude', true, ''],
+      ['grok', false, 'Coming soon'],
+      ['kimi', false, 'Coming soon'],
     ]);
   });
 });

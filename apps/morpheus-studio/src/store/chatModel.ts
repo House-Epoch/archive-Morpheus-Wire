@@ -62,7 +62,7 @@ export const useChatModel = create<ChatModelState>((set, get) => ({
       const { providers = [] } = await api.chatModels();
       set({ providers, loaded: true });
       // A stored choice whose CLI is gone falls back to the first installed one.
-      const installed = providers.filter((p) => p.installed);
+      const installed = providers.filter((p) => p.installed && !COMING_SOON.has(p.providerId));
       const current = get().selection;
       const match = installed.find((p) => p.providerId === current.provider);
       if (!match && installed[0]) {
@@ -79,6 +79,9 @@ export const useChatModel = create<ChatModelState>((set, get) => ({
   },
 }));
 
+/** Connectors shown but not offered yet: no setup buttons, never selectable as the model. */
+export const COMING_SOON: ReadonlySet<string> = new Set(['grok', 'kimi']);
+
 export interface RankedProvider {
   provider: DirectorChatProvider;
   connected: boolean;
@@ -92,7 +95,8 @@ export interface RankedProvider {
  */
 export function rankProviders(providers: DirectorChatProvider[], signedIn: Record<string, boolean | null>): RankedProvider[] {
   const ranked = providers.map((provider) => {
-    const reason = !provider.installed ? 'Not installed' : signedIn[provider.providerId] === false ? 'Signed out' : '';
+    const reason = COMING_SOON.has(provider.providerId) ? 'Coming soon'
+      : !provider.installed ? 'Not installed' : signedIn[provider.providerId] === false ? 'Signed out' : '';
     return { provider, connected: !reason, reason };
   });
   return [...ranked.filter((r) => r.connected), ...ranked.filter((r) => !r.connected)];
