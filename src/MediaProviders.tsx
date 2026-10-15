@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { StatusLight } from './StatusLight';
 
 type Provider = { id: string; name: string; about: string; mcpUrl: string; connection: { scope: string | null; created_at: string; updated_at: string; refreshable: boolean } | null };
 type Check = { tools?: string[]; server?: string | null; error?: string };
@@ -81,11 +82,14 @@ export function MediaProviders({ origin, token, notice }: { origin: string; toke
           const c = checks[p.id];
           return (
             <div key={p.id} className={'cc-host cc-provider' + (p.connection ? ' is-on' : '')} data-testid={'provider-' + p.id}>
-              <div className="cc-host-name"><span className="cc-mono" aria-hidden="true">{MONO[p.id] ?? p.name.slice(0, 2)}</span>{p.name}</div>
+              <div className="cc-card-top">
+                <div className="cc-host-name"><span className="cc-mono" aria-hidden="true">{MONO[p.id] ?? p.name.slice(0, 2)}</span>{p.name}</div>
+                <StatusLight on={Boolean(p.connection)} />
+              </div>
               <div className="cc-tier"><small>{p.about}</small><small><code>{new URL(p.mcpUrl).host}</code></small></div>
               {p.connection ? (
                 <>
-                  <p className="cc-state is-on"><Dot color="#66e89d" />Connected {new Date(p.connection.created_at).toLocaleDateString()}</p>
+                  <span className="cc-btn-connected" data-testid={'connected-' + p.id}>Connected</span>
                   {c?.tools ? <p className="cc-note">Signed in{c.server ? ' to ' + c.server : ''} · {c.tools.length} tool{c.tools.length === 1 ? '' : 's'}{c.tools.length ? ': ' + c.tools.slice(0, 4).join(', ') + (c.tools.length > 4 ? '…' : '') : ''}</p>
                     : c?.error ? <p className="cc-note cc-bad">{c.error}</p> : c ? <p role="status" className="cc-note">Checking…</p> : null}
                   <div className="cc-provider-actions">
@@ -95,7 +99,7 @@ export function MediaProviders({ origin, token, notice }: { origin: string; toke
                 </>
               ) : (
                 <button type="button" className="splash-button cc-connect" disabled={!configured || Boolean(busy)} onClick={() => connect(p.id)} data-testid={'connect-' + p.id}>
-                  {busy === p.id ? 'Opening ' + p.name + '…' : 'Connect ' + p.name}
+                  {busy === p.id ? 'Opening ' + p.name + '…' : 'Set up'}
                 </button>
               )}
             </div>

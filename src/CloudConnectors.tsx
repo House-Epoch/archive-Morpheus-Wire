@@ -1,8 +1,9 @@
 import './cloud-connectors.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CloudService } from './config';
-import { MONOGRAM, SURFACE, hostOf, trustedSetup } from './hosts';
+import { MONOGRAM, SURFACE, hostOf, setupFor, trustedSetup } from './hosts';
 import { MediaProviders } from './MediaProviders';
+import { StatusLight } from './StatusLight';
 
 type Host = { id: string; name: string; tier: number; surface: string; orchestrate: string; service: 'sdk' | 'mcp'; mcpUrl: string; setupUrl: string | null; instructions: string[] };
 type Catalog = { mcpUrl: string; instruction: string; hosts: Host[]; tools: { reasoning: string[]; media_drive: string[]; macros: string[] }; providers: { id: string; name: string; configured: boolean }[] };
@@ -67,11 +68,13 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
     try { await navigator.clipboard.writeText(value); setCopied(label); }
     catch { setError('Copy is unavailable here. Select the link and copy it.'); }
   };
+  // Claude: its connector form opens already filled in. Others: the link is copied and their connector page opens.
   const connect = (host: Host) => {
-    void copy(host.mcpUrl, host.id);
+    const setup = setupFor(host.id, host.mcpUrl);
+    if (!setup.prefilled) void copy(host.mcpUrl, host.id);
     setPending(host.id);
-    const setup = trustedSetup(host.setupUrl);
-    if (setup) window.open(setup, '_blank', 'noopener,noreferrer');
+    const url = trustedSetup(setup.url);
+    if (url) window.open(url, '_blank', 'noopener,noreferrer');
   };
   const revoke = (c: Connection) => {
     const origin = origins[c.service];
@@ -81,8 +84,6 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
   };
 
   const chosen = catalog?.hosts.find(h => h.id === pending);
-  const status = (host: Host) => connected(host.id) ? { text: 'Connected', cls: 'is-on' }
-    : pending === host.id ? { text: 'Waiting for sign-in', cls: 'is-wait' } : { text: 'Not connected', cls: '' };
 
   const pick = (next: 'reasoning' | 'media') => { setTab(next); document.getElementById('cc-tab-' + next)?.focus(); };
   return (
@@ -103,67 +104,43 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
       <section aria-labelledby="cc-install">
         <div className="cc-row">
           <h3 id="cc-install">One-click install</h3>
-          <p className="cc-note">Copies your agent's link and opens its connector settings. You only sign in once.</p>
+          <p className="cc-note">Set up opens your agent's connector form. You confirm there and sign in once.</p>
         </div>
         {!catalog && !error && <p role="status" className="splash-hint">Loading connector options…</p>}
         <div className="cc-hosts">
           {catalog?.hosts.map(host => {
             const s = SURFACE[host.surface] ?? SURFACE.chat_exposed;
-            const isOn = connected(host.id), isPending = !isOn && pending === host.id;
+            const isOn = connected(host.id);
             return (
-              <div key={host.id} className={'cc-host' + (isOn ? ' is-on' : isPending ? ' is-wait' : '')} data-testid={'host-' + host.id}>
-                <div className="cc-host-name"><span className="cc-mono" aria-hidden="true">{MONOGRAM[host.id] ?? host.name.slice(0, 2)}</span>{host.name}</div>
+              <div key={host.id} className={'cc-host' + (isOn ? ' is-on' : '')} data-testid={'host-' + host.id}>
+                <div className="cc-card-top">
+                  <div className="cc-host-name"><span className="cc-mono" aria-hidden="true">{MONOGRAM[host.id] ?? host.name.slice(0, 2)}</span>{host.name}</div>
+                  <StatusLight on={isOn} />
+                </div>
                 <div className="cc-tier">
                   <span style={{ color: s.color }}><Dot color={s.color} />{s.label}</span>
                   <small>{s.note}</small>
                 </div>
-                {isOn ? <p className="cc-state is-on"><Dot color="#66e89d" />Connected</p>
-                  : isPending ? <p role="status" className="cc-state is-wait"><Dot color="#f3bf74" />{copied === host.id ? 'Link copied · ' : ''}Finish in {host.name}</p>
-                  : <button type="button" className="splash-button cc-connect" onClick={() => connect(host)} data-testid={'connect-' + host.id}>Connect</button>}
+                {isOn ? <span className="cc-btn-connected" data-testid={'connected-' + host.id}>Connected</span>
+                  : <button type="button" className="splash-button cc-connect" onClick={() => connect(host)} data-testid={'connect-' + host.id}>Set up</button>}
               </div>
             );
           })}
         </div>
         {chosen && !connected(chosen.id) && (
           <ol className="cc-steps" aria-label={'Steps for ' + chosen.name}>
-            {chosen.instructions.map((step, i) => <li key={i}>{step}</li>)}
-            <li className="cc-steps-link">Link: <code>{chosen.mcpUrl}</code> <button type="button" className="splash-link" onClick={() => void copy(chosen.mcpUrl, chosen.id)}>{copied === chosen.id ? 'Copied' : 'Copy again'}</button></li>
+            {setupFor(chosen.id, chosen.mcpUrl).steps.map((step, i) => <li key={i}>{step}</li>)}
+            <li className="cc-steps-link">Link: <code>{chosen.mcpUrl}</code> <button type="button" className="splash-link" onClick={() => void copy(chosen.mcpUrl, chosen.id)}>{copied === chosen.id ? 'Copied' : 'Copy link'}</button></li>
           </ol>
         )}
       </section>
 
-      <section className="cc-panel" aria-labelledby="cc-any">
-        <h3 id="cc-any">Any other agent</h3>
-        <label className="cc-label" htmlFor="cc-url">One link for every agent</label>
+      <section className="cc-panel" aria-label="Morpheus Wire MCP link">
         <div className="cc-copy">
-          <input id="cc-url" value={catalog?.mcpUrl ?? services.mcp.mcpUrl} readOnly onFocus={e => e.currentTarget.select()} spellCheck={false} />
+          <input id="cc-url" aria-label="Morpheus Wire MCP link" value={catalog?.mcpUrl ?? services.mcp.mcpUrl} readOnly onFocus={e => e.currentTarget.select()} spellCheck={false} />
           <button type="button" className="splash-button" onClick={() => void copy(catalog?.mcpUrl ?? services.mcp.mcpUrl, 'universal')} data-testid="cloud-copy-url">{copied === 'universal' ? 'Copied' : 'Copy link'}</button>
         </div>
         <p className="cc-note">{catalog?.instruction ?? "Copy this link and add it to your agent's Custom MCP option."}</p>
-      </section>
-
-      <section aria-labelledby="cc-status">
-        <div className="cc-row">
-          <h3 id="cc-status">Connection status</h3>
-          <p className="cc-note">Live from your account. <button type="button" className="splash-link" disabled={busy} onClick={() => void refresh().catch(e => setError(e.message))}>Refresh</button></p>
-        </div>
-        <ul className="cc-agents" aria-label="Agents and their permission buckets">
-          {catalog?.hosts.map(host => {
-            const st = status(host);
-            const scopes = active.filter(c => hostOf(c.client_name) === host.id).flatMap(c => c.scopes);
-            const write = scopes.length ? scopes.includes('projects:write') : true;
-            const buckets: [string, string][] = [['surface', host.surface], ['orchestrate', host.orchestrate],
-              ['media_drive', host.surface === 'inline_app' ? 'stream_and_sync' : 'reference_only'], ['reasoning', write ? 'read_write' : 'read_only']];
-            return (
-              <li key={host.id} className="cc-agent">
-                <span className="cc-agent-name"><span className="cc-mono" aria-hidden="true">{MONOGRAM[host.id] ?? host.name.slice(0, 2)}</span>
-                  <span><b>{host.name}</b><small className={host.service === 'sdk' ? 'cc-sdk' : ''}>morpheus-cloud-{host.service}</small></span></span>
-                <span className="cc-buckets">{buckets.map(([k, v]) => <code key={k} title={k}>{v}</code>)}</span>
-                <span className={'cc-status ' + st.cls}><Dot color={st.cls === 'is-on' ? '#66e89d' : st.cls === 'is-wait' ? '#f3bf74' : '#4b5577'} />{st.text}</span>
-              </li>
-            );
-          })}
-        </ul>
       </section>
 
       {active.length ? (
