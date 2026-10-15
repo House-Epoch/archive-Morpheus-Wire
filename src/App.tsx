@@ -3,18 +3,20 @@ import type { EmailOtpType, Session, SupabaseClient } from '@supabase/supabase-j
 import { AnimatedLogo } from './brand/MorpheusLogo';
 import { api, formatBytes, formatDate, loadConfig, supabaseFor, type AccountStatus, type Me, type SiteConfig, type Terms } from './config';
 import { Branding } from './Branding';
-import { ChatGPTConnect } from './ChatGPTConnect';
-import { CloudConnectors } from './CloudConnectors';
+import { CloudConnectors, type Services } from './CloudConnectors';
+import { Consent } from './Consent';
+import { Workspace } from './Workspace';
 
 const Arrow = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>;
 
 /** The app's launch splash, as a page: the mark, the name, one line, and whatever this step needs. */
-export function Splash({ compact = false, wide = false, line, children, version, stage, aside }: {
-  compact?: boolean; wide?: boolean; line?: string; children?: ReactNode; version?: string; stage: string; aside?: ReactNode;
+export function Splash({ compact = false, wide = false, xwide = false, line, children, version, stage, aside }: {
+  compact?: boolean; wide?: boolean; xwide?: boolean; line?: string; children?: ReactNode; version?: string; stage: string; aside?: ReactNode;
 }) {
   return (
     <>
-    <main className={`splash${compact ? ' is-compact' : ''}${wide ? ' is-wide' : ''}`} data-testid={`stage-${stage}`}>
+    {aside}
+    <main className={`splash${compact ? ' is-compact' : ''}${wide ? ' is-wide' : ''}${xwide ? ' is-xwide' : ''}`} data-testid={`stage-${stage}`}>
       <div className="splash-glow" aria-hidden="true" />
       <div className="splash-mark" aria-hidden="true">
         <AnimatedLogo size={compact ? 84 : 168} density="high" strokeMul={1.25} />
@@ -24,7 +26,6 @@ export function Splash({ compact = false, wide = false, line, children, version,
       <div className="splash-body" key={stage}>{children}</div>
       <footer className="splash-foot">Experimental · Internal preview{version ? ` · v${version}` : ''}</footer>
     </main>
-    {aside}
     </>
   );
 }
@@ -205,25 +206,22 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
   });
 
   const problem = error ? <p className="splash-error" role="alert">{error}</p> : null;
-  // Floats on the dark background, right of the card: plain text, like a context menu.
+  // The top bar above the card: the account's pages in one row that wraps on a phone.
   // Team accounts also see the people count, Download and Brand files.
+  const page = route.split('?')[0];
+  const services: Services | null = config.cloud ? { mcp: config.cloud, sdk: config.sdk ?? null } : null;
   const aside = (
-    <aside className="splash-aside" data-testid="aside">
-      {team ? (
-        <div className="splash-aside-stat" data-testid="team-users">
-          <small>People signed up</small>
-          <span>{userCount === null ? '—' : userCount.toLocaleString()}</span>
-        </div>
-      ) : null}
-      <nav>
-        {config.cloud ? <button type="button" className="cloud-pulse" onClick={() => go('connectors')} data-testid="nav-cloud-connectors">Connect your AI</button> : null}
-        {config.chatgpt ? <button type="button" onClick={() => go('chatgpt')}>Earlier ChatGPT plugin</button> : null}
-        <button type="button" className={route === 'settings' ? 'is-on' : ''} onClick={() => go('settings')} data-testid="nav-settings">Settings</button>
-        {team ? <button type="button" className={route === '' ? 'is-on' : ''} onClick={() => go('')} data-testid="nav-download">Download</button> : null}
-        {team ? <button type="button" className={route === 'branding' ? 'is-on' : ''} onClick={() => go('branding')} data-testid="nav-branding">Brand files</button> : null}
+    <header className="site-bar" data-testid="aside">
+      <a className="site-bar-mark" href="#/" onClick={(e) => { e.preventDefault(); go(''); }}>MORPHEUS <em>WIRE</em></a>
+      <nav aria-label="Account">
+        {team ? <button type="button" className={page === '' ? 'is-on' : ''} aria-current={page === '' ? 'page' : undefined} onClick={() => go('')} data-testid="nav-download">Download</button> : null}
+        {services ? <button type="button" className={page === 'connectors' ? 'is-on' : ''} aria-current={page === 'connectors' ? 'page' : undefined} onClick={() => go('connectors')} data-testid="nav-cloud-connectors">Connectors</button> : null}
+        {team ? <button type="button" className={page === 'branding' ? 'is-on' : ''} aria-current={page === 'branding' ? 'page' : undefined} onClick={() => go('branding')} data-testid="nav-branding">Brand files</button> : null}
+        <button type="button" className={page === 'settings' ? 'is-on' : ''} aria-current={page === 'settings' ? 'page' : undefined} onClick={() => go('settings')} data-testid="nav-settings">Settings</button>
         <button type="button" onClick={signOut} data-testid="signout">Sign out</button>
+        {team ? <span className="site-bar-stat" data-testid="team-users">{userCount === null ? '—' : userCount.toLocaleString()} <small>people</small></span> : null}
       </nav>
-    </aside>
+    </header>
   );
 
   if (session === undefined || (session && me === undefined)) return <Splash stage="loading" version={release.version} />;
@@ -309,15 +307,23 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
     );
   }
 
-  if (route.split('?')[0] === 'connectors' && config.cloud && token && (me.accepted || !new URLSearchParams(route.split('?')[1] || '').has('review_terms'))) {
-    return <Splash stage="connectors" compact wide line="Connect your tools" version={release.version} aside={aside}>
-      <CloudConnectors config={config.cloud} token={token} canGrant={me.accepted} request={new URLSearchParams(route.split('?')[1] || '').get('request')} />
+  // Agents send people here to sign in (?request=…&service=…); the older #/chatgpt route lands here too.
+  const query = new URLSearchParams(route.split('?')[1] || '');
+  if ((page === 'connectors' || page === 'chatgpt') && services && token && (me.accepted || !query.has('review_terms'))) {
+    const request = query.get('request');
+    if (request) {
+      return <Splash stage="consent" compact line="Connect your agent" version={release.version} aside={aside}>
+        <Consent services={services} token={token} request={request} service={query.get('service')} canGrant={me.accepted} />
+      </Splash>;
+    }
+    return <Splash stage="connectors" compact xwide version={release.version} aside={aside}>
+      <CloudConnectors services={services} token={token} />
     </Splash>;
   }
 
-  if (route.split('?')[0] === 'chatgpt' && config.chatgpt && token && (me.accepted || !new URLSearchParams(route.split('?')[1] || '').has('review_terms'))) {
-    return <Splash stage="chatgpt" compact line="Connect ChatGPT" version={release.version} aside={aside}>
-      <ChatGPTConnect config={config.chatgpt} token={token} canGrant={me.accepted} request={new URLSearchParams(route.split('?')[1] || '').get('request')} />
+  if (page === 'workspace' && services && token) {
+    return <Splash stage="workspace" compact xwide version={release.version} aside={aside}>
+      <Workspace services={services} token={token} project={query.get('project')} service={query.get('service')} />
     </Splash>;
   }
 
@@ -400,8 +406,7 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
         {busy ? 'Preparing…' : release.available ? 'Download' : 'Coming soon'}
         {release.available && formatBytes(release.sizeBytes) ? <small>{formatBytes(release.sizeBytes)}</small> : null}
       </button>
-      {config.cloud ? <button type="button" className="splash-button is-wide cloud-pulse" onClick={() => go('connectors')} data-testid="cloud-connectors-link">Connect your AI</button> : null}
-      {config.chatgpt ? <button type="button" className="splash-link" onClick={() => go('chatgpt')}>Earlier ChatGPT plugin</button> : null}
+      {services ? <button type="button" className="splash-link cc-cta" onClick={() => go('connectors')} data-testid="cloud-connectors-link">Connect your AI agent <Arrow /></button> : null}
       {started ? <p className="splash-hint">If Windows warns you, choose More info, then Run anyway.</p> : null}
       {problem}
       <p className="splash-hint is-quiet">Signed in as {me.email}</p>
