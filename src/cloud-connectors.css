@@ -14,7 +14,7 @@
 /* Tabs: Reasoning agents and Media providers. */
 .cc-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 4px; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.18); background: rgba(6, 9, 16, 0.55); }
 .cc-tabs button { all: unset; box-sizing: border-box; min-height: 48px; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 6px 14px; border-radius: 10px; cursor: pointer; font-size: 14px; font-weight: 650; color: #a9b3d4; text-align: left; }
-.cc-tabs button small { font-size: 11px; font-weight: 500; color: #7f8bb0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-tabs button small { font-size: 11px; font-weight: 500; line-height: 1.35; color: #7f8bb0; overflow-wrap: anywhere; }
 .cc-tabs button[aria-selected='true'] { color: #0b0e14; background: linear-gradient(110deg, #c4a6ff, #b9c6ff 55%, #8df0ff); }
 .cc-tabs button[aria-selected='true'] small { color: rgba(11, 14, 20, 0.7); }
 .cc-tabs button:focus-visible { outline: 2px solid #b4f0ce; outline-offset: 2px; }
