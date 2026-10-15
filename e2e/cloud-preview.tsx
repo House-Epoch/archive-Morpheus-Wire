@@ -24,6 +24,11 @@ window.fetch = ((input: RequestInfo | URL) => {
   const url = String(input);
   if (url.endsWith('/connection-catalog')) return json(catalog);
   if (url.endsWith('/oauth/connections')) return json({ connections: url.startsWith(sdk) ? [{ id: 'c1', client_name: 'ChatGPT', scopes: ['projects:read', 'projects:write', 'media:read', 'media:write'], created_at: '2026-10-15T10:00:00Z', revoked_at: null }] : [] });
+  if (url.endsWith('/providers/connections')) return json({ configured: true, providers: [
+    { id: 'higgsfield', name: 'Higgsfield', about: 'Image and video generation', mcpUrl: 'https://mcp.higgsfield.ai/mcp', connection: null },
+    { id: 'runway', name: 'Runway', about: 'Video generation and editing', mcpUrl: 'https://mcp.runwayml.com/mcp', connection: { scope: 'api:read_write', created_at: '2026-10-15T10:00:00Z', updated_at: '2026-10-15T10:00:00Z', refreshable: true } },
+  ] });
+  if (url.endsWith('/providers/runway/check')) return json({ provider: 'runway', server: 'Runway', tools: ['generate_video', 'generate_image', 'upscale_video', 'list_assets', 'get_task'] });
   if (url.includes('/oauth/requests/')) return json({ client_name: 'gemini-cli', scopes: ['projects:read', 'projects:write'], redirect_host: 'localhost:7777', prior_approval: false });
   if (url.includes('/portal/workspace/')) return json({
     project: { id: '11111111-1111-4111-8111-111111111111', name: 'Night Market', revision: 9, updated_at: '2026-10-15T10:00:00Z' },
@@ -44,7 +49,8 @@ createRoot(document.getElementById('root')!).render(<>
     <div className="splash-body">
       {view === 'consent' ? <Consent services={services} token="fixture-only" request={'r'.repeat(43)} service={mcp} canGrant />
         : view === 'workspace' ? <Workspace services={services} token="fixture-only" project="11111111-1111-4111-8111-111111111111" service={mcp} />
-        : <CloudConnectors services={services} token="fixture-only" />}
+        : <CloudConnectors services={services} token="fixture-only" initialTab={new URLSearchParams(window.location.search).get('tab')}
+          notice={{ provider: new URLSearchParams(window.location.search).get('provider'), status: new URLSearchParams(window.location.search).get('status'), reason: null }} />}
     </div>
   </main>
   <SiteMenu page={view === 'workspace' ? 'workspace' : 'connectors'} stat={128} onGo={() => undefined} onSignOut={() => undefined}

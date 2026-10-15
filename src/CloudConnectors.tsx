@@ -2,6 +2,7 @@ import './cloud-connectors.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CloudService } from './config';
 import { MONOGRAM, SURFACE, hostOf, trustedSetup } from './hosts';
+import { MediaProviders } from './MediaProviders';
 
 type Host = { id: string; name: string; tier: number; surface: string; orchestrate: string; service: 'sdk' | 'mcp'; mcpUrl: string; setupUrl: string | null; instructions: string[] };
 type Catalog = { mcpUrl: string; instruction: string; hosts: Host[]; tools: { reasoning: string[]; media_drive: string[]; macros: string[] }; providers: { id: string; name: string; configured: boolean }[] };
@@ -11,8 +12,11 @@ export type Services = { mcp: CloudService; sdk: CloudService | null };
 const ORDER = ['chatgpt', 'claude', 'gemini', 'grok', 'kimi', 'grokbot'];
 const Dot = ({ color }: { color: string }) => <span className="cc-dot" style={{ background: color }} aria-hidden="true" />;
 
-/** One-click install per agent, one universal link, and the live status of every connection. */
-export function CloudConnectors({ services, token }: { services: Services; token: string }) {
+/** Two tabs: Reasoning (one-click install per agent, the universal link, live status) and Media (provider sign-in). */
+export function CloudConnectors({ services, token, initialTab, notice }: {
+  services: Services; token: string; initialTab?: string | null; notice: { provider: string | null; status: string | null; reason: string | null };
+}) {
+  const [tab, setTab] = useState<'reasoning' | 'media'>(initialTab === 'media' ? 'media' : 'reasoning');
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [sdkReady, setSdkReady] = useState<boolean | null>(null);
   const [connections, setConnections] = useState<Connection[] | null>(null);
@@ -82,11 +86,23 @@ export function CloudConnectors({ services, token }: { services: Services; token
   const status = (host: Host) => connected(host.id) ? { text: 'Connected', cls: 'is-on' }
     : pending === host.id ? { text: 'Waiting for sign-in', cls: 'is-wait' } : { text: 'Not connected', cls: '' };
 
+  const media = catalog?.tools.media_drive ?? [];
+  const pick = (next: 'reasoning' | 'media') => { setTab(next); document.getElementById('cc-tab-' + next)?.focus(); };
   return (
     <div className="cloud-connectors" data-testid="cloud-connectors">
-      <p className="splash-hint cc-intro">Bring your reasoning host. Keep your projects, graph and media in Morpheus Wire.</p>
+      <p className="splash-hint cc-intro">Bring your reasoning host and your media providers. Keep your projects, graph and media in Morpheus Wire.</p>
+      <div className="cc-tabs" role="tablist" aria-label="Connector type"
+        onKeyDown={e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); pick(tab === 'reasoning' ? 'media' : 'reasoning'); } }}>
+        {(['reasoning', 'media'] as const).map(id => (
+          <button key={id} type="button" role="tab" id={'cc-tab-' + id} aria-controls={'cc-panel-' + id} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
+            onClick={() => setTab(id)} data-testid={'tab-' + id}>
+            {id === 'reasoning' ? 'Reasoning' : 'Media'}<small>{id === 'reasoning' ? 'ChatGPT, Claude, Gemini, Grok, Kimi, Grokbot' : 'Higgsfield, Runway'}</small>
+          </button>
+        ))}
+      </div>
       {error && <p role="alert" className="splash-error">{error}</p>}
 
+      <div role="tabpanel" id="cc-panel-reasoning" aria-labelledby="cc-tab-reasoning" hidden={tab !== 'reasoning'} className="cc-tabpanel">
       <section aria-labelledby="cc-install">
         <div className="cc-row">
           <h3 id="cc-install">One-click install</h3>
@@ -158,12 +174,6 @@ export function CloudConnectors({ services, token }: { services: Services; token
               <p key={t} className="cc-tool"><code>{t}</code><span className="cc-status is-on"><Dot color="#66e89d" />Ready</span></p>
             ))}
           </div>
-          <div className="cc-service">
-            <h4><code className="is-media">media_drive</code> assets, uploads, rendering</h4>
-            <p className="cc-tool"><code>list_media · link_node_media</code><span className="cc-status is-on"><Dot color="#66e89d" />Ready</span></p>
-            <p className="cc-tool"><code>inline uploads (morpheus-cloud-sdk)</code>{sdkReady === false ? <span className="cc-status is-wait"><Dot color="#f3bf74" />Unreachable</span> : <span className="cc-status is-on"><Dot color="#66e89d" />{sdkReady ? 'Ready' : 'Checking'}</span>}</p>
-            {(catalog?.providers ?? []).map(p => <p key={p.id} className="cc-tool"><code>{p.name}</code><span className="cc-status is-wait"><Dot color="#f3bf74" />Pending</span></p>)}
-          </div>
         </div>
       </section>
 
@@ -178,6 +188,18 @@ export function CloudConnectors({ services, token }: { services: Services; token
           ))}
         </section>
       ) : null}
+      </div>
+
+      <div role="tabpanel" id="cc-panel-media" aria-labelledby="cc-tab-media" hidden={tab !== 'media'} className="cc-tabpanel">
+        <MediaProviders origin={origins.mcp} token={token} notice={notice} />
+        <div className="cc-services">
+          <div className="cc-service">
+            <h4><code className="is-media">media_drive</code> assets, uploads, rendering</h4>
+            <p className="cc-tool"><code>{media.filter(t => ['list_media', 'link_node_media', 'list_media_providers'].includes(t)).join(' · ') || 'list_media · link_node_media'}</code><span className="cc-status is-on"><Dot color="#66e89d" />Ready</span></p>
+            <p className="cc-tool"><code>inline uploads (morpheus-cloud-sdk)</code>{sdkReady === false ? <span className="cc-status is-wait"><Dot color="#f3bf74" />Unreachable</span> : <span className="cc-status is-on"><Dot color="#66e89d" />{sdkReady ? 'Ready' : 'Checking'}</span>}</p>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

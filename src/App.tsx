@@ -313,7 +313,8 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
       </Splash>;
     }
     return <Splash stage="connectors" compact xwide line="Connect your agent" version={release.version} aside={aside}>
-      <CloudConnectors services={services} token={token} />
+      <CloudConnectors services={services} token={token} initialTab={query.get('tab')}
+        notice={{ provider: query.get('provider'), status: query.get('status'), reason: query.get('reason') }} />
     </Splash>;
   }
 
