@@ -65,7 +65,12 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
     res.locals.id = id;
     res.set({ 'X-Request-Id': id, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
     const start = Date.now();
-    res.on('finish', () => { if (!config.test) console.log(JSON.stringify({ event: 'request', id, method: req.method, route: req.route?.path || 'unmatched', status: res.statusCode, ms: Date.now() - start })); });
+    res.on('finish', () => {
+      if (config.test) return;
+      // For /mcp: the JSON-RPC methods and the client's protocol version, so a host's rejected call is identifiable.
+      const rpc = req.path === '/mcp' ? { rpc: [req.body].flat().map(m => m?.method || (m?.result ? 'response' : '?')).join(',').slice(0, 120), pv: (req.get('mcp-protocol-version') || '').slice(0, 20) } : {};
+      console.log(JSON.stringify({ event: 'request', id, method: req.method, route: req.route?.path || 'unmatched', status: res.statusCode, ms: Date.now() - start, ...rpc }));
+    });
     // No proxy-header trust: the ingress must keep req.ip meaningful.
     const oauth = req.path.startsWith('/oauth') || ['/authorize', '/token', '/register', '/revoke'].includes(req.path);
     if ((oauth || req.path === '/mcp') && limited(req.ip + ':' + (oauth ? 'oauth' : 'tools'), oauth ? 40 : 120)) return res.status(429).set('Retry-After', '60').json({ error: 'rate_limited' });
