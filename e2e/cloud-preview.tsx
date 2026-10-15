@@ -48,5 +48,5 @@ createRoot(document.getElementById('root')!).render(<>
     </div>
   </main>
   <SiteMenu page={view === 'workspace' ? 'workspace' : 'connectors'} stat={128} onGo={() => undefined} onSignOut={() => undefined}
-    items={[{ key: 'connectors', label: 'Connectors', testId: 'nav-cloud-connectors' }, { key: 'settings', label: 'Settings', testId: 'nav-settings' }, { key: '', label: 'Download', testId: 'nav-download' }, { key: 'branding', label: 'Brand files', testId: 'nav-branding' }]} />
+    items={[{ key: 'settings', label: 'Settings', testId: 'nav-settings' }, { key: '', label: 'Download', testId: 'nav-download' }, { key: 'connectors', label: 'Connectors', testId: 'nav-cloud-connectors' }, { key: 'branding', label: 'Brand files', testId: 'nav-branding' }]} />
 </>);

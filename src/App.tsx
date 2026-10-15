@@ -211,10 +211,12 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
   // Team accounts also see the people count, Download and Brand files.
   const page = route.split('?')[0];
   const services: Services | null = config.cloud ? { mcp: config.cloud, sdk: config.sdk ?? null } : null;
+  // Settings, Download, Connectors, Brand files, then Sign out (SiteMenu adds it last).
   const items: MenuItem[] = [
-    ...(services ? [{ key: 'connectors', label: 'Connectors', testId: 'nav-cloud-connectors' }] : []),
     { key: 'settings', label: 'Settings', testId: 'nav-settings' },
-    ...(team ? [{ key: '', label: 'Download', testId: 'nav-download' }, { key: 'branding', label: 'Brand files', testId: 'nav-branding' }] : []),
+    ...(team ? [{ key: '', label: 'Download', testId: 'nav-download' }] : []),
+    ...(services ? [{ key: 'connectors', label: 'Connectors', testId: 'nav-cloud-connectors' }] : []),
+    ...(team ? [{ key: 'branding', label: 'Brand files', testId: 'nav-branding' }] : []),
   ];
   const aside = <SiteMenu items={items} page={page} onGo={go} onSignOut={signOut} stat={team ? userCount : undefined} />;
 
