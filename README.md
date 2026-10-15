@@ -100,3 +100,5 @@ npm run dev               # page on :5180 (proxies /api)
 ```
 
 Railway builds with `npm run build` and starts with `npm start` (`railway.json`); health check `/healthz`.
+
+<!-- Standalone homepage repository deployment trigger -->
