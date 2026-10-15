@@ -18,7 +18,6 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
 }) {
   const [tab, setTab] = useState<'reasoning' | 'media'>(initialTab === 'media' ? 'media' : 'reasoning');
   const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [sdkReady, setSdkReady] = useState<boolean | null>(null);
   const [connections, setConnections] = useState<Connection[] | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [copied, setCopied] = useState('');
@@ -36,7 +35,6 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
       const rank = (id: string) => { const i = ORDER.indexOf(id); return i < 0 ? ORDER.length : i; };
       setCatalog({ ...data, hosts: [...data.hosts].sort((a, b) => rank(a.id) - rank(b.id)) });
     }).catch(e => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Unable to read the connector catalog.'); });
-    if (origins.sdk) get(origins.sdk).then(() => setSdkReady(true), () => { if (!controller.signal.aborted) setSdkReady(false); });
     return () => controller.abort();
   }, [origins]);
 
@@ -86,7 +84,6 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
   const status = (host: Host) => connected(host.id) ? { text: 'Connected', cls: 'is-on' }
     : pending === host.id ? { text: 'Waiting for sign-in', cls: 'is-wait' } : { text: 'Not connected', cls: '' };
 
-  const media = catalog?.tools.media_drive ?? [];
   const pick = (next: 'reasoning' | 'media') => { setTab(next); document.getElementById('cc-tab-' + next)?.focus(); };
   return (
     <div className="cloud-connectors" data-testid="cloud-connectors">
@@ -167,14 +164,6 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
             );
           })}
         </ul>
-        <div className="cc-services">
-          <div className="cc-service">
-            <h4><code className="is-reasoning">reasoning</code> graph state, extraction, logic</h4>
-            {(catalog?.tools.reasoning ?? []).filter(t => ['open_workspace', 'graph_node', 'get_project_context', 'verify_workspace', 'generate_story_bible'].includes(t)).map(t => (
-              <p key={t} className="cc-tool"><code>{t}</code><span className="cc-status is-on"><Dot color="#66e89d" />Ready</span></p>
-            ))}
-          </div>
-        </div>
       </section>
 
       {active.length ? (
@@ -192,13 +181,6 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
 
       <div role="tabpanel" id="cc-panel-media" aria-labelledby="cc-tab-media" hidden={tab !== 'media'} className="cc-tabpanel">
         <MediaProviders origin={origins.mcp} token={token} notice={notice} />
-        <div className="cc-services">
-          <div className="cc-service">
-            <h4><code className="is-media">media_drive</code> assets, uploads, rendering</h4>
-            <p className="cc-tool"><code>{media.filter(t => ['list_media', 'link_node_media', 'list_media_providers'].includes(t)).join(' · ') || 'list_media · link_node_media'}</code><span className="cc-status is-on"><Dot color="#66e89d" />Ready</span></p>
-            <p className="cc-tool"><code>inline uploads (morpheus-cloud-sdk)</code>{sdkReady === false ? <span className="cc-status is-wait"><Dot color="#f3bf74" />Unreachable</span> : <span className="cc-status is-on"><Dot color="#66e89d" />{sdkReady ? 'Ready' : 'Checking'}</span>}</p>
-          </div>
-        </div>
       </div>
     </div>
   );

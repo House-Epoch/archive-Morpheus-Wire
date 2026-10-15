@@ -84,14 +84,6 @@
   .cc-buckets { grid-column: 1 / -1; grid-row: 2; }
 }
 
-.cc-services { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-top: 10px; }
-.cc-service { display: flex; flex-direction: column; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.17); background: rgba(6, 9, 16, 0.45); }
-.cc-service h4 { margin: 0 0 6px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 12px; font-weight: 500; color: #9aa8cf; }
-.cc-service h4 code { font: 600 12.5px 'Cascadia Mono', Consolas, monospace; }
-.cc-service h4 .is-reasoning { color: #c4a6ff; }
-.cc-service h4 .is-media { color: #8df0ff; }
-.cc-tool { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0; padding: 7px 0; border-top: 1px solid rgba(155, 170, 255, 0.12); font-size: 12.5px; }
-.cc-tool code { font: 11.5px 'Cascadia Mono', Consolas, monospace; color: #dce8fa; overflow-wrap: anywhere; }
 
 /* Consent. */
 .cc-consent { width: min(440px, 100%); text-align: left; }
