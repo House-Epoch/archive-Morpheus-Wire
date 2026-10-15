@@ -31,15 +31,16 @@ export function toolsFor(profile) {
 
 const INVOKING = { open_workspace: ['Opening the workspace…', 'Workspace ready'], graph_node: ['Updating the graph…', 'Graph updated'], link_node_media: ['Linking the image…', 'Image linked'], list_media: ['Loading media…', 'Media loaded'] };
 
-export function descriptor(t, profile, { icon } = {}) {
+// uiUri: the versioned workspace address (UI_URI with a content hash), so hosts that cache by address load new builds.
+export function descriptor(t, profile, { icon, uiUri = UI_URI } = {}) {
   const securitySchemes = t.scopes.length || t.name !== 'service_status' ? [{ type: 'oauth2', scopes: t.scopes }] : [{ type: 'noauth' }];
   const meta = { securitySchemes };
   let entry = false;
   if (profile.surface === 'inline_app') {
     if (t.ui) {
-      meta.ui = { resourceUri: UI_URI };
-      meta['ui/resourceUri'] = UI_URI;
-      meta['openai/outputTemplate'] = UI_URI;
+      meta.ui = { resourceUri: uiUri };
+      meta['ui/resourceUri'] = uiUri;
+      meta['openai/outputTemplate'] = uiUri;
       if (INVOKING[t.name]) [meta['openai/toolInvocation/invoking'], meta['openai/toolInvocation/invoked']] = INVOKING[t.name];
     }
     // ChatGPT entrypoints (openai/mcp-extensions): "thread" puts the inspector in a conversation's side tab, beside
