@@ -136,3 +136,16 @@ test('connection catalog lists six hosts with per-service links', async () => {
     assert.ok(c.tools.macros.includes('run_graph_batch'));
   } finally { await s.close(); }
 });
+
+test('OpenAI domain verification serves the configured token as plain text, 404 when unset or malformed', async () => {
+  const token = 'oai-challenge_Abc123.xyz';
+  for (const [value, status, body] of [[token, 200, token], [undefined, 404, 'Not found'], ['has space', 404, 'Not found']]) {
+    const s = await stack({ env: value === undefined ? {} : { OPENAI_APPS_CHALLENGE: value } });
+    try {
+      const r = await fetch(s.url + '/.well-known/openai-apps-challenge');
+      assert.equal(r.status, status);
+      assert.match(r.headers.get('content-type'), /^text\/plain/);
+      assert.equal(await r.text(), body);
+    } finally { await s.close(); }
+  }
+});

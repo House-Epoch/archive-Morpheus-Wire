@@ -40,6 +40,8 @@ export function loadConfig(env, service) {
     peers,
     extraRedirects: jsonList(env.OAUTH_REDIRECT_URIS_JSON, 'redirect allowlist').map(x => callback(x, { loopback: true })),
     termsVersion: env.TERMS_VERSION,
+    // ChatGPT plugin submission: OpenAI's domain-verification token, served as plain text. Printable, no spaces.
+    openaiChallenge: /^[\x21-\x7e]{8,1024}$/.test(env.OPENAI_APPS_CHALLENGE || '') ? env.OPENAI_APPS_CHALLENGE : null,
     supabaseOrigin: env.SUPABASE_URL ? origin(env.SUPABASE_URL) : null,
     test: env.NODE_ENV === 'test',
   };

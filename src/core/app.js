@@ -75,6 +75,7 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
   app.get('/readyz', async (_q, s) => { const ready = await repo.ready().catch(() => false); s.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' }); });
   app.get('/', (_q, s) => s.type('text').send(config.name + ': Morpheus Wire MCP endpoint at ' + config.resource));
   app.get('/connection-catalog', (_q, s) => s.set('Access-Control-Allow-Origin', '*').json(catalog(config)));
+  app.get('/.well-known/openai-apps-challenge', (_q, s) => config.openaiChallenge ? s.type('text/plain').send(config.openaiChallenge) : s.status(404).type('text').send('Not found'));
 
   // Read-only project view for the homepage's deep links, authorized by the person's own homepage session.
   app.use('/portal', (req, res, next) => {
