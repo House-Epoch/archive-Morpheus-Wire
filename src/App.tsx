@@ -4,6 +4,7 @@ import { AnimatedLogo } from './brand/MorpheusLogo';
 import { api, formatBytes, formatDate, loadConfig, supabaseFor, type AccountStatus, type Me, type SiteConfig, type Terms } from './config';
 import { Branding } from './Branding';
 import { ChatGPTConnect } from './ChatGPTConnect';
+import { CloudConnectors } from './CloudConnectors';
 
 const Arrow = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>;
 
@@ -215,7 +216,8 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
         </div>
       ) : null}
       <nav>
-        {config.chatgpt ? <button type="button" onClick={() => go('chatgpt')}>Install in ChatGPT</button> : null}
+        {config.cloud ? <button type="button" className="cloud-pulse" onClick={() => go('connectors')} data-testid="nav-cloud-connectors">Connect your AI</button> : null}
+        {config.chatgpt ? <button type="button" onClick={() => go('chatgpt')}>Earlier ChatGPT plugin</button> : null}
         <button type="button" className={route === 'settings' ? 'is-on' : ''} onClick={() => go('settings')} data-testid="nav-settings">Settings</button>
         {team ? <button type="button" className={route === '' ? 'is-on' : ''} onClick={() => go('')} data-testid="nav-download">Download</button> : null}
         {team ? <button type="button" className={route === 'branding' ? 'is-on' : ''} onClick={() => go('branding')} data-testid="nav-branding">Brand files</button> : null}
@@ -307,6 +309,12 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
     );
   }
 
+  if (route.split('?')[0] === 'connectors' && config.cloud && token && (me.accepted || !new URLSearchParams(route.split('?')[1] || '').has('review_terms'))) {
+    return <Splash stage="connectors" compact wide line="Connect your tools" version={release.version} aside={aside}>
+      <CloudConnectors config={config.cloud} token={token} canGrant={me.accepted} request={new URLSearchParams(route.split('?')[1] || '').get('request')} />
+    </Splash>;
+  }
+
   if (route.split('?')[0] === 'chatgpt' && config.chatgpt && token && (me.accepted || !new URLSearchParams(route.split('?')[1] || '').has('review_terms'))) {
     return <Splash stage="chatgpt" compact line="Connect ChatGPT" version={release.version} aside={aside}>
       <ChatGPTConnect config={config.chatgpt} token={token} canGrant={me.accepted} request={new URLSearchParams(route.split('?')[1] || '').get('request')} />
@@ -392,7 +400,8 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
         {busy ? 'Preparing…' : release.available ? 'Download' : 'Coming soon'}
         {release.available && formatBytes(release.sizeBytes) ? <small>{formatBytes(release.sizeBytes)}</small> : null}
       </button>
-      {config.chatgpt ? <button type="button" className="splash-button is-wide" onClick={() => go('chatgpt')}>Install in ChatGPT</button> : null}
+      {config.cloud ? <button type="button" className="splash-button is-wide cloud-pulse" onClick={() => go('connectors')} data-testid="cloud-connectors-link">Connect your AI</button> : null}
+      {config.chatgpt ? <button type="button" className="splash-link" onClick={() => go('chatgpt')}>Earlier ChatGPT plugin</button> : null}
       {started ? <p className="splash-hint">If Windows warns you, choose More info, then Run anyway.</p> : null}
       {problem}
       <p className="splash-hint is-quiet">Signed in as {me.email}</p>

@@ -1,0 +1,39 @@
+/* The connector surface extends the existing cinematic splash rather than replacing it. */
+.cloud-connectors { width:100%; max-width:880px; text-align:left; }
+.cloud-connectors section { margin-top:26px; }
+.cloud-connectors h2 { margin:0 0 12px; font-size:16px; font-weight:650; letter-spacing:.015em; }
+.cloud-connectors .splash-hint { max-width:none; }
+.cloud-intro { font-size:14px; }
+.cloud-capability-note { padding:12px 15px; border:1px solid rgba(194,166,255,.23); border-radius:12px; background:rgba(18,19,39,.65); font-size:12px; line-height:1.6; color:#c9d3e6; }
+.cloud-host-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.cloud-host { display:flex; flex-direction:column; gap:10px; border:1px solid rgba(155,170,255,.18); background:rgba(6,9,16,.35); padding:13px; border-radius:15px; }
+.cloud-host-select { min-height:42px; border:0; background:none; color:#d9e3f9; font:inherit; font-size:13px; cursor:pointer; text-align:left; }
+.cloud-host-select.is-selected { color:#b5f1d1; }
+.cloud-host .splash-button { font-size:12px; text-decoration:none; white-space:normal; min-height:38px; height:auto; padding:10px 12px; }
+.cloud-instructions { padding-left:22px; font-size:13px; line-height:1.7; color:rgba(214,226,255,.82); margin:18px 0; }
+.cloud-instructions li+li { margin-top:5px; }
+.cloud-label { display:block; margin:14px 0 7px; font-size:12px; font-weight:600; color:#c8d5ed; }
+.cloud-copy { display:flex; align-items:stretch; gap:8px; margin-bottom:12px; }
+.cloud-copy input { flex:1; min-width:0; padding:12px 14px; border-radius:12px; border:1px solid rgba(155,170,255,.25); background:rgba(6,9,16,.65); color:#dce8fa; font:12px 'Cascadia Mono',Consolas,monospace; }
+.cloud-copy .splash-button { flex:none; }
+.cloud-copy input:focus-visible,.cloud-host-select:focus-visible,.cloud-connectors button:focus-visible,.cloud-connectors a:focus-visible { outline:2px solid #b4f0ce; outline-offset:3px; }
+.cloud-config { margin:12px 0; font-size:12px; color:#bdcce8; }
+.cloud-config summary { cursor:pointer; }
+.cloud-config pre { max-height:220px; overflow:auto; padding:12px; background:rgba(6,9,16,.6); border-radius:10px; font-size:11px; }
+.cloud-table-wrap { overflow-x:auto; border:1px solid rgba(155,170,255,.17); border-radius:14px; }
+.cloud-table { border-collapse:collapse; width:100%; font-size:12px; }
+.cloud-table th,.cloud-table td { padding:12px 14px; text-align:left; vertical-align:middle; border-bottom:1px solid rgba(155,170,255,.12); }
+.cloud-table thead { color:#acbddc; background:rgba(6,9,16,.45); }
+.cloud-table tbody th { font-weight:600; color:#e0e7f7; }
+.cloud-table tbody td { color:#b7c5de; }
+.cloud-table tr:last-child>* { border-bottom:0; }
+.cloud-status { font-size:11px; }
+.cloud-pending { border:1px solid rgba(155,170,255,.15); padding:6px 9px; border-radius:8px; background:rgba(20,25,38,.6); color:#a4b1c8; font:inherit; font-size:11px; opacity:.85; }
+.cloud-connectors .splash-panel { max-width:none; width:100%; margin-top:10px; }
+.cloud-connectors .splash-record p { overflow-wrap:anywhere; }
+.cloud-pulse { animation:cloud-connector-pulse 3.4s ease-in-out infinite; }
+.splash-button.cloud-pulse { background:linear-gradient(110deg,#c4a6ff,#b3decf 60%,#99edbd); }
+.splash-aside .cloud-pulse { color:#b5f1d1; border-radius:8px; }
+@keyframes cloud-connector-pulse { 0%,100% { box-shadow:0 0 0 0 rgba(102,232,157,.08),0 0 8px rgba(102,232,157,.09); } 50% { box-shadow:0 0 0 5px rgba(102,232,157,.07),0 0 22px rgba(102,232,157,.22); } }
+@media(max-width:640px) { .cloud-host-actions { grid-template-columns:1fr; } .cloud-host { flex-direction:row; align-items:center; justify-content:space-between; } .cloud-host-select { flex:1; } .cloud-copy { flex-direction:column; } .cloud-table th,.cloud-table td { padding:10px 8px; font-size:11px; } }
+@media(prefers-reduced-motion:reduce) { .cloud-pulse { animation:none; box-shadow:0 0 0 1px rgba(102,232,157,.35); } }

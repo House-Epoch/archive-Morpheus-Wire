@@ -12,6 +12,7 @@ export interface Release {
 
 export interface SiteConfig {
   chatgpt?: { mcpUrl: string; installUrl: string | null; pluginOrigin: string };
+  cloud?: { mcpUrl: string; installUrl: string | null; pluginOrigin: string } | null;
   supabaseUrl: string;
   /** The publishable key: public by design; the tables are closed to it. */
   supabaseKey: string;

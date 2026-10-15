@@ -1,8 +1,8 @@
 import {useEffect,useState} from 'react';
 import type {SiteConfig} from './config';
 type Connection={id:string;client_name:string;scopes:string[];revoked_at:string|null};
-export function ChatGPTConnect({config,token,request,canGrant=true}:{config:NonNullable<SiteConfig['chatgpt']>;token:string;request:string|null;canGrant?:boolean}){
- const [details,setDetails]=useState<{client_name:string;scopes:string[]}|null>(null),[connections,setConnections]=useState<Connection[]>([]),
+export function ChatGPTConnect({config,token,request,canGrant=true,connectionsOnly=false,termsRoute='chatgpt'}:{config:NonNullable<SiteConfig['chatgpt']>;token:string;request:string|null;canGrant?:boolean;connectionsOnly?:boolean;termsRoute?:'chatgpt'|'connectors'}){
+ const [details,setDetails]=useState<{client_name:string;scopes:string[]}|null>(null),[connections,setConnections]=useState<Connection[]|null>(null),
  [busy,setBusy]=useState(false),[error,setError]=useState(''),[copied,setCopied]=useState(false);
  const valid=(()=>{try{const p=new URL(config.pluginOrigin),m=new URL(config.mcpUrl);
   return p.protocol==='https:'&&!p.username&&!p.password&&p.href===p.origin+'/'&&m.href===p.origin+'/mcp'&&
@@ -25,17 +25,19 @@ export function ChatGPTConnect({config,token,request,canGrant=true}:{config:NonN
  }catch(e){setError(e instanceof Error?e.message:String(e));setBusy(false);}};
  return <>{error&&<p role="alert" className="splash-error">{error}</p>}
  {request?<>{details?<><p className="splash-hint">Allow <b>{details.client_name}</b> to use your Morpheus Wire account?</p>
- <>{!canGrant&&<p className="splash-hint">To grant access, <a href={'#/chatgpt?request='+encodeURIComponent(request)+'&review_terms=1'}>review the current beta terms</a>. You can deny this request without accepting them.</p>}</><ul className="splash-terms">{details.scopes.map(s=><li key={s}>{s}</li>)}</ul>
+ <>{!canGrant&&<p className="splash-hint">To grant access, <a href={'#/'+termsRoute+'?request='+encodeURIComponent(request)+'&review_terms=1'}>review the current beta terms</a>. You can deny this request without accepting them.</p>}</><ul className="splash-terms">{details.scopes.map(s=><li key={s}>{s}</li>)}</ul>
  <p className="splash-hint">You can revoke this connection here later. Your projects remain yours.</p>
  <div className="splash-actions"><button className="splash-link" disabled={busy} onClick={()=>void decide('deny')}>Deny</button>
  <button className="splash-button" disabled={busy||!canGrant} onClick={()=>void decide('allow')}>{busy?'Connecting…':'Allow connection'}</button></div></>:!error&&<p role="status">Loading authorization request…</p>}</>:<>
- {config.installUrl?<a className="splash-button" href={config.installUrl} rel="noopener noreferrer">Install in ChatGPT</a>:<>
- <p className="splash-hint">Publication pending</p><p className="splash-hint">In ChatGPT developer settings, create an app with this MCP server URL, then sign in and approve the connection. Developer access is required.</p>
+ {!connectionsOnly&&<>{config.installUrl?<a className="splash-button" href={config.installUrl} rel="noopener noreferrer">Install in ChatGPT</a>:<>
+ <p className="splash-hint">No direct install link configured</p><p className="splash-hint">In ChatGPT, open Plugins, select +, then Add custom MCP server. Paste this URL, select OAuth, then sign in and approve access. Workspace policies may restrict custom MCP servers.</p>
  <p className="splash-hint" style={{overflowWrap:'anywhere'}}>{config.mcpUrl}</p>
  <button className="splash-button" onClick={()=>void navigator.clipboard.writeText(config.mcpUrl).then(()=>setCopied(true)).catch(()=>setError('Copy unavailable; select the URL above.'))}>{copied?'Copied':'Copy MCP URL'}</button></>}
- <section className="splash-panel"><h2>Your connections</h2>{!connections.length&&<p className="splash-hint">No connections yet.</p>}
- {connections.map(c=><div className="splash-record" key={c.id}><p>{c.client_name} · {c.revoked_at?'Revoked':c.scopes.join(', ')}</p>
+ </>}
+ <section className="splash-panel"><h2>Stored authorizations</h2>{connections===null&&!error&&<p role="status" className="splash-hint">Loading authorizations...</p>}{connections!==null&&!connections.length&&!error&&<p className="splash-hint">No authorizations yet.</p>}
+ <button type="button" className="splash-link" disabled={busy} onClick={()=>{setBusy(true);setError('');void refresh().catch(e=>setError(e.message)).finally(()=>setBusy(false));}}>Refresh authorizations</button>
+ {(connections||[]).map(c=><div className="splash-record" key={c.id}><p>{c.client_name} · {c.revoked_at?'Revoked':c.scopes.join(', ')}</p>
  {!c.revoked_at&&<button className="splash-link" disabled={busy} onClick={()=>{setBusy(true);void call('/oauth/connections/revoke',{id:c.id}).then(refresh).catch(e=>setError(e.message)).finally(()=>setBusy(false));}}>Revoke connection</button>}</div>)}</section>
- <p className="splash-hint is-quiet">Public ChatGPT and mobile installation have not been verified.</p></>}
+ {!connectionsOnly&&<p className="splash-hint is-quiet">Public ChatGPT and mobile installation have not been verified.</p>}</>}
  </>;
 }

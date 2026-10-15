@@ -206,6 +206,7 @@ app.get('/healthz', async (_req, res) => {
 app.get('/api/config', (_req, res) => {
   res.json({
     chatgpt: chatgptConfig(env),
+    cloud: env.MORPHEUS_CLOUD_ORIGIN ? chatgptConfig({CHATGPT_PLUGIN_ORIGIN:env.MORPHEUS_CLOUD_ORIGIN}) : null,
     supabaseUrl: SUPABASE_URL, supabaseKey: SUPABASE_PUBLISHABLE_KEY,
     termsVersion: TERMS.version, termsAgreement: TERMS.agreement, teamDomain: TEAM_DOMAIN, release: release(),
   });
