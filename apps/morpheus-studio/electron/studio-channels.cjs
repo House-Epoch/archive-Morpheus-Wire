@@ -68,7 +68,8 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
       if (!base || !fs.existsSync(base)) continue;
       for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
         const candidate = path.join(base, entry.name);
-        if (entry.isDirectory() && (fs.existsSync(path.join(candidate, 'project.json')) || fs.existsSync(path.join(candidate, 'project_manifest.json')))) add(candidate);
+        // A "*.installing" folder is a demo copy still being staged (or one that failed): never a project.
+        if (entry.isDirectory() && !entry.name.endsWith('.installing') && (fs.existsSync(path.join(candidate, 'project.json')) || fs.existsSync(path.join(candidate, 'project_manifest.json')))) add(candidate);
       }
     }
     const projects = [];

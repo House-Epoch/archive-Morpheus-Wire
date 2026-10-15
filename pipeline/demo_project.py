@@ -17,9 +17,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sqlite3
+import stat
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -165,13 +168,35 @@ def install(bundle: Path, target: Path) -> dict[str, Any]:
     # Story Atom nests deeply; the extended-length form keeps a long Documents path working.
     staging = path_for_io(target.with_name(target.name + ".installing"), force=True)
     if staging.exists():
-        shutil.rmtree(staging)
+        _remove_tree(staging)
     shutil.copytree(path_for_io(bundle, force=True), staging)
     for path in _text_files(staging):
         spelling = json.dumps(real)[1:-1] if path.suffix.lower() in {".json", ".jsonl"} else real.replace("\\", "/")
         _rewrite(path, [(ROOT_TOKEN, spelling)])
-    staging.rename(path_for_io(target, force=True))
+    _move_into_place(staging, path_for_io(target, force=True))
     return {"ok": True, "path": real, "installed": True}
+
+
+def _remove_tree(path: Path) -> None:
+    """rmtree that also removes read-only entries. OneDrive marks the folders it manages
+    read-only, and Windows refuses to delete a read-only folder ("Access is denied")."""
+    def clear_and_retry(func, failed, _exc):
+        os.chmod(failed, stat.S_IWRITE)
+        func(failed)
+    shutil.rmtree(path, onexc=clear_and_retry)
+
+
+def _move_into_place(staging: Path, target: Path) -> None:
+    """Rename the finished copy into place. A sync client (OneDrive) can hold a fresh folder for
+    a few seconds, so retry; if it never lets go, copy across and drop the staging copy."""
+    for attempt in range(10):
+        try:
+            staging.rename(target)
+            return
+        except PermissionError:
+            time.sleep(0.5 * (attempt + 1))
+    shutil.copytree(staging, target)
+    _remove_tree(staging)
 
 
 def main(argv: list[str] | None = None) -> int:
