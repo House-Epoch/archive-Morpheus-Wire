@@ -1,0 +1,90 @@
+import { createClient } from '@supabase/supabase-js';
+import { createHash, randomBytes } from 'node:crypto';
+
+export const hash = s => createHash('sha256').update(s).digest('hex');
+export const nonce = () => randomBytes(32).toString('base64url');
+export const challenge = s => createHash('sha256').update(s).digest('base64url');
+
+const BUCKET = 'mwcp-media';
+const fail = (message, status, extra = {}) => Object.assign(Error(message), { status, ...extra });
+
+export function database(env) {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return null;
+  return createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: (url, options = {}) => fetch(url, { ...options, signal: AbortSignal.timeout(10000) }) },
+  });
+}
+
+// Every project, graph and media read or write goes through the SQL gateway, which checks the token hash,
+// scope and resource and scopes rows to the owner. Storage calls only mint short-lived signed capabilities.
+export function repository(db) {
+  const rpc = async (name, args) => {
+    if (!db) throw fail('Database unavailable', 503);
+    const { data, error } = await db.rpc(name, args);
+    if (error) {
+      const message = String(error.message || '');
+      const domain = error.code === 'P0001' || ['23505', '23514', '23503', '23502', '22P02'].includes(error.code);
+      const status = error.code === '28000' ? 401 : message === 'not_found' ? 404 : /revision_conflict|idempotency_conflict/.test(message) ? 409 : domain ? 400 : 502;
+      throw Object.assign(new Error(message, { cause: error }), { status, code: error.code, category: domain ? 'invalid_input' : status === 401 ? 'authorization' : 'dependency' });
+    }
+    return data;
+  };
+  const storage = () => {
+    if (!db) throw fail('Storage unavailable', 503);
+    return db.storage.from(BUCKET);
+  };
+  return {
+    gateway: (token, action, p, resource) => rpc('mwcp_gateway', { p_hash: hash(token), p_action: action, p, p_resource: resource }),
+    owner: (token, scope, resource) => rpc('mwcp_owner', { p_hash: hash(token), p_scope: scope, p_resource: resource }),
+    context: (token, resource) => rpc('mwcp_token_context', { p_hash: hash(token), p_resource: resource }),
+    oauth: (action, p) => rpc('mwcp_oauth', { action, p }),
+    ready: async () => {
+      if (!db) return false;
+      const { error } = await db.from('mwcp_projects').select('id').limit(0);
+      return !error;
+    },
+    // Homepage callers present their Supabase session; consent needs a confirmed account and current terms.
+    identity: async (jwt, terms) => {
+      if (!db) throw fail('Unavailable', 503);
+      const { data, error } = await db.auth.getUser(jwt);
+      if (error || !data?.user?.email_confirmed_at) throw fail('Sign in with a confirmed account', 401);
+      if (terms) {
+        const { data: rows, error: e } = await db.from('beta_terms_acceptances').select('id').eq('user_id', data.user.id).eq('terms_version', terms).limit(1);
+        if (e) throw fail('Terms unavailable', 503);
+        if (!rows?.length) throw fail('Accept current beta terms on the homepage', 403);
+      }
+      return data.user.id;
+    },
+    portal: async (owner, project) => {
+      const snap = await rpc('mwcp_portal_snapshot', { p_owner: owner, p_project: project });
+      const ready = snap.media.filter(a => a.status === 'ready');
+      const previews = {};
+      if (ready.length) {
+        try {
+          const { data } = await storage().createSignedUrls(ready.map(a => a.object_path), 300);
+          for (const row of data || []) {
+            const asset = ready.find(a => a.object_path === row.path);
+            if (asset && row.signedUrl) previews[asset.asset_id] = row.signedUrl;
+          }
+        } catch {}
+      }
+      return { ...snap, media: snap.media.map(({ object_path, ...a }) => a), previews };
+    },
+    upload: async path => {
+      const { data, error } = await storage().createSignedUploadUrl(path, { upsert: false });
+      if (error) throw fail('Upload capability unavailable', 502);
+      return { path, token: data.token, signedUrl: data.signedUrl };
+    },
+    previews: async paths => {
+      const { data, error } = await storage().createSignedUrls(paths, 300);
+      if (error) throw fail('Previews unavailable', 502);
+      return data;
+    },
+    preview: async path => {
+      const { data, error } = await storage().createSignedUrl(path, 300);
+      if (error) throw fail('Preview unavailable', 502);
+      return data.signedUrl;
+    },
+  };
+}

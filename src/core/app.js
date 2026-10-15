@@ -1,0 +1,202 @@
+import express from 'express';
+import { randomUUID } from 'node:crypto';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { SCOPES, loadConfig } from './config.js';
+import { database, hash, repository } from './db.js';
+import { listedHosts } from './hosts.js';
+import { oauthRoutes } from './oauth.js';
+import { clientMemory, negotiate } from './router.js';
+import { render, renderError } from './surfaces.js';
+import { TOOLS, UI_URI, descriptor, toolByName, toolsFor } from './tools/index.js';
+import { workspace } from './workspace.js';
+
+const PUBLIC_ERRORS = new Set(['unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key', 'invalid_onboarding',
+  'invalid_path', 'invalid_graph', 'invalid_cid', 'invalid_filename', 'not_found', 'idempotency_conflict', 'project_revision_conflict', 'document_revision_conflict',
+  'selection_revision_conflict', 'dangling_edge', 'duplicate_cid', 'node_type_required', 'storage_object_mismatch', 'media_not_ready', 'onboarding_immutable_v02',
+  'cid_key_mismatch', 'graph_too_large', 'unknown_action']);
+
+export function safeError(error) {
+  if (error?.name === 'ZodError') return 'invalid_request: ' + error.issues.slice(0, 3).map(i => (i.path.join('.') || 'input') + ' ' + i.message).join('; ');
+  const m = String(error?.message || '');
+  return PUBLIC_ERRORS.has(m) ? m : 'Operation failed; retry or reconnect.';
+}
+
+function instructions(profile) {
+  const base = 'Morpheus Wire keeps story projects, the Story Atom graph, media and documents. Story facts live in the graph: change it with graph_node and link images to nodes with link_node_media.';
+  if (profile.orchestrate === 'server_batched') return base + ' Prefer the run_* tools: each runs a whole multi-step job on the server in one call and returns a receipt.';
+  return base + ' After any change, call verify_workspace and fix what it reports before saying the work is done.' +
+    (profile.surface === 'chat_exposed' ? ' When a result starts with <mcp_display_directive>, show its tables, diagram and links to the person as written.' : '');
+}
+
+// service: { role, name, version, defaultOrigin, ui: html string or null, redirectPolicy }
+export function createApp({ env = process.env, service, repo } = {}) {
+  const config = loadConfig(env, service);
+  repo ??= repository(database(env));
+  const memory = clientMemory();
+  const app = express();
+  app.disable('x-powered-by');
+
+  const counters = new Map();
+  const limited = (key, max) => {
+    const now = Date.now();
+    for (const [k, v] of counters) if (v.until < now) counters.delete(k);
+    if (counters.size >= 10000 && !counters.has(key)) return true;
+    const c = counters.get(key) || { n: 0, until: now + 60000 };
+    c.n++;
+    counters.set(key, c);
+    return c.n > max;
+  };
+  app.use((req, res, next) => {
+    const id = randomUUID();
+    res.locals.id = id;
+    res.set({ 'X-Request-Id': id, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
+    const start = Date.now();
+    res.on('finish', () => { if (!config.test) console.log(JSON.stringify({ event: 'request', id, method: req.method, route: req.route?.path || 'unmatched', status: res.statusCode, ms: Date.now() - start })); });
+    // No proxy-header trust: the ingress must keep req.ip meaningful.
+    const oauth = req.path.startsWith('/oauth') || ['/authorize', '/token', '/register', '/revoke'].includes(req.path);
+    if ((oauth || req.path === '/mcp') && limited(req.ip + ':' + (oauth ? 'oauth' : 'tools'), oauth ? 40 : 120)) return res.status(429).set('Retry-After', '60').json({ error: 'rate_limited' });
+    next();
+  });
+  app.use(express.json({ limit: '2mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '16kb' }));
+
+  oauthRoutes(app, repo, config);
+  const challengeHeader = error => `Bearer resource_metadata="${config.issuer}/.well-known/oauth-protected-resource", scope="${SCOPES.join(' ')}", error="${error}", error_description="Connect or reconnect Morpheus Wire."`;
+
+  app.get(['/health', '/healthz'], (_q, s) => s.json({ status: 'ok', service: config.name, role: config.role, version: config.version }));
+  app.get('/readyz', async (_q, s) => { const ready = await repo.ready().catch(() => false); s.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' }); });
+  app.get('/', (_q, s) => s.type('text').send(config.name + ': Morpheus Wire MCP endpoint at ' + config.resource));
+  app.get('/connection-catalog', (_q, s) => s.set('Access-Control-Allow-Origin', '*').json(catalog(config)));
+
+  // Read-only project view for the homepage's deep links, authorized by the person's own homepage session.
+  app.use('/portal', (req, res, next) => {
+    if (!config.browserOrigins.has(req.get('origin'))) return res.status(403).json({ error: 'invalid_origin' });
+    res.set({ 'Access-Control-Allow-Origin': req.get('origin'), Vary: 'Origin', 'Access-Control-Allow-Headers': 'Authorization', 'Access-Control-Allow-Methods': 'GET, OPTIONS' });
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+    next();
+  });
+  app.get('/portal/workspace/:project', async (req, res) => {
+    const m = /^Bearer ([A-Za-z0-9._~-]{1,8192})$/.exec(req.get('authorization') || '');
+    if (!m) return res.status(401).json({ error: 'unauthorized' });
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.project)) return res.status(400).json({ error: 'invalid_request' });
+    const owner = await repo.identity(m[1]);
+    res.json(await repo.portal(owner, req.params.project));
+  });
+
+  function mcpServer({ profile, identity, token, requestId }) {
+    const server = new Server({ name: config.name, version: config.version },
+      { capabilities: { tools: {}, ...(config.ui ? { resources: {} } : {}) }, instructions: instructions(profile) });
+    const ctx = { repo, token, resource: config.resource, ws: workspace(repo, token, config.resource), config, profile, identity };
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsFor(profile).map(t => descriptor(t, profile)) }));
+    server.setRequestHandler(CallToolRequestSchema, async request => {
+      const tool = toolByName(request.params.name);
+      if (!tool) return renderError({ message: 'unknown_tool', profile });
+      const missing = tool.scopes.filter(s => !identity.scopes.includes(s));
+      if (missing.length) return renderError({ tool, profile, message: 'This connection lacks ' + missing.join(', ') + '. Reconnect to grant it.', challenge: challengeHeader('insufficient_scope') });
+      try {
+        const input = tool.input.parse(request.params.arguments || {});
+        const result = await tool.run(ctx, input);
+        if (!config.test) console.log(JSON.stringify({ event: 'tool', request_id: requestId, tool: tool.name, host: profile.host, surface: profile.surface, outcome: 'ok' }));
+        return render({ tool, result, profile, config });
+      } catch (error) {
+        if (!config.test) console.log(JSON.stringify({ event: 'tool_failed', request_id: requestId, tool: tool.name, host: profile.host, category: error.category || 'internal', code: error.code }));
+        if (error.status === 401 || error.code === '28000') return renderError({ tool, profile, message: 'Authorization expired or was revoked.', challenge: challengeHeader('invalid_token') });
+        return renderError({ tool, profile, message: safeError(error) });
+      }
+    });
+    if (config.ui) {
+      const csp = [config.issuer, ...(config.supabaseOrigin ? [config.supabaseOrigin] : [])];
+      const resourceMeta = {
+        ui: { csp: { connectDomains: csp, resourceDomains: csp }, prefersBorder: true },
+        'openai/widgetDescription': 'The Morpheus Wire workspace: story graph with node images, world, media and documents.',
+        'openai/widgetPrefersBorder': true,
+        'openai/widgetCSP': { connect_domains: csp, resource_domains: csp },
+      };
+      const listed = () => (profile.surface === 'inline_app' ? [{ uri: UI_URI, name: 'Morpheus Wire workspace', mimeType: profile.ui_mime, _meta: resourceMeta }] : []);
+      server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: listed() }));
+      server.setRequestHandler(ReadResourceRequestSchema, async request => {
+        if (request.params.uri !== UI_URI) throw Object.assign(Error('Resource not found'), { code: -32002 });
+        return { contents: [{ uri: UI_URI, mimeType: profile.ui_mime || 'text/html;profile=mcp-app', text: config.ui, _meta: resourceMeta }] };
+      });
+    }
+    return server;
+  }
+
+  app.all('/mcp', async (req, res) => {
+    const header = req.get('authorization');
+    const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(header || '')?.[1];
+    if (!token) return res.status(401).set('WWW-Authenticate', challengeHeader(header ? 'invalid_token' : 'invalid_request')).json({ error: 'authorization_required' });
+    let identity;
+    try { identity = await repo.context(token, config.resource); }
+    catch (error) {
+      if (error.status === 401) return res.status(401).set('WWW-Authenticate', challengeHeader('invalid_token')).json({ error: 'invalid_token' });
+      return res.status(503).json({ error: 'unavailable' });
+    }
+    if (limited('user:' + hash(token), 90)) return res.status(429).set('Retry-After', '60').json({ error: 'rate_limited' });
+
+    const messages = [req.body].flat();
+    const init = messages.find(m => m?.method === 'initialize')?.params;
+    const key = identity.owner + ':' + identity.client_id;
+    if (init) memory.remember(key, { clientInfo: init.clientInfo, capabilities: init.capabilities });
+    const known = init || memory.recall(key) || {};
+    const profile = negotiate({
+      hint: req.query.client, clientInfo: known.clientInfo, capabilities: known.capabilities, oauthClientName: identity.client_name,
+      userAgent: req.get('user-agent'), scopes: identity.scopes, service: config,
+    });
+    res.set('X-Morpheus-Surface', profile.surface);
+
+    const server = mcpServer({ profile, identity, token, requestId: res.locals.id });
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    let closed = false;
+    const close = () => { if (closed) return; closed = true; void transport.close().catch(() => {}); void server.close().catch(() => {}); };
+    res.on('close', close);
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res, req.body);
+    } catch {
+      if (!res.headersSent) res.status(500).json({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal server error' }, id: req.body?.id ?? null });
+      close();
+    }
+  });
+
+  app.use((error, _q, res, _next) => {
+    const status = error.name === 'ZodError' ? 400 : error.status || 500;
+    if (!res.headersSent) res.status(status).json({ error: status === 500 ? 'server_error' : safeError(error) });
+  });
+  return app;
+}
+
+const SETUP = {
+  chatgpt: ['Open Plugins in ChatGPT, select +, then Add custom MCP server.', 'Paste the link, choose OAuth and create the plugin.', 'Sign in to Morpheus Wire once and approve.'],
+  claude: ['Open the custom connector form in Claude.', 'Name it Morpheus Wire and paste the link.', 'Choose OAuth with automatic client registration, then sign in once and approve.'],
+  gemini: ['Add the link as a remote HTTP MCP server (httpUrl) in Gemini CLI settings.', 'Run /mcp auth morpheus in Gemini CLI.', 'Sign in to Morpheus Wire once and approve.'],
+};
+const GENERIC_SETUP = ['Paste the link into your agent\'s custom MCP or connector option.', 'Choose OAuth if asked.', 'Sign in to Morpheus Wire once and approve.'];
+
+export function catalog(config) {
+  const base = service => (config.peers[service] || config.issuer) + '/mcp';
+  return {
+    mcpUrl: base('mcp'),
+    instruction: 'Copy this link and add it to your agent\'s Custom MCP option.',
+    services: Object.fromEntries(Object.entries(config.peers).filter(([, o]) => o).map(([role, o]) => [role, { origin: o, mcpUrl: o + '/mcp', name: 'morpheus-cloud-' + role }])),
+    hosts: listedHosts().map(h => ({
+      id: h.id, name: h.name, tier: h.tier, surface: h.tier === 1 ? 'inline_app' : h.tier === 3 ? 'compact_receipt' : 'chat_exposed', orchestrate: h.orchestrate,
+      service: h.service, mcpUrl: base(h.service) + '?client=' + h.id, setupUrl: h.setupUrl, instructions: SETUP[h.id] || GENERIC_SETUP,
+    })),
+    buckets: {
+      surface: ['inline_app', 'chat_exposed', 'compact_receipt'], orchestrate: ['autonomous_loop', 'server_batched'],
+      media_drive: ['stream_and_sync', 'reference_only'], reasoning: ['read_write', 'read_only'],
+    },
+    tools: {
+      reasoning: TOOLS.filter(t => t.bucket === 'reasoning' && !t.macro).map(t => t.name),
+      media_drive: TOOLS.filter(t => t.bucket === 'media_drive' && !t.macro).map(t => t.name),
+      macros: TOOLS.filter(t => t.macro).map(t => t.name),
+    },
+    providers: [
+      { id: 'higgsfield', name: 'Higgsfield', category: 'media_drive', configured: false },
+      { id: 'runway', name: 'Runway', category: 'media_drive', configured: false },
+    ],
+  };
+}

@@ -1,0 +1,46 @@
+export const SCOPES = ['projects:read', 'projects:write', 'media:read', 'media:write'];
+
+export function origin(value) {
+  const u = new URL(value);
+  if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash || u.pathname !== '/') throw Error('Invalid application origin');
+  return u.origin;
+}
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+// HTTPS callbacks always; plain-HTTP loopback callbacks (RFC 8252 native apps) only when allowed.
+export function callback(value, { loopback = false } = {}) {
+  const u = new URL(value);
+  const local = loopback && u.protocol === 'http:' && LOOPBACK.has(u.hostname);
+  if ((u.protocol !== 'https:' && !local) || u.username || u.password || u.hash) throw Error('Invalid callback');
+  return u.href;
+}
+
+function jsonList(text, label) {
+  const list = JSON.parse(text || '[]');
+  if (!Array.isArray(list) || list.some(x => typeof x !== 'string')) throw Error('Invalid ' + label);
+  return list;
+}
+
+// service: { role: 'sdk' | 'mcp', name, version, defaultOrigin, ui, redirectPolicy: 'allowlist' | 'open' }
+export function loadConfig(env, service) {
+  const issuer = origin(env.PUBLIC_ORIGIN || env.PLUGIN_ORIGIN || service.defaultOrigin);
+  const homepage = env.HOMEPAGE_ORIGIN ? origin(env.HOMEPAGE_ORIGIN) : null;
+  const browserOrigins = new Set([...(homepage ? [homepage] : []), ...jsonList(env.HOMEPAGE_ALLOWED_ORIGINS_JSON, 'homepage origin allowlist').map(origin)]);
+  const peers = {
+    sdk: service.role === 'sdk' ? issuer : env.SDK_ORIGIN ? origin(env.SDK_ORIGIN) : null,
+    mcp: service.role === 'mcp' ? issuer : env.MCP_ORIGIN ? origin(env.MCP_ORIGIN) : null,
+  };
+  return {
+    ...service,
+    issuer,
+    resource: issuer + '/mcp',
+    homepage,
+    browserOrigins,
+    peers,
+    extraRedirects: jsonList(env.OAUTH_REDIRECT_URIS_JSON, 'redirect allowlist').map(x => callback(x, { loopback: true })),
+    termsVersion: env.TERMS_VERSION,
+    supabaseOrigin: env.SUPABASE_URL ? origin(env.SUPABASE_URL) : null,
+    test: env.NODE_ENV === 'test',
+  };
+}
