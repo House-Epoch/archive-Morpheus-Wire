@@ -1,0 +1,4 @@
+# Supabase project for the web home (morpheus-wire, ref kvxxkubbdhexasypmvil).
+# Schema lives in migrations/ (supabase db push). Auth settings (email confirmation, the email
+# template, Resend SMTP, redirect URLs) are applied with scripts/supabase-auth.mjs.
+project_id = "morpheus-homepage"

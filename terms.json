@@ -1,0 +1,15 @@
+{
+  "version": "2026-10-14",
+  "title": "Experimental beta · Internal preview",
+  "agreement": "I have read these terms, I understand this is an experimental beta, and I agree.",
+  "lines": [
+    "Morpheus Wire is experimental, pre-release software, shared for internal preview and testing only.",
+    "It is provided \"as is\", without any warranty. It may crash, lose work, behave unexpectedly or change without notice.",
+    "To the fullest extent the law allows, House Epoch and the Morpheus Wire team are not responsible or liable for any damage, data loss, costs or other harm from installing or using it, including charges or credits used on services you connect (model providers, Higgsfield and others).",
+    "You use it at your own risk. Back up anything important, and check what the director proposes before you approve paid steps.",
+    "The installer is not signed. Windows may warn you before it runs.",
+    "Keep it inside the preview: do not share the installer, your access or what you see with anyone outside it.",
+    "Your projects stay on your computer. Services you connect are covered by their own terms.",
+    "Access can end at any time. If these terms change, you will be asked to accept them again."
+  ]
+}

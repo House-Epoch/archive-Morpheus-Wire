@@ -1,0 +1,403 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import type { EmailOtpType, Session, SupabaseClient } from '@supabase/supabase-js';
+import { AnimatedLogo } from './brand/MorpheusLogo';
+import { api, formatBytes, formatDate, loadConfig, supabaseFor, type AccountStatus, type Me, type SiteConfig, type Terms } from './config';
+import { Branding } from './Branding';
+
+const Arrow = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>;
+
+/** The app's launch splash, as a page: the mark, the name, one line, and whatever this step needs. */
+export function Splash({ compact = false, wide = false, line, children, version, stage, aside }: {
+  compact?: boolean; wide?: boolean; line?: string; children?: ReactNode; version?: string; stage: string; aside?: ReactNode;
+}) {
+  return (
+    <>
+    <main className={`splash${compact ? ' is-compact' : ''}${wide ? ' is-wide' : ''}`} data-testid={`stage-${stage}`}>
+      <div className="splash-glow" aria-hidden="true" />
+      <div className="splash-mark" aria-hidden="true">
+        <AnimatedLogo size={compact ? 84 : 168} density="high" strokeMul={1.25} />
+      </div>
+      <h1 className="splash-name"><span>MORPHEUS</span><em>WIRE</em></h1>
+      {line ? <p className="splash-line" key={line}>{line}</p> : null}
+      <div className="splash-body" key={stage}>{children}</div>
+      <footer className="splash-foot">Experimental · Internal preview{version ? ` · v${version}` : ''}</footer>
+    </main>
+    {aside}
+    </>
+  );
+}
+
+/** Which view the card shows: the flow, the person's settings, or the team console. */
+function useRoute() {
+  const read = () => window.location.hash.replace(/^#\/?/, '');
+  const [route, setRoute] = useState(read);
+  useEffect(() => {
+    const onHash = () => setRoute(read());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  const go = useCallback((to: string) => { window.location.hash = to ? `/${to}` : ''; }, []);
+  return [route, go] as const;
+}
+
+type Step = 'email' | 'signin' | 'signup' | 'sent' | 'recover-code' | 'recover-password';
+const CODE_DIGITS = 8;
+
+/** The page's address after an email link: ?token_hash=…&type=email. */
+function emailLinkParams() {
+  const params = new URLSearchParams(window.location.search);
+  const tokenHash = params.get('token_hash');
+  const type = params.get('type');
+  return tokenHash && type ? { tokenHash, type } : null;
+}
+
+function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseClient }) {
+  const [route, go] = useRoute();
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
+  const [email, setEmail] = useState('');
+  const [step, setStep] = useState<Step>('email');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [terms, setTerms] = useState<Record<string, Terms>>({});
+  const [agreed, setAgreed] = useState(false);
+  const [started, setStarted] = useState(false);
+  const [userCount, setUserCount] = useState<number | null>(null);
+  const [openTerms, setOpenTerms] = useState<string | null>(null);
+  const { release } = config;
+  const token = session?.access_token ?? null;
+
+  // The session: an email confirmation link first (it signs the person in), then whatever is stored.
+  useEffect(() => {
+    const link = emailLinkParams();
+    const start = async () => {
+      if (link) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+        const { error: failure } = await supabase.auth.verifyOtp({ token_hash: link.tokenHash, type: link.type as EmailOtpType });
+        if (failure) setError('That link has expired or was already used. Sign in, or ask for a new one.');
+        else setNotice('Email confirmed.');
+      }
+      const { data } = await supabase.auth.getSession();
+      setSession(data.session);
+    };
+    void start();
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    return () => data.subscription.unsubscribe();
+  }, [supabase]);
+
+  const refresh = useCallback(async () => {
+    if (!token) { setMe(null); return; }
+    try { setMe(await api<Me>('/api/me', { token })); } catch (e) {
+      if ((e as { status?: number }).status === 401) { await supabase.auth.signOut(); setMe(null); return; }
+      setError(e instanceof Error ? e.message : String(e));
+      setMe(null);
+    }
+  }, [supabase, token]);
+  useEffect(() => { if (session !== undefined) void refresh(); }, [session, refresh]);
+
+  const termsFor = useCallback((version: string) => {
+    if (terms[version]) return;
+    void api<Terms>(`/api/terms/${encodeURIComponent(version)}`).then((t) => setTerms((all) => ({ ...all, [t.version]: t }))).catch(() => undefined);
+  }, [terms]);
+  useEffect(() => { termsFor(config.termsVersion); }, [config.termsVersion, termsFor]);
+
+  const team = Boolean(me?.team);
+  useEffect(() => {
+    if (!team || !token) return;
+    void api<{ users: number }>('/api/team/stats', { token }).then((s) => setUserCount(s.users)).catch(() => setUserCount(null));
+  }, [team, token]);
+
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try { await work(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  };
+
+  const address = email.trim().toLowerCase();
+  const redirectTo = `${window.location.origin}/`;
+
+  const checkEmail = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const { status } = await api<{ status: AccountStatus }>('/api/auth/check', { body: { email: address } });
+      setPassword('');
+      setNotice(null);
+      setStep(status === 'none' ? 'signup' : 'signin');
+    });
+  };
+
+  const usePassword = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      if (step === 'signup') {
+        const { data, error: failure } = await supabase.auth.signUp({ email: address, password, options: { emailRedirectTo: redirectTo } });
+        if (failure) throw failure;
+        setPassword('');
+        if (!data.session) setStep('sent');
+        return;
+      }
+      const { error: failure } = await supabase.auth.signInWithPassword({ email: address, password });
+      if (failure) {
+        if (/confirm/i.test(failure.message)) { setPassword(''); setStep('sent'); return; }
+        throw new Error(/invalid/i.test(failure.message) ? 'That email and password do not match.' : failure.message);
+      }
+      setPassword('');
+    });
+  };
+
+  // Forgot password: an emailed 8-digit code (10 minutes), then a new password; then signed in.
+  const sendCode = () => void run(async () => {
+    await api('/api/auth/recover', { body: { email: address } });
+    setCode(''); setPassword(''); setNotice(null);
+    setStep('recover-code');
+  });
+
+  const useCode = (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setStep('recover-password');
+  };
+
+  const changePassword = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      try {
+        await api('/api/auth/recover/verify', { body: { email: address, code, password } });
+      } catch (failure) {
+        if ((failure as { field?: string }).field === 'code') { setCode(''); setPassword(''); setStep('recover-code'); }
+        throw failure;
+      }
+      const { error: signInFailure } = await supabase.auth.signInWithPassword({ email: address, password });
+      setPassword(''); setCode('');
+      if (signInFailure) { setStep('signin'); throw new Error('Password changed. Sign in with it.'); }
+    });
+  };
+
+  const resend = () => void run(async () => {
+    const { error: failure } = await supabase.auth.resend({ type: 'signup', email: address, options: { emailRedirectTo: redirectTo } });
+    if (failure) throw failure;
+    setNotice('Sent again.');
+  });
+
+  const current = terms[config.termsVersion] ?? null;
+
+  const accept = () => void run(async () => {
+    await api('/api/terms/accept', { body: { version: config.termsVersion }, token });
+    await refresh();
+  });
+
+  const download = () => void run(async () => {
+    const body = await api<{ url: string }>('/api/download', { body: {}, token });
+    setStarted(true);
+    window.location.assign(body.url);
+    window.setTimeout(() => void refresh(), 1500);
+  });
+
+  const signOut = () => void run(async () => {
+    await supabase.auth.signOut();
+    setMe(null); setStep('email'); setPassword(''); setAgreed(false); setStarted(false); setUserCount(null); setNotice(null);
+    go('');
+  });
+
+  const problem = error ? <p className="splash-error" role="alert">{error}</p> : null;
+  // Floats on the dark background, right of the card: plain text, like a context menu.
+  // Team accounts also see the people count, Download and Brand files.
+  const aside = (
+    <aside className="splash-aside" data-testid="aside">
+      {team ? (
+        <div className="splash-aside-stat" data-testid="team-users">
+          <small>People signed up</small>
+          <span>{userCount === null ? '—' : userCount.toLocaleString()}</span>
+        </div>
+      ) : null}
+      <nav>
+        <button type="button" className={route === 'settings' ? 'is-on' : ''} onClick={() => go('settings')} data-testid="nav-settings">Settings</button>
+        {team ? <button type="button" className={route === '' ? 'is-on' : ''} onClick={() => go('')} data-testid="nav-download">Download</button> : null}
+        {team ? <button type="button" className={route === 'branding' ? 'is-on' : ''} onClick={() => go('branding')} data-testid="nav-branding">Brand files</button> : null}
+        <button type="button" onClick={signOut} data-testid="signout">Sign out</button>
+      </nav>
+    </aside>
+  );
+
+  if (session === undefined || (session && me === undefined)) return <Splash stage="loading" version={release.version} />;
+
+  // Signed out: the splash, one line, and the email field; then the password, to sign in or to make the
+  // account; a new account confirms its email from a link, then signs in.
+  if (!me) {
+    if (step === 'sent') {
+      return (
+        <Splash stage="sent" line="Check your inbox." version={release.version}>
+          <p className="splash-hint">We sent a link to <b>{address}</b>. Open it to confirm your email, then sign in here.</p>
+          <div className="splash-actions">
+            <button type="button" className="splash-link" onClick={() => { setStep('signin'); setNotice(null); setError(null); }} data-testid="sent-signin">Sign in</button>
+            <button type="button" className="splash-link" onClick={resend} disabled={busy} data-testid="sent-resend">Send it again</button>
+          </div>
+          {notice ? <p className="splash-hint is-quiet">{notice}</p> : null}
+          {problem}
+        </Splash>
+      );
+    }
+    if (step === 'recover-code') {
+      return (
+        <Splash stage="recover-code" line="Check your inbox." version={release.version}>
+          <p className="splash-hint">Enter the {CODE_DIGITS}-digit code we sent to <b>{address}</b>. It works for 10 minutes.</p>
+          <form className="splash-field" onSubmit={useCode}>
+            <input className="is-code" inputMode="numeric" autoComplete="one-time-code" placeholder={'0'.repeat(CODE_DIGITS)} maxLength={CODE_DIGITS} autoFocus
+              value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, CODE_DIGITS))} aria-label="Code from the email" data-testid="recover-code" />
+            <button aria-label="Continue" disabled={busy || code.length !== CODE_DIGITS} data-testid="recover-code-next"><Arrow /></button>
+          </form>
+          <div className="splash-actions">
+            <button type="button" className="splash-link" onClick={() => { setStep('signin'); setError(null); }}>Sign in</button>
+            <button type="button" className="splash-link" onClick={sendCode} disabled={busy} data-testid="recover-resend">Send a new code</button>
+          </div>
+          {problem}
+        </Splash>
+      );
+    }
+    if (step === 'recover-password') {
+      return (
+        <Splash stage="recover-password" line="Choose a new password." version={release.version}>
+          <p className="splash-hint">For <b>{address}</b>. At least 10 characters.</p>
+          <form className="splash-field" onSubmit={changePassword}>
+            <input type="email" autoComplete="username" value={address} readOnly hidden />
+            <input type="password" required autoFocus minLength={10} maxLength={256} autoComplete="new-password"
+              placeholder="New password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="New password" data-testid="recover-password" />
+            <button aria-label="Change password" disabled={busy || password.length < 10} data-testid="recover-password-submit"><Arrow /></button>
+          </form>
+          <button type="button" className="splash-link" onClick={() => { setStep('recover-code'); setError(null); }}>Back to the code</button>
+          {problem}
+        </Splash>
+      );
+    }
+    if (step !== 'email') {
+      const creating = step === 'signup';
+      return (
+        <Splash stage={step} line={creating ? 'Make your account.' : 'Welcome back.'} version={release.version}>
+          <p className="splash-hint">{creating ? <>Choose a password for <b>{address}</b>. At least 10 characters.</> : <>Enter the password for <b>{address}</b>.</>}</p>
+          <form className="splash-field" onSubmit={usePassword}>
+            <input type="email" autoComplete="username" value={address} readOnly hidden />
+            <input type="password" required autoFocus minLength={creating ? 10 : 1} maxLength={256} autoComplete={creating ? 'new-password' : 'current-password'}
+              placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Password" data-testid="password" />
+            <button aria-label={creating ? 'Make account' : 'Sign in'} disabled={busy || password.length < (creating ? 10 : 1)} data-testid="password-submit"><Arrow /></button>
+          </form>
+          {creating ? null : (
+            <p className="splash-suggest">
+              Sign in, or forgot it? <button type="button" onClick={sendCode} disabled={busy} data-testid="forgot-password">Change your password</button>
+            </p>
+          )}
+          <button type="button" className="splash-link" onClick={() => { setStep('email'); setPassword(''); setError(null); }}>Use a different email</button>
+          {problem}
+        </Splash>
+      );
+    }
+    return (
+      <Splash stage="signin" line={notice === 'Email confirmed.' ? 'Email confirmed. Sign in.' : 'Enter your story.'} version={release.version}>
+        <form className="splash-field" onSubmit={checkEmail}>
+          <input type="email" required autoComplete="email" placeholder="Email" autoFocus maxLength={254}
+            value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" data-testid="signin-email" />
+          <button aria-label="Continue" disabled={busy || !email.includes('@')} data-testid="signin-send"><Arrow /></button>
+        </form>
+        {problem}
+      </Splash>
+    );
+  }
+
+  // Signed in, current terms not yet accepted: read them, as stored, and accept.
+  if (!me.accepted) {
+    return (
+      <Splash stage="terms" compact line={current?.title ?? 'Beta terms'} version={release.version}>
+        {current ? <ul className="splash-terms" data-testid="terms-text">{current.lines.map((t) => <li key={t}>{t}</li>)}</ul>
+          : <p className="splash-hint">Loading the terms…</p>}
+        <label className="splash-agree">
+          <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} data-testid="terms-agree" />
+          <span>{config.termsAgreement}</span>
+        </label>
+        <div className="splash-actions">
+          <button type="button" className="splash-link" onClick={signOut}>Sign out</button>
+          <button type="button" className="splash-button" disabled={!agreed || busy || !current} onClick={accept} data-testid="terms-accept">
+            {busy ? 'Saving…' : 'Accept'} <Arrow />
+          </button>
+        </div>
+        {problem}
+      </Splash>
+    );
+  }
+
+  // Settings: the account, the terms accepted (as written), the downloads.
+  if (route === 'settings') {
+    return (
+      <Splash stage="settings" compact line="Settings" version={release.version} aside={aside}>
+        <dl className="splash-account" data-testid="account">
+          <div><dt>Account</dt><dd>{me.email}</dd></div>
+          <div><dt>Member since</dt><dd>{formatDate(me.createdAt)}</dd></div>
+          <div><dt>Last sign-in</dt><dd>{formatDate(me.lastSignInAt)}</dd></div>
+          <div><dt>Downloads</dt><dd>{me.downloads.length || 'None yet'}</dd></div>
+        </dl>
+        <section className="splash-panel" aria-label="Terms you accepted" data-testid="settings-terms">
+          <h2>Terms you accepted</h2>
+          {me.acceptances.map((a) => {
+            const text = terms[a.version];
+            const key = `${a.version}-${a.acceptedAt}`;
+            return (
+              <div key={key} className="splash-record">
+                <button type="button" className="splash-record-head" onClick={() => { termsFor(a.version); setOpenTerms(openTerms === key ? null : key); }} aria-expanded={openTerms === key}>
+                  <span>{text?.title ?? 'Beta terms'} · version {a.version}</span>
+                  <span>{formatDate(a.acceptedAt)}</span>
+                </button>
+                {openTerms === key && text ? (
+                  <div className="splash-record-body">
+                    <ul>{text.lines.map((t) => <li key={t}>{t}</li>)}</ul>
+                    <p>Accepted {formatDate(a.acceptedAt)}{a.ip ? ` from ${a.ip}` : ''}</p>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </section>
+        {me.downloads.length ? (
+          <section className="splash-panel" aria-label="Your downloads">
+            <h2>Your downloads</h2>
+            {me.downloads.map((d) => <p key={d.downloadedAt} className="splash-row"><span>Morpheus Wire {d.version}</span><span>{formatDate(d.downloadedAt)}</span></p>)}
+          </section>
+        ) : null}
+        {problem}
+      </Splash>
+    );
+  }
+
+  // Team: the brand files.
+  if (route === 'branding' && team) {
+    return (
+      <Splash stage="branding" compact wide line="Brand" version={release.version} aside={aside}>
+        <Branding />
+      </Splash>
+    );
+  }
+
+  // Ready: the download.
+  return (
+    <Splash stage="download" compact line={`Morpheus Wire ${release.version} for Windows`} version={release.version} aside={aside}>
+      <button type="button" className="splash-button is-wide" onClick={download} disabled={busy || !release.available} data-testid="download">
+        {busy ? 'Preparing…' : release.available ? 'Download' : 'Coming soon'}
+        {release.available && formatBytes(release.sizeBytes) ? <small>{formatBytes(release.sizeBytes)}</small> : null}
+      </button>
+      {started ? <p className="splash-hint">If Windows warns you, choose More info, then Run anyway.</p> : null}
+      {problem}
+      <p className="splash-hint is-quiet">Signed in as {me.email}</p>
+    </Splash>
+  );
+}
+
+export function App() {
+  const [config, setConfig] = useState<SiteConfig | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => { loadConfig().then(setConfig).catch((e) => setFailed(e instanceof Error ? e.message : String(e))); }, []);
+  const supabase = useMemo(() => (config ? supabaseFor(config) : null), [config]);
+
+  if (failed) return <Splash stage="error"><p className="splash-error" role="alert">{failed}</p></Splash>;
+  if (!config || !supabase) return <Splash stage="loading" />;
+  return <Studio config={config} supabase={supabase} />;
+}
