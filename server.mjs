@@ -139,14 +139,16 @@ app.disable('x-powered-by');
 app.set('trust proxy', true);
 
 // Only this site's own scripts, styles and images; fonts from Google Fonts; the page talks to this
-// server and to Supabase Auth; nothing may frame it.
+// server, Supabase Auth and the two cloud MCP services (connectors, consent, project view); project
+// images are short-lived signed Supabase Storage URLs; nothing may frame it.
+const CLOUD_ORIGINS = [sdkConfig(env), cloudConfig(env)].filter(Boolean).map((s) => s.pluginOrigin).join(' ');
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
-  "img-src 'self' data:",
-  `connect-src 'self' ${SUPABASE_URL}`,
+  `img-src 'self' data: ${SUPABASE_URL}`,
+  `connect-src 'self' ${SUPABASE_URL} ${CLOUD_ORIGINS}`.trim(),
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",
