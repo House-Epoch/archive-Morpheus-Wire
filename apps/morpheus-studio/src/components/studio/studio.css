@@ -168,8 +168,17 @@
 .studio-msg-meta { font-size: 11px; color: var(--st-muted); }
 .studio-activity { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 12.5px; }
 .studio-activity span { width: 6px; height: 6px; border-radius: 50%; background: var(--st-good); flex: none; }
-.studio-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid rgba(255, 143, 143, 0.3); border-radius: 12px; background: rgba(255, 143, 143, 0.06); color: #ffc4c4; font-size: 13px; }
-.studio-error button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid rgba(255, 196, 196, 0.3); border-radius: 8px; background: transparent; color: #ffd9d9; font-size: 12px; font-weight: 700; cursor: pointer; }
+/* The error sizes to the chat frame: its text wraps anywhere (paths, tracebacks) and scales with the block's width. */
+.studio-error { container-type: inline-size; box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 10px 10px 12px; border: 1px solid rgba(255, 143, 143, 0.3); border-radius: 12px; background: rgba(255, 143, 143, 0.06); color: #ffc4c4; }
+.studio-error-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.studio-error-text { flex: 1; min-width: 0; margin: 0; max-height: 40vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; line-height: 1.5; font-size: clamp(12px, 3.4cqi, 13.5px); scrollbar-width: thin; }
+.studio-error.is-minimized .studio-error-text { max-height: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.studio-error-controls { flex: none; display: flex; gap: 2px; margin: -3px -2px 0 0; }
+.studio-error-controls button { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #ffd9d9; cursor: pointer; }
+.studio-error-controls button:hover { background: rgba(255, 196, 196, 0.12); }
+.studio-error-actions { display: flex; justify-content: flex-start; }
+.studio-error-retry { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid rgba(255, 196, 196, 0.3); border-radius: 8px; background: transparent; color: #ffd9d9; font-size: 12px; font-weight: 700; cursor: pointer; }
+.studio-error-retry:disabled { opacity: 0.5; cursor: default; }
 .studio-cli-prompt { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid rgba(215, 234, 255, 0.14); border-radius: 14px; background: rgba(15, 24, 38, 0.78); color: var(--text-primary); font-size: 13px; }
 .studio-cli-prompt-body { display: flex; flex-direction: column; gap: 4px; }
 .studio-cli-prompt-body strong { font-size: 13.5px; font-weight: 700; color: var(--text-primary); }
@@ -194,7 +203,7 @@
 .studio-dots i:nth-child(2) { animation-delay: 0.2s; }
 .studio-dots i:nth-child(3) { animation-delay: 0.4s; }
 .studio-composer-wrap { flex: none; padding: 10px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
-.studio-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(243, 191, 116, 0.1); color: #ffe0b0; font-size: 12.5px; }
+.studio-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 8px 10px; border-radius: 10px; background: rgba(243, 191, 116, 0.1); color: #ffe0b0; font-size: 12.5px; overflow-wrap: anywhere; }
 .studio-notice button { border: 0; background: transparent; color: inherit; cursor: pointer; display: grid; place-items: center; }
 .studio-composer { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 8px 14px; border: 1px solid var(--st-line-2); border-radius: 16px; background: var(--st-panel); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); }
 .studio-composer:focus-within { border-color: rgba(101, 211, 255, 0.45); }
