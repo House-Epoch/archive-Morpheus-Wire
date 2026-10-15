@@ -1,7 +1,7 @@
 /* Connectors, consent and project views: a condensed panel inside the splash card, left-aligned, same palette.
    Layout follows the panel's own width (container queries), so it reads the same at any window size. */
 .cloud-connectors { width: 100%; display: flex; flex-direction: column; gap: 26px; text-align: left; container-type: inline-size; }
-.cc-intro { margin: -8px auto 0; text-align: center; max-width: 440px; }
+.cloud-connectors .cc-intro { margin: -8px auto 0; text-align: center; max-width: 440px; }
 .cc-head { display: flex; flex-direction: column; gap: 6px; }
 .cc-title { margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; color: #f4f6fa; }
 .cc-lede { margin: 0; font-size: 14px; line-height: 1.6; color: #c9d3ea; }
