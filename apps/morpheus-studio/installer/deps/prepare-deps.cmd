@@ -19,6 +19,8 @@ set "DRY="
 if /i "%~2"=="--dry-run" set "DRY=1"
 rem Tests point MW_ENV_KEY at a scratch key so the real PATH is never touched.
 if not defined MW_ENV_KEY set "MW_ENV_KEY=HKCU\Environment"
+rem Windows tools by full path, so a PATH with Git or MSYS tools first (GNU tar reads C:\ as a host) changes nothing.
+set "SYS=%SystemRoot%\System32"
 set "NODE_LINE=latest-v24.x"
 set "USER_NODE=%LOCALAPPDATA%\Programs\nodejs"
 set "MACHINE_NODE=%ProgramFiles%\nodejs"
@@ -32,7 +34,7 @@ if defined DRY echo [deps] dry run: only the checksum list is fetched; nothing i
 
 rem ---- 1. Is npm already here? -----------------------------------------------------------
 set "NPM="
-for /f "delims=" %%N in ('where npm.cmd 2^>nul') do if not defined NPM set "NPM=%%N"
+for /f "delims=" %%N in ('%SYS%\where.exe npm.cmd 2^>nul') do if not defined NPM set "NPM=%%N"
 if not defined NPM if exist "%MACHINE_NODE%\npm.cmd" set "NPM=%MACHINE_NODE%\npm.cmd"
 if not defined NPM if exist "%USER_NODE%\npm.cmd" set "NPM=%USER_NODE%\npm.cmd"
 if not defined NPM goto :install_node
@@ -45,7 +47,7 @@ rem ---- 2. Download the current LTS from nodejs.org and verify it -------------
 :install_node
 echo [deps] npm not found; fetching Node.js %NODE_LINE% from nodejs.org
 if not exist "%WORK%" mkdir "%WORK%"
-curl.exe -fsSL --retry 3 "https://nodejs.org/dist/%NODE_LINE%/SHASUMS256.txt" -o "%WORK%\SHASUMS256.txt"
+%SYS%\curl.exe -fsSL --retry 3 "https://nodejs.org/dist/%NODE_LINE%/SHASUMS256.txt" -o "%WORK%\SHASUMS256.txt"
 if errorlevel 1 goto :fail_download
 set "PATTERN=-win-x64.zip"
 if /i "%SCOPE%"=="machine" set "PATTERN=-x64.msi"
@@ -56,10 +58,10 @@ if not defined FILE goto :fail_download
 echo [deps] package=!FILE! sha256=!SUM!
 if defined DRY goto :path
 
-curl.exe -fsSL --retry 3 "https://nodejs.org/dist/%NODE_LINE%/!FILE!" -o "%WORK%\!FILE!"
+%SYS%\curl.exe -fsSL --retry 3 "https://nodejs.org/dist/%NODE_LINE%/!FILE!" -o "%WORK%\!FILE!"
 if errorlevel 1 goto :fail_download
 set "GOT="
-for /f "skip=1 delims=" %%H in ('certutil -hashfile "%WORK%\!FILE!" SHA256') do if not defined GOT set "GOT=%%H"
+for /f "skip=1 delims=" %%H in ('%SYS%\certutil.exe -hashfile "%WORK%\!FILE!" SHA256') do if not defined GOT set "GOT=%%H"
 set "GOT=!GOT: =!"
 if /i not "!GOT!"=="!SUM!" goto :fail_checksum
 echo [deps] checksum ok
@@ -70,7 +72,7 @@ rem User scope: unpack the .zip; no admin rights, nothing registered with Window
 rem Reaching here means the folder has no npm.cmd, so any folder there is a broken leftover.
 if exist "%USER_NODE%" rmdir /s /q "%USER_NODE%"
 if not exist "%LOCALAPPDATA%\Programs" mkdir "%LOCALAPPDATA%\Programs"
-tar.exe -xf "%WORK%\!FILE!" -C "%WORK%"
+%SYS%\tar.exe -xf "%WORK%\!FILE!" -C "%WORK%"
 if errorlevel 1 goto :fail_install
 set "UNPACKED=!FILE:.zip=!"
 move "%WORK%\!UNPACKED!" "%USER_NODE%" >nul
@@ -79,7 +81,7 @@ set "NODE_DIR=%USER_NODE%"
 goto :installed
 
 :install_msi
-msiexec.exe /i "%WORK%\!FILE!" /qn /norestart
+%SYS%\msiexec.exe /i "%WORK%\!FILE!" /qn /norestart
 set "RC=!ERRORLEVEL!"
 if not "!RC!"=="0" if not "!RC!"=="3010" goto :fail_install
 set "NODE_DIR=%MACHINE_NODE%"
@@ -102,8 +104,8 @@ if errorlevel 1 goto :fail_path
 if not defined PATH_CHANGED goto :done
 if /i not "%MW_ENV_KEY%"=="HKCU\Environment" goto :done
 rem reg.exe does not announce the change; setx does, so windows opened from now on see it.
-setx MORPHEUS_PATH_REFRESH 1 >nul
-reg delete "HKCU\Environment" /v MORPHEUS_PATH_REFRESH /f >nul 2>nul
+%SYS%\setx.exe MORPHEUS_PATH_REFRESH 1 >nul
+%SYS%\reg.exe delete "HKCU\Environment" /v MORPHEUS_PATH_REFRESH /f >nul 2>nul
 
 :done
 echo [deps] ready
@@ -125,9 +127,9 @@ set "D=%~1"
 if "!D:~-1!"=="\" set "D=!D:~0,-1!"
 set "U="
 set "UT=REG_EXPAND_SZ"
-for /f "skip=2 tokens=1,2,*" %%A in ('reg query "%MW_ENV_KEY%" /v Path 2^>nul') do if /i "%%A"=="Path" set "UT=%%B" & set "U=%%C"
+for /f "skip=2 tokens=1,2,*" %%A in ('%SYS%\reg.exe query "%MW_ENV_KEY%" /v Path 2^>nul') do if /i "%%A"=="Path" set "UT=%%B" & set "U=%%C"
 set "M="
-for /f "skip=2 tokens=1,2,*" %%A in ('reg query "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment" /v Path 2^>nul') do if /i "%%A"=="Path" set "M=%%C"
+for /f "skip=2 tokens=1,2,*" %%A in ('%SYS%\reg.exe query "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment" /v Path 2^>nul') do if /i "%%A"=="Path" set "M=%%C"
 rem Compare expanded values (%USERPROFILE%\... and C:\Users\...\ are the same folder).
 call set "ALL=;%M%;%U%;"
 set "ALL=!ALL:\;=;!"
@@ -139,7 +141,7 @@ if not defined DRY goto :write_path
 echo [deps] would add to user PATH: !D!
 exit /b 0
 :write_path
-reg add "%MW_ENV_KEY%" /v Path /t !UT! /d "!NEW!" /f >nul
+%SYS%\reg.exe add "%MW_ENV_KEY%" /v Path /t !UT! /d "!NEW!" /f >nul
 if errorlevel 1 exit /b 1
 echo [deps] added to user PATH: !D!
 set "PATH_CHANGED=1"

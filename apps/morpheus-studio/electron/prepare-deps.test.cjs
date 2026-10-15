@@ -26,6 +26,14 @@ test('the script uses CRLF line endings (CMD labels misbehave with LF)', () => {
   assert.ok(!/[^\r]\n/.test(text));
 });
 
+test('Windows tools run by full path, so GNU tar or curl earlier on PATH cannot take over', () => {
+  const lines = fs.readFileSync(SCRIPT, 'utf8').split('\r\n').filter((l) => !/^\s*(rem|echo)\b/i.test(l));
+  for (const tool of ['curl', 'tar', 'certutil', 'msiexec', 'setx', 'reg', 'where']) {
+    const bare = lines.filter((l) => new RegExp(`(^|[\\s('])${tool}(\\.exe)?\\s`, 'i').test(l) && !l.includes(`%SYS%\\${tool}`));
+    assert.deepEqual(bare, [], `${tool} must be called as %SYS%\\${tool}.exe`);
+  }
+});
+
 test('found npm: PATH entries are appended once, existing %VARS% entries are kept and matched', { skip: !win }, (t) => {
   const fakeNode = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-fake-node-'));
   fs.writeFileSync(path.join(fakeNode, 'npm.cmd'), '@echo off\r\necho 10.0.0\r\n');
