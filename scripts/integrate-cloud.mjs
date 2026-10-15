@@ -1,0 +1,23 @@
+import fs from 'node:fs';
+import path from 'node:path';
+const root=path.resolve(import.meta.dirname,'..');
+function patch(file,before,after){const p=path.join(root,file),text=fs.readFileSync(p,'utf8');if(!text.includes(before))throw Error('Patch anchor missing: '+file);fs.writeFileSync(p,text.replace(before,after));}
+patch('src/tool-catalog.js',"import {z} from 'zod';","import {z} from 'zod';\nimport {cloudDefinitions} from './cloud-workflows.js';");
+patch('src/tool-catalog.js',' ...Object.entries(schemas).map',' ...cloudDefinitions,\n ...Object.entries(schemas).map');
+patch('src/app.js',"import express from 'express';","import express from 'express';\nimport {cloudRunTool,cloudSchemas} from './cloud-workflows.js';\nimport {connectorCatalog} from './cloud-catalog.js';");
+patch('src/app.js',"app.get('/health',","app.get(['/health','/healthz'],");
+patch('src/app.js',"service:'morpheuswire-chatgpt-plugin',version:'0.2.0'","service:'morpheus-cloud-mcp',version:'0.3.0'");
+patch('src/app.js',"app.get('/',(_q,s)=>s.type('text').send('Morpheus Wire ChatGPT App MCP service'));","app.get('/',(_q,s)=>s.type('text').send('Morpheus Wire Cloud MCP: authenticated workspace and host-assisted planning. Provider dispatch is not enabled.'));\n app.get('/connection-catalog',(_q,s)=>s.set('Access-Control-Allow-Origin','*').json(connectorCatalog(env,issuer)));");
+patch('src/app.js',"new McpServer({name:'morpheuswire',version:'0.2.0'})","new McpServer({name:'morpheus-cloud-mcp',version:'0.3.0'})");
+patch('src/app.js',"capabilities:definitions.map(d=>d.name),version:'0.2.0',","capabilities:definitions.map(d=>d.name),version:'0.3.0',provider_dispatch:false,native_engine_execution:false,");
+patch('src/app.js',"note:'Project tools require account consent. Native Story Atom execution and external media generation are subsequent milestones.'","note:'Authenticated project workspace and pinned host-assisted workflow planning are available. Provider OAuth, paid dispatch, native Story Atom execution and output-quality parity are not implemented or verified.'");
+patch('src/app.js','const {data,meta}=await runTool(repo,token,name,input,resource);','const execute=Object.hasOwn(cloudSchemas,name)?cloudRunTool:runTool;\n     const {data,meta}=await execute(repo,token,name,input,resource);');
+patch('src/contracts.js',"env.PLUGIN_ORIGIN||'https://chatgpt-plugin-cloud-service-production.up.railway.app'","env.PLUGIN_ORIGIN||'https://morpheus-cloud-mcp-production.up.railway.app'");
+patch('src/oauth.js',"import {z} from 'zod';","import {z} from 'zod';\nimport {CLOUD_CALLBACKS} from './cloud-catalog.js';");
+patch('src/oauth.js',"const allowed=['https://chatgpt.com/connector_platform_oauth_redirect',...JSON.parse(env.OAUTH_REDIRECT_URIS_JSON||'[]')]","const allowed=[...CLOUD_CALLBACKS,...JSON.parse(env.OAUTH_REDIRECT_URIS_JSON||'[]')]");
+patch('src/oauth.js',"home+'/#/chatgpt?request='+request","home+'/#/connectors?request='+request");
+patch('src/cloud-catalog.js',"configured:env.ENABLE_PROVIDER_OAUTH==='true'","configured:false");
+fs.mkdirSync(path.join(root,'docs/proposed'),{recursive:true});
+const draft=path.join(root,'supabase/migrations/20261015093435_cloud_orchestration.sql');
+if(fs.existsSync(draft))fs.renameSync(draft,path.join(root,'docs/proposed/cloud_orchestration.UNAPPLIED.sql'));
+console.log('Integrated cloud workflow tools, public catalog, cloud identity and host callback routing. Provider execution stays disabled.');

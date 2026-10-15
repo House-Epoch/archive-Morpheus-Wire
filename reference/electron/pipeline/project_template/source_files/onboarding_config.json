@@ -1,0 +1,57 @@
+{
+  "projectName": "__PROJECT_NAME__",
+  "projectId": "__PROJECT_ID__",
+  "creativeFreedom": "balanced",
+  "creativeFreedomPermission": "Minor organic moments, natural pauses, slight framing tweaks, and delivery smoothing are allowed, but the source meaning and intent must stay intact.",
+  "creativeFreedomFailureModes": "Dialogue can drift into sounding more natural and quietly change meaning. Prevent this by allowing only light delivery smoothing and forbidding new lines or new plot material.",
+  "dialoguePolicy": "Minor re-phrasing for natural delivery only. No new lines. No added reactions. Changes must preserve exact meaning and intent.",
+  "dialogueWorkflow": {
+    "enabled": true,
+    "version": "deterministic-dialogue-validation-v1",
+    "agents": [
+      {
+        "name": "deterministic_dialogue_validator",
+        "runsOn": "phase_3_prompt_generation",
+        "alwaysRun": true,
+        "enforcesCreativeFreedomTier": true
+      }
+    ],
+    "recoveryPass": {
+      "forceUniversal": true,
+      "fallbackToContext": true
+    },
+    "tierEnforcement": {
+      "strict": {
+        "addDialogue": false,
+        "alterDialogue": "none",
+        "reactionLines": false,
+        "mustPreserveMeaningAndVoice": true
+      },
+      "balanced": {
+        "addDialogue": false,
+        "alterDialogue": "light",
+        "reactionLines": false,
+        "mustPreserveMeaningAndVoice": true
+      },
+      "creative": {
+        "addDialogue": "full_freedom",
+        "alterDialogue": "full_freedom",
+        "reactionLines": true,
+        "mustPreserveMeaningAndVoice": false
+      }
+    }
+  },
+  "projectScope": "film",
+  "beatBudget": "auto",
+  "framesPerBeat": 6,
+  "frameBudget": "auto",
+  "mediaStyle": "live_clear",
+  "pipeline": "story_upload",
+  "storyEngine": "storyatom",
+  "aspectRatio": "16:9",
+  "style": [],
+  "genre": [],
+  "mood": [],
+  "extraDetails": "",
+  "sourceFiles": []
+}

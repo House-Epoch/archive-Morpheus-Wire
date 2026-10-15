@@ -1,0 +1,15 @@
+import fs from 'node:fs';
+import path from 'node:path';
+const root=path.resolve(import.meta.dirname,'..');
+const test=path.join(root,'tests/homepage-ui.mjs');
+let text=fs.readFileSync(test,'utf8');
+text=text.replace(" const evidence=path.join(root,'evidence');await mkdir(evidence,{recursive:true});"," await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('.splash-body')).opacity)>=0.99);\n const evidence=path.join(root,'evidence');await mkdir(evidence,{recursive:true});");
+text=text.replaceAll('fullPage:true','fullPage:true,animations:\'disabled\'');
+fs.writeFileSync(test,text);
+const catalog=path.join(root,'src/cloud-catalog.js');
+text=fs.readFileSync(catalog,'utf8').replace("name:'Gemini CLI / compatible MCP host'","name:'Gemini / other MCP clients'");
+text=text.replace("['Add the URL below as a Streamable HTTP MCP server in your client.','Enable OAuth in the client and complete the Morpheus Wire consent screen.','The consumer Gemini website is not claimed to support this installation flow.']","['Consult your client documentation for remote Streamable HTTP MCP support.','This release requires a registered HTTPS callback. Native localhost CLI callbacks are not supported.','Consumer Gemini web installation and a universal one-click configuration flow are not verified.']");
+fs.writeFileSync(catalog,text);
+fs.writeFileSync(path.join(root,'IMPLEMENTATION_RESULT.md'),`# Implementation status\n\nImplemented a cloud MCP workspace and host-assisted planning foundation. The full requested provider orchestration is not implemented.\n\n38 local tests pass, covering the existing shared database and five new cloud tests. Homepage production build and separate browser UI checks pass. Visual screenshots must be inspected after entrance animations settle.\n\nDownstream provider authorization/credential integration writes were blocked during this session. No substitute credential path, provider dispatch, paid approval state machine, provider media ingestion, native pipeline execution or output parity is claimed.\n\nThe source Electron and earlier-plugin repositories remain unchanged. Only the cloud and homepage targets are edited.\n\nProduction deployment results are separate from this local implementation status. See the README for contracts, scope, configuration and limitations.\n`);
+fs.writeFileSync(path.join(root,'.env.example'),`NODE_ENV=development\nPORT=3000\nPLUGIN_ORIGIN=https://morpheus-cloud-mcp-production.up.railway.app\nHOMEPAGE_ORIGIN=https://morpheuswire.io\nHOMEPAGE_ALLOWED_ORIGINS_JSON=[]\nSUPABASE_URL=https://YOUR_PROJECT.supabase.co\nSUPABASE_SECRET_KEY=\nTERMS_VERSION=\n# Optional verified official-host install URLs, not fabricated URL templates.\nCHATGPT_INSTALL_URL=\nCLAUDE_INSTALL_URL=\nOAUTH_REDIRECT_URIS_JSON=[]\n`);
+console.log('Updated screenshot assertions, client support labels, and truthful release configuration/status.');

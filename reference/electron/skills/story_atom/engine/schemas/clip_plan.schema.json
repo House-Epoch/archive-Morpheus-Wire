@@ -1,0 +1,147 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "storyatom.clip_plan.v1",
+  "title": "Agent-authored clip plan",
+  "description": "The Video agent's authored generation plan. Deterministic code validates this object but never chooses its clip boundaries, durations, extension, timing, staging, performance, voice, Arc, or manifested presence.",
+  "type": "object",
+  "required": ["format", "clip_count", "clips"],
+  "properties": {
+    "format": {"const": "storyatom.clip_plan.v1"},
+    "max_primary_s": {"const": 10},
+    "max_extension_s": {"const": 15},
+    "clip_count": {"type": "integer", "minimum": 0},
+    "clips": {
+      "type": "array",
+      "items": {"$ref": "#/definitions/clip"}
+    }
+  },
+  "definitions": {
+    "timelineEntry": {
+      "type": "object",
+      "required": ["kind", "start", "end"],
+      "properties": {
+        "kind": {
+          "enum": [
+            "frame_hold",
+            "frame_transition",
+            "frame_reached",
+            "cut",
+            "action",
+            "dialogue",
+            "reaction",
+            "camera_motion"
+          ]
+        },
+        "start": {"type": "number", "minimum": 0},
+        "end": {"type": "number", "minimum": 0},
+        "frame_ids": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "dialogue_id": {"type": "string"},
+        "speaker": {"type": "string"},
+        "text": {"type": "string"}
+      }
+    },
+    "voice": {
+      "type": "object",
+      "required": ["cast_id"],
+      "properties": {
+        "cast_id": {"type": "string", "pattern": "^cast_"},
+        "pitch": {"type": "string"},
+        "timbre": {"type": "string"},
+        "tone": {"type": "string"},
+        "delivery": {"type": "string"},
+        "age_id": {"type": "string", "pattern": "^age_"}
+      }
+    },
+    "extension": {
+      "type": "object",
+      "required": [
+        "required",
+        "duration_s",
+        "source",
+        "tail_visibility_window_s",
+        "required_visible_cast",
+        "timeline"
+      ],
+      "properties": {
+        "required": {"const": true},
+        "duration_s": {"type": "integer", "minimum": 2, "maximum": 15},
+        "source": {"const": "primary_tail"},
+        "tail_visibility_window_s": {"const": 3},
+        "required_visible_cast": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^cast_"}
+        },
+        "timeline": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/definitions/timelineEntry"}
+        }
+      }
+    },
+    "clip": {
+      "type": "object",
+      "required": [
+        "sequence",
+        "clip_id",
+        "container_id",
+        "frame_ids",
+        "duration_s",
+        "timeline",
+        "extension"
+      ],
+      "properties": {
+        "sequence": {"type": "integer", "minimum": 1},
+        "clip_id": {"type": "string"},
+        "container_id": {"type": "string"},
+        "frame_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "pattern": "^frame_"},
+          "description": "Agent-authored exhaustive consecutive ownership in delivery order."
+        },
+        "represented_chr": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^chr_"}
+        },
+        "duration_s": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 10,
+          "description": "Chosen by the Video agent. Runtime only validates the declared value."
+        },
+        "timeline": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/definitions/timelineEntry"},
+          "description": "Agent-authored primary local timeline."
+        },
+        "tail_visible_cast": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^cast_"},
+          "description": "Agent-authored cast visibly established within the primary's final three seconds."
+        },
+        "voices": {
+          "type": "array",
+          "items": {"$ref": "#/definitions/voice"}
+        },
+        "active_arc": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^arc_"}
+        },
+        "manifested_presence": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^(xtr_|crd_)"}
+        },
+        "extension": {
+          "oneOf": [
+            {"type": "null"},
+            {"$ref": "#/definitions/extension"}
+          ]
+        }
+      }
+    }
+  }
+}
