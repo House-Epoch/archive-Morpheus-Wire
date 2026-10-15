@@ -351,6 +351,49 @@ def _moments(root: Path, limit: int = 80) -> list[str]:
     return lines
 
 
+def _story_graph_pointer(root: Path) -> str:
+    """Where Story Atom's newest context pack is, and how to ask it (storyatom.context.query).
+
+    The live context below carries only the first moments and names; the pack holds the
+    whole graph — every node, edge, community and source row — for the director to query
+    when a question needs more than this summary.
+    """
+    newest: tuple[float, Path] | None = None
+    for latest in (root / "story_atom").glob("*/context/latest.json"):
+        try:
+            mtime = latest.stat().st_mtime
+        except OSError:
+            continue
+        if newest is None or mtime > newest[0]:
+            newest = (mtime, latest)
+    if newest is None:
+        return ""
+    context = newest[1].parent
+    try:
+        pack = context / json.loads(newest[1].read_text(encoding="utf-8"))["pack"]
+        query = context / json.loads((pack / "manifest.json").read_text(encoding="utf-8"))["query"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    q = f'"{Path(sys.executable).as_posix()}" "{query.as_posix()}" --pack "{pack.as_posix()}"'
+    return (
+        f"Story graph (complete, on disk): read `{(pack / 'INDEX.md').as_posix()}` for its map — namespaces, "
+        "hub nodes, communities (scenes of the story) and the source outline. Ask it rather than guessing; "
+        f"answers are scoped and budgeted: {q} subgraph \"<question>\" | node <cid> | community <id> | "
+        "path <cid> <cid> | rows r0001-r0400"
+    )
+
+
+def _record_turn(root: Path, entry: dict[str, Any]) -> None:
+    """One JSON line per director turn in <project>/telemetry/director_calls.jsonl; never raises."""
+    try:
+        folder = root / "telemetry"
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / "director_calls.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def project_context(root: Path) -> str:
     root = _require_project(root)
     manifest = _read_json(root / "project.json") or {}
@@ -381,6 +424,9 @@ def project_context(root: Path) -> str:
         lines.append("Reference files (newest first): " + ", ".join(refs))
     moments = _moments(root)
     world_status = str((phases.get("world") or {}).get("status") or "pending")
+    graph = _story_graph_pointer(root)
+    if graph:
+        lines.append(graph)
     if moments:
         if world_status == "completed":
             lines.append("Story moments (* = in the cut; frames and video render the cut, or every moment if there is none):\n"
@@ -953,9 +999,14 @@ def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
     cmd, stdin_text = provider_command(provider, binary, model, effort, prompt, images, root)
 
     started = time.monotonic()
+    turn = {"ts": round(time.time(), 3), "provider": provider_id, "model": model, "effort": effort,
+            "prompt_chars": len(prompt), "images": len(images), "continue": continue_turn,
+            "story_graph": "Story graph (complete, on disk)" in prompt}
     try:
         raw = run_cli(cmd, stdin_text, root, timeout)
     except DirectorChatError as exc:
+        _record_turn(root, {**turn, "status": "error", "error": str(exc)[:300],
+                            "elapsed_ms": int((time.monotonic() - started) * 1000)})
         error = record(root, "error", str(exc), model=label, replyTo=user["id"] if user else None)
         return {"ok": False, "error": str(exc), "user": user, "message": error}
 
@@ -1030,6 +1081,9 @@ def send(root: Path, *, provider_id: str, model: str, effort: str, text: str,
             continue
         applied.append(action)
     actions = applied
+    _record_turn(root, {**turn, "status": "ok", "reply_chars": len(reply or ""),
+                        "actions": [a.get("type") for a in actions],
+                        "elapsed_ms": int((time.monotonic() - started) * 1000)})
     message = record(root, "assistant", reply or "Done.", model=label, effort=effort or None,
                      actions=actions, elapsedMs=int((time.monotonic() - started) * 1000))
     return {"ok": True, "user": user, "message": message, "actions": actions}

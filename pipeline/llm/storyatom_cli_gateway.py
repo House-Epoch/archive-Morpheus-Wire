@@ -27,6 +27,7 @@ from urllib.parse import unquote, urlparse
 from pipeline.llm.local_cli_adapters import (
     StoryAtomCLIError,
     _agy_log_debug,
+    _storyatom_context_dirs,
     run_storyatom_agy,
     run_storyatom_cli,
     run_storyatom_codex,
@@ -34,6 +35,50 @@ from pipeline.llm.local_cli_adapters import (
 
 logger = logging.getLogger("morpheus.llm.storyatom_cli_gateway")
 MAX_BODY_BYTES = 16 * 1024 * 1024
+# One JSON line per CLI call, beside the Story Atom sandboxes (<project>/story_atom/).
+TELEMETRY_DIR = "telemetry"
+TELEMETRY_FILE = "cli_calls.jsonl"
+
+
+_AGENT_MARKER = re.compile(r"^STORYATOM-AGENT:\s*(?P<agent>[\w.-]+)@(?P<wave>[\w.]+)\s*$", re.M)
+
+
+def _pack_reads(context_dirs: list[Path], call_id: str, since: float) -> tuple[int, int]:
+    """(queries, characters returned) for this call's reads of its context packs.
+
+    Queries are matched on the call id the gateway put in the CLI's environment; a
+    log line without one (an older query tool) counts when it is newer than `since`.
+    """
+    count = chars = 0
+    for folder in context_dirs:
+        try:
+            lines = (folder / "queries.jsonl").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                rec = json.loads(line)
+                tagged = rec.get("call_id")
+                if tagged == call_id or (not tagged and float(rec.get("ts", 0)) >= since):
+                    count += 1
+                    chars += int(rec.get("out_chars") or 0)
+            except (ValueError, AttributeError, TypeError):
+                continue
+    return count, chars
+
+
+def _record_call(working_directory: str, record: dict[str, Any]) -> None:
+    """Append one call's telemetry; never let telemetry break a call."""
+    logger.info("storyatom_cli_call %s", json.dumps(record, ensure_ascii=False))
+    if not working_directory:
+        return
+    try:
+        folder = Path(working_directory) / TELEMETRY_DIR
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / TELEMETRY_FILE).open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError:
+        logger.warning("storyatom_cli_gateway could not write telemetry", exc_info=True)
 
 _MIME_EXT = {
     "image/png": "png",
@@ -296,6 +341,30 @@ class StoryAtomCLIGateway:
                         user_parts.append(str(content))
                 call_id = str(uuid.uuid4())
                 created = int(time.time())
+                joined_user = "\n\n".join(user_parts)
+                context_dirs = _storyatom_context_dirs(joined_user)
+                # The agent and wave come from the prompt's marker (file delivery) or, for a
+                # call sent as the unchanged inline payload, from the engine's call header.
+                agent_match = _AGENT_MARKER.search(joined_user) or _AGENT_MARKER.search(
+                    "STORYATOM-AGENT: " + str(self.headers.get("X-StoryAtom-Call") or ""))
+                call_env = {"STORYATOM_CALL_ID": call_id,
+                            "STORYATOM_CALL_AGENT": agent_match.group("agent") if agent_match else ""}
+                started_at = time.time()
+                telemetry: dict[str, Any] = {
+                    "ts": started_at,
+                    "run_id": owner.run_id,
+                    "call_id": call_id,
+                    "provider": owner.provider_id,
+                    "model": owner.model_id,
+                    "effort": owner.reasoning_effort,
+                    "system_chars": len(system),
+                    "user_chars": len(joined_user),
+                    "images": len(image_paths),
+                    "delivery": "files" if context_dirs else "inline",
+                    "context_dirs": [p.as_posix() for p in context_dirs],
+                    "agent": agent_match.group("agent") if agent_match else None,
+                    "wave": agent_match.group("wave") if agent_match else None,
+                }
                 logger.info(
                     "provider_call_started run_id=%s invocation_id=%s provider_id=%s model_id=%s images=%d stage=story_atom_outline",
                     owner.run_id, call_id, owner.provider_id, owner.model_id, len(image_paths),
@@ -319,6 +388,7 @@ class StoryAtomCLIGateway:
                             cancelled=threading.Event(),
                             working_directory=Path(owner.working_directory) if owner.working_directory else None,
                             images=image_paths,
+                            call_env=call_env,
                         )
                     elif owner.provider_id in ("agy", "antigravity"):
                         result = run_storyatom_agy(
@@ -331,6 +401,7 @@ class StoryAtomCLIGateway:
                             working_directory=Path(owner.working_directory) if owner.working_directory else None,
                             response_schema=_emit_schema_for_call("\n\n".join(user_parts)),
                             images=image_paths,
+                            call_env=call_env,
                         )
                     else:
                         # Claude Code, Grok or Kimi: whichever model the studio has selected.
@@ -344,6 +415,7 @@ class StoryAtomCLIGateway:
                             cancelled=threading.Event(),
                             working_directory=Path(owner.working_directory) if owner.working_directory else None,
                             images=image_paths,
+                            call_env=call_env,
                         )
                     _agy_log_debug("StoryAtomCLIGateway", f"Gateway provider call succeeded (call_id={call_id})", {
                         "elapsed_ms": result.elapsed_ms,
@@ -354,6 +426,18 @@ class StoryAtomCLIGateway:
                         json.loads(result.content, strict=False)
                     except json.JSONDecodeError as exc:
                         raise StoryAtomCLIError(f"Selected CLI returned invalid JSON: {exc}") from exc
+                    telemetry.update({
+                        "status": "ok",
+                        "elapsed_ms": result.elapsed_ms,
+                        "output_chars": len(result.content),
+                        "input_tokens": result.input_tokens,
+                        "output_tokens": result.output_tokens,
+                        "actual_model": result.actual_model_id,
+                        "tool_calls": result.tool_calls,
+                        "tool_commands": list(result.tool_commands[:12]),
+                    })
+                    telemetry["pack_queries"], telemetry["read_chars"] = _pack_reads(context_dirs, call_id, started_at)
+                    _record_call(owner.working_directory, telemetry)
                     usage = {
                         "prompt_tokens": result.input_tokens,
                         "completion_tokens": result.output_tokens,
@@ -391,11 +475,18 @@ class StoryAtomCLIGateway:
                         "usage": usage,
                     })
                 except StoryAtomCLIError as exc:
+                    telemetry.update({"status": exc.state or "failed", "error": str(exc)[:500],
+                                      "elapsed_ms": round((time.time() - started_at) * 1000)})
+                    telemetry["pack_queries"], telemetry["read_chars"] = _pack_reads(context_dirs, call_id, started_at)
+                    _record_call(owner.working_directory, telemetry)
                     code = {"auth_required": 401, "unavailable": 503, "cancelled": 499, "timed_out": 504}.get(exc.state, 422)
                     self._send(code, {"error": {"message": str(exc), "state": exc.state, "run_id": owner.run_id, "invocation_id": call_id}})
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     logger.warning("storyatom_cli_gateway client disconnected before response could be sent run_id=%s invocation_id=%s", owner.run_id, call_id)
                 except Exception as exc:  # noqa: BLE001 - preserve a typed local failure
+                    telemetry.update({"status": "error", "error": f"{type(exc).__name__}: {exc}"[:500],
+                                      "elapsed_ms": round((time.time() - started_at) * 1000)})
+                    _record_call(owner.working_directory, telemetry)
                     logger.exception("storyatom_cli_gateway_call_failed run_id=%s invocation_id=%s", owner.run_id, call_id)
                     self._send(502, {"error": {"message": f"Selected CLI call failed: {type(exc).__name__}", "run_id": owner.run_id, "invocation_id": call_id}})
 

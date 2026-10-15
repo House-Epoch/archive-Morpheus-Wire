@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextvars
 import json
 import os
 import re
@@ -53,9 +54,30 @@ CHRONO_SINGLE_LANE_TIMEOUT_SECONDS = 1_100.0
 # provider lanes (OpenAI, then xAI), so a single request cannot be allowed to
 # consume most of the parent's checkpoint lease by itself.
 DEFAULT_REQUEST_TIMEOUT_SECONDS = 180.0
+# A local CLI call is one cold process that may read its context pack from disk
+# before answering (`storyatom.context.delivery`), and it runs outside the hosted
+# lease above. Calls routed through the loopback CLI gateway get this window per
+# attempt instead; the gateway's own process timeout still bounds each CLI run.
+LOCAL_CLI_REQUEST_TIMEOUT_ENV = "STORYATOM_LOCAL_CLI_REQUEST_TIMEOUT_SECONDS"
+DEFAULT_LOCAL_CLI_REQUEST_TIMEOUT_SECONDS = 600.0
+# "agent@wave" for the call in flight, set by the wave runner around each call. Sent to the
+# local CLI gateway as a header so its telemetry names every call — including calls whose
+# payload is the unchanged inline contract and so carries no marker of its own.
+CALL_LABEL: contextvars.ContextVar[str] = contextvars.ContextVar("storyatom_call_label", default="")
+CALL_LABEL_HEADER = "X-StoryAtom-Call"
 DEFAULT_RETRY_ATTEMPTS = 3
 MAX_SEQUENTIAL_PROVIDER_LANES = 2
 MAX_DEFAULT_TRANSPORT_TREE_SECONDS = 1_200.0
+
+
+def local_cli_request_timeout() -> float:
+    """The per-attempt window for a call through the local CLI gateway."""
+    raw = os.environ.get(LOCAL_CLI_REQUEST_TIMEOUT_ENV, "").strip()
+    try:
+        value = float(raw) if raw else DEFAULT_LOCAL_CLI_REQUEST_TIMEOUT_SECONDS
+    except ValueError:
+        value = DEFAULT_LOCAL_CLI_REQUEST_TIMEOUT_SECONDS
+    return value if value > 0 else DEFAULT_LOCAL_CLI_REQUEST_TIMEOUT_SECONDS
 
 
 @dataclass
@@ -143,10 +165,12 @@ class OpenAICompatClient:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.provider = provider
+        local_cli_gateway = bool(os.environ.get("STORYATOM_LOCAL_CLI_BASE_URL", "").strip())
+        if local_cli_gateway and timeout == DEFAULT_REQUEST_TIMEOUT_SECONDS:
+            timeout = local_cli_request_timeout()
         self.timeout = timeout
         self.conv_id = conv_id
         self.service_tier = (service_tier or "").strip().lower() or None
-        local_cli_gateway = bool(os.environ.get("STORYATOM_LOCAL_CLI_BASE_URL", "").strip())
         self.accepts_images = (
             True
             if local_cli_gateway and accepts_images is None
@@ -266,6 +290,8 @@ class OpenAICompatClient:
             "Content-Type": "application/json",
         }
         local_cli_provider = os.environ.get("STORYATOM_LOCAL_CLI_PROVIDER", "").strip()
+        if local_cli_provider and CALL_LABEL.get():
+            headers[CALL_LABEL_HEADER] = CALL_LABEL.get()
         local_cli_model = os.environ.get("STORYATOM_LOCAL_CLI_MODEL", "").strip()
         effective_provider = (
             f"{local_cli_provider} ({local_cli_model})"

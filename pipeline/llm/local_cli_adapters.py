@@ -69,6 +69,10 @@ class StoryAtomCLIResult:
     completion_status: str
     sandbox_policy: str
     approval_policy: str
+    # Tool use during the call (Codex reports each command it ran). Telemetry only:
+    # it shows whether a model that was handed a context pack actually read it.
+    tool_calls: int = 0
+    tool_commands: tuple[str, ...] = ()
 
 
 class StoryAtomCLIError(RuntimeError):
@@ -95,6 +99,21 @@ _STORYATOM_AGY_MODELS = {
     "gemini-4-argon",
 }
 _STORYATOM_REASONING_EFFORTS = {"low", "medium", "high", "xhigh"}
+
+# Story Atom delivers a long call's source and registries as a context pack on disk
+# and names the folder on one line of the prompt (storyatom.context.delivery
+# CONTEXT_DIR_MARKER). Each runner grants its CLI read access to that folder.
+_STORYATOM_CONTEXT_MARKER = re.compile(r"^STORYATOM-CONTEXT-DIR:\s*(.+?)\s*$", re.M)
+
+
+def _storyatom_context_dirs(text: str) -> list[Path]:
+    """Context-pack folders named in a Story Atom prompt that exist on this machine."""
+    found: list[Path] = []
+    for match in _STORYATOM_CONTEXT_MARKER.finditer(text or ""):
+        folder = Path(match.group(1))
+        if folder.is_dir() and folder not in found:
+            found.append(folder)
+    return found
 
 
 def storyatom_cli_catalog() -> dict[str, Any]:
@@ -229,8 +248,12 @@ def run_storyatom_codex(
     working_directory: Path | None = None,
     on_event: Any = None,
     images: list[Path] | None = None,
+    call_env: dict[str, str] | None = None,
 ) -> StoryAtomCLIResult:
-    """Execute one JSON-only Story Atom call with the selected Codex CLI model."""
+    """Execute one JSON-only Story Atom call with the selected Codex CLI model.
+
+    `call_env` is added to the CLI process's environment (the gateway tags each call
+    so the context pack's query log can attribute reads to it)."""
     if model_id not in _STORYATOM_CODEX_MODELS:
         raise StoryAtomCLIError(f"Unsupported Codex model ID: {model_id}")
     if reasoning_effort not in _STORYATOM_REASONING_EFFORTS:
@@ -272,7 +295,7 @@ def run_storyatom_codex(
                     errors="replace",
                     bufsize=1,
                     shell=False,
-                    env={**os.environ, "PYTHONUTF8": "1"},
+                    env={**os.environ, "PYTHONUTF8": "1", **(call_env or {})},
                     creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0),
                     start_new_session=(os.name != "nt"),
                 )
@@ -311,6 +334,7 @@ def run_storyatom_codex(
             reported_model = ""
             turn_completed = False
             final_message = ""
+            tool_commands: list[str] = []
             deadline = started + max(1.0, float(timeout_seconds))
             stream_done = False
             while proc.poll() is None or not stream_done:
@@ -335,6 +359,10 @@ def run_storyatom_codex(
                 item = event.get("item")
                 if event_type == "item.completed" and isinstance(item, dict) and item.get("type") == "agent_message":
                     final_message = str(item.get("text") or final_message)
+                if event_type == "item.completed" and isinstance(item, dict) and item.get("type") in {
+                    "command_execution", "mcp_tool_call", "file_read", "web_search"
+                }:
+                    tool_commands.append(str(item.get("command") or item.get("tool") or item.get("type"))[:300])
                 if event_type == "turn.completed":
                     usage = event.get("usage") if isinstance(event.get("usage"), dict) else {}
                     turn_completed = True
@@ -409,6 +437,8 @@ def run_storyatom_codex(
         completion_status=completion_status,
         sandbox_policy="danger-full-access",
         approval_policy="never",
+        tool_calls=len(tool_commands),
+        tool_commands=tuple(tool_commands[:40]),
     )
 
 
@@ -424,6 +454,7 @@ def run_storyatom_agy(
     on_event: Any = None,
     response_schema: dict[str, Any] | None = None,
     images: list[Path] | None = None,
+    call_env: dict[str, str] | None = None,
 ) -> StoryAtomCLIResult:
     """Execute one JSON-only Story Atom call with the selected Antigravity CLI model."""
     adapter = AgyCLIAdapter(default_model=model_id)
@@ -434,11 +465,15 @@ def run_storyatom_agy(
     invocation_id = str(uuid.uuid4())
     started = time.monotonic()
     valid_images = [Path(p) for p in (images or []) if p and Path(p).is_file()]
-    tool_rule = (
-        "You may inspect the provided reference image file paths, then return the JSON response without modifying workspace files."
-        if valid_images
-        else "Do not invoke tools or read or write workspace files."
-    )
+    if _storyatom_context_dirs(user):
+        tool_rule = (
+            "Some of the input is in context files on disk, named below; read them, then return the "
+            "JSON response without modifying any file."
+        )
+    elif valid_images:
+        tool_rule = "You may inspect the provided reference image file paths, then return the JSON response without modifying workspace files."
+    else:
+        tool_rule = "Do not invoke tools or read or write workspace files."
     prompt = (
         "Generate the requested JSON response using only the input in this message. "
         "All source material and output requirements are included below. "
@@ -480,18 +515,26 @@ def run_storyatom_agy(
     # selection remains explicit and the provider owns its default effort.
     if model_id not in {"flash", "gemini-3.8-flash", "gemini-4-argon"}:
         cmd.extend(["--effort", reasoning_effort])
+    context_dirs = _storyatom_context_dirs(user)
     for img_dir in dict.fromkeys(str(img.resolve().parent) for img in valid_images):
         cmd.extend(["--add-dir", img_dir])
+    for context_dir in context_dirs:
+        cmd.extend(["--add-dir", str(context_dir)])
     cmd.extend(["--sandbox", "--disable-slash-commands", "--input-format", "stream-json",
            "--output-format", "stream-json", "--print-timeout", f"{max(1, int(timeout_seconds))}s",
            "-p", ""])
     if response_schema is not None:
         cmd.extend(["--json-schema", json.dumps(response_schema)])
-    footer_rule = (
-        "\nDo not modify workspace files. Return the requested JSON directly."
-        if valid_images
-        else "\nDo not invoke tools or modify workspace files. Return the requested JSON directly."
-    )
+    if context_dirs:
+        footer_rule = (
+            "\nRead the context files in the folder named above with your file-reading tools; "
+            "do not run shell commands (the query.py lines are for other CLIs) and do not modify "
+            "any file. Return the requested JSON directly."
+        )
+    elif valid_images:
+        footer_rule = "\nDo not modify workspace files. Return the requested JSON directly."
+    else:
+        footer_rule = "\nDo not invoke tools or modify workspace files. Return the requested JSON directly."
     input_message = json.dumps({"event": "user", "message": {"role": "user",
         "content": prompt + footer_rule}}) + "\n"
 
@@ -510,6 +553,7 @@ def run_storyatom_agy(
                 errors="replace",
                 timeout=max(1.0, float(timeout_seconds)),
                 shell=False,
+                env={**os.environ, **(call_env or {})},
             )
     except subprocess.TimeoutExpired:
         _agy_log_debug("StoryAtomCLI", f"Call timed out after {timeout_seconds}s: {invocation_id}")
@@ -1860,6 +1904,7 @@ def run_storyatom_cli(
     cancelled: threading.Event,
     working_directory: Path | None = None,
     images: list[Path] | None = None,
+    call_env: dict[str, str] | None = None,
 ) -> StoryAtomCLIResult:
     """One JSON-only Story Atom call on Claude Code, Grok or Kimi, with the studio's selected model."""
     adapters = {"claude": ClaudeCLIAdapter, "grok": GrokCLIAdapter, "kimi": KimiCLIAdapter}
@@ -1871,6 +1916,7 @@ def run_storyatom_cli(
     invocation_id = str(uuid.uuid4())
     started = time.monotonic()
     valid_images = [Path(p) for p in (images or []) if p and Path(p).is_file()]
+    context_dirs = _storyatom_context_dirs(user)
     prompt = (f"{system}\n\n{user}\n\nReturn only the JSON object required by the instructions above. "
               "Do not include markdown fences or commentary.")
     last_json_error: StoryAtomCLIError | None = None
@@ -1878,11 +1924,12 @@ def run_storyatom_cli(
         with tempfile.TemporaryDirectory(prefix=f"morpheus-storyatom-{provider_id}-") as temp_dir:
             stdin_text = None
             if provider_id == "claude":
-                tools_arg = "Read" if valid_images else ""
+                tools_arg = "Read,Grep,Glob,Bash" if context_dirs else ("Read" if valid_images else "")
                 command = [binary, "-p", "--output-format", "json", "--tools", tools_arg]
-                if valid_images:
+                if valid_images or context_dirs:
                     command += ["--permission-mode", "bypassPermissions"]
-                    for img_dir in dict.fromkeys(str(img.resolve().parent) for img in valid_images):
+                    for img_dir in dict.fromkeys([*(str(img.resolve().parent) for img in valid_images),
+                                                  *(str(d) for d in context_dirs)]):
                         command += ["--add-dir", img_dir]
                 if model_id:
                     command += ["--model", model_id]
@@ -1893,9 +1940,10 @@ def run_storyatom_cli(
                 # Grok and Kimi take the prompt from a file in temp_dir; a Story Atom prompt is far too long for argv.
                 call_file = Path(temp_dir, _STORYATOM_CALL_FILE)
                 call_file.write_text(prompt, encoding="utf-8")
-                img_dirs = list(dict.fromkeys(str(img.resolve().parent) for img in valid_images))
+                img_dirs = list(dict.fromkeys([*(str(img.resolve().parent) for img in valid_images),
+                                               *(str(d) for d in context_dirs)]))
                 if provider_id == "grok":
-                    tools_arg = "Read" if valid_images else ""
+                    tools_arg = "Read" if valid_images or context_dirs else ""
                     command = [binary, "--prompt-file", str(call_file), "--no-alt-screen", "--output-format", "plain",
                                "--cwd", temp_dir, "--permission-mode", "acceptEdits",
                                "--no-plan", "--no-subagents", "--tools", tools_arg]
@@ -1922,7 +1970,7 @@ def run_storyatom_cli(
                     encoding="utf-8",
                     errors="replace",
                     timeout=max(1.0, float(timeout_seconds)),
-                    env=_clean_cli_env(),
+                    env=_clean_cli_env(call_env),
                     shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     **run_kwargs,

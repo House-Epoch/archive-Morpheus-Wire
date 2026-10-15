@@ -407,6 +407,19 @@ def _outline_artifacts_present(sandbox_dir: Path | str) -> bool:
     return path_is_file(root / "store.db") or path_is_file(root / "graph" / "project_graph.json")
 
 
+def _stopped_inside_stage1(sandbox: Path) -> bool:
+    """True when Story Atom's last run ended failed, cancelled or timed out on a Stage 1 wave."""
+    try:
+        status = json.loads(path_read_text(sandbox / "status.json"))
+    except (OSError, ValueError, TypeError):
+        return False
+    if not isinstance(status, dict):
+        return False
+    state = str(status.get("status") or "").strip().lower()
+    phase = str(status.get("phase") or "").strip()
+    return state in {"failed", "cancelled", "timed_out"} and phase in STAGE1_WAVES
+
+
 def stage1_complete(sandbox_dir: Path | str, scope: str | None = None) -> bool:
     """True when the outline CID contract is present, not merely a graph file.
 
@@ -418,6 +431,11 @@ def stage1_complete(sandbox_dir: Path | str, scope: str | None = None) -> bool:
     root = Path(sandbox_dir)
     from pipeline.storyatom.authoring_checkpoint import source_repair_frontier
     if source_repair_frontier(root, STAGE1_WAVES, scope):
+        return False
+    # The outline minimum (chr/cast/loc) can exist while a later Stage 1 wave failed —
+    # 3.5 hitting a CLI input limit left the CHR handoff empty and every retry
+    # "resumed from a complete checkpoint". A run that stopped inside Stage 1 is not complete.
+    if _stopped_inside_stage1(root):
         return False
     outline = inspect_sandbox(root, scope or "").outline
     if outline.complete:

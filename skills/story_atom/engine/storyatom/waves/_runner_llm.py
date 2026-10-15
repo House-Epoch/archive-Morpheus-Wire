@@ -112,6 +112,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import functools
 import json
 import re
 from collections.abc import Callable, Sequence
@@ -123,11 +124,11 @@ from typing import Any
 from storyatom import canon
 from storyatom.agents.runner import AgentResult, MintLedger, _patch_targets, call_agent
 from storyatom.config import DEFAULT_GATE_WAVES
-from storyatom.context import assembly, working_set
+from storyatom.context import assembly, delivery, working_set
 from storyatom.context.assembly import Payload, Segment
 from storyatom.context.working_set import ids_in as _ids_in
 from storyatom.intake.span import find_spans, format_row
-from storyatom.llm.client import DEFAULT_RETRY
+from storyatom.llm.client import CALL_LABEL, DEFAULT_RETRY
 from storyatom.sandbox import paths as P
 from storyatom.store.query import registry
 from storyatom.waves.gates import GatePayload, is_resumed, open_gate, sandbox_of, write_gate
@@ -408,6 +409,9 @@ class WaveRunner:
         # nodes that `the cut so far` prints, so reading them per call made its
         # own first call invalidate the prefix for its second.
         self._registries: dict[str, list[Segment]] = {}
+        # Local CLIs read the source and registries from a context pack on disk
+        # instead of one prompt carrying all of them (`storyatom.context.delivery`).
+        self._delivery = delivery.for_sandbox(self.sandbox)
         # Segment 9 for a fan-out unit that has no node — one rendered roster row
         # per target, keyed by (agent, label). Everything else in the system
         # reads its slice back out of the store; a plan roster is never stored,
@@ -783,6 +787,7 @@ class WaveRunner:
                     peak_in_flight=self._peak_in_flight,
                     max_concurrency=self.max_concurrency,
                 )
+                label = CALL_LABEL.set(f"{ctx.spec.name}@{ctx.spec.wave}")
                 try:
                     payload = self._payload(ctx.spec, target, ask)
                     result = await call_agent(
@@ -800,6 +805,7 @@ class WaveRunner:
                         client_pool=self.client_pool,
                     )
                 finally:
+                    CALL_LABEL.reset(label)
                     self._in_flight = max(0, self._in_flight - 1)
         finally:
             # Released even on a raise: every sibling of a failed priming call is
@@ -1060,6 +1066,18 @@ class WaveRunner:
     # ------------------------------------------------------------------ #
 
     def _payload(self, spec: AgentSpec, target: str | None, ask: str) -> Payload:
+        deliver = None
+        if self._delivery is not None:
+            deliver = functools.partial(
+                self._delivery.apply, agent=spec.name, wave=spec.wave, target=target,
+                reads=spec.load_bearing, writes=spec.namespaces,
+            )
+        payload = self._assemble(spec, target, ask, deliver)
+        if deliver is not None and self._delivery.last:
+            self._emit(**self._delivery.last)
+        return payload
+
+    def _assemble(self, spec: AgentSpec, target: str | None, ask: str, deliver: Any) -> Payload:
         return assembly.build(
             store=self.store,
             grid=self.grid,
@@ -1071,6 +1089,7 @@ class WaveRunner:
             role_prompt=self._role_prompt(spec),
             output_mandate=self._output_mandate(spec),
             registries=self._registry_segments(spec),
+            deliver=deliver,
         )
 
     def _registry_segments(self, spec: AgentSpec) -> list[Segment]:

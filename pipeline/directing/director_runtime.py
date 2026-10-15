@@ -9,6 +9,7 @@ import copy
 import json
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -191,6 +192,17 @@ def reference_library(root: Path, paths: list[str]) -> list[dict[str, Any]]:
     return library
 
 
+def _record_call(root: Path, entry: dict[str, Any]) -> None:
+    """One JSON line per director call in <project>/telemetry/director_runtime_calls.jsonl; never raises."""
+    try:
+        folder = Path(root) / "telemetry"
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / "director_runtime_calls.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 class LocalDirector:
     """A read-only reasoning call, with the same subscription selection as authoring."""
 
@@ -222,7 +234,17 @@ class LocalDirector:
         cmd, stdin = provider_command(provider, binary, selection["modelId"],
                                       resolve_effort(provider, selection["reasoningEffort"]), launch,
                                       [project_path(self.root, p) for p in images], self.root)
-        raw = run_cli(cmd, stdin, self.root, 600)
+        started = time.monotonic()
+        entry = {"ts": round(time.time(), 3), "request_id": request_id, "provider": selection["providerId"],
+                 "model": selection["modelId"], "prompt_chars": len(prompt), "images": len(images)}
+        try:
+            raw = run_cli(cmd, stdin, self.root, 600)
+        except Exception as exc:
+            _record_call(self.root, {**entry, "status": "error", "error": str(exc)[:300],
+                                     "elapsed_ms": int((time.monotonic() - started) * 1000)})
+            raise
+        _record_call(self.root, {**entry, "status": "ok", "reply_chars": len(raw),
+                                 "elapsed_ms": int((time.monotonic() - started) * 1000)})
         from pipeline.llm.local_cli_adapters import _extract_json_from_text
 
         value = _extract_json_from_text(raw)

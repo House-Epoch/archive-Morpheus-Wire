@@ -22,6 +22,7 @@ pixels are read-only realization evidence and never become canonical graph truth
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -113,7 +114,11 @@ def build(
     output_mandate: str | None = None,
     role_anchor: str | None = None,
     registries: list[Segment] | None = None,
+    deliver: Callable[[list[Segment]], list[Segment]] | None = None,
 ) -> Payload:
+    """Assemble the payload. `deliver`, when given, decides how the assembled
+    segments reach the model (see `storyatom.context.delivery`); it runs before
+    the order check and the hashes, so both cover exactly what is sent."""
     wave = str(agent.wave).strip()
     now = wave_number(wave)
     carried = list(images or [])
@@ -152,6 +157,8 @@ def build(
         segments.append(Segment(SEG_ANCHOR, "role anchor", _titled("YOUR JOB, RESTATED", anchor), "agent"))
     if ask:
         segments.append(Segment(SEG_ASK, "the ask", _titled("THE ASK", ask), "call"))
+    if deliver is not None:
+        segments = deliver(segments)
     _assert_order(segments, agent)
     return Payload(
         system=GENERIC_SYSTEM,
