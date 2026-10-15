@@ -208,15 +208,15 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
 
   const problem = error ? <p className="splash-error" role="alert">{error}</p> : null;
   // The account menu: floating text right of the card on wide screens, a top-bar dropdown on phones.
-  // Team accounts also see the people count, Download and Brand files.
+  // Team accounts also see the people count.
   const page = route.split('?')[0];
   const services: Services | null = config.cloud ? { mcp: config.cloud, sdk: config.sdk ?? null } : null;
-  // Settings, Download, Connectors, Brand files, then Sign out (SiteMenu adds it last).
+  // Settings, Download, Connectors, Brand files, then Sign out (SiteMenu adds it last), for every account.
   const items: MenuItem[] = [
     { key: 'settings', label: 'Settings', testId: 'nav-settings' },
-    ...(team ? [{ key: '', label: 'Download', testId: 'nav-download' }] : []),
+    { key: '', label: 'Download', testId: 'nav-download' },
     ...(services ? [{ key: 'connectors', label: 'Connectors', testId: 'nav-cloud-connectors' }] : []),
-    ...(team ? [{ key: 'branding', label: 'Brand files', testId: 'nav-branding' }] : []),
+    { key: 'branding', label: 'Brand files', testId: 'nav-branding' },
   ];
   const aside = <SiteMenu items={items} page={page} onGo={go} onSignOut={signOut} stat={team ? userCount : undefined} />;
 
@@ -386,8 +386,8 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
     );
   }
 
-  // Team: the brand files.
-  if (route === 'branding' && team) {
+  // The brand files.
+  if (route === 'branding') {
     return (
       <Splash stage="branding" compact wide line="Brand" version={release.version} aside={aside}>
         <Branding />
