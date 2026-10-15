@@ -7,7 +7,7 @@ const { runJsonProcess, stopAllProcesses, verifiedWorkspace, registerVerifiedPro
 const { createLocalPipeline } = require('./local-pipeline.cjs');
 const { createDirectorChat } = require('./director-chat.cjs');
 const { createHiggsfieldAuth } = require('./higgsfield-auth.cjs');
-const { recipeSummary, runSetup } = require('./cli-setup.cjs');
+const { recipeSummary, runSetup, sendSetupInput } = require('./cli-setup.cjs');
 const { engineStatus, runEngineSetup } = require('./engine.cjs');
 
 // The demo's identity (pipeline/demo_project.py DEMO_ID).
@@ -159,6 +159,8 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
 
     'adapters:setupRecipes': () => recipeSummary(),
     // The setup result says what exists on disk; the sign-in state comes from the CLI itself.
+    // A sign-in code pasted in Settings, typed into that CLI's hidden sign-in (Grok).
+    'adapters:setupInput': ({ id, text }) => sendSetupInput(String(id), String(text ?? '')),
     'adapters:setup': async ({ id, step }) => {
       const { token, ...result } = await runSetup(String(id), String(step));
       if (token) {

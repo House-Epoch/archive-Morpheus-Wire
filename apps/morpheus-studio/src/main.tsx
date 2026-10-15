@@ -61,6 +61,7 @@ if (typeof window !== 'undefined' && !window.electronAPI) {
 
     cliSetupRecipes: () => invoke('adapters:setupRecipes'),
     runCliSetup: (id, step) => invoke('adapters:setup', { id, step }),
+    sendCliSetupInput: (id, text) => invoke('adapters:setupInput', { id, text }),
     testLLM: (engine) => invoke('adapters:testLLM', { engine }),
     getCliAuth: () => invoke('adapters:cliAuth'),
     saveCliCredential: (key, value) => invoke('adapters:saveCredential', { key, value }),

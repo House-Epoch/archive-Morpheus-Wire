@@ -46,6 +46,7 @@ const FALLBACK_RECIPES: Recipes = {
     canUpdate: true,
     canLogin: true,
     canToken: false,
+    canPasteCode: true,
   },
   kimi: {
     label: 'Kimi Code',
@@ -87,24 +88,49 @@ function loadRecipes(): Promise<Recipes> {
  * for native CMD, launches it in an invisible terminal orchestrating download/update
  * and browser page authentication.
  */
-export function CliSetupButton({ id, installed, signedIn, onDone, compact = false }: {
+const RUNNING_LABEL = { install: 'Installing…', update: 'Updating…', login: 'Signing in…' } as const;
+
+export function CliSetupButton({ id, installed, signedIn, onDone, onStatus, compact = false }: {
   id: string;
   installed: boolean;
   signedIn?: boolean | null;
   onDone?: () => void;
+  /** Report progress and the outcome to the host row's text column instead of below the buttons. */
+  onStatus?: (text: string | null) => void;
   compact?: boolean;
 }) {
   const [recipes, setRecipes] = useState<Recipes | null>(null);
   const [running, setRunning] = useState<null | 'install' | 'update' | 'login'>(null);
   const [result, setResult] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [codeNote, setCodeNote] = useState<string | null>(null);
 
   useEffect(() => { void loadRecipes().then(setRecipes); }, []);
+  const takesCode = Boolean(recipes?.[id]?.canPasteCode ?? FALLBACK_RECIPES[id]?.canPasteCode);
+  useEffect(() => {
+    const waiting = running === 'install' ? 'Installing in the background, then opening browser sign-in…'
+      : takesCode ? 'Finish in the browser; if it shows a code, paste it here →' : 'Waiting for browser sign-in…';
+    onStatus?.(running ? (codeNote ?? waiting) : result);
+  }, [onStatus, running, result, takesCode, codeNote]);
   const recipe = recipes?.[id] ?? FALLBACK_RECIPES[id];
   if (!recipe || !window.electronAPI?.runCliSetup) return null;
+
+  // The code goes straight into the hidden sign-in; the person never sees a terminal.
+  const sendCode = async () => {
+    try {
+      await window.electronAPI!.sendCliSetupInput!(id, code);
+      setCode('');
+      setCodeNote('Code sent — finishing sign-in…');
+    } catch (error) {
+      setCodeNote(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(error));
+    }
+  };
 
   const run = async (step: 'install' | 'update' | 'login') => {
     setRunning(step);
     setResult(null);
+    setCode('');
+    setCodeNote(null);
     try {
       const outcome = await window.electronAPI!.runCliSetup(id, step);
       // Only what was verified afterwards is reported: the binary on disk, then the CLI's own sign-in state.
@@ -135,6 +161,11 @@ export function CliSetupButton({ id, installed, signedIn, onDone, compact = fals
       ? { step: 'login', label: 'Connect & sign in', icon: LogIn, command: recipe.loginCommand || recipe.launchCommand }
       : (recipe.canUpdate ? { step: 'update', label: 'Update & sign in', icon: RefreshCw, command: recipe.updateCommand } : null);
 
+  const secondary: { step: 'update' | 'login'; label: string; icon: typeof Download; command?: string } | null =
+    installed && needsSignInOnly && recipe.canUpdate ? { step: 'update', label: 'Update', icon: RefreshCw, command: recipe.updateCommand }
+      : installed && !needsSignInOnly && recipe.canLogin ? { step: 'login', label: 'Sign in', icon: LogIn, command: recipe.loginCommand }
+        : null;
+
   const activeCommand = primary?.command || recipe.installCommand || '';
 
   return (
@@ -145,50 +176,45 @@ export function CliSetupButton({ id, installed, signedIn, onDone, compact = fals
       data-launch-command={recipe.launchCommand}
       data-active-command={activeCommand}
     >
-      {running ? (
-        <span className="studio-setup-running" role="status">
-          <span className="studio-spinner is-sm" aria-hidden="true" />
-          {running === 'install' ? 'Installing in background & opening browser…' : 'Opening browser to sign in…'}
-        </span>
-      ) : (
-        <>
-          {primary ? (
-            <button
-              type="button"
-              className="studio-btn-primary"
-              title={activeCommand ? `Runs in invisible terminal: ${activeCommand}` : undefined}
-              onClick={() => void run(primary.step)}
-            >
-              <primary.icon size={14} aria-hidden="true" />
-              {primary.label}
-            </button>
-          ) : !installed ? (
-            <span className="studio-faint studio-setup-note">Install from vendor, then Rescan</span>
-          ) : null}
-          {installed && needsSignInOnly && recipe.canUpdate ? (
-            <button
-              type="button"
-              className="studio-btn-ghost"
-              title={recipe.updateCommand ? `Runs: ${recipe.updateCommand}` : undefined}
-              onClick={() => void run('update')}
-            >
-              <RefreshCw size={14} aria-hidden="true" />
-              Update
-            </button>
-          ) : installed && !needsSignInOnly && recipe.canLogin ? (
-            <button
-              type="button"
-              className="studio-btn-ghost"
-              title={recipe.loginCommand ? `Runs: ${recipe.loginCommand}` : undefined}
-              onClick={() => void run('login')}
-            >
-              <LogIn size={14} aria-hidden="true" />
-              Sign in
-            </button>
-          ) : null}
-        </>
-      )}
-      {result ? <small className="studio-setup-result" role="status">{result}</small> : null}
+      {/* Buttons keep their shape while a step runs: the clicked one shows a spinner and a short label. */}
+      {primary ? (
+        <button
+          type="button"
+          className="studio-btn-primary"
+          disabled={Boolean(running)}
+          title={activeCommand ? `Runs in invisible terminal: ${activeCommand}` : undefined}
+          onClick={() => void run(primary.step)}
+        >
+          {running === primary.step
+            ? <span className="studio-spinner is-sm" aria-hidden="true" />
+            : <primary.icon size={14} aria-hidden="true" />}
+          {running === primary.step ? RUNNING_LABEL[primary.step] : primary.label}
+        </button>
+      ) : !installed ? (
+        <span className="studio-faint studio-setup-note">Install from vendor, then Rescan</span>
+      ) : null}
+      {running && takesCode && window.electronAPI?.sendCliSetupInput ? (
+        <form className="studio-setup-code" onSubmit={(e) => { e.preventDefault(); if (code.trim()) void sendCode(); }}>
+          <input type="text" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false}
+            placeholder="Paste sign-in code" aria-label={`${recipe.label} sign-in code`} data-testid={`cli-setup-code-${id}`} />
+          <button type="submit" className="studio-btn-ghost" disabled={!code.trim()}>Send</button>
+        </form>
+      ) : secondary ? (
+        <button
+          type="button"
+          className="studio-btn-ghost"
+          disabled={Boolean(running)}
+          title={secondary.command ? `Runs: ${secondary.command}` : undefined}
+          onClick={() => void run(secondary.step)}
+        >
+          {running === secondary.step
+            ? <span className="studio-spinner is-sm" aria-hidden="true" />
+            : <secondary.icon size={14} aria-hidden="true" />}
+          {running === secondary.step ? RUNNING_LABEL[secondary.step] : secondary.label}
+        </button>
+      ) : null}
+      {/* Without a host line to report to, the outcome stays on one line; hover shows all of it. */}
+      {result && !onStatus ? <small className="studio-setup-result" role="status" title={result}>{result}</small> : null}
     </span>
   );
 }

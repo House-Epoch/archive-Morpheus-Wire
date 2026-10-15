@@ -113,7 +113,11 @@ interface ElectronAPI {
     canUpdate: boolean;
     canLogin: boolean;
     canToken?: boolean;
+    /** Its browser sign-in may end on a code to paste back (Grok). */
+    canPasteCode?: boolean;
   }>>;
+  /** Send a pasted sign-in code to the CLI's hidden sign-in that is running now. */
+  sendCliSetupInput?: (id: string, text: string) => Promise<{ ok: boolean }>;
   runCliSetup: (id: string, step: 'install' | 'update' | 'login' | 'token') => Promise<{
     ok: boolean;
     id: string;

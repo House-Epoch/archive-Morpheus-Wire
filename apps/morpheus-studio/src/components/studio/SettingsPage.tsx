@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Check, ChevronLeft, ExternalLink, KeyRound, Link2, RefreshCw, Terminal } from 'lucide-react';
-import { useChatModel, type ChatEffort } from '../../store/chatModel';
+import { rankProviders, useChatModel, type ChatEffort } from '../../store/chatModel';
 import { setStudioReducedMotion, studioReducedMotion } from '../../lib/reducedMotion';
 import { CliSetupButton } from './CliSetupButton';
 
@@ -57,11 +57,15 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
   const [tests, setTests] = useState<Record<string, { ok: boolean; message: string } | 'running'>>({});
   const [timeout, setTimeoutValue] = useState('');
   const [auth, setAuth] = useState<CliAuthStatus | null>(null);
+  const [setupStatus, setSetupStatus] = useState<Record<string, string | null>>({});
+  // Returning the same object when nothing changed keeps the button's status effect from re-rendering.
+  const reportSetup = useCallback((id: string, text: string | null) =>
+    setSetupStatus((prev) => (prev[id] === text ? prev : { ...prev, [id]: text })), []);
   const readAuth = useCallback(() => window.electronAPI?.getCliAuth?.().then(setAuth).catch(() => setAuth(null)), []);
   useEffect(() => { if (!loaded) void loadProviders(); }, [loaded, loadProviders]);
   useEffect(() => { void readAuth(); }, [readAuth]);
   useEffect(() => { setTimeoutValue(String(settings?.llm?.timeoutSeconds ?? 600)); }, [settings?.llm?.timeoutSeconds]);
-  const installed = providers.filter((p) => p.installed);
+  const ranked = rankProviders(providers, Object.fromEntries(Object.entries(auth?.clis ?? {}).map(([id, c]) => [id, c.signed_in ?? null])));
   const current = providers.find((p) => p.providerId === selection.provider);
 
   const test = async (providerId: string) => {
@@ -84,8 +88,10 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
             <span>Model</span>
             <select value={`${selection.provider}::${selection.model}`} data-testid="settings-model"
               onChange={(e) => { const [provider, model] = e.target.value.split('::'); setSelection({ provider, model }); }}>
-              {installed.flatMap((p) => p.models.map((m) => (
-                <option key={`${p.providerId}::${m.modelId}`} value={`${p.providerId}::${m.modelId}`}>{p.label} · {m.label}</option>
+              {ranked.flatMap(({ provider: p, connected, reason }) => p.models.map((m) => (
+                <option key={`${p.providerId}::${m.modelId}`} value={`${p.providerId}::${m.modelId}`} disabled={!connected}>
+                  {p.label} · {m.label}{reason ? ` (${reason.toLowerCase()})` : ''}
+                </option>
               )))}
             </select>
           </label>
@@ -127,8 +133,12 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
               <span className="studio-list-icon" aria-hidden="true"><Terminal size={16} /></span>
               <div className="studio-list-main">
                 <strong>{p.label}</strong>
-                <code>{p.installed ? p.path : 'not found on PATH (native CMD install available)'}</code>
-                {result && result !== 'running' ? <small className={result.ok ? 'is-good' : 'is-bad'}>{result.message}</small> : null}
+                <code title={p.installed ? p.path : undefined}>{p.installed ? p.path : 'Not installed · one-click install available'}</code>
+                {setupStatus[p.providerId] ? (
+                  <small title={setupStatus[p.providerId] ?? undefined}>{setupStatus[p.providerId]}</small>
+                ) : result && result !== 'running' ? (
+                  <small className={result.ok ? 'is-good' : 'is-bad'} title={result.message}>{result.message}</small>
+                ) : null}
               </div>
               <span className={`studio-tag ${p.installed ? 'is-good' : 'is-bad'}`}>{p.installed ? (p.tools ? 'Found · tools' : 'Found') : 'Not installed'}</span>
               {p.installed ? (
@@ -141,7 +151,8 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
                   <span className="studio-tag">Checking sign-in…</span>
                 )
               ) : null}
-              <CliSetupButton id={p.providerId} installed={p.installed} signedIn={signedIn} onDone={() => { void loadProviders(); void readAuth(); }} />
+              <CliSetupButton id={p.providerId} installed={p.installed} signedIn={signedIn}
+                onStatus={(text) => reportSetup(p.providerId, text)} onDone={() => { void loadProviders(); void readAuth(); }} />
               {p.installed ? (
                 <button type="button" className="studio-btn-ghost" disabled={result === 'running'} onClick={() => void test(p.providerId)}>
                   {result === 'running' ? 'Testing…' : 'Test'}

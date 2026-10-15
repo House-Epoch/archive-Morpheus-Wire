@@ -31,14 +31,24 @@ interface ChatModelState {
   selection: ChatModelSelection;
   providers: DirectorChatProvider[];
   loaded: boolean;
+  /** Sign-in per CLI as the CLI itself reports it; missing until the first check returns. */
+  signedIn: Record<string, boolean | null>;
   setSelection: (next: Partial<ChatModelSelection>) => void;
   loadProviders: () => Promise<void>;
+  loadAuth: () => Promise<void>;
 }
 
 export const useChatModel = create<ChatModelState>((set, get) => ({
   selection: readStored(),
   providers: [],
   loaded: false,
+  signedIn: {},
+  loadAuth: async () => {
+    try {
+      const auth = await window.electronAPI?.getCliAuth?.();
+      if (auth) set({ signedIn: Object.fromEntries(Object.entries(auth.clis).map(([id, c]) => [id, c.signed_in ?? null])) });
+    } catch { /* sign-in stays unknown; nothing is greyed out for it */ }
+  },
   setSelection: (next) => {
     const selection = { ...get().selection, ...next };
     set({ selection });
@@ -68,6 +78,25 @@ export const useChatModel = create<ChatModelState>((set, get) => ({
     }
   },
 }));
+
+export interface RankedProvider {
+  provider: DirectorChatProvider;
+  connected: boolean;
+  /** Why it cannot be chosen yet; empty when connected. */
+  reason: string;
+}
+
+/**
+ * Every provider, connected ones first. Connected means installed and not reported signed out;
+ * an unknown sign-in still counts, so a slow check never locks the user out of their model.
+ */
+export function rankProviders(providers: DirectorChatProvider[], signedIn: Record<string, boolean | null>): RankedProvider[] {
+  const ranked = providers.map((provider) => {
+    const reason = !provider.installed ? 'Not installed' : signedIn[provider.providerId] === false ? 'Signed out' : '';
+    return { provider, connected: !reason, reason };
+  });
+  return [...ranked.filter((r) => r.connected), ...ranked.filter((r) => !r.connected)];
+}
 
 export function selectionLabel(providers: DirectorChatProvider[], selection: ChatModelSelection) {
   const provider = providers.find((p) => p.providerId === selection.provider);

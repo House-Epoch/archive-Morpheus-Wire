@@ -78,6 +78,8 @@ const RECIPES = {
     update: 'grok update',
     launch: 'grok',
     login: 'grok login --oauth',
+    // auth.x.ai can end on "Copy the code below into Grok Build"; the studio takes it instead.
+    pasteCode: true,
   },
   kimi: {
     label: 'Kimi Code',
@@ -218,6 +220,7 @@ function recipeSummary() {
     canUpdate: Boolean(r.update),
     canLogin: Boolean(r.login),
     canToken: Boolean(r.token),
+    canPasteCode: Boolean(r.pasteCode),
   }]));
 }
 
@@ -312,6 +315,8 @@ function setupFiles(id, step) {
 }
 
 const LOG_DIR = path.join(os.tmpdir(), 'morpheus-cli-setup');
+/** The hidden cmd.exe of each CLI's setup run that is still going, by CLI id. */
+const activeRuns = new Map();
 const SECRET = /sk-ant-[A-Za-z0-9_-]{20,}/g;
 // Some CLIs (Higgsfield) print a local sign-in page instead of the OAuth URL itself.
 const AUTH_URL = /https:\/\/[^\s"'<>]+|file:\/\/\/[^\s"'<>]+\.html/g;
@@ -375,6 +380,8 @@ function runSetup(id, step, {
 
   return new Promise((resolve, reject) => {
     const child = spawnHiddenCmd(spawnProcess, run.scriptPath, run.workDir, ['pipe', 'pipe', 'pipe']);
+    // The hidden CLI shares this stdin, so a code pasted in the studio reaches its prompt.
+    activeRuns.set(id, child);
     let output = '';
     let phase = '';
     let urlSeen = false;
@@ -448,7 +455,11 @@ function runSetup(id, step, {
     });
     child.once('exit', () => { exited = true; });
     // `close` waits for stdout to drain, so every marker is in `output`.
-    child.once('close', (code) => { exited = true; finish(code); });
+    child.once('close', (code) => {
+      exited = true;
+      if (activeRuns.get(id) === child) activeRuns.delete(id);
+      finish(code);
+    });
   });
 }
 
@@ -460,7 +471,24 @@ function openSetupWindow(id, step, { spawnProcess = spawn } = {}) {
   return spawnHiddenCmd(spawnProcess, run.scriptPath, run.workDir, 'ignore');
 }
 
+/**
+ * Type one line into a running setup's hidden terminal, for a CLI whose browser sign-in ends
+ * on a code to copy back (Grok). Only recipes that ask for it accept input, only while their
+ * run is live, and only a single printable line.
+ */
+function sendSetupInput(id, text) {
+  const recipe = RECIPES[id];
+  if (!recipe || !recipe.pasteCode) throw new Error('This CLI does not take a sign-in code.');
+  const child = activeRuns.get(id);
+  if (!child || !child.stdin || child.stdin.destroyed) throw new Error('No sign-in is waiting for a code. Press Sign in first.');
+  const code = String(text ?? '').trim();
+  if (!code || code.length > 4096 || /[\u0000-\u001f\u007f]/.test(code)) throw new Error('Paste the sign-in code exactly as shown (one line).');
+  child.stdin.write(`${code}\r\n`);
+  return { ok: true };
+}
+
 module.exports = {
+  sendSetupInput,
   RECIPES,
   USER_CLI_DIRS,
   userCliBinsCmd,

@@ -144,3 +144,34 @@ test('runSetup end to end in a real CMD with a stand-in CLI', { skip: process.pl
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a pasted sign-in code reaches the hidden CLI waiting for it', { skip: process.platform !== 'win32' }, async () => {
+  const { sendSetupInput } = require('./cli-setup.cjs');
+  assert.throws(() => sendSetupInput('claude', 'x'), /does not take a sign-in code/);
+  assert.throws(() => sendSetupInput('grok', 'x'), /No sign-in is waiting/);
+
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'mw-code-test-'));
+  fs.writeFileSync(path.join(bin, 'codecli.cmd'), [
+    '@echo off',
+    'echo Open https://auth.x.ai/oauth2/authorize?x=1 to sign in',
+    'set /p CODE=Paste the code: ',
+    'echo got=%CODE%',
+    'if "%CODE%"=="ABC-123_xyz" exit /b 0',
+    'exit /b 9',
+  ].join('\r\n'));
+  RECIPES.codecli = { label: 'Code CLI', bin: 'codecli', dirs: [bin], login: 'codecli login', pasteCode: true };
+  try {
+    const pending = runSetup('codecli', 'login', { open: () => {}, persistPath: () => [] });
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.throws(() => sendSetupInput('codecli', 'two\nlines'), /one line/);
+    assert.deepEqual(sendSetupInput('codecli', '  ABC-123_xyz  '), { ok: true });
+    const result = await pending;
+    assert.ok(result.outputTail.includes('got=ABC-123_xyz'), result.outputTail);
+    assert.equal(result.loginExit, 0);
+    assert.equal(result.ok, true);
+    assert.throws(() => sendSetupInput('codecli', 'late'), /No sign-in is waiting/);
+  } finally {
+    delete RECIPES.codecli;
+    fs.rmSync(bin, { recursive: true, force: true });
+  }
+});
