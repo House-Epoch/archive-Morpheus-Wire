@@ -84,11 +84,7 @@ export function CloudConnectors({ services, token }: { services: Services; token
 
   return (
     <div className="cloud-connectors" data-testid="cloud-connectors">
-      <header className="cc-head">
-        <p className="cc-eyebrow">Connectors</p>
-        <h2 className="cc-title">Connect your agent</h2>
-        <p className="cc-lede">Bring your reasoning host. Keep your projects, graph and media in Morpheus Wire.</p>
-      </header>
+      <p className="splash-hint cc-intro">Bring your reasoning host. Keep your projects, graph and media in Morpheus Wire.</p>
       {error && <p role="alert" className="splash-error">{error}</p>}
 
       <section aria-labelledby="cc-install">
@@ -138,28 +134,23 @@ export function CloudConnectors({ services, token }: { services: Services; token
           <h3 id="cc-status">Connection status</h3>
           <p className="cc-note">Live from your account. <button type="button" className="splash-link" disabled={busy} onClick={() => void refresh().catch(e => setError(e.message))}>Refresh</button></p>
         </div>
-        <div className="cc-table-wrap">
-          <table className="cc-table">
-            <thead><tr><th scope="col">Agent</th><th scope="col">Service</th><th scope="col">surface</th><th scope="col">orchestrate</th><th scope="col">media_drive</th><th scope="col">reasoning</th><th scope="col">Status</th></tr></thead>
-            <tbody>
-              {catalog?.hosts.map(host => {
-                const st = status(host);
-                const scopes = active.filter(c => hostOf(c.client_name) === host.id).flatMap(c => c.scopes);
-                const write = scopes.length ? scopes.includes('projects:write') : true;
-                return (
-                  <tr key={host.id}>
-                    <th scope="row">{host.name}</th>
-                    <td className={host.service === 'sdk' ? 'cc-sdk' : ''}>morpheus-cloud-{host.service}</td>
-                    <td>{host.surface}</td><td>{host.orchestrate}</td>
-                    <td>{host.surface === 'inline_app' ? 'stream_and_sync' : 'reference_only'}</td>
-                    <td>{write ? 'read_write' : 'read_only'}</td>
-                    <td className={'cc-status ' + st.cls}><span><Dot color={st.cls === 'is-on' ? '#66e89d' : st.cls === 'is-wait' ? '#f3bf74' : '#4b5577'} />{st.text}</span></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ul className="cc-agents" aria-label="Agents and their permission buckets">
+          {catalog?.hosts.map(host => {
+            const st = status(host);
+            const scopes = active.filter(c => hostOf(c.client_name) === host.id).flatMap(c => c.scopes);
+            const write = scopes.length ? scopes.includes('projects:write') : true;
+            const buckets: [string, string][] = [['surface', host.surface], ['orchestrate', host.orchestrate],
+              ['media_drive', host.surface === 'inline_app' ? 'stream_and_sync' : 'reference_only'], ['reasoning', write ? 'read_write' : 'read_only']];
+            return (
+              <li key={host.id} className="cc-agent">
+                <span className="cc-agent-name"><span className="cc-mono" aria-hidden="true">{MONOGRAM[host.id] ?? host.name.slice(0, 2)}</span>
+                  <span><b>{host.name}</b><small className={host.service === 'sdk' ? 'cc-sdk' : ''}>morpheus-cloud-{host.service}</small></span></span>
+                <span className="cc-buckets">{buckets.map(([k, v]) => <code key={k} title={k}>{v}</code>)}</span>
+                <span className={'cc-status ' + st.cls}><Dot color={st.cls === 'is-on' ? '#66e89d' : st.cls === 'is-wait' ? '#f3bf74' : '#4b5577'} />{st.text}</span>
+              </li>
+            );
+          })}
+        </ul>
         <div className="cc-services">
           <div className="cc-service">
             <h4><code className="is-reasoning">reasoning</code> graph state, extraction, logic</h4>

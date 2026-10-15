@@ -39,7 +39,6 @@ export function Workspace({ services, token, project, service }: { services: Ser
   return (
     <div className="cloud-connectors cc-workspace" data-testid="workspace">
       <header className="cc-head">
-        <p className="cc-eyebrow">Project</p>
         <h2 className="cc-title">{snap.project.name}</h2>
         <p className="cc-lede">Revision {snap.project.revision} · {snap.nodes.length} nodes · {snap.edges.length} links · {snap.media.length} media · {snap.documents.length} documents</p>
       </header>

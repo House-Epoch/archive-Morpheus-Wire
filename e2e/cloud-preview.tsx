@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import '../src/styles.css';
 import { CloudConnectors } from '../src/CloudConnectors';
 import { Consent } from '../src/Consent';
+import { SiteMenu } from '../src/SiteMenu';
 import { Workspace } from '../src/Workspace';
 
 const sdk = 'https://sdk.test', mcp = 'https://mcp.test';
@@ -37,13 +38,15 @@ window.fetch = ((input: RequestInfo | URL) => {
 const services = { mcp: { pluginOrigin: mcp, mcpUrl: mcp + '/mcp', installUrl: null }, sdk: { pluginOrigin: sdk, mcpUrl: sdk + '/mcp', installUrl: null } };
 const view = new URLSearchParams(window.location.search).get('view') || 'connectors';
 createRoot(document.getElementById('root')!).render(<>
-  <header className="site-bar"><a className="site-bar-mark" href="#/">MORPHEUS <em>WIRE</em></a>
-    <nav aria-label="Account"><button type="button">Download</button><button type="button" className="is-on">Connectors</button><button type="button">Brand files</button><button type="button">Settings</button><button type="button">Sign out</button></nav></header>
   <main className={'splash is-compact ' + (view === 'consent' ? '' : 'is-xwide')}>
+    <h1 className="splash-name"><span>MORPHEUS</span><em>WIRE</em></h1>
+    <p className="splash-line">{view === 'workspace' ? 'Your project' : 'Connect your agent'}</p>
     <div className="splash-body">
       {view === 'consent' ? <Consent services={services} token="fixture-only" request={'r'.repeat(43)} service={mcp} canGrant />
         : view === 'workspace' ? <Workspace services={services} token="fixture-only" project="11111111-1111-4111-8111-111111111111" service={mcp} />
         : <CloudConnectors services={services} token="fixture-only" />}
     </div>
   </main>
+  <SiteMenu page={view === 'workspace' ? 'workspace' : 'connectors'} stat={128} onGo={() => undefined} onSignOut={() => undefined}
+    items={[{ key: 'connectors', label: 'Connectors', testId: 'nav-cloud-connectors' }, { key: 'settings', label: 'Settings', testId: 'nav-settings' }, { key: '', label: 'Download', testId: 'nav-download' }, { key: 'branding', label: 'Brand files', testId: 'nav-branding' }]} />
 </>);

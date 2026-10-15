@@ -5,6 +5,7 @@ import { api, formatBytes, formatDate, loadConfig, supabaseFor, type AccountStat
 import { Branding } from './Branding';
 import { CloudConnectors, type Services } from './CloudConnectors';
 import { Consent } from './Consent';
+import { SiteMenu, type MenuItem } from './SiteMenu';
 import { Workspace } from './Workspace';
 
 const Arrow = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>;
@@ -15,7 +16,6 @@ export function Splash({ compact = false, wide = false, xwide = false, line, chi
 }) {
   return (
     <>
-    {aside}
     <main className={`splash${compact ? ' is-compact' : ''}${wide ? ' is-wide' : ''}${xwide ? ' is-xwide' : ''}`} data-testid={`stage-${stage}`}>
       <div className="splash-glow" aria-hidden="true" />
       <div className="splash-mark" aria-hidden="true">
@@ -26,6 +26,7 @@ export function Splash({ compact = false, wide = false, xwide = false, line, chi
       <div className="splash-body" key={stage}>{children}</div>
       <footer className="splash-foot">Experimental · Internal preview{version ? ` · v${version}` : ''}</footer>
     </main>
+    {aside}
     </>
   );
 }
@@ -206,23 +207,16 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
   });
 
   const problem = error ? <p className="splash-error" role="alert">{error}</p> : null;
-  // The top bar above the card: the account's pages in one row that wraps on a phone.
+  // The account menu: floating text right of the card on wide screens, a top-bar dropdown on phones.
   // Team accounts also see the people count, Download and Brand files.
   const page = route.split('?')[0];
   const services: Services | null = config.cloud ? { mcp: config.cloud, sdk: config.sdk ?? null } : null;
-  const aside = (
-    <header className="site-bar" data-testid="aside">
-      <a className="site-bar-mark" href="#/" onClick={(e) => { e.preventDefault(); go(''); }}>MORPHEUS <em>WIRE</em></a>
-      <nav aria-label="Account">
-        {team ? <button type="button" className={page === '' ? 'is-on' : ''} aria-current={page === '' ? 'page' : undefined} onClick={() => go('')} data-testid="nav-download">Download</button> : null}
-        {services ? <button type="button" className={page === 'connectors' ? 'is-on' : ''} aria-current={page === 'connectors' ? 'page' : undefined} onClick={() => go('connectors')} data-testid="nav-cloud-connectors">Connectors</button> : null}
-        {team ? <button type="button" className={page === 'branding' ? 'is-on' : ''} aria-current={page === 'branding' ? 'page' : undefined} onClick={() => go('branding')} data-testid="nav-branding">Brand files</button> : null}
-        <button type="button" className={page === 'settings' ? 'is-on' : ''} aria-current={page === 'settings' ? 'page' : undefined} onClick={() => go('settings')} data-testid="nav-settings">Settings</button>
-        <button type="button" onClick={signOut} data-testid="signout">Sign out</button>
-        {team ? <span className="site-bar-stat" data-testid="team-users">{userCount === null ? '—' : userCount.toLocaleString()} <small>people</small></span> : null}
-      </nav>
-    </header>
-  );
+  const items: MenuItem[] = [
+    ...(services ? [{ key: 'connectors', label: 'Connectors', testId: 'nav-cloud-connectors' }] : []),
+    { key: 'settings', label: 'Settings', testId: 'nav-settings' },
+    ...(team ? [{ key: '', label: 'Download', testId: 'nav-download' }, { key: 'branding', label: 'Brand files', testId: 'nav-branding' }] : []),
+  ];
+  const aside = <SiteMenu items={items} page={page} onGo={go} onSignOut={signOut} stat={team ? userCount : undefined} />;
 
   if (session === undefined || (session && me === undefined)) return <Splash stage="loading" version={release.version} />;
 
@@ -316,13 +310,13 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
         <Consent services={services} token={token} request={request} service={query.get('service')} canGrant={me.accepted} />
       </Splash>;
     }
-    return <Splash stage="connectors" compact xwide version={release.version} aside={aside}>
+    return <Splash stage="connectors" compact xwide line="Connect your agent" version={release.version} aside={aside}>
       <CloudConnectors services={services} token={token} />
     </Splash>;
   }
 
   if (page === 'workspace' && services && token) {
-    return <Splash stage="workspace" compact xwide version={release.version} aside={aside}>
+    return <Splash stage="workspace" compact xwide line="Your project" version={release.version} aside={aside}>
       <Workspace services={services} token={token} project={query.get('project')} service={query.get('service')} />
     </Splash>;
   }
@@ -406,7 +400,6 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
         {busy ? 'Preparing…' : release.available ? 'Download' : 'Coming soon'}
         {release.available && formatBytes(release.sizeBytes) ? <small>{formatBytes(release.sizeBytes)}</small> : null}
       </button>
-      {services ? <button type="button" className="splash-link cc-cta" onClick={() => go('connectors')} data-testid="cloud-connectors-link">Connect your AI agent <Arrow /></button> : null}
       {started ? <p className="splash-hint">If Windows warns you, choose More info, then Run anyway.</p> : null}
       {problem}
       <p className="splash-hint is-quiet">Signed in as {me.email}</p>
