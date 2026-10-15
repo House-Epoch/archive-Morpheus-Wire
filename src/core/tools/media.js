@@ -1,4 +1,5 @@
 import { linkMedia } from '../graph.js';
+import { PROVIDERS } from '../providers.js';
 
 const strip = ({ _view, ...rest }) => rest;
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
@@ -10,6 +11,25 @@ export async function readyAsset(ctx, project_id, asset_id) {
 }
 
 export const mediaTools = [
+  {
+    name: 'list_media_providers', title: 'Media providers', bucket: 'media_drive', scope: 'media:read', render: 'providers', readOnly: true,
+    description: 'Which media providers (Higgsfield, Runway) this account has connected on the Morpheus Wire Connectors page, and the tools each offers. People connect providers on the homepage, not here.',
+    run: async ctx => {
+      const { connections } = await ctx.providers.list(ctx.identity.owner);
+      const providers = [];
+      for (const p of PROVIDERS) {
+        const connected = connections.some(c => c.provider === p.id);
+        let tools = null, error = null;
+        if (connected) { try { tools = (await ctx.providers.check(p, ctx.identity.owner)).tools; } catch (e) { error = e.message; } }
+        providers.push({ provider: p.id, name: p.name, connected, tools, error });
+      }
+      const on = providers.filter(p => p.connected).map(p => p.name);
+      return {
+        data: { providers, connect_at: (ctx.config.homepage || ctx.config.issuer) + '/#/connectors?tab=media' },
+        summary: on.length ? 'Connected: ' + on.join(', ') + '.' : 'No media providers connected yet. Connect them on the Morpheus Wire Connectors page.',
+      };
+    },
+  },
   {
     name: 'list_media', title: 'List media', bucket: 'media_drive', scope: 'media:read', render: 'media', readOnly: true, ui: true,
     description: 'List the project\'s private media and the session\'s current selection.',

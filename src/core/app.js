@@ -7,6 +7,7 @@ import { SCOPES, loadConfig } from './config.js';
 import { database, hash, repository } from './db.js';
 import { listedHosts } from './hosts.js';
 import { oauthRoutes } from './oauth.js';
+import { PROVIDERS, providerById, providerClient, sealer } from './providers.js';
 import { clientMemory, negotiate } from './router.js';
 import { render, renderError } from './surfaces.js';
 import { TOOLS, UI_URI, descriptor, toolByName, toolsFor } from './tools/index.js';
@@ -15,7 +16,8 @@ import { workspace } from './workspace.js';
 const PUBLIC_ERRORS = new Set(['unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key', 'invalid_onboarding',
   'invalid_path', 'invalid_graph', 'invalid_cid', 'invalid_filename', 'not_found', 'idempotency_conflict', 'project_revision_conflict', 'document_revision_conflict',
   'selection_revision_conflict', 'dangling_edge', 'duplicate_cid', 'node_type_required', 'storage_object_mismatch', 'media_not_ready', 'onboarding_immutable_v02',
-  'cid_key_mismatch', 'graph_too_large', 'unknown_action']);
+  'cid_key_mismatch', 'graph_too_large', 'unknown_action', 'invalid_state', 'providers_not_configured', 'provider_not_connected', 'provider_reconnect_required',
+  'provider_unauthorized', 'provider_unavailable', 'provider_discovery_failed', 'provider_registration_failed', 'provider_token_failed', 'provider_grant_invalid', 'provider_rpc_error']);
 
 export function safeError(error) {
   if (error?.name === 'ZodError') return 'invalid_request: ' + error.issues.slice(0, 3).map(i => (i.path.join('.') || 'input') + ' ' + i.message).join('; ');
@@ -31,9 +33,13 @@ function instructions(profile) {
 }
 
 // service: { role, name, version, defaultOrigin, ui: html string or null, redirectPolicy }
-export function createApp({ env = process.env, service, repo } = {}) {
+// discover: optional provider discovery override (tests point it at a local fake provider).
+export function createApp({ env = process.env, service, repo, discover } = {}) {
   const config = loadConfig(env, service);
   repo ??= repository(database(env));
+  const sealed = sealer(env.PROVIDER_TOKEN_KEY);
+  config.providersReady = sealed.ready;
+  const providers = providerClient({ config, store: repo.provider, sealed, ...(discover ? { discover } : {}) });
   const memory = clientMemory();
   const app = express();
   app.disable('x-powered-by');
@@ -85,10 +91,42 @@ export function createApp({ env = process.env, service, repo } = {}) {
     res.json(await repo.portal(owner, req.params.project));
   });
 
+  // Media provider connections (Higgsfield, Runway): Morpheus Wire is the OAuth client and keeps tokens sealed.
+  // The homepage starts, checks and removes connections with the person's session; the provider redirects to /callback.
+  app.use('/providers', (req, res, next) => {
+    if (/^\/[a-z]+\/callback$/.test(req.path)) return next();
+    if (!config.browserOrigins.has(req.get('origin'))) return res.status(403).json({ error: 'invalid_origin' });
+    res.set({ 'Access-Control-Allow-Origin': req.get('origin'), Vary: 'Origin', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' });
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+    next();
+  });
+  const person = req => {
+    const m = /^Bearer ([A-Za-z0-9._~-]{1,8192})$/.exec(req.get('authorization') || '');
+    if (!m) throw Object.assign(Error('unauthorized'), { status: 401 });
+    return repo.identity(m[1]);
+  };
+  const provider = req => providerById(req.params.provider) || (() => { throw Object.assign(Error('not_found'), { status: 404 }); })();
+  app.get('/providers/connections', async (req, res) => {
+    const { connections } = await providers.list(await person(req));
+    res.json({ configured: sealed.ready, providers: PROVIDERS.map(p => ({ id: p.id, name: p.name, about: p.about, mcpUrl: p.mcpUrl, connection: connections.find(c => c.provider === p.id) || null })) });
+  });
+  app.post('/providers/:provider/start', async (req, res) => res.json(await providers.start(provider(req), await person(req))));
+  app.get('/providers/:provider/check', async (req, res) => res.json(await providers.check(provider(req), await person(req))));
+  app.post('/providers/:provider/disconnect', async (req, res) => res.json(await providers.disconnect(provider(req), await person(req))));
+  app.get('/providers/:provider/callback', async (req, res) => {
+    const p = provider(req);
+    const back = (status, reason) => res.redirect(302, (config.homepage || config.issuer) + '/#/connectors?tab=media&provider=' + p.id + '&status=' + status + (reason ? '&reason=' + encodeURIComponent(reason) : ''));
+    if (req.query.error) return back(req.query.error === 'access_denied' ? 'denied' : 'error', String(req.query.error).slice(0, 60));
+    const code = String(req.query.code || ''), state = String(req.query.state || '');
+    if (!code || !/^[A-Za-z0-9_-]{43}$/.test(state)) return back('error', 'invalid_request');
+    try { await providers.callback(p, { code, state }); back('connected'); }
+    catch (error) { if (!config.test) console.log(JSON.stringify({ event: 'provider_callback_failed', provider: p.id, code: error.message, detail: error.detail })); back('error', safeError(error)); }
+  });
+
   function mcpServer({ profile, identity, token, requestId }) {
     const server = new Server({ name: config.name, version: config.version },
       { capabilities: { tools: {}, ...(config.ui ? { resources: {} } : {}) }, instructions: instructions(profile) });
-    const ctx = { repo, token, resource: config.resource, ws: workspace(repo, token, config.resource), config, profile, identity };
+    const ctx = { repo, token, resource: config.resource, ws: workspace(repo, token, config.resource), config, profile, identity, providers };
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsFor(profile).map(t => descriptor(t, profile)) }));
     server.setRequestHandler(CallToolRequestSchema, async request => {
       const tool = toolByName(request.params.name);
@@ -194,9 +232,6 @@ export function catalog(config) {
       media_drive: TOOLS.filter(t => t.bucket === 'media_drive' && !t.macro).map(t => t.name),
       macros: TOOLS.filter(t => t.macro).map(t => t.name),
     },
-    providers: [
-      { id: 'higgsfield', name: 'Higgsfield', category: 'media_drive', configured: false },
-      { id: 'runway', name: 'Runway', category: 'media_drive', configured: false },
-    ],
+    providers: PROVIDERS.map(p => ({ id: p.id, name: p.name, about: p.about, category: 'media_drive', configured: Boolean(config.providersReady) })),
   };
 }

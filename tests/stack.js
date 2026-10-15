@@ -13,6 +13,7 @@ export function makeRepo(db) {
     mwcp_oauth: a => ['select public.mwcp_oauth($1,$2::jsonb) result', [a.action, JSON.stringify(a.p)]],
     mwcp_token_context: a => ['select public.mwcp_token_context($1,$2) result', [a.p_hash, a.p_resource]],
     mwcp_portal_snapshot: a => ['select public.mwcp_portal_snapshot($1,$2) result', [a.p_owner, a.p_project]],
+    mwcp_provider: a => ['select public.mwcp_provider($1,$2::jsonb) result', [a.action, JSON.stringify(a.p)]],
   };
   const signed = path => 'https://storage.test/' + path;
   return repository({
@@ -54,12 +55,12 @@ export function makeRepo(db) {
 
 export const sdkService = { role: 'sdk', name: 'morpheus-cloud-sdk', version: 'test', defaultOrigin: 'https://plugin.test', redirectPolicy: 'allowlist', ui: '<!doctype html><title>workspace</title>' };
 
-export async function stack({ service = mcpService, env = {} } = {}) {
+export async function stack({ service = mcpService, env = {}, discover } = {}) {
   const db = await fixture();
   const token = nonce();
   await db.query("update public.mwcp_tokens set hash=$1 where hash='token0'", [hash(token)]);
   const environment = { PUBLIC_ORIGIN: 'https://plugin.test', HOMEPAGE_ORIGIN: 'https://home.test', NODE_ENV: 'test', ...env };
-  const server = createApp({ env: environment, service, repo: makeRepo(db) }).listen(0, '127.0.0.1');
+  const server = createApp({ env: environment, service, repo: makeRepo(db), discover }).listen(0, '127.0.0.1');
   await new Promise(r => server.on('listening', r));
   const url = 'http://127.0.0.1:' + server.address().port;
   const rpc = async (method, params = {}, { client, auth = token, ua } = {}) => {

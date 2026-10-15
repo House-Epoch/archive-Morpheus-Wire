@@ -43,6 +43,8 @@ const renderers = {
     : table(['Node', 'Type', 'Name'], d.nodes.map(n => [n.cid, n.data?.type, n.data?.fields?.name || n.data?.fields?.title])),
   media: d => table(['Type', 'Status', 'Size', 'Asset ID'], d.media.map(a => [a.mime_type, a.status, kb(a.size), a.asset_id])) +
     '\n\nAsk for **get_media_delivery** with an asset ID to get a private link.',
+  providers: d => table(['Provider', 'Connected', 'Tools'], d.providers.map(p => [p.name, p.connected ? 'yes' : 'no', p.tools ? p.tools.length + ' (' + p.tools.slice(0, 6).join(', ') + (p.tools.length > 6 ? ', …' : '') + ')' : p.error || '—'])) +
+    `\n\nConnect or manage providers at ${d.connect_at}.`,
   delivery: d => `[Open the ${d.mime_type.split('/')[0]}](${d.url}) — private link, works for ${Math.round(d.expires_in / 60)} minutes.`,
   issues: d => d.ok ? '✅ No issues: every edge resolves and every linked image is ready.' :
     table(['Issue', 'Node', 'Detail'], d.issues.map(i => [i.kind.replace(/_/g, ' '), i.cid || i.from_cid, i.media_id || i.to_cid])),
@@ -77,7 +79,7 @@ const renderers = {
 };
 
 // Renders that are meant to be shown to the person as-is get a display directive; long text for the model does not.
-export const DISPLAY = new Set(['projects', 'project', 'documents', 'graph_rows', 'media', 'delivery', 'issues', 'context', 'stages', 'workspace', 'receipt']);
+export const DISPLAY = new Set(['projects', 'project', 'documents', 'graph_rows', 'media', 'delivery', 'providers', 'issues', 'context', 'stages', 'workspace', 'receipt']);
 
 export function markdown(render, data) {
   return (renderers[render] || renderers.json)(data);
