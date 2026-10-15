@@ -6,7 +6,8 @@ export async function fixture(){
  const db=new PGlite();
  await db.exec("create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create schema storage;grant usage on schema public,auth,storage to anon,authenticated,service_role;create table auth.users(id uuid primary key);revoke all on auth.users from public,anon,authenticated,service_role;create table public.beta_terms_acceptances(id uuid default gen_random_uuid(),user_id uuid,terms_version text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text,metadata jsonb);alter table storage.objects enable row level security;grant select on storage.objects to service_role;");
  for(const id of users)await db.query('insert into auth.users values($1)',[id]);
- await db.exec(await readFile(new URL('../migrations/mwcp_workspace_oauth.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../migrations/20261015082149_mwcp_workspace_oauth.sql',import.meta.url),'utf8'));
+ await db.exec(await readFile(new URL('../migrations/20261015200000_mwcp_v03_router.sql',import.meta.url),'utf8'));
  await db.query("insert into public.mwcp_clients values('client','Local test','[\"https://chatgpt.com/connector_platform_oauth_redirect\"]')");
  for(let i=0;i<2;i++){
   const c=(await db.query("insert into public.mwcp_connections(owner_user_id,client_id,resource,scopes) values($1,'client','https://plugin.test/mcp',array['projects:read','projects:write','media:read','media:write']) returning id",[users[i]])).rows[0];

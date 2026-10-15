@@ -1,0 +1,155 @@
+// Story Atom graph helpers. Same document shape as the desktop app's graph/project_graph.json:
+// { schema, nodes: [{ cid, type, wave, authored_by, fields, body }], edges: [{ from_cid, to_cid, type, authored_by, evidence }] }
+export const GRAPH_SCHEMA = 'storyatom.graph/v1.5';
+export const GRAPH_PATH = 'graph/project_graph.json';
+export const CID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
+
+const WAVES = {
+  1: ['syn', 'aes', 'vis', 'cul', 'spc'],
+  2: ['cast', 'age', 'loc', 'subloc', 'prop', 'mode'],
+  2.5: ['dlg'],
+  3: ['chr', 'lane', 'rel', 'fac', 'nar', 'ke', 'cfl', 'thm', 'lore'],
+  3.2: ['dlgx'],
+  3.5: ['arc', 'vw', 'mov', 'state', 'state_trigger', 'xtr', 'crd'],
+  4: ['scene', 'page', 'cut', 'beat', 'evt', 'panel', 'frame'],
+  8: ['media', 'image', 'sound', 'video', 'comic_page'],
+};
+const WAVE_OF = Object.fromEntries(Object.entries(WAVES).flatMap(([wave, types]) => types.map(t => [t, Number(wave)])));
+
+// The desktop graph's categories (storyGraph.ts GRAPH_CATEGORIES).
+const CATEGORY_OF = {
+  cast: 'Characters', age: 'Characters', rel: 'Characters',
+  loc: 'Places', subloc: 'Places', spc: 'Places',
+  prop: 'Props',
+  dlg: 'Dialogue', dlgx: 'Dialogue',
+  ...Object.fromEntries(['chr', 'lane', 'nar', 'ke', 'cfl', 'arc', 'vw', 'mov', 'state', 'state_trigger', 'scene', 'page', 'cut', 'beat', 'evt', 'panel', 'frame'].map(t => [t, 'Story'])),
+};
+export const CATEGORIES = ['Characters', 'Places', 'Props', 'World', 'Story', 'Dialogue'];
+export const categoryOf = type => CATEGORY_OF[type] || 'World';
+export const labelOf = node => node.fields?.name || node.fields?.title || node.title || node.cid;
+export const mediaOf = node => node.fields?.media_id || null;
+
+const invalid = message => Object.assign(Error(message), { status: 400, category: 'invalid_input' });
+const edgeKey = e => e.from_cid + '\u0000' + e.to_cid + '\u0000' + (e.type || 'related_to');
+
+export const emptyGraph = () => ({ schema: GRAPH_SCHEMA, nodes: [], edges: [] });
+
+export function normalize(doc) {
+  if (!doc || typeof doc !== 'object') return emptyGraph();
+  const nodes = Array.isArray(doc.nodes) ? doc.nodes : Object.entries(doc.nodes || {}).map(([cid, n]) => ({ cid, ...n }));
+  const edges = Array.isArray(doc.edges) ? doc.edges : Object.values(doc.edges || {});
+  return { ...doc, schema: doc.schema || GRAPH_SCHEMA, nodes: nodes.map(n => ({ ...n, fields: n.fields || {} })), edges };
+}
+
+export function view(graph) {
+  const degree = new Map();
+  for (const e of graph.edges) for (const cid of [e.from_cid, e.to_cid]) degree.set(cid, (degree.get(cid) || 0) + 1);
+  const nodes = graph.nodes.map(n => ({
+    cid: n.cid, type: n.type, wave: n.wave ?? WAVE_OF[n.type] ?? null, category: categoryOf(n.type), label: labelOf(n),
+    media_id: mediaOf(n), links: degree.get(n.cid) || 0, summary: typeof n.body === 'string' ? n.body.slice(0, 160) : null,
+  }));
+  const counts = Object.fromEntries(CATEGORIES.map(c => [c, nodes.filter(n => n.category === c).length]));
+  return { nodes, edges: graph.edges.map(e => ({ from_cid: e.from_cid, to_cid: e.to_cid, type: e.type || 'related_to' })), counts };
+}
+
+// Upserts one node and its outgoing edges, like the desktop's morpheus_graph_node / chat graph_node action.
+// A field set to null is removed.
+export function upsertNode(graph, { cid, type, fields = {}, body, edges = [] }, author = 'chat') {
+  if (!CID.test(cid || '')) throw invalid('invalid_cid');
+  let node = graph.nodes.find(n => n.cid === cid);
+  const created = !node;
+  if (created) {
+    if (!type) throw invalid('node_type_required');
+    node = { cid, type, wave: WAVE_OF[type] ?? null, authored_by: author, fields: {} };
+    graph.nodes.push(node);
+  } else if (type) node.type = type;
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === null) delete node.fields[key];
+    else node.fields[key] = value;
+  }
+  if (body !== undefined) node.body = body;
+  const known = new Set(graph.edges.map(edgeKey));
+  for (const e of edges) {
+    const edge = { from_cid: cid, to_cid: e.to_cid, type: e.type || 'related_to', authored_by: author };
+    if (!CID.test(edge.to_cid || '')) throw invalid('invalid_cid');
+    if (!known.has(edgeKey(edge))) { graph.edges.push(edge); known.add(edgeKey(edge)); }
+  }
+  return { graph, created };
+}
+
+export function removeNodes(graph, cids) {
+  const gone = new Set(cids);
+  graph.nodes = graph.nodes.filter(n => !gone.has(n.cid));
+  graph.edges = graph.edges.filter(e => !gone.has(e.from_cid) && !gone.has(e.to_cid));
+  return graph;
+}
+
+export function linkMedia(graph, cid, assetId) {
+  const node = graph.nodes.find(n => n.cid === cid);
+  if (!node) throw Object.assign(Error('not_found'), { status: 404 });
+  if (assetId) node.fields.media_id = assetId;
+  else delete node.fields.media_id;
+  return graph;
+}
+
+// The verification step of the guided loop: what would break a save or leave a frame empty.
+export function check(graph, media = []) {
+  const issues = [];
+  const cids = new Set();
+  for (const n of graph.nodes) {
+    if (cids.has(n.cid)) issues.push({ kind: 'duplicate_cid', cid: n.cid });
+    cids.add(n.cid);
+    if (!n.type) issues.push({ kind: 'missing_type', cid: n.cid });
+  }
+  for (const e of graph.edges) {
+    if (!cids.has(e.from_cid) || !cids.has(e.to_cid)) issues.push({ kind: 'dangling_edge', from_cid: e.from_cid, to_cid: e.to_cid });
+  }
+  const assets = new Map(media.map(a => [a.asset_id, a]));
+  for (const n of graph.nodes) {
+    const id = mediaOf(n);
+    if (!id) continue;
+    const asset = assets.get(id);
+    if (!asset) issues.push({ kind: 'missing_media', cid: n.cid, media_id: id });
+    else if (asset.status !== 'ready') issues.push({ kind: 'media_not_ready', cid: n.cid, media_id: id });
+  }
+  return issues;
+}
+
+// Only structural problems stop a save; media findings are for verify_workspace to report.
+export function assertSavable(graph) {
+  const blocking = check(graph).filter(i => i.kind === 'dangling_edge' || i.kind === 'duplicate_cid');
+  if (blocking.length) throw invalid(blocking[0].kind);
+}
+
+const entry = n => ({ cid: n.cid, label: labelOf(n), media_id: mediaOf(n) });
+const ofTypes = (graph, types) => graph.nodes.filter(n => types.includes(n.type)).map(entry);
+
+// Mirrors the desktop's morpheus_get_project_context: cast, locations, props, scenes and beats.
+export function context(graph) {
+  return {
+    cast: ofTypes(graph, ['cast']),
+    locations: ofTypes(graph, ['loc', 'subloc']),
+    props: ofTypes(graph, ['prop']),
+    scenes: ofTypes(graph, ['scene']),
+    beats: ofTypes(graph, ['beat']),
+    themes: ofTypes(graph, ['thm']),
+  };
+}
+
+// Mirrors morpheus_generate_story_bible: one document per entity class plus a summary.
+export function bible(graph) {
+  const full = types => graph.nodes.filter(n => types.includes(n.type)).map(n => ({ cid: n.cid, name: labelOf(n), fields: n.fields, body: n.body ?? null }));
+  const synopsis = graph.nodes.find(n => n.type === 'syn');
+  return {
+    schema: 'morpheus.bible/v1',
+    cast: full(['cast']),
+    locations: full(['loc', 'subloc']),
+    props: full(['prop']),
+    summary: {
+      synopsis: synopsis ? synopsis.body ?? labelOf(synopsis) : null,
+      counts: view(graph).counts,
+      nodes: graph.nodes.length,
+      edges: graph.edges.length,
+    },
+  };
+}
