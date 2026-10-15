@@ -106,9 +106,19 @@ test('the sdk service serves the inline workspace with host-specific MIME types'
     assert.equal(open._meta['openai/outputTemplate'], 'ui://morpheus-wire/workspace.html');
     assert.equal(open._meta.ui.resourceUri, 'ui://morpheus-wire/workspace.html');
     assert.deepEqual(list.find(t => t.name === 'reserve_media_upload')._meta.ui.visibility, ['app']);
+    // The inspector opens from a conversation side tab and the sidebar, under the Morpheus mark.
+    assert.deepEqual(open._meta['openai/ui'].entrypoints, [{ type: 'thread' }, { type: 'global' }]);
+    assert.equal(open.title, 'Morpheus Wire');
+    assert.equal(open.icons[0].src, 'https://plugin.test/brand/morpheus-mark.svg');
+    assert.equal(list.filter(t => t._meta['openai/ui']).length, 1);
+    const mark = await fetch(s.url + '/brand/morpheus-mark.svg');
+    assert.match(mark.headers.get('content-type'), /^image\/svg\+xml/);
+    const init = (await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'openai-mcp', version: '1' } })).body.result;
+    assert.equal(init.serverInfo.icons[0].src, 'https://plugin.test/brand/morpheus-mark.svg');
 
     const chatgpt = (await s.rpc('resources/read', { uri: 'ui://morpheus-wire/workspace.html' }, { client: 'chatgpt' })).body.result.contents[0];
-    assert.equal(chatgpt.mimeType, 'text/html+skybridge');
+    assert.equal(chatgpt.mimeType, 'text/html;profile=mcp-app');
+    assert.deepEqual(chatgpt._meta['openai/ui'], { availableDisplayModes: ['inline', 'fullscreen'], preferredDisplayMode: 'inline' });
     assert.deepEqual(chatgpt._meta['openai/widgetCSP'].resource_domains, ['https://plugin.test']);
     const claude = (await s.rpc('resources/read', { uri: 'ui://morpheus-wire/workspace.html' }, { client: 'claude' })).body.result.contents[0];
     assert.equal(claude.mimeType, 'text/html;profile=mcp-app');

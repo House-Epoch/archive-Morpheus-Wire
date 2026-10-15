@@ -5,7 +5,8 @@ import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 export const HOSTS = [
   {
     id: 'chatgpt', name: 'ChatGPT', tier: 1, orchestrate: 'autonomous_loop', service: 'sdk',
-    match: /openai|chatgpt/i, uiMime: 'text/html+skybridge', setupUrl: 'https://chatgpt.com/',
+    // MCP Apps profile: what ChatGPT's current Apps SDK and its entrypoints use. openai/outputTemplate stays as the alias.
+    match: /openai|chatgpt/i, uiMime: RESOURCE_MIME_TYPE, setupUrl: 'https://chatgpt.com/',
     callbacks: ['https://chatgpt.com/connector_platform_oauth_redirect'],
   },
   {

@@ -17,7 +17,7 @@ test('the built workspace is served to ChatGPT and Claude', async () => {
   const html = await readFile(new URL('../' + service.uiFile, import.meta.url), 'utf8');
   const s = await stack({ service: { ...service, ui: html } });
   try {
-    for (const [client, mime] of [['chatgpt', 'text/html+skybridge'], ['claude', 'text/html;profile=mcp-app']]) {
+    for (const [client, mime] of [['chatgpt', 'text/html;profile=mcp-app'], ['claude', 'text/html;profile=mcp-app']]) {
       const content = (await s.rpc('resources/read', { uri: 'ui://morpheus-wire/workspace.html' }, { client })).body.result.contents[0];
       assert.equal(content.mimeType, mime);
       assert.equal(content.text, html);

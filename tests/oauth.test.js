@@ -26,6 +26,7 @@ test('open registration on the general service; allowlist on the sdk service', a
     }
     assert.equal((await json(s.url + '/register', { method: 'POST', body: JSON.stringify({ redirect_uris: ['http://evil.example/cb'] }) })).status, 400);
     assert.equal((await json(sdk.url + '/oauth/register', { method: 'POST', body: JSON.stringify({ redirect_uris: ['https://agent.example/callback'] }) })).status, 400);
+    assert.equal((await json(sdk.url + '/oauth/register', { method: 'POST', body: JSON.stringify({ redirect_uris: 'not-a-list' }) })).body.error, 'invalid_client_metadata');
     const ok = await json(sdk.url + '/oauth/register', { method: 'POST', body: JSON.stringify({ client_name: 'Claude', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'], token_endpoint_auth_method: 'client_secret_post' }) });
     assert.deepEqual([ok.status, ok.body.token_endpoint_auth_method], [201, 'none']);
     const meta = (await json(sdk.url + '/.well-known/oauth-authorization-server')).body;
