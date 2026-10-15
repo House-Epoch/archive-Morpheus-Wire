@@ -260,6 +260,30 @@
 .pg-card-text { position: absolute; left: 9px; right: 9px; top: 30px; font-size: 12px; line-height: 1.4; color: #cfdbea; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .pg-card-cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 8px; background: rgba(6, 11, 18, 0.84); font-size: 11px; font-weight: 600; color: #dbe6f3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pg-strip-empty { height: 100px; display: flex; align-items: center; justify-content: center; padding: 0 24px; border: 1px dashed #4a5869; border-radius: 10px; text-align: center; color: var(--sc-sub); font-size: 13px; }
+.pg-strip [hidden] { display: none; }
+.pg-strip-eye { height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--sc-line-2); background: transparent; color: var(--sc-sub); font-size: 12px; font-weight: 700; }
+.pg-strip-eye:hover { color: var(--sc-ink); border-color: rgba(215, 234, 255, 0.38); }
+.pg-strip-eye.is-on { color: #a8eeff; border-color: rgba(101, 211, 255, 0.45); background: rgba(101, 211, 255, 0.08); }
+.pg-strip-note { font-size: 12px; color: var(--sc-faint); }
+
+/* The navigation bar: every moment as a point, the window the graph keeps to laid over them */
+.pg-nav { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.pg-nav .pg-icon { width: 36px; flex: none; }
+.pg-nav .pg-icon:disabled { opacity: 0.35; cursor: default; }
+.pg-nav-track { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.pg-nav-rail { position: relative; height: 34px; margin: 0 auto; cursor: pointer; touch-action: none; user-select: none; border-radius: 9px; outline: 2px solid transparent; outline-offset: 1px; }
+.pg-nav-rail:focus-visible { outline-color: var(--sc-accent); }
+.pg-nav-rail::before { content: ""; position: absolute; left: 6px; right: 6px; top: 13px; height: 2px; border-radius: 1px; background: rgba(215, 234, 255, 0.14); }
+.pg-nav-window { position: absolute; top: 2px; bottom: 2px; border-radius: 9px; border: 1px solid rgba(101, 211, 255, 0.6); background: rgba(101, 211, 255, 0.1); cursor: grab; transition: left 160ms ease; }
+.pg-nav-rail:active .pg-nav-window { cursor: grabbing; }
+.pg-nav-pt { position: absolute; top: 0; height: 100%; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.pg-nav-pt i { margin-top: 10px; width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--sc-faint); background: var(--sc-panel); }
+.pg-nav-pt.is-frame i { border-color: var(--sc-accent); background: var(--sc-accent); }
+.pg-nav-pt.is-rendering i { border-color: var(--sc-amber); background: var(--sc-amber); }
+.pg-nav-pt.is-clip i { border-color: var(--sc-good); background: var(--sc-good); }
+.pg-nav-pt:not(.is-in) { opacity: 0.5; }
+.pg-nav-pt b { margin-top: 1px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 9.5px; font-weight: 600; color: var(--sc-sub); }
+.pg-nav-range { flex: none; min-width: 150px; text-align: right; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; color: var(--sc-sub); }
 
 /* A narrow graph (the chat open beside it, or a small window) folds the controls into one row along the bottom. */
 .pg { container: pg / inline-size; }
@@ -282,8 +306,9 @@
   .pg-card { height: 76px; }
   .pg-card-text { -webkit-line-clamp: 2; top: 28px; }
   .pg-strip { padding: 8px 12px 10px; }
+  .pg-nav-range { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pg-world.is-flying, .pg-overlay, .pg-node, .pg-label { transition: none; animation: none; }
+  .pg-world.is-flying, .pg-overlay, .pg-node, .pg-label, .pg-nav-window { transition: none; animation: none; }
   .pg-node.is-fresh::after, .pg-atom-note b i, .pg-card.is-rendering, .pg-media.is-rendering { animation: none; }
 }

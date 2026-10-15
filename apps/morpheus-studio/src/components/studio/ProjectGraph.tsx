@@ -5,9 +5,9 @@ import type { SelectedItem, StoryProgress, StudioEntity, StudioGraphEdge, Studio
 import { useStageRun } from '../../lib/stageRun';
 import { clock, momentSeconds, timelineMoments } from './studioMedia';
 import {
-  DIALOGUE_TYPES, GRAPH_CATEGORIES, GRAPH_TYPE_LABEL, agentLabel, buildVaultGraph, dialogueMoment, dialogueSpeaker, dialogueText,
-  layoutStoryGraph, momentStates, momentStory, nodeCategory, nodeNames, nodeUnderstanding, type GraphCategory, type GraphLayout, type MomentState,
-  type PlacedNode,
+  DIALOGUE_TYPES, GRAPH_CATEGORIES, GRAPH_TYPE_LABEL, TIMELINE_WINDOW, agentLabel, buildVaultGraph, clampWindowStart, dialogueMoment,
+  dialogueSpeaker, dialogueText, layoutStoryGraph, momentScope, momentStates, momentStory, nodeCategory, nodeNames, nodeUnderstanding,
+  timelineWindow, windowStartFor, type GraphCategory, type GraphLayout, type MomentState, type PlacedNode,
 } from './storyGraph';
 import './projectGraph.css';
 
@@ -91,20 +91,38 @@ function useHiddenCategories(project: string): [Set<GraphCategory>, (next: Set<G
   return [hidden, save];
 }
 
-/** Layouts already worked out for a graph, one per set of hidden kinds, so showing a kind again is instant. */
+/** Whether the timeline is shown on this project's graph, remembered on this computer. While it is, the graph keeps to its window. */
+function useTimelineShown(project: string): [boolean, (next: boolean) => void] {
+  const key = `morpheus.graph.timeline.${project}`;
+  const read = useCallback(() => { try { return localStorage.getItem(key) !== 'hidden'; } catch { return true; } }, [key]);
+  const [shown, setShown] = useState(read);
+  useEffect(() => { setShown(read()); }, [read]);
+  const save = useCallback((next: boolean) => {
+    setShown(next);
+    try { localStorage.setItem(key, next ? 'shown' : 'hidden'); } catch { /* the choice still holds for this view */ }
+  }, [key]);
+  return [shown, save];
+}
+
+/** Layouts already worked out for a graph, one per set of hidden kinds and timeline window, so going back to one is instant. */
 const layoutCache = new WeakMap<StudioGraphNode[], Map<string, GraphLayout>>();
 
-/** The graph laid out afresh with only the kinds that are shown, so what is left spreads into the space the rest gave up. */
-function visibleLayout(nodes: StudioGraphNode[], edges: StudioGraphEdge[], moments: StudioMoment[], hiddenKey: string): GraphLayout {
+/**
+ * The graph laid out afresh with only the kinds that are shown and, while the timeline keeps to a window, only what its moments
+ * hold, so what is left spreads into the space the rest gave up.
+ */
+function visibleLayout(nodes: StudioGraphNode[], edges: StudioGraphEdge[], moments: StudioMoment[], hiddenKey: string, windowIds: string[] | null): GraphLayout {
   let byHidden = layoutCache.get(nodes);
   if (!byHidden) layoutCache.set(nodes, (byHidden = new Map()));
-  const cached = byHidden.get(hiddenKey);
+  const key = windowIds ? `${hiddenKey}|${windowIds.join(',')}` : hiddenKey;
+  const cached = byHidden.get(key);
   if (cached) return cached;
   const hidden = new Set(hiddenKey.split(',').filter(Boolean));
-  const keep = nodes.filter((n) => !hidden.has(nodeCategory(n.type).id));
+  const scope = windowIds ? momentScope(nodes, edges, windowIds) : null;
+  const keep = nodes.filter((n) => !hidden.has(nodeCategory(n.type).id) && (!scope || scope.has(n.id)));
   const ids = new Set(keep.map((n) => n.id));
   const layout = layoutStoryGraph(keep, edges.filter((e) => ids.has(e.source) && ids.has(e.target)), moments);
-  byHidden.set(hiddenKey, layout);
+  byHidden.set(key, layout);
   return layout;
 }
 
@@ -212,7 +230,22 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
   const names = useMemo(() => nodeNames(studio, nodes, entityById), [studio, nodes, entityById]);
   const [hidden, setHidden] = useHiddenCategories(studio.brief.name);
   const hiddenKey = Array.from(hidden).sort().join(',');
-  const layout = useMemo(() => visibleLayout(nodes, edges, studio.moments, hiddenKey), [nodes, edges, studio.moments, hiddenKey]);
+  // Every moment in story order, as the timeline lays them out.
+  const order = useMemo(() => {
+    const seqOf = new Map(studio.moments.map((m, i) => [m.id, i]));
+    return nodes.filter((n) => n.type === 'chr').map((n) => n.id)
+      .sort((a, b) => (seqOf.get(a) ?? 1e6) - (seqOf.get(b) ?? 1e6) || (a < b ? -1 : a > b ? 1 : 0));
+  }, [nodes, studio.moments]);
+  // With more moments than fit in one window, the timeline steps through them a window at a time, and while it is shown
+  // the graph keeps to what the moments in the window hold; hidden, or with the story hidden, the whole graph is back.
+  const [timelineShown, setTimelineShown] = useTimelineShown(studio.brief.name);
+  const [windowAt, setWindowAt] = useState(0);
+  const windowed = order.length > TIMELINE_WINDOW && !hidden.has('story');
+  const focused = windowed && timelineShown;
+  const win = useMemo(() => timelineWindow(order, windowAt), [order, windowAt]);
+  const windowKey = focused ? win.ids.join(',') : '';
+  const layout = useMemo(() => visibleLayout(nodes, edges, studio.moments, hiddenKey, windowKey ? windowKey.split(',') : null),
+    [nodes, edges, studio.moments, hiddenKey, windowKey]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const adjacency = useMemo(() => {
     const out = new Map<string, Set<string>>();
@@ -315,6 +348,13 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
     move({ z: z2, x: x * k, y: y * k }, true);
   };
   const panBy = (dx: number, dy: number) => move({ ...cam.current, x: cam.current.x + dx, y: cam.current.y + dy }, true);
+  // Hiding the timeline brings the whole graph back; showing it keeps the graph to its window again.
+  const showTimeline = useCallback((on: boolean) => { touched.current = false; setTimelineShown(on); }, [setTimelineShown]);
+  // Moving the window lays the graph out for its moments, and the camera fits them.
+  const scrollWindow = useCallback((start: number) => {
+    touched.current = false;
+    setWindowAt(clampWindowStart(order.length, start));
+  }, [order.length]);
 
   // A filter zooms to what it isolates; dialogue brings the moments it is said in along with it.
   const fitCategory = (cat: GraphCategory | 'all') => {
@@ -350,8 +390,10 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
     if (!n) return;
     setOverlay(n.type === 'chr' ? { kind: 'moment', id } : { kind: 'node', id });
     setHover(null);
-    focus(id);
-  }, [byId, focus]);
+    // A moment outside the window brings the window to it.
+    if (n.type === 'chr' && focused && !win.ids.includes(id)) scrollWindow(windowStartFor(order, id, win.start));
+    else focus(id);
+  }, [byId, focus, focused, win, order, scrollWindow]);
 
   // The wheel zooms the graph, never the page, and only where the pointer is.
   useEffect(() => {
@@ -412,6 +454,7 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
     const keys: Record<string, () => void> = {
       ArrowLeft: () => panBy(step, 0), ArrowRight: () => panBy(-step, 0), ArrowUp: () => panBy(0, step), ArrowDown: () => panBy(0, -step),
       '+': () => zoomBy(1.25), '=': () => zoomBy(1.25), '-': () => zoomBy(0.8), '0': () => { touched.current = false; fit(true); },
+      ...(focused ? { PageUp: () => scrollWindow(win.start - TIMELINE_WINDOW), PageDown: () => scrollWindow(win.start + TIMELINE_WINDOW) } : {}),
     };
     if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
   };
@@ -443,7 +486,7 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
       <section
         ref={stageRef}
         className="pg-stage"
-        aria-label="Story knowledge graph. Drag or middle-click to move, wheel to zoom, arrow keys to pan."
+        aria-label={`Story knowledge graph. Drag or middle-click to move, wheel to zoom, arrow keys to pan${focused ? ', Page Up and Page Down to step the timeline' : ''}.`}
         tabIndex={0}
         data-testid="project-graph-stage"
         onPointerDown={onPointerDown}
@@ -469,7 +512,7 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
                 className={lit ? 'is-lit' : faint ? 'is-faint' : kin ? 'is-kin' : undefined} style={color ? { stroke: color } : undefined} />;
             })}
           </svg>
-          {layout.timeline ? <TimelineAxis layout={layout} studio={studio} momentById={momentById} states={states} dim={!!active && byId.get(active)?.type !== 'chr'} /> : null}
+          {layout.timeline ? <TimelineAxis layout={layout} order={order} studio={studio} momentById={momentById} states={states} dim={!!active && byId.get(active)?.type !== 'chr'} /> : null}
           {nodes.map((n) => {
             const p = layout.placed.get(n.id);
             if (!p) return null;
@@ -568,7 +611,7 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
             entityById={entityById}
             momentById={momentById}
             states={states}
-            order={layout.timeline?.ids ?? []}
+            order={order}
             progress={studio.storyProgress ?? null}
             below={!!progress}
             onOpen={open}
@@ -577,18 +620,23 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
         ) : null}
       </section>
 
-      <MomentStrip studio={studio} states={states} selectedId={overlay?.kind === 'moment' ? overlay.id : null} onOpen={open} />
+      <MomentStrip studio={studio} states={states} selectedId={overlay?.kind === 'moment' ? overlay.id : null} onOpen={open}
+        nav={windowed ? { order, start: win.start, shown: timelineShown, onScroll: scrollWindow, onShow: showTimeline } : null} />
     </div>
   );
 }
 
-function TimelineAxis({ layout, studio, momentById, states, dim }: {
-  layout: GraphLayout; studio: StudioView; momentById: Map<string, StudioMoment>; states: Map<string, MomentState>; dim: boolean;
+function TimelineAxis({ layout, order, studio, momentById, states, dim }: {
+  layout: GraphLayout; order: string[]; studio: StudioView; momentById: Map<string, StudioMoment>; states: Map<string, MomentState>; dim: boolean;
 }) {
   const t = layout.timeline!;
-  const fallback = studio.brief.durationSec && t.ids.length ? studio.brief.durationSec / t.ids.length : 5;
-  const seconds = t.ids.map((id) => momentById.get(id)?.clipSec ?? fallback);
-  const starts = seconds.reduce<number[]>((acc, s, i) => [...acc, (acc[i] ?? 0) + s], [0]);
+  // A window of the timeline keeps the times the whole film gives its moments.
+  const all = order.length ? order : t.ids;
+  const fallback = studio.brief.durationSec && all.length ? studio.brief.durationSec / all.length : 5;
+  const secondsOf = (id: string) => momentById.get(id)?.clipSec ?? fallback;
+  const first = Math.max(0, all.indexOf(t.ids[0]));
+  const before = all.slice(0, first).reduce((a, id) => a + secondsOf(id), 0);
+  const starts = t.ids.map(secondsOf).reduce<number[]>((acc, s, i) => [...acc, (acc[i] ?? 0) + s], [before]);
   return (
     <div className={`pg-axis${dim ? ' is-dim' : ''}`} aria-hidden="true" data-testid="graph-timeline">
       <span className="pg-axis-title" style={{ left: t.x0, top: t.axisY }}>Timeline</span>
@@ -896,9 +944,130 @@ function AtomBody({ progress }: { progress: StoryProgress }) {
   );
 }
 
+interface TimelineNavProps { order: string[]; start: number; shown: boolean; onScroll: (start: number) => void; onShow: (on: boolean) => void }
+/** How far apart the moments sit on the navigation bar. */
+const NAV_POINT = 26;
+
+/**
+ * Every moment as a point on one bar, with the window the graph keeps to laid over it. The arrows page it, the wheel scrolls it a
+ * moment at a time, a drag slides it, a click brings it to a moment, and the keys step it when the bar has focus.
+ */
+function TimelineNav({ order, start, states, momentById, onScroll }: TimelineNavProps & {
+  states: Map<string, MomentState>; momentById: Map<string, StudioMoment>;
+}) {
+  const size = Math.min(TIMELINE_WINDOW, order.length);
+  const last = Math.max(0, order.length - size);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const grab = useRef<{ id: number; at: number } | null>(null);
+  const spun = useRef(0);
+  const seq = (i: number) => momentById.get(order[i])?.seq ?? i + 1;
+
+  // The wheel scrolls the window, never the page: one moment per notch, and a trackpad's small steps add up to one.
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      // Turning the other way starts afresh.
+      if (Math.sign(d) !== Math.sign(spun.current)) spun.current = 0;
+      spun.current += e.deltaMode === 0 ? d : d * 40;
+      const steps = Math.trunc(spun.current / 40);
+      if (!steps) return;
+      spun.current -= steps * 40;
+      onScroll(start + steps);
+    };
+    track.addEventListener('wheel', onWheel, { passive: false });
+    return () => track.removeEventListener('wheel', onWheel);
+  }, [start, onScroll]);
+
+  // The window stays in view on a bar too long for its space.
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track || !track.clientWidth) return;
+    const a = start * NAV_POINT, b = (start + size) * NAV_POINT;
+    if (a < track.scrollLeft) track.scrollLeft = a;
+    else if (b > track.scrollLeft + track.clientWidth) track.scrollLeft = b - track.clientWidth;
+  }, [start, size]);
+
+  const indexAt = (clientX: number) => {
+    const rail = railRef.current!.getBoundingClientRect();
+    return clamp(Math.floor((clientX - rail.left) / NAV_POINT), 0, order.length - 1);
+  };
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const i = indexAt(e.clientX);
+    // A press on the window slides it from where it was caught; anywhere else brings the window there, the moment in its middle.
+    const inside = i >= start && i < start + size;
+    const at = inside ? i - start : Math.floor(size / 2);
+    grab.current = { id: e.pointerId, at };
+    try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* the press still moves the window */ }
+    if (!inside) onScroll(i - at);
+  };
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const g = grab.current;
+    if (!g || g.id !== e.pointerId) return;
+    const next = clampWindowStart(order.length, indexAt(e.clientX) - g.at, size);
+    if (next !== start) onScroll(next);
+  };
+  const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => { if (grab.current?.id === e.pointerId) grab.current = null; };
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const keys: Record<string, number> = {
+      ArrowLeft: start - 1, ArrowDown: start - 1, ArrowRight: start + 1, ArrowUp: start + 1,
+      PageUp: start - size, PageDown: start + size, Home: 0, End: last,
+    };
+    if (!(e.key in keys)) return;
+    e.preventDefault();
+    onScroll(keys[e.key]);
+  };
+  const range = `Moments ${seq(start)}–${seq(start + size - 1)} of ${order.length}`;
+
+  return (
+    <div className="pg-nav" data-testid="timeline-nav">
+      <button type="button" className="pg-icon" aria-label="Earlier moments" disabled={start <= 0} onClick={() => onScroll(start - size)}><ChevronLeft size={18} /></button>
+      <div ref={trackRef} className="pg-nav-track">
+        <div
+          ref={railRef}
+          className="pg-nav-rail"
+          role="slider"
+          tabIndex={0}
+          aria-label="Moments the graph shows"
+          aria-valuemin={1}
+          aria-valuemax={last + 1}
+          aria-valuenow={start + 1}
+          aria-valuetext={range}
+          data-testid="timeline-nav-rail"
+          style={{ width: order.length * NAV_POINT }}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onKeyDown={onKeyDown}
+        >
+          <span className="pg-nav-window" aria-hidden="true" style={{ left: start * NAV_POINT, width: size * NAV_POINT }} />
+          {order.map((id, i) => {
+            const inside = i >= start && i < start + size;
+            return (
+              <span key={id} className={`pg-nav-pt is-${states.get(id) ?? 'written'}${inside ? ' is-in' : ''}`} aria-hidden="true"
+                data-testid="timeline-nav-point" data-moment={id} style={{ left: i * NAV_POINT, width: NAV_POINT }} title={`Moment ${seq(i)}`}>
+                <i />{inside && (i === start || i === start + size - 1 || seq(i) % 5 === 0) ? <b>{pad2(seq(i))}</b> : null}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+      <button type="button" className="pg-icon" aria-label="Later moments" disabled={start >= last} onClick={() => onScroll(start + size)}><ChevronRight size={18} /></button>
+      <span className="pg-nav-range" aria-live="polite" data-testid="timeline-nav-range">{range}</span>
+    </div>
+  );
+}
+
 /** The film's moments as cards, a page at a time: words first, then the frame, then the clip. */
-function MomentStrip({ studio, states, selectedId, onOpen }: {
+function MomentStrip({ studio, states, selectedId, onOpen, nav }: {
   studio: StudioView; states: Map<string, MomentState>; selectedId: string | null; onOpen: (id: string) => void;
+  /** With more moments than one window holds: the bar that steps the graph through them, and the switch that hides it. */
+  nav: TimelineNavProps | null;
 }) {
   const toggle = useMorpheusStore((s) => s.toggleItemSelection);
   const pointed = useMorpheusStore((s) => s.selectedItems);
@@ -922,12 +1091,25 @@ function MomentStrip({ studio, states, selectedId, onOpen }: {
 
   const pages = Math.max(1, Math.ceil(moments.length / perPage));
   const selectedAt = selectedId ? moments.findIndex((m) => m.id === selectedId) : -1;
-  // Opening a moment from the graph turns the strip to its page.
+  // Opening a moment from the graph turns the strip to its page; moving the window turns it to the window's first moment,
+  // unless the page already shows one of the window's moments.
   const [followed, setFollowed] = useState<string | null>(null);
+  const windowFirst = nav ? nav.order[nav.start] ?? null : null;
+  const [followedWindow, setFollowedWindow] = useState<string | null>(windowFirst);
+  let turnTo = page;
   if (selectedId !== followed) {
     setFollowed(selectedId);
-    if (selectedAt >= 0) setPage(Math.floor(selectedAt / perPage));
+    if (selectedAt >= 0) turnTo = Math.floor(selectedAt / perPage);
   }
+  if (nav && windowFirst !== followedWindow) {
+    setFollowedWindow(windowFirst);
+    const inWindow = new Set(nav.order.slice(nav.start, nav.start + TIMELINE_WINDOW));
+    const at = moments.findIndex((m) => m.id === windowFirst);
+    if (at >= 0 && !moments.slice(turnTo * perPage, turnTo * perPage + perPage).some((m) => inWindow.has(m.id))) turnTo = Math.floor(at / perPage);
+  }
+  if (turnTo !== page) setPage(turnTo);
+  const collapsed = !!nav && !nav.shown;
+  const momentById = useMemo(() => new Map(moments.map((m) => [m.id, m])), [moments]);
   const current = Math.min(page, pages - 1);
   const shown = moments.slice(current * perPage, current * perPage + perPage);
   const startOf = (i: number) => seconds.slice(0, i).reduce((a, b) => a + b, 0);
@@ -940,11 +1122,18 @@ function MomentStrip({ studio, states, selectedId, onOpen }: {
           <h2>Timeline</h2>
           <span>{moments.length ? `${moments.length} moments · ${clock(total)}` : 'Waiting for moments'}</span>
         </div>
-        <div className="pg-legend" aria-hidden="true">
+        {nav ? (
+          <button type="button" className={`pg-strip-eye${nav.shown ? ' is-on' : ''}`} aria-pressed={nav.shown} onClick={() => nav.onShow(!nav.shown)}
+            title={nav.shown ? 'Hide the timeline and show the whole graph' : 'Show the timeline and keep the graph to its moments'}>
+            {nav.shown ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}{nav.shown ? 'Hide timeline' : 'Show timeline'}
+          </button>
+        ) : null}
+        {collapsed ? <span className="pg-strip-note">Showing the whole graph</span> : null}
+        <div className="pg-legend" aria-hidden="true" hidden={collapsed}>
           <span className="is-written">Written</span><span className="is-frame">Frame</span>
           <span className="is-rendering">Rendering</span><span className="is-clip">Clip</span>
         </div>
-        {pages > 1 ? (
+        {pages > 1 && !collapsed ? (
           <div className="pg-pager">
             <button type="button" className="pg-icon" aria-label="Previous moments" disabled={current === 0} onClick={() => setPage(current - 1)}><ChevronLeft size={18} /></button>
             <span data-testid="timeline-page">{current + 1} / {pages}</span>
@@ -952,7 +1141,8 @@ function MomentStrip({ studio, states, selectedId, onOpen }: {
           </div>
         ) : null}
       </header>
-      <ol ref={cardsRef} className="pg-cards" style={{ gridTemplateColumns: `repeat(${perPage}, minmax(0, 1fr))` }}>
+      {nav && !collapsed ? <TimelineNav {...nav} states={states} momentById={momentById} /> : null}
+      <ol ref={cardsRef} className="pg-cards" hidden={collapsed} style={{ gridTemplateColumns: `repeat(${perPage}, minmax(0, 1fr))` }}>
         {shown.map((m) => {
           const at = moments.indexOf(m);
           const state = states.get(m.id) ?? 'written';
