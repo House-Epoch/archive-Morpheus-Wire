@@ -30,7 +30,8 @@ export const schemas = {
     creativeFreedom: z.enum(['strict', 'balanced', 'creative', 'unbounded']).default('balanced'),
   }).strict(),
   open_project: z.object(project).strict(),
-  open_workspace: z.object({ project_id: id.optional(), tab: z.enum(['graph', 'world', 'media', 'documents']).default('graph'), ...session }).strict(),
+  // The inspector's views; world and documents are older names that open on the graph.
+  open_workspace: z.object({ project_id: id.optional(), tab: z.enum(['graph', 'media', 'timeline', 'video', 'world', 'documents']).default('graph'), ...session }).strict(),
   list_documents: z.object({ ...project, ...page }).strict(),
   read_document: z.object({ ...project, ...page, path, revision: rev.optional() }).strict(),
   write_document: z.object({ ...project, ...idem, path, expected_project_revision: rev, expected_document_revision: rev, content: z.string().max(1048576), mime_type: z.enum(['text/plain', 'text/markdown', 'application/json']) }).strict(),

@@ -1,6 +1,6 @@
 // Local preview of the inline workspace as ChatGPT would host it: a stand-in window.openai that proxies tool
 // calls to an in-memory service (PGlite) seeded with a sample project. Media previews are generated SVGs.
-//   node scripts/preview.mjs [port]
+//   node scripts/preview.mjs [port]   then open /?mode=inline (in the chat) or /?mode=fullscreen (side tab, sidebar)
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { service } from '../src/service.js';
@@ -17,8 +17,9 @@ const nodes = [
   ['cast_sable', 'cast', { name: 'Sable' }, 'Runs the lantern stalls and the debts behind them.'],
   ['loc_market', 'loc', { name: 'Night market' }, null],
   ['prop_lantern', 'prop', { name: 'Paper lantern' }, null],
-  ['scene_open', 'scene', { title: 'Opening' }, null],
-  ['scene_chase', 'scene', { title: 'The chase' }, null],
+  ['scene_open', 'scene', { title: 'Opening', order: 1 }, 'Lanterns go up over the market; Ren takes a job he should refuse.'],
+  ['scene_chase', 'scene', { title: 'The chase', order: 3 }, "Sable's collectors run Ren through the stalls."],
+  ['beat_debt', 'beat', { title: 'The debt comes due', order: 2 }, null],
   ['thm_debt', 'thm', { name: 'Debt' }, null],
 ];
 await call('run_graph_batch', {
@@ -26,7 +27,7 @@ await call('run_graph_batch', {
   nodes: nodes.map(([cid, type, fields, body]) => ({ cid, type, fields, ...(body ? { body } : {}) })),
 });
 const edges = [['cast_ren', 'scene_open', 'participates_in'], ['cast_sable', 'scene_chase', 'participates_in'], ['loc_market', 'scene_open', 'appears_in'],
-  ['loc_market', 'scene_chase', 'appears_in'], ['prop_lantern', 'cast_sable', 'owns'], ['thm_debt', 'cast_sable', 'related_to'], ['scene_open', 'scene_chase', 'related_to']];
+  ['loc_market', 'scene_chase', 'appears_in'], ['prop_lantern', 'cast_sable', 'owns'], ['thm_debt', 'cast_sable', 'related_to'], ['scene_open', 'scene_chase', 'related_to'], ['cast_sable', 'beat_debt', 'participates_in']];
 for (const [from, to, type] of edges) await call('graph_node', { project_id: id, idempotency_key: 'preview-edge-' + from + to, cid: from, edges: [{ to_cid: to, type }] });
 
 const palette = { ren: ['#4a3790', '#1a1236'], sable: ['#5a2d6e', '#1a1236'], market: ['#1d5a73', '#0b2029'], lantern: ['#7a4a14', '#2a1606'] };
@@ -36,6 +37,14 @@ for (const [name, cid] of [['ren', 'cast_ren'], ['sable', 'cast_sable'], ['marke
   await s.db.query("insert into storage.objects(bucket_id,name,metadata) values('mwcp-media',$1,'{\"size\":10,\"mimetype\":\"image/png\"}')", [object_path]);
   await call('finalize_media_upload', { project_id: id, idempotency_key: 'preview-fin-' + name, asset_id });
   await call('link_node_media', { project_id: id, idempotency_key: 'preview-link-' + name, cid, asset_id });
+}
+// One video on the chase scene, for the Video tab (the preview serves no playable file).
+{
+  await call('reserve_media_upload', { project_id: id, idempotency_key: 'preview-up-chase', filename: 'chase.mp4', mime_type: 'video/mp4', size: 10, metadata: { name: 'chase.mp4' } });
+  const { asset_id, object_path } = (await s.db.query("select asset_id,object_path from public.mwcp_media where object_path like '%/chase.mp4'")).rows[0];
+  await s.db.query("insert into storage.objects(bucket_id,name,metadata) values('mwcp-media',$1,'{\"size\":10,\"mimetype\":\"video/mp4\"}')", [object_path]);
+  await call('finalize_media_upload', { project_id: id, idempotency_key: 'preview-fin-chase', asset_id });
+  await call('link_node_media', { project_id: id, idempotency_key: 'preview-link-chase', cid: 'scene_chase', asset_id });
 }
 
 const svg = name => {
@@ -49,10 +58,12 @@ const local = text => text.replaceAll('https://storage.test/', '/media/');
 const first = await call('open_workspace', { project_id: id });
 const shim = `<script>window.openai={theme:'dark',toolOutput:${local(JSON.stringify(first.structuredContent))},toolResponseMetadata:${local(JSON.stringify(first._meta))},
  callTool:(name,args)=>fetch('/call',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name,args})}).then(r=>r.json()),
- sendFollowUpMessage:({prompt})=>{document.title='asked: '+prompt;return Promise.resolve();},requestDisplayMode:()=>Promise.resolve({mode:'fullscreen'}),setWidgetState:()=>{}};</script>`;
+ displayMode:new URLSearchParams(location.search).get('mode')||'inline',
+ sendFollowUpMessage:({prompt})=>{document.title='asked: '+prompt;return Promise.resolve();},setWidgetState:()=>{},
+ requestDisplayMode:({mode})=>{window.openai.displayMode=mode;window.dispatchEvent(new Event('openai:set_globals'));return Promise.resolve({mode});}};</script>`;
 
 createServer(async (req, res) => {
-  if (req.url === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end(html.replace('<head>', '<head>' + shim));
+  if (req.url.split('?')[0] === '/') return res.writeHead(200, { 'content-type': 'text/html' }).end(html.replace('<head>', '<head>' + shim));
   if (req.url.startsWith('/media/')) return res.writeHead(200, { 'content-type': 'image/svg+xml' }).end(svg(req.url.split('/').pop().replace('.png', '')));
   if (req.url === '/call' && req.method === 'POST') {
     let body = '';

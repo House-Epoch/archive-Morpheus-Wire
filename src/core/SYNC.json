@@ -1,6 +1,6 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "8b5001ebfe28b60d444fb9e312083965dfeae32b",
+  "commit": "ddbaf4addce44a19fbe4113e8a6c3b23786f3cf4",
   "files": {
     "src/core/app.js": "1e8e91e0c7d666c9f58335fe0e1c17d1fd4a0439dfb4960e4d3600c808a240ab",
     "src/core/config.js": "63067201647d5d64187b2197da8f78babc3026b790c9ce44a3b244fa606000b2",
@@ -17,8 +17,8 @@
     "src/core/tools/index.js": "ee3113f98dfa4de4cb41275cb723663a0481c4ab424dd8650c2376be4e26ce69",
     "src/core/tools/macros.js": "3d34607b1c6d2ad0a12eb5178b16d1a08b84e3f8171a1d59bf1773afdac56b5e",
     "src/core/tools/media.js": "a67a775530f835f8438c0f285d1fad57b06a64bbbf0599139be31589d06d029b",
-    "src/core/tools/reasoning.js": "2d6585577e3f090d7993e7ed4ca34140ef946c7d90a807ecbd88d0dbb08bc9b3",
-    "src/core/tools/schemas.js": "6dcd0960c72a1de27ce4bd3ffb1bfaf78845f7cc8c69c91b3a64dfa0cb69527c",
+    "src/core/tools/reasoning.js": "ecfbd48397b424854d2361cf5406def0820914a7aebe0819fb097544d5fc3503",
+    "src/core/tools/schemas.js": "879d0c5cbb86c0d5458f52688f5fb71532a29734063b0cf7bc82f0005644f289",
     "src/core/workspace.js": "9696d5df6188b2dda206c00690f4b8bf96b5af39a153643232b010a3f582ab98"
   }
 }

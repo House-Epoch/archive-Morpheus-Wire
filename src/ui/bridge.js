@@ -1,41 +1,62 @@
 import { App } from '@modelcontextprotocol/ext-apps';
 
-// One interface over both inline-app hosts:
-//  - ChatGPT (Apps SDK, text/html+skybridge): window.openai, results in toolOutput / toolResponseMetadata.
-//  - MCP Apps hosts such as Claude (text/html;profile=mcp-app): JSON-RPC over postMessage through App.
+// One interface over the inline-app hosts:
+//  - MCP Apps (text/html;profile=mcp-app): ChatGPT's current Apps SDK and Claude. JSON-RPC over postMessage through App.
+//  - window.openai only: hosts still on the older Skybridge globals. Used when no MCP Apps host answers.
 // Tool results carry the workspace payload in _meta['mw/payload'], which hosts give to the app, not the model.
-export async function connectHost(onResult) {
+// onContext receives { displayMode, available, theme } whenever the host reports a change.
+export async function connectHost(onResult, onContext) {
   const openai = window.openai;
-  if (openai) {
-    const current = () => (openai.toolOutput || openai.toolResponseMetadata ? { structuredContent: openai.toolOutput, _meta: openai.toolResponseMetadata || {} } : null);
-    window.addEventListener('openai:set_globals', () => { const r = current(); if (r) onResult(r); });
-    const first = current();
-    if (first) onResult(first);
+  const app = new App({ name: 'Morpheus Wire', version: '0.5.0' }, {});
+  app.ontoolresult = result => onResult(result);
+  app.onhostcontextchanged = () => onContext(contextOf(app.getHostContext()));
+  const answered = await Promise.race([
+    app.connect().then(() => true, () => false),
+    new Promise(resolve => setTimeout(() => resolve(false), openai ? 2500 : 10000)),
+  ]);
+  if (answered) {
+    onContext(contextOf(app.getHostContext()));
     return {
-      kind: 'chatgpt',
-      theme: () => openai.theme || 'dark',
-      call: async (name, args) => {
-        const r = await openai.callTool(name, args);
-        return { ...r, _meta: r?._meta || r?.meta || {} };
-      },
-      ask: text => openai.sendFollowUpMessage({ prompt: text }),
-      // ChatGPT has no model-context call; widget state is what it reads back on the next turn.
-      remember: state => openai.setWidgetState?.(state),
-      fullscreen: () => openai.requestDisplayMode?.({ mode: 'fullscreen' }),
+      kind: 'mcp-app',
+      call: (name, args) => app.callServerTool({ name, arguments: args }),
+      ask: text => app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }),
+      remember: state => app.updateModelContext({ content: [{ type: 'text', text: state.summary }], structuredContent: state }),
+      display: mode => app.requestDisplayMode({ mode }),
     };
   }
-  const app = new App({ name: 'Morpheus Wire', version: '0.4.0' }, {});
-  app.ontoolresult = result => onResult(result);
-  await app.connect();
+  if (!openai) throw Error('No host answered. Open Morpheus Wire from ChatGPT or Claude.');
+  // set_globals fires for every global (display mode, theme…); pass a tool result on only when it is a new one.
+  let seen = {};
+  const deliver = () => {
+    const out = openai.toolOutput, meta = openai.toolResponseMetadata;
+    if ((!out && !meta) || (out === seen.out && meta === seen.meta)) return;
+    seen = { out, meta };
+    onResult({ structuredContent: out, _meta: meta || {} });
+  };
+  const context = () => contextOf({ displayMode: openai.displayMode, theme: openai.theme });
+  window.addEventListener('openai:set_globals', () => { onContext(context()); deliver(); });
+  onContext(context());
+  deliver();
   return {
-    kind: 'mcp-app',
-    theme: () => app.getHostContext()?.theme || 'dark',
-    call: (name, args) => app.callServerTool({ name, arguments: args }),
-    ask: text => app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }),
-    remember: state => app.updateModelContext({ content: [{ type: 'text', text: state.summary }], structuredContent: state }),
-    fullscreen: () => app.requestDisplayMode({ mode: 'fullscreen' }),
+    kind: 'chatgpt',
+    call: async (name, args) => {
+      const r = await openai.callTool(name, args);
+      return { ...r, _meta: r?._meta || r?.meta || {} };
+    },
+    ask: text => openai.sendFollowUpMessage({ prompt: text }),
+    // No model-context call here; widget state is what ChatGPT reads back on the next turn.
+    remember: state => openai.setWidgetState?.(state),
+    display: mode => openai.requestDisplayMode?.({ mode }),
   };
 }
 
+const contextOf = ctx => ({
+  displayMode: ctx?.displayMode || 'inline',
+  available: ctx?.availableDisplayModes || ['inline', 'fullscreen'],
+  theme: ctx?.theme || 'dark',
+});
+
 export const payloadOf = result => result?._meta?.['mw/payload'] ?? result?.structuredContent ?? null;
 export const viewOf = result => result?._meta?.['mw/view'] || {};
+// structuredContent alone is the compact summary (arrays become counts): the app then asks for the full result.
+export const isCompact = payload => Boolean(payload && ((payload.project && !Array.isArray(payload.graph?.nodes)) || typeof payload.projects === 'number'));
