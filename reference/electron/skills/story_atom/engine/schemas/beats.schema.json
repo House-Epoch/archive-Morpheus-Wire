@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/beats.schema.json",
+  "title": "Story Atom Beats Phase Output (per scene)",
+  "type": "object",
+  "required": [
+    "beats"
+  ],
+  "properties": {
+    "parent_scene_id": {
+      "type": "string"
+    },
+    "beats": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^beat_",
+            "description": "scene_id_beat_id form e.g. beat_scene_001_001"
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "parent_scene_id": {
+            "type": "string"
+          },
+          "main_location_id": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "description": "Legacy alias for main_location_id"
+          },
+          "time_of_day": {
+            "type": "string",
+            "description": "Required in practice: every frame of this beat inherits it. Absent, frames default to 'day'."
+          },
+          "tension": {
+            "type": "object",
+            "properties": {
+              "emotional": {
+                "type": "string",
+                "description": "emotional description"
+              },
+              "pace": {
+                "type": "string"
+              }
+            }
+          },
+          "dialogue_present": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Event id (frame parent); frames use beat_id_frame_id / frame_<event_id>_*"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "interior": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "sub_location"
+                      ],
+                      "properties": {
+                        "sub_location": {
+                          "type": "object",
+                          "required": [
+                            "name"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "exterior": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "sub_location"
+                      ],
+                      "properties": {
+                        "sub_location": {
+                          "type": "object",
+                          "required": [
+                            "name"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "entities": {
+                  "type": "object",
+                  "properties": {
+                    "present": {
+                      "type": "object",
+                      "properties": {
+                        "cast_age_state": {
+                          "type": "array"
+                        },
+                        "prop_state": {
+                          "type": "array"
+                        }
+                      }
+                    },
+                    "interactions": {
+                      "type": "object",
+                      "properties": {
+                        "per_cast": {
+                          "type": "array"
+                        },
+                        "environment": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                },
+                "edges": {
+                  "type": "object",
+                  "properties": {
+                    "dialogue": {
+                      "type": "array"
+                    },
+                    "narratives": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "description": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "dialogue_block": {
+                  "type": "array",
+                  "description": "Where dialogue belongs. An event becomes a shot, so this is the only place a line can name the moment it is spoken in. Every line the parent scene supplies must land on exactly one event."
+                }
+              }
+            }
+          },
+          "dialogue_block": {
+            "type": "array",
+            "description": "DERIVED, not authored. The pipeline rolls this up from events[].dialogue_block so the wiki has a per-beat view. Write your lines on the event that speaks them: a line placed here names no event, so nothing downstream can tell which shot says it, and it is reported as unassigned.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "order": {
+                  "type": "integer"
+                },
+                "speaker_id": {
+                  "type": "string"
+                },
+                "speaker_name": {
+                  "type": "string"
+                },
+                "cast_age_state": {
+                  "type": "object"
+                },
+                "line": {
+                  "type": "string"
+                },
+                "direction": {
+                  "type": "string"
+                },
+                "excerpt": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "atmosphere": {
+            "type": "object",
+            "description": "Beat overlay on the scene register. Omitted fields inherit from scene.atmosphere.",
+            "properties": {
+              "light_state": {
+                "type": "string"
+              },
+              "weather": {
+                "type": "string"
+              },
+              "sound": {
+                "type": "string"
+              },
+              "life": {
+                "type": "string",
+                "description": "How this moment changes who else is present and what the place is doing on its own — a room clearing, a crowd arriving, a tram passing. Omit when it holds from the scene. Background stays background: these people have no names, no lines and no ids."
+              },
+              "mood_shift": {
+                "type": "string"
+              }
+            }
+          },
+          "state_changes": {
+            "type": "array",
+            "description": "Declared cast wardrobe/condition changes. An undeclared state change between consecutive frames is flagged as a continuity break.",
+            "items": {
+              "type": "object",
+              "required": [
+                "cast_id",
+                "to_state_id"
+              ],
+              "properties": {
+                "cast_id": {
+                  "type": "string"
+                },
+                "from_state_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "to_state_id": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "during_event_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Event this change lands on, when the beat has several. Optional."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

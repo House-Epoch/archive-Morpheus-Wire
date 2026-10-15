@@ -1,0 +1,1622 @@
+{
+    "source_commit":  "cb9dec548d3a5b1b8a0c42ae9e2eae26a03913e6",
+    "source_repository":  "House-Epoch/morpheuswire-local-electron",
+    "purpose":  "Read-only, build-time reference snapshot. No runtime access to Electron or GitHub.",
+    "files":  [
+                  {
+                      "path":  "agent_prompts/README.md",
+                      "sha256":  "130eab58e3584e6e919e49c08d6c3f23d76bdfaf0074d60788269229455816fe",
+                      "bytes":  1055
+                  },
+                  {
+                      "path":  "agent_prompts/agents/frame_director_agent/1_role.md",
+                      "sha256":  "334f3b3f2c589aebb39f498928922260f420124dd9dc82b87f3d1aea0d964bf5",
+                      "bytes":  8355
+                  },
+                  {
+                      "path":  "agent_prompts/agents/frame_director_agent/2_emit.md",
+                      "sha256":  "d37ee539e2a7db15b58677c95cb6b216eb3a912172d34da20489c7ccc1aa40f0",
+                      "bytes":  13901
+                  },
+                  {
+                      "path":  "agent_prompts/agents/frame_director_agent/3_thinking.md",
+                      "sha256":  "b82005e22ef7e67f616f5027383fefaf4b8e87f40f1dd11fa7e44e726d86f3e8",
+                      "bytes":  8166
+                  },
+                  {
+                      "path":  "agent_prompts/agents/frame_director_agent/4_renderer_prompt.md",
+                      "sha256":  "34232c19dc82b196fce9f6e531c73865267ee5caba1675e9ad1cb57d6691e5fc",
+                      "bytes":  3720
+                  },
+                  {
+                      "path":  "agent_prompts/agents/video_director_agent/1_role.md",
+                      "sha256":  "6a12d80e9b29a30924743b7f1c18b57e543870bcd31f2af7d53c444f9edb32ef",
+                      "bytes":  9951
+                  },
+                  {
+                      "path":  "agent_prompts/agents/video_director_agent/2_emit.md",
+                      "sha256":  "66bc74737b2ab78ce2395a6d796d8cadf879cb06f4abfbc723d81fa03bb4a2aa",
+                      "bytes":  13505
+                  },
+                  {
+                      "path":  "agent_prompts/agents/video_director_agent/3_thinking.md",
+                      "sha256":  "7f7f2cae61440b3d7762a17b881fea69b69fc73ccf5fd3a6d9db4e9e34c65c88",
+                      "bytes":  11290
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.0/emit.md",
+                      "sha256":  "4eabd5fd2f6b8114c6fd69e9ceb43bfbf2e4beb0495d1549d48593767839f9a6",
+                      "bytes":  2551
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.0/frame.md",
+                      "sha256":  "9aa972808b8d5014bdcaafc394f916cd106e1a553fcd7d2eb72aacd8655b1988",
+                      "bytes":  7430
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.0/release.json",
+                      "sha256":  "27cd627e646b0c1678a12b386b689117b8c4e00a901127944c26511fe6f60d94",
+                      "bytes":  573
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.0/shared.md",
+                      "sha256":  "504cadfff9f2c2233f4fabae3a0466e26f875eb9ac91c51dc4584c8a99d49bc7",
+                      "bytes":  3562
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.0/video.md",
+                      "sha256":  "c3f6d50786c75dcb334384b1054761cdd7b66421afb5bd0cd5842fcd15ea71b4",
+                      "bytes":  5041
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.1/emit.md",
+                      "sha256":  "4eabd5fd2f6b8114c6fd69e9ceb43bfbf2e4beb0495d1549d48593767839f9a6",
+                      "bytes":  2551
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.1/frame.md",
+                      "sha256":  "9aa972808b8d5014bdcaafc394f916cd106e1a553fcd7d2eb72aacd8655b1988",
+                      "bytes":  7430
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.1/release.json",
+                      "sha256":  "44eae7ef78c328a52221c216b44cd07023b7bc129121086740fdcc9117621100",
+                      "bytes":  573
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.1/shared.md",
+                      "sha256":  "504cadfff9f2c2233f4fabae3a0466e26f875eb9ac91c51dc4584c8a99d49bc7",
+                      "bytes":  3562
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.1/video.md",
+                      "sha256":  "fa567a01331e75f1aa1840f4898ae94f4151a1e3431446dcab58068d82d6fa81",
+                      "bytes":  6772
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.2/emit.md",
+                      "sha256":  "4eabd5fd2f6b8114c6fd69e9ceb43bfbf2e4beb0495d1549d48593767839f9a6",
+                      "bytes":  2551
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.2/frame.md",
+                      "sha256":  "9aa972808b8d5014bdcaafc394f916cd106e1a553fcd7d2eb72aacd8655b1988",
+                      "bytes":  7430
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.2/release.json",
+                      "sha256":  "5e7d5cf3b7f7bee3f37ccac873d0eff03a3e96b85e4953cc75e1465be6b87329",
+                      "bytes":  573
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.2/shared.md",
+                      "sha256":  "504cadfff9f2c2233f4fabae3a0466e26f875eb9ac91c51dc4584c8a99d49bc7",
+                      "bytes":  3562
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.2/video.md",
+                      "sha256":  "8e983b73e51e89b01863d765a34084a66140542fd1760cb3c5cf9feb387a4aee",
+                      "bytes":  7144
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.3/emit.md",
+                      "sha256":  "08affa54487a7c5118a739efe131a7721e532e2124247894c09696cd991f7665",
+                      "bytes":  5272
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.3/frame.md",
+                      "sha256":  "9aa972808b8d5014bdcaafc394f916cd106e1a553fcd7d2eb72aacd8655b1988",
+                      "bytes":  7430
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.3/release.json",
+                      "sha256":  "73f001411b5cb624a06e6e88806bed4baefe132798f72d44c841c64cc8d0bfc7",
+                      "bytes":  573
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.3/shared.md",
+                      "sha256":  "504cadfff9f2c2233f4fabae3a0466e26f875eb9ac91c51dc4584c8a99d49bc7",
+                      "bytes":  3562
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.3/video.md",
+                      "sha256":  "8e983b73e51e89b01863d765a34084a66140542fd1760cb3c5cf9feb387a4aee",
+                      "bytes":  7144
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.4/emit.md",
+                      "sha256":  "11fd32376d0f917fd966322253810361fe37982054481e6315976c65754a0c8e",
+                      "bytes":  5954
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.4/frame.md",
+                      "sha256":  "9aa972808b8d5014bdcaafc394f916cd106e1a553fcd7d2eb72aacd8655b1988",
+                      "bytes":  7430
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.4/release.json",
+                      "sha256":  "a0722593b3084fb88411ae12e76882d490210d502537a50c934115c661fab3ee",
+                      "bytes":  573
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.4/shared.md",
+                      "sha256":  "504cadfff9f2c2233f4fabae3a0466e26f875eb9ac91c51dc4584c8a99d49bc7",
+                      "bytes":  3562
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.director-semantics-2.0.4/video.md",
+                      "sha256":  "8e983b73e51e89b01863d765a34084a66140542fd1760cb3c5cf9feb387a4aee",
+                      "bytes":  7144
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.directors-1.0.0/frame_director_agent/1_role.md",
+                      "sha256":  "aa460812205adcc696e4246f852d77445d41d44971bf89c4de4412b3510a2919",
+                      "bytes":  9211
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.directors-1.0.0/frame_director_agent/2_emit.md",
+                      "sha256":  "2a6d0f653620d16d55a3222aea14fd3e37acd5fbda74a2b4e1a3dbb76c80d4b3",
+                      "bytes":  14123
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.directors-1.0.0/frame_director_agent/3_thinking.md",
+                      "sha256":  "83755982f8d4fd1aa632a13ce12eeb5fb28ca21f71307b83bcc6f6ae09719e98",
+                      "bytes":  9345
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.directors-1.1.0/video_director_agent/3_thinking.md",
+                      "sha256":  "d7544dd1dfe143893bf0a1f7e0e9bf76d8ee25c6632f504156e105f6e0982423",
+                      "bytes":  10642
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.frame-director-turn-1.0.0/frame.md",
+                      "sha256":  "e1d4b9a67b8a486fa57078feedbf875c738e9890fc4fea0b909c8fc1e176ded3",
+                      "bytes":  1538
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.frame-director-turn-1.0.0/release.json",
+                      "sha256":  "f8f1e9a17c8d9911b5f62a98854df27e7e912285dc757cb09944b017d0479d00",
+                      "bytes":  179
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.frame-director-turn-2.0.0/1_role.md",
+                      "sha256":  "72e86b8c6b8d4534c82e0ff6f80158ce56ab9cc4f61ba6a775f1141e7b6e6c84",
+                      "bytes":  1282
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.frame-director-turn-2.0.0/2_emit.md",
+                      "sha256":  "057fbe3e9a1281044548d1c6aea3e53ca611878ddacb48f2e948797a863fae41",
+                      "bytes":  1552
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.frame-director-turn-2.0.0/3_thinking.md",
+                      "sha256":  "7d049eb1cc9de1afcabd6257a9b0bd35f876063a039bcbab94c565f00f56bb24",
+                      "bytes":  1320
+                  },
+                  {
+                      "path":  "agent_prompts/releases/ms.frame-director-turn-2.0.0/release.json",
+                      "sha256":  "a4f75042b1b99cd05e90c6c719ace0992871b2797a37b227bbd5fe976b631de8",
+                      "bytes":  593
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/amendments/video-tools-v2/INPUTS-AND-INSTALLATION.md",
+                      "sha256":  "1c5f885783783aa8d7f3dea5821eb8e78d3cece7bb2e7a34d97dae6db2c01c6a",
+                      "bytes":  3003
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/amendments/video-tools-v2/README.md",
+                      "sha256":  "632a4b987422524d0ea39f2badc0c4a84701ddfd7f0ddbee16732d6bd0f4b777",
+                      "bytes":  21076
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/amendments/video-tools-v2/SHARED-CONTRACT.md",
+                      "sha256":  "f0e59087e2fa6d2b7a10cd75142acfb1652464c363e4190614105eddd5fd0c89",
+                      "bytes":  4968
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/amendments/video-tools-v2/agent_prompts/agents/video_director_agent/1_role.md",
+                      "sha256":  "fdd05d038588204dc3149ae38fb8737f99208b863f42ca2c0667786333308bfc",
+                      "bytes":  15365
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/amendments/video-tools-v2/agent_prompts/agents/video_director_agent/2_emit.md",
+                      "sha256":  "7b6b7a127bf7156825fe26bed8c4e8de87732d28968d096472874b4b12c10a17",
+                      "bytes":  21503
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/amendments/video-tools-v2/agent_prompts/agents/video_director_agent/3_thinking.md",
+                      "sha256":  "5aaee61e10aa6a0d468b3a77da232ac87caa26e6ab62d0f85c3c65d0e77070df",
+                      "bytes":  13859
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/amendments/video-tools-v2/example-ready.json",
+                      "sha256":  "166894474e24238306ccbeeb7dd7e7b79d67d7e86ef3a8b998de2ebed37b3760",
+                      "bytes":  2972
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/amendments/video-tools-v2/release.json",
+                      "sha256":  "5da1f84e9f78ab3539ef04db20cacd393aab1efc7acf903649ff51d448a2ca29",
+                      "bytes":  1839
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/amendments/video-tools-v2/validation-report.json",
+                      "sha256":  "8c0f53f99fe898fd1baca0611e858ea15068fe2de065851217e72256894df282",
+                      "bytes":  2085
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/amendments/video-tools-v2/video-tool-decision.schema.json",
+                      "sha256":  "cba2596071f623d01b0791656f6c308b9a2836c552b61aeeb175003b0a2cfefe",
+                      "bytes":  74631
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/contracts/director-prompt-release-1.0.0.json",
+                      "sha256":  "e70d7fb60024d6cf5ed1fc2e53d5871d267c80c62d47e9ff25f0cee312de90f4",
+                      "bytes":  1898
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/contracts/director-prompt-release-1.1.0.json",
+                      "sha256":  "217ae87db796bb28aa8415befe4e79f7d68d541258da599ce904be53fdc901ad",
+                      "bytes":  2302
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/contracts/director-prompt-release.json",
+                      "sha256":  "7f0158209b518237d387d00e3d113c604e83f300d356eaf8f2064a7d97a3c410",
+                      "bytes":  2302
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/prompts/DIRECTOR-EVALUATION.md",
+                      "sha256":  "95d35735d9a6a02096bf565ce051663bf9843c6239b929d2af467ed01d45f23f",
+                      "bytes":  9968
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/prompts/DIRECTOR-INPUTS.md",
+                      "sha256":  "0e688c922b5ea08bed9a33ccaa706b331c76c18c69c4e74e16c1b63fe5fbf890",
+                      "bytes":  13136
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/prompts/OBSERVER.md",
+                      "sha256":  "906d6eba4074d6be3aa3e18969c564ded2f965379d2bf63997c7c295cf52bb73",
+                      "bytes":  1540
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/prompts/SHARED-CONTRACT.md",
+                      "sha256":  "328e17ce55d02e3379707d00763a79879bf6de0d121ba7cdacc91da20ecd78f9",
+                      "bytes":  4825
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/prompts/emit-guidance/frame_director_agent.md",
+                      "sha256":  "a2eb584b001a5cae308386fcbc8acfb7fd379d176c1fcbb2052134acbd7189a0",
+                      "bytes":  4825
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/prompts/emit-guidance/video_director_agent.md",
+                      "sha256":  "e71317762808e467ced7bba63d7bdd914a68e23b04b7664e579d2e7a3dcb3fa8",
+                      "bytes":  5112
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/prompts/examples/frame-needs-context.json",
+                      "sha256":  "c5f175ce78f29ec373f6151337757515172f7799a8982fcd2590a64e655229db",
+                      "bytes":  688
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/prompts/examples/frame-ready.json",
+                      "sha256":  "3e4a6c02eeb17f1567a9ed1c4a50a53a7c9e5722bb357f9cbe70285484f5fc3c",
+                      "bytes":  3259
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/prompts/examples/video-blocked.json",
+                      "sha256":  "24bfc8f1ef92c7f0c1c842d9d5891728bec1b88ea1c421bd23fd59becc6854a4",
+                      "bytes":  670
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/prompts/examples/video-needs-replan.json",
+                      "sha256":  "e505632088186d1881b6f67616b2356f11f7e3ddfbe4fc4eb76658070441e9fc",
+                      "bytes":  769
+                  },
+                  {
+                      "path":  "agent_prompts/runtime-ms-handoff/prompts/examples/video-ready.json",
+                      "sha256":  "17c1a46b7bd59302b6ee40966746e7f2efe40180d7d3686e446bfb2af4ff48a3",
+                      "bytes":  2416
+                  },
+                  {
+                      "path":  "core/local_project.py",
+                      "sha256":  "8afcda3fbd6e156f705e0c1b292dbe930863c0e8564c4e7f3fbd7fa27507fd73",
+                      "bytes":  54276
+                  },
+                  {
+                      "path":  "core/morpheuswire_contracts.py",
+                      "sha256":  "fb40e21d69fed3d538d2514143abd6099ef5424fc9ba1a4c2db292b3cfafaf36",
+                      "bytes":  14831
+                  },
+                  {
+                      "path":  "core/storyatom_paths.py",
+                      "sha256":  "92c84c2111c9486bffe5c8eb957de47ab2370d9ad0daec0787408630078ec908",
+                      "bytes":  7386
+                  },
+                  {
+                      "path":  "docs/DIRECTOR_RUNTIME.md",
+                      "sha256":  "71310867b6df15316b4ef0f6b03f12701da19173d2d39ba25c55cea268351113",
+                      "bytes":  5108
+                  },
+                  {
+                      "path":  "docs/LOCAL_STUDIO.md",
+                      "sha256":  "a29672a2862038abf9e76a3ec78caeae2706fe9264b1525ac506f45239e965b1",
+                      "bytes":  1017
+                  },
+                  {
+                      "path":  "pipeline/project_template/CLAUDE.md",
+                      "sha256":  "b68810250b400aa932f2ea6dd3a14c8218c1a82af160c697aa3e7cd3d52c7666",
+                      "bytes":  1236
+                  },
+                  {
+                      "path":  "pipeline/project_template/dialogue.json",
+                      "sha256":  "a5338d955b09046ec0b16f3a9625b7955c763aae07dc722e474e6078745f932f",
+                      "bytes":  4
+                  },
+                  {
+                      "path":  "pipeline/project_template/project_manifest.json",
+                      "sha256":  "2c87a0d4567c5df0e38dd1be5b38a0b54fe1b9cc816c84a8f5b4086a96dd4a7a",
+                      "bytes":  847
+                  },
+                  {
+                      "path":  "pipeline/project_template/source_files/onboarding_config.json",
+                      "sha256":  "01f12eb21d769349091b9930db84670d09fe5dd624495de0988592dcf7b3df32",
+                      "bytes":  1963
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/annotate.md",
+                      "sha256":  "52dd1aab712e3165c45dfe01bd234a5e576a3835e146c680f12686f4a27a91a4",
+                      "bytes":  872
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/clip.md",
+                      "sha256":  "ef6c2f249a23a3fcfc2b729944a90c8dc3e083c56af7a25e12e12307131b80b2",
+                      "bytes":  473
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/comic_page.md",
+                      "sha256":  "2f9b5ce79df6ac6363758975ac49af502121ccc0c630bb037db065fb05b59727",
+                      "bytes":  726
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/edit_age_change.md",
+                      "sha256":  "a4e0a9065d1de559ec984567c17521dbf08a85678c233a4be3a809fea87f32e1",
+                      "bytes":  183
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/edit_outfit_change.md",
+                      "sha256":  "6db6814e81db1f50b60452d08c46b48b78b0c2a5329f89221a99472dd80d03ea",
+                      "bytes":  74
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/edit_replace_entity.md",
+                      "sha256":  "4e2ba9c223879e4f678087e364746187f17705148d17b0ee0c8c971cedcfdcf0",
+                      "bytes":  334
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/edit_textual_difference.md",
+                      "sha256":  "ea80a63e302678f4015910e80bd8304447ecb1a6cd8a9fa1fbfa8d330d15ad9a",
+                      "bytes":  102
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/frame_no_spatial.md",
+                      "sha256":  "edfe4a1aa836af04774ca58a88efb4b49ef2f06a914f6334786352a2efcd0249",
+                      "bytes":  575
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/grid_frame.md",
+                      "sha256":  "6a47924fa5f438aca4b6993f0b24f66c044d013c638cc8e5104c9aa323b00db8",
+                      "bytes":  861
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/ref_cast.md",
+                      "sha256":  "e1a7d5530c522c655913a6c9727dc9bf24184ef3587ab986f87a515e2a12ad46",
+                      "bytes":  2565
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/ref_loc.md",
+                      "sha256":  "a2cf38dbca28e0cae2a4076dc9ee171ed35e7f798d9725d5d5327ed58ea6c08d",
+                      "bytes":  911
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/ref_prop.md",
+                      "sha256":  "a48d645a60d60ee483775c888f511c3a8478c7860c4df172dbb7a51eb73e3718",
+                      "bytes":  1514
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/reframe_outpaint.md",
+                      "sha256":  "56be8f0c323448dbefb87405746507a863589cd55028a45039656c6542cb16bc",
+                      "bytes":  87
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/replace_edit.md",
+                      "sha256":  "e715619c11d697ed665a7ef5e066841d909ac6bdf0c7f03fe41317f80ba68d90",
+                      "bytes":  415
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/transition.md",
+                      "sha256":  "1654765250b1c33d440e410a3e845d71b32012362353113d05aecb1fc36b7c1a",
+                      "bytes":  268
+                  },
+                  {
+                      "path":  "pipeline/prompts/R_templates/video_beat.md",
+                      "sha256":  "ef6c2f249a23a3fcfc2b729944a90c8dc3e083c56af7a25e12e12307131b80b2",
+                      "bytes":  473
+                  },
+                  {
+                      "path":  "skills/AGENT.md",
+                      "sha256":  "f6f956209468a8f92dc2ba2890314ed88abd5ac1e0125bfe6a9f117f3950bd22",
+                      "bytes":  25996
+                  },
+                  {
+                      "path":  "skills/frame_director/SKILL.md",
+                      "sha256":  "6e12bd6850109ff448546e4866daa2d3557091f87a5c3d03c75c838082e4ddc2",
+                      "bytes":  6973
+                  },
+                  {
+                      "path":  "skills/frame_director/director_board_preset.md",
+                      "sha256":  "e6094d0e6c8a26dc5639de6c2a7550842b8e88f0ad444817e632c903f86ef736",
+                      "bytes":  11843
+                  },
+                  {
+                      "path":  "skills/frame_director/director_board_spec.md",
+                      "sha256":  "4f9ec09ece5eb7bc6aeddcf97f37b2ede492a71f513370c1c803ede191d4366c",
+                      "bytes":  13309
+                  },
+                  {
+                      "path":  "skills/frame_director/emit.md",
+                      "sha256":  "9573c57daf4d5ac9277cee0d44763358173142469260034f5a4d5face4289422",
+                      "bytes":  1607
+                  },
+                  {
+                      "path":  "skills/frame_director/prompts/frame_director_agent/1_role.md",
+                      "sha256":  "8bd8da7367188c7ce7ba8b871c20ce6353b27a284121974859818b28e01f38bd",
+                      "bytes":  8422
+                  },
+                  {
+                      "path":  "skills/frame_director/prompts/frame_director_agent/2_emit.md",
+                      "sha256":  "2a6d0f653620d16d55a3222aea14fd3e37acd5fbda74a2b4e1a3dbb76c80d4b3",
+                      "bytes":  14123
+                  },
+                  {
+                      "path":  "skills/frame_director/prompts/frame_director_agent/3_thinking.md",
+                      "sha256":  "d34c8eea190150bcc5e27a419adfe817f0ee5a1383f6d6cd97ff70f1c80664b0",
+                      "bytes":  8265
+                  },
+                  {
+                      "path":  "skills/frame_director/prompts/frame_director_agent/4_renderer_prompt.md",
+                      "sha256":  "4e39d9d71ba38ca3850b263f28ae28e61fdfb22b7c9babdf0927fba388ba57a2",
+                      "bytes":  3749
+                  },
+                  {
+                      "path":  "skills/generate_references/SKILL.md",
+                      "sha256":  "3629249238980f599edc7fe98de3a6845fa6a276af946b0401506cfca7755956",
+                      "bytes":  2892
+                  },
+                  {
+                      "path":  "skills/generate_references/emit.md",
+                      "sha256":  "7a81fa2316dd7b3e56d423025189d9d46d7d73ba0a52f628e9bc12e8376eef63",
+                      "bytes":  1439
+                  },
+                  {
+                      "path":  "skills/generate_references/prompt_templates.md",
+                      "sha256":  "e8e2612ad39862bbfc711c66e1a1c614743a6ea956d14c87560b22b51f62887f",
+                      "bytes":  3481
+                  },
+                  {
+                      "path":  "skills/graph_cast/emit.md",
+                      "sha256":  "8a69f4573c69c0512e613918b2ec24d53458dab063d23c17c8e4b956f5d9781d",
+                      "bytes":  1450
+                  },
+                  {
+                      "path":  "skills/graph_cast/skill.md",
+                      "sha256":  "d28c58171cb00cc61f943d786ff859605c3f0f2ecf848f5a561020ccca25b31f",
+                      "bytes":  4350
+                  },
+                  {
+                      "path":  "skills/media_style_moodboard/SKILL.md",
+                      "sha256":  "3d9d2e51c5ba8db2adbd083ea965a2702f6d0b649e72a18cb88ed8df0dec85e7",
+                      "bytes":  1616
+                  },
+                  {
+                      "path":  "skills/media_style_moodboard/emit.md",
+                      "sha256":  "ba8e511f8e0a9d8cbb86ac22f0208c82b068298ed2a4d47e36cdead21b368755",
+                      "bytes":  799
+                  },
+                  {
+                      "path":  "skills/story_atom/SKILL.md",
+                      "sha256":  "13f90f481bb17cccc6fc483677a20380120db068ed3d936c8ec0c6c88211861d",
+                      "bytes":  3943
+                  },
+                  {
+                      "path":  "skills/story_atom/emit.md",
+                      "sha256":  "df3f312c191a5c9b1fe433bbe687e1cad3a044ce2bbe695b9a877c17c7a1e4ff",
+                      "bytes":  4790
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/AGENTS.md",
+                      "sha256":  "4ce913480b586c8c3c5f7032bf1798fdcce1ba919097168cfb47fffa57ba2685",
+                      "bytes":  3071
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/EFFICIENCY.md",
+                      "sha256":  "05681024babad60389a7bd854431d41a4aaa9fff8b66875f0afd640edfd9a13a",
+                      "bytes":  37296
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/README.md",
+                      "sha256":  "4a8b5b33eb07afeec798a5ebda744bbbc603081b02d4b13bf9f417120be05f87",
+                      "bytes":  35822
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/Story Atom Graph.md",
+                      "sha256":  "4aa8a5773d3d07268bbdd2e4cf858cee4bfbd0122ecd3b1d71b8eaa0f87ec886",
+                      "bytes":  88654
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/Story Atom.md",
+                      "sha256":  "1f21211b33fd9deb9338a1060246d90ae5e065676a5d9cfc1829c4ad76e6580f",
+                      "bytes":  43708
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/_cast_orig.md",
+                      "sha256":  "76f67b30aff60c79a217ffc2a9666c22ff383e0f9a3e721023931eb28e3e84ef",
+                      "bytes":  84038
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/PHILOSOPHY.md",
+                      "sha256":  "f1bd197937ffe6f42c2db26d46ed40337077dd6213ca6b0949df82c58aba6fb7",
+                      "bytes":  4576
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/aesthetic_agent/1_role.md",
+                      "sha256":  "66a7a12970dff805452079a081d500ac8c1c7e91f937041a0bd4729f3b2d47a4",
+                      "bytes":  1743
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/aesthetic_agent/2_emit.md",
+                      "sha256":  "b8f1d148ca61228a26e9729485dc296902052a145f17f114520b00dc8da71844",
+                      "bytes":  3149
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/aesthetic_agent/3_thinking.md",
+                      "sha256":  "d1a5551a364b4fb7a645ca0188dbfa4303b4f0903f2fb3796220c8e901a15ebf",
+                      "bytes":  42005
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/arc_agent/1_role.md",
+                      "sha256":  "a77468cd389d5804eab14f1d02e6e7efac89b18ad1378c4bcd1ba7c257578ac1",
+                      "bytes":  1575
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/arc_agent/2_emit.md",
+                      "sha256":  "17cbf118b69a4552ccab47bbd196a53a1a154ae0a0554bd4343e3a0fb21cf2ea",
+                      "bytes":  4426
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/arc_agent/3_thinking.md",
+                      "sha256":  "55cf783bfd080716644ca145ade7843c9d0b4dbf0b0f4c27d34b0b7cb2f14465",
+                      "bytes":  666
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/assistant_agent/1_role.md",
+                      "sha256":  "120b3bf26e799a087f7b80a6c9587945aa7ccc49484ec22d43e19b27cc146b85",
+                      "bytes":  1422
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/assistant_agent/2_emit.md",
+                      "sha256":  "af5576c062e39d22b08ab267e1784dd00f0864ebbd01cc61fbe6acc64f8a4da9",
+                      "bytes":  3330
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/assistant_agent/3_thinking.md",
+                      "sha256":  "c677829e34e6505d20b309bd142360041e0ee714970213f9f5d1bb0c4555aaaa",
+                      "bytes":  2828
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/atmosphere_agent/1_role.md",
+                      "sha256":  "9f27de545f867d07de5993a50839b7d1048dc89d76a7cb36cd7bd7fa4541bd9b",
+                      "bytes":  4434
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/atmosphere_agent/2_emit.md",
+                      "sha256":  "25dabfd4ae7eb9db934ec0938c849ee0dfc5d756985e9f688bebd911a83c5819",
+                      "bytes":  10772
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/atmosphere_agent/3_thinking.md",
+                      "sha256":  "4c690bebf19e4d3abbe55a90baae892932db779200b0f20f160f4a0163a6e957",
+                      "bytes":  12951
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/beat_agent/1_role.md",
+                      "sha256":  "c54fb2947c49a64e55c302e8a8c378303373925b6e2ab4f64d30dcc127b5d3ae",
+                      "bytes":  5471
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/beat_agent/2_emit.md",
+                      "sha256":  "ec309dcb655e295a9720c8685807de78d996357221f3f5e792fb8e58e8c09202",
+                      "bytes":  4780
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/beat_agent/3_thinking.md",
+                      "sha256":  "0a2b648f299bcdd9b078f72401eafba97262bc0dc88b5d1ad52dc05fce2cba62",
+                      "bytes":  31222
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/blocking_agent/1_role.md",
+                      "sha256":  "a29ce61fb616488f14e32715e5446ca0f1e14d47ea7862b9218988386dcbdacf",
+                      "bytes":  2639
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/blocking_agent/2_emit.md",
+                      "sha256":  "7e720bbb69b1a253f0b27791156d96c6693d1395648812f55712497534a53c5b",
+                      "bytes":  6192
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/blocking_agent/3_thinking.md",
+                      "sha256":  "5f3288810961eb14fdcf4cf7b0fff86b440b318dc5451f9504c80bd0af816a35",
+                      "bytes":  33090
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/body_roster_agent/1_role.md",
+                      "sha256":  "9c1c71686f4ffd6246c43282aa8230a637271ca9e7c77634cf84d36703f5bd04",
+                      "bytes":  1657
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/body_roster_agent/2_emit.md",
+                      "sha256":  "6936a0e3fd6aa5d859fa25a567035840602d5b87ef4d58816c145c7ff0e1f5ab",
+                      "bytes":  4290
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/body_roster_agent/3_thinking.md",
+                      "sha256":  "867f1b2d864dbed141ef389318b5e1e3da09327484a5d8f9a556e921544a6a11",
+                      "bytes":  2001
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/cast_agent/1_role.md",
+                      "sha256":  "dc03febce5ad112245b8ea428181a17c7573788960fd4f834831f0a6e18c7f0a",
+                      "bytes":  2892
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/cast_agent/2_emit.md",
+                      "sha256":  "05026ee814533196c49bd18af36616bda7e8e30537605abb3c260858785444de",
+                      "bytes":  5394
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/cast_agent/3_thinking.md",
+                      "sha256":  "b5d8cf416d198c02141d9f0ea9fe16aa228b614d042ed2178e1329e4bd04fd86",
+                      "bytes":  7530
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/choreography_agent/1_role.md",
+                      "sha256":  "79b1bafa1dd917ca997d9e2ff26e6c15014fe9932b831bf1e8225c88522522d1",
+                      "bytes":  2182
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/choreography_agent/2_emit.md",
+                      "sha256":  "882c36f4cd4eb5a63127c43eaba62f8370aa56a4c429285141bbccc734ab7eff",
+                      "bytes":  5157
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/choreography_agent/3_thinking.md",
+                      "sha256":  "9b021c454ee79a2a02a6c0c9804e401f7c085252e6b3393502b76c41b1fd507c",
+                      "bytes":  19105
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/chrono_agent/1_role.md",
+                      "sha256":  "a24ebde944c3f3b030d359a08e5fc6da6898ef84ec391d6861ab5e83639475a4",
+                      "bytes":  1398
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/chrono_agent/2_emit.md",
+                      "sha256":  "a61ef7370565afa881af0d9fa6d191d94cd6e546447d7fe53317c0bb6ebf821a",
+                      "bytes":  3097
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/chrono_agent/3_thinking.md",
+                      "sha256":  "847a271d179483e3b91d82133420afb2e9961b9f5ad458e4629362f497945c9e",
+                      "bytes":  44346
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/clip_planner_agent/1_role.md",
+                      "sha256":  "6122a3dcbc420a998513dedcc556a08f14eec72f743bfaea19b8928f4c1fa4cd",
+                      "bytes":  2578
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/clip_planner_agent/2_emit.md",
+                      "sha256":  "f5d10ed8a5223f77159d757736ef9c680ba35b627214c8ef3e6ac7187f3f0bee",
+                      "bytes":  5114
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/clip_planner_agent/3_thinking.md",
+                      "sha256":  "67cde957468a54aab2dd7f3536bb3fd8f46fc4abef117e8ad6fc916178c99c99",
+                      "bytes":  17664
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/cultures_agent/1_role.md",
+                      "sha256":  "55d85857f024d4737ced62ea51f71fc76b04c0e6830c6172b9defeb38ab2dded",
+                      "bytes":  2106
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/cultures_agent/2_emit.md",
+                      "sha256":  "1232c22bfb1497cae125f5d8756b187a7434fdd875971b3a4608ce940e62559e",
+                      "bytes":  3639
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/cultures_agent/3_thinking.md",
+                      "sha256":  "f2335c8b2767e5a510a559dd01d9614258c65233859bc4e406f38bc88059b1ab",
+                      "bytes":  17479
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/cuts_agent/1_role.md",
+                      "sha256":  "3a1dfdae19fe5fb91fc8de6e19d74eea95cabd146227e294e7350281d5910bd7",
+                      "bytes":  2264
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/cuts_agent/2_emit.md",
+                      "sha256":  "47258b2ff513e4b4e7ce68eeaa46854a265a4e45105d7c6535397e44bd0d21b2",
+                      "bytes":  2843
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/cuts_agent/3_thinking.md",
+                      "sha256":  "45064535b9d74dfe0b0486704ddf299e4c166d84dcd8bc40e286d7c69640021c",
+                      "bytes":  16751
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/dialogue_agent/1_role.md",
+                      "sha256":  "b151a8555d104740a973ea5d660d3d70b26ebce0d7c405147a3e76d993add94e",
+                      "bytes":  1625
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/dialogue_agent/2_emit.md",
+                      "sha256":  "872af854a6d5a7c87c90957ddb7301796163fadf542d0473a85f85d44e6ccbcd",
+                      "bytes":  2644
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/dialogue_agent/3_thinking.md",
+                      "sha256":  "01f557536330be49a0c30df9fefd6f7134af31fb1f30fba3efcbc41b79ded6ba",
+                      "bytes":  3456
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/dlgx_agent/1_role.md",
+                      "sha256":  "bd54ed6cd12f8bcfb5fabe1598bc8b589dbd56c5b66111f7bccae9b3c907c6ff",
+                      "bytes":  3743
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/dlgx_agent/2_emit.md",
+                      "sha256":  "20f8f706b00aca46ed967fd845cff3600695716a6dd3490d2a4822bc1fb5e1a3",
+                      "bytes":  4924
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/dlgx_agent/3_thinking.md",
+                      "sha256":  "0e201ff1f8b2b599c88457e2bcf2996a19fdc169421df4245f8190551ed45530",
+                      "bytes":  22465
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/expand_prompt_agent/1_role.md",
+                      "sha256":  "baa81e71ae81db3c65de6f95cdc28f1a18216a662d3601c6aef71cf00e6aae43",
+                      "bytes":  4594
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/expand_prompt_agent/2_emit.md",
+                      "sha256":  "d09ee2e36a95a58b1083e5fa66acfcb7d0796e94a7592299333a6a0601477ca2",
+                      "bytes":  1397
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/expand_prompt_agent/3_thinking.md",
+                      "sha256":  "fead0113fa09b7b76cdfed01834abc8a8b253557da115d1a33aeba8945e0992d",
+                      "bytes":  8683
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/faction_agent/1_role.md",
+                      "sha256":  "c2e8878f949d5f3f02d23e4660ff4742e5575e8f2c0bb1c08f5271464c7f4780",
+                      "bytes":  3134
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/faction_agent/2_emit.md",
+                      "sha256":  "994290c435ea7c3b76b4687e73159f06b11480edb556e165de553d7132832b62",
+                      "bytes":  3142
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/faction_agent/3_thinking.md",
+                      "sha256":  "8b7d52728602ad2d470f505896651735a508b9176c8e6eb415c8dcf85aada631",
+                      "bytes":  883
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/frame_agent/1_role.md",
+                      "sha256":  "e435a05d3c0020c12bc4926ea18b4933f35fcba8cc2a7a0878d3f20e13146b2b",
+                      "bytes":  3112
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/frame_agent/2_emit.md",
+                      "sha256":  "9100a6e2647ef4b0d59e1d471b4a648207a516912472e8a5aa108f37508501ee",
+                      "bytes":  5500
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/frame_agent/3_thinking.md",
+                      "sha256":  "b7541308f69ca2c355b1e540a4ff4f75e0126cae9593d103d2b9289bd0ddd223",
+                      "bytes":  46707
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/location_agent/1_role.md",
+                      "sha256":  "fd90560f6a0066d5138e10829c52c0cee395445ad0ae4cfd4471437c2187e73b",
+                      "bytes":  2201
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/location_agent/2_emit.md",
+                      "sha256":  "f4af3519e8056e72e6d937ddc343197566cea3e87e869b1760285de07206418e",
+                      "bytes":  8594
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/location_agent/3_thinking.md",
+                      "sha256":  "640e88318fe0c5e7659bd1e45223ef228ec886ca2d6907e427eca02a8e02c896",
+                      "bytes":  40380
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/lore_agent/1_role.md",
+                      "sha256":  "1d11fcff62c2bd85faf30ec734b4764a041db742b97e617ba81f3dfea973c651",
+                      "bytes":  1891
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/lore_agent/2_emit.md",
+                      "sha256":  "78fb1e1b5e554f975947165353f26f45900a560057efc327c742e59d5e354efb",
+                      "bytes":  2758
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/lore_agent/3_thinking.md",
+                      "sha256":  "e994da29ec1d7174af74cd74271e02cfb25cf92fd73cbd93ea38279a737dfd70",
+                      "bytes":  1238
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/movement_action_agent/1_role.md",
+                      "sha256":  "f00bdd169d86517c9ce89fd0d565bd12570b335dcd649c6c77596015968fdec0",
+                      "bytes":  2540
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/movement_action_agent/2_emit.md",
+                      "sha256":  "88906485c446c7f6c244ac7f1e693f5fc69b73ba7210e26ea69a5f77bad6f0b4",
+                      "bytes":  6257
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/movement_action_agent/3_thinking.md",
+                      "sha256":  "b7f7d1c199c6e005b536ef42d26e0367d7bb2ad2d3ae98a139c4a83c27675e73",
+                      "bytes":  32608
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/page_agent/1_role.md",
+                      "sha256":  "8ca130501c8670f4b103f11155695b736f5f5ab47861efa3f2dd6b38c6a090f1",
+                      "bytes":  2595
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/page_agent/2_emit.md",
+                      "sha256":  "140e0b6171f59bd66207a8fbfd81b7f28443dcdc889b3dfea6c7cda1bbc3af82",
+                      "bytes":  2551
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/page_agent/3_thinking.md",
+                      "sha256":  "575f3d9d786b8008c2b02337e93abcceedccae362dc4b18c1542ffdb9f9c6402",
+                      "bytes":  1972
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/panel_agent/1_role.md",
+                      "sha256":  "86f48798b2c568198558cfee0f717fd46f8af8e732d6a524b6b54231b6d2ef98",
+                      "bytes":  3061
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/panel_agent/2_emit.md",
+                      "sha256":  "e88d3df423e690b372eabaa8b0b21fef9b3f5fc015e3affd496b068160733fc6",
+                      "bytes":  4904
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/panel_agent/3_thinking.md",
+                      "sha256":  "2d1f1c372d43f1f4fa384115d345f9897731d05821bf4aa2c63d80981c203e15",
+                      "bytes":  3721
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/presence_agent/1_role.md",
+                      "sha256":  "54de28600c33d89bb18122b6fec280e7949b1083729093fc71ec7b20cf140737",
+                      "bytes":  968
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/presence_agent/2_emit.md",
+                      "sha256":  "22b496bac70c34a78fc6e618751c7fd8fc8b6478f5514882e88ecd640ec7e628",
+                      "bytes":  1705
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/presence_agent/3_thinking.md",
+                      "sha256":  "d73acc609f293f25f9e14a1dcb41abee904b202002b8b0bf806815c9dbcdcd25",
+                      "bytes":  192
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/prop_agent/1_role.md",
+                      "sha256":  "d016b6030722fc4c756ea80fcdec53ae8e250c2407d860ce31533796e393ef71",
+                      "bytes":  4691
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/prop_agent/2_emit.md",
+                      "sha256":  "1f8b2fb61b2a36c343d3753d0f13c02b45a9a3cc24e9983f240dde01b90632af",
+                      "bytes":  3406
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/prop_agent/3_thinking.md",
+                      "sha256":  "edd1e5ce7ed5ffa19f312f116ede56e86a7c133430bf3cb2c11e45427742ee95",
+                      "bytes":  4274
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/relation_agent/1_role.md",
+                      "sha256":  "df27446133fbe0083209af44b9828f1e7a197290881a1ef59db5f7ff799e0d47",
+                      "bytes":  4489
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/relation_agent/2_emit.md",
+                      "sha256":  "63819574d050318d3e31af6628836940a5a0869143ab370229cb3dd12f788759",
+                      "bytes":  4350
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/relation_agent/3_thinking.md",
+                      "sha256":  "48fde7842782e6d863a28994a1416dde72bbccc34513125838d7449428c27293",
+                      "bytes":  1557
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/scene_agent/1_role.md",
+                      "sha256":  "a368339751b87ece4def167e201e3c75e106465bc44d805ce1f019dd89635662",
+                      "bytes":  3523
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/scene_agent/2_emit.md",
+                      "sha256":  "367d1fa68241565213ad06a7c6a148ac8b94333ee2f1662e23ca965c4defa3a6",
+                      "bytes":  4106
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/scene_agent/3_thinking.md",
+                      "sha256":  "760567ab5a63bfebf6391f11089d780b45989e8c3072a7946016402b8fb1f114",
+                      "bytes":  31702
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/sfx_agent/1_role.md",
+                      "sha256":  "0b136f12331a21c5eab9130a0d1eaff577fc4ec3a61312cea8ad51a1f8807743",
+                      "bytes":  4701
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/sfx_agent/2_emit.md",
+                      "sha256":  "fa7d22d132d0b0c472014871541bcdab0e9fe6976e6da19845c6080867d5898d",
+                      "bytes":  2581
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/sfx_agent/3_thinking.md",
+                      "sha256":  "213b4fc8a1cd2e7511393a75f5478df047f6cec1e470246a85fa4c3b87b765bd",
+                      "bytes":  1973
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/species_agent/1_role.md",
+                      "sha256":  "b2f65bbe131fed15a9f2aff9fdf82ee1a9a8e8c21969a16099de68afca4ed582",
+                      "bytes":  2415
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/species_agent/2_emit.md",
+                      "sha256":  "6d5f0c876e201001e825700c53e35909d9ee7556718a25f4752a04820eb2ebdb",
+                      "bytes":  3860
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/species_agent/3_thinking.md",
+                      "sha256":  "ed5ae046d0b37a8ac8ec15e3b24794a5c00b65c811d91fcbc007a35dbc9a7731",
+                      "bytes":  34391
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/states_agent/1_role.md",
+                      "sha256":  "756bf7080bcd6ac49e7febc065422aab8946c4fb8618cd31c920bf579cc741b1",
+                      "bytes":  5022
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/states_agent/2_emit.md",
+                      "sha256":  "e35c68009a17496d3de2b4e292530740426d320d38f415dcb2bd2bcc43b53ab6",
+                      "bytes":  5500
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/states_agent/3_thinking.md",
+                      "sha256":  "48ed3de1699acaea45ecfa5ae869e4b8e10bf6fa4c27523f1838ef9cd8fbcaac",
+                      "bytes":  4176
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/synopsis_agent/1_role.md",
+                      "sha256":  "0553fa445823a5dd136f2fe12336d44e1786b31c574c6f259d2484e82cc99517",
+                      "bytes":  7295
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/synopsis_agent/2_emit.md",
+                      "sha256":  "e966edf969885e5f859ad29eb7f06dc696ec5916de09bdbca41aa50e01ef5edd",
+                      "bytes":  2552
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/synopsis_agent/3_thinking.md",
+                      "sha256":  "fedfedbf32e824ed1e57a21775b53269c084cf87260656d0a626656c27268e5b",
+                      "bytes":  1642
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/thematic_agent/1_role.md",
+                      "sha256":  "a8389f8f3093d83147e9a85b67405aeb34756c74118b3e60c8f9b858dede197f",
+                      "bytes":  833
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/thematic_agent/2_emit.md",
+                      "sha256":  "b15ae6129c343f5ec9404a5bb129417d92fe6d5794d19c35fefafa0c7289dc97",
+                      "bytes":  6496
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/thematic_agent/3_thinking.md",
+                      "sha256":  "5d38053ed284b4f2207123dda965b747ae3c0d7527eefb9c055cb2a498a3f5ef",
+                      "bytes":  3261
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/video_acting_agent/1_role.md",
+                      "sha256":  "746dab430dcdb10e4f9db1ff6e9325d29fcd8fbf687f923cf3c8a84f29a7615c",
+                      "bytes":  3623
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/video_acting_agent/2_emit.md",
+                      "sha256":  "5635d1b53b04f91e6317eb88518aca5e36bdc040181abe054782d9ae23696790",
+                      "bytes":  2412
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/video_acting_agent/3_thinking.md",
+                      "sha256":  "ee13b790d6a4b4ed202824b39930170afefbdc32af6cb965cb36d502c158943d",
+                      "bytes":  25788
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/video_motion_agent/1_role.md",
+                      "sha256":  "087936d2785641482fda466a3bebc09640e3e2d13bd1f47e9ba40df426a86dcc",
+                      "bytes":  5800
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/video_motion_agent/2_emit.md",
+                      "sha256":  "e5fdbfa7e281535d0e427c4c58a7c1de06fb14ad3219dff701026ca8a1b98cab",
+                      "bytes":  2354
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/video_motion_agent/3_thinking.md",
+                      "sha256":  "05b1722c21b4f29d1c2e1917fe056c1183235ce16630da7b519ef8939bdd2a64",
+                      "bytes":  30987
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/viewer_agent/1_role.md",
+                      "sha256":  "4d7944d8d40f294c50781e51d522d8469efb4fc19d29f86b88103d20f2acbf39",
+                      "bytes":  2047
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/viewer_agent/2_emit.md",
+                      "sha256":  "ebd6b14e655f3bf0704aecdb8fc5582b1bd9983a8d64e5b2327f5236207e229e",
+                      "bytes":  3693
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/viewer_agent/3_thinking.md",
+                      "sha256":  "1095c54b090a975ca7e420bfa0637342e334f9e9cd03a0747abdb629b84ae5e6",
+                      "bytes":  2079
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/visuals_agent/1_role.md",
+                      "sha256":  "a752b30faf4b28c44a1ac40e660c47b355cbd0a6643a0a66ee9f3277f4781ffc",
+                      "bytes":  2261
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/visuals_agent/2_emit.md",
+                      "sha256":  "9babc77b2e736eda91c783aeb6121fd254b6fc62811419e70d2e2d09335dfc9a",
+                      "bytes":  3444
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/agents/visuals_agent/3_thinking.md",
+                      "sha256":  "e557f2083ae3d74f33b3ff54b4a8ae96a8a9195ecde4c10e50a728866a08a469",
+                      "bytes":  2293
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Agent_Roster_v1.5.md",
+                      "sha256":  "598ca895119e3e07a90d5a5e698fb1a3f4a665176a2257941182e0a595c84a95",
+                      "bytes":  6868
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Appearance_States.md",
+                      "sha256":  "ba5ca014314b4717d5f3b0798f3717e15ea9b4155cd8089bbce22faed547e7d8",
+                      "bytes":  13435
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Architecture_v1.5.md",
+                      "sha256":  "38990c100535cf04d354fadd08cd1c3407b7922efe8b8d2621ded1d95c66361b",
+                      "bytes":  26893
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Atmosphere.md",
+                      "sha256":  "c89d8eb58e524b75b13774282785e046e4bb4fc9e749dee2f6ca2cf0408d9d12",
+                      "bytes":  2969
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Canon_and_Naming_v1.5.md",
+                      "sha256":  "9eafb81eb80eb97cee6a53fbfef8833ec28440c46e8e8d16108629aeb81a53db",
+                      "bytes":  39636
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Comic_Page_Layout.md",
+                      "sha256":  "6c876178201df5e04c5f6f1c1580b34f56538d2bea751d3fc391815964089fc3",
+                      "bytes":  8639
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Context_Assembly_v1.5.md",
+                      "sha256":  "eae8730761b704a3c408a9e75e7bc7195fd4c209710374503d52db1d92dbb2dd",
+                      "bytes":  52217
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Creative_Freedom.md",
+                      "sha256":  "fd9cdad98e5948306b6d24750506c272699b6da40da92af057d99c91fd37a656",
+                      "bytes":  17250
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Culture_and_Dress.md",
+                      "sha256":  "25c2f7ddda3b19bf2b1ac25d70fc43e513153eb7bca7641e2ef646088b628dd3",
+                      "bytes":  3905
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Density_Band.md",
+                      "sha256":  "0460ad27576c0b30891a9d45da04dea02c726ea5e3287dbe4ede340b44728aee",
+                      "bytes":  10447
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Diagnose_v1.5.md",
+                      "sha256":  "b805d22fd18823348d6ff6044009121c4dc71cb20394e734333a4cf70f2dd9db",
+                      "bytes":  12754
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Frame_Geometry.md",
+                      "sha256":  "623b79ad1c91ecb8c8efb95014cb62f43ee85e3ce8f1b98378ccc1e6009c1609",
+                      "bytes":  5309
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Pipeline_v1.5.md",
+                      "sha256":  "b27da5256f644ef75696951a2925ea5e33831378d4ceb6c5527b8667dc860821",
+                      "bytes":  27566
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Scope.md",
+                      "sha256":  "4d87e39ae790eef472be63f4e3c52958acf3f73b86f3713987b2beaf9b5cd8c3",
+                      "bytes":  15130
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/design/Story_Authoring_Freedom.md",
+                      "sha256":  "2d6270786b6c00ad497ce416a65d9f54f77c930143ed7666119880db42b980ad",
+                      "bytes":  15938
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/aesthetic_agent.md",
+                      "sha256":  "47d0e9de89cb818080ad19256b22e1326339a7c89b9aef16a6e2d676f4458be0",
+                      "bytes":  16333
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/arc_agent.md",
+                      "sha256":  "5a52adc08a58cbb87177906c99d1da3304ab10094d9c9f4ca370e1ed903f0a3b",
+                      "bytes":  4245
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/assistant_agent.md",
+                      "sha256":  "df1942b6eecf0cf71370b5f432aca36350b5bcdefef27fb2437145d97061d588",
+                      "bytes":  17848
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/atmosphere_agent.md",
+                      "sha256":  "f47618822703f0258fb1e98b2fbf932fcb7757e6548c5dd8ee5b4ea4268a8022",
+                      "bytes":  16394
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/beat_agent.md",
+                      "sha256":  "1f8863b006b3e9ecab094078308bf5d2f2cace4230f4ddf310c7553c77057afd",
+                      "bytes":  21191
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/blocking_agent.md",
+                      "sha256":  "39e8eb7923aa5302665824072086bf873450a27277993f971cbe81338b3a209c",
+                      "bytes":  25448
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/body_roster_agent.md",
+                      "sha256":  "ee30e0f73d08b1b28af135abd7933f40ed290116836ffc48b688f6e77e5abf5d",
+                      "bytes":  1601
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/cast_agent.md",
+                      "sha256":  "c05bbe8aae9e99dce26d9904bb62138ae3523725fef85e70dd1de4bd3e317a8d",
+                      "bytes":  38142
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/choreography_agent.md",
+                      "sha256":  "9130d763f1c04041a9b3d44ba6585d37811f43f37f2f41f299d53ca501935b66",
+                      "bytes":  8152
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/chrono_agent.md",
+                      "sha256":  "93c5b620f9912cdd7494f43555ca9c9e5048420f9b7a8dee2909239b2157e06e",
+                      "bytes":  48101
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/cultures_agent.md",
+                      "sha256":  "635c9b0cb79b33816a0081ec6e0d40e5fb4cdf5dd219dcb2cf4c17594f02e424",
+                      "bytes":  17856
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/cuts_agent.md",
+                      "sha256":  "eff8dbe047397ec4f92647fe8b11537e75147c764c4386d0c6ac38814cfccb2c",
+                      "bytes":  23663
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/dialogue_agent.md",
+                      "sha256":  "247c8378d78f72e20f8539f619adbb8c452d6abff607e7bf121f668e32eebb50",
+                      "bytes":  36882
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/dlgx_agent.md",
+                      "sha256":  "85b87f92bb66cb6ccd10b90e308a3ee11a91b797fe81b442a0b0cdff7846b66a",
+                      "bytes":  36674
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/faction_agent.md",
+                      "sha256":  "4b48968cc7d6ce7fc900c6be8c14504d218d0d5f37339a1603859ce2e6f5c98f",
+                      "bytes":  10477
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/frame_agent.md",
+                      "sha256":  "84fc95e13b7f3abbd6a0f387240a73d5bf4c6907e460cf6d565dd4b3a8191c0e",
+                      "bytes":  36337
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/location_agent.md",
+                      "sha256":  "40ab1685de9e9514df138d127460b8f3562d3ad395ab8d0a2b8c11102039118d",
+                      "bytes":  30939
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/lore_agent.md",
+                      "sha256":  "a1886a59e140cf89d1b8de51bff628c2337c2ee52e1d3fadd801ae7a23a243fe",
+                      "bytes":  13579
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/movement_action_agent.md",
+                      "sha256":  "dad09475068034dcd8b7d7dde1a322a814a4a50c74f03547c1cd6ec821a1da33",
+                      "bytes":  1354
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/package_agent.md",
+                      "sha256":  "cd67dbce292feb2715d1d85458dd0ae9a1a0467502b183c5702d1c88d110d1cc",
+                      "bytes":  1268
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/page_agent.md",
+                      "sha256":  "cd3dfc826dc2d028e60fcd8cbde936f791552532df4b9a7e661f73d026688d08",
+                      "bytes":  9689
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/panel_agent.md",
+                      "sha256":  "99d7dd54a91dc0475b4e36828d89c36f45520d8de6a3802c7edfd9d795e23bb8",
+                      "bytes":  15592
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/presence_agent.md",
+                      "sha256":  "c1d034957d6d686795efcd332b151ce376fe93a253b0435515d23b8e70264270",
+                      "bytes":  2326
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/prop_agent.md",
+                      "sha256":  "1574f05a20febd1d4a3577d488440b1c22bd4c39fc4e5f304cdb38f375f27341",
+                      "bytes":  12651
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/relation_agent.md",
+                      "sha256":  "1e5a4a7a241dab746c33ecd40a7d2097a4e19ae6053b7da77fb567783daccadf",
+                      "bytes":  11978
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/scene_agent.md",
+                      "sha256":  "0738138e87cacee28f4457c4c5e44a221f7c72346b01d5188bc841464f57cb84",
+                      "bytes":  1626
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/sfx_agent.md",
+                      "sha256":  "4515efda029baf2f9925d06ed36cc7b56ac5c8813845f3534aa0bf3a72649ad3",
+                      "bytes":  15247
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/species_agent.md",
+                      "sha256":  "e866eb887e9d23d8925b4cf2052f4641546227308e8c7e1b184132e7e2c3af9b",
+                      "bytes":  11603
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/states_agent.md",
+                      "sha256":  "e84430fce8fa0af447c9c7a212feb45d53e905c613f7e03b76d2c303cdc1528a",
+                      "bytes":  24675
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/synopsis_agent.md",
+                      "sha256":  "cd9d3189e328561391b012294c68ab043fbcbcf2907831c94837af7d264b58d1",
+                      "bytes":  19983
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/thematic_agent.md",
+                      "sha256":  "f0ae117a1c79e0ece46824e092cd89dc6f5138901ddf33c5a757010aff6517ff",
+                      "bytes":  1122
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/viewer_agent.md",
+                      "sha256":  "bb412d8fd83afba9aa380e33cea9d4d08ca06e00170056dc46c77db325a0d82a",
+                      "bytes":  11071
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/notes/visuals_agent.md",
+                      "sha256":  "1b917e017b416ea375b31c8e5513f3b61538f874e89a9be47f9831d2240cdf8e",
+                      "bytes":  17036
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/shared_context/creative_freedom/balanced.md",
+                      "sha256":  "1f34def23bab4c38b48e041ce17985cb7459b1f782a6023cc95b17429b362794",
+                      "bytes":  2960
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/shared_context/creative_freedom/creative.md",
+                      "sha256":  "c2e357fc28a20b88c92597709b197135811e464ddc117542066283d807e9988c",
+                      "bytes":  2980
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/shared_context/creative_freedom/strict.md",
+                      "sha256":  "0fc1c115557d488b5cc5b779ac71fbb0796b16653ddc066022c5b3153f6faff2",
+                      "bytes":  2023
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/shared_context/scope/comic.md",
+                      "sha256":  "ccd8d889f9d7756890d9fca18576ab0ab7697c1e860f144a7e77980d366466a3",
+                      "bytes":  5067
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/shared_context/scope/feature_length.md",
+                      "sha256":  "e8d5f0c121dae0c734559d66c59d6b81af7baf19a82994d28ec4ceb62ae6d17d",
+                      "bytes":  2059
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/shared_context/scope/short_film.md",
+                      "sha256":  "ee5e16ec5918e8011ca4c9a343b786020c96153e9d9a7d96e934cf89793f8d3b",
+                      "bytes":  1640
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/agent_prompts/shared_context/scope/trailer.md",
+                      "sha256":  "813fa40f1c4638c00befdb5e74ff1297144f94d5cf9ef388ad8780a769766a92",
+                      "bytes":  2717
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/arc_character_continuity_plan.md",
+                      "sha256":  "161db3829c7efbde6edf08e071941af08a278d59801c11f1a5f1b1e2447fb5f0",
+                      "bytes":  5408
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/authored_handoff_alignment.md",
+                      "sha256":  "02d1cadce41d0b769a1d48dafbe300ceb8b033ec59d74176047c363868aae605",
+                      "bytes":  7136
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/blocking_analysis.md",
+                      "sha256":  "1c7b2af31a6145a7909791c345d881b849fc9588435f9742d402caa13efcff20",
+                      "bytes":  28612
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/choreography_movement_split_plan.md",
+                      "sha256":  "9384d84c098a8f4c96c00dee46f0a66e96b8aa81bab53c10d252451d2d224c28",
+                      "bytes":  7211
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/chrono_at_2_1.md",
+                      "sha256":  "14a72f36e8c1dc55dc020933ab898dfedb5e01291122f12fda6af1df3f79b304",
+                      "bytes":  20830
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/chrono_grain_example.md",
+                      "sha256":  "0ceeb9f6bf175dfc95f755bd1a71d4d9292bb2ed0910cda1d2d79491e0251244",
+                      "bytes":  7564
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/codex_review.md",
+                      "sha256":  "747f7900562506b843a481ad3bd5c5a9bdc1ebf558c1e1ad6e591faf2c1199fe",
+                      "bytes":  32917
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/comic_package_contract.md",
+                      "sha256":  "09646e414329097dd93106b77d24aa3d0d8f3053dadb4bf9234b08d22f73a9d3",
+                      "bytes":  11793
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/frame_presence_propagation_plan.md",
+                      "sha256":  "38efa2cc1bf49e3a39288825dfe1b4247444ae9435be67eac068af4df60bed6d",
+                      "bytes":  8536
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/full_review_findings.md",
+                      "sha256":  "2dd5005cecb48f1d360cc268401c791e0c6f49cf85f6c92aef0d5efe196abb2c",
+                      "bytes":  17944
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/generation_package_contracts.md",
+                      "sha256":  "f7ed073d1a2ff50d52b956daee48ca535fdb7a4771cb630183489c70be9b0a7f",
+                      "bytes":  9626
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/scope_procedure.md",
+                      "sha256":  "418bc55c4eb29575c388432c51c15ec38c35c1e202097851007125fd1770d4aa",
+                      "bytes":  44670
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/v1.5_contract.md",
+                      "sha256":  "d96678adc219a54a8554f2437584ee85e43e11a0e29d616a030f4c3854e40aae",
+                      "bytes":  75360
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/v1.5_open_decisions.md",
+                      "sha256":  "2d03fb2cc064745afa412a0737f184a055dad200fc8701093ee56f7abeb7c11f",
+                      "bytes":  35145
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/v1_rules_recovered.md",
+                      "sha256":  "f1aa4697b60ee03ab71474c614d21a1af2e293ab8d0e711d23560f6ecf0494f4",
+                      "bytes":  26126
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/video_clip_ownership_plan.md",
+                      "sha256":  "4af748c6264cbb6f680952ecc6257c86a254ee4a7d29f2880935c299c2b5e70a",
+                      "bytes":  15337
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/video_directing_pipeline_v2_implementation.md",
+                      "sha256":  "f0cc23a86093f2010aa59aecfa096ac4b45143acf8231d1e3e81b87947104503",
+                      "bytes":  25109
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/docs/video_directing_pipeline_v2_status.md",
+                      "sha256":  "166f64bd0c7b5418670e23e71a08c3b2dbdd4a669f3387a9bdd9112d56126e70",
+                      "bytes":  5446
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/requirements.txt",
+                      "sha256":  "c4d69833acc43890eba4fc310e993c5df5d63a53bae4a397a07b6321b299b207",
+                      "bytes":  229
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/samples/short_story.txt",
+                      "sha256":  "da6e0596918fb236d9e2be3baabd4b1277e7ebcc7825dece3460d124608b050a",
+                      "bytes":  1010
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/samples/sinatra_strangers.txt",
+                      "sha256":  "0ba9ab1b5288a589dafa07b250d84bbce967228ad50d17599f4545fe1c675e45",
+                      "bytes":  1153
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/samples/strangers-night.txt",
+                      "sha256":  "0ba9ab1b5288a589dafa07b250d84bbce967228ad50d17599f4545fe1c675e45",
+                      "bytes":  1153
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/schemas/README.md",
+                      "sha256":  "ef483b4f8b8d18957d589c37b79048035c9e09e80b423c033f01ac5e5da230c7",
+                      "bytes":  2589
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/schemas/beats.schema.json",
+                      "sha256":  "12e20652f559f598ae6b4df731f55d636d10f737c9bd592a96031ac133ca2187",
+                      "bytes":  9347
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/schemas/clip_plan.schema.json",
+                      "sha256":  "0725f996128bce1db98f1556afdc7a3e4b0b3797b9fe012be36f26f87708ea13",
+                      "bytes":  4637
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/schemas/cut.schema.json",
+                      "sha256":  "49c4f2bfb33222268cea9e95b460bf8e1b33e788bd5872e3e4b1d61dffd6799c",
+                      "bytes":  9813
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/schemas/examples/world_slice.example.json",
+                      "sha256":  "da3b4c11280eda06cb32a5c01c24b461ad1f46b99c691f3321efa3d08f4f18c8",
+                      "bytes":  1612
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/schemas/frames.schema.json",
+                      "sha256":  "7d7314ffda2a73cf44e18e7229df1b9548c9106d4d43321d8d50c8c2f14ba4c5",
+                      "bytes":  13358
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/schemas/frames_response_example.json",
+                      "sha256":  "a71302fcb050daf1d1d54ba32df96d8124a3f194ef8dd8418285bf70bab1fddd",
+                      "bytes":  2768
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/schemas/pages.schema.json",
+                      "sha256":  "db6a9727b1f67926226f0136a1ef7f6eca670821f45b744780b7b82bb87c5793",
+                      "bytes":  2530
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/schemas/scenes.schema.json",
+                      "sha256":  "3b44178832fcdce07ba424f6828fbd937c3d6f3c381f9b1a6e9a2583af889e9a",
+                      "bytes":  15322
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/schemas/species_enum.json",
+                      "sha256":  "744ce70e0be0eed6b4bf4f7d2270176ffc5cb422461ad1aa48e78bcb7436c1dd",
+                      "bytes":  1311
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/schemas/story_atom.schema.json",
+                      "sha256":  "15aa98d3a2684591be8f0035a5cf51b0ba92c6b8977b353366993225167311c4",
+                      "bytes":  2025
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/scripts/vault/README.md",
+                      "sha256":  "34329f612c85de932e835ef6db0ee25d9b1c0ea7d969d7f5e259158b20644c51",
+                      "bytes":  6467
+                  },
+                  {
+                      "path":  "skills/story_atom/engine/storyatom/waves/spec.py",
+                      "sha256":  "64eef7dcd97911d41dd6fdb5a225cacde697af1971d25b33c51b4155cc1af1b8",
+                      "bytes":  12194
+                  },
+                  {
+                      "path":  "skills/swap_reference_plate/SKILL.md",
+                      "sha256":  "d27275fc1f23f549c1d7fad18baf3f119ac307de5e74b9450c53c1af387f190b",
+                      "bytes":  1969
+                  },
+                  {
+                      "path":  "skills/swap_reference_plate/emit.md",
+                      "sha256":  "e9fee388930105d7bbd5e5e20ea7a4757de938e9a45ab9de46180864fe5bbef0",
+                      "bytes":  524
+                  },
+                  {
+                      "path":  "skills/video_director/SKILL.md",
+                      "sha256":  "be62b038bee84567366882c8c56dd209e4f1e03d8195dcba7a643f007d2f089f",
+                      "bytes":  4826
+                  },
+                  {
+                      "path":  "skills/video_director/chatwrite_reference.md",
+                      "sha256":  "68effb75267aa9938ad1bfb504fd3a891cfa3a714cf6f4a4380331e5b0a90506",
+                      "bytes":  23008
+                  },
+                  {
+                      "path":  "skills/video_director/emit.md",
+                      "sha256":  "4d026c194c019176077309fd771fa0d655fea5413aaa59f9b994a49ad231e02c",
+                      "bytes":  1168
+                  },
+                  {
+                      "path":  "skills/video_director/prompts/video_director_agent/1_role.md",
+                      "sha256":  "72b2d4b84dcd8f554c5ca5623b3dfb41d4c290f7d372653f866a6b907c78047f",
+                      "bytes":  10006
+                  },
+                  {
+                      "path":  "skills/video_director/prompts/video_director_agent/2_emit.md",
+                      "sha256":  "7c81073923e46e080e6f77ecba7f15611c775c590d86e3c9e855a74a2b27f729",
+                      "bytes":  13711
+                  },
+                  {
+                      "path":  "skills/video_director/prompts/video_director_agent/3_thinking.md",
+                      "sha256":  "e61d8cb7b93f4aa56282293c92ac57567ad23b04ec4fd79f969f04141e0907e0",
+                      "bytes":  11361
+                  }
+              ]
+}

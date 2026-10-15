@@ -1,0 +1,5 @@
+
+> morpheuswire-chatgpt-plugin@0.2.0 build
+> node scripts/build.mjs
+
+Built widget; verified 323 reference hashes.

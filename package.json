@@ -1,14 +1,27 @@
 {
   "name": "morpheuswire-chatgpt-plugin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.js",
+    "test:ui": "node tests/ui.mjs",
+    "pretest": "npm run build"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.20.0",
-    "express": "^5.1.0",
-    "zod": "^3.25.0"
+    "@modelcontextprotocol/ext-apps": "2.0.3",
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "@supabase/supabase-js": "2.117.3",
+    "express": "5.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.10",
+    "@playwright/test": "1.64.1",
+    "esbuild": "0.28.2"
   }
 }
