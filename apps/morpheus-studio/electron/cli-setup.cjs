@@ -53,7 +53,7 @@ const RECIPES = {
     label: 'Codex',
     bin: 'codex',
     node: true,
-    dirs: [NPM_DIR, LOCAL_BIN],
+    dirs: [NPM_DIR, USER_NODE_DIR, LOCAL_BIN],
     install: 'npm install -g @openai/codex@latest',
     update: 'npm install -g @openai/codex@latest',
     launch: 'codex --sandbox danger-full-access',
@@ -63,7 +63,7 @@ const RECIPES = {
     label: 'Gemini CLI (Antigravity)',
     bin: 'agy',
     node: true,
-    dirs: [path.join(LOCALAPPDATA, 'agy', 'bin'), path.join(HOME, '.gemini', 'antigravity', 'bin'), NPM_DIR],
+    dirs: [path.join(LOCALAPPDATA, 'agy', 'bin'), path.join(HOME, '.gemini', 'antigravity', 'bin'), NPM_DIR, USER_NODE_DIR],
     install: 'npm install -g @google/gemini-cli@latest',
     update: 'npm install -g @google/gemini-cli@latest',
     launch: 'agy',
@@ -93,7 +93,7 @@ const RECIPES = {
     label: 'Higgsfield CLI',
     bin: 'higgsfield',
     node: true,
-    dirs: [NPM_DIR],
+    dirs: [NPM_DIR, USER_NODE_DIR],
     install: 'npm install -g @higgsfield/cli@latest',
     update: 'npm install -g @higgsfield/cli@latest',
     launch: 'higgsfield',
@@ -313,7 +313,8 @@ function setupFiles(id, step) {
 
 const LOG_DIR = path.join(os.tmpdir(), 'morpheus-cli-setup');
 const SECRET = /sk-ant-[A-Za-z0-9_-]{20,}/g;
-const AUTH_URL = /https:\/\/[^\s"'<>]+/g;
+// Some CLIs (Higgsfield) print a local sign-in page instead of the OAuth URL itself.
+const AUTH_URL = /https:\/\/[^\s"'<>]+|file:\/\/\/[^\s"'<>]+\.html/g;
 // Hosts a sign-in can legitimately start on; any other URL a CLI prints is ignored.
 const AUTH_HOSTS = /(^|\.)(claude\.ai|anthropic\.com|openai\.com|chatgpt\.com|x\.ai|grok\.com|kimi\.com|moonshot\.cn|moonshot\.ai|google\.com|higgsfield\.ai)$/i;
 
@@ -388,9 +389,9 @@ function runSetup(id, step, {
       // Only the sign-in phase may open a page; installers print plenty of other links.
       if (phase !== 'login' || urlSeen) return;
       for (const [url] of text.matchAll(AUTH_URL)) {
-        let host = '';
-        try { host = new URL(url).hostname; } catch { continue; }
-        if (!AUTH_HOSTS.test(host)) continue;
+        let parsed;
+        try { parsed = new URL(url); } catch { continue; }
+        if (parsed.protocol !== 'file:' && !AUTH_HOSTS.test(parsed.hostname)) continue;
         urlSeen = true;
         // Opened only while the CLI is still waiting for the browser to call back.
         setTimeout(() => { if (!exited) { browserOpened = true; open(url); } }, 1500);

@@ -91,6 +91,7 @@ echo [deps] Node.js installed: !NODE_DIR!
 
 rem ---- 3. PATH: Node, npm's global folder, and the folder the CLI installers use ---------
 :path
+call :npm_prefix
 if defined NODE_DIR call :add_user_path "!NODE_DIR!"
 if errorlevel 1 goto :fail_path
 if not defined DRY if not exist "%NPM_GLOBAL%" mkdir "%NPM_GLOBAL%"
@@ -106,6 +107,16 @@ reg delete "HKCU\Environment" /v MORPHEUS_PATH_REFRESH /f >nul 2>nul
 
 :done
 echo [deps] ready
+exit /b 0
+
+rem The Node.js .zip has no built-in npmrc, so npm would put global CLIs inside the Node folder.
+rem Point it at %APPDATA%\npm, as the .msi does, so every CLI lands in the same place.
+:npm_prefix
+if defined DRY exit /b 0
+if not exist "%USER_NODE%\node_modules\npm\" exit /b 0
+if exist "%USER_NODE%\node_modules\npm\npmrc" exit /b 0
+>"%USER_NODE%\node_modules\npm\npmrc" echo prefix=${APPDATA}\npm
+echo [deps] npm global folder: %NPM_GLOBAL%
 exit /b 0
 
 rem Append %1 to the user PATH unless the user or system PATH already has it.

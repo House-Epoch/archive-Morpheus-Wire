@@ -35,7 +35,8 @@ test('found npm: PATH entries are appended once, existing %VARS% entries are kep
     spawnSync('reg.exe', ['delete', KEY, '/f'], { windowsHide: true });
     fs.rmSync(fakeNode, { recursive: true, force: true });
   });
-  const env = { ...process.env, MW_ENV_KEY: KEY, Path: `${fakeNode};${process.env.Path || process.env.PATH}` };
+  // A scratch LOCALAPPDATA keeps the script away from a real %LOCALAPPDATA%\Programs\nodejs.
+  const env = { ...process.env, MW_ENV_KEY: KEY, LOCALAPPDATA: fakeNode, Path: `${fakeNode};${process.env.Path || process.env.PATH}` };
   delete env.PATH;
 
   const first = run(env);
