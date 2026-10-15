@@ -1,8 +1,8 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "ddbaf4addce44a19fbe4113e8a6c3b23786f3cf4",
+  "commit": "fb5e1e2db5fa3a628882b9ca3b11cf089133e92a",
   "files": {
-    "src/core/app.js": "1e8e91e0c7d666c9f58335fe0e1c17d1fd4a0439dfb4960e4d3600c808a240ab",
+    "src/core/app.js": "c11db8f80dc442d62aea33e19b0199b6f6a992d6698631d5dd4868130b0bd629",
     "src/core/config.js": "63067201647d5d64187b2197da8f78babc3026b790c9ce44a3b244fa606000b2",
     "src/core/db.js": "19d00b4b665830db0188ffb61935935e0030d9edd4c84c08d86ecc7a0c1a852f",
     "src/core/graph.js": "f06f6f897473fbff4d48eab6a21af480b81f2b38101fe686e5b9612187b9ff54",
@@ -14,7 +14,7 @@
     "src/core/surfaces.js": "47e9449ec4129606ac357f5e6cb4add3ffa2e21ec909739f02ecc0fa6037a2d7",
     "src/core/tools/data.js": "fa6f6386cc5e271c0d899a21e7f695c0e2769e7a896ae5b2d48b85b8d7188af6",
     "src/core/tools/doctrine.js": "50403f201329ca1814df1abcc04c78d7f03f481fb9a0f8d8dcfccfa401297182",
-    "src/core/tools/index.js": "ee3113f98dfa4de4cb41275cb723663a0481c4ab424dd8650c2376be4e26ce69",
+    "src/core/tools/index.js": "196637358555a39ce6c948924dd03dda3588a9a8904ba0b74ff1bfbb800b5854",
     "src/core/tools/macros.js": "3d34607b1c6d2ad0a12eb5178b16d1a08b84e3f8171a1d59bf1773afdac56b5e",
     "src/core/tools/media.js": "a67a775530f835f8438c0f285d1fad57b06a64bbbf0599139be31589d06d029b",
     "src/core/tools/reasoning.js": "ecfbd48397b424854d2361cf5406def0820914a7aebe0819fb097544d5fc3503",

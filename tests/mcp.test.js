@@ -103,8 +103,12 @@ test('the sdk service serves the inline workspace with host-specific MIME types'
     const id = (await s.call('create_project', { idempotency_key: 'create-0001', name: 'Inline' }, { client: 'claude' })).structuredContent.id;
     const list = (await s.rpc('tools/list', {}, { client: 'chatgpt' })).body.result.tools;
     const open = list.find(t => t.name === 'open_workspace');
-    assert.equal(open._meta['openai/outputTemplate'], 'ui://morpheus-wire/workspace.html');
-    assert.equal(open._meta.ui.resourceUri, 'ui://morpheus-wire/workspace.html');
+    // Versioned by content so hosts that cache by address load each new build; the bare address still reads.
+    const uri = open._meta.ui.resourceUri;
+    assert.match(uri, /^ui:\/\/morpheus-wire\/workspace-[0-9a-f]{12}\.html$/);
+    assert.equal(open._meta['openai/outputTemplate'], uri);
+    assert.equal((await s.rpc('resources/list', {}, { client: 'chatgpt' })).body.result.resources[0].uri, uri);
+    assert.equal((await s.rpc('resources/read', { uri }, { client: 'chatgpt' })).body.result.contents[0].uri, uri);
     assert.deepEqual(list.find(t => t.name === 'reserve_media_upload')._meta.ui.visibility, ['app']);
     // The inspector opens from a conversation side tab and the sidebar, under the Morpheus mark.
     assert.deepEqual(open._meta['openai/ui'].entrypoints, [{ type: 'thread' }, { type: 'global' }]);

@@ -1,5 +1,5 @@
 import express from 'express';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -45,6 +45,8 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
   const providers = providerClient({ config, store: repo.provider, sealed, ...(discover ? { discover } : {}) });
   const memory = clientMemory();
   const icon = { src: config.issuer + '/brand/morpheus-mark.svg', mimeType: 'image/svg+xml', sizes: ['any'] };
+  // Hosts cache the UI by its address (ChatGPT treats it as a cache key), so each build gets its own; the bare address still reads.
+  const uiUri = config.ui ? UI_URI.replace(/\.html$/, '-' + createHash('sha256').update(config.ui).digest('hex').slice(0, 12) + '.html') : UI_URI;
   const app = express();
   app.disable('x-powered-by');
 
@@ -143,7 +145,7 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
     const server = new Server({ name: config.name, version: config.version, title: 'Morpheus Wire', icons: [icon] },
       { capabilities: { tools: {}, ...(config.ui ? { resources: {} } : {}) }, instructions: instructions(profile) });
     const ctx = { repo, token, resource: config.resource, ws: workspace(repo, token, config.resource), config, profile, identity, providers };
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsFor(profile).map(t => descriptor(t, profile, { icon })) }));
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsFor(profile).map(t => descriptor(t, profile, { icon, uiUri })) }));
     server.setRequestHandler(CallToolRequestSchema, async request => {
       const tool = toolByName(request.params.name);
       if (!tool) return renderError({ message: 'unknown_tool', profile });
@@ -170,11 +172,11 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
         // Inline in the chat by default; the side tab and sidebar entrypoints open it as the full inspector.
         'openai/ui': { availableDisplayModes: ['inline', 'fullscreen'], preferredDisplayMode: 'inline' },
       };
-      const listed = () => (profile.surface === 'inline_app' ? [{ uri: UI_URI, name: 'Morpheus Wire workspace', mimeType: profile.ui_mime, _meta: resourceMeta }] : []);
+      const listed = () => (profile.surface === 'inline_app' ? [{ uri: uiUri, name: 'Morpheus Wire workspace', mimeType: profile.ui_mime, _meta: resourceMeta }] : []);
       server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: listed() }));
       server.setRequestHandler(ReadResourceRequestSchema, async request => {
-        if (request.params.uri !== UI_URI) throw Object.assign(Error('Resource not found'), { code: -32002 });
-        return { contents: [{ uri: UI_URI, mimeType: profile.ui_mime || 'text/html;profile=mcp-app', text: config.ui, _meta: resourceMeta }] };
+        if (![uiUri, UI_URI].includes(request.params.uri)) throw Object.assign(Error('Resource not found'), { code: -32002 });
+        return { contents: [{ uri: request.params.uri, mimeType: profile.ui_mime || 'text/html;profile=mcp-app', text: config.ui, _meta: resourceMeta }] };
       });
     }
     return server;
