@@ -8,14 +8,14 @@ import path from 'node:path';
 
 const target = process.argv[2];
 if (!target) throw Error('Usage: node scripts/sync-core.mjs <target repository>');
-const SHARED = ['src/core', 'migrations', 'scripts/build.mjs', 'scripts/sync-core.mjs', 'scripts/verify-reference-git.mjs',
+const SHARED = ['src/core', 'migrations', 'reference', 'scripts/build.mjs', 'scripts/sync-core.mjs', 'scripts/verify-reference-git.mjs',
   ...['helpers.js', 'stack.js', 'database.test.js', 'security.test.js', 'router.test.js', 'graph.test.js', 'surfaces.test.js', 'mcp.test.js', 'oauth.test.js', 'reference-git.test.js', 'core-sync.test.js'].map(f => 'tests/' + f)];
 
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const dirty = execFileSync('git', ['status', '--porcelain', '--', ...SHARED], { encoding: 'utf8' }).trim();
 if (dirty) throw Error('Commit the shared files first:\n' + dirty);
 
-await rm(path.join(target, 'src/core'), { recursive: true, force: true });
+for (const dir of ['src/core', 'reference']) await rm(path.join(target, dir), { recursive: true, force: true });
 for (const item of SHARED) {
   await mkdir(path.dirname(path.join(target, item)), { recursive: true });
   await cp(item, path.join(target, item), { recursive: true });
