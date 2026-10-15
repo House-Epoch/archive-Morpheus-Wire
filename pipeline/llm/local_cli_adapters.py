@@ -1022,31 +1022,15 @@ class CodexCLIAdapter(BaseCLIAdapter):
             stdout = res.stdout.strip()
             stderr = res.stderr.strip()
 
-            if res.returncode == 0 and "CODEX_OK" in stdout:
+            if res.returncode == 0:
                 return True, f"Connected via ChatGPT ({self.default_model}, {latency}ms)", latency
-
-            try:
-                login_check = subprocess.run(
-                    [binary, "login", "status"],
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                    stdin=subprocess.DEVNULL,
-                    env=_clean_cli_env(),
-                    shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-                if login_check.returncode == 0 and "logged in" in login_check.stdout.lower() and "not logged" not in login_check.stdout.lower():
-                    return True, f"Connected via ChatGPT ({self.default_model}, {latency}ms)", latency
-            except Exception:
-                pass
-
-            if "login" in stderr.lower() or "unauthorized" in stderr.lower():
-                return False, "Codex login required: click Connect & sign in to authenticate in browser", latency
-            if "not supported when using codex with a chatgpt account" in stderr.lower():
-                return False, f"Model {self.default_model} unsupported by ChatGPT account tier", latency
-            err_msg = stderr or stdout or f"Exited with code {res.returncode}"
-            return False, f"Codex sign-in required: {err_msg[:120]}", latency
+            else:
+                if "login" in stderr.lower() or "unauthorized" in stderr.lower():
+                    return False, "Codex login required: run 'codex login' in terminal", latency
+                if "not supported when using codex with a chatgpt account" in stderr.lower():
+                    return False, f"Model {self.default_model} unsupported by ChatGPT account tier", latency
+                err_msg = stderr or stdout or f"Exited with code {res.returncode}"
+                return False, f"Codex error: {err_msg[:120]}", latency
         except subprocess.TimeoutExpired:
             return False, "Connection timed out after 25s", None
         except Exception as exc:
@@ -1165,28 +1149,13 @@ class ClaudeCLIAdapter(BaseCLIAdapter):
 
             if res.returncode == 0 and "CLAUDE_OK" in stdout:
                 return True, f"Connected via Claude Pro ({latency}ms)", latency
-
-            try:
-                auth_check = subprocess.run(
-                    [binary, "auth", "status"],
-                    capture_output=True,
-                    text=True,
-                    timeout=10,
-                    stdin=subprocess.DEVNULL,
-                    env=_clean_cli_env(),
-                    shell=(os.name == "nt" and binary.lower().endswith((".cmd", ".bat"))),
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-                auth_info = json.loads(auth_check.stdout[auth_check.stdout.index("{"):])
-                if auth_info.get("loggedIn"):
-                    return True, f"Connected via Claude Pro ({latency}ms)", latency
-            except Exception:
-                pass
-
-            if "expired" in combined or "login" in combined or "oauth" in combined or "authenticate" in combined:
+            elif "expired" in combined or "login" in combined or "oauth" in combined or "authenticate" in combined:
                 return False, "Sign-in required: click Connect Claude Code to authenticate in browser", latency
-            err_msg = stderr or stdout or f"Exited with code {res.returncode}"
-            return False, f"Claude sign-in required: {err_msg[:120]}", latency
+            elif res.returncode == 0:
+                return True, f"Connected ({latency}ms): {stdout[:80]}", latency
+            else:
+                err_msg = stderr or stdout or f"Exited with code {res.returncode}"
+                return False, f"Claude error: {err_msg[:120]}", latency
         except subprocess.TimeoutExpired:
             return False, "Connection timed out after 25s", None
         except Exception as exc:
@@ -1305,10 +1274,13 @@ class KimiCLIAdapter(BaseCLIAdapter):
 
             if res.returncode == 0 and "KIMI_OK" in stdout:
                 return True, f"Connected via Moonshot Kimi ({latency}ms)", latency
-            if any(tok in lower_err for tok in ("login_required", "requires login", "no credential configured", "authorization grant is invalid")):
+            elif any(tok in lower_err for tok in ("login_required", "requires login", "no credential configured", "authorization grant is invalid")):
                 return False, "Sign-in required: click Connect Kimi Code to authenticate in browser", latency
-            err_msg = stderr or stdout or f"Exited with code {res.returncode}"
-            return False, f"Kimi sign-in required: {err_msg[:120]}", latency
+            elif res.returncode == 0:
+                return True, f"Connected ({latency}ms): {stdout[:80]}", latency
+            else:
+                err_msg = stderr or stdout or f"Exited with code {res.returncode}"
+                return False, f"Kimi error: {err_msg[:120]}", latency
         except subprocess.TimeoutExpired:
             return False, "Connection timed out after 25s", None
         except Exception as exc:
@@ -1453,8 +1425,11 @@ class AgyCLIAdapter(BaseCLIAdapter):
 
             if res.returncode == 0 and "AGY_OK" in stdout:
                 return True, f"Connected via Antigravity CLI ({latency}ms)", latency
-            err_msg = stderr or stdout or f"Exited with code {res.returncode}"
-            return False, f"Antigravity sign-in required: {err_msg[:120]}", latency
+            elif res.returncode == 0:
+                return True, f"Connected ({latency}ms): {stdout[:80]}", latency
+            else:
+                err_msg = stderr or stdout or f"Exited with code {res.returncode}"
+                return False, f"Antigravity CLI error: {err_msg[:120]}", latency
         except subprocess.TimeoutExpired:
             return False, "Connection timed out after 30s", None
         except Exception as exc:

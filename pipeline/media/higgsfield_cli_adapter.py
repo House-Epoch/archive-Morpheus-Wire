@@ -284,13 +284,8 @@ class HiggsfieldCLIAdapter:
             if path.is_file():
                 return str(path.resolve())
         home = Path.home()
-        vendor = Path("node_modules") / "@higgsfield" / "cli" / "vendor" / "hf.exe"
         for fallback in (
-            home / "AppData" / "Roaming" / "npm" / vendor,
-            # Global installs land beside node.exe when npm has no prefix configured
-            # (a Node.js .zip in user scope, or the Program Files .msi).
-            Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local")) / "Programs" / "nodejs" / vendor,
-            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "nodejs" / vendor,
+            home / "AppData" / "Roaming" / "npm" / "node_modules" / "@higgsfield" / "cli" / "vendor" / "hf.exe",
             home / ".local" / "bin" / "higgsfield",
         ):
             if fallback.is_file():

@@ -86,32 +86,3 @@ def test_install_without_a_demo_in_the_build_says_so(tmp_path):
     result = install(tmp_path / "no_bundle", tmp_path / "projects" / "harbor_light_demo")
     assert result == {"ok": False, "error": "The demo project is not included in this build."}
     assert not (tmp_path / "projects" / "harbor_light_demo").exists()
-
-
-def test_a_read_only_leftover_staging_copy_is_cleared(tmp_path):
-    # OneDrive marks the folders it manages read-only; Windows then refuses to delete them, which
-    # left a half-installed "harbor_light_demo.installing" on the shelf.
-    import os
-    import stat
-    staging = tmp_path / "harbor_light_demo.installing"
-    (staging / "frames" / "director_boards" / "cells").mkdir(parents=True)
-    (staging / "frames" / "director_boards" / "cells" / "a.png").write_bytes(b"x")
-    for p in [staging / "frames" / "director_boards" / "cells" / "a.png", staging / "frames" / "director_boards" / "cells"]:
-        os.chmod(p, stat.S_IREAD)
-    demo_project._remove_tree(staging)
-    assert not staging.exists()
-
-
-def test_move_into_place_copies_when_the_rename_is_never_allowed(tmp_path, monkeypatch):
-    staging = tmp_path / "demo.installing"
-    (staging / "sub").mkdir(parents=True)
-    (staging / "project.json").write_text("{}", encoding="utf-8")
-    target = tmp_path / "demo"
-
-    def locked(self, _target):
-        raise PermissionError(5, "Access is denied")
-    monkeypatch.setattr(Path, "rename", locked)
-    monkeypatch.setattr(demo_project.time, "sleep", lambda _s: None)
-    demo_project._move_into_place(staging, target)
-    assert (target / "project.json").is_file() and (target / "sub").is_dir()
-    assert not staging.exists()

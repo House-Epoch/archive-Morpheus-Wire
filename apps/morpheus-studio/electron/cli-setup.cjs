@@ -46,8 +46,6 @@ const RECIPES = {
     update: 'claude update',
     launch: 'claude --dangerously-skip-permissions',
     login: 'claude auth login',
-    // A long-lived subscription token; the studio saves it so Claude stays signed in.
-    token: 'claude setup-token',
   },
   codex: {
     label: 'Codex',
@@ -219,13 +217,13 @@ function recipeSummary() {
     canInstall: Boolean(r.install),
     canUpdate: Boolean(r.update),
     canLogin: Boolean(r.login),
-    canToken: Boolean(r.token),
     canPasteCode: Boolean(r.pasteCode),
   }]));
 }
 
 /**
- * The native CMD script for one run. `step` is install | update | login | token.
+ * The native CMD script for one run. `step` is install | update | login.
+ * Sign-in is the CLI's own command; the CLI keeps its own credentials, the studio never does.
  * Lines starting `[morpheus]` are markers the runner reads; no parenthesised blocks are
  * used, because a PATH holding "Program Files (x86)" would break them.
  */
@@ -238,12 +236,6 @@ function setupScript(id, step) {
     // A Node.js installed after the studio started is not on its PATH yet; look where it goes.
     `set "PATH=${[...recipe.dirs, ...(recipe.node ? [USER_NODE_DIR, NODE_DIR] : [])].join(';')};%PATH%"`,
   ];
-
-  if (step === 'token') {
-    if (!recipe.token) throw new Error(`${recipe.label} has no long-lived token.`);
-    lines.push('echo [morpheus] phase=login', `call ${recipe.token}`, 'exit /b %ERRORLEVEL%');
-    return lines.join('\r\n');
-  }
 
   const first = step === 'install' ? recipe.install : step === 'update' ? recipe.update : null;
   if (step !== 'login' && !first) throw new Error(`${recipe.label} has to be installed from its vendor first.`);
@@ -317,7 +309,6 @@ function setupFiles(id, step) {
 const LOG_DIR = path.join(os.tmpdir(), 'morpheus-cli-setup');
 /** The hidden cmd.exe of each CLI's setup run that is still going, by CLI id. */
 const activeRuns = new Map();
-const SECRET = /sk-ant-[A-Za-z0-9_-]{20,}/g;
 // Some CLIs (Higgsfield) print a local sign-in page instead of the OAuth URL itself.
 const AUTH_URL = /https:\/\/[^\s"'<>]+|file:\/\/\/[^\s"'<>]+\.html/g;
 // Hosts a sign-in can legitimately start on; any other URL a CLI prints is ignored.
@@ -370,7 +361,7 @@ function runSetup(id, step, {
   persistPath = ensureWindowsUserPath,
 } = {}) {
   if (process.platform !== 'win32') return Promise.reject(new Error('One-click setup is available on Windows.'));
-  if (!['install', 'update', 'login', 'token'].includes(step)) return Promise.reject(new Error('Unknown setup step.'));
+  if (!['install', 'update', 'login'].includes(step)) return Promise.reject(new Error('Unknown setup step.'));
   const recipe = RECIPES[id];
   let run;
   try { run = prepareRun(id, step); } catch (error) { return Promise.reject(error); }
@@ -412,8 +403,7 @@ function runSetup(id, step, {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      const clean = output.replace(SECRET, '[redacted token]');
-      try { fs.writeFileSync(run.logPath, clean, 'utf8'); } catch { /* the log is best effort */ }
+      try { fs.writeFileSync(run.logPath, output, 'utf8'); } catch { /* the log is best effort */ }
       try { fs.rmSync(run.workDir, { recursive: true, force: true }); } catch { /* ignore */ }
 
       const binaryPath = locate(id);
@@ -421,14 +411,11 @@ function runSetup(id, step, {
       const installExit = marker(output, 'install-exit');
       const loginExit = marker(output, 'login-exit');
       const error = marker(output, 'error');
-      const token = step === 'token' ? (output.match(SECRET) || [])[0] : undefined;
-      const signInFinished = step === 'token' ? exitCode === 0 && Boolean(token) : loginExit === '0';
-      const ok = Boolean(binaryPath) && signInFinished && !timedOut;
+      const ok = Boolean(binaryPath) && loginExit === '0' && !timedOut;
 
       let message;
       if (timedOut) message = `${recipe.label} setup is still waiting (sign-in not finished in the browser?).`;
       else if (!binaryPath) message = error || `${recipe.label} was not installed: the ${step} command did not produce \`${recipe.bin}\`.`;
-      else if (step === 'token') message = token ? 'Long-lived token created.' : `Token was not created (exit ${exitCode}).`;
       else if (loginExit === '0') message = `${recipe.label} is installed at ${binaryPath}; sign-in finished.`;
       else message = `${recipe.label} is installed at ${binaryPath}, but sign-in did not finish (exit ${loginExit ?? exitCode}).`;
 
@@ -438,8 +425,7 @@ function runSetup(id, step, {
         installExit: installExit === null ? null : Number(installExit),
         loginExit: loginExit === null ? null : Number(loginExit),
         browserOpened, pathAdded, logPath: run.logPath, message,
-        outputTail: clean.slice(-4000),
-        ...(token ? { token } : {}),
+        outputTail: output.slice(-4000),
       });
     };
 

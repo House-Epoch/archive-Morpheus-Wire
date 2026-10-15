@@ -130,10 +130,8 @@ test('a restart stops engine processes that are still running', async () => {
   // A real child that would otherwise run for a minute.
   const pending = runJsonProcess(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { timeoutMs: 120000 });
   await new Promise(resolve => setTimeout(resolve, 300));
-  // Watch for the rejection first: the child can close before taskkill does.
-  const rejected = assert.rejects(pending);
   const started = Date.now();
   await stopAllProcesses();
-  await rejected;
+  await assert.rejects(pending);
   assert.ok(Date.now() - started < 15000, 'the process tree should stop at once');
 });

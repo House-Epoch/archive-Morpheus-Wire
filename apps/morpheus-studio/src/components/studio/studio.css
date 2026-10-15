@@ -86,9 +86,6 @@
 .studio-model-option { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text-primary); text-align: left; cursor: pointer; }
 .studio-model-option:hover { background: rgba(215, 234, 255, 0.06); }
 .studio-model-option.is-active { background: rgba(101, 211, 255, 0.08); }
-/* Not connected yet: listed below the connected ones, greyed out and not selectable. */
-.studio-model-option.is-unavailable, .studio-model-option.is-unavailable:hover { background: transparent; opacity: 0.45; cursor: not-allowed; }
-.studio-model-reason { flex: none; font-size: 11px; font-style: normal; font-weight: 700; color: var(--text-secondary); }
 .studio-model-option span { flex: 1; display: flex; flex-direction: column; line-height: 1.3; }
 .studio-model-option strong { font-size: 13px; }
 .studio-model-option small { font-size: 12px; color: var(--text-secondary); }

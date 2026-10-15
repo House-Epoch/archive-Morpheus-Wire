@@ -12,7 +12,6 @@ const FALLBACK_RECIPES: Recipes = {
     canInstall: true,
     canUpdate: true,
     canLogin: true,
-    canToken: true,
   },
   codex: {
     label: 'Codex',
@@ -23,7 +22,6 @@ const FALLBACK_RECIPES: Recipes = {
     canInstall: true,
     canUpdate: true,
     canLogin: true,
-    canToken: false,
   },
   agy: {
     label: 'Gemini CLI (Antigravity)',
@@ -34,7 +32,6 @@ const FALLBACK_RECIPES: Recipes = {
     canInstall: true,
     canUpdate: true,
     canLogin: true,
-    canToken: false,
   },
   grok: {
     label: 'Grok CLI',
@@ -45,7 +42,6 @@ const FALLBACK_RECIPES: Recipes = {
     canInstall: true,
     canUpdate: true,
     canLogin: true,
-    canToken: false,
     canPasteCode: true,
   },
   kimi: {
@@ -57,7 +53,6 @@ const FALLBACK_RECIPES: Recipes = {
     canInstall: true,
     canUpdate: true,
     canLogin: true,
-    canToken: false,
   },
   higgsfield: {
     label: 'Higgsfield CLI',
@@ -68,7 +63,6 @@ const FALLBACK_RECIPES: Recipes = {
     canInstall: true,
     canUpdate: true,
     canLogin: true,
-    canToken: false,
   },
 };
 

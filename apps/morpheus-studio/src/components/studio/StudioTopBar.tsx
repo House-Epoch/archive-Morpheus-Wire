@@ -1,23 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Server, Settings, Terminal } from 'lucide-react';
 import { AnimatedLogo } from '../MorpheusLogo';
-import { rankProviders, selectionLabel, useChatModel, type ChatEffort } from '../../store/chatModel';
+import { selectionLabel, useChatModel, type ChatEffort } from '../../store/chatModel';
 
 const EFFORTS: { id: ChatEffort; label: string }[] = [
   { id: 'low', label: 'Low' }, { id: 'medium', label: 'Med' }, { id: 'high', label: 'High' }, { id: 'max', label: 'Max' },
 ];
 
 function ModelSwitcher({ onManage }: { onManage: () => void }) {
-  const { selection, providers, loaded, signedIn, setSelection, loadProviders, loadAuth } = useChatModel();
+  const { selection, providers, loaded, setSelection, loadProviders } = useChatModel();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const label = selectionLabel(providers, selection);
-  const ranked = rankProviders(providers, signedIn);
+  const installed = providers.filter((p) => p.installed);
   const current = providers.find((p) => p.providerId === selection.provider);
 
   useEffect(() => { if (!loaded) void loadProviders(); }, [loaded, loadProviders]);
-  // Sign-in can change in Settings or a browser; re-read it each time the menu opens.
-  useEffect(() => { if (open) void loadAuth(); }, [open, loadAuth]);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => { if (!rootRef.current?.contains(e.target as Node)) setOpen(false); };
@@ -38,16 +36,15 @@ function ModelSwitcher({ onManage }: { onManage: () => void }) {
       </button>
       {open ? (
         <div className="studio-model-menu" role="listbox" aria-label="Chat model" data-testid="model-menu">
-          {ranked.length === 0 ? <p className="studio-model-empty">{loaded ? 'No supported CLI was found on this computer.' : 'Looking for installed CLIs…'}</p> : null}
-          {ranked.flatMap(({ provider, connected, reason }) => provider.models.map((model) => {
+          {installed.length === 0 ? <p className="studio-model-empty">{loaded ? 'No supported CLI was found on this computer.' : 'Looking for installed CLIs…'}</p> : null}
+          {installed.flatMap((provider) => provider.models.map((model) => {
             const active = provider.providerId === selection.provider && model.modelId === selection.model;
             return (
               <button key={`${provider.providerId}:${model.modelId}`} type="button" role="option" aria-selected={active}
-                aria-disabled={!connected} disabled={!connected} title={reason ? `${provider.label}: ${reason.toLowerCase()} — connect it in Manage adapters` : undefined}
-                className={`studio-model-option${active ? ' is-active' : ''}${connected ? '' : ' is-unavailable'}`}
+                className={`studio-model-option${active ? ' is-active' : ''}`}
                 onClick={() => setSelection({ provider: provider.providerId, model: model.modelId })}>
                 <span><strong>{provider.label}</strong><small>{model.label}</small></span>
-                {active ? <Check size={16} className="studio-accent" aria-hidden="true" /> : reason ? <em className="studio-model-reason">{reason}</em> : null}
+                {active ? <Check size={16} className="studio-accent" aria-hidden="true" /> : null}
               </button>
             );
           }))}

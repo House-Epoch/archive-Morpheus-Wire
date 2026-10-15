@@ -68,8 +68,7 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
       if (!base || !fs.existsSync(base)) continue;
       for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
         const candidate = path.join(base, entry.name);
-        // A "*.installing" folder is a demo copy still being staged (or one that failed): never a project.
-        if (entry.isDirectory() && !entry.name.endsWith('.installing') && (fs.existsSync(path.join(candidate, 'project.json')) || fs.existsSync(path.join(candidate, 'project_manifest.json')))) add(candidate);
+        if (entry.isDirectory() && (fs.existsSync(path.join(candidate, 'project.json')) || fs.existsSync(path.join(candidate, 'project_manifest.json')))) add(candidate);
       }
     }
     const projects = [];
@@ -159,20 +158,11 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
     'chat:send': (request) => chat.send(request),
 
     'adapters:setupRecipes': () => recipeSummary(),
-    // The setup result says what exists on disk; the sign-in state comes from the CLI itself.
     // A sign-in code pasted in Settings, typed into that CLI's hidden sign-in (Grok).
     'adapters:setupInput': ({ id, text }) => sendSetupInput(String(id), String(text ?? '')),
+    // The setup result says what exists on disk; the sign-in state is read from the CLI itself.
     'adapters:setup': async ({ id, step }) => {
-      const { token, ...result } = await runSetup(String(id), String(step));
-      if (token) {
-        try {
-          await engine(['-m', 'cli.morpheus_cli', 'adapters', 'save-credential', '--key', 'CLAUDE_CODE_OAUTH_TOKEN'], { input: token });
-          result.message = 'Long-lived token created and saved.';
-        } catch (error) {
-          result.ok = false;
-          result.message = `Token was created but could not be saved: ${error instanceof Error ? error.message : error}`;
-        }
-      }
+      const result = await runSetup(String(id), String(step));
       if (result.installed && id !== 'higgsfield') {
         try {
           const auth = await engine(['-m', 'cli.morpheus_cli', 'adapters', 'cli-auth', '--json'], { timeoutMs: 120000 });

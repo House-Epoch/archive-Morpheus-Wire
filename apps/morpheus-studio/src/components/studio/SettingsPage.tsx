@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Check, ChevronLeft, ExternalLink, Link2, RefreshCw, Terminal } from 'lucide-react';
-import { COMING_SOON, rankProviders, useChatModel, type ChatEffort } from '../../store/chatModel';
+import { useChatModel, type ChatEffort } from '../../store/chatModel';
 import { setStudioReducedMotion, studioReducedMotion } from '../../lib/reducedMotion';
 import { CliSetupButton } from './CliSetupButton';
 
@@ -52,6 +52,9 @@ function useSettingsFile() {
 
 // ---------------------------------------------------------------------------
 
+/** Connectors listed but not offered for one-click setup yet. */
+const COMING_SOON: ReadonlySet<string> = new Set(['grok', 'kimi']);
+
 function ModelsSection({ settings, save }: { settings: Settings | null; save: (p: (s: Settings) => Settings) => Promise<void> }) {
   const { selection, providers, loaded, loadProviders, setSelection } = useChatModel();
   const [tests, setTests] = useState<Record<string, { ok: boolean; message: string } | 'running'>>({});
@@ -65,7 +68,7 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
   useEffect(() => { if (!loaded) void loadProviders(); }, [loaded, loadProviders]);
   useEffect(() => { void readAuth(); }, [readAuth]);
   useEffect(() => { setTimeoutValue(String(settings?.llm?.timeoutSeconds ?? 600)); }, [settings?.llm?.timeoutSeconds]);
-  const ranked = rankProviders(providers, Object.fromEntries(Object.entries(auth?.clis ?? {}).map(([id, c]) => [id, c.signed_in ?? null])));
+  const installed = providers.filter((p) => p.installed);
   const current = providers.find((p) => p.providerId === selection.provider);
 
   const test = async (providerId: string) => {
@@ -88,10 +91,8 @@ function ModelsSection({ settings, save }: { settings: Settings | null; save: (p
             <span>Model</span>
             <select value={`${selection.provider}::${selection.model}`} data-testid="settings-model"
               onChange={(e) => { const [provider, model] = e.target.value.split('::'); setSelection({ provider, model }); }}>
-              {ranked.flatMap(({ provider: p, connected, reason }) => p.models.map((m) => (
-                <option key={`${p.providerId}::${m.modelId}`} value={`${p.providerId}::${m.modelId}`} disabled={!connected}>
-                  {p.label} · {m.label}{reason ? ` (${reason.toLowerCase()})` : ''}
-                </option>
+              {installed.flatMap((p) => p.models.map((m) => (
+                <option key={`${p.providerId}::${m.modelId}`} value={`${p.providerId}::${m.modelId}`}>{p.label} · {m.label}</option>
               )))}
             </select>
           </label>

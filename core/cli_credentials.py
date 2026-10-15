@@ -104,24 +104,6 @@ def _write(path: Path, values: dict[str, str]) -> None:
     temp.replace(path)
 
 
-# Known user directories where local CLIs are placed on Windows
-USER_CLI_DIRS = [
-    Path.home() / ".local" / "bin",
-    Path.home() / "AppData" / "Roaming" / "npm",
-    Path.home() / ".kimi-code" / "bin",
-    Path.home() / ".kimi" / "bin",
-    Path.home() / ".grok" / "bin",
-    Path.home() / "AppData" / "Local" / "agy" / "bin",
-]
-
-# Known machine directories for all-users installations
-MACHINE_CLI_DIRS = [
-    Path(os.environ.get("ProgramFiles", "C:\\Program Files")) / "nodejs",
-    Path(os.environ.get("ProgramData", "C:\\ProgramData")) / "npm",
-    Path(os.environ.get("ProgramData", "C:\\ProgramData")) / "chocolatey" / "bin",
-]
-
-
 def apply(env: MutableMapping[str, str] | None = None, path: Path | None = None) -> MutableMapping[str, str]:
     """Clean a leaked host session out of ``env`` and add the saved credentials (in place)."""
     env = os.environ if env is None else env
@@ -132,16 +114,7 @@ def apply(env: MutableMapping[str, str] | None = None, path: Path | None = None)
         env.pop("ANTHROPIC_BASE_URL", None)   # the host session's proxy, not the user's own setting
     for key, value in read(path).items():
         env.setdefault(key, value)
-
-    # Prepend user and machine CLI bin folders to PATH so native CLIs are always found
-    current_path = env.get("PATH", "")
-    all_search_dirs = USER_CLI_DIRS + MACHINE_CLI_DIRS
-    dirs_to_add = [str(d) for d in all_search_dirs if d.is_dir() and str(d).lower() not in current_path.lower()]
-    if dirs_to_add:
-        env["PATH"] = os.pathsep.join(dirs_to_add) + (os.pathsep + current_path if current_path else "")
-
     return env
-
 
 
 def heal_kimi_config(home: Path | None = None) -> None:
@@ -234,10 +207,9 @@ def status() -> dict[str, Any]:
                 info = json.loads(text[text.index("{"):])
                 logged_in = bool(info.get("loggedIn")) or bool(entry["saved"])
                 detail = str(info.get("authMethod") or ("saved token" if entry["saved"] else ""))
-                entry.update(signed_in=logged_in, detail=detail if logged_in else "Not signed in")
-            except (ValueError, KeyError):
-                logged_in = bool(entry["saved"])
-                entry.update(signed_in=logged_in, detail="Saved token" if logged_in else "Not signed in")
+                entry.update(signed_in=logged_in, detail=detail)
+            except ValueError:
+                entry.update(signed_in=(code == 0 or bool(entry["saved"])), detail="")
         elif cli == "codex":
             code, text = _probe(["codex", "login", "status"], timeout=10)
             entry.update(signed_in=(code == 0 and "not logged" not in text.lower()) or bool(entry["saved"]),
@@ -258,8 +230,8 @@ def status() -> dict[str, Any]:
             signed_in, detail = _kimi_signed_in(home, entry["saved"])
             entry.update(signed_in=signed_in, detail=detail)
         else:
-            stores = [home / ".gemini" / "oauth_creds.json"]
+            stores = [home / ".gemini" / "oauth_creds.json", home / "AppData" / "Local" / "agy" / "bin" / "agy.exe"]
             found = any(p.exists() for p in stores) or bool(entry["saved"])
-            entry.update(signed_in=True if found else False, detail="OAuth credentials found" if found else "Not signed in")
+            entry.update(signed_in=None, detail="Use Test to check" if found else "No saved login")
         out["clis"][cli] = entry
     return out

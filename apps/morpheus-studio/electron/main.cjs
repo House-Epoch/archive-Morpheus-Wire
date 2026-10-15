@@ -276,19 +276,7 @@ function buildAppMenu() {
   ]);
 }
 
-// One studio per user: launching it again (Start menu, shortcut, the installer's Run) brings the
-// open window forward instead of starting a second engine with its own CLI setup runs.
-const primaryInstance = app.requestSingleInstanceLock();
-if (!primaryInstance) app.quit();
-app.on('second-instance', () => {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
-});
-
 app.whenReady().then(() => {
-  if (!primaryInstance) return;
   if (process.platform === 'win32') app.setAppUserModelId('io.morpheuswire.studio');
   Menu.setApplicationMenu(buildAppMenu());
   protocol.handle('app', (request) => handleAppRequest(request, { distDir: rendererDist, mediaFile: studio.mediaFile }));

@@ -22,15 +22,8 @@ function enginePython() {
 
 /** The Python the installer ships beside the backend (resources/python), packages included. */
 function bundledPython(root) {
-  const candidates = [
-    path.join(root, '..', 'python', process.platform === 'win32' ? 'python.exe' : 'bin/python3'),
-    process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Morpheus Wire', 'resources', 'python', 'python.exe') : '',
-    process.platform === 'win32' ? path.join(process.env.PROGRAMFILES || '', 'Morpheus Wire', 'resources', 'python', 'python.exe') : '',
-  ].filter(Boolean);
-  for (const exe of candidates) {
-    if (fs.existsSync(exe)) return exe;
-  }
-  return null;
+  const exe = path.join(root, '..', 'python', process.platform === 'win32' ? 'python.exe' : 'bin/python3');
+  return fs.existsSync(exe) ? exe : null;
 }
 
 /** Settings override, then a dev repo venv, then the bundled engine, then the studio's own engine, then PATH. */
