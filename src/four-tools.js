@@ -1,10 +1,11 @@
 import {z} from 'zod';
 import {randomUUID} from 'node:crypto';
 import {LEVELS} from './graph.js';
+import {inspectIncrement} from './increment.js';
 const uuid=z.string().uuid();
 const envelope=(result)=>({content:[{type:'text',text:JSON.stringify(result)}]});
 const changeSchema=z.object({time_refs:z.array(z.record(z.unknown())).max(50).optional(),nodes:z.array(z.record(z.unknown())).max(100).optional(),edges:z.array(z.record(z.unknown())).max(200).optional()});
-const guidance={version:'storyatom.reasoning/v1',root_questions:{time:'What span or moment does this fact occupy? What is known versus unresolved?',genre:'What conventions and expectations govern the story?',theme:'What underlying meaning does this express?'},levels:LEVELS,method:['Resolve existing L1 roots before creating new roots','Resolve L2 governing setting, era, principles and tone','Identify L3 world, culture, existence, advancement, events and ambience','Find L4 entities and narratives by temporal signposts','Trace L5 goals, conflicts, arcs, plots, viewer perspective, wardrobe and relationships','Deliver L6 expression without silently promoting inferred facts to canon'],rules:['Only genre and theme may be timeless','Link only evidenced influences and dependencies','Unknown facts stay unresolved','Canonical and proposed content must remain distinct','The agent reasons; Story Atom validates and persists']};
+const guidance={incremental_loop:['Ground in time, genre and theme','Inspect L2–L3 foundations and existing signposts','Identify evidence-backed details, existing matches and unresolved questions','Preview proposed graph increment against current revision','Commit accepted proposal atomically, then pack the new revision and repeat'],version:'storyatom.reasoning/v1',root_questions:{time:'What span or moment does this fact occupy? What is known versus unresolved?',genre:'What conventions and expectations govern the story?',theme:'What underlying meaning does this express?'},levels:LEVELS,method:['Resolve existing L1 roots before creating new roots','Resolve L2 governing setting, era, principles and tone','Identify L3 world, culture, existence, advancement, events and ambience','Find L4 entities and narratives by temporal signposts','Trace L5 goals, conflicts, arcs, plots, viewer perspective, wardrobe and relationships','Deliver L6 expression without silently promoting inferred facts to canon'],rules:['Only genre and theme may be timeless','Link only evidenced influences and dependencies','Unknown facts stay unresolved','Canonical and proposed content must remain distinct','The agent reasons; Story Atom validates and persists']};
 export function registerFourTools(server,{storage,profile=async()=>({mode:'core'})}){
  const call=async(action,input)=>storage.call(action,input);
  const safe=fn=>async input=>{try{return envelope({ok:true,...await fn(input)})}catch(e){return {isError:true,...envelope({ok:false,error:/^[A-Z_]+$/.test(e?.message??'')?e.message:'OPERATION_FAILED'})}}};
@@ -23,9 +24,13 @@ export function registerFourTools(server,{storage,profile=async()=>({mode:'core'
   const edges=graph.edges.filter(e=>ids.has(e.source_id)&&ids.has(e.target_id));
   return {mode:'core',story_id:input.story_id,revision:graph.graph_revision,time_ref:input.time_ref,task_intent:input.task_intent,viewer_mode:input.viewer_mode,canonical:{roots,active,edges},missing_context:active.length?[]:['NO_MATCHING_TEMPORAL_NODES'],completeness:'bounded_snapshot',advisory:[]};
  }));
- server.tool('storyatom_unpack_commit','Two-stage canonical mutation proposal or authorized commit; no probabilistic decision can commit.',{story_id:uuid,time_ref:z.string().min(1),mode:z.enum(['propose','commit']),expected_revision:z.number().int().min(0),idempotency_key:z.string().min(1).max(128),mutations:changeSchema.optional(),proposal_id:uuid.optional(),evidence_ref:z.string().max(2000).optional(),review_note:z.string().max(4000).optional()},safe(async input=>{
+ server.tool('storyatom_unpack_commit','Two-stage canonical mutation proposal or authorized commit; no probabilistic decision can commit.',{story_id:uuid,time_ref:z.string().min(1),mode:z.enum(['propose','commit']),expected_revision:z.number().int().min(0),idempotency_key:z.string().min(1).max(128),mutations:changeSchema.optional(),preview_only:z.boolean().optional(),proposal_id:uuid.optional(),evidence_ref:z.string().max(2000).optional(),review_note:z.string().max(4000).optional()},safe(async input=>{
   if(input.mode==='propose'){
    if(!input.mutations||!input.evidence_ref)throw new Error('EVIDENCE_REQUIRED');
+   const graph=await call('snapshot',{project_id:input.story_id,revision:input.expected_revision});
+   const inspection=inspectIncrement(graph,{time_ref:input.time_ref,mutations:input.mutations});
+   if(input.preview_only)return {phase:'preview',inspection};
+   if(!inspection.ready_to_propose)return {phase:'blocked',inspection};
    return {phase:'proposed',...(await call('propose',{project_id:input.story_id,base_revision:input.expected_revision,request_key:input.idempotency_key,evidence:{reference:input.evidence_ref,kind:'user'},changes:input.mutations}))};
   }
   if(!input.proposal_id)throw new Error('PROPOSAL_ID_REQUIRED');
