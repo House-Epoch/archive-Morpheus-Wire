@@ -69,7 +69,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   config.providersReady = sealed.ready;
   const providers = providerClient({ config, store: repo.provider, sealed, ...(discover ? { discover } : {}) });
   const memory = clientMemory();
-  const icon = { src: config.issuer + '/brand/morpheus-mark.svg', mimeType: 'image/svg+xml', sizes: ['any'] };
+  const icon = { src: config.issuer + '/brand/morpheus-app-128.png', mimeType: 'image/png', sizes: ['128x128'] };
   // Hosts cache the UI by its address (ChatGPT treats it as a cache key), so each build gets its own; the bare address still reads.
   const uiUri = config.ui ? UI_URI.replace(/\.html$/, '-' + createHash('sha256').update(config.ui).digest('hex').slice(0, 12) + '.html') : UI_URI;
   const app = express();
@@ -113,6 +113,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   app.get('/', (_q, s) => s.type('text').send(config.name + ': Morpheus Wire MCP endpoint at ' + config.resource));
   // The Morpheus mark: server and entrypoint icon in host navigation.
   app.get('/brand/morpheus-mark.svg', (_q, s) => s.set('Cache-Control', 'public, max-age=86400').type('image/svg+xml').send(MARK));
+  for (const size of [64,128,256]) app.get('/brand/morpheus-app-' + size + '.png', (_q, res) => res.set('Cache-Control','public, max-age=86400').type('image/png').send(readFileSync(new URL('../brand/morpheus-app-' + size + '.png', import.meta.url))));
   app.get('/connection-catalog', (_q, s) => s.set('Access-Control-Allow-Origin', '*').json(catalog(config)));
   app.get('/.well-known/openai-apps-challenge', (_q, s) => config.openaiChallenge ? s.type('text/plain').send(config.openaiChallenge) : s.status(404).type('text').send('Not found'));
 
