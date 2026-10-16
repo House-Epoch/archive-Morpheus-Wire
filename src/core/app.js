@@ -202,6 +202,15 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
     }
     if (limited('user:' + hash(token), 90)) return res.status(429).set('Retry-After', '60').json({ error: 'rate_limited' });
 
+    // The v1 transport only speaks legacy MCP. A modern client probes server/discover first;
+    // explicitly offer a tested legacy revision so it can negotiate fallback without
+    // mistaking a generic 400 for a broken connection. Never claim 2026-era support.
+    if (req.body?.method === 'server/discover') {
+      const requested = req.get('mcp-protocol-version') || req.body?.params?._meta?.['io.modelcontextprotocol/protocolVersion'] || '2026-07-28';
+      return res.status(400).json({ jsonrpc: '2.0', id: req.body.id ?? null,
+        error: { code: -32022, message: 'Unsupported protocol version', data: { requested, supported: ['2025-06-18'] } } });
+    }
+
     const messages = [req.body].flat();
     const init = messages.find(m => m?.method === 'initialize')?.params;
     const key = identity.owner + ':' + identity.client_id;
