@@ -44,12 +44,12 @@ app.listen(port,'0.0.0.0',async()=>{
   await call('initialize',1,{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'storyatom-selfcheck',version:'1.0'}});
   const response=await call('tools/list',2,{});
   const hasTools=response.includes('storyatom_contract')&&response.includes('storyatom_pack')&&response.includes('storyatom_unpack_commit')&&response.includes('storyatom_advance_time');
-  const projectResponse=await call('tools/call',3,{name:'list_story_projects',arguments:{}});
-  const canList=projectResponse.includes('Verification Sample: The Memory Light');
-  const graphResponse=await call('tools/call',4,{name:'query_story_graph',arguments:{project_id:'273b43c7-1da5-4f23-935c-5f03b83846ed',revision:1}});
-  const graphRead=graphResponse.includes('Memories fuel the light')&&graphResponse.includes('Mara, the lighthouse keeper')&&graphResponse.includes('graph_revision');
-  const contextResponse=await call('tools/call',5,{name:'get_story_context',arguments:{project_id:'273b43c7-1da5-4f23-935c-5f03b83846ed',revision:1,root_id:'aaaaaaaa-0000-4000-8000-000000000005',depth:2,limit:10,viewer_mode:'author'}});
-  const contextRead=contextResponse.includes('canonical_nodes')&&contextResponse.includes('Memories fuel the light')&&contextResponse.includes('Mara, the lighthouse keeper');
-  console.log(JSON.stringify({event:'storyatom_mcp_probe',ok:hasTools&&canList&&graphRead&&contextRead,discovery:hasTools,list_projects:canList,pinned_graph_read:graphRead,linked_context_read:contextRead}));
+  const contractResponse=await call('tools/call',3,{name:'storyatom_contract',arguments:{story_id:'273b43c7-1da5-4f23-935c-5f03b83846ed'}});
+  const canContract=contractResponse.includes('storyatom.reasoning/v1')&&contractResponse.includes('Mara, the lighthouse keeper');
+  const packResponse=await call('tools/call',4,{name:'storyatom_pack',arguments:{story_id:'273b43c7-1da5-4f23-935c-5f03b83846ed',time_ref:'aaaaaaaa-0000-4000-8000-000000000001',task_intent:'Recover the story without prior chat history',viewer_mode:'background',revision:1}});
+  const canPack=packResponse.includes('graph_revision')||packResponse.includes('canonical');
+  const previewResponse=await call('tools/call',5,{name:'storyatom_unpack_commit',arguments:{story_id:'273b43c7-1da5-4f23-935c-5f03b83846ed',time_ref:'aaaaaaaa-0000-4000-8000-000000000001',mode:'propose',expected_revision:1,idempotency_key:'selfcheck-preview',preview_only:true,evidence_ref:'verification:read-only',mutations:{nodes:[]}}});
+  const canPreview=previewResponse.includes('phase')&&previewResponse.includes('preview');
+  console.log(JSON.stringify({event:'storyatom_mcp_probe',ok:hasTools&&canContract&&canPack&&canPreview,discovery:hasTools,contract:canContract,pinned_pack:canPack,read_only_preview:canPreview}));
  }catch(e){console.error(JSON.stringify({event:'storyatom_mcp_probe',ok:false,error:/^[A-Z_]+$/.test(e?.message??'')?e.message:'PROBE_FAILED'}));}
 });
