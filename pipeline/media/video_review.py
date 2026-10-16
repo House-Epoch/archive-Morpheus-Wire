@@ -154,7 +154,7 @@ def review_dialogue(project_root: Path, video_path: str, expected_lines: list[st
     if not lines:
         raise VideoReviewError("Give the scripted lines to check.")
     transcribe = transcriber or _default_transcriber()
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         wav = Path(tmp) / "audio.wav"
         done = subprocess.run([_ffmpeg("ffmpeg"), "-y", "-v", "error", "-i", str(clip), "-vn", "-ac", "1", "-ar", "16000", str(wav)],
                               capture_output=True, text=True, timeout=300)
