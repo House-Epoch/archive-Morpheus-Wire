@@ -57,6 +57,11 @@ app.listen(port,'0.0.0.0',async()=>{
   const call=async(method,id,params)=>{const r=await fetch('http://127.0.0.1:'+port+'/mcp',{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',id,method,params}),signal:AbortSignal.timeout(8000)});const body=await r.text();if(!r.ok||!body.includes('"result"'))throw new Error('MCP_'+method.replace('/','_').toUpperCase()+'_FAILED');return body;};
   await call('initialize',1,{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'storyatom-selfcheck',version:'1.0'}});
   const response=await call('tools/list',2,{});
-  console.log(JSON.stringify({event:'storyatom_mcp_probe',ok:response.includes('create_story_project')&&response.includes('query_story_graph'),discovery:true}));
+  const hasTools=response.includes('create_story_project')&&response.includes('query_story_graph');
+  const projectResponse=await call('tools/call',3,{name:'list_story_projects',arguments:{}});
+  const canList=projectResponse.includes('Verification Sample: The Memory Light');
+  const graphResponse=await call('tools/call',4,{name:'query_story_graph',arguments:{project_id:'273b43c7-1da5-4f23-935c-5f03b83846ed',revision:1}});
+  const graphRead=graphResponse.includes('Memories fuel the light')&&graphResponse.includes('Mara, the lighthouse keeper')&&graphResponse.includes('graph_revision');
+  console.log(JSON.stringify({event:'storyatom_mcp_probe',ok:hasTools&&canList&&graphRead,discovery:hasTools,list_projects:canList,pinned_graph_read:graphRead}));
  }catch(e){console.error(JSON.stringify({event:'storyatom_mcp_probe',ok:false,error:/^[A-Z_]+$/.test(e?.message??'')?e.message:'PROBE_FAILED'}));}
 });
