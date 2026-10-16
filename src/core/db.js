@@ -102,6 +102,14 @@ export function repository(db) {
       return data;
     },
     // Server-side ingestion of a verified provider output: the bytes go to the private bucket at the reserved path.
+    download: async (path, maxBytes = 52428800) => {
+      const { data, error } = await storage().download(path);
+      if (error || !data) throw fail('Storage unavailable', 502);
+      if (data.size > maxBytes) throw fail('Source asset too large', 413);
+      const bytes = Buffer.from(await data.arrayBuffer());
+      if (!bytes.length || bytes.length > maxBytes) throw fail('Source asset invalid', 422);
+      return bytes;
+    },
     store: async (path, bytes, contentType) => {
       const { error } = await storage().upload(path, bytes, { contentType, upsert: true });
       if (error) throw fail('Storage unavailable', 502);

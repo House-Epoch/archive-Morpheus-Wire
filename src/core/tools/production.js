@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { CID } from '../graph.js';
 import { BOARD_CHECKS, CLIP_CHECKS, ROUTES, clipId, providerArguments, gate, masterBlocks, normalizeScript, planBoard, planClip, planClipEdit, planCover, planMoodboard, planPage, planPlate,
-  planningView, refused, styleOf } from '../execution/plates.js';
+  planningView, boardScene, ingredients, refused, styleOf } from '../execution/plates.js';
+import { composeProjectSheet } from '../execution/reference-assets.js';
 import { readVault } from '../vault/write.js';
 
 // Production planning in the desktop's order (moodboard → plates → boards → clips or pages → edits → voiceover → assembly).
@@ -31,6 +32,23 @@ async function block(ctx, project_id, board_id) {
   if (!b) throw refused('No ' + board_id + ' in the cut; boards are ' + (cut.blocks || []).map(x => x.board_id).join(', '));
   return { cut, block: b, index: (cut.blocks || []).indexOf(b) + 1 };
 }
+const sheetSpec = z.object({kind:z.enum(['cast','props','locations']),asset_id:z.uuid()}).strict();
+async function verifiedSheetInputs(ctx,project_id,expected,provided) {
+  if (!Array.isArray(provided) || provided.length !== expected.length) throw refused('Prepare the verified board ingredient sheets before planning', ['prepare_board_ingredients']);
+  const used = new Set(), resolved=[];
+  for (const kind of expected) {
+    const match=provided.find(x=>x.kind===kind.kind);
+    if(!match || used.has(match.asset_id))throw refused('Prepared sheets do not match this board', [kind.kind]);
+    used.add(match.asset_id);
+    const asset=await ctx.ws.gateway('media_capability',{project_id,asset_id:match.asset_id});
+    const ids=kind.rows.flatMap(r=>r.plates.map(p=>p.asset_id));
+    if(asset.status!=='ready'||asset.mime_type!=='image/png'||asset.metadata?.derived_kind!=='ingredient_sheet' ||
+      JSON.stringify(asset.metadata?.source_asset_ids)!==JSON.stringify(ids))
+      throw refused('Ingredient sheet no longer matches the current approved references', [kind.kind]);
+    resolved.push({role:'sheet',asset_id:match.asset_id});
+  }
+  return resolved;
+}
 const shot = z.object({ action: z.string().max(2000).optional(), size: z.string().max(80).optional(), angle: z.string().max(80).optional(), movement: z.string().max(120).optional(),
   positions: z.array(z.string().max(200)).max(12).optional(), continuity: z.string().max(1000).optional(), renderer_prompt: z.string().max(6000).optional(),
   shot: z.record(z.string().max(40), z.string().max(600)).optional() }).strict();
@@ -59,14 +77,33 @@ export const productionTools = [
     },
   },
   {
+    name:'prepare_board_ingredients',title:'Prepare board ingredient sheets',bucket:'media_drive',scope:['projects:read','media:read','media:write'],mutation:true,render:'receipt',ui:true,
+    description:'Compose reusable, graph-scoped cast, prop and location reference sheets from verified tagged assets for the selected Director Board.',
+    input:z.object({...project,board_id:z.string().regex(/^board_\d{2,3}$/)}).strict(),
+    run:async(ctx,p)=>{
+      const c=await context(ctx,p.project_id);
+      const {block:b}=await block(ctx,p.project_id,p.board_id);
+      const ing=ingredients(c.view,boardScene(c.view,b));
+      if(ing.missing.length)throw refused('Board ingredients are not ready',ing.missing);
+      const sheets=[];
+      for(const s of ing.sheets){
+        const output=await composeProjectSheet(ctx,{project_id:p.project_id,kind:s.kind,rows:s.rows.map(r=>({cid:r.cid,asset_ids:r.plates.map(x=>x.asset_id)}))});
+        sheets.push({kind:s.kind,asset_id:output.asset_id});
+      }
+      return {data:{project_id:p.project_id,board_id:p.board_id,sheets,style_asset_id:c.view.style.asset_id},summary:'Prepared '+sheets.length+' verified ingredient sheets.',view:{project_id:p.project_id,tab:'media'}};
+    },
+  },
+  {
     ...plan, name: 'plan_board', title: 'Plan a Director Board',
     description: 'One Director Board for a board block of the cut: the preset verbatim, the six anchoring-moment frames with the host\'s direction (frame_director emit), ' +
       'the cast, prop and place sheets and the STYLE REFERENCE, on GPT Image 2.5 Flare 4k 16:9. Inspect the render against the board checks; one tune is allowed.',
-    input: z.object({ ...project, board_id: z.string().regex(/^board_\d{2,3}$/), look: z.string().max(400).default(''), shots: z.array(shot).max(6).default([]) }).strict(),
+    input: z.object({ ...project, board_id: z.string().regex(/^board_\d{2,3}$/), look: z.string().max(400).default(''), shots: z.array(shot).max(6).default([]), prepared_sheets:z.array(sheetSpec).max(3).default([]) }).strict(),
     run: async (ctx, p) => {
       const c = await context(ctx, p.project_id);
       const { block: b, index } = await block(ctx, p.project_id, p.board_id);
-      const data = planBoard(c.view, c.style, { project_name: c.manifest.name, look: p.look, block: b, index, shots: p.shots });
+      const preliminary = planBoard(c.view, c.style, { project_name: c.manifest.name, look: p.look, block: b, index, shots: p.shots });
+      const ingredientAssets=await verifiedSheetInputs(ctx,p.project_id,preliminary.sheets,p.prepared_sheets);
+      const data = planBoard(c.view, c.style, { project_name: c.manifest.name, look: p.look, block: b, index, shots: p.shots,ingredientAssets });
       return { data: { project_id: p.project_id, ...data, inspection: { checks: BOARD_CHECKS, tune_once: true } }, summary: 'Planned ' + p.board_id + ' (' + data.prompt.length + ' characters).' };
     },
   },
@@ -75,13 +112,15 @@ export const productionTools = [
     description: 'One Seedance 2.5 clip (omni_reference, 480p, native audio) for a rendered board: the board is image 1, then the sheets, the STYLE REFERENCE last; the timeline, ' +
       'spoken lines, and the host\'s START, END, CAMERA and PERFORMANCE (video_director emit). Inspect against the clip checks; one retake when it does not follow the board.',
     input: z.object({ ...project, board_id: z.string().regex(/^board_\d{2,3}$/), direction: z.object({ start_condition: z.string().min(1).max(1200), end_condition: z.string().min(1).max(1200),
-      camera_motion: z.string().min(1).max(1200), performance: z.string().min(1).max(1200) }).strict(), shots: z.array(shot).max(6).default([]) }).strict(),
+      camera_motion: z.string().min(1).max(1200), performance: z.string().min(1).max(1200) }).strict(), shots: z.array(shot).max(6).default([]), prepared_sheets:z.array(sheetSpec).max(3).default([]) }).strict(),
     run: async (ctx, p) => {
       const c = await context(ctx, p.project_id);
       const { block: b } = await block(ctx, p.project_id, p.board_id);
       const board = c.vault.nodes.flatMap(n => b.cids.includes(n.cid) ? (n.media || []).filter(m => m.role === 'director_board' && m.current !== false) : [])[0];
       if (!board) throw refused('Render and link ' + p.board_id + ' first: the clip follows its board', [p.board_id + ' director_board']);
-      const data = planClip(c.view, c.style, { block: b, board, direction: p.direction, shots: p.shots });
+      const preliminary = planClip(c.view, c.style, { block: b, board, direction: p.direction, shots: p.shots });
+      const ingredientAssets=await verifiedSheetInputs(ctx,p.project_id,preliminary.sheets,p.prepared_sheets);
+      const data = planClip(c.view, c.style, { block: b, board, direction: p.direction, shots: p.shots,ingredientAssets });
       return { data: { project_id: p.project_id, ...data, inspection: { checks: CLIP_CHECKS, retake_once_when: 'follows_board is false' } }, summary: 'Planned the ' + data.duration_seconds + '-second clip for ' + p.board_id + '.' };
     },
   },

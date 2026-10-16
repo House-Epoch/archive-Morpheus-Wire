@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { reference } from '../tools/data.js';
 import { atomClass } from '../vault/kinds.js';
+import { resolveBlockAppearances } from './temporal-appearance.js';
 import { composeGenerationPrompt, resolveMediaStylePrefix } from './media-style.js';
 
 // The desktop media program, ported (pinned Electron 49b5ca9): reference plates (pipeline/media/reference_prompts.py,
@@ -279,11 +280,17 @@ export function boardScene(view, block) {
     const bucket = cls === 'character' ? castIds : cls === 'prop' ? propIds : cls === 'location' ? placeIds : null;
     if (bucket && !bucket.includes(n.cid)) bucket.push(n.cid);
   }
+  const temporal = resolveBlockAppearances(view.vault, block.cids);
+  for (const row of temporal.cast) if (!castIds.includes(row.cid)) castIds.push(row.cid);
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   const cast = castIds.map((cid, i) => {
     const c = view.nodes.get(cid);
-    const worn = view.vault.nodes.find(w => atomClass(w.type) === 'wardrobe' && list(w.fields?.depends_on).includes(cid) && list(w.fields?.at).some(a => block.cids.includes(a)));
-    return { cid, letter: letters[i] || String(i + 1), name: view.title(c), state: worn ? view.title(worn) : 'base', wardrobe: worn?.cid || null, description: c.body || '' };
+    const selected = temporal.cast.find(row => row.cid === cid);
+    const appearances = selected?.appearances || [];
+    return { cid, letter: letters[i] || String(i + 1), name: view.title(c),
+      state: appearances.length ? appearances.map(id => view.title(view.nodes.get(id))).join(' → ') : 'no authored appearance',
+      wardrobe: appearances.length === 1 ? appearances[0] : null, appearance_states: appearances,
+      moment_appearances: selected?.moments || [], ambiguous_appearance: selected?.ambiguous || false, description: c.body || '' };
   });
   const props = propIds.map(cid => ({ cid, name: view.title(view.nodes.get(cid)), state: 'as authored' }));
   const place = view.nodes.get(placeIds[0]) || null;
@@ -293,7 +300,7 @@ export function boardScene(view, block) {
     cid: d.cid, moment: m, speaker: view.title(view.nodes.get(d.fields?.speaker)) || 'Narrator', line: d.body || view.title(d),
     on_screen: d.fields?.on_screen === false || d.fields?.voiceover ? 'no' : 'yes', voice: d.fields?.voice || d.fields?.speech_tag || '',
   })));
-  return { cast, props, place, placeIds, lighting: lightNotes, dialogue };
+  return { cast, props, place, placeIds, lighting: lightNotes, dialogue, temporal };
 }
 
 // The board's ingredients, in provider order: the cast, props and places as sheets (one row each: base, then its states,
@@ -306,9 +313,19 @@ export function ingredients(view, scene) {
     const plates = (n.media || []).filter(m => m.role === 'reference' && m.current !== false);
     const base = plates.find(m => (m.plate || 'base') === 'base');
     if (!base) missing.push(cid + ' base plate');
-    const states = kind === 'cast' ? scene.cast.find(c => c.cid === cid)?.wardrobe : null;
-    const worn = states ? (view.nodes.get(states)?.media || []).filter(m => m.role === 'reference' && m.current !== false) : [];
-    return { label: view.title(n), cid, plates: [...(base ? [base] : []), ...plates.filter(m => m !== base), ...worn].map(m => input('plate', m)) };
+    const tagged = plates.filter(m => m.plate === 'tagged');
+    if (kind === 'cast') {
+      const subject = scene.cast.find(c => c.cid === cid);
+      if (subject?.ambiguous_appearance) missing.push(cid + ' has overlapping/ambiguous states');
+      const stateIds = subject?.appearance_states || [];
+      if (!stateIds.length) missing.push(cid + ' has no scoped appearance state (base is an identity anchor, not a shot reference)');
+      for (const moment of subject?.moment_appearances || []) if (!moment.appearance) missing.push(cid + ' missing authored appearance at ' + moment.point);
+      const states = stateIds.flatMap(stateId => (view.nodes.get(stateId)?.media || []).filter(m => m.role === 'reference' && m.plate === 'tagged' && m.current !== false).map(m => ({...m, state_id:stateId})));
+      for (const stateId of stateIds) if (!states.some(m => m.state_id === stateId)) missing.push(stateId + ' missing verified tagged state reference');
+      return { label: view.title(n), cid, plates: states.map(m => input('plate', m)) };
+    }
+    if (!tagged.length) missing.push(cid + ' missing verified tagged reference');
+    return { label: view.title(n), cid, plates: tagged.map(m => input('plate', m)) };
   });
   const sheets = [{ kind: 'cast', rows: rows(scene.cast.map(c => c.cid), 'cast') }, { kind: 'props', rows: rows(scene.props.map(p => p.cid), 'props') },
     { kind: 'locations', rows: rows(scene.placeIds, 'locations') }].filter(s => s.rows.length);
@@ -319,10 +336,10 @@ export function ingredients(view, scene) {
 
 // shots: the host's direction for the six anchoring moments (frame_director emit), each { action, positions?, continuity?,
 // renderer_prompt?, shot?: { lens_intent, camera_height, camera_axis, composition, focus, performance, motion_phase } }.
-export function planBoard(view, styleSentence, { project_name, look = '', block, index, shots }) {
+export function planBoard(view, styleSentence, { project_name, look = '', block, index, shots, ingredientAssets = null }) {
   const scene = boardScene(view, block);
   const ing = ingredients(view, scene);
-  if (ing.missing.length) throw refused('A board needs every base plate and the style reference before it is priced', ing.missing);
+  if (ing.missing.length) throw refused('A board needs approved tagged appearance plates and the style reference before it is priced', ing.missing);
   const seconds = block.duration_ms / 1000;
   const idx = anchorIndices(block.cids.length);
   const span = seconds / Math.max(1, idx.length);
@@ -368,18 +385,18 @@ export function planBoard(view, styleSentence, { project_name, look = '', block,
   let prompt;
   for (const chars of [CELL_DIRECTION_CHARS, 1000, 700, 450, 250]) { prompt = compose(chars); if (prompt.length <= BOARD_PROMPT_CHARS) break; }
   return { ...job({ kind: 'director_board', stage: 'frames', route: 'director_board', preset: '', details: prompt.slice(styleSentence.length).trim(), prompt, itemKey: 'board:' + block.board_id,
-    inputs: ing.flat, association: { role: 'director_board', targets: block.cids.map(cid => ({ cid, association_meta: { board_id: block.board_id } })) },
+    inputs: ingredientAssets ? [...ingredientAssets, input('style', view.style)] : ing.flat, association: { role: 'director_board', targets: block.cids.map(cid => ({ cid, association_meta: { board_id: block.board_id } })) },
     notes: [...(ing.over_budget ? ['More plates than one job takes; flat holds the first ' + (MAX_REFERENCES - 1) + ' and the style reference. Sheets keep them all.'] : []),
       'sheets lists the stitched cast, prop and place sheets the board is meant to receive.'] }), board_id: block.board_id, shots: built, sheets: ing.sheets, scene: { cast: scene.cast, props: scene.props, place: scene.place?.cid || null } };
 }
 
-export function planClip(view, styleSentence, { block, board, direction, shots = [] }) {
+export function planClip(view, styleSentence, { block, board, direction, shots = [], ingredientAssets = null }) {
   const seconds = block.duration_ms / 1000;
   if (!Number.isFinite(seconds) || seconds < CLIP_MIN_SECONDS || seconds > CLIP_MAX_SECONDS || Math.abs(seconds - Math.round(seconds)) > 1e-6)
     throw refused('The board duration must be an agreed whole number of seconds from 4 to 30', [block.board_id + ' is ' + seconds + ' s']);
   const scene = boardScene(view, block);
   const ing = ingredients(view, scene);
-  if (ing.missing.length) throw refused('A clip needs every base plate and the style reference', ing.missing);
+  if (ing.missing.length) throw refused('A clip needs approved tagged appearance plates and the style reference', ing.missing);
   const refs = ['Image 1 (' + block.board_id + '.png) is the DIRECTOR BOARD (primary visual specification): follow its six anchoring-moment frames S01–S06 in chronological order, its ' +
     'top-down floor plan\'s character paths and camera positions (Cam A–Cam F / C1–C6), and its continuity notes. Never show the board grid, its text or its labels on screen.'];
   const what = { cast: 'the people, one row each in the state the clip calls for, matched by their name tags (a tag never appears)', props: 'the props, one row each: the prop, then its modes',
@@ -414,7 +431,7 @@ export function planClip(view, styleSentence, { block, board, direction, shots =
   const prompt = lines.join('\n');
   const whole = Math.round(seconds);
   return { ...job({ kind: 'clip', stage: 'video', route: 'clip', preset: '', details: prompt.slice(styleSentence.length).trim(), prompt, itemKey: 'clip:' + block.board_id,
-    inputs: [input('board', board), ...ing.flat], association: { role: 'shot_render', targets: block.cids.map(cid => ({ cid, association_meta: { board_id: block.board_id } })) },
+    inputs: [input('board', board), ...(ingredientAssets ? [...ingredientAssets, input('style', view.style)] : ing.flat)], association: { role: 'shot_render', targets: block.cids.map(cid => ({ cid, association_meta: { board_id: block.board_id } })) },
     params: { duration: whole }, fallbackParams: { duration: Math.min(whole, ROUTES.clip.fallback_max_seconds) },
     notes: whole > ROUTES.clip.fallback_max_seconds ? ['The Grok Video fallback runs at most ' + ROUTES.clip.fallback_max_seconds + ' s and has no audio; falling back shortens and silences this clip.'] : [] }),
     board_id: block.board_id, duration_seconds: Math.round(seconds), sheets: ing.sheets };

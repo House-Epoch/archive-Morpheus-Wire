@@ -1,4 +1,6 @@
 import { PROVIDERS } from '../providers.js';
+import { z } from 'zod';
+import { tagGraphReference, composeProjectSheet } from '../execution/reference-assets.js';
 
 const strip = ({ _view, ...rest }) => rest;
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
@@ -10,6 +12,21 @@ export async function readyAsset(ctx, project_id, asset_id) {
 }
 
 export const mediaTools = [
+  {
+    name:'tag_reference_image',title:'Tag an approved reference',bucket:'media_drive',scope:['projects:write','media:read','media:write'],
+    render:'receipt',mutation:true,ui:true,
+    description:'Create and verify a deterministic graph-name identity label from an approved linked image. Preserves the canonical original. Also performed automatically when a reference is linked.',
+    input:z.object({project_id:z.uuid(),cid:z.string().min(1).max(160),scope:z.string().nullable().optional(),source_asset_id:z.uuid()}).strict(),
+    run:async(ctx,p)=>({data:await tagGraphReference(ctx,p),summary:'Tagged reference saved and linked.',view:{project_id:p.project_id,tab:'media'}}),
+  },
+  {
+    name:'compose_ingredient_sheet',title:'Compose tagged reference sheet',bucket:'media_drive',scope:['projects:read','media:read','media:write'],
+    render:'receipt',mutation:true,ui:true,
+    description:'Combine verified tagged images for one graph-scoped cast, prop or location ingredient sheet. Saves a reusable private asset.',
+    input:z.object({project_id:z.uuid(),kind:z.enum(['cast','props','locations']),
+      rows:z.array(z.object({cid:z.string().min(1).max(160),asset_ids:z.array(z.uuid()).min(1).max(15)}).strict()).min(1).max(16)}).strict(),
+    run:async(ctx,p)=>({data:await composeProjectSheet(ctx,p),summary:'Tagged reference sheet saved.',view:{project_id:p.project_id,tab:'media'}}),
+  },
   {
     name: 'list_media_providers', title: 'Media providers', bucket: 'media_drive', scope: 'media:read', render: 'providers', readOnly: true,
     description: 'Which media providers (Higgsfield, Runway) this account has connected on the Morpheus Wire Connectors page, and the tools each offers. People connect providers on the homepage, not here.',
@@ -93,10 +110,15 @@ export const mediaTools = [
       'board or clip to every moment of its block, each with association_meta (board_id, clip_start_ms, clip_duration_ms). Pass asset_id null to remove that role. Then call verify_workspace.',
     run: async (ctx, p) => {
       const data = strip(await ctx.ws.gateway('node_link', p));
+      const tagged = [];
+      if (p.asset_id && p.role === 'reference' && p.association_meta?.plate !== 'tagged') {
+        for (const target of p.targets || [{ cid:p.cid,scope:p.scope }])
+          tagged.push(await tagGraphReference(ctx,{project_id:p.project_id,cid:target.cid,scope:target.scope,source_asset_id:p.asset_id}));
+      }
       const names = (p.targets || [{ cid: p.cid }]).map(t => t.cid);
       const where = names.length > 3 ? names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more' : names.join(', ');
       return {
-        data,
+        data: {...data,tagged_derivatives:tagged},
         summary: p.asset_id ? 'Linked the ' + (p.role === 'thumbnail' ? 'image' : p.role.replace(/_/g, ' ')) + ' to ' + where + '.' : 'Cleared the ' + (p.role === 'thumbnail' ? 'image' : p.role.replace(/_/g, ' ')) + ' on ' + where + '.',
         view: { project_id: p.project_id, tab: 'graph', focus: names[0] },
       };
