@@ -69,7 +69,9 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   config.providersReady = sealed.ready;
   const providers = providerClient({ config, store: repo.provider, sealed, ...(discover ? { discover } : {}) });
   const memory = clientMemory();
-  const icon = { src: config.issuer + '/brand/morpheus-app-128.png', mimeType: 'image/png', sizes: ['128x128'] };
+  const icon = config.role === 'sdk'
+    ? { src: config.issuer + '/brand/morpheus-mark.svg', mimeType: 'image/svg+xml', sizes: ['any'] }
+    : { src: config.issuer + '/brand/morpheus-app-128.png', mimeType: 'image/png', sizes: ['128x128'] };
   // Hosts cache the UI by its address (ChatGPT treats it as a cache key), so each build gets its own; the bare address still reads.
   const uiUri = config.ui ? UI_URI.replace(/\.html$/, '-' + createHash('sha256').update(config.ui).digest('hex').slice(0, 12) + '.html') : UI_URI;
   const app = express();
