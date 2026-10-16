@@ -17,11 +17,12 @@ const vault = (withPlates = true) => ({
     n('existence_human', 'existence', { name: 'Human', during: ['span_main'] }, 'Wiry coast people.'),
     n('character_ren', 'character', { name: 'Ren', at: ['point_0001', 'point_0002'], depends_on: ['existence_human'], hair: 'cropped black', gender: 'female',
       ages: [{ at: 'point_0001', age: 12, slug: 'twelve', build: 'slight' }] }, 'Seventeen, quick.', withPlates ? [ref('ren-base'), ref('ren-12', 'age', 'twelve')] : []),
+    n('wardrobe_ren_arrival', 'wardrobe', { name:'Arrival outfit', at:['point_0001'], depends_on:['character_ren'], wardrobe:{top:'blue jacket'} }, '', withPlates ? [ref('arrival-base'),ref('arrival-tagged','tagged')] : []),
     n('wardrobe_ren_oilskin', 'wardrobe', { name: 'Oilskin', at: ['point_0002'], depends_on: ['character_ren'], age: 'twelve', wardrobe: { top: 'oilskin coat', register: 'work' },
-      carried: ['prop_lantern'], conditions: [{ at: 'point_0002', label: 'soaked', slug: 'soaked' }] }, '', withPlates ? [ref('oil-base')] : []),
-    n('prop_lantern', 'prop', { name: 'Lantern', at: ['point_0002'], function: 'light', modes: [{ slug: 'lit', title: 'Lit', appearance: 'glowing amber' }] }, 'Brass, smoked glass.', withPlates ? [ref('lantern-base')] : []),
+      carried: ['prop_lantern'], conditions: [{ at: 'point_0002', label: 'soaked', slug: 'soaked' }] }, '', withPlates ? [ref('oil-base'),ref('oil-tagged','tagged')] : []),
+    n('prop_lantern', 'prop', { name: 'Lantern', at: ['point_0002'], function: 'light', modes: [{ slug: 'lit', title: 'Lit', appearance: 'glowing amber' }] }, 'Brass, smoked glass.', withPlates ? [ref('lantern-base'),ref('lantern-tagged','tagged')] : []),
     n('location_harbour', 'location', { name: 'Harbour', at: ['point_0001', 'point_0002'], places: [{ slug: 'loft', title: 'Net loft' }], radial: { rad_000: 'the quay', '60': 'the lighthouse' } },
-      'Stone quays.', withPlates ? [ref('harbour-base')] : []),
+      'Stone quays.', withPlates ? [ref('harbour-base'),ref('harbour-tagged','tagged')] : []),
     n('dialogue_0002_ren', 'dialogue', { name: 'Hold', at: ['point_0002'], speaker: 'character_ren' }, 'Hold the line!'),
   ],
 });
@@ -104,7 +105,7 @@ test('moodboard samples, Director Board, clip and comic page follow the desktop 
   assert.ok(board.prompt.length <= 31000);
   // Ingredients: cast, props, places, then the STYLE REFERENCE last; the cast row carries the wardrobe the moment calls for.
   assert.deepEqual(board.sheets.map(s => s.kind), ['cast', 'props', 'locations']);
-  assert.deepEqual(board.sheets[0].rows[0].plates.map(p => p.asset_id), ['ren-base', 'ren-12', 'oil-base']);
+  assert.deepEqual(board.sheets[0].rows[0].plates.map(p => p.asset_id), ['arrival-tagged', 'oil-tagged']);
   assert.equal(board.inputs.at(-1).asset_id, 'style-1');
   assert.deepEqual(board.association.targets.map(t => t.cid), ['point_0001', 'point_0002']);
 

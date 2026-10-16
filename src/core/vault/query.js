@@ -158,7 +158,21 @@ export function atTime(ix, cid, { entity, budget = DEFAULT_BUDGET } = {}) {
   const push = c => { if (c && ix.nodes.has(c) && !order.includes(c)) order.push(c); };
   if (cls === 'point') {
     for (const s of list(n.fields?.during)) push(s);
-    ix.vault.nodes.filter(m => list(m.fields?.at).includes(cid) && (!entity || m.cid === entity || list(m.fields?.depends_on).includes(entity) || list(m.fields?.relates_to).includes(entity))).forEach(m => push(m.cid));
+    const spans = list(n.fields?.during);
+    const active = ix.vault.nodes.filter(m => list(m.fields?.at).includes(cid) || spans.some(s => list(m.fields?.during).includes(s)));
+    if (!entity) active.forEach(m => push(m.cid));
+    else {
+      // Resolve the selected entity's connected appearances, actions and expression at this exact moment.
+      // A dialogue speaker and a state-of-state dependency count even when not directly linked to the character.
+      const related = new Set([entity]);
+      for (let pass = 0; pass < active.length; pass++) {
+        let changed = false;
+        for (const m of active) if (!related.has(m.cid) && (list(m.fields?.depends_on).some(d => related.has(d)) ||
+          list(m.fields?.relates_to).some(d => related.has(d)) || related.has(m.fields?.speaker))) { related.add(m.cid); changed = true; }
+        if (!changed) break;
+      }
+      active.filter(m => related.has(m.cid)).forEach(m => push(m.cid));
+    }
     // Legacy chr participants.
     for (const e of ix.inn.get(cid) || []) if (e.type === 'participates_in') push(e.from);
   } else if (cls === 'span') {

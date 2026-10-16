@@ -259,7 +259,7 @@ test('MCP route: inputs imported at dispatch, results polled without approval, s
   const stored = (await s.db.query('select m.object_path,o.metadata from public.mwcp_media m join storage.objects o on o.name=m.object_path where m.asset_id=$1', [out.asset_id])).rows[0];
   assert.deepEqual([stored.metadata.size, stored.metadata.mimetype], [64, 'image/png']);
   const links = await gateway(s.db, 'node_links', { project_id: p.id, cid: 'cast_ren', role: 'reference' }, hash(s.token));
-  assert.deepEqual(links.associations.map(l => [l.asset_id, l.association_meta.plate, l.created_by_job_id]), [[out.asset_id, 'base', prep.id]]);
+  assert.deepEqual(links.associations, [], 'visual output remains unlinked pending inspection and approval');
   // Collecting again changes nothing and calls no generator.
   const again = jobOf(await s.call('collect_provider_job', { project_id: p.id, job_id: prep.id }));
   assert.equal(again.outputs.length, 1); assert.equal(remote.count('generate_image'), 1); assert.equal(fetched.length, 1);
@@ -322,5 +322,5 @@ test('MCP route: link false stores the result and leaves linking for after inspe
   assert.equal((await gateway(s.db, 'node_links', { project_id: p.id, cid: 'cast_ren', role: 'reference' }, tok)).associations.length, 0);
   const linked = jobOf(await s.call('collect_provider_job', { project_id: p.id, job_id: prep.id, link: true }));
   assert.equal(linked.state, 'ingested');
-  assert.deepEqual((await gateway(s.db, 'node_links', { project_id: p.id, cid: 'cast_ren', role: 'reference' }, tok)).associations.map(l => l.asset_id), [stored.outputs[0].asset_id]);
+  assert.deepEqual((await gateway(s.db, 'node_links', { project_id: p.id, cid: 'cast_ren', role: 'reference' }, tok)).associations, [], 'collect link:true does not bypass reference review');
 });

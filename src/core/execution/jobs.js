@@ -154,7 +154,8 @@ export async function executeProviderJob(ctx, p) {
 // host links after inspection (link: false). Called again on an ingested job with link: true, it links the first output.
 export async function collectProviderJob(ctx, p) {
   let job = await execute(ctx, 'read', p);
-  const link = p.link !== false;
+  // Reference images must be inspected and approved before an explicit link, which triggers deterministic identity tagging.
+  const link = p.link !== false && !new Set(['reference','director_board','board_cell','shot_render']).has(job.spec?.association?.role);
   if (job.state === 'ingested') {
     if (!link || !job.spec.association || !job.outputs?.length) return jobResult(job);
     const linked = await execute(ctx, 'ingest_finalize', { project_id: p.project_id, job_id: job.id, asset_id: job.outputs[0].asset_id, link: true });

@@ -105,8 +105,7 @@ A convincing-looking board can still have wrong labels, contradictory geometry o
 - **All six pass:** accept it with `link_node_media`, the stored `asset_id` and the plan's `association`:
   `role: "director_board"`, `targets` = every point of the block, each with `association_meta` = `board_id`,
   `inspection_passed: true` and `end_state_observation` (who is where at S06, facing which way, in which wardrobe,
-  holding what, and the light). That observation is the next board's opening memory. Link this way rather than with
-  `collect_provider_job` and `link: true`, which links only the frozen `board_id` and drops the inspection. Then
+  holding what, and the light). That observation is the next board's opening memory. Link only after inspection; the cloud now keeps visual outputs unlinked during collection, even when `link: true` is supplied. Then
   `verify_workspace`.
 - **A failure one edit can fix** (a wrong wardrobe in one cell, a missing prop, a reversed arrow): one tune. Prepare one
   job on the `director_board` route with the stored board as the only input (`inputs: [{ role: "image_references",

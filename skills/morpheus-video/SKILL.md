@@ -78,7 +78,7 @@ and end, and listen to the lines.
 - **All pass:** `link_node_media` with the stored `asset_id` and the plan's `association`: `role: "shot_render"`,
   `targets` = the block's points with `association_meta` = `board_id`, `clip_start_ms`, `clip_duration_ms`,
   `inspection_passed: true` and `end_state_observation` (how the clip ends: positions, facing, momentum, props, light,
-  any sound still running). That observation opens the next clip. (`collect_provider_job` with `link: true` would link
+  any sound still running). That observation opens the next clip. (`collect_provider_job` with `link: true` does not bypass visual inspection or link
   only the frozen `board_id`, without the inspection.) Then `verify_workspace`.
 - **It did not follow the board:** one retake. Plan the clip again with the same direction and add what it showed
   instead to the director's note in `performance` ("RETAKE: the previous take skipped S03 and S04; play every beat
