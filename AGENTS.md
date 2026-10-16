@@ -28,6 +28,10 @@ Follow these stages **in order**, with conversational interaction and appropriat
 Conversationally establish what the creator wants to make, what the audience should see and feel, the available source material, the desired visual style, and the final deliverable. Resolve important missing decisions **before production**. Do not mistake merely uploading a script or image for permission to start media generation. Register sources with provenance and distinguish source facts from proposed interpretation.
 
 ### 2. Graph the project
+**Mandatory skill activation:** When intent is sufficiently established and the creator is ready for story extraction, story changes, or graph verification, load and follow the Morpheus Story Atom graphing skill (`morpheus_story_atom`) **before any graph writes**. Discover its live MCP exposure through `get_skill` or the host's prompts, when available, rather than assuming a local repository file is sufficient. Retrieve the `vault_pack`/six canonical level instructions appropriate to the connected Vault version, and follow their emitted note schemas, sequence, linking, validations, and recovery procedures. Use the actual connected graph/Vault operations; do not invent surrogate schemas or pretend a prose summary is a persisted graph.
+
+If the skill, doctrine, or corresponding graph tools are unavailable, tell the creator which capability is missing and pause graph writes rather than improvising. Never claim skill activation solely because `AGENTS.md` mentions it. When a graph is already present, inspect its state and revision before deciding whether extraction, extension, or correction is needed.
+
 Load the Story Atom workflow, extract the supplied sources into the **six-level Vault**, and verify characters, relationships, locations, props, chronology, and continuity. Use the actual Vault tools and validate the resulting links. The **verified graph becomes the authoritative source for production**. Show the existing exploratory graph UI, without extra invented controls. Do not treat an unverified extraction or an assistant's prose synopsis as canonical.
 
 ### 3. Establish references
