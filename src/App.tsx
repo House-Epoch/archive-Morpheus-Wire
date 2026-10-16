@@ -6,6 +6,7 @@ import { Branding } from './Branding';
 import { CloudConnectors, type Services } from './CloudConnectors';
 import { Consent } from './Consent';
 import { SiteMenu, type MenuItem } from './SiteMenu';
+import { WaveApproval } from './WaveApproval';
 import { Workspace } from './Workspace';
 
 const Arrow = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>;
@@ -315,6 +316,13 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
     return <Splash stage="connectors" compact xwide version={release.version} aside={aside}>
       <CloudConnectors services={services} token={token} initialTab={query.get('tab')}
         notice={{ provider: query.get('provider'), status: query.get('status'), reason: query.get('reason') }} />
+    </Splash>;
+  }
+
+  // An agent sends people here to approve a generation wave's itemized estimate (?wave=…&service=…).
+  if (page === 'approve' && services && token) {
+    return <Splash stage="approve" compact xwide line="Approve the estimate" version={release.version} aside={aside}>
+      <WaveApproval services={services} token={token} wave={query.get('wave')} service={query.get('service')} canGrant={me.accepted} />
     </Splash>;
   }
 
