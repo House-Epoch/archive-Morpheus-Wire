@@ -5,6 +5,24 @@ import { sdkService, stack } from './stack.js';
 
 const names = async (s, client) => (await s.rpc('tools/list', {}, { client })).body.result.tools.map(t => t.name);
 
+test('2026 discovery probe advertises an honest legacy fallback without bypassing auth', async () => {
+  const s = await stack();
+  try {
+    const probe = { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} } };
+    const unauth = await s.rpc('server/discover', probe, { auth: null, client: 'chatgpt' });
+    assert.equal(unauth.status, 401);
+    const response = await s.rpc('server/discover', probe, { client: 'chatgpt' });
+    assert.equal(response.status, 400);
+    assert.equal(response.body.error.code, -32022);
+    assert.equal(response.body.error.data.requested, '2026-07-28');
+    assert.ok(response.body.error.data.supported.includes('2025-06-18'));
+    assert.ok(!response.body.error.data.supported.includes('2026-07-28'));
+    const fallback = await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'openai-mcp', version: '1' } }, { client: 'chatgpt' });
+    assert.equal(fallback.status, 200);
+    assert.ok((await s.rpc('tools/list', {}, { client: 'chatgpt' })).body.result.tools.length > 0);
+  } finally { await s.close(); }
+});
+
 test('every /mcp request needs a token and gets a discoverable challenge', async () => {
   const s = await stack();
   try {
