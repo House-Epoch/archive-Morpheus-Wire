@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { readFileSync } from 'node:fs';
+const AGENT_POLICY = readFileSync(new URL('../../../AGENTS.md', import.meta.url), 'utf8');
 import { levels, reference } from './data.js';
 import { SKILLS, SKILL_NAMES, skillByName } from '../orchestration-skills.js';
 
@@ -58,6 +60,10 @@ const skillCatalog = () => '# Morpheus Wire skills\n\n' + SKILLS.map(s => '- `' 
   '\n\nEach is the exact operating procedure for its stage; the workflow orchestrator routes between them.';
 
 export const doctrineTools = [
+  { name:'get_agent_policy',title:'Morpheus Agent Orchestration Policy',bucket:'reasoning',scope:'projects:read',readOnly:true,render:'document',
+    description:'Read the canonical AGENTS.md orchestration policy, separate from individual specialist skill contracts.',
+    input:z.object({offset:z.number().int().min(0).default(0),length:z.number().int().min(1).max(20000).default(12000)}).strict(),
+    run:async(ctx,p)=>{const content=AGENT_POLICY.slice(p.offset,p.offset+p.length);const next=p.offset+content.length<AGENT_POLICY.length?p.offset+content.length:null;return {data:{path:'AGENTS.md',content,total_characters:AGENT_POLICY.length,next_offset:next},summary:next===null?'Agent policy loaded.':'Agent policy continues at '+next+'.'};} },
   {
     name: 'get_skill', title: 'Skill', bucket: 'reasoning', scope: 'projects:read', render: 'document', readOnly: true,
     description: 'The text of one Morpheus Wire skill, paged by characters: the exact operating procedure, tool calls, model routes and sizes for its stage ' +

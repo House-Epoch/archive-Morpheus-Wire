@@ -48,6 +48,7 @@ export function loadConfig(env, service) {
   return {
     ...service,
     executionEnabled: service.role === 'mcp' && env.PROVIDER_DISPATCH_ENABLED === 'true',
+    agentRunnerReady: false, // No deployed AI worker adapter yet.
     outputHosts: outputHosts(env.PROVIDER_OUTPUT_HOSTS_JSON),
     issuer,
     resource: issuer + '/mcp',
