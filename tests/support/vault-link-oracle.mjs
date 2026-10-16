@@ -8,6 +8,8 @@ const ENVELOPE_EDGES = new Map([
   ['depends_on', 'depends_on'], ['relates_to', 'relates_to'], ['during', 'belongs_to'],
 ]);
 const AT_PARTICIPANTS = new Set(['character', 'location', 'prop', 'wardrobe']);
+const MAX_POINTER_ENTRIES = 50_000;
+const MAX_POINTER_CHARS = 4_000_000;
 const key = (...parts) => JSON.stringify(parts);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const nonempty = value => typeof value === 'string' && value.length > 0;
@@ -25,6 +27,11 @@ export function auditVaultLinks(snapshot) {
   }
   const issues = [], nodes = new Map(), identities = new Map();
   const incoming = new Map(), outgoing = new Map(), seenEdges = new Set(), expected = new Map();
+  // Hand-off revisions differ on whether perspective at[] emits a participation
+  // edge. An existing properly pointed edge is allowed, but not required, until
+  // the authority is reconciled. All other envelope edges are exact-match.
+  const optionalPerspectiveParticipation = new Set();
+  let pointerEntries = 0, pointerChars = 0;
   const issue = (code, details = {}) => issues.push({ code, ...details });
   for (const n of snapshot.nodes) {
     if (!object(n) || !nonempty(n.node_id) || !nonempty(n.cid) || !object(n.fields)
@@ -40,6 +47,8 @@ export function auditVaultLinks(snapshot) {
     }
     nodes.set(n.node_id, n); identities.set(identity, n);
     incoming.set(n.node_id, []); outgoing.set(n.node_id, []);
+    if (Object.hasOwn(n.fields, 'level') && !vault(n))
+      issue('INVALID_VAULT_LEVEL', { node_id: n.node_id, level: n.fields.level });
     if (vault(n) && n.scope !== null) issue('SCOPED_VAULT_NOTE', { node_id: n.node_id });
     if (vault(n) && !nonempty(n.atom_class)) issue('MISSING_ATOM_CLASS', { node_id: n.node_id });
   }
@@ -51,8 +60,16 @@ export function auditVaultLinks(snapshot) {
       if (!Array.isArray(pointers)) {
         issue('INVALID_POINTER_ARRAY', { node_id: n.node_id, field }); continue;
       }
+      pointerEntries += pointers.length;
+      if (pointerEntries > MAX_POINTER_ENTRIES)
+        throw new RangeError('Verification pointer budget exceeded; no partial success is reported.');
       const seen = new Set();
       for (const cid of pointers) {
+        if (typeof cid === 'string') {
+          pointerChars += cid.length;
+          if (pointerChars > MAX_POINTER_CHARS)
+            throw new RangeError('Verification pointer budget exceeded; no partial success is reported.');
+        }
         if (!nonempty(cid)) { issue('INVALID_POINTER', { node_id: n.node_id, field }); continue; }
         if (seen.has(cid)) issue('DUPLICATE_POINTER', { node_id: n.node_id, field, cid });
         seen.add(cid);
@@ -67,10 +84,13 @@ export function auditVaultLinks(snapshot) {
           if (!vault(target) || target.fields.level > n.fields.level || (n.fields.level === 6 && target.fields.level === 6))
             issue('INVALID_DEPENDENCY_LEVEL', { node_id: n.node_id, cid });
           if (target.fields.unresolved === true) issue('DEPENDENCY_ON_UNRESOLVED', { node_id: n.node_id, cid });
-          if ((n.fields.relates_to ?? []).includes?.(cid)) issue('PEER_IS_DEPENDENCY', { node_id: n.node_id, cid });
+          if (Array.isArray(n.fields.relates_to) && n.fields.relates_to.includes(cid))
+            issue('PEER_IS_DEPENDENCY', { node_id: n.node_id, cid });
         }
         const type = ENVELOPE_EDGES.get(field) ?? (field === 'at' && AT_PARTICIPANTS.has(n.atom_class) ? 'participates_in' : null);
         if (type) expected.set(key(n.node_id, target.node_id, type), { from: n.node_id, to: target.node_id, type });
+        if (field === 'at' && n.atom_class === 'perspective' && target.atom_class === 'point')
+          optionalPerspectiveParticipation.add(key(n.node_id, target.node_id, 'participates_in'));
       }
     }
   }
@@ -92,8 +112,10 @@ export function auditVaultLinks(snapshot) {
         issue('ENVELOPE_EDGE_PROVENANCE', { edge_id: e.edge_id });
     } else if (vault(source) && (ENVELOPE_EDGES.has(e.type) || e.type === 'belongs_to')) {
       issue(e.derived ? 'OBSOLETE_ENVELOPE_EDGE' : 'UNDECLARED_ENVELOPE_EDGE', { edge_id: e.edge_id });
-    } else if (vault(source) && AT_PARTICIPANTS.has(source.atom_class) && e.type === 'participates_in' && e.derived) {
-      issue('OBSOLETE_ENVELOPE_EDGE', { edge_id: e.edge_id });
+    } else if (vault(source) && e.type === 'participates_in'
+        && !optionalPerspectiveParticipation.has(identity)) {
+      // Catch unsolicited participation on dialogue, world notes, etc. too.
+      issue(e.derived ? 'OBSOLETE_ENVELOPE_EDGE' : 'UNDECLARED_ENVELOPE_EDGE', { edge_id: e.edge_id });
     }
   }
   for (const [identity, edge] of expected) {
