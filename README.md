@@ -578,6 +578,13 @@ JEV is an **advisory profiler** for candidate relevance, context packing, graph 
 
 **Verification:** `test/four-tools.test.js` adds mocked contract tests for the four public tools, Core PACK, proposal staging and guarded time advancement. GitHub/Railway auto-deploy may be in progress; successful live MCP discovery, storage round-trip and CI test execution must be checked separately. Do not label this production-complete until those gates pass.
 
+### Local pull and validation handoff (2026-10-16)
+
+- Source branch: `main` at `House-Epoch/storyatom-cloud-mcp`. Four-tool surface and associated contract tests are committed. A subsequent fix prevents graph traversal from returning edges whose endpoint was excluded by the node budget.
+- Local worker commands: `git clone https://github.com/House-Epoch/storyatom-cloud-mcp.git`; `cd storyatom-cloud-mcp`; `npm install`; `npm test`; `npm start`. Local server requires `DEV_MCP_TOKEN` for MCP requests; never commit secrets. `/healthz` is a process probe; `/readyz` checks the storage delegation.
+- Deployment status is a separate acceptance gate from tests: the newest Railway build must finish and log a successful `storyatom_mcp_probe` and `storyatom_storage_probe` before live connection is called verified. No successful external ChatGPT connection has yet been established in this session.
+- LAYA or another custom graph-classification model should be an **optional classifier/profiler adapter**: it can propose level assignments, candidate edges, time scopes, and evidence references, but it cannot own canonical truth or bypass revision-checked commits. Keep the same four MCP signatures. Evaluate it against a deterministic Core baseline with curated six-level story fixtures.
+
 ## Open Design Decisions
 
 The six-level ontology is agreed. The operational seeding contract above now defines the initial implementation boundaries and acceptance tests. Exact storage engine, API schemas, temporal coordinate encoding, thresholds, budgets, and deployment configuration remain implementation decisions to validate against these contracts before coding.
