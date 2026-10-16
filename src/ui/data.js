@@ -7,7 +7,7 @@ export const CATEGORIES = [
   { id: 'Characters', color: '#f3bf74', types: ['cast', 'age', 'state', 'state_trigger', 'xtr', 'crd', 'arc'] },
   { id: 'Places', color: '#3bd4a0', types: ['loc', 'subloc', 'cho'] },
   { id: 'Props', color: '#9b85ff', types: ['prop', 'mode'] },
-  { id: 'World', color: '#65d3ff', types: ['syn', 'aes', 'vis', 'cul', 'spc', 'lore', 'fac'] },
+  { id: 'World', color: '#8df0ff', types: ['syn', 'aes', 'vis', 'cul', 'spc', 'lore', 'fac'] },
   { id: 'Story', color: '#ff7eb6', types: ['chr', 'lane', 'nar', 'ke', 'cfl', 'thm', 'rel', 'mov', 'vw', 'scene', 'page', 'cut', 'beat', 'evt', 'panel', 'frame'] },
   { id: 'Dialogue', color: '#c9d6ff', types: ['dlg', 'dlgx', 'speech_tag'] },
 ];

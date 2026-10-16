@@ -11,7 +11,7 @@ const PATHS = {
   fit: 'M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4',
   upload: 'M12 16V4M7 9l5-5 5 5M5 20h14',
   wave: 'M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2',
-  half: 'M4 5h16v14H4zM12 5v14', expand: 'M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7', dock: 'M4 5h16v14H4zM15 5v14',
+  half: 'M4 5h16v14H4zM12 5v14', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7', map: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15', gear: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1', expand: 'M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7', dock: 'M4 5h16v14H4zM15 5v14',
 };
 export const Icon = ({ name, size = 18 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>
@@ -20,10 +20,10 @@ export const PlayIcon = ({ size = 22 }) => <svg width={size} height={size} viewB
 
 export const pad2 = n => String(n).padStart(2, '0');
 export const clock = seconds => { const s = Math.max(0, Math.round(seconds)); return Math.floor(s / 60) + ':' + pad2(s % 60); };
-export const STATE_COLOR = { written: 'rgba(255,126,182,0.6)', frame: '#65d3ff', rendering: '#f3bf74', clip: '#3bd4a0' };
+export const STATE_COLOR = { written: 'rgba(255,126,182,0.6)', frame: '#8df0ff', rendering: '#f3bf74', clip: '#3bd4a0' };
 export const STATE_LABEL = { written: 'Written', frame: 'Frame', rendering: 'Rendering', clip: 'Clip' };
 export const ROLE_COLOR = {
-  thumbnail: '#a8eeff', reference: '#f3bf74', style_guide: '#9b85ff', director_board: '#65d3ff', board_cell: '#c9d6ff', shot_render: '#3bd4a0', audio_track: '#a4b5c8',
+  thumbnail: '#a8eeff', reference: '#f3bf74', style_guide: '#9b85ff', director_board: '#8df0ff', board_cell: '#c9d6ff', shot_render: '#3bd4a0', audio_track: '#a4b5c8',
 };
 export const roleLabel = (role, meta) => (meta?.cell_label ? meta.cell_label : role.replace(/_/g, ' '));
 export const assetName = a => a?.metadata?.name || a?.name || (a ? kindOf(a) + ' · ' + a.asset_id.slice(0, 8) : '');

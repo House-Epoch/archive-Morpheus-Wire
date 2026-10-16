@@ -19,34 +19,6 @@ const panel = {
   get: () => { try { return localStorage.getItem('mw-panel'); } catch { return null; } },
   set: v => { try { localStorage.setItem('mw-panel', v); } catch { /* storage may be blocked */ } },
 };
-// A horizontal swipe on a phone moves between the chat and the inspector. Ignores vertical scrolls and drags
-// that start on the graph stage or a scrollable strip (they pan), unless they start at the screen edge.
-function useSwipe(onSwipe, enabled) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || !enabled) return undefined;
-    let from = null;
-    const down = e => {
-      if (e.pointerType === 'mouse') return;
-      const edge = e.clientX < 28 || e.clientX > window.innerWidth - 28;
-      if (!edge && e.target.closest?.('.pg-stage,.strip,.sc-segment,.vt-track,input,textarea')) return;
-      from = { x: e.clientX, y: e.clientY, t: Date.now() };
-    };
-    const up = e => {
-      if (!from) return;
-      const dx = e.clientX - from.x, dy = e.clientY - from.y, fast = Date.now() - from.t < 700;
-      from = null;
-      if (fast && Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6) onSwipe(dx > 0 ? 'right' : 'left');
-    };
-    const cancel = () => { from = null; };
-    el.addEventListener('pointerdown', down);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', cancel);
-    return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', cancel); };
-  }, [onSwipe, enabled]);
-  return ref;
-}
 const tabOf = id => (id === 'media' || id === 'video' ? id : 'project');
 // The side tab and sidebar open with no project: reopen the last one in this browser.
 const last = {
@@ -87,6 +59,31 @@ function InlineCard({ story, previews, onOpen, onExpired }) {
         </button>
       ))}</div>}
       <div className="views">{TABS.map(([id, label]) => <button key={id} type="button" onClick={() => onOpen(id)}>{label}</button>)}</div>
+    </div>
+  );
+}
+
+// The graph over any view on a phone: snaps up from the bottom; flick the handle down, tap outside or close to put it away.
+function GraphSheet({ children, onClose }) {
+  const [dy, setDy] = useState(0);
+  const from = useRef(null);
+  const down = e => { from.current = { y: e.clientY, t: Date.now() }; e.currentTarget.setPointerCapture?.(e.pointerId); };
+  const move = e => { if (from.current) setDy(Math.max(0, e.clientY - from.current.y)); };
+  const up = e => {
+    if (!from.current) return;
+    const d = e.clientY - from.current.y, fast = d / Math.max(1, Date.now() - from.current.t) > 0.5;
+    from.current = null;
+    if (d > 90 || (fast && d > 30)) onClose(); else setDy(0);
+  };
+  return (
+    <div className="sheet-scrim" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <section className="sheet" role="dialog" aria-label="Story graph" style={{ transform: dy ? 'translateY(' + dy + 'px)' : undefined }}>
+        <div className="sheet-grab" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { from.current = null; setDy(0); }}>
+          <span aria-hidden="true" /><b>Story graph</b>
+          <button type="button" className="round" aria-label="Close the graph" onPointerDown={e => e.stopPropagation()} onClick={onClose}><Icon name="x" size={16} /></button>
+        </div>
+        <div className="sheet-body">{children}</div>
+      </section>
     </div>
   );
 }
@@ -256,6 +253,15 @@ function Workspace() {
     await refresh();
   }, 'Uploading…');
 
+  // On a desktop the workspace lives in the host's side panel, beside the host's own chat: a new project result
+  // opens it there once. Remembered per project revision, so older messages in the thread do not reopen it.
+  useEffect(() => {
+    if (!story || phone || inspector || !host.current || !ctx.available.includes('fullscreen')) return;
+    const seen = 'mw-opened-' + data.project.id + '-' + data.project.revision;
+    try { if (localStorage.getItem(seen)) return; localStorage.setItem(seen, '1'); } catch { /* storage may be blocked */ }
+    open(tab);
+  }, [story, phone, inspector, ctx.available]);
+
   const counts = story ? { media: story.media.length, video: story.events.filter(e => story.stateOf.get(e.key).clip).length } : {};
   const chip = selection && story ? (() => {
     const n = selection.key ? story.byKey.get(selection.key) : null;
@@ -263,18 +269,18 @@ function Workspace() {
     return {
       name: n ? (index !== undefined ? chrLabel(index + 1) + ' · ' + n.label : n.label) : selection.label || 'Media',
       id: n ? n.cid + (selection.asset_id ? ' · asset ' + selection.asset_id.slice(0, 8) : '') : 'asset ' + selection.asset_id.slice(0, 8),
-      color: index !== undefined ? '#ff7eb6' : n ? COLOR[n.category] : '#65d3ff',
+      color: index !== undefined ? '#ff7eb6' : n ? COLOR[n.category] : '#8df0ff',
     };
   })() : null;
   const shared = { story, previews, selection, onSelect: setSelection, onClear: clear, onExpired: expired, half };
   const canChat = ctx.displayMode !== 'inline' && ctx.available.includes('inline');
-  const swipeRef = useSwipe(useCallback(dir => {
-    if (dir === 'right' && inspectorRef.current) backToChat();
-    else if (dir === 'left' && !inspectorRef.current && story) open(tab);
-  }, [story, tab, ctx]), phone && Boolean(story));
+  const [menu, setMenu] = useState(false);
+  const [map, setMap] = useState(false);
+  useEffect(() => { if (!inspector) setMap(false); }, [inspector]);
+  const project = story && <ProjectView {...shared} host={host.current} start={start} setStart={setStart} anchor={anchor} onAnchored={() => setAnchor(null)} onWindow={setWin} />;
 
   return (
-    <div ref={swipeRef} style={{ paddingTop: ctx.insets?.top || 0, paddingBottom: ctx.insets?.bottom || 0, paddingLeft: ctx.insets?.left || 0, paddingRight: ctx.insets?.right || 0 }} className={'shell' + (inspector ? ' inspector' : '') + (half ? ' is-half' : '') + (phone ? ' is-phone' : '')}>
+    <div style={{ paddingTop: ctx.insets?.top || 0, paddingBottom: ctx.insets?.bottom || 0, paddingLeft: ctx.insets?.left || 0, paddingRight: ctx.insets?.right || 0 }} className={'shell' + (inspector ? ' inspector' : '') + (half ? ' is-half' : '') + (phone ? ' is-phone' : '')}>
       <style>{css}</style>
       <header className="top">
         <div className="brand">
@@ -302,26 +308,40 @@ function Workspace() {
             <button type="button" className="round" aria-label="Clear the selection" onClick={clear}><Icon name="x" size={14} /></button>
           </div>
         )}
-        {data && inspector && <button type="button" className="sc-btn" onClick={() => run(h => h.call('open_workspace', {}).then(apply))}>Projects</button>}
-        {inspector && !phone && (
-          <div className="panel-ctl" role="group" aria-label="Panel size">
-            <button type="button" className="round" aria-label="Minimize the inspector" title="Minimize" onClick={minimize}><Icon name="minus" size={16} /></button>
-            <button type="button" className="round" aria-pressed={half} aria-label="Half panel" title="Half panel" onClick={() => setPanel('half')}><Icon name="half" size={16} /></button>
-            <button type="button" className="round" aria-pressed={!half} aria-label="Extended panel" title="Extended panel" onClick={() => setPanel('extended')}><Icon name="expand" size={16} /></button>
+        {inspector && data && (
+          <div className="menu-wrap">
+            <button type="button" className="round" aria-label="Settings" aria-expanded={menu} onClick={() => setMenu(m => !m)}><Icon name="gear" size={18} /></button>
+            {menu && (
+              <div className="menu" role="menu" onClick={() => setMenu(false)}>
+                <button type="button" role="menuitem" onClick={() => run(h => h.call('open_workspace', {}).then(apply))}>Projects</button>
+                {chip && <button type="button" role="menuitem" onClick={clear}>Clear chat context · {chip.name}</button>}
+                {!phone && <>
+                  <button type="button" role="menuitemradio" aria-checked={half} onClick={() => setPanel('half')}>Drawers float over the view</button>
+                  <button type="button" role="menuitemradio" aria-checked={!half} onClick={() => setPanel('extended')}>Drawers dock beside the view</button>
+                  <button type="button" role="menuitem" onClick={minimize}>Minimize</button>
+                </>}
+                {canChat && <button type="button" role="menuitem" onClick={backToChat}>Back to chat</button>}
+              </div>
+            )}
           </div>
         )}
-        {inspector && canChat && <button type="button" className="sc-btn" onClick={backToChat}><span className="long">Back to chat</span><span className="short">Chat</span></button>}
-        {!inspector && data && <button type="button" className="sc-btn is-primary" onClick={() => open(tab)}>Open inspector</button>}
+        {!inspector && data && !phone && <button type="button" className="sc-btn is-primary" onClick={() => open(tab)}>Open inspector</button>}
       </header>
       {error && <p role="alert" className="error">{error}</p>}
       {library && <Library projects={library} busy={busy} onOpen={id => run(h => h.call('open_workspace', { project_id: id }).then(apply), 'Opening…')}
         onCreate={name => run(async h => { const r = await h.call('create_project', { idempotency_key: key(), name }); if (r.isError) throw Error(r.content?.[0]?.text); await refresh(payloadOf(r)?.id); }, 'Creating…')} />}
       {story && !inspector && <InlineCard story={story} previews={previews} onOpen={open} onExpired={expired} />}
-      {story && phone && <button type="button" className={'edge ' + (inspector ? 'to-chat' : 'to-inspector')} aria-label={inspector ? 'Swipe right to the chat' : 'Swipe left to the inspector'}
-        onClick={() => (inspector ? backToChat() : open(tab))}><Icon name={inspector ? 'right' : 'left'} size={14} /></button>}
+      {/* Phone: the chat and the details are two faces. The book flips between them; the map opens the graph over any view. */}
+      {story && phone && (
+        <div className="fab" style={{ bottom: 12 + (ctx.insets?.bottom || 0) }}>
+          {inspector && tab !== 'project' && <button type="button" aria-label="Show the story graph" onClick={() => setMap(true)}><Icon name="map" size={20} /></button>}
+          <button type="button" className="is-primary" aria-label={inspector ? 'Back to the chat' : 'Open the details'} onClick={() => (inspector ? backToChat() : open(tab))}><Icon name="book" size={20} /></button>
+        </div>
+      )}
+      {map && story && <GraphSheet onClose={() => setMap(false)}>{project}</GraphSheet>}
       {story && inspector && (
         <div className="stage-wrap" role="tabpanel" aria-label={TABS.find(([id]) => id === tab)[1]}>
-          {tab === 'project' && <ProjectView {...shared} host={host.current} start={start} setStart={setStart} anchor={anchor} onAnchored={() => setAnchor(null)} onWindow={setWin} />}
+          {tab === 'project' && !map && project}
           {tab === 'media' && <MediaView {...shared} onShowNode={showNode} busy={busy} onUpload={upload} />}
           {tab === 'video' && <VideoView {...shared} onShowNode={showNode} />}
         </div>

@@ -97,7 +97,7 @@ export function MediaView({ story, previews, selection, onSelect, onClear, onSho
         </div>
       </div>
       {asset ? (
-        <Drawer kind={GROUP[kindOf(asset)] ? GROUP[kindOf(asset)].replace(/s$/, '') : 'Media'} color="#65d3ff" title={assetName(asset)} bodyKey={asset.asset_id}
+        <Drawer kind={GROUP[kindOf(asset)] ? GROUP[kindOf(asset)].replace(/s$/, '') : 'Media'} color="#8df0ff" title={assetName(asset)} bodyKey={asset.asset_id}
           meta={'asset ' + asset.asset_id.slice(0, 8) + ' · ' + asset.mime_type} onClose={() => setOpen(null)}
           foot={<PointButton on={selection?.type === 'media' && selection.asset_id === asset.asset_id} onPoint={() => pick(asset)} onClear={onClear} />}>
           <div className="pg-media"><Preview asset={asset} url={previews[asset.asset_id]} label={assetName(asset)} controls onExpired={onExpired} /></div>
