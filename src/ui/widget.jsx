@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import mark from '../brand/morpheus-mark.svg';
+import mark from '../brand/morpheus-mark-color.svg';
 import { connectHost, isCompact, payloadOf, previewsOf, viewOf } from './bridge.js';
 import { COLOR, chrLabel, kindOf, selectionPayload, storyOf } from './data.js';
 import { MediaView } from './media.jsx';
