@@ -274,7 +274,7 @@ function Workspace() {
   }, [story, tab, ctx]), phone && Boolean(story));
 
   return (
-    <div ref={swipeRef} className={'shell' + (inspector ? ' inspector' : '') + (half ? ' is-half' : '') + (phone ? ' is-phone' : '')}>
+    <div ref={swipeRef} style={{ paddingTop: ctx.insets?.top || 0, paddingBottom: ctx.insets?.bottom || 0, paddingLeft: ctx.insets?.left || 0, paddingRight: ctx.insets?.right || 0 }} className={'shell' + (inspector ? ' inspector' : '') + (half ? ' is-half' : '') + (phone ? ' is-phone' : '')}>
       <style>{css}</style>
       <header className="top">
         <div className="brand">

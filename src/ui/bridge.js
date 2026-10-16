@@ -33,7 +33,7 @@ export async function connectHost(onResult, onContext) {
     seen = { out, meta };
     onResult({ structuredContent: out, _meta: meta || {} });
   };
-  const context = () => contextOf({ displayMode: openai.displayMode, theme: openai.theme });
+  const context = () => contextOf({ displayMode: openai.displayMode, theme: openai.theme, safeAreaInsets: openai.safeArea?.insets });
   window.addEventListener('openai:set_globals', () => { onContext(context()); deliver(); });
   onContext(context());
   deliver();
@@ -53,6 +53,8 @@ const contextOf = ctx => ({
   displayMode: ctx?.displayMode || 'inline',
   available: ctx?.availableDisplayModes || ['inline', 'fullscreen'],
   theme: ctx?.theme || 'dark',
+  // Room the host's own controls take over the app (ChatGPT's composer floats over its full-page view).
+  insets: ctx?.safeAreaInsets || { top: 0, right: 0, bottom: 0, left: 0 },
 });
 
 export const payloadOf = result => result?._meta?.['mw/payload'] ?? result?.structuredContent ?? null;
