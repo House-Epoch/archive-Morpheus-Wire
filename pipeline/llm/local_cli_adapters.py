@@ -273,7 +273,7 @@ def run_storyatom_codex(
     valid_images = [Path(img).resolve() for img in (images or []) if Path(img).is_file()]
     last_json_err: Exception | None = None
     for attempt in range(2):
-        with tempfile.TemporaryDirectory(prefix="morpheus-storyatom-codex-") as temp_dir:
+        with tempfile.TemporaryDirectory(prefix="morpheus-storyatom-codex-", ignore_cleanup_errors=True) as temp_dir:
             command = [
                 binary, "--ask-for-approval", "never", "exec", "--ephemeral", "--skip-git-repo-check",
                 "--ignore-user-config", "--sandbox", "danger-full-access", "--json",
@@ -542,7 +542,7 @@ def run_storyatom_agy(
         # Each inference call receives all context through stdin. Running
         # outside the repository prevents coding-workspace instructions and
         # files from becoming implicit model input.
-        with tempfile.TemporaryDirectory(prefix="morpheus-agy-call-") as runtime_dir:
+        with tempfile.TemporaryDirectory(prefix="morpheus-agy-call-", ignore_cleanup_errors=True) as runtime_dir:
             proc = subprocess.run(
                 cmd,
                 input=input_message,
@@ -916,7 +916,7 @@ class GrokCLIAdapter(BaseCLIAdapter):
             )
 
         def _run_grok() -> subprocess.CompletedProcess[str]:
-            with tempfile.TemporaryDirectory(prefix="morpheus-grok-") as temp_dir:
+            with tempfile.TemporaryDirectory(prefix="morpheus-grok-", ignore_cleanup_errors=True) as temp_dir:
                 if len(full_prompt) > 3000:
                     pf = Path(temp_dir) / "prompt.md"
                     pf.write_text(full_prompt, encoding="utf-8")
@@ -1308,7 +1308,7 @@ class KimiCLIAdapter(BaseCLIAdapter):
             full_prompt += f"\n\nOutput only valid JSON conforming to this schema:\n{json.dumps(response_schema)}"
 
         def _run_kimi() -> subprocess.CompletedProcess[str]:
-            with tempfile.TemporaryDirectory(prefix="morpheus-kimi-") as temp_dir:
+            with tempfile.TemporaryDirectory(prefix="morpheus-kimi-", ignore_cleanup_errors=True) as temp_dir:
                 if len(full_prompt) > 3000:
                     call_file = Path(temp_dir) / _STORYATOM_CALL_FILE
                     call_file.write_text(full_prompt, encoding="utf-8")
@@ -1921,7 +1921,7 @@ def run_storyatom_cli(
               "Do not include markdown fences or commentary.")
     last_json_error: StoryAtomCLIError | None = None
     for _attempt in range(2):
-        with tempfile.TemporaryDirectory(prefix=f"morpheus-storyatom-{provider_id}-") as temp_dir:
+        with tempfile.TemporaryDirectory(prefix=f"morpheus-storyatom-{provider_id}-", ignore_cleanup_errors=True) as temp_dir:
             stdin_text = None
             if provider_id == "claude":
                 tools_arg = "Read,Grep,Glob,Bash" if context_dirs else ("Read" if valid_images else "")
