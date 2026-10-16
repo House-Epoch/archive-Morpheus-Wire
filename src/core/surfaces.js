@@ -11,7 +11,9 @@ export function compact(value, depth = 0) {
   if (typeof value === 'string') return value.length > 200 ? value.slice(0, 200) + '…' : value;
   if (!value || typeof value !== 'object') return value;
   if (depth >= 2) return undefined;
-  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, compact(v, depth + 1)]).filter(([, v]) => v !== undefined));
+  // Project lists stay readable to the model (id and name), so it can open one the person names.
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, k === 'projects' && Array.isArray(v) && v.every(x => x && typeof x === 'object')
+    ? v.slice(0, 50).map(x => ({ id: x.id, name: x.name ?? null })) : compact(v, depth + 1)]).filter(([, v]) => v !== undefined));
 }
 
 const pick = (data, keys) => Object.fromEntries(keys.filter(k => data?.[k] !== undefined && data[k] !== null).map(k => [k, data[k]]));

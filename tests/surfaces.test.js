@@ -44,5 +44,7 @@ test('compact receipt with batch steps and a deep link', () => {
 test('helpers', () => {
   assert.equal(table(['a'], [['x|y']]), '| a |\n| --- |\n| x\\|y |');
   assert.equal(compact({ a: { b: { c: 1 } }, s: 'x'.repeat(300) }).s.length, 201);
+  // Project lists stay readable to the model: id and name, not a count.
+  assert.deepEqual(compact({ projects: [{ id: 'p1', name: 'Night Market', revision: 3 }] }).projects, [{ id: 'p1', name: 'Night Market' }]);
   assert.match(graphSvg({ nodes: [{ cid: 'a', label: '<b>', category: 'World' }], edges: [] }), /&lt;b&gt;/);
 });

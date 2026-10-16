@@ -67,4 +67,6 @@ export const previewsOf = result => result?._meta?.['mw/previews'] || result?._m
 // structuredContent alone is the compact summary (the morpheus.llm_digest/v1 the model reads, or older counts):
 // the app then asks for the full result.
 export const isCompact = payload => Boolean(payload && (payload.kind === 'morpheus.llm_digest/v1'
-  || (payload.project && !Array.isArray(payload.graph?.nodes)) || typeof payload.projects === 'number'));
+  || (payload.project && !Array.isArray(payload.graph?.nodes)) || typeof payload.projects === 'number'
+  // The compact project list is [{ id, name }]; the full one carries revisions.
+  || (Array.isArray(payload.projects) && payload.projects.length > 0 && payload.projects.every(p => p.revision === undefined))));

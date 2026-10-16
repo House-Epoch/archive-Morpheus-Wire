@@ -2,7 +2,7 @@
   "from": "House-Epoch/morpheus-cloud-mcp",
   "commit": "86fc2b0dedda336e7751921c0170abea0d846cca",
   "files": {
-    "src/core/app.js": "62a3b47e1a5c69a6065c49ce589b87067f4eca84a12a2d81be6ac4e21c33c0c7",
+    "src/core/app.js": "3b8384b50b339c6dbf83efefa48f864ac531a1ebeeceffdafe9c0a9ce71b6465",
     "src/core/config.js": "63067201647d5d64187b2197da8f78babc3026b790c9ce44a3b244fa606000b2",
     "src/core/db.js": "19d00b4b665830db0188ffb61935935e0030d9edd4c84c08d86ecc7a0c1a852f",
     "src/core/graph.js": "f06f6f897473fbff4d48eab6a21af480b81f2b38101fe686e5b9612187b9ff54",
@@ -11,13 +11,13 @@
     "src/core/oauth.js": "57d0eeb1bde18ec69c8eb9d17de3259ca111588ea189a6f0b8308d2479fdc76d",
     "src/core/providers.js": "2b5c01fdbde49b33a89d4953472e3549dab9aa9e02b513447052a2fbda2a4ddd",
     "src/core/router.js": "57694fcb93184c6a1d55b9e01a61271bb657c0ac03c00aee98f954851fd997b0",
-    "src/core/surfaces.js": "47e9449ec4129606ac357f5e6cb4add3ffa2e21ec909739f02ecc0fa6037a2d7",
+    "src/core/surfaces.js": "0b6c8a5f4210b567d6a157ef01f177ee1854632187fc4e4bc81aa1b1c695b5cb",
     "src/core/tools/data.js": "fa6f6386cc5e271c0d899a21e7f695c0e2769e7a896ae5b2d48b85b8d7188af6",
     "src/core/tools/doctrine.js": "50403f201329ca1814df1abcc04c78d7f03f481fb9a0f8d8dcfccfa401297182",
     "src/core/tools/index.js": "196637358555a39ce6c948924dd03dda3588a9a8904ba0b74ff1bfbb800b5854",
     "src/core/tools/macros.js": "3d34607b1c6d2ad0a12eb5178b16d1a08b84e3f8171a1d59bf1773afdac56b5e",
     "src/core/tools/media.js": "a67a775530f835f8438c0f285d1fad57b06a64bbbf0599139be31589d06d029b",
-    "src/core/tools/reasoning.js": "ecfbd48397b424854d2361cf5406def0820914a7aebe0819fb097544d5fc3503",
+    "src/core/tools/reasoning.js": "69c84ebadf2738c94709de2861ab5f7cc57360824baafc0351e9f7856786db86",
     "src/core/tools/schemas.js": "879d0c5cbb86c0d5458f52688f5fb71532a29734063b0cf7bc82f0005644f289",
     "src/core/workspace.js": "9696d5df6188b2dda206c00690f4b8bf96b5af39a153643232b010a3f582ab98"
   },
@@ -26,9 +26,24 @@
       "authority": "House-Epoch/morpheus-cloud-mcp",
       "authority_commits": [
         "be4cba0403fd09f8b49bfef5668dbdc6fcd94e2d",
-        "f5ff61c32e089c6da87937688e8faba745af2f20"
+        "f5ff61c32e089c6da87937688e8faba745af2f20",
+        "5832056de761b73cda11e52535fe38c3b9d3392f"
       ],
-      "reason": "Targeted SDK compatibility backports: stale hashed workspace URI resolution and explicit 2026 discovery fallback. SDK otherwise remains pinned to the recorded base until a reviewed full core sync."
+      "reason": "Targeted SDK compatibility backports: stale hashed workspace URI resolution and explicit 2026 discovery fallback. SDK otherwise remains pinned to the recorded base until a reviewed full core sync. Chat coherence: one project per conversation; ask new or existing for a new idea."
+    },
+    "src/core/surfaces.js": {
+      "authority": "House-Epoch/morpheus-cloud-mcp",
+      "authority_commits": [
+        "5832056de761b73cda11e52535fe38c3b9d3392f"
+      ],
+      "reason": "Chat coherence backport: the library reply and compact summary name projects (id, name) and say how to handle a new idea."
+    },
+    "src/core/tools/reasoning.js": {
+      "authority": "House-Epoch/morpheus-cloud-mcp",
+      "authority_commits": [
+        "5832056de761b73cda11e52535fe38c3b9d3392f"
+      ],
+      "reason": "Chat coherence backport: the library reply and compact summary name projects (id, name) and say how to handle a new idea."
     }
   }
 }

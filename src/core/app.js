@@ -31,7 +31,10 @@ const WORKSPACE_URI = /^ui:\/\/morpheus-wire\/workspace(-[0-9a-f]{12})?\.html$/;
 const MARK = readFileSync(new URL('../brand/morpheus-mark.svg', import.meta.url), 'utf8');
 
 function instructions(profile) {
-  const base = 'Morpheus Wire keeps story projects, the Story Atom graph, media and documents. Story facts live in the graph: change it with graph_node and link images to nodes with link_node_media.';
+  const base = 'Morpheus Wire keeps story projects, the Story Atom graph, media and documents. Story facts live in the graph: change it with graph_node and link images to nodes with link_node_media. ' +
+    'A conversation works on one project: once a project is opened or picked, keep using its project_id for the rest of the conversation and ' +
+    'open the library again only when the person asks to switch. When someone brings a new idea, ask whether to start a new project for it or ' +
+    'continue an existing one before saving anything.';
   if (profile.orchestrate === 'server_batched') return base + ' Prefer the run_* tools: each runs a whole multi-step job on the server in one call and returns a receipt.';
   return base + ' After any change, call verify_workspace and fix what it reports before saying the work is done.' +
     (profile.surface === 'chat_exposed' ? ' When a result starts with <mcp_display_directive>, show its tables, diagram and links to the person as written.' : '');
