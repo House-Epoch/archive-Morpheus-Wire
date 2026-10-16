@@ -10,7 +10,8 @@ const fail = (message, status, extra = {}) => Object.assign(Error(message), { st
 
 // Contract error codes (docs/contracts/README.md). The SQL raises them with a JSON detail.
 export const DOMAIN_CODES = { REVISION_CONFLICT: 409, NODE_NOT_FOUND: 404, AMBIGUOUS_SCOPE: 409, TYPE_IMMUTABLE: 409, FIELD_LOCKED: 409, STAGE_DEPENDENCY_MISSING: 409, APPROVAL_REQUIRED: 403,
-  KIND_NOT_IN_VAULT: 400, VAULT_RULE: 400, DEPENDENCY_CYCLE: 400, LEVEL_PASS_MISSING: 409, PLAN_REFUSED: 409 };
+  KIND_NOT_IN_VAULT: 400, VAULT_RULE: 400, DEPENDENCY_CYCLE: 400, LEVEL_PASS_MISSING: 409, PLAN_REFUSED: 409,
+  WAVE_NOT_APPROVED: 403, WAVE_ITEM_UNKNOWN: 400, WAVE_ITEM_MISMATCH: 400, WAVE_BUDGET_EXCEEDED: 409 };
 const detailOf = error => {
   const raw = error.details ?? error.detail;
   if (!raw) return undefined;
@@ -52,6 +53,9 @@ export function repository(db) {
     provider: (action, p) => rpc('mwcp_provider', { action, p }),
     execution: (token, resource, action, p) => rpc('mwcp_execution', { p_hash: hash(token), p_resource: resource, p_action: action, p }),
     reviewExecution: (owner, job) => rpc('mwcp_execution_review', { p_owner: owner, p_job: job }),
+    wave: (token, resource, action, p) => rpc('mwcp_waves_gateway', { p_hash: hash(token), p_resource: resource, p_action: action, p }),
+    reviewWave: (owner, wave) => rpc('mwcp_wave_review', { p_owner: owner, p_wave: wave }),
+    approveWave: (owner, wave, manifestHash, expectedVersion) => rpc('mwcp_wave_approve', { p_owner: owner, p_wave: wave, p_manifest_hash: manifestHash, p_expected_version: expectedVersion }),
     approveExecution: (owner, job, manifestHash, expectedVersion) => rpc('mwcp_execution_approve', {
       p_owner: owner, p_job: job, p_manifest_hash: manifestHash, p_expected_version: expectedVersion,
     }),

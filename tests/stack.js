@@ -10,6 +10,9 @@ export function makeRepo(db) {
   const specs = {
     mwcp_execution: a => ['select public.mwcp_execution($1,$2,$3,$4::jsonb) result', [a.p_hash, a.p_resource, a.p_action, JSON.stringify(a.p)]],
     mwcp_execution_review: a => ['select public.mwcp_execution_review($1,$2) result', [a.p_owner, a.p_job]],
+    mwcp_waves_gateway: a => ['select public.mwcp_waves_gateway($1,$2,$3,$4::jsonb) result', [a.p_hash, a.p_resource, a.p_action, JSON.stringify(a.p)]],
+    mwcp_wave_review: a => ['select public.mwcp_wave_review($1,$2) result', [a.p_owner, a.p_wave]],
+    mwcp_wave_approve: a => ['select public.mwcp_wave_approve($1,$2,$3,$4) result', [a.p_owner, a.p_wave, a.p_manifest_hash, a.p_expected_version]],
     mwcp_execution_approve: a => ['select public.mwcp_execution_approve($1,$2,$3,$4) result', [a.p_owner, a.p_job, a.p_manifest_hash, a.p_expected_version]],
     mwcp_owner: a => ['select public.mwcp_owner($1,$2,$3) result', [a.p_hash, a.p_scope, a.p_resource]],
     mwcp_gateway: a => ['select public.mwcp_gateway($1,$2,$3::jsonb,$4) result', [a.p_hash, a.p_action, JSON.stringify(a.p), a.p_resource]],

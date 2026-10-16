@@ -39,7 +39,9 @@ Use only when the piece needs narration or off-screen speech.
 4. `plan_voiceover` with the `lines`. It returns one provider request per line in `prepare`: tool `generate_audio`,
    model `text2speech_v2`, `variant: elevenlabs`, `voice_type: preset`, the line's `voice_id`, and the line itself as the
    prompt (no picture style is added to speech). Fallback: `seed_audio`.
-5. Tell the person "N narration lines on ElevenLabs in voice X", then prepare, approve and submit each line through
+5. Narration is part of the `output` wave: estimate it with `voiceover_lines` = the number of lines (with the clips, or
+   on its own once they are done) and render each line with `wave_id` and its `item_key` (`vo:1`, `vo:2`...).
+   Tell the person "N narration lines on ElevenLabs in voice X", then prepare and submit each line through
    `morpheus_provider_execution` (`get_skill`). Speech is text only: no `inputs`. The voiceover plan carries no
    `association`, so give each line's job its own: `{ role: "audio_track", cid: <the line's dialogue note, or the root
    span>, association_meta: { track: "VO" } }`. It is frozen with the job, so the person approves where the line lands.

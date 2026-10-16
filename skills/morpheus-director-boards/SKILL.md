@@ -73,10 +73,14 @@ For `board_NN`:
    environment, props, lighting, global constraints and every story moment with its timecode) and the inputs: each
    person in the wardrobe the moment calls for, each prop and its modes, each place with its sublocations and tour,
    and the STYLE REFERENCE last. If it is refused, `details.missing` names the plates to make first.
-4. **Render.** One job on the `director_board` route: GPT Image 2.5 Flare, quality high, 4K, 16:9 (Nano Banana 2.1 at 4K
-   if it fails). Tell the person "Board NN: one 4K Director Board covering S01–S06 over X seconds", then prepare,
-   approve and submit through `morpheus_provider_execution` (`get_skill`): the plan's `prepare.medias` go as `inputs`
-   and its `association` goes with the job.
+4. **Render.** One job on the `director_board` route: GPT Image 2.5 Flare, quality high, 4K, 16:9, 4.25 credits (Nano
+   Banana 2.1 at 4K, 3 credits, if it fails). **Budget first:** all the boards of the cut belong to the `frames` wave.
+   Before the first board, `estimate_wave` with `wave: "frames"`, show the person the boards and credits,
+   `request_wave_approval`, and give them the `approval_url`. Once `read_wave` says `approved`, tell the person
+   "Board NN: one 4K Director Board covering S01–S06 over X seconds", then prepare and submit through
+   `morpheus_provider_execution` (`get_skill`) with `wave_id` and the plan's `prepare.item_key`: it is admitted at once.
+   The plan's `prepare.medias` go as `inputs` and its `association` goes with the job. A tune is a new attempt on the
+   same item and draws on the same ceiling.
 5. **Collect without linking.** `collect_provider_job` with `link: false`. The service polls Higgsfield read-only and,
    once the board is finished, stores its verified bytes as private project media; the result's `assets` holds the
    board's `asset_id`. While it says the job is still rendering, collect again after `poll_after_seconds`. Never upload

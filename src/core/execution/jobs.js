@@ -20,6 +20,7 @@ export function jobView(job) {
     error_code: job.error_code, provider_reported_error: job.response?.isError === true,
     inputs: (job.spec.inputs || []).length, inputs_bound: (job.inputs_bound || []).map(({ ordinal, role, asset_id, source }) => ({ ordinal, role, asset_id, source })),
     association: job.spec.association || null,
+    wave_id: job.wave_id || null, item_key: job.item_key || null, reserved_credits: job.reserved_credits ?? null,
     // A transport response is NOT an asset or a stage completion. Only ingested outputs are persisted media.
     asset_persisted: (job.outputs || []).some(o => o.status === 'ready'),
     assets: (job.outputs || []).filter(o => o.status === 'ready').map(o => ({ asset_id: o.asset_id, mime_type: o.mime_type, size: o.size, sha256: o.sha256 })),
@@ -102,12 +103,14 @@ export async function prepareProviderJob(ctx, p) {
     args = setPath(args, medias_field, inputs.map(i => ({ role: i.role, value: i.asset_id })));
   }
   validateProviderArguments(tool, args);
-  const job = await execute(ctx, 'prepare', { project_id: p.project_id, idempotency_key: p.idempotency_key, spec: {
+  // Inside a wave the price was itemized and approved with the wave; the SQL admits the job and reserves the item's credits.
+  const wave = p.wave_id ? { wave_id: p.wave_id, item_key: p.item_key } : {};
+  const job = await execute(ctx, 'prepare', { project_id: p.project_id, idempotency_key: p.idempotency_key, ...wave, spec: {
     kind: 'morpheus.provider_request/v1', provider: p.provider, stage: p.stage, tool: p.tool,
     tool_description: tool.description || '', arguments: args, schema_hash: toolContractHash(tool),
     source_commit: EXECUTION_SOURCE.commit, story_revision: compiled.project.story_revision,
     project_revision: compiled.project.revision, style_prefix: compiled.style,
-    cost: { status: 'unquoted', automatic_approval: false },
+    cost: p.wave_id ? { status: 'wave_item', ...wave, automatic_approval: true } : { status: 'unquoted', automatic_approval: false },
     ...(inputs.length ? { inputs, medias_field } : {}), ...(p.association ? { association: p.association } : {}),
   } });
   return jobResult(job);

@@ -9,7 +9,7 @@ import path from 'node:path';
 const target = process.argv[2];
 if (!target) throw Error('Usage: node scripts/sync-core.mjs <target repository>');
 const SHARED = ['src/core', 'migrations', 'reference', 'prompts', 'skills', 'scripts/pin-reference.mjs','scripts/build.mjs', 'scripts/sync-core.mjs', 'scripts/verify-reference-git.mjs',
-  ...['helpers.js', 'stack.js', 'database.test.js', 'security.test.js', 'router.test.js', 'graph.test.js', 'surfaces.test.js', 'mcp.test.js', 'story.test.js', 'oauth.test.js', 'providers.test.js', 'reference-git.test.js', 'core-sync.test.js', 'vault.test.js', 'plates.test.js', 'skills.test.js', 'execution.test.js', 'provider-io.test.js'].map(f => 'tests/' + f)];
+  ...['helpers.js', 'stack.js', 'database.test.js', 'security.test.js', 'router.test.js', 'graph.test.js', 'surfaces.test.js', 'mcp.test.js', 'story.test.js', 'oauth.test.js', 'providers.test.js', 'reference-git.test.js', 'core-sync.test.js', 'vault.test.js', 'plates.test.js', 'skills.test.js', 'execution.test.js', 'provider-io.test.js', 'waves.test.js'].map(f => 'tests/' + f)];
 
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const dirty = execFileSync('git', ['status', '--porcelain', '--', ...SHARED], { encoding: 'utf8' }).trim();

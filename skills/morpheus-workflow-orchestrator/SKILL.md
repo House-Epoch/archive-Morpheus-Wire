@@ -43,21 +43,51 @@ stage's skill with `get_skill` before you act in that stage, and follow it exact
 | 1 | brief and story | `morpheus_story_atom` | none | six levels passed, the person approved the graph, `complete_stage story` |
 | 2 | moodboard | `morpheus_moodboard` | story | a current `style_guide`, approved |
 | 3 | references | `morpheus_reference_plates` | story (style guide for every edit) | a current base plate for every character, location and prop in a point |
-| 4 | cut | `morpheus_director_boards` (section 1) | story | `set_cut` saved, blocks accepted |
-| 5 | frames | `morpheus_director_boards` | cut and references | a current, inspected `director_board` for every block |
-| 6 | video | `morpheus_video` | frames | a current, inspected `shot_render` clip for every block |
-| 7 | audio and assembly | `morpheus_audio_and_assembly` | video | the assembled film uploaded as evidence |
+| 4 | cover | this skill, "The cover" below | references | the 2:3 one-sheet is the root span's primary thumbnail |
+| 5 | cut | `morpheus_director_boards` (section 1) | story | `set_cut` saved, blocks accepted |
+| 6 | frames | `morpheus_director_boards` | cut and references | a current, inspected `director_board` for every block |
+| 7 | video | `morpheus_video` | frames | a current, inspected `shot_render` clip for every block |
+| 8 | audio and assembly | `morpheus_audio_and_assembly` | video | the assembled film uploaded as evidence |
 
 A music video sets its master song (`morpheus_audio_and_assembly`, A1) before the cut, so blocks follow the bars.
 
-Every paid step in stages 2–7 goes through `morpheus_provider_execution`: plan, check, prepare (the plan's
+## Paid media comes in four approved waves
+
+The person approves paid media one chunk at a time, each priced from the graph before anything renders
+(`morpheus_provider_execution`, "Waves"):
+
+1. `references`: the moodboard samples and every reference plate the graph still needs (stages 2 and 3).
+2. `cover`: the one-sheet (stage 4).
+3. `frames`: one Director Board per block of the cut (stage 6).
+4. `output`: the clips (or comic pages) and voiceover lines (stages 7 and 8).
+
+For each wave: `estimate_wave`, tell the person the items and credits, `request_wave_approval`, give them the
+`approval_url`, and render only after `read_wave` says `approved`. Render inside one wave at a time; the next wave's
+estimate is made when the one before is done, because it counts what the earlier wave made (a cover made from plates,
+boards made from the cut).
+
+Every paid step in stages 2–8 goes through `morpheus_provider_execution`: plan, check, prepare (the plan's
 `prepare.medias` as `inputs`, its `association` frozen with the job), the person's approval, one submission, then
 `collect_provider_job`, which stores the verified result and links it. Boards and clips are collected with
 `link: false`, inspected, and linked after they pass. Provider results are never uploaded by hand; uploads
 (`reserve_media_upload`, `finalize_media_upload`) are only for the creator's own files: photos, the master song, and
-what is composed outside the service (the moodboard grid, the assembled film). Ask for one paid batch at a time, in
-this order, and say in one line what it will make (how many images or clips, which model, what size, how long). Video
-is 480p unless the person asks for more.
+what is composed outside the service (the moodboard grid, the assembled film). Ask for one wave at a time, in
+this order, and say in one line what it will make (how many images or clips, which model, what size, how long, how many
+credits). Video is 480p unless the person asks for more.
+
+## The cover
+
+The cover is the project's 2:3 one-sheet (the desktop's cover art): the shelf tile, and the first impression of the film.
+
+1. After the references wave, `plan_cover` with `project_id`, the moodboard `look` and, when the person gave one, their
+   `words` (their own direction for the cover). It builds the desktop's prompt: the style sentence, the film from the root
+   span's synopsis, the two leads in the wardrobe they wear most, their main place and a key prop, and the title lettered
+   exactly. With a style reference it is an edit from those plates (`cover_edit`: GPT Image 2.5 Flare, high, 2K, 2.75
+   credits); without one, a first image from text (`cover_base`: Soul 2).
+2. `estimate_wave` with `wave: "cover"`, `request_wave_approval`, and the `approval_url`; render once it is approved,
+   with `wave_id` and `item_key: "cover"`.
+3. `collect_provider_job` links it as the root span's primary thumbnail. Show it; on feedback, plan again with new
+   `words` (a redo is a new attempt in the same wave while the ceiling allows).
 
 ## Doctrine
 

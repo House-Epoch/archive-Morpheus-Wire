@@ -35,9 +35,10 @@ plate, board and clip carries it as a style-only reference, so get it right and 
 2. Each sample is one job on the `moodboard_sample` route: `soul_2`, 16:9, quality 2k, text only (Z Image if it fails).
    Six samples are six jobs.
 3. Tell the person what will be made before preparing: six 16:9 Soul 2 stills, one per scene kind, in their style.
-4. Prepare and submit each sample through `morpheus_provider_execution` (`get_skill`). Samples are text only: no
+4. **Budget first.** The six samples and the reference plates belong to the `references` wave. Before the first render, `estimate_wave` with `wave: "references"`, show the person the items and credits, `request_wave_approval`, and give them the `approval_url`. Once `read_wave` says `approved`, prepare each job with `wave_id` and the plan's `prepare.item_key`: it is admitted at once. See `morpheus_provider_execution` for the refusals.
+5. Prepare and submit each sample through `morpheus_provider_execution` (`get_skill`). Samples are text only: no
    `inputs`, and no `association` (a sample is never linked on its own). Keep every sample's job id.
-5. `collect_provider_job` for each sample until it is `ingested`: the service stores the verified still as private
+6. `collect_provider_job` for each sample until it is `ingested`: the service stores the verified still as private
    project media and returns its `asset_id`. Never upload a sample by hand or ask the person to. Samples that were
    stored are kept when another fails; only the failed sample is prepared again.
 

@@ -55,8 +55,8 @@ For `board_NN`:
    image 1, every sheet named by role, the TIMELINE with every spoken line, the living-world and native-sound lines, then
    START, END, CAMERA and PERFORMANCE), `inputs` (the board first, then the sheets, the STYLE REFERENCE last),
    `prepare.arguments` with `duration`, and the inspection checks.
-4. **Render.** Tell the person "Clip NN: X seconds at 480p with sound, from board NN", then prepare, approve and submit
-   through `morpheus_provider_execution` (`get_skill`). Pass the plan's `prepare.medias` unchanged as `inputs`, so the
+4. **Render.** **Budget first.** All the clips of the cut belong to the `output` wave. Before the first render, `estimate_wave` with `wave: "output"`, show the person the items and credits, `request_wave_approval`, and give them the `approval_url`. Once `read_wave` says `approved`, prepare each job with `wave_id` and the plan's `prepare.item_key`: it is admitted at once. See `morpheus_provider_execution` for the refusals. Tell the person "Clip NN: X seconds at
+   480p with sound, from board NN", then prepare and submit through `morpheus_provider_execution` (`get_skill`). Pass the plan's `prepare.medias` unchanged as `inputs`, so the
    board stays the first input (the service sends it to Higgsfield as the job that rendered it); never reorder inputs.
    The plan's `association` goes with the job.
 5. **Collect without linking.** `collect_provider_job` with `link: false`. Clips take a few minutes: while it says the
