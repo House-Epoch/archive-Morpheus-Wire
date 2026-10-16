@@ -145,8 +145,8 @@ export const TOUR_STEPS: TourStep[] = [
   {
     id: 'timeline',
     title: 'The film, moment by moment',
-    body: 'Every moment in order, with its board frame and clip as they arrive. Click one to see it.',
-    target: '[data-testid="project-timeline"]',
+    body: 'Every moment in order along the bottom of the graph, coloured as its frame and clip arrive. The graph shows ten at a time: slide the window through the film, or click a moment to see it.',
+    target: '[data-testid="graph-timeline"]',
     when: demo,
   },
   {

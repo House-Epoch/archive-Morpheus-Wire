@@ -12,6 +12,22 @@ const moment = (n: number, extra: Partial<StudioMoment> = {}): StudioMoment => (
   id: `chr_${String(n).padStart(4, '0')}`, seq: n, line: `The Keeper does thing ${n}`, inCut: false, locationIds: ['loc_rocks'], castIds: ['cast_keeper'],
   frameUrl: null, clipUrl: null, clipSec: null, dialogue: [], ...extra,
 });
+// jsdom has no PointerEvent; a mouse event with a pointer id stands in for it.
+if (typeof window.PointerEvent === 'undefined') {
+  class FakePointerEvent extends MouseEvent {
+    pointerId: number;
+    constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 0; }
+  }
+  vi.stubGlobal('PointerEvent', FakePointerEvent);
+}
+/** A press and release on the timeline bar's point `i` (jsdom puts the bar at x = 0; points sit 26px apart). */
+let pointer = 100;
+const openPoint = (i: number) => {
+  const rail = screen.getByTestId('timeline-nav-rail');
+  const id = pointer++;
+  fireEvent.pointerDown(rail, { button: 0, pointerId: id, clientX: i * 26 + 5 });
+  fireEvent.pointerUp(rail, { pointerId: id, clientX: i * 26 + 5 });
+};
 const node = (id: string, type: string, fields: Record<string, unknown>, wave = '2', title = ''): StudioGraphNode => ({
   id, wave, type, title: title || id, authoredBy: `${type}_agent`, scope: 'trailer', fields, body: '',
 });
@@ -59,7 +75,6 @@ describe('story graph layout', () => {
     expect(placed[1].x - placed[0].x).toBeCloseTo(placed[2].x - placed[1].x);
     const others = Array.from(layout.placed.values()).filter((p) => p.role !== 'moment' && p.role !== 'stack');
     expect(Math.max(...others.map((p) => p.y))).toBeLessThan(placed[0].y);
-    expect(t.axisY).toBeGreaterThan(placed[0].y);
   });
 
   it('keeps what belongs to a moment over it and what belongs to a character beside them', () => {
@@ -189,22 +204,50 @@ describe('dialogue on the graph', () => {
 });
 
 describe('Project tab', () => {
-  beforeEach(() => useMorpheusStore.setState({ studio, selectedItems: [], comicPages: [] }));
-  afterEach(cleanup);
+  // These tests look at the whole graph; the timeline's window has tests of its own.
+  const showEverything = () => localStorage.setItem('morpheus.graph.scope.Lighthouse Bottle', 'all');
+  beforeEach(() => { localStorage.clear(); showEverything(); useMorpheusStore.setState({ studio, selectedItems: [], comicPages: [] }); });
+  afterEach(() => { cleanup(); localStorage.clear(); });
 
-  it('is the story graph: no brief, wiki or chronology cards, just the graph and the moment strip', () => {
+  it('is the story graph with its timeline as one bar inside it: no brief, wiki, chronology cards or moment drawer', () => {
+    localStorage.clear();
     render(<Showcase />);
     expect(screen.getByTestId('project-graph')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Synopsis: Lighthouse Bottle' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Character: The Old Keeper' })).toBeTruthy();
-    expect(screen.getByTestId('graph-timeline').textContent).toContain('Timeline');
+    const bar = screen.getByTestId('graph-timeline');
+    expect(bar.textContent).toContain('Timeline');
+    // The bar is drawn over the graph, not in a panel of its own.
+    expect(screen.getByTestId('project-graph-stage').contains(bar)).toBe(true);
+    expect(screen.queryByTestId('project-timeline')).toBeNull();
+    expect(screen.queryByTestId('moment-card')).toBeNull();
     expect(screen.queryByTestId('story-wiki')).toBeNull();
     expect(screen.queryByTestId('project-chronology')).toBeNull();
     expect(screen.queryByText(/field details/)).toBeNull();
-    const cards = screen.getAllByTestId('moment-card');
-    expect(cards.map((c) => c.className)).toEqual([
+    const points = screen.getAllByTestId('timeline-nav-point');
+    expect(points.map((c) => c.className)).toEqual([
       expect.stringContaining('is-clip'), expect.stringContaining('is-frame'), expect.stringContaining('is-written')]);
-    expect(cards[2].textContent).toContain('The Keeper does thing 3');
+    expect(points[2].getAttribute('title')).toContain('The Keeper does thing 3');
+    // The moments sit in one row on the graph, in timeline order, over the bar.
+    const row = ['chr_0001', 'chr_0002', 'chr_0003'].map((id) => document.querySelector(`[data-node="${id}"]`)!);
+    expect(new Set(row.map((n) => n.getAttribute('data-y'))).size).toBe(1);
+    expect(row.map((n) => Number(n.getAttribute('data-x')))).toEqual([...row.map((n) => Number(n.getAttribute('data-x')))].sort((a, b) => a - b));
+    // Even with every moment in one window, the graph keeps to what they hold until it is asked to show everything.
+    expect(screen.queryByRole('button', { name: 'Synopsis: Lighthouse Bottle' })).toBeNull();
+    fireEvent.click(within(bar).getByRole('button', { name: /Show everything/ }));
+    expect(screen.getByRole('button', { name: 'Synopsis: Lighthouse Bottle' })).toBeTruthy();
+  });
+
+  it('shows no timeline until the story has moments', () => {
+    const bare = { ...studio, moments: [], authoredGraph: studio.authoredGraph!.filter((n) => !/chr_|^vw_|^dlg/.test(n.id)) };
+    useMorpheusStore.setState({ studio: bare });
+    render(<Showcase />);
+    expect(screen.getByRole('button', { name: 'Synopsis: Lighthouse Bottle' })).toBeTruthy();
+    expect(screen.queryByTestId('graph-timeline')).toBeNull();
+    expect(screen.queryByText(/Waiting for moments/)).toBeNull();
+    cleanup();
+    useMorpheusStore.setState({ studio });
+    render(<Showcase />);
+    expect(screen.getByTestId('graph-timeline')).toBeTruthy();
   });
 
   it('opens a node as a card over the graph, explains it, and explores to its neighbours', () => {
@@ -222,7 +265,7 @@ describe('Project tab', () => {
 
   it('opens a moment from its card with what the graph knows about it, and steps through the timeline', () => {
     render(<Showcase />);
-    fireEvent.click(screen.getAllByTestId('moment-card')[1]);
+    openPoint(1);
     const overlay = screen.getByTestId('graph-overlay');
     expect(overlay.textContent).toContain('Moment 02');
     expect(overlay.textContent).toContain('The hook: the tide gives up something warm.');
@@ -234,7 +277,7 @@ describe('Project tab', () => {
   it('lists the dialogue of a moment and opens a line with who says it, to whom and when', () => {
     render(<Showcase />);
     expect(screen.getByRole('button', { name: 'Dialogue' })).toBeTruthy();
-    fireEvent.click(screen.getAllByTestId('moment-card')[1]);
+    openPoint(1);
     const lines = within(screen.getByTestId('graph-overlay')).getByTestId('graph-overlay-dialogue');
     fireEvent.click(within(lines).getByRole('button', { name: /Not tonight, sea\./ }));
     const overlay = screen.getByTestId('graph-overlay');
@@ -247,6 +290,7 @@ describe('Project tab', () => {
 
   it('hides a kind of node with the eye in its pill, remembers it, and shows it again', () => {
     localStorage.clear();
+    showEverything();
     render(<Showcase />);
     const isLine = (n: HTMLElement) => /^(Source dialogue|Dialogue):/.test(n.getAttribute('aria-label') ?? '');
     const before = screen.getAllByTestId('graph-node');
@@ -274,6 +318,7 @@ describe('Project tab', () => {
 
   it('lays the graph out again for what is left when a kind is hidden, and back exactly when it is shown', () => {
     localStorage.clear();
+    showEverything();
     render(<Showcase />);
     const where = () => new Map(screen.getAllByTestId('graph-node').map((n) => [n.getAttribute('data-node'), `${n.getAttribute('data-x')},${n.getAttribute('data-y')},${(n as HTMLElement).style.width}`]));
     const first = where();
@@ -321,17 +366,6 @@ describe('Project tab', () => {
     expect(screen.getByTestId('graph-zoom').textContent).toBe('121%');
     fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
     expect(screen.getByTestId('graph-zoom').textContent).toBe('97%');
-  });
-
-  it('pages the moment strip instead of scrolling it', () => {
-    const many = Array.from({ length: 11 }, (_, i) => moment(i + 1));
-    useMorpheusStore.setState({ studio: { ...studio, moments: many, authoredGraph: [] } });
-    render(<Showcase />);
-    expect(screen.getAllByTestId('moment-card')).toHaveLength(8);
-    expect(screen.getByTestId('timeline-page').textContent).toBe('1 / 2');
-    fireEvent.click(screen.getByRole('button', { name: 'Next moments' }));
-    expect(screen.getAllByTestId('moment-card')).toHaveLength(3);
-    expect(screen.getAllByTestId('moment-card')[0].textContent).toContain('09');
   });
 });
 
@@ -387,14 +421,6 @@ describe('the timeline as a window', () => {
 });
 
 describe('Project tab timeline navigation', () => {
-  // jsdom has no PointerEvent; a mouse event with a pointer id stands in for it.
-  if (typeof window.PointerEvent === 'undefined') {
-    class FakePointerEvent extends MouseEvent {
-      pointerId: number;
-      constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 0; }
-    }
-    vi.stubGlobal('PointerEvent', FakePointerEvent);
-  }
   beforeEach(() => { localStorage.clear(); useMorpheusStore.setState({ studio: long, selectedItems: [], comicPages: [] }); });
   afterEach(() => { cleanup(); localStorage.clear(); });
   const shownIds = () => screen.getAllByTestId('graph-node').map((n) => n.getAttribute('data-node')!);
@@ -411,8 +437,11 @@ describe('Project tab timeline navigation', () => {
     expect(first.has('chr_0011') || first.has('cast_girl') || first.has('syn_main')).toBe(false);
     expect(lineEnds().length).toBeGreaterThan(0);
     expect(lineEnds().every(([s, t]) => first.has(s) && first.has(t))).toBe(true);
-    // The timeline on the graph shows the window.
-    expect(screen.getByTestId('graph-timeline').querySelectorAll('.pg-axis-seg')).toHaveLength(10);
+    // The moments over the bar are the window's, in one row in timeline order, and the bar says which stretch of the film they are.
+    const row = chrIds(1, 10).map((id) => document.querySelector(`[data-node="${id}"]`)!);
+    expect(new Set(row.map((n) => n.getAttribute('data-y'))).size).toBe(1);
+    expect(row.every((n, i) => !i || Number(n.getAttribute('data-x')) > Number(row[i - 1].getAttribute('data-x')))).toBe(true);
+    expect(screen.getByTestId('graph-timeline').textContent).toContain('0:00–');
 
     expect(screen.getByRole('button', { name: 'Earlier moments' }).hasAttribute('disabled')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Later moments' }));
@@ -455,49 +484,54 @@ describe('Project tab timeline navigation', () => {
     // On the graph, Page Up and Page Down step it too.
     fireEvent.keyDown(screen.getByTestId('project-graph-stage'), { key: 'PageUp' });
     expect(range()).toBe('Moments 1–10 of 12');
+    // The wheel on the bar moves the window, not the camera.
+    const zoom = screen.getByTestId('graph-zoom').textContent;
+    fireEvent.wheel(rail().parentElement!, { deltaY: 200 });
+    expect(screen.getByTestId('graph-zoom').textContent).toBe(zoom);
   });
 
-  it('brings the window to a moment opened outside it', () => {
+  it('opens a moment from its point on the bar, and brings the window to a moment opened outside it', () => {
     render(<Showcase />);
-    fireEvent.click(screen.getByRole('button', { name: 'Next moments' }));
-    fireEvent.click(screen.getAllByTestId('moment-card').find((c) => c.textContent?.includes('The Keeper does thing 12'))!);
-    expect(range()).toBe('Moments 3–12 of 12');
-    expect(shownIds()).toContain('chr_0012');
-    // The strip stays on the moment that was opened.
-    expect(screen.getAllByTestId('moment-card').some((c) => c.textContent?.includes('The Keeper does thing 12'))).toBe(true);
+    openPoint(2);
+    expect(screen.getByTestId('graph-overlay').textContent).toContain('Moment 03');
+    expect(range()).toBe('Moments 1–10 of 12');
+    expect(screen.getAllByTestId('timeline-nav-point')[2].className).toContain('is-selected');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Moment: The Keeper does thing 10' }));
+    fireEvent.click(within(screen.getByTestId('graph-overlay')).getByRole('button', { name: /Next moment/ }));
+    expect(screen.getByTestId('graph-overlay').textContent).toContain('Moment 11');
+    expect(range()).toBe('Moments 2–11 of 12');
+    expect(shownIds()).toContain('chr_0011');
     fireEvent.click(within(screen.getByTestId('graph-overlay')).getByRole('button', { name: /Previous moment/ }));
-    expect(range()).toBe('Moments 3–12 of 12');
+    expect(range()).toBe('Moments 2–11 of 12');
   });
 
-  it('shows the whole graph while the timeline is hidden, and remembers it', () => {
+  it('shows the whole graph when asked, and remembers it', () => {
     render(<Showcase />);
     const windowed = shownIds().length;
-    fireEvent.click(screen.getByRole('button', { name: 'Hide timeline' }));
-    expect(screen.queryByTestId('timeline-nav')).toBeNull();
-    expect(screen.getByTestId('project-timeline').textContent).toContain('Showing the whole graph');
+    fireEvent.click(screen.getByRole('button', { name: /Show everything/ }));
     const all = new Set(shownIds());
     expect(all.size).toBeGreaterThan(windowed);
     for (const id of ['syn_main', 'chr_0001', 'chr_0012', 'cast_girl', 'thm_wonder']) expect(all.has(id), id).toBe(true);
-    expect(localStorage.getItem('morpheus.graph.timeline.Lighthouse Bottle')).toBe('hidden');
+    // The bar stays, to step back into a window.
+    expect(screen.getByTestId('graph-timeline').className).toContain('is-all');
+    expect(localStorage.getItem('morpheus.graph.scope.Lighthouse Bottle')).toBe('all');
 
     cleanup();
     render(<Showcase />);
-    expect(screen.queryByTestId('timeline-nav')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show timeline' }));
+    expect(shownIds()).toHaveLength(all.size);
+    fireEvent.click(screen.getByRole('button', { name: /Only these moments/ }));
     expect(range()).toBe('Moments 1–10 of 12');
     expect(shownIds()).toHaveLength(windowed);
   });
 
-  it('shows the whole graph when the story is hidden or every moment fits one window', () => {
+  it('takes the bar away with the story, and shows the whole graph', () => {
     render(<Showcase />);
     fireEvent.click(screen.getByRole('button', { name: 'Hide story on the graph' }));
-    expect(screen.queryByTestId('timeline-nav')).toBeNull();
+    expect(screen.queryByTestId('graph-timeline')).toBeNull();
     expect(new Set(shownIds()).has('syn_main')).toBe(true);
-    cleanup();
-    localStorage.clear();
-    useMorpheusStore.setState({ studio });
-    render(<Showcase />);
-    expect(screen.queryByTestId('timeline-nav')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Hide timeline' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show story on the graph' }));
+    expect(range()).toBe('Moments 1–10 of 12');
   });
+
 });

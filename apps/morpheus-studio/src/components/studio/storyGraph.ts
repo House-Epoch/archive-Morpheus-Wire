@@ -399,7 +399,7 @@ export interface PlacedNode {
 }
 export interface GraphLayout {
   placed: Map<string, PlacedNode>;
-  timeline: { y: number; axisY: number; x0: number; slot: number; ids: string[] } | null;
+  timeline: { y: number; x0: number; slot: number; ids: string[] } | null;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 }
 
@@ -492,7 +492,7 @@ export function layoutStoryGraph(nodes: StudioGraphNode[], edges: StudioGraphEdg
         up += step(s);
       }
     });
-    timeline = { y, axisY: y + 44, x0, slot, ids: chrs.map((n) => n.id) };
+    timeline = { y, x0, slot, ids: chrs.map((n) => n.id) };
   }
 
   const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
@@ -503,9 +503,9 @@ export function layoutStoryGraph(nodes: StudioGraphNode[], edges: StudioGraphEdg
     bounds.maxY = Math.max(bounds.maxY, p.y + p.size / 2 + 24);
   }
   if (timeline) {
-    bounds.minX = Math.min(bounds.minX, timeline.x0 - 110);
+    // The moments end the graph at the bottom, so a camera fitting it lines them up just over the timeline bar under them.
+    bounds.minX = Math.min(bounds.minX, timeline.x0 - 20);
     bounds.maxX = Math.max(bounds.maxX, -timeline.x0 + 20);
-    bounds.maxY = Math.max(bounds.maxY, timeline.axisY + 30);
   }
   if (!placed.size) Object.assign(bounds, { minX: -400, minY: -240, maxX: 400, maxY: 240 });
   return { placed, timeline, bounds };
