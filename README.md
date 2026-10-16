@@ -67,6 +67,109 @@ These are the primary conversational search and graph traversal surfaces. They i
 
 Expression translates established context into a particular experience. Viewer, defined within Level 5 Perspective, directs what the audience receives through expression. Delivery may differ by medium without rewriting canonical truth.
 
+## Visual Architecture
+
+These diagrams use GitHub-native **Mermaid**, so they render directly in the README without external image hosting. Solid arrows show the conceptual context flow; dotted arrows show navigation or influence, **not** mandatory parenthood.
+
+### 1. Six-level context hierarchy
+
+```mermaid
+flowchart TB
+  subgraph L1["01 · ROOT ATOMS"]
+    direction LR
+    T["Time · navigation spine"]
+    G["Genre · timeless"]
+    H["Theme · timeless"]
+  end
+  subgraph L2["02 · STORY FOUNDATIONS"]
+    F["Setting · Era · Principles · Tone"]
+  end
+  subgraph L3["03 · WORLD AND EVENTS"]
+    W["World · Culture · Existence"]
+    E["Advancements · Events"]
+  end
+  subgraph L4["04 · ENTITIES AND NARRATIVES"]
+    N["Characters · Locations · Props · Factions · Narratives"]
+  end
+  subgraph L5["05 · NARRATIVE DEVELOPMENT"]
+    D["Goals · Conflicts · Arcs · Plot"]
+    P["Perspective"]
+    V["Viewer · audience knowledge"]
+    R["Wardrobe · Relationships"]
+    P --> V
+  end
+  subgraph L6["06 · EXPRESSION"]
+    X["Color · Media Style · Progression · Movement · Dialogue"]
+  end
+  T --> F
+  G --> F
+  H --> F
+  F --> W
+  F --> E
+  W --> N
+  E --> N
+  N --> D
+  N --> P
+  N --> R
+  D --> X
+  P --> X
+  R --> X
+  V -.->|"directs disclosure"| X
+  T -.->|"temporal anchors across levels"| E
+  T -.->|"temporal anchors across levels"| V
+  T -.->|"temporal anchors across levels"| X
+```
+
+### 2. Time as the graph's navigation spine
+
+```mermaid
+flowchart LR
+  TIME["TIME · primary navigator"] --> A["Locate moment / interval"]
+  A --> EVENT["Events and changes"]
+  EVENT --> ENTITY["Relevant entities and narratives"]
+  ENTITY --> DEV["Goals · relationships · perspective"]
+  DEV --> EXP["Expression and delivery"]
+  GENRE["Genre"] -.->|"timeless influence"| ENTITY
+  THEME["Theme"] -.->|"timeless influence"| DEV
+  EXP -.->|"new context / revisions"| TIME
+```
+
+Time does not imply that every story must have a single linear chronology. Genre and Theme alone may be timeless; all other facts must be temporally addressable.
+
+### 3. Conversational search and growth loop
+
+```mermaid
+flowchart TD
+  Q["Question / story input / authoring goal"] --> ID["Identify target"]
+  ID --> T["Locate in Time"]
+  T --> S["Search Level 4 entities and narratives"]
+  S --> TR["Traverse dependencies across Levels 1–6"]
+  TR --> C["Assemble relevant context"]
+  C --> DEC{"Understand / decide"}
+  DEC -->|"read or deliver"| OUT["Context packet / response"]
+  DEC -->|"authorized expansion"| UP["Add or revise traceable graph facts"]
+  UP --> T
+  OUT --> Q
+```
+
+The return arrows represent new requests or authorized iterations, **not** automatic endless processing.
+
+### 4. Perspective and Viewer knowledge
+
+```mermaid
+flowchart TD
+  CAN["Canonical event at time t"] --> CHAR["Character perspective at t"]
+  CAN --> VIEW["Viewer perspective at t"]
+  CHAR --> COMP["Compare knowledge states"]
+  VIEW --> COMP
+  COMP --> DIR["Disclosure direction"]
+  DIR --> EX["Level 6 · Expression"]
+  EX --> AUD["Audience experience"]
+  CAN -.->|"truth remains unchanged"| EX
+```
+
+**Example:** The graph can establish a threat before either a character or the audience knows about it. Viewer determines whether the audience discovers it earlier, later, or simultaneously. A reveal changes the viewer's knowledge state, not the canonical event.
+
 ## Conceptual Dependency Map
 
 ```text
