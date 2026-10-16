@@ -17,7 +17,7 @@ import { APP_ONLY, TOOLS, UI_URI, descriptor, toolByName, toolsFor } from './too
 import { workspace } from './workspace.js';
 import { ORCHESTRATION_PROMPTS } from './orchestration-skills.js';
 
-const PUBLIC_ERRORS = new Set(['unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key', 'invalid_onboarding',
+const PUBLIC_ERRORS = new Set(['agent_runner_unavailable', 'unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key', 'invalid_onboarding',
   'invalid_path', 'invalid_graph', 'invalid_cid', 'invalid_filename', 'not_found', 'idempotency_conflict', 'project_revision_conflict', 'document_revision_conflict',
   'selection_revision_conflict', 'dangling_edge', 'duplicate_cid', 'node_type_required', 'storage_object_mismatch', 'media_not_ready', 'onboarding_immutable_v02',
   'cid_key_mismatch', 'graph_too_large', 'unknown_action', 'invalid_state', 'providers_not_configured', 'provider_not_connected', 'provider_reconnect_required',
@@ -41,7 +41,7 @@ const MARK = readFileSync(new URL('../brand/morpheus-mark.svg', import.meta.url)
 
 function instructions(profile) {
   const base = 'Morpheus Wire keeps story projects, the Story Atom vault, media and documents. You are the co-director; the service stores, checks and delivers context. ' +
-    'Each stage has a skill with its exact procedure, tool calls, models and sizes; load it with get_skill (name) before acting in that stage, and read every page. ' +
+    'AGENTS.md owns orchestration policy; read it through get_agent_policy before delegated work. Each SKILL.md owns its own execution contract. Each stage has a skill with its exact procedure, tool calls, models and sizes; load it with get_skill (name) before acting in that stage, and read every page. ' +
     'morpheus_story_atom graphs a new project or new story information as the six-level vault; keep the graph visible as the working surface and get one approval on the complete story before media generation. ' +
     'Then morpheus_moodboard, morpheus_reference_plates, morpheus_director_boards, morpheus_video and morpheus_audio_and_assembly, in that order; every paid step follows morpheus_provider_execution. ' +
     'morpheus_workflow_orchestrator covers starting, resuming and cross-stage recovery. Video renders at 480p unless the person asks for more. The skills own the operation instructions; this message only routes the conversation. ' +

@@ -47,6 +47,7 @@ export function repository(db) {
   };
   return {
     gateway: (token, action, p, resource) => rpc('mwcp_gateway', { p_hash: hash(token), p_action: action, p, p_resource: resource }),
+    agentTask: (token, resource, action, p) => rpc('mwcp_agent_task_gateway', { p_hash: hash(token), p_resource: resource, p_action: action, p }),
     owner: (token, scope, resource) => rpc('mwcp_owner', { p_hash: hash(token), p_scope: scope, p_resource: resource }),
     context: (token, resource) => rpc('mwcp_token_context', { p_hash: hash(token), p_resource: resource }),
     oauth: (action, p) => rpc('mwcp_oauth', { action, p }),
