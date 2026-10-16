@@ -44,10 +44,15 @@ location that appears in one point does not need a tour unless a board's camera 
    the graph; you do not rewrite it. To change a plate, change the note or the graph, not the prompt.
 3. Before preparing, tell the person what the batch makes, for example: "4 base plates (2 people at 3:4, 1 prop at 1:1,
    1 place at 16:9), then 3 edits from them."
-4. Prepare, approve and submit each plate through `morpheus_provider_execution` (`get_skill`).
-5. When the plate is uploaded, `link_node_media` with exactly the plan's `association`: `role: "reference"`, the plate's
-   `cid` and `association_meta` (`plate`, and `slug` for an age, condition, mode or place). The wrong `plate` or `slug`
-   breaks every board that looks the plate up.
+4. Prepare, approve and submit each plate through `morpheus_provider_execution` (`get_skill`), with the plan's
+   `prepare.medias` as `inputs` (none for a base plate; the base plate and the STYLE REFERENCE for an edit, which the
+   service carries to Higgsfield itself) and exactly the plan's `association`: `role: "reference"`, the plate's `cid`
+   and `association_meta` (`plate`, and `slug` for an age, condition, mode or place). The wrong `plate` or `slug`
+   breaks every board that looks the plate up, so never rewrite it.
+5. `collect_provider_job` until the job is `ingested`. The service stores the plate's verified bytes and, with the
+   default `link: true`, links it with that frozen association. Never upload a generated plate by hand or ask the person
+   to. If collect reports an `association_error`, the plate is stored but not linked: link it with `link_node_media`
+   and the plan's `association` once the note exists.
 6. `verify_workspace`, then show the plates in chat, a few at a time, and ask what to change.
 
 Plates that are linked and current are never made twice unless the person asks for that plate again.
@@ -66,10 +71,12 @@ When the creator gives a photo of an actor, a place or an object and wants it us
 
 1. Look at it and write its visual traits into the graph note (`appearance`, `hair`, `face`, `marks` on a character; the
    place's or prop's body). Story Atom is text only; the description is how the graph knows the look.
-2. Upload it (`reserve_media_upload`, `finalize_media_upload`) and link it with `link_node_media`: `role: "reference"`,
-   the note's `cid`, `association_meta.plate: "base"`. It is now the base plate; nothing is generated.
+2. Upload it (`reserve_media_upload`, `finalize_media_upload`, inline workspace only): it is the creator's own file, the
+   one kind of plate that is uploaded. Link it with `link_node_media`: `role: "reference"`, the note's `cid`,
+   `association_meta.plate: "base"`. It is now the base plate; nothing is generated.
 3. Every edit plate (ages, wardrobe, conditions, modes, sublocations, tour) is then made from that photo, so the likeness
-   carries. If plates were already edited from an older base, offer to remake them.
+   carries: the plan lists it in `prepare.medias`, and the service imports it to Higgsfield at dispatch. If plates were
+   already edited from an older base, offer to remake them.
 4. If boards already show the old likeness, offer to remake those boards too.
 
 ## Done

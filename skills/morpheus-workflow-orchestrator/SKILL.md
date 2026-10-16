@@ -50,9 +50,14 @@ stage's skill with `get_skill` before you act in that stage, and follow it exact
 
 A music video sets its master song (`morpheus_audio_and_assembly`, A1) before the cut, so blocks follow the bars.
 
-Every paid step in stages 2–7 goes through `morpheus_provider_execution`: plan, check, prepare, the person's approval,
-one submission, upload, link. Ask for one paid batch at a time, in this order, and say in one line what it will make
-(how many images or clips, which model, what size, how long). Video is 480p unless the person asks for more.
+Every paid step in stages 2–7 goes through `morpheus_provider_execution`: plan, check, prepare (the plan's
+`prepare.medias` as `inputs`, its `association` frozen with the job), the person's approval, one submission, then
+`collect_provider_job`, which stores the verified result and links it. Boards and clips are collected with
+`link: false`, inspected, and linked after they pass. Provider results are never uploaded by hand; uploads
+(`reserve_media_upload`, `finalize_media_upload`) are only for the creator's own files: photos, the master song, and
+what is composed outside the service (the moodboard grid, the assembled film). Ask for one paid batch at a time, in
+this order, and say in one line what it will make (how many images or clips, which model, what size, how long). Video
+is 480p unless the person asks for more.
 
 ## Doctrine
 
@@ -73,12 +78,16 @@ plan is not approval to run it.
 - A stage that became stale (an upstream note or plate changed): redo only the affected items, then complete the stage
   again.
 - An interrupted provider job: `read_provider_job`; never resubmit one that may have been sent.
+- A job that answered but is not stored yet (`response_received`): `collect_provider_job` again; it reads the
+  provider's status without spending and never submits.
 
 ## Reporting
 
 Every summary separates three things: what is verified (with the asset id, job id or stage version), what is blocked
-(and by what: a missing approval, a disabled dispatch, an input not on the provider, an upload only the inline
-workspace can do) and what has not been checked. Never round a blocked or planned step up to done.
+(and by what: a missing approval, a disabled dispatch, a render still running, an input that is not ready
+(`media_not_ready`) or could not be carried to the provider (`provider_import_failed`), a refused output, a stored
+result not yet inspected or linked, an upload of the creator's own file that only the inline workspace can do) and what
+has not been checked. Never round a blocked or planned step up to done.
 
 ## Smoke check
 

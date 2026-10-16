@@ -56,11 +56,17 @@ For `board_NN`:
    START, END, CAMERA and PERFORMANCE), `inputs` (the board first, then the sheets, the STYLE REFERENCE last),
    `prepare.arguments` with `duration`, and the inspection checks.
 4. **Render.** Tell the person "Clip NN: X seconds at 480p with sound, from board NN", then prepare, approve and submit
-   through `morpheus_provider_execution` (`get_skill`). Keep the board as the first input; never reorder inputs.
+   through `morpheus_provider_execution` (`get_skill`). Pass the plan's `prepare.medias` unchanged as `inputs`, so the
+   board stays the first input (the service sends it to Higgsfield as the job that rendered it); never reorder inputs.
+   The plan's `association` goes with the job.
+5. **Collect without linking.** `collect_provider_job` with `link: false`. Clips take a few minutes: while it says the
+   job is still rendering, collect again after `poll_after_seconds`. Once finished, the service stores the clip's
+   verified bytes and returns its `asset_id`. Never upload a clip by hand or ask the person to.
 
 ## Inspect and carry
 
-Open the uploaded clip and watch it: its opening, middle and end, and listen to the lines.
+Open the stored clip (inline workspace, or `get_media_delivery` with its `asset_id`) and watch it: its opening, middle
+and end, and listen to the lines.
 
 | Check | Passes when |
 |---|---|
@@ -69,10 +75,11 @@ Open the uploaded clip and watch it: its opening, middle and end, and listen to 
 | `spoken_lines_present` | every quoted line is heard, complete, from the right speaker |
 | `no_text_or_board_visible` | no captions, labels, board grid or watermark appear on screen |
 
-- **All pass:** link with the plan's `association`: `role: "shot_render"`, `targets` = the block's points with
-  `association_meta` = `board_id`, `clip_start_ms`, `clip_duration_ms`, `inspection_passed: true` and
-  `end_state_observation` (how the clip ends: positions, facing, momentum, props, light, any sound still running).
-  That observation opens the next clip.
+- **All pass:** `link_node_media` with the stored `asset_id` and the plan's `association`: `role: "shot_render"`,
+  `targets` = the block's points with `association_meta` = `board_id`, `clip_start_ms`, `clip_duration_ms`,
+  `inspection_passed: true` and `end_state_observation` (how the clip ends: positions, facing, momentum, props, light,
+  any sound still running). That observation opens the next clip. (`collect_provider_job` with `link: true` would link
+  only the frozen `board_id`, without the inspection.) Then `verify_workspace`.
 - **It did not follow the board:** one retake. Plan the clip again with the same direction and add what it showed
   instead to the director's note in `performance` ("RETAKE: the previous take skipped S03 and S04; play every beat
   in order"). Prepare it as a new attempt. Inspect again; if it still fails, stop and tell the person.
@@ -94,10 +101,14 @@ clip wastes most of the cost. Edit just that window.
 4. The edit runs on the `clip_edit` route: Seedance 2.5 `video_edit` at 480p, billed by the segment's length (Kling Omni
    Edit, mode std, as fallback). Its first input is the cropped segment (`video_references`), then the plates.
 5. The plan returns the `segment` to cut and the `splice` to put back. The cloud service does not cut or splice video
-   yet: the segment must be supplied as its own uploaded clip, and the fixed segment spliced back by the person or the
-   workspace. Say so plainly before preparing the job.
-6. After the fix, check the lines in the window are still heard, then link the spliced clip as the block's new
-   `shot_render` and inspect it like any clip.
+   yet: its first input names the whole stored clip with a `crop` window the service does not apply, so a job prepared
+   from it would send the whole clip against a prompt timed to the segment, and bill the whole length. Say so plainly
+   and do not prepare it; offer a retake instead. Never cut a stored clip by hand and upload the piece as a stand-in:
+   provider results are never uploaded by hand.
+6. Once the service can supply the segment, the fixed segment is a provider result like any other:
+   `collect_provider_job` stores it (the clip edit plan has no `association`, so collecting links nothing). The spliced
+   clip is then linked as the block's new `shot_render` with `link_node_media` and inspected like any clip, the lines in
+   the window included.
 
 ## Done
 

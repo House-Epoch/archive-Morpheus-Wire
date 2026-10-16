@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cancelProviderJob, compileProjectPrompt, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
+import { cancelProviderJob, collectProviderJob, compileProjectPrompt, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { EXECUTION_SOURCE } from '../execution/media-style.js';
 import { toolContractHash } from '../execution/provider-session.js';
 
@@ -8,6 +8,13 @@ const job = { ...project, job_id: z.uuid() };
 const version = { expected_version: z.number().int().positive() };
 const prompt = { ...project, preset: z.string().max(12000).default(''), details: z.string().min(1).max(32000) };
 const provider = z.enum(['higgsfield', 'runway']);
+// A plan's prepare.medias entry: the provider role and the Morpheus asset it carries (the plan's input label is ignored).
+const input = z.object({ role: z.string().regex(/^[a-z_]{1,40}$/), asset_id: z.uuid(), input: z.string().max(40).optional() });
+// A plan's association: role plus cid (and scope) or targets, with association_meta. Checked again by the service.
+const association = z.object({ role: z.enum(['reference', 'thumbnail', 'shot_render', 'style_guide', 'audio_track', 'director_board', 'board_cell']),
+  cid: z.string().min(1).max(160).optional(), scope: z.string().max(40).nullable().optional(),
+  targets: z.array(z.record(z.string(), z.unknown())).min(1).max(30).optional(), association_meta: z.record(z.string(), z.unknown()).optional(),
+  is_primary_thumbnail: z.boolean().optional(), sort_order: z.number().int().optional() }).strict().refine(a => a.cid || a.targets, 'cid or targets is required');
 const read = { bucket: 'media_drive', scope: ['projects:read', 'media:read'], readOnly: true, render: 'json' };
 const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, render: 'json' };
 export const executionTools = [
@@ -28,16 +35,25 @@ export const executionTools = [
         next_offset: p.offset + p.length < json.length ? p.offset + p.length : null }, render: 'document', summary: 'Read the live provider schema; no generation submitted.' }; } },
   { ...write, name: 'prepare_provider_job', title: 'Prepare a provider execution request', openWorld: true,
     description: 'Freeze a schema-validated, source-revision-bound media request for review. Resolves the project style (not for speech tools), writes it at prompt_field (dotted for nested fields, params.prompt on Higgsfield) ' +
-      'and sets video to 480p standard bitrate when no resolution is given; a higher resolution or high bitrate is refused unless allow_above_480p records that the person asked for it. Does not approve or submit paid work. Approval must arrive through the confirmed browser-session API.',
+      'and sets video to 480p standard bitrate when no resolution is given; a higher resolution or high bitrate is refused unless allow_above_480p records that the person asked for it. ' +
+      'inputs (a plan\'s prepare.medias: role and Morpheus asset_id, in order) fill the provider medias list; the service carries each asset to the provider at dispatch. ' +
+      'association (the plan\'s association) is where the stored result is linked. Does not approve or submit paid work. Approval must arrive through the confirmed browser-session API.',
     input: z.object({ ...prompt, provider, stage: z.enum(['moodboard','references','frames','video']), tool: z.string().min(1).max(128),
       prompt_field: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,3}$/).default('prompt'), arguments: z.record(z.string(), z.unknown()).default({}),
-      allow_above_480p: z.boolean().default(false), idempotency_key: z.string().min(8).max(100) }).strict(), run: prepareProviderJob },
+      allow_above_480p: z.boolean().default(false), inputs: z.array(input).max(16).default([]), association: association.optional(),
+      idempotency_key: z.string().min(8).max(100) }).strict(), run: prepareProviderJob },
   { ...read, name: 'read_provider_job', title: 'Read an execution receipt', widget: true,
     description: 'Read the durable job state. The inspector receives the frozen manifest and raw provider receipt privately in metadata. response_received does not mean an asset is ready.',
     input: z.object(job).strict(), run: readProviderJob },
   { ...write, name: 'execute_provider_job', title: 'Submit an approved provider job once', openWorld: true,
-    description: 'Submit one unexpired, creator-approved frozen request. Rechecks source and provider schema. Never resubmits a claimed job; timeout/crash outcomes require reconciliation. Does not complete a production stage.',
+    description: 'Submit one unexpired, creator-approved frozen request. Rechecks source and provider schema, then carries the job\'s input assets to the provider (reusing the provider job that made an asset, else importing a five-minute signed URL; no credits) and submits once. ' +
+      'Never resubmits a claimed job; timeout/crash outcomes require reconciliation. Does not complete a production stage.',
     input: z.object({ ...job, ...version }).strict(), run: executeProviderJob },
+  { ...write, name: 'collect_provider_job', title: 'Collect and store a provider result', openWorld: true,
+    description: 'For a job in response_received: read the provider\'s job status with its read-only status tool (no spend, no approval), and when it is finished download each result from an allowed provider origin, ' +
+      'verify type, size and SHA-256, store it as private project media and link it with the job\'s association (link false leaves linking for after inspection). Returns running with poll_after_seconds while the provider works. ' +
+      'Called on an ingested job with link true, links the stored result. Does not complete a production stage.',
+    input: z.object({ ...job, wait_seconds: z.number().int().min(0).max(10).default(5), link: z.boolean().default(true) }).strict(), run: collectProviderJob },
   { ...write, name: 'cancel_provider_job', title: 'Cancel an unsubmitted request',
     description: 'Cancel only a prepared or approved request. Cannot cancel a provider job already submitted.',
     input: z.object({ ...job, ...version }).strict(), run: cancelProviderJob },

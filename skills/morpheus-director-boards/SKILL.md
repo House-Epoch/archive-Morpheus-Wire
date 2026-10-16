@@ -75,13 +75,16 @@ For `board_NN`:
    and the STYLE REFERENCE last. If it is refused, `details.missing` names the plates to make first.
 4. **Render.** One job on the `director_board` route: GPT Image 2.5 Flare, quality high, 4K, 16:9 (Nano Banana 2.1 at 4K
    if it fails). Tell the person "Board NN: one 4K Director Board covering S01–S06 over X seconds", then prepare,
-   approve and submit through `morpheus_provider_execution` (`get_skill`).
-5. **Upload.** The person (or the inline workspace) saves the rendered board with `reserve_media_upload` and
-   `finalize_media_upload`. It is linked only after inspection, below.
+   approve and submit through `morpheus_provider_execution` (`get_skill`): the plan's `prepare.medias` go as `inputs`
+   and its `association` goes with the job.
+5. **Collect without linking.** `collect_provider_job` with `link: false`. The service polls Higgsfield read-only and,
+   once the board is finished, stores its verified bytes as private project media; the result's `assets` holds the
+   board's `asset_id`. While it says the job is still rendering, collect again after `poll_after_seconds`. Never upload
+   the board by hand or ask the person to: it is linked only after inspection, below.
 
 ## 3. Inspect, tune once, accept
 
-Open the uploaded board (inline workspace, or `get_media_delivery` with its asset id) and look at the image itself. Judge it against the six tests
+Open the stored board (inline workspace, or `get_media_delivery` with its `asset_id`) and look at the image itself. Judge it against the six tests
 the plan returns:
 
 | Test | Passes when |
@@ -95,14 +98,18 @@ the plan returns:
 
 A convincing-looking board can still have wrong labels, contradictory geometry or reversed arrows. Check, do not assume.
 
-- **All six pass:** accept it with `link_node_media` and the plan's `association`: `role: "director_board"`, `targets` =
-  every point of the block, each with `association_meta` = `board_id`, `inspection_passed: true` and
-  `end_state_observation` (who is where at S06, facing which way, in which wardrobe, holding what, and the light). That
-  observation is the next board's opening memory. Then `verify_workspace`.
+- **All six pass:** accept it with `link_node_media`, the stored `asset_id` and the plan's `association`:
+  `role: "director_board"`, `targets` = every point of the block, each with `association_meta` = `board_id`,
+  `inspection_passed: true` and `end_state_observation` (who is where at S06, facing which way, in which wardrobe,
+  holding what, and the light). That observation is the next board's opening memory. Link this way rather than with
+  `collect_provider_job` and `link: true`, which links only the frozen `board_id` and drops the inspection. Then
+  `verify_workspace`.
 - **A failure one edit can fix** (a wrong wardrobe in one cell, a missing prop, a reversed arrow): one tune. Prepare one
-  job on the `director_board` route with the board as the only `image_references` input and a prompt that names exactly
-  what stays and the one change: "Edit image 1. Keep every panel, label, position and the layout identical. Change only:
-  in S04 Ren wears the borrowed oilskin, not the wool coat." Inspect again.
+  job on the `director_board` route with the stored board as the only input (`inputs: [{ role: "image_references",
+  asset_id: <the board> }]`, the same `association`) and a prompt that names exactly what stays and the one change:
+  "Edit image 1. Keep every panel, label, position and the layout identical. Change only: in S04 Ren wears the borrowed
+  oilskin, not the wool coat." The service sends the board to Higgsfield as the job that made it. Collect it with
+  `link: false` and inspect again.
 - **Still failing, or a failure no single edit fixes** (wrong story order, broken geography): stop and tell the person
   what failed and why, and offer a remake with changed `shots`. Never loop renders.
 

@@ -1,3 +1,5 @@
+import { OUTPUT_HOSTS } from './execution/provider-output.js';
+
 export const SCOPES = ['projects:read', 'projects:write', 'media:read', 'media:write'];
 
 export function origin(value) {
@@ -22,6 +24,18 @@ function jsonList(text, label) {
   return list;
 }
 
+// Extra provider output hosts, {"higgsfield": ["cdn.example.com", ".example.net"]}; added to the built-in list.
+function outputHosts(text) {
+  const extra = JSON.parse(text || '{}');
+  if (!extra || typeof extra !== 'object' || Array.isArray(extra)) throw Error('Invalid provider output hosts');
+  const out = { ...OUTPUT_HOSTS };
+  for (const [provider, list] of Object.entries(extra)) {
+    if (!(provider in OUTPUT_HOSTS) || !Array.isArray(list) || list.some(h => typeof h !== 'string' || !/^\.?[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h))) throw Error('Invalid provider output hosts');
+    out[provider] = [...out[provider], ...list];
+  }
+  return out;
+}
+
 // service: { role: 'sdk' | 'mcp', name, version, defaultOrigin, ui, redirectPolicy: 'allowlist' | 'open' }
 export function loadConfig(env, service) {
   const issuer = origin(env.PUBLIC_ORIGIN || env.PLUGIN_ORIGIN || service.defaultOrigin);
@@ -34,6 +48,7 @@ export function loadConfig(env, service) {
   return {
     ...service,
     executionEnabled: service.role === 'mcp' && env.PROVIDER_DISPATCH_ENABLED === 'true',
+    outputHosts: outputHosts(env.PROVIDER_OUTPUT_HOSTS_JSON),
     issuer,
     resource: issuer + '/mcp',
     homepage,

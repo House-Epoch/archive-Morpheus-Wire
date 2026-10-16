@@ -71,7 +71,7 @@ test('tool lists follow the orchestration bucket', async () => {
       ['morpheus_director_boards', ['set_cut', 'plan_board', 'shot.motion_phase', 'end_state_observation', 'quality high, 4K']],
       ['morpheus_video', ['plan_clip', 'start_condition', 'end_condition', 'camera_motion', 'performance', '480p', 'plan_clip_edit']],
       ['morpheus_audio_and_assembly', ['plan_voiceover', 'set_master_audio', 'set_clip_audio', 'text2speech_v2']],
-      ['morpheus_provider_execution', ['prepare_provider_job', 'params.prompt', 'allow_above_480p', 'execute_provider_job']],
+      ['morpheus_provider_execution', ['prepare_provider_job', 'params.prompt', 'allow_above_480p', 'execute_provider_job', 'collect_provider_job', '`inputs` = `prepare.medias`']],
     ]) {
       const response = await s.rpc('prompts/get', { name }, { client: 'gemini' });
       const text = response.body.result.messages[0].content.text;

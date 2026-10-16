@@ -10,6 +10,7 @@ import { DOMAIN_CODES, database, hash, repository } from './db.js';
 import { listedHosts } from './hosts.js';
 import { oauthRoutes } from './oauth.js';
 import { PROVIDERS, providerById, providerClient, sealer } from './providers.js';
+import { fetchProviderOutput } from './execution/provider-output.js';
 import { clientMemory, negotiate } from './router.js';
 import { render, renderError } from './surfaces.js';
 import { APP_ONLY, TOOLS, UI_URI, descriptor, toolByName, toolsFor } from './tools/index.js';
@@ -22,7 +23,10 @@ const PUBLIC_ERRORS = new Set(['unauthorized', 'invalid_request', 'invalid_scope
   'cid_key_mismatch', 'graph_too_large', 'unknown_action', 'invalid_state', 'providers_not_configured', 'provider_not_connected', 'provider_reconnect_required',
   'provider_unauthorized', 'provider_unavailable', 'provider_discovery_failed', 'provider_registration_failed', 'provider_token_failed', 'provider_grant_invalid', 'provider_rpc_error',
   'invalid_scope', 'unknown_tool', 'provider_dispatch_disabled', 'provider_contract_changed', 'provider_arguments_invalid', 'provider_tool_not_found',
-  'provider_prompt_field_invalid', 'video_resolution_above_default', 'provider_schema_invalid', 'provider_catalog_too_large', 'provider_catalog_invalid']);
+  'provider_prompt_field_invalid', 'video_resolution_above_default', 'provider_schema_invalid', 'provider_catalog_too_large', 'provider_catalog_invalid',
+  'provider_io_unsupported', 'provider_import_failed', 'provider_inputs_unbound', 'provider_medias_conflict', 'provider_medias_field_invalid',
+  'provider_receipt_unrecognized', 'provider_poll_failed', 'output_origin_not_allowed', 'output_address_unsafe', 'output_download_failed', 'output_too_large',
+  'output_type_unrecognized', 'output_mime_mismatch']);
 
 export function safeError(error) {
   if (error?.name === 'ZodError') return 'invalid_request: ' + error.issues.slice(0, 3).map(i => (i.path.join('.') || 'input') + ' ' + i.message).join('; ');
@@ -55,7 +59,8 @@ function instructions(profile) {
 
 // service: { role, name, version, defaultOrigin, ui: html string or null, redirectPolicy }
 // discover: optional provider discovery override (tests point it at a local fake provider).
-export function createApp({ env = process.env, service, repo, discover } = {}) {
+// fetchOutput: optional provider-output fetcher override (tests serve fixture bytes; production uses the vetted HTTPS fetcher).
+export function createApp({ env = process.env, service, repo, discover, fetchOutput } = {}) {
   const config = loadConfig(env, service);
   repo ??= repository(database(env));
   const sealed = sealer(env.PROVIDER_TOKEN_KEY);
@@ -168,7 +173,8 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
   function mcpServer({ profile, identity, token, requestId }) {
     const server = new Server({ name: config.name, version: config.version, title: 'Morpheus Wire', icons: [icon] },
       { capabilities: { tools: {}, prompts: {}, ...(config.ui ? { resources: {} } : {}) }, instructions: instructions(profile) });
-    const ctx = { repo, token, resource: config.resource, ws: workspace(repo, token, config.resource), config, profile, identity, providers };
+    const outputs = fetchOutput || ((provider, url, o) => fetchProviderOutput(url, { ...o, hosts: config.outputHosts[provider] || [] }));
+    const ctx = { repo, token, resource: config.resource, ws: workspace(repo, token, config.resource), config, profile, identity, providers, outputs };
     server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: ORCHESTRATION_PROMPTS.map(prompt => ({ name: prompt.name, description: prompt.description, arguments: [] })) }));
     server.setRequestHandler(GetPromptRequestSchema, async request => {
       const prompt = ORCHESTRATION_PROMPTS.find(item => item.name === request.params.name);

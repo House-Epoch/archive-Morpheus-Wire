@@ -97,6 +97,11 @@ export function repository(db) {
       if (error) throw fail('Previews unavailable', 502);
       return data;
     },
+    // Server-side ingestion of a verified provider output: the bytes go to the private bucket at the reserved path.
+    store: async (path, bytes, contentType) => {
+      const { error } = await storage().upload(path, bytes, { contentType, upsert: true });
+      if (error) throw fail('Storage unavailable', 502);
+    },
     preview: async path => {
       const { data, error } = await storage().createSignedUrl(path, 300);
       if (error) throw fail('Preview unavailable', 502);

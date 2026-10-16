@@ -35,23 +35,29 @@ plate, board and clip carries it as a style-only reference, so get it right and 
 2. Each sample is one job on the `moodboard_sample` route: `soul_2`, 16:9, quality 2k, text only (Z Image if it fails).
    Six samples are six jobs.
 3. Tell the person what will be made before preparing: six 16:9 Soul 2 stills, one per scene kind, in their style.
-4. Prepare and submit each sample through `morpheus_provider_execution` (`get_skill`). Keep every sample's job id.
-   Samples that succeeded are kept when another fails; only the failed sample is prepared again.
+4. Prepare and submit each sample through `morpheus_provider_execution` (`get_skill`). Samples are text only: no
+   `inputs`, and no `association` (a sample is never linked on its own). Keep every sample's job id.
+5. `collect_provider_job` for each sample until it is `ingested`: the service stores the verified still as private
+   project media and returns its `asset_id`. Never upload a sample by hand or ask the person to. Samples that were
+   stored are kept when another fails; only the failed sample is prepared again.
 
 ## The grid
 
 The moodboard is one grid: the six samples, then up to three creator images, three columns, stamped diagonally edge to
 edge with **STYLE REFERENCE** in bold black with a white outline, so no model mistakes it for content.
 
-- The cloud service does not compose or stamp the grid yet. When the person (or the inline workspace) provides the
-  composed, stamped grid, upload it and link it.
+- The cloud service does not compose or stamp the grid yet. The person (or the inline workspace) composes it from the
+  six stored samples (`get_media_delivery` with each `asset_id`) and their own images. The composed, stamped grid is
+  the person's own file, not a provider result, so it is the one file of this stage that is uploaded.
 - Do not link a single unstamped sample as the style guide on your own. If the person chooses to use one sample as the
-  style reference, say that it is weaker than the grid and link it only on their word.
+  style reference, say that it is weaker than the grid and link the stored sample (its `asset_id`) only on their word.
 
 ## Link and confirm
 
-1. Upload the grid with `reserve_media_upload` and `finalize_media_upload` (inline workspace only).
-2. `link_node_media` with `role: "style_guide"`, the asset id and `cid` = the root span (the span with `fields.root: true`).
+1. The composed grid is uploaded with `reserve_media_upload` and `finalize_media_upload` (inline workspace only). The
+   samples themselves are never uploaded: the service already stored them.
+2. `link_node_media` with `role: "style_guide"`, the grid's asset id and `cid` = the root span (the span with
+   `fields.root: true`).
 3. `verify_workspace`, then show the grid in chat and ask one question: does this look like the piece?
 4. On a yes: `complete_stage` with `stage: "moodboard"`, `approved_by_user: true`, the asset id as `evidence.asset_id` and
    `expected_stage_version` from `get_project_state`.

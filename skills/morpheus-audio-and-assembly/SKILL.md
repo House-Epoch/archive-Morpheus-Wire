@@ -13,7 +13,8 @@ The film has three sound layers: each clip's native sound (what is on screen, an
 Use when the piece has a song (a music video, a trailer cut to music). Set it before the cut, because the song is the
 pacing spine: blocks and board lengths follow its bars.
 
-1. The person uploads the song (`reserve_media_upload`, `finalize_media_upload`; mp3, wav or ogg).
+1. The person uploads the song (`reserve_media_upload`, `finalize_media_upload`; mp3, wav or ogg, inline workspace
+   only). The song is the creator's own file, so it is uploaded; generated audio never is.
 2. Agree its tempo and meter: `bpm` and `beats_per_bar` (4 unless the person says otherwise). Ask; do not guess a tempo.
 3. `set_master_audio` with `asset_id`, `duration_sec`, `bpm`, `beats_per_bar` and an `idempotency_key`. It links the song
    as `audio_track` A1 on the root span and saves bar-aligned blocks of about 30 seconds in `story/audio.json`.
@@ -39,9 +40,12 @@ Use only when the piece needs narration or off-screen speech.
    model `text2speech_v2`, `variant: elevenlabs`, `voice_type: preset`, the line's `voice_id`, and the line itself as the
    prompt (no picture style is added to speech). Fallback: `seed_audio`.
 5. Tell the person "N narration lines on ElevenLabs in voice X", then prepare, approve and submit each line through
-   `morpheus_provider_execution` (`get_skill`).
-6. Link each uploaded line with `link_node_media`: `role: "audio_track"`, `association_meta.track: "VO"`, on the
-   line's dialogue note or the root span.
+   `morpheus_provider_execution` (`get_skill`). Speech is text only: no `inputs`. The voiceover plan carries no
+   `association`, so give each line's job its own: `{ role: "audio_track", cid: <the line's dialogue note, or the root
+   span>, association_meta: { track: "VO" } }`. It is frozen with the job, so the person approves where the line lands.
+6. `collect_provider_job` for each line until it is `ingested`: the service stores the verified audio and links it with
+   that association. Never upload a generated line by hand or ask the person to. On an `association_error`, link the
+   stored `asset_id` with `link_node_media` and the same association.
 
 ## Assembly
 

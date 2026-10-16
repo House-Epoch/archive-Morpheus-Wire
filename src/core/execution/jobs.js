@@ -2,6 +2,8 @@ import { providerById } from '../providers.js';
 import { composeGenerationPrompt, defaultMediaStyleForScope, EXECUTION_SOURCE, resolveMediaStylePrefix } from './media-style.js';
 import { toolContractHash, validateProviderArguments } from './provider-session.js';
 import { VIDEO_MODELS, VIDEO_RESOLUTION } from './plates.js';
+import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, pollStatuses, receiptJobIds } from './provider-io.js';
+import { extensionOf } from './provider-output.js';
 
 const fail = (message, status = 400) => Object.assign(Error(message), { status });
 const execute = (ctx, action, p) => ctx.repo.execution(ctx.token, ctx.resource, action, p);
@@ -16,11 +18,15 @@ export function jobView(job) {
     story_revision: job.spec.story_revision, source_current: job.source_current,
     approval_expires_at: job.approval_expires_at, reconciliation_due: job.reconciliation_due,
     error_code: job.error_code, provider_reported_error: job.response?.isError === true,
-    // A transport response is NOT an asset or a stage completion. Inspection/ingestion comes separately.
-    asset_persisted: false, stage_completed: false,
+    inputs: (job.spec.inputs || []).length, inputs_bound: (job.inputs_bound || []).map(({ ordinal, role, asset_id, source }) => ({ ordinal, role, asset_id, source })),
+    association: job.spec.association || null,
+    // A transport response is NOT an asset or a stage completion. Only ingested outputs are persisted media.
+    asset_persisted: (job.outputs || []).some(o => o.status === 'ready'),
+    assets: (job.outputs || []).filter(o => o.status === 'ready').map(o => ({ asset_id: o.asset_id, mime_type: o.mime_type, size: o.size, sha256: o.sha256 })),
+    stage_completed: false,
   };
 }
-export const jobResult = job => ({ data: jobView(job),
+export const jobResult = (job, extra = {}) => ({ data: { ...jobView(job), ...extra },
   meta: { 'mw/execution': { ...job, owner_user_id: undefined, lease_id: undefined } },
   summary: `Provider job ${job.id}: ${job.state}. No production stage has been marked complete.` });
 
@@ -84,7 +90,17 @@ export async function prepareProviderJob(ctx, p) {
   // There is no guessed mapping of generic prompts to provider-specific schemas: prompt_field names the exact string
   // property, top level (prompt) or nested (params.prompt for Higgsfield).
   if (promptSchema(tool.inputSchema, p.prompt_field)?.type !== 'string') throw fail('provider_prompt_field_invalid');
-  const args = applyVideoDefaults(tool, setPath(p.arguments, p.prompt_field, compiled.prompt), p.prompt_field, { allowAbove: p.allow_above_480p === true });
+  let args = applyVideoDefaults(tool, setPath(p.arguments, p.prompt_field, compiled.prompt), p.prompt_field, { allowAbove: p.allow_above_480p === true });
+  // Inputs are Morpheus assets. The service owns the medias list: each entry holds its asset_id until dispatch binds it to
+  // a provider value, so the schema is checked with the list in place and the approved manifest names every input.
+  const inputs = (p.inputs || []).map(({ role, asset_id }) => ({ role, asset_id }));
+  const medias_field = inputs.length ? mediasField(p.prompt_field) : null;
+  if (inputs.length) {
+    ioFor(p.provider);
+    if (promptSchema(tool.inputSchema, medias_field)?.type !== 'array') throw fail('provider_medias_field_invalid');
+    if (medias_field.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), args) !== undefined) throw fail('provider_medias_conflict');
+    args = setPath(args, medias_field, inputs.map(i => ({ role: i.role, value: i.asset_id })));
+  }
   validateProviderArguments(tool, args);
   const job = await execute(ctx, 'prepare', { project_id: p.project_id, idempotency_key: p.idempotency_key, spec: {
     kind: 'morpheus.provider_request/v1', provider: p.provider, stage: p.stage, tool: p.tool,
@@ -92,6 +108,7 @@ export async function prepareProviderJob(ctx, p) {
     source_commit: EXECUTION_SOURCE.commit, story_revision: compiled.project.story_revision,
     project_revision: compiled.project.revision, style_prefix: compiled.style,
     cost: { status: 'unquoted', automatic_approval: false },
+    ...(inputs.length ? { inputs, medias_field } : {}), ...(p.association ? { association: p.association } : {}),
   } });
   return jobResult(job);
 }
@@ -99,18 +116,23 @@ export async function executeProviderJob(ctx, p) {
   enabled(ctx);
   const existing = await execute(ctx, 'read', p);
   // Never re-submit a previously claimed request, including an unknown outcome.
-  if (['dispatching', 'response_received', 'needs_reconciliation', 'cancelled'].includes(existing.state)) return jobResult(existing);
+  if (['dispatching', 'response_received', 'needs_reconciliation', 'cancelled', 'ingested', 'provider_failed'].includes(existing.state)) return jobResult(existing);
   if (existing.state !== 'approved') throw Object.assign(fail('APPROVAL_REQUIRED', 403), { details: { approval_channel: 'confirmed_browser_session' } });
   const provider = providerFor(existing.spec.provider);
   return ctx.providers.session(provider, ctx.identity.owner, async session => {
-    const tool = (await session.tools()).find(t => t.name === existing.spec.tool);
+    const tools = await session.tools();
+    const tool = tools.find(t => t.name === existing.spec.tool);
     if (!tool || toolContractHash(tool) !== existing.spec.schema_hash) throw fail('provider_contract_changed', 409);
     validateProviderArguments(tool, existing.spec.arguments);
-    // Refreshing credentials, discovering tools and validating arguments happen BEFORE claiming.
+    // Inputs reach the provider only now, for an approved job, seconds before dispatch (signed URLs last five minutes).
+    const bindings = await bridgeInputs(ctx, session, tools, existing, execute);
+    const args = dispatchArguments(existing.spec, bindings);
+    validateProviderArguments(tool, args);
+    // Refreshing credentials, discovering tools, binding inputs and validating arguments happen BEFORE claiming.
     // A concurrent caller cannot win this compare-and-swap as well.
     const claimed = await execute(ctx, 'claim', p);
     try {
-      const response = await session.call(claimed.spec.tool, claimed.spec.arguments);
+      const response = await session.call(claimed.spec.tool, args);
       return jobResult(await execute(ctx, 'response', { project_id: p.project_id, job_id: p.job_id, lease_id: claimed.lease_id, response }));
     } catch {
       // Once submitted, even a timeout might have spent credits. Do not infer failure or retry.
@@ -123,6 +145,64 @@ export async function executeProviderJob(ctx, p) {
       }
     }
   });
+}
+// After response_received: poll the provider's own job (its read-only status tool, so no spend and no new approval),
+// then download, verify, store and finalize every finished result, linked with the job's frozen association unless the
+// host links after inspection (link: false). Called again on an ingested job with link: true, it links the first output.
+export async function collectProviderJob(ctx, p) {
+  let job = await execute(ctx, 'read', p);
+  const link = p.link !== false;
+  if (job.state === 'ingested') {
+    if (!link || !job.spec.association || !job.outputs?.length) return jobResult(job);
+    const linked = await execute(ctx, 'ingest_finalize', { project_id: p.project_id, job_id: job.id, asset_id: job.outputs[0].asset_id, link: true });
+    return { ...jobResult(await execute(ctx, 'read', p), { association_error: linked.association_error || null }),
+      summary: linked.association_error ? `Stored earlier; linking failed (${linked.association_error}).` : 'Linked the stored output with the job\'s association.' };
+  }
+  if (job.state === 'provider_failed') return jobResult(job);
+  if (job.state !== 'response_received') throw fail('invalid_state', 409);
+  const io = ioFor(job.spec.provider);
+  const ids = receiptJobIds(job.response).slice(0, io.maxJobs);
+  if (!ids.length) {
+    if (job.response?.isError) return jobResult(await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.id, error_code: 'provider_reported_error' }));
+    throw fail('provider_receipt_unrecognized', 502);
+  }
+  const statuses = await ctx.providers.session(providerFor(job.spec.provider), ctx.identity.owner, async session => {
+    const poll = (await session.tools()).find(t => t.name === io.pollTool);
+    if (!poll) throw fail('provider_tool_not_found', 404);
+    const args = { jobs: ids.map((job_id, index) => ({ index, job_id })), timeout_seconds: Math.min(p.wait_seconds ?? 0, io.maxWaitSeconds) };
+    validateProviderArguments(poll, args);
+    return pollStatuses(await session.call(io.pollTool, args), ids);
+  });
+  const running = statuses.filter(s => s.state === 'running');
+  if (running.length) {
+    return { ...jobResult(job, { provider_status: 'running', provider_jobs: statuses.map(({ job_id, state }) => ({ job_id, state })), poll_after_seconds: 10 }),
+      summary: `The provider is still working (${running.length} of ${statuses.length} running). Nothing is stored yet; collect again in about ten seconds.` };
+  }
+  // One output per result URL; a second result of the same provider job gets a suffixed id (it cannot be reused as an input).
+  const outputs = statuses.flatMap(s => (s.state === 'done' ? s.urls.map((url, n) => ({ provider_job_id: n ? s.job_id + ':' + n : s.job_id, url })) : []));
+  if (!outputs.length) {
+    const code = statuses.some(s => s.state === 'done') ? 'provider_output_missing' : 'provider_job_failed';
+    return jobResult(await execute(ctx, 'ingest_fail', { project_id: p.project_id, job_id: job.id, error_code: code }));
+  }
+  const kind = expectedKind(job.spec.tool);
+  const assets = [];
+  let associationError = null;
+  for (const [k, out] of outputs.entries()) {
+    const file = await ctx.outputs(job.spec.provider, out.url, { expectedKind: kind });
+    const slot = await execute(ctx, 'ingest_reserve', { project_id: p.project_id, job_id: job.id, provider_job_id: out.provider_job_id,
+      filename: 'output-' + k + '.' + extensionOf(file.mime), mime_type: file.mime, size: file.size });
+    if (!slot.asset_id) break; // another collector finished this job
+    if (slot.status === 'pending') await ctx.repo.store(slot.object_path, file.bytes, file.mime);
+    const done = await execute(ctx, 'ingest_finalize', { project_id: p.project_id, job_id: job.id, asset_id: slot.asset_id, sha256: file.sha256,
+      width: file.width, height: file.height, source_host: file.source_host, link: link && k === 0 });
+    if (done.association_error) associationError = done.association_error;
+    assets.push(slot.asset_id);
+  }
+  job = assets.length ? await execute(ctx, 'ingest_complete', { project_id: p.project_id, job_id: job.id, asset_ids: assets }) : await execute(ctx, 'read', p);
+  const failed = statuses.filter(s => s.state === 'failed').map(s => s.job_id);
+  const linkNote = !job.spec.association ? '' : associationError ? `; linking failed (${associationError})` : link ? ' and linked the first with the job\'s association' : '; not linked yet (link after inspection)';
+  return { ...jobResult(job, { association_error: associationError, failed_provider_jobs: failed }),
+    summary: `Stored ${assets.length} verified output${assets.length === 1 ? '' : 's'} in Morpheus Wire${linkNote}. No production stage has been marked complete.` };
 }
 export const readProviderJob = async (ctx, p) => jobResult(await execute(ctx, 'read', p));
 export const cancelProviderJob = async (ctx, p) => jobResult(await execute(ctx, 'cancel', p));

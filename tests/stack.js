@@ -51,6 +51,12 @@ export function makeRepo(db) {
         createSignedUploadUrl: async path => ({ data: { token: 'upload-token', signedUrl: signed('upload/' + path) }, error: null }),
         createSignedUrl: async path => ({ data: { signedUrl: signed(path) }, error: null }),
         createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: signed(path) })), error: null }),
+        // Supabase records size and mimetype in the object metadata, which finalize checks.
+        upload: async (path, bytes, { contentType, upsert }) => {
+          if (upsert) await db.query("delete from storage.objects where bucket_id='mwcp-media' and name=$1", [path]);
+          await db.query("insert into storage.objects(bucket_id,name,metadata) values('mwcp-media',$1,$2::jsonb)", [path, JSON.stringify({ size: bytes.length, mimetype: contentType })]);
+          return { data: { path }, error: null };
+        },
       }),
     },
   });
@@ -58,12 +64,12 @@ export function makeRepo(db) {
 
 export const sdkService = { role: 'sdk', name: 'morpheus-cloud-sdk', version: 'test', defaultOrigin: 'https://plugin.test', redirectPolicy: 'allowlist', ui: '<!doctype html><title>workspace</title>' };
 
-export async function stack({ service = mcpService, env = {}, discover } = {}) {
+export async function stack({ service = mcpService, env = {}, discover, fetchOutput } = {}) {
   const db = await fixture();
   const token = nonce();
   await db.query("update public.mwcp_tokens set hash=$1 where hash='token0'", [hash(token)]);
   const environment = { PUBLIC_ORIGIN: 'https://plugin.test', HOMEPAGE_ORIGIN: 'https://home.test', NODE_ENV: 'test', ...env };
-  const server = createApp({ env: environment, service, repo: makeRepo(db), discover }).listen(0, '127.0.0.1');
+  const server = createApp({ env: environment, service, repo: makeRepo(db), discover, fetchOutput }).listen(0, '127.0.0.1');
   await new Promise(r => server.on('listening', r));
   const url = 'http://127.0.0.1:' + server.address().port;
   const rpc = async (method, params = {}, { client, auth = token, ua } = {}) => {

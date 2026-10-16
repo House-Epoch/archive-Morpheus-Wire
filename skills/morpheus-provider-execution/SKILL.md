@@ -18,10 +18,10 @@ step by step. Do not improvise model ids, sizes or argument shapes: the plan alr
    route names `resolution: "480p"` and `bitrate_mode: "standard"`, and `prepare_provider_job` adds 480p when it is missing.
    Use 720p, 1080p or `bitrate_mode: "high"` only when the person asked for it in this conversation, and then pass
    `allow_above_480p: true`. Without that flag a higher setting is refused (`video_resolution_above_default`).
-4. **One submission per job.** Never resubmit a job that is `dispatching`, `response_received` or `needs_reconciliation`.
-   An unclear outcome may already have spent credits.
-5. **Report states exactly.** `prepared`, `approved`, `dispatching`, `response_received`, persisted, linked, inspected and
-   stage-complete are different states. Name the one you have evidence for.
+4. **One submission per job.** Never resubmit a job that is `dispatching`, `response_received`, `needs_reconciliation`,
+   `ingested` or `provider_failed`. An unclear outcome may already have spent credits.
+5. **Report states exactly.** `prepared`, `approved`, `dispatching`, `response_received`, `ingested` (stored and verified),
+   linked, inspected and stage-complete are different states. Name the one you have evidence for.
 
 ## The route table
 
@@ -81,17 +81,25 @@ If the plan is refused (`PLAN_REFUSED`), its `details.missing` lists exactly wha
 - `get_workflow_contract`: if `provider_dispatch` is false, the service will refuse to submit. You may still prepare
   the job so the person can review it, but say plainly that submission is switched off and nothing will render.
 
-### 3. Fill the input media
+### 3. Hand over the input media
 
-`params.medias` is a list of `{ role, value }`. `role` comes from `prepare.medias[i].role`, in the same order.
-`value` must be a **Higgsfield** media id (from Higgsfield's `media_import_url`) or the Higgsfield `job_id` of the
-generation that made that image. A Morpheus `asset_id` is not accepted there.
+Pass the plan's `prepare.medias` unchanged as `inputs` to `prepare_provider_job` (step 4): each entry is a provider
+`role` and a Morpheus `asset_id`, in submission order. Do not fill `params.medias` yourself and do not call Higgsfield's
+`media_import_url`: the service owns that list.
 
-- When an input was itself generated through Higgsfield, use that generation's job id.
-- When an input has no Higgsfield id, the job cannot carry it yet. Stop and report which input is missing on the
-  provider side (by its `role` and `asset_id`). Never drop an input to get a job through: a board without its plates
-  or a clip without its board is a different, worse job.
-- Text-only routes (`person_base`, `prop_base`, `place_base`, `moodboard_sample`, `voiceover`) have no inputs.
+What the service does with them:
+
+- At prepare, it checks every input is a ready asset of this project and freezes it. The frozen `params.medias` holds
+  each input's `asset_id` as a placeholder, so the manifest the person approves names every input.
+- At submission (step 6), and only for an approved job, it carries each input to the person's Higgsfield account just
+  before dispatch: an asset that Morpheus stored from an earlier Higgsfield job is sent as that job's id; any other asset
+  (an upload, a creator photo) is imported from a fresh five-minute private link. Import costs no credits and needs no
+  approval of its own, because it only happens inside the approved job that carries it. The provider values are recorded
+  on the job (`inputs_bound`).
+- Never drop an input to get a job through: a board without its plates or a clip without its board is a different,
+  worse job. If an input is refused (`media_not_ready`), the asset is not ready yet; fix that first.
+- Text-only routes (`person_base`, `prop_base`, `place_base`, `moodboard_sample`, `voiceover`) have no inputs; pass
+  `inputs: []` or leave it out.
 
 ### 4. Prepare the job
 
@@ -100,7 +108,10 @@ Call `prepare_provider_job` with:
 - `project_id`, `provider: "higgsfield"`, `stage` = `prepare.stage`, `tool` = `prepare.tool`
 - `prompt_field: "params.prompt"`
 - `preset` = `prepare.preset`, `details` = `prepare.details` (unedited; the service puts the style sentence first)
-- `arguments` = `prepare.arguments` with `params.medias` filled from step 3
+- `arguments` = `prepare.arguments`, unchanged (no `params.medias`: a job with both is refused, `provider_medias_conflict`)
+- `inputs` = `prepare.medias` (step 3)
+- `association` = the plan's `association` (role, `cid` or `targets`, `association_meta`): where the stored result is
+  linked. It is frozen with the job, so the person approves where the result lands as well as what is made.
 - `allow_above_480p: true` only when the person asked for higher video resolution
 - `idempotency_key`: `<stage>:<target>:<attempt>`, for example `references:character_ren:base:1`. Reuse the same key
   when retrying a failed *prepare*; a new attempt after a render gets a new number.
@@ -125,18 +136,40 @@ Call `execute_provider_job` with `job_id` and `expected_version` from the last r
 - `needs_reconciliation`, or a receipt that could not be recorded: do not submit again. Tell the person the outcome is
   unknown, and use `recover_provider_job` only after the lease has expired.
 - `provider_contract_changed`: the provider's tool changed since you prepared. Prepare again from step 2.
-- A provider error in the receipt (`provider_reported_error: true`): the primary model failed. Offer the fallback:
-  prepare a new job with `prepare.fallback_arguments` (step 4, new attempt number) and get a new approval. Never fall back
-  after a timeout or an unknown outcome.
+- A provider error in the receipt (`provider_reported_error: true`), or a job that ends `provider_failed` in step 7: the
+  primary model failed. Offer the fallback: prepare a new job with `prepare.fallback_arguments` (step 4, the same
+  `inputs` and `association`, new attempt number) and get a new approval. Never fall back after a timeout or an unknown
+  outcome.
+- `provider_import_failed`: an input could not be carried to Higgsfield. Nothing was submitted and the job is still
+  `approved`; submit it again once, and if it fails again report it with the input's `asset_id`.
 
-### 7. Persist and link
+### 7. Collect, store and link
 
-A provider result becomes project media only when its bytes are stored in Morpheus Wire. The service does not yet fetch
-provider outputs itself. The person (or the inline workspace) saves the finished file with `reserve_media_upload` and
-`finalize_media_upload`; those tools exist only inside the inline workspace. Then call `link_node_media` with the
-plan's `association` (role, targets and `association_meta`), and `verify_workspace`.
+A provider result becomes project media only when the service has stored its bytes. Call `collect_provider_job` with
+`project_id` and `job_id`. It reads the Higgsfield job's status with Higgsfield's read-only status tool: no credits, no
+new approval, and it never submits anything.
 
-Until the asset is linked, the stage it belongs to is not done, whatever the provider says.
+- `still working` (the job stays `response_received`, `provider_status: "running"`): nothing is stored yet. Tell the
+  person it is rendering and call `collect_provider_job` again after `poll_after_seconds`. Images usually finish in under
+  a minute and clips in a few minutes. Stop after about ten collects and say the render is still running; the job keeps.
+- `ingested`: every finished result was downloaded from Higgsfield's own servers, checked (file type from its bytes,
+  size, SHA-256) and stored as private project media with provenance (job, manifest hash, model, inputs). `assets` lists
+  the stored `asset_id`s. With the default `link: true` the first result is already linked with the job's frozen
+  `association`; call `verify_workspace`.
+- `provider_failed` (`provider_job_failed`, `provider_reported_error` or `provider_output_missing`): Higgsfield made
+  nothing usable. Nothing is stored. Offer the fallback as in step 6.
+- An `output_*` error (`output_origin_not_allowed`, `output_address_unsafe`, `output_mime_mismatch`, ...): the result was
+  refused and nothing was stored; the job stays `response_received`. Report the code. Do not resubmit the job.
+- `association_error` on an ingested job: the asset is stored but the link failed (for example the note was removed).
+  Report it; link with `link_node_media` once the target exists.
+
+When the stage's own skill inspects the result before it is linked (Director Boards, clips), call `collect_provider_job`
+with `link: false`, inspect the stored asset (inline workspace, or `get_media_delivery` with its `asset_id`), and when it
+passes call `collect_provider_job` again with `link: true` (or `link_node_media` with the plan's `association`).
+
+Never upload a provider result by hand or ask the person to: the service stores it. Uploads are for the creator's own
+files (photos, the master song). Until the asset is linked, the stage it belongs to is not done, whatever the provider
+says.
 
 ## Final report for each job
 
@@ -144,5 +177,5 @@ State, with evidence:
 
 - the plan used (route, model, size, duration);
 - the job id and its last state;
-- whether the asset is persisted and linked (asset id and role), or what is blocking it;
-- what the person must do next, if anything (approve, connect, upload).
+- whether the asset is stored (`ingested`, asset id) and linked (role), or what is blocking it;
+- what the person must do next, if anything (approve, connect, wait for the render).

@@ -64,7 +64,7 @@ test('prepare writes nested prompts and holds video to 480p unless the person as
 
 // Names that read like a tool call in a skill must be a Morpheus tool or a named provider tool.
 const PROVIDER_TOOLS = new Set(['generate_image', 'generate_video', 'generate_audio', 'media_import_url', 'list_voices']);
-const TOOL_LIKE = /^(get|list|read|plan|set|complete|reopen|link|unlink|vault|run|prepare|execute|cancel|recover|open|create|write|verify|reserve|finalize|select|refresh|query|save|update|graph|compile|generate)_[a-z0-9_]+$/;
+const TOOL_LIKE = /^(get|list|read|plan|set|complete|reopen|link|unlink|vault|run|prepare|execute|collect|cancel|recover|open|create|write|verify|reserve|finalize|select|refresh|query|save|update|graph|compile|generate)_[a-z0-9_]+$/;
 test('every tool a skill names exists', () => {
   const tools = new Set(TOOLS.map(t => t.name));
   for (const s of SKILLS) {
@@ -78,4 +78,12 @@ test('skills are substantial and carry no Electron-only commands as instructions
     assert.ok(s.text.length > 2500, s.name + ' is too thin (' + s.text.length + ' characters)');
     assert.ok(!/python -m cli\.morpheus_cli|morpheus-actions`? *\{/.test(s.text), s.name + ' tells the host to run a desktop command');
   }
+});
+
+test('the provider skill hands inputs to the service and never asks for hand uploads of results', () => {
+  const text = skillByName('morpheus_provider_execution').text;
+  assert.ok(text.includes('`inputs` = `prepare.medias`') && text.includes('collect_provider_job'));
+  assert.ok(!/Stop and report which input is missing/.test(text), 'still stops on missing provider media ids');
+  assert.ok(!/finalize_media_upload|reserve_media_upload/.test(text), 'still routes provider results through hand uploads');
+  assert.ok(/Never upload a provider result by hand/.test(text));
 });
