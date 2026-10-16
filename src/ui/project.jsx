@@ -15,10 +15,10 @@ const clampStart = (total, span, at) => Math.max(0, Math.min(at, Math.max(0, tot
 
 // Coalescent layering. The window's nodes are folded together until they fit the space the graph has: owned nodes
 // into their owners first (a sublocation into its location, a prop mode into its prop), then story and world nodes
-// into the cast, place or prop they touch most. Cast, places, props and dialogue (dlg, dlgx) always stay: one node per
-// entity is as far as it goes. A node grows with how often it occurs in view (its own CHR events plus
+// into the cast, place or prop they touch most, and dialogue (dlg, dlgx) last, only when space still runs out. Cast,
+// places and props are never folded into each other: one node per entity is as far as it goes. A node grows with how often it occurs in view (its own CHR events plus
 // everything folded into it) and keeps the thumbnail of whichever of its members occurs most.
-const FOLD_ORDER = [['owned'], ['Story'], ['World']];
+const FOLD_ORDER = [['owned'], ['Story'], ['World'], ['Dialogue']];
 function coalesce(win, story, cap) {
   const nodes = new Map(win.nodes.map(n => {
     const k = keyOf(n.cid, n.scope);
@@ -63,7 +63,7 @@ function coalesce(win, story, cap) {
   }
   const out = [...nodes.values()].map(n => ({
     ...n, window_chr_cids: [...n.chr], primary_thumbnail_asset_id: n.best.thumb || n.primary_thumbnail_asset_id,
-    size: Math.round(Math.min(78, 24 + Math.sqrt(n.weight) * 9)),
+    size: Math.round(Math.min(104, 34 + Math.sqrt(n.weight) * 12)),
   }));
   const seen = new Set();
   const edges = [];
@@ -163,7 +163,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
   const zx = Math.min(1.3, aw / (b.x1 - b.x0)), zy = Math.min(1.6, ah / (b.y1 - b.y0));
   const ox = pad.left + (aw - (b.x1 - b.x0) * zx) / 2, oy = pad.top + (ah - (b.y1 - b.y0) * zy) / 2;
   const at = p => ({ x: ox + (p.x - b.x0) * zx, y: oy + (p.y - b.y0) * zy });
-  const k = Math.max(0.55, Math.min(1.15, zx * 1.5));
+  const k = Math.max(0.7, Math.min(1.35, zx * 1.8));
 
   const openKey = key => {
     const type = story.indexOf.has(key) ? 'chr_event' : 'node';
@@ -216,7 +216,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
                   onClick={() => openKey(n.key)} onMouseEnter={() => setHover(n.key)} onMouseLeave={() => setHover(h => (h === n.key ? null : h))}>
                   {img ? <img src={img} alt="" draggable={false} onError={() => onExpired(thumb.asset_id)} /> : line ? <span aria-hidden="true">”</span> : null}
                 </button>
-                {!narrow || q.size >= 36 || sel || hover === n.key ? (
+                {!narrow || q.size >= 46 || sel || hover === n.key ? (
                   <span aria-hidden="true" className={'pg-label' + (hub ? ' is-hub' : '') + (dim ? ' is-dim' : '')}
                     style={{ transform: `translate(${p.x}px, ${p.y + p.size / 2 + 4}px) translateX(-50%)` }}>{label}</span>
                 ) : null}
@@ -229,7 +229,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
             const p = at(q);
             const sel = selKey === e.key;
             const frame = e.frame_asset_id ? previews[e.frame_asset_id] : null;
-            const s = Math.round(Math.min((frame ? 44 : 30) * Math.max(0.7, k), slot * zx * 0.86));
+            const s = Math.round(Math.min((frame ? 54 : 34) * Math.max(0.75, k), slot * zx * 0.86));
             const tiny = s < 22;
             return (
               <button key={e.key} type="button" aria-pressed={sel} aria-label={chrLabel(e.seq) + ': ' + e.label}
