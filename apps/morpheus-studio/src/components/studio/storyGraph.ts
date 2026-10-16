@@ -399,7 +399,7 @@ export interface PlacedNode {
 }
 export interface GraphLayout {
   placed: Map<string, PlacedNode>;
-  timeline: { y: number; axisY: number; x0: number; slot: number; ids: string[] } | null;
+  timeline: { y: number; x0: number; slot: number; ids: string[] } | null;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 }
 
@@ -492,7 +492,7 @@ export function layoutStoryGraph(nodes: StudioGraphNode[], edges: StudioGraphEdg
         up += step(s);
       }
     });
-    timeline = { y, axisY: y + 44, x0, slot, ids: chrs.map((n) => n.id) };
+    timeline = { y, x0, slot, ids: chrs.map((n) => n.id) };
   }
 
   const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
@@ -503,9 +503,9 @@ export function layoutStoryGraph(nodes: StudioGraphNode[], edges: StudioGraphEdg
     bounds.maxY = Math.max(bounds.maxY, p.y + p.size / 2 + 24);
   }
   if (timeline) {
-    bounds.minX = Math.min(bounds.minX, timeline.x0 - 110);
+    // The moments end the graph at the bottom, so a camera fitting it lines them up just over the timeline bar under them.
+    bounds.minX = Math.min(bounds.minX, timeline.x0 - 20);
     bounds.maxX = Math.max(bounds.maxX, -timeline.x0 + 20);
-    bounds.maxY = Math.max(bounds.maxY, timeline.axisY + 30);
   }
   if (!placed.size) Object.assign(bounds, { minX: -400, minY: -240, maxX: 400, maxY: 240 });
   return { placed, timeline, bounds };
@@ -692,6 +692,65 @@ function placeFree(
   });
 }
 
+
+// ---------------------------------------------------------------------------
+// Focus: the timeline as a window of a few moments at a time. While it is on, the graph shows only what those moments hold.
+
+/** The most moments the graph focuses on at once. */
+export const TIMELINE_WINDOW = 10;
+
+/** Where a window can start: at the first moment at the earliest, and no later than leaves it full at the end. */
+export function clampWindowStart(count: number, start: number, size = TIMELINE_WINDOW): number {
+  return Math.max(0, Math.min(Math.round(start) || 0, count - size));
+}
+
+/** The moments in the window that starts at `start`, at most `size` of them. */
+export function timelineWindow(ids: string[], start: number, size = TIMELINE_WINDOW): { start: number; ids: string[] } {
+  const at = clampWindowStart(ids.length, start, size);
+  return { start: at, ids: ids.slice(at, at + size) };
+}
+
+/** Where the window starts once it shows `id`: where it is when the moment is already in it, else just far enough along to reach it. */
+export function windowStartFor(ids: string[], id: string, start: number, size = TIMELINE_WINDOW): number {
+  const i = ids.indexOf(id);
+  const at = clampWindowStart(ids.length, start, size);
+  if (i < 0 || (i >= at && i < at + size)) return at;
+  return clampWindowStart(ids.length, i < at ? i : i - size + 1, size);
+}
+
+/** The moment a node belongs to, if it belongs to one: the moment a line is said in, or the one its `chr_id` or its own id names. */
+export function nodeMoment(n: StudioGraphNode, chrs: StudioGraphNode[]): string | null {
+  if (n.type === 'chr') return n.id;
+  if (DIALOGUE_TYPES.includes(n.type)) return dialogueMoment(n, chrs);
+  const direct = typeof n.fields?.chr_id === 'string' ? (n.fields.chr_id as string) : n.id.match(/chr_\d+/)?.[0] ?? null;
+  return direct && chrs.some((c) => c.id === direct) ? direct : null;
+}
+
+/**
+ * Everything the given moments hold: the moments, what belongs to them (their lines, what the viewer feels, how they move),
+ * whatever links to them (who appears, where, what they reference), and who says their lines. A node that belongs to another
+ * moment, and everything with no tie to these moments, is left out.
+ */
+export function momentScope(nodes: StudioGraphNode[], edges: StudioGraphEdge[], momentIds: string[]): Set<string> {
+  const shown = new Set(momentIds);
+  const known = new Set(nodes.map((n) => n.id));
+  const chrs = nodes.filter((n) => n.type === 'chr');
+  const near = new Map<string, Set<string>>();
+  for (const e of edges) {
+    (near.get(e.source) ?? near.set(e.source, new Set()).get(e.source)!).add(e.target);
+    (near.get(e.target) ?? near.set(e.target, new Set()).get(e.target)!).add(e.source);
+  }
+  const scope = new Set<string>();
+  for (const n of nodes) {
+    const owner = nodeMoment(n, chrs);
+    const keep = owner ? shown.has(owner) : Array.from(near.get(n.id) ?? []).some((id) => shown.has(id));
+    if (!keep) continue;
+    scope.add(n.id);
+    const who = DIALOGUE_TYPES.includes(n.type) ? dialogueSpeaker(n).id : null;
+    if (who && known.has(who)) scope.add(who);
+  }
+  return scope;
+}
 
 /** Where a moment's media has got to: words only, a frame, a clip on its way, or the clip. */
 export type MomentState = 'written' | 'frame' | 'rendering' | 'clip';
