@@ -9,6 +9,7 @@ const PEOPLE_PLACES = new Set(['Characters', 'Places', 'Props']);
 const truncate = (s, n) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s);
 // The scope: how many CHR events are in view. 5 by default, up to 30; the zoom bar rises slowly, then sharply at the top.
 export const SPAN_MIN = 5, SPAN_MAX = 30;
+const DIALOGUE_ROW = 34;
 const spanAt = v => Math.round(SPAN_MIN + (SPAN_MAX - SPAN_MIN) * Math.pow(Math.max(0, Math.min(1, v)), 2.6));
 const valueOf = span => Math.pow((span - SPAN_MIN) / (SPAN_MAX - SPAN_MIN), 1 / 2.6);
 const clampStart = (total, span, at) => Math.max(0, Math.min(at, Math.max(0, total - span)));
@@ -140,7 +141,22 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
   }, [anchor]);
   useEffect(() => { if (open && !story.byKey.has(open)) setOpen(null); }, [story, open]);
 
-  const placed = useMemo(() => layoutWindow(win, layoutMemo, slot), [win, layoutMemo, slot]);
+  // Dialogue reads as text stacked in story order, earliest at the top, just above the timeline; the other bands
+  // lift to make room for it.
+  const placed = useMemo(() => {
+    const base = layoutWindow(win, layoutMemo, slot);
+    const at = new Map(win.chr_events.map(e => [e.cid, e.index]));
+    const lines = win.nodes.filter(n => n.category === 'Dialogue').map(n => ({ key: keyOf(n.cid, n.scope), first: Math.min(...n.window_chr_cids.map(c => at.get(c) ?? 1e9)) }))
+      .filter(d => base.has(d.key)).sort((a, b) => a.first - b.first);
+    if (!lines.length) return base;
+    const ys = lines.map(d => base.get(d.key).y), low = Math.max(...ys), high = Math.min(...ys);
+    const top = low - (lines.length - 1) * DIALOGUE_ROW;
+    const lift = Math.min(0, top - high);
+    const out = new Map(base);
+    for (const [key, q] of base) if (!q.chr && !lines.some(d => d.key === key)) out.set(key, { ...q, y: q.y + lift });
+    lines.forEach((d, i) => out.set(d.key, { ...base.get(d.key), y: top + i * DIALOGUE_ROW, dialogue: true }));
+    return out;
+  }, [win, layoutMemo, slot]);
   const events = win.chr_events.map(e => ({ ...e, key: keyOf(e.cid, e.scope) }));
   // Smaller nodes first, so the larger ones that absorb them draw on top.
   const nodes = win.nodes.filter(n => !hidden.has(n.category)).slice().sort((a, b) => a.size - b.size);
@@ -157,13 +173,17 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
   const docked = Boolean(open) && !narrow && !half && stage.w >= 900;
   // Width and height are fitted separately: positions spread to fill the stage both ways, while nodes stay round
   // and labels stay a readable size. Nodes scale with the horizontal fit, within limits.
-  const pad = { top: 64, right: 64 + (docked ? 432 : 0), bottom: 34, left: narrow ? 26 : 44 };
+  const pad = { top: 64, right: 40 + (docked ? 432 : 0), bottom: 64, left: narrow ? 26 : 44 };
   const b = boundsOf(win, placed, slot);
   const aw = Math.max(80, (stage.w || 800) - pad.left - pad.right), ah = Math.max(80, (stage.h || 500) - pad.top - pad.bottom);
   const zx = Math.min(1.3, aw / (b.x1 - b.x0)), zy = Math.min(1.6, ah / (b.y1 - b.y0));
   const ox = pad.left + (aw - (b.x1 - b.x0) * zx) / 2, oy = pad.top + (ah - (b.y1 - b.y0) * zy) / 2;
   const at = p => ({ x: ox + (p.x - b.x0) * zx, y: oy + (p.y - b.y0) * zy });
   const k = Math.max(0.7, Math.min(1.35, zx * 1.8));
+  // Cast reads largest; everything else condenses as more dialogue is in view, so the lines have room.
+  const lines = win.nodes.filter(n => n.category === 'Dialogue').length;
+  const scaleOf = cat => (cat === 'Characters' ? 1.3 : 1 - Math.min(0.35, lines * 0.035));
+  const axisY = (stage.h || 500) - pad.bottom - 30;
 
   const openKey = key => {
     const type = story.indexOf.has(key) ? 'chr_event' : 'node';
@@ -189,21 +209,34 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
       <section ref={stageRef} className="pg-stage is-fitted" style={{ '--pg-z': 1, '--pg-k': 1 }}
         aria-label={'Story graph' + (range ? ' for ' + range : '')}>
         <div className="pg-world">
-          {w.total_chr > 0 ? <div className="pg-axis" style={{ left: at({ x: w.start_chr_index * slot - slot / 2, y: 0 }).x, width: Math.max(1, events.length) * slot * zx, top: at({ x: 0, y: 0 }).y }} /> : null}
+          {w.total_chr > 0 ? <TimeLine left={pad.left - 24} right={(stage.w || 800) - pad.right + 24} y={axisY} step={slot * zx} start={w.start_chr_index} total={total} span={w.limit} onMove={jump} /> : null}
           <svg className="pg-edges" width="1" height="1" aria-hidden="true">
             {edges.map(e => {
               const pa = placed.get(e.a), pb = placed.get(e.b);
               if (!pa || !pb) return null;
-              const a = at(pa), b = at(pb);
+              const a = pa.chr ? { x: at(pa).x, y: axisY } : at(pa), b = pb.chr ? { x: at(pb).x, y: axisY } : at(pb);
               const lit = Boolean(active) && (e.a === active || e.b === active);
               const faint = hood ? !lit : filter !== 'all' && story.byKey.get(e.a)?.category !== filter && story.byKey.get(e.b)?.category !== filter;
-              return <line key={e.a + '>' + e.b} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={lit ? 'is-lit' : faint ? 'is-faint' : undefined} style={lit ? { stroke: colorOf(active) } : undefined} />;
+              const dlg = pa.dialogue || pb.dialogue;
+              return <line key={e.a + '>' + e.b} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={[lit ? 'is-lit' : faint ? 'is-faint' : '', dlg ? 'is-dlg' : ''].join(' ').trim() || undefined} style={lit ? { stroke: colorOf(active) } : undefined} />;
             })}
           </svg>
           {nodes.map(n => {
             const q = placed.get(n.key);
             if (!q) return null;
-            const p = { ...at(q), size: Math.round(q.size * k) };
+            if (q.dialogue) {
+              const sel = selKey === n.key, dim = dimmed(n.key, n.category);
+              const p = at(q);
+              return (
+                <button key={n.key} type="button" aria-pressed={sel} aria-label={(TYPE_LABEL[n.type] || 'Dialogue') + ': ' + (n.summary || n.label)}
+                  className={'pg-dlg' + (sel ? ' is-selected' : '') + (dim ? ' is-dim' : '')}
+                  style={{ transform: `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)` }}
+                  onClick={() => openKey(n.key)} onMouseEnter={() => setHover(n.key)} onMouseLeave={() => setHover(h => (h === n.key ? null : h))}>
+                  {truncate(n.summary || n.label, narrow ? 44 : 72)}{n.members > 1 ? <small> +{n.members - 1}</small> : null}
+                </button>
+              );
+            }
+            const p = { ...at(q), size: Math.round(q.size * k * scaleOf(n.category)) };
             const thumb = n.primary_thumbnail_asset_id ? story.assets.get(n.primary_thumbnail_asset_id) : null;
             const img = thumb && kindOf(thumb) === 'image' && thumb.status === 'ready' ? previews[thumb.asset_id] : null;
             const hub = p.size >= 44, line = n.type === 'dlg' || n.type === 'dlgx', dim = dimmed(n.key, n.category), sel = selKey === n.key;
@@ -226,18 +259,18 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
           {events.map(e => {
             const q = placed.get(e.key);
             if (!q) return null;
-            const p = at(q);
+            const x = at(q).x;
             const sel = selKey === e.key;
             const frame = e.frame_asset_id ? previews[e.frame_asset_id] : null;
-            const s = Math.round(Math.min((frame ? 54 : 34) * Math.max(0.75, k), slot * zx * 0.86));
-            const tiny = s < 22;
+            const room = slot * zx;
             return (
               <button key={e.key} type="button" aria-pressed={sel} aria-label={chrLabel(e.seq) + ': ' + e.label}
-                className={'pg-node is-chr' + (frame ? ' has-img' : '') + (sel ? ' is-selected' : kin.has(e.index) ? ' is-kin' : '') + (hood && !hood.has(e.key) ? ' is-dim' : '')}
-                style={{ transform: `translate(${p.x - s / 2}px, ${p.y - s / 2}px)`, width: s, height: s, '--c': STATE_COLOR[e.media_state] || CHR_COLOR }}
+                className={'pg-tick' + (sel ? ' is-selected' : kin.has(e.index) ? ' is-kin' : '') + (hood && !hood.has(e.key) ? ' is-dim' : '')}
+                style={{ transform: `translate(${x}px, ${axisY}px)`, '--s': STATE_COLOR[e.media_state] || CHR_COLOR }}
                 onClick={() => openKey(e.key)} onMouseEnter={() => setHover(e.key)} onMouseLeave={() => setHover(h => (h === e.key ? null : h))}>
-                {frame ? <img src={frame} alt="" draggable={false} onError={() => onExpired(e.frame_asset_id)} /> : null}
-                {tiny && !sel ? null : <span>{pad2(e.seq)}</span>}
+                {frame && room >= 30 ? <img src={frame} alt="" draggable={false} onError={() => onExpired(e.frame_asset_id)} /> : null}
+                <i aria-hidden="true" />
+                {room >= 22 || sel ? <span>{pad2(e.seq)}</span> : null}
               </button>
             );
           })}
@@ -269,7 +302,12 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
           {w.total_chr ? <span className="pg-window">{range} · {nodes.length} {nodes.length === 1 ? 'node' : 'nodes'}</span> : null}
         </div>
 
-        {total > SPAN_MIN ? <ZoomBar span={span} max={Math.min(SPAN_MAX, Math.max(SPAN_MIN, total))} onSpan={setSpan} /> : null}
+        {w.total_chr ? (
+          <div className="pg-zoomctl" style={{ top: axisY - 52, right: pad.right }}>
+            <span className="pg-zoomctl-range mono">{range} of {total}</span>
+            {total > SPAN_MIN ? <ZoomSlider span={span} max={Math.min(SPAN_MAX, Math.max(SPAN_MIN, total))} onSpan={setSpan} /> : null}
+          </div>
+        ) : null}
 
         {open && story.byKey.has(open) ? (
           <Detail story={story} nodeKey={open} win={w} previews={previews} selection={selection} host={host}
@@ -277,7 +315,6 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
         ) : null}
       </section>
 
-      {total ? <ScopeBar total={total} start={w.start_chr_index} span={w.limit} strip={win.strip} selIndex={selKey ? story.indexOf.get(selKey) : undefined} kin={kin} onMove={jump} /> : null}
     </div>
   );
 }
@@ -392,50 +429,35 @@ function Detail({ story, nodeKey, win, previews, selection, host, onSelect, onCl
   );
 }
 
-// The scope bar: one solid bar for the whole project, with the CHR events in view lit on it. Touch or click anywhere
-// and drag to move the scope across the project; arrows, Page keys, Home and End do the same from the keyboard.
-function ScopeBar({ total, start, span, strip, selIndex, kin, onMove }) {
-  const ref = useRef(null);
-  const drag = useRef(false);
-  const at = e => {
-    const r = ref.current.getBoundingClientRect();
-    return Math.round(((e.clientX - r.left) / r.width) * total - span / 2);
-  };
-  const down = e => { if (e.button !== 0) return; drag.current = true; e.currentTarget.setPointerCapture?.(e.pointerId); onMove(at(e)); };
-  const move = e => { if (drag.current) onMove(at(e)); };
-  const up = () => { drag.current = false; };
+// The timeline: one thin line across the stage. The CHR events in scope sit on it as ticks; press anywhere on the
+// line and drag sideways to move the scope through the project (arrows, Page keys, Home and End from the keyboard).
+function TimeLine({ left, right, y, step, start, total, span, onMove }) {
+  const drag = useRef(null);
+  const down = e => { if (e.button !== 0 || e.target.closest('.pg-tick')) return; drag.current = { x: e.clientX, start }; e.currentTarget.setPointerCapture?.(e.pointerId); };
+  const move = e => { const d = drag.current; if (d && step) onMove(d.start + Math.round((d.x - e.clientX) / step)); };
+  const up = () => { drag.current = null; };
   const key = e => {
     const by = { ArrowLeft: -1, ArrowRight: 1, PageUp: -span, PageDown: span }[e.key];
     if (by) { e.preventDefault(); onMove(start + by); }
     else if (e.key === 'Home') { e.preventDefault(); onMove(0); }
     else if (e.key === 'End') { e.preventDefault(); onMove(total); }
   };
-  const pct = i => (i / total) * 100 + '%';
-  const range = chrLabel(start + 1) + '–' + pad2(Math.min(total, start + span)) + ' of ' + total;
   return (
-    <div className="pg-scope">
-      <div ref={ref} className="pg-scope-bar" role="slider" tabIndex={0} aria-label="Scope across the project"
-        aria-valuemin={1} aria-valuemax={Math.max(1, total - span + 1)} aria-valuenow={start + 1} aria-valuetext={range}
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
-        {strip.map(([i, s]) => (
-          <span key={i} className={'pg-scope-tick' + (selIndex === i ? ' is-selected' : kin.has(i) ? ' is-kin' : '')}
-            style={{ left: pct(i + 0.5), '--s': STATE_COLOR[s] }} />
-        ))}
-        <span className="pg-scope-window" style={{ left: pct(start), width: pct(Math.min(span, total)) }} />
-      </div>
-      <span className="pg-scope-label mono">{range}</span>
+    <div className="pg-line" role="slider" tabIndex={0} aria-label="Timeline: drag to move through the project"
+      aria-valuemin={1} aria-valuemax={Math.max(1, total - span + 1)} aria-valuenow={start + 1}
+      style={{ left, width: Math.max(40, right - left), top: y - 18 }}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
+      <span className="pg-line-bar" />
+      <span className="pg-line-pos" style={{ left: (start / Math.max(1, total)) * 100 + '%', width: (Math.min(span, total) / Math.max(1, total)) * 100 + '%' }} />
     </div>
   );
 }
 
-// The zoom bar beside the graph: drag up for more CHR events in view (5 to 30), down for fewer.
-function ZoomBar({ span, max, onSpan }) {
+// The zoom: a magnifier and a short slider above the timeline. Drag right for more CHR events in view (5 to 30).
+function ZoomSlider({ span, max, onSpan }) {
   const ref = useRef(null);
   const drag = useRef(false);
-  const set = e => {
-    const r = ref.current.getBoundingClientRect();
-    onSpan(Math.min(max, spanAt(1 - (e.clientY - r.top) / r.height)));
-  };
+  const set = e => { const r = ref.current.getBoundingClientRect(); onSpan(Math.min(max, spanAt((e.clientX - r.left) / r.width))); };
   const down = e => { if (e.button !== 0) return; drag.current = true; e.currentTarget.setPointerCapture?.(e.pointerId); set(e); };
   const move = e => { if (drag.current) set(e); };
   const up = () => { drag.current = false; };
@@ -445,13 +467,15 @@ function ZoomBar({ span, max, onSpan }) {
   };
   const v = valueOf(span);
   return (
-    <div className="pg-zoombar">
-      <div ref={ref} className="pg-zoombar-track" role="slider" tabIndex={0} aria-orientation="vertical" aria-label="CHR events in view"
+    <div className="pg-zoomslider">
+      <Icon name="search" size={16} />
+      <div ref={ref} className="pg-zoomslider-track" role="slider" tabIndex={0} aria-label="CHR events in view"
         aria-valuemin={SPAN_MIN} aria-valuemax={max} aria-valuenow={span} aria-valuetext={span + ' CHR events in view'}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
-        <span className="pg-zoombar-fill" style={{ height: v * 100 + '%' }} />
-        <span className="pg-zoombar-thumb" style={{ bottom: 'calc(' + v * 100 + '% - 11px)' }}>{span}</span>
+        <span className="pg-zoomslider-fill" style={{ width: v * 100 + '%' }} />
+        <span className="pg-zoomslider-thumb" style={{ left: 'calc(' + v * 100 + '% - 7px)' }} />
       </div>
+      <b className="mono">{span}</b>
     </div>
   );
 }
