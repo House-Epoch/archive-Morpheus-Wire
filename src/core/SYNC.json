@@ -2,7 +2,7 @@
   "from": "House-Epoch/morpheus-cloud-mcp",
   "commit": "86fc2b0dedda336e7751921c0170abea0d846cca",
   "files": {
-    "src/core/app.js": "4074b50f0b638b21688ccd9fd5bd6c96c11437ae72d63b92f0dc9a689c63f699",
+    "src/core/app.js": "62a3b47e1a5c69a6065c49ce589b87067f4eca84a12a2d81be6ac4e21c33c0c7",
     "src/core/config.js": "63067201647d5d64187b2197da8f78babc3026b790c9ce44a3b244fa606000b2",
     "src/core/db.js": "19d00b4b665830db0188ffb61935935e0030d9edd4c84c08d86ecc7a0c1a852f",
     "src/core/graph.js": "f06f6f897473fbff4d48eab6a21af480b81f2b38101fe686e5b9612187b9ff54",
@@ -20,5 +20,15 @@
     "src/core/tools/reasoning.js": "ecfbd48397b424854d2361cf5406def0820914a7aebe0819fb097544d5fc3503",
     "src/core/tools/schemas.js": "879d0c5cbb86c0d5458f52688f5fb71532a29734063b0cf7bc82f0005644f289",
     "src/core/workspace.js": "9696d5df6188b2dda206c00690f4b8bf96b5af39a153643232b010a3f582ab98"
+  },
+  "backports": {
+    "src/core/app.js": {
+      "authority": "House-Epoch/morpheus-cloud-mcp",
+      "authority_commits": [
+        "be4cba0403fd09f8b49bfef5668dbdc6fcd94e2d",
+        "f5ff61c32e089c6da87937688e8faba745af2f20"
+      ],
+      "reason": "Targeted SDK compatibility backports: stale hashed workspace URI resolution and explicit 2026 discovery fallback. SDK otherwise remains pinned to the recorded base until a reviewed full core sync."
+    }
   }
 }
