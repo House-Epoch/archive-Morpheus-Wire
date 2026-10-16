@@ -33,7 +33,8 @@ function InlineCard({ story, diff, onUndo, onKeep, onOpen, onProjects, children 
   return (
     <div className="inline-bare">
       <div className="inline-top">
-        <button type="button" className="inline-link" onClick={onProjects} aria-label="Back to your projects"><Icon name="left" size={13} />Projects</button>
+        {/* A conversation is dedicated to one project: no way back to the library from the chat card; the full plugin
+            page keeps its Projects button. */}
         <b>{story.project?.name || 'Untitled'}</b>
         <span className="spacer" />
         <button type="button" className="inline-link" onClick={() => onOpen('project')}>Open<Icon name="expand" size={13} /></button>
