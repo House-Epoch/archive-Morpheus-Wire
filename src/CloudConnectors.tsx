@@ -28,6 +28,7 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
   const origins = useMemo(() => ({ mcp: services.mcp.pluginOrigin, sdk: services.sdk?.pluginOrigin ?? null }), [services]);
   // ChatGPT plugin directory listing, once published (CHATGPT_PLUGIN_URL on the homepage service).
   const listing = services.sdk?.installUrl ?? null;
+  const published = Boolean(listing);
   const chatGPTEndpoint = services.sdk?.mcpUrl ?? services.mcp.mcpUrl;
   const chatGPTSetup = useMemo(() => ({
     name: 'Morpheus Wire',
@@ -81,11 +82,11 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
   };
   // Claude: its connector form opens already filled in. Others: the link is copied and their connector page opens.
   const connect = (host: Host) => {
-    const setup = setupFor(host.id, host.mcpUrl, listing);
-    if (!setup.prefilled) void copy(host.mcpUrl, host.id);
+    const setup = setupFor(host.id, host.id === 'chatgpt' ? chatGPTEndpoint : host.mcpUrl, listing);
+    if (!setup.prefilled) void copy(host.id === 'chatgpt' ? chatGPTEndpoint : host.mcpUrl, host.id);
     setPending(host.id);
     const url = trustedSetup(setup.url);
-    if (url) window.open(url, '_blank', 'noopener,noreferrer');
+    if (url && (host.id !== 'chatgpt' || published)) window.open(url, '_blank', 'noopener,noreferrer');
   };
   // Revokes every active authorization this agent holds, on either service.
   const revokeHost = (id: string) => {
@@ -115,8 +116,8 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
       <div role="tabpanel" id="cc-panel-reasoning" aria-labelledby="cc-tab-reasoning" hidden={tab !== 'reasoning'} className="cc-tabpanel">
       <section aria-labelledby="cc-install">
         <div className="cc-row">
-          <h3 id="cc-install">One-click install</h3>
-          <p className="cc-note">Set up opens your agent's connector form. You confirm there and sign in once.</p>
+          <h3 id="cc-install">Connect an agent</h3>
+          <p className="cc-note">Choose Set up. A published ChatGPT listing opens directly when available; otherwise Morpheus shows the connection fields to copy.</p>
         </div>
         {!catalog && !error && <p role="status" className="splash-hint">Loading connector options…</p>}
         <div className="cc-hosts">
@@ -141,12 +142,25 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
         </div>
         {chosen && !connected(chosen.id) && (
           <ol className="cc-steps" aria-label={'Steps for ' + chosen.name}>
-            {setupFor(chosen.id, chosen.mcpUrl, listing).steps.map((step, i) => <li key={i}>{step}</li>)}
-            <li className="cc-steps-link">Link: <code>{chosen.mcpUrl}</code> <button type="button" className="splash-link" onClick={() => void copy(chosen.mcpUrl, chosen.id)}>{copied === chosen.id ? 'Copied' : 'Copy link'}</button></li>
+            {setupFor(chosen.id, chosen.id === 'chatgpt' ? chatGPTEndpoint : chosen.mcpUrl, listing).steps.map((step, i) => <li key={i}>{step}</li>)}
+            <li className="cc-steps-link">Link: <code>{chosen.id === 'chatgpt' ? chatGPTEndpoint : chosen.mcpUrl}</code> <button type="button" className="splash-link" onClick={() => void copy(chosen.id === 'chatgpt' ? chatGPTEndpoint : chosen.mcpUrl, chosen.id)}>{copied === chosen.id ? 'Copied' : 'Copy link'}</button></li>
           </ol>
         )}
       </section>
 
+      {pending === 'chatgpt' && !published && !connected('chatgpt') && (
+        <section className="cc-panel" aria-label="ChatGPT custom app setup form" data-testid="chatgpt-fallback-form">
+          <h3>Install Morpheus Wire in ChatGPT</h3>
+          <p className="cc-note">This is your prepared setup on Morpheus Wire. ChatGPT does not provide a supported prefill link, so copy these values into its custom app form.</p>
+          <div className="cc-copy"><input aria-label="ChatGPT app name" value={chatGPTSetup.name} readOnly onFocus={e => e.currentTarget.select()} />
+            <button type="button" className="splash-button" onClick={() => void copy(chatGPTSetup.name,'app-name')}>{copied === 'app-name' ? 'Copied' : 'Copy name'}</button></div>
+          <div className="cc-copy"><input aria-label="ChatGPT MCP URL" value={chatGPTEndpoint} readOnly onFocus={e => e.currentTarget.select()} />
+            <button type="button" className="splash-button" onClick={() => void copy(chatGPTEndpoint,'app-url')}>{copied === 'app-url' ? 'Copied' : 'Copy URL'}</button></div>
+          <div className="cc-row"><img src="/brand/morpheus-app-64.png" width="48" height="48" alt="Morpheus Wire app icon" />
+            <a className="splash-link" href="/brand/morpheus-app-128.png" download="morpheus-wire-icon-128.png">Download icon</a></div>
+          <a className="splash-button cc-connect" href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">Open ChatGPT setup</a>
+        </section>
+      )}
       <section className="cc-panel" aria-label="ChatGPT Morpheus Wire setup" data-testid="chatgpt-setup">
         <div className="cc-row">
           <img src="/brand/morpheus-app-64.png" width="48" height="48" alt="Morpheus Wire icon" />
