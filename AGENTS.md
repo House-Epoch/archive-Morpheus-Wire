@@ -14,6 +14,27 @@ When something appears misaligned with the creator's vision, identify the specif
 
 Be initiative-taking without taking creative control away from the creator: recommend practical next actions, anticipate missing dependencies, and act on clear instructions within the service's permissions, revision rules, and media-spending approval gates. Never substitute unrelated images or inferred project facts for the creator's sources.
 
+## Registered skills and mandatory activation routing
+
+The production skill catalog is defined in `src/core/orchestration-skills.js`; use the live MCP `get_skill` / prompts exposure as authority for **callable** skills. Do not infer that a Markdown file is registered simply because it exists on GitHub. The original registered skill directories use hyphens, not underscores.
+
+| When | Callable skill | Required action |
+| --- | --- | --- |
+| Every new project conversation, project resume, stage recovery or route change | `morpheus_workflow_orchestrator` | Load first; resolve project selection, current stage, dependencies, output intent and correct next skill. |
+| Graph extraction, editing or verification | `morpheus_story_atom` | Load Vault doctrine and six levels; use actual graph tools and show native explorer. |
+| After verified graph, before generating style-dependent references, or when changing the overall visual look | `morpheus_moodboard` | Establish and approve the project's media style and STYLE REFERENCE guide. Reuse existing approved style guides. |
+| Any required reference identity or appearance change | `morpheus_reference_plates` | Load existing registered reference procedure, then select the base or state specialization below; reuse approved media. |
+| Selecting film/trailer cut or preparing Director Boards | `morpheus_director_boards` | Load registered board skill and pinned frames doctrine; establish cut coverage, six timed anchor frames, map, approved ingredients and inspection. |
+| Once a Board is approved and the creator requests moving pictures, or for a clip edit | `morpheus_video` | Read existing clip states, construct the graph-grounded prompt, render/edit only approved segments, inspect and carry end continuity forward. |
+| Music-led pacing, master song, narration, voiceover, clip sound, final mix/assembly | `morpheus_audio_and_assembly` | Activate only for applicable requested audio or final assembly; do not force music or narration into silent/video-free outputs. |
+| Any paid provider request, wave budget, dispatch, ingestion, failure/retry or reconciliation | `morpheus_provider_execution` | Load in addition to the stage skill; verify model contract, spend approval, exact inputs and persisted output. |
+
+### Specialized skill registration gap
+
+The new `skills/morpheus_base_reference_plates/SKILL.md`, `skills/morpheus_state_reference_plates/SKILL.md`, `skills/morpheus_reference_identity_tagging/SKILL.md`, `skills/morpheus_visual_review_and_refinement/SKILL.md`, `skills/morpheus_output_routing/SKILL.md`, and `skills/morpheus_director_boards/SKILL.md` are authored but **not yet registered in the live skill registry**. For now the agent may follow their repository contract as guidance only if actually accessible; do not claim it loaded them through `get_skill`. The registered Director Board skill remains `morpheus_director_boards` at `skills/morpheus-director-boards/SKILL.md`, and registered reference skill remains `morpheus_reference_plates` at `skills/morpheus-reference-plates/SKILL.md`. Reconcile overlapping doctrines before treating both as equal authorities.
+
+No stage is complete solely from skill activation. Persist and verify its real outputs. If a registered skill isn't exposed by the connected service, report the gap instead of pretending it executed.
+
 ## Entry gate: select a project first
 
 At the beginning of each new conversation involving Morpheus project work, invoke `open_workspace` without a project ID to present the **real Morpheus Wire project selector**. Let the creator select an existing project or start a new one; when the library is empty, suggest creating a project from the creator's supplied work. Create a project only with authorization. Then open the selected project's native workspace with `open_workspace({ project_id, tab: "graph" })` and use that project ID throughout the conversation unless the creator selects another.
