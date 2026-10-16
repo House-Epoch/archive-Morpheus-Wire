@@ -78,10 +78,14 @@ test('a selection names the node, its scope and the window, and clearing it says
   const win = chrWindow(story).window;
   const picked = selectionPayload(story, { type: 'node', key: keyOf('cast_ren') }, win);
   assert.equal(picked.kind, 'morpheus.selection/v1');
-  assert.deepEqual(picked.selection, { type: 'node', selected_node_id: 'shared/cast_ren', cid: 'cast_ren', scope: null, node_type: 'cast', label: 'Ren', version: null, revision_id: null, asset_id: null });
+  assert.deepEqual(picked.selection, { type: 'node', selected_node_id: 'shared/cast_ren', cid: 'cast_ren', scope: null, node_type: 'cast', label: 'Ren', version: null, revision_id: null, asset_id: null, time_ms: null, offset_ms: null });
   assert.deepEqual(picked.active_chr_window, { start_chr_index: 0, limit: 10, total_chr: 25, first_cid: 'chr_0001', last_cid: 'chr_0010' });
   assert.equal(picked.pinned, true);
   assert.match(picked.summary, /cast_ren .*"Ren".*CHR 01–10 of 25/);
+  // A moment pinned from the cut carries its time in the sequence and into the clip.
+  const moment = selectionPayload(story, { type: 'chr_event', key: keyOf('chr_0003'), time_ms: 84000, offset_ms: 3000 }, win);
+  assert.deepEqual([moment.selection.time_ms, moment.selection.offset_ms], [84000, 3000]);
+  assert.match(moment.summary, /at 1:24 in the cut \(0:03 into the clip\)/);
   const cleared = selectionPayload(story, null, win);
   assert.deepEqual([cleared.selection.type, cleared.pinned], ['none', false]);
   assert.match(cleared.summary, /^Cleared the selection/);

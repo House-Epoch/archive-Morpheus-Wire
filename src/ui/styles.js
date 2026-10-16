@@ -281,6 +281,24 @@ h1,h2,h3,p,dl,dd,ol,figure{margin:0}
 .pg.is-narrow .pg-stage:has(.pg-overlay) .pg-zoombar{display:none}
 @media (max-width:640px){.pg-scope{padding:8px 12px 12px}.pg-scope-label{display:none}}
 
+/* Video: the viewer fills the space, the cut bar sits along the bottom like the graph's scope bar */
+.vt{flex:1;min-height:0;display:flex;flex-direction:column}
+.vt-stage{flex:1;min-height:0;overflow-y:auto;padding:16px 20px;display:flex;flex-direction:column;gap:12px;scrollbar-width:thin}
+.vt-player{display:flex;justify-content:center;background:#000}
+.vt-player video,.vt-player .sc-player-empty{width:100%;max-height:min(62vh,640px);aspect-ratio:16/9;object-fit:contain}
+.vt-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.vt-stamp{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--sc-line-2);background:var(--sc-panel);color:var(--sc-sub);font-size:13px}
+.vt-stamp .mono:first-of-type{color:var(--sc-ink);font-weight:700}
+.vt-stamp:hover{border-color:rgba(185,198,255,.45);color:var(--sc-ink)}
+.vt-stamp.is-pinned{border:0;background:var(--grad);color:#0b0e14}.vt-stamp.is-pinned .mono,.vt-stamp.is-pinned .faint{color:#0b0e14}
+.vt-now{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 220px}
+.vt-now .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vt-chips{margin-top:-2px}
+.vt-cut .pg-scope-bar{cursor:pointer}
+.vt-head{position:absolute;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(5,7,11,.85),0 2px 10px rgba(0,0,0,.5);pointer-events:none}
+.vt-pin{position:absolute;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;border:2px solid #c4a6ff;box-shadow:0 0 12px rgba(196,166,255,.6);pointer-events:none}
+@media (max-width:640px){.vt-stage{padding:12px}.vt-player video,.vt-player .sc-player-empty{max-height:38vh}.vt-now{flex-basis:100%}}
+
 /* Media */
 .sc-stack{display:flex;flex-direction:column;gap:18px}
 .sc-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}

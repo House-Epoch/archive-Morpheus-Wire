@@ -267,7 +267,8 @@ function Workspace() {
     const n = selection.key ? story.byKey.get(selection.key) : null;
     const index = n ? story.indexOf.get(n.key) : undefined;
     return {
-      name: n ? (index !== undefined ? chrLabel(index + 1) + ' · ' + n.label : n.label) : selection.label || 'Media',
+      name: (n ? (index !== undefined ? chrLabel(index + 1) + ' · ' + n.label : n.label) : selection.label || 'Media')
+        + (selection.time_ms != null ? ' @ ' + Math.floor(selection.time_ms / 60000) + ':' + String(Math.round(selection.time_ms / 1000) % 60).padStart(2, '0') : ''),
       id: n ? n.cid + (selection.asset_id ? ' · asset ' + selection.asset_id.slice(0, 8) : '') : 'asset ' + selection.asset_id.slice(0, 8),
       color: index !== undefined ? '#ff7eb6' : n ? COLOR[n.category] : '#8df0ff',
     };

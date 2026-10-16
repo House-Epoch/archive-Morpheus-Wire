@@ -219,6 +219,8 @@ export function nodeDetail(story, key) {
 }
 
 // The selection the host reads as model context (selection-context.md, morpheus.selection/v1). Never stored.
+const clockOf = ms => { const s = Math.round(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+
 export function selectionPayload(story, sel, win) {
   const node = sel?.key ? story.byKey.get(sel.key) : null;
   const lastSeq = win ? Math.min(win.total_chr, win.start_chr_index + win.limit) : 0;
@@ -236,6 +238,8 @@ export function selectionPayload(story, sel, win) {
       cid: node?.cid ?? null, scope: node ? node.scope : null, node_type: node?.type ?? null,
       label: node?.label ?? sel?.label ?? null, version: node?.version ?? null, revision_id: node?.revision_id ?? null,
       asset_id: sel?.asset_id ?? null,
+      // A moment pinned in the cut: where it is in the whole sequence, and how far into this event's clip.
+      time_ms: sel?.time_ms ?? null, offset_ms: sel?.offset_ms ?? null,
     },
     active_chr_window: win ? {
       start_chr_index: win.start_chr_index, limit: win.limit, total_chr: win.total_chr,
@@ -248,6 +252,7 @@ export function selectionPayload(story, sel, win) {
   const what = !sel ? 'Cleared the selection' : node
     ? 'Selected ' + node.cid + ' (' + (node.scope || 'shared') + (node.version ? ', v' + node.version : '') + ') "' + node.label + '"' + (sel.asset_id ? ' with asset ' + sel.asset_id : '')
     : 'Selected media asset ' + sel.asset_id + (sel.label ? ' "' + sel.label + '"' : '');
-  payload.summary = what + ' in ' + (story.project?.name || 'the project') + where + '.';
+  const when = sel?.time_ms != null ? ' at ' + clockOf(sel.time_ms) + ' in the cut' + (sel.offset_ms != null ? ' (' + clockOf(sel.offset_ms) + ' into the clip)' : '') : '';
+  payload.summary = what + when + ' in ' + (story.project?.name || 'the project') + where + '.';
   return payload;
 }
