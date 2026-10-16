@@ -231,6 +231,20 @@ function Workspace() {
     return () => clearTimeout(timer);
   }, [selection, win?.start_chr_index, win?.total_chr, story]);
 
+  // With the library open, the chat learns which projects exist, so when someone arrives with an idea it can ask
+  // whether to start a new project for it or continue one of these, then create or open it.
+  useEffect(() => {
+    if (!library || story || !host.current?.select) return undefined;
+    const timer = setTimeout(() => {
+      const list = library.map(p => '"' + p.name + '" (project_id ' + p.id + ')').join(', ');
+      const summary = 'The Morpheus Wire project library is open with ' + library.length + ' project' + (library.length === 1 ? '' : 's') + (list ? ': ' + list : '') + '.'
+        + (bound ? ' This conversation has been working on "' + (bound.name || 'a project') + '"; if the person wants to switch, open the one they pick.' : '')
+        + ' If the person brings a new idea, ask whether to start a new project for it or continue one of these. For a new one, call create_project with a short name drawn from the idea, then open_workspace with its project_id; to continue, call open_workspace with the chosen project_id. Keep using that project_id for the rest of this conversation.';
+      void Promise.resolve(host.current.select({ kind: 'morpheus.library/v1', projects: library.map(p => ({ id: p.id, name: p.name })), project: bound, summary })).catch(() => {});
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [library, story, bound]);
+
   const run = async (fn, label) => {
     if (busy || !host.current) return;
     setBusy(true); setError(''); setStatus(label || '');
