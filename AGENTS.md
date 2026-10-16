@@ -37,6 +37,12 @@ If the skill, doctrine, or corresponding graph tools are unavailable, tell the c
 Load the Story Atom workflow, extract the supplied sources into the **six-level Vault**, and verify characters, relationships, locations, props, chronology, and continuity. Use the actual Vault tools and validate the resulting links. The **verified graph becomes the authoritative source for production**. Show the existing exploratory graph UI, without extra invented controls. Do not treat an unverified extraction or an assistant's prose synopsis as canonical.
 
 ### 3. Establish references
+**Activate the correct specialist skill based on input authority:**
+- When a scoped character, location, or prop has **no approved canonical initial image**, load `skills/morpheus_base_reference_plates/SKILL.md`. Source its prompt from the entire relevant verified Story Atom graph context and the graph's approved visual/media style. Check creator-supplied images first; an uploaded approved reference may establish the base without generation. Use the provider's base-image route.
+- When an approved base exists and a scoped story beat requires a **different visual state**, load `skills/morpheus_state_reference_plates/SKILL.md`. Use the approved base as an actual input to the image-edit model, and change only the authored outfit, condition, age, time, weather, or other specified state. Preserve canonical identity and provenance.
+- Decide which subjects and states are needed **from creator intent and the selected story scope**. Reuse approved assets; do not generate an exhaustive catalog. Present images for creator review, obtain the required permissions before spending, link approved media to the graph, and invalidate only affected descendants after corrections.
+- These skill files are operating instructions, not proof that a live MCP `get_skill` catalog exports them. Verify that exposure separately; report unavailable skills or execution tools rather than claiming success.
+
 From the requested scope and verified graph, determine which characters, locations, props, costumes, and visual states will appear. Inspect existing assets first and ask the creator whether they want to supply additional references. Link **approved** references to their corresponding graph nodes, with source provenance. Generate only missing references, through the appropriate model and with required generation/spending authorization. Never replace provided canonical images with unrelated web results or silently regenerate approved plates.
 
 ### 4. Create Director Boards
