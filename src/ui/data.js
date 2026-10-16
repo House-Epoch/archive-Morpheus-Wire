@@ -165,6 +165,8 @@ export function chrWindow(story, { start = 0, limit = WINDOW, anchor = null } = 
       if (!chosen.has(owner) && !story.indexOf.has(owner)) chosen.set(owner, { in_window: 'context', chr: [] });
     }
   }
+  // Before the chronology exists, the graph still shows the project's entities as they are added.
+  if (!total) for (const n of story.nodes) if (!story.indexOf.has(n.key) && !chosen.has(n.key)) chosen.set(n.key, { in_window: 'first_degree', chr: [] });
   const shown = new Set([...inWindow, ...chosen.keys()]);
   const thumb = k => (story.imageOf?.(k) || story.primaryOf(k))?.asset_id ?? null;
   return {

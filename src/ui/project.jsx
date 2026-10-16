@@ -341,8 +341,8 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
           })}
         </div>
 
-        {!w.total_chr ? <p className="pg-empty">No CHR events yet. Ask the agent to write the chronology; the graph fills in as it does.</p>
-          : !win.nodes.length ? <p className="pg-empty">Nothing links to {range} yet.</p> : null}
+        {!w.total_chr && !win.nodes.length ? <p className="pg-empty">No CHR events yet. Ask the agent to write the chronology; the graph fills in as it does.</p>
+          : w.total_chr && !win.nodes.length ? <p className="pg-empty">Nothing links to {range} yet.</p> : null}
 
 
 

@@ -39,6 +39,8 @@ export function layoutWindow(win, memo, slot = SLOT) {
     const idx = n.window_chr_cids.map(c => indexOf.get(c)).filter(i => i !== undefined);
     if (idx.length) xOf.set(keyOf(n.cid, n.scope), mean(idx.map(axisX)));
   }
+  // No chronology yet: entities spread across the width, a slot apart.
+  if (!win.chr_events.length) win.nodes.forEach((n, i) => xOf.set(keyOf(n.cid, n.scope), (i - (win.nodes.length - 1) / 2) * slot));
   for (const n of win.nodes) {
     const k = keyOf(n.cid, n.scope);
     if (xOf.has(k)) continue;

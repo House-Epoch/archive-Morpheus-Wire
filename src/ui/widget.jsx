@@ -40,8 +40,8 @@ function InlineCard({ story, diff, onUndo, onKeep, onOpen, onProjects, children 
         <button type="button" className="inline-link" onClick={() => onOpen('project')}>Open<Icon name="expand" size={13} /></button>
       </div>
       {diff ? <DiffBar diff={diff} onUndo={onUndo} onKeep={onKeep} /> : null}
-      {story.events.length ? <div className="inline-graph">{children}</div>
-        : <p className="faint inline-empty">No CHR events yet. Ask the chat to write the chronology; the graph builds here as it does.</p>}
+      {story.nodes.length ? <div className="inline-graph">{children}</div>
+        : <p className="faint inline-empty">Nothing in this project yet. Talk through the story in the chat; the graph builds here as it does.</p>}
     </div>
   );
 }
