@@ -12,6 +12,7 @@ const app = express();
 app.disable('x-powered-by');
 app.use(express.json({limit:'128kb'}));
 app.get('/healthz', (_req,res)=>res.json({ok:true,service:'storyatom-cloud-mcp',mode:'graph-core',persistence_configured:storage.configured}));
+app.get('/readyz',async(_req,res)=>{try{const status=await storage.call('status');res.json({ready:true,storage:status.storage,schema_version:status.schema_version});}catch{res.status(503).json({ready:false});}});
 
 function createServer() {
  const delegate=async (action,input)=>{try{return {content:[{type:'text',text:JSON.stringify(await storage.call(action,input))}]};}catch(e){return {isError:true,content:[{type:'text',text:JSON.stringify({ok:false,error:/^[A-Z_]+$/.test(e?.message??'')?e.message:'STORAGE_FAILED'})}]};}};
@@ -44,4 +45,18 @@ app.post('/mcp',async(req,res)=>{
 });
 app.all('/mcp',(_req,res)=>res.status(405).json({error:'METHOD_NOT_ALLOWED'}));
 const port=Number(process.env.PORT||3000);
-app.listen(port,'0.0.0.0',()=>console.log(`Story Atom prototype listening on ${port}`));
+app.listen(port,'0.0.0.0',async()=>{
+ console.log(JSON.stringify({event:'storyatom_started',port,persistence_configured:storage.configured}));
+ try{
+  const status=await storage.call('status');
+  console.log(JSON.stringify({event:'storyatom_storage_probe',ok:true,storage:status.storage,schema_version:status.schema_version,effective_role:status.effective_role}));
+ }catch(e){console.error(JSON.stringify({event:'storyatom_storage_probe',ok:false,error:/^[A-Z_]+$/.test(e?.message??'')?e.message:'PROBE_FAILED'}));}
+ try{
+  if(!process.env.DEV_MCP_TOKEN)throw new Error('MCP_TOKEN_UNAVAILABLE');
+  const headers={'content-type':'application/json','accept':'application/json, text/event-stream','authorization':'Bearer '+process.env.DEV_MCP_TOKEN};
+  const call=async(method,id,params)=>{const r=await fetch('http://127.0.0.1:'+port+'/mcp',{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',id,method,params}),signal:AbortSignal.timeout(8000)});const body=await r.text();if(!r.ok||!body.includes('"result"'))throw new Error('MCP_'+method.replace('/','_').toUpperCase()+'_FAILED');return body;};
+  await call('initialize',1,{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'storyatom-selfcheck',version:'1.0'}});
+  const response=await call('tools/list',2,{});
+  console.log(JSON.stringify({event:'storyatom_mcp_probe',ok:response.includes('create_story_project')&&response.includes('query_story_graph'),discovery:true}));
+ }catch(e){console.error(JSON.stringify({event:'storyatom_mcp_probe',ok:false,error:/^[A-Z_]+$/.test(e?.message??'')?e.message:'PROBE_FAILED'}));}
+});
