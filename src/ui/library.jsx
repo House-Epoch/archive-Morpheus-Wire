@@ -68,7 +68,7 @@ function Row({ title, items, children, ...tile }) {
   );
 }
 
-export function Library({ projects, busy, lastId, compact, onOpen, onCreate, onAll }) {
+export function Library({ projects, busy, lastId, compact, bound, onOpen, onCreate, onAll, onUnbind }) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('recent');
   const [shelves, setShelves] = useState(shelfStore.get);
@@ -103,10 +103,22 @@ export function Library({ projects, busy, lastId, compact, onOpen, onCreate, onA
     </div>
   );
 
+  // The project this conversation is tied to (the chat keeps using it): say so, with a way back in and a way out.
+  const working = bound ? (
+    <div className="lb-working" role="status">
+      <span className="faint">This chat is working on</span><b>{bound.name || 'a project'}</b>
+      <span className="spacer" />
+      <button type="button" className="sc-btn" onClick={() => onOpen(bound.id)}>Continue</button>
+      {onUnbind ? <button type="button" className="sc-btn" onClick={onUnbind}>Clear</button> : null}
+    </div>
+  ) : null;
+
   // In the chat: the hero and one row; everything else opens in the full view.
   if (compact) {
     return (
       <div className="lb is-compact">
+        <h2 className="lb-title">Your projects <span>{projects.length}</span></h2>
+        {working}
         <div className="lb-scroll">{newTile}{recent.slice(0, 8).map(p => <Tile key={p.id} project={p} {...tile} last={p.id === lastId} />)}</div>
         {making ? <MakeForm making={making} name={name} setName={setName} inputRef={inputRef} busy={busy} onSubmit={submit} onCancel={() => setMaking(null)} /> : null}
         {projects.length > 8 && onAll ? <button type="button" className="sc-btn" onClick={onAll}>All {projects.length} projects</button> : null}
@@ -134,6 +146,7 @@ export function Library({ projects, busy, lastId, compact, onOpen, onCreate, onA
         </section>
       ) : null}
 
+      <div className="lb-pad">{working}</div>
       <div className="lb-tools">
         <label className="lb-search"><Icon name="search" size={15} /><span className="sr">Search projects</span>
           <input type="search" placeholder="Search projects" value={query} onChange={e => setQuery(e.target.value)} /></label>

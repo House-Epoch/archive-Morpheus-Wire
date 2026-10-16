@@ -29,16 +29,18 @@ const last = {
 
 // In the chat: the graph with its scope bar, as the showcase of the project and of each change. After a change, a bar
 // says what changed against the previous graph revision, with Undo (asks the chat to restore it) and Keep.
-function InlineCard({ story, diff, onUndo, onKeep, onOpen, children }) {
-  const clips = story.events.filter(e => story.stateOf.get(e.key).clip).length;
-  const stats = [[story.nodes.length - story.events.length, 'nodes'], [story.events.length, story.standIn ? 'scenes and beats' : 'CHR events'],
-    [story.media.length, 'media'], [clips, 'clips']];
+function InlineCard({ story, diff, onUndo, onKeep, onOpen, onProjects, children }) {
   return (
-    <div className="body inline">
-      <div className="stats">{stats.map(([n, label]) => <span key={label}><b>{n}</b> {label}</span>)}</div>
+    <div className="inline-bare">
+      <div className="inline-top">
+        <button type="button" className="inline-link" onClick={onProjects} aria-label="Back to your projects"><Icon name="left" size={13} />Projects</button>
+        <b>{story.project?.name || 'Untitled'}</b>
+        <span className="spacer" />
+        <button type="button" className="inline-link" onClick={() => onOpen('project')}>Open<Icon name="expand" size={13} /></button>
+      </div>
       {diff ? <DiffBar diff={diff} onUndo={onUndo} onKeep={onKeep} /> : null}
-      {story.events.length ? <div className="inline-graph">{children}</div> : null}
-      <div className="views">{TABS.map(([id, label]) => <button key={id} type="button" onClick={() => onOpen(id)}>{label}</button>)}</div>
+      {story.events.length ? <div className="inline-graph">{children}</div>
+        : <p className="faint inline-empty">No CHR events yet. Ask the chat to write the chronology; the graph builds here as it does.</p>}
     </div>
   );
 }
@@ -116,6 +118,8 @@ function Workspace() {
   const host = useRef(null);
   const [data, setData] = useState(null);
   const [library, setLibrary] = useState(null);
+  // The project this conversation is tied to: the last one opened here, until cleared or another is opened.
+  const [bound, setBound] = useState(null);
   const [previews, setPreviews] = useState({});
   const [tab, setTab] = useState('project');
   // What the person last clicked: { type: node | chr_event | media, key?, asset_id?, label? }. Pinned until cleared.
@@ -169,6 +173,7 @@ function Workspace() {
     if (payload?.project) {
       if (projectRef.current !== payload.project.id) { setSelection(null); setStart(0); }
       projectRef.current = payload.project.id;
+      setBound({ id: payload.project.id, name: payload.project.name });
       last.set(payload.project.id);
       setData(payload);
       setLibrary(null);
@@ -257,6 +262,21 @@ function Workspace() {
     void Promise.resolve(host.current.message('Undo the last graph change in "' + (data.project.name || 'this project') + '": restore graph revision ' + diff.from + ' (it is revision ' + diff.to + ' now), then show me the workspace.')).catch(() => {});
     setDiff(null);
   };
+  // Untie the conversation from its project: the chat is told no project is selected.
+  const unbind = () => {
+    setBound(null);
+    void Promise.resolve(host.current?.select?.({ kind: 'morpheus.selection/v1', project: null, selection: { type: 'none' }, pinned: false,
+      summary: 'No Morpheus Wire project is selected in this conversation now. Ask which project to use before calling Morpheus Wire tools.' })).catch(() => {});
+  };
+  const tabKey = e => {
+    const i = TABS.findIndex(([id]) => id === tab);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = TABS[(to + TABS.length) % TABS.length][0];
+    setTab(next);
+    e.currentTarget.querySelector('#tab-' + next)?.focus();
+  };
   const toProjects = () => run(h => h.call('open_workspace', {}).then(apply), 'Opening your projects…');
 
   const clear = useCallback(() => setSelection(null), []);
@@ -312,7 +332,10 @@ function Workspace() {
       color: index !== undefined ? '#ff7eb6' : n ? COLOR[n.category] : '#8df0ff',
     };
   })() : null;
-  const shared = { story, previews, selection, onSelect: setSelection, onClear: clear, onExpired: expired, half, diff };
+  // In the chat a project is just the graph, floating on the conversation: no frame, no header, no fill.
+  const bare = Boolean(story) && !inspector;
+  useEffect(() => { document.documentElement.classList.toggle('is-bare', bare); }, [bare]);
+  const shared = { story, previews, selection, onSelect: setSelection, onClear: clear, onExpired: expired, half, diff, bare };
   const canChat = ctx.displayMode !== 'inline' && ctx.available.includes('inline');
   const [menu, setMenu] = useState(false);
   const [map, setMap] = useState(false);
@@ -322,7 +345,7 @@ function Workspace() {
   return (
     <div style={{ paddingTop: ctx.insets?.top || 0, paddingBottom: ctx.insets?.bottom || 0, paddingLeft: ctx.insets?.left || 0, paddingRight: ctx.insets?.right || 0 }} className={'shell' + (inspector ? ' inspector' : '') + (half ? ' is-half' : '') + (phone ? ' is-phone' : '')}>
       <style>{css}</style>
-      <header className="top">
+      {bare ? null : <header className="top">
         {data ? <button type="button" className="sc-btn lb-back" onClick={toProjects} aria-label="Back to your projects"><Icon name="left" size={14} /><span>Projects</span></button> : null}
         <div className="brand">
           <img src={mark} alt="Morpheus Wire" />
@@ -330,9 +353,9 @@ function Workspace() {
           {data && <><span className="crumb-sep" aria-hidden="true">/</span><span className="crumb" title={data.project.name}>{data.project.name}</span></>}
         </div>
         {story && inspector && (
-          <nav className="sc-tabs" role="tablist" aria-label="Inspector views">
+          <nav className="sc-tabs" role="tablist" aria-label="Inspector views" onKeyDown={tabKey}>
             {TABS.map(([id, label]) => (
-              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
+              <button key={id} id={'tab-' + id} type="button" role="tab" aria-selected={tab === id} aria-controls="mw-view" tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>
                 {label}{counts[id] ? <span className="sc-count">{counts[id]}</span> : null}
               </button>
             ))}
@@ -367,13 +390,13 @@ function Workspace() {
           </div>
         )}
         {!inspector && data && !phone && <button type="button" className="sc-btn is-primary" onClick={() => open(tab)}>Open inspector</button>}
-      </header>
+      </header>}
       {error && <p role="alert" className="error">{error}</p>}
-      {library && <Library projects={library} busy={busy} lastId={last.get()} compact={!inspector}
+      {library && <Library projects={library} busy={busy} lastId={last.get()} compact={!inspector} bound={bound} onUnbind={unbind}
         onAll={() => { setExpanded(true); if (ctx.available.includes('fullscreen')) void host.current?.display('fullscreen')?.catch?.(() => {}); }}
         onOpen={id => run(h => h.call('open_workspace', { project_id: id }).then(apply), 'Opening…')}
         onCreate={name => run(async h => { const r = await h.call('create_project', { idempotency_key: key(), name }); if (r.isError) throw Error(r.content?.[0]?.text); await refresh(payloadOf(r)?.id); }, 'Creating…')} />}
-      {story && !inspector && <InlineCard story={story} diff={diff} onUndo={host.current?.message ? undo : null} onKeep={() => setDiff(null)} onOpen={open}>{project}</InlineCard>}
+      {story && !inspector && <InlineCard story={story} diff={diff} onUndo={host.current?.message ? undo : null} onKeep={() => setDiff(null)} onOpen={open} onProjects={toProjects}>{project}</InlineCard>}
       {/* Phone: the chat and the details are two faces. The book flips between them; the map opens the graph over any view. */}
       {story && phone && (
         <div className="fab" style={{ bottom: 12 + (ctx.insets?.bottom || 0) }}>
@@ -384,11 +407,11 @@ function Workspace() {
       {map && story && <GraphSheet onClose={() => setMap(false)}>{project}</GraphSheet>}
       {story && inspector && diff ? <div className="diff-wrap"><DiffBar diff={diff} onUndo={host.current?.message ? undo : null} onKeep={() => setDiff(null)} /></div> : null}
       {story && inspector && (
-        <div className="stage-wrap" role="tabpanel" aria-label={TABS.find(([id]) => id === tab)[1]}>
+        <main id="mw-view" className="stage-wrap" role="tabpanel" aria-labelledby={'tab-' + tab}>
           {tab === 'project' && !map && project}
           {tab === 'media' && <MediaView {...shared} onShowNode={showNode} busy={busy} onUpload={upload} />}
           {tab === 'video' && <VideoView {...shared} onShowNode={showNode} />}
-        </div>
+        </main>
       )}
       {(status || busy) && <p role="status" className="status" style={{ padding: '0 14px 12px', margin: 0 }}>{status || 'Working…'}</p>}
     </div>

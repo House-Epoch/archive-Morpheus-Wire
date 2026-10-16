@@ -266,16 +266,19 @@ h1,h2,h3,p,dl,dd,ol,figure{margin:0}
 .pg-node.is-folded{box-shadow:0 0 0 3px rgba(5,7,11,.9),0 0 0 5px color-mix(in srgb,var(--c) 45%,transparent)}
 /* Scope bar: one solid bar for the whole project; drag to move the scope */
 .pg-scope{flex:none;display:flex;align-items:center;gap:12px;padding:10px 16px 14px;border-top:1px solid var(--sc-line);background:var(--sc-panel)}
-.pg-scope-bar{position:relative;flex:1;height:22px;border-radius:999px;background:#141a2e;cursor:ew-resize;touch-action:none;outline-offset:3px}
+.pg-scope{order:2}
+.pg-scope-bar{position:relative;flex:1;height:44px;border-radius:999px;background:transparent;cursor:ew-resize;touch-action:none;outline-offset:3px}
 .pg-scope-tick{position:absolute;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:var(--s,#aab6dc);opacity:.75;pointer-events:none}
 .pg-scope-tick.is-kin{width:6px;height:6px;margin:-3px 0 0 -3px;opacity:1;box-shadow:0 0 0 2px rgba(196,166,255,.6)}
 .pg-scope-tick.is-selected{width:8px;height:8px;margin:-4px 0 0 -4px;opacity:1;background:#fff}
-.pg-scope-window{position:absolute;top:0;bottom:0;min-width:10px;border-radius:999px;background:var(--grad);opacity:.38;box-shadow:inset 0 0 0 1px rgba(185,198,255,.7);pointer-events:none;transition:left .18s cubic-bezier(.16,1,.3,1),width .18s cubic-bezier(.16,1,.3,1)}
+.pg-scope-bar::before{content:"";position:absolute;left:0;right:0;top:11px;bottom:11px;border-radius:999px;background:#141a2e}
+.pg-scope-window{position:absolute;top:11px;bottom:11px;min-width:10px;border-radius:999px;background:var(--grad);opacity:.38;box-shadow:inset 0 0 0 1px rgba(185,198,255,.7);pointer-events:none;transition:left .18s cubic-bezier(.16,1,.3,1),width .18s cubic-bezier(.16,1,.3,1)}
 .pg-scope-label{flex:none;font-size:11px;color:var(--sc-sub);white-space:nowrap}
 /* Zoom bar on the right of the graph: drag up for more CHR events in view */
-.pg-zoombar{position:absolute;right:14px;top:64px;bottom:20px;z-index:3;display:flex;align-items:center}
-.pg-zoombar-track{position:relative;width:22px;height:min(280px,100%);border-radius:999px;background:#141a2e;cursor:ns-resize;touch-action:none;outline-offset:3px}
-.pg-zoombar-fill{position:absolute;left:0;right:0;bottom:0;border-radius:999px;background:var(--grad);opacity:.38;pointer-events:none}
+.pg-zoombar{position:absolute;right:3px;top:64px;bottom:20px;z-index:3;display:flex;align-items:center}
+.pg-zoombar-track{position:relative;width:44px;height:min(280px,100%);border-radius:999px;background:transparent;cursor:ns-resize;touch-action:none;outline-offset:3px}
+.pg-zoombar-track::before{content:"";position:absolute;top:0;bottom:0;left:11px;right:11px;border-radius:999px;background:#141a2e}
+.pg-zoombar-fill{position:absolute;left:11px;right:11px;bottom:0;border-radius:999px;background:var(--grad);opacity:.38;pointer-events:none}
 .pg-zoombar-thumb{position:absolute;left:50%;width:30px;height:22px;margin-left:-15px;display:grid;place-items:center;border-radius:999px;background:var(--grad);color:#0b0e14;font-size:11px;font-weight:800;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.45)}
 .has-drawer.is-docked .pg-zoombar,.pg-stage:has(.pg-overlay) .pg-zoombar{right:446px}
 .pg.is-narrow .pg-stage:has(.pg-overlay) .pg-zoombar{display:none}
@@ -370,8 +373,13 @@ svg.studio-feature-poster { display: block; }
 }
 
 /* Project library: a streaming-app home — hero, then sideways rows of 2:3 cover tiles */
-.lb{flex:1;min-height:0;overflow-y:auto;padding:0 0 28px;display:flex;flex-direction:column;gap:22px;scrollbar-width:thin}
+.lb{flex:1;min-height:0;overflow-y:auto;padding:0 0 160px;display:flex;flex-direction:column;gap:22px;scrollbar-width:thin}
 .lb.is-compact{overflow:visible;padding:12px 14px 14px;gap:12px}
+.lb-title{font-size:15px;font-weight:800;display:flex;align-items:baseline;gap:8px}.lb-title span{font-family:var(--mono);font-size:11px;font-weight:500;color:var(--sc-faint)}
+.lb-pad{padding:0 28px}.lb-pad:empty{display:none}
+.lb-working{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px 8px 14px;border-radius:12px;border:1px solid rgba(185,198,255,.3);background:rgba(185,198,255,.08);font-size:13px}
+.lb-working .sc-btn{min-height:30px}
+@media (max-width:640px){.lb-pad{padding:0 16px}}
 .lb-hero{position:relative;min-height:300px;display:flex;align-items:flex-end;overflow:hidden;border-bottom:1px solid var(--sc-line)}
 .lb-hero-backdrop{position:absolute;inset:0}.lb-hero-backdrop > *{width:100%;height:100%;object-fit:cover;filter:saturate(1.1)}
 .lb-hero-scrim{position:absolute;inset:0;background:linear-gradient(90deg,rgba(5,7,11,.96) 0%,rgba(5,7,11,.75) 45%,rgba(5,7,11,.25) 100%),linear-gradient(0deg,#05070b 0%,transparent 45%)}
@@ -429,6 +437,23 @@ svg.studio-feature-poster { display: block; }
 .diff-wrap{flex:none;padding:10px 16px 0}
 .pg-node.is-added{box-shadow:0 0 0 3px rgba(5,7,11,.9),0 0 0 6px #3bd4a0,0 0 18px rgba(59,212,160,.6)}
 .pg-node.is-changed{box-shadow:0 0 0 3px rgba(5,7,11,.9),0 0 0 6px #f3bf74,0 0 18px rgba(243,191,116,.55)}
+
+/* In the chat: the graph floats on the conversation — no frame, fill, border or grid */
+html.is-bare,html.is-bare body{background:transparent}
+html.is-bare .shell{background:transparent}
+.inline-bare{display:flex;flex-direction:column;gap:6px;padding:2px 0 0}
+.inline-top{display:flex;align-items:center;gap:10px;padding:0 4px;font-size:13px}
+.inline-top b{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.inline-link{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:0 6px;border:0;border-radius:8px;background:transparent;color:var(--sc-sub);font-size:12.5px;font-weight:700}
+.inline-link:hover{color:var(--sc-ink);background:rgba(155,170,255,.08)}
+.inline-empty{padding:4px 6px;font-size:13px}
+.inline-bare .inline-graph{height:420px;margin:0;border:0}
+.inline-bare .diff-bar{border:0;background:transparent;padding:2px 6px}
+.pg.is-bare .pg-stage{background:transparent;background-image:none}
+.pg.is-bare .pg-scope{background:transparent;border-top:0;padding-top:4px}
+.pg.is-bare .pg-label{text-shadow:none}
+.pg.is-bare .pg-scope-bar::before,.pg.is-bare .pg-zoombar-track::before{background:rgba(155,170,255,.14)}
+.pg.is-bare .pg-node.is-chr:not(.has-img){background:transparent}
 
 /* Media */
 .sc-stack{display:flex;flex-direction:column;gap:18px}

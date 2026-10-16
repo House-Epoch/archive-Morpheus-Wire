@@ -103,7 +103,7 @@ const spanStore = {
 // The graph is always fitted to its space: no panning or zooming by hand. What is in view is set by the scope bar
 // along the bottom (drag to move through the project) and the zoom bar on the right (drag up for more CHR events).
 // start / setStart (the window's first CHR index) live with the workspace, so the window survives switching views.
-export function ProjectView({ story, previews, selection, onSelect, onClear, start, setStart, anchor, onAnchored, onWindow, onExpired, host, half, diff }) {
+export function ProjectView({ story, previews, selection, onSelect, onClear, start, setStart, anchor, onAnchored, onWindow, onExpired, host, half, diff, bare }) {
   const rootRef = useRef(null), stageRef = useRef(null);
   const root = useSize(rootRef), stage = useSize(stageRef);
   const narrow = root.w > 0 && root.w < 760;
@@ -157,7 +157,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
   const docked = Boolean(open) && !narrow && !half && stage.w >= 900;
   // Width and height are fitted separately: positions spread to fill the stage both ways, while nodes stay round
   // and labels stay a readable size. Nodes scale with the horizontal fit, within limits.
-  const pad = { top: 64, right: 64 + (docked ? 432 : 0), bottom: 34, left: narrow ? 26 : 44 };
+  const pad = { top: bare ? 24 : 64, right: 64 + (docked ? 432 : 0), bottom: 52, left: narrow ? 26 : 44 };
   const b = boundsOf(win, placed, slot);
   const aw = Math.max(80, (stage.w || 800) - pad.left - pad.right), ah = Math.max(80, (stage.h || 500) - pad.top - pad.bottom);
   const zx = Math.min(1.3, aw / (b.x1 - b.x0)), zy = Math.min(1.6, ah / (b.y1 - b.y0));
@@ -182,13 +182,58 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
     return next;
   });
 
+  // The graph is one tab stop: the focused node (else the selected, else the first) takes Tab; arrow keys move to
+  // the nearest node in that direction.
+  const [focusKey, setFocusKey] = useState(null);
+  const order = [...nodes.map(n => n.key), ...events.map(e => e.key)].filter(key => placed.has(key));
+  const tabKey = order.includes(focusKey) ? focusKey : order.includes(selKey) ? selKey : order[0];
+  const moveFocus = e => {
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!dir || !e.target.dataset.k) return;
+    e.preventDefault();
+    const from = placed.get(e.target.dataset.k);
+    let best = null, bestScore = Infinity;
+    for (const key of order) {
+      const q = placed.get(key);
+      const dx = q.x - from.x, dy = q.y - from.y;
+      const along = dx * dir[0] + dy * dir[1];
+      if (key === e.target.dataset.k || along <= 0) continue;
+      const score = along + 2 * Math.abs(dx * dir[1] + dy * dir[0]);
+      if (score < bestScore) { bestScore = score; best = key; }
+    }
+    if (best) { setFocusKey(best); e.currentTarget.querySelector('[data-k="' + CSS.escape(best) + '"]')?.focus(); }
+  };
   const present = CATEGORIES.filter(c => win.nodes.some(n => n.category === c.id));
   const range = w.total_chr ? chrLabel(w.start_chr_index + 1) + '–' + pad2(w.start_chr_index + events.length) : '';
   return (
-    <div ref={rootRef} className={'pg' + (narrow ? ' is-narrow' : '')}>
+    <div ref={rootRef} className={'pg' + (narrow ? ' is-narrow' : '') + (bare ? ' is-bare' : '')}>
+      {total ? <ScopeBar total={total} start={w.start_chr_index} span={w.limit} strip={win.strip} selIndex={selKey ? story.indexOf.get(selKey) : undefined} kin={kin} onMove={jump} /> : null}
       <section ref={stageRef} className="pg-stage is-fitted" style={{ '--pg-z': 1, '--pg-k': 1 }}
         aria-label={'Story graph' + (range ? ' for ' + range : '')}>
-        <div className="pg-world">
+        {bare ? null : <div className="pg-filters" role="group" aria-label="Show on the graph">
+          {narrow ? (
+            <span className="pg-pill is-on" style={{ '--c': filter === 'all' ? '#aab6dc' : COLOR[filter] }}>
+              <label><i aria-hidden="true" /><span className="sr">Show</span>
+                <select value={filter} onChange={e => { setFilter(e.target.value); setOpen(null); }}>
+                  <option value="all">Everything</option>
+                  {present.map(c => <option key={c.id} value={c.id}>{c.id}</option>)}
+                </select>
+              </label>
+            </span>
+          ) : present.length > 1 ? [{ id: 'all', color: '#aab6dc', label: 'Everything' }, ...present.map(c => ({ ...c, label: c.id }))].map(c => {
+            const off = c.id === 'all' ? present.every(x => hidden.has(x.id)) : hidden.has(c.id);
+            return (
+              <span key={c.id} className={'pg-pill' + (filter === c.id ? ' is-on' : '') + (off ? ' is-hidden' : '')} style={{ '--c': c.color }}>
+                <button type="button" className="pg-pick" aria-pressed={filter === c.id} disabled={off} onClick={() => { setFilter(c.id); setOpen(null); }}><i aria-hidden="true" />{c.label}</button>
+                <button type="button" className="pg-eye" aria-pressed={!off} aria-label={(off ? 'Show ' : 'Hide ') + (c.id === 'all' ? 'everything' : c.label.toLowerCase()) + ' on the graph'}
+                  onClick={() => toggleHidden(c.id)}><Icon name={off ? 'eyeOff' : 'eye'} size={14} /></button>
+              </span>
+            );
+          }) : null}
+          {w.total_chr ? <span className="pg-window">{range} · {nodes.length} {nodes.length === 1 ? 'node' : 'nodes'}</span> : null}
+        </div>}
+        {total > SPAN_MIN ? <ZoomBar span={span} max={Math.min(SPAN_MAX, Math.max(SPAN_MIN, total))} onSpan={setSpan} /> : null}
+        <div className="pg-world" role="group" aria-label="Story graph: arrow keys move between nodes, Enter opens one" onKeyDown={moveFocus} onFocus={e => { if (e.target.dataset.k) setFocusKey(e.target.dataset.k); }}>
           {w.total_chr > 0 ? <div className="pg-axis" style={{ left: at({ x: w.start_chr_index * slot - slot / 2, y: 0 }).x, width: Math.max(1, events.length) * slot * zx, top: at({ x: 0, y: 0 }).y }} /> : null}
           <svg className="pg-edges" width="1" height="1" aria-hidden="true">
             {edges.map(e => {
@@ -210,7 +255,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
             const label = n.members > 1 ? truncate(n.label, 30) + ' +' + (n.members - 1) : truncate(n.label, 36);
             return (
               <React.Fragment key={n.key}>
-                <button type="button" aria-pressed={sel} aria-label={(TYPE_LABEL[n.type] || n.type) + ': ' + n.label + (n.members > 1 ? ', with ' + (n.members - 1) + ' more folded in' : '')}
+                <button type="button" data-k={n.key} tabIndex={tabKey === n.key ? 0 : -1} aria-pressed={sel} aria-label={(TYPE_LABEL[n.type] || n.type) + ': ' + n.label + (n.members > 1 ? ', with ' + (n.members - 1) + ' more folded in' : '')}
                   className={'pg-node' + (img ? ' has-img' : '') + (hub ? ' is-hub' : '') + (line ? ' is-line' : '') + (n.in_window === 'context' ? ' is-context' : '') + (sel ? ' is-selected' : '') + (dim ? ' is-dim' : '') + (n.members > 1 ? ' is-folded' : '') + (diff?.added.has(n.key) ? ' is-added' : diff?.changed.has(n.key) ? ' is-changed' : '')}
                   style={{ transform: `translate(${p.x - p.size / 2}px, ${p.y - p.size / 2}px)`, width: p.size, height: p.size, '--c': COLOR[n.category] }}
                   onClick={() => openKey(n.key)} onMouseEnter={() => setHover(n.key)} onMouseLeave={() => setHover(h => (h === n.key ? null : h))}>
@@ -234,7 +279,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
             const s = Math.round(Math.min((frame || clip ? 64 : 46) * Math.max(0.75, k), slot * zx * 0.9));
             const tiny = s < 22;
             return (
-              <button key={e.key} type="button" aria-pressed={sel} aria-label={chrLabel(e.seq) + ': ' + e.label}
+              <button key={e.key} type="button" data-k={e.key} tabIndex={tabKey === e.key ? 0 : -1} aria-pressed={sel} aria-label={chrLabel(e.seq) + ': ' + e.label}
                 className={'pg-node is-chr' + (frame ? ' has-img' : clip ? ' has-clip' : '') + (sel ? ' is-selected' : kin.has(e.index) ? ' is-kin' : '') + (hood && !hood.has(e.key) ? ' is-dim' : '')}
                 style={{ transform: `translate(${p.x - s / 2}px, ${p.y - s / 2}px)`, width: s, height: s, '--c': STATE_COLOR[e.media_state] || CHR_COLOR }}
                 onClick={() => openKey(e.key)} onMouseEnter={() => setHover(e.key)} onMouseLeave={() => setHover(h => (h === e.key ? null : h))}>
@@ -249,30 +294,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
         {!w.total_chr ? <p className="pg-empty">No CHR events yet. Ask the agent to write the chronology; the graph fills in as it does.</p>
           : !win.nodes.length ? <p className="pg-empty">Nothing links to {range} yet.</p> : null}
 
-        <div className="pg-filters" role="group" aria-label="Show on the graph">
-          {narrow ? (
-            <span className="pg-pill is-on" style={{ '--c': filter === 'all' ? '#aab6dc' : COLOR[filter] }}>
-              <label><i aria-hidden="true" /><span className="sr">Show</span>
-                <select value={filter} onChange={e => { setFilter(e.target.value); setOpen(null); }}>
-                  <option value="all">Everything</option>
-                  {present.map(c => <option key={c.id} value={c.id}>{c.id}</option>)}
-                </select>
-              </label>
-            </span>
-          ) : present.length > 1 ? [{ id: 'all', color: '#aab6dc', label: 'Everything' }, ...present.map(c => ({ ...c, label: c.id }))].map(c => {
-            const off = c.id === 'all' ? present.every(x => hidden.has(x.id)) : hidden.has(c.id);
-            return (
-              <span key={c.id} className={'pg-pill' + (filter === c.id ? ' is-on' : '') + (off ? ' is-hidden' : '')} style={{ '--c': c.color }}>
-                <button type="button" className="pg-pick" aria-pressed={filter === c.id} disabled={off} onClick={() => { setFilter(c.id); setOpen(null); }}><i aria-hidden="true" />{c.label}</button>
-                <button type="button" className="pg-eye" aria-pressed={!off} aria-label={(off ? 'Show ' : 'Hide ') + (c.id === 'all' ? 'everything' : c.label.toLowerCase()) + ' on the graph'}
-                  onClick={() => toggleHidden(c.id)}><Icon name={off ? 'eyeOff' : 'eye'} size={14} /></button>
-              </span>
-            );
-          }) : null}
-          {w.total_chr ? <span className="pg-window">{range} · {nodes.length} {nodes.length === 1 ? 'node' : 'nodes'}</span> : null}
-        </div>
 
-        {total > SPAN_MIN ? <ZoomBar span={span} max={Math.min(SPAN_MAX, Math.max(SPAN_MIN, total))} onSpan={setSpan} /> : null}
 
         {open && story.byKey.has(open) ? (
           <Detail story={story} nodeKey={open} win={w} previews={previews} selection={selection} host={host}
@@ -280,7 +302,6 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
         ) : null}
       </section>
 
-      {total ? <ScopeBar total={total} start={w.start_chr_index} span={w.limit} strip={win.strip} selIndex={selKey ? story.indexOf.get(selKey) : undefined} kin={kin} onMove={jump} /> : null}
     </div>
   );
 }
