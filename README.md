@@ -563,6 +563,21 @@ JEV is an **advisory profiler** for candidate relevance, context packing, graph 
 **Execution priority:** Connect and validate the MCP transport first, then implement and verify PostgreSQL-backed core graph operations. JEV profiling and premium packaging follow afterward.
 
 
+## Four-Tool Public MCP Contract (Core implementation checkpoint)
+
+**Public surface:** `storyatom_contract`, `storyatom_pack`, `storyatom_unpack_commit`, `storyatom_advance_time`. The earlier granular MCP tools and standalone JEV tools have been removed from the **public registration** in `src/server.js`; the underlying storage actions remain internal. This is a **breaking MCP tool-surface change** for any clients using the older tool names. No existing Morpheus Wire repository was changed.
+
+| Tool | Input | Current Core behavior |
+| --- | --- | --- |
+| `storyatom_contract` | optional `story_id`; optional `create_story_name` + `idempotency_key` | Returns `storyatom.reasoning/v1` Socratic instructions and six levels; lists projects, loads roots/signposts, or creates a project idempotently |
+| `storyatom_pack` | `story_id`, `time_ref`, `task_intent`, `viewer_mode`, optional revision | Loads revision snapshot, returns L1–L3 roots, matching temporal L4–L6 nodes, connecting edges and missing-context markers; deterministic Core only |
+| `storyatom_unpack_commit` | `story_id`, `time_ref`, `mode`, `expected_revision`, `idempotency_key`; proposal inputs or `proposal_id` | Two-stage `propose` then `commit` through canonical storage; explicit evidence and revision validation; no JEV approval |
+| `storyatom_advance_time` | `story_id`, completed/next time refs, rollup summary, expected revision and key | **Guarded preview only:** validates references and returns `not_committed`. Atomic archive/cursor transition is not implemented; it must not falsely report success |
+
+**Known design limitations:** Core PACK currently uses bounded full snapshots, not indexed per-node SQL hydration, and returns `bounded_snapshot` completeness rather than a fully traversed context proof. The current Viewer mode is returned as delivery metadata, not enforced as a server-side disclosure mask. UNPACK's `time_ref` is not yet validated against every mutation. Time advancement requires a new atomic storage action, immutable source archive, derived event rollup, cursor revision and idempotent retry semantics before activation. Entitlements remain Core-only, and JEV is not invoked by these four tools.
+
+**Verification:** `test/four-tools.test.js` adds mocked contract tests for the four public tools, Core PACK, proposal staging and guarded time advancement. GitHub/Railway auto-deploy may be in progress; successful live MCP discovery, storage round-trip and CI test execution must be checked separately. Do not label this production-complete until those gates pass.
+
 ## Open Design Decisions
 
 The six-level ontology is agreed. The operational seeding contract above now defines the initial implementation boundaries and acceptance tests. Exact storage engine, API schemas, temporal coordinate encoding, thresholds, budgets, and deployment configuration remain implementation decisions to validate against these contracts before coding.
