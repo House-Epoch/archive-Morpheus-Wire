@@ -8,6 +8,12 @@ description: Make every reference plate the story needs, once and deterministica
 Plates are identity. A board or clip can only keep a person, prop or place consistent if each one has a plate, and if
 every later plate of the same subject is edited from its first one. Make them in the order below, once each.
 
+## Mandatory creator-reference inventory
+
+Before calling `plan_plate`, inventory uploaded photographs and existing linked graph media for every subject. Show or directly reference the creator's actual supplied assets, not substitute images. Confirm which image anchors identity, which depicts wardrobe/state, which depicts location/composition, and whether other references are available. Multiple images of one proposed character do not automatically share identity: seek confirmation when ambiguous. A supplied image can serve as a canonical base when approved and uploaded/linked; the graph stores its subject identity and provenance. Never generate a new base merely because a user-supplied image is not yet linked: first offer to link it or identify the missing upload capability.
+
+If a base must be generated, derive the prompt from the verified story graph and style guide and use the provider/model chosen by the plan (such as Soul 2 for a person or location, Z Image for a prop). Generation requires the relevant wave authorization, not simply a request to "work on cast". Follow-on states/wardrobe/boards must retain reference IDs and edit from the linked base. If media-provider or upload tools are unavailable, do not substitute stock imagery or simulate a finished reference.
+
 ## When
 
 - After the moodboard is linked and approved (`get_project_state`: `moodboard` completed; a current `style_guide`).
