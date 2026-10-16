@@ -19,8 +19,8 @@ export async function connectHost(onResult, onContext) {
     return {
       kind: 'mcp-app',
       call: (name, args) => app.callServerTool({ name, arguments: args }),
-      ask: text => app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }),
-      remember: state => app.updateModelContext({ content: [{ type: 'text', text: state.summary }], structuredContent: state }),
+      // The selection (morpheus.selection/v1) becomes model context; it is never written to the server.
+      select: payload => app.updateModelContext({ content: [{ type: 'text', text: payload.summary }], structuredContent: payload }),
       display: mode => app.requestDisplayMode({ mode }),
     };
   }
@@ -43,9 +43,8 @@ export async function connectHost(onResult, onContext) {
       const r = await openai.callTool(name, args);
       return { ...r, _meta: r?._meta || r?.meta || {} };
     },
-    ask: text => openai.sendFollowUpMessage({ prompt: text }),
     // No model-context call here; widget state is what ChatGPT reads back on the next turn.
-    remember: state => openai.setWidgetState?.(state),
+    select: payload => openai.setWidgetState?.(payload),
     display: mode => openai.requestDisplayMode?.({ mode }),
   };
 }
@@ -58,5 +57,7 @@ const contextOf = ctx => ({
 
 export const payloadOf = result => result?._meta?.['mw/payload'] ?? result?.structuredContent ?? null;
 export const viewOf = result => result?._meta?.['mw/view'] || {};
+// Signed preview URLs: _meta['mw/previews'] in the contracts, _meta.previews in today's core.
+export const previewsOf = result => result?._meta?.['mw/previews'] || result?._meta?.previews || null;
 // structuredContent alone is the compact summary (arrays become counts): the app then asks for the full result.
 export const isCompact = payload => Boolean(payload && ((payload.project && !Array.isArray(payload.graph?.nodes)) || typeof payload.projects === 'number'));
