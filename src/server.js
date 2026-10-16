@@ -28,6 +28,14 @@ function createServer() {
  server.tool('commit_story_changes','Atomically accept a proposal at the expected revision.',{project_id:z.string().uuid(),proposal_id:z.string().uuid(),expected_revision:z.number().int().min(0),review_note:z.string().max(4000).optional()},async input=>delegate('commit',input));
  server.tool('get_story_revision','Get a canonical project revision.',{project_id:z.string().uuid(),revision:z.number().int().min(0).optional()},async input=>delegate('revision',input));
  server.tool('query_story_graph','Read a revision-pinned canonical graph snapshot.',{project_id:z.string().uuid(),revision:z.number().int().min(0).optional()},async input=>delegate('snapshot',input));
+ server.tool('get_story_context','Retrieve bounded, hierarchy-ordered canonical facts connected to a root. Author mode only until time-indexed viewer disclosure is implemented.',{project_id:z.string().uuid(),revision:z.number().int().min(0).optional(),root_id:z.string().uuid(),depth:z.number().int().min(0).max(8).default(3),limit:z.number().int().min(1).max(100).default(50),viewer_mode:z.enum(['author']).default('author')},async input=>{
+   try{
+    const graph=await storage.call('snapshot',{project_id:input.project_id,revision:input.revision});
+    const result=traverse(graph,input.root_id,{depth:input.depth,limit:input.limit});
+    const nodes=[...result.nodes].sort((a,b)=>a.level-b.level||String(a.id).localeCompare(String(b.id)));
+    return {content:[{type:'text',text:JSON.stringify({project_id:graph.project_id,graph_revision:graph.graph_revision,root_id:input.root_id,viewer_mode:'author',canonical_nodes:nodes,canonical_edges:result.edges,missing:result.missing,complete:result.complete,content_hash:graph.content_hash,provenance:'canonical',notes:'Only linked canonical facts are returned; missing references are not invented.'})}]};
+   }catch(e){return {isError:true,content:[{type:'text',text:JSON.stringify({ok:false,error:/^[A-Z_]+$/.test(e?.message??'')?e.message:'CONTEXT_UNAVAILABLE'})}]};}
+  });
  server.tool('archive_story_text','Archive immutable original text.',{project_id:z.string().uuid(),graph_revision:z.number().int().min(0),request_key:z.string().min(1).max(128),kind:z.enum(['source','expression']),content:z.string().max(100000),evidence:z.object({reference:z.string().min(1).max(2000)})},async input=>delegate('archive_write',input));
  server.tool('get_story_archive','Recover archived original text.',{project_id:z.string().uuid(),archive_id:z.string().uuid()},async input=>delegate('archive_read',input));
  const decisionInput={state:z.string().min(1).max(12000)};
