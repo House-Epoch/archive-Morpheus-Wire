@@ -1,0 +1,51 @@
+name: Production endpoint smoke check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/production-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - name: Verify public readiness and deny unauthorized operations
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const mcp = 'https://morpheus-cloud-mcp-production.up.railway.app';
+          const sdk = 'https://morpheus-cloud-sdk-production.up.railway.app';
+          const checks = [];
+          async function request(origin, path, expected, options = {}) {
+            const r = await fetch(origin + path, { ...options, redirect: 'error', signal: AbortSignal.timeout(15000) });
+            assert.equal(r.status, expected, `${origin}${path}: expected ${expected}, got ${r.status}`);
+            checks.push({ service: origin === mcp ? 'mcp' : 'sdk', path, method: options.method || 'GET', status: r.status });
+            const text = await r.text();
+            try { return JSON.parse(text); } catch { return null; }
+          }
+          for (const [origin, role] of [[mcp, 'mcp'], [sdk, 'sdk']]) {
+            assert.equal((await request(origin, '/health', 200)).role, role);
+            assert.equal((await request(origin, '/readyz', 200)).status, 'ready');
+            assert.equal((await request(origin, '/.well-known/oauth-protected-resource', 200)).resource, origin + '/mcp');
+          }
+          const catalog = await request(mcp, '/connection-catalog', 200);
+          const names = new Set(Object.values(catalog.tools).flat());
+          const execution = ['compile_media_prompt', 'list_provider_tools', 'get_provider_tool_schema', 'prepare_provider_job', 'read_provider_job', 'execute_provider_job', 'cancel_provider_job', 'recover_provider_job', 'get_execution_updates'];
+          for (const name of execution) assert.ok(names.has(name), `Missing deployed operation: ${name}`);
+          const oldCatalog = await request(sdk, '/connection-catalog', 200);
+          const sdkNames = new Set(Object.values(oldCatalog.tools).flat());
+          const missingInSdk = execution.filter(name => !sdkNames.has(name));
+          const rpc = { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) };
+          await request(mcp, '/mcp', 401, rpc);
+          await request(mcp, '/mcp', 401, { ...rpc, headers: { ...rpc.headers, authorization: 'Bearer ' + 'x'.repeat(43) } });
+          await request(sdk, '/mcp', 401, rpc);
+          await request(mcp, '/operations/jobs/00000000-0000-4000-8000-000000000000', 401, { headers: { origin: 'https://app.morpheuswire.io' } });
+          console.log(JSON.stringify({ checked_at: new Date().toISOString(), passed: checks.length, checks, deployed_execution_tools: execution, sdk_missing_execution_tools: missingInSdk, limitations: ['No credentials, consent records, projects or media were created.', 'No provider operation was submitted.', 'Readiness and catalog checks do not prove authenticated host UI integration.'] }, null, 2));
+          if (missingInSdk.length) console.log('::warning::The SDK endpoint still serves its bundled older operation catalog. This run does not claim SDK-to-current-MCP forwarding.');
+          JS
