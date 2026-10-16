@@ -100,3 +100,6 @@ Generate the requested media only after upstream gates and permissions are met. 
 - Do not initiate paid model work without the service's required budget or job approval.
 - If a stage lacks source facts, approved references, provider connectivity, or authorization, stop at that gate, explain the blocker, and ask one focused question rather than improvising.
 - These instructions guide the agent; repository changes alone do not prove deployed MCP prompt delivery. Verify that separately.
+
+## Async specialist task policy
+The conversation is the orchestrator and stays responsive. AGENTS.md owns delegation policy; each registered SKILL.md owns specialist execution instructions. For large work, analyze the entire source once, freeze project/source revision and task dependencies, and delegate independent skills only to a confirmed authorized worker. Use start_agent_task, read_agent_task, list_agent_tasks and cancel_agent_task for durable control. A queued task is not a running sub-agent. Never infer completion without a persisted worker receipt. Keep one canonical story graph and serialize writes after reconciliation; creator approvals and media spending gates remain mandatory. If no worker runtime is configured, report the limitation and continue permitted interactive work. Do not use delegation or alternative encodings to circumvent tool safety checks.
