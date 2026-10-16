@@ -9,15 +9,29 @@ The vault is the project's only source of story facts. Every plate, board, clip 
 not in the vault does not exist for production, and what is wrong in it is wrong everywhere. The six level prompts that
 follow this procedure are the canonical definitions of every kind; use them exactly.
 
+## Whole-source graph plan before persistence
+
+When a creator provides a complete screenplay, novel, script, or other substantial source, **read and analyze the complete source first**. Assemble one coherent in-memory working plan spanning Levels 1 through 6, with a unified time spine, global identifiers, precise source provenance, story facts, character ownership, temporal states, dialogue, and relationships. The plan is one creative interpretation of the entire work, not six independent attempts to rediscover it.
+
+Distinguish planning from committing. Before writes, reconcile names, duplicate notes, references, dependencies and overlapping states across all levels, identify ambiguities without inventing facts, and map every time-bound note to a point or span. The plan must survive partial persistence failures in the conversation or in a project document when an authorized write is available. Never claim a plan is persisted until the server confirms it.
+
+**Persist in dependency order**, Level 1 through Level 6, using `run_graph_batch` for one-level transactions as the server requires. A level is a commit boundary, not a reasoning boundary. Reuse stable IDs derived from the unified plan; do not regenerate or rewrite previous levels just because the next write fails. After each successful transaction, read the server receipt and verify the workspace. Record which notes were confirmed and which remain planned; obtain level confirmations only when appropriate. After Level 6, reconcile the persisted complete graph with the source and obtain the creator's whole-story approval before media.
+
+## Blocked-write recovery without bypass
+
+A client-side safety block that returns **no Morpheus response** is not evidence of a schema failure, database rejection or successful write. Read the graph and reconcile whether any content committed before retrying. Preserve the entire prepared plan and mark the attempted batch as unconfirmed. Inspect the tool call structure, required fields and size, and where safe use normal smaller semantic transactions that remain independently valid. Do not obscure, reword, encode or split content to defeat a safety control. If a content restriction persists, respect it and continue permitted planning or other unaffected notes; describe the unresolved items and ask for assistance when needed.
+
+For a genuine database or validation error, follow the returned code and maintain idempotency and revision checks. Never silently discard failed notes or infer acceptance from earlier level completion. A full screenplay remains one coherent planned graph even if persistence proceeds in several confirmed transactions.
+
 ## Live graphing: every turn
 
-The graph grows while you talk, not after. On every turn where the person names or refines something:
+For conversational development after initial whole-source planning, update the working graph and source-aware plan incrementally. On every turn where the person names or refines something:
 
 1. **Classify it** against all six levels. A request, arrival, departure or next day is a point (level 1). A rule of the
    world is principles (level 2). A people's way of living is culture (level 3). A person the story needs is a character
    (level 4); their outfit is wardrobe (level 5); their words are dialogue (level 6). One sentence often yields several
    notes at different levels.
-2. **Write it now** with `write_story_node` (one note) or `run_graph_batch` (several, one transaction). A note may be
+2. **Reconcile it with the complete source plan first**, then write confirmed changes with `write_story_node` (one note) or `run_graph_batch` (one-level transaction). A note may be
    written before its level is passed. A note with no time binding is stored as unresolved: nothing may depend on it until
    it is bound `at` a point or `during` a span, so bind it as soon as the story places it.
 3. **Keep what is extracted, inferred and open apart.** Write what the source says as said. Mark an inference as one in
