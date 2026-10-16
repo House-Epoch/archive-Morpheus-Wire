@@ -188,12 +188,12 @@ test('the sdk service serves the inline workspace with host-specific MIME types'
     // The inspector opens from a conversation side tab and the sidebar, under the Morpheus mark.
     assert.deepEqual(open._meta['openai/ui'].entrypoints, [{ type: 'thread' }, { type: 'global' }]);
     assert.equal(open.title, 'Morpheus Wire');
-    assert.equal(open.icons[0].src, 'https://plugin.test/brand/morpheus-mark.svg');
+    assert.equal(open.icons[0].src, 'https://plugin.test/brand/morpheus-app-128.png');
     assert.equal(list.filter(t => t._meta['openai/ui']).length, 1);
     const mark = await fetch(s.url + '/brand/morpheus-mark.svg');
     assert.match(mark.headers.get('content-type'), /^image\/svg\+xml/);
     const init = (await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'openai-mcp', version: '1' } })).body.result;
-    assert.equal(init.serverInfo.icons[0].src, 'https://plugin.test/brand/morpheus-mark.svg');
+    assert.equal(init.serverInfo.icons[0].src, 'https://plugin.test/brand/morpheus-app-128.png');
 
     const chatgpt = (await s.rpc('resources/read', { uri: 'ui://morpheus-wire/workspace.html' }, { client: 'chatgpt' })).body.result.contents[0];
     assert.equal(chatgpt.mimeType, 'text/html;profile=mcp-app');
