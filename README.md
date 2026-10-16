@@ -30,6 +30,7 @@ The archived `House-Epoch/archive_story_atom` repository is a **reference for ag
 - **Existence** — what categories of things can exist, including **species and beings**, organic, inorganic, artificial, and supernatural as applicable.
 - **Advancements** — development of technologies, crafts, infrastructure, and capabilities; distinct from Era.
 - **Events** — occurrences and changes anchored to Time; they form the temporal material from which later narratives can be organized.
+- **Ambience** — time-dependent sensory atmosphere emerging from Setting, Era, Principles, and Tone, further shaped by world conditions, culture, and events. Distinct from Tone and from rendered audio.
 
 Levels 1–3 establish the shared foundational context used by later searches and authoring.
 
@@ -51,6 +52,7 @@ These are the primary conversational search and graph traversal surfaces. They i
 - **Plot** — the arranged causal and dramatic progression of events.
 - **Perspective** — whose knowledge and interpretation are represented, including **per-character perspective** and **Viewer**.
   - **Viewer** is defined **under Perspective**, not as a separate Level 6 node.
+  - Viewer perspective has four working classifications: **Background** (contextual information available to the audience), **Unknowing** (canonical information withheld), **Knowing** (information acquired or disclosed), and **Subjective** (information presented through a situated interpretive lens). These are not necessarily mutually exclusive; knowledge changes are anchored to Time.
   - Viewer tracks what the audience knows, does not know, and discovers at each point in time.
   - Viewer provides direction for what information is delivered, withheld, or revealed, influencing the expression of the **entire story**.
   - Character and viewer knowledge can differ; that difference enables suspense, surprise, dramatic irony, and revelation without altering canonical events.
@@ -61,6 +63,7 @@ These are the primary conversational search and graph traversal surfaces. They i
 
 - **Color**
 - **Media Style**
+- **Sound** — audible expression, including environmental sound, effects, music, and silence; it may express Level 3 Ambience without owning it.
 - **Progression**
 - **Movement**
 - **Dialogue** — the final expression component in this hierarchy. Dialogue is referenced at the time it exists in the story; being last in the context hierarchy does **not** mean every line is written or spoken last chronologically.
@@ -86,7 +89,7 @@ flowchart TB
   end
   subgraph L3["03 · WORLD AND EVENTS"]
     W["World · Culture · Existence"]
-    E["Advancements · Events"]
+    E["Advancements · Events · Ambience"]
   end
   subgraph L4["04 · ENTITIES AND NARRATIVES"]
     N["Characters · Locations · Props · Factions · Narratives"]
@@ -99,7 +102,7 @@ flowchart TB
     P --> V
   end
   subgraph L6["06 · EXPRESSION"]
-    X["Color · Media Style · Progression · Movement · Dialogue"]
+    X["Color · Media Style · Sound · Progression · Movement · Dialogue"]
   end
   T --> F
   G --> F
@@ -181,7 +184,7 @@ LEVEL 2 — STORY FOUNDATIONS
                        ↓
 LEVEL 3 — WORLD & EVENTS
   World · Culture · Existence (Species, Beings)
-  Advancements · Events
+  Advancements · Events · Ambience
                        ↓
 LEVEL 4 — ENTITIES & NARRATIVES
   Characters · Locations · Props · Factions · Narratives
@@ -192,7 +195,7 @@ LEVEL 5 — NARRATIVE DEVELOPMENT
   Wardrobe · Relationships
                        ↓
 LEVEL 6 — EXPRESSION
-  Color · Media Style · Progression · Movement · Dialogue
+  Color · Media Style · Sound · Progression · Movement · Dialogue
                        ↓
   Delivered experience, directed by Viewer
                        ↺
@@ -202,6 +205,56 @@ TIME anchors and navigates every level except timeless Genre and Theme.
 ```
 
 The diagram is a **hierarchy of context**. Individual graph edges may connect across levels. Do not assume every item in one level is a mandatory prerequisite for every item in the next.
+
+## Socratic Discovery and Construction Order
+
+Story Atom uses a **top-down Socratic questioning tree**, starting at Level 1 and progressing toward Level 6. This is an ordered method for **identifying, building, searching, and revising context**, not a requirement to fabricate answers or fully populate every tier before proceeding. Each answer should link to existing canonical nodes where possible; missing or uncertain answers remain explicit questions.
+
+### First questioning pass: the three Root Atoms
+
+1. **Time:** What is the span of time? What is the temporal context? How much time elapses, and where does this fact or occurrence sit within it?
+2. **Genre:** What is the genre? Which conventions, expectations, and narrative shapes does it establish?
+3. **Theme:** What is the underlying meaning? Which ideas or thematic questions guide interpretation?
+
+These three questions are the **initial Socratic step for every new story or unanchored context fragment**. They can often resolve quickly by pointing to existing roots rather than generating new ones. Genre and Theme may be timeless; all other graph facts must be addressable through Time.
+
+### Subsequent questioning passes
+
+- **Level 2, Story Foundations:** What Setting, Era, Principles, and Tone govern the target? Which established foundation nodes apply?
+- **Level 3, World and Events:** What World, Culture, Existence, Advancements, Events, and Ambience emerge under those foundations? When are they true?
+- **Level 4, Entities and Narratives:** Which Characters, Locations, Props, Factions, and Narratives are involved? What are their established connections?
+- **Level 5, Narrative Development:** Which Goals, Conflicts, Arcs, Plot, Perspective, Wardrobe, and Relationships matter? Under Perspective, what do characters and the Viewer know, not know, or experience subjectively at this time?
+- **Level 6, Expression:** How do Color, Media Style, Sound, Progression, Movement, and time-anchored Dialogue express the relevant story context?
+
+### Three operations, one ordered reasoning model
+
+**Build:** Ask from Level 1 upward; reuse existing roots and upstream nodes, then create only authorized missing facts with provenance and temporal anchors.
+
+**Search:** First resolve or reuse the three root references, especially Time; narrow to relevant foundations and world context, then search Level 4 entities and narratives and traverse only necessary downstream links. Do not force a full six-level scan for every question.
+
+**Change:** Locate the canonical owner and its temporal scope, inspect upstream constraints and affected downstream references, then apply an authorized revision. Re-evaluate dependent context and viewer knowledge without silently rewriting unrelated canon.
+
+A question may be answered by a pointer to an existing node. Repeated questioning is therefore an **orientation and validation process**, not redundant regeneration.
+
+```mermaid
+flowchart TD
+  INPUT["New story · search · proposed change"] --> ROOT["Socratic root questions"]
+  ROOT --> TIME["1 · Time: span, context, elapsed time?"]
+  ROOT --> GENRE["2 · Genre: conventions, expectations, shape?"]
+  ROOT --> THEME["3 · Theme: underlying meaning?"]
+  TIME --> LINK["Resolve existing roots or mark unknown"]
+  GENRE --> LINK
+  THEME --> LINK
+  LINK --> FOUND["Level 2 · Foundations questions"]
+  FOUND --> WORLD["Level 3 · World, Events, Ambience questions"]
+  WORLD --> ENT["Level 4 · Entities and Narratives questions"]
+  ENT --> DEV["Level 5 · Development and Perspective questions"]
+  DEV --> EX["Level 6 · Expression questions"]
+  EX --> ACTION{"Read, build, or revise?"}
+  ACTION -->|Read| PACK["Deliver minimal grounded context"]
+  ACTION -->|Authorized build or revision| WRITE["Validate owner, time, provenance, dependencies"]
+  WRITE --> LINK
+```
 
 ## The Story Atom Loop
 
