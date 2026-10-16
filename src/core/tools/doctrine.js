@@ -4,8 +4,8 @@ import { levels, reference } from './data.js';
 // with the six level prompts (prompts/levels/), which replace the wave engine's agent prompts on vault projects.
 export const stages = [
   { id: 'brief', name: 'Conversation, source and live graph', prefixes: ['skills/AGENT.md', 'skills/graph_cast/'], outputs: ['source_files/pitch.md', 'graph/project_graph.json'] },
-  { id: 'story', name: 'Story authoring: the six-level vault', prefixes: ['prompts/levels/', 'skills/story_atom/'], outputs: ['six confirmed level passes (complete_level)', 'graph/project_graph.json'],
-    limitation: 'Vault projects: the host walks levels 1–6 with vault_pack, writes each level with run_graph_batch notes and confirms it with complete_level. The prompts/levels files are the contract; the pinned Story Atom files after them are reference for older v1.5 projects.' },
+  { id: 'story', name: 'Story authoring: the six-level vault', prefixes: ['prompts/levels/', 'skills/story_atom/'], outputs: ['six sequential validated level passes (complete_level)', 'graph/project_graph.json'],
+    limitation: 'Vault projects: the host evaluates new information against all six prompts, writes levels 1–6 with run_graph_batch notes, and records each valid pass with complete_level without per-level approval. The complete graph is presented for one approval at the story-to-media transition. The prompts/levels files are the contract; pinned Story Atom files are reference for older v1.5 projects.' },
   { id: 'moodboard', name: 'Style moodboard', prefixes: ['skills/media_style_moodboard/'], outputs: ['nine style samples and the approved STYLE REFERENCE board'] },
   { id: 'references', name: 'Reference plates', prefixes: ['skills/generate_references/', 'skills/swap_reference_plate/'], outputs: ['approved character, location, prop and applicable state plates'] },
   { id: 'cut', name: 'Select the cut', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered selected story moments and agreed duration'] },

@@ -37,7 +37,7 @@ The inline `ui://` workspace for ChatGPT and Claude is served by its sibling ser
      `_meta.returnDisplay`.
    - `compact_receipt`: one JSON receipt with the batched steps and a link back to the homepage.
 
-The `morpheus_story_atom` and `morpheus_workflow_orchestrator` MCP prompts are available through `prompts/list` and `prompts/get`; the six canonical Story Atom level prompts are embedded from `prompts/levels/1.md` through `6.md`. The same instructions are included in MCP initialization so hosts can apply them without an explicit prompt call. Hosts execute the graphing through the exposed vault and graph tools, with a confirmed level 6 required before media work. Host profiles expose the workflow tools required by the skills, including server-batched clients. Media planning tools prepare provider requests; they do not claim an image or clip was generated or persisted.
+The callable `morpheus_story_atom`, moodboard, reference-plate, Director Board, video, audio/assembly and workflow-orchestrator MCP prompts are available through `prompts/list` and `prompts/get`. Story Atom is assembled from the six canonical cloud files in `prompts/levels/1.md` through `6.md`; the agent records sequential validated level passes without a per-level approval, then obtains one approval at the story-to-media transition. Host initialization includes the skills and tool-routing instructions. Host profiles expose the workflow tools required by each skill, including server-batched clients. Media planning tools prepare provider requests; they do not claim an image or clip was generated or persisted. Provider submissions still require the exact job approval through the confirmed browser-session flow.
 
 ## Hosts
 

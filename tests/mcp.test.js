@@ -46,11 +46,12 @@ test('tool lists follow the orchestration bucket', async () => {
     assert.ok(gemini.includes('run_graph_batch') && !gemini.includes('run_workspace_snapshot') && !gemini.includes('reserve_media_upload'));
     assert.ok(gemini.includes('get_chr_window_graph') && gemini.includes('get_project_state') && gemini.includes('complete_stage'));
     const geminiInit = await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'gemini-cli', version: '1' } }, { client: 'gemini' });
-    assert.match(geminiInit.body.result.instructions, /Story Atom graphing skill/);
-    assert.match(geminiInit.body.result.instructions, /State or invariant reference edit/);
+    assert.match(geminiInit.body.result.instructions, /callable morpheus_story_atom skill/);
+    assert.match(geminiInit.body.result.instructions, /matching callable skill/);
+    assert.match(geminiInit.body.result.instructions, /Skill prompts own their exact operation instructions/);
     assert.ok(geminiInit.body.result.capabilities.prompts);
     const prompts = await s.rpc('prompts/list', {}, { client: 'gemini' });
-    assert.deepEqual(prompts.body.result.prompts.map(p => p.name), ['morpheus_story_atom', 'morpheus_workflow_orchestrator']);
+    assert.deepEqual(prompts.body.result.prompts.map(p => p.name), ['morpheus_story_atom', 'morpheus_moodboard', 'morpheus_reference_plates', 'morpheus_director_boards', 'morpheus_video', 'morpheus_audio_and_assembly', 'morpheus_workflow_orchestrator']);
     const storyAtom = await s.rpc('prompts/get', { name: 'morpheus_story_atom' }, { client: 'gemini' });
     const storyAtomText = storyAtom.body.result.messages[0].content.text;
     assert.ok(storyAtomText.indexOf('Canonical cloud prompt: level 1') < storyAtomText.indexOf('Canonical cloud prompt: level 2'));
@@ -58,12 +59,26 @@ test('tool lists follow the orchestration bucket', async () => {
     for (const level of ['Time, Genre, Theme', 'Story foundations: Setting, Era, Principles, Tone', 'Allowed kinds: `world`, `culture`, `existence`, `advancement`, `event`, `ambience`', 'Entities and narratives', 'Narrative development', 'Level 6 — Expression']) {
       assert.ok(storyAtomText.includes(level), 'Story Atom prompt missing canonical level content: ' + level);
     }
-    assert.match(geminiInit.body.result.instructions, /confirm level 6 before any media planning or generation/);
+    assert.match(geminiInit.body.result.instructions, /one approval on the complete story before media generation/);
+    assert.match(storyAtomText, /without asking for a separate level approval/);
+    assert.match(storyAtomText, /obtain one user approval to complete the story stage before media generation/);
+    for (const [name, required] of [
+      ['morpheus_moodboard', ['plan_moodboard', 'style_guide']],
+      ['morpheus_reference_plates', ['plan_plate', 'plate=base', 'difference-first']],
+      ['morpheus_director_boards', ['plan_board', 'six shot directions']],
+      ['morpheus_video', ['plan_clip', 'start condition', 'end condition']],
+      ['morpheus_audio_and_assembly', ['plan_voiceover', 'set_master_audio']],
+    ]) {
+      const response = await s.rpc('prompts/get', { name }, { client: 'gemini' });
+      const text = response.body.result.messages[0].content.text;
+      for (const term of required) assert.ok(text.includes(term), `${name} missing ${term}`);
+    }
     const prompt = await s.rpc('prompts/get', { name: 'morpheus_workflow_orchestrator' }, { client: 'gemini' });
     const skillText = prompt.body.result.messages[0].content.text;
-    for (const section of ['Story Atom graphing skill', 'Initial reference generation', 'State or invariant reference edit', 'Director board image skill', 'Video skill']) {
-      assert.ok(skillText.includes(section), 'prompt missing workflow section: ' + section);
+    for (const skill of ['morpheus_story_atom', 'morpheus_moodboard', 'morpheus_reference_plates', 'morpheus_director_boards', 'morpheus_video', 'morpheus_audio_and_assembly']) {
+      assert.ok(skillText.includes(skill), 'orchestrator does not route to skill: ' + skill);
     }
+    assert.match(skillText, /Each media skill owns its exact operation sequence/);
     const grok = await names(s, 'grok');
     assert.ok(grok.includes('run_graph_batch') && grok.includes('run_workspace_snapshot'));
     for (const workflowTool of ['get_workflow_contract', 'get_project_state', 'list_workflow_instructions', 'read_workflow_instruction', 'create_workflow_plan', 'read_workflow_plan']) {
@@ -72,8 +87,8 @@ test('tool lists follow the orchestration bucket', async () => {
     assert.ok(!grok.includes('graph_node'));
     const init = await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Grokbot', version: '1' } });
     assert.match(init.body.result.instructions, /run_\* tools/);
-    assert.match(init.body.result.instructions, /Story Atom graphing skill/);
-    assert.match(init.body.result.instructions, /Provider, approval and recovery/);
+    assert.match(init.body.result.instructions, /callable morpheus_story_atom skill/);
+    assert.match(init.body.result.instructions, /Skill prompts own their exact operation instructions/);
     assert.equal(init.headers.get('x-morpheus-surface'), 'compact_receipt');
     // Remembered from initialize for later stateless requests by the same connection.
     assert.equal((await s.rpc('tools/list')).headers.get('x-morpheus-surface'), 'compact_receipt');

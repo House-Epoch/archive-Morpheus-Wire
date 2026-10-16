@@ -75,7 +75,7 @@ async function storyVersion(v, id) {
   return (await v.call('get_project_state', { project_id: id })).data.stage.stages.find(s => s.id === 'story').version;
 }
 async function confirm(v, id, level) {
-  return v.call('complete_level', { project_id: id, idempotency_key: v.key('confirm' + level), level, approved_by_user: true });
+  return v.call('complete_level', { project_id: id, idempotency_key: v.key('confirm' + level), level });
 }
 
 test('vault rules: levels, time, depends_on, folded kinds, principles approval, cycles and the SQL kind check', async () => {
@@ -157,13 +157,14 @@ test('the vault through production: level gate, story gate, the cut, the time wi
     await writeLevel(v, id, 1);
     assert.equal((await confirm(v, id, 2)).error, 'LEVEL_PASS_MISSING');
     assert.equal((await v.call('plan_plate', { project_id: id, target: 'span_main' })).error, 'PLAN_REFUSED');
-    assert.equal((await v.call('complete_level', { project_id: id, idempotency_key: v.key('c'), level: 1, approved_by_user: false })).error, 'APPROVAL_REQUIRED');
+    const level1 = await v.call('complete_level', { project_id: id, idempotency_key: v.key('c'), level: 1 });
+    assert.equal(level1.error, undefined, level1.message);
     const pack1 = await v.call('vault_pack', { project_id: id });
-    assert.equal(pack1.data.level, 1);
-    assert.match(pack1.data.prompt, /^# Level 1/);
-    assert.deepEqual(pack1.data.allowed_kinds, ['span', 'point', 'genre', 'theme']);
+    assert.equal(pack1.data.level, 2);
+    assert.match(pack1.data.prompt, /^# Level 2/);
+    assert.deepEqual(pack1.data.allowed_kinds, ['setting', 'era', 'principles', 'tone']);
     assert.equal(pack1.digest.data.prompt.length, pack1.data.prompt.length, 'the model reads the whole prompt');
-    for (let l = 1; l <= 6; l++) {
+    for (let l = 2; l <= 6; l++) {
       if (l > 1) { const w = await writeLevel(v, id, l); assert.equal(w.error, undefined, w.message); }
       const c = await confirm(v, id, l);
       assert.equal(c.error, undefined, c.message);

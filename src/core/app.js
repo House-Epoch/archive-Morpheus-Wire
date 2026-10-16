@@ -14,7 +14,7 @@ import { clientMemory, negotiate } from './router.js';
 import { render, renderError } from './surfaces.js';
 import { APP_ONLY, TOOLS, UI_URI, descriptor, toolByName, toolsFor } from './tools/index.js';
 import { workspace } from './workspace.js';
-import { ORCHESTRATION_PROMPTS, ORCHESTRATION_SKILL_TEXT, STORY_ATOM_SKILL_TEXT } from './orchestration-skills.js';
+import { ORCHESTRATION_PROMPTS } from './orchestration-skills.js';
 
 const PUBLIC_ERRORS = new Set(['unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key', 'invalid_onboarding',
   'invalid_path', 'invalid_graph', 'invalid_cid', 'invalid_filename', 'not_found', 'idempotency_conflict', 'project_revision_conflict', 'document_revision_conflict',
@@ -37,23 +37,17 @@ const MARK = readFileSync(new URL('../brand/morpheus-mark.svg', import.meta.url)
 
 function instructions(profile) {
   const base = 'Morpheus Wire keeps story projects, the Story Atom vault, media and documents. You are the co-director; the service stores, checks and delivers context. ' +
-    'New projects are vaults of six levels: 1 time (spans, points), genre, theme; 2 setting, era, principles, tone; 3 world, culture, existence, advancement, event, ambience; ' +
-    '4 character, location, prop, faction, narrative; 5 goal, conflict, arc, plot, perspective, wardrobe, relationship; 6 color, media_style, sound, progression, movement, dialogue. ' +
-    'Walk the levels in order: read vault_pack for the open level, talk it through with the person and offer choices, say which notes you will write, wait for one yes, ' +
-    'write the whole level with run_graph_batch (notes) or write_story_node, show the graph with open_workspace, ask whether the picture is right, then complete_level. ' +
-    'One confirmation per level, not per note. After level 6 the vault grows in any order; media tools wait until all six ' +
-    'levels are confirmed and follow the server contract and stage gates. Prioritize morpheus_story_atom and its canonical cloud prompts/levels 1 through 6: graph the whole story and confirm level 6 before any media planning or generation. Then use morpheus_workflow_orchestrator for initial references, state edits, boards, video and provider approval. Read context with vault_at_time, ' +
-    'vault_search, vault_neighbors, get_time_window and the other vault_ tools instead of the whole graph. ' +
-    'Link media to notes with link_node_media; media never changes a note. To pick a project back up, call get_project_state first: it says which production stage ' +
+    'Use the callable morpheus_story_atom skill whenever a new project or story information is being graphed. It owns the six-level note-taking process; keep the graph visible as the working surface and get one approval on the complete story before media generation. ' +
+    'Then invoke the matching callable skill for moodboards, reference plates and edits, Director Boards, video, or audio and assembly. Use morpheus_workflow_orchestrator for project resume and cross-stage coordination. Skill prompts own their exact operation instructions; this message only routes the conversation. ' +
+    'Follow the MCP tool contracts and current server state. Media plans are not generated assets, and provider connection does not authorize spending. To pick a project back up, call get_project_state first: it says which production stage ' +
     'may run next and what is missing. Nodes are identified by cid and scope (null for shared nodes such as characters, places and points). Pass the version you last read ' +
     'as expected_version; on REVISION_CONFLICT re-read and confirm with the person before retrying. When the inspector sends a selection (morpheus.selection/v1), ' +
     'treat it as the target of "this" or "here" and pass its cid, scope and version straight to the node tools. ' +
     'A conversation works on one project: once a project is opened or picked, keep using its project_id for the rest of the conversation and ' +
     'open the library again only when the person asks to switch. When someone brings a new idea, ask whether to start a new project for it or ' +
     'continue an existing one before saving anything. An older project stays on the v1.5 graph: it still needs a synopsis, a cast note and a chr event.';
-  const skill = [STORY_ATOM_SKILL_TEXT, ORCHESTRATION_SKILL_TEXT].filter(Boolean).map(text => '\n\n' + text).join('');
-  if (profile.orchestrate === 'server_batched') return base + skill + '\n\nPrefer the run_* tools: each runs a whole multi-step job on the server in one call and returns a receipt.';
-  return base + skill + '\n\nAfter any change, call verify_workspace and fix what it reports before saying the work is done.' +
+  if (profile.orchestrate === 'server_batched') return base + '\n\nPrefer the run_* tools: each runs a whole multi-step job on the server in one call and returns a receipt.';
+  return base + '\n\nAfter any change, call verify_workspace and fix what it reports before saying the work is done.' +
     (profile.surface === 'chat_exposed' ? ' When a result starts with <mcp_display_directive>, show its tables, diagram and links to the person as written.' : '');
 }
 

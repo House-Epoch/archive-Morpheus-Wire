@@ -73,13 +73,13 @@ export const vaultTools = [
     },
   },
   {
-    name: 'complete_level', title: 'Confirm a level', bucket: 'reasoning', scope: 'projects:write', render: 'levels', mutation: true,
-    description: 'Record that the person confirmed one level of the vault after seeing its notes in the graph (approved_by_user: true). One confirmation per level, ' +
-      'in order. Level 1 needs the root span and a point; every other level needs at least one note of that level bound to time.',
+    name: 'complete_level', title: 'Complete a Story Atom level', bucket: 'reasoning', scope: 'projects:write', render: 'levels', mutation: true,
+    description: 'Record a valid Story Atom level pass after its notes are saved. Passes must be complete and in order; no per-level user approval is required. The whole graph is reviewed at the story-to-media transition. ' +
+      'Level 1 needs the root span and a point; every other level needs at least one note of that level bound to time.',
     run: async (ctx, p) => {
       const data = strip(await ctx.ws.gateway('level_complete', p));
       const next = data.levels.find(l => l.status !== 'confirmed');
-      return { data, summary: 'Confirmed level ' + p.level + ' (' + LEVEL_NAMES[p.level] + ').' + (next ? ' Next: level ' + next.level + '.' : ' All six levels are confirmed; the story stage can be completed.'),
+      return { data, summary: 'Completed level ' + p.level + ' (' + LEVEL_NAMES[p.level] + ').' + (next ? ' Next: level ' + next.level + '.' : ' All six levels are graphed; present the graph and obtain approval before media generation.'),
         view: { project_id: p.project_id, tab: 'graph' } };
     },
   },

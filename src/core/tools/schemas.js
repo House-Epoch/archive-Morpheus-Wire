@@ -76,7 +76,7 @@ export const schemas = {
   save_graph: z.object({ ...project, ...idem, expected_project_revision: rev, expected_document_revision: rev, graph: z.record(z.string(), z.unknown()) }).strict(),
   get_project_context: z.object(project).strict(),
   graph_node: z.object({ ...project, ...idem, ...nodeOrNote.shape, ...approval }).strict().refine(oneId, 'Pass id (a vault note) or cid, not both'),
-  complete_level: z.object({ ...project, ...idem, level: z.number().int().min(1).max(6), approved_by_user: z.boolean(), expected_version: expected.optional() }).strict(),
+  complete_level: z.object({ ...project, ...idem, level: z.number().int().min(1).max(6), approved_by_user: z.boolean().optional(), expected_version: expected.optional() }).strict(),
   update_story_node: z.object({ ...project, ...idem, cid, scope: scope.optional(), expected_version: expected.optional(), fields, reason: z.string().max(500).optional(), ...approval }).strict(),
   get_story_node: z.object({ ...project, cid, scope: scope.optional(), version: z.number().int().positive().optional() }).strict(),
   get_chr_window_graph: z.object({
