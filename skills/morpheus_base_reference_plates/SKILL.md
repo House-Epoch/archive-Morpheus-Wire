@@ -20,3 +20,6 @@ Activate after intent is known and the requested scope has a verified Story Atom
 - The story graph owns character/location/prop facts and project style; approved base media owns their realized visual identity.
 - No unrelated external image searches or silent stand-ins for creator-provided media.
 - If source, tools, style, or permissions are missing, explain the blocker rather than manufacture completion.
+
+## Required finalization: tag before downstream use
+After the creator approves a base/state reference for any character, location or prop, invoke `skills/morpheus_reference_identity_tagging/SKILL.md` and its deterministic raster step. This is mandatory for creator-uploaded and provider-generated source images alike. Keep the original approved image as authority; create, verify, and persist a separate subject-name-tagged derivative with graph cid and source revision. Only a verified tagged derivative is eligible as a Director Board/video ingredient. If image processing or persistence fails, the reference remains approved but **not ingredient-ready**. Do not bypass the tag or regenerate an unrelated substitute.
