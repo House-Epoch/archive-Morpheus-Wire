@@ -14,11 +14,11 @@ const valueOf = span => Math.pow((span - SPAN_MIN) / (SPAN_MAX - SPAN_MIN), 1 / 
 const clampStart = (total, span, at) => Math.max(0, Math.min(at, Math.max(0, total - span)));
 
 // Coalescent layering. The window's nodes are folded together until they fit the space the graph has: owned nodes
-// into their owners first (a sublocation into its location, a prop mode into its prop), then dialogue, story, and
-// world nodes into the cast, place or prop they touch most. Cast, places and props are never folded into each other:
-// one node per entity is as far as it goes. A node grows with how often it occurs in view (its own CHR events plus
+// into their owners first (a sublocation into its location, a prop mode into its prop), then story and world nodes
+// into the cast, place or prop they touch most. Cast, places, props and dialogue (dlg, dlgx) always stay: one node per
+// entity is as far as it goes. A node grows with how often it occurs in view (its own CHR events plus
 // everything folded into it) and keeps the thumbnail of whichever of its members occurs most.
-const FOLD_ORDER = [['owned'], ['Dialogue'], ['Story'], ['World']];
+const FOLD_ORDER = [['owned'], ['Story'], ['World']];
 function coalesce(win, story, cap) {
   const nodes = new Map(win.nodes.map(n => {
     const k = keyOf(n.cid, n.scope);
