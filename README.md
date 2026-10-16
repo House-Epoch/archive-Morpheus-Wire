@@ -513,6 +513,15 @@ flowchart TB
 - Railway logs show the Node process starting on port 8080. Build/deploy completion, external HTTP access, authenticated MCP initialization and test results are **not yet independently verified**. The latest domain probe was inconclusive.
 - The MCP is **not yet product-ready**: no durable graph writes, OAuth, provider integration, recovery tests or end-to-end plugin validation. Do not mistake successful process startup for completion.
 
+### Integration checkpoint: JEV PACK/UNPACK (2026-10-16)
+
+- Confirmed the target Railway service's `TYPE_SAFE_API` variable **exists by name**, and its earlier deployment was `SUCCESS`. The current deployment status can change during GitHub auto-deploy.
+- Verified the official TypeSafe System One API request contract from public documentation: `POST https://api.typesafe.ai/v1/systemone`, `model`, `state`, typed `questions`, bearer authentication. The repository now implements a bounded-timeout, fail-closed provider client in `src/jev.js` and two advisory MCP tools: `pack_story_context` and `unpack_story_output`.
+- Added mocked JEV contract tests and a GitHub Actions workflow to execute `npm test`. At checkpoint, **no GitHub workflow run was returned**, so tests are not yet independently confirmed green.
+- A public Railway domain exists, but direct external `/healthz` access from the available test environments failed due to DNS/tool accessibility. **Do not claim an authenticated MCP handshake or JEV round-trip has passed** until a real client confirms it.
+- Current MCP PACK/UNPACK operations classify caller-provided text; they **do not yet retrieve canonical SQL graph data**, create sensitivity caches, or validate/commit mutations. Supabase schema exists but no database runtime credential has been wired into the Railway service.
+- Next mandatory gates: authenticated MCP initialize/list/call, official TypeSafe live response schema verification, server-side database connectivity with least-privilege credentials, persisted project/node/edge round-trip, revision/idempotency tests, sensitivity fixtures, and plugin connection validation.
+
 ### Worker execution checklist
 
 Before modifying code, verify the exact repo, project IDs, environment, service, current schema and secrets **by name only**. Keep each contract change synchronized with the README and tests. Make additive/migrating/breaking classifications explicit. Avoid silent compatibility adapters. Run tests, deploy only the dedicated service, inspect actual tool responses, and record successful checks and remaining blockers in this section. If any assumption conflicts with live infrastructure, update the specification first rather than improvising a different deployment target.
