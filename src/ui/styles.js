@@ -428,7 +428,8 @@ svg.studio-feature-poster { display: block; }
 .pg-node.is-chr.has-clip span{position:relative;z-index:1;text-shadow:0 1px 4px #05070b}
 /* Back to projects, the inline graph card and the change bar */
 .lb-back{min-height:30px;padding:0 10px 0 6px;gap:2px}
-.shell.is-phone.inspector .lb-back{position:absolute;left:6px;bottom:8px}
+.shell.is-phone.inspector .lb-back{position:absolute;left:6px;bottom:7px;width:40px;min-height:34px;padding:0;justify-content:center}
+.shell.is-phone .lb-back span{display:none}
 .inline-graph{height:400px;margin:4px -14px 0;display:flex;flex-direction:column;border-top:1px solid var(--sc-line);border-bottom:1px solid var(--sc-line)}
 .inline-graph .pg{flex:1;min-height:0}
 .diff-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border-radius:12px;border:1px solid var(--sc-line-2);background:var(--sc-panel);font-size:12.5px;font-weight:700}

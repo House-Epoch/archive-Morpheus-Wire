@@ -164,6 +164,47 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
   const ox = pad.left + (aw - (b.x1 - b.x0) * zx) / 2, oy = pad.top + (ah - (b.y1 - b.y0) * zy) / 2;
   const at = p => ({ x: ox + (p.x - b.x0) * zx, y: oy + (p.y - b.y0) * zy });
   const k = Math.max(0.7, Math.min(1.35, zx * 1.8));
+  // Spacing: every node (its circle and its name) sits above the CHR row, and nodes are pushed apart until no two
+  // overlap. Works in screen space, so it holds at any panel size and scope.
+  const chrSize = Math.round(Math.min(64 * Math.max(0.75, k), slot * zx * 0.9));
+  const axisY = at({ x: 0, y: 0 }).y;
+  const showLabel = n => !narrow || n.size >= 46 || selKey === n.key || hover === n.key;
+  const labelOf = n => (n.members > 1 ? truncate(n.label, 30) + ' +' + (n.members - 1) : truncate(n.label, 36));
+  const spot = new Map();
+  {
+    const gap = 10, top = (bare ? 8 : 56), floor = axisY - chrSize / 2 - 18;
+    const left = 8, right = (stage.w || 800) - (docked ? 440 : 56);
+    const box = nodes.map(n => {
+      const q = placed.get(n.key);
+      if (!q) return null;
+      const p = at(q), s = Math.round(q.size * k);
+      const lw = showLabel(n) ? Math.min(170, labelOf(n).length * 6.6 + 10) : 0;
+      return { key: n.key, x: p.x, y: p.y, s, w: Math.max(s, lw), below: lw ? 20 : 0 };
+    }).filter(Boolean);
+    const clamp = b => {
+      b.x = Math.max(left + b.w / 2, Math.min(right - b.w / 2, b.x));
+      if (b.y + b.s / 2 + b.below > floor) b.y = floor - b.s / 2 - b.below;
+      if (b.y - b.s / 2 < top) b.y = Math.min(top + b.s / 2, floor - b.s / 2 - b.below);
+    };
+    box.forEach(clamp);
+    for (let round = 0; round < 90; round++) {
+      let moved = false;
+      for (let i = 0; i < box.length; i++) for (let j = i + 1; j < box.length; j++) {
+        const a = box[i], c = box[j];
+        const ox = (a.w + c.w) / 2 + gap - Math.abs(a.x - c.x);
+        const aTop = a.y - a.s / 2, aBot = a.y + a.s / 2 + a.below, cTop = c.y - c.s / 2, cBot = c.y + c.s / 2 + c.below;
+        const oy = Math.min(aBot, cBot) - Math.max(aTop, cTop) + gap;
+        if (ox <= 0 || oy <= 0) continue;
+        moved = true;
+        if (ox < oy) { const d = (ox / 2) * (a.x <= c.x ? -1 : 1); a.x += d; c.x -= d; }
+        else { const d = (oy / 2) * (a.y <= c.y ? -1 : 1); a.y += d; c.y -= d; }
+        clamp(a); clamp(c);
+      }
+      if (!moved) break;
+    }
+    for (const b of box) spot.set(b.key, { x: b.x, y: b.y, size: b.s });
+  }
+  const pointOf = key => spot.get(key) || (placed.get(key)?.chr ? { x: at(placed.get(key)).x, y: axisY } : null);
 
   const openKey = key => {
     const type = story.indexOf.has(key) ? 'chr_event' : 'node';
@@ -237,22 +278,20 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
           {w.total_chr > 0 ? <div className="pg-axis" style={{ left: at({ x: w.start_chr_index * slot - slot / 2, y: 0 }).x, width: Math.max(1, events.length) * slot * zx, top: at({ x: 0, y: 0 }).y }} /> : null}
           <svg className="pg-edges" width="1" height="1" aria-hidden="true">
             {edges.map(e => {
-              const pa = placed.get(e.a), pb = placed.get(e.b);
-              if (!pa || !pb) return null;
-              const a = at(pa), b = at(pb);
+              const a = pointOf(e.a), b = pointOf(e.b);
+              if (!a || !b) return null;
               const lit = Boolean(active) && (e.a === active || e.b === active);
               const faint = hood ? !lit : filter !== 'all' && story.byKey.get(e.a)?.category !== filter && story.byKey.get(e.b)?.category !== filter;
               return <line key={e.a + '>' + e.b} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={lit ? 'is-lit' : faint ? 'is-faint' : undefined} style={lit ? { stroke: colorOf(active) } : undefined} />;
             })}
           </svg>
           {nodes.map(n => {
-            const q = placed.get(n.key);
-            if (!q) return null;
-            const p = { ...at(q), size: Math.round(q.size * k) };
+            const p = spot.get(n.key);
+            if (!p) return null;
             const thumb = n.primary_thumbnail_asset_id ? story.assets.get(n.primary_thumbnail_asset_id) : null;
             const img = thumb && kindOf(thumb) === 'image' && thumb.status === 'ready' ? previews[thumb.asset_id] : null;
             const hub = p.size >= 44, line = n.type === 'dlg' || n.type === 'dlgx', dim = dimmed(n.key, n.category), sel = selKey === n.key;
-            const label = n.members > 1 ? truncate(n.label, 30) + ' +' + (n.members - 1) : truncate(n.label, 36);
+            const label = labelOf(n);
             return (
               <React.Fragment key={n.key}>
                 <button type="button" data-k={n.key} tabIndex={tabKey === n.key ? 0 : -1} aria-pressed={sel} aria-label={(TYPE_LABEL[n.type] || n.type) + ': ' + n.label + (n.members > 1 ? ', with ' + (n.members - 1) + ' more folded in' : '')}
@@ -261,7 +300,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
                   onClick={() => openKey(n.key)} onMouseEnter={() => setHover(n.key)} onMouseLeave={() => setHover(h => (h === n.key ? null : h))}>
                   {img ? <img src={img} alt="" draggable={false} onError={() => onExpired(thumb.asset_id)} /> : line ? <span aria-hidden="true">”</span> : null}
                 </button>
-                {!narrow || q.size >= 46 || sel || hover === n.key ? (
+                {showLabel(n) ? (
                   <span aria-hidden="true" className={'pg-label' + (hub ? ' is-hub' : '') + (dim ? ' is-dim' : '')}
                     style={{ transform: `translate(${p.x}px, ${p.y + p.size / 2 + 4}px) translateX(-50%)` }}>{label}</span>
                 ) : null}
@@ -271,12 +310,12 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
           {events.map(e => {
             const q = placed.get(e.key);
             if (!q) return null;
-            const p = at(q);
+            const p = { x: at(q).x, y: axisY };
             const sel = selKey === e.key;
             const imageId = e.image_asset_id || e.frame_asset_id, frame = imageId ? previews[imageId] : null;
             // No still: the clip's first frame stands in as its picture.
             const clip = !frame && e.clip_asset_id ? previews[e.clip_asset_id] : null;
-            const s = Math.round(Math.min((frame || clip ? 64 : 46) * Math.max(0.75, k), slot * zx * 0.9));
+            const s = frame || clip ? chrSize : Math.round(chrSize * 0.72);
             const tiny = s < 22;
             return (
               <button key={e.key} type="button" data-k={e.key} tabIndex={tabKey === e.key ? 0 : -1} aria-pressed={sel} aria-label={chrLabel(e.seq) + ': ' + e.label}
