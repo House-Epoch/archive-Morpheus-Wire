@@ -81,9 +81,17 @@ function runEngineSetup(root, { spawnProcess = spawn } = {}) {
   });
 }
 
-/** New projects need a writable home; an installed app never writes into its own folder. */
-function defaultProjectsDir({ packaged, documentsPath }) {
-  return packaged ? path.join(documentsPath, 'Morpheus Projects') : null;
+/**
+ * New projects need a writable home; an installed app never writes into its own folder.
+ * On Windows this is always the local profile's Documents (C:\Users\<name>\Documents), built
+ * from the profile folder, never the shell's Documents: OneDrive folder backup redirects that
+ * into OneDrive, which marks the folders it syncs read-only and holds files mid-upload, so
+ * project writes there fail with "Access is denied".
+ */
+function defaultProjectsDir({ packaged, documentsPath, platform = process.platform, homeDir = os.homedir() }) {
+  if (!packaged) return null;
+  if (platform === 'win32') return path.win32.join(homeDir, 'Documents', 'Morpheus Projects');
+  return path.posix.join(documentsPath, 'Morpheus Projects');
 }
 
 module.exports = { ENGINE_DIR, backendRoot, bundledPython, enginePython, findPython, engineStatus, setupScript, runEngineSetup, defaultProjectsDir };

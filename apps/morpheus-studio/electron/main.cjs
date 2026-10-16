@@ -82,6 +82,13 @@ function handleTrusted(channel, handler) {
 const studio = createStudioChannels({
   repoRoot, python: findPython, settingsFile: SETTINGS_FILE, workspaceDb: LOCAL_WORKSPACE_DATABASE,
   projectsRoot, scanRepoProjects: !app.isPackaged, packaged: app.isPackaged,
+  // Before projects moved to the local Documents, the default followed the shell's Documents,
+  // which OneDrive can redirect; projects made there keep showing on the shelf.
+  earlierProjectsRoots: () => {
+    if (!app.isPackaged) return [];
+    const earlier = path.join(app.getPath('documents'), 'Morpheus Projects');
+    return path.resolve(earlier).toLowerCase() === path.resolve(projectsRoot() || '').toLowerCase() ? [] : [earlier];
+  },
   chatTimeout: () => loadLocalSettings()?.llm?.timeoutSeconds,
 });
 for (const [channel, handler] of Object.entries(studio.handlers)) {
