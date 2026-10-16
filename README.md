@@ -280,8 +280,98 @@ The loop supports **conversational control, organization, graph search, context 
 - **Expansion must remain traceable.** New nodes and changes should retain their source or authoring provenance, temporal anchoring, and graph relationships.
 - **No silent repair or inference as canon.** Flag unresolved contradictions and missing dependencies for explicit resolution.
 
+
+## Operational Seeding Contract — Cloud MCP
+
+**Status:** Architecture contract for implementation. This section supersedes any earlier suggestion that a single mutable recursive JSON document, probabilistic JEV result, or fixed token budget can serve as canonical truth. The six-level ontology and Socratic traversal above remain authoritative.
+
+### Purpose, actors and outcomes
+
+**Purpose:** Ground, retrieve, author, revise and deliver story context across Morpheus Wire and other authorized MCP clients while preserving canon and viewer knowledge.
+
+**Actors:** User/editor (authorization), MCP client (request), Story Atom service (canonical graph and validation), lightweight grounding model (classification), JEV decision model (bounded selection/review signals), higher-effort authoring model (creative output and mutation proposals), and storage/archive (durable versions).
+
+**Observable outcomes:** A fresh session can retrieve the right context for a time and task; an authorized creative turn can propose traceable changes; accepted changes survive restart; an archived expression remains fully recoverable; concurrent stale writes are refused.
+
+### Canonical data and ownership
+
+- **Canonical authority:** Story Atom's versioned graph store. JEV, LLMs, prompt caches, recursive JSON projections, and Morpheus Wire are not independent canonical writers.
+- **Identity:** Stable project ID, node ID, type, level, owner, revision, provenance and status. A human-readable label is not an identity.
+- **Time:** All nodes except timeless Genre and Theme carry a temporal reference to an interval, instant, beat or explicitly unresolved time anchor. Unknown time is represented as unresolved, never invented.
+- **Edges:** Typed directed edges distinguish \`requires\`, \`influences\`, \`participates_in\`, \`occurs_at\`, \`causes\`, \`knows_at\`, \`revealed_at\` and \`expresses\`. Inverse traversal is indexed, not separately authored truth. Dependencies may cross levels; immediate-parent-only ancestry is not required.
+- **Revision:** Writes use expected revision and idempotency key, validate authorization and invariants, commit atomically, and produce immutable audit records. Stale or contradictory proposals are rejected or routed for review, not silently rewritten.
+- **Principles:** Protected, versioned constraints; an authorized canon migration may revise them with impact analysis. Neither JEV nor an authoring model may unilaterally change them.
+- **Persistence:** Transactional canonical records and immutable expression/media objects. Recursive JSON is a generated delivery/export view, not one mutable master document.
+- **State history:** Time-scoped state transitions and provenance are preserved. Current-state views are projections; summarization cannot replace original dialogue, events, or expression.
+
+### Context temperatures (logical projections)
+
+| Tier | Contents | Contract |
+| --- | --- | --- |
+| Hot | L1 roots, relevant L2/L3 foundation pointers, compact L4 signposts | Small stable prefix when applicable; cache hit is an optimization, not a correctness guarantee |
+| Warm | Task-selected L4 entities, L5 development, active time interval, continuity | Hydrated by canonical lookup and dependency traversal |
+| Cold | Full L6 expression, historical revisions, archived media | Recoverable by immutable reference; zero active tokens until requested |
+
+Initial planning targets are approximately 1,200 hot, 2,500 warm and 1,500 active-expression tokens. These are **configurable budgets**, never permission to silently omit required canon. If a package cannot fit safely, split the task, escalate, or request clarification.
+
+### JEV: two decision playbooks, not generative system prompts
+
+JEV receives **state plus typed questions** and returns bounded decisions. It cannot itself hydrate, summarize, validate permissions, or commit. The application executes those operations. Pin a tested model/version, record question-set version, confidence and decision evidence, and use explicit uncertainty/escalation policies.
+
+**Playbook A — PACK / Clean In**
+
+- Input: request, project/revision, temporal cursor, candidate signpost IDs, dependency metadata, perspective/disclosure requirements and token costs.
+- Questions: Which task class? Is each candidate relevant? Is temporal applicability established? Does missing context require escalation? Which of the permitted context tiers is appropriate?
+- Execution: Story Atom resolves root references, searches and traverses typed edges, retrieves selected nodes, and emits an ordered L1→L6 context package plus immediate task. JEV's output is a routing signal, not an authority to hide mandatory prerequisites.
+- Viewer handling: Preserve authorized full story knowledge for the authoring model when needed; separately constrain what may be disclosed to the audience at the active viewer knowledge state.
+
+**Playbook B — UNPACK / Clean Out**
+
+- Input: authoring result, structured proposed graph deltas, source revision, temporal references, canon constraints and viewer disclosure plan.
+- Questions: Is this a new fact, revision, derived expression or no change? Is review advisable? Does it appear inconsistent with principles or viewer knowledge? Is further evidence needed?
+- Execution: Story Atom deterministically checks identity, expected revision, permissions, referential integrity, required time anchors, provenance and applicable hard constraints. Potential semantic contradictions go to review; no probability score alone authorizes a write. Accepted proposals commit atomically; expression is archived by immutable reference.
+- Output: accepted/rejected/proposed status, reason codes, new revision if committed, and recoverable artifact references. Uncommitted outputs remain proposals.
+
+**Failure behavior:** On JEV timeout, low confidence, invalid output or provider outage, do not infer approval. Use deterministic retrieval where possible, otherwise ask for review or return an explicit degraded result. Retry idempotently with bounded attempts. Do not loop creative regeneration indefinitely.
+
+### MCP delivery boundary
+
+MCP exposes authenticated operations for project selection, graph lookup/search, time traversal, context packing, proposal submission, explicit commit authorization, archive retrieval and status. The host application retains its own native chat surface. The MCP must not claim control of client prompt caches, model reasoning effort, or host context windows that it cannot enforce.
+
+Each request is scoped by authenticated principal, project, capability, source revision and idempotency key. Each response includes canonical identifiers, revision, provenance, completeness and explicit errors. No silent adaptation between incompatible schema versions.
+
+### GitHub-native operational topology
+
+\`\`\`mermaid
+flowchart TD
+  HOST["Morpheus Wire / MCP client"] --> AUTH["Auth + project scope"]
+  AUTH --> GROUND["Light grounding: Socratic L1–L4"]
+  GROUND --> PACK["JEV PACK: typed selection signals"]
+  PACK --> READ["Story Atom: temporal and graph retrieval"]
+  STORE[("Versioned canonical graph")] --> READ
+  READ --> CONTEXT["Ordered context + disclosure instructions"]
+  CONTEXT --> MODEL["Higher-effort authoring model"]
+  MODEL --> PROPOSE["Expression + structured delta proposals"]
+  PROPOSE --> UNPACK["JEV UNPACK: typed review signals"]
+  UNPACK --> GATE{"Story Atom validation + authorization"}
+  GATE -->|"accepted"| STORE
+  GATE -->|"rejected or review"| REVIEW["Explicit reasons / review"]
+  PROPOSE --> ARCHIVE[("Immutable expression archive")]
+  ARCHIVE --> READ
+\`\`\`
+
+### Build phases and acceptance tests
+
+1. **Graph contracts:** schema, IDs, temporal representation, edges, provenance, owner, revision and write permissions. Test stale writes, missing references, authorized migrations and restart recovery.
+2. **Vault and retrieval:** transactional graph, temporal index, signposts, hot/warm/cold projections, immutable archives. Test exact recovery and no summary-to-canon promotion.
+3. **JEV PACK:** bounded typed question sets, deterministic selection/hydration, viewer-aware context package. Test reproducible packages for a pinned graph revision, task and decision response; ambiguous decisions escalate.
+4. **JEV UNPACK and agent execution:** structured proposal manifest, canonical commit gate, review policy, idempotent retries. Test contradiction handling, perspective leakage checks, replay and concurrent writes.
+5. **MCP and Morpheus Wire delivery:** authenticated discovery and tools, project isolation, context retrieval, proposal/commit/recovery. Test a new chat resuming the same canonical project without prior chat history.
+
+**Definition of done:** All five phases meet contract tests, persistence and recovery tests, authorization boundaries, and representative end-to-end story scenarios. No deployment or implementation is authorized merely by this README.
+
 ## Open Design Decisions
 
-This is the agreed **conceptual hierarchy**, not yet an implementation specification. Node schemas, graph-edge contracts, exact temporal representation, context packet shape, ownership/writer permissions, revision rules, persistence, retries, and loop stopping conditions still need definition before coding.
+The six-level ontology is agreed. The operational seeding contract above now defines the initial implementation boundaries and acceptance tests. Exact storage engine, API schemas, temporal coordinate encoding, thresholds, budgets, and deployment configuration remain implementation decisions to validate against these contracts before coding.
 
 The role of Viewer is settled conceptually: **Viewer is a child of Perspective in Level 5 and directs delivery across the whole graph.**
