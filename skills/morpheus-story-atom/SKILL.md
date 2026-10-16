@@ -110,3 +110,6 @@ After level 6 passes:
    `get_project_state`. Media planning is refused until then.
 4. Then route to `morpheus_moodboard`. Story approval is not spending approval: every paid job is still approved on
    its own.
+
+## Delegated whole-source analysis
+With an authorized sub-agent runtime, one morpheus_story_atom task owns a full-screenplay interpretation and coordinates chronology, foundations, entities, narrative, expression and verification from the same immutable source revision. Sub-agent findings remain proposed until one coordinator resolves identity/time relationships and commits ordered Level 1–6 transactions. Do not duplicate competing graph writes or claim an unexecuted queued task succeeded. Respect content safety interventions and preserve unaffected planned work.
