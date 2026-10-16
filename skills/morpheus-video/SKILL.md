@@ -114,3 +114,13 @@ clip wastes most of the cost. Edit just that window.
 
 When every block has a current, inspected clip, show them in order and get the person's approval, then
 `complete_stage` with `stage: "video"`, `approved_by_user: true` and `expected_stage_version`.
+
+## Mandatory native-dialogue timeline
+Every line spoken by a character physically present in the generated video belongs to the **video model's native audio generation**, not a separately synthesized narration track. Before `plan_clip`, construct a timecoded speech/performance schedule from the verified graph's exact dialogue and the accepted Director Board. For each utterance record: board/point ID, speaker graph CID and displayed tag, literal line, start and end relative to this clip (HH:MM:SS.mmm), vocal tone, delivery/volume, and synchronized mouth/action cues. Example:
+```
+[00:00:03.000–00:00:08.000] JULIE (cast_julie): "Are you still feeding people?"
+Delivery: curious, lightly teasing; JULIE speaks on camera with matching lip motion.
+[00:00:10.000–00:00:12.000] EVAN (cast_evan): "Depends how you feel about grilled cheese."
+Delivery: dry, quietly amused; EVAN replies on camera.
+```
+These times illustrate formatting only: never infer actual durations or fit impossible lines into a short interval. Use timed anchors from the board; ensure utterances land within the clip and correct shot, don't overlap unless expressly authored, and leave purposeful pauses. Carry the complete schedule in the final provider prompt along with camera/performance timing. Attribute every line to the tagged subject; do not swap speakers or paraphrase exact script dialogue. If the timing is insufficient, revise cut/board before generation. Native speech and synchronized ambient sounds use the clip's `generate_audio: true` route. Review generated playback for correct words, speaker, timing and lip synchronization; fix only affected moments if possible.

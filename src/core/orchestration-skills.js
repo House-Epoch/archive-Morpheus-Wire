@@ -11,6 +11,11 @@ const SKILL_FILES = [
   ['morpheus_video', 'morpheus-video', 'Render one 480p Seedance clip per accepted board, inspect it, carry its ending, and fix single moments with clip edits.'],
   ['morpheus_audio_and_assembly', 'morpheus-audio-and-assembly', 'Set the A1 master song, plan the VO narration, choose clip sound and assemble the final film.'],
   ['morpheus_provider_execution', 'morpheus-provider-execution', 'The exact plan-to-paid-job procedure and route table (models, sizes, fallbacks, the 480p video default).'],
+  ['morpheus_base_reference_plates', 'morpheus_base_reference_plates', 'Establish approved canonical identities from verified graph and existing sources.'],
+  ['morpheus_state_reference_plates', 'morpheus_state_reference_plates', 'Edit approved base identities into scoped wardrobe, condition and location states.'],
+  ['morpheus_reference_identity_tagging', 'morpheus_reference_identity_tagging', 'Deterministically label approved people, places and props before board/video handoff.'],
+  ['morpheus_visual_review_and_refinement', 'morpheus_visual_review_and_refinement', 'Inspect image results, explain defects and target only necessary edits.'],
+  ['morpheus_output_routing', 'morpheus_output_routing', 'Route creator intent to video, comic, still image or other output format.'],
   ['morpheus_workflow_orchestrator', 'morpheus-workflow-orchestrator', 'Start or resume a project and route each stage to its skill, with gates, recovery and truthful reporting.'],
 ];
 

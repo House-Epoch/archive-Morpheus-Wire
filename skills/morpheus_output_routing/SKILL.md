@@ -1,0 +1,22 @@
+# Intent-driven output routing
+
+Activate during initial intent intake and whenever the creator changes the intended deliverable. The Story Atom graph remains the source of truth for story content; medium-specific outputs are derived projections, not authority over the story.
+
+Capture creator's desired medium (film, trailer, video clips, comic, images, boards), audience effect, duration or page/panel count, orientation/aspect (portrait, landscape, square, explicit ratio), target resolution, style, pacing and acceptance criteria. Do not substitute system defaults for an unanswered essential choice.
+
+Video route: select graph ranges, establish required reference plates/states, compose Director Boards covering the requested duration, obtain approval and proceed to video clips with dialogue, performance and camera continuity.
+Comic route: select graph ranges and panel pacing, establish references/states, generate comic pages sequentially with dialogue and readable lettering, inspect/revise each page, preserve panel-to-panel continuity and assemble pages. Do not require video clips or a video-only Director Board unless explicitly requested.
+Still-image route: select graph moment(s) and generate/edit approved compositions directly.
+
+The same story graph can support multiple medium-specific output manifests. Changing output medium or aspect ratio creates a new output plan/version; it does not overwrite story canon or silently reframe existing approved assets. Present the selected route in nontechnical language and confirm meaningful missing decisions before generation.
+
+## Output-plan contract and decision procedure
+Read the current project brief and active story state first. A project may have multiple legitimate outputs, each with its own output manifest. Record the selected medium, intended viewer experience, aspect ratio, target length, scene or page range, style/look, desired resolution and any platform requirements. Separate those delivery decisions from enduring story facts in the graph. If the creator says only "make this," ask a focused question about the requested artifact before any generation; if the context already clearly selects a trailer or comic, carry the existing choice forward rather than interviewing again.
+
+For a trailer, use the creator's desired length to select a revealing-but-controlled sequence of graph points. Preserve their true chronology within continuous scenes; intentional montage jumps may be separated by cuts. Plan a reference and six-anchor Director Board coverage manifest with one or more boards spanning the whole deliverable, then proceed to video after inspection. For a full film, derive a longer cut without assuming every story point must be represented at equal duration. For a music video, the authorized master track controls timing and editing rhythm, while spoken on-screen dialogue remains native to video.
+
+For a comic, derive scenes into pages and panels with reading direction, speech balloons, exact authored dialogue, continuity of outfits and location, and panel-to-panel pacing. Identify a page count or meaningful scope. The existing `comic_page` planning route may be used when exposed; do not imply a full cloud page authoring workflow is implemented without verifying media planning, persistence and page rendering. A comic should not require a Seedance clip or film-oriented Director Board approval by default. An illustrated story may instead use one image per selected scene with accompanying prose or captions. A still image request can focus on one graph moment and approved ingredients.
+
+Handle aspect ratios explicitly: 9:16 portrait for vertical if requested, 16:9 landscape for conventional widescreen if requested, 1:1 square when requested, or an explicit alternative ratio supported by the selected provider. Never stretch a source to fill a new ratio. Reframe only with focal-point-aware cropping when important subjects and action remain visible; otherwise plan a new composition and inspect the result.
+
+Before authorizing work, present one concise production summary indicating output type, sequence/page coverage, format, reusable ingredients, proposed new renders, approximate cost where available and unresolved choices. The creator accepts the meaningful creative direction; the server's job or wave approval remains mandatory for paid requests. When the intent changes, create a revision of the output plan and calculate new dependencies without silently invalidating the canonical graph, unrelated media, or other approved output formats.

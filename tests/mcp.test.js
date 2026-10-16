@@ -53,7 +53,7 @@ test('tool lists follow the orchestration bucket', async () => {
     assert.match(instructions, /480p/);
     assert.ok(geminiInit.body.result.capabilities.prompts);
     const SKILL_ORDER = ['morpheus_story_atom', 'morpheus_moodboard', 'morpheus_reference_plates', 'morpheus_director_boards', 'morpheus_video', 'morpheus_audio_and_assembly',
-      'morpheus_provider_execution', 'morpheus_workflow_orchestrator'];
+      'morpheus_provider_execution', 'morpheus_base_reference_plates', 'morpheus_state_reference_plates', 'morpheus_reference_identity_tagging', 'morpheus_visual_review_and_refinement', 'morpheus_output_routing', 'morpheus_workflow_orchestrator'];
     const prompts = await s.rpc('prompts/list', {}, { client: 'gemini' });
     assert.deepEqual(prompts.body.result.prompts.map(p => p.name), SKILL_ORDER);
     const storyAtom = await s.rpc('prompts/get', { name: 'morpheus_story_atom' }, { client: 'gemini' });

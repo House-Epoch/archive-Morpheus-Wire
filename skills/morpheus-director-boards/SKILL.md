@@ -131,3 +131,6 @@ remade board makes its clip stale.
 
 For a comic, frames become pages: `plan_page` with the rendered frame asset ids in story order, the beat ids, a page
 `layout` and the lettered `balloons` (panel, speaker, line), on the `comic_page` route (GPT Image 2.5 Flare, 2:3).
+
+## Timed speech carried into video
+Before rendering a board, assign each selected graph dialogue line a speaker CID and visual reference name, exact text, vocal tone/delivery, and proposed start/end within the board duration. Include this timecoded speech schedule in the structured board specification and map each line to the corresponding S01–S06 anchor frame. The board caption should show speaker and text at the shot where speech happens; don't rely on the image model's typography as authoritative timing. Use the same unaltered speech schedule during subsequent `plan_clip` prompting. Flag timings too short for delivery or mismatched with shot choreography. Spoken on-screen dialogue is for native video audio, never separately generated VO.
