@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client';
 import mark from '../brand/morpheus-mark-gradient.svg';
 import { connectHost, isCompact, payloadOf, previewsOf, viewOf } from './bridge.js';
-import { COLOR, chrLabel, kindOf, selectionPayload, storyOf } from './data.js';
+import { COLOR, chrLabel, keyOf, kindOf, selectionPayload, storyOf } from './data.js';
 import { Library } from './library.jsx';
 import { MediaView } from './media.jsx';
 import { Icon, Preview } from './parts.jsx';
@@ -27,25 +27,64 @@ const last = {
   set: id => { try { localStorage.setItem('mw-last-project', id); } catch { /* storage may be blocked */ } },
 };
 
-// In the chat: counts, the nodes that have images, and a way into each view.
-function InlineCard({ story, previews, onOpen, onExpired }) {
-  const framed = story.nodes.filter(n => !story.indexOf.has(n.key)).map(n => ({ n, a: story.primaryOf(n.key) }))
-    .filter(x => x.a?.status === 'ready' && kindOf(x.a) === 'image').slice(0, 12);
+// In the chat: the graph with its scope bar, as the showcase of the project and of each change. After a change, a bar
+// says what changed against the previous graph revision, with Undo (asks the chat to restore it) and Keep.
+function InlineCard({ story, diff, onUndo, onKeep, onOpen, children }) {
   const clips = story.events.filter(e => story.stateOf.get(e.key).clip).length;
   const stats = [[story.nodes.length - story.events.length, 'nodes'], [story.events.length, story.standIn ? 'scenes and beats' : 'CHR events'],
     [story.media.length, 'media'], [clips, 'clips']];
   return (
     <div className="body inline">
       <div className="stats">{stats.map(([n, label]) => <span key={label}><b>{n}</b> {label}</span>)}</div>
-      {framed.length > 0 && <div className="strip">{framed.map(({ n, a }) => (
-        <button key={n.key} type="button" className="thumb" style={{ '--c': COLOR[n.category] }} onClick={() => onOpen('project', n.key)}>
-          <span className="frame"><Preview asset={a} url={previews[a.asset_id]} label={n.label} onExpired={onExpired} /></span>
-          <span className="label"><span className="dot" aria-hidden="true" />{n.label}</span>
-        </button>
-      ))}</div>}
+      {diff ? <DiffBar diff={diff} onUndo={onUndo} onKeep={onKeep} /> : null}
+      {story.events.length ? <div className="inline-graph">{children}</div> : null}
       <div className="views">{TABS.map(([id, label]) => <button key={id} type="button" onClick={() => onOpen(id)}>{label}</button>)}</div>
     </div>
   );
+}
+
+// What a change did to the graph, against the previous revision, with Undo (asks the chat to restore it) and Keep.
+function DiffBar({ diff, onUndo, onKeep }) {
+  return (
+    <div className="diff-bar" role="status">
+      <span className="mono">Graph r{diff.from} → r{diff.to}</span>
+      {diff.added.size ? <span className="is-added">+{diff.added.size} added</span> : null}
+      {diff.changed.size ? <span className="is-changed">{diff.changed.size} changed</span> : null}
+      {diff.removed.length ? <span className="is-removed" title={diff.removed.map(r => r.label).join(', ')}>−{diff.removed.length} removed</span> : null}
+      {!diff.added.size && !diff.changed.size && !diff.removed.length ? <span className="faint">No node changes</span> : null}
+      <span className="spacer" />
+      {onUndo ? <button type="button" className="sc-btn" onClick={onUndo}>Undo</button> : null}
+      <button type="button" className="sc-btn" onClick={onKeep}>Keep</button>
+    </div>
+  );
+}
+
+// The graph document at this revision and the one before, read back in pages and compared node by node.
+async function readGraph(host, projectId, revision) {
+  let text = '', offset = 0;
+  for (let i = 0; i < 40; i++) {
+    const r = await host.call('read_document', { project_id: projectId, path: 'graph/project_graph.json', revision, offset, limit: 64 });
+    const page = payloadOf(r);
+    if (r?.isError || typeof page?.content !== 'string') return null;
+    text += page.content;
+    offset += page.content.length;
+    if (!page.content.length || offset >= (page.total_characters ?? offset)) break;
+  }
+  return JSON.parse(text);
+}
+async function graphDiff(host, data, revision) {
+  const [before, after] = await Promise.all([readGraph(host, data.project.id, revision - 1), readGraph(host, data.project.id, revision)]);
+  if (!before || !after) return null;
+  const k = n => (n.scope ? n.scope + '|' : '') + n.cid;
+  const edgesOf = g => { const m = new Map(); for (const e of g.edges || []) { const f = e.from_cid || e.from?.cid || e.from; if (!m.has(f)) m.set(f, []); m.get(f).push(JSON.stringify(e)); } for (const l of m.values()) l.sort(); return m; };
+  const eb = edgesOf(before), ea = edgesOf(after);
+  const sig = (n, edges) => JSON.stringify({ t: n.type, f: n.fields ?? null, b: n.body ?? null, e: edges.get(n.cid) || [] });
+  const was = new Map((before.nodes || []).map(n => [k(n), n]));
+  const now = new Map((after.nodes || []).map(n => [k(n), n]));
+  const added = new Set(), changed = new Set(), removed = [];
+  for (const [key, n] of now) { const o = was.get(key); if (!o) added.add(keyOf(n.cid, n.scope)); else if (sig(o, eb) !== sig(n, ea)) changed.add(keyOf(n.cid, n.scope)); }
+  for (const [key, o] of was) if (!now.has(key)) removed.push({ key, label: o.fields?.name || o.fields?.title || o.label || o.cid });
+  return { from: revision - 1, to: revision, added, changed, removed };
 }
 
 // The graph over any view on a phone: snaps up from the bottom; flick the handle down, tap outside or close to put it away.
@@ -89,6 +128,9 @@ function Workspace() {
   const [error, setError] = useState('');
   const [ctx, setCtx] = useState({ displayMode: 'inline', available: ['inline', 'fullscreen'] });
   const [expanded, setExpanded] = useState(false);
+  // After a change to the graph: what changed against the previous graph revision ({ from, to, added, changed, removed }).
+  const [diff, setDiff] = useState(null);
+  const diffNext = useRef(false);
   const [width, setWidth] = useState(() => window.innerWidth);
   const [panelMode, setPanelMode] = useState(() => panel.get());
   useEffect(() => { const on = () => setWidth(window.innerWidth); window.addEventListener('resize', on); return () => window.removeEventListener('resize', on); }, []);
@@ -136,6 +178,7 @@ function Workspace() {
       setLibrary(payload.projects);
       setData(null);
     } else if (REFRESH_AFTER.has(view.tool)) {
+      diffNext.current = true;
       void refresh(view.project_id || projectRef.current);
     }
     setStatus('');
@@ -174,7 +217,7 @@ function Workspace() {
   // when the window slides. It is never written to the server.
   const sent = useRef(false);
   useEffect(() => {
-    if (!story || !host.current?.select || (!selection && !sent.current)) return undefined;
+    if (!story || !host.current?.select) return undefined;
     const timer = setTimeout(() => {
       sent.current = Boolean(selection);
       void Promise.resolve(host.current.select(selectionPayload(story, selection, win))).catch(() => {});
@@ -198,6 +241,23 @@ function Workspace() {
       .catch(() => {})
       .finally(() => setTimeout(() => refreshing.current.delete(assetId), 60000));
   }, []);
+
+  // Compare the graph with its previous revision once a change has come in.
+  useEffect(() => {
+    if (!story || !diffNext.current || !host.current) return undefined;
+    diffNext.current = false;
+    const doc = (data.documents || []).find(d => d.path === 'graph/project_graph.json');
+    if (!doc || doc.revision < 2) return undefined;
+    let alive = true;
+    void graphDiff(host.current, data, doc.revision).then(d => { if (alive && d) setDiff(d); }).catch(() => {});
+    return () => { alive = false; };
+  }, [story]);
+  const undo = () => {
+    if (!diff || !host.current?.message) return;
+    void Promise.resolve(host.current.message('Undo the last graph change in "' + (data.project.name || 'this project') + '": restore graph revision ' + diff.from + ' (it is revision ' + diff.to + ' now), then show me the workspace.')).catch(() => {});
+    setDiff(null);
+  };
+  const toProjects = () => run(h => h.call('open_workspace', {}).then(apply), 'Opening your projects…');
 
   const clear = useCallback(() => setSelection(null), []);
   const open = (next, nodeKey) => {
@@ -252,7 +312,7 @@ function Workspace() {
       color: index !== undefined ? '#ff7eb6' : n ? COLOR[n.category] : '#8df0ff',
     };
   })() : null;
-  const shared = { story, previews, selection, onSelect: setSelection, onClear: clear, onExpired: expired, half };
+  const shared = { story, previews, selection, onSelect: setSelection, onClear: clear, onExpired: expired, half, diff };
   const canChat = ctx.displayMode !== 'inline' && ctx.available.includes('inline');
   const [menu, setMenu] = useState(false);
   const [map, setMap] = useState(false);
@@ -263,6 +323,7 @@ function Workspace() {
     <div style={{ paddingTop: ctx.insets?.top || 0, paddingBottom: ctx.insets?.bottom || 0, paddingLeft: ctx.insets?.left || 0, paddingRight: ctx.insets?.right || 0 }} className={'shell' + (inspector ? ' inspector' : '') + (half ? ' is-half' : '') + (phone ? ' is-phone' : '')}>
       <style>{css}</style>
       <header className="top">
+        {data ? <button type="button" className="sc-btn lb-back" onClick={toProjects} aria-label="Back to your projects"><Icon name="left" size={14} /><span>Projects</span></button> : null}
         <div className="brand">
           <img src={mark} alt="Morpheus Wire" />
           <span className="word">Morpheus<em>Wire</em></span>
@@ -312,7 +373,7 @@ function Workspace() {
         onAll={() => { setExpanded(true); if (ctx.available.includes('fullscreen')) void host.current?.display('fullscreen')?.catch?.(() => {}); }}
         onOpen={id => run(h => h.call('open_workspace', { project_id: id }).then(apply), 'Opening…')}
         onCreate={name => run(async h => { const r = await h.call('create_project', { idempotency_key: key(), name }); if (r.isError) throw Error(r.content?.[0]?.text); await refresh(payloadOf(r)?.id); }, 'Creating…')} />}
-      {story && !inspector && <InlineCard story={story} previews={previews} onOpen={open} onExpired={expired} />}
+      {story && !inspector && <InlineCard story={story} diff={diff} onUndo={host.current?.message ? undo : null} onKeep={() => setDiff(null)} onOpen={open}>{project}</InlineCard>}
       {/* Phone: the chat and the details are two faces. The book flips between them; the map opens the graph over any view. */}
       {story && phone && (
         <div className="fab" style={{ bottom: 12 + (ctx.insets?.bottom || 0) }}>
@@ -321,6 +382,7 @@ function Workspace() {
         </div>
       )}
       {map && story && <GraphSheet onClose={() => setMap(false)}>{project}</GraphSheet>}
+      {story && inspector && diff ? <div className="diff-wrap"><DiffBar diff={diff} onUndo={host.current?.message ? undo : null} onKeep={() => setDiff(null)} /></div> : null}
       {story && inspector && (
         <div className="stage-wrap" role="tabpanel" aria-label={TABS.find(([id]) => id === tab)[1]}>
           {tab === 'project' && !map && project}

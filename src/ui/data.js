@@ -245,6 +245,8 @@ export function selectionPayload(story, sel, win) {
       start_chr_index: win.start_chr_index, limit: win.limit, total_chr: win.total_chr,
       first_cid: first?.cid ?? null, last_cid: lastEvent?.cid ?? null,
     } : null,
+    // The project this conversation works on: the chat keeps using it for Morpheus Wire tools until another is picked.
+    project: story.project ? { id: story.project.id, name: story.project.name ?? null } : null,
     pinned: Boolean(sel),
     selected_at: new Date().toISOString(),
   };
@@ -253,6 +255,7 @@ export function selectionPayload(story, sel, win) {
     ? 'Selected ' + node.cid + ' (' + (node.scope || 'shared') + (node.version ? ', v' + node.version : '') + ') "' + node.label + '"' + (sel.asset_id ? ' with asset ' + sel.asset_id : '')
     : 'Selected media asset ' + sel.asset_id + (sel.label ? ' "' + sel.label + '"' : '');
   const when = sel?.time_ms != null ? ' at ' + clockOf(sel.time_ms) + ' in the cut' + (sel.offset_ms != null ? ' (' + clockOf(sel.offset_ms) + ' into the clip)' : '') : '';
-  payload.summary = what + when + ' in ' + (story.project?.name || 'the project') + where + '.';
+  const working = story.project ? ' This conversation is working on the project "' + (story.project.name || 'Untitled') + '" (project_id ' + story.project.id + '): use that project_id for Morpheus Wire tools until another project is picked.' : '';
+  payload.summary = what + when + ' in ' + (story.project?.name || 'the project') + where + '.' + working;
   return payload;
 }

@@ -103,7 +103,7 @@ const spanStore = {
 // The graph is always fitted to its space: no panning or zooming by hand. What is in view is set by the scope bar
 // along the bottom (drag to move through the project) and the zoom bar on the right (drag up for more CHR events).
 // start / setStart (the window's first CHR index) live with the workspace, so the window survives switching views.
-export function ProjectView({ story, previews, selection, onSelect, onClear, start, setStart, anchor, onAnchored, onWindow, onExpired, host, half }) {
+export function ProjectView({ story, previews, selection, onSelect, onClear, start, setStart, anchor, onAnchored, onWindow, onExpired, host, half, diff }) {
   const rootRef = useRef(null), stageRef = useRef(null);
   const root = useSize(rootRef), stage = useSize(stageRef);
   const narrow = root.w > 0 && root.w < 760;
@@ -211,7 +211,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
             return (
               <React.Fragment key={n.key}>
                 <button type="button" aria-pressed={sel} aria-label={(TYPE_LABEL[n.type] || n.type) + ': ' + n.label + (n.members > 1 ? ', with ' + (n.members - 1) + ' more folded in' : '')}
-                  className={'pg-node' + (img ? ' has-img' : '') + (hub ? ' is-hub' : '') + (line ? ' is-line' : '') + (n.in_window === 'context' ? ' is-context' : '') + (sel ? ' is-selected' : '') + (dim ? ' is-dim' : '') + (n.members > 1 ? ' is-folded' : '')}
+                  className={'pg-node' + (img ? ' has-img' : '') + (hub ? ' is-hub' : '') + (line ? ' is-line' : '') + (n.in_window === 'context' ? ' is-context' : '') + (sel ? ' is-selected' : '') + (dim ? ' is-dim' : '') + (n.members > 1 ? ' is-folded' : '') + (diff?.added.has(n.key) ? ' is-added' : diff?.changed.has(n.key) ? ' is-changed' : '')}
                   style={{ transform: `translate(${p.x - p.size / 2}px, ${p.y - p.size / 2}px)`, width: p.size, height: p.size, '--c': COLOR[n.category] }}
                   onClick={() => openKey(n.key)} onMouseEnter={() => setHover(n.key)} onMouseLeave={() => setHover(h => (h === n.key ? null : h))}>
                   {img ? <img src={img} alt="" draggable={false} onError={() => onExpired(thumb.asset_id)} /> : line ? <span aria-hidden="true">”</span> : null}
@@ -235,11 +235,11 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
             const tiny = s < 22;
             return (
               <button key={e.key} type="button" aria-pressed={sel} aria-label={chrLabel(e.seq) + ': ' + e.label}
-                className={'pg-node is-chr' + (frame || clip ? ' has-img' : '') + (sel ? ' is-selected' : kin.has(e.index) ? ' is-kin' : '') + (hood && !hood.has(e.key) ? ' is-dim' : '')}
+                className={'pg-node is-chr' + (frame ? ' has-img' : clip ? ' has-clip' : '') + (sel ? ' is-selected' : kin.has(e.index) ? ' is-kin' : '') + (hood && !hood.has(e.key) ? ' is-dim' : '')}
                 style={{ transform: `translate(${p.x - s / 2}px, ${p.y - s / 2}px)`, width: s, height: s, '--c': STATE_COLOR[e.media_state] || CHR_COLOR }}
                 onClick={() => openKey(e.key)} onMouseEnter={() => setHover(e.key)} onMouseLeave={() => setHover(h => (h === e.key ? null : h))}>
                 {frame ? <img src={frame} alt="" draggable={false} onError={() => onExpired(imageId)} />
-                  : clip ? <video src={clip + '#t=0.1'} muted playsInline preload="metadata" aria-hidden="true" onError={() => onExpired(e.clip_asset_id)} /> : null}
+                  : clip ? <video src={clip + '#t=0.1'} muted playsInline preload="metadata" aria-hidden="true" onLoadedData={v => v.currentTarget.classList.add('is-ready')} onError={() => onExpired(e.clip_asset_id)} /> : null}
                 {tiny && !sel ? null : <span>{pad2(e.seq)}</span>}
               </button>
             );

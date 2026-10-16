@@ -22,6 +22,8 @@ export async function connectHost(onResult, onContext) {
       // The selection (morpheus.selection/v1) becomes model context; it is never written to the server.
       select: payload => app.updateModelContext({ content: [{ type: 'text', text: payload.summary }], structuredContent: payload }),
       display: mode => app.requestDisplayMode({ mode }),
+      // A message in the chat as if the person typed it (Undo asks the chat to restore a graph revision).
+      message: text => app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }),
     };
   }
   if (!openai) throw Error('No host answered. Open Morpheus Wire from ChatGPT or Claude.');
@@ -46,6 +48,7 @@ export async function connectHost(onResult, onContext) {
     // No model-context call here; widget state is what ChatGPT reads back on the next turn.
     select: payload => openai.setWidgetState?.(payload),
     display: mode => openai.requestDisplayMode?.({ mode }),
+    message: text => openai.sendFollowUpMessage?.({ prompt: text }),
   };
 }
 

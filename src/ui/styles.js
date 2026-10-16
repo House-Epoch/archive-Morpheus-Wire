@@ -414,6 +414,22 @@ svg.studio-feature-poster { display: block; }
 .lb-empty{padding:0 28px;font-size:13px}
 @media (max-width:640px){.lb-hero{min-height:240px}.lb-hero-inner{padding:20px 16px}.lb-hero-poster{display:none}.lb-tools,.lb-make,.lb-row h2,.lb-empty{padding-left:16px;padding-right:16px}.lb-scroll{padding:8px 16px}.lb-item{width:124px}}
 
+.pg-node.is-chr.has-clip{overflow:hidden}
+.pg-node.is-chr.has-clip video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%;opacity:0;transition:opacity .3s}
+.pg-node.is-chr.has-clip video.is-ready{opacity:1}
+.pg-node.is-chr.has-clip span{position:relative;z-index:1;text-shadow:0 1px 4px #05070b}
+/* Back to projects, the inline graph card and the change bar */
+.lb-back{min-height:30px;padding:0 10px 0 6px;gap:2px}
+.shell.is-phone.inspector .lb-back{position:absolute;left:6px;bottom:8px}
+.inline-graph{height:400px;margin:4px -14px 0;display:flex;flex-direction:column;border-top:1px solid var(--sc-line);border-bottom:1px solid var(--sc-line)}
+.inline-graph .pg{flex:1;min-height:0}
+.diff-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border-radius:12px;border:1px solid var(--sc-line-2);background:var(--sc-panel);font-size:12.5px;font-weight:700}
+.diff-bar .is-added{color:#3bd4a0}.diff-bar .is-changed{color:#f3bf74}.diff-bar .is-removed{color:#ff7c7c}
+.diff-bar .sc-btn{min-height:30px}
+.diff-wrap{flex:none;padding:10px 16px 0}
+.pg-node.is-added{box-shadow:0 0 0 3px rgba(5,7,11,.9),0 0 0 6px #3bd4a0,0 0 18px rgba(59,212,160,.6)}
+.pg-node.is-changed{box-shadow:0 0 0 3px rgba(5,7,11,.9),0 0 0 6px #f3bf74,0 0 18px rgba(243,191,116,.55)}
+
 /* Media */
 .sc-stack{display:flex;flex-direction:column;gap:18px}
 .sc-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
