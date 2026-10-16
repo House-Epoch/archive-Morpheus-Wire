@@ -39,7 +39,10 @@ function instructions(profile) {
     'and link media to nodes with link_node_media; media never changes a node. To pick a project back up, call get_project_state first: it says which production stage ' +
     'may run next and what is missing. Nodes are identified by cid and scope (null for shared nodes such as cast, places and chr events). Pass the version you last read ' +
     'as expected_version; on REVISION_CONFLICT re-read and confirm with the person before retrying. When the inspector sends a selection (morpheus.selection/v1), ' +
-    'treat it as the target of "this" or "here" and pass its cid, scope and version straight to the node tools.';
+    'treat it as the target of "this" or "here" and pass its cid, scope and version straight to the node tools. ' +
+    'A conversation works on one project: once a project is opened or picked, keep using its project_id for the rest of the conversation and ' +
+    'open the library again only when the person asks to switch. When someone brings a new idea, ask whether to start a new project for it or ' +
+    'continue an existing one before saving anything.';
   if (profile.orchestrate === 'server_batched') return base + ' Prefer the run_* tools: each runs a whole multi-step job on the server in one call and returns a receipt.';
   return base + ' After any change, call verify_workspace and fix what it reports before saying the work is done.' +
     (profile.surface === 'chat_exposed' ? ' When a result starts with <mcp_display_directive>, show its tables, diagram and links to the person as written.' : '');

@@ -5,6 +5,15 @@ const strip = ({ _view, ...rest }) => rest;
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const VERIFY = ' Then call verify_workspace and fix anything it reports before telling the user the change is done.';
 
+// What the model reads when the library is shown: every project by name and id, and how to handle a new idea, in the
+// same reply (an inspector's model context only arrives on the next turn).
+const librarySummary = projects => {
+  const names = projects.slice(0, 50).map(x => '"' + (x.name || 'Untitled') + '" (project_id ' + x.id + ')').join(', ');
+  return plural(projects.length, 'project') + ' in your library' + (names ? ': ' + names : '') + '. If the person brought a new idea, ask whether ' +
+    'to start a new project for it or continue one of these before saving anything; for a new one call create_project with a short name drawn ' +
+    'from the idea, then open_workspace with its project_id. Once a project is picked, keep using its project_id for this conversation.';
+};
+
 export const reasoningTools = [
   {
     name: 'service_status', title: 'Service status', bucket: 'system', scope: null, render: 'json', readOnly: true,
@@ -27,7 +36,7 @@ export const reasoningTools = [
     description: 'List your project library, paginated.',
     run: async (ctx, p) => {
       const data = strip(await ctx.ws.gateway('list_projects', p));
-      return { data, summary: plural(data.projects.length, 'project') + ' in your library.' };
+      return { data, summary: librarySummary(data.projects) };
     },
   },
   {
@@ -58,7 +67,7 @@ export const reasoningTools = [
     run: async (ctx, p) => {
       if (!p.project_id) {
         const data = strip(await ctx.ws.gateway('list_projects', { limit: 100, offset: 0 }));
-        return { data, render: 'projects', summary: plural(data.projects.length, 'project') + ' in your library.', view: { tab: 'library' } };
+        return { data, render: 'projects', summary: librarySummary(data.projects), view: { tab: 'library' } };
       }
       const snap = await ctx.ws.snapshot(p.project_id, p.session_id);
       const { graph, media, documents, project } = snap.data;
