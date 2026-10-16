@@ -26,6 +26,8 @@ export function safeError(error) {
   return PUBLIC_ERRORS.has(m) ? m : 'Operation failed; retry or reconnect.';
 }
 
+// The bare workspace address and every content-hashed build address.
+const WORKSPACE_URI = /^ui:\/\/morpheus-wire\/workspace(-[0-9a-f]{12})?\.html$/;
 const MARK = readFileSync(new URL('../brand/morpheus-mark.svg', import.meta.url), 'utf8');
 
 function instructions(profile) {
@@ -180,7 +182,8 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
       const listed = () => (profile.surface === 'inline_app' ? [{ uri: uiUri, name: 'Morpheus Wire workspace', mimeType: profile.ui_mime, _meta: resourceMeta }] : []);
       server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: listed() }));
       server.setRequestHandler(ReadResourceRequestSchema, async request => {
-        if (![uiUri, UI_URI].includes(request.params.uri)) throw Object.assign(Error('Resource not found'), { code: -32002 });
+        // Resolve old build addresses to the current workspace instead of failing when a host reloads a cached widget.
+        if (request.params.uri !== uiUri && !WORKSPACE_URI.test(request.params.uri)) throw Object.assign(Error('Resource not found'), { code: -32002 });
         return { contents: [{ uri: request.params.uri, mimeType: profile.ui_mime || 'text/html;profile=mcp-app', text: config.ui, _meta: resourceMeta }] };
       });
     }
