@@ -109,6 +109,14 @@ test('the sdk service serves the inline workspace with host-specific MIME types'
     assert.equal(open._meta['openai/outputTemplate'], uri);
     assert.equal((await s.rpc('resources/list', {}, { client: 'chatgpt' })).body.result.resources[0].uri, uri);
     assert.equal((await s.rpc('resources/read', { uri }, { client: 'chatgpt' })).body.result.contents[0].uri, uri);
+    // ChatGPT can request a stale content-hashed URI after an SDK deployment. It must still resolve.
+    const priorUri = 'ui://morpheus-wire/workspace-d99e6424c393.html';
+    const prior = (await s.rpc('resources/read', { uri: priorUri }, { client: 'chatgpt' })).body.result.contents[0];
+    const current = (await s.rpc('resources/read', { uri }, { client: 'chatgpt' })).body.result.contents[0];
+    assert.equal(prior.uri, priorUri);
+    assert.equal(prior.text, current.text);
+    const bad = (await s.rpc('resources/read', { uri: 'ui://morpheus-wire/malicious.html' }, { client: 'chatgpt' })).body;
+    assert.ok(bad.error, 'unrelated resource URIs must remain inaccessible');
     assert.deepEqual(list.find(t => t.name === 'reserve_media_upload')._meta.ui.visibility, ['app']);
     // The inspector opens from a conversation side tab and the sidebar, under the Morpheus mark.
     assert.deepEqual(open._meta['openai/ui'].entrypoints, [{ type: 'thread' }, { type: 'global' }]);
