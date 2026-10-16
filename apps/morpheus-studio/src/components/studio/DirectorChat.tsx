@@ -31,7 +31,7 @@ interface StageRun { stage: string; percent: number; message: string }
 // problem, whatever stage it stopped. Whole words, so "clip" and "authoring" are not mistaken for CLI and auth.
 function isCliOperationalMessage(message: DirectorChatMessage): boolean {
   if (message.role !== 'error') return false;
-  if (/\b[A-Z]\w*(?:Error|Exception)\b:|Traceback/.test(message.content)) return false;
+  if (/\b[A-Z]\w*(?:Error|Exception)\b|Traceback|Selected CLI call failed:/i.test(message.content)) return false;
   return /\bcli\b|not installed|not connected|sign[- ]?in|signed out|\bauth(?:entication|orization)?\b|\blog ?in\b|unauthori[sz]ed|expired|did not answer|empty reply/i.test(message.content);
 }
 
