@@ -1,3 +1,4 @@
+import { executionApprovalRoutes } from './execution/approval.js';
 import express from 'express';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -19,7 +20,8 @@ const PUBLIC_ERRORS = new Set(['unauthorized', 'invalid_request', 'invalid_scope
   'selection_revision_conflict', 'dangling_edge', 'duplicate_cid', 'node_type_required', 'storage_object_mismatch', 'media_not_ready', 'onboarding_immutable_v02',
   'cid_key_mismatch', 'graph_too_large', 'unknown_action', 'invalid_state', 'providers_not_configured', 'provider_not_connected', 'provider_reconnect_required',
   'provider_unauthorized', 'provider_unavailable', 'provider_discovery_failed', 'provider_registration_failed', 'provider_token_failed', 'provider_grant_invalid', 'provider_rpc_error',
-  'invalid_scope', 'unknown_tool']);
+  'invalid_scope', 'unknown_tool', 'provider_dispatch_disabled', 'provider_contract_changed', 'provider_arguments_invalid', 'provider_tool_not_found',
+  'provider_prompt_field_invalid', 'provider_schema_invalid', 'provider_catalog_too_large', 'provider_catalog_invalid']);
 
 export function safeError(error) {
   if (error?.name === 'ZodError') return 'invalid_request: ' + error.issues.slice(0, 3).map(i => (i.path.join('.') || 'input') + ' ' + i.message).join('; ');
@@ -81,13 +83,14 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
     });
     // No proxy-header trust: the ingress must keep req.ip meaningful.
     const oauth = req.path.startsWith('/oauth') || ['/authorize', '/token', '/register', '/revoke'].includes(req.path);
-    if ((oauth || req.path === '/mcp') && limited(req.ip + ':' + (oauth ? 'oauth' : 'tools'), oauth ? 40 : 120)) return res.status(429).set('Retry-After', '60').json({ error: 'rate_limited' });
+    if ((oauth || req.path === '/mcp' || req.path.startsWith('/operations')) && limited(req.ip + ':' + (oauth ? 'oauth' : 'tools'), oauth ? 40 : 120)) return res.status(429).set('Retry-After', '60').json({ error: 'rate_limited' });
     next();
   });
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: false, limit: '16kb' }));
 
   oauthRoutes(app, repo, config);
+  executionApprovalRoutes(app, repo, config);
   const challengeHeader = error => `Bearer resource_metadata="${config.issuer}/.well-known/oauth-protected-resource", scope="${SCOPES.join(' ')}", error="${error}", error_description="Connect or reconnect Morpheus Wire."`;
 
   app.get(['/health', '/healthz'], (_q, s) => s.json({ status: 'ok', service: config.name, role: config.role, version: config.version }));

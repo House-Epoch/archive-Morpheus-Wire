@@ -33,6 +33,7 @@ export function loadConfig(env, service) {
   };
   return {
     ...service,
+    executionEnabled: service.role === 'mcp' && env.PROVIDER_DISPATCH_ENABLED === 'true',
     issuer,
     resource: issuer + '/mcp',
     homepage,

@@ -1,5 +1,10 @@
 # morpheus-cloud-mcp
 
+> **Cloud execution conversion branch:** backend-only provider dispatch and recovery substrate is under verification.
+> See [cloud execution contracts](docs/contracts/cloud-execution.md) for implemented behavior and required release gates.
+> `PROVIDER_DISPATCH_ENABLED` defaults to false. Pre-authorized budgets, async ingestion and end-to-end operational parity are not yet complete.
+> Do not sync changes into or deploy the SDK repository from this branch.
+
 The general Morpheus Wire MCP service. Any MCP host can connect to it with one link,
 `https://morpheus-cloud-mcp-production.up.railway.app/mcp`. It mirrors the desktop app's project, Story Atom graph,
 media and document actions against the shared Supabase project without depending on the desktop app.
@@ -86,8 +91,8 @@ parameter. The homepage drives it with the person's session:
 
 Tokens and PKCE verifiers are sealed with AES-256-GCM (`PROVIDER_TOKEN_KEY`, 32 bytes base64, the same on both
 services) before they reach Supabase (`mwcp_provider_*`, service role only), and refresh a minute before expiry.
-Agents see connections through `list_media_providers`. Generation is not dispatched from here yet; it needs the
-paid-stage approval step.
+Agents see connections through `list_media_providers`. The execution branch adds schema-checked provider calls behind a default-off gate and an exact-request approval fallback.
+The agreed pre-authorized budgets and durable async ingestion remain release blockers; see the execution contract.
 
 ## Data
 

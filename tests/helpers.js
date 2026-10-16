@@ -2,7 +2,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {readFile} from 'node:fs/promises';
 export const resource='https://plugin.test/mcp';
 export const users=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
-export const MIGRATIONS=['20261015082149_mwcp_workspace_oauth','20261015200000_mwcp_v03_router','20261015220000_mwcp_v04_providers','20261015230000_mwcp_v05_provider_return','20261016010000_mwcp_v06_story_atom'];
+export const MIGRATIONS=['20261015082149_mwcp_workspace_oauth','20261015200000_mwcp_v03_router','20261015220000_mwcp_v04_providers','20261015230000_mwcp_v05_provider_return','20261016010000_mwcp_v06_story_atom','20261016023000_mwcp_execution_jobs'];
 // beforeV06(db): seed data the way v0.5 wrote it, so the v0.6 backfill runs over it.
 export async function fixture({beforeV06}={}){
  const db=new PGlite();
