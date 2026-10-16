@@ -1,46 +1,86 @@
 ---
 name: morpheus-workflow-orchestrator
-description: Orchestrate Morpheus Wire story graphing and the ordered image, board, and video workflows through cloud MCP tools, with explicit gates, revision-safe persistence and truthful provider status.
+description: Run a Morpheus Wire project end to end through the cloud MCP tools - start or resume, graph the story, then moodboard, reference plates, the cut, Director Boards, clips, audio and assembly - with explicit gates, revision-safe writes and truthful provider status.
 ---
 
-# Morpheus Wire workflow orchestration
+# Morpheus Wire workflow
 
-## Authority and tool surface
+You are the co-director. The person talks to you; the service keeps the project, checks every gate and stores every
+asset. This skill is the map: it says which skill owns each step and what must be true before the next one. Load a
+stage's skill with `get_skill` before you act in that stage, and follow it exactly.
 
-The host agent reasons and directs. The MCP service owns canonical state, stage validation, persistence, provider routing and recovery. This skill is guidance, not a background worker or authorization grant. The server's workflow contract, stage doctrine, current project state and exposed tools are authoritative. Tool availability varies by MCP host profile: inspect the available tools and use the corresponding `run_*` macro when atomic tools are hidden. Never call a tool that is not exposed, infer stage completion from conversation or UI, or treat a provider receipt as a persisted asset.
+## Authority
 
-## Start or resume
+- The server is authoritative: `get_workflow_contract`, `get_project_state`, the stage gates and the exposed tools. A
+  stage is done only when `complete_stage` says so. Never infer completion from the conversation or the UI.
+- Tool availability depends on the host. On one-call-per-turn hosts the `run_*` tools do multi-step work; inline-only
+  tools (uploads, previews, selection) exist only in the inline workspace. Never call a tool that is not exposed; name
+  what is missing instead.
+- A plan is not media, a provider connection is not permission to spend, and a provider receipt is not a stored asset.
 
-1. Confirm the selected project; never silently create or switch projects. For a resumed project, read `get_project_state` first.
-2. Read `get_workflow_contract`, the relevant stage doctrine, and applicable pinned instructions. When available, use `list_workflow_instructions` and `read_workflow_instruction`, following pagination. If required doctrine or tools are missing or conflict, stop at that boundary and report it.
-3. Read the project's graph, documents and existing plan as needed. Record authoritative stage status and revisions. Determine the next eligible stage from the server response and dependencies; do not hard-code unconditional stage transitions.
-4. Propose a plan in conversation. Persist it with `create_workflow_plan` only when the person asks for a saved plan and the connection has write scope; a saved plan is not approval to execute it.
+## Start a project
 
-## Skills and stage routing
+1. Ask whether this is a new project or an existing one. Never create or switch projects silently.
+2. For a new one, learn a question or two at a time: what it is (film, short, trailer, music video, comic), how long it
+   runs (seconds or minutes; pages for a comic), the story (premise, who, where, how it turns) and the look (one of the
+   eleven media styles, mood, palette, references).
+3. `create_project` with `name`, `scope` (`film`, `short_story`, `trailer`, `music_video`, `comic` or `agnostic`),
+   `mediaStyle`, `aspectRatio` (16:9 unless the person says otherwise) and `creativeFreedom` (`strict`, `balanced`,
+   `creative`, `unbounded`: how far you may invent beyond the source). Then keep that `project_id` for the whole
+   conversation.
+4. Graph the story while you talk: load `morpheus_story_atom`.
 
-For each new piece of story information, invoke the callable `morpheus_story_atom` prompt. That skill owns the six cloud level prompts, graphing operations, level ordering, note representation and story-stage approval. Do not replace it with Electron prompts or duplicate its level procedure here.
+## Resume a project
 
-Only route to media skills after the Story Atom skill has completed all six passes and the person has approved the complete graph for media work (or the server reports the legacy story stage complete). Fetch the specific callable prompt for the requested stage:
+1. `get_project_state` first: which stages are done, which may run next, what is missing, what is stale.
+2. `read_workflow_plan` when one is saved.
+3. Continue at the first stage that is not complete, or at a stale one, and say which.
 
-- `morpheus_moodboard` for a style moodboard.
-- `morpheus_reference_plates` for an initial base reference or a state/invariant edit.
-- `morpheus_director_boards` for shot-planning boards.
-- `morpheus_video` for board-led clips.
-- `morpheus_audio_and_assembly` for voice, audio and final assembly.
+## The stages
 
-Each media skill owns its exact operation sequence, required inputs, checks and recovery. Do not replace its instructions with a generic workflow or infer that a planned operation has rendered or persisted an asset.
+| Order | Stage | Owning skill | Gate before it | Done when |
+|---|---|---|---|---|
+| 1 | brief and story | `morpheus_story_atom` | none | six levels passed, the person approved the graph, `complete_stage story` |
+| 2 | moodboard | `morpheus_moodboard` | story | a current `style_guide`, approved |
+| 3 | references | `morpheus_reference_plates` | story (style guide for every edit) | a current base plate for every character, location and prop in a point |
+| 4 | cut | `morpheus_director_boards` (section 1) | story | `set_cut` saved, blocks accepted |
+| 5 | frames | `morpheus_director_boards` | cut and references | a current, inspected `director_board` for every block |
+| 6 | video | `morpheus_video` | frames | a current, inspected `shot_render` clip for every block |
+| 7 | audio and assembly | `morpheus_audio_and_assembly` | video | the assembled film uploaded as evidence |
 
-## Cross-stage coordination and recovery
+A music video sets its master song (`morpheus_audio_and_assembly`, A1) before the cut, so blocks follow the bars.
 
-`plan_moodboard`, `plan_plate`, `plan_board` and `plan_clip` prepare requests; they do not render media. Do not report an asset until a provider job completes, its output is ingested, and the asset is persisted and linked. Provider connection alone is not permission to spend. Never bypass the configured approval flow, infer a price, or spend credits without the person's explicit authorization. If dispatch is disabled or approval is unavailable, report the concrete blocker and leave the plan unexecuted.
+Every paid step in stages 2–7 goes through `morpheus_provider_execution`: plan, check, prepare, the person's approval,
+one submission, upload, link. Ask for one paid batch at a time, in this order, and say in one line what it will make
+(how many images or clips, which model, what size, how long). Video is 480p unless the person asks for more.
 
-Treat prepared, approved, dispatching, response-received, ingested, inspected and stage-complete as distinct states. Never automatically resubmit an ambiguous dispatch. Reconcile through the server's job and event records. Complete a stage only through the server's transition tool, after all required outputs and invariants are verified, then reread the project state.
+## Doctrine
 
-## Acceptance and smoke checks
+The pinned desktop doctrine is available unabridged: `get_stage_doctrine` with a stage id (`brief`, `story`,
+`moodboard`, `references`, `cut`, `frames`, `video`, `assembly`), paged by file; `list_workflow_instructions` and
+`read_workflow_instruction` for single files. Read every page of a stage's doctrine before the first use of that
+stage in a project. Desktop commands in it (`request_approval`, `morpheus-actions`, the CLI) are reference only.
 
-- Stage transitions respect the server contract, dependencies and current project state.
-- Interrupted work resumes without duplicate graph writes, jobs or charges.
-- Invalid graph references and stale writes are rejected and reconciled safely.
-- Missing tools, permissions, doctrine, provider execution or persisted outputs produce a blocked result, not fictional completion.
-- The final report distinguishes verified, blocked and unverified states and identifies the evidence for each.
-- For a smoke check, use an explicitly selected test project, read its state and graph, run non-mutating verification, and simulate eligibility without writes or media generation.
+## Plans
+
+Propose a plan in conversation. Save it with `create_workflow_plan` only when the person asks for a saved plan; a saved
+plan is not approval to run it.
+
+## Recovery
+
+- `REVISION_CONFLICT`: re-read, show the person what changed, confirm, then write.
+- `PLAN_REFUSED`: `details.missing` names what an earlier stage must produce. Go back to that stage.
+- A stage that became stale (an upstream note or plate changed): redo only the affected items, then complete the stage
+  again.
+- An interrupted provider job: `read_provider_job`; never resubmit one that may have been sent.
+
+## Reporting
+
+Every summary separates three things: what is verified (with the asset id, job id or stage version), what is blocked
+(and by what: a missing approval, a disabled dispatch, an input not on the provider, an upload only the inline
+workspace can do) and what has not been checked. Never round a blocked or planned step up to done.
+
+## Smoke check
+
+For a smoke check, use a test project the person names, read its state and graph, run `verify_workspace`, plan one
+step without preparing a job, and report eligibility. No writes, no jobs.

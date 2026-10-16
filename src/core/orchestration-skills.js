@@ -1,50 +1,37 @@
 import { existsSync, readFileSync } from 'node:fs';
 
-const skillUrl = new URL('../../skills/morpheus-workflow-orchestrator/SKILL.md', import.meta.url);
-const rawSkill = existsSync(skillUrl) ? readFileSync(skillUrl, 'utf8') : '';
-export const ORCHESTRATION_SKILL_TEXT = rawSkill.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
-
-export const ORCHESTRATION_PROMPT = {
-  name: 'morpheus_workflow_orchestrator',
-  description: 'Load the Morpheus Wire workflow skill for revision-safe Story Atom graphing, references, boards, video and provider execution gates.',
-  text: ORCHESTRATION_SKILL_TEXT,
-};
-
-const MEDIA_SKILL_FILES = [
-  ['morpheus_moodboard', 'Morpheus style moodboard', '../../skills/morpheus-moodboard/SKILL.md'],
-  ['morpheus_reference_plates', 'Morpheus base and state reference plates', '../../skills/morpheus-reference-plates/SKILL.md'],
-  ['morpheus_director_boards', 'Morpheus six-cell Director Boards', '../../skills/morpheus-director-boards/SKILL.md'],
-  ['morpheus_video', 'Morpheus board-led video', '../../skills/morpheus-video/SKILL.md'],
-  ['morpheus_audio_and_assembly', 'Morpheus audio and final assembly', '../../skills/morpheus-audio-and-assembly/SKILL.md'],
+// The callable skills. Each lives in skills/<dir>/SKILL.md; the frontmatter is stripped. Hosts reach them two ways:
+// prompts/list and prompts/get (picked by the person in hosts that show prompts) and the get_skill tool (the model loads
+// one itself; ChatGPT and most chat hosts have no prompt picker). Both serve the same text.
+const SKILL_FILES = [
+  ['morpheus_story_atom', 'morpheus-story-atom', 'Graph the story as the six-level Story Atom vault while the conversation happens, before any media.'],
+  ['morpheus_moodboard', 'morpheus-moodboard', 'Make the STYLE REFERENCE moodboard every later image borrows its palette, light and texture from.'],
+  ['morpheus_reference_plates', 'morpheus-reference-plates', 'Make the base and state reference plates of every person, prop and place, and swap in the creator\'s photos.'],
+  ['morpheus_director_boards', 'morpheus-director-boards', 'Pick the cut, then direct, inspect and accept one six-cell 4K Director Board per block.'],
+  ['morpheus_video', 'morpheus-video', 'Render one 480p Seedance clip per accepted board, inspect it, carry its ending, and fix single moments with clip edits.'],
+  ['morpheus_audio_and_assembly', 'morpheus-audio-and-assembly', 'Set the A1 master song, plan the VO narration, choose clip sound and assemble the final film.'],
+  ['morpheus_provider_execution', 'morpheus-provider-execution', 'The exact plan-to-paid-job procedure and route table (models, sizes, fallbacks, the 480p video default).'],
+  ['morpheus_workflow_orchestrator', 'morpheus-workflow-orchestrator', 'Start or resume a project and route each stage to its skill, with gates, recovery and truthful reporting.'],
 ];
 
-export const MEDIA_SKILL_PROMPTS = MEDIA_SKILL_FILES.map(([name, description, path]) => {
+const read = path => {
   const url = new URL(path, import.meta.url);
-  if (!existsSync(url)) throw new Error(`Missing Morpheus media skill: ${path}`);
-  const raw = readFileSync(url, 'utf8');
-  const text = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
-  return { name, description, text };
-});
-
-const levelPrompts = Array.from({ length: 6 }, (_, index) => {
-  const level = index + 1;
-  const url = new URL(`../../prompts/levels/${level}.md`, import.meta.url);
-  if (!existsSync(url)) throw new Error(`Missing canonical Story Atom prompt: prompts/levels/${level}.md`);
-  return readFileSync(url, 'utf8').trim();
-});
-
-export const STORY_ATOM_SKILL_TEXT = [
-  '# Story Atom graphing skill',
-  'Use the six cloud level prompts below as the complete Story Atom process. They are the canonical level definitions; do not replace them with local-app prompts or older agent instructions.',
-  'Evaluate each new piece of story information against all six level definitions as it arrives, preserving extracted, inferred and unresolved information. Graph it at the valid current level; do not skip server dependencies. For a new vault, complete levels 1 through 6 in order. At each level, read the current vault pack, write the supported notes with the available graph tools, show the graph as the note-taking surface and resolve any correction the person gives. Verify the level and call complete_level without asking for a separate level approval.',
-  'After level 6, present the complete graph and obtain one user approval to complete the story stage before media generation. Provider spending approval remains separate and cannot be inferred from story approval. The server workflow contract, current project state, tools and stage gates remain authoritative. On older projects, follow the server-declared legacy contract.',
-  ...levelPrompts.map((prompt, index) => `\n## Canonical cloud prompt: level ${index + 1}\n\n${prompt}`),
-].join('\n\n').trim();
-
-export const STORY_ATOM_PROMPT = {
-  name: 'morpheus_story_atom',
-  description: 'Execute the complete Story Atom graphing process using the canonical six cloud prompts in levels 1 through 6, before media work.',
-  text: STORY_ATOM_SKILL_TEXT,
+  if (!existsSync(url)) throw new Error('Missing Morpheus skill file: ' + path);
+  return readFileSync(url, 'utf8').replace(/\r\n/g, '\n');
 };
+const body = text => text.replace(/^---\n[\s\S]*?\n---\n/, '').trim();
 
-export const ORCHESTRATION_PROMPTS = [STORY_ATOM_PROMPT, ...MEDIA_SKILL_PROMPTS, ORCHESTRATION_PROMPT];
+// The six level prompts are the canonical Story Atom definitions; the Story Atom skill is its procedure followed by them.
+const levelPrompts = Array.from({ length: 6 }, (_, i) => read(`../../prompts/levels/${i + 1}.md`).trim());
+const withLevels = text => [text, ...levelPrompts.map((prompt, i) => `\n## Canonical level prompt ${i + 1}\n\n${prompt}`)].join('\n\n').trim();
+
+export const SKILLS = SKILL_FILES.map(([name, dir, description]) => {
+  const text = body(read(`../../skills/${dir}/SKILL.md`));
+  return { name, description, path: `skills/${dir}/SKILL.md`, text: name === 'morpheus_story_atom' ? withLevels(text) : text };
+});
+export const SKILL_NAMES = SKILLS.map(s => s.name);
+export const skillByName = name => SKILLS.find(s => s.name === name) || null;
+
+export const ORCHESTRATION_PROMPTS = SKILLS.map(({ name, description, text }) => ({ name, description, text }));
+export const STORY_ATOM_SKILL_TEXT = skillByName('morpheus_story_atom').text;
+export const ORCHESTRATION_SKILL_TEXT = skillByName('morpheus_workflow_orchestrator').text;

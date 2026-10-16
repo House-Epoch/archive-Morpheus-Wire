@@ -1,6 +1,7 @@
 import { providerById } from '../providers.js';
 import { composeGenerationPrompt, defaultMediaStyleForScope, EXECUTION_SOURCE, resolveMediaStylePrefix } from './media-style.js';
 import { toolContractHash, validateProviderArguments } from './provider-session.js';
+import { VIDEO_MODELS, VIDEO_RESOLUTION } from './plates.js';
 
 const fail = (message, status = 400) => Object.assign(Error(message), { status });
 const execute = (ctx, action, p) => ctx.repo.execution(ctx.token, ctx.resource, action, p);
@@ -35,14 +36,55 @@ export async function compileProjectPrompt(ctx, p) {
     project.manifest.mediaStyle || onboarding.mediaStyle || defaultMediaStyleForScope(project.manifest.scope));
   return { project, style, prompt: composeGenerationPrompt(style, p.preset, p.details) };
 }
+// One level of a JSON schema: the named property, also inside an object branch of anyOf/oneOf (Higgsfield's params is
+// "an object or a string").
+const objectBranches = s => [s, ...(s?.anyOf || []), ...(s?.oneOf || [])].filter(x => x && (x.type === 'object' || x.properties));
+const child = (s, key) => objectBranches(s).map(x => x.properties?.[key]).find(Boolean) || null;
+const allowsKey = (s, key) => objectBranches(s).some(x => x.properties?.[key] || (x.additionalProperties !== undefined && x.additionalProperties !== false));
+export function promptSchema(schema, field) {
+  let s = schema;
+  for (const key of field.split('.')) { s = child(s, key); if (!s) return null; }
+  return s;
+}
+// Writes value at a dotted path, copying each object on the way so the caller's arguments are not changed.
+function setPath(args, field, value) {
+  const keys = field.split('.'), out = { ...args };
+  let at = out;
+  for (const key of keys.slice(0, -1)) { at[key] = at[key] && typeof at[key] === 'object' && !Array.isArray(at[key]) ? { ...at[key] } : {}; at = at[key]; }
+  at[keys.at(-1)] = value;
+  return out;
+}
+const AUDIO_TOOL = /audio|speech|voice|tts/i;
+const VIDEO_TOOL = /video/i;
+// Video renders at 480p standard bitrate unless the person asked for more: Higgsfield video models default to 720p.
+export function applyVideoDefaults(tool, args, field, { allowAbove = false } = {}) {
+  const path = field.split('.').slice(0, -1);
+  const container = path.reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), args);
+  const isVideo = VIDEO_TOOL.test(tool.name) || VIDEO_MODELS.has(container?.model);
+  if (!isVideo || !container || typeof container !== 'object') return args;
+  const at = key => [...path, key].join('.');
+  // Kling Omni Edit has no resolution; its tier is mode (std, pro, 4k) and it defaults to pro.
+  if (container.model === 'kling_video_edit') {
+    if (container.mode != null && container.mode !== 'std' && !allowAbove) throw fail('video_resolution_above_default');
+    return container.mode != null ? args : setPath(args, at('mode'), 'std');
+  }
+  if (container.resolution != null && container.resolution !== VIDEO_RESOLUTION && !allowAbove) throw fail('video_resolution_above_default');
+  if (container.bitrate_mode === 'high' && !allowAbove) throw fail('video_resolution_above_default');
+  const containerSchema = path.reduce((s, k) => (s ? child(s, k) : null), tool.inputSchema);
+  if (container.resolution != null || !allowsKey(containerSchema, 'resolution')) return args;
+  return setPath(args, at('resolution'), VIDEO_RESOLUTION);
+}
+
 export async function prepareProviderJob(ctx, p) {
-  const compiled = await compileProjectPrompt(ctx, p);
   const tool = (await providerTools(ctx, p.provider)).find(t => t.name === p.tool);
   if (!tool) throw fail('provider_tool_not_found', 404);
-  // There is no guessed mapping of generic prompts to provider-specific schemas.
-  // This version accepts an explicit, top-level, string prompt field only.
-  if (tool.inputSchema?.properties?.[p.prompt_field]?.type !== 'string') throw fail('provider_prompt_field_invalid');
-  const args = { ...p.arguments, [p.prompt_field]: compiled.prompt };
+  // Speech is not a picture: an audio tool's prompt is the authored line, without the project's media-style sentence.
+  const audio = AUDIO_TOOL.test(tool.name);
+  const compiled = audio ? { ...(await compileProjectPrompt(ctx, p)), prompt: p.details.trim() } : await compileProjectPrompt(ctx, p);
+  // There is no guessed mapping of generic prompts to provider-specific schemas: prompt_field names the exact string
+  // property, top level (prompt) or nested (params.prompt for Higgsfield).
+  if (promptSchema(tool.inputSchema, p.prompt_field)?.type !== 'string') throw fail('provider_prompt_field_invalid');
+  const args = applyVideoDefaults(tool, setPath(p.arguments, p.prompt_field, compiled.prompt), p.prompt_field, { allowAbove: p.allow_above_480p === true });
   validateProviderArguments(tool, args);
   const job = await execute(ctx, 'prepare', { project_id: p.project_id, idempotency_key: p.idempotency_key, spec: {
     kind: 'morpheus.provider_request/v1', provider: p.provider, stage: p.stage, tool: p.tool,

@@ -8,24 +8,52 @@ import { composeGenerationPrompt, resolveMediaStylePrefix } from './media-style.
 // pages (R_templates/comic_page.md), clip edits (media/clip_edit.py), master audio (media/audio_sync.py) and voiceover
 // (media/voiceover.py). Every plan compiles a provider request; nothing here dispatches. Model ids, sizes, presets and
 // ingredient order are the desktop's, not chosen by the host.
-const SOUL2 = 'text2image_soul_v2', Z_IMAGE = 'z_image', GPT = 'gpt_image_2_5', NANO = 'nano_banana_2_1';
-const edit = ratio => ({ model: GPT, args: { variant: 'flare', aspect_ratio: ratio, quality: 'medium' }, fallback: NANO, fallback_args: { aspect_ratio: ratio } });
+// model is the Higgsfield MCP catalog id the provider call names (models_explore, checked 2026-10-16); desktop_model is the
+// Higgsfield CLI id the desktop passes where the two differ. tool is the provider tool, media_role the medias[] role of an
+// image input. Higgsfield video models default to 720p, so every video route names 480p standard bitrate explicitly.
+const SOUL2 = 'soul_2', Z_IMAGE = 'z_image', GPT = 'gpt_image_2_5', NANO = 'nano_banana_2_1';
+const IMAGE = { tool: 'generate_image', media_role: 'image_references' };
+const soul = (ratio, extra = {}) => ({ ...IMAGE, model: SOUL2, desktop_model: 'text2image_soul_v2', args: { aspect_ratio: ratio, quality: '2k' }, ...extra });
+const edit = ratio => ({ ...IMAGE, model: GPT, args: { variant: 'flare', aspect_ratio: ratio, quality: 'medium' }, fallback: NANO, fallback_args: { aspect_ratio: ratio } });
+export const VIDEO_RESOLUTION = '480p';
 export const ROUTES = Object.freeze({
-  person_base: { model: SOUL2, args: { aspect_ratio: '3:4', quality: '2k' }, fallback: Z_IMAGE, fallback_args: { aspect_ratio: '3:4' } },
+  person_base: soul('3:4', { fallback: Z_IMAGE, fallback_args: { aspect_ratio: '3:4' } }),
   person_age: edit('3:4'), wardrobe: edit('3:4'), condition: edit('3:4'),
-  prop_base: { model: Z_IMAGE, args: { aspect_ratio: '1:1' }, fallback: SOUL2, fallback_args: { aspect_ratio: '1:1', quality: '2k' } },
+  prop_base: { ...IMAGE, model: Z_IMAGE, args: { aspect_ratio: '1:1' }, fallback: SOUL2, fallback_args: { aspect_ratio: '1:1', quality: '2k' } },
   prop_mode: edit('1:1'),
-  place_base: { model: SOUL2, args: { aspect_ratio: '16:9', quality: '2k' }, fallback: Z_IMAGE, fallback_args: { aspect_ratio: '16:9' } },
+  place_base: soul('16:9', { fallback: Z_IMAGE, fallback_args: { aspect_ratio: '16:9' } }),
   place_landmark: edit('16:9'), sublocation: edit('16:9'), tour: edit('21:9'),
-  moodboard_sample: { model: SOUL2, args: { aspect_ratio: '16:9', quality: '2k' }, fallback: Z_IMAGE, fallback_args: { aspect_ratio: '16:9' } },
-  director_board: { model: GPT, args: { variant: 'flare', resolution: '4k', aspect_ratio: '16:9' }, fallback: NANO, fallback_args: { aspect_ratio: '16:9' } },
-  clip: { model: 'seedance_2_5', api_path: 'bytedance/seedance-2.5/reference-to-video', args: { mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true },
-    fallback: 'grok_video_v15', fallback_args: {} },
-  clip_edit: { model: 'seedance_2_5', api_path: 'bytedance/seedance-2.5/video-edit', args: { mode: 'video_edit', resolution: '480p', bitrate_mode: 'standard', generate_audio: true },
-    fallback: 'kling_video_edit', fallback_args: {} },
-  comic_page: { model: GPT, args: { variant: 'flare', aspect_ratio: '2:3' }, fallback: NANO, fallback_args: { aspect_ratio: '2:3' } },
-  voiceover: { model: 'elevenlabs_v4', args: {}, fallback: 'elevenlabs_v4_turbo', fallback_args: {} },
+  moodboard_sample: soul('16:9', { fallback: Z_IMAGE, fallback_args: { aspect_ratio: '16:9' } }),
+  // director_boards.py: --variant flare --quality high --resolution 4k; the fallback keeps 4k.
+  director_board: { ...IMAGE, model: GPT, args: { variant: 'flare', quality: 'high', resolution: '4k', aspect_ratio: '16:9' }, fallback: NANO, fallback_args: { resolution: '4k', aspect_ratio: '16:9' } },
+  // Grok Video 1.5 runs 2–15 s with no native audio: a clip that falls back is silent and at most 15 s.
+  clip: { tool: 'generate_video', media_role: 'image_references', model: 'seedance_2_5', api_path: 'bytedance/seedance-2.5/reference-to-video',
+    args: { mode: 'omni_reference', resolution: VIDEO_RESOLUTION, bitrate_mode: 'standard', generate_audio: true },
+    fallback: 'grok_video_v15', fallback_args: { resolution: VIDEO_RESOLUTION }, fallback_max_seconds: 15 },
+  // Seedance video_edit bills by the source segment and ignores duration and aspect_ratio. Kling's cheapest mode is std.
+  clip_edit: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', model: 'seedance_2_5', api_path: 'bytedance/seedance-2.5/video-edit',
+    args: { mode: 'video_edit', resolution: VIDEO_RESOLUTION, bitrate_mode: 'standard', generate_audio: true },
+    fallback: 'kling_video_edit', fallback_args: { mode: 'std' } },
+  comic_page: { ...IMAGE, model: GPT, args: { variant: 'flare', aspect_ratio: '2:3' }, fallback: NANO, fallback_args: { aspect_ratio: '2:3' } },
+  // The desktop's ElevenLabs v4 is the elevenlabs engine of Higgsfield's text2speech_v2; voice_id comes from the reviewed voice.
+  voiceover: { tool: 'generate_audio', model: 'text2speech_v2', desktop_model: 'elevenlabs_v4', args: { variant: 'elevenlabs', voice_type: 'preset' },
+    fallback: 'seed_audio', fallback_args: { voice_type: 'preset' } },
 });
+export const VIDEO_MODELS = new Set(['seedance_2_5', 'grok_video_v15', 'kling_video_edit']);
+
+// The provider arguments a plan hands prepare_provider_job: { params: { model, ...route args } }, the prompt at params.prompt.
+export function providerArguments(route, extra = {}, fallbackExtra = {}) {
+  if (!route?.model) return null;
+  return {
+    tool: route.tool, prompt_field: 'params.prompt',
+    arguments: { params: { model: route.model, ...route.args, ...extra } },
+    ...(route.fallback ? { fallback_arguments: { params: { model: route.fallback, ...route.fallback_args, ...fallbackExtra } } } : {}),
+  };
+}
+// Each plan input in submission order, with the medias[] role it takes. The value is filled with a Higgsfield media_id
+// (media_import_url) or the job_id of the Higgsfield generation that made the asset; a Morpheus asset_id is not accepted there.
+const mediaRole = (route, i) => (i.role === 'video' ? route.video_role || 'video_references' : route.media_role || 'image_references');
+export const providerMedias = (route, inputs) => (route?.model ? inputs.map(i => ({ role: mediaRole(route, i), asset_id: i.asset_id, input: i.role })) : []);
 
 // reference_prompts.py, verbatim.
 export const CAST_BASE_LEAD = 'White gray gradient background fullbody image of this character in safe undergarments, neutral pose.';
@@ -106,11 +134,12 @@ export function gate(vault, stageStatus) {
 }
 export const refused = (reason, missing = [], extra = {}) => Object.assign(Error('PLAN_REFUSED'), { status: 409, category: 'invalid_input', details: { reason, missing, ...extra } });
 
-const job = ({ kind, stage, route, preset, details, prompt, inputs = [], association = null, notes = [] }) => ({
+const job = ({ kind, stage, route, preset, details, prompt, inputs = [], association = null, notes = [], params = {}, fallbackParams = {} }) => ({
   kind: 'morpheus.media_plan/v1', job: kind, stage, provider: 'higgsfield', route: ROUTES[route] ? { name: route, ...ROUTES[route] } : route,
   prompt, inputs,
   // What prepare_provider_job takes: the style sentence is added there from the project, so preset and details are the rest.
-  prepare: { provider: 'higgsfield', stage, preset, details },
+  prepare: { provider: 'higgsfield', stage, preset, details, ...(providerArguments(ROUTES[route], params, fallbackParams) || {}),
+    ...(ROUTES[route] ? { medias: providerMedias(ROUTES[route], inputs) } : {}) },
   ...(association ? { association } : {}), ...(notes.length ? { notes } : {}),
 });
 const input = (role, m) => ({ role, asset_id: m.asset_id, ...(m.plate ? { plate: m.plate } : {}), ...(m.slug ? { slug: m.slug } : {}) });
@@ -375,8 +404,11 @@ export function planClip(view, styleSentence, { block, board, direction, shots =
     lines.push(label + ': ' + direction[key]);
   }
   const prompt = lines.join('\n');
+  const whole = Math.round(seconds);
   return { ...job({ kind: 'clip', stage: 'video', route: 'clip', preset: '', details: prompt.slice(styleSentence.length).trim(), prompt,
-    inputs: [input('board', board), ...ing.flat], association: { role: 'shot_render', targets: block.cids.map(cid => ({ cid, association_meta: { board_id: block.board_id } })) } }),
+    inputs: [input('board', board), ...ing.flat], association: { role: 'shot_render', targets: block.cids.map(cid => ({ cid, association_meta: { board_id: block.board_id } })) },
+    params: { duration: whole }, fallbackParams: { duration: Math.min(whole, ROUTES.clip.fallback_max_seconds) },
+    notes: whole > ROUTES.clip.fallback_max_seconds ? ['The Grok Video fallback runs at most ' + ROUTES.clip.fallback_max_seconds + ' s and has no audio; falling back shortens and silences this clip.'] : [] }),
     board_id: block.board_id, duration_seconds: Math.round(seconds), sheets: ing.sheets };
 }
 

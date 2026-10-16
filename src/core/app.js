@@ -22,7 +22,7 @@ const PUBLIC_ERRORS = new Set(['unauthorized', 'invalid_request', 'invalid_scope
   'cid_key_mismatch', 'graph_too_large', 'unknown_action', 'invalid_state', 'providers_not_configured', 'provider_not_connected', 'provider_reconnect_required',
   'provider_unauthorized', 'provider_unavailable', 'provider_discovery_failed', 'provider_registration_failed', 'provider_token_failed', 'provider_grant_invalid', 'provider_rpc_error',
   'invalid_scope', 'unknown_tool', 'provider_dispatch_disabled', 'provider_contract_changed', 'provider_arguments_invalid', 'provider_tool_not_found',
-  'provider_prompt_field_invalid', 'provider_schema_invalid', 'provider_catalog_too_large', 'provider_catalog_invalid']);
+  'provider_prompt_field_invalid', 'video_resolution_above_default', 'provider_schema_invalid', 'provider_catalog_too_large', 'provider_catalog_invalid']);
 
 export function safeError(error) {
   if (error?.name === 'ZodError') return 'invalid_request: ' + error.issues.slice(0, 3).map(i => (i.path.join('.') || 'input') + ' ' + i.message).join('; ');
@@ -37,8 +37,10 @@ const MARK = readFileSync(new URL('../brand/morpheus-mark.svg', import.meta.url)
 
 function instructions(profile) {
   const base = 'Morpheus Wire keeps story projects, the Story Atom vault, media and documents. You are the co-director; the service stores, checks and delivers context. ' +
-    'Use the callable morpheus_story_atom skill whenever a new project or story information is being graphed. It owns the six-level note-taking process; keep the graph visible as the working surface and get one approval on the complete story before media generation. ' +
-    'Then invoke the matching callable skill for moodboards, reference plates and edits, Director Boards, video, or audio and assembly. Use morpheus_workflow_orchestrator for project resume and cross-stage coordination. Skill prompts own their exact operation instructions; this message only routes the conversation. ' +
+    'Each stage has a skill with its exact procedure, tool calls, models and sizes; load it with get_skill (name) before acting in that stage, and read every page. ' +
+    'morpheus_story_atom graphs a new project or new story information as the six-level vault; keep the graph visible as the working surface and get one approval on the complete story before media generation. ' +
+    'Then morpheus_moodboard, morpheus_reference_plates, morpheus_director_boards, morpheus_video and morpheus_audio_and_assembly, in that order; every paid step follows morpheus_provider_execution. ' +
+    'morpheus_workflow_orchestrator covers starting, resuming and cross-stage recovery. Video renders at 480p unless the person asks for more. The skills own the operation instructions; this message only routes the conversation. ' +
     'Follow the MCP tool contracts and current server state. Media plans are not generated assets, and provider connection does not authorize spending. To pick a project back up, call get_project_state first: it says which production stage ' +
     'may run next and what is missing. Nodes are identified by cid and scope (null for shared nodes such as characters, places and points). Pass the version you last read ' +
     'as expected_version; on REVISION_CONFLICT re-read and confirm with the person before retrying. When the inspector sends a selection (morpheus.selection/v1), ' +

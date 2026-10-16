@@ -226,7 +226,7 @@ test('the vault through production: level gate, story gate, the cut, the time wi
     // Plates: a state plate waits for its base and the style reference; the input hash moves when a wardrobe plate changes.
     assert.equal((await v.call('plan_plate', { project_id: id, target: 'character_ren', plate: 'age', slug: 'twelve' })).error, 'PLAN_REFUSED');
     const base = await v.call('plan_plate', { project_id: id, target: 'character_ren' });
-    assert.equal(base.data.route.model, 'text2image_soul_v2');
+    assert.equal(base.data.route.model, 'soul_2');
     assert.deepEqual(base.data.inputs, []);
     const style = await v.upload(id, 'moodboard.png'), renBase = await v.upload(id, 'ren.png');
     await v.call('link_node_media', { project_id: id, idempotency_key: v.key('l'), cid: 'span_main', asset_id: style, role: 'style_guide', is_primary_thumbnail: false });

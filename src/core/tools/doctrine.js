@@ -1,4 +1,6 @@
+import { z } from 'zod';
 import { levels, reference } from './data.js';
+import { SKILLS, SKILL_NAMES, skillByName } from '../orchestration-skills.js';
 
 // The desktop production sequence. Doctrine files are the pinned desktop prompts, served unabridged; the story stage leads
 // with the six level prompts (prompts/levels/), which replace the wave engine's agent prompts on vault projects.
@@ -6,7 +8,7 @@ export const stages = [
   { id: 'brief', name: 'Conversation, source and live graph', prefixes: ['skills/AGENT.md', 'skills/graph_cast/'], outputs: ['source_files/pitch.md', 'graph/project_graph.json'] },
   { id: 'story', name: 'Story authoring: the six-level vault', prefixes: ['prompts/levels/', 'skills/story_atom/'], outputs: ['six sequential validated level passes (complete_level)', 'graph/project_graph.json'],
     limitation: 'Vault projects: the host evaluates new information against all six prompts, writes levels 1–6 with run_graph_batch notes, and records each valid pass with complete_level without per-level approval. The complete graph is presented for one approval at the story-to-media transition. The prompts/levels files are the contract; pinned Story Atom files are reference for older v1.5 projects.' },
-  { id: 'moodboard', name: 'Style moodboard', prefixes: ['skills/media_style_moodboard/'], outputs: ['nine style samples and the approved STYLE REFERENCE board'] },
+  { id: 'moodboard', name: 'Style moodboard', prefixes: ['skills/media_style_moodboard/'], outputs: ['six style samples and the approved STYLE REFERENCE board'] },
   { id: 'references', name: 'Reference plates', prefixes: ['skills/generate_references/', 'skills/swap_reference_plate/'], outputs: ['approved character, location, prop and applicable state plates'] },
   { id: 'cut', name: 'Select the cut', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered selected story moments and agreed duration'] },
   { id: 'frames', name: 'Director Boards', prefixes: ['skills/frame_director/'], outputs: ['six-cell boards, coverage, inspections and continuity end states'] },
@@ -51,7 +53,27 @@ export function workflowContract(config = {}) {
   };
 }
 
+const SKILL_PAGE = 16000;
+const skillCatalog = () => '# Morpheus Wire skills\n\n' + SKILLS.map(s => '- `' + s.name + '`: ' + s.description).join('\n') +
+  '\n\nEach is the exact operating procedure for its stage; the workflow orchestrator routes between them.';
+
 export const doctrineTools = [
+  {
+    name: 'get_skill', title: 'Skill', bucket: 'reasoning', scope: 'projects:read', render: 'document', readOnly: true,
+    description: 'The text of one Morpheus Wire skill, paged by characters: the exact operating procedure, tool calls, model routes and sizes for its stage ' +
+      '(story graphing, moodboard, reference plates, Director Boards, video, audio and assembly, provider execution, the workflow). Without name, the list of skills. ' +
+      'The same text the prompts list serves.',
+    input: z.object({ name: z.enum(SKILL_NAMES).optional(), offset: z.number().int().min(0).max(1000000).default(0), length: z.number().int().min(1).max(20000).default(SKILL_PAGE) }).strict(),
+    run: async (ctx, p) => {
+      if (!p.name) return { data: { path: 'skills/README.md', mime_type: 'text/markdown', content: skillCatalog(), offset: 0, total_characters: skillCatalog().length, next_offset: null },
+        summary: SKILLS.length + ' skills.' };
+      const s = skillByName(p.name);
+      const content = s.text.slice(p.offset, p.offset + p.length);
+      const next_offset = p.offset + content.length < s.text.length ? p.offset + content.length : null;
+      return { data: { name: s.name, path: s.path, mime_type: 'text/markdown', content, offset: p.offset, total_characters: s.text.length, next_offset },
+        summary: 'Skill ' + s.name + (next_offset === null ? '.' : '; more follows at offset ' + next_offset + '.') };
+    },
+  },
   {
     name: 'get_workflow_contract', title: 'Workflow contract', bucket: 'reasoning', scope: 'projects:read', render: 'stages', readOnly: true,
     description: 'The desktop production sequence and actual cloud execution capabilities. Reports the remaining engine gap and whether gated provider dispatch is enabled.',

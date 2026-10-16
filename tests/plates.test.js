@@ -29,7 +29,7 @@ const vault = (withPlates = true) => ({
 test('plates: the desktop routes, leads and inputs for every plate kind', () => {
   const view = planningView(vault());
   const base = planPlate(view, style, { target: 'character_ren' });
-  assert.deepEqual([base.route.model, base.route.args, base.route.fallback, base.route.fallback_args], ['text2image_soul_v2', { aspect_ratio: '3:4', quality: '2k' }, 'z_image', { aspect_ratio: '3:4' }]);
+  assert.deepEqual([base.route.model, base.route.args, base.route.fallback, base.route.fallback_args], ['soul_2', { aspect_ratio: '3:4', quality: '2k' }, 'z_image', { aspect_ratio: '3:4' }]);
   assert.deepEqual(base.inputs, []);
   assert.ok(base.prompt.startsWith(style + '\n' + CAST_BASE_LEAD + '\n'));
   assert.match(base.prompt, /name: Ren\ndescription: Seventeen, quick\.\nhair: cropped black\ngender: female\nspc_name: Human\nspc_general: Wiry coast people\./);
@@ -54,14 +54,14 @@ test('plates: the desktop routes, leads and inputs for every plate kind', () => 
   assert.deepEqual(soaked.association.association_meta, { plate: 'condition', slug: 'soaked' });
 
   const prop = planPlate(view, style, { target: 'prop_lantern' });
-  assert.deepEqual([prop.route.model, prop.route.args, prop.route.fallback, prop.route.fallback_args], ['z_image', { aspect_ratio: '1:1' }, 'text2image_soul_v2', { aspect_ratio: '1:1', quality: '2k' }]);
+  assert.deepEqual([prop.route.model, prop.route.args, prop.route.fallback, prop.route.fallback_args], ['z_image', { aspect_ratio: '1:1' }, 'soul_2', { aspect_ratio: '1:1', quality: '2k' }]);
   assert.equal(prop.prompt, style + '\n' + PROP_LEAD + '\nname: Lantern. description: Brass, smoked glass. function: light. modes: Lit: glowing amber');
   const mode = planPlate(view, style, { target: 'prop_lantern', plate: 'mode', slug: 'lit' });
   assert.equal(mode.prompt, style + '\n' + PROP_MODE_LEAD + '\nglowing amber ' + STYLE_NOTE);
   assert.deepEqual(mode.route.args, { variant: 'flare', aspect_ratio: '1:1', quality: 'medium' });
 
   const place = planPlate(view, style, { target: 'location_harbour' });
-  assert.deepEqual([place.route.model, place.route.args], ['text2image_soul_v2', { aspect_ratio: '16:9', quality: '2k' }]);
+  assert.deepEqual([place.route.model, place.route.args], ['soul_2', { aspect_ratio: '16:9', quality: '2k' }]);
   assert.ok(place.prompt.startsWith(style + '\n' + LOCATION_LEAD));
   const loft = planPlate(view, style, { target: 'location_harbour', plate: 'place', slug: 'loft' });
   // The desktop joins "Main location: <name> — <description>" and the details with ". ", so a description ending in a full stop doubles it.
@@ -96,7 +96,7 @@ test('moodboard samples, Director Board, clip and comic page follow the desktop 
 
   const block = { board_id: 'board_01', cids: ['point_0001', 'point_0002'], duration_ms: 10000 };
   const board = planBoard(view, style, { project_name: 'Crossing', block, index: 1, shots: [{ action: 'Ren steps onto the quay', renderer_prompt: 'Low sun. Wet stone. ' + 'x'.repeat(3000) }] });
-  assert.deepEqual([board.route.model, board.route.args], ['gpt_image_2_5', { variant: 'flare', resolution: '4k', aspect_ratio: '16:9' }]);
+  assert.deepEqual([board.route.model, board.route.args], ['gpt_image_2_5', { variant: 'flare', quality: 'high', resolution: '4k', aspect_ratio: '16:9' }]);
   assert.ok(board.prompt.startsWith(style + '\n\nDIRECTOR BOARD PRESET:\n' + boardPreset() + '\n\nTHIS BOARD:\nSTRICT LAYOUT'));
   assert.match(board.prompt, /HEADER: DIRECTOR BOARD 01 — Crossing \| Scene: "Harbour" \| Duration 10\.0s \| Cast: A = Ren/);
   assert.match(board.prompt, /- S01 \(1\. ESTABLISHING SHOT \(Cam A\)\) \[00:00\.0–00:05\.0\] wide establishing, eye level, camera Cam A slow push-in\. Action: Ren steps onto the quay\./);

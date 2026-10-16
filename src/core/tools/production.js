@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CID } from '../graph.js';
-import { BOARD_CHECKS, CLIP_CHECKS, ROUTES, clipId, gate, masterBlocks, normalizeScript, planBoard, planClip, planClipEdit, planMoodboard, planPage, planPlate,
+import { BOARD_CHECKS, CLIP_CHECKS, ROUTES, clipId, providerArguments, gate, masterBlocks, normalizeScript, planBoard, planClip, planClipEdit, planMoodboard, planPage, planPlate,
   planningView, refused, styleOf } from '../execution/plates.js';
 import { readVault } from '../vault/write.js';
 
@@ -109,14 +109,20 @@ export const productionTools = [
   },
   {
     ...plan, name: 'plan_voiceover', title: 'Plan a voiceover',
-    description: 'A voiceover from an approved script on ElevenLabs v4 (Turbo as fallback), track VO. Lines are all timed or none; timed lines name their dialogue and story moment and a reviewed voice.',
+    description: 'A voiceover from an approved script on the ElevenLabs engine of Higgsfield text2speech_v2 (Seed Audio as fallback), track VO, one provider request per line. ' +
+      'Lines are all timed or none; timed lines name their dialogue and story moment and a reviewed voice.',
     input: z.object({ ...project, lines: z.array(z.object({ text: z.string().min(1).max(600), voice: z.string().max(120).default(''), start_sec: z.number().min(0).optional(),
       dialogue_id: cid.optional(), moment_id: cid.optional() }).strict()).min(1).max(40) }).strict(),
     run: async (ctx, p) => {
       await context(ctx, p.project_id);
       const lines = normalizeScript(p.lines);
+      // Speech takes no picture style: prepare_provider_job sends an audio tool's details as the prompt, unprefixed.
+      const prepare = lines.map((l, i) => ({ line: i + 1, provider: 'higgsfield', stage: 'video', preset: '', details: l.text,
+        ...providerArguments(ROUTES.voiceover, l.voice ? { voice_id: l.voice } : {}, {}), medias: [] }));
       return { data: { project_id: p.project_id, kind: 'morpheus.media_plan/v1', job: 'voiceover', stage: 'video', provider: 'higgsfield', route: { name: 'voiceover', ...ROUTES.voiceover },
-        lines, dialogue: lines.map(l => ({ text: l.text, voice: l.voice })), association: { role: 'audio_track', association_meta: { track: 'VO' } } },
+        lines, dialogue: lines.map(l => ({ text: l.text, voice: l.voice })), prepare,
+        ...(lines.some(l => !l.voice) ? { notes: ['Lines without a voice need a voice_id from the provider\'s voice list before they are prepared.'] } : {}),
+        association: { role: 'audio_track', association_meta: { track: 'VO' } } },
         summary: 'Planned a voiceover of ' + plural(lines.length, 'line') + '.' };
     },
   },
