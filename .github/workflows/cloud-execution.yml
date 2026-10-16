@@ -14,26 +14,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '24'
           cache: npm
       - run: npm ci
       - name: Existing and cloud execution contract tests
         run: npm test
-      - name: Package reproducible verification workspace
-        if: always()
-        run: |
-          git archive --format=tar.gz --output=source.tar.gz HEAD
-          tar -czf dependencies.tar.gz node_modules
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: cloud-execution-verification
-          path: |
-            source.tar.gz
-            dependencies.tar.gz
-          retention-days: 1
