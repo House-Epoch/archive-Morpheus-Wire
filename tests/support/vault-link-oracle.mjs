@@ -112,8 +112,10 @@ export function auditVaultLinks(snapshot) {
         issue('ENVELOPE_EDGE_PROVENANCE', { edge_id: e.edge_id });
     } else if (vault(source) && (ENVELOPE_EDGES.has(e.type) || e.type === 'belongs_to')) {
       issue(e.derived ? 'OBSOLETE_ENVELOPE_EDGE' : 'UNDECLARED_ENVELOPE_EDGE', { edge_id: e.edge_id });
-    } else if (vault(source) && e.type === 'participates_in'
-        && !optionalPerspectiveParticipation.has(identity)) {
+    } else if (optionalPerspectiveParticipation.has(identity)) {
+      if (!e.derived || e.derived_from !== e.from_node_id)
+        issue('ENVELOPE_EDGE_PROVENANCE', { edge_id: e.edge_id });
+    } else if (vault(source) && e.type === 'participates_in') {
       // Catch unsolicited participation on dialogue, world notes, etc. too.
       issue(e.derived ? 'OBSOLETE_ENVELOPE_EDGE' : 'UNDECLARED_ENVELOPE_EDGE', { edge_id: e.edge_id });
     }
