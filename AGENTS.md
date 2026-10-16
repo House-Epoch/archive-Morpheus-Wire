@@ -25,6 +25,8 @@ The Graph tab is the **existing exploratory project graph**, not a substitute me
 Follow these stages **in order**, with conversational interaction and appropriate approvals. The creator's requested outcome controls scope; the graph controls story truth.
 
 ### 1. Identify intent
+**Activate** `skills/morpheus_output_routing/SKILL.md` during intent intake or whenever the creator changes medium, aspect ratio, or deliverable. Route comics to page/panel production instead of a video pipeline.
+
 **Output contract before production:** Establish the intended medium (video, trailer, film, comic, storyboard, still images, etc.), target audience experience, delivery unit (clip, sequence, page, panel), duration or page count, aspect ratio (portrait, landscape, square, or specified dimensions), resolution, style and acceptance criteria. Ask only for genuinely unresolved choices. Do not default a comic request to video, or assume a 16:9 aspect ratio simply because the board planner supports it. Persist these decisions in the authoritative project brief/config and align all downstream plans with them. For comics, use graph/approved references to plan sequential pages and panels with dialogue, lettering, continuity, creator inspection and page-by-page revision; activate comic-page planning rather than the video Director Board/clip pipeline unless requested.
 
 Conversationally establish what the creator wants to make, what the audience should see and feel, the available source material, the desired visual style, and the final deliverable. Resolve important missing decisions **before production**. Do not mistake merely uploading a script or image for permission to start media generation. Register sources with provenance and distinguish source facts from proposed interpretation.
@@ -60,6 +62,8 @@ Construct a timed set of boards, each containing six sequential anchor shots in 
 A committed skill file alone does not establish that the live MCP exports it or can execute the model call; verify those capabilities separately.
 
 ### 5. Generate, edit, recursively refine
+**Activate** `skills/morpheus_visual_review_and_refinement/SKILL.md` for every returned image, edited reference, board or comic page. Report findings and choose the smallest authorized correction.
+
 **Review every returned image before approval:** Inspect the actual generated or edited result for graph fidelity, visual identity, anatomy, clothing/prop state, composition, geometry, style, aspect ratio, legibility and technical artifacts. Report clearly what succeeded, what is questionable, and specific improvements. Distinguish objective continuity violations from optional artistic suggestions. Offer targeted fixes and confirm the desired adjustment when ambiguous.
 
 **Smallest-correction policy:** Try a deterministic crop/reframe/resize of the approved source when sufficient (preserving pixels and composition intent); otherwise use a targeted native image edit if available and appropriate, or the authorized Higgsfield image-edit route. Use only available capabilities, preserve original and input provenance, and avoid regenerating entire reference identities or unrelated downstream assets for a local flaw. Never silently crop away important information or stretch aspect ratios. Render and inspect the new result, compare against the original, obtain approval, and update the relevant canonical media association/revision only after acceptance. Changes to derived imagery do not automatically rewrite graph story facts.
