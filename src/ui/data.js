@@ -44,13 +44,14 @@ export const kindOf = asset => (asset?.mime_type || '').split('/')[0];
 export function storyOf(payload) {
   const nodes = payload.graph.nodes.map((n, at) => ({ ...n, scope: n.scope ?? null, key: keyOf(n.cid, n.scope ?? null), category: categoryOf(n.type), at }));
   const byKey = new Map(nodes.map(n => [n.key, n]));
-  // Edges carry bare cids today; a cid resolves to its shared node, else the first node that has it.
+  // Edges name their ends as {cid, scope} (the window), from_cid/from_scope (graph exports, scope only when not null)
+  // or bare cids (today's view); a cid without a scope resolves to its shared node, else the first node that has it.
   const byCid = new Map();
   for (const n of nodes) if (!byCid.has(n.cid) || n.scope === null) byCid.set(n.cid, n);
   const end = (cid, scope) => (scope !== undefined ? byKey.get(keyOf(cid, scope)) : null) || byCid.get(cid);
   const edges = [];
   for (const e of payload.graph.edges) {
-    const a = end(e.from?.cid ?? e.from_cid, e.from?.scope), b = end(e.to?.cid ?? e.to_cid, e.to?.scope);
+    const a = end(e.from?.cid ?? e.from_cid, e.from?.scope ?? e.from_scope), b = end(e.to?.cid ?? e.to_cid, e.to?.scope ?? e.to_scope);
     if (a && b && a !== b) edges.push({ from: a.key, to: b.key, type: e.type || 'related_to' });
   }
   const adjacency = new Map(nodes.map(n => [n.key, new Set()]));

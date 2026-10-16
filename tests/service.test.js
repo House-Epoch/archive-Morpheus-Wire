@@ -103,8 +103,12 @@ test('v1 contract shapes: speakers come in, clips are sliced per moment, boards 
     link('chr_0005', 'cell', 'board_cell', { association_meta: { board_id: 'board_01', cell_label: 'Cam B' } }),
     link('chr_0006', 'old', 'shot_render', { is_stale: true }),
   ];
+  // The same cid in two mediums: an export edge names its scope, and only that scene is tied to chr_0002.
+  payload.graph.nodes.push({ cid: 'scene_0001', type: 'scene', scope: 'comic', label: 'Comic opening' }, { cid: 'scene_0001', type: 'scene', scope: 'trailer', label: 'Trailer opening' });
+  payload.graph.edges.push({ from_cid: 'scene_0001', from_scope: 'trailer', to_cid: 'chr_0002', type: 'cites' });
   const story = storyOf(payload);
   const win = chrWindow(story);
+  assert.deepEqual(win.nodes.filter(n => n.cid === 'scene_0001').map(n => n.scope), ['trailer']);
   assert.equal(win.nodes.find(n => n.cid === 'cast_voice')?.in_window, 'speaker', 'a line of dialogue is enough to bring its speaker in');
   const state = cid => story.stateOf.get(keyOf(cid));
   assert.deepEqual([state('chr_0004').state, state('chr_0004').clip_start_ms, state('chr_0004').clip_duration_ms], ['clip', 5000, 5000]);
