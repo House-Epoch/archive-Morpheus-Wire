@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
-import { LEVELS, validateNode, validateEdge } from './graph.js';
+import { LEVELS, validateNode, validateEdge, traverse } from './graph.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -15,6 +15,7 @@ function createServer() {
  server.tool('storyatom_contract', 'Read the canonical six-level ontology and current prototype capabilities.', {}, async()=>({content:[{type:'text',text:JSON.stringify({levels:LEVELS,phase:'prototype',persistence:false,jev:false})}]}));
  server.tool('validate_story_node','Validate a proposed node without writing it.',{node:z.object({id:z.string(),project_id:z.string(),type:z.string(),level:z.number(),time_ref:z.string().optional(),time_status:z.string().optional()})},async({node})=>({content:[{type:'text',text:JSON.stringify(validateNode(node))}]}));
  server.tool('validate_story_edge','Validate a proposed edge without writing it.',{edge:z.object({source_id:z.string(),target_id:z.string(),type:z.string()})},async({edge})=>({content:[{type:'text',text:JSON.stringify(validateEdge(edge))}]}));
+ server.tool('preview_graph_traversal','Read-only bounded traversal of a supplied graph. No persistence or inferred canon.',{graph:z.object({nodes:z.array(z.object({id:z.string()}).passthrough()).max(500),edges:z.array(z.object({source_id:z.string(),target_id:z.string(),type:z.string()}).passthrough()).max(2000)}),start_id:z.string(),depth:z.number().int().min(0).max(12).default(3),limit:z.number().int().min(1).max(1000).default(100)},async({graph,start_id,depth,limit})=>({content:[{type:'text',text:JSON.stringify(traverse(graph,start_id,{depth,limit}))}]}));
  return server;
 }
 app.post('/mcp',async(req,res)=>{
@@ -22,7 +23,7 @@ app.post('/mcp',async(req,res)=>{
  if (!token || req.get('authorization')!==`Bearer ${token}`) return res.status(401).json({error:'UNAUTHORIZED'});
  const server=createServer();
  const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined});
- res.on('close',()=>{transport.close().catch(()=>{});server.close().catch(()=>{});});
+ res.on('close',()=>{void transport.close();void server.close();});
  try {await server.connect(transport);await transport.handleRequest(req,res,req.body);}catch(e){if(!res.headersSent)res.status(500).json({error:'MCP_REQUEST_FAILED',request_id:randomUUID()});}
 });
 app.all('/mcp',(_req,res)=>res.status(405).json({error:'METHOD_NOT_ALLOWED'}));
