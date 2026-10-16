@@ -15,20 +15,20 @@ export const stages = [
 // Hard gates, from the desktop runner (pipeline/local_runner.py); docs/contracts/stage-envelope.md.
 const REQUIRES = { brief: [], story: ['brief'], moodboard: ['story'], references: ['story'], cut: ['story'], frames: ['cut', 'references'], video: ['frames'], assembly: ['video'] };
 
-const ADAPTATION ='Local CLI and morpheus-actions commands in these files are reference only: persist with the cloud project, document and graph tools. The cloud service cannot run local models, Story Atom waves or paid media generation.';
+const ADAPTATION ='Local CLI and morpheus-actions commands in these files are reference only: persist with the cloud project, document and graph tools. Story Atom waves and local models are not executed yet. Approved provider requests can be dispatched by the cloud execution tools when PROVIDER_DISPATCH_ENABLED is enabled; a provider receipt is not a completed production stage.';
 const PLAN_PATH = 'story/cloud_workflow.json';
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
-export function workflowContract() {
+export function workflowContract(config = {}) {
   return {
-    version: '0.5.0', source_commit: reference.source_commit, execution_mode: 'host_assisted_planning',
-    native_engine_execution: false, provider_dispatch: false, stages: stages.map(s => ({ ...s, requires: REQUIRES[s.id] })),
+    version: '0.5.0', source_commit: reference.source_commit, execution_mode: 'host_directed_cloud_operations',
+    native_engine_execution: false, provider_dispatch: Boolean(config.executionEnabled), provider_dispatch_implemented: true, execution_parity: 'partial', stages: stages.map(s => ({ ...s, requires: REQUIRES[s.id] })),
     // Stage state is stored per project and enforced by the service: get_project_state, complete_stage, set_cut.
     stage_gates: 'enforced',
     invariants: [
       'The source and graph own story facts; a plan never replaces them.',
       'The connected host supplies reasoning; connecting does not grant access to its model API.',
-      'Every paid stage needs creator approval. No paid stage runs in this service.',
+      'Paid work requires a pre-authorized spending budget or explicit request approval; budget auto-authorization is a remaining release gate. Connecting a provider is not permission to spend.',
       'Existing reference plates are reused unless a redo is explicitly approved.',
       'Director Boards keep six cells, ordered story coverage, dialogue, applicable references and continuous timing.',
       'Stale media is kept for review, never silently promoted to the current cut.',
@@ -40,8 +40,8 @@ export function workflowContract() {
 export const doctrineTools = [
   {
     name: 'get_workflow_contract', title: 'Workflow contract', bucket: 'reasoning', scope: 'projects:read', render: 'stages', readOnly: true,
-    description: 'The desktop production sequence and its rules. This service plans with the host; it does not run engines or spend credits.',
-    run: async () => ({ data: workflowContract(), summary: 'The production sequence has ' + stages.length + ' stages.' }),
+    description: 'The desktop production sequence and actual cloud execution capabilities. Reports the remaining engine gap and whether gated provider dispatch is enabled.',
+    run: async ctx => ({ data: workflowContract(ctx.config), summary: 'The production sequence has ' + stages.length + ' stages.' }),
   },
   {
     name: 'get_stage_doctrine', title: 'Stage doctrine', bucket: 'reasoning', scope: 'projects:read', render: 'doctrine', readOnly: true,

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { executionTools } from './execution.js';
 import { doctrineTools } from './doctrine.js';
 import { macroTools } from './macros.js';
 import { mediaTools } from './media.js';
@@ -8,9 +9,9 @@ import { storyTools } from './story.js';
 
 export const UI_URI = 'ui://morpheus-wire/workspace.html';
 
-export const TOOLS = [...reasoningTools, ...storyTools, ...doctrineTools, ...mediaTools, ...macroTools].map(t => {
-  if (!schemas[t.name]) throw Error('Missing schema for ' + t.name);
-  return { ...t, input: schemas[t.name], scopes: [t.scope].flat().filter(Boolean) };
+export const TOOLS = [...reasoningTools, ...storyTools, ...doctrineTools, ...mediaTools, ...executionTools, ...macroTools].map(t => {
+  if (!t.input && !schemas[t.name]) throw Error('Missing schema for ' + t.name);
+  return { ...t, input: t.input || schemas[t.name], scopes: [t.scope].flat().filter(Boolean) };
 });
 export const toolByName = name => TOOLS.find(t => t.name === name) || null;
 
@@ -20,7 +21,7 @@ export const APP_ONLY = new Set(['reserve_media_upload', 'finalize_media_upload'
 // What a one-call-per-turn host sees besides the macros.
 const BATCHED = new Set(['service_status', 'get_profile', 'list_projects', 'create_project', 'open_workspace', 'list_documents', 'read_document',
   'get_project_context', 'get_media_delivery', 'list_media_providers', 'get_workflow_contract', 'get_stage_doctrine', 'verify_workspace',
-  'get_project_state', 'get_chr_window_graph', 'get_story_node', 'complete_stage', 'set_cut', 'link_node_media']);
+  'get_project_state', 'get_chr_window_graph', 'get_story_node', 'complete_stage', 'set_cut', 'link_node_media', ...executionTools.map(t => t.name)]);
 
 export function toolsFor(profile) {
   return TOOLS.filter(t => {

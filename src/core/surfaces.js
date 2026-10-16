@@ -146,7 +146,7 @@ function receipt(tool, result, config) {
     tool: tool.name,
     ...(tool.batch ? { batch: tool.batch } : {}),
     summary: result.summary,
-    ...pick2(d, ['cid', 'scope', 'version', 'asset_id', 'path', 'project_revision', 'story_revision', 'document_revision', 'created', 'upserted', 'removed', 'nodes', 'edges', 'url', 'expires_in', 'ok']),
+    ...pick2(d, ['job_id', 'state', 'manifest_hash', 'reconciliation_due', 'source_current', 'next_seq', 'has_more', 'provider', 'tool', 'schema_hash', 'content', 'total_characters', 'next_offset', 'tools', 'events', 'cid', 'scope', 'version', 'asset_id', 'path', 'project_revision', 'story_revision', 'document_revision', 'created', 'upserted', 'removed', 'nodes', 'edges', 'url', 'expires_in', 'ok']),
     ...(projectId ? { project_id: projectId } : {}),
     ...(counts ? { counts } : {}),
     ...(Array.isArray(d.issues) ? { issues: d.issues.length } : {}),
@@ -169,10 +169,10 @@ export function render({ tool, result, profile, config }) {
     const body = markdown(kind, result.data);
     return {
       content: [text((DISPLAY.has(kind) ? DIRECTIVE + '\n\n' : '') + result.summary + '\n\n' + body)],
-      _meta: { returnDisplay: body },
+      _meta: { ...(result.meta || {}), returnDisplay: body },
     };
   }
-  return { content: [text(JSON.stringify(receipt(tool, result, config)))] };
+  return { content: [text(JSON.stringify(receipt(tool, result, config)))], ...(result.meta ? { _meta: result.meta } : {}) };
 }
 
 // Error envelope (docs/contracts/README.md). Contract codes carry details and a sentence for people.
@@ -187,7 +187,7 @@ const HUMAN = {
   FIELD_LOCKED: d => where(d) + ' has locked fields (' + (d?.fields || []).join(', ') + '). Ask the person; then pass override_locks and approved_by_user.',
   STAGE_DEPENDENCY_MISSING: d => (d?.requested_stage || 'This stage') + ' needs: ' + (d?.missing_dependencies || []).map(m => m.stage + ' (' + m.requirement +
     (m.unmet?.length ? '; unmet: ' + m.unmet.slice(0, 8).join(', ') + (m.unmet.length > 8 ? ', …' : '') : '') + ')').join('; ') + '.',
-  APPROVAL_REQUIRED: d => (d?.reason || 'This needs the person\'s approval') + ' (approved_by_user: true).',
+  APPROVAL_REQUIRED: d => d?.approval_channel === 'confirmed_browser_session' ? 'Review and approve the exact job manifest through the confirmed browser-session API; a model-supplied boolean cannot grant this approval.' : (d?.reason || 'This needs the person\'s approval') + ' (approved_by_user: true).',
 };
 export function envelope(code, error) {
   if (!DOMAIN_CODES[code]) return { kind: 'morpheus.error/v1', code, message: code, retryable: /revision_conflict/.test(code) };
