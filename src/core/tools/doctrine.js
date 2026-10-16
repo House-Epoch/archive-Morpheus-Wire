@@ -12,14 +12,19 @@ export const stages = [
   { id: 'assembly', name: 'Optional voiceover and final assembly', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered current clips assembled with approved A1 audio and optional voiceover'] },
 ];
 
-const ADAPTATION = 'Local CLI and morpheus-actions commands in these files are reference only: persist with the cloud project, document and graph tools. The cloud service cannot run local models, Story Atom waves or paid media generation.';
+// Hard gates, from the desktop runner (pipeline/local_runner.py); docs/contracts/stage-envelope.md.
+const REQUIRES = { brief: [], story: ['brief'], moodboard: ['story'], references: ['story'], cut: ['story'], frames: ['cut', 'references'], video: ['frames'], assembly: ['video'] };
+
+const ADAPTATION ='Local CLI and morpheus-actions commands in these files are reference only: persist with the cloud project, document and graph tools. The cloud service cannot run local models, Story Atom waves or paid media generation.';
 const PLAN_PATH = 'story/cloud_workflow.json';
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
 export function workflowContract() {
   return {
-    version: '0.4.0', source_commit: reference.source_commit, execution_mode: 'host_assisted_planning',
-    native_engine_execution: false, provider_dispatch: false, stages,
+    version: '0.5.0', source_commit: reference.source_commit, execution_mode: 'host_assisted_planning',
+    native_engine_execution: false, provider_dispatch: false, stages: stages.map(s => ({ ...s, requires: REQUIRES[s.id] })),
+    // Stage state is stored per project and enforced by the service: get_project_state, complete_stage, set_cut.
+    stage_gates: 'enforced',
     invariants: [
       'The source and graph own story facts; a plan never replaces them.',
       'The connected host supplies reasoning; connecting does not grant access to its model API.',

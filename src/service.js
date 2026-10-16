@@ -3,7 +3,7 @@
 export const service = {
   role: 'mcp',
   name: 'morpheus-cloud-mcp',
-  version: '0.4.0',
+  version: '0.5.0',
   defaultOrigin: 'https://morpheus-cloud-mcp-production.up.railway.app',
   // Any HTTPS or loopback callback may register; the consent screen shows the callback host.
   redirectPolicy: 'open',

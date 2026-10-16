@@ -137,10 +137,11 @@ the baseline verdicts (`storyatom/store/query.py`):
 | Edge type into the changed node | Verdict on the dependent | Walk continues |
 | :--- | :--- | :--- |
 | `cites`, `depicts`, `delivers` | `is_stale = true`, `stale_reason = "stale: <cid> changed to v<n>"` | yes |
-| `belongs_to`, `owns`, `spoken_by`, any other type | `is_stale = true`, `stale_reason = "possibly_wrong: <cid> changed to v<n>"` | yes |
-| `participates_in`, `appears_in` | unaffected | no |
+| `belongs_to`, `owns`, any other type | `is_stale = true`, `stale_reason = "possibly_wrong: <cid> changed to v<n>"` | yes |
+| `participates_in`, `appears_in`, `spoken_by` | unaffected | no |
 
-Flags mark; they never cascade re-runs. Media currency is separate (media-associations.md) and stage currency is
+`spoken_by` is the cloud's speaker edge (the baseline has no such edge); it counts as participation, so renaming a
+character does not mark every moment they speak in. Flags mark; they never cascade re-runs. Media currency is separate (media-associations.md) and stage currency is
 separate (stage-envelope.md).
 
 ## Tools

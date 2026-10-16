@@ -4,32 +4,37 @@ import { macroTools } from './macros.js';
 import { mediaTools } from './media.js';
 import { reasoningTools } from './reasoning.js';
 import { schemas } from './schemas.js';
+import { storyTools } from './story.js';
 
 export const UI_URI = 'ui://morpheus-wire/workspace.html';
 
-export const TOOLS = [...reasoningTools, ...doctrineTools, ...mediaTools, ...macroTools].map(t => {
+export const TOOLS = [...reasoningTools, ...storyTools, ...doctrineTools, ...mediaTools, ...macroTools].map(t => {
   if (!schemas[t.name]) throw Error('Missing schema for ' + t.name);
   return { ...t, input: schemas[t.name], scopes: [t.scope].flat().filter(Boolean) };
 });
 export const toolByName = name => TOOLS.find(t => t.name === name) || null;
 
 // Upload and preview tools only make sense where the inline workspace can hold a file and a signed URL.
-const APP_ONLY = new Set(['reserve_media_upload', 'finalize_media_upload', 'select_media', 'refresh_media_preview']);
+// They are refused, not only hidden, on every other surface.
+export const APP_ONLY = new Set(['reserve_media_upload', 'finalize_media_upload', 'select_media', 'refresh_media_preview']);
 // What a one-call-per-turn host sees besides the macros.
 const BATCHED = new Set(['service_status', 'get_profile', 'list_projects', 'create_project', 'open_workspace', 'list_documents', 'read_document',
-  'get_project_context', 'get_media_delivery', 'list_media_providers', 'get_workflow_contract', 'get_stage_doctrine', 'verify_workspace']);
+  'get_project_context', 'get_media_delivery', 'list_media_providers', 'get_workflow_contract', 'get_stage_doctrine', 'verify_workspace',
+  'get_project_state', 'get_chr_window_graph', 'get_story_node', 'complete_stage', 'set_cut', 'link_node_media']);
 
 export function toolsFor(profile) {
   return TOOLS.filter(t => {
-    if (t.macro) return profile.orchestrate === 'server_batched';
-    if (profile.orchestrate === 'server_batched' && !BATCHED.has(t.name)) return false;
+    // Macros are for one-call-per-turn hosts, except run_graph_batch, the atomic batch write every host may use.
+    if (t.macro && !t.allHosts && profile.orchestrate !== 'server_batched') return false;
+    if (profile.orchestrate === 'server_batched' && !t.macro && !BATCHED.has(t.name)) return false;
     if (APP_ONLY.has(t.name) && profile.surface !== 'inline_app') return false;
     if (t.mutation && profile.reasoning === 'read_only') return false;
     return true;
   });
 }
 
-const INVOKING = { open_workspace: ['Opening the workspace…', 'Workspace ready'], graph_node: ['Updating the graph…', 'Graph updated'], link_node_media: ['Linking the image…', 'Image linked'], list_media: ['Loading media…', 'Media loaded'] };
+const INVOKING = { open_workspace: ['Opening the workspace…', 'Workspace ready'], graph_node: ['Updating the graph…', 'Graph updated'], link_node_media: ['Linking the image…', 'Image linked'], list_media: ['Loading media…', 'Media loaded'],
+  get_chr_window_graph: ['Loading the timeline…', 'Timeline ready'], get_project_state: ['Reading the project…', 'Project ready'] };
 
 // uiUri: the versioned workspace address (UI_URI with a content hash), so hosts that cache by address load new builds.
 export function descriptor(t, profile, { icon, uiUri = UI_URI } = {}) {

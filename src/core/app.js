@@ -5,31 +5,39 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { SCOPES, loadConfig } from './config.js';
-import { database, hash, repository } from './db.js';
+import { DOMAIN_CODES, database, hash, repository } from './db.js';
 import { listedHosts } from './hosts.js';
 import { oauthRoutes } from './oauth.js';
 import { PROVIDERS, providerById, providerClient, sealer } from './providers.js';
 import { clientMemory, negotiate } from './router.js';
 import { render, renderError } from './surfaces.js';
-import { TOOLS, UI_URI, descriptor, toolByName, toolsFor } from './tools/index.js';
+import { APP_ONLY, TOOLS, UI_URI, descriptor, toolByName, toolsFor } from './tools/index.js';
 import { workspace } from './workspace.js';
 
 const PUBLIC_ERRORS = new Set(['unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key', 'invalid_onboarding',
   'invalid_path', 'invalid_graph', 'invalid_cid', 'invalid_filename', 'not_found', 'idempotency_conflict', 'project_revision_conflict', 'document_revision_conflict',
   'selection_revision_conflict', 'dangling_edge', 'duplicate_cid', 'node_type_required', 'storage_object_mismatch', 'media_not_ready', 'onboarding_immutable_v02',
   'cid_key_mismatch', 'graph_too_large', 'unknown_action', 'invalid_state', 'providers_not_configured', 'provider_not_connected', 'provider_reconnect_required',
-  'provider_unauthorized', 'provider_unavailable', 'provider_discovery_failed', 'provider_registration_failed', 'provider_token_failed', 'provider_grant_invalid', 'provider_rpc_error']);
+  'provider_unauthorized', 'provider_unavailable', 'provider_discovery_failed', 'provider_registration_failed', 'provider_token_failed', 'provider_grant_invalid', 'provider_rpc_error',
+  'invalid_scope', 'unknown_tool']);
 
 export function safeError(error) {
   if (error?.name === 'ZodError') return 'invalid_request: ' + error.issues.slice(0, 3).map(i => (i.path.join('.') || 'input') + ' ' + i.message).join('; ');
   const m = String(error?.message || '');
-  return PUBLIC_ERRORS.has(m) ? m : 'Operation failed; retry or reconnect.';
+  return PUBLIC_ERRORS.has(m) || DOMAIN_CODES[m] ? m : 'Operation failed; retry or reconnect.';
 }
+
+// The bare workspace address and every content-hashed build address.
+const WORKSPACE_URI = /^ui:\/\/morpheus-wire\/workspace(-[0-9a-f]{12})?\.html$/;
 
 const MARK = readFileSync(new URL('../brand/morpheus-mark.svg', import.meta.url), 'utf8');
 
 function instructions(profile) {
-  const base = 'Morpheus Wire keeps story projects, the Story Atom graph, media and documents. Story facts live in the graph: change it with graph_node and link images to nodes with link_node_media.';
+  const base = 'Morpheus Wire keeps story projects, the Story Atom graph, media and documents. Story facts live in the graph: change it with graph_node or run_graph_batch ' +
+    'and link media to nodes with link_node_media; media never changes a node. To pick a project back up, call get_project_state first: it says which production stage ' +
+    'may run next and what is missing. Nodes are identified by cid and scope (null for shared nodes such as cast, places and chr events). Pass the version you last read ' +
+    'as expected_version; on REVISION_CONFLICT re-read and confirm with the person before retrying. When the inspector sends a selection (morpheus.selection/v1), ' +
+    'treat it as the target of "this" or "here" and pass its cid, scope and version straight to the node tools.';
   if (profile.orchestrate === 'server_batched') return base + ' Prefer the run_* tools: each runs a whole multi-step job on the server in one call and returns a receipt.';
   return base + ' After any change, call verify_workspace and fix what it reports before saying the work is done.' +
     (profile.surface === 'chat_exposed' ? ' When a result starts with <mcp_display_directive>, show its tables, diagram and links to the person as written.' : '');
@@ -153,7 +161,8 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsFor(profile).map(t => descriptor(t, profile, { icon, uiUri })) }));
     server.setRequestHandler(CallToolRequestSchema, async request => {
       const tool = toolByName(request.params.name);
-      if (!tool) return renderError({ message: 'unknown_tool', profile });
+      // App-only tools (uploads, selections, previews) are refused, not only hidden, outside the inline workspace.
+      if (!tool || (APP_ONLY.has(tool.name) && profile.surface !== 'inline_app')) return renderError({ message: 'unknown_tool', profile });
       const missing = tool.scopes.filter(s => !identity.scopes.includes(s));
       if (missing.length) return renderError({ tool, profile, message: 'This connection lacks ' + missing.join(', ') + '. Reconnect to grant it.', challenge: challengeHeader('insufficient_scope') });
       try {
@@ -164,7 +173,7 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
       } catch (error) {
         if (!config.test) console.log(JSON.stringify({ event: 'tool_failed', request_id: requestId, tool: tool.name, host: profile.host, category: error.category || 'internal', code: error.code }));
         if (error.status === 401 || error.code === '28000') return renderError({ tool, profile, message: 'Authorization expired or was revoked.', challenge: challengeHeader('invalid_token') });
-        return renderError({ tool, profile, message: safeError(error) });
+        return renderError({ tool, profile, message: safeError(error), error });
       }
     });
     if (config.ui) {
@@ -180,7 +189,8 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
       const listed = () => (profile.surface === 'inline_app' ? [{ uri: uiUri, name: 'Morpheus Wire workspace', mimeType: profile.ui_mime, _meta: resourceMeta }] : []);
       server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: listed() }));
       server.setRequestHandler(ReadResourceRequestSchema, async request => {
-        if (![uiUri, UI_URI].includes(request.params.uri)) throw Object.assign(Error('Resource not found'), { code: -32002 });
+        // Any earlier build's address still opens: hosts that dropped their cache get the current build instead of not-found.
+        if (request.params.uri !== uiUri && !WORKSPACE_URI.test(request.params.uri)) throw Object.assign(Error('Resource not found'), { code: -32002 });
         return { contents: [{ uri: request.params.uri, mimeType: profile.ui_mime || 'text/html;profile=mcp-app', text: config.ui, _meta: resourceMeta }] };
       });
     }
