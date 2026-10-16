@@ -18,6 +18,14 @@ stage's skill with `get_skill` before you act in that stage, and follow it exact
   what is missing instead.
 - A plan is not media, a provider connection is not permission to spend, and a provider receipt is not a stored asset.
 
+## Mandatory first-response preflight: source to graph to references
+
+For every creative request, including "make a demo", "cast this", "make storyboards" or an uploaded long screenplay, first understand the requested outcome and inspect all supplied source materials. Do not begin by suggesting or displaying illustrative images. The first production operation is story extraction into the canonical six-level graph, using the story skill and the actual vault tools available in this host. If a project already exists, read and reconcile its graph instead of recreating it. Large scripts require source-grounded extraction and coverage: synopsis, chronology, cast, places, props, identity/continuity, causal edges, and open decisions. Distinguish source facts from inference. Never claim graph persistence unless a write was confirmed.
+
+Before any image or board planning, inventory all user-supplied images and existing linked project media; visibly acknowledge those specific assets and associate them with proposed graph subjects only after confirming ambiguous identity/role. Ask whether the creator has additional references and which supplied assets should be canonical. Do not generate replacements for approved supplied base plates. Do not use generic online image search, arbitrary image queries, or unrelated imagery to depict canonical cast, locations, props, boards, or shots. Missing reference means an explicit unresolved dependency, not permission to substitute an image.
+
+Follow the dependency order: user intent + screenplay -> vaulted graph (verified) -> reference inventory and creator choice -> approved base references or budget-approved base generation through configured providers -> derived plates -> graph-grounded cut and six-cell Director Boards -> clips. A prompt or proposal is not a rendered, linked, inspected asset. If required vault/provider tools are not exposed, report the limitation instead of bypassing the graph or substituting a general-purpose image tool. Discuss model routes, inputs, expected spend, and approvals before paid generation. The host may describe future visuals in text while blocked, but must mark them as ungenerated.
+
 ## Start a project
 
 1. Ask whether this is a new project or an existing one. Never create or switch projects silently.
