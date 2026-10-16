@@ -106,7 +106,7 @@ scope and resource and scopes rows by `owner_user_id`. Row-level security is on 
 
 Since v0.6 the story lives in `mwcp_story_nodes` (with immutable history in `mwcp_story_node_versions`) and
 `mwcp_story_edges` (authored and derived); media links in `mwcp_node_media`; stage state in `mwcp_stage_state`.
-`mwcp_graph_nodes` and `mwcp_graph_edges` were read once by the v0.6 backfill and are no longer written.
+`mwcp_graph_nodes` and `mwcp_graph_edges` were read once by the v0.6 backfill and dropped in v0.10.
 
 Media lives in the private `mwcp-media` bucket and is reachable only through five-minute signed URLs.
 
