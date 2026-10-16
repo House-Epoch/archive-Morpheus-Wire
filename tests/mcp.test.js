@@ -63,6 +63,8 @@ test('a project through every tier: graph, node images, workspace, verification,
     assert.equal(project.ok, true);
     const id = project.project_id;
     assert.match(project.open, /^https:\/\/home\.test\/#\/workspace\?project=/);
+    // This walk writes the v1.5 wave graph; new projects are vaults (tests/vault.test.js).
+    await s.db.query("update public.mwcp_projects set graph_skeleton='v1.5' where id=$1", [id]);
 
     await s.call('graph_node', { project_id: id, idempotency_key: 'node-0001', cid: 'cast_ren', type: 'cast', fields: { name: 'Ren' } }, { client: 'gemini' });
     const second = await s.call('graph_node', { project_id: id, idempotency_key: 'node-0002', cid: 'loc_bay', type: 'loc', fields: { name: 'Bay' }, edges: [{ to_cid: 'cast_ren', type: 'appears_in' }] }, { client: 'gemini' });
@@ -173,6 +175,7 @@ test('scoped story tools on the inline app: digest for the model, window payload
   try {
     const call = (name, args) => s.call(name, args, { client: 'chatgpt' });
     const id = (await call('create_project', { idempotency_key: 'create-0001', name: 'Lantern' })).structuredContent.project.id;
+    await s.db.query("update public.mwcp_projects set graph_skeleton='v1.5' where id=$1", [id]);
     const batch = await call('run_graph_batch', { project_id: id, idempotency_key: 'batch-0001', nodes: [
       { cid: 'cast_ren', type: 'cast', fields: { name: 'Ren' } }, { cid: 'cast_mo', type: 'cast', fields: { name: 'Mo' } },
       { cid: 'chr_0001', type: 'chr', fields: { participants: ['cast_ren'], line: 'Ren reaches the pier' } },

@@ -6,7 +6,7 @@ On the inline-app surface (ChatGPT, Claude) a tool result has two audiences:
 
 | Channel | Reader | Content |
 | :--- | :--- | :--- |
-| `structuredContent` | the host model (and the app) | **this digest**: every id the model may act on, in a compact form |
+| `structuredContent` | the host model (and the app) | **this digest**: every id the model may act on, in a compact form. Vault notes also carry kind, level and time (`at`, `during`) when the payload has them. |
 | `_meta['mw/payload']` | the inspector only | the full payload defined by the tool's contract (for example `morpheus.chr_window/v1`) |
 | `_meta['mw/previews']` | the inspector only | 5-minute signed URLs, never shown to the model |
 | `content` | transcripts, hosts without structured output | the one-line summary |

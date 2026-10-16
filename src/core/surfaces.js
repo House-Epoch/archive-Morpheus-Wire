@@ -8,7 +8,8 @@ const text = value => ({ type: 'text', text: value });
 // compact form, about 1,500 tokens at most. The full payload travels in _meta['mw/payload'] to the inspector only.
 const LIST_MAX = 60, STRING_MAX = 200, BUDGET = 6000;
 // Tools whose point is text for the model to read keep it (up to their own paging limits).
-const TEXT_RENDERS = new Set(['document', 'doctrine', 'files']);
+// Vault reads are budgeted by the tool itself, so their notes keep their bodies.
+const TEXT_RENDERS = new Set(['document', 'doctrine', 'files', 'pack', 'vault', 'export', 'plan']);
 const ID_KEYS = new Set(['id', 'cid', 'scope', 'type', 'version', 'is_stale', 'label', 'name', 'title', 'asset_id', 'association_id', 'role', 'status',
   'path', 'revision', 'document_revision', 'mime_type', 'stage', 'kind', 'in_window', 'seq', 'media_state', 'created', 'changed', 'from_cid', 'to_cid',
   'from', 'to', 'is_primary_thumbnail', 'bytes', 'size', 'tool', 'provider', 'connected', 'board_id', 'cids', 'action', 'at']);
@@ -72,9 +73,11 @@ const VIEWS = {
     ...(d.chr_window?.window ? { chr_window: d.chr_window.window.total_chr ? (d.chr_window.window.start_chr_index + 1) + '..' + (d.chr_window.window.start_chr_index + d.chr_window.chr_events.length) + ' of ' + d.chr_window.window.total_chr + ' CHR events' : 'no CHR events yet' } : {}),
     ...(Array.isArray(d.issues) ? { issues: d.issues.map(i => i.kind + ' ' + (i.cid || i.from_cid || '')) } : {}),
   },
-  state: d => d.not_modified ? { not_modified: true } : {
+  // get_project_state carries everything; complete_stage and reopen_stage return only the stage (and its id).
+  state: d => d.not_modified ? { not_modified: true } : !d.counts ? { stage_id: d.stage_id, project_revision: d.project_revision } : {
     counts: d.counts, stale: d.stale.map(s => at(s.cid, s.scope) + ' ' + cut(s.stale_reason, 80)), cut: d.cut,
     recent: d.recent.map(r => r.action + ' ' + r.idempotency_key), jobs: d.jobs, budgets: d.budgets,
+    ...(d.levels?.length ? { levels: d.levels.map(l => l.level + ':' + l.status + ' (' + l.notes + ')').join(' ') } : {}),
   },
   node: d => ({
     node: nodeLine(d), fields: slim(d.fields, 2, STRING_MAX), body: cut(d.body, 600), locked: d.locked, versions: d.versions, stale_reason: d.stale_reason ?? undefined,
@@ -189,6 +192,11 @@ const HUMAN = {
   FIELD_LOCKED: d => where(d) + ' has locked fields (' + (d?.fields || []).join(', ') + '). Ask the person; then pass override_locks and approved_by_user.',
   STAGE_DEPENDENCY_MISSING: d => (d?.requested_stage || 'This stage') + ' needs: ' + (d?.missing_dependencies || []).map(m => m.stage + ' (' + m.requirement +
     (m.unmet?.length ? '; unmet: ' + m.unmet.slice(0, 8).join(', ') + (m.unmet.length > 8 ? ', …' : '') : '') + ')').join('; ') + '.',
+  KIND_NOT_IN_VAULT: d => (d?.cid || 'This note') + (d?.reason ? ': ' + d.reason : ' is a ' + d?.type + ', which is not a vault kind; vault notes use the six levels\' kinds (vault_pack lists them).'),
+  VAULT_RULE: d => (d?.cid ? d.cid + ': ' : '') + (d?.reason || 'This breaks a vault rule.'),
+  DEPENDENCY_CYCLE: d => 'depends_on would loop: ' + (d?.cycle || []).join(' → ') + '.',
+  LEVEL_PASS_MISSING: d => 'Level ' + d?.level + ' cannot be confirmed yet; missing: ' + (d?.missing || []).join(', ') + '.',
+  PLAN_REFUSED: d => (d?.reason || 'This media step cannot be planned yet') + (d?.missing?.length ? ': ' + d.missing.slice(0, 8).join(', ') + '.' : '.'),
   APPROVAL_REQUIRED: d => d?.approval_channel === 'confirmed_browser_session' ? 'Review and approve the exact job manifest through the confirmed browser-session API; a model-supplied boolean cannot grant this approval.' : (d?.reason || 'This needs the person\'s approval') + ' (approved_by_user: true).',
 };
 export function envelope(code, error) {

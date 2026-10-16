@@ -1,4 +1,5 @@
 import { bible, check, context } from '../graph.js';
+import { writeNotes } from '../vault/write.js';
 
 // Composite tools for hosts that make one call per turn (server_batched): the server runs every step
 // and returns one receipt. Each step is the same gateway action the atomic tools use.
@@ -24,11 +25,13 @@ export const macroTools = [
   {
     name: 'run_graph_batch', title: 'Graph batch', bucket: 'reasoning', scope: 'projects:write', render: 'receipt', mutation: true, macro: true, allHosts: true,
     batch: ['story_write (one transaction)', 'verify_workspace'],
-    description: 'One call, one transaction: remove nodes, then upsert up to 100 nodes with their edges (cid <prefix>_<slug> or chr_0007, Story Atom type, ' +
-      'scope for scenes and beats, expected_version from your last read). One conflict or locked field rejects the whole batch.',
+    description: 'One call, one transaction: remove nodes, then upsert up to 100 notes. On a vault project pass one level\'s notes as envelopes in notes ' +
+      '({ id, level, kind, title, body, at, during, depends_on, relates_to, fields }); the whole level is checked and written together. Older v1.5 projects ' +
+      'pass nodes ({ cid, type, fields, body, edges }). One conflict, locked field or rule break rejects the whole batch.',
     run: async (ctx, p) => {
-      const { project_id, idempotency_key, nodes, remove_cids, remove, override_locks, approved_by_user } = p;
-      const data = strip(await ctx.ws.gateway('story_write', { project_id, idempotency_key, nodes, remove: [...remove_cids, ...remove], override_locks, approved_by_user }));
+      const { project_id, idempotency_key, nodes, notes, remove_cids, remove, override_locks, approved_by_user } = p;
+      if (notes.length > 1 && new Set(notes.map(n => n.level)).size > 1) throw Object.assign(Error('VAULT_RULE'), { status: 400, category: 'invalid_input', details: { reason: 'One batch confirms one level; split the notes by level.' } });
+      const data = await writeNotes(ctx, project_id, [...notes, ...nodes], { idempotency_key, override_locks, approved_by_user, remove: [...remove_cids, ...remove] });
       const { graph } = await ctx.ws.readGraph(project_id);
       const created = data.nodes.filter(n => n.created).length;
       return {
@@ -36,7 +39,7 @@ export const macroTools = [
           project_id, upserted: data.nodes.map(n => n.cid), removed: data.removed.map(r => r.cid), created, nodes: data.totals.nodes, edges: data.totals.edges,
           issues: check(graph), project_revision: data.project_revision, document_revision: data.document_revision, story_revision: data.story_revision, stage: data.stage,
         },
-        summary: 'Saved ' + plural(nodes.length, 'node') + ' (' + created + ' new)' + (data.removed.length ? ' and removed ' + data.removed.length : '') + '.',
+        summary: 'Saved ' + plural(notes.length + nodes.length, 'node') + ' (' + created + ' new)' + (data.removed.length ? ' and removed ' + data.removed.length : '') + '.',
         view: { project_id, tab: 'graph' },
       };
     },

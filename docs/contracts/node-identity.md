@@ -12,7 +12,7 @@ A story node is identified by **`(project_id, cid, scope)`**, enforced as
 
 | Part | Rule |
 | :--- | :--- |
-| `cid` | `^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$`. Story Atom forms: named `<prefix>_<slug>` (`cast_ren`), ordinal `<prefix>_<NNNN>` (`chr_0007`, `scene_0001`; `lane_1` is unpadded), owned `<prefix>_<owner>_<slug>` (`subloc_harbor_pier`, `mov_chr_0114_0002`). |
+| `cid` | `^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$`. Story Atom forms: named `<prefix>_<slug>` (`cast_ren`), ordinal `<prefix>_<NNNN>` (`chr_0007`, `scene_0001`; `lane_1` is unpadded), owned `<prefix>_<owner>_<slug>` (`subloc_harbor_pier`, `mov_chr_0114_0002`). Vault notes use `{kind}_{slug}` (`character_ren`, `point_0007`). The kind is stored in `type`. Envelope fields `level`, `at`, `during`, `depends_on` and `relates_to` live in `fields`. See [vault-skeleton.md](vault-skeleton.md). |
 | `scope` | `null` for scope-independent nodes: every node of waves 0–3.5 (`syn`, `cast`, `loc`, `prop`, `chr`, `lane`, `dlg`, `arc`, …). A medium key for nodes of wave 4 and later, which branch by medium (`scene`, `page`, `cut`, `beat`, `evt`, `panel`, `frame`, wave-8 media nodes): `full-feature`, `feature-length`, `short-film`, `comic`, `trailer`. Types the service does not know take `null`. |
 | `project_id` | The owning project. Two projects never share nodes. |
 

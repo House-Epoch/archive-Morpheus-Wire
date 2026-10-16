@@ -25,10 +25,25 @@ const node = z.object({
   edges: z.array(edge).max(40).default([]), expected_version: expected.optional(),
   lock: z.array(z.string().min(1).max(80)).max(40).optional(), unlock: z.array(z.string().min(1).max(80)).max(40).optional(),
 }).strict();
+// The vault note envelope (docs/contracts/vault-skeleton.md §2). Kind and level are checked against the skeleton by the service.
+const ids = z.array(cid).max(200);
+const envelopeShape = {
+  id: cid, level: z.number().int().min(1).max(6), kind: z.string().min(1).max(40), title: z.string().trim().min(1).max(300), body: z.string().max(20000),
+  at: ids.optional(), during: ids.optional(), depends_on: ids.optional(), relates_to: ids.optional(), fields: fields.optional(), expected_version: expected.optional(),
+};
+export const envelope = z.object(envelopeShape).strict();
+// graph_node: the envelope, or the older { cid, type, fields, body, edges } shape.
+const nodeOrNote = z.object({
+  ...node.shape, cid: cid.optional(), id: cid.optional(), kind: z.string().min(1).max(40).optional(), level: envelopeShape.level.optional(),
+  title: envelopeShape.title.optional(), at: ids.optional(), during: ids.optional(), depends_on: ids.optional(), relates_to: ids.optional(), fields: fields.optional(),
+});
+const oneId = v => Boolean(v.cid) !== Boolean(v.id);
 const role = z.enum(['reference', 'thumbnail', 'shot_render', 'style_guide', 'audio_track', 'director_board', 'board_cell']);
 const associationMeta = z.object({
   board_id: z.string().max(40), cell_label: z.string().max(20), clip_start_ms: z.number().int().nonnegative(), clip_duration_ms: z.number().int().nonnegative(),
   end_state_observation: z.string().max(2000), inspection_passed: z.boolean(),
+  // Vault plates (§1.3): which plate of the note this reference is, and which age / place / mode / condition.
+  plate: z.enum(['base', 'age', 'place', 'mode', 'condition', 'tour']), slug: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/), track: z.enum(['A1', 'VO']),
 }).partial().strict();
 const target = z.object({ cid, scope: scope.optional(), sort_order: z.number().int().optional(), association_meta: associationMeta.optional() }).strict();
 const stage = z.enum(['brief', 'story', 'moodboard', 'references', 'cut', 'frames', 'video', 'assembly']);
@@ -60,7 +75,8 @@ export const schemas = {
   query_graph: z.object({ ...project, ...page, kind: z.enum(['nodes', 'edges']).default('nodes'), prefix: z.string().max(160).optional(), scope: scope.optional(), from_cid: z.string().max(160).optional(), to_cid: z.string().max(160).optional() }).strict(),
   save_graph: z.object({ ...project, ...idem, expected_project_revision: rev, expected_document_revision: rev, graph: z.record(z.string(), z.unknown()) }).strict(),
   get_project_context: z.object(project).strict(),
-  graph_node: z.object({ ...project, ...idem, ...node.shape, ...approval }).strict(),
+  graph_node: z.object({ ...project, ...idem, ...nodeOrNote.shape, ...approval }).strict().refine(oneId, 'Pass id (a vault note) or cid, not both'),
+  complete_level: z.object({ ...project, ...idem, level: z.number().int().min(1).max(6), approved_by_user: z.boolean(), expected_version: expected.optional() }).strict(),
   update_story_node: z.object({ ...project, ...idem, cid, scope: scope.optional(), expected_version: expected.optional(), fields, reason: z.string().max(500).optional(), ...approval }).strict(),
   get_story_node: z.object({ ...project, cid, scope: scope.optional(), version: z.number().int().positive().optional() }).strict(),
   get_chr_window_graph: z.object({
@@ -97,7 +113,7 @@ export const schemas = {
   read_workflow_plan: z.object(project).strict(),
   run_workspace_snapshot: z.object({ ...project, ...session }).strict(),
   run_graph_batch: z.object({
-    ...project, ...idem, nodes: z.array(node).max(100).default([]), remove_cids: z.array(cid).max(100).default([]),
+    ...project, ...idem, notes: z.array(envelope).max(100).default([]), nodes: z.array(node).max(100).default([]), remove_cids: z.array(cid).max(100).default([]),
     remove: z.array(z.object({ cid, scope }).strict()).max(100).default([]), ...approval,
   }).strict(),
   run_link_media: z.object({ ...project, ...idem, links: z.array(z.object(link).strict().refine(oneTarget, 'Pass cid or targets, not both')).min(1).max(40) }).strict(),

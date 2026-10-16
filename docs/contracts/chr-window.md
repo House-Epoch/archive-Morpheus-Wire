@@ -1,6 +1,8 @@
 # `get_chr_window_graph`: the 10-CHR window
 
-Status: **v1 (approved for PR A)**. Kind: `morpheus.chr_window/v1`. Read-only, scope `projects:read`. One SQL call.
+Status: **v1 (approved for PR A)**. Kind: `morpheus.chr_window/v1` on a v1.5 project. A vault project returns `morpheus.time_window/v1`. `get_time_window` is the same read as `get_chr_window_graph`. Read-only, scope `projects:read`. One SQL call.
+
+Moments are `atom_class = point` (`point_0007` or leftover `chr_0007`). Order is `point_NNNN`, then leftover `chr_NNNN`, then any other point cid. The payload has `points` and the same array as `chr_events`.
 Baseline: `mw-chr-timeline` (`feat/chr-timeline-window`): `TIMELINE_WINDOW = 10`, `momentScope`, `MomentState`.
 
 The Project tab shows at most 10 CHR events at a time and only the story that touches them. This tool returns exactly

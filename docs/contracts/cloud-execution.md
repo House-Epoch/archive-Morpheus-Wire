@@ -8,7 +8,7 @@ Execution source: `House-Epoch/morpheuswire-local-electron` at `49b5ca9d144d0367
 
 - `pipeline/local_runner.py`: stage ordering, authority, immutable handoff, reuse and failure semantics.
 - `pipeline/media_style.py` (blob `2f2a2afbaf1a47eafa882501725b335a0e9b203f`): eleven exact style envelopes, resolution precedence and prompt construction.
-- The existing 323 hash-verified snapshots retain agent/skill doctrine and Story Atom contracts.
+- The 352 hash-verified snapshots retain agent/skill doctrine and Story Atom contracts, plus the Electron source being ported (context packs, media routes, board and clip prompts, stage runner). Re-pin with `node scripts/pin-reference.mjs <electron-repo> --add <path>`.
 
 The approved October 15 cloud architecture keeps the native host as the conversational director and reasoning engine. MCP owns deterministic execution, validation, state, provider routing and persistence. It is not a second LLM director. Local CLI execution and cloud host-driven execution are distinct transports, not interchangeable credentials.
 

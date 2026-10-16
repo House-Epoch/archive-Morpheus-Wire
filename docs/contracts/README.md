@@ -6,6 +6,7 @@ these files, never against the SQL or the code behind them.
 | Contract | File | Consumers |
 | :--- | :--- | :--- |
 | Scoped node identity, versions, revision rejection | [node-identity.md](node-identity.md) | host agent, SDK, worker |
+| Vault skeleton (kinds, atom class, level passes) | [vault-skeleton.md](vault-skeleton.md) | host agent, SDK, worker |
 | Media assets and node associations | [media-associations.md](media-associations.md) | host agent, SDK (Media, Project thumbnails, Video) |
 | Stage envelope and dependency errors | [stage-envelope.md](stage-envelope.md) | host agent, SDK (stage chip) |
 | `get_chr_window_graph` | [chr-window.md](chr-window.md) | SDK Project tab, host agent |

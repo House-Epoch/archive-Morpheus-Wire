@@ -56,6 +56,26 @@ const renderers = {
   files: d => table(['Path', 'Bytes', 'SHA-256'], d.files.map(f => [f.path, f.bytes, short(f.sha256)])),
   receipt: d => table(['Field', 'Value'], Object.entries(d).filter(([, v]) => typeof v !== 'object' || v === null || Array.isArray(v)).map(([k, v]) => [k.replace(/_/g, ' '), Array.isArray(v) ? v.join(', ') : v])),
   json: d => fence(JSON.stringify(d, null, 2), 'json'),
+  // Vault reads: notes as a table with their time bindings, then the edges.
+  vault: d => {
+    const notes = d.notes || (d.node ? [d.node] : []);
+    const parts = [];
+    if (d.communities) parts.push(table(['Group', 'Span', 'Members', 'Narratives'], d.communities.map(g => [g.title, g.span || '—', g.members.length, g.narratives.map(n => n.title).join(', ')])));
+    if (notes.length) parts.push(table(['Note', 'Kind', 'Level', 'Title', 'At / during', 'Depends on'], notes.map(n => [n.id, n.kind, n.level, n.title, [...(n.at || []), ...(n.during || [])].join(', '), (n.depends_on || []).join(', ')])));
+    if (d.node?.body) parts.push(fence(d.node.body));
+    if (d.edges?.length) parts.push(table(['From', 'Edge', 'To', 'Provenance'], d.edges.slice(0, 60).map(e => [e.from, e.type, e.to, e.provenance])));
+    if (d.viewer) parts.push('**Viewer ' + d.viewer.viewer + '** at ' + (d.viewer.step || '—') + ': withheld ' + (d.viewer.withheld.join(', ') || 'nothing'));
+    return parts.join('\n\n') || '_Nothing found._';
+  },
+  levels: d => table(['Level', 'Status', 'Notes', 'Version'], d.levels.map(l => [l.level, l.status, l.notes, l.version])) + (d.stage ? '\n\n' + renderers.stage(d.stage) : ''),
+  pack: d => ['## Level ' + d.level + ' — ' + d.level_name, 'Allowed kinds: ' + d.allowed_kinds.join(', '),
+    table(['Level', 'Status', 'Notes'], d.levels.map(l => [l.level, l.status, l.notes])), fence(d.prompt, 'markdown'),
+    '**Notes this level may depend on**', renderers.vault({ notes: d.dependable })].join('\n\n'),
+  export: d => d.files.map(f => '### ' + f.path + '\n\n' + fence(f.content, f.path.endsWith('.json') ? 'json' : 'markdown')).join('\n\n') +
+    (d.next_offset === null ? '' : '\n\nMore files: call vault_export with offset ' + d.next_offset + '.'),
+  plan: d => ['**' + (d.job || 'media plan') + '** · ' + (d.route?.model || '') + (d.route?.fallback ? ' (fallback ' + d.route.fallback + ')' : ''),
+    d.prompt ? fence(d.prompt) : '', d.inputs?.length ? table(['Input', 'Asset', 'Plate'], d.inputs.map(i => [i.role, i.asset_id, [i.plate, i.slug].filter(Boolean).join(' ')])) : '',
+    d.samples ? table(['#', 'Subject'], d.samples.map(s => [s.sample, s.subject])) : ''].filter(Boolean).join('\n\n'),
   window: d => {
     if (d.not_modified) return '_No change since revision ' + d.project_revision + '._';
     const w = d.window;

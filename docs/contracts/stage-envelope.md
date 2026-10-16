@@ -15,7 +15,7 @@ baseline's stages:
 | Cloud stage | Baseline | Requires (hard gate) | Completed when (`complete_stage` checks) |
 | :--- | :--- | :--- | :--- |
 | `brief` | conversation, intake phase | — | The brief has a premise and `approved_by_user`. |
-| `story` | `launch_story_atom`, `story`, `world` | `brief` | At least one `syn`, one `cast` and one `chr` node; no dangling edges; no stale shared node. |
+| `story` | `launch_story_atom`, `story`, `world` | `brief` | **v1.5:** at least one `syn`, one `cast` and one `chr` node, and no stale shared node. **vault-v1:** a root span whose body is the synopsis, a character, a point, and confirmed level passes 1–6, and no stale shared node. |
 | `moodboard` | paid `moodboard` | `story` | A ready, current `style_guide` association exists. |
 | `references` | paid `references` (baseline gate: world completed) | `story` | Every `cast`, `loc` and `prop` that participates in a CHR event has a current `reference` association. |
 | `cut` | `set_cut`, `scenes`, `shots` (baseline: scenes need world; shots need a current handoff) | `story` | A cut is saved: ordered CHR moments in story order, an agreed duration, and its board blocks (below). Records the story revision it was made from. |

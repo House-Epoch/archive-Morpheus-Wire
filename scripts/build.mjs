@@ -34,7 +34,15 @@ const template = JSON.parse(await readFile('reference/electron/pipeline/project_
 template.dialogueWorkflow.tierEnforcement.unbounded = { ...template.dialogueWorkflow.tierEnforcement.creative };
 await writeFile('build-data/onboarding.json', JSON.stringify({ template, contracts }));
 
-// 3. The inline workspace, when this service has one (morpheus-cloud-sdk).
+// 3. The six level prompts (prompts/levels/1.md–6.md): the vault's story doctrine, written in this repository.
+const levels = [];
+for (let level = 1; level <= 6; level++) {
+  const text = (await readFile('prompts/levels/' + level + '.md', 'utf8')).replace(/\r\n/g, '\n');
+  levels.push({ level, path: 'prompts/levels/' + level + '.md', text_sha256: createHash('sha256').update(text).digest('hex'), text });
+}
+await writeFile('build-data/levels.json', JSON.stringify(levels));
+
+// 4. The inline workspace, when this service has one (morpheus-cloud-sdk).
 const hasUi = await access('src/ui/widget.jsx').then(() => true, () => false);
 if (hasUi) {
   const { build } = await import('esbuild');

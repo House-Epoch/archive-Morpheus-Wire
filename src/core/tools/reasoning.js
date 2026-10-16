@@ -1,5 +1,6 @@
 import { bible, check, context, view } from '../graph.js';
 import { onboarding } from './data.js';
+import { writeNotes } from '../vault/write.js';
 
 const strip = ({ _view, ...rest }) => rest;
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
@@ -141,14 +142,14 @@ export const reasoningTools = [
   },
   {
     name: 'graph_node', title: 'Add or update a node', bucket: 'reasoning', scope: 'projects:write', render: 'receipt', mutation: true, ui: true,
-    description: 'Upsert one story node and its outgoing edges in one transaction. cid is <prefix>_<slug> (cast_ren, loc_harbor) or an ordinal (chr_0007); type is the Story Atom type ' +
-      '(cast, loc, prop, chr, scene, beat, thm, ...) and never changes. scope is null for shared nodes (waves 0–3.5: cast, places, chr events, dialogue) and a medium ' +
-      '(full-feature, feature-length, short-film, comic, trailer) for scenes, beats, cuts and panels; leave it out to use the project\'s. Pass expected_version ' +
-      '(0 to create) from your last read so a stale edit is rejected instead of overwriting newer work. A field set to null is removed. Locked fields need the person\'s ' +
-      'approval (override_locks and approved_by_user).' + VERIFY,
+    description: 'Upsert one story note in one transaction. On a vault project (every new project) a note is the envelope { id, level, kind, title, body, at, during, ' +
+      'depends_on, relates_to, fields }: id is {kind}_{slug} (character_ren, point_0007, span_main); kind is one of the six levels\' kinds; at lists points and during ' +
+      'lists spans (every kind except genre and theme is bound to time, or stored as unresolved); depends_on names notes at the same or an earlier level. ' +
+      'Older v1.5 projects take { cid, type, fields, body, edges } with Story Atom types (cast, loc, chr, ...). Pass expected_version (0 to create) from your last read. ' +
+      'A field set to null is removed. Locked fields and principles revisions need the person\'s approval (approved_by_user).' + VERIFY,
     run: async (ctx, p) => {
       const { project_id, idempotency_key, override_locks, approved_by_user, ...node } = p;
-      const data = strip(await ctx.ws.gateway('story_write', { project_id, idempotency_key, nodes: [node], override_locks, approved_by_user }));
+      const data = await writeNotes(ctx, project_id, [node], { idempotency_key, override_locks, approved_by_user });
       const n = data.nodes[0];
       return {
         data: { project_id, cid: n.cid, scope: n.scope, node_id: n.node_id, version: n.version, revision_id: n.revision_id, created: n.created, changed: n.changed,
@@ -164,7 +165,7 @@ export const reasoningTools = [
       'A field set to null is removed.' + VERIFY,
     run: async (ctx, p) => {
       const { project_id, idempotency_key, override_locks, approved_by_user, reason, ...node } = p;
-      const data = strip(await ctx.ws.gateway('story_write', { project_id, idempotency_key, nodes: [node], require_existing: true, override_locks, approved_by_user }));
+      const data = await writeNotes(ctx, project_id, [node], { idempotency_key, override_locks, approved_by_user, require_existing: true });
       const n = data.nodes[0];
       return {
         data: { project_id, cid: n.cid, scope: n.scope, version: n.version, changed: n.changed, fields: Object.keys(p.fields), project_revision: data.project_revision, story_revision: data.story_revision, stage: data.stage },

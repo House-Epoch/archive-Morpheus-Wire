@@ -35,14 +35,21 @@ const WORKSPACE_URI = /^ui:\/\/morpheus-wire\/workspace(-[0-9a-f]{12})?\.html$/;
 const MARK = readFileSync(new URL('../brand/morpheus-mark.svg', import.meta.url), 'utf8');
 
 function instructions(profile) {
-  const base = 'Morpheus Wire keeps story projects, the Story Atom graph, media and documents. Story facts live in the graph: change it with graph_node or run_graph_batch ' +
-    'and link media to nodes with link_node_media; media never changes a node. To pick a project back up, call get_project_state first: it says which production stage ' +
-    'may run next and what is missing. Nodes are identified by cid and scope (null for shared nodes such as cast, places and chr events). Pass the version you last read ' +
+  const base = 'Morpheus Wire keeps story projects, the Story Atom vault, media and documents. You are the co-director; the service stores, checks and delivers context. ' +
+    'New projects are vaults of six levels: 1 time (spans, points), genre, theme; 2 setting, era, principles, tone; 3 world, culture, existence, advancement, event, ambience; ' +
+    '4 character, location, prop, faction, narrative; 5 goal, conflict, arc, plot, perspective, wardrobe, relationship; 6 color, media_style, sound, progression, movement, dialogue. ' +
+    'Walk the levels in order: read vault_pack for the open level, talk it through with the person and offer choices, say which notes you will write, wait for one yes, ' +
+    'write the whole level with run_graph_batch (notes) or write_story_node, show the graph with open_workspace, ask whether the picture is right, then complete_level. ' +
+    'One confirmation per level, not per note. After level 6 the vault grows in any order; media tools (plan_moodboard, plan_plate, plan_board, plan_clip, ...) wait until all six ' +
+    'levels are confirmed and follow the desktop order: moodboard, reference plates, the cut, Director Boards, clips or comic pages, voiceover, assembly. Read context with vault_at_time, ' +
+    'vault_search, vault_neighbors, get_time_window and the other vault_ tools instead of the whole graph. ' +
+    'Link media to notes with link_node_media; media never changes a note. To pick a project back up, call get_project_state first: it says which production stage ' +
+    'may run next and what is missing. Nodes are identified by cid and scope (null for shared nodes such as characters, places and points). Pass the version you last read ' +
     'as expected_version; on REVISION_CONFLICT re-read and confirm with the person before retrying. When the inspector sends a selection (morpheus.selection/v1), ' +
     'treat it as the target of "this" or "here" and pass its cid, scope and version straight to the node tools. ' +
     'A conversation works on one project: once a project is opened or picked, keep using its project_id for the rest of the conversation and ' +
     'open the library again only when the person asks to switch. When someone brings a new idea, ask whether to start a new project for it or ' +
-    'continue an existing one before saving anything.';
+    'continue an existing one before saving anything. An older project stays on the v1.5 graph: it still needs a synopsis, a cast note and a chr event.';
   if (profile.orchestrate === 'server_batched') return base + ' Prefer the run_* tools: each runs a whole multi-step job on the server in one call and returns a receipt.';
   return base + ' After any change, call verify_workspace and fix what it reports before saying the work is done.' +
     (profile.surface === 'chat_exposed' ? ' When a result starts with <mcp_display_directive>, show its tables, diagram and links to the person as written.' : '');

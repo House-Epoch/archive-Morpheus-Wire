@@ -30,8 +30,9 @@ export async function compileProjectPrompt(ctx, p) {
   const project = await ctx.ws.gateway('open_project', { project_id: p.project_id });
   const doc = await ctx.ws.readAll(p.project_id, 'source_files/onboarding_config.json');
   const onboarding = JSON.parse(doc.content);
+  // The manifest's mediaStyle is the live choice (a root-span media_style note sets it); the onboarding copy is the first one.
   const style = resolveMediaStylePrefix(onboarding.mediaStylePrefix || onboarding.media_style_prefix,
-    onboarding.mediaStyle || project.manifest.mediaStyle || defaultMediaStyleForScope(project.manifest.scope));
+    project.manifest.mediaStyle || onboarding.mediaStyle || defaultMediaStyleForScope(project.manifest.scope));
   return { project, style, prompt: composeGenerationPrompt(style, p.preset, p.details) };
 }
 export async function prepareProviderJob(ctx, p) {

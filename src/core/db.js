@@ -9,7 +9,8 @@ const BUCKET = 'mwcp-media';
 const fail = (message, status, extra = {}) => Object.assign(Error(message), { status, ...extra });
 
 // Contract error codes (docs/contracts/README.md). The SQL raises them with a JSON detail.
-export const DOMAIN_CODES = { REVISION_CONFLICT: 409, NODE_NOT_FOUND: 404, AMBIGUOUS_SCOPE: 409, TYPE_IMMUTABLE: 409, FIELD_LOCKED: 409, STAGE_DEPENDENCY_MISSING: 409, APPROVAL_REQUIRED: 403 };
+export const DOMAIN_CODES = { REVISION_CONFLICT: 409, NODE_NOT_FOUND: 404, AMBIGUOUS_SCOPE: 409, TYPE_IMMUTABLE: 409, FIELD_LOCKED: 409, STAGE_DEPENDENCY_MISSING: 409, APPROVAL_REQUIRED: 403,
+  KIND_NOT_IN_VAULT: 400, VAULT_RULE: 400, DEPENDENCY_CYCLE: 400, LEVEL_PASS_MISSING: 409, PLAN_REFUSED: 409 };
 const detailOf = error => {
   const raw = error.details ?? error.detail;
   if (!raw) return undefined;

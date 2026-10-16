@@ -2,6 +2,9 @@
 // { schema, nodes: [{ cid, type, wave, authored_by, fields, body }], edges: [{ from_cid, to_cid, type, authored_by, evidence }] }
 // Since v0.6 the canonical graph lives in the scoped story tables; this document is their export and adds
 // scope, node_id, version and a read-only fields.media_id (the primary thumbnail) to each node.
+import { KINDS, atomClass, bandOf, isKind } from './vault/kinds.js';
+export { atomClass };
+
 export const GRAPH_SCHEMA = 'storyatom.graph/v1.5';
 export const GRAPH_PATH = 'graph/project_graph.json';
 export const CID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
@@ -17,6 +20,8 @@ const WAVES = {
   8: ['media', 'image', 'sound', 'video', 'comic_page'],
 };
 const WAVE_OF = Object.fromEntries(Object.entries(WAVES).flatMap(([wave, types]) => types.map(t => [t, Number(wave)])));
+// Vault kinds take their level. Types that already have a desktop wave (prop, arc, sound) keep it; a vault write stores fields.level.
+for (const [kind, spec] of Object.entries(KINDS)) if (WAVE_OF[kind] == null) WAVE_OF[kind] = spec.level;
 
 // The desktop graph's categories: storyGraph.ts GRAPH_CATEGORIES (Electron origin/main 49b5ca9); anything unlisted is World.
 // One cloud addition: the wave-4 units (scene, page, cut, beat, evt, panel, frame), which the desktop graph never draws,
@@ -31,7 +36,8 @@ const GRAPH_CATEGORIES = {
 };
 const CATEGORY_OF = Object.fromEntries(Object.entries(GRAPH_CATEGORIES).flatMap(([category, types]) => types.map(t => [t, category])));
 export const CATEGORIES = ['Characters', 'Places', 'Props', 'World', 'Story', 'Dialogue'];
-export const categoryOf = type => CATEGORY_OF[type] || 'World';
+// Leftover v1.5 types keep the desktop's bands; vault kinds take theirs from the skeleton (vault/kinds.js).
+export const categoryOf = type => CATEGORY_OF[type] || (isKind(type) ? bandOf(type) : null) || 'World';
 export const labelOf = node => node.fields?.name || node.fields?.title || node.title || node.cid;
 export const mediaOf = node => node.fields?.media_id || null;
 
@@ -141,28 +147,31 @@ export function assertSavable(graph) {
 }
 
 const entry = n => ({ cid: n.cid, label: labelOf(n), media_id: mediaOf(n) });
-const ofTypes = (graph, types) => graph.nodes.filter(n => types.includes(n.type)).map(entry);
+// By atom class, so a vault character and a leftover cast node are both cast.
+const ofClass = (graph, classes, extra = []) => graph.nodes.filter(n => classes.includes(atomClass(n.type)) || extra.includes(n.type));
+const ofTypes = (graph, classes, extra) => ofClass(graph, classes, extra).map(entry);
 
 // Mirrors the desktop's morpheus_get_project_context: cast, locations, props, scenes and beats.
 export function context(graph) {
   return {
-    cast: ofTypes(graph, ['cast']),
-    locations: ofTypes(graph, ['loc', 'subloc']),
+    cast: ofTypes(graph, ['character']),
+    locations: ofTypes(graph, ['location'], ['subloc']),
     props: ofTypes(graph, ['prop']),
     scenes: ofTypes(graph, ['scene']),
     beats: ofTypes(graph, ['beat']),
-    themes: ofTypes(graph, ['thm']),
+    themes: ofTypes(graph, ['theme']),
+    points: ofTypes(graph, ['point']),
   };
 }
 
 // Mirrors morpheus_generate_story_bible: one document per entity class plus a summary.
 export function bible(graph) {
-  const full = types => graph.nodes.filter(n => types.includes(n.type)).map(n => ({ cid: n.cid, name: labelOf(n), fields: n.fields, body: n.body ?? null }));
-  const synopsis = graph.nodes.find(n => n.type === 'syn');
+  const full = (classes, extra) => ofClass(graph, classes, extra).map(n => ({ cid: n.cid, name: labelOf(n), fields: n.fields, body: n.body ?? null }));
+  const synopsis = graph.nodes.find(n => n.type === 'syn') || graph.nodes.find(n => n.type === 'span' && n.fields?.root === true);
   return {
     schema: 'morpheus.bible/v1',
-    cast: full(['cast']),
-    locations: full(['loc', 'subloc']),
+    cast: full(['character']),
+    locations: full(['location'], ['subloc']),
     props: full(['prop']),
     summary: {
       synopsis: synopsis ? synopsis.body ?? labelOf(synopsis) : null,

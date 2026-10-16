@@ -2,7 +2,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {readFile} from 'node:fs/promises';
 export const resource='https://plugin.test/mcp';
 export const users=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
-export const MIGRATIONS=['20261015082149_mwcp_workspace_oauth','20261015200000_mwcp_v03_router','20261015220000_mwcp_v04_providers','20261015230000_mwcp_v05_provider_return','20261016010000_mwcp_v06_story_atom','20261016023000_mwcp_execution_jobs'];
+export const MIGRATIONS=['20261015082149_mwcp_workspace_oauth','20261015200000_mwcp_v03_router','20261015220000_mwcp_v04_providers','20261015230000_mwcp_v05_provider_return','20261016010000_mwcp_v06_story_atom','20261016023000_mwcp_execution_jobs','20261016040000_mwcp_v07_vault_skeleton'];
 // beforeV06(db): seed data the way v0.5 wrote it, so the v0.6 backfill runs over it.
 export async function fixture({beforeV06}={}){
  const db=new PGlite();
@@ -25,6 +25,7 @@ export async function fixture({beforeV06}={}){
 export async function gateway(db,action,p={},token='token0',audience=resource){
  const {_view,...result}=(await db.query('select public.mwcp_gateway($1,$2,$3::jsonb,$4) result',[token,action,JSON.stringify(p),audience])).rows[0].result;return result;
 }
-export const createPayload=(key='create-0001')=>({idempotency_key:key,manifest:{name:'Test',scope:'film',mediaStyle:'live_clear',aspectRatio:'16:9',creativeFreedom:'balanced'},
+// The v0.6 tests build wave-graph (v1.5) projects; vault tests pass skeleton 'vault-v1'.
+export const createPayload=(key='create-0001',skeleton='v1.5')=>({idempotency_key:key,graph_skeleton:skeleton,manifest:{name:'Test',scope:'film',mediaStyle:'live_clear',aspectRatio:'16:9',creativeFreedom:'balanced'},
  onboarding:{projectScope:'film',mediaStyle:'live_clear',aspectRatio:'16:9',creativeFreedom:'balanced'}});
 export const oauth=async(db,action,p)=>(await db.query('select public.mwcp_oauth($1,$2::jsonb) result',[action,JSON.stringify(p)])).rows[0].result;

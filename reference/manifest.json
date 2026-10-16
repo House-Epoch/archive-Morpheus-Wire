@@ -339,6 +339,11 @@
       "bytes": 2416
     },
     {
+      "path": "core/file_lock.py",
+      "sha256": "7765ad280735f8d437bdcfb3a47b79c156cd76e2632695ca049df3492892c52f",
+      "bytes": 2750
+    },
+    {
       "path": "core/local_project.py",
       "sha256": "8afcda3fbd6e156f705e0c1b292dbe930863c0e8564c4e7f3fbd7fa27507fd73",
       "bytes": 54276
@@ -362,6 +367,121 @@
       "path": "docs/LOCAL_STUDIO.md",
       "sha256": "a29672a2862038abf9e76a3ec78caeae2706fe9264b1525ac506f45239e965b1",
       "bytes": 1017
+    },
+    {
+      "path": "pipeline/directing/cut.py",
+      "sha256": "87943e120339a5dfe1243107065555b19fe4dc7aeda5f213789b65c2a610954c",
+      "bytes": 2527
+    },
+    {
+      "path": "pipeline/directing/director_boards.py",
+      "sha256": "3c3fe88a15120dc4f2dd1b7acfa556ebc2c74d024ede9d0dee015d5b938df9d7",
+      "bytes": 73367
+    },
+    {
+      "path": "pipeline/directing/director_runtime.py",
+      "sha256": "4f5c3b350912ab93f1163dc5d3c64d64f4e2d9c402d2a38cc2f7cb1b4b299284",
+      "bytes": 27165
+    },
+    {
+      "path": "pipeline/directing/event_location.py",
+      "sha256": "0e6dc5899204de223599886a18929089b93fcd52ca1ef52bf242aac0ecf340ca",
+      "bytes": 9466
+    },
+    {
+      "path": "pipeline/directing/story_context.py",
+      "sha256": "69f9d304fcab3dedcf8dfedea1451a6e349c2aa1826e70b659b112a300e21c1f",
+      "bytes": 27621
+    },
+    {
+      "path": "pipeline/ensemble/edit_presets.py",
+      "sha256": "1ed84f5bf0998d79d4b785e8311b0d30b68472dd7a9e3b0a90f015476dee2646",
+      "bytes": 7355
+    },
+    {
+      "path": "pipeline/handlers/models.py",
+      "sha256": "480de674e2cc37d32003a04689b8176f73efc563c4d947ecd34e0e3e2db17f60",
+      "bytes": 34781
+    },
+    {
+      "path": "pipeline/llm/director_chat.py",
+      "sha256": "f425dec567690b11104bc28571140d5362bd0674941d546b02c533e5fc4f734d",
+      "bytes": 53596
+    },
+    {
+      "path": "pipeline/local_media_state.py",
+      "sha256": "269246f64b39c5f91b5ae5b43abf34141f63bf36ed256df382b7238c8969b931",
+      "bytes": 10119
+    },
+    {
+      "path": "pipeline/local_runner.py",
+      "sha256": "753cc13dbc899640919cd0081cd24bfbb51179b97d763ac1d2cf7eb7161447e1",
+      "bytes": 33293
+    },
+    {
+      "path": "pipeline/media/audio_sync.py",
+      "sha256": "2defd2410f846bb3780ef10bacf772e18e0b42e3d5f45a813aebdf7b28435512",
+      "bytes": 15252
+    },
+    {
+      "path": "pipeline/media/audio_tracks.py",
+      "sha256": "8d84b4657de4c20f2036d7d30716c18574f12773523f2303cf43795801bcb275",
+      "bytes": 10522
+    },
+    {
+      "path": "pipeline/media/clip_audio.py",
+      "sha256": "0dc22baf91eca56e916152f9396d066fc502c0ea660b861311a803f025f8b41c",
+      "bytes": 2839
+    },
+    {
+      "path": "pipeline/media/clip_edit.py",
+      "sha256": "6fb421676d7a8741e15fa7637e2c61753ec82450bc979d7ef1a9350b96a3e558",
+      "bytes": 18512
+    },
+    {
+      "path": "pipeline/media/cover_art.py",
+      "sha256": "37be0c2493db86ab47763a85eebf161dcc71cfa60bcd705052f3de7db42d9f44",
+      "bytes": 23786
+    },
+    {
+      "path": "pipeline/media/higgsfield_cli_adapter.py",
+      "sha256": "924664400a471af4282822742bdd4d6ed34cd0515c9d597780f91a04afc369d9",
+      "bytes": 45222
+    },
+    {
+      "path": "pipeline/media/higgsfield_ratios.py",
+      "sha256": "5310d71fcb2119dfb1a424831a5a6188439e75feeec66d2597f5fdc9c5633d62",
+      "bytes": 813
+    },
+    {
+      "path": "pipeline/media/higgsfield_routes.py",
+      "sha256": "a9f4eef7081ed8e0dbba458554f2586b6edb46e6de221e896cc2fea4b5313f9c",
+      "bytes": 8893
+    },
+    {
+      "path": "pipeline/media/moodboard.py",
+      "sha256": "cd9cde344dd9a1dfde8966c9523b2e66a842a2f9c383e21111e43c3df7f08f42",
+      "bytes": 13019
+    },
+    {
+      "path": "pipeline/media/reference_plates.py",
+      "sha256": "4f3083601ef506015b58cd74bcb76b3146ec486c084600dad2e12291216d46fd",
+      "bytes": 27163
+    },
+    {
+      "path": "pipeline/media/reference_prompts.py",
+      "sha256": "1fc790a72d4954db8826009cc767df0594aea1bb7f3b23414c632b5e4e2143f1",
+      "bytes": 19132
+    },
+    {
+      "path": "pipeline/media/voiceover.py",
+      "sha256": "676c1394438dba06e25607630d0e276896d2769a54e0af29458353ed022ad445",
+      "bytes": 24512
+    },
+    {
+      "path": "pipeline/media_style.py",
+      "sha256": "5ff2c94648b89eccd4ae1f112e509344b34960a14d805daa8d4520269b63685e",
+      "bytes": 11562
     },
     {
       "path": "pipeline/project_template/CLAUDE.md",
@@ -1572,6 +1692,76 @@
       "path": "skills/story_atom/engine/scripts/vault/README.md",
       "sha256": "34329f612c85de932e835ef6db0ee25d9b1c0ea7d969d7f5e259158b20644c51",
       "bytes": 6467
+    },
+    {
+      "path": "skills/story_atom/engine/storyatom/canon.py",
+      "sha256": "755254e84ff5985bb86244fd1b8b0e350794e5469850f03e446f3a5de00863aa",
+      "bytes": 57039
+    },
+    {
+      "path": "skills/story_atom/engine/storyatom/context/__init__.py",
+      "sha256": "991af22f094f2af9f709670acb585b3fe294811e1af7f60f2d54d478578dc052",
+      "bytes": 1847
+    },
+    {
+      "path": "skills/story_atom/engine/storyatom/context/assembly.py",
+      "sha256": "1d782430218102b6e17326d0fe66291e92637ed7bdfc0954988ebc7f487bfcf7",
+      "bytes": 12464
+    },
+    {
+      "path": "skills/story_atom/engine/storyatom/context/communities.py",
+      "sha256": "d9352054d7dda166f73e4431da274f90fccca3aef1a81ececd53e9a24726e6dd",
+      "bytes": 7910
+    },
+    {
+      "path": "skills/story_atom/engine/storyatom/context/delivery.py",
+      "sha256": "775c403a9c37c357c19e0e1a0d15e0490ee11f259f6f7b0a8196e875a5f41824",
+      "bytes": 18259
+    },
+    {
+      "path": "skills/story_atom/engine/storyatom/context/pack.py",
+      "sha256": "13422bd479ea3c3762bae30a005102652a08d8bace55240a65d6d75ebef1374d",
+      "bytes": 15799
+    },
+    {
+      "path": "skills/story_atom/engine/storyatom/context/query.py",
+      "sha256": "7297c304f02a3b79f4edd14096793de24596bc467baae5bb147f6980f9d992a3",
+      "bytes": 23499
+    },
+    {
+      "path": "skills/story_atom/engine/storyatom/context/registries.py",
+      "sha256": "b206ff958bdc5127a194e97e0ba510e8d14c10ad9e56ba06bdb4b271269c8105",
+      "bytes": 5527
+    },
+    {
+      "path": "skills/story_atom/engine/storyatom/context/standing.py",
+      "sha256": "840440b6461cdae5deafecd165a961708da10021b83a462ed74b30d3187f72c2",
+      "bytes": 4269
+    },
+    {
+      "path": "skills/story_atom/engine/storyatom/context/store.py",
+      "sha256": "c633418ffb533d3be7be83a78aaa8ab89121b858805a1b95e03e9c4bd6a2b165",
+      "bytes": 3344
+    },
+    {
+      "path": "skills/story_atom/engine/storyatom/context/telemetry.py",
+      "sha256": "aabbe5adae0b263c3cba70ef34d372764716fdf829087d0e811f7a5f17b75440",
+      "bytes": 11135
+    },
+    {
+      "path": "skills/story_atom/engine/storyatom/context/working_set.py",
+      "sha256": "d0111ce9d9501ec8a4e1857c5125363ac3933cbc0c5e2a415184336661b2f3d4",
+      "bytes": 9078
+    },
+    {
+      "path": "skills/story_atom/engine/storyatom/graph/derive.py",
+      "sha256": "c14d2dab5714b3b3f83c10c36edd7cf14e723ba5046ab185e7a97cf3d4008d8f",
+      "bytes": 26857
+    },
+    {
+      "path": "skills/story_atom/engine/storyatom/policy.py",
+      "sha256": "f5636a57aea11f606b8cc13b2c74de8abf6a86b7d7b38a0c8191fa10706e73fd",
+      "bytes": 103460
     },
     {
       "path": "skills/story_atom/engine/storyatom/waves/spec.py",
