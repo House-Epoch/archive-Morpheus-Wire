@@ -20,16 +20,16 @@ It checks resolvable shared-vault pointers, endpoint project isolation, duplicat
 
 ## Tests actually run
 
-Command: `node --test tests/vault-link-oracle.test.js`
+**Initial baseline, commit `02b97022ca2f4ad32cf4ddb014d893b171f7571b`**: isolated assistant container, Node v22.16.0, `node --test tests/vault-link-oracle.test.js`: **19 pass, 0 fail, 0 skipped**. The original SHA-256 source hashes were `28a9604d81ea217d651612755de4123a35f20102dc8f7d26b79293c1b0d5705d` (helper) and `7aa4d637f30b134c9cf20802f88959366fb567130e802a5228749eaa2dd17b80` (tests). **These hashes describe only that earlier commit, not current files.**
 
-Environment: isolated assistant working container, Node v22.16.0. Result: **19 passed, 0 failed, 0 skipped**.
+**After independent review corrections, commit `24d196d2cadc43f3f9ab53088aa15e32540cb659`**: GitHub Actions [Cloud execution contracts run 38901456731](https://github.com/House-Epoch/morpheus-cloud-mcp/actions/runs/38901456731) completed successfully on Node 24. Actual log of `npm test`: **79 tests, 78 passed, 0 failed, 1 skipped**, including all **25** vault-link fixture tests. This is CI-run evidence, not a new local run. The two corrected source Git blob identifiers (content-addressed Git SHA-1, **not SHA-256**) are:
 
-SHA-256 of the tested files:
+- `tests/support/vault-link-oracle.mjs`: `d3c4a7b1fc85c47a8cdffa958453ddea353c0224`
+- `tests/vault-link-oracle.test.js`: `0c2b66498257639892ab375ae63e597e8314fd08`
 
-- `tests/support/vault-link-oracle.mjs`: `28a9604d81ea217d651612755de4123a35f20102dc8f7d26b79293c1b0d5705d`
-- `tests/vault-link-oracle.test.js`: `7aa4d637f30b134c9cf20802f88959366fb567130e802a5228749eaa2dd17b80`
+The post-review tests cover malformed level values, malformed peer structures, bounded pointer counts/characters, unexpected participation, and forged optional perspective-edge provenance. Perspective's optional edge existence is intentional **only until** the contradictory source contracts are reconciled; if an edge exists it must be derived by its own source note. No reviewer finding is silently treated as live acceptance.
 
-These results prove the verification helper detects its test cases. They do NOT prove v07 writes, SQL enforcement, the full repository suite, live L1-L6 operation, graphic rendering, or provider dispatch. No such completion claim is made.
+These results prove the verification helper detects its fixture cases. They do **NOT** prove v07 writes, SQL enforcement, full L1-L6 persistence, graphic rendering, deployed connector behaviour, or provider dispatch. No such completion claim is made.
 
 ## Required integration after v07 is accessible
 
