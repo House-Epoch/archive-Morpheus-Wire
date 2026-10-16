@@ -28,7 +28,7 @@ function useFields(host, story, node) {
 }
 
 // start / setStart (the window's first CHR index) live with the workspace, so the window survives switching views.
-export function ProjectView({ story, previews, selection, onSelect, onClear, start, setStart, anchor, onAnchored, onWindow, onExpired, host }) {
+export function ProjectView({ story, previews, selection, onSelect, onClear, start, setStart, anchor, onAnchored, onWindow, onExpired, host, half }) {
   const rootRef = useRef(null), stageRef = useRef(null);
   const root = useSize(rootRef), stage = useSize(stageRef);
   const narrow = root.w > 0 && root.w < 760;
@@ -78,7 +78,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
   const colorOf = key => (story.indexOf.has(key) ? CHR_COLOR : COLOR[story.byKey.get(key)?.category] || '#a4b5c8');
 
   // The camera frames the window; moving it by hand holds it until the window slides or Fit is pressed.
-  const docked = Boolean(open) && !narrow && stage.w >= 900;
+  const docked = Boolean(open) && !narrow && !half && stage.w >= 900;
   const [cam, setCam] = useState({ x: 0, y: 0, z: 0.9 });
   const [flying, setFlying] = useState(false);
   const touched = useRef(false);

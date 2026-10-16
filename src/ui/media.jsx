@@ -18,7 +18,7 @@ function statusOf(a) {
 const when = a => (a.created_at ? a.created_at.slice(0, 16).replace('T', ' ') : null);
 const bytes = n => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' B');
 
-export function MediaView({ story, previews, selection, onSelect, onClear, onShowNode, onExpired, busy, onUpload }) {
+export function MediaView({ story, previews, selection, onSelect, onClear, onShowNode, onExpired, busy, onUpload, half }) {
   const rootRef = useRef(null), input = useRef(null);
   const width = useWidth(rootRef);
   const [kind, setKind] = useState('all');
@@ -34,7 +34,7 @@ export function MediaView({ story, previews, selection, onSelect, onClear, onSho
   const shown = media.filter(pass);
   const groups = kind === 'all' ? ['image', 'video', 'audio'].map(k => [k, shown.filter(a => kindOf(a) === k)]).filter(([, l]) => l.length) : [[kind, shown]];
   const asset = open ? story.assets.get(open) : null;
-  const docked = Boolean(asset) && width >= 900;
+  const docked = Boolean(asset) && !half && width >= 900;
   const pick = a => { onSelect({ type: 'media', asset_id: a.asset_id, label: assetName(a) }); setOpen(a.asset_id); };
 
   return (

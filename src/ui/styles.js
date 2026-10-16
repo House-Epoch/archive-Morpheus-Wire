@@ -45,6 +45,18 @@ h1,h2,h3,p,dl,dd,ol,figure{margin:0}
  .top .long{display:none}
 }
 @media (min-width:641px){.top .short{display:none}}
+/* Panel size (half / extended) and minimize, beside the host's chat */
+.panel-ctl{display:flex;gap:2px;padding:2px;border:1px solid var(--sc-line-2);border-radius:10px}
+.panel-ctl .round{border-radius:8px;width:30px;height:30px}
+.panel-ctl .round[aria-pressed=true]{background:rgba(101,211,255,.14);color:var(--sc-ink)}
+.is-half .crumb{max-width:140px}.is-half .pin-id{display:none}.is-half .pin-label{display:none}
+/* Phone: the chat and the inspector are two screens; swipe, or tap the edge handle */
+.shell.is-phone{position:relative;touch-action:pan-y}
+.edge{position:fixed;top:50%;z-index:20;width:22px;height:88px;transform:translateY(-50%);display:grid;place-items:center;padding:0;
+ border:1px solid rgba(101,211,255,.34);background:rgba(15,34,48,.92);color:var(--sc-accent)}
+.edge.to-chat{left:0;border-left:none;border-radius:0 12px 12px 0}
+.edge.to-inspector{right:0;border-right:none;border-radius:12px 0 0 12px}
+.shell:not(.inspector) .edge{position:absolute}
 
 .stage-wrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
 .scroll{flex:1;min-height:0;overflow-y:auto;padding:20px 24px 24px;scrollbar-width:thin;scrollbar-color:rgba(215,234,255,.14) transparent}

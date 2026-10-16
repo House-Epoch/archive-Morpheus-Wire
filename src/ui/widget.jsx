@@ -13,6 +13,40 @@ const key = () => 'ui-' + crypto.randomUUID();
 const REFRESH_AFTER = new Set(['graph_node', 'update_story_node', 'link_node_media', 'run_graph_batch', 'run_link_media', 'finalize_media_upload', 'save_graph', 'generate_story_bible']);
 // The inspector's three views. Older tool results name graph, timeline, world or documents: they open Project.
 const TABS = [['project', 'Project'], ['media', 'Media'], ['video', 'Video']];
+// The panel beside the host's chat: half (drawers float over the view) or extended (drawers dock beside it).
+// Extended by default when the host gives the panel 1100px or more. Remembered in this browser.
+const panel = {
+  get: () => { try { return localStorage.getItem('mw-panel'); } catch { return null; } },
+  set: v => { try { localStorage.setItem('mw-panel', v); } catch { /* storage may be blocked */ } },
+};
+// A horizontal swipe on a phone moves between the chat and the inspector. Ignores vertical scrolls and drags
+// that start on the graph stage or a scrollable strip (they pan), unless they start at the screen edge.
+function useSwipe(onSwipe, enabled) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !enabled) return undefined;
+    let from = null;
+    const down = e => {
+      if (e.pointerType === 'mouse') return;
+      const edge = e.clientX < 28 || e.clientX > window.innerWidth - 28;
+      if (!edge && e.target.closest?.('.pg-stage,.strip,.sc-segment,.vt-track,input,textarea')) return;
+      from = { x: e.clientX, y: e.clientY, t: Date.now() };
+    };
+    const up = e => {
+      if (!from) return;
+      const dx = e.clientX - from.x, dy = e.clientY - from.y, fast = Date.now() - from.t < 700;
+      from = null;
+      if (fast && Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6) onSwipe(dx > 0 ? 'right' : 'left');
+    };
+    const cancel = () => { from = null; };
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', cancel);
+    return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', cancel); };
+  }, [onSwipe, enabled]);
+  return ref;
+}
 const tabOf = id => (id === 'media' || id === 'video' ? id : 'project');
 // The side tab and sidebar open with no project: reopen the last one in this browser.
 const last = {
@@ -73,6 +107,13 @@ function Workspace() {
   const [error, setError] = useState('');
   const [ctx, setCtx] = useState({ displayMode: 'inline', available: ['inline', 'fullscreen'] });
   const [expanded, setExpanded] = useState(false);
+  const [width, setWidth] = useState(() => window.innerWidth);
+  const [panelMode, setPanelMode] = useState(() => panel.get());
+  useEffect(() => { const on = () => setWidth(window.innerWidth); window.addEventListener('resize', on); return () => window.removeEventListener('resize', on); }, []);
+  // A phone is a narrow, touch-first screen; a narrow desktop panel keeps its mouse controls.
+  const phone = width <= 640 && window.matchMedia?.('(pointer: coarse)').matches;
+  const half = !phone && (panelMode ? panelMode === 'half' : width < 1100);
+  const setPanel = v => { setPanelMode(v); panel.set(v); };
   const projectRef = useRef(null);
   const pending = useRef(null);
   const fetched = useRef(false);
@@ -195,6 +236,11 @@ function Workspace() {
     setAnchor({ key: nodeKey, open: true });
   };
   const backToChat = () => { setExpanded(false); void host.current?.display('inline')?.catch?.(() => {}); };
+  // Minimize keeps the inspector floating over the chat where the host allows it (picture in picture), else the card.
+  const minimize = () => {
+    if (ctx.available.includes('pip')) void host.current?.display('pip')?.catch?.(() => {});
+    else backToChat();
+  };
   const upload = file => run(async h => {
     const reserved = await h.call('reserve_media_upload', { project_id: data.project.id, idempotency_key: key(), filename: file.name.replace(/[^A-Za-z0-9_.-]/g, '_').replace(/^[^A-Za-z0-9]+/, 'f').slice(0, 100), mime_type: file.type, size: file.size, metadata: { name: file.name } });
     if (reserved.isError) throw Error(reserved.content?.[0]?.text);
@@ -220,10 +266,15 @@ function Workspace() {
       color: index !== undefined ? '#ff7eb6' : n ? COLOR[n.category] : '#65d3ff',
     };
   })() : null;
-  const shared = { story, previews, selection, onSelect: setSelection, onClear: clear, onExpired: expired };
+  const shared = { story, previews, selection, onSelect: setSelection, onClear: clear, onExpired: expired, half };
+  const canChat = ctx.displayMode !== 'inline' && ctx.available.includes('inline');
+  const swipeRef = useSwipe(useCallback(dir => {
+    if (dir === 'right' && inspectorRef.current) backToChat();
+    else if (dir === 'left' && !inspectorRef.current && story) open(tab);
+  }, [story, tab, ctx]), phone && Boolean(story));
 
   return (
-    <div className={'shell' + (inspector ? ' inspector' : '')}>
+    <div ref={swipeRef} className={'shell' + (inspector ? ' inspector' : '') + (half ? ' is-half' : '') + (phone ? ' is-phone' : '')}>
       <style>{css}</style>
       <header className="top">
         <div className="brand">
@@ -252,13 +303,22 @@ function Workspace() {
           </div>
         )}
         {data && inspector && <button type="button" className="sc-btn" onClick={() => run(h => h.call('open_workspace', {}).then(apply))}>Projects</button>}
-        {inspector && ctx.displayMode === 'fullscreen' && ctx.available.includes('inline') && <button type="button" className="sc-btn" onClick={backToChat}><span className="long">Back to chat</span><span className="short">Chat</span></button>}
+        {inspector && !phone && (
+          <div className="panel-ctl" role="group" aria-label="Panel size">
+            <button type="button" className="round" aria-label="Minimize the inspector" title="Minimize" onClick={minimize}><Icon name="minus" size={16} /></button>
+            <button type="button" className="round" aria-pressed={half} aria-label="Half panel" title="Half panel" onClick={() => setPanel('half')}><Icon name="half" size={16} /></button>
+            <button type="button" className="round" aria-pressed={!half} aria-label="Extended panel" title="Extended panel" onClick={() => setPanel('extended')}><Icon name="expand" size={16} /></button>
+          </div>
+        )}
+        {inspector && canChat && <button type="button" className="sc-btn" onClick={backToChat}><span className="long">Back to chat</span><span className="short">Chat</span></button>}
         {!inspector && data && <button type="button" className="sc-btn is-primary" onClick={() => open(tab)}>Open inspector</button>}
       </header>
       {error && <p role="alert" className="error">{error}</p>}
       {library && <Library projects={library} busy={busy} onOpen={id => run(h => h.call('open_workspace', { project_id: id }).then(apply), 'Opening…')}
         onCreate={name => run(async h => { const r = await h.call('create_project', { idempotency_key: key(), name }); if (r.isError) throw Error(r.content?.[0]?.text); await refresh(payloadOf(r)?.id); }, 'Creating…')} />}
       {story && !inspector && <InlineCard story={story} previews={previews} onOpen={open} onExpired={expired} />}
+      {story && phone && <button type="button" className={'edge ' + (inspector ? 'to-chat' : 'to-inspector')} aria-label={inspector ? 'Swipe right to the chat' : 'Swipe left to the inspector'}
+        onClick={() => (inspector ? backToChat() : open(tab))}><Icon name={inspector ? 'right' : 'left'} size={14} /></button>}
       {story && inspector && (
         <div className="stage-wrap" role="tabpanel" aria-label={TABS.find(([id]) => id === tab)[1]}>
           {tab === 'project' && <ProjectView {...shared} host={host.current} start={start} setStart={setStart} anchor={anchor} onAnchored={() => setAnchor(null)} onWindow={setWin} />}
