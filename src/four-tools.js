@@ -2,6 +2,7 @@ import {z} from 'zod';
 import {randomUUID} from 'node:crypto';
 import {LEVELS} from './graph.js';
 import {inspectIncrement} from './increment.js';
+import {vaultManifest} from './vault.js';
 const uuid=z.string().uuid();
 const envelope=(result)=>({content:[{type:'text',text:JSON.stringify(result)}]});
 const changeSchema=z.object({time_refs:z.array(z.record(z.unknown())).max(50).optional(),nodes:z.array(z.record(z.unknown())).max(100).optional(),edges:z.array(z.record(z.unknown())).max(200).optional()});
@@ -14,7 +15,7 @@ export function registerFourTools(server,{storage,profile=async()=>({mode:'core'
   const projects=await call('list_projects',{});
   if(!story_id)return {contract:guidance,entitlement:{mode:'core',profiler:false},projects:projects.projects??[]};
   const graph=await call('snapshot',{project_id:story_id});
-  return {contract:guidance,entitlement:{mode:'core',profiler:false},story_id,revision:graph.graph_revision,roots:graph.nodes.filter(n=>n.level<=3),signposts:graph.nodes.filter(n=>n.level===4).map(n=>({id:n.id,type:n.type,label:n.label,time_ref:n.time_ref})),completeness:'bounded_snapshot'};
+  return {contract:guidance,entitlement:{mode:'core',profiler:false},story_id,revision:graph.graph_revision,vault:vaultManifest(graph),roots:graph.nodes.filter(n=>n.level<=3),signposts:graph.nodes.filter(n=>n.level===4).map(n=>({id:n.id,type:n.type,label:n.label,time_ref:n.time_ref})),completeness:'bounded_snapshot'};
  }));
  server.tool('storyatom_pack','Deterministic time-grounded context retrieval with provenance and explicit completeness.',{story_id:uuid,time_ref:z.string().min(1),task_intent:z.string().min(1).max(3000),viewer_mode:z.enum(['background','unknowing','knowing','subjective']).default('background'),revision:z.number().int().min(0).optional()},safe(async input=>{
   const graph=await call('snapshot',{project_id:input.story_id,revision:input.revision});
@@ -22,7 +23,7 @@ export function registerFourTools(server,{storage,profile=async()=>({mode:'core'
   const active=graph.nodes.filter(n=>n.level>3 && (n.time_ref===input.time_ref||n.time_status==='unresolved'));
   const ids=new Set([...roots,...active].map(n=>n.id));
   const edges=graph.edges.filter(e=>ids.has(e.source_id)&&ids.has(e.target_id));
-  return {mode:'core',story_id:input.story_id,revision:graph.graph_revision,time_ref:input.time_ref,task_intent:input.task_intent,viewer_mode:input.viewer_mode,canonical:{roots,active,edges},missing_context:active.length?[]:['NO_MATCHING_TEMPORAL_NODES'],completeness:'bounded_snapshot',advisory:[]};
+  return {mode:'core',story_id:input.story_id,revision:graph.graph_revision,time_ref:input.time_ref,task_intent:input.task_intent,viewer_mode:input.viewer_mode,canonical:{roots,active,edges},vault:vaultManifest(graph),missing_context:active.length?[]:['NO_MATCHING_TEMPORAL_NODES'],completeness:'bounded_snapshot',advisory:[]};
  }));
  server.tool('storyatom_unpack_commit','Two-stage canonical mutation proposal or authorized commit; no probabilistic decision can commit.',{story_id:uuid,time_ref:z.string().min(1),mode:z.enum(['propose','commit']),expected_revision:z.number().int().min(0),idempotency_key:z.string().min(1).max(128),mutations:changeSchema.optional(),preview_only:z.boolean().optional(),proposal_id:uuid.optional(),evidence_ref:z.string().max(2000).optional(),review_note:z.string().max(4000).optional()},safe(async input=>{
   if(input.mode==='propose'){
