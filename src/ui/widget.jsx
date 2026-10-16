@@ -208,6 +208,34 @@ function Workspace() {
     return () => { alive = false; };
   }, [fetchFull]);
 
+  // Keep the already-designed graph, node drawers, thumbnails and chronology current
+  // when ChatGPT executes multiple graph writes without remounting this SDK panel.
+  const refreshingWorkspace = useRef(false);
+  useEffect(() => {
+    if (!story || !data?.project?.id) return undefined;
+    let alive = true;
+    const tick = async () => {
+      if (!alive || refreshingWorkspace.current || document.visibilityState === 'hidden' || !host.current) return;
+      refreshingWorkspace.current = true;
+      try {
+        const next = await host.current.call('open_workspace', {project_id: data.project.id});
+        if (!alive || !next || next.isError) return;
+        const payload = payloadOf(next);
+        if (!payload?.project || payload.project.id !== data.project.id || isCompact(payload)) return;
+        const oldRevision = data.project?.revision ?? data.project_revision;
+        const newRevision = payload.project?.revision ?? payload.project_revision;
+        const oldGraphRev = (data.documents || []).find(d=>d.path==='graph/project_graph.json')?.revision;
+        const newGraphRev = (payload.documents || []).find(d=>d.path==='graph/project_graph.json')?.revision;
+        if (newRevision !== oldRevision || newGraphRev !== oldGraphRev) {
+          diffNext.current = true;
+          applyRef.current(next);
+        }
+      } catch { /* an intermittent poll failure must not interrupt the conversation */ }
+      finally { refreshingWorkspace.current = false; }
+    };
+    const timer = setInterval(tick, 10000);
+    return () => {alive=false;clearInterval(timer);};
+  }, [data?.project?.id, data?.project?.revision, data?.project_revision, story]);
   // The host's focus (a cid) becomes the selection and opens in Project.
   useEffect(() => {
     if (!story || !focus.current) return;
