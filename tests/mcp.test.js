@@ -45,11 +45,27 @@ test('tool lists follow the orchestration bucket', async () => {
     // run_graph_batch is the atomic batch write every host gets; the other run_* macros stay with one-call-per-turn hosts.
     assert.ok(gemini.includes('run_graph_batch') && !gemini.includes('run_workspace_snapshot') && !gemini.includes('reserve_media_upload'));
     assert.ok(gemini.includes('get_chr_window_graph') && gemini.includes('get_project_state') && gemini.includes('complete_stage'));
+    const geminiInit = await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'gemini-cli', version: '1' } }, { client: 'gemini' });
+    assert.match(geminiInit.body.result.instructions, /Story Atom graphing skill/);
+    assert.match(geminiInit.body.result.instructions, /State or invariant reference edit/);
+    assert.ok(geminiInit.body.result.capabilities.prompts);
+    const prompts = await s.rpc('prompts/list', {}, { client: 'gemini' });
+    assert.deepEqual(prompts.body.result.prompts.map(p => p.name), ['morpheus_workflow_orchestrator']);
+    const prompt = await s.rpc('prompts/get', { name: 'morpheus_workflow_orchestrator' }, { client: 'gemini' });
+    const skillText = prompt.body.result.messages[0].content.text;
+    for (const section of ['Story Atom graphing skill', 'Initial reference generation', 'State or invariant reference edit', 'Director board image skill', 'Video skill']) {
+      assert.ok(skillText.includes(section), 'prompt missing workflow section: ' + section);
+    }
     const grok = await names(s, 'grok');
     assert.ok(grok.includes('run_graph_batch') && grok.includes('run_workspace_snapshot'));
+    for (const workflowTool of ['get_workflow_contract', 'get_project_state', 'list_workflow_instructions', 'read_workflow_instruction', 'create_workflow_plan', 'read_workflow_plan']) {
+      assert.ok(grok.includes(workflowTool), 'server-batched host cannot follow workflow skill: ' + workflowTool);
+    }
     assert.ok(!grok.includes('graph_node'));
     const init = await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Grokbot', version: '1' } });
     assert.match(init.body.result.instructions, /run_\* tools/);
+    assert.match(init.body.result.instructions, /Story Atom graphing skill/);
+    assert.match(init.body.result.instructions, /Provider, approval and recovery/);
     assert.equal(init.headers.get('x-morpheus-surface'), 'compact_receipt');
     // Remembered from initialize for later stateless requests by the same connection.
     assert.equal((await s.rpc('tools/list')).headers.get('x-morpheus-surface'), 'compact_receipt');
