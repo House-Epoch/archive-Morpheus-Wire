@@ -432,7 +432,83 @@ A proposed revision to the rule "daylight harms vampires" first selects dependen
 
 ### Review gate
 
-**Current phase: README/specification only.** No code changes, dependency installs, database migrations, deployment, live JEV calls or MCP server creation are authorized until Nik reviews and explicitly approves implementation. The next implementation task after approval is contract/schema fixtures and tests, not deployment.
+**Historical gate superseded:** Nik subsequently approved standalone implementation and testing. Current deployment and safety boundaries are specified in **Current Build and Deployment Authority** below. Future Morpheus Wire integration still requires separate approval.
+
+## Current Build and Deployment Authority (2026-10-16)
+
+> **Worker handoff:** Read this section **before making changes**. It supersedes older planning-only restrictions and earlier proposals to embed the engine in Morpheus Wire, to put the Story Atom service in a separate Railway project, or to use Morpheus Wire's production database for Story Atom canon. The six-level ontology and canonical graph invariants above still apply. The user has authorized standalone implementation and testing. **This handoff does not authorize editing Morpheus Wire repositories or exposing an unauthenticated public writer.**
+
+### Finalized target topology
+
+\`\`\`mermaid
+flowchart TB
+  CLIENT["Development MCP client / ChatGPT (later)"] -->|"isolated authenticated connection"| SA["Railway: storyatom-cloud-mcp"]
+  SA --> ENGINE["Stateless Story Atom engine: graph, time, PACK/UNPACK"]
+  ENGINE --> DB[("Supabase: Story Atom MCP · canonical SQL graph")]
+  ENGINE --> JEV["TypeSafe JEV API · decision/sensitivity signals"]
+  MWCLIENT["Future Morpheus Wire homepage / OAuth"] -.->|"future integration only"| MWMCP["Existing Morpheus Cloud MCP + SDK"]
+  MWMCP -.->|"future scoped adapter; no dual writes"| SA
+\`\`\`
+
+| Surface | Exact target | Ownership / restrictions |
+| --- | --- | --- |
+| GitHub source | \`House-Epoch/storyatom-cloud-mcp\`, branch \`main\` | Standalone engine, MCP tools, tests, migrations, documentation |
+| Railway project | \`morpheuse-wire\` (\`20c05602-a62b-42ce-88a0-dddac63a07a2\`) | Existing production project; **do not move web-home or change sibling services** |
+| Railway environment | \`production\` (\`8a9f7113-32e4-427e-b0cb-b4e25b7a6cef\`) | Shared environment, independent service |
+| Railway service | \`storyatom-cloud-mcp\` (\`8e4d203b-e7a5-4f39-9a3a-efa2544b1e61\`) | Connected to this repo's \`main\`; latest deployment previously reported SUCCESS, not proof of functional graph integration |
+| Supabase organization | \`House Epoch\` (\`ysyxdfipqrnzncvvqqhk\`) | Organization owns the isolated database |
+| Supabase project | \`Story Atom MCP\` (\`acnlwzpoxmugdnduwlan\`), \`us-west-1\` | Canonical graph store, separate from Morpheus Wire's database |
+| Supabase schema | \`story_atom\` | Initial migration **applied**: projects, time_refs, nodes, edges, node_versions, proposals, sensitivity_cache; RLS enabled and public/anon/authenticated access revoked |
+| JEV secret | Railway service variable **\`TYPE_SAFE_API\`** expected | Earlier variable was seen in a now-discarded \`proud-mercy\` project. **Not present in the current Morpheus Wire Story Atom service at last inspection.** Never copy/log the secret; confirm and configure it on the correct service |
+| Morpheus Wire database | \`morpheus-wire\` (\`kvxxkubbdhexasypmvil\`) | Owns existing identity and Morpheus records, **not** new Story Atom canon |
+| Future integration | \`House-Epoch/morpheus-cloud-mcp\`, \`House-Epoch/morpheuswire-cloud-sdk\`, \`House-Epoch/morpheuswire-homepage\` | Read-only references for now; preserve existing OAuth, SDK and homepage behavior |
+
+**Historical correction:** The earlier Railway project \`proud-mercy\` was removed by the user. Do not recreate or deploy there. The user selected the \`storyatom-cloud-mcp\` service within \`morpheuse-wire\` production.
+
+### Existing Morpheus Wire integration contracts to preserve
+
+- **Homepage:** \`House-Epoch/morpheuswire-homepage\` uses Supabase Auth for login and handles consent in its connector surface. It is not Story Atom's development auth provider yet.
+- **Core MCP:** \`House-Epoch/morpheus-cloud-mcp\` owns the existing OAuth 2.1/PKCE entry point, scopes, token gateway, graph operations and host capability router. Existing graph truth is in \`mwcp_story_nodes\`, \`mwcp_story_node_versions\`, and \`mwcp_story_edges\`; do not silently dual-write or overwrite these tables.
+- **SDK:** \`House-Epoch/morpheuswire-cloud-sdk\` serves ChatGPT/Claude's inline workspace. Its shared core is copied from \`morpheus-cloud-mcp/src/core\` via \`scripts/sync-core.mjs\`; do not edit the SDK's copied core independently. Its ten-event window contract is \`morpheus.chr_window/v1\` (currently adapted from \`open_workspace\`).
+- **Future cutover:** Story Atom must expose an explicit versioned compatibility projection and scoped identity mapping. Morpheus Wire remains the eventual public OAuth and orchestration entry point; no integration until standalone behavior is proven and a separate integration change is approved.
+- **No conflicting authorities:** Existing Morpheus projects retain existing graph ownership until explicitly migrated. New Story Atom graph projects are canonical in Story Atom Supabase. Migration must be versioned, reversible, and tested.
+
+### Runtime and security contract
+
+1. **Stateless process:** no canonical graph or chat state in Railway memory; each MCP request carries a verifiable identity, project scope, and revision. The server may use bounded ephemeral caches only when safely keyed and invalidated.
+2. **Development auth:** The current scaffold exposes \`POST /mcp\` with a \`DEV_MCP_TOKEN\` bearer-token gate. Without the token, requests must fail closed. This is a temporary, restricted development mechanism, **not OAuth** and not an acceptable anonymous public write endpoint.
+3. **Future auth:** After independent testing, federate with Morpheus Wire's existing OAuth and user identity; do not introduce a competing permanent user database or copy Supabase Auth users into Story Atom.
+4. **Database access:** Server-only credentials. Keep \`story_atom\` schema private, enable RLS and project-scoped authorization. No client-supplied user ID or project ID is trusted without authenticated mapping. **Initial tables are not yet proof that the application can read/write securely.**
+5. **Secrets:** \`TYPE_SAFE_API\`, DB credentials, dev token and any provider secrets are Railway variables only, never committed to GitHub, printed in logs, returned by MCP, or embedded in the SDK.
+6. **Public exposure:** Do not generate a public MCP URL or enable external write access until bearer auth, input limits, project isolation, error sanitization and end-to-end tests pass. Health probes may be public if they reveal no secrets.
+
+### Implementation stages and verification
+
+| Stage | Work | Required evidence |
+| --- | --- | --- |
+| 0. Inventory | Inspect Railway source, env variable **names**, deployment and health; inspect Supabase migrations; check repo against this README | Correct service/project IDs, no secrets disclosed, no changes to sibling services |
+| 1. Graph | Canonical time and node/edge schemas; cross-project reference protection; revision-safe writes, immutable history and idempotency | SQL migration tests, time/edge validation, concurrency and restart recovery |
+| 2. Retrieval | Temporal indexes, L1–L4 signposts, typed traversals, context package with completeness/provenance | Golden fixtures, multi-hop and unresolved-time cases, stable revision-pinned reads |
+| 3. JEV | Verify **TypeSafe** endpoint and request schema with safe test calls; two playbooks PACK/UNPACK; advisory sensitivity and caching | Contract fixtures, deterministic baseline comparison, no model-authorized commits |
+| 4. MCP | Stateless Streamable HTTP tools, scoped project operations, proposal/commit separation, health/status and archive recovery | MCP initialize/list/call via real client, unauthorized access rejected, structured errors |
+| 5. Deploy | Build/test on repo main; configure only Story Atom Railway service; deploy and inspect logs; connect private test client | Live health, authenticated tool round-trip, Supabase persisted/retrieved record, JEV response verified |
+| 6. Future integration | Versioned adapter into Morpheus Cloud MCP, SDK projection and OAuth federation | Separate approval, no regression in Morpheus production, no dual-writer conflict |
+
+**Initial tool targets:** \`storyatom_contract\`, \`list_story_projects\`, \`create_story_project\`, \`query_story_graph\`, \`get_story_context\`, \`propose_story_changes\`, \`commit_story_changes\`, \`get_story_revision\`, \`get_story_archive\`, \`pack_story_context\`, \`unpack_story_output\`. Exact schemas, authorization requirements and pagination must be finalized with tests; a listed tool is not a claim it is already implemented.
+
+**Deployment gates:** Do not treat Railway \`SUCCESS\` as MCP success. Require authenticated MCP handshake and tool calls, database write/read and revision checks, JEV provider response, secret-safe logging, restart recovery, and failure-path tests. If an external plugin connection requires an OAuth flow unsupported by the development server, report that honestly rather than claiming connection.
+
+### Current implementation status (verified vs planned)
+
+- **Verified:** Separate Supabase project created and active; initial \`story_atom\` SQL schema migration applied; Railway target service exists in Morpheus Wire production and tracks the correct GitHub repository; standalone Node/MCP scaffold and initial tests committed.
+- **Not yet verified:** Node dependency installation/build/test, live MCP handshake, JEV API request format or successful call, DB connection from Railway, authenticated graph persistence, OAuth/plugin connection, production-ready security.
+- **Known blockers:** Missing \`TYPE_SAFE_API\` variable on the selected Railway service at last inspection; database server credential provisioning; real integration tests. Do not claim these are complete.
+- **Scope rule:** Work only in \`storyatom-cloud-mcp\`, its dedicated Railway service, and its dedicated Supabase project until a separate Morpheus integration change is approved.
+
+### Worker execution checklist
+
+Before modifying code, verify the exact repo, project IDs, environment, service, current schema and secrets **by name only**. Keep each contract change synchronized with the README and tests. Make additive/migrating/breaking classifications explicit. Avoid silent compatibility adapters. Run tests, deploy only the dedicated service, inspect actual tool responses, and record successful checks and remaining blockers in this section. If any assumption conflicts with live infrastructure, update the specification first rather than improvising a different deployment target.
+
 
 ## Open Design Decisions
 
