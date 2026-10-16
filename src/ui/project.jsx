@@ -13,18 +13,22 @@ const spanAt = v => Math.round(SPAN_MIN + (SPAN_MAX - SPAN_MIN) * Math.pow(Math.
 const valueOf = span => Math.pow((span - SPAN_MIN) / (SPAN_MAX - SPAN_MIN), 1 / 2.6);
 const clampStart = (total, span, at) => Math.max(0, Math.min(at, Math.max(0, total - span)));
 
-// Coalescent layering. The window's nodes are folded together until they fit the space the graph has: owned nodes
-// into their owners first (a sublocation into its location, a prop mode into its prop), then story and world nodes
-// into the cast, place or prop they touch most, and dialogue (dlg, dlgx) last, only when space still runs out. Cast,
-// places and props are never folded into each other: one node per entity is as far as it goes. A node grows with how often it occurs in view (its own CHR events plus
-// everything folded into it) and keeps the thumbnail of whichever of its members occurs most.
-const FOLD_ORDER = [['owned'], ['Story'], ['World'], ['Dialogue']];
-function coalesce(win, story, cap) {
+// Coalescent layering. Details always fold into the entity that enacts or owns them: owned nodes into their owners
+// (a sublocation into its location, a prop mode into its prop), then story and world nodes into the cast, place or
+// prop they touch most. What stays is one node per entity, the CHR events, and dialogue (dlg, dlgx) while zoomed in:
+// past DIALOGUE_SPAN events in view, or when space runs out, dialogue folds into its speaker or place too. Cast,
+// places and props are never folded into each other. A node grows with how often it occurs in view (its own CHR
+// events plus everything folded into it) and keeps the thumbnail of whichever of its members occurs most.
+const FOLD_ORDER = ['owned', 'Story', 'World', 'Dialogue'];
+const DIALOGUE_SPAN = 10;
+function coalesce(win, story, cap, span) {
   const nodes = new Map(win.nodes.map(n => {
     const k = keyOf(n.cid, n.scope);
     return [k, { ...n, key: k, weight: n.window_chr_cids.length || 0.5, chr: new Set(n.window_chr_cids), members: 1, best: { w: n.window_chr_cids.length, thumb: n.primary_thumbnail_asset_id } }];
   }));
   const into = new Map();
+  // Details with no entity to fold into fold into the timeline itself: their CHR events already show them.
+  const gone = new Set();
   const root = k => { while (into.has(k)) k = into.get(k); return k; };
   const links = () => {
     const m = new Map();
@@ -43,8 +47,10 @@ function coalesce(win, story, cap) {
     if (c.best.thumb && (!p.best.thumb || c.best.w > p.best.w)) p.best = c.best;
     nodes.delete(k); into.set(k, parent);
   };
-  for (const [stage] of FOLD_ORDER) {
-    if (nodes.size <= cap) break;
+  for (const stage of FOLD_ORDER) {
+    // Details always fold; dialogue folds once zoomed out, or when it would crowd the space.
+    const always = stage !== 'Dialogue' || span > DIALOGUE_SPAN;
+    if (!always && nodes.size <= cap) break;
     if (stage === 'owned') {
       for (const n of [...nodes.values()]) {
         const owner = [...(story.owners.get(n.key) || [])].map(root).find(o => nodes.has(o));
@@ -55,10 +61,14 @@ function coalesce(win, story, cap) {
     const m = links();
     const victims = [...nodes.values()].filter(n => n.category === stage).sort((a, b) => a.weight - b.weight);
     for (const n of victims) {
-      if (nodes.size <= cap) break;
+      if (!always && nodes.size <= cap) break;
+      // Dialogue goes to its speaker first; anything else to the cast, place or prop it touches most.
+      const speaker = stage === 'Dialogue' ? [...(story.speakers.get(n.key) || [])].map(root).find(q => nodes.has(q)) : null;
       const near = [...(m.get(n.key) || new Map())].filter(([q]) => nodes.has(q) && PEOPLE_PLACES.has(nodes.get(q).category))
         .sort((a, b) => b[1] - a[1] || nodes.get(b[0]).weight - nodes.get(a[0]).weight);
-      if (near.length) fold(n.key, near[0][0]);
+      if (speaker) fold(n.key, speaker);
+      else if (near.length) fold(n.key, near[0][0]);
+      else { nodes.delete(n.key); gone.add(n.key); }
     }
   }
   const out = [...nodes.values()].map(n => ({
@@ -70,7 +80,7 @@ function coalesce(win, story, cap) {
   for (const e of win.edges) {
     const a = root(keyOf(e.from.cid, e.from.scope)), b = root(keyOf(e.to.cid, e.to.scope));
     const id = a < b ? a + '|' + b : b + '|' + a;
-    if (a === b || seen.has(id)) continue;
+    if (a === b || seen.has(id) || gone.has(a) || gone.has(b)) continue;
     seen.add(id);
     edges.push({ ...e, from: nodes.get(a) ? { cid: nodes.get(a).cid, scope: nodes.get(a).scope } : e.from, to: nodes.get(b) ? { cid: nodes.get(b).cid, scope: nodes.get(b).scope } : e.to});
   }
@@ -124,7 +134,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
   const raw = useMemo(() => chrWindow(story, { start: clampStart(total, span, start), limit: span }), [story, start, span, total]);
   // How many nodes the space holds before they fold together.
   const cap = stage.w && stage.h ? Math.max(6, Math.min(40, Math.floor((stage.w * stage.h) / 18000), Math.floor(stage.w / 42))) : 24;
-  const win = useMemo(() => coalesce(raw, story, cap), [raw, story, cap]);
+  const win = useMemo(() => coalesce(raw, story, cap, span), [raw, story, cap, span]);
   const w = win.window;
   const jump = useCallback(at => setStart(clampStart(total, span, at)), [total, span, setStart]);
   useEffect(() => { onWindow(w); }, [w.start_chr_index, w.total_chr, w.limit]);
@@ -166,7 +176,8 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
   const k = Math.max(0.7, Math.min(1.35, zx * 1.8));
   // Spacing: every node (its circle and its name) sits above the CHR row, and nodes are pushed apart until no two
   // overlap. Works in screen space, so it holds at any panel size and scope.
-  const chrSize = Math.round(Math.min(64 * Math.max(0.75, k), slot * zx * 0.9));
+  // CHR points shrink as the scope widens: full size at 5 events, under half at 30.
+  const chrSize = Math.round(Math.min(64 * Math.max(0.75, k) * (1 - 0.55 * valueOf(span)), slot * zx * 0.9));
   const axisY = at({ x: 0, y: 0 }).y;
   const showLabel = n => !narrow || n.size >= 46 || selKey === n.key || hover === n.key;
   const labelOf = n => (n.members > 1 ? truncate(n.label, 30) + ' +' + (n.members - 1) : truncate(n.label, 36));
