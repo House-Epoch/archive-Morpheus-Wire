@@ -18,6 +18,8 @@ The host agent reasons and directs. The MCP service owns canonical state, stage 
 
 ## Story Atom graphing skill
 
+Invoke the callable `morpheus_story_atom` MCP prompt when the host supports MCP prompts. It is built from the six canonical cloud files in `prompts/levels/1.md` through `6.md`; use those levels, not the Electron agent prompts. If the host cannot fetch MCP prompts, follow the same six files through `vault_pack` and the server workflow instructions.
+
 Graph story information as it is obtained. Do not wait for the complete story before organizing facts. Map each fact to the current or next Story Atom level, preserve what is extracted versus inferred or unresolved, and do not invent canon to fill gaps.
 
 For a new vault, walk levels 1 through 6 in order. Read `vault_pack` before each level and use focused reads such as `vault_search`, `vault_at_time`, `vault_neighbors` and `get_time_window` instead of dumping the whole graph. For each level, explain the proposed notes and ask for one confirmation for that level. After confirmation, write that level in one `run_graph_batch` transaction (or use `write_story_node` for a single note when it is exposed), reopen and show the graph with `open_workspace`, and ask whether the picture is accurate. Apply corrections and show them before calling `complete_level` with approval. Never complete a level before its graph has been shown and confirmed. Continue to the next level only after the server confirms the pass. On older v1.5 projects, follow the server's legacy graph contract instead of writing vault envelopes.

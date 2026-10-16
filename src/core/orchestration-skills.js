@@ -9,3 +9,26 @@ export const ORCHESTRATION_PROMPT = {
   description: 'Load the Morpheus Wire workflow skill for revision-safe Story Atom graphing, references, boards, video and provider execution gates.',
   text: ORCHESTRATION_SKILL_TEXT,
 };
+
+const levelPrompts = Array.from({ length: 6 }, (_, index) => {
+  const level = index + 1;
+  const url = new URL(`../../prompts/levels/${level}.md`, import.meta.url);
+  if (!existsSync(url)) throw new Error(`Missing canonical Story Atom prompt: prompts/levels/${level}.md`);
+  return readFileSync(url, 'utf8').trim();
+});
+
+export const STORY_ATOM_SKILL_TEXT = [
+  '# Story Atom graphing skill',
+  'Use the six cloud level prompts below as the complete Story Atom process. They are the canonical level definitions; do not replace them with local-app prompts or older agent instructions.',
+  'Evaluate each new piece of story information against all six level definitions as it arrives, preserving extracted, inferred and unresolved information. Graph it at the valid current level; do not skip server dependencies. For a new vault, complete levels 1 through 6 in order. At each level, read the current vault pack, explain the proposed notes, obtain one confirmation for that level, write using the available graph tools, show the graph, resolve corrections, and call complete_level only after the person confirms the graph. Continue only when the server confirms the level pass.',
+  'Do not plan or generate media until level 6 is confirmed and the server reports the story stage complete. The server workflow contract, current project state, tools and stage gates remain authoritative. On older projects, follow the server-declared legacy contract.',
+  ...levelPrompts.map((prompt, index) => `\n## Canonical cloud prompt: level ${index + 1}\n\n${prompt}`),
+].join('\n\n').trim();
+
+export const STORY_ATOM_PROMPT = {
+  name: 'morpheus_story_atom',
+  description: 'Execute the complete Story Atom graphing process using the canonical six cloud prompts in levels 1 through 6, before media work.',
+  text: STORY_ATOM_SKILL_TEXT,
+};
+
+export const ORCHESTRATION_PROMPTS = [STORY_ATOM_PROMPT, ORCHESTRATION_PROMPT];

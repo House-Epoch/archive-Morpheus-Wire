@@ -50,7 +50,15 @@ test('tool lists follow the orchestration bucket', async () => {
     assert.match(geminiInit.body.result.instructions, /State or invariant reference edit/);
     assert.ok(geminiInit.body.result.capabilities.prompts);
     const prompts = await s.rpc('prompts/list', {}, { client: 'gemini' });
-    assert.deepEqual(prompts.body.result.prompts.map(p => p.name), ['morpheus_workflow_orchestrator']);
+    assert.deepEqual(prompts.body.result.prompts.map(p => p.name), ['morpheus_story_atom', 'morpheus_workflow_orchestrator']);
+    const storyAtom = await s.rpc('prompts/get', { name: 'morpheus_story_atom' }, { client: 'gemini' });
+    const storyAtomText = storyAtom.body.result.messages[0].content.text;
+    assert.ok(storyAtomText.indexOf('Canonical cloud prompt: level 1') < storyAtomText.indexOf('Canonical cloud prompt: level 2'));
+    assert.ok(storyAtomText.indexOf('Canonical cloud prompt: level 5') < storyAtomText.indexOf('Canonical cloud prompt: level 6'));
+    for (const level of ['Time, Genre, Theme', 'Story foundations: Setting, Era, Principles, Tone', 'Allowed kinds: `world`, `culture`, `existence`, `advancement`, `event`, `ambience`', 'Entities and narratives', 'Narrative development', 'Level 6 — Expression']) {
+      assert.ok(storyAtomText.includes(level), 'Story Atom prompt missing canonical level content: ' + level);
+    }
+    assert.match(geminiInit.body.result.instructions, /confirm level 6 before any media planning or generation/);
     const prompt = await s.rpc('prompts/get', { name: 'morpheus_workflow_orchestrator' }, { client: 'gemini' });
     const skillText = prompt.body.result.messages[0].content.text;
     for (const section of ['Story Atom graphing skill', 'Initial reference generation', 'State or invariant reference edit', 'Director board image skill', 'Video skill']) {
