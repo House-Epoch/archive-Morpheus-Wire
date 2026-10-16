@@ -14,7 +14,7 @@
     "src/core/surfaces.js": "0b6c8a5f4210b567d6a157ef01f177ee1854632187fc4e4bc81aa1b1c695b5cb",
     "src/core/tools/data.js": "fa6f6386cc5e271c0d899a21e7f695c0e2769e7a896ae5b2d48b85b8d7188af6",
     "src/core/tools/doctrine.js": "50403f201329ca1814df1abcc04c78d7f03f481fb9a0f8d8dcfccfa401297182",
-    "src/core/tools/index.js": "196637358555a39ce6c948924dd03dda3588a9a8904ba0b74ff1bfbb800b5854",
+    "src/core/tools/index.js": "6d36344dcb03b77257ca4fb76cc2ca68960d60a2878c2343f866d7f7193d2040",
     "src/core/tools/macros.js": "3d34607b1c6d2ad0a12eb5178b16d1a08b84e3f8171a1d59bf1773afdac56b5e",
     "src/core/tools/media.js": "a67a775530f835f8438c0f285d1fad57b06a64bbbf0599139be31589d06d029b",
     "src/core/tools/reasoning.js": "69c84ebadf2738c94709de2861ab5f7cc57360824baafc0351e9f7856786db86",
@@ -44,6 +44,13 @@
         "5832056de761b73cda11e52535fe38c3b9d3392f"
       ],
       "reason": "Chat coherence backport: the library reply and compact summary name projects (id, name) and say how to handle a new idea."
+    },
+    "src/core/tools/index.js": {
+      "authority": "House-Epoch/morpheus-cloud-mcp",
+      "authority_commits": [
+        "a28965a6388e529e767fffda12ef162ce7c5bbd5"
+      ],
+      "reason": "Chat coherence backport: write tools are for the project picked in this conversation; ask new or existing first."
     }
   }
 }
