@@ -25,9 +25,9 @@ The inline `ui://` workspace for ChatGPT and Claude is served by its sibling ser
    - `media_drive`: `stream_and_sync` or `reference_only`
    - `reasoning`: `read_write` or `read_only`, from the connection's scopes; the SQL gateway enforces ownership
 4. **Surfaces** (`src/core/surfaces.js`).
-   - `inline_app`: a one-line `content` for the model, a compact `structuredContent`, and the full workspace in
-     `_meta['mw/payload']`. Hosts pass `_meta` to the app and not to the model (ChatGPT does show the model
-     `structuredContent`).
+   - `inline_app`: a one-line `content`, a `structuredContent` digest for the model (`morpheus.llm_digest/v1`: every
+     id it can act on, about 1,500 tokens) and the full payload in `_meta['mw/payload']`. Hosts pass `_meta` to the app
+     and not to the model. Signed preview URLs travel only in `_meta`.
    - `chat_exposed`: Markdown tables, an inline SVG graph and an `<mcp_display_directive>` in `content`, plus
      `_meta.returnDisplay`.
    - `compact_receipt`: one JSON receipt with the batched steps and a link back to the homepage.
@@ -53,16 +53,22 @@ The inline `ui://` workspace for ChatGPT and Claude is served by its sibling ser
   - graph tools: `read_graph`, `query_graph`, `save_graph`
   - Story Atom mirrors of the desktop actions: `get_project_context`, `graph_node`, `update_story_node`,
     `generate_story_bible`, `questionnaire`
+  - scoped story reads: `get_story_node`, `get_chr_window_graph` (the 10-CHR window)
+  - guided stages: `get_project_state` (resume), `complete_stage`, `reopen_stage`, `set_cut`
   - `verify_workspace`
   - pinned desktop doctrine and plans: `get_workflow_contract`, `get_stage_doctrine`, `list_workflow_instructions`,
     `read_workflow_instruction`, `create_workflow_plan`, `read_workflow_plan`
-- **media_drive:** `list_media`, `get_media_delivery`, `link_node_media` (shows an image in a node's frame). The
-  inline app also gets `reserve_media_upload`, `finalize_media_upload`, `select_media` and `refresh_media_preview`.
-- **macros** (only for `server_batched` hosts): `run_workspace_snapshot`, `run_graph_batch`, `run_link_media`,
-  `run_story_bible`.
+- **media_drive:** `list_media`, `get_media_delivery`, `link_node_media` (links an asset to nodes with a role),
+  `list_node_media`, `unlink_node_media`. The inline app also gets `reserve_media_upload`, `finalize_media_upload`,
+  `select_media` and `refresh_media_preview`; every other surface is refused them.
+- **macros:** `run_graph_batch` (one transaction, every host), and for `server_batched` hosts `run_workspace_snapshot`,
+  `run_link_media` and `run_story_bible`.
 
-Graph documents keep the desktop shape (`storyatom.graph/v1.5`: nodes `{cid, type, wave, fields, body}`, edges
-`{from_cid, to_cid, type}`). A node's image is `fields.media_id`.
+The data contracts are in [docs/contracts/](docs/contracts/README.md). Story nodes are identified by
+`(project_id, cid, scope)` and carry `version`, `revision_id`, `is_stale` and `locked`; writes take `expected_version`
+and fail with `REVISION_CONFLICT` when it is behind. Media meets nodes only through associations with a role. The
+graph document (`graph/project_graph.json`, `storyatom.graph/v1.5`) is now an export of the tables; its
+`fields.media_id` is read-only, derived from the node's primary thumbnail.
 
 The cloud service does not run the Story Atom wave engine, local models or paid media generation. Hosts author the
 graph with the tools above, using the pinned doctrine.
@@ -88,6 +94,10 @@ paid-stage approval step.
 Supabase project `morpheus-wire` (`kvxxkubbdhexasypmvil`). The migrations in `migrations/` carry the version numbers
 they were applied with. Every project, graph and media call goes through `mwcp_gateway`, which checks the token hash,
 scope and resource and scopes rows by `owner_user_id`. Row-level security is on for every table.
+
+Since v0.6 the story lives in `mwcp_story_nodes` (with immutable history in `mwcp_story_node_versions`) and
+`mwcp_story_edges` (authored and derived); media links in `mwcp_node_media`; stage state in `mwcp_stage_state`.
+`mwcp_graph_nodes` and `mwcp_graph_edges` were read once by the v0.6 backfill and are no longer written.
 
 Media lives in the private `mwcp-media` bucket and is reachable only through five-minute signed URLs.
 

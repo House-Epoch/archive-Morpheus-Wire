@@ -1,5 +1,7 @@
 // Story Atom graph helpers. Same document shape as the desktop app's graph/project_graph.json:
 // { schema, nodes: [{ cid, type, wave, authored_by, fields, body }], edges: [{ from_cid, to_cid, type, authored_by, evidence }] }
+// Since v0.6 the canonical graph lives in the scoped story tables; this document is their export and adds
+// scope, node_id, version and a read-only fields.media_id (the primary thumbnail) to each node.
 export const GRAPH_SCHEMA = 'storyatom.graph/v1.5';
 export const GRAPH_PATH = 'graph/project_graph.json';
 export const CID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
@@ -16,14 +18,18 @@ const WAVES = {
 };
 const WAVE_OF = Object.fromEntries(Object.entries(WAVES).flatMap(([wave, types]) => types.map(t => [t, Number(wave)])));
 
-// The desktop graph's categories (storyGraph.ts GRAPH_CATEGORIES).
-const CATEGORY_OF = {
-  cast: 'Characters', age: 'Characters', rel: 'Characters',
-  loc: 'Places', subloc: 'Places', spc: 'Places',
-  prop: 'Props',
-  dlg: 'Dialogue', dlgx: 'Dialogue',
-  ...Object.fromEntries(['chr', 'lane', 'nar', 'ke', 'cfl', 'arc', 'vw', 'mov', 'state', 'state_trigger', 'scene', 'page', 'cut', 'beat', 'evt', 'panel', 'frame'].map(t => [t, 'Story'])),
+// The desktop graph's categories: storyGraph.ts GRAPH_CATEGORIES (Electron origin/main 49b5ca9); anything unlisted is World.
+// One cloud addition: the wave-4 units (scene, page, cut, beat, evt, panel, frame), which the desktop graph never draws,
+// stay with Story so existing projects keep their grouping.
+const GRAPH_CATEGORIES = {
+  Characters: ['cast', 'age', 'state', 'state_trigger', 'xtr', 'crd', 'arc'],
+  Places: ['loc', 'subloc', 'cho'],
+  Props: ['prop', 'mode'],
+  World: ['syn', 'aes', 'vis', 'cul', 'spc', 'lore', 'fac'],
+  Story: ['chr', 'lane', 'nar', 'ke', 'cfl', 'thm', 'rel', 'mov', 'vw', 'scene', 'page', 'cut', 'beat', 'evt', 'panel', 'frame'],
+  Dialogue: ['dlg', 'dlgx', 'speech_tag'],
 };
+const CATEGORY_OF = Object.fromEntries(Object.entries(GRAPH_CATEGORIES).flatMap(([category, types]) => types.map(t => [t, category])));
 export const CATEGORIES = ['Characters', 'Places', 'Props', 'World', 'Story', 'Dialogue'];
 export const categoryOf = type => CATEGORY_OF[type] || 'World';
 export const labelOf = node => node.fields?.name || node.fields?.title || node.title || node.cid;
@@ -45,13 +51,17 @@ export function view(graph) {
   const degree = new Map();
   for (const e of graph.edges) for (const cid of [e.from_cid, e.to_cid]) degree.set(cid, (degree.get(cid) || 0) + 1);
   const nodes = graph.nodes.map(n => ({
-    cid: n.cid, type: n.type, wave: n.wave ?? WAVE_OF[n.type] ?? null, category: categoryOf(n.type), label: labelOf(n),
+    cid: n.cid, scope: n.scope ?? null, node_id: n.node_id ?? null, version: n.version ?? null, is_stale: Boolean(n.is_stale),
+    type: n.type, wave: n.wave ?? WAVE_OF[n.type] ?? null, category: categoryOf(n.type), label: labelOf(n),
     media_id: mediaOf(n), links: degree.get(n.cid) || 0, summary: typeof n.body === 'string' ? n.body.slice(0, 160) : null,
     // Timeline position when the author set one; otherwise the inspector keeps graph order.
     order: Number.isFinite(n.fields?.order) ? n.fields.order : Number.isFinite(n.fields?.sequence) ? n.fields.sequence : null,
   }));
   const counts = Object.fromEntries(CATEGORIES.map(c => [c, nodes.filter(n => n.category === c).length]));
-  return { nodes, edges: graph.edges.map(e => ({ from_cid: e.from_cid, to_cid: e.to_cid, type: e.type || 'related_to' })), counts };
+  // Scopes ride along when present, so scene_0001 in the comic and in the trailer stay apart.
+  const edges = graph.edges.map(e => ({ from_cid: e.from_cid, to_cid: e.to_cid, type: e.type || 'related_to',
+    ...(e.from_scope ? { from_scope: e.from_scope } : {}), ...(e.to_scope ? { to_scope: e.to_scope } : {}), ...(e.derived ? { derived: true } : {}) }));
+  return { nodes, edges, counts };
 }
 
 // Upserts one node and its outgoing edges, like the desktop's morpheus_graph_node / chat graph_node action.
@@ -64,7 +74,10 @@ export function upsertNode(graph, { cid, type, fields = {}, body, edges = [] }, 
     if (!type) throw invalid('node_type_required');
     node = { cid, type, wave: WAVE_OF[type] ?? null, authored_by: author, fields: {} };
     graph.nodes.push(node);
-  } else if (type) node.type = type;
+  } else if (type && type !== node.type) {
+    // A node's type never changes within its identity (docs/contracts/node-identity.md).
+    throw Object.assign(Error('TYPE_IMMUTABLE'), { status: 409, category: 'invalid_input', details: { cid, scope: node.scope ?? null, stored_type: node.type, requested_type: type } });
+  }
   for (const [key, value] of Object.entries(fields)) {
     if (value === null) delete node.fields[key];
     else node.fields[key] = value;
@@ -98,8 +111,12 @@ export function linkMedia(graph, cid, assetId) {
 export function check(graph, media = []) {
   const issues = [];
   const cids = new Set();
+  // Identity is (cid, scope): a comic and a feature may each hold scene_0001.
+  const identities = new Set();
   for (const n of graph.nodes) {
-    if (cids.has(n.cid)) issues.push({ kind: 'duplicate_cid', cid: n.cid });
+    const identity = n.cid + '|' + (n.scope ?? '');
+    if (identities.has(identity)) issues.push({ kind: 'duplicate_cid', cid: n.cid });
+    identities.add(identity);
     cids.add(n.cid);
     if (!n.type) issues.push({ kind: 'missing_type', cid: n.cid });
   }

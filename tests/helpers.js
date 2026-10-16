@@ -2,18 +2,23 @@ import {PGlite} from '@electric-sql/pglite';
 import {readFile} from 'node:fs/promises';
 export const resource='https://plugin.test/mcp';
 export const users=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
-export async function fixture(){
+export const MIGRATIONS=['20261015082149_mwcp_workspace_oauth','20261015200000_mwcp_v03_router','20261015220000_mwcp_v04_providers','20261015230000_mwcp_v05_provider_return','20261016010000_mwcp_v06_story_atom'];
+// beforeV06(db): seed data the way v0.5 wrote it, so the v0.6 backfill runs over it.
+export async function fixture({beforeV06}={}){
  const db=new PGlite();
  await db.exec("create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create schema storage;grant usage on schema public,auth,storage to anon,authenticated,service_role;create table auth.users(id uuid primary key);revoke all on auth.users from public,anon,authenticated,service_role;create table public.beta_terms_acceptances(id uuid default gen_random_uuid(),user_id uuid,terms_version text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text,metadata jsonb);alter table storage.objects enable row level security;grant select on storage.objects to service_role;");
  for(const id of users)await db.query('insert into auth.users values($1)',[id]);
- await db.exec(await readFile(new URL('../migrations/20261015082149_mwcp_workspace_oauth.sql',import.meta.url),'utf8'));
- await db.exec(await readFile(new URL('../migrations/20261015200000_mwcp_v03_router.sql',import.meta.url),'utf8'));
- await db.exec(await readFile(new URL('../migrations/20261015220000_mwcp_v04_providers.sql',import.meta.url),'utf8'));
- await db.exec(await readFile(new URL('../migrations/20261015230000_mwcp_v05_provider_return.sql',import.meta.url),'utf8'));
+ const seeded=async()=>{
  await db.query("insert into public.mwcp_clients values('client','Local test','[\"https://chatgpt.com/connector_platform_oauth_redirect\"]')");
  for(let i=0;i<2;i++){
   const c=(await db.query("insert into public.mwcp_connections(owner_user_id,client_id,resource,scopes) values($1,'client','https://plugin.test/mcp',array['projects:read','projects:write','media:read','media:write']) returning id",[users[i]])).rows[0];
   await db.query("insert into public.mwcp_tokens values($1,$2,gen_random_uuid(),'access',now()+interval '1 hour',null,null)",['token'+i,c.id]);
+ }
+ };
+ for(const name of MIGRATIONS){
+  if(name==='20261016010000_mwcp_v06_story_atom'&&beforeV06){await seeded();await beforeV06(db);}
+  await db.exec(await readFile(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
+  if(name==='20261015230000_mwcp_v05_provider_return'&&!beforeV06)await seeded();
  }
  return db;
 }

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { hash } from '../src/core/db.js';
 import { DIRECTIVE } from '../src/core/surfaces.js';
 import { sdkService, stack } from './stack.js';
 
@@ -23,7 +24,9 @@ test('tool lists follow the orchestration bucket', async () => {
   try {
     const gemini = await names(s, 'gemini');
     assert.ok(gemini.includes('graph_node') && gemini.includes('verify_workspace'));
-    assert.ok(!gemini.some(n => n.startsWith('run_')) && !gemini.includes('reserve_media_upload'));
+    // run_graph_batch is the atomic batch write every host gets; the other run_* macros stay with one-call-per-turn hosts.
+    assert.ok(gemini.includes('run_graph_batch') && !gemini.includes('run_workspace_snapshot') && !gemini.includes('reserve_media_upload'));
+    assert.ok(gemini.includes('get_chr_window_graph') && gemini.includes('get_project_state') && gemini.includes('complete_stage'));
     const grok = await names(s, 'grok');
     assert.ok(grok.includes('run_graph_batch') && grok.includes('run_workspace_snapshot'));
     assert.ok(!grok.includes('graph_node'));
@@ -50,15 +53,19 @@ test('a project through every tier: graph, node images, workspace, verification,
     assert.equal(dangling.isError, true);
     assert.match(dangling.content[0].text, /dangling_edge/);
 
-    // Upload (inline app only), finish it against the stored object, then show it on a node.
-    const reserved = await s.call('reserve_media_upload', { project_id: id, idempotency_key: 'reserve-0001', filename: 'ren.png', mime_type: 'image/png', size: 10 }, { client: 'chatgpt' });
-    // This service has no inline app, so the signed upload capability never reaches the chat.
-    assert.doesNotMatch(JSON.stringify(reserved), /storage\.test/);
-    const { asset_id: asset, object_path } = (await s.db.query('select asset_id,object_path from public.mwcp_media')).rows[0];
+    // Upload tools belong to the inline app: elsewhere they are refused, not only hidden.
+    const refused = await s.call('reserve_media_upload', { project_id: id, idempotency_key: 'reserve-0001', filename: 'ren.png', mime_type: 'image/png', size: 10 }, { client: 'chatgpt' });
+    assert.equal(refused.isError, true);
+    assert.match(refused.content[0].text, /unknown_tool/);
+    assert.doesNotMatch(JSON.stringify(refused), /storage\.test/);
+    // Reserve and finish through the gateway, as the inline app would.
+    const gateway = async (action, p) => (await s.db.query('select public.mwcp_gateway($1,$2,$3::jsonb,$4) r', [hash(s.token), action, JSON.stringify(p), 'https://plugin.test/mcp'])).rows[0].r;
+    const { asset_id: asset, object_path } = await gateway('reserve_media_upload', { project_id: id, idempotency_key: 'reserve-0002', filename: 'ren.png', mime_type: 'image/png', size: 10 });
     await s.db.query("insert into storage.objects(bucket_id,name,metadata) values('mwcp-media',$1,'{\"size\":10,\"mimetype\":\"image/png\"}')", [object_path]);
     const early = await s.call('link_node_media', { project_id: id, idempotency_key: 'link-0000', cid: 'cast_ren', asset_id: asset }, { client: 'gemini' });
     assert.match(early.content[0].text, /media_not_ready/);
-    await s.call('finalize_media_upload', { project_id: id, idempotency_key: 'final-0001', asset_id: asset }, { client: 'gemini' });
+    assert.match((await s.call('finalize_media_upload', { project_id: id, idempotency_key: 'final-0000', asset_id: asset }, { client: 'gemini' })).content[0].text, /unknown_tool/);
+    await gateway('finalize_media_upload', { project_id: id, idempotency_key: 'final-0001', asset_id: asset });
     await s.call('link_node_media', { project_id: id, idempotency_key: 'link-0001', cid: 'cast_ren', asset_id: asset }, { client: 'gemini' });
 
     const verified = await s.call('verify_workspace', { project_id: id }, { client: 'gemini' });
@@ -74,7 +81,7 @@ test('a project through every tier: graph, node images, workspace, verification,
       nodes: [{ cid: 'scene_open', type: 'scene', fields: { title: 'Opening' }, edges: [{ to_cid: 'cast_ren', type: 'participates_in' }] }, { cid: 'thm_loss', type: 'thm', fields: { name: 'Loss' } }],
     }, { client: 'grokbot' })).content[0].text);
     assert.deepEqual([batch.ok, batch.nodes, batch.edges, batch.removed], [true, 3, 1, ['loc_bay']]);
-    assert.deepEqual(batch.batch, ['read_graph', 'graph_node ×N', 'save_graph', 'verify_workspace']);
+    assert.deepEqual(batch.batch, ['story_write (one transaction)', 'verify_workspace']);
 
     const bibleRun = JSON.parse((await s.call('run_story_bible', { project_id: id, idempotency_key: 'bible-0001' }, { client: 'grokbot' })).content[0].text);
     assert.equal(bibleRun.issues, 0);
@@ -100,7 +107,9 @@ test('a project through every tier: graph, node images, workspace, verification,
 test('the sdk service serves the inline workspace with host-specific MIME types', async () => {
   const s = await stack({ service: sdkService });
   try {
-    const id = (await s.call('create_project', { idempotency_key: 'create-0001', name: 'Inline' }, { client: 'claude' })).structuredContent.id;
+    const created = (await s.call('create_project', { idempotency_key: 'create-0001', name: 'Inline' }, { client: 'claude' })).structuredContent;
+    assert.equal(created.kind, 'morpheus.llm_digest/v1');
+    const id = created.project.id;
     const list = (await s.rpc('tools/list', {}, { client: 'chatgpt' })).body.result.tools;
     const open = list.find(t => t.name === 'open_workspace');
     // Versioned by content so hosts that cache by address load each new build; the bare address still reads.
@@ -133,9 +142,80 @@ test('the sdk service serves the inline workspace with host-specific MIME types'
     const ws = await s.call('open_workspace', { project_id: id }, { client: 'claude' });
     assert.equal(ws.content.length, 1);
     assert.match(ws.content[0].text, /^Opened Inline: 0 nodes/);
-    assert.equal(ws.structuredContent.media, 1);
+    // The model reads ids in the digest; the inspector gets the whole payload.
+    assert.equal(ws.structuredContent.data.media.length, 1);
+    assert.match(ws.structuredContent.data.media[0], /pending/);
     assert.equal(ws._meta['mw/payload'].media[0].status, 'pending');
     assert.equal(ws._meta['mw/view'].tool, 'open_workspace');
+  } finally { await s.close(); }
+});
+
+test('scoped story tools on the inline app: digest for the model, window payload for the inspector, contract errors', async () => {
+  const s = await stack({ service: sdkService });
+  try {
+    const call = (name, args) => s.call(name, args, { client: 'chatgpt' });
+    const id = (await call('create_project', { idempotency_key: 'create-0001', name: 'Lantern' })).structuredContent.project.id;
+    const batch = await call('run_graph_batch', { project_id: id, idempotency_key: 'batch-0001', nodes: [
+      { cid: 'cast_ren', type: 'cast', fields: { name: 'Ren' } }, { cid: 'cast_mo', type: 'cast', fields: { name: 'Mo' } },
+      { cid: 'chr_0001', type: 'chr', fields: { participants: ['cast_ren'], line: 'Ren reaches the pier' } },
+      { cid: 'dlg_0001', type: 'dlg', fields: { chr_id: 'chr_0001', speaker: 'cast_mo', text: 'Late again.' } }] });
+    assert.equal(batch.isError, undefined);
+    assert.equal(batch.structuredContent.stage.current, 'brief');
+
+    // The model reads ids; the inspector gets the whole window; previews never reach the model.
+    const ren = await s.db.query("select node_id from public.mwcp_story_nodes where cid='cast_ren'");
+    const win = await call('get_chr_window_graph', { project_id: id });
+    assert.match(win.content[0].text, /^CHR 1–1 of 1: 3 nodes/);
+    assert.deepEqual(win.structuredContent.data.chr_events, ['chr_0001 #1 v1 written "Ren reaches the pier"']);
+    assert.deepEqual(win.structuredContent.data.nodes, ['cast_ren cast v1 "Ren"', 'dlg_0001 dlg v1', 'cast_mo cast v1 speaker "Mo"']);
+    assert.doesNotMatch(JSON.stringify(win.structuredContent), new RegExp(ren.rows[0].node_id));
+    assert.equal(win._meta['mw/payload'].kind, 'morpheus.chr_window/v1');
+    assert.equal(win._meta['mw/payload'].nodes.find(n => n.cid === 'cast_ren').category, 'Characters');
+    assert.equal(win._meta['mw/view'].tab, 'project');
+    const again = await call('get_chr_window_graph', { project_id: id, known_revision: win._meta['mw/payload'].project_revision });
+    assert.equal(again.structuredContent.data.not_modified, true);
+
+    // Contract errors: a code, a sentence for people, details for the host.
+    const typed = await call('graph_node', { project_id: id, idempotency_key: 'node-0001', cid: 'cast_ren', type: 'loc' });
+    assert.equal(typed.isError, true);
+    assert.equal(typed.structuredContent.code, 'TYPE_IMMUTABLE');
+    assert.equal(typed.structuredContent.details.stored_type, 'cast');
+    const stale = await call('graph_node', { project_id: id, idempotency_key: 'node-0002', cid: 'cast_ren', expected_version: 7, fields: { age: 30 } });
+    assert.deepEqual([stale.structuredContent.code, stale.structuredContent.retryable, stale.structuredContent.details.current_version], ['REVISION_CONFLICT', true, 1]);
+    const edit = await call('graph_node', { project_id: id, idempotency_key: 'node-0003', cid: 'cast_ren', expected_version: 1, fields: { age: 30 } });
+    assert.match(edit.content[0].text, /^Updated cast_ren at version 2/);
+    const gated = await call('set_cut', { project_id: id, idempotency_key: 'cut-0001', moments: ['chr_0001'] });
+    assert.equal(gated.structuredContent.code, 'STAGE_DEPENDENCY_MISSING');
+    assert.match(gated.content[0].text, /cut needs: story/);
+
+    // Resume in a new chat: one call.
+    const state = await call('get_project_state', { project_id: id });
+    assert.match(state.content[0].text, /4 nodes, 1 CHR event\. Stage: brief/);
+    assert.match(state.structuredContent.stage.statuses, /^brief:available story:locked/);
+
+    // open_workspace carries the first window; refresh_media_preview signs many assets at once; query_graph is app-callable.
+    const ws = await call('open_workspace', { project_id: id, tab: 'project' });
+    assert.deepEqual(ws._meta['mw/payload'].chr_window.window.chr_cids, ['chr_0001']);
+    assert.equal(ws.structuredContent.data.chr_window, '1..1 of 1 CHR events');
+    const gateway = async (action, p) => (await s.db.query('select public.mwcp_gateway($1,$2,$3::jsonb,$4) r', [hash(s.token), action, JSON.stringify(p), 'https://plugin.test/mcp'])).rows[0].r;
+    const ids = [];
+    for (const name of ['a.png', 'b.png']) {
+      const a = await gateway('reserve_media_upload', { project_id: id, idempotency_key: 'reserve-' + name.padEnd(6, '0'), filename: name, mime_type: 'image/png', size: 4 });
+      await s.db.query("insert into storage.objects(bucket_id,name,metadata) values('mwcp-media',$1,'{\"size\":4,\"mimetype\":\"image/png\"}')", [a.object_path]);
+      await gateway('finalize_media_upload', { project_id: id, idempotency_key: 'final-' + name.padEnd(8, '0'), asset_id: a.asset_id });
+      ids.push(a.asset_id);
+    }
+    const refreshed = await call('refresh_media_preview', { project_id: id, asset_ids: ids });
+    assert.deepEqual(Object.keys(refreshed._meta['mw/previews']).sort(), [...ids].sort());
+    assert.doesNotMatch(JSON.stringify(refreshed.structuredContent), /storage\.test/);
+    const tools = (await s.rpc('tools/list', {}, { client: 'chatgpt' })).body.result.tools;
+    assert.equal(tools.find(t => t.name === 'query_graph')._meta['openai/widgetAccessible'], true);
+
+    // Old content-hashed workspace addresses still open with the current build.
+    const old = (await s.rpc('resources/read', { uri: 'ui://morpheus-wire/workspace-0123456789ab.html' }, { client: 'chatgpt' })).body.result.contents[0];
+    assert.equal(old.uri, 'ui://morpheus-wire/workspace-0123456789ab.html');
+    assert.match(old.text, /workspace/);
+    assert.equal((await s.rpc('resources/read', { uri: 'ui://morpheus-wire/other.html' }, { client: 'chatgpt' })).body.error.code, -32002);
   } finally { await s.close(); }
 });
 
@@ -148,6 +228,7 @@ test('connection catalog lists six hosts with per-service links', async () => {
     assert.equal(c.hosts[2].mcpUrl, 'https://plugin.test/mcp?client=gemini');
     assert.equal(c.mcpUrl, 'https://plugin.test/mcp');
     assert.ok(c.tools.macros.includes('run_graph_batch'));
+    assert.ok(c.tools.reasoning.includes('get_chr_window_graph') && c.tools.reasoning.includes('get_project_state'));
   } finally { await s.close(); }
 });
 
