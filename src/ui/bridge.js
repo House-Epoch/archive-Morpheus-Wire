@@ -59,5 +59,7 @@ export const payloadOf = result => result?._meta?.['mw/payload'] ?? result?.stru
 export const viewOf = result => result?._meta?.['mw/view'] || {};
 // Signed preview URLs: _meta['mw/previews'] in the contracts, _meta.previews in today's core.
 export const previewsOf = result => result?._meta?.['mw/previews'] || result?._meta?.previews || null;
-// structuredContent alone is the compact summary (arrays become counts): the app then asks for the full result.
-export const isCompact = payload => Boolean(payload && ((payload.project && !Array.isArray(payload.graph?.nodes)) || typeof payload.projects === 'number'));
+// structuredContent alone is the compact summary (the morpheus.llm_digest/v1 the model reads, or older counts):
+// the app then asks for the full result.
+export const isCompact = payload => Boolean(payload && (payload.kind === 'morpheus.llm_digest/v1'
+  || (payload.project && !Array.isArray(payload.graph?.nodes)) || typeof payload.projects === 'number'));

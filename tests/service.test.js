@@ -87,6 +87,32 @@ test('a selection names the node, its scope and the window, and clearing it says
   assert.match(cleared.summary, /^Cleared the selection/);
 });
 
+test('v1 contract shapes: speakers come in, clips are sliced per moment, boards are frames and stale media is not current', () => {
+  const payload = sample();
+  payload.graph.nodes.push({ cid: 'dlgx_warning', type: 'dlgx', label: 'Warning' }, { cid: 'cast_voice', type: 'cast', label: 'Voice' });
+  payload.graph.edges.push({ from_cid: 'dlgx_warning', to_cid: 'chr_0004', type: 'belongs_to' }, { from_cid: 'dlgx_warning', to_cid: 'cast_voice', type: 'spoken_by' });
+  payload.media = [
+    { asset_id: 'clip', mime_type: 'video/mp4', status: 'ready', duration_ms: 10000 },
+    { asset_id: 'cell', mime_type: 'image/png', status: 'ready' },
+    { asset_id: 'old', mime_type: 'video/mp4', status: 'ready', duration_ms: 5000 },
+  ];
+  const link = (cid, asset_id, role, extra = {}) => ({ association_id: cid + asset_id, cid, scope: null, asset_id, role, is_primary_thumbnail: false, sort_order: 0, ...extra });
+  payload.associations = [
+    link('chr_0003', 'clip', 'shot_render', { association_meta: { clip_start_ms: 0, clip_duration_ms: 5000 } }),
+    link('chr_0004', 'clip', 'shot_render', { association_meta: { clip_start_ms: 5000, clip_duration_ms: 5000 } }),
+    link('chr_0005', 'cell', 'board_cell', { association_meta: { board_id: 'board_01', cell_label: 'Cam B' } }),
+    link('chr_0006', 'old', 'shot_render', { is_stale: true }),
+  ];
+  const story = storyOf(payload);
+  const win = chrWindow(story);
+  assert.equal(win.nodes.find(n => n.cid === 'cast_voice')?.in_window, 'speaker', 'a line of dialogue is enough to bring its speaker in');
+  const state = cid => story.stateOf.get(keyOf(cid));
+  assert.deepEqual([state('chr_0004').state, state('chr_0004').clip_start_ms, state('chr_0004').clip_duration_ms], ['clip', 5000, 5000]);
+  assert.equal(state('chr_0005').state, 'frame');
+  assert.equal(state('chr_0006').state, 'written', 'a stale clip is kept but is not the current clip');
+  assert.deepEqual(win.chr_events.map(e => e.media_state).slice(2, 6), ['clip', 'clip', 'frame', 'written']);
+});
+
 test('a project with no CHR events yet shows its scenes and beats on the timeline', () => {
   const payload = sample();
   payload.graph.nodes = [

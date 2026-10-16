@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { COLOR, chrLabel, kindOf } from './data.js';
-import { Drawer, Icon, PointButton, Preview, ROLE_COLOR, assetName, useWidth } from './parts.jsx';
+import { Drawer, Icon, PointButton, Preview, ROLE_COLOR, assetName, roleLabel, useWidth } from './parts.jsx';
 
 const KINDS = [['all', 'All'], ['image', 'Images'], ['video', 'Video'], ['audio', 'Audio']];
 const GROUP = { image: 'Images', video: 'Video', audio: 'Audio' };
@@ -82,7 +82,7 @@ export function MediaView({ story, previews, selection, onSelect, onClear, onSho
                           {links(a).length ? links(a).slice(0, 3).map(l => {
                             const n = story.byKey.get(l.key);
                             const index = story.indexOf.get(l.key);
-                            return <span key={l.key + l.role} className="sc-link" style={{ '--c': index !== undefined ? '#ff7eb6' : COLOR[n.category] }}><i aria-hidden="true" />{index !== undefined ? chrLabel(index + 1) : n.label}</span>;
+                            return <span key={l.key + l.role} className={'sc-link' + (l.is_stale ? ' is-stale' : '')} style={{ '--c': index !== undefined ? '#ff7eb6' : COLOR[n.category] }}><i aria-hidden="true" />{index !== undefined ? chrLabel(index + 1) : n.label}{l.is_stale ? ' · stale' : ''}</span>;
                           }) : <span className="sc-link" style={{ '--c': '#4a5869' }}><i aria-hidden="true" />Not linked</span>}
                           {links(a).length > 3 ? <span className="sc-link">+{links(a).length - 3}</span> : null}
                         </span>
@@ -110,7 +110,7 @@ export function MediaView({ story, previews, selection, onSelect, onClear, onSho
                   return (
                     <button key={l.key + l.role} type="button" className="pg-chip" style={{ '--c': index !== undefined ? '#ff7eb6' : COLOR[n.category] }} onClick={() => onShowNode(l.key)}>
                       <i aria-hidden="true" />{index !== undefined ? chrLabel(index + 1) + ' · ' + n.label : n.label}
-                      <small style={{ color: ROLE_COLOR[l.role] }}>{l.role.replace(/_/g, ' ')}{l.is_primary_thumbnail ? ' ★' : ''}</small>
+                      <small style={{ color: ROLE_COLOR[l.role] }}>{roleLabel(l.role)}{l.is_primary_thumbnail ? ' ★' : ''}{l.is_stale ? ' · stale' : ''}</small>
                     </button>
                   );
                 })}

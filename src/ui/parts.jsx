@@ -21,7 +21,10 @@ export const pad2 = n => String(n).padStart(2, '0');
 export const clock = seconds => { const s = Math.max(0, Math.round(seconds)); return Math.floor(s / 60) + ':' + pad2(s % 60); };
 export const STATE_COLOR = { written: 'rgba(255,126,182,0.6)', frame: '#65d3ff', rendering: '#f3bf74', clip: '#3bd4a0' };
 export const STATE_LABEL = { written: 'Written', frame: 'Frame', rendering: 'Rendering', clip: 'Clip' };
-export const ROLE_COLOR = { thumbnail: '#a8eeff', reference: '#f3bf74', style_guide: '#9b85ff', shot_render: '#3bd4a0', audio_track: '#a4b5c8' };
+export const ROLE_COLOR = {
+  thumbnail: '#a8eeff', reference: '#f3bf74', style_guide: '#9b85ff', director_board: '#65d3ff', board_cell: '#c9d6ff', shot_render: '#3bd4a0', audio_track: '#a4b5c8',
+};
+export const roleLabel = (role, meta) => (meta?.cell_label ? meta.cell_label : role.replace(/_/g, ' '));
 export const assetName = a => a?.metadata?.name || a?.name || (a ? kindOf(a) + ' · ' + a.asset_id.slice(0, 8) : '');
 
 // Size of an element, kept current as the host resizes the frame.

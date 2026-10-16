@@ -34,6 +34,9 @@ export const chrLabel = seq => 'CHR ' + pad2(seq);
 const STAND_IN = new Set(['scene', 'beat', 'cut', 'evt', 'page', 'panel', 'frame']);
 // One hop from a node in the window to what it belongs to (chr-window.md, Required context).
 const OWNER_EDGES = new Set(['belongs_to', 'owns']);
+// Association roles that make a moment's frame and its clip (media-associations.md); thumbnail is today's media_id.
+const FRAME_ROLES = new Set(['director_board', 'board_cell', 'thumbnail']);
+const CLIP_ROLES = new Set(['shot_render', 'thumbnail']);
 
 export const kindOf = asset => (asset?.mime_type || '').split('/')[0];
 
@@ -76,7 +79,15 @@ export function storyOf(payload) {
   const nodesOf = new Map();
   for (const [k, list] of assocOf) for (const a of list) {
     if (!nodesOf.has(a.asset_id)) nodesOf.set(a.asset_id, []);
-    if (byKey.has(k)) nodesOf.get(a.asset_id).push({ key: k, role: a.role, is_primary_thumbnail: a.is_primary_thumbnail });
+    if (byKey.has(k)) nodesOf.get(a.asset_id).push({ key: k, role: a.role, is_primary_thumbnail: a.is_primary_thumbnail, is_stale: Boolean(a.is_stale) });
+  }
+  // Who speaks each line of dialogue: spoken_by edges (dialogue → cast), or spoken_by in the node's fields.
+  const speakers = new Map();
+  const speak = (line, cast) => { if (!speakers.has(line)) speakers.set(line, []); speakers.get(line).push(cast); };
+  for (const e of edges) if (e.type === 'spoken_by') speak(e.from, e.to);
+  for (const n of nodes) {
+    const named = n.spoken_by ?? n.fields?.spoken_by;
+    for (const cid of [].concat(named || [])) { const cast = byCid.get(cid); if (cast) speak(n.key, cast.key); }
   }
 
   const chr = nodes.filter(n => n.type === 'chr');
@@ -98,18 +109,27 @@ export function storyOf(payload) {
     if (list.length) chrOf.set(n.key, list);
   }
   const primaryOf = k => (assocOf.get(k) || []).map(a => assets.get(a.asset_id)).find(Boolean) || null;
-  const media = k => {
-    const linked = (assocOf.get(k) || []).map(a => assets.get(a.asset_id)).filter(Boolean);
-    const clip = linked.find(a => kindOf(a) === 'video' && a.status === 'ready');
-    const frame = linked.find(a => kindOf(a) === 'image' && a.status === 'ready');
-    const pending = linked.find(a => a.status !== 'ready');
-    return { clip, frame, state: clip ? 'clip' : pending ? 'rendering' : frame ? 'frame' : 'written' };
+  // An event's media, as the contract's MomentState: a current clip (a shot_render video), a job still running, a
+  // current board or cell (frame), else written. Stale media is not current. A board or clip covers a block of
+  // moments; association_meta says which slice of the clip is this one. Today's single media_id counts by kind.
+  const media = e => {
+    const linked = (assocOf.get(e.key) || []).map(a => ({ a, asset: assets.get(a.asset_id) })).filter(x => x.asset && !x.a.is_stale);
+    const ready = linked.filter(x => x.asset.status === 'ready');
+    const clip = ready.find(x => kindOf(x.asset) === 'video' && CLIP_ROLES.has(x.a.role));
+    const frame = ready.find(x => kindOf(x.asset) === 'image' && FRAME_ROLES.has(x.a.role));
+    const pending = linked.some(x => x.asset.status !== 'ready');
+    const slice = clip?.a.association_meta || {};
+    return {
+      clip: clip?.asset || null, frame: frame?.asset || null,
+      clip_start_ms: slice.clip_start_ms ?? 0, clip_duration_ms: slice.clip_duration_ms ?? clip?.asset.duration_ms ?? null,
+      state: e.media_state || (clip ? 'clip' : pending ? 'rendering' : frame ? 'frame' : 'written'),
+    };
   };
-  const stateOf = new Map(events.map(e => [e.key, media(e.key)]));
+  const stateOf = new Map(events.map(e => [e.key, media(e)]));
 
   return {
     project: payload.project, revision: payload.graph.revision ?? payload.project?.revision ?? 0,
-    nodes, byKey, edges, adjacency, owners, events, indexOf, standIn, chrOf, assets, assocOf, nodesOf, primaryOf, stateOf,
+    nodes, byKey, edges, adjacency, owners, speakers, events, indexOf, standIn, chrOf, assets, assocOf, nodesOf, primaryOf, stateOf,
     media: payload.media || [],
   };
 }
@@ -128,7 +148,14 @@ export function chrWindow(story, { start = 0, limit = WINDOW, anchor = null } = 
     if (!chosen.has(k)) chosen.set(k, { in_window: 'first_degree', chr: [] });
     chosen.get(k).chr.push(story.indexOf.get(e.key));
   }
+  // Speakers: the cast named by spoken_by on dialogue in the window, even when a line is their only tie to it.
   for (const k of [...chosen.keys()]) {
+    for (const cast of story.speakers.get(k) || []) {
+      if (!chosen.has(cast) && !story.indexOf.has(cast)) chosen.set(cast, { in_window: 'speaker', chr: [] });
+    }
+  }
+  for (const k of [...chosen.keys()]) {
+    if (chosen.get(k).in_window !== 'first_degree') continue;
     for (const owner of story.owners.get(k) || []) {
       if (!chosen.has(owner) && !story.indexOf.has(owner)) chosen.set(owner, { in_window: 'context', chr: [] });
     }

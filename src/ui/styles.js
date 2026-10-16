@@ -161,6 +161,8 @@ h1,h2,h3,p,dl,dd,ol,figure{margin:0}
 .pg-ref.is-primary .pg-ref-frame{border-color:rgba(101,211,255,.55)}
 .pg-ref.is-on .pg-ref-frame{outline:2px solid var(--sc-accent);outline-offset:1px}
 .pg-ref-role{position:absolute;top:5px;left:5px;z-index:1;height:18px;padding:0 6px;display:flex;align-items:center;border-radius:5px;background:rgba(6,11,18,.82);font-size:10px;font-weight:700;color:var(--rc,var(--sc-sub))}
+.pg-ref-stale{position:absolute;bottom:5px;left:5px;z-index:1;height:18px;padding:0 6px;display:flex;align-items:center;border-radius:5px;background:rgba(6,11,18,.82);font-size:10px;font-weight:700;color:var(--sc-amber)}
+.pg-lock{height:18px;margin-left:6px;font-size:10px;vertical-align:middle}
 .pg-ref b{font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pg-ref small{font-family:var(--mono);font-size:10px;color:var(--sc-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pg-point{width:100%;height:42px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:10px;border:1px solid rgba(101,211,255,.34);background:transparent;color:var(--sc-accent-2);font-size:13px;font-weight:700}
@@ -257,6 +259,7 @@ h1,h2,h3,p,dl,dd,ol,figure{margin:0}
 .sc-links{display:flex;gap:6px;flex-wrap:wrap;min-height:22px}
 .sc-link{height:22px;padding:0 8px;display:inline-flex;align-items:center;gap:6px;border-radius:6px;background:rgba(215,234,255,.06);color:var(--sc-sub);font-size:11px;font-weight:700;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .sc-link i{flex:none;width:6px;height:6px;border-radius:50%;background:var(--c)}
+.sc-link.is-stale{color:var(--sc-amber)}
 .sc-when{font-family:var(--mono);font-size:11px;color:var(--sc-faint)}
 .sc-tag{height:22px;padding:0 8px;display:inline-flex;align-items:center;gap:4px;border-radius:6px;background:rgba(215,234,255,.08);color:var(--sc-sub);font-size:11px;font-weight:700;white-space:nowrap}
 .sc-tag.is-good{background:rgba(59,212,160,.14);color:var(--sc-good)}

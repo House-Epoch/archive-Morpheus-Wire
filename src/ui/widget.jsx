@@ -95,6 +95,8 @@ function Workspace() {
     if (!result) return;
     if (result.isError) { setError(result.content?.[0]?.text || 'That did not work.'); return; }
     const payload = payloadOf(result), view = viewOf(result);
+    // A read made with known_revision that found nothing new.
+    if (payload?.not_modified) { setStatus(''); return; }
     if (isCompact(payload)) { if (host.current) fetchFull(payload); else pending.current = payload; return; }
     fetched.current = false;
     const signed = previewsOf(result);

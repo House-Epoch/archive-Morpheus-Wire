@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { payloadOf } from './bridge.js';
 import { CATEGORIES, COLOR, TYPE_LABEL, WINDOW, chrLabel, chrWindow, keyOf, kindOf, nodeDetail } from './data.js';
 import { NARROW_SLOT, SLOT, boundsOf, fit, layoutWindow, newMemo } from './layout.js';
-import { Drawer, Icon, PointButton, Preview, ROLE_COLOR, STATE_COLOR, STATE_LABEL, assetName, fieldText, pad2, useSize } from './parts.jsx';
+import { Drawer, Icon, PointButton, Preview, ROLE_COLOR, STATE_COLOR, STATE_LABEL, assetName, fieldText, pad2, roleLabel, useSize } from './parts.jsx';
 
 const CHR_COLOR = '#ff7eb6';
 const PEOPLE_PLACES = new Set(['Characters', 'Places', 'Props']);
@@ -283,6 +283,8 @@ function Detail({ story, nodeKey, win, previews, selection, host, onSelect, onCl
   const hero = isEvent ? state.clip || state.frame : associations[0]?.asset || null;
   const body = typeof fields?.body === 'string' && fields.body.trim() ? fields.body : node.summary;
   const attrs = fields?.fields ? Object.entries(fields.fields).filter(([k]) => k !== 'media_id') : [];
+  // Field names a person has fixed: the host cannot change them without the person's approval.
+  const locked = new Set(fields?.locked || node.locked || []);
   const inWindow = i => i >= win.start_chr_index && i < win.start_chr_index + WINDOW;
   const order = id => CATEGORIES.findIndex(c => c.id === id);
   const sorted = neighbors.slice().sort((a, b) => order(a.category) - order(b.category) || a.label.localeCompare(b.label))
@@ -313,7 +315,8 @@ function Detail({ story, nodeKey, win, previews, selection, host, onSelect, onCl
           {node.wave != null ? <><dt>wave</dt><dd className="mono">{node.wave}</dd></> : null}
           {node.version != null ? <><dt>version</dt><dd className="mono">{node.version}{node.is_stale ? ' · stale' : ''}</dd></> : null}
           <dt>links</dt><dd className="mono">{story.adjacency.get(nodeKey).size}</dd>
-          {attrs.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{fieldText(v)}</dd></React.Fragment>)}
+          {attrs.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{fieldText(v)}{locked.has(k) ? <span className="sc-tag is-amber pg-lock">Locked</span> : null}</dd></React.Fragment>)}
+          {!attrs.length && locked.size ? <><dt>locked</dt><dd className="mono">{[...locked].join(', ')}</dd></> : null}
         </dl>
         {fields === undefined ? <p className="status">Loading the node's fields…</p> : null}
         {fields === null ? <p className="status">This host does not pass the node's full fields to the inspector yet.</p> : null}
@@ -347,7 +350,8 @@ function Detail({ story, nodeKey, win, previews, selection, host, onSelect, onCl
                 className={'pg-ref' + (a.is_primary_thumbnail ? ' is-primary' : '') + (selected && selection.asset_id === a.asset_id ? ' is-on' : '')}
                 onClick={() => onSelect({ type, key: nodeKey, asset_id: a.asset_id })}>
                 <span className="pg-ref-frame">
-                  <span className="pg-ref-role" style={{ '--rc': ROLE_COLOR[a.role] }}>{a.role.replace(/_/g, ' ')}</span>
+                  <span className="pg-ref-role" style={{ '--rc': ROLE_COLOR[a.role] }}>{roleLabel(a.role, a.association_meta)}</span>
+                  {a.is_stale ? <span className="pg-ref-stale">Stale</span> : null}
                   <Preview asset={a.asset} url={previews[a.asset_id]} label={assetName(a.asset)} onExpired={onExpired} />
                 </span>
                 <b>{assetName(a.asset)}</b>

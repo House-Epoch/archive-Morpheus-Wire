@@ -6,11 +6,13 @@ const PEOPLE_PLACES = new Set(['Characters', 'Places', 'Props']);
 const TONE = { clip: 'is-good', rendering: 'is-accent', frame: 'is-amber', written: '' };
 const DEFAULT_SEC = 5;
 
-// The committed sequence: one V1 clip per CHR event in story order, as the desktop's Video tab lays it out. Until
-// the core has an assembly contract, a clip is the event's ready video; D1 and audio lanes appear once it does.
+// The committed sequence: one V1 clip per CHR event in story order, as the desktop's Video tab lays it out. A clip is
+// the event's current shot_render; one clip can cover a block of moments, and association_meta gives each moment its
+// slice (clip_start_ms, clip_duration_ms). D1 and audio lanes appear once the core has an assembly contract.
 export function VideoView({ story, previews, selection, onSelect, onShowNode, onExpired }) {
   const clips = story.events.map((e, i) => ({ e, i, m: story.stateOf.get(e.key) }));
-  const seconds = clips.map(c => (c.m.clip?.duration_ms ? c.m.clip.duration_ms / 1000 : DEFAULT_SEC));
+  const seconds = clips.map(c => (c.m.clip_duration_ms ? c.m.clip_duration_ms / 1000 : DEFAULT_SEC));
+  const sliceStart = i => (clips[i]?.m.clip_start_ms || 0) / 1000;
   const starts = seconds.map((_, i) => seconds.slice(0, i).reduce((a, b) => a + b, 0));
   const total = seconds.reduce((a, b) => a + b, 0) || 1;
   const ready = clips.filter(c => c.m.clip);
@@ -28,11 +30,25 @@ export function VideoView({ story, previews, selection, onSelect, onShowNode, on
   const url = shownAsset ? previews[shownAsset.asset_id] : null;
   const poster = clips.map(c => c.m.frame && previews[c.m.frame.asset_id]).find(Boolean);
 
+  // Go to this moment's slice of the clip; when the next moment shares the clip and starts where this one ends, the
+  // video just keeps playing.
   useEffect(() => {
-    if (!autoplay.current || !videoRef.current) return;
-    autoplay.current = false;
-    void videoRef.current.play().catch(() => {});
-  }, [shownAsset?.asset_id, url]);
+    const video = videoRef.current;
+    if (!video) return;
+    const start = otherAsset || at === null ? 0 : sliceStart(at);
+    const seek = () => { if (Math.abs(video.currentTime - start) > 0.3) video.currentTime = start; };
+    if (video.readyState > 0) seek(); else video.addEventListener('loadedmetadata', seek, { once: true });
+    if (autoplay.current) { autoplay.current = false; void video.play().catch(() => {}); }
+  }, [shownAsset?.asset_id, url, at, other]);
+  const onTime = e => {
+    const t = e.currentTarget.currentTime;
+    if (otherAsset || at === null) { setTime(t); return; }
+    setTime(Math.max(0, t - sliceStart(at)));
+    // A shared clip runs past this moment: stop at the slice's end, or go on to the next moment in a sequence.
+    if (clips[at].m.clip_duration_ms && t >= sliceStart(at) + seconds[at] - 0.05 && t < e.currentTarget.duration - 0.1) {
+      if (sequence.current) next(); else e.currentTarget.pause();
+    }
+  };
   const play = (i, sequential = false) => { setOther(null); setCurrent(i); setTime(0); autoplay.current = true; sequence.current = sequential; };
   const next = () => {
     if (!sequence.current || at === null) return;
@@ -56,7 +72,7 @@ export function VideoView({ story, previews, selection, onSelect, onShowNode, on
         <div className="sc-player">
           {shownAsset && url ? (
             <video ref={videoRef} key={shownAsset.asset_id} src={url} poster={poster} controls playsInline preload="metadata" aria-label={assetName(shownAsset)}
-              onTimeUpdate={e => setTime(e.currentTarget.currentTime)} onEnded={next} onError={() => onExpired(shownAsset.asset_id)} />
+              onTimeUpdate={onTime} onEnded={next} onError={() => onExpired(shownAsset.asset_id)} />
           ) : (
             <div className="sc-player-empty">
               {poster ? <img src={poster} alt="" /> : null}
