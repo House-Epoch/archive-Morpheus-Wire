@@ -76,7 +76,7 @@ export function layoutWindow(win, memo, slot = SLOT) {
   for (const n of win.nodes) {
     const k = keyOf(n.cid, n.scope);
     const band = bandFloor.has(n.category) ? n.category : 'World';
-    placed.set(k, { x: xOf.get(k), y: bandFloor.get(band) - rowOf.get(k) * ROW_H, size: sizeOf(n.links), chr: false });
+    placed.set(k, { x: xOf.get(k), y: bandFloor.get(band) - rowOf.get(k) * ROW_H, size: n.size || sizeOf(n.links), chr: false });
   }
   return placed;
 }
@@ -95,6 +95,6 @@ export function boundsOf(win, placed, slot = SLOT) {
 // The camera that fits bounds into a w×h viewport, leaving room for the controls along the edges.
 export function fit(bounds, w, h, pad = { top: 64, right: 24, bottom: 24, left: 24 }) {
   const aw = Math.max(80, w - pad.left - pad.right), ah = Math.max(80, h - pad.top - pad.bottom);
-  const z = Math.max(0.3, Math.min(1.3, aw / (bounds.x1 - bounds.x0), ah / (bounds.y1 - bounds.y0)));
+  const z = Math.max(0.12, Math.min(1.3, aw / (bounds.x1 - bounds.x0), ah / (bounds.y1 - bounds.y0)));
   return { z, x: pad.left + aw / 2 - ((bounds.x0 + bounds.x1) / 2) * z, y: pad.top + ah / 2 - ((bounds.y0 + bounds.y1) / 2) * z };
 }

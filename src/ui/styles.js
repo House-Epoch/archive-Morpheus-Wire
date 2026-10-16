@@ -256,6 +256,31 @@ h1,h2,h3,p,dl,dd,ol,figure{margin:0}
 .pg.is-narrow .pg-axis-title{display:none}
 .shell .is-narrow .pg-overlay{top:12px;bottom:12px;left:12px;right:12px;width:auto;max-width:none}
 
+/* Fitted graph: no hand panning; the scope bar and zoom bar set what is in view */
+.pg-stage.is-fitted{cursor:default;touch-action:auto}
+.pg-stage.is-fitted .pg-node,.pg-stage.is-fitted .pg-label{transition:transform .45s cubic-bezier(.16,1,.3,1),width .3s,height .3s,opacity .25s}
+.pg-stage.is-fitted .pg-edges line{transition:all .45s cubic-bezier(.16,1,.3,1)}
+.pg-node.is-chr.has-img{padding:0;overflow:hidden}
+.pg-node.is-chr.has-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%}
+.pg-node.is-chr.has-img span{position:absolute;left:50%;bottom:-16px;transform:translateX(-50%);font-size:10px;color:var(--sc-sub)}
+.pg-node.is-folded{box-shadow:0 0 0 3px rgba(5,7,11,.9),0 0 0 5px color-mix(in srgb,var(--c) 45%,transparent)}
+/* Scope bar: one solid bar for the whole project; drag to move the scope */
+.pg-scope{flex:none;display:flex;align-items:center;gap:12px;padding:10px 16px 14px;border-top:1px solid var(--sc-line);background:var(--sc-panel)}
+.pg-scope-bar{position:relative;flex:1;height:22px;border-radius:999px;background:#141a2e;cursor:ew-resize;touch-action:none;outline-offset:3px}
+.pg-scope-tick{position:absolute;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:var(--s,#aab6dc);opacity:.75;pointer-events:none}
+.pg-scope-tick.is-kin{width:6px;height:6px;margin:-3px 0 0 -3px;opacity:1;box-shadow:0 0 0 2px rgba(196,166,255,.6)}
+.pg-scope-tick.is-selected{width:8px;height:8px;margin:-4px 0 0 -4px;opacity:1;background:#fff}
+.pg-scope-window{position:absolute;top:0;bottom:0;min-width:10px;border-radius:999px;background:var(--grad);opacity:.38;box-shadow:inset 0 0 0 1px rgba(185,198,255,.7);pointer-events:none;transition:left .18s cubic-bezier(.16,1,.3,1),width .18s cubic-bezier(.16,1,.3,1)}
+.pg-scope-label{flex:none;font-size:11px;color:var(--sc-sub);white-space:nowrap}
+/* Zoom bar on the right of the graph: drag up for more CHR events in view */
+.pg-zoombar{position:absolute;right:14px;top:64px;bottom:20px;z-index:3;display:flex;align-items:center}
+.pg-zoombar-track{position:relative;width:22px;height:min(280px,100%);border-radius:999px;background:#141a2e;cursor:ns-resize;touch-action:none;outline-offset:3px}
+.pg-zoombar-fill{position:absolute;left:0;right:0;bottom:0;border-radius:999px;background:var(--grad);opacity:.38;pointer-events:none}
+.pg-zoombar-thumb{position:absolute;left:50%;width:30px;height:22px;margin-left:-15px;display:grid;place-items:center;border-radius:999px;background:var(--grad);color:#0b0e14;font-size:11px;font-weight:800;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.has-drawer.is-docked .pg-zoombar,.pg-stage:has(.pg-overlay) .pg-zoombar{right:446px}
+.pg.is-narrow .pg-stage:has(.pg-overlay) .pg-zoombar{display:none}
+@media (max-width:640px){.pg-scope{padding:8px 12px 12px}.pg-scope-label{display:none}}
+
 /* Media */
 .sc-stack{display:flex;flex-direction:column;gap:18px}
 .sc-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}

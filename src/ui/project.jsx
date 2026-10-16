@@ -1,13 +1,81 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { payloadOf } from './bridge.js';
-import { CATEGORIES, COLOR, TYPE_LABEL, WINDOW, chrLabel, chrWindow, keyOf, kindOf, nodeDetail } from './data.js';
-import { NARROW_SLOT, SLOT, boundsOf, fit, layoutWindow, newMemo } from './layout.js';
-import { Drawer, Icon, PointButton, Preview, ROLE_COLOR, STATE_COLOR, STATE_LABEL, assetName, fieldText, pad2, roleLabel, useSize } from './parts.jsx';
+import { CATEGORIES, COLOR, TYPE_LABEL, chrLabel, chrWindow, keyOf, kindOf, nodeDetail } from './data.js';
+import { NARROW_SLOT, SLOT, boundsOf, layoutWindow, newMemo } from './layout.js';
+import { Drawer, Icon, PointButton, Preview, ROLE_COLOR, STATE_COLOR, assetName, fieldText, pad2, roleLabel, useSize } from './parts.jsx';
 
 const CHR_COLOR = '#ff7eb6';
 const PEOPLE_PLACES = new Set(['Characters', 'Places', 'Props']);
 const truncate = (s, n) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s);
-const clampStart = (story, at) => Math.max(0, Math.min(at, Math.max(0, story.events.length - WINDOW)));
+// The scope: how many CHR events are in view. 5 by default, up to 30; the zoom bar rises slowly, then sharply at the top.
+export const SPAN_MIN = 5, SPAN_MAX = 30;
+const spanAt = v => Math.round(SPAN_MIN + (SPAN_MAX - SPAN_MIN) * Math.pow(Math.max(0, Math.min(1, v)), 2.6));
+const valueOf = span => Math.pow((span - SPAN_MIN) / (SPAN_MAX - SPAN_MIN), 1 / 2.6);
+const clampStart = (total, span, at) => Math.max(0, Math.min(at, Math.max(0, total - span)));
+
+// Coalescent layering. The window's nodes are folded together until they fit the space the graph has: owned nodes
+// into their owners first (a sublocation into its location, a prop mode into its prop), then dialogue, story, and
+// world nodes into the cast, place or prop they touch most. Cast, places and props are never folded into each other:
+// one node per entity is as far as it goes. A node grows with how often it occurs in view (its own CHR events plus
+// everything folded into it) and keeps the thumbnail of whichever of its members occurs most.
+const FOLD_ORDER = [['owned'], ['Dialogue'], ['Story'], ['World']];
+function coalesce(win, story, cap) {
+  const nodes = new Map(win.nodes.map(n => {
+    const k = keyOf(n.cid, n.scope);
+    return [k, { ...n, key: k, weight: n.window_chr_cids.length || 0.5, chr: new Set(n.window_chr_cids), members: 1, best: { w: n.window_chr_cids.length, thumb: n.primary_thumbnail_asset_id } }];
+  }));
+  const into = new Map();
+  const root = k => { while (into.has(k)) k = into.get(k); return k; };
+  const links = () => {
+    const m = new Map();
+    for (const e of win.edges) {
+      const a = root(keyOf(e.from.cid, e.from.scope)), b = root(keyOf(e.to.cid, e.to.scope));
+      if (a === b) continue;
+      for (const [p, q] of [[a, b], [b, a]]) { if (!m.has(p)) m.set(p, new Map()); m.get(p).set(q, (m.get(p).get(q) || 0) + 1); }
+    }
+    return m;
+  };
+  const fold = (k, parent) => {
+    const c = nodes.get(k), p = nodes.get(parent);
+    if (!c || !p || k === parent) return;
+    for (const cid of c.chr) p.chr.add(cid);
+    p.weight += c.weight; p.members += c.members;
+    if (c.best.thumb && (!p.best.thumb || c.best.w > p.best.w)) p.best = c.best;
+    nodes.delete(k); into.set(k, parent);
+  };
+  for (const [stage] of FOLD_ORDER) {
+    if (nodes.size <= cap) break;
+    if (stage === 'owned') {
+      for (const n of [...nodes.values()]) {
+        const owner = [...(story.owners.get(n.key) || [])].map(root).find(o => nodes.has(o));
+        if (owner) fold(n.key, owner);
+      }
+      continue;
+    }
+    const m = links();
+    const victims = [...nodes.values()].filter(n => n.category === stage).sort((a, b) => a.weight - b.weight);
+    for (const n of victims) {
+      if (nodes.size <= cap) break;
+      const near = [...(m.get(n.key) || new Map())].filter(([q]) => nodes.has(q) && PEOPLE_PLACES.has(nodes.get(q).category))
+        .sort((a, b) => b[1] - a[1] || nodes.get(b[0]).weight - nodes.get(a[0]).weight);
+      if (near.length) fold(n.key, near[0][0]);
+    }
+  }
+  const out = [...nodes.values()].map(n => ({
+    ...n, window_chr_cids: [...n.chr], primary_thumbnail_asset_id: n.best.thumb || n.primary_thumbnail_asset_id,
+    size: Math.round(Math.min(78, 24 + Math.sqrt(n.weight) * 9)),
+  }));
+  const seen = new Set();
+  const edges = [];
+  for (const e of win.edges) {
+    const a = root(keyOf(e.from.cid, e.from.scope)), b = root(keyOf(e.to.cid, e.to.scope));
+    const id = a < b ? a + '|' + b : b + '|' + a;
+    if (a === b || seen.has(id)) continue;
+    seen.add(id);
+    edges.push({ ...e, from: nodes.get(a) ? { cid: nodes.get(a).cid, scope: nodes.get(a).scope } : e.from, to: nodes.get(b) ? { cid: nodes.get(b).cid, scope: nodes.get(b).scope } : e.to});
+  }
+  return { ...win, nodes: out, edges, folded: win.nodes.length - out.length };
+}
 
 // Canonical fields come from query_graph when the host lets the inspector call it; cached per graph revision.
 const fieldCache = new Map();
@@ -27,6 +95,13 @@ function useFields(host, story, node) {
   return id ? fieldCache.get(id) : null;
 }
 
+const spanStore = {
+  get: () => { try { const v = Number(localStorage.getItem('mw-span')); return v >= SPAN_MIN && v <= SPAN_MAX ? v : SPAN_MIN; } catch { return SPAN_MIN; } },
+  set: v => { try { localStorage.setItem('mw-span', String(v)); } catch { /* storage may be blocked */ } },
+};
+
+// The graph is always fitted to its space: no panning or zooming by hand. What is in view is set by the scope bar
+// along the bottom (drag to move through the project) and the zoom bar on the right (drag up for more CHR events).
 // start / setStart (the window's first CHR index) live with the workspace, so the window survives switching views.
 export function ProjectView({ story, previews, selection, onSelect, onClear, start, setStart, anchor, onAnchored, onWindow, onExpired, host, half }) {
   const rootRef = useRef(null), stageRef = useRef(null);
@@ -36,38 +111,39 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
   const [filter, setFilter] = useState('all');
   const [hidden, setHidden] = useState(() => new Set());
   const [hover, setHover] = useState(null);
-  const slot = narrow ? NARROW_SLOT : SLOT;
+  const [span, setSpanState] = useState(spanStore.get);
+  const setSpan = v => { setSpanState(v); spanStore.set(v); };
+  const total = story.events.length;
+  // CHR events spread across the width the stage has, so a wide scope stays readable rather than shrinking to dots.
+  const fitted = stage.w ? Math.floor((stage.w - 120) / Math.max(1, Math.min(span, total))) : SLOT;
+  const slot = Math.max(narrow ? 44 : 56, Math.min(narrow ? NARROW_SLOT : SLOT, fitted));
   const memo = useRef({ project: null, layouts: {} });
   if (memo.current.project !== story.project?.id) memo.current = { project: story.project?.id, layouts: {} };
-  const layoutMemo = memo.current.layouts[slot] || (memo.current.layouts[slot] = newMemo());
+  const layoutMemo = memo.current.layouts[slot + ':' + span] || (memo.current.layouts[slot + ':' + span] = newMemo());
 
-  const win = useMemo(() => chrWindow(story, { start }), [story, start]);
+  const raw = useMemo(() => chrWindow(story, { start: clampStart(total, span, start), limit: span }), [story, start, span, total]);
+  // How many nodes the space holds before they fold together.
+  const cap = stage.w && stage.h ? Math.max(6, Math.min(40, Math.floor((stage.w * stage.h) / 18000), Math.floor(stage.w / 42))) : 24;
+  const win = useMemo(() => coalesce(raw, story, cap), [raw, story, cap]);
   const w = win.window;
-  const slide = useCallback(by => setStart(clampStart(story, w.start_chr_index + by)), [story, w.start_chr_index, setStart]);
-  const jump = useCallback(at => setStart(clampStart(story, at)), [story, setStart]);
-  useEffect(() => { onWindow(w); }, [w.start_chr_index, w.total_chr]);
+  const jump = useCallback(at => setStart(clampStart(total, span, at)), [total, span, setStart]);
+  useEffect(() => { onWindow(w); }, [w.start_chr_index, w.total_chr, w.limit]);
+  useEffect(() => { if (start !== clampStart(total, span, start)) setStart(clampStart(total, span, start)); }, [span, total]);
 
   // Another view (or the host's focus) asks to show a node: bring its first CHR event into the window and open it.
   useEffect(() => {
     if (!anchor || !story.byKey.has(anchor.key)) return;
     const at = story.indexOf.get(anchor.key) ?? story.chrOf.get(anchor.key)?.[0];
-    if (at !== undefined) jump(at - 4);
+    if (at !== undefined) jump(at - Math.floor(span / 2));
     if (anchor.open) setOpen(anchor.key);
     onAnchored();
   }, [anchor]);
   useEffect(() => { if (open && !story.byKey.has(open)) setOpen(null); }, [story, open]);
 
   const placed = useMemo(() => layoutWindow(win, layoutMemo, slot), [win, layoutMemo, slot]);
-  // Events either side of the window, so the timeline can scroll them in. From the whole graph today; once the core
-  // serves windows, from the windows already loaded.
-  const eventAt = useCallback(i => {
-    const e = story.events[i];
-    if (!e) return null;
-    const m = story.stateOf.get(e.key);
-    return { key: e.key, cid: e.cid, index: i, seq: i + 1, label: e.label, media_state: m.state, frame_asset_id: m.frame?.asset_id ?? null };
-  }, [story]);
   const events = win.chr_events.map(e => ({ ...e, key: keyOf(e.cid, e.scope) }));
-  const nodes = win.nodes.filter(n => !hidden.has(n.category)).map(n => ({ ...n, key: keyOf(n.cid, n.scope) }));
+  // Smaller nodes first, so the larger ones that absorb them draw on top.
+  const nodes = win.nodes.filter(n => !hidden.has(n.category)).slice().sort((a, b) => a.size - b.size);
   const shown = new Set([...events.map(e => e.key), ...nodes.map(n => n.key)]);
   const edges = win.edges.map(e => ({ a: keyOf(e.from.cid, e.from.scope), b: keyOf(e.to.cid, e.to.scope) })).filter(e => shown.has(e.a) && shown.has(e.b));
   const active = open && shown.has(open) ? open : hover;
@@ -75,60 +151,19 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
   const dimmed = (key, category) => (hood ? !hood.has(key) : filter !== 'all' && category !== filter);
   const selKey = selection?.key ?? null;
   const kin = new Set(selKey ? story.chrOf.get(selKey) || [] : []);
-  const colorOf = key => (story.indexOf.has(key) ? CHR_COLOR : COLOR[story.byKey.get(key)?.category] || '#a4b5c8');
+  const colorOf = key => (story.indexOf.has(key) ? CHR_COLOR : COLOR[story.byKey.get(key)?.category] || '#aab6dc');
 
-  // The camera frames the window; moving it by hand holds it until the window slides or Fit is pressed.
+  // The camera always frames the window, gliding as the scope moves or grows.
   const docked = Boolean(open) && !narrow && !half && stage.w >= 900;
-  const [cam, setCam] = useState({ x: 0, y: 0, z: 0.9 });
-  const [flying, setFlying] = useState(false);
-  const touched = useRef(false);
-  const fitNow = useCallback(() => {
-    if (!stage.w || !stage.h) return;
-    setFlying(true);
-    // Side margins leave room for the names centred under the outermost nodes.
-    setCam(fit(boundsOf(win, placed, slot), stage.w, stage.h, { top: 64, right: 48 + (docked ? 432 : 0), bottom: narrow ? 72 : 24, left: narrow ? 48 : 172 }));
-  }, [win, placed, slot, stage.w, stage.h, docked, narrow]);
-  useEffect(() => { touched.current = false; }, [w.start_chr_index]);
-  useEffect(() => { if (!touched.current) fitNow(); }, [fitNow]);
-  const hold = () => { touched.current = true; setFlying(false); };
-  const panBy = (dx, dy) => { touched.current = true; setFlying(true); setCam(c => ({ ...c, x: c.x + dx, y: c.y + dy })); };
-  const zoomAt = (factor, px = stage.w / 2, py = stage.h / 2) => setCam(c => {
-    const z = Math.max(0.3, Math.min(2.4, c.z * factor));
-    return { z, x: px - ((px - c.x) * z) / c.z, y: py - ((py - c.y) * z) / c.z };
-  });
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el) return undefined;
-    const onWheel = e => {
-      if (e.target.closest('.pg-overlay')) return;
-      e.preventDefault();
-      const r = el.getBoundingClientRect();
-      hold();
-      zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  });
-  const drag = useRef(null);
-  const [dragging, setDragging] = useState(false);
-  const onPointerDown = e => {
-    if ((e.button !== 0 && e.button !== 1) || e.target.closest('button, select, .pg-overlay, .pg-hud, .pg-filters')) return;
-    drag.current = { x: e.clientX, y: e.clientY, cam };
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    setDragging(true);
-  };
-  const onPointerMove = e => {
-    const d = drag.current;
-    if (!d) return;
-    hold();
-    setCam({ ...d.cam, x: d.cam.x + e.clientX - d.x, y: d.cam.y + e.clientY - d.y });
-  };
-  const onPointerUp = () => { drag.current = null; setDragging(false); };
-  const onKeyDown = e => {
-    if (e.target !== e.currentTarget) return;
-    const step = { ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80] }[e.key];
-    if (step) { e.preventDefault(); panBy(...step); }
-  };
+  // Width and height are fitted separately: positions spread to fill the stage both ways, while nodes stay round
+  // and labels stay a readable size. Nodes scale with the horizontal fit, within limits.
+  const pad = { top: 64, right: 64 + (docked ? 432 : 0), bottom: 34, left: narrow ? 26 : 44 };
+  const b = boundsOf(win, placed, slot);
+  const aw = Math.max(80, (stage.w || 800) - pad.left - pad.right), ah = Math.max(80, (stage.h || 500) - pad.top - pad.bottom);
+  const zx = Math.min(1.3, aw / (b.x1 - b.x0)), zy = Math.min(1.6, ah / (b.y1 - b.y0));
+  const ox = pad.left + (aw - (b.x1 - b.x0) * zx) / 2, oy = pad.top + (ah - (b.y1 - b.y0) * zy) / 2;
+  const at = p => ({ x: ox + (p.x - b.x0) * zx, y: oy + (p.y - b.y0) * zy });
+  const k = Math.max(0.55, Math.min(1.15, zx * 1.5));
 
   const openKey = key => {
     const type = story.indexOf.has(key) ? 'chr_event' : 'node';
@@ -136,8 +171,8 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
     setOpen(key);
     if (!story.byKey.has(key)) return;
     const index = story.indexOf.get(key) ?? story.chrOf.get(key)?.[0];
-    const inWindow = index !== undefined && index >= w.start_chr_index && index < w.start_chr_index + WINDOW;
-    if (index !== undefined && !shown.has(key) && !inWindow) jump(index - 4);
+    const inWindow = index !== undefined && index >= w.start_chr_index && index < w.start_chr_index + w.limit;
+    if (index !== undefined && !shown.has(key) && !inWindow) jump(index - Math.floor(span / 2));
   };
   const toggleHidden = id => setHidden(h => {
     const next = new Set(h);
@@ -149,65 +184,71 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
 
   const present = CATEGORIES.filter(c => win.nodes.some(n => n.category === c.id));
   const range = w.total_chr ? chrLabel(w.start_chr_index + 1) + '–' + pad2(w.start_chr_index + events.length) : '';
-  const z = cam.z;
   return (
     <div ref={rootRef} className={'pg' + (narrow ? ' is-narrow' : '')}>
-      <section ref={stageRef} className={'pg-stage' + (dragging ? ' is-dragging' : '')} tabIndex={0} style={{ '--pg-z': z, '--pg-k': z }}
-        aria-label={'Story graph' + (range ? ' for ' + range : '') + '. Drag to move, wheel to zoom, arrow keys to pan.'}
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onKeyDown={onKeyDown}>
-        <div className={'pg-world' + (flying && !dragging ? ' is-flying' : '')} style={{ transform: `translate(${cam.x}px, ${cam.y}px) scale(${z})` }}>
-          {w.total_chr > 0 ? <div className="pg-axis" style={{ left: -slot / 2, width: w.total_chr * slot, top: 0 }} /> : null}
-          {events.map(e => <span key={'seg' + e.key} className="pg-axis-seg" style={{ left: e.index * slot - slot / 2 + slot * 0.1, width: slot * 0.8, top: 0, background: STATE_COLOR[e.media_state] }} />)}
-          {events.length ? <span className="pg-axis-title" style={{ left: events[0].index * slot - slot / 2, top: 0 }}>Timeline</span> : null}
+      <section ref={stageRef} className="pg-stage is-fitted" style={{ '--pg-z': 1, '--pg-k': 1 }}
+        aria-label={'Story graph' + (range ? ' for ' + range : '')}>
+        <div className="pg-world">
+          {w.total_chr > 0 ? <div className="pg-axis" style={{ left: at({ x: w.start_chr_index * slot - slot / 2, y: 0 }).x, width: Math.max(1, events.length) * slot * zx, top: at({ x: 0, y: 0 }).y }} /> : null}
           <svg className="pg-edges" width="1" height="1" aria-hidden="true">
             {edges.map(e => {
-              const a = placed.get(e.a), b = placed.get(e.b);
-              if (!a || !b) return null;
+              const pa = placed.get(e.a), pb = placed.get(e.b);
+              if (!pa || !pb) return null;
+              const a = at(pa), b = at(pb);
               const lit = Boolean(active) && (e.a === active || e.b === active);
               const faint = hood ? !lit : filter !== 'all' && story.byKey.get(e.a)?.category !== filter && story.byKey.get(e.b)?.category !== filter;
               return <line key={e.a + '>' + e.b} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={lit ? 'is-lit' : faint ? 'is-faint' : undefined} style={lit ? { stroke: colorOf(active) } : undefined} />;
             })}
           </svg>
           {nodes.map(n => {
-            const p = placed.get(n.key);
-            if (!p) return null;
+            const q = placed.get(n.key);
+            if (!q) return null;
+            const p = { ...at(q), size: Math.round(q.size * k) };
             const thumb = n.primary_thumbnail_asset_id ? story.assets.get(n.primary_thumbnail_asset_id) : null;
             const img = thumb && kindOf(thumb) === 'image' && thumb.status === 'ready' ? previews[thumb.asset_id] : null;
             const hub = p.size >= 44, line = n.type === 'dlg' || n.type === 'dlgx', dim = dimmed(n.key, n.category), sel = selKey === n.key;
+            const label = n.members > 1 ? truncate(n.label, 30) + ' +' + (n.members - 1) : truncate(n.label, 36);
             return (
               <React.Fragment key={n.key}>
-                <button type="button" aria-pressed={sel} aria-label={(TYPE_LABEL[n.type] || n.type) + ': ' + n.label}
-                  className={'pg-node' + (img ? ' has-img' : '') + (hub ? ' is-hub' : '') + (line ? ' is-line' : '') + (n.in_window === 'context' ? ' is-context' : '') + (sel ? ' is-selected' : '') + (dim ? ' is-dim' : '')}
+                <button type="button" aria-pressed={sel} aria-label={(TYPE_LABEL[n.type] || n.type) + ': ' + n.label + (n.members > 1 ? ', with ' + (n.members - 1) + ' more folded in' : '')}
+                  className={'pg-node' + (img ? ' has-img' : '') + (hub ? ' is-hub' : '') + (line ? ' is-line' : '') + (n.in_window === 'context' ? ' is-context' : '') + (sel ? ' is-selected' : '') + (dim ? ' is-dim' : '') + (n.members > 1 ? ' is-folded' : '')}
                   style={{ transform: `translate(${p.x - p.size / 2}px, ${p.y - p.size / 2}px)`, width: p.size, height: p.size, '--c': COLOR[n.category] }}
                   onClick={() => openKey(n.key)} onMouseEnter={() => setHover(n.key)} onMouseLeave={() => setHover(h => (h === n.key ? null : h))}>
                   {img ? <img src={img} alt="" draggable={false} onError={() => onExpired(thumb.asset_id)} /> : line ? <span aria-hidden="true">”</span> : null}
                 </button>
-                <span aria-hidden="true" className={'pg-label' + (hub ? ' is-hub' : '') + (dim ? ' is-dim' : '')}
-                  style={{ transform: `translate(${p.x}px, ${p.y + p.size / 2 + 4}px) translateX(-50%)` }}>{truncate(n.label, 36)}</span>
+                {!narrow || q.size >= 36 || sel || hover === n.key ? (
+                  <span aria-hidden="true" className={'pg-label' + (hub ? ' is-hub' : '') + (dim ? ' is-dim' : '')}
+                    style={{ transform: `translate(${p.x}px, ${p.y + p.size / 2 + 4}px) translateX(-50%)` }}>{label}</span>
+                ) : null}
               </React.Fragment>
             );
           })}
           {events.map(e => {
-            const p = placed.get(e.key);
-            if (!p) return null;
+            const q = placed.get(e.key);
+            if (!q) return null;
+            const p = at(q);
             const sel = selKey === e.key;
+            const frame = e.frame_asset_id ? previews[e.frame_asset_id] : null;
+            const s = Math.round(Math.min((frame ? 44 : 30) * Math.max(0.7, k), slot * zx * 0.86));
+            const tiny = s < 22;
             return (
               <button key={e.key} type="button" aria-pressed={sel} aria-label={chrLabel(e.seq) + ': ' + e.label}
-                className={'pg-node is-chr' + (sel ? ' is-selected' : kin.has(e.index) ? ' is-kin' : '') + (hood && !hood.has(e.key) ? ' is-dim' : '')}
-                style={{ transform: `translate(${p.x - 15}px, ${p.y - 15}px)`, width: 30, height: 30, '--c': CHR_COLOR }}
+                className={'pg-node is-chr' + (frame ? ' has-img' : '') + (sel ? ' is-selected' : kin.has(e.index) ? ' is-kin' : '') + (hood && !hood.has(e.key) ? ' is-dim' : '')}
+                style={{ transform: `translate(${p.x - s / 2}px, ${p.y - s / 2}px)`, width: s, height: s, '--c': STATE_COLOR[e.media_state] || CHR_COLOR }}
                 onClick={() => openKey(e.key)} onMouseEnter={() => setHover(e.key)} onMouseLeave={() => setHover(h => (h === e.key ? null : h))}>
-                <span>{pad2(e.seq)}</span>
+                {frame ? <img src={frame} alt="" draggable={false} onError={() => onExpired(e.frame_asset_id)} /> : null}
+                {tiny && !sel ? null : <span>{pad2(e.seq)}</span>}
               </button>
             );
           })}
         </div>
 
-        {!w.total_chr ? <p className="pg-empty">No CHR events yet. Ask the agent to write the chronology; the timeline and the graph fill in as it does.</p>
+        {!w.total_chr ? <p className="pg-empty">No CHR events yet. Ask the agent to write the chronology; the graph fills in as it does.</p>
           : !win.nodes.length ? <p className="pg-empty">Nothing links to {range} yet.</p> : null}
 
         <div className="pg-filters" role="group" aria-label="Show on the graph">
           {narrow ? (
-            <span className="pg-pill is-on" style={{ '--c': filter === 'all' ? '#a4b5c8' : COLOR[filter] }}>
+            <span className="pg-pill is-on" style={{ '--c': filter === 'all' ? '#aab6dc' : COLOR[filter] }}>
               <label><i aria-hidden="true" /><span className="sr">Show</span>
                 <select value={filter} onChange={e => { setFilter(e.target.value); setOpen(null); }}>
                   <option value="all">Everything</option>
@@ -215,7 +256,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
                 </select>
               </label>
             </span>
-          ) : present.length > 1 ? [{ id: 'all', color: '#a4b5c8', label: 'Everything' }, ...present.map(c => ({ ...c, label: c.id }))].map(c => {
+          ) : present.length > 1 ? [{ id: 'all', color: '#aab6dc', label: 'Everything' }, ...present.map(c => ({ ...c, label: c.id }))].map(c => {
             const off = c.id === 'all' ? present.every(x => hidden.has(x.id)) : hidden.has(c.id);
             return (
               <span key={c.id} className={'pg-pill' + (filter === c.id ? ' is-on' : '') + (off ? ' is-hidden' : '')} style={{ '--c': c.color }}>
@@ -228,21 +269,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
           {w.total_chr ? <span className="pg-window">{range} · {nodes.length} {nodes.length === 1 ? 'node' : 'nodes'}</span> : null}
         </div>
 
-        <div className="pg-hud" role="group" aria-label="Graph navigation">
-          <div className="pg-pad">
-            <span /><button type="button" className="is-v" aria-label="Pan up" onClick={() => panBy(0, 120)}><Icon name="up" /></button><span />
-            <button type="button" aria-label="Pan left" onClick={() => panBy(120, 0)}><Icon name="left" /></button>
-            <button type="button" className="is-fit" aria-label="Fit the window" onClick={() => { touched.current = false; fitNow(); }}><Icon name="fit" /></button>
-            <button type="button" aria-label="Pan right" onClick={() => panBy(-120, 0)}><Icon name="right" /></button>
-            <span /><button type="button" className="is-v" aria-label="Pan down" onClick={() => panBy(0, -120)}><Icon name="down" /></button><span />
-          </div>
-          <div className="pg-zoom">
-            <button type="button" aria-label="Zoom out" onClick={() => { hold(); setFlying(true); zoomAt(0.8); }}><Icon name="minus" /></button>
-            <span aria-live="polite">{Math.round(z * 100)}%</span>
-            <button type="button" aria-label="Zoom in" onClick={() => { hold(); setFlying(true); zoomAt(1.25); }}><Icon name="plus" /></button>
-          </div>
-          <p>Wheel to zoom. Drag to move.</p>
-        </div>
+        {total > SPAN_MIN ? <ZoomBar span={span} max={Math.min(SPAN_MAX, Math.max(SPAN_MIN, total))} onSpan={setSpan} /> : null}
 
         {open && story.byKey.has(open) ? (
           <Detail story={story} nodeKey={open} win={w} previews={previews} selection={selection} host={host}
@@ -250,8 +277,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
         ) : null}
       </section>
 
-      <Timeline win={win} events={events} eventAt={eventAt} previews={previews} selIndex={selKey ? story.indexOf.get(selKey) : undefined}
-        kin={kin} compact={narrow} onOpen={openKey} onSlide={slide} onJump={jump} onExpired={onExpired} />
+      {total ? <ScopeBar total={total} start={w.start_chr_index} span={w.limit} strip={win.strip} selIndex={selKey ? story.indexOf.get(selKey) : undefined} kin={kin} onMove={jump} /> : null}
     </div>
   );
 }
@@ -285,7 +311,7 @@ function Detail({ story, nodeKey, win, previews, selection, host, onSelect, onCl
   const attrs = fields?.fields ? Object.entries(fields.fields).filter(([k]) => k !== 'media_id') : [];
   // Field names a person has fixed: the host cannot change them without the person's approval.
   const locked = new Set(fields?.locked || node.locked || []);
-  const inWindow = i => i >= win.start_chr_index && i < win.start_chr_index + WINDOW;
+  const inWindow = i => i >= win.start_chr_index && i < win.start_chr_index + win.limit;
   const order = id => CATEGORIES.findIndex(c => c.id === id);
   const sorted = neighbors.slice().sort((a, b) => order(a.category) - order(b.category) || a.label.localeCompare(b.label))
     .filter((x, i, all) => all.findIndex(y => y.key === x.key) === i);
@@ -337,7 +363,7 @@ function Detail({ story, nodeKey, win, previews, selection, host, onSelect, onCl
               );
             })}
           </div>
-          {chr.some(c => !inWindow(c.index)) ? <p className="status">Dashed: outside {chrLabel(win.start_chr_index + 1)}–{pad2(win.start_chr_index + Math.min(WINDOW, win.total_chr))}. Opening one slides the window to it.</p> : null}
+          {chr.some(c => !inWindow(c.index)) ? <p className="status">Dashed: outside {chrLabel(win.start_chr_index + 1)}–{pad2(win.start_chr_index + Math.min(win.limit, win.total_chr))}. Opening one slides the window to it.</p> : null}
         </section>
       ) : null}
       {who.length ? <section><h3>Who and where</h3><Chips items={who} onOpen={onOpen} /></section> : null}
@@ -366,119 +392,66 @@ function Detail({ story, nodeKey, win, previews, selection, host, onSelect, onCl
   );
 }
 
-// The persistent CHR timeline. The bar is a static, solid scroller: the event points ride on it and the event tags
-// above them scroll through as the window moves. Drag the bar or the tags, use a sideways wheel, the arrows or the
-// keyboard; on release the window settles on the nearest event, ten at a time in view.
-function Timeline({ win, events, eventAt, previews, selIndex, kin, compact, onOpen, onSlide, onJump, onExpired }) {
-  const w = win.window, total = w.total_chr, start = w.start_chr_index;
-  const [focus, setFocus] = useState(null);
-  const stripRef = useRef(null), scrollerRef = useRef(null), wheel = useRef(0), drag = useRef(null), swallow = useRef(false);
-  const slotW = useSize(scrollerRef).w / WINDOW;
-  const [dx, setDx] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  const last = start + events.length;
-  const range = total ? chrLabel(start + 1) + '–' + pad2(last) + ' of ' + total : 'Waiting for CHR events';
-  useEffect(() => {
-    const el = stripRef.current;
-    if (!el) return undefined;
-    const onWheel = e => {
-      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
-      if (!d) return;
-      e.preventDefault();
-      wheel.current += d;
-      if (Math.abs(wheel.current) >= 60) { onSlide(Math.sign(wheel.current)); wheel.current = 0; }
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, [onSlide]);
-  const onKeyDown = e => {
-    const by = { ArrowLeft: -1, ArrowRight: 1, PageUp: -WINDOW, PageDown: WINDOW }[e.key];
-    if (by) { e.preventDefault(); onSlide(by); }
-    else if (e.key === 'Home') { e.preventDefault(); onJump(0); }
-    else if (e.key === 'End') { e.preventDefault(); onJump(total); }
+// The scope bar: one solid bar for the whole project, with the CHR events in view lit on it. Touch or click anywhere
+// and drag to move the scope across the project; arrows, Page keys, Home and End do the same from the keyboard.
+function ScopeBar({ total, start, span, strip, selIndex, kin, onMove }) {
+  const ref = useRef(null);
+  const drag = useRef(false);
+  const at = e => {
+    const r = ref.current.getBoundingClientRect();
+    return Math.round(((e.clientX - r.left) / r.width) * total - span / 2);
   };
-  const onPointerDown = e => { if (slotW && e.button === 0 && total > WINDOW) drag.current = { x: e.clientX, id: e.pointerId, moved: false }; };
-  const onPointerMove = e => {
-    const d = drag.current;
-    if (!d) return;
-    const off = e.clientX - d.x;
-    if (!d.moved && Math.abs(off) < 6) return;
-    if (!d.moved) {
-      d.moved = true;
-      try { e.currentTarget.setPointerCapture(d.id); } catch { /* the pointer already ended */ }
-      setDragging(true);
-    }
-    // The ends give a little, then stop.
-    const min = -(Math.max(0, total - WINDOW) - start) * slotW - slotW / 3, max = start * slotW + slotW / 3;
-    setDx(Math.max(min, Math.min(max, off)));
+  const down = e => { if (e.button !== 0) return; drag.current = true; e.currentTarget.setPointerCapture?.(e.pointerId); onMove(at(e)); };
+  const move = e => { if (drag.current) onMove(at(e)); };
+  const up = () => { drag.current = false; };
+  const key = e => {
+    const by = { ArrowLeft: -1, ArrowRight: 1, PageUp: -span, PageDown: span }[e.key];
+    if (by) { e.preventDefault(); onMove(start + by); }
+    else if (e.key === 'Home') { e.preventDefault(); onMove(0); }
+    else if (e.key === 'End') { e.preventDefault(); onMove(total); }
   };
-  const onPointerUp = () => {
-    const d = drag.current;
-    drag.current = null;
-    if (!d?.moved) return;
-    swallow.current = true;
-    const by = Math.round(-dx / slotW);
-    setDragging(false);
-    setDx(0);
-    if (by) onSlide(by);
-  };
-  // Tags and points a window either side are drawn too, so they scroll in rather than appear.
-  const lo = Math.max(0, start - WINDOW), hi = Math.min(total, start + 2 * WINDOW);
-  const byIndex = new Map(events.map(e => [e.index, e]));
-  const nearby = [];
-  for (let i = lo; i < hi; i++) { const e = byIndex.get(i) || eventAt(i); if (e) nearby.push(e); }
-  const rail = { transform: `translateX(${-start * slotW + dx}px)`, transition: dragging ? 'none' : undefined };
-  const focused = events.find(e => e.key === focus) || events.find(e => e.index === selIndex) || events[0];
+  const pct = i => (i / total) * 100 + '%';
+  const range = chrLabel(start + 1) + '–' + pad2(Math.min(total, start + span)) + ' of ' + total;
   return (
-    <section ref={stripRef} className={'pg-strip' + (compact ? ' is-compact' : '')} aria-label="Timeline">
-      <header>
-        <div className="pg-strip-title"><h2>Timeline</h2><span>{compact && total ? pad2(start + 1) + '–' + pad2(last) + ' / ' + total : range}</span></div>
-        {win.stand_in && total ? <span className="sc-tag">Scenes and beats until CHR events exist</span> : null}
-        <div className="pg-legend" aria-hidden="true">
-          <span className="is-written">Written</span><span className="is-frame">Frame</span><span className="is-rendering">Rendering</span><span className="is-clip">Clip</span>
-        </div>
-        {total > WINDOW ? (
-          <div className="pg-pager">
-            <button type="button" className="pg-icon" aria-label="Earlier events" disabled={!w.has_prev} onClick={e => onSlide(e.shiftKey ? -WINDOW : -1)}><Icon name="left" /></button>
-            <button type="button" className="pg-icon" aria-label="Later events" disabled={!w.has_next} onClick={e => onSlide(e.shiftKey ? WINDOW : 1)}><Icon name="right" /></button>
-          </div>
-        ) : null}
-      </header>
-      {total ? (
-        <div ref={scrollerRef} className={'pg-scroller' + (dragging ? ' is-dragging' : '')} role="slider" tabIndex={0}
-          aria-label="Timeline position" aria-valuemin={1} aria-valuemax={Math.max(1, total - WINDOW + 1)} aria-valuenow={start + 1} aria-valuetext={range}
-          onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-          onClickCapture={e => { if (swallow.current) { swallow.current = false; e.stopPropagation(); e.preventDefault(); } }}>
-          <div className="pg-rail is-tags" style={rail}>
-            {slotW ? nearby.map(e => {
-              const inView = e.index >= start && e.index < start + WINDOW;
-              const frameUrl = e.frame_asset_id ? previews[e.frame_asset_id] : null;
-              const sel = selIndex === e.index;
-              return (
-                <div key={e.key} className="pg-slot" style={{ left: e.index * slotW, width: slotW }}>
-                  <button type="button" tabIndex={inView ? 0 : -1} aria-hidden={inView ? undefined : true} aria-pressed={sel}
-                    aria-label={chrLabel(e.seq) + ', ' + STATE_LABEL[e.media_state] + ': ' + e.label}
-                    className={'pg-card is-' + e.media_state + (sel ? ' is-selected' : '')}
-                    onClick={() => onOpen(e.key)} onMouseEnter={() => setFocus(e.key)} onFocus={() => setFocus(e.key)}>
-                    {frameUrl ? <img src={frameUrl} alt="" draggable={false} onError={() => onExpired(e.frame_asset_id)} /> : null}
-                    <span className="pg-card-top"><span className="pg-card-seq">{pad2(e.seq)}</span><span className="pg-card-state">{STATE_LABEL[e.media_state]}</span></span>
-                    <span className="pg-card-cap">{e.label}</span>
-                  </button>
-                </div>
-              );
-            }) : null}
-          </div>
-          <div className="pg-bar" aria-hidden="true">
-            <div className="pg-rail" style={rail}>
-              {slotW ? win.strip.slice(lo, hi).map(([i, s]) => (
-                <span key={i} className={'pg-dot' + (selIndex === i ? ' is-selected' : kin.has(i) ? ' is-kin' : '')}
-                  style={{ left: i * slotW + slotW / 2, '--s': STATE_COLOR[s] }} />
-              )) : null}
-            </div>
-          </div>
-        </div>
-      ) : <p className="pg-strip-empty">CHR events land here as the chronology is written. Each starts as words; its frame, then its clip, follow as media is made.</p>}
-      {compact && focused ? <p className="pg-caption"><b>{chrLabel(focused.seq)}</b><span>{focused.label}</span></p> : null}
-    </section>
+    <div className="pg-scope">
+      <div ref={ref} className="pg-scope-bar" role="slider" tabIndex={0} aria-label="Scope across the project"
+        aria-valuemin={1} aria-valuemax={Math.max(1, total - span + 1)} aria-valuenow={start + 1} aria-valuetext={range}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
+        {strip.map(([i, s]) => (
+          <span key={i} className={'pg-scope-tick' + (selIndex === i ? ' is-selected' : kin.has(i) ? ' is-kin' : '')}
+            style={{ left: pct(i + 0.5), '--s': STATE_COLOR[s] }} />
+        ))}
+        <span className="pg-scope-window" style={{ left: pct(start), width: pct(Math.min(span, total)) }} />
+      </div>
+      <span className="pg-scope-label mono">{range}</span>
+    </div>
+  );
+}
+
+// The zoom bar beside the graph: drag up for more CHR events in view (5 to 30), down for fewer.
+function ZoomBar({ span, max, onSpan }) {
+  const ref = useRef(null);
+  const drag = useRef(false);
+  const set = e => {
+    const r = ref.current.getBoundingClientRect();
+    onSpan(Math.min(max, spanAt(1 - (e.clientY - r.top) / r.height)));
+  };
+  const down = e => { if (e.button !== 0) return; drag.current = true; e.currentTarget.setPointerCapture?.(e.pointerId); set(e); };
+  const move = e => { if (drag.current) set(e); };
+  const up = () => { drag.current = false; };
+  const key = e => {
+    const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
+    if (by) { e.preventDefault(); onSpan(Math.max(SPAN_MIN, Math.min(max, span + by))); }
+  };
+  const v = valueOf(span);
+  return (
+    <div className="pg-zoombar">
+      <div ref={ref} className="pg-zoombar-track" role="slider" tabIndex={0} aria-orientation="vertical" aria-label="CHR events in view"
+        aria-valuemin={SPAN_MIN} aria-valuemax={max} aria-valuenow={span} aria-valuetext={span + ' CHR events in view'}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
+        <span className="pg-zoombar-fill" style={{ height: v * 100 + '%' }} />
+        <span className="pg-zoombar-thumb" style={{ bottom: 'calc(' + v * 100 + '% - 11px)' }}>{span}</span>
+      </div>
+    </div>
   );
 }
