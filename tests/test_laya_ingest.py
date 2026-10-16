@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 
 from pipeline.storyatom.laya_ingest import ingest_laya_graph, laya_to_v15
-from pipeline.storyatom.v15_graph import load_project_graph
+from pipeline.storyatom.v15_graph import (
+    is_v15_sandbox,
+    load_project_graph,
+    store_current_nodes,
+    store_node_cids,
+)
+
+SCRIPT_TEXT = "A cup touches a table in the bar\nEvan Mercer orders another round\n"
 
 
 def _tiny_laya_graph() -> dict:
@@ -83,7 +91,7 @@ def test_ingest_roundtrip_loads_through_v15(tmp_path: Path) -> None:
     src = tmp_path / "laya.json"
     src.write_text(json.dumps(_tiny_laya_graph()), encoding="utf-8")
     sandbox = tmp_path / "sandbox"
-    dest = ingest_laya_graph(src, sandbox)
+    dest = ingest_laya_graph(src, sandbox, script_text=SCRIPT_TEXT)
     assert dest.is_file()
     assert (sandbox / "source" / "laya_export.json").is_file()
 
@@ -92,3 +100,34 @@ def test_ingest_roundtrip_loads_through_v15(tmp_path: Path) -> None:
     assert payload["format"] == "storyatom.graph/v1.5"
     assert payload["counts"]["nodes"] == 5
     assert payload["counts"]["edges"] == len(payload["edges"])
+
+    # Laya is the authoring path: the sandbox is a full v1.5 citizen with a
+    # canonical store.db (nodes + edges + write patches) and a source grid.
+    expected_cids = {"cast_evan_mercer", "loc_bar", "scene_tp_001",
+                     "ke_t_1", "ke_t_2"}
+    assert (sandbox / "store.db").is_file()
+    assert store_node_cids(sandbox) == expected_cids
+    assert len(store_current_nodes(sandbox)) == 5
+    assert is_v15_sandbox(sandbox)
+
+    grid = json.loads((sandbox / "source" / "grid.json").read_text(encoding="utf-8"))
+    assert grid["format"] == "storyatom.grid/v1.5"
+    assert len(grid["rows"]) == 2
+
+    con = sqlite3.connect(sandbox / "store.db")
+    try:
+        (patches,) = con.execute("SELECT COUNT(*) FROM patches").fetchone()
+        (edges,) = con.execute("SELECT COUNT(*) FROM edges").fetchone()
+    finally:
+        con.close()
+    assert patches == 5  # one write patch per authored node
+    assert edges == payload["counts"]["edges"]
+
+
+def test_ingest_projection_only_when_store_disabled(tmp_path: Path) -> None:
+    src = tmp_path / "laya.json"
+    src.write_text(json.dumps(_tiny_laya_graph()), encoding="utf-8")
+    sandbox = tmp_path / "sandbox"
+    ingest_laya_graph(src, sandbox, author_store_db=False)
+    assert not (sandbox / "store.db").exists()
+    assert (sandbox / "graph" / "project_graph.json").is_file()

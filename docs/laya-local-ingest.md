@@ -1,7 +1,7 @@
 # Laya Local Ingest — Design Note
 
-**Branch:** `laya-local-ingest` · **Status:** first cut (projection write path validated
-on a real 114-page screenplay)
+**Branch:** `laya-local-ingest` · **Status:** Laya is the authoring path (store.db +
+projection + source grid, validated on a real 114-page screenplay)
 
 ## What this is
 
@@ -13,11 +13,18 @@ aliases. `pipeline/storyatom/laya_ingest.py` maps that export into the
 `storyatom.graph/v1.5` projection Morpheus already loads via
 `pipeline/storyatom/v15_graph.load_project_graph`.
 
+**Laya replaces the v1.5 graph build — same behavior, different construction.**
+`ingest_laya_graph` now authors the canonical `store.db` (nodes/edges/patches,
+via `store_schema.sql`) *and* the `graph/project_graph.json` projection, plus the
+`storyatom.grid/v1.5` source grid when the raw script text is supplied. Every
+existing consumer — graph_handle, `consumption.py`, the loaders — reads the
+sandbox through the same contract, unchanged; only the build path is the cheaper
+Laya temporal scan instead of the v1.5 wave pipeline.
+
 **The boundary is preserved:** the Laya engine is the *author*; Morpheus only
 *consumes* (`consumption.py`'s rule — look up, iterate, validate, persist; never
-re-infer). A Laya-ingested story enters through the same projection contract as any
-other Story Atom package, so graph_handle, media handlers, and diagnostics read it
-without a second schema.
+re-infer). `author_store_db=False` keeps a projection-only mode for callers that
+bring their own store.
 
 ## Contract mapping
 
@@ -37,20 +44,21 @@ idempotent. `authored_by: laya_local_ingest`, `wave: "1"`, one `run` id per inge
 
 ## Validated
 
-- `tests/test_laya_ingest.py` (3 tests): mapping shape, guid determinism, sandbox
-  round-trip through `load_project_graph`.
+- `tests/test_laya_ingest.py` (4 tests): mapping shape, guid determinism, full
+  sandbox round-trip (store.db cids, current nodes, grid, patch ledger), and the
+  projection-only opt-out.
 - Real screenplay (*There's Something About Julie*, 20.8k words): 616 nodes
-  (117 cast, 9 loc, 94 scene beats, 390 key events with spans), 1,940 edges, loads
-  clean through the production loader. Example: `cast_evan_mercer`,
-  temporal_presence 254, aliased "Evan".
+  (117 cast, 9 loc, 94 scene beats, 390 key events with spans), 1,940 edges,
+  loads clean through the production loader. store.db authored with all 616
+  nodes current and a write patch per node; `is_v15_sandbox` passes.
+  Example: `cast_evan_mercer`, temporal_presence 254, aliased "Evan".
 
 ## Deliberate scope cuts
 
-- **store.db authoring is out of scope for this cut.** v1.5 treats `store.db` as
-  canonical truth with `graph/project_graph.json` as its projection; we write the
-  projection only, with the raw Laya export kept at `source/laya_export.json` for
-  provenance. Promoting ingest to store authoring (with the authoring-ledger
-  contract) is the follow-up.
+- **Edge spans are Laya token offsets**, not v1.5's source-row coordinates —
+  both are integer ranges and consumers treat them opaquely, but a span read
+  against the source grid needs the token convention in mind. The raw Laya
+  export stays at `source/laya_export.json` for provenance.
 - **Consumption mode: hybrid.** Mock extractor heads cap entity/relation precision
   (benchmark: graph-only consumption recovers 6 of ~21 cast; hybrid recovers all
   21 at 39% of baseline tokens). Agents should use the graph as an index and read
@@ -61,9 +69,8 @@ idempotent. `authored_by: laya_local_ingest`, `wave: "1"`, one `run` id per inge
 
 ## Follow-ups
 
-1. store.db authoring + authoring ledger integration
-2. prop/wrd prefix contract (with the storyatom-cloud-mcp design authority)
-3. Electron main-process packaging of the engine; `storyatom_ingest` /
+1. Electron main-process packaging of the engine; `storyatom_ingest` /
    `storyatom_query` MCP tools in `mcp/morpheus_mcp_server.py`
-4. laya-storyatom-v1 fine-tuned heads replacing mocks (dataset ships with the
+2. prop/wrd prefix contract (with the storyatom-cloud-mcp design authority)
+3. laya-storyatom-v1 fine-tuned heads replacing mocks (dataset ships with the
    engine branch)

@@ -29,6 +29,8 @@ LOGGER = logging.getLogger(__name__)
 
 LAYA_GRAPH_FORMAT = "storyatom.graph/v1.5"
 AUTHORED_BY = "laya_local_ingest"
+_SCHEMA_SQL = Path(__file__).with_name("store_schema.sql")
+GRID_ROW_WIDTH = 72
 
 # Laya category -> v1.5 cid prefix. props/wardrobe have no established v1.5
 # prefix yet; they are emitted as prop/wrd and downstream field coverage is
@@ -229,20 +231,131 @@ def run_laya_engine(script_path: Path | str, engine_dir: Path | str,
     return out
 
 
-def ingest_laya_graph(laya_graph_json: Path | str, sandbox_dir: Path | str) -> Path:
-    """Write a Laya export into a v1.5 sandbox as graph/project_graph.json.
+def author_store(sandbox_dir: Path | str, payload: dict[str, Any],
+                 project: str) -> Path:
+    """Write the v1.5 canonical store (store.db) from a projection payload.
+
+    Laya becomes the authoring path: store.db is truth, the projection is
+    derived from the same payload, and every node write leaves a patches row
+    (kind=write) so the audit surface stays intact. Spans on edges are Laya
+    token offsets (the v1.5 convention is source rows; both are integer
+    ranges — see docs/laya-local-ingest.md).
+    """
+    import sqlite3
+    from datetime import datetime, timezone
+
+    sandbox = Path(sandbox_dir)
+    store = sandbox / "store.db"
+    if store.exists():
+        store.unlink()
+    created_at = datetime.now(timezone.utc).isoformat()
+
+    con = sqlite3.connect(store)
+    try:
+        con.executescript(_SCHEMA_SQL.read_text(encoding="utf-8"))
+        con.executemany(
+            "INSERT INTO nodes (guid, cid, project, run, type, wave, scope, "
+            "authored_by, version, is_current, fields, body, locked, stale, "
+            "stale_reason, cid_history, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, '', '[]', 0, '', '[]', ?)",
+            [
+                (
+                    n["guid"], n["cid"], project, n["run"], n["type"],
+                    str(n.get("wave") or "1"), n.get("scope"),
+                    n.get("authored_by") or AUTHORED_BY,
+                    int(n.get("version") or 1),
+                    json.dumps(n.get("fields") or {}, ensure_ascii=False),
+                    created_at,
+                )
+                for n in payload.get("nodes") or []
+            ],
+        )
+        con.executemany(
+            "INSERT INTO edges (project, from_cid, to_cid, type, evidence, "
+            "span_from, span_to, authored_by, run) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                (
+                    project, e["from_cid"], e["to_cid"], e["type"],
+                    e.get("evidence") or "", e.get("span_from"), e.get("span_to"),
+                    e.get("authored_by") or AUTHORED_BY, e.get("run") or "",
+                )
+                for e in payload.get("edges") or []
+            ],
+        )
+        con.executemany(
+            "INSERT INTO patches (project, node_cid, field, before, after, "
+            "author, kind, run, at) VALUES (?, ?, ?, NULL, ?, ?, 'write', ?, ?)",
+            [
+                (
+                    project, n["cid"], "fields",
+                    json.dumps(n.get("fields") or {}, ensure_ascii=False),
+                    f"agent:{AUTHORED_BY}", n["run"], created_at,
+                )
+                for n in payload.get("nodes") or []
+            ],
+        )
+        con.commit()
+    finally:
+        con.close()
+    LOGGER.info("laya store authored: %s nodes, %s edges -> %s",
+                len(payload.get("nodes") or []), len(payload.get("edges") or []), store)
+    return store
+
+
+def write_source_grid(sandbox_dir: Path | str, script_text: str,
+                      source_name: str) -> Path:
+    """Project the raw script into storyatom.grid/v1.5 so the sandbox is a
+    full citizen (source rows addressable the way v1.5 expects)."""
+    sandbox = Path(sandbox_dir)
+    source_dir = sandbox / "source"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    (source_dir / source_name).write_text(script_text, encoding="utf-8")
+    lines = script_text.splitlines() or [""]
+    grid = {
+        "format": "storyatom.grid/v1.5",
+        "row_width": GRID_ROW_WIDTH,
+        "files": [source_name],
+        "rows": [
+            {
+                "r": i + 1,
+                "indent": len(line) - len(line.lstrip()),
+                "text": line[:GRID_ROW_WIDTH].ljust(GRID_ROW_WIDTH),
+                "file": source_name,
+            }
+            for i, line in enumerate(lines)
+        ],
+    }
+    dest = source_dir / "grid.json"
+    dest.write_text(json.dumps(grid, ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8")
+    return dest
+def ingest_laya_graph(laya_graph_json: Path | str, sandbox_dir: Path | str,
+                      project: str | None = None,
+                      script_text: str | None = None,
+                      source_name: str = "script.txt",
+                      author_store_db: bool = True) -> Path:
+    """Write a Laya export into a v1.5 sandbox as the canonical story graph.
+
+    Laya is the authoring path (replacing the v1.5 build): it writes
+    ``store.db`` (nodes/edges/patches), the ``graph/project_graph.json``
+    projection, and — when ``script_text`` is given — the ``storyatom.grid/v1.5``
+    source grid, so every existing consumer (graph handle, consumption,
+    loaders) reads the sandbox through the same contract, unchanged.
 
     Provenance: the raw Laya export is kept under ``source/laya_export.json``.
-    store.db authoring (the v1.5 canonical store) is intentionally out of
-    scope for this first cut — the projection is what Morpheus reads.
     """
     sandbox = Path(sandbox_dir)
     laya = json.loads(Path(laya_graph_json).read_text(encoding="utf-8"))
     payload = laya_to_v15(laya)
+    project = project or Path(laya_graph_json).stem.replace("_graph", "")
     source_dir = sandbox / "source"
     source_dir.mkdir(parents=True, exist_ok=True)
     (source_dir / "laya_export.json").write_text(
         json.dumps(laya, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if author_store_db:
+        author_store(sandbox, payload, project)
+    if script_text:
+        write_source_grid(sandbox, script_text, source_name)
     dest = write_project_graph(sandbox, payload)
     LOGGER.info("laya ingest: %s nodes, %s edges -> %s",
                 payload["counts"]["nodes"], payload["counts"]["edges"], dest)
