@@ -228,15 +228,18 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
             if (!q) return null;
             const p = at(q);
             const sel = selKey === e.key;
-            const frame = e.frame_asset_id ? previews[e.frame_asset_id] : null;
-            const s = Math.round(Math.min((frame ? 54 : 34) * Math.max(0.75, k), slot * zx * 0.86));
+            const imageId = e.image_asset_id || e.frame_asset_id, frame = imageId ? previews[imageId] : null;
+            // No still: the clip's first frame stands in as its picture.
+            const clip = !frame && e.clip_asset_id ? previews[e.clip_asset_id] : null;
+            const s = Math.round(Math.min((frame || clip ? 64 : 46) * Math.max(0.75, k), slot * zx * 0.9));
             const tiny = s < 22;
             return (
               <button key={e.key} type="button" aria-pressed={sel} aria-label={chrLabel(e.seq) + ': ' + e.label}
-                className={'pg-node is-chr' + (frame ? ' has-img' : '') + (sel ? ' is-selected' : kin.has(e.index) ? ' is-kin' : '') + (hood && !hood.has(e.key) ? ' is-dim' : '')}
+                className={'pg-node is-chr' + (frame || clip ? ' has-img' : '') + (sel ? ' is-selected' : kin.has(e.index) ? ' is-kin' : '') + (hood && !hood.has(e.key) ? ' is-dim' : '')}
                 style={{ transform: `translate(${p.x - s / 2}px, ${p.y - s / 2}px)`, width: s, height: s, '--c': STATE_COLOR[e.media_state] || CHR_COLOR }}
                 onClick={() => openKey(e.key)} onMouseEnter={() => setHover(e.key)} onMouseLeave={() => setHover(h => (h === e.key ? null : h))}>
-                {frame ? <img src={frame} alt="" draggable={false} onError={() => onExpired(e.frame_asset_id)} /> : null}
+                {frame ? <img src={frame} alt="" draggable={false} onError={() => onExpired(imageId)} />
+                  : clip ? <video src={clip + '#t=0.1'} muted playsInline preload="metadata" aria-hidden="true" onError={() => onExpired(e.clip_asset_id)} /> : null}
                 {tiny && !sel ? null : <span>{pad2(e.seq)}</span>}
               </button>
             );

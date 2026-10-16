@@ -261,7 +261,7 @@ h1,h2,h3,p,dl,dd,ol,figure{margin:0}
 .pg-stage.is-fitted .pg-node,.pg-stage.is-fitted .pg-label{transition:transform .45s cubic-bezier(.16,1,.3,1),width .3s,height .3s,opacity .25s}
 .pg-stage.is-fitted .pg-edges line{transition:all .45s cubic-bezier(.16,1,.3,1)}
 .pg-node.is-chr.has-img{padding:0;overflow:hidden}
-.pg-node.is-chr.has-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%}
+.pg-node.is-chr.has-img video,.pg-node.is-chr.has-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%}
 .pg-node.is-chr.has-img span{position:absolute;left:50%;bottom:-16px;transform:translateX(-50%);font-size:10px;color:var(--sc-sub)}
 .pg-node.is-folded{box-shadow:0 0 0 3px rgba(5,7,11,.9),0 0 0 5px color-mix(in srgb,var(--c) 45%,transparent)}
 /* Scope bar: one solid bar for the whole project; drag to move the scope */

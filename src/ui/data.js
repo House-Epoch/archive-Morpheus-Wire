@@ -110,6 +110,10 @@ export function storyOf(payload) {
     if (list.length) chrOf.set(n.key, list);
   }
   const primaryOf = k => (assocOf.get(k) || []).map(a => assets.get(a.asset_id)).find(Boolean) || null;
+  // The image a node or event shows on the graph: its first ready, current image (primary thumbnail first), else
+  // whatever is primary.
+  const imageOf = k => (assocOf.get(k) || []).filter(a => !a.is_stale).map(a => assets.get(a.asset_id))
+    .find(x => x && x.status === 'ready' && kindOf(x) === 'image') || null;
   // An event's media, as the contract's MomentState: a current clip (a shot_render video), a job still running, a
   // current board or cell (frame), else written. Stale media is not current. A board or clip covers a block of
   // moments; association_meta says which slice of the clip is this one. Today's single media_id counts by kind.
@@ -130,7 +134,7 @@ export function storyOf(payload) {
 
   return {
     project: payload.project, revision: payload.graph.revision ?? payload.project?.revision ?? 0,
-    nodes, byKey, edges, adjacency, owners, speakers, events, indexOf, standIn, chrOf, assets, assocOf, nodesOf, primaryOf, stateOf,
+    nodes, byKey, edges, adjacency, owners, speakers, events, indexOf, standIn, chrOf, assets, assocOf, nodesOf, primaryOf, imageOf, stateOf,
     media: payload.media || [],
   };
 }
@@ -162,7 +166,7 @@ export function chrWindow(story, { start = 0, limit = WINDOW, anchor = null } = 
     }
   }
   const shown = new Set([...inWindow, ...chosen.keys()]);
-  const thumb = k => story.primaryOf(k)?.asset_id ?? null;
+  const thumb = k => (story.imageOf?.(k) || story.primaryOf(k))?.asset_id ?? null;
   return {
     kind: 'morpheus.chr_window/v1',
     project_id: story.project?.id,
@@ -178,6 +182,7 @@ export function chrWindow(story, { start = 0, limit = WINDOW, anchor = null } = 
         node_id: e.node_id ?? null, cid: e.cid, scope: e.scope, type: e.type, index, seq: index + 1, label: e.label, summary: e.summary,
         version: e.version ?? null, is_stale: Boolean(e.is_stale), media_state: m.state,
         frame_asset_id: m.frame?.asset_id ?? null, clip_asset_id: m.clip?.asset_id ?? null,
+        image_asset_id: (m.frame && kindOf(m.frame) === 'image' ? m.frame : story.imageOf?.(e.key))?.asset_id ?? null,
       };
     }),
     nodes: [...chosen].map(([k, c]) => {
