@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import mark from '../brand/morpheus-mark-gradient.svg';
 import { connectHost, isCompact, payloadOf, previewsOf, viewOf } from './bridge.js';
 import { COLOR, chrLabel, kindOf, selectionPayload, storyOf } from './data.js';
+import { Library } from './library.jsx';
 import { MediaView } from './media.jsx';
 import { Icon, Preview } from './parts.jsx';
 import { ProjectView } from './project.jsx';
@@ -25,22 +26,6 @@ const last = {
   get: () => { try { return localStorage.getItem('mw-last-project'); } catch { return null; } },
   set: id => { try { localStorage.setItem('mw-last-project', id); } catch { /* storage may be blocked */ } },
 };
-
-function Library({ projects, busy, onOpen, onCreate }) {
-  const [name, setName] = useState('');
-  return (
-    <div className="body">
-      <div className="list">
-        {projects.map(p => <button key={p.id} type="button" onClick={() => onOpen(p.id)}><span>{p.name}</span><small>revision {p.revision}</small></button>)}
-        {!projects.length && <p className="sc-empty">No projects yet.</p>}
-      </div>
-      <form className="row" style={{ marginTop: 12 }} onSubmit={e => { e.preventDefault(); if (name.trim()) onCreate(name.trim()); }}>
-        <label className="field" style={{ flex: 1 }}>New project<input type="text" value={name} maxLength={120} onChange={e => setName(e.target.value)} /></label>
-        <button type="submit" className="sc-btn is-primary" disabled={busy || !name.trim()} style={{ alignSelf: 'flex-end', minHeight: 40 }}>Create</button>
-      </form>
-    </div>
-  );
-}
 
 // In the chat: counts, the nodes that have images, and a way into each view.
 function InlineCard({ story, previews, onOpen, onExpired }) {
@@ -150,12 +135,6 @@ function Workspace() {
     } else if (payload?.projects) {
       setLibrary(payload.projects);
       setData(null);
-      // From the side tab or sidebar (no project given), go straight back to the last project, or the only one.
-      const again = payload.projects.find(p => p.id === last.get()) || (payload.projects.length === 1 ? payload.projects[0] : null);
-      if (again && inspectorRef.current && !autoOpened.current && host.current) {
-        autoOpened.current = true;
-        void host.current.call('open_workspace', { project_id: again.id }).then(r => applyRef.current(r));
-      }
     } else if (REFRESH_AFTER.has(view.tool)) {
       void refresh(view.project_id || projectRef.current);
     }
@@ -329,7 +308,9 @@ function Workspace() {
         {!inspector && data && !phone && <button type="button" className="sc-btn is-primary" onClick={() => open(tab)}>Open inspector</button>}
       </header>
       {error && <p role="alert" className="error">{error}</p>}
-      {library && <Library projects={library} busy={busy} onOpen={id => run(h => h.call('open_workspace', { project_id: id }).then(apply), 'Opening…')}
+      {library && <Library projects={library} busy={busy} lastId={last.get()} compact={!inspector}
+        onAll={() => { setExpanded(true); if (ctx.available.includes('fullscreen')) void host.current?.display('fullscreen')?.catch?.(() => {}); }}
+        onOpen={id => run(h => h.call('open_workspace', { project_id: id }).then(apply), 'Opening…')}
         onCreate={name => run(async h => { const r = await h.call('create_project', { idempotency_key: key(), name }); if (r.isError) throw Error(r.content?.[0]?.text); await refresh(payloadOf(r)?.id); }, 'Creating…')} />}
       {story && !inspector && <InlineCard story={story} previews={previews} onOpen={open} onExpired={expired} />}
       {/* Phone: the chat and the details are two faces. The book flips between them; the map opens the graph over any view. */}
