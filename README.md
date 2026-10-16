@@ -593,6 +593,16 @@ The **reasoning agent** interprets source material; Story Atom validates and per
 
 **Still to implement/verify:** indexed time-aware retrieval beyond bounded snapshots; semantic entity resolution; source-span evidence validation; multi-pass story extraction quality; viewer disclosure enforcement; transactional time advancement; a real MCP round-trip and live regression suite. JEV may later compare alternative placements and sensitivity as an optional advisory verifier, not as an approval authority.
 
+## Obsidian-Style Virtual Project Vault (Implementation checkpoint)
+
+Each Story Atom project is a **logical MCP-instructed vault**. PostgreSQL remains the sole canonical writer; generated Markdown-like paths and backlinks are read-only projections. The same four MCP tools remain the public surface. `storyatom_contract(story_id)` and `storyatom_pack(...)` now include a `storyatom.vault-manifest/v1` projection with six level folders, stable note paths based on canonical node IDs, and inbound typed backlinks. The virtual paths are **not filesystem storage** and are not an independent source of truth.
+
+**Stateless fresh-context test:** The runtime's internal MCP self-check has been updated to use the four public tools instead of deleted granular tools. It reads the pre-existing sample project `Verification Sample: The Memory Light` using `storyatom_contract`, `storyatom_pack` and read-only mutation preview, without depending on conversation memory. This is a **same-process fresh MCP request**, not a separately spawned ChatGPT conversation or an independently installed plugin. Confirm the latest Railway deployment's `storyatom_mcp_probe` log before treating the check as passed.
+
+**Current limitations:** The vault manifest does not yet emit Markdown files or handle import/export reconciliation. Core PACK still returns a bounded graph snapshot rather than indexed, dependency-complete retrieval. Viewer disclosure is not yet fully enforced server-side. `storyatom_advance_time` remains guarded/noncommitting. A complete ingestion and graph-accuracy evaluation requires reviewed source material and ground-truth fixtures. Do not claim those capabilities have been verified from the manifest alone.
+
+**Next evaluation:** When source material is provided, run fresh-session-style discovery → PACK → ChatGPT evidence-based extraction → incremental preview → authorized commit → revision-pinned recovery. Score temporal correctness, L1–L3 conceptual grounding, entity resolution, edge precision, evidence provenance, omissions, and viewer leakage. Preserve original source and independent evaluation labels; do not train on unreviewed model guesses.
+
 ## Open Design Decisions
 
 The six-level ontology is agreed. The operational seeding contract above now defines the initial implementation boundaries and acceptance tests. Exact storage engine, API schemas, temporal coordinate encoding, thresholds, budgets, and deployment configuration remain implementation decisions to validate against these contracts before coding.
