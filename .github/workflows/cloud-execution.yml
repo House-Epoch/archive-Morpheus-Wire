@@ -1,0 +1,39 @@
+name: Cloud execution contracts
+on:
+  push:
+    branches: [main, luna/cloud-execution-parity]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: cloud-execution-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Existing and cloud execution contract tests
+        run: npm test
+      - name: Package reproducible verification workspace
+        if: always()
+        run: |
+          git archive --format=tar.gz --output=source.tar.gz HEAD
+          tar -czf dependencies.tar.gz node_modules
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cloud-execution-verification
+          path: |
+            source.tar.gz
+            dependencies.tar.gz
+          retention-days: 1
