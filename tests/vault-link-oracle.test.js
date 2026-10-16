@@ -154,3 +154,19 @@ test('perspective participation is conditionally accepted only for an explicit a
   edge(s, 'n8', 'n4', 'participates_in');
   assert.ok(codes(s).includes('OBSOLETE_ENVELOPE_EDGE'));
 });
+
+test('perspective at-link provenance is checked when the optional edge exists', () => {
+  const s = fixture();
+  s.nodes.push({ project_id: project, node_id: 'n8', cid: 'perspective_audience', scope: null,
+    atom_class: 'perspective', fields: { level: 5, at: ['point_0001'] } });
+  edge(s, 'n8', 'n2', 'participates_in');
+  const e = s.edges.at(-1);
+  e.derived = false;
+  e.derived_from = null;
+  assert.ok(codes(s).includes('ENVELOPE_EDGE_PROVENANCE'));
+  e.derived = true;
+  e.derived_from = 'n5';
+  assert.ok(codes(s).includes('ENVELOPE_EDGE_PROVENANCE'));
+  e.derived_from = 'n8';
+  assert.equal(auditVaultLinks(full(s)).ok, true);
+});
