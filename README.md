@@ -527,6 +527,42 @@ flowchart TB
 Before modifying code, verify the exact repo, project IDs, environment, service, current schema and secrets **by name only**. Keep each contract change synchronized with the README and tests. Make additive/migrating/breaking classifications explicit. Avoid silent compatibility adapters. Run tests, deploy only the dedicated service, inspect actual tool responses, and record successful checks and remaining blockers in this section. If any assumption conflicts with live infrastructure, update the specification first rather than improvising a different deployment target.
 
 
+## Core-First Execution Contract (Latest Direction)
+
+**Primary operating mode:** ChatGPT is the reasoning driver. Story Atom MCP is the canonical graph, temporal retrieval, Socratic instruction and persistence interface. **JEV is optional**, not required for a valid read, write, context packet or recovery operation. The earlier JEV PACK/UNPACK proposal remains an optional future optimization; it must not gate basic operations.
+
+### Core pipeline (JEV OFF by default)
+
+1. **Identify:** ChatGPT calls Story Atom tools with a task, project scope, time context and known references. The MCP exposes the six-level ontology and Socratic guidance as discoverable instructions.
+2. **Locate:** Resolve Time, Genre and Theme, then Level 2/3 foundations. Unknown temporal coordinates stay explicit. Use indexed time/type/exact-ID lookup before semantic or broad scans.
+3. **Retrieve:** Query Level 4 signposts and traverse typed canonical edges to required Level 5/6 context. Include provenance, graph revision, temporal applicability, viewer disclosure rules, completeness and missing references.
+4. **Deliver:** Return a bounded, ordered context packet with cursor/pagination and explicit continuation if the relevant set exceeds a budget. Never silently discard mandatory constraints. ChatGPT performs reasoning and creative expression.
+5. **Propose:** ChatGPT submits structured proposed changes, not implicit prose-to-canon writes.
+6. **Validate and commit:** Story Atom enforces authenticated scope, revision checks, idempotency, temporal references, canonical ownership and hard invariants, then atomically persists accepted changes with recoverable history.
+7. **Recover:** A fresh ChatGPT session can reconstruct the same canonical context from graph revision and archive references without relying on conversation memory.
+
+### Optional JEV context profiler (future)
+
+JEV is an **advisory profiler** for candidate relevance, context packing, graph sensitivity, affected-node review, task complexity and cost optimization. It does not own graph truth, independently generate creative content, or approve commits. REP-inspired sensitivity is an experimental profiler feature, not required graph semantics.
+
+- **Feature flag:** \`STORYATOM_JEV_ENABLED=false\` by default. Check server-side entitlements and budgets before any paid call. No caller-provided flag can bypass entitlement enforcement.
+- **Core mode:** Deterministic retrieval and validation always work with no TypeSafe key. JEV errors, timeouts, exhausted allowances or disabled status cannot block safe core reads/writes.
+- **Profiler mode:** After indexed retrieval, JEV ranks a bounded candidate set and attaches conditional sensitivity advice. Required dependencies remain included even when scored low. A failed or uncertain profile returns an explicit fallback result.
+- **No silent accuracy claims:** Benchmark profiler on/off against identical graph fixtures for context completeness, contradiction rate, latency, total tokens, and total provider cost. Gains in speed, price or stability are hypotheses until measured.
+- **Premium boundary:** Subscription plans and quotas are future integration concerns. Billing and authorization stay outside JEV. Core must not require premium access.
+- **Separation:** The existing \`pack_story_context\` / \`unpack_story_output\` JEV tools are currently experimental. They must not be invoked implicitly by the core request path.
+
+### Core-only acceptance gates
+
+- Start with no \`TYPE_SAFE_API\` configured: MCP initializes and all core read operations still work.
+- Resolve and return a valid six-level context packet, including time scope, canonical refs, provenance, viewer state and explicit missing-context markers.
+- Persist a project, time reference, node, edge and authorized revision; reject stale writes; replay the same idempotency key without duplicate effects.
+- Restart the process and recover identical canonical facts and archived expressions.
+- Compare JEV disabled and enabled paths only after the core passes; profiler absence must never change canon correctness.
+
+**Execution priority:** Connect and validate the MCP transport first, then implement and verify PostgreSQL-backed core graph operations. JEV profiling and premium packaging follow afterward.
+
+
 ## Open Design Decisions
 
 The six-level ontology is agreed. The operational seeding contract above now defines the initial implementation boundaries and acceptance tests. Exact storage engine, API schemas, temporal coordinate encoding, thresholds, budgets, and deployment configuration remain implementation decisions to validate against these contracts before coding.
