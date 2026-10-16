@@ -1,48 +1,66 @@
+import { executionApprovalRoutes } from './execution/approval.js';
 import express from 'express';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { CallToolRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolRequestSchema, GetPromptRequestSchema, ListPromptsRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { SCOPES, loadConfig } from './config.js';
-import { database, hash, repository } from './db.js';
+import { DOMAIN_CODES, database, hash, repository } from './db.js';
 import { listedHosts } from './hosts.js';
 import { oauthRoutes } from './oauth.js';
 import { PROVIDERS, providerById, providerClient, sealer } from './providers.js';
+import { fetchProviderOutput } from './execution/provider-output.js';
 import { clientMemory, negotiate } from './router.js';
 import { render, renderError } from './surfaces.js';
-import { TOOLS, UI_URI, descriptor, toolByName, toolsFor } from './tools/index.js';
+import { APP_ONLY, TOOLS, UI_URI, descriptor, toolByName, toolsFor } from './tools/index.js';
 import { workspace } from './workspace.js';
+import { ORCHESTRATION_PROMPTS } from './orchestration-skills.js';
 
 const PUBLIC_ERRORS = new Set(['unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key', 'invalid_onboarding',
   'invalid_path', 'invalid_graph', 'invalid_cid', 'invalid_filename', 'not_found', 'idempotency_conflict', 'project_revision_conflict', 'document_revision_conflict',
   'selection_revision_conflict', 'dangling_edge', 'duplicate_cid', 'node_type_required', 'storage_object_mismatch', 'media_not_ready', 'onboarding_immutable_v02',
   'cid_key_mismatch', 'graph_too_large', 'unknown_action', 'invalid_state', 'providers_not_configured', 'provider_not_connected', 'provider_reconnect_required',
-  'provider_unauthorized', 'provider_unavailable', 'provider_discovery_failed', 'provider_registration_failed', 'provider_token_failed', 'provider_grant_invalid', 'provider_rpc_error']);
+  'provider_unauthorized', 'provider_unavailable', 'provider_discovery_failed', 'provider_registration_failed', 'provider_token_failed', 'provider_grant_invalid', 'provider_rpc_error',
+  'invalid_scope', 'unknown_tool', 'provider_dispatch_disabled', 'provider_contract_changed', 'provider_arguments_invalid', 'provider_tool_not_found',
+  'provider_prompt_field_invalid', 'video_resolution_above_default', 'provider_schema_invalid', 'provider_catalog_too_large', 'provider_catalog_invalid',
+  'provider_io_unsupported', 'provider_import_failed', 'provider_inputs_unbound', 'provider_medias_conflict', 'provider_medias_field_invalid',
+  'provider_receipt_unrecognized', 'provider_poll_failed', 'output_origin_not_allowed', 'output_address_unsafe', 'output_download_failed', 'output_too_large',
+  'output_type_unrecognized', 'output_mime_mismatch']);
 
 export function safeError(error) {
   if (error?.name === 'ZodError') return 'invalid_request: ' + error.issues.slice(0, 3).map(i => (i.path.join('.') || 'input') + ' ' + i.message).join('; ');
   const m = String(error?.message || '');
-  return PUBLIC_ERRORS.has(m) ? m : 'Operation failed; retry or reconnect.';
+  return PUBLIC_ERRORS.has(m) || DOMAIN_CODES[m] ? m : 'Operation failed; retry or reconnect.';
 }
 
 // The bare workspace address and every content-hashed build address.
 const WORKSPACE_URI = /^ui:\/\/morpheus-wire\/workspace(-[0-9a-f]{12})?\.html$/;
+
 const MARK = readFileSync(new URL('../brand/morpheus-mark.svg', import.meta.url), 'utf8');
 
 function instructions(profile) {
-  const base = 'Morpheus Wire keeps story projects, the Story Atom graph, media and documents. Story facts live in the graph: change it with graph_node and link images to nodes with link_node_media. ' +
+  const base = 'Morpheus Wire keeps story projects, the Story Atom vault, media and documents. You are the co-director; the service stores, checks and delivers context. ' +
+    'Each stage has a skill with its exact procedure, tool calls, models and sizes; load it with get_skill (name) before acting in that stage, and read every page. ' +
+    'morpheus_story_atom graphs a new project or new story information as the six-level vault; keep the graph visible as the working surface and get one approval on the complete story before media generation. ' +
+    'Then morpheus_moodboard, morpheus_reference_plates, morpheus_director_boards, morpheus_video and morpheus_audio_and_assembly, in that order; every paid step follows morpheus_provider_execution. ' +
+    'morpheus_workflow_orchestrator covers starting, resuming and cross-stage recovery. Video renders at 480p unless the person asks for more. The skills own the operation instructions; this message only routes the conversation. ' +
+    'Follow the MCP tool contracts and current server state. Media plans are not generated assets, and provider connection does not authorize spending. To pick a project back up, call get_project_state first: it says which production stage ' +
+    'may run next and what is missing. Nodes are identified by cid and scope (null for shared nodes such as characters, places and points). Pass the version you last read ' +
+    'as expected_version; on REVISION_CONFLICT re-read and confirm with the person before retrying. When the inspector sends a selection (morpheus.selection/v1), ' +
+    'treat it as the target of "this" or "here" and pass its cid, scope and version straight to the node tools. ' +
     'A conversation works on one project: once a project is opened or picked, keep using its project_id for the rest of the conversation and ' +
     'open the library again only when the person asks to switch. When someone brings a new idea, ask whether to start a new project for it or ' +
-    'continue an existing one before saving anything.';
-  if (profile.orchestrate === 'server_batched') return base + ' Prefer the run_* tools: each runs a whole multi-step job on the server in one call and returns a receipt.';
-  return base + ' After any change, call verify_workspace and fix what it reports before saying the work is done.' +
+    'continue an existing one before saving anything. An older project stays on the v1.5 graph: it still needs a synopsis, a cast note and a chr event.';
+  if (profile.orchestrate === 'server_batched') return base + '\n\nPrefer the run_* tools: each runs a whole multi-step job on the server in one call and returns a receipt.';
+  return base + '\n\nAfter any change, call verify_workspace and fix what it reports before saying the work is done.' +
     (profile.surface === 'chat_exposed' ? ' When a result starts with <mcp_display_directive>, show its tables, diagram and links to the person as written.' : '');
 }
 
 // service: { role, name, version, defaultOrigin, ui: html string or null, redirectPolicy }
 // discover: optional provider discovery override (tests point it at a local fake provider).
-export function createApp({ env = process.env, service, repo, discover } = {}) {
+// fetchOutput: optional provider-output fetcher override (tests serve fixture bytes; production uses the vetted HTTPS fetcher).
+export function createApp({ env = process.env, service, repo, discover, fetchOutput } = {}) {
   const config = loadConfig(env, service);
   repo ??= repository(database(env));
   const sealed = sealer(env.PROVIDER_TOKEN_KEY);
@@ -78,13 +96,14 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
     });
     // No proxy-header trust: the ingress must keep req.ip meaningful.
     const oauth = req.path.startsWith('/oauth') || ['/authorize', '/token', '/register', '/revoke'].includes(req.path);
-    if ((oauth || req.path === '/mcp') && limited(req.ip + ':' + (oauth ? 'oauth' : 'tools'), oauth ? 40 : 120)) return res.status(429).set('Retry-After', '60').json({ error: 'rate_limited' });
+    if ((oauth || req.path === '/mcp' || req.path.startsWith('/operations')) && limited(req.ip + ':' + (oauth ? 'oauth' : 'tools'), oauth ? 40 : 120)) return res.status(429).set('Retry-After', '60').json({ error: 'rate_limited' });
     next();
   });
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: false, limit: '16kb' }));
 
   oauthRoutes(app, repo, config);
+  executionApprovalRoutes(app, repo, config);
   const challengeHeader = error => `Bearer resource_metadata="${config.issuer}/.well-known/oauth-protected-resource", scope="${SCOPES.join(' ')}", error="${error}", error_description="Connect or reconnect Morpheus Wire."`;
 
   app.get(['/health', '/healthz'], (_q, s) => s.json({ status: 'ok', service: config.name, role: config.role, version: config.version }));
@@ -153,12 +172,20 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
 
   function mcpServer({ profile, identity, token, requestId }) {
     const server = new Server({ name: config.name, version: config.version, title: 'Morpheus Wire', icons: [icon] },
-      { capabilities: { tools: {}, ...(config.ui ? { resources: {} } : {}) }, instructions: instructions(profile) });
-    const ctx = { repo, token, resource: config.resource, ws: workspace(repo, token, config.resource), config, profile, identity, providers };
+      { capabilities: { tools: {}, prompts: {}, ...(config.ui ? { resources: {} } : {}) }, instructions: instructions(profile) });
+    const outputs = fetchOutput || ((provider, url, o) => fetchProviderOutput(url, { ...o, hosts: config.outputHosts[provider] || [] }));
+    const ctx = { repo, token, resource: config.resource, ws: workspace(repo, token, config.resource), config, profile, identity, providers, outputs };
+    server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: ORCHESTRATION_PROMPTS.map(prompt => ({ name: prompt.name, description: prompt.description, arguments: [] })) }));
+    server.setRequestHandler(GetPromptRequestSchema, async request => {
+      const prompt = ORCHESTRATION_PROMPTS.find(item => item.name === request.params.name);
+      if (!prompt) throw Object.assign(Error('Unknown prompt'), { code: -32002 });
+      return { description: prompt.description, messages: [{ role: 'user', content: { type: 'text', text: prompt.text } }] };
+    });
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsFor(profile).map(t => descriptor(t, profile, { icon, uiUri })) }));
     server.setRequestHandler(CallToolRequestSchema, async request => {
       const tool = toolByName(request.params.name);
-      if (!tool) return renderError({ message: 'unknown_tool', profile });
+      // App-only tools (uploads, selections, previews) are refused, not only hidden, outside the inline workspace.
+      if (!tool || (APP_ONLY.has(tool.name) && profile.surface !== 'inline_app')) return renderError({ message: 'unknown_tool', profile });
       const missing = tool.scopes.filter(s => !identity.scopes.includes(s));
       if (missing.length) return renderError({ tool, profile, message: 'This connection lacks ' + missing.join(', ') + '. Reconnect to grant it.', challenge: challengeHeader('insufficient_scope') });
       try {
@@ -169,7 +196,7 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
       } catch (error) {
         if (!config.test) console.log(JSON.stringify({ event: 'tool_failed', request_id: requestId, tool: tool.name, host: profile.host, category: error.category || 'internal', code: error.code }));
         if (error.status === 401 || error.code === '28000') return renderError({ tool, profile, message: 'Authorization expired or was revoked.', challenge: challengeHeader('invalid_token') });
-        return renderError({ tool, profile, message: safeError(error) });
+        return renderError({ tool, profile, message: safeError(error), error });
       }
     });
     if (config.ui) {
@@ -185,7 +212,7 @@ export function createApp({ env = process.env, service, repo, discover } = {}) {
       const listed = () => (profile.surface === 'inline_app' ? [{ uri: uiUri, name: 'Morpheus Wire workspace', mimeType: profile.ui_mime, _meta: resourceMeta }] : []);
       server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: listed() }));
       server.setRequestHandler(ReadResourceRequestSchema, async request => {
-        // Resolve old build addresses to the current workspace instead of failing when a host reloads a cached widget.
+        // Any earlier build's address still opens: hosts that dropped their cache get the current build instead of not-found.
         if (request.params.uri !== uiUri && !WORKSPACE_URI.test(request.params.uri)) throw Object.assign(Error('Resource not found'), { code: -32002 });
         return { contents: [{ uri: request.params.uri, mimeType: profile.ui_mime || 'text/html;profile=mcp-app', text: config.ui, _meta: resourceMeta }] };
       });

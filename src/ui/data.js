@@ -16,6 +16,45 @@ export const categoryOf = type => CATEGORY_OF[type] || 'World';
 export const COLOR = Object.fromEntries(CATEGORIES.map(c => [c.id, c.color]));
 
 // storyGraph.ts GRAPH_TYPE_LABEL, with the cloud's canonical name for chr.
+// Atom class is the inspector band. Leftover v1.5 types classify with the vault kind they became.
+const ATOM = {
+  lane: 'span', chr: 'point', thm: 'theme', vis: 'setting', aes: 'principles', lore: 'world', cul: 'culture', spc: 'existence',
+  ke: 'event', cast: 'character', loc: 'location', fac: 'faction', nar: 'narrative', cfl: 'conflict', vw: 'perspective',
+  state: 'wardrobe', rel: 'relationship', mov: 'movement', dlg: 'dialogue', dlgx: 'dialogue',
+};
+const BAND = {
+  span: 'Story', point: 'Story', genre: 'World', theme: 'World', setting: 'World', era: 'World', principles: 'World', tone: 'World',
+  world: 'World', culture: 'World', existence: 'World', advancement: 'World', event: 'Story', ambience: 'World', character: 'Characters',
+  location: 'Places', prop: 'Props', faction: 'World', narrative: 'Story', goal: 'Story', conflict: 'Story', arc: 'Characters', plot: 'Story',
+  perspective: 'Story', wardrobe: 'Characters', relationship: 'Story', color: 'Story', media_style: 'Story', sound: 'Story', progression: 'Story',
+  movement: 'Story', dialogue: 'Dialogue',
+};
+const KIND_LABEL = {
+  span: 'Span', point: 'Point', genre: 'Genre', theme: 'Theme', setting: 'Setting', era: 'Era', principles: 'Principles', tone: 'Tone',
+  world: 'World', culture: 'Culture', existence: 'Existence', advancement: 'Advancement', event: 'Event', ambience: 'Ambience',
+  character: 'Character', location: 'Location', prop: 'Prop', faction: 'Faction', narrative: 'Narrative', goal: 'Goal', conflict: 'Conflict',
+  arc: 'Arc', plot: 'Plot', perspective: 'Perspective', wardrobe: 'Wardrobe', relationship: 'Relationship', color: 'Color',
+  media_style: 'Media style', sound: 'Sound', progression: 'Progression', movement: 'Movement', dialogue: 'Dialogue',
+};
+const VAULT_KIND = new Set(Object.keys(KIND_LABEL));
+export const atomClass = type => ATOM[type] || type;
+export function presentNode(n = {}) {
+  const kind = n.kind || n.type;
+  const atom = atomClass(kind);
+  const vault = VAULT_KIND.has(kind);
+  const level = Number.isInteger(n.fields?.level) ? n.fields.level : Number.isInteger(n.level) ? n.level : null;
+  return {
+    kind, atomClass: atom, level,
+    band: BAND[atom] || null,
+    label: KIND_LABEL[atom] || null,
+    heading: vault ? (level != null ? 'Level ' + level : n.wave != null ? 'Level ' + n.wave : null) : n.wave != null ? 'Wave ' + n.wave : null,
+  };
+}
+export function axisLabel(event) {
+  if (/^chr_\d+$/.test(event?.cid || '')) return chrLabel(event.seq);
+  return event?.label || event?.title || event?.cid || '';
+}
+
 export const TYPE_LABEL = {
   syn: 'Synopsis', aes: 'Aesthetic', vis: 'Visual register', cul: 'Culture', spc: 'Species', cast: 'Character', age: 'Age',
   xtr: 'Extra', crd: 'Crowd', loc: 'Location', subloc: 'Sublocation', prop: 'Prop', mode: 'Prop mode', dlg: 'Source dialogue',
@@ -42,7 +81,10 @@ export const kindOf = asset => (asset?.mime_type || '').split('/')[0];
 
 // Everything the views read about one open_workspace payload, indexed once.
 export function storyOf(payload) {
-  const nodes = payload.graph.nodes.map((n, at) => ({ ...n, scope: n.scope ?? null, key: keyOf(n.cid, n.scope ?? null), category: categoryOf(n.type), at }));
+  const nodes = payload.graph.nodes.map((n, at) => {
+    const shown = presentNode(n);
+    return { ...n, scope: n.scope ?? null, key: keyOf(n.cid, n.scope ?? null), category: n.category || shown.band || categoryOf(n.type), kind: shown.kind, atomClass: shown.atomClass, level: shown.level, at };
+  });
   const byKey = new Map(nodes.map(n => [n.key, n]));
   // Edges name their ends as {cid, scope} (the window), from_cid/from_scope (graph exports, scope only when not null)
   // or bare cids (today's view); a cid without a scope resolves to its shared node, else the first node that has it.
@@ -91,15 +133,21 @@ export function storyOf(payload) {
     for (const cid of [].concat(named || [])) { const cast = byCid.get(cid); if (cast) speak(n.key, cast.key); }
   }
 
-  const chr = nodes.filter(n => n.type === 'chr');
+  const pointRank = n => {
+    const point = /^point_(\d+)$/.exec(n.cid), chrId = /^chr_(\d+)$/.exec(n.cid);
+    if (point) return [0, Number(point[1])];
+    if (chrId) return [1, Number(chrId[1])];
+    return [2, n.cid];
+  };
+  const chr = nodes.filter(n => n.atomClass === 'point');
   const standIn = !chr.length;
-  const ordinal = n => { const m = /^chr_(\d+)$/.exec(n.cid); return m ? Number(m[1]) : null; };
-  // Story order is the cid ordinal (chr_0002 before chr_0010); others follow by their order field, then graph order.
+  // Story order: point_NNNN, then leftover chr_NNNN, then any other point. Stand-ins keep authored order.
   const events = (standIn ? nodes.filter(n => STAND_IN.has(n.type)) : chr).slice().sort((a, b) => {
-    const oa = ordinal(a), ob = ordinal(b);
-    if ((oa === null) !== (ob === null)) return oa === null ? 1 : -1;
-    if (oa !== null) return oa - ob;
-    return (a.order ?? Infinity) - (b.order ?? Infinity) || a.at - b.at;
+    if (standIn) return (a.order ?? Infinity) - (b.order ?? Infinity) || a.at - b.at;
+    const [ba, na] = pointRank(a), [bb, nb] = pointRank(b);
+    if (ba !== bb) return ba - bb;
+    if (typeof na === 'number' && typeof nb === 'number' && na !== nb) return na - nb;
+    return String(na).localeCompare(String(nb)) || a.at - b.at;
   });
   const indexOf = new Map(events.map((e, i) => [e.key, i]));
   // Every node's CHR indexes across the whole project: what places it on the timeline axis.

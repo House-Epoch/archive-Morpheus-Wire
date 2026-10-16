@@ -8,6 +8,15 @@ export const challenge = s => createHash('sha256').update(s).digest('base64url')
 const BUCKET = 'mwcp-media';
 const fail = (message, status, extra = {}) => Object.assign(Error(message), { status, ...extra });
 
+// Contract error codes (docs/contracts/README.md). The SQL raises them with a JSON detail.
+export const DOMAIN_CODES = { REVISION_CONFLICT: 409, NODE_NOT_FOUND: 404, AMBIGUOUS_SCOPE: 409, TYPE_IMMUTABLE: 409, FIELD_LOCKED: 409, STAGE_DEPENDENCY_MISSING: 409, APPROVAL_REQUIRED: 403,
+  KIND_NOT_IN_VAULT: 400, VAULT_RULE: 400, DEPENDENCY_CYCLE: 400, LEVEL_PASS_MISSING: 409, PLAN_REFUSED: 409 };
+const detailOf = error => {
+  const raw = error.details ?? error.detail;
+  if (!raw) return undefined;
+  try { const value = JSON.parse(raw); return value && typeof value === 'object' ? value : undefined; } catch { return undefined; }
+};
+
 export function database(env) {
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) return null;
   return createClient(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY, {
@@ -25,8 +34,9 @@ export function repository(db) {
     if (error) {
       const message = String(error.message || '');
       const domain = error.code === 'P0001' || ['23505', '23514', '23503', '23502', '22P02'].includes(error.code);
-      const status = error.code === '28000' ? 401 : message === 'not_found' ? 404 : /revision_conflict|idempotency_conflict/.test(message) ? 409 : domain ? 400 : 502;
-      throw Object.assign(new Error(message, { cause: error }), { status, code: error.code, category: domain ? 'invalid_input' : status === 401 ? 'authorization' : 'dependency' });
+      const status = error.code === '28000' ? 401 : DOMAIN_CODES[message] ?? (message === 'not_found' ? 404 : /revision_conflict|idempotency_conflict/.test(message) ? 409 : domain ? 400 : 502);
+      throw Object.assign(new Error(message, { cause: error }), { status, code: error.code, category: domain ? 'invalid_input' : status === 401 ? 'authorization' : 'dependency',
+        ...(DOMAIN_CODES[message] ? { details: detailOf(error) } : {}) });
     }
     return data;
   };
@@ -40,6 +50,11 @@ export function repository(db) {
     context: (token, resource) => rpc('mwcp_token_context', { p_hash: hash(token), p_resource: resource }),
     oauth: (action, p) => rpc('mwcp_oauth', { action, p }),
     provider: (action, p) => rpc('mwcp_provider', { action, p }),
+    execution: (token, resource, action, p) => rpc('mwcp_execution', { p_hash: hash(token), p_resource: resource, p_action: action, p }),
+    reviewExecution: (owner, job) => rpc('mwcp_execution_review', { p_owner: owner, p_job: job }),
+    approveExecution: (owner, job, manifestHash, expectedVersion) => rpc('mwcp_execution_approve', {
+      p_owner: owner, p_job: job, p_manifest_hash: manifestHash, p_expected_version: expectedVersion,
+    }),
     ready: async () => {
       if (!db) return false;
       const { error } = await db.from('mwcp_projects').select('id').limit(0);
@@ -81,6 +96,11 @@ export function repository(db) {
       const { data, error } = await storage().createSignedUrls(paths, 300);
       if (error) throw fail('Previews unavailable', 502);
       return data;
+    },
+    // Server-side ingestion of a verified provider output: the bytes go to the private bucket at the reserved path.
+    store: async (path, bytes, contentType) => {
+      const { error } = await storage().upload(path, bytes, { contentType, upsert: true });
+      if (error) throw fail('Storage unavailable', 502);
     },
     preview: async path => {
       const { data, error } = await storage().createSignedUrl(path, 300);

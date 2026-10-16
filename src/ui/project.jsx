@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { payloadOf } from './bridge.js';
-import { CATEGORIES, COLOR, TYPE_LABEL, chrLabel, chrWindow, keyOf, kindOf, nodeDetail } from './data.js';
+import { CATEGORIES, COLOR, TYPE_LABEL, axisLabel, chrLabel, chrWindow, keyOf, kindOf, nodeDetail, presentNode } from './data.js';
 import { NARROW_SLOT, SLOT, boundsOf, layoutWindow, newMemo } from './layout.js';
 import { Drawer, Icon, PointButton, Preview, ROLE_COLOR, STATE_COLOR, assetName, fieldText, pad2, roleLabel, useSize } from './parts.jsx';
 
@@ -329,7 +329,7 @@ export function ProjectView({ story, previews, selection, onSelect, onClear, sta
             const s = frame || clip ? chrSize : Math.round(chrSize * 0.72);
             const tiny = s < 22;
             return (
-              <button key={e.key} type="button" data-k={e.key} tabIndex={tabKey === e.key ? 0 : -1} aria-pressed={sel} aria-label={chrLabel(e.seq) + ': ' + e.label}
+              <button key={e.key} type="button" data-k={e.key} tabIndex={tabKey === e.key ? 0 : -1} aria-pressed={sel} aria-label={axisLabel(e) + (e.label && axisLabel(e) !== e.label ? ': ' + e.label : '')}
                 className={'pg-node is-chr' + (frame ? ' has-img' : clip ? ' has-clip' : '') + (sel ? ' is-selected' : kin.has(e.index) ? ' is-kin' : '') + (hood && !hood.has(e.key) ? ' is-dim' : '')}
                 style={{ transform: `translate(${p.x - s / 2}px, ${p.y - s / 2}px)`, width: s, height: s, '--c': STATE_COLOR[e.media_state] || CHR_COLOR }}
                 onClick={() => openKey(e.key)} onMouseEnter={() => setHover(e.key)} onMouseLeave={() => setHover(h => (h === e.key ? null : h))}>
@@ -393,9 +393,10 @@ function Detail({ story, nodeKey, win, previews, selection, host, onSelect, onCl
   const rest = isEvent ? sorted.filter(x => !PEOPLE_PLACES.has(x.category)) : sorted;
   const selected = selection?.key === nodeKey;
   const type = isEvent ? 'chr_event' : 'node';
-  const meta = [isEvent ? chrLabel(index + 1) : node.wave != null ? 'Wave ' + node.wave : null, node.cid, node.scope || 'shared', node.version ? 'v' + node.version : null].filter(Boolean).join(' · ');
+  const shown = presentNode(node);
+  const meta = [isEvent ? axisLabel({ cid: node.cid, seq: index + 1, label: node.label }) : shown.heading, node.cid, node.scope || 'shared', node.version ? 'v' + node.version : null].filter(Boolean).join(' · ');
   return (
-    <Drawer kind={isEvent && node.type === 'chr' ? 'CHR event' : TYPE_LABEL[node.type] || node.type} color={isEvent ? CHR_COLOR : COLOR[node.category]}
+    <Drawer kind={isEvent && /^chr_/.test(node.cid) ? 'CHR event' : shown.label || TYPE_LABEL[node.type] || node.type} color={isEvent ? CHR_COLOR : COLOR[node.category]}
       meta={meta} title={node.label} onClose={onClose} bodyKey={nodeKey}
       foot={<PointButton on={selected} onPoint={() => onSelect({ type, key: nodeKey })} onClear={onClear} />}>
       <div className="pg-media">
@@ -411,8 +412,8 @@ function Detail({ story, nodeKey, win, previews, selection, host, onSelect, onCl
         <dl className="pg-kv">
           <dt>cid</dt><dd className="mono">{node.cid}</dd>
           <dt>scope</dt><dd className="mono">{node.scope || 'shared'}</dd>
-          <dt>type</dt><dd className="mono">{node.type} · {TYPE_LABEL[node.type] || node.category}</dd>
-          {node.wave != null ? <><dt>wave</dt><dd className="mono">{node.wave}</dd></> : null}
+          <dt>type</dt><dd className="mono">{node.type} · {shown.label || TYPE_LABEL[node.type] || node.category}</dd>
+          {shown.heading ? <><dt>{shown.heading.startsWith('Level') ? 'level' : 'wave'}</dt><dd className="mono">{shown.heading}</dd></> : null}
           {node.version != null ? <><dt>version</dt><dd className="mono">{node.version}{node.is_stale ? ' · stale' : ''}</dd></> : null}
           <dt>links</dt><dd className="mono">{story.adjacency.get(nodeKey).size}</dd>
           {attrs.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{fieldText(v)}{locked.has(k) ? <span className="sc-tag is-amber pg-lock">Locked</span> : null}</dd></React.Fragment>)}

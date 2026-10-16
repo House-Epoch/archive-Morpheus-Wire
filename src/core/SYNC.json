@@ -1,58 +1,40 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "86fc2b0dedda336e7751921c0170abea0d846cca",
+  "commit": "3686ad33bbb4203e8aa158f6131a8f41e5c2c430",
   "files": {
-    "src/core/app.js": "3b8384b50b339c6dbf83efefa48f864ac531a1ebeeceffdafe9c0a9ce71b6465",
-    "src/core/config.js": "63067201647d5d64187b2197da8f78babc3026b790c9ce44a3b244fa606000b2",
-    "src/core/db.js": "19d00b4b665830db0188ffb61935935e0030d9edd4c84c08d86ecc7a0c1a852f",
-    "src/core/graph.js": "f06f6f897473fbff4d48eab6a21af480b81f2b38101fe686e5b9612187b9ff54",
+    "src/core/app.js": "2ef0da288712e7dcf600fb6e0c828f2d7bcb6da9323d36ce41335de02312ac4d",
+    "src/core/config.js": "89136fed91a21a8cf375b14ac57ace45b99282b910fdef1c571bd3166c1437d3",
+    "src/core/db.js": "558a9bf8ebe0684d206d75a613e99337eaa9d17a0f38a56272743f1eeb70b16d",
+    "src/core/execution/approval.js": "5f9d903cc7ef6e9f2f29eda9ff5f657a8ca72ad0b767f2631afe4177e9a47f18",
+    "src/core/execution/jobs.js": "b3b0c491efaf3ca3b01e15757c365839b11f1e33aa4a0ebeb5b6512e8eb93cc3",
+    "src/core/execution/media-style.js": "58d51394e317b8dab76bb39210be0fdec985467662a3837626e9e747f9434446",
+    "src/core/execution/plates.js": "c6c5891c5717d7c4f65e22302dd751946a694e6fcf9ea1f279759a6886be33c4",
+    "src/core/execution/provider-io.js": "a3da69fa6ecca784ac1ed37d962d5b14c0ad289a6d67f9b7b18925d24349d7c5",
+    "src/core/execution/provider-output.js": "87c07317ef9e6a96373f5902c0aa1c3a8188f184ac40a7aee946f23cde2382d0",
+    "src/core/execution/provider-session.js": "d82dcee5cb5f7f438582dc5c120116e43e1f88f39c14927f193e2c82ab80b84a",
+    "src/core/graph.js": "30c6cf95faf9b20666e6054b882ee3cd7e90e876031a2de4bacac815ad6ff183",
     "src/core/hosts.js": "a6d51216e9ca7a6fea507b3b5b2f646f9d9c85deb40726990b1bd1f5ffdd4a05",
-    "src/core/markdown.js": "c448d7a7374f505f1c2e6fe410404436b69b76fb491a6153e148c7783607e9ed",
+    "src/core/markdown.js": "68e49b1bc81ae4453c304605804b7431540106720863bf4c1aeaf4842929346c",
     "src/core/oauth.js": "57d0eeb1bde18ec69c8eb9d17de3259ca111588ea189a6f0b8308d2479fdc76d",
-    "src/core/providers.js": "2b5c01fdbde49b33a89d4953472e3549dab9aa9e02b513447052a2fbda2a4ddd",
+    "src/core/orchestration-skills.js": "8bb2863a0b46051df35747dab7bdeb23ae62e46610fa53a8ce92a0bbcf038151",
+    "src/core/providers.js": "9c50110f617ba3f5b91205b180c6b036afd192db7403dd108cf5a93945c5bfd5",
     "src/core/router.js": "57694fcb93184c6a1d55b9e01a61271bb657c0ac03c00aee98f954851fd997b0",
-    "src/core/surfaces.js": "0b6c8a5f4210b567d6a157ef01f177ee1854632187fc4e4bc81aa1b1c695b5cb",
-    "src/core/tools/data.js": "fa6f6386cc5e271c0d899a21e7f695c0e2769e7a896ae5b2d48b85b8d7188af6",
-    "src/core/tools/doctrine.js": "50403f201329ca1814df1abcc04c78d7f03f481fb9a0f8d8dcfccfa401297182",
-    "src/core/tools/index.js": "46c0516a4a65bddf2458b688d2f92bfaf25fad0fe71a51afbc18a6a47fc4b7b5",
-    "src/core/tools/macros.js": "3d34607b1c6d2ad0a12eb5178b16d1a08b84e3f8171a1d59bf1773afdac56b5e",
-    "src/core/tools/media.js": "a67a775530f835f8438c0f285d1fad57b06a64bbbf0599139be31589d06d029b",
-    "src/core/tools/reasoning.js": "24324896d930ccea64d8f9c279165a3ae9c79a2e390b67272bae7b28674ae11e",
-    "src/core/tools/schemas.js": "879d0c5cbb86c0d5458f52688f5fb71532a29734063b0cf7bc82f0005644f289",
-    "src/core/workspace.js": "9696d5df6188b2dda206c00690f4b8bf96b5af39a153643232b010a3f582ab98"
-  },
-  "backports": {
-    "src/core/app.js": {
-      "authority": "House-Epoch/morpheus-cloud-mcp",
-      "authority_commits": [
-        "be4cba0403fd09f8b49bfef5668dbdc6fcd94e2d",
-        "f5ff61c32e089c6da87937688e8faba745af2f20",
-        "5832056de761b73cda11e52535fe38c3b9d3392f"
-      ],
-      "reason": "Targeted SDK compatibility backports: stale hashed workspace URI resolution and explicit 2026 discovery fallback. SDK otherwise remains pinned to the recorded base until a reviewed full core sync. Chat coherence: one project per conversation; ask new or existing for a new idea."
-    },
-    "src/core/surfaces.js": {
-      "authority": "House-Epoch/morpheus-cloud-mcp",
-      "authority_commits": [
-        "5832056de761b73cda11e52535fe38c3b9d3392f"
-      ],
-      "reason": "Chat coherence backport: the library reply and compact summary name projects (id, name) and say how to handle a new idea."
-    },
-    "src/core/tools/reasoning.js": {
-      "authority": "House-Epoch/morpheus-cloud-mcp",
-      "authority_commits": [
-        "5832056de761b73cda11e52535fe38c3b9d3392f",
-        "3b3789d4d447b0be1ffc9aee18df3d087c387c6a"
-      ],
-      "reason": "Chat coherence backport: the library reply and compact summary name projects (id, name) and say how to handle a new idea. Descriptions describe rather than instruct (ChatGPT flags imperative ones)."
-    },
-    "src/core/tools/index.js": {
-      "authority": "House-Epoch/morpheus-cloud-mcp",
-      "authority_commits": [
-        "a28965a6388e529e767fffda12ef162ce7c5bbd5",
-        "3b3789d4d447b0be1ffc9aee18df3d087c387c6a"
-      ],
-      "reason": "Chat coherence backport: write tools are for the project picked in this conversation; ask new or existing first. Descriptions describe rather than instruct (ChatGPT flags imperative ones)."
-    }
+    "src/core/surfaces.js": "89c22d46ffeb7ea0f12a1d88d45811f32f0bf3d3042b2f42aacbd43c0ff6b333",
+    "src/core/tools/data.js": "9b1f50f96edd935414f52ecfd59a1ce2e61b91ea509fd7f8f0b66b448723bad8",
+    "src/core/tools/doctrine.js": "706f368e1bcde60b23601d789d372a872c945ab7ab8daf7055e93b80c64808a8",
+    "src/core/tools/execution.js": "1090d25af8f6a2e8b576d02af100051a75c930442711c77b2249512340a91ffe",
+    "src/core/tools/index.js": "dab5248e69250a471a80e794e4770a6f84a169d2589ead6e8348eba7eb7e1df8",
+    "src/core/tools/macros.js": "20362502ba0f9a18208c66a052f63b37a57f12f37ab4f2ce587bc8f0cf28dd6f",
+    "src/core/tools/media.js": "b71b7e6efbc815b2eb5fee36f94b30a52d51288fda74b852a964fe204763fb73",
+    "src/core/tools/production.js": "996177806d1449797b598b11873a31bfe49bc12a2c1037734a982b1b094330ca",
+    "src/core/tools/reasoning.js": "de12f257154d04768aa4a77c54fde1deea9aa2d7748be5dcc1a864fec020c641",
+    "src/core/tools/schemas.js": "ca5e5bb6bf756a98ee8c128edd7db9af6840477381443c9796b3e9a093f25c9a",
+    "src/core/tools/story.js": "3801fd32762ab08b59cfebb81b28185a05f6aa7d52cb4491e316d02ef9ae22f5",
+    "src/core/tools/vault.js": "091ec2e1f2bc186bb19ddabb38a88ffcc2256439eed3d7017ec626588aff56d7",
+    "src/core/vault/envelope.js": "66f1bad7d1f5593950dc62bcd684bc249af597e8c462feae9ce2e749ececcb92",
+    "src/core/vault/kinds.js": "8c17cdb0a5ebe80a06d6fcf0589000b69a46e5723536003f63eddf6a2f14da5c",
+    "src/core/vault/query.js": "74bceee1eb3572dce1c62049d924b053c8b7a07df1837c8fe962a456218ada43",
+    "src/core/vault/write.js": "8b5801af3374f6fcbb8ee776552e652565f4ea8213d7d08539c42c41cab23039",
+    "src/core/workspace.js": "6b80b259fa2fc33b7f75c690eb311c1209029b9e1a5ceee2a617eac2e9429abe"
   }
 }

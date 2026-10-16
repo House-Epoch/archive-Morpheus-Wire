@@ -1,5 +1,5 @@
 // Local preview of the inline workspace as ChatGPT would host it: a stand-in window.openai that proxies tool
-// calls to an in-memory service (PGlite) seeded with a sample project of 42 CHR events. Media previews are
+// calls to an in-memory service (PGlite) seeded with a sample six-level vault project of 42 points. Media previews are
 // generated SVGs; the sample clips have no playable file.
 //   node scripts/preview.mjs [port]   then open /?mode=inline (in the chat) or /?mode=fullscreen (side tab, sidebar)
 import { createServer } from 'node:http';
@@ -10,11 +10,17 @@ import { stack } from '../tests/stack.js';
 const port = Number(process.argv[2] || 4317);
 const html = await readFile(new URL('../dist/widget.html', import.meta.url), 'utf8');
 const s = await stack({ service: { ...service, ui: html } });
-const call = async (name, args) => (await s.rpc('tools/call', { name, arguments: args }, { client: 'chatgpt' })).body.result;
+const call = async (name, args) => {
+  const result = (await s.rpc('tools/call', { name, arguments: args }, { client: 'chatgpt' })).body.result;
+  if (result?.isError) throw Error(name + ': ' + JSON.stringify(result.content));
+  return result;
+};
 const pad4 = n => String(n).padStart(4, '0');
-const chr = n => 'chr_' + pad4(n);
+// New projects are six-level vaults: each CHR event is a level-1 point during the root span.
+const chr = n => 'point_' + pad4(n);
 
-const id = (await call('create_project', { idempotency_key: 'preview-create', name: 'Night Market' })).structuredContent.id;
+const created = await call('create_project', { idempotency_key: 'preview-create', name: 'Night Market' });
+const id = created._meta?.['mw/payload']?.id ?? created.structuredContent?.project?.id;
 
 const lines = [
   'Lanterns rise over the night market.', 'Mother Ash counts the day’s debts.', 'Ren cuts through the noodle stalls.', 'A parcel waits with no name on it.',
@@ -29,42 +35,33 @@ const lines = [
   'Ren and Sable at the gate.', 'The parcel opens: lantern oil and a ledger.', 'The ledger lights.', 'Sable lets the debt burn.',
   'The ferryman rows away.', 'Dawn over the river gate.',
 ];
-// Who takes part in which CHR events (by number).
-const cast = [
-  ['cast_ren', 'cast', { name: 'Ren' }, 'A courier who knows every alley of the market.', [1, 3, 5, 9, 11, 15, 19, 22, 27, 30, 38, 42]],
-  ['cast_sable', 'cast', { name: 'Sable' }, 'Runs the lantern stalls and the debts behind them.', [12, 14, 17, 22, 24, 33, 40]],
-  ['cast_mother_ash', 'cast', { name: 'Mother Ash' }, 'Keeps the market’s ledger in her head.', [2, 4, 5, 26]],
-  ['cast_ferryman', 'cast', { name: 'Old ferryman' }, null, [31, 34, 36, 41]],
-  ['crd_collectors', 'crd', { name: 'Collectors' }, 'Sable’s debt collectors.', [14, 17, 20, 23]],
-  ['loc_market', 'loc', { name: 'Night market' }, 'Canvas stalls under strings of paper lanterns.', [1, 2, 8, 9, 10, 18, 25]],
-  ['subloc_market_row', 'subloc', { name: 'Lantern row' }, null, [13, 16, 21]],
-  ['loc_river_gate', 'loc', { name: 'River gate' }, null, [33, 35, 37, 40, 42]],
-  ['prop_lantern', 'prop', { name: 'Paper lantern' }, null, [12, 16, 39]],
-  ['prop_parcel', 'prop', { name: 'The parcel' }, 'Wrapped in oilcloth, heavier than it should be.', [4, 6, 10, 19]],
-  ['prop_harbor_bell', 'prop', { name: 'Harbor bell' }, null, [29, 30, 32]],
-  ['thm_debt', 'thm', { name: 'Debt' }, null, [17, 33]],
+// Who takes part in which points (by number). Places within a place are a field of the location (vault §1.3).
+const notes = [
+  ['character_ren', 'character', 'Ren', 'A courier who knows every alley of the market.', [1, 3, 5, 9, 11, 15, 19, 22, 27, 30, 38, 42]],
+  ['character_sable', 'character', 'Sable', 'Runs the lantern stalls and the debts behind them.', [12, 14, 17, 22, 24, 33, 40]],
+  ['character_mother_ash', 'character', 'Mother Ash', 'Keeps the market’s ledger in her head.', [2, 4, 5, 26]],
+  ['character_ferryman', 'character', 'Old ferryman', 'Rows the river gate on the tide.', [31, 34, 36, 41]],
+  ['location_market', 'location', 'Night market', 'Canvas stalls under strings of paper lanterns.', [1, 2, 8, 9, 10, 13, 16, 18, 21, 25],
+    { places: [{ at: 'point_0013', title: 'Lantern row', slug: 'lantern_row' }] }],
+  ['location_river_gate', 'location', 'River gate', 'A tide gate where the river meets the harbor.', [33, 35, 37, 40, 42]],
+  ['prop_lantern', 'prop', 'Paper lantern', 'A red paper lantern on a string.', [12, 16, 39]],
+  ['prop_parcel', 'prop', 'The parcel', 'Wrapped in oilcloth, heavier than it should be.', [4, 6, 10, 19]],
+  ['prop_harbor_bell', 'prop', 'Harbor bell', 'A bronze bell on the pier.', [29, 30, 32]],
 ];
-const extra = {
-  cast_sable: [{ to_cid: 'prop_lantern', type: 'owns' }, { to_cid: 'cast_ren', type: 'related_to' }],
-  subloc_market_row: [{ to_cid: 'loc_market', type: 'belongs_to' }],
-};
-const scenes = [['scene_0001', 'The market at night', 1, 10], ['scene_0002', 'The debt lantern', 11, 20], ['scene_0003', 'Rooftops and water', 21, 32], ['scene_0004', 'The river gate', 33, 42]];
-
-const chrNodes = lines.map((title, i) => ({ cid: chr(i + 1), type: 'chr', fields: { title } }));
-await call('run_graph_batch', { project_id: id, idempotency_key: 'preview-graph-1', nodes: chrNodes.slice(0, 40) });
-await call('run_graph_batch', {
-  project_id: id, idempotency_key: 'preview-graph-2',
-  nodes: [
-    ...chrNodes.slice(40),
-    ...cast.map(([cid, type, fields, body, events]) => ({
-      cid, type, fields, ...(body ? { body } : {}),
-      edges: [...events.map(n => ({ to_cid: chr(n), type: 'participates_in' })), ...(extra[cid] || [])],
-    })),
-    { cid: 'dlgx_oath', type: 'dlgx', fields: { title: 'Courier’s oath', text: 'I carry. I never ask.' }, edges: [{ to_cid: chr(11), type: 'belongs_to' }] },
-    ...scenes.map(([cid, title, a, b]) => ({ cid, type: 'scene', fields: { title }, edges: Array.from({ length: b - a + 1 }, (_, k) => ({ to_cid: chr(a + k), type: 'cites' })) })),
-    { cid: 'syn_main', type: 'syn', fields: { title: 'Night Market' }, body: 'A courier carries a parcel he should not, through one night of a lantern market.' },
-  ],
-});
+const level = { character: 4, location: 4, prop: 4 };
+await call('run_graph_batch', { project_id: id, idempotency_key: 'preview-graph-1', notes: [
+  { id: 'span_main', level: 1, kind: 'span', title: 'Night Market', body: 'A courier carries a parcel he should not, through one night of a lantern market.', fields: { root: true, clock: 'world' } },
+  { id: 'theme_debt', level: 1, kind: 'theme', title: 'Debts outlive the people who keep them', body: 'Every bargain in the market is paid by someone else.' },
+  ...lines.map((title, i) => ({ id: chr(i + 1), level: 1, kind: 'point', title, body: title, during: ['span_main'] })),
+] });
+await call('run_graph_batch', { project_id: id, idempotency_key: 'preview-graph-2', notes: [
+  ...notes.map(([nid, kind, title, body, at, fields]) => ({ id: nid, level: level[kind], kind, title, body, at: at.map(chr), ...(fields ? { fields } : {}) })),
+] });
+// One batch holds one level.
+await call('run_graph_batch', { project_id: id, idempotency_key: 'preview-graph-3', notes: [
+  { id: 'dialogue_0011_ren', level: 6, kind: 'dialogue', title: 'Ren: the courier’s oath', body: 'I carry. I never ask.', at: [chr(11)], depends_on: ['character_ren'],
+    fields: { speaker: 'character_ren', speech_tag: 'quiet' } },
+] });
 
 // Images on four nodes and three CHR frames; clips on CHR 1–9; one video and one sound on no node.
 async function upload(name, mime, link) {
@@ -74,7 +71,7 @@ async function upload(name, mime, link) {
   await call('finalize_media_upload', { project_id: id, idempotency_key: 'preview-fin-' + name, asset_id });
   if (link) await call('link_node_media', { project_id: id, idempotency_key: 'preview-link-' + name, cid: link, asset_id });
 }
-for (const [name, cid] of [['ren', 'cast_ren'], ['sable', 'cast_sable'], ['market', 'loc_market'], ['lantern', 'prop_lantern']]) await upload(name + '.png', 'image/png', cid);
+for (const [name, cid] of [['ren', 'character_ren'], ['sable', 'character_sable'], ['market', 'location_market'], ['lantern', 'prop_lantern']]) await upload(name + '.png', 'image/png', cid);
 for (const n of [10, 11, 13]) await upload(chr(n) + '.png', 'image/png', chr(n));
 for (let n = 1; n <= 9; n++) await upload(chr(n) + '.mp4', 'video/mp4', chr(n));
 await upload('teaser.mp4', 'video/mp4', null);

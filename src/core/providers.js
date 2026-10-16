@@ -1,3 +1,4 @@
+import { withProviderSession } from './execution/provider-session.js';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { challenge, hash, nonce } from './db.js';
 
@@ -159,6 +160,12 @@ export function providerClient({ config, store, sealed, discover = discovery() }
       await notify(url, token, 'notifications/initialized', init.session);
       const tools = await rpc(url, token, 'tools/list', {}, init.session);
       return { provider: provider.id, server: init.result?.serverInfo?.name || null, tools: (tools.result?.tools || []).map(t => t.name) };
+    },
+    // Execution uses the SDK transport, not the legacy connection-check parser.
+    async session(provider, owner, operation) {
+      const token = await this.token(provider, owner);
+      const url = (await discover(provider)).resource;
+      return withProviderSession({ url, token, version: config.version }, operation);
     },
     list: owner => store('conn_list', { owner }),
     async disconnect(provider, owner) {

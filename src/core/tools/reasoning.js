@@ -1,5 +1,6 @@
-import { bible, check, context, upsertNode, view } from '../graph.js';
+import { bible, check, context, view } from '../graph.js';
 import { onboarding } from './data.js';
+import { writeNotes } from '../vault/write.js';
 
 const strip = ({ _view, ...rest }) => rest;
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
@@ -114,8 +115,8 @@ export const reasoningTools = [
     },
   },
   {
-    name: 'query_graph', title: 'Query graph', bucket: 'reasoning', scope: 'projects:read', render: 'graph_rows', readOnly: true,
-    description: 'Page through graph nodes (filter by cid prefix such as cast_) or edges (filter by from_cid or to_cid).',
+    name: 'query_graph', title: 'Query graph', bucket: 'reasoning', scope: 'projects:read', render: 'graph_rows', readOnly: true, widget: true,
+    description: 'Page through graph nodes (filter by cid prefix such as cast_, or by scope) or edges (filter by from_cid or to_cid). Rows carry scope, version and staleness.',
     run: async (ctx, p) => {
       const data = strip(await ctx.ws.gateway('query_graph', p));
       const rows = data.nodes || data.edges;
@@ -124,7 +125,7 @@ export const reasoningTools = [
   },
   {
     name: 'save_graph', title: 'Save whole graph', bucket: 'reasoning', scope: 'projects:write', render: 'receipt', mutation: true, destructive: true,
-    description: 'Replace the whole graph with revision checks. Rejects duplicate cids and dangling edges. Prefer graph_node for single changes.' + VERIFY,
+    description: 'Replace the whole graph document with revision checks. Rejects duplicate identities, type changes, locked-field changes and dangling edges. Prefer graph_node or run_graph_batch.' + VERIFY,
     run: async (ctx, p) => {
       const data = strip(await ctx.ws.gateway('save_graph', p));
       return { data, summary: 'Saved the graph as revision ' + data.document_revision + '.', view: { project_id: p.project_id, tab: 'graph' } };
@@ -141,32 +142,35 @@ export const reasoningTools = [
   },
   {
     name: 'graph_node', title: 'Add or update a node', bucket: 'reasoning', scope: 'projects:write', render: 'receipt', mutation: true, ui: true,
-    description: 'Upsert one story node and its outgoing edges, like the desktop\'s graph_node action. cid is <prefix>_<slug> (cast_ren, loc_harbor); type is the Story Atom type (cast, loc, prop, scene, beat, thm, ...). A field set to null is removed.' + VERIFY,
+    description: 'Upsert one story note in one transaction. On a vault project (every new project) a note is the envelope { id, level, kind, title, body, at, during, ' +
+      'depends_on, relates_to, fields }: id is {kind}_{slug} (character_ren, point_0007, span_main); kind is one of the six levels\' kinds; at lists points and during ' +
+      'lists spans (every kind except genre and theme is bound to time, or stored as unresolved); depends_on names notes at the same or an earlier level. ' +
+      'Older v1.5 projects take { cid, type, fields, body, edges } with Story Atom types (cast, loc, chr, ...). Pass expected_version (0 to create) from your last read. ' +
+      'A field set to null is removed. Locked fields and principles revisions need the person\'s approval (approved_by_user).' + VERIFY,
     run: async (ctx, p) => {
-      let created = false;
-      const saved = await ctx.ws.changeGraph(p.project_id, p.idempotency_key, graph => {
-        created = upsertNode(graph, p).created;
-        return graph;
-      });
+      const { project_id, idempotency_key, override_locks, approved_by_user, ...node } = p;
+      const data = await writeNotes(ctx, project_id, [node], { idempotency_key, override_locks, approved_by_user });
+      const n = data.nodes[0];
       return {
-        data: { project_id: p.project_id, cid: p.cid, created, project_revision: saved.project_revision, document_revision: saved.document_revision },
-        summary: (created ? 'Added ' : 'Updated ') + p.cid + '.',
-        view: { project_id: p.project_id, tab: 'graph', focus: p.cid },
+        data: { project_id, cid: n.cid, scope: n.scope, node_id: n.node_id, version: n.version, revision_id: n.revision_id, created: n.created, changed: n.changed,
+          project_revision: data.project_revision, story_revision: data.story_revision, stage: data.stage },
+        summary: (n.created ? 'Added ' : n.changed ? 'Updated ' : 'No change to ') + n.cid + (n.scope ? ' (' + n.scope + ')' : '') + ' at version ' + n.version + '.',
+        view: { project_id, tab: 'graph', focus: n.cid },
       };
     },
   },
   {
     name: 'update_story_node', title: 'Update node fields', bucket: 'reasoning', scope: 'projects:write', render: 'receipt', mutation: true,
-    description: 'Change fields on an existing node, like the desktop\'s morpheus_update_story_node. A field set to null is removed.' + VERIFY,
+    description: 'Change fields on an existing node, like the desktop\'s morpheus_update_story_node. Pass scope for scoped nodes and expected_version from your last read. ' +
+      'A field set to null is removed.' + VERIFY,
     run: async (ctx, p) => {
-      const saved = await ctx.ws.changeGraph(p.project_id, p.idempotency_key, graph => {
-        if (!graph.nodes.some(n => n.cid === p.cid)) throw Object.assign(Error('not_found'), { status: 404 });
-        return upsertNode(graph, { cid: p.cid, fields: p.fields }).graph;
-      });
+      const { project_id, idempotency_key, override_locks, approved_by_user, reason, ...node } = p;
+      const data = await writeNotes(ctx, project_id, [node], { idempotency_key, override_locks, approved_by_user, require_existing: true });
+      const n = data.nodes[0];
       return {
-        data: { project_id: p.project_id, cid: p.cid, fields: Object.keys(p.fields), project_revision: saved.project_revision, document_revision: saved.document_revision },
-        summary: 'Updated ' + Object.keys(p.fields).length + ' field' + (Object.keys(p.fields).length === 1 ? '' : 's') + ' on ' + p.cid + '.',
-        view: { project_id: p.project_id, tab: 'graph', focus: p.cid },
+        data: { project_id, cid: n.cid, scope: n.scope, version: n.version, changed: n.changed, fields: Object.keys(p.fields), project_revision: data.project_revision, story_revision: data.story_revision, stage: data.stage },
+        summary: 'Updated ' + Object.keys(p.fields).length + ' field' + (Object.keys(p.fields).length === 1 ? '' : 's') + ' on ' + n.cid + ' (version ' + n.version + ').',
+        view: { project_id, tab: 'graph', focus: n.cid },
       };
     },
   },

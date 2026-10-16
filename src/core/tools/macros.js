@@ -1,9 +1,10 @@
-import { bible, check, context, linkMedia, removeNodes, upsertNode } from '../graph.js';
-import { readyAsset } from './media.js';
+import { bible, check, context } from '../graph.js';
+import { writeNotes } from '../vault/write.js';
 
 // Composite tools for hosts that make one call per turn (server_batched): the server runs every step
 // and returns one receipt. Each step is the same gateway action the atomic tools use.
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+const strip = ({ _view, ...rest }) => rest;
 
 export const macroTools = [
   {
@@ -22,39 +23,37 @@ export const macroTools = [
     },
   },
   {
-    name: 'run_graph_batch', title: 'Graph batch', bucket: 'reasoning', scope: 'projects:write', render: 'receipt', mutation: true, macro: true,
-    batch: ['read_graph', 'graph_node ×N', 'save_graph', 'verify_workspace'],
-    description: 'One call: remove nodes, then upsert up to 40 nodes with their edges (cid <prefix>_<slug>, Story Atom type), save once and verify.',
+    name: 'run_graph_batch', title: 'Graph batch', bucket: 'reasoning', scope: 'projects:write', render: 'receipt', mutation: true, macro: true, allHosts: true,
+    batch: ['story_write (one transaction)', 'verify_workspace'],
+    description: 'One call, one transaction: remove nodes, then upsert up to 100 notes. On a vault project pass one level\'s notes as envelopes in notes ' +
+      '({ id, level, kind, title, body, at, during, depends_on, relates_to, fields }); the whole level is checked and written together. Older v1.5 projects ' +
+      'pass nodes ({ cid, type, fields, body, edges }). One conflict, locked field or rule break rejects the whole batch.',
     run: async (ctx, p) => {
-      let created = 0;
-      const saved = await ctx.ws.changeGraph(p.project_id, p.idempotency_key, graph => {
-        removeNodes(graph, p.remove_cids);
-        for (const node of p.nodes) if (upsertNode(graph, node).created) created++;
-        return graph;
-      });
+      const { project_id, idempotency_key, nodes, notes, remove_cids, remove, override_locks, approved_by_user } = p;
+      if (notes.length > 1 && new Set(notes.map(n => n.level)).size > 1) throw Object.assign(Error('VAULT_RULE'), { status: 400, category: 'invalid_input', details: { reason: 'One batch confirms one level; split the notes by level.' } });
+      const data = await writeNotes(ctx, project_id, [...notes, ...nodes], { idempotency_key, override_locks, approved_by_user, remove: [...remove_cids, ...remove] });
+      const { graph } = await ctx.ws.readGraph(project_id);
+      const created = data.nodes.filter(n => n.created).length;
       return {
         data: {
-          project_id: p.project_id, upserted: p.nodes.map(n => n.cid), removed: p.remove_cids, created, nodes: saved.graph.nodes.length, edges: saved.graph.edges.length,
-          issues: check(saved.graph), project_revision: saved.project_revision, document_revision: saved.document_revision,
+          project_id, upserted: data.nodes.map(n => n.cid), removed: data.removed.map(r => r.cid), created, nodes: data.totals.nodes, edges: data.totals.edges,
+          issues: check(graph), project_revision: data.project_revision, document_revision: data.document_revision, story_revision: data.story_revision, stage: data.stage,
         },
-        summary: 'Saved ' + plural(p.nodes.length, 'node') + ' (' + created + ' new)' + (p.remove_cids.length ? ' and removed ' + p.remove_cids.length : '') + '.',
-        view: { project_id: p.project_id, tab: 'graph' },
+        summary: 'Saved ' + plural(notes.length + nodes.length, 'node') + ' (' + created + ' new)' + (data.removed.length ? ' and removed ' + data.removed.length : '') + '.',
+        view: { project_id, tab: 'graph' },
       };
     },
   },
   {
     name: 'run_link_media', title: 'Link media batch', bucket: 'media_drive', scope: ['projects:write', 'media:read'], render: 'receipt', mutation: true, macro: true,
-    batch: ['media_capability ×N', 'read_graph', 'link_node_media ×N', 'save_graph'],
-    description: 'One call: check each asset is finished, then show each in its node\'s frame. asset_id null clears a frame.',
+    batch: ['link_node_media ×N'],
+    description: 'One call: link finished assets to nodes with roles (thumbnail by default), each like link_node_media. asset_id null clears that role.',
     run: async (ctx, p) => {
-      for (const link of p.links) if (link.asset_id) await readyAsset(ctx, p.project_id, link.asset_id);
-      const saved = await ctx.ws.changeGraph(p.project_id, p.idempotency_key, graph => {
-        for (const link of p.links) linkMedia(graph, link.cid, link.asset_id);
-        return graph;
-      });
+      const results = [];
+      for (const [i, link] of p.links.entries()) results.push(strip(await ctx.ws.gateway('node_link', { project_id: p.project_id, idempotency_key: p.idempotency_key + ':' + i, ...link })));
       return {
-        data: { project_id: p.project_id, links: p.links, project_revision: saved.project_revision, document_revision: saved.document_revision },
-        summary: 'Updated ' + plural(p.links.length, 'node image') + '.',
+        data: { project_id: p.project_id, links: p.links, project_revision: results.at(-1)?.project_revision },
+        summary: 'Updated ' + plural(p.links.length, 'media link') + '.',
         view: { project_id: p.project_id, tab: 'graph' },
       };
     },

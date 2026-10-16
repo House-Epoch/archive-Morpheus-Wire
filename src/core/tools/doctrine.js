@@ -1,10 +1,14 @@
-import { reference } from './data.js';
+import { z } from 'zod';
+import { levels, reference } from './data.js';
+import { SKILLS, SKILL_NAMES, skillByName } from '../orchestration-skills.js';
 
-// The desktop production sequence. Doctrine files are the pinned desktop prompts, served unabridged.
+// The desktop production sequence. Doctrine files are the pinned desktop prompts, served unabridged; the story stage leads
+// with the six level prompts (prompts/levels/), which replace the wave engine's agent prompts on vault projects.
 export const stages = [
   { id: 'brief', name: 'Conversation, source and live graph', prefixes: ['skills/AGENT.md', 'skills/graph_cast/'], outputs: ['source_files/pitch.md', 'graph/project_graph.json'] },
-  { id: 'story', name: 'Story authoring', prefixes: ['skills/story_atom/'], outputs: ['graph/project_graph.json'], limitation: 'The Story Atom wave engine does not run in the cloud. These are its instructions for the host to author the graph with graph_node and run_graph_batch.' },
-  { id: 'moodboard', name: 'Style moodboard', prefixes: ['skills/media_style_moodboard/'], outputs: ['nine style samples and the approved STYLE REFERENCE board'] },
+  { id: 'story', name: 'Story authoring: the six-level vault', prefixes: ['prompts/levels/', 'skills/story_atom/'], outputs: ['six sequential validated level passes (complete_level)', 'graph/project_graph.json'],
+    limitation: 'Vault projects: the host evaluates new information against all six prompts, writes levels 1–6 with run_graph_batch notes, and records each valid pass with complete_level without per-level approval. The complete graph is presented for one approval at the story-to-media transition. The prompts/levels files are the contract; pinned Story Atom files are reference for older v1.5 projects.' },
+  { id: 'moodboard', name: 'Style moodboard', prefixes: ['skills/media_style_moodboard/'], outputs: ['six style samples and the approved STYLE REFERENCE board'] },
   { id: 'references', name: 'Reference plates', prefixes: ['skills/generate_references/', 'skills/swap_reference_plate/'], outputs: ['approved character, location, prop and applicable state plates'] },
   { id: 'cut', name: 'Select the cut', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered selected story moments and agreed duration'] },
   { id: 'frames', name: 'Director Boards', prefixes: ['skills/frame_director/'], outputs: ['six-cell boards, coverage, inspections and continuity end states'] },
@@ -12,18 +16,35 @@ export const stages = [
   { id: 'assembly', name: 'Optional voiceover and final assembly', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered current clips assembled with approved A1 audio and optional voiceover'] },
 ];
 
-const ADAPTATION = 'Local CLI and morpheus-actions commands in these files are reference only: persist with the cloud project, document and graph tools. The cloud service cannot run local models, Story Atom waves or paid media generation.';
+// Hard gates, from the desktop runner (pipeline/local_runner.py); docs/contracts/stage-envelope.md.
+const REQUIRES = { brief: [], story: ['brief'], moodboard: ['story'], references: ['story'], cut: ['story'], frames: ['cut', 'references'], video: ['frames'], assembly: ['video'] };
+
+// Pinned desktop source the cloud ports (context packs, canon, policy, media and directing code). It is not stage doctrine.
+const PORTED_SOURCE = ['skills/story_atom/engine/storyatom/context/', 'skills/story_atom/engine/storyatom/canon.py', 'skills/story_atom/engine/storyatom/policy.py',
+  'skills/story_atom/engine/storyatom/graph/'];
+const isDoctrine = path => !PORTED_SOURCE.some(prefix => path === prefix || path.startsWith(prefix));
+const LEVEL_FILES = levels.map(l => ({ path: l.path, text_sha256: l.text_sha256, text: l.text, bytes: Buffer.byteLength(l.text) }));
+const doctrineFiles = () => [...LEVEL_FILES, ...reference.files.filter(f => isDoctrine(f.path))];
+
+const ADAPTATION = 'Local CLI and morpheus-actions commands in these files are reference only: persist with the cloud project, document and graph tools. The connected host is the director: ' +
+  'it writes the vault level by level and authors frame and video direction; plan_moodboard, plan_plate, plan_board, plan_clip, plan_page, plan_clip_edit and plan_voiceover compile ' +
+  'the desktop\'s exact provider requests. Approved provider requests can be dispatched by the cloud execution tools when PROVIDER_DISPATCH_ENABLED is enabled; a provider receipt ' +
+  'is not a completed production stage.';
 const PLAN_PATH = 'story/cloud_workflow.json';
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
-export function workflowContract() {
+export function workflowContract(config = {}) {
   return {
-    version: '0.4.0', source_commit: reference.source_commit, execution_mode: 'host_assisted_planning',
-    native_engine_execution: false, provider_dispatch: false, stages,
+    version: '0.7.0', source_commit: reference.source_commit, execution_mode: 'host_directed_cloud_operations', story_model: 'vault-v1 (six levels; v1.5 projects keep the wave graph)',
+    levels: levels.map(l => ({ level: l.level, path: l.path })), media_planning: ['plan_moodboard', 'plan_plate', 'plan_board', 'plan_clip', 'plan_page', 'plan_clip_edit', 'plan_voiceover'],
+    native_engine_execution: false, provider_dispatch: Boolean(config.executionEnabled), provider_dispatch_implemented: true, execution_parity: 'planning: complete; dispatch: gated; ingestion: link_node_media',
+    stages: stages.map(s => ({ ...s, requires: REQUIRES[s.id] })),
+    // Stage state is stored per project and enforced by the service: get_project_state, complete_stage, set_cut.
+    stage_gates: 'enforced',
     invariants: [
       'The source and graph own story facts; a plan never replaces them.',
       'The connected host supplies reasoning; connecting does not grant access to its model API.',
-      'Every paid stage needs creator approval. No paid stage runs in this service.',
+      'Paid work requires a pre-authorized spending budget or explicit request approval; budget auto-authorization is a remaining release gate. Connecting a provider is not permission to spend.',
       'Existing reference plates are reused unless a redo is explicitly approved.',
       'Director Boards keep six cells, ordered story coverage, dialogue, applicable references and continuous timing.',
       'Stale media is kept for review, never silently promoted to the current cut.',
@@ -32,11 +53,31 @@ export function workflowContract() {
   };
 }
 
+const SKILL_PAGE = 16000;
+const skillCatalog = () => '# Morpheus Wire skills\n\n' + SKILLS.map(s => '- `' + s.name + '`: ' + s.description).join('\n') +
+  '\n\nEach is the exact operating procedure for its stage; the workflow orchestrator routes between them.';
+
 export const doctrineTools = [
   {
+    name: 'get_skill', title: 'Skill', bucket: 'reasoning', scope: 'projects:read', render: 'document', readOnly: true,
+    description: 'The text of one Morpheus Wire skill, paged by characters: the exact operating procedure, tool calls, model routes and sizes for its stage ' +
+      '(story graphing, moodboard, reference plates, Director Boards, video, audio and assembly, provider execution, the workflow). Without name, the list of skills. ' +
+      'The same text the prompts list serves.',
+    input: z.object({ name: z.enum(SKILL_NAMES).optional(), offset: z.number().int().min(0).max(1000000).default(0), length: z.number().int().min(1).max(20000).default(SKILL_PAGE) }).strict(),
+    run: async (ctx, p) => {
+      if (!p.name) return { data: { path: 'skills/README.md', mime_type: 'text/markdown', content: skillCatalog(), offset: 0, total_characters: skillCatalog().length, next_offset: null },
+        summary: SKILLS.length + ' skills.' };
+      const s = skillByName(p.name);
+      const content = s.text.slice(p.offset, p.offset + p.length);
+      const next_offset = p.offset + content.length < s.text.length ? p.offset + content.length : null;
+      return { data: { name: s.name, path: s.path, mime_type: 'text/markdown', content, offset: p.offset, total_characters: s.text.length, next_offset },
+        summary: 'Skill ' + s.name + (next_offset === null ? '.' : '; more follows at offset ' + next_offset + '.') };
+    },
+  },
+  {
     name: 'get_workflow_contract', title: 'Workflow contract', bucket: 'reasoning', scope: 'projects:read', render: 'stages', readOnly: true,
-    description: 'The desktop production sequence and its rules. This service plans with the host; it does not run engines or spend credits.',
-    run: async () => ({ data: workflowContract(), summary: 'The production sequence has ' + stages.length + ' stages.' }),
+    description: 'The desktop production sequence and actual cloud execution capabilities. Reports the remaining engine gap and whether gated provider dispatch is enabled.',
+    run: async ctx => ({ data: workflowContract(ctx.config), summary: 'The production sequence has ' + stages.length + ' stages.' }),
   },
   {
     name: 'get_stage_doctrine', title: 'Stage doctrine', bucket: 'reasoning', scope: 'projects:read', render: 'doctrine', readOnly: true,
@@ -44,7 +85,8 @@ export const doctrineTools = [
     run: async (ctx, p) => {
       const stage = stages.find(s => s.id === p.stage);
       if (!stage) throw Object.assign(Error('invalid_request'), { status: 400 });
-      const files = reference.files.filter(f => stage.prefixes.some(prefix => f.path === prefix || f.path.startsWith(prefix.endsWith('/') ? prefix : prefix + '/')));
+      const files = doctrineFiles().filter(f => stage.prefixes.some(prefix => f.path === prefix || f.path.startsWith(prefix.endsWith('/') ? prefix : prefix + '/')))
+        .filter(f => p.stage !== 'story' || !f.path.endsWith('2_emit.md'));
       const selected = files.slice(p.offset, p.offset + p.limit);
       const next_offset = p.offset + selected.length < files.length ? p.offset + selected.length : null;
       return {
@@ -57,7 +99,7 @@ export const doctrineTools = [
     name: 'list_workflow_instructions', title: 'List instructions', bucket: 'reasoning', scope: 'projects:read', render: 'files', readOnly: true,
     description: 'List pinned desktop instruction files with their SHA-256 hashes.',
     run: async (ctx, p) => {
-      const files = reference.files.filter(f => f.path.startsWith(p.prefix)).slice(p.offset, p.offset + p.limit).map(({ text, ...f }) => f);
+      const files = [...LEVEL_FILES, ...reference.files].filter(f => f.path.startsWith(p.prefix)).slice(p.offset, p.offset + p.limit).map(({ text, ...f }) => f);
       return { data: { files, adaptation: ADAPTATION }, summary: plural(files.length, 'file') + ' listed.' };
     },
   },
@@ -65,7 +107,7 @@ export const doctrineTools = [
     name: 'read_workflow_instruction', title: 'Read instruction', bucket: 'reasoning', scope: 'projects:read', render: 'document', readOnly: true,
     description: 'Read a range of one pinned instruction file exactly as the desktop app ships it.',
     run: async (ctx, p) => {
-      const f = reference.files.find(f => f.path === p.path);
+      const f = [...LEVEL_FILES, ...reference.files].find(f => f.path === p.path);
       if (!f) throw Object.assign(Error('not_found'), { status: 404 });
       const content = f.text.slice(p.offset, p.offset + p.length);
       return {

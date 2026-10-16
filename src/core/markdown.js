@@ -40,7 +40,7 @@ const renderers = {
   document: d => `**${d.path}** · revision ${d.revision ?? '—'} · characters ${d.offset ?? 0}–${(d.offset ?? 0) + (d.content?.length ?? 0)} of ${d.total_characters ?? d.content?.length ?? 0}\n\n` + fence(d.content ?? d.text ?? '', d.mime_type === 'application/json' ? 'json' : ''),
   graph_rows: d => d.edges
     ? table(['From', 'To', 'Type'], d.edges.map(e => [e.data?.from_cid, e.data?.to_cid, e.data?.type || 'related_to']))
-    : table(['Node', 'Type', 'Name'], d.nodes.map(n => [n.cid, n.data?.type, n.data?.fields?.name || n.data?.fields?.title])),
+    : table(['Node', 'Scope', 'Type', 'Name', 'Version'], d.nodes.map(n => [n.cid, n.scope || 'shared', n.data?.type, n.data?.fields?.name || n.data?.fields?.title, n.version != null ? 'v' + n.version + (n.is_stale ? ' (stale)' : '') : null])),
   media: d => table(['Type', 'Status', 'Size', 'Asset ID'], d.media.map(a => [a.mime_type, a.status, kb(a.size), a.asset_id])) +
     '\n\nAsk for **get_media_delivery** with an asset ID to get a private link.',
   providers: d => table(['Provider', 'Connected', 'Tools'], d.providers.map(p => [p.name, p.connected ? 'yes' : 'no', p.tools ? p.tools.length + ' (' + p.tools.slice(0, 6).join(', ') + (p.tools.length > 6 ? ', …' : '') + ')' : p.error || '—'])) +
@@ -56,6 +56,55 @@ const renderers = {
   files: d => table(['Path', 'Bytes', 'SHA-256'], d.files.map(f => [f.path, f.bytes, short(f.sha256)])),
   receipt: d => table(['Field', 'Value'], Object.entries(d).filter(([, v]) => typeof v !== 'object' || v === null || Array.isArray(v)).map(([k, v]) => [k.replace(/_/g, ' '), Array.isArray(v) ? v.join(', ') : v])),
   json: d => fence(JSON.stringify(d, null, 2), 'json'),
+  // Vault reads: notes as a table with their time bindings, then the edges.
+  vault: d => {
+    const notes = d.notes || (d.node ? [d.node] : []);
+    const parts = [];
+    if (d.communities) parts.push(table(['Group', 'Span', 'Members', 'Narratives'], d.communities.map(g => [g.title, g.span || '—', g.members.length, g.narratives.map(n => n.title).join(', ')])));
+    if (notes.length) parts.push(table(['Note', 'Kind', 'Level', 'Title', 'At / during', 'Depends on'], notes.map(n => [n.id, n.kind, n.level, n.title, [...(n.at || []), ...(n.during || [])].join(', '), (n.depends_on || []).join(', ')])));
+    if (d.node?.body) parts.push(fence(d.node.body));
+    if (d.edges?.length) parts.push(table(['From', 'Edge', 'To', 'Provenance'], d.edges.slice(0, 60).map(e => [e.from, e.type, e.to, e.provenance])));
+    if (d.viewer) parts.push('**Viewer ' + d.viewer.viewer + '** at ' + (d.viewer.step || '—') + ': withheld ' + (d.viewer.withheld.join(', ') || 'nothing'));
+    return parts.join('\n\n') || '_Nothing found._';
+  },
+  levels: d => table(['Level', 'Status', 'Notes', 'Version'], d.levels.map(l => [l.level, l.status, l.notes, l.version])) + (d.stage ? '\n\n' + renderers.stage(d.stage) : ''),
+  pack: d => ['## Level ' + d.level + ' — ' + d.level_name, 'Allowed kinds: ' + d.allowed_kinds.join(', '),
+    table(['Level', 'Status', 'Notes'], d.levels.map(l => [l.level, l.status, l.notes])), fence(d.prompt, 'markdown'),
+    '**Notes this level may depend on**', renderers.vault({ notes: d.dependable })].join('\n\n'),
+  export: d => d.files.map(f => '### ' + f.path + '\n\n' + fence(f.content, f.path.endsWith('.json') ? 'json' : 'markdown')).join('\n\n') +
+    (d.next_offset === null ? '' : '\n\nMore files: call vault_export with offset ' + d.next_offset + '.'),
+  plan: d => ['**' + (d.job || 'media plan') + '** · ' + (d.route?.model || '') + (d.route?.fallback ? ' (fallback ' + d.route.fallback + ')' : ''),
+    d.prompt ? fence(d.prompt) : '', d.inputs?.length ? table(['Input', 'Asset', 'Plate'], d.inputs.map(i => [i.role, i.asset_id, [i.plate, i.slug].filter(Boolean).join(' ')])) : '',
+    d.samples ? table(['#', 'Subject'], d.samples.map(s => [s.sample, s.subject])) : ''].filter(Boolean).join('\n\n'),
+  window: d => {
+    if (d.not_modified) return '_No change since revision ' + d.project_revision + '._';
+    const w = d.window;
+    if (!w.total_chr) return '_No CHR events yet._';
+    const ver = x => 'v' + x.version + (x.is_stale ? ' (stale)' : '');
+    return ['**CHR ' + (w.start_chr_index + 1) + '–' + (w.start_chr_index + d.chr_events.length) + ' of ' + w.total_chr + '** · scope ' + d.scope + (w.has_next ? ' · more after' : ''),
+      table(['#', 'CHR', 'Moment', 'Media', 'Version'], d.chr_events.map(e => [e.seq, e.cid, e.label, e.media_state, ver(e)])),
+      '**In this window**',
+      table(['Node', 'cid', 'Scope', 'Type', 'Why', 'Version'], d.nodes.map(n => [n.label, n.cid, n.scope || 'shared', n.type, n.in_window.replace('_', ' '), ver(n)]))].join('\n\n');
+  },
+  state: d => d.not_modified ? '_No change since revision ' + d.project_revision + '._' : [
+    '## ' + (d.project.name || 'Project') + ' · revision ' + d.project.revision,
+    renderers.stage(d.stage),
+    table(['Nodes', 'Edges', 'CHR events', 'Stale', 'Media links', 'Media'], [[d.counts.nodes, d.counts.edges, d.counts.chr, d.counts.stale_nodes, d.counts.associations, d.counts.media]]),
+    d.stale.length ? '**Stale**\n\n' + table(['cid', 'Scope', 'Why'], d.stale.map(x => [x.cid, x.scope || 'shared', x.stale_reason])) : '',
+  ].filter(Boolean).join('\n\n'),
+  stage: s => !s ? '' : table(['Stage', 'Status', 'Version'], s.stages.map(x => [x.name, x.status.replace('_', ' '), x.version])) +
+    '\n\nNext: ' + (s.next_allowed_stages.join(', ') || '—') + (s.recommended_next_stage ? ' · recommended: ' + s.recommended_next_stage : ''),
+  node: d => [
+    '**' + d.cid + '** (' + (d.scope || 'shared') + ') · ' + d.type + ' · version ' + d.version + (d.is_stale ? ' · stale: ' + d.stale_reason : '') + (d.locked?.length ? ' · locked: ' + d.locked.join(', ') : ''),
+    table(['Field', 'Value'], Object.entries(d.fields || {}).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)])),
+    d.body ? fence(d.body) : '',
+    table(['Direction', 'Type', 'Node'], [...d.edges_out.map(e => ['→', e.type, e.to.cid]), ...d.edges_in.map(e => ['←', e.type, e.from.cid])]),
+    d.associations.length ? renderers.links(d) : '',
+  ].filter(Boolean).join('\n\n'),
+  links: d => table(['Role', 'Asset ID', 'Primary', 'Stale'], d.associations.map(a => [a.role, a.asset_id, a.is_primary_thumbnail ? 'yes' : '', a.is_stale ? 'stale' : ''])),
+  cut: d => '**' + d.cut.moments.length + ' moments · ' + d.cut.duration_seconds + ' s**\n\n' +
+    table(['Board', 'Moments', 'Place', 'Lane', 'Starts', 'Length'], d.cut.blocks.map(b => [b.board_id, b.cids.join(', '), b.place, b.lane, (b.start_ms / 1000) + ' s', (b.duration_ms / 1000) + ' s'])) +
+    (d.stage ? '\n\n' + renderers.stage(d.stage) : ''),
   workspace: d => {
     if (d.projects) return renderers.projects(d);
     const g = d.graph, linked = new Map(g.nodes.filter(n => n.media_id).map(n => [n.media_id, n.label]));
@@ -79,7 +128,8 @@ const renderers = {
 };
 
 // Renders that are meant to be shown to the person as-is get a display directive; long text for the model does not.
-export const DISPLAY = new Set(['projects', 'project', 'documents', 'graph_rows', 'media', 'delivery', 'providers', 'issues', 'context', 'stages', 'workspace', 'receipt']);
+export const DISPLAY = new Set(['projects', 'project', 'documents', 'graph_rows', 'media', 'delivery', 'providers', 'issues', 'context', 'stages', 'workspace', 'receipt',
+  'window', 'state', 'node', 'links', 'cut']);
 
 export function markdown(render, data) {
   return (renderers[render] || renderers.json)(data);

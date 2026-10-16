@@ -1,4 +1,3 @@
-import { linkMedia } from '../graph.js';
 import { PROVIDERS } from '../providers.js';
 
 const strip = ({ _view, ...rest }) => rest;
@@ -62,10 +61,21 @@ export const mediaTools = [
   },
   {
     name: 'refresh_media_preview', title: 'Refresh preview', bucket: 'media_drive', scope: 'media:read', render: 'receipt', readOnly: true, widget: true,
-    description: 'Refresh a five-minute private preview URL for the inline workspace.',
+    description: 'Refresh five-minute private preview URLs for the inline workspace: one asset_id, or up to 60 asset_ids in one call.',
     run: async (ctx, p) => {
-      const asset = await readyAsset(ctx, p.project_id, p.asset_id);
-      return { data: { project_id: p.project_id, asset_id: p.asset_id, mime_type: asset.mime_type, expires_in: 300 }, meta: { previewUrl: await ctx.repo.preview(asset.object_path) }, summary: 'Preview refreshed.' };
+      if (p.asset_id) {
+        const asset = await readyAsset(ctx, p.project_id, p.asset_id);
+        const url = await ctx.repo.preview(asset.object_path);
+        return { data: { project_id: p.project_id, asset_id: p.asset_id, mime_type: asset.mime_type, expires_in: 300 }, meta: { previewUrl: url, 'mw/previews': { [p.asset_id]: url } }, summary: 'Preview refreshed.' };
+      }
+      const assets = [];
+      for (const id of [...new Set(p.asset_ids)]) assets.push({ ...(await readyAsset(ctx, p.project_id, id)), asset_id: id });
+      const previews = {};
+      for (const row of await ctx.repo.previews(assets.map(a => a.object_path))) {
+        const asset = assets.find(a => a.object_path === row.path);
+        if (asset && row.signedUrl) previews[asset.asset_id] = row.signedUrl;
+      }
+      return { data: { project_id: p.project_id, asset_ids: Object.keys(previews), expires_in: 300 }, meta: { 'mw/previews': previews, previews }, summary: 'Refreshed ' + Object.keys(previews).length + ' previews.' };
     },
   },
   {
@@ -77,15 +87,18 @@ export const mediaTools = [
     },
   },
   {
-    name: 'link_node_media', title: 'Link image to node', bucket: 'media_drive', scope: ['projects:write', 'media:read'], render: 'receipt', mutation: true, ui: true, widget: true,
-    description: 'Show a finished image or video in a graph node\'s frame (sets fields.media_id). Pass asset_id null to clear it. Then call verify_workspace.',
+    name: 'link_node_media', title: 'Link media to a node', bucket: 'media_drive', scope: ['projects:write', 'media:read'], render: 'receipt', mutation: true, ui: true, widget: true,
+    description: 'Link a finished asset to a story node with a role: thumbnail (the node\'s frame, the default), reference (a plate), style_guide (the moodboard), ' +
+      'director_board or board_cell (a board for a block of moments), shot_render (a clip) or audio_track. The node itself never changes. Use targets to link one ' +
+      'board or clip to every moment of its block, each with association_meta (board_id, clip_start_ms, clip_duration_ms). Pass asset_id null to remove that role. Then call verify_workspace.',
     run: async (ctx, p) => {
-      if (p.asset_id) await readyAsset(ctx, p.project_id, p.asset_id);
-      const saved = await ctx.ws.changeGraph(p.project_id, p.idempotency_key, graph => linkMedia(graph, p.cid, p.asset_id));
+      const data = strip(await ctx.ws.gateway('node_link', p));
+      const names = (p.targets || [{ cid: p.cid }]).map(t => t.cid);
+      const where = names.length > 3 ? names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more' : names.join(', ');
       return {
-        data: { project_id: p.project_id, cid: p.cid, asset_id: p.asset_id, project_revision: saved.project_revision, document_revision: saved.document_revision },
-        summary: p.asset_id ? 'Linked the image to ' + p.cid + '.' : 'Cleared the image on ' + p.cid + '.',
-        view: { project_id: p.project_id, tab: 'graph', focus: p.cid },
+        data,
+        summary: p.asset_id ? 'Linked the ' + (p.role === 'thumbnail' ? 'image' : p.role.replace(/_/g, ' ')) + ' to ' + where + '.' : 'Cleared the ' + (p.role === 'thumbnail' ? 'image' : p.role.replace(/_/g, ' ')) + ' on ' + where + '.',
+        view: { project_id: p.project_id, tab: 'graph', focus: names[0] },
       };
     },
   },
