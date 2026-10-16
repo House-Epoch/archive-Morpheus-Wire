@@ -657,6 +657,39 @@ class MorpheusMCPServer:
                 handler=self._tool_tune_frame_anchor,
             )
         )
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="storyatom_ingest",
+                description="Build (or rebuild) a project's Story Atom graph from a raw screenplay using the Laya temporal-scanning engine — the efficient authoring path that replaces the v1.5 graph build. Writes store.db, the project graph, and the source grid into the project's Story Atom sandbox.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="laya_graph_json", type="string", description="Path to a pre-computed Laya engine export (graph JSON). If omitted, engine_dir + script_path are used to run the engine.", required=False, default=""),
+                    MCPToolParameter(name="script_path", type="string", description="Raw screenplay text file (absolute, or relative to the project root). Provides the source grid and, with engine_dir, the engine input.", required=False, default=""),
+                    MCPToolParameter(name="engine_dir", type="string", description="Checkout of the Laya TypeScript engine (storyatom-cloud-mcp, greenfield-laya-pipeline branch). Required when laya_graph_json is not given.", required=False, default=""),
+                    MCPToolParameter(name="micro_token_size", type="number", description="Engine token window per standing point (default 50; 20 validated as finer-grained).", required=False, default=50),
+                    MCPToolParameter(name="lookback", type="number", description="Engine lookback window for identity resolution (default: engine built-in).", required=False),
+                    MCPToolParameter(name="sandbox_name", type="string", description="Sandbox directory name under <project>/story_atom/ (default: reuse the project's current sandbox, else 'laya_local').", required=False, default=""),
+                ],
+                handler=self._tool_storyatom_ingest,
+            )
+        )
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="storyatom_query",
+                description="Query a project's Story Atom graph: summary counts, node lookup by cid, text search over names/aliases, neighbor edges, story-ordered scenes, the key-event timeline, or a token-span evidence window. Read-only.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="op", type="string", description="Query operation.", enum=["summary", "node", "search", "neighbors", "scenes", "timeline", "span"], required=True),
+                    MCPToolParameter(name="cid", type="string", description="Node cid (for node / neighbors), e.g. cast_evan_mercer, scene_tp_001, ke_t_12.", required=False, default=""),
+                    MCPToolParameter(name="query", type="string", description="Case-insensitive text matched against cid, display_name, and aliases (for search).", required=False, default=""),
+                    MCPToolParameter(name="node_type", type="string", description="Restrict search to a type: cast, loc, prop, wrd, scene, ke.", required=False, default=""),
+                    MCPToolParameter(name="span_from", type="number", description="Token window start, inclusive (for span).", required=False),
+                    MCPToolParameter(name="span_to", type="number", description="Token window end, inclusive (for span).", required=False),
+                    MCPToolParameter(name="limit", type="number", description="Max rows returned (default 25 for search, 50 for timeline).", required=False),
+                ],
+                handler=self._tool_storyatom_query,
+            )
+        )
 
     def _resolve_local_project(self, project_id_or_path: str) -> Any | None:
         """Resolve a local project from directory path or project ID."""
@@ -1169,6 +1202,209 @@ class MorpheusMCPServer:
                     "blocks": len(track.get("blocks") or [])}
         except (AudioTrackError, FileNotFoundError) as exc:
             return {"error": str(exc)}
+
+    async def _tool_storyatom_ingest(self, args: dict[str, Any]) -> dict[str, Any]:
+        project_id = args["project_path_or_id"]
+        local_proj = self._resolve_local_project(project_id)
+        if local_proj is None:
+            return {"error": f"Local project not found at: {project_id}"}
+        from pathlib import Path
+        root = local_proj.root
+        laya_json_raw = str(args.get("laya_graph_json") or "").strip()
+        script_raw = str(args.get("script_path") or "").strip()
+        engine_dir_raw = str(args.get("engine_dir") or "").strip()
+
+        def _resolve(p: str) -> Path:
+            path = Path(p)
+            return path if path.is_absolute() else (root / path).resolve()
+
+        if not laya_json_raw and not engine_dir_raw:
+            return {"error": "Provide laya_graph_json (pre-computed export) or engine_dir (to run the Laya engine on script_path)."}
+        script_path = _resolve(script_raw) if script_raw else None
+        if script_path is not None and not script_path.is_file():
+            return {"error": f"Script not found: {script_path}"}
+        if not laya_json_raw and script_path is None:
+            return {"error": "script_path is required when running the engine (no laya_graph_json given)."}
+
+        micro = int(args.get("micro_token_size") or 50)
+        lookback_raw = args.get("lookback")
+        lookback = int(lookback_raw) if lookback_raw is not None else None
+
+        from pipeline.storyatom.v15_graph import (
+            find_sandbox_dir, load_project_graph, store_node_cids)
+        sandbox_name = str(args.get("sandbox_name") or "").strip()
+        existing = find_sandbox_dir(root)
+        if sandbox_name:
+            sandbox = root / "story_atom" / sandbox_name
+        elif existing is not None:
+            sandbox = existing  # replace the current graph build in place
+        else:
+            sandbox = root / "story_atom" / "laya_local"
+
+        def _do_ingest() -> dict[str, Any]:
+            from pipeline.storyatom.laya_ingest import ingest_laya_graph, run_laya_engine
+            laya_json = _resolve(laya_json_raw) if laya_json_raw else None
+            if laya_json is None:
+                out = root / "scratch" / "laya_export.json"
+                laya_json = run_laya_engine(script_path, engine_dir_raw, out,
+                                            micro_token_size=micro, lookback=lookback)
+            elif not laya_json.is_file():
+                raise FileNotFoundError(f"Laya export not found: {laya_json}")
+            script_text = script_path.read_text(encoding="utf-8") if script_path else None
+            project_name = str(getattr(local_proj.manifest, "name", "") or root.name)
+            dest = ingest_laya_graph(laya_json, sandbox, project=project_name,
+                                     script_text=script_text,
+                                     source_name=script_path.name if script_path else "script.txt")
+            # Record the sandbox so find_story_atom_sandbox and the launcher resolve it.
+            marker = sandbox.parent / ".morpheuswire_storyatom_project_id.json"
+            marker.write_text(json.dumps({"projectId": sandbox.name}, indent=2) + "\n",
+                              encoding="utf-8")
+            payload = load_project_graph(sandbox) or {}
+            return {"dest": str(dest), "counts": payload.get("counts") or {}}
+
+        try:
+            result = await asyncio.to_thread(_do_ingest)
+        except FileNotFoundError as e:
+            return {"error": str(e)}
+        except Exception as e:
+            return {"error": f"Laya ingest failed: {e}"}
+
+        counts = result["counts"]
+        return {
+            "status": "ingested",
+            "sandbox": str(sandbox),
+            "graph": result["dest"],
+            "nodes": counts.get("nodes"),
+            "edges": counts.get("edges"),
+            "by_type": counts.get("by_type"),
+            "store_cids": len(store_node_cids(sandbox)),
+            "message": (f"Laya authored {counts.get('nodes')} nodes / {counts.get('edges')} edges "
+                        f"into sandbox '{sandbox.name}' (store.db + projection + source grid)."),
+        }
+
+    async def _tool_storyatom_query(self, args: dict[str, Any]) -> dict[str, Any]:
+        project_id = args["project_path_or_id"]
+        local_proj = self._resolve_local_project(project_id)
+        if local_proj is None:
+            return {"error": f"Local project not found at: {project_id}"}
+        from pipeline.storyatom.v15_graph import (
+            find_sandbox_dir, load_project_graph, store_node_cids)
+        sandbox = find_sandbox_dir(local_proj.root)
+        if sandbox is None:
+            return {"error": f"No Story Atom sandbox for project: {project_id}. Run storyatom_ingest first."}
+        graph = load_project_graph(sandbox)
+        if graph is None:
+            return {"error": f"Sandbox at {sandbox} has no project graph — run storyatom_ingest first."}
+        op = str(args.get("op") or "summary")
+        nodes = graph.get("nodes") or []
+        edges = graph.get("edges") or []
+        by_cid = {n.get("cid"): n for n in nodes}
+
+        def _node_row(n: dict[str, Any]) -> dict[str, Any]:
+            f = n.get("fields") or {}
+            return {"cid": n.get("cid"), "type": n.get("type"),
+                    "display_name": f.get("display_name") or "",
+                    "aliases": f.get("aliases") or []}
+
+        def _ke_row(n: dict[str, Any]) -> dict[str, Any]:
+            f = n.get("fields") or {}
+            return {"cid": n.get("cid"), "span_from": f.get("span_from"),
+                    "span_to": f.get("span_to"), "excerpt": f.get("excerpt") or ""}
+
+        if op == "summary":
+            return {"status": "ok", "op": op, "sandbox": str(sandbox),
+                    "format": graph.get("format"), "counts": graph.get("counts") or {},
+                    "store_cids": len(store_node_cids(sandbox))}
+
+        if op == "node":
+            cid = str(args.get("cid") or "").strip()
+            node = by_cid.get(cid)
+            if node is None:
+                return {"error": f"Node not found: {cid}"}
+            touching = [e for e in edges
+                        if e.get("from_cid") == cid or e.get("to_cid") == cid]
+            return {"status": "ok", "op": op, "node": node,
+                    "edges": touching[:100], "edge_count": len(touching)}
+
+        if op == "search":
+            q = str(args.get("query") or "").strip().lower()
+            ntype = str(args.get("node_type") or "").strip()
+            limit = int(args.get("limit") or 25)
+            hits: list[dict[str, Any]] = []
+            for n in nodes:
+                if ntype and n.get("type") != ntype:
+                    continue
+                f = n.get("fields") or {}
+                hay = " ".join([str(n.get("cid") or ""),
+                                str(f.get("display_name") or ""),
+                                " ".join(str(a) for a in (f.get("aliases") or []))]).lower()
+                if q and q not in hay:
+                    continue
+                hits.append(_node_row(n))
+                if len(hits) >= limit:
+                    break
+            return {"status": "ok", "op": op, "count": len(hits), "nodes": hits}
+
+        if op == "neighbors":
+            cid = str(args.get("cid") or "").strip()
+            if cid not in by_cid:
+                return {"error": f"Node not found: {cid}"}
+            out = [e for e in edges if e.get("from_cid") == cid]
+            inc = [e for e in edges if e.get("to_cid") == cid]
+            return {"status": "ok", "op": op, "cid": cid,
+                    "outgoing": out[:100], "incoming": inc[:100],
+                    "outgoing_count": len(out), "incoming_count": len(inc)}
+
+        if op == "scenes":
+            rows = []
+            for n in nodes:
+                if n.get("type") != "scene":
+                    continue
+                f = n.get("fields") or {}
+                rows.append({"cid": n.get("cid"), "seq": f.get("seq"),
+                             "location": f.get("location") or "",
+                             "member_count": f.get("member_count"),
+                             "digest": (f.get("digest") or "")[:120]})
+            rows.sort(key=lambda r: (r.get("seq") is None, r.get("seq") or 0))
+            return {"status": "ok", "op": op, "count": len(rows), "scenes": rows}
+
+        if op == "timeline":
+            limit = int(args.get("limit") or 50)
+            kes = [n for n in nodes if n.get("type") == "ke"]
+            kes.sort(key=lambda n: ((n.get("fields") or {}).get("span_from") is None,
+                                    (n.get("fields") or {}).get("span_from") or 0))
+            return {"status": "ok", "op": op, "total": len(kes),
+                    "count": min(limit, len(kes)),
+                    "events": [_ke_row(n) for n in kes[:limit]]}
+
+        if op == "span":
+            span_from = args.get("span_from")
+            span_to = args.get("span_to")
+            if span_from is None or span_to is None:
+                return {"error": "span requires span_from and span_to (token offsets)."}
+            span_from, span_to = int(span_from), int(span_to)
+            kes = []
+            for n in nodes:
+                if n.get("type") != "ke":
+                    continue
+                f = n.get("fields") or {}
+                a, b = f.get("span_from"), f.get("span_to")
+                if a is not None and b is not None and a <= span_to and b >= span_from:
+                    kes.append(n)
+            kes.sort(key=lambda n: (n.get("fields") or {}).get("span_from") or 0)
+            ke_cids = {n.get("cid") for n in kes}
+            touched: dict[str, dict[str, Any]] = {}
+            for e in edges:
+                if e.get("type") == "touches" and e.get("from_cid") in ke_cids:
+                    target = by_cid.get(e.get("to_cid"))
+                    if target is not None:
+                        touched[str(target.get("cid"))] = _node_row(target)
+            return {"status": "ok", "op": op,
+                    "window": {"span_from": span_from, "span_to": span_to},
+                    "events": [_ke_row(n) for n in kes],
+                    "touched": list(touched.values())}
+
+        return {"error": f"Unknown op: {op}"}
 
     async def run_stdio(self) -> None:
         """Standard IO JSON-RPC loop for Claude Desktop, Grok, and Kimi MCP clients."""

@@ -67,10 +67,25 @@ idempotent. `authored_by: laya_local_ingest`, `wave: "1"`, one `run` id per inge
   engine; packaging the engine into the Electron build (compiled via the studio's
   tsc) is the deployment follow-up.
 
+## MCP tools
+
+Two tools in `mcp/morpheus_mcp_server.py` drive the build and read path:
+
+- `storyatom_ingest` — authors (or re-authors) the project's Story Atom sandbox
+  from a Laya export (`laya_graph_json`) or by running the engine
+  (`engine_dir` + `script_path`). Replaces the project's pre-seeded sandbox in
+  place and records it in the launcher marker, so `find_story_atom_sandbox`
+  resolves it immediately.
+- `storyatom_query` — read-only ops over the graph: `summary`, `node`,
+  `search` (names/aliases), `neighbors`, `scenes`, `timeline`, and `span`
+  (token-window evidence: key events overlapping a range + entities they
+  touch). Validated end-to-end on the Julie screenplay: ingest 616 nodes /
+  1,940 edges through the tool, then search/neighbors/timeline/span reads.
+
 ## Follow-ups
 
-1. Electron main-process packaging of the engine; `storyatom_ingest` /
-   `storyatom_query` MCP tools in `mcp/morpheus_mcp_server.py`
+1. Electron main-process packaging of the engine (compiled via the studio's
+   tsc) so `storyatom_ingest` needs no external `engine_dir`
 2. prop/wrd prefix contract (with the storyatom-cloud-mcp design authority)
 3. laya-storyatom-v1 fine-tuned heads replacing mocks (dataset ships with the
    engine branch)
