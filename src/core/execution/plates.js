@@ -35,6 +35,10 @@ export const ROUTES = Object.freeze({
     args: { mode: 'video_edit', resolution: VIDEO_RESOLUTION, bitrate_mode: 'standard', generate_audio: true },
     fallback: 'kling_video_edit', fallback_args: { mode: 'std' } },
   comic_page: { ...IMAGE, model: GPT, args: { variant: 'flare', aspect_ratio: '2:3' }, fallback: NANO, fallback_args: { aspect_ratio: '2:3' } },
+  // cover_art.py: the 2:3 one-sheet. An edit from the leads' plates with the moodboard last; without a style reference a
+  // first image from text (Z Image has no 2:3, so its fallback is the nearest portrait).
+  cover_edit: { ...IMAGE, model: GPT, args: { variant: 'flare', aspect_ratio: '2:3', quality: 'high', resolution: '2k' }, fallback: NANO, fallback_args: { aspect_ratio: '2:3', resolution: '2k' } },
+  cover_base: soul('2:3', { fallback: Z_IMAGE, fallback_args: { aspect_ratio: '3:4' } }),
   // The desktop's ElevenLabs v4 is the elevenlabs engine of Higgsfield's text2speech_v2; voice_id comes from the reviewed voice.
   voiceover: { tool: 'generate_audio', model: 'text2speech_v2', desktop_model: 'elevenlabs_v4', args: { variant: 'elevenlabs', voice_type: 'preset' },
     fallback: 'seed_audio', fallback_args: { voice_type: 'preset' } },
@@ -134,17 +138,19 @@ export function gate(vault, stageStatus) {
 }
 export const refused = (reason, missing = [], extra = {}) => Object.assign(Error('PLAN_REFUSED'), { status: 409, category: 'invalid_input', details: { reason, missing, ...extra } });
 
-const job = ({ kind, stage, route, preset, details, prompt, inputs = [], association = null, notes = [], params = {}, fallbackParams = {} }) => ({
+// itemKey names the wave item this plan is (waves.js); prepare_provider_job takes it with the approved wave's id.
+const job = ({ kind, stage, route, preset, details, prompt, inputs = [], association = null, notes = [], params = {}, fallbackParams = {}, itemKey = null }) => ({
   kind: 'morpheus.media_plan/v1', job: kind, stage, provider: 'higgsfield', route: ROUTES[route] ? { name: route, ...ROUTES[route] } : route,
   prompt, inputs,
   // What prepare_provider_job takes: the style sentence is added there from the project, so preset and details are the rest.
-  prepare: { provider: 'higgsfield', stage, preset, details, ...(providerArguments(ROUTES[route], params, fallbackParams) || {}),
+  prepare: { provider: 'higgsfield', stage, preset, details, ...(itemKey ? { item_key: itemKey } : {}), ...(providerArguments(ROUTES[route], params, fallbackParams) || {}),
     ...(ROUTES[route] ? { medias: providerMedias(ROUTES[route], inputs) } : {}) },
   ...(association ? { association } : {}), ...(notes.length ? { notes } : {}),
 });
 const input = (role, m) => ({ role, asset_id: m.asset_id, ...(m.plate ? { plate: m.plate } : {}), ...(m.slug ? { slug: m.slug } : {}) });
 
 // ---------------------------------------------------------------- reference plates
+export const plateKey = (cid, plate = 'base', slug) => 'plate:' + cid + ':' + plate + (slug ? ':' + slug : '');
 export function planPlate(view, styleSentence, { target, plate = 'base', slug, note = '' }) {
   const n = view.nodes.get(target);
   if (!n) throw refused('No note ' + target);
@@ -154,7 +160,8 @@ export function planPlate(view, styleSentence, { target, plate = 'base', slug, n
   const assoc = (cid, p, s) => ({ role: 'reference', cid, association_meta: { plate: p, ...(s ? { slug: s } : {}) } });
   const finish = (lead, body, route, inputs, a) => {
     const details = inputs.length ? body + ' ' + STYLE_NOTE : body;
-    return job({ kind: 'plate', stage: 'references', route, preset: lead, details, prompt: composeGenerationPrompt(styleSentence, lead, details), inputs, association: a });
+    return job({ kind: 'plate', stage: 'references', route, preset: lead, details, prompt: composeGenerationPrompt(styleSentence, lead, details), inputs, association: a,
+      itemKey: plateKey(target, plate, slug) });
   };
   if (cls === 'character') {
     if (plate === 'base') {
@@ -244,7 +251,8 @@ export function planMoodboard(styleSentence, { seed, look = '', visual_style = '
     const subject = kind[createHash('sha256').update(seed + ':' + i).digest()[0] % kind.length];
     const prompt = (styleSentence + ' ' + look + ' ' + visual_style + ' ' + subject + '. One single standalone frame rendered fully in this media style: its palette, light, texture ' +
       'and rendering. Adults only when people appear. No panels, no borders, no text, no logos, no watermark.').replace(/ {2,}/g, ' ').trim();
-    return { ...job({ kind: 'moodboard_sample', stage: 'moodboard', route: 'moodboard_sample', preset: '', details: prompt.slice(styleSentence.length).trim(), prompt }), sample: i + 1, subject };
+    return { ...job({ kind: 'moodboard_sample', stage: 'moodboard', route: 'moodboard_sample', preset: '', details: prompt.slice(styleSentence.length).trim(), prompt, itemKey: 'moodboard:' + (i + 1) }),
+      sample: i + 1, subject };
   });
 }
 
@@ -359,7 +367,7 @@ export function planBoard(view, styleSentence, { project_name, look = '', block,
   };
   let prompt;
   for (const chars of [CELL_DIRECTION_CHARS, 1000, 700, 450, 250]) { prompt = compose(chars); if (prompt.length <= BOARD_PROMPT_CHARS) break; }
-  return { ...job({ kind: 'director_board', stage: 'frames', route: 'director_board', preset: '', details: prompt.slice(styleSentence.length).trim(), prompt,
+  return { ...job({ kind: 'director_board', stage: 'frames', route: 'director_board', preset: '', details: prompt.slice(styleSentence.length).trim(), prompt, itemKey: 'board:' + block.board_id,
     inputs: ing.flat, association: { role: 'director_board', targets: block.cids.map(cid => ({ cid, association_meta: { board_id: block.board_id } })) },
     notes: [...(ing.over_budget ? ['More plates than one job takes; flat holds the first ' + (MAX_REFERENCES - 1) + ' and the style reference. Sheets keep them all.'] : []),
       'sheets lists the stitched cast, prop and place sheets the board is meant to receive.'] }), board_id: block.board_id, shots: built, sheets: ing.sheets, scene: { cast: scene.cast, props: scene.props, place: scene.place?.cid || null } };
@@ -405,7 +413,7 @@ export function planClip(view, styleSentence, { block, board, direction, shots =
   }
   const prompt = lines.join('\n');
   const whole = Math.round(seconds);
-  return { ...job({ kind: 'clip', stage: 'video', route: 'clip', preset: '', details: prompt.slice(styleSentence.length).trim(), prompt,
+  return { ...job({ kind: 'clip', stage: 'video', route: 'clip', preset: '', details: prompt.slice(styleSentence.length).trim(), prompt, itemKey: 'clip:' + block.board_id,
     inputs: [input('board', board), ...ing.flat], association: { role: 'shot_render', targets: block.cids.map(cid => ({ cid, association_meta: { board_id: block.board_id } })) },
     params: { duration: whole }, fallbackParams: { duration: Math.min(whole, ROUTES.clip.fallback_max_seconds) },
     notes: whole > ROUTES.clip.fallback_max_seconds ? ['The Grok Video fallback runs at most ' + ROUTES.clip.fallback_max_seconds + ' s and has no audio; falling back shortens and silences this clip.'] : [] }),
@@ -418,12 +426,59 @@ export const BOARD_CHECKS = ['story_continuity', 'spatial_consistency', 'charact
 export const CLIP_CHECKS = ['follows_board', 'character_consistency', 'spoken_lines_present', 'no_text_or_board_visible'];
 
 // ---------------------------------------------------------------- comic pages
-export function planPage(view, styleSentence, { frames, beats, layout, balloons = [] }) {
+export function planPage(view, styleSentence, { frames, beats, layout, balloons = [], board_id = null }) {
   const t = template('pipeline/prompts/R_templates/comic_page.md');
   const prompt = t.replace('{style_token_qualities}', styleSentence).replace('{n}', String(frames.length)).replace('{beat_ids}', beats.join(', '))
     .replace('{compositor_layout}', layout).replace('{speaker -> line}', balloons.map(b => 'panel ' + b.panel + ' ' + b.speaker + ': ' + b.line).join('; ') || 'none');
-  return job({ kind: 'comic_page', stage: 'frames', route: 'comic_page', preset: '', details: prompt.slice(styleSentence.length).trim(), prompt,
+  return job({ kind: 'comic_page', stage: 'frames', route: 'comic_page', preset: '', details: prompt.slice(styleSentence.length).trim(), prompt, itemKey: board_id ? 'page:' + board_id : null,
     inputs: [...frames.map(id => ({ role: 'frame', asset_id: id })), ...(view.style ? [input('style', view.style)] : [])] });
+}
+
+// ---------------------------------------------------------------- the cover (media/cover_art.py)
+export const COVER_MAX_WORDS = 2000;
+// The leads a cover is made from: who carries the story, where, and with what (INGREDIENT_LIMITS).
+const COVER_LIMITS = [['character', 2], ['location', 1], ['prop', 1]];
+const looks = n => [n?.fields?.appearance, n?.fields?.physical_description, n?.body].map(text).find(Boolean) || '';
+export function coverScene(view) {
+  // Ranked by how many points each is in; graph order breaks ties.
+  const count = n => list(n.fields?.at).length;
+  const ranked = cls => view.vault.nodes.filter(n => atomClass(n.type) === cls && n.scope == null).map((n, i) => [n, i]).sort((a, b) => count(b[0]) - count(a[0]) || a[1] - b[1]).map(([n]) => n);
+  const leads = [], inputs = [];
+  for (const [cls, limit] of COVER_LIMITS) for (const n of ranked(cls).slice(0, limit)) {
+    // A person is shown as the story dresses them: their most-worn wardrobe plate, outfits before conditions. Never the
+    // identity base, which shows plain base layers.
+    let plate = null;
+    if (cls === 'character') {
+      const worn = view.vault.nodes.filter(w => atomClass(w.type) === 'wardrobe' && list(w.fields?.depends_on).includes(n.cid)).sort((a, b) => list(b.fields?.at).length - list(a.fields?.at).length);
+      plate = worn.map(w => view.plateOf(w, 'base')).find(Boolean) || null;
+    } else plate = view.plateOf(n, 'base');
+    leads.push({ cid: n.cid, kind: cls, name: view.title(n), about: looks(n).slice(0, 160), plate });
+    if (plate) inputs.push(input('plate', plate));
+  }
+  return { leads, inputs };
+}
+export function planCover(view, styleSentence, { title, synopsis = '', look = '', words = '' }) {
+  const { leads, inputs } = coverScene(view);
+  const edit = Boolean(view.style);
+  const shown = edit ? leads.filter(l => l.plate) : [];
+  const lines = [styleSentence, 'Theatrical one-sheet movie poster, vertical 2:3 key art, for the film "' + text(title) + '".'];
+  if (text(synopsis)) lines.push('The film: ' + text(synopsis).slice(0, 600));
+  if (text(look)) lines.push('Look: ' + text(look));
+  const said = text(words).slice(0, COVER_MAX_WORDS);
+  lines.push(said ? "The creator's direction for this cover comes first: " + said
+    : 'One emotionally clear image from the heart of the film: its lead, their world, its mood. A strong single focal point and a calm, uncluttered composition.');
+  if (shown.length) lines.push('Featuring ' + shown.map((l, i) => l.name + ' (input image ' + (i + 1) + ')').join(', ') + ". Keep each person's face, build and the wardrobe they wear " +
+    'in their reference image, and each place and object, as the references show them. The name labels on the reference images are for you: never draw them.');
+  const rest = leads.filter(l => !shown.includes(l) && (!shown.length || l.kind === 'character'));
+  if (rest.length) lines.push((shown.length ? 'Also featuring ' : 'Featuring ') + rest.map(l => l.name + (l.about ? ' (' + l.about + ')' : '')).join('; ') + ', dressed as the story has them.');
+  if (edit) lines.push(STYLE_NOTE);
+  lines.push('Title lettering, clearly legible and spelled exactly: "' + text(title) + '". No other text: no tagline, credits, logos or watermarks. One image, never a collage, grid or split panel.');
+  const prompt = lines.filter(Boolean).join(' ');
+  const root = view.vault.nodes.find(n => atomClass(n.type) === 'span' && n.fields?.root === true) || null;
+  return { ...job({ kind: 'cover', stage: 'cover', route: edit ? 'cover_edit' : 'cover_base', preset: '', details: prompt.slice(styleSentence.length).trim(), prompt,
+    inputs: edit ? [...inputs, input('style', view.style)] : [], itemKey: 'cover',
+    association: root ? { role: 'thumbnail', cid: root.cid, is_primary_thumbnail: true } : null,
+    notes: root ? [] : ['Write the root span first: the cover is its primary thumbnail.'] }), leads: leads.map(({ plate, ...l }) => ({ ...l, has_plate: Boolean(plate) })) };
 }
 
 // ---------------------------------------------------------------- clip edits (media/clip_edit.py)

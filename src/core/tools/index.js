@@ -8,13 +8,14 @@ import { schemas } from './schemas.js';
 import { storyTools } from './story.js';
 import { productionTools } from './production.js';
 import { vaultTools } from './vault.js';
+import { waveTools } from './waves.js';
 
 export const UI_URI = 'ui://morpheus-wire/workspace.html';
 
 // Same handler, a second name (docs/plans/cloud-story-atom-vault.md §5): write_story_node is graph_node, get_time_window is
 // get_chr_window_graph.
 const ALIASES = { write_story_node: ['graph_node', 'Write a story note'], get_time_window: ['get_chr_window_graph', 'Time window'] };
-const BASE = [...reasoningTools, ...storyTools, ...vaultTools, ...doctrineTools, ...mediaTools, ...executionTools, ...productionTools, ...macroTools];
+const BASE = [...reasoningTools, ...storyTools, ...vaultTools, ...doctrineTools, ...mediaTools, ...executionTools, ...waveTools, ...productionTools, ...macroTools];
 const aliased = Object.entries(ALIASES).map(([name, [of, title]]) => {
   const t = BASE.find(x => x.name === of);
   return { ...t, name, title, input: t.input || schemas[of], alias_of: of };
@@ -33,7 +34,7 @@ const BATCHED = new Set(['service_status', 'get_profile', 'list_projects', 'crea
   'get_project_context', 'get_media_delivery', 'list_media_providers', 'get_skill', 'get_workflow_contract', 'get_stage_doctrine', 'list_workflow_instructions', 'read_workflow_instruction',
   'create_workflow_plan', 'read_workflow_plan', 'verify_workspace',
   'get_project_state', 'get_chr_window_graph', 'get_story_node', 'complete_stage', 'set_cut', 'link_node_media', ...executionTools.map(t => t.name),
-  'vault_pack', 'get_time_window', 'complete_level', 'write_story_node', 'vault_at_time', 'vault_search', ...productionTools.map(t => t.name)]);
+  'vault_pack', 'get_time_window', 'complete_level', 'write_story_node', 'vault_at_time', 'vault_search', ...productionTools.map(t => t.name), ...waveTools.map(t => t.name)]);
 
 export function toolsFor(profile) {
   return TOOLS.filter(t => {

@@ -16,7 +16,8 @@ const parseArgs = text => Object.fromEntries(text.split(',').map(s => s.trim()).
 
 test('the provider skill route table is exactly the code routes', () => {
   const text = skillByName('morpheus_provider_execution').text;
-  const rows = text.split('\n').filter(l => /^\| `[a-z_]+` \|/.test(l)).map(l => l.split('|').slice(1, -1).map(cell));
+  // The route table's rows: a route name, then its provider tool (the waves table also starts rows with a name).
+  const rows = text.split('\n').filter(l => /^\| `[a-z_]+` \| `generate_[a-z]+` \|/.test(l)).map(l => l.split('|').slice(1, -1).map(cell));
   assert.deepEqual(rows.map(r => r[0]).sort(), Object.keys(ROUTES).sort(), 'every route has one row');
   for (const [name, tool, model, args, fallback, fallbackArgs] of rows) {
     const r = ROUTES[name];

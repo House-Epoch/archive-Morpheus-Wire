@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CID } from '../graph.js';
-import { BOARD_CHECKS, CLIP_CHECKS, ROUTES, clipId, providerArguments, gate, masterBlocks, normalizeScript, planBoard, planClip, planClipEdit, planMoodboard, planPage, planPlate,
+import { BOARD_CHECKS, CLIP_CHECKS, ROUTES, clipId, providerArguments, gate, masterBlocks, normalizeScript, planBoard, planClip, planClipEdit, planCover, planMoodboard, planPage, planPlate,
   planningView, refused, styleOf } from '../execution/plates.js';
 import { readVault } from '../vault/write.js';
 
@@ -88,11 +88,24 @@ export const productionTools = [
   {
     ...plan, name: 'plan_page', title: 'Plan a comic page',
     description: 'One comic page (GPT Image 2.5 Flare, 2:3) from rendered frames in story order, with the page layout and lettered balloons, from the desktop comic page template.',
-    input: z.object({ ...project, frames: z.array(z.uuid()).min(1).max(9), beats: z.array(cid).min(1).max(30), layout: z.string().min(1).max(400),
+    input: z.object({ ...project, board_id: z.string().regex(/^board_\d{2,3}$/).optional(), frames: z.array(z.uuid()).min(1).max(9), beats: z.array(cid).min(1).max(30), layout: z.string().min(1).max(400),
       balloons: z.array(z.object({ panel: z.number().int().min(1).max(9), speaker: z.string().max(80), line: z.string().max(400) }).strict()).max(30).default([]) }).strict(),
     run: async (ctx, p) => {
       const c = await context(ctx, p.project_id);
       return { data: { project_id: p.project_id, ...planPage(c.view, c.style, p) }, summary: 'Planned a comic page from ' + plural(p.frames.length, 'frame') + '.' };
+    },
+  },
+  {
+    ...plan, name: 'plan_cover', title: 'Plan the cover',
+    description: 'The project\'s 2:3 one-sheet as the desktop makes it: the style sentence, the film from the root span, the two leads in the wardrobe they wear most, their main place ' +
+      'and a key prop, then the title lettered exactly. With a STYLE REFERENCE it is an edit from those plates (GPT Image 2.5 Flare, high, 2K; Nano Banana 2.1); without one, a first ' +
+      'image from text (Soul 2.0; Z Image). Linked as the root span\'s primary thumbnail. words is the person\'s own direction for the cover.',
+    input: z.object({ ...project, look: z.string().max(400).default(''), words: z.string().max(2000).default('') }).strict(),
+    run: async (ctx, p) => {
+      const c = await context(ctx, p.project_id);
+      const root = c.vault.nodes.find(n => n.type === 'span' && n.fields?.root === true);
+      const data = planCover(c.view, c.style, { title: c.manifest.name, synopsis: root?.body || '', look: p.look, words: p.words });
+      return { data: { project_id: p.project_id, ...data }, summary: 'Planned the cover on ' + data.route.model + ' with ' + data.inputs.length + ' input images.' };
     },
   },
   {
@@ -117,7 +130,7 @@ export const productionTools = [
       await context(ctx, p.project_id);
       const lines = normalizeScript(p.lines);
       // Speech takes no picture style: prepare_provider_job sends an audio tool's details as the prompt, unprefixed.
-      const prepare = lines.map((l, i) => ({ line: i + 1, provider: 'higgsfield', stage: 'video', preset: '', details: l.text,
+      const prepare = lines.map((l, i) => ({ line: i + 1, item_key: 'vo:' + (i + 1), provider: 'higgsfield', stage: 'video', preset: '', details: l.text,
         ...providerArguments(ROUTES.voiceover, l.voice ? { voice_id: l.voice } : {}, {}), medias: [] }));
       return { data: { project_id: p.project_id, kind: 'morpheus.media_plan/v1', job: 'voiceover', stage: 'video', provider: 'higgsfield', route: { name: 'voiceover', ...ROUTES.voiceover },
         lines, dialogue: lines.map(l => ({ text: l.text, voice: l.voice })), prepare,

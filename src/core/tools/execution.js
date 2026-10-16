@@ -37,11 +37,13 @@ export const executionTools = [
     description: 'Freeze a schema-validated, source-revision-bound media request for review. Resolves the project style (not for speech tools), writes it at prompt_field (dotted for nested fields, params.prompt on Higgsfield) ' +
       'and sets video to 480p standard bitrate when no resolution is given; a higher resolution or high bitrate is refused unless allow_above_480p records that the person asked for it. ' +
       'inputs (a plan\'s prepare.medias: role and Morpheus asset_id, in order) fill the provider medias list; the service carries each asset to the provider at dispatch. ' +
-      'association (the plan\'s association) is where the stored result is linked. Does not approve or submit paid work. Approval must arrive through the confirmed browser-session API.',
-    input: z.object({ ...prompt, provider, stage: z.enum(['moodboard','references','frames','video']), tool: z.string().min(1).max(128),
+      'association (the plan\'s association) is where the stored result is linked. With wave_id and item_key (the plan\'s prepare.item_key) a job inside an approved wave is admitted at once ' +
+      'and reserves that item\'s credits; otherwise it waits for its own approval through the confirmed browser-session API. Does not submit paid work.',
+    input: z.object({ ...prompt, provider, stage: z.enum(['moodboard','references','cover','frames','video']), tool: z.string().min(1).max(128),
       prompt_field: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,3}$/).default('prompt'), arguments: z.record(z.string(), z.unknown()).default({}),
       allow_above_480p: z.boolean().default(false), inputs: z.array(input).max(16).default([]), association: association.optional(),
-      idempotency_key: z.string().min(8).max(100) }).strict(), run: prepareProviderJob },
+      wave_id: z.uuid().optional(), item_key: z.string().regex(/^[a-z_]+(:[A-Za-z0-9_.-]+){0,4}$/).optional(),
+      idempotency_key: z.string().min(8).max(100) }).strict().refine(v => Boolean(v.wave_id) === Boolean(v.item_key), 'wave_id and item_key go together'), run: prepareProviderJob },
   { ...read, name: 'read_provider_job', title: 'Read an execution receipt', widget: true,
     description: 'Read the durable job state. The inspector receives the frozen manifest and raw provider receipt privately in metadata. response_received does not mean an asset is ready.',
     input: z.object(job).strict(), run: readProviderJob },

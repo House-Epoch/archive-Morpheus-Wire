@@ -44,16 +44,18 @@ location that appears in one point does not need a tour unless a board's camera 
    the graph; you do not rewrite it. To change a plate, change the note or the graph, not the prompt.
 3. Before preparing, tell the person what the batch makes, for example: "4 base plates (2 people at 3:4, 1 prop at 1:1,
    1 place at 16:9), then 3 edits from them."
-4. Prepare, approve and submit each plate through `morpheus_provider_execution` (`get_skill`), with the plan's
+4. **Budget first.** All the plates the graph needs belong to the `references` wave. Before the first render, `estimate_wave` with `wave: "references"`, show the person the items and credits, `request_wave_approval`, and give them the `approval_url`. Once `read_wave` says `approved`, prepare each job with `wave_id` and the plan's `prepare.item_key`: it is admitted at once. See `morpheus_provider_execution` for the refusals. The wave counts every missing
+   plate from the graph, in this skill's order; `exclude` drops plates the person does not want yet (a tour, say).
+5. Prepare, approve and submit each plate through `morpheus_provider_execution` (`get_skill`), with the plan's
    `prepare.medias` as `inputs` (none for a base plate; the base plate and the STYLE REFERENCE for an edit, which the
    service carries to Higgsfield itself) and exactly the plan's `association`: `role: "reference"`, the plate's `cid`
    and `association_meta` (`plate`, and `slug` for an age, condition, mode or place). The wrong `plate` or `slug`
    breaks every board that looks the plate up, so never rewrite it.
-5. `collect_provider_job` until the job is `ingested`. The service stores the plate's verified bytes and, with the
+6. `collect_provider_job` until the job is `ingested`. The service stores the plate's verified bytes and, with the
    default `link: true`, links it with that frozen association. Never upload a generated plate by hand or ask the person
    to. If collect reports an `association_error`, the plate is stored but not linked: link it with `link_node_media`
    and the plan's `association` once the note exists.
-6. `verify_workspace`, then show the plates in chat, a few at a time, and ask what to change.
+7. `verify_workspace`, then show the plates in chat, a few at a time, and ask what to change.
 
 Plates that are linked and current are never made twice unless the person asks for that plate again.
 

@@ -1,19 +1,20 @@
 ---
 name: morpheus-provider-execution
-description: The one exact procedure for turning a Morpheus media plan into a paid provider job, with the route table (model, size, fallback) every media skill uses and the 480p video default.
+description: The one exact procedure for turning Morpheus media plans into paid provider jobs - wave estimates and approval, the route table (model, size, fallback, price) every media skill uses, the 480p video default, submission and collection.
 ---
 
 # Provider execution: from a plan to a paid job
 
-Every media skill (moodboard, reference plates, Director Boards, video, voiceover) ends in this procedure. Follow it
-step by step. Do not improvise model ids, sizes or argument shapes: the plan already holds them.
+Every media skill (moodboard, reference plates, cover, Director Boards, video, voiceover) ends in this procedure. Follow
+it step by step. Do not improvise model ids, sizes, argument shapes or prices: the plan and the wave already hold them.
 
 ## The rules that never bend
 
 1. **A plan is not media.** `plan_moodboard`, `plan_plate`, `plan_board`, `plan_clip`, `plan_clip_edit`, `plan_page` and
    `plan_voiceover` spend nothing and make nothing. Never say an image, board, clip or voice exists because a plan does.
-2. **Connecting a provider is not permission to spend.** Every paid job is frozen with `prepare_provider_job` and approved
-   by the person, for that exact job, in the Morpheus Wire app. You cannot approve a job, and no tool can.
+2. **Connecting a provider is not permission to spend.** Paid work is approved by the person in the Morpheus Wire app:
+   a whole wave at once (its itemized estimate and ceiling), or a single job outside any wave. You cannot approve
+   anything, and no tool can. A "yes" in chat is not an approval.
 3. **Video is 480p, standard bitrate.** Higgsfield video models default to 720p when no resolution is sent, so every video
    route names `resolution: "480p"` and `bitrate_mode: "standard"`, and `prepare_provider_job` adds 480p when it is missing.
    Use 720p, 1080p or `bitrate_mode: "high"` only when the person asked for it in this conversation, and then pass
@@ -43,6 +44,8 @@ they contain. Model ids are Higgsfield MCP catalog ids.
 | `moodboard_sample` | `generate_image` | `soul_2` | aspect_ratio=16:9, quality=2k | `z_image` | aspect_ratio=16:9 |
 | `director_board` | `generate_image` | `gpt_image_2_5` | variant=flare, quality=high, resolution=4k, aspect_ratio=16:9 | `nano_banana_2_1` | resolution=4k, aspect_ratio=16:9 |
 | `comic_page` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=2:3 | `nano_banana_2_1` | aspect_ratio=2:3 |
+| `cover_edit` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=2:3, quality=high, resolution=2k | `nano_banana_2_1` | aspect_ratio=2:3, resolution=2k |
+| `cover_base` | `generate_image` | `soul_2` | aspect_ratio=2:3, quality=2k | `z_image` | aspect_ratio=3:4 |
 | `clip` | `generate_video` | `seedance_2_5` | mode=omni_reference, resolution=480p, bitrate_mode=standard, generate_audio=true | `grok_video_v15` | resolution=480p |
 | `clip_edit` | `generate_video` | `seedance_2_5` | mode=video_edit, resolution=480p, bitrate_mode=standard, generate_audio=true | `kling_video_edit` | mode=std |
 | `voiceover` | `generate_audio` | `text2speech_v2` | variant=elevenlabs, voice_type=preset | `seed_audio` | voice_type=preset |
@@ -55,6 +58,49 @@ Notes that change what you tell the person:
 - Kling Omni Edit has no resolution; `mode=std` is its cheapest tier and it defaults to `pro` when unset.
 - First images of a person, place or prop are text only (Soul 2 or Z Image). Every later image of the same subject is an
   edit of that first image (GPT Image 2.5 Flare). Never make a second image of an existing subject from text alone.
+
+What each route costs (Higgsfield credits; the table the service falls back to, replaced by live quotes when the account
+is connected): Soul 2 1, Z Image 0.15, GPT Image 2.5 edit (medium) 0.5, Director Board (high, 4K) 4.25, cover (high, 2K)
+2.75, comic page 0.25, Nano Banana 1.5 (2 at 2K, 3 at 4K), Seedance clip 3 per second at 480p (a 10 s clip is 30), Grok
+Video 2.5 per second, voiceover line 0.15 (Seed Audio 0.3). Video above 480p costs more per second; say so if asked.
+
+## Waves: approve a chunk of media at once
+
+Paid media is approved in four waves, in this order, each priced from the graph before anything renders:
+
+| Wave | What the service counts (only what is still missing) | Stages |
+|---|---|---|
+| `references` | the six moodboard samples (when there is no style reference yet), then every plate the graph needs: each character's identity plate and later ages, each wardrobe and its conditions, each prop and its modes, each location, its places and its six-view tour | moodboard, references |
+| `cover` | the 2:3 one-sheet | cover |
+| `frames` | one Director Board per block of the cut | frames |
+| `output` | one 480p clip per block (priced by its seconds), or one comic page per block for a comic; plus voiceover lines | video (comic pages: frames) |
+
+1. **Estimate.** `estimate_wave` with `project_id` and `wave` (`voiceover_lines` for narration; `tours: false`, or
+   `exclude` with item keys, to leave items out; `include` to make only some). It returns every item (`key`, `label`,
+   `model`, `credits`, `fallback_credits`), the `estimate_credits`, the `ceiling_credits` (estimate plus 25% for a
+   fallback, a tune or a retake) and the `price_source`. Nothing is written.
+2. **Show it.** Tell the person in a few lines: how many items of each kind, the estimate and the ceiling in credits,
+   where the prices came from, and that video is 480p. Agree on what to leave out before requesting approval.
+3. **Request approval.** `request_wave_approval` with the same arguments and an `idempotency_key`. The service recounts
+   and reprices; you cannot name a price. Give the person the returned `approval_url`: their Morpheus Wire page, where
+   they see every item and approve the wave.
+4. **Wait.** When the person says they approved, call `read_wave` with the `wave_id`. `approved` lasts 24 hours;
+   `pending_approval` means not yet (say so and stop); `expired` or `cancelled` means request it again.
+5. **Render the wave.** For each item, plan it, then prepare it with `wave_id` and `item_key` = the plan's
+   `prepare.item_key` (step 4 below). The job is admitted at once (`state: approved`) and reserves that item's credits.
+   Submit it, collect it, inspect it, and go on to the next item. Keep jobs to the wave's items: anything else needs its
+   own approval.
+
+Wave refusals, and what to do:
+
+- `WAVE_NOT_APPROVED`: the wave is not approved yet, or its 24 hours ran out. Ask for approval (step 3).
+- `WAVE_ITEM_UNKNOWN`: this item is not in the wave (it was excluded, or it is new). Estimate and request a wave for it.
+- `WAVE_ITEM_MISMATCH`: the job's model or stage is not the item's. Use the plan's `prepare` exactly (primary or fallback).
+- `WAVE_BUDGET_EXCEEDED`: the ceiling is reached. Stop, tell the person what is done and what is left, and request a new
+  wave for the rest. Never split work to slip under a ceiling.
+
+A job outside every wave (a surgical clip edit, a one-off redo) is prepared without `wave_id` and approved on its own
+(step 5 below).
 
 ## The procedure
 
@@ -112,20 +158,20 @@ Call `prepare_provider_job` with:
 - `inputs` = `prepare.medias` (step 3)
 - `association` = the plan's `association` (role, `cid` or `targets`, `association_meta`): where the stored result is
   linked. It is frozen with the job, so the person approves where the result lands as well as what is made.
+- `wave_id` and `item_key` (the plan's `prepare.item_key`) when the job belongs to an approved wave
 - `allow_above_480p: true` only when the person asked for higher video resolution
 - `idempotency_key`: `<stage>:<target>:<attempt>`, for example `references:character_ren:base:1`. Reuse the same key
   when retrying a failed *prepare*; a new attempt after a render gets a new number.
 
-Read back `manifest_hash`, `state` (`prepared`) and the frozen arguments. Then tell the person, in one short message:
-what will be made, on which model, at which size (for video: 480p, the duration in seconds and whether it has sound),
-how many jobs, that the cost is not quoted by the service, and that they approve it in the Morpheus Wire app.
+Read back `state`, `manifest_hash`, `reserved_credits` and the frozen arguments.
 
-### 5. Wait for the person's approval
+### 5. Approval
 
-Approval happens in the person's signed-in Morpheus Wire session, not in chat. A "yes" in chat is not an approval
-record. Call `read_provider_job` once when the person says they approved. If it still says `prepared`, tell them it is
-waiting and stop. Do not loop on `read_provider_job`. Approvals expire after fifteen minutes; an expired job is prepared
-again with a new idempotency key.
+- **In a wave:** the job comes back `approved` with `reserved_credits` set: go straight to step 6.
+- **Outside a wave:** the job is `prepared`. Tell the person in one short message what will be made, on which model, at
+  which size (for video: 480p, the seconds, and whether it has sound), and that they approve this one job in the
+  Morpheus Wire app. Call `read_provider_job` once when they say they approved; if it still says `prepared`, say it is
+  waiting and stop. Do not loop. A single-job approval expires after fifteen minutes.
 
 ### 6. Submit once
 
@@ -137,9 +183,10 @@ Call `execute_provider_job` with `job_id` and `expected_version` from the last r
   unknown, and use `recover_provider_job` only after the lease has expired.
 - `provider_contract_changed`: the provider's tool changed since you prepared. Prepare again from step 2.
 - A provider error in the receipt (`provider_reported_error: true`), or a job that ends `provider_failed` in step 7: the
-  primary model failed. Offer the fallback: prepare a new job with `prepare.fallback_arguments` (step 4, the same
-  `inputs` and `association`, new attempt number) and get a new approval. Never fall back after a timeout or an unknown
-  outcome.
+  primary model failed, and its reservation goes back to the wave. Prepare the fallback: a new job with
+  `prepare.fallback_arguments` (step 4, the same `inputs`, `association`, `wave_id` and `item_key`, new attempt number).
+  Inside a wave it is admitted at the item's fallback price; outside one it needs its own approval. Say what the fallback
+  changes (a Grok Video clip is silent and at most 15 s). Never fall back after a timeout or an unknown outcome.
 - `provider_import_failed`: an input could not be carried to Higgsfield. Nothing was submitted and the job is still
   `approved`; submit it again once, and if it fails again report it with the input's `asset_id`.
 
@@ -178,4 +225,5 @@ State, with evidence:
 - the plan used (route, model, size, duration);
 - the job id and its last state;
 - whether the asset is stored (`ingested`, asset id) and linked (role), or what is blocking it;
+- the wave it drew on, with credits reserved of the ceiling (`read_wave`);
 - what the person must do next, if anything (approve, connect, wait for the render).
