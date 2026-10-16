@@ -14,10 +14,10 @@
     "src/core/surfaces.js": "0b6c8a5f4210b567d6a157ef01f177ee1854632187fc4e4bc81aa1b1c695b5cb",
     "src/core/tools/data.js": "fa6f6386cc5e271c0d899a21e7f695c0e2769e7a896ae5b2d48b85b8d7188af6",
     "src/core/tools/doctrine.js": "50403f201329ca1814df1abcc04c78d7f03f481fb9a0f8d8dcfccfa401297182",
-    "src/core/tools/index.js": "6d36344dcb03b77257ca4fb76cc2ca68960d60a2878c2343f866d7f7193d2040",
+    "src/core/tools/index.js": "46c0516a4a65bddf2458b688d2f92bfaf25fad0fe71a51afbc18a6a47fc4b7b5",
     "src/core/tools/macros.js": "3d34607b1c6d2ad0a12eb5178b16d1a08b84e3f8171a1d59bf1773afdac56b5e",
     "src/core/tools/media.js": "a67a775530f835f8438c0f285d1fad57b06a64bbbf0599139be31589d06d029b",
-    "src/core/tools/reasoning.js": "69c84ebadf2738c94709de2861ab5f7cc57360824baafc0351e9f7856786db86",
+    "src/core/tools/reasoning.js": "24324896d930ccea64d8f9c279165a3ae9c79a2e390b67272bae7b28674ae11e",
     "src/core/tools/schemas.js": "879d0c5cbb86c0d5458f52688f5fb71532a29734063b0cf7bc82f0005644f289",
     "src/core/workspace.js": "9696d5df6188b2dda206c00690f4b8bf96b5af39a153643232b010a3f582ab98"
   },
@@ -41,16 +41,18 @@
     "src/core/tools/reasoning.js": {
       "authority": "House-Epoch/morpheus-cloud-mcp",
       "authority_commits": [
-        "5832056de761b73cda11e52535fe38c3b9d3392f"
+        "5832056de761b73cda11e52535fe38c3b9d3392f",
+        "3b3789d4d447b0be1ffc9aee18df3d087c387c6a"
       ],
-      "reason": "Chat coherence backport: the library reply and compact summary name projects (id, name) and say how to handle a new idea."
+      "reason": "Chat coherence backport: the library reply and compact summary name projects (id, name) and say how to handle a new idea. Descriptions describe rather than instruct (ChatGPT flags imperative ones)."
     },
     "src/core/tools/index.js": {
       "authority": "House-Epoch/morpheus-cloud-mcp",
       "authority_commits": [
-        "a28965a6388e529e767fffda12ef162ce7c5bbd5"
+        "a28965a6388e529e767fffda12ef162ce7c5bbd5",
+        "3b3789d4d447b0be1ffc9aee18df3d087c387c6a"
       ],
-      "reason": "Chat coherence backport: write tools are for the project picked in this conversation; ask new or existing first."
+      "reason": "Chat coherence backport: write tools are for the project picked in this conversation; ask new or existing first. Descriptions describe rather than instruct (ChatGPT flags imperative ones)."
     }
   }
 }

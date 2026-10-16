@@ -3,7 +3,7 @@ import { onboarding } from './data.js';
 
 const strip = ({ _view, ...rest }) => rest;
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
-const VERIFY = ' Then call verify_workspace and fix anything it reports before telling the user the change is done.';
+const VERIFY = ' verify_workspace reports anything this change left inconsistent.';
 
 // What the model reads when the library is shown: every project by name and id, and how to handle a new idea, in the
 // same reply (an inspector's model context only arrives on the next turn).
