@@ -264,33 +264,22 @@ h1,h2,h3,p,dl,dd,ol,figure{margin:0}
 .pg-node.is-chr.has-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%}
 .pg-node.is-chr.has-img span{position:absolute;left:50%;bottom:-16px;transform:translateX(-50%);font-size:10px;color:var(--sc-sub)}
 .pg-node.is-folded{box-shadow:0 0 0 3px rgba(5,7,11,.9),0 0 0 5px color-mix(in srgb,var(--c) 45%,transparent)}
-/* Timeline: one thin line; CHR events are ticks on it; drag the line to move the scope */
-.pg-line{position:absolute;z-index:1;height:36px;cursor:ew-resize;touch-action:none;outline-offset:2px}
-.pg-line-bar{position:absolute;left:0;right:0;top:17px;height:3px;border-radius:2px;background:var(--grad);box-shadow:0 0 12px rgba(185,198,255,.25)}
-.pg-line-pos{position:absolute;bottom:-4px;height:2px;border-radius:1px;background:rgba(185,198,255,.55);transition:left .3s,width .3s}
-.pg-tick{position:absolute;left:0;top:0;z-index:2;width:18px;height:40px;margin:-20px 0 0 -9px;padding:0;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;transition:transform .45s cubic-bezier(.16,1,.3,1),opacity .25s}
-.pg-tick i{width:2px;height:22px;border-radius:1px;background:var(--sc-faint)}
-.pg-tick span{position:absolute;top:36px;font-family:var(--mono);font-size:10px;color:var(--sc-faint)}
-.pg-tick img{position:absolute;bottom:34px;width:30px;height:30px;border-radius:8px;object-fit:cover;border:1px solid rgba(185,198,255,.35)}
-.pg-tick:hover i,.pg-tick.is-kin i{background:var(--s);width:3px}
-.pg-tick.is-selected i{background:#fff;width:3px;height:28px}.pg-tick.is-selected span{color:var(--sc-ink)}
-.pg-tick.is-dim{opacity:.3}
-/* Zoom: a magnifier and a short slider above the timeline, at the right */
-.pg-zoomctl{position:absolute;z-index:3;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
-.pg-zoomctl-range{font-size:11px;color:var(--sc-faint)}
-.pg-zoomslider{display:flex;align-items:center;gap:8px;color:var(--sc-sub)}
-.pg-zoomslider b{min-width:18px;font-size:11px;color:var(--sc-ink);text-align:right}
-.pg-zoomslider-track{position:relative;width:130px;height:24px;cursor:ew-resize;touch-action:none;outline-offset:2px}
-.pg-zoomslider-track::before{content:"";position:absolute;left:0;right:0;top:11px;height:2px;border-radius:1px;background:rgba(155,170,255,.3)}
-.pg-zoomslider-fill{position:absolute;left:0;top:11px;height:2px;border-radius:1px;background:var(--grad);pointer-events:none}
-.pg-zoomslider-thumb{position:absolute;top:5px;width:14px;height:14px;border-radius:50%;background:var(--grad);box-shadow:0 2px 8px rgba(0,0,0,.5);pointer-events:none}
-/* Dialogue: text on the background, no frame; dashed lines point at it */
-.pg-dlg{position:absolute;left:0;top:0;z-index:2;max-width:260px;padding:2px 4px;border:0;border-radius:6px;background:transparent;color:var(--sc-sub);font-size:12.5px;font-style:italic;line-height:1.35;text-align:center;white-space:normal;cursor:pointer;text-shadow:0 1px 4px #05070b,0 0 10px #05070b;transition:transform .45s cubic-bezier(.16,1,.3,1),opacity .25s}
-.pg-dlg:hover,.pg-dlg.is-selected{color:#fff;background:rgba(155,170,255,.1)}
-.pg-dlg small{font-style:normal;color:var(--sc-faint)}
-.pg-dlg.is-dim{opacity:.25}
-.pg-edges line.is-dlg{stroke-dasharray:4 4}
-.is-narrow .pg-dlg{max-width:150px;font-size:11.5px}
+/* Scope bar: one solid bar for the whole project; drag to move the scope */
+.pg-scope{flex:none;display:flex;align-items:center;gap:12px;padding:10px 16px 14px;border-top:1px solid var(--sc-line);background:var(--sc-panel)}
+.pg-scope-bar{position:relative;flex:1;height:22px;border-radius:999px;background:#141a2e;cursor:ew-resize;touch-action:none;outline-offset:3px}
+.pg-scope-tick{position:absolute;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:var(--s,#aab6dc);opacity:.75;pointer-events:none}
+.pg-scope-tick.is-kin{width:6px;height:6px;margin:-3px 0 0 -3px;opacity:1;box-shadow:0 0 0 2px rgba(196,166,255,.6)}
+.pg-scope-tick.is-selected{width:8px;height:8px;margin:-4px 0 0 -4px;opacity:1;background:#fff}
+.pg-scope-window{position:absolute;top:0;bottom:0;min-width:10px;border-radius:999px;background:var(--grad);opacity:.38;box-shadow:inset 0 0 0 1px rgba(185,198,255,.7);pointer-events:none;transition:left .18s cubic-bezier(.16,1,.3,1),width .18s cubic-bezier(.16,1,.3,1)}
+.pg-scope-label{flex:none;font-size:11px;color:var(--sc-sub);white-space:nowrap}
+/* Zoom bar on the right of the graph: drag up for more CHR events in view */
+.pg-zoombar{position:absolute;right:14px;top:64px;bottom:20px;z-index:3;display:flex;align-items:center}
+.pg-zoombar-track{position:relative;width:22px;height:min(280px,100%);border-radius:999px;background:#141a2e;cursor:ns-resize;touch-action:none;outline-offset:3px}
+.pg-zoombar-fill{position:absolute;left:0;right:0;bottom:0;border-radius:999px;background:var(--grad);opacity:.38;pointer-events:none}
+.pg-zoombar-thumb{position:absolute;left:50%;width:30px;height:22px;margin-left:-15px;display:grid;place-items:center;border-radius:999px;background:var(--grad);color:#0b0e14;font-size:11px;font-weight:800;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.has-drawer.is-docked .pg-zoombar,.pg-stage:has(.pg-overlay) .pg-zoombar{right:446px}
+.pg.is-narrow .pg-stage:has(.pg-overlay) .pg-zoombar{display:none}
+@media (max-width:640px){.pg-scope{padding:8px 12px 12px}.pg-scope-label{display:none}}
 
 /* Media */
 .sc-stack{display:flex;flex-direction:column;gap:18px}
