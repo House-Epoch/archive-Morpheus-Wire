@@ -585,6 +585,14 @@ JEV is an **advisory profiler** for candidate relevance, context packing, graph 
 - Deployment status is a separate acceptance gate from tests: the newest Railway build must finish and log a successful `storyatom_mcp_probe` and `storyatom_storage_probe` before live connection is called verified. No successful external ChatGPT connection has yet been established in this session.
 - LAYA or another custom graph-classification model should be an **optional classifier/profiler adapter**: it can propose level assignments, candidate edges, time scopes, and evidence references, but it cannot own canonical truth or bypass revision-checked commits. Keep the same four MCP signatures. Evaluate it against a deterministic Core baseline with curated six-level story fixtures.
 
+## Incremental Socratic Graph Loop (Core-first, 2026-10-16)
+
+The **reasoning agent** interprets source material; Story Atom validates and persists canonical graph increments. Neither JEV nor Laya is needed for correctness. Repeat: (1) ground time/genre/theme, (2) resolve Level 2–3 foundations, (3) inspect existing Level 4 signposts, (4) propose evidence-backed new details and typed edges, (5) preview against a pinned graph revision, (6) commit through the existing two-stage mutation gate, (7) pack the new revision and repeat. Unknown roots, uncertain temporal anchors, and missing foundation links are explicit questions, not automatically invented facts.
+
+`src/increment.js` implements deterministic preview checks for node classifications, temporal references, edge endpoints, stale node versions, missing root concepts and unresolved Level 1–3 links. The four-tool MCP signature remains stable except for an **additive** optional `preview_only` argument on `storyatom_unpack_commit` in `mode=propose`. Preview does not write. Structural failures block proposal; missing conceptual links return questions for the reasoning agent, rather than generating speculative edges. Server-side SQL validation and authorized commit remain the final authority.
+
+**Still to implement/verify:** indexed time-aware retrieval beyond bounded snapshots; semantic entity resolution; source-span evidence validation; multi-pass story extraction quality; viewer disclosure enforcement; transactional time advancement; a real MCP round-trip and live regression suite. JEV may later compare alternative placements and sensitivity as an optional advisory verifier, not as an approval authority.
+
 ## Open Design Decisions
 
 The six-level ontology is agreed. The operational seeding contract above now defines the initial implementation boundaries and acceptance tests. Exact storage engine, API schemas, temporal coordinate encoding, thresholds, budgets, and deployment configuration remain implementation decisions to validate against these contracts before coding.
