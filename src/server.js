@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
+import { pack, unpack } from './jev.js';
 import { LEVELS, validateNode, validateEdge, traverse } from './graph.js';
 
 const app = express();
@@ -16,6 +17,9 @@ function createServer() {
  server.tool('validate_story_node','Validate a proposed node without writing it.',{node:z.object({id:z.string(),project_id:z.string(),type:z.string(),level:z.number(),time_ref:z.string().optional(),time_status:z.string().optional()})},async({node})=>({content:[{type:'text',text:JSON.stringify(validateNode(node))}]}));
  server.tool('validate_story_edge','Validate a proposed edge without writing it.',{edge:z.object({source_id:z.string(),target_id:z.string(),type:z.string()})},async({edge})=>({content:[{type:'text',text:JSON.stringify(validateEdge(edge))}]}));
  server.tool('preview_graph_traversal','Read-only bounded traversal of a supplied graph. No persistence or inferred canon.',{graph:z.object({nodes:z.array(z.object({id:z.string()}).passthrough()).max(500),edges:z.array(z.object({source_id:z.string(),target_id:z.string(),type:z.string()}).passthrough()).max(2000)}),start_id:z.string(),depth:z.number().int().min(0).max(12).default(3),limit:z.number().int().min(1).max(1000).default(100)},async({graph,start_id,depth,limit})=>({content:[{type:'text',text:JSON.stringify(traverse(graph,start_id,{depth,limit}))}]}));
+ const decisionInput={state:z.string().min(1).max(12000)};
+ server.tool('pack_story_context','JEV advisory context routing and sensitivity. Does not read or modify canonical graph.',decisionInput,async({state})=>{const result=await pack({state});return {isError:!result.ok,content:[{type:'text',text:JSON.stringify(result)}]};});
+ server.tool('unpack_story_output','JEV advisory change classification and ripple risk. Never commits canonical writes.',decisionInput,async({state})=>{const result=await unpack({state});return {isError:!result.ok,content:[{type:'text',text:JSON.stringify(result)}]};});
  return server;
 }
 app.post('/mcp',async(req,res)=>{
