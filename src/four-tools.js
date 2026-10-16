@@ -8,7 +8,8 @@ const guidance={version:'storyatom.reasoning/v1',root_questions:{time:'What span
 export function registerFourTools(server,{storage,profile=async()=>({mode:'core'})}){
  const call=async(action,input)=>storage.call(action,input);
  const safe=fn=>async input=>{try{return envelope({ok:true,...await fn(input)})}catch(e){return {isError:true,...envelope({ok:false,error:/^[A-Z_]+$/.test(e?.message??'')?e.message:'OPERATION_FAILED'})}}};
- server.tool('storyatom_contract','Discover six-level Socratic instructions, root context and L4 signposts; Core mode never requires JEV.',{story_id:uuid.optional()},safe(async({story_id})=>{
+ server.tool('storyatom_contract','Discover six-level Socratic instructions, root context and L4 signposts; Core mode never requires JEV.',{story_id:uuid.optional(),create_story_name:z.string().min(1).max(200).optional(),idempotency_key:z.string().min(1).max(128).optional()},safe(async({story_id,create_story_name,idempotency_key})=>{
+  if(create_story_name){if(story_id||!idempotency_key)throw new Error('INVALID_CREATE_REQUEST');const created=await call('create_project',{name:create_story_name,request_key:idempotency_key});return {contract:guidance,entitlement:{mode:'core',profiler:false},created};}
   const projects=await call('list_projects',{});
   if(!story_id)return {contract:guidance,entitlement:{mode:'core',profiler:false},projects:projects.projects??[]};
   const graph=await call('snapshot',{project_id:story_id});
