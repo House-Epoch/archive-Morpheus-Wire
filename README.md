@@ -298,7 +298,7 @@ The loop supports **conversational control, organization, graph search, context 
 - **Canonical authority:** Story Atom's versioned graph store. JEV, LLMs, prompt caches, recursive JSON projections, and Morpheus Wire are not independent canonical writers.
 - **Identity:** Stable project ID, node ID, type, level, owner, revision, provenance and status. A human-readable label is not an identity.
 - **Time:** All nodes except timeless Genre and Theme carry a temporal reference to an interval, instant, beat or explicitly unresolved time anchor. Unknown time is represented as unresolved, never invented.
-- **Edges:** Typed directed edges distinguish \`requires\`, \`influences\`, \`participates_in\`, \`occurs_at\`, \`causes\`, \`knows_at\`, \`revealed_at\` and \`expresses\`. Inverse traversal is indexed, not separately authored truth. Dependencies may cross levels; immediate-parent-only ancestry is not required.
+- **Edges:** Typed directed edges distinguish `requires`, `influences`, `participates_in`, `occurs_at`, `causes`, `knows_at`, `revealed_at` and `expresses`. Inverse traversal is indexed, not separately authored truth. Dependencies may cross levels; immediate-parent-only ancestry is not required.
 - **Revision:** Writes use expected revision and idempotency key, validate authorization and invariants, commit atomically, and produce immutable audit records. Stale or contradictory proposals are rejected or routed for review, not silently rewritten.
 - **Principles:** Protected, versioned constraints; an authorized canon migration may revise them with impact analysis. Neither JEV nor an authoring model may unilaterally change them.
 - **Persistence:** Transactional canonical records and immutable expression/media objects. Recursive JSON is a generated delivery/export view, not one mutable master document.
@@ -342,7 +342,7 @@ Each request is scoped by authenticated principal, project, capability, source r
 
 ### GitHub-native operational topology
 
-\`\`\`mermaid
+```mermaid
 flowchart TD
   HOST["Morpheus Wire / MCP client"] --> AUTH["Auth + project scope"]
   AUTH --> GROUND["Light grounding: Socratic L1–L4"]
@@ -358,7 +358,7 @@ flowchart TD
   GATE -->|"rejected or review"| REVIEW["Explicit reasons / review"]
   PROPOSE --> ARCHIVE[("Immutable expression archive")]
   ARCHIVE --> READ
-\`\`\`
+```
 
 ### Build phases and acceptance tests
 
@@ -369,6 +369,70 @@ flowchart TD
 5. **MCP and Morpheus Wire delivery:** authenticated discovery and tools, project isolation, context retrieval, proposal/commit/recovery. Test a new chat resuming the same canonical project without prior chat history.
 
 **Definition of done:** All five phases meet contract tests, persistence and recovery tests, authorization boundaries, and representative end-to-end story scenarios. No deployment or implementation is authorized merely by this README.
+
+
+## JEV + REP Sensitivity Contract (Proposed for Review)
+
+**Design decision:** JEV is the **only REP-inspired decision component**. Creative and reasoning agents do not run REP or negotiate with each other. Story Atom is the sole canonical graph authority. The protocol-inspired sensitivity logic is an experimental application, **not a claim of native REP support by JEV or demonstrated performance**. Implementation remains blocked until Nik approves this README.
+
+### What sensitivity means
+
+- **Dependency** is a typed, canonical graph edge established by evidence or an authorized editor.
+- **Sensitivity** is a *noncanonical, conditional assessment* of whether a target node or decision would need reconsideration if a specified upstream fact changed.
+- **Impact** is a validated effect of an accepted change. A sensitivity prediction is not impact or canon.
+- A sensitivity signal contains `source_node_id`, `target_node_id`, `change_condition`, `affected_decision`, `rationale`, `evidence_refs`, `time_scope`, `decision_revision`, `question_set_version`, and `status` (candidate/needs_review/validated). Optional model scores are advisory, never truth.
+- Deterministic edge traversal finds potentially affected candidates first. JEV judges conditional sensitivities on those candidates, not on the whole graph.
+- Cross-level and temporal ripple effects are allowed. Cycles in *influence* are possible; a DAG assumption must not silently erase them. Traversal needs visited-node controls and depth/budget limits, with completeness reporting.
+
+### Two operations, shared sensitivity analysis
+
+**PACK (Clean In):** Resolve time, task, roots and relevant L4 signposts mechanically; fetch typed dependencies; ask JEV a bounded set of typed relevance and conditional-sensitivity questions. Hydrate mandatory context regardless of JEV preference. Deliver canonical facts, active temporal state, explicit viewer disclosure policy, sensitive dependencies, and conditional caveats in an ordered package. The authoring agent can use authorized secret knowledge without disclosing it to the viewer.
+
+**UNPACK (Clean Out):** Receive the authored expression and explicit mutation proposals; mechanically compute the affected graph neighborhood; ask JEV about potential contradictions, sensitivity triggers and review needs. Run deterministic validation and authorization **after** JEV; commit only accepted proposals. Cache advisory sensitivity signals separately. Preserve original expression and all earlier revisions. Never convert an inferred ripple into a committed fact.
+
+**REP boundary:** The proposed adaptation represents *what would change an agent's judgment* as a conditional signal. It does not introduce a multi-agent REP mesh, and no JEV decision can become a canonical edge without the normal evidence and write process.
+
+### Sensitivity-aware context envelope (logical fields)
+
+```text
+project_id | graph_revision | operation_id | request_scope
+time_cursor | time_resolution_status | viewer_knowledge_at_time
+canonical_node_refs | mandatory_dependencies | selected_node_payloads
+sensitivity_signals[] (advisory, source revision, conditional trigger)
+missing_context[] | uncertainty[] | completeness
+expression_requirements | authorization_scope | token_budget_policy
+```
+
+The package must identify which statements are **canonical**, **derived**, **proposed**, or **advisory**. Selection and sensitivity are cached by project, graph revision, request fingerprint, candidate set, time scope, viewer mode and playbook/model versions. Invalidate on relevant graph changes; never reuse an advisory result across incompatible revisions.
+
+### Decision routing and operational guardrails
+
+- Use indexed deterministic lookups for exact ID/time requests. Do **not** pay for JEV when a direct query suffices.
+- Batch independent JEV questions against one compact candidate state where the selected provider's verified API supports it. Include an unknown/abstain path and version the questions.
+- Light models may identify L1–L4 candidates. High-impact, ambiguous, contradictory, or creative decisions escalate to a reasoning model. Complexity is task- and impact-dependent, not determined by level alone.
+- Pin and test the actual JEV provider, request/response schema, supported decision types, batching limits, timeouts, costs and score interpretation before implementation. Never hard-code unverified limits or treat a probability as a validated fact.
+- If JEV is unavailable, deterministic reads may continue with an explicit degraded status; advisory-sensitive writes require review or fail closed. Never silently accept a mutation.
+- User-requested changes to Level 2 Principles require an authorized, versioned migration and impact review, not an unconditional immutable gate.
+- Retain full source and expression archives. A short event rollup is a derived summary with provenance, never a replacement for the original.
+
+### Example ripple: daylight rule
+
+A proposed revision to the rule "daylight harms vampires" first selects dependents using canonical edges. JEV may flag survival goals, escape conflicts and viewer reveals as conditionally sensitive. Story Atom checks whether each dependency actually applies at the relevant time. The reasoning agent receives the sensitivity guidance and proposes any revisions; **none are automatically made**.
+
+### Review-only acceptance tests for implementation
+
+1. **PACK fidelity:** Required canonical dependencies survive pruning; unrelated nodes are excluded; missing context is reported rather than invented.
+2. **Temporal correctness:** Instant, interval, unresolved-time and non-linear narrative queries return valid scopes. Genre/Theme remain the only timeless roots.
+3. **Sensitivity precision:** Known conditional changes identify affected nodes and do not falsely claim unrelated nodes changed. Measure precision, recall and calibration on a curated fixture set.
+4. **Viewer safety:** The model can know a secret for authoring while the delivered expression obeys the viewer's time-indexed knowledge state.
+5. **UNPACK safety:** JEV approval alone never commits; stale revision, unauthorized writer, missing evidence and invalid references are rejected with reason codes.
+6. **Recovery:** Replay, retry, duplicate submission, restart, cold archive retrieval and cache invalidation preserve exactly one authoritative fact/version history.
+7. **Efficiency:** Compare deterministic-only routing against JEV without sensitivity and JEV with sensitivity on the same requests; report latency, token cost, retrieval fidelity, creative correction rate and contradiction rate. Disable the JEV path where it provides no measurable benefit.
+8. **MCP delivery:** Authorized clients can discover tools, select projects, retrieve revision-pinned context, submit proposals and recover archived expressions without relying on prior chat messages.
+
+### Review gate
+
+**Current phase: README/specification only.** No code changes, dependency installs, database migrations, deployment, live JEV calls or MCP server creation are authorized until Nik reviews and explicitly approves implementation. The next implementation task after approval is contract/schema fixtures and tests, not deployment.
 
 ## Open Design Decisions
 
