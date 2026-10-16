@@ -333,7 +333,7 @@ function Workspace() {
     };
   })() : null;
   // In the chat a project is just the graph, floating on the conversation: no frame, no header, no fill.
-  const bare = Boolean(story) && !inspector;
+  const bare = (Boolean(story) || Boolean(library)) && !inspector;
   useEffect(() => { document.documentElement.classList.toggle('is-bare', bare); }, [bare]);
   const shared = { story, previews, selection, onSelect: setSelection, onClear: clear, onExpired: expired, half, diff, bare };
   const canChat = ctx.displayMode !== 'inline' && ctx.available.includes('inline');

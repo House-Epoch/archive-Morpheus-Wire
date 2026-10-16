@@ -443,6 +443,10 @@ svg.studio-feature-poster { display: block; }
 html.is-bare,html.is-bare body{background:transparent}
 html.is-bare .shell{background:transparent}
 .inline-bare{display:flex;flex-direction:column;gap:6px;padding:2px 0 0}
+html.is-bare .lb.is-compact{padding:2px 6px 6px}
+html.is-bare .lb-working{border:0;background:transparent;padding:0}
+html.is-bare .lb-tile{box-shadow:0 10px 22px rgba(0,0,0,.35)}
+html.is-bare .lb-new{background:transparent}
 .inline-top{display:flex;align-items:center;gap:10px;padding:0 4px;font-size:13px}
 .inline-top b{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .inline-link{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:0 6px;border:0;border-radius:8px;background:transparent;color:var(--sc-sub);font-size:12.5px;font-weight:700}
