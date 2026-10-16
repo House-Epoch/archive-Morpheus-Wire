@@ -14,8 +14,27 @@ export function validateEdge(edge) {
 }
 export function traverse(graph,startId,{depth=3,limit=100,types=null}={}) {
  if(!Number.isInteger(depth)||depth<0||depth>12||!Number.isInteger(limit)||limit<1||limit>1000) throw new Error('INVALID_TRAVERSAL_LIMITS');
- const nodes=new Map(graph.nodes.map(n=>[n.id,n]));if(!nodes.has(startId)) return {nodes:[],edges:[],complete:true,missing:[startId]};
- const visited=new Set([startId]);const queue=[[startId,0]];const edges=[];const missing=[];
- while(queue.length){const [id,d]=queue.shift();if(d>=depth)continue;for(const edge of graph.edges){if(edge.source_id!==id && edge.target_id!==id)continue;if(types && !types.includes(edge.type))continue;const target=edge.source_id===id?edge.target_id:edge.source_id;edges.push(edge);if(!nodes.has(target)){missing.push(target);continue;}if(!visited.has(target)){if(visited.size>=limit)return {nodes:[...visited].map(x=>nodes.get(x)),edges,complete:false,missing};visited.add(target);queue.push([target,d+1]);}}}
- return {nodes:[...visited].map(x=>nodes.get(x)),edges,complete:true,missing};
+ const nodes=new Map(graph.nodes.map(n=>[n.id,n]));
+ if(!nodes.has(startId)) return {nodes:[],edges:[],complete:true,missing:[startId]};
+ const adjacency=new Map([...nodes.keys()].map(id=>[id,[]]));
+ for(const edge of graph.edges){
+  if(types && !types.includes(edge.type)) continue;
+  adjacency.get(edge.source_id)?.push(edge);
+  if(edge.target_id!==edge.source_id) adjacency.get(edge.target_id)?.push(edge);
+ }
+ const visited=new Set([startId]),queue=[[startId,0]],edges=[],edgeSeen=new Set(),missing=new Set();
+ let complete=true,position=0;
+ while(position<queue.length){
+  const [id,d]=queue[position++];
+  if(d>=depth) continue;
+  for(const edge of adjacency.get(id)||[]){
+   const other=edge.source_id===id?edge.target_id:edge.source_id;
+   if(!nodes.has(other)){missing.add(other);complete=false;continue;}
+   if(!visited.has(other)&&visited.size>=limit){complete=false;continue;}
+   const key=edge.id??[edge.source_id,edge.target_id,edge.type].join('|');
+   if(!edgeSeen.has(key)){edgeSeen.add(key);edges.push(edge);}
+   if(!visited.has(other)){visited.add(other);queue.push([other,d+1]);}
+  }
+ }
+ return {nodes:[...visited].map(id=>nodes.get(id)),edges,complete,missing:[...missing]};
 }
