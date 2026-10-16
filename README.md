@@ -505,6 +505,14 @@ flowchart TB
 - **Known blockers:** Missing \`TYPE_SAFE_API\` variable on the selected Railway service at last inspection; database server credential provisioning; real integration tests. Do not claim these are complete.
 - **Scope rule:** Work only in \`storyatom-cloud-mcp\`, its dedicated Railway service, and its dedicated Supabase project until a separate Morpheus integration change is approved.
 
+### Implementation checkpoint (2026-10-16, latest)
+
+- Dedicated Railway service `storyatom-cloud-mcp` now has a Railway-generated domain: `https://storyatom-cloud-mcp-production.up.railway.app`. A randomly generated development bearer token was configured in that service's variables; **never log, display or publish its value**. This is not OAuth and is not a public plugin-ready connection.
+- The GitHub source now includes stricter typed node/edge validation, bounded bidirectional graph traversal and a read-only `preview_graph_traversal` MCP tool with test fixtures. These are **in-memory preview operations**, not persisted graph APIs.
+- Supabase initial migration succeeded, but **database access from the runtime is not yet connected**. No server-side database credential is configured. The selected Railway service also still lacks the `TYPE_SAFE_API` variable. The JEV endpoint and API request contract are unverified.
+- Railway logs show the Node process starting on port 8080. Build/deploy completion, external HTTP access, authenticated MCP initialization and test results are **not yet independently verified**. The latest domain probe was inconclusive.
+- The MCP is **not yet product-ready**: no durable graph writes, OAuth, provider integration, recovery tests or end-to-end plugin validation. Do not mistake successful process startup for completion.
+
 ### Worker execution checklist
 
 Before modifying code, verify the exact repo, project IDs, environment, service, current schema and secrets **by name only**. Keep each contract change synchronized with the README and tests. Make additive/migrating/breaking classifications explicit. Avoid silent compatibility adapters. Run tests, deploy only the dedicated service, inspect actual tool responses, and record successful checks and remaining blockers in this section. If any assumption conflicts with live infrastructure, update the specification first rather than improvising a different deployment target.
