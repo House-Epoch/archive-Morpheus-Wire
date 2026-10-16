@@ -118,3 +118,39 @@ test('malformed pointer arrays are diagnostic failures', () => {
   const s = fixture(); s.nodes[5].fields.at = 'point_0001';
   assert.ok(codes(s).includes('INVALID_POINTER_ARRAY'));
 });
+
+test('malformed level fields cannot hide vault pointers or return a false pass', () => {
+  for (const level of ['4', 7, -1, 0, null]) {
+    const s = fixture(); s.nodes[4].fields.level = level;
+    assert.ok(codes(s).includes('INVALID_VAULT_LEVEL'), `level: ${String(level)}`);
+  }
+  // Legitimate production rows have no vault-level field.
+  const production = fixture();
+  production.nodes.push({ project_id: project, node_id: 'media', cid: 'scene_intro', scope: 'trailer', fields: {} });
+  assert.equal(auditVaultLinks(full(production)).ok, true);
+});
+test('malformed peer pointer yields diagnostics without throwing', () => {
+  const s = fixture(); s.nodes[6].fields.relates_to = { includes: true };
+  const result = auditVaultLinks(full(s));
+  assert.equal(result.ok, false);
+  assert.ok(result.issues.some(i => i.code === 'INVALID_POINTER_ARRAY'));
+});
+test('aggregate pointer count and characters are bounded before an audit can pass', () => {
+  const count = fixture(); count.nodes[5].fields.at = Array(50_001).fill('point_0001');
+  assert.throws(() => auditVaultLinks(full(count)), /pointer budget exceeded/);
+  const chars = fixture(); chars.nodes[5].fields.at = ['x'.repeat(4_000_001)];
+  assert.throws(() => auditVaultLinks(full(chars)), /pointer budget exceeded/);
+});
+test('unexpected dialogue participation is not mistaken for a legitimate time binding', () => {
+  const s = fixture(); edge(s, 'n7', 'n2', 'participates_in');
+  assert.ok(codes(s).includes('OBSOLETE_ENVELOPE_EDGE'));
+});
+test('perspective participation is conditionally accepted only for an explicit at pointer', () => {
+  const s = fixture();
+  s.nodes.push({ project_id: project, node_id: 'n8', cid: 'perspective_audience', scope: null,
+    atom_class: 'perspective', fields: { level: 5, at: ['point_0001'] } });
+  edge(s, 'n8', 'n2', 'participates_in');
+  assert.equal(auditVaultLinks(full(s)).ok, true);
+  edge(s, 'n8', 'n4', 'participates_in');
+  assert.ok(codes(s).includes('OBSOLETE_ENVELOPE_EDGE'));
+});
