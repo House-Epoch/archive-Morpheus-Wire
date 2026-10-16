@@ -28,6 +28,15 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
   const origins = useMemo(() => ({ mcp: services.mcp.pluginOrigin, sdk: services.sdk?.pluginOrigin ?? null }), [services]);
   // ChatGPT plugin directory listing, once published (CHATGPT_PLUGIN_URL on the homepage service).
   const listing = services.sdk?.installUrl ?? null;
+  const chatGPTEndpoint = services.sdk?.mcpUrl ?? services.mcp.mcpUrl;
+  const chatGPTSetup = useMemo(() => ({
+    name: 'Morpheus Wire',
+    description: 'Morpheus Wire cloud story graph, production and media workspace',
+    url: chatGPTEndpoint,
+    icon: new URL('/brand/morpheus-app-128.png', window.location.origin).href,
+  }), [chatGPTEndpoint]);
+  const copyChatGPTSetup = () => void copy(JSON.stringify(chatGPTSetup, null, 2), 'chatgpt-json');
+
 
   useEffect(() => {
     const controller = new AbortController();
@@ -138,6 +147,18 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
         )}
       </section>
 
+      <section className="cc-panel" aria-label="ChatGPT Morpheus Wire setup" data-testid="chatgpt-setup">
+        <div className="cc-row">
+          <img src="/brand/morpheus-app-64.png" width="48" height="48" alt="Morpheus Wire icon" />
+          <div><h3>Morpheus Wire for ChatGPT</h3><p className="cc-note">Name, connection address and official icon in one setup record.</p></div>
+        </div>
+        <div className="cc-copy">
+          <input aria-label="Morpheus Wire app name" value={chatGPTSetup.name} readOnly />
+          <button type="button" className="splash-button" onClick={copyChatGPTSetup} data-testid="copy-chatgpt-json">{copied === 'chatgpt-json' ? 'Copied JSON' : 'Copy setup JSON'}</button>
+        </div>
+        <p className="cc-note">The JSON is a reference for manual app setup, not an automatically importable ChatGPT form. ChatGPT controls which connected and published apps appear in the @ and + lists.</p>
+        <a className="splash-link" href="/brand/morpheus-app-128.png" download="morpheus-wire-icon-128.png">Download compact ChatGPT icon (128 × 128)</a>
+      </section>
       <section className="cc-panel" aria-label="Morpheus Wire MCP link">
         <div className="cc-copy">
           <input id="cc-url" aria-label="Morpheus Wire MCP link" value={catalog?.mcpUrl ?? services.mcp.mcpUrl} readOnly onFocus={e => e.currentTarget.select()} spellCheck={false} />
