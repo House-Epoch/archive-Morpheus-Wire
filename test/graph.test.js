@@ -19,3 +19,22 @@ test('traversal reports truncation',()=>{
  assert.equal(result.complete,false);
 });
 test('self requires edge rejected',()=>assert.equal(validateEdge({source_id:'a',target_id:'a',type:'requires'}).error,'SELF_DEPENDENCY'));
+
+test('traversal emits each reached edge only once in cycles',()=>{
+ const graph={nodes:[{id:'a'},{id:'b'},{id:'c'}],edges:[{source_id:'a',target_id:'b',type:'causes'},{source_id:'b',target_id:'c',type:'causes'},{source_id:'c',target_id:'a',type:'causes'}]};
+ const result=traverse(graph,'a',{depth:3});
+ assert.equal(result.edges.length,3);
+ assert.equal(result.complete,true);
+});
+test('traversal marks missing references incomplete without inventing nodes',()=>{
+ const result=traverse({nodes:[{id:'a'}],edges:[{source_id:'a',target_id:'missing',type:'requires'}]},'a',{depth:2});
+ assert.equal(result.complete,false);
+ assert.deepEqual(result.missing,['missing']);
+ assert.deepEqual(result.nodes.map(n=>n.id),['a']);
+});
+test('traversal never returns edges to omitted nodes when budget exhausted',()=>{
+ const graph={nodes:[{id:'a'},{id:'b'},{id:'c'}],edges:[{source_id:'a',target_id:'b',type:'requires'},{source_id:'a',target_id:'c',type:'requires'}]};
+ const result=traverse(graph,'a',{depth:2,limit:2});
+ assert.equal(result.complete,false);
+ assert.ok(result.edges.every(e=>result.nodes.some(n=>n.id===e.source_id)&&result.nodes.some(n=>n.id===e.target_id)));
+});
