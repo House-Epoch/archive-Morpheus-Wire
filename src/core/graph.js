@@ -18,14 +18,18 @@ const WAVES = {
 };
 const WAVE_OF = Object.fromEntries(Object.entries(WAVES).flatMap(([wave, types]) => types.map(t => [t, Number(wave)])));
 
-// The desktop graph's categories (storyGraph.ts GRAPH_CATEGORIES).
-const CATEGORY_OF = {
-  cast: 'Characters', age: 'Characters', rel: 'Characters',
-  loc: 'Places', subloc: 'Places', spc: 'Places',
-  prop: 'Props',
-  dlg: 'Dialogue', dlgx: 'Dialogue',
-  ...Object.fromEntries(['chr', 'lane', 'nar', 'ke', 'cfl', 'arc', 'vw', 'mov', 'state', 'state_trigger', 'scene', 'page', 'cut', 'beat', 'evt', 'panel', 'frame'].map(t => [t, 'Story'])),
+// The desktop graph's categories: storyGraph.ts GRAPH_CATEGORIES (Electron origin/main 49b5ca9); anything unlisted is World.
+// One cloud addition: the wave-4 units (scene, page, cut, beat, evt, panel, frame), which the desktop graph never draws,
+// stay with Story so existing projects keep their grouping.
+const GRAPH_CATEGORIES = {
+  Characters: ['cast', 'age', 'state', 'state_trigger', 'xtr', 'crd', 'arc'],
+  Places: ['loc', 'subloc', 'cho'],
+  Props: ['prop', 'mode'],
+  World: ['syn', 'aes', 'vis', 'cul', 'spc', 'lore', 'fac'],
+  Story: ['chr', 'lane', 'nar', 'ke', 'cfl', 'thm', 'rel', 'mov', 'vw', 'scene', 'page', 'cut', 'beat', 'evt', 'panel', 'frame'],
+  Dialogue: ['dlg', 'dlgx', 'speech_tag'],
 };
+const CATEGORY_OF = Object.fromEntries(Object.entries(GRAPH_CATEGORIES).flatMap(([category, types]) => types.map(t => [t, category])));
 export const CATEGORIES = ['Characters', 'Places', 'Props', 'World', 'Story', 'Dialogue'];
 export const categoryOf = type => CATEGORY_OF[type] || 'World';
 export const labelOf = node => node.fields?.name || node.fields?.title || node.title || node.cid;
@@ -54,7 +58,10 @@ export function view(graph) {
     order: Number.isFinite(n.fields?.order) ? n.fields.order : Number.isFinite(n.fields?.sequence) ? n.fields.sequence : null,
   }));
   const counts = Object.fromEntries(CATEGORIES.map(c => [c, nodes.filter(n => n.category === c).length]));
-  return { nodes, edges: graph.edges.map(e => ({ from_cid: e.from_cid, to_cid: e.to_cid, type: e.type || 'related_to' })), counts };
+  // Scopes ride along when present, so scene_0001 in the comic and in the trailer stay apart.
+  const edges = graph.edges.map(e => ({ from_cid: e.from_cid, to_cid: e.to_cid, type: e.type || 'related_to',
+    ...(e.from_scope ? { from_scope: e.from_scope } : {}), ...(e.to_scope ? { to_scope: e.to_scope } : {}), ...(e.derived ? { derived: true } : {}) }));
+  return { nodes, edges, counts };
 }
 
 // Upserts one node and its outgoing edges, like the desktop's morpheus_graph_node / chat graph_node action.

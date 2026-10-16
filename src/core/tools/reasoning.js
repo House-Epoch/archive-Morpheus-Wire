@@ -105,7 +105,7 @@ export const reasoningTools = [
     },
   },
   {
-    name: 'query_graph', title: 'Query graph', bucket: 'reasoning', scope: 'projects:read', render: 'graph_rows', readOnly: true,
+    name: 'query_graph', title: 'Query graph', bucket: 'reasoning', scope: 'projects:read', render: 'graph_rows', readOnly: true, widget: true,
     description: 'Page through graph nodes (filter by cid prefix such as cast_, or by scope) or edges (filter by from_cid or to_cid). Rows carry scope, version and staleness.',
     run: async (ctx, p) => {
       const data = strip(await ctx.ws.gateway('query_graph', p));

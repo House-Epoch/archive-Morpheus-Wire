@@ -83,7 +83,8 @@ export const schemas = {
   reserve_media_upload: z.object({ ...project, ...idem, filename: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/).refine(s => !s.includes('..')), mime_type: mime, size: z.number().int().min(1).max(52428800), metadata: z.record(z.string(), z.unknown()).default({}) }).strict(),
   finalize_media_upload: z.object({ ...project, ...idem, asset_id: id }).strict(),
   select_media: z.object({ ...project, ...idem, ...session, asset_id: id, expected_selection_revision: rev }).strict(),
-  refresh_media_preview: z.object({ ...project, asset_id: id }).strict(),
+  refresh_media_preview: z.object({ ...project, asset_id: id.optional(), asset_ids: z.array(id).min(1).max(60).optional() }).strict()
+    .refine(v => Boolean(v.asset_id) !== Boolean(v.asset_ids), 'Pass asset_id or asset_ids'),
   get_media_delivery: z.object({ ...project, asset_id: id }).strict(),
   link_node_media: z.object({ ...project, ...idem, ...link }).strict().refine(oneTarget, 'Pass cid or targets, not both'),
   unlink_node_media: z.object({ ...project, ...idem, association_id: id }).strict(),

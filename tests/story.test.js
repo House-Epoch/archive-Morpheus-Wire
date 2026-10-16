@@ -84,6 +84,10 @@ test('derived edges (participants, lanes, dialogue speakers, owners) and stalene
  assert.deepEqual(await state('dlg_0001'),[true,'possibly_wrong: chr_0001 changed to v2']);
  assert.deepEqual(await state('cast_ren'),[false,null]);
  assert.deepEqual(await state('lane_1'),[false,null]);
+ // Each edge end names its type and label, so a node card can show its neighbours without another read.
+ const moment=await node(db,pr,'chr_0001');
+ assert.deepEqual(moment.edges_in.find(e=>e.from.cid==='cast_ren').from,{cid:'cast_ren',scope:null,type:'cast',label:'Ren'});
+ assert.deepEqual(moment.edges_out.find(e=>e.type==='belongs_to').to,{cid:'lane_1',scope:null,type:'lane',label:'lane_1'});
  // Changing the character: its age variant may be wrong. Who speaks or appears in a moment is participation, so neither
  // the line it speaks nor the moment is marked; nor is a place it shares the moment with.
  await write(db,pr,[{cid:'cast_ren',fields:{name:'Wren'}}]);

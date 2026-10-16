@@ -69,6 +69,7 @@ const VIEWS = {
     media: d.media.map(a => [a.asset_id, a.mime_type, a.status].join(' ')),
     documents: d.documents.map(x => x.path + ' r' + x.revision),
     selection: d.selection ?? null,
+    ...(d.chr_window?.window ? { chr_window: d.chr_window.window.total_chr ? (d.chr_window.window.start_chr_index + 1) + '..' + (d.chr_window.window.start_chr_index + d.chr_window.chr_events.length) + ' of ' + d.chr_window.window.total_chr + ' CHR events' : 'no CHR events yet' } : {}),
     ...(Array.isArray(d.issues) ? { issues: d.issues.map(i => i.kind + ' ' + (i.cid || i.from_cid || '')) } : {}),
   },
   state: d => d.not_modified ? { not_modified: true } : {

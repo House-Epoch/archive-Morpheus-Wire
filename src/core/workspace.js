@@ -1,4 +1,4 @@
-import { GRAPH_PATH, assertSavable, emptyGraph, normalize, view } from './graph.js';
+import { GRAPH_PATH, assertSavable, categoryOf, emptyGraph, normalize, view } from './graph.js';
 
 // Multi-step reads and writes composed from single gateway actions. Each step still goes through the
 // SQL gateway, so ownership, scope and revision checks apply to every one of them.
@@ -87,12 +87,22 @@ export function workspace(repo, token, resource) {
     return { ...listed, media: listed.media.map(({ object_path, ...a }) => a), previews, previewUnavailable };
   }
 
+  // The first 10-CHR window (docs/contracts/chr-window.md), with categories; storage paths stay here.
+  async function chrWindow(project_id, p = {}) {
+    const { _view, ...window } = await g('chr_window', { project_id, ...p });
+    if (window.not_modified) return window;
+    for (const n of window.nodes) n.category = categoryOf(n.type);
+    window.media = window.media.map(({ object_path, ...a }) => a);
+    return window;
+  }
+
   async function snapshot(project_id, session_id = 'default') {
-    const [project, documents, graph, assets] = await Promise.all([
+    const [project, documents, graph, assets, window] = await Promise.all([
       g('open_project', { project_id }),
       g('list_documents', { project_id, limit: 100 }),
       readGraph(project_id),
       media(project_id, session_id),
+      chrWindow(project_id),
     ]);
     const { previews, previewUnavailable, ...mediaList } = assets;
     return {
@@ -102,6 +112,7 @@ export function workspace(repo, token, resource) {
         graph: { ...view(graph.graph), revision: graph.revision },
         media: mediaList.media,
         selection: mediaList.selection,
+        chr_window: window,
       },
       previews,
       previewUnavailable,
@@ -109,5 +120,5 @@ export function workspace(repo, token, resource) {
     };
   }
 
-  return { gateway: g, readAll, readGraph, changeGraph, writeDocument, media, snapshot };
+  return { gateway: g, readAll, readGraph, changeGraph, writeDocument, media, snapshot, chrWindow };
 }

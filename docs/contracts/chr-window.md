@@ -120,6 +120,11 @@ slides.
 Caps: 10 CHR events, 400 nodes, 1,200 edges, 400 associations. When a cap cuts the result, `truncated: true` and the
 first-degree nodes with the most window links are kept.
 
+## In `open_workspace`
+
+`open_workspace` (and `run_workspace_snapshot`) carry the first window as `chr_window` in the same shape, so the
+inspector can draw the Project tab without a second call. Its previews are in the workspace's own previews.
+
 ## Errors
 
 `invalid_request` (bad index, limit or scope), `NODE_NOT_FOUND` (`anchor_cid` is not a chr in this project),

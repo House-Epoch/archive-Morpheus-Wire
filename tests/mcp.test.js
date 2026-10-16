@@ -193,6 +193,24 @@ test('scoped story tools on the inline app: digest for the model, window payload
     assert.match(state.content[0].text, /4 nodes, 1 CHR event\. Stage: brief/);
     assert.match(state.structuredContent.stage.statuses, /^brief:available story:locked/);
 
+    // open_workspace carries the first window; refresh_media_preview signs many assets at once; query_graph is app-callable.
+    const ws = await call('open_workspace', { project_id: id, tab: 'project' });
+    assert.deepEqual(ws._meta['mw/payload'].chr_window.window.chr_cids, ['chr_0001']);
+    assert.equal(ws.structuredContent.data.chr_window, '1..1 of 1 CHR events');
+    const gateway = async (action, p) => (await s.db.query('select public.mwcp_gateway($1,$2,$3::jsonb,$4) r', [hash(s.token), action, JSON.stringify(p), 'https://plugin.test/mcp'])).rows[0].r;
+    const ids = [];
+    for (const name of ['a.png', 'b.png']) {
+      const a = await gateway('reserve_media_upload', { project_id: id, idempotency_key: 'reserve-' + name.padEnd(6, '0'), filename: name, mime_type: 'image/png', size: 4 });
+      await s.db.query("insert into storage.objects(bucket_id,name,metadata) values('mwcp-media',$1,'{\"size\":4,\"mimetype\":\"image/png\"}')", [a.object_path]);
+      await gateway('finalize_media_upload', { project_id: id, idempotency_key: 'final-' + name.padEnd(8, '0'), asset_id: a.asset_id });
+      ids.push(a.asset_id);
+    }
+    const refreshed = await call('refresh_media_preview', { project_id: id, asset_ids: ids });
+    assert.deepEqual(Object.keys(refreshed._meta['mw/previews']).sort(), [...ids].sort());
+    assert.doesNotMatch(JSON.stringify(refreshed.structuredContent), /storage\.test/);
+    const tools = (await s.rpc('tools/list', {}, { client: 'chatgpt' })).body.result.tools;
+    assert.equal(tools.find(t => t.name === 'query_graph')._meta['openai/widgetAccessible'], true);
+
     // Old content-hashed workspace addresses still open with the current build.
     const old = (await s.rpc('resources/read', { uri: 'ui://morpheus-wire/workspace-0123456789ab.html' }, { client: 'chatgpt' })).body.result.contents[0];
     assert.equal(old.uri, 'ui://morpheus-wire/workspace-0123456789ab.html');

@@ -150,6 +150,6 @@ separate (stage-envelope.md).
 | :--- | :--- |
 | `graph_node` | Gains `scope`, `expected_version`, `lock`, `unlock`, `override_locks`, `approved_by_user`. |
 | `update_story_node` | Gains `scope`, `expected_version`, `override_locks`, `approved_by_user`. |
-| `get_story_node` | New. One node by `(cid, scope)`, optionally at a past `version`, with its edges and associations. |
+| `get_story_node` | New. One node by `(cid, scope)`, optionally at a past `version`, with its edges (each far end as `{cid, scope, type, label}`) and associations. |
 | `run_graph_batch` | Offered to every host. Up to 100 nodes; each gains `scope` and `expected_version`; atomic. |
 | `query_graph` | Rows gain `scope`, `node_id`, `version`, `revision_id`, `is_stale`. Filter by `scope`. |

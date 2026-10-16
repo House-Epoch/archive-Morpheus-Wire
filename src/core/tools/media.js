@@ -61,10 +61,21 @@ export const mediaTools = [
   },
   {
     name: 'refresh_media_preview', title: 'Refresh preview', bucket: 'media_drive', scope: 'media:read', render: 'receipt', readOnly: true, widget: true,
-    description: 'Refresh a five-minute private preview URL for the inline workspace.',
+    description: 'Refresh five-minute private preview URLs for the inline workspace: one asset_id, or up to 60 asset_ids in one call.',
     run: async (ctx, p) => {
-      const asset = await readyAsset(ctx, p.project_id, p.asset_id);
-      return { data: { project_id: p.project_id, asset_id: p.asset_id, mime_type: asset.mime_type, expires_in: 300 }, meta: { previewUrl: await ctx.repo.preview(asset.object_path) }, summary: 'Preview refreshed.' };
+      if (p.asset_id) {
+        const asset = await readyAsset(ctx, p.project_id, p.asset_id);
+        const url = await ctx.repo.preview(asset.object_path);
+        return { data: { project_id: p.project_id, asset_id: p.asset_id, mime_type: asset.mime_type, expires_in: 300 }, meta: { previewUrl: url, 'mw/previews': { [p.asset_id]: url } }, summary: 'Preview refreshed.' };
+      }
+      const assets = [];
+      for (const id of [...new Set(p.asset_ids)]) assets.push({ ...(await readyAsset(ctx, p.project_id, id)), asset_id: id });
+      const previews = {};
+      for (const row of await ctx.repo.previews(assets.map(a => a.object_path))) {
+        const asset = assets.find(a => a.object_path === row.path);
+        if (asset && row.signedUrl) previews[asset.asset_id] = row.signedUrl;
+      }
+      return { data: { project_id: p.project_id, asset_ids: Object.keys(previews), expires_in: 300 }, meta: { 'mw/previews': previews, previews }, summary: 'Refreshed ' + Object.keys(previews).length + ' previews.' };
     },
   },
   {

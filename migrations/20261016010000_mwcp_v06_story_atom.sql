@@ -635,9 +635,9 @@ begin
    'authored_by',h.authored_by,'written_at',h.written_at,'current_version',n.version);
  end if;
  return out||jsonb_build_object(
-  'edges_out',coalesce((select jsonb_agg(jsonb_build_object('edge_id',e.edge_id,'to',jsonb_build_object('cid',t.cid,'scope',t.scope),'type',e.type,'derived',e.derived,'is_stale',e.is_stale) order by e.type,t.cid)
+  'edges_out',coalesce((select jsonb_agg(jsonb_build_object('edge_id',e.edge_id,'to',jsonb_build_object('cid',t.cid,'scope',t.scope,'type',t.type,'label',coalesce(t.fields->>'name',t.fields->>'title',t.cid)),'type',e.type,'derived',e.derived,'is_stale',e.is_stale) order by e.type,t.cid)
    from public.mwcp_story_edges e join public.mwcp_story_nodes t on t.node_id=e.to_node_id where e.from_node_id=n.node_id),'[]'),
-  'edges_in',coalesce((select jsonb_agg(jsonb_build_object('edge_id',e.edge_id,'from',jsonb_build_object('cid',f.cid,'scope',f.scope),'type',e.type,'derived',e.derived,'is_stale',e.is_stale) order by e.type,f.cid)
+  'edges_in',coalesce((select jsonb_agg(jsonb_build_object('edge_id',e.edge_id,'from',jsonb_build_object('cid',f.cid,'scope',f.scope,'type',f.type,'label',coalesce(f.fields->>'name',f.fields->>'title',f.cid)),'type',e.type,'derived',e.derived,'is_stale',e.is_stale) order by e.type,f.cid)
    from public.mwcp_story_edges e join public.mwcp_story_nodes f on f.node_id=e.from_node_id where e.to_node_id=n.node_id),'[]'),
   'associations',coalesce((select jsonb_agg(public.mwcp_assoc_json(m) order by m.role,m.sort_order,m.created_at) from public.mwcp_node_media m where m.node_id=n.node_id),'[]'),
   'media',coalesce((select jsonb_agg(public.mwcp_media_json(a)) from public.mwcp_media a where a.asset_id in (select asset_id from public.mwcp_node_media where node_id=n.node_id)),'[]'));
