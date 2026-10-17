@@ -25,6 +25,14 @@ Persist the point's supported chronology metadata under `fields.chronology`, pre
 
 The Level-1 pass is not complete merely because the minimum root span and one point pass the server gate. Also report chronology coverage gaps, non-event source stretches, unresolved evidence coordinates, ambiguous event grain, and any missing reverse links awaiting later levels. Treat these reports as analysis until existing server contracts can enforce them. Never claim that instructions alone implement database indexing, storage guarantees, or tests.
 
+## Foundation-depth policy for Level 2 and later levels
+
+The archive's role prompts are a source of **reasoning depth and evidence discipline**, not a mandate to resurrect all 35 agents. Each of the current six Level prompts owns its own categories. When graphing, ask what a source fact means, why it is warranted, what observable consequences it has, what it explicitly excludes, and how it connects to Time and existing entities. Do not settle for labels or generic summaries where the source supports concrete descriptive detail.
+
+For Level 2 specifically, apply the complete archive-informed questions now defined in `prompts/levels/2.md` to Setting, Era, Principles and Tone. Read creator-provided images as source evidence, keep the distinction between world facts and medium-specific production choices, and carry `fields.evidence[]` as traceable coordinates when available. Distinguish source-stated facts, interpretation, and unapproved invention. Do not duplicate Culture, Advancement, Ambience, Location or Media Style as Level 2 canon.
+
+Use the existing Chat Write-like lightweight execution: **one clear graph operation for one coherent change**, preferably a validated Level-2 `run_graph_batch`, without calling independent aesthetic, visuals or lore agents. Report gaps and contradictions; never invent an apparent source to satisfy a completeness check. An instruction-level evidence convention is not the same thing as a verified database constraint.
+
 ## Blocked-write recovery without bypass
 
 A client-side safety block that returns **no Morpheus response** is not evidence of a schema failure, database rejection or successful write. Read the graph and reconcile whether any content committed before retrying. Preserve the entire prepared plan and mark the attempted batch as unconfirmed. Inspect the tool call structure, required fields and size, and where safe use normal smaller semantic transactions that remain independently valid. Do not obscure, reword, encode or split content to defeat a safety control. If a content restriction persists, respect it and continue permitted planning or other unaffected notes; describe the unresolved items and ask for assistance when needed.
