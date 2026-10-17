@@ -1,3 +1,71 @@
+# Experimental Laya Temporal Ingest
+
+> **Branch:** `experiment/laya-temporal-ingest` · **Status:** design / experimental only. No production integration is implied. Do not merge to main, sync into SDK, or deploy before verified tests.
+
+## Goal and boundaries
+
+Make **untuned Laya the fast first-pass recognition and reconciliation layer** for Story Atom, using the existing standing graph as reference. A connected host agent subsequently interprets, corrects, and enriches that graph. Story Atom MCP remains the sole canonical persistence and revision authority. This experiment does **not** modify the separately fine-tuned, packaged Electron model.
+
+References: [Electron `laya-local-ingest`](https://github.com/House-Epoch/morpheuswire-local-electron/tree/laya-local-ingest) and [Story Atom `greenfield-laya-pipeline`](https://github.com/House-Epoch/storyatom-cloud-mcp/tree/greenfield-laya-pipeline). Electron's current adapter defaults to **50** tokens; this experiment deliberately specifies **15** as Nik's new requirement.
+
+## System flow
+
+```mermaid
+flowchart TD
+  A["Screenplay / conversation / correction"] --> B["Source ledger + deterministic tokenization"]
+  B --> T["Immutable source exposure points: 15 tokens per point"]
+  T --> S["Concurrent specialist observations at each point: L2-L6"]
+  S --> O["Provisional typed facts + exact source evidence"]
+  O --> H["Horizontal reconciliation ~every 1,000 tokens or incremental update"]
+  G["Current standing Story Atom graph"] --> H
+  H --> C["Evidence-backed coalescence and candidate graph operations"]
+  C --> V["MCP schema, revision, scope and provenance validation"]
+  V --> G
+  G --> L["Host agent: fix exceptions, interpret, direct"]
+  L --> V
+  G --> D["Director Board / media consumers"]
+```
+
+**Time is a measurement, not a model decision.** The segmenter creates exposure points deterministically and **no LLM or Laya decision moves them**. Exposure order is not fictional chronology. Flashbacks retain exposure positions; in-world order can be represented separately. L1 Genre and Theme are contextual or span-level facts, not compulsory per-point classifications. The specialists identify L2 foundations, L3 world/events, L4 entities/narratives, L5 development/relations/states, and L6 dialogue/movement/expression from the **same 15-token slice**. Preserve a contextual lookback without changing the coordinate or claiming evidence outside its actual source span.
+
+**Horizontal specialists** reconcile each category against the **latest standing graph** (including prior agent corrections), not merely the last thousand tokens. Coalesce persistent identities only with evidence. Preserve all original observations, child links, aliases, temporal edges, source spans, provenance and revision history. Separate dialogue lines and movements remain distinct occurrences, even with the same actor. Beats are derived spans of unchanged Time points, not replacements.
+
+### Identity worked example
+
+```text
+T001  "Ben"           -> provisional identity A
+T013  "Mr. Waters"    -> provisional identity B
+T027  "Ben Waters"    -> evidence for A == B
+horizontal specialist -> canonical Ben Waters; aliases Ben, Mr. Waters
+T001, T013, T027 remain intact and retain their original references.
+```
+
+The preferred display name is evidenced **first name + last name** where available; name similarity is not sufficient to merge people. An ambiguity remains a candidate until evidence or agent correction resolves it. A mistaken merge must be reversible.
+
+## Incremental inputs and ownership
+
+Treat a script, conversation message, and later edit as typed source envelopes with source ID, revision, sequence and token spans. A conversation correction can *refer to* a story Time point but must not invent its own fictional-time coordinate. Process only new or changed evidence; do not rescan an unchanged screenplay or overwrite creator canon from a guess.
+
+**Laya proposes; the host interprets; Story Atom validates and persists.** Laya can issue structured candidates such as `observe`, `link`, `alias`, `merge_candidate`, `state_occurrence` or `needs_review`. The MCP enforces source ownership, allowed node and edge types, idempotency keys, expected versions and stale-write rejection. Unresolved observations stay traceable in a review lane instead of silently disappearing or being treated as canon. The SDK displays progress and exceptions, without becoming a second source of truth.
+
+The cloud experiment can call the standard Boundless Laya API using server-only `BOUNDLESS_API_KEY`. Do not place keys in git, logs or browser SDK. Model availability, free-tier pricing, limits and actual decision schemas require verification. If API access fails, mark the test blocked or use an **explicitly labeled mock**; do not claim mock accuracy as a Laya result. No new database, deployment, or paid service is required just to document the design.
+
+## Experimental milestones and acceptance tests
+
+1. **Deterministic clock:** Every source token belongs to exactly one ordered 15-token point; final partial slice is retained. Tokenizer identity, source revision and offsets are recorded. Repeat runs produce identical coordinate IDs; a source change never silently reindexes existing evidence.
+2. **Vertical L2-L6 decisions:** Each specialist sees the same point; output is schema-constrained, span-attested and linked to that point. Empty/uncertain results are valid.
+3. **Horizontal reconciliation:** Test Ben / Mr. Waters / Ben Waters, distinct similar-name people, and wrong-merge rollback. All aliases, child edges and historical time links survive.
+4. **Occurrence preservation:** Dialogue, movement and wardrobe conditions remain anchored to actual source points. Repeated speakers never cause distinct utterances to coalesce.
+5. **Standing-graph feedback:** An agent correction to canon changes later candidate matching without rewriting earlier evidence. Incremental conversation or correction ingest touches only affected nodes and dependent outputs.
+6. **Persistence and recovery:** Revision conflicts, retries, duplicate batches, interruptions and resumed checkpoints cannot corrupt canonical graph state. Verify output compatibility with Cloud's six-level graph and its Time/Character queries.
+7. **Compare performance and accuracy:** Run the same held-out Julie excerpts through current Cloud flow, Electron Laya reference and the experiment. Report measured latency, calls/tokens, precision/recall, unresolved candidates, cross-window identity accuracy and actual agent cleanup time. Distinguish local mocks from real Boundless inference.
+
+**Promotion gate:** tests must establish correct source coverage and graph invariants, not just quick ingestion. Commit code on this experiment branch only; review before a PR, SQL migration, SDK sync or production deployment.
+
+---
+
+# Existing Cloud MCP baseline documentation
+
 # morpheus-cloud-mcp
 
 > **Cloud execution conversion branch:** backend-only provider dispatch and recovery substrate is under verification.
