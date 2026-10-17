@@ -58,3 +58,21 @@ Time supersedes the archived `chr_` chronology lens at the six-level interface. 
 | `dialogue` | 6 | dialogue | `dlgx` |
 
 Level passes live in `mwcp_level_pass`. Media still uses the eight desktop stages and starts after the vault story gate (moodboard already requires story). `plan_*` compiles into `prepare_provider_job`. `PROVIDER_DISPATCH_ENABLED` stays off until a person turns it on.
+
+## Deterministic story spine contract (approved)
+
+The six levels are an extraction and contextual organization scheme, **not** six compulsory layers of dependency. The minimal deterministic spine is Time points, Cast identities, Dialogue records and Movement records.
+
+1. **Time owns when.** Each happening has a stable point id, its actual story-time order, and source evidence where available. Source order and delivery/reveal order are distinct coordinates. No camera cut creates a new canonical happening by itself.
+2. **Cast owns who.** A character has one stable identity with time-scoped age stages; an age variant, wardrobe or media reference never mints another person.
+3. **Dialogue owns speech.** Each individually addressable dialogue record has exact source words or an explicit reported-speech designation, one `speaker` cast id and one `at` Time point. Multiple lines at the same point use an explicit local sequence when needed.
+4. **Movement owns action.** Each individually addressable movement record has one `actor` cast id, one `at` Time point, and an action description. Participants, locations and props can be separately referenced. Camera/blocking is downstream production direction.
+5. **Relationships resolve.** Mandatory actor/speaker and Time references must resolve to canonical nodes of the correct types; no inferred, duplicate or silently fabricated identities. Invalid writes should be rejected atomically.
+6. **Evidence stays traceable.** Source-derived claims retain source identity and stable ranges when obtainable. Inferred interpretations and unresolved citations are explicitly marked, not represented as exact source facts.
+7. **Contextual notes are optional.** World, culture, goals, conflicts, arcs, themes and other notes may reference canonical nodes, but are not mandatory prerequisites for spine navigation. Existing legacy note kinds remain readable pending any migration.
+8. **Revisions are controlled.** Writes require ownership, appropriate authorization, idempotent mutation keys and stale-version protection; downstream views must not rewrite canonical facts.
+
+**Acceptance query:** Given a Time point, retrieve all cast present, their speech, and their actions from stored links. Given a Cast member, retrieve their participation, dialogue and movement at Time points. Distinguish absent data from unknown/incomplete data. The read projection is deterministic and non-authoring. Period queries resolve ordered contained points without assuming a single linear clock.
+
+**Implementation status:** This is the agreed contract. The existing `vault_at_time` spine projection covers some point reads. Actor/time write constraints, story-order-aware indexing, full time-period queries, bidirectional coverage, and source-coverage audits still require runtime tests and, where missing, implementation before release readiness is claimed.
+
