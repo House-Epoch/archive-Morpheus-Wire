@@ -73,6 +73,12 @@ Every note is `{ id, level, kind, title, body, at?, during?, depends_on?, relate
   (`movement.fields.choreography`), the speech tag (`dialogue.fields.speech_tag`), the synopsis (the root span's body).
   Writing `age`, `subloc`, `mode`, `cast` or `loc` as a kind is refused with `KIND_NOT_IN_VAULT` and the field it belongs in.
 
+## Age-aware reference continuity and lean Level 5
+
+During Level 4 cast extraction, explicitly capture source-established age stages on `character.fields.ages[]`, with time anchors, known or approximate age, stage slug and supported age-specific visual traits. The person has one canonical identity across ages. Reference planning must distinguish permanent identity invariants from the age-stage variation to preserve resemblance. Do not invent exact ages, new characters or appearance changes to fill gaps.
+
+During Level 5, put goals, conflicts and arcs in source-grounded contextual notes on their owner; use structured plot, perspective knowledge and wardrobe only where required. Preserve meaningful relationships as explicit links. Wardrobe references must inherit the character's resolved age stage plus base identity and verified clothing/conditions. If an outfit spans multiple ages, resolve or flag the ambiguity rather than applying one stage indiscriminately. Keep existing legacy node types readable for compatibility.
+
 ## Passing the levels, in order
 
 For a new vault, pass levels 1 through 6 in order. For each level:
