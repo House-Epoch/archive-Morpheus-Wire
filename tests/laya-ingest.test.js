@@ -86,3 +86,24 @@ test('provider errors and invalid probabilities never create observations', asyn
     reconcile: async () => [],
   }), /laya_probability_invalid/);
 });
+
+test('recall-first scoring retains every candidate across bounded request batches', async () => {
+  const batches = [];
+  const scorer = createCandidateScorer({
+    decide: async ({ state, questions }) => {
+      batches.push(state.candidates.map(c => c.name));
+      return Object.fromEntries(Object.keys(questions).map((key, i) => [
+        key, { noul: state.candidates[i].name === 'Absent' ? 0 : 0.7 },
+      ]));
+    },
+  }, { maxCandidatesPerCall: 8 });
+  const point = exposurePoints({ sourceId: 's', revision: '1', text: 'Ben speaks to Julie at the bar.' })[0];
+  const candidates = Array.from({ length: 18 }, (_, i) => ({
+    kind: 'character', label: i === 12 ? 'Absent' : 'Candidate' + i,
+  }));
+  const scores = await scorer({ level: 4, point, candidates });
+  assert.deepEqual(batches.map(b => b.length), [8, 8, 2]);
+  assert.equal(scores.length, 18);
+  assert.equal(scores[12], 0); // keep even low-confidence candidates for agent review
+  assert.equal(scores.filter(x => x === 0.7).length, 17);
+});
