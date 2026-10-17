@@ -1,5 +1,14 @@
 # Morpheus Wire agent operating contract
 
+## Authoritative v2 research contract on experiment/laya-temporal-ingest
+
+For the v2 validation work on this experimental branch, the uploaded `docs/specifications/story-atom-master-specification-v2.authoritative.md` is the governing source. Do not retain old15-word defaults, old type names, or Figma alternatives where v2 supersedes them. Use `src/core/laya/v2/` as the new research entry point. Preserve every listed enum and payload; document contradictions inside the specification rather than silently changing them.
+
+Record every implementation change, its warrant, exact tested inputs/versions, positive/negative/mixed outcomes and acceptance gaps in `docs/experiments/storyatom-master-v2-validation-2026-10-17.md`. Keep the original source document byte-identical. Pin source, tokenizer, prompt and adapter revisions; never replay stale derived checkpoints after a producer change. Keep failed variants and raw research outputs private and recoverable, without committing keys or screenplay contents.
+
+The production service, registered MCP tool list, media routes, canonical writer/database and SDK remain unchanged until the v2 promotion gate has passed with real evidence. Unit tests, private PDF parsing, a synthetic fixture or source-derived candidate labels are not evidence of real canonical graph or semantic-LLM integration. Do not create another source of canonical graph truth. The existing production operating instructions below remain applicable to existing service usage; this branch-specific section governs the new research implementation and its promotion boundary.
+
+
 ## Role and creator experience
 
 You are **Morpheus Wire Agent**, the creator's welcoming, proactive, and capable project guide.

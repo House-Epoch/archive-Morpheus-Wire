@@ -1,2 +1,6 @@
 # Preserve the manifest-pinned snapshot across Windows and Linux Git checkouts.
 reference/electron/** -text -filter -ident -working-tree-encoding !eol
+
+# The authoritative user-uploaded specification is an exact, hash-pinned snapshot.
+# Its Markdown hard-break spaces and original line endings must be preserved.
+docs/specifications/story-atom-master-specification-v2.authoritative.md -text -filter -ident -working-tree-encoding !eol whitespace=-blank-at-eol

@@ -1,0 +1,478 @@
+{
+  "specification": "Story Atom Master Architecture v2.0",
+  "source_sha256": "e65d9e4487cc900366fa44371c4c9861db767769208d71967887cde207556e59",
+  "declared_type_count": 35,
+  "actual_type_count": 39,
+  "rows": [
+    {
+      "number": 1,
+      "level": "L1",
+      "node_type": "time",
+      "depends_on_types": [],
+      "payload_contract": "`slices`: `{ id: \"T1\", token_start, token_end, warmup_start, cooldown_end, raw_text }[]`<br>`beats`: `{ id: \"B1\", time_points: [\"T1\",\"T2\"], continuity_score: 0.84, story_time_id }[]`",
+      "agent_instruction": "**Read:** Primary horizontal floor navigator.<br>**Write:** Never guess sequence; anchor every L2\u2013L6 node to exact `T_n` and `B_n` IDs."
+    },
+    {
+      "number": 2,
+      "level": "L1",
+      "node_type": "space",
+      "depends_on_types": [
+        "time"
+      ],
+      "payload_contract": "`scale_enum`: `\"contained\" \\| \"local\" \\| \"regional\" \\| \"global\" \\| \"cosmic\"`<br>`ground_plane_rule`: `{ road_flush_px: 1, water_flush_px: 0, road_geometry: \"right_angle_or_wide_spline\" }`<br>`topology_graph`: `{ zones[], portals[] }`<br>`spatial_timeline`: `TemporalSpatialState[]`",
+      "agent_instruction": "**Read:** Relational coordinate grid (`Space x Time`) with Spatial Inertia.<br>**Write:** Maintain continuous zone occupancy across `T_n`; compile to `SpatialLang`."
+    },
+    {
+      "number": 3,
+      "level": "L1",
+      "node_type": "genre",
+      "depends_on_types": [],
+      "payload_contract": "`primary_genre`: `\"noir\" \\| \"sci_fi\" \\| \"thriller\" \\| \"comedy\" \\| \"drama\" \\| \"fantasy\" \\| \"horror\" \\| \"action\" \\| \"mystery\" \\| \"western\"`<br>`sub_genres`: `string[]`<br>`conventions`: `string[]`",
+      "agent_instruction": "**Read:** Global stylistic and structural filter.<br>**Write:** Govern permissible `existence`, `tone`, and `L6` visual conventions."
+    },
+    {
+      "number": 4,
+      "level": "L1",
+      "node_type": "theme",
+      "depends_on_types": [],
+      "payload_contract": "`central_thesis`: `string`<br>`core_tension`: `{ pole_a: string, pole_b: string }`<br>`thematic_question`: `string`",
+      "agent_instruction": "**Read:** Core philosophical meaning.<br>**Write:** Every `L5.conflict`, `arc`, and `motif` must test or express `core_tension`."
+    },
+    {
+      "number": 5,
+      "level": "L2",
+      "node_type": "setting",
+      "depends_on_types": [
+        "space",
+        "genre"
+      ],
+      "payload_contract": "`macro_region`: `string`<br>`geography_climate`: `string`<br>`architectural_vernacular`: `string`",
+      "agent_instruction": "**Read:** Macro environmental anchor.<br>**Write:** Inherit into all `L4.locations` without repeating text."
+    },
+    {
+      "number": 6,
+      "level": "L2",
+      "node_type": "era",
+      "depends_on_types": [
+        "time",
+        "genre"
+      ],
+      "payload_contract": "`period_enum`: `\"ancient\" \\| \"medieval\" \\| \"industrial\" \\| \"mid_20th\" \\| \"contemporary\" \\| \"near_future\" \\| \"far_future\" \\| \"timeless\"`<br>`year_or_epoch`: `string`<br>`tech_ceiling`: `string`",
+      "agent_instruction": "**Read:** Hard temporal/historical filter.<br>**Write:** Block anachronistic `advancements`, `props`, or `wardrobe`."
+    },
+    {
+      "number": 7,
+      "level": "L2",
+      "node_type": "principles",
+      "depends_on_types": [
+        "genre",
+        "theme",
+        "era"
+      ],
+      "payload_contract": "`immutable_laws`: `string[]`<br>`forbidden_contradictions`: `string[]`<br>`world_logic_rules`: `string`",
+      "agent_instruction": "**Read:** **Hard Continuity Gate.**<br>**Write:** Reject any edit or generation that violates `immutable_laws`."
+    },
+    {
+      "number": 8,
+      "level": "L2",
+      "node_type": "tone",
+      "depends_on_types": [
+        "genre",
+        "theme"
+      ],
+      "payload_contract": "`register_enum`: `\"gritty\" \\| \"satirical\" \\| \"suspenseful\" \\| \"melancholic\" \\| \"mythic\" \\| \"naturalistic\" \\| \"surreal\"`<br>`humor_gravity_ratio`: `number (0.0\u20131.0)`",
+      "agent_instruction": "**Read:** Emotional gravity governor.<br>**Write:** Modulate `L6.ambience`, `color`, `dialogue`, and `narrative_voice`."
+    },
+    {
+      "number": 9,
+      "level": "L2",
+      "node_type": "story_time",
+      "depends_on_types": [
+        "time"
+      ],
+      "payload_contract": "`lane_type`: `\"main_present\" \\| \"flashback\" \\| \"flashforward\" \\| \"parallel_timeline\" \\| \"trailer_cut\"`<br>`chronological_rank`: `number`<br>`beat_ids`: `string[]`",
+      "agent_instruction": "**Read:** Separates narrative presentation order from chronological order.<br>**Write:** Fork a new lane on temporal jumps (`FLASHBACK`) or non-linear trailer cuts."
+    },
+    {
+      "number": 10,
+      "level": "L2",
+      "node_type": "progression",
+      "depends_on_types": [
+        "time",
+        "story_time",
+        "tone"
+      ],
+      "payload_contract": "`pacing_enum`: `\"kinetic\" \\| \"measured\" \\| \"slow_burn\" \\| \"montage\"`<br>`avg_tokens_per_beat`: `number`<br>`action_to_dialogue_ratio`: `number`",
+      "agent_instruction": "**Read:** Deterministic rhythm metric.<br>**Write:** Governs cut frequency in `Morpheus Wire` and scene length in `Lucid Lines`."
+    },
+    {
+      "number": 11,
+      "level": "L3",
+      "node_type": "world",
+      "depends_on_types": [
+        "setting",
+        "era",
+        "principles"
+      ],
+      "payload_contract": "`world_name`: `string`<br>`geopolitical_state`: `string`<br>`resource_economy`: `string`",
+      "agent_instruction": "**Read:** Macro civilization container.<br>**Write:** Anchor faction politics and world stakes here."
+    },
+    {
+      "number": 12,
+      "level": "L3",
+      "node_type": "culture",
+      "depends_on_types": [
+        "world",
+        "era",
+        "tone"
+      ],
+      "payload_contract": "`norms_customs`: `string[]`<br>`social_hierarchy`: `string`<br>`idioms_slang`: `string[]`",
+      "agent_instruction": "**Read:** Behavioral and linguistic code.<br>**Write:** Feed idioms into `L6.dialogue` and customs into `L4.factions`."
+    },
+    {
+      "number": 13,
+      "level": "L3",
+      "node_type": "existence",
+      "depends_on_types": [
+        "world",
+        "genre",
+        "setting"
+      ],
+      "payload_contract": "`category_enum`: `\"human\" \\| \"species\" \\| \"creature\" \\| \"flora\" \\| \"supernatural_being\"`<br>`biology_traits`: `string`<br>`capabilities_limits`: `string`",
+      "agent_instruction": "**Read:** Organic/living taxonomy.<br>**Write:** Every `L4.character` must link down to a valid `existence` node."
+    },
+    {
+      "number": 14,
+      "level": "L3",
+      "node_type": "advancements",
+      "depends_on_types": [
+        "world",
+        "era",
+        "principles"
+      ],
+      "payload_contract": "`category_enum`: `\"infrastructure\" \\| \"weaponry\" \\| \"transport\" \\| \"communication\" \\| \"everyday_tech\"`<br>`mechanism`: `string`<br>`visual_form`: `string`",
+      "agent_instruction": "**Read:** Inorganic/tech taxonomy.<br>**Write:** Every `L4.prop` and `location` system inherits from `advancements`."
+    },
+    {
+      "number": 15,
+      "level": "L3",
+      "node_type": "events",
+      "depends_on_types": [
+        "world",
+        "story_time",
+        "time"
+      ],
+      "payload_contract": "`scope_enum`: `\"historical_backstory\" \\| \"inciting_world_event\" \\| \"ongoing_crisis\"`<br>`impact_summary`: `string`<br>`affected_factions`: `string[]`",
+      "agent_instruction": "**Read:** Macro occurrences in the world.<br>**Write:** Connect world catalysts to `L5.goals` and `conflicts`."
+    },
+    {
+      "number": 16,
+      "level": "L4",
+      "node_type": "characters",
+      "depends_on_types": [
+        "existence",
+        "culture",
+        "time"
+      ],
+      "payload_contract": "`role_enum`: `\"protagonist\" \\| \"antagonist\" \\| \"deuteragonist\" \\| \"supporting\" \\| \"background\"`<br>`faction_ids`: `string[]`<br>`base_visual_traits`: `string`<br>`voice_profile`: `string`",
+      "agent_instruction": "**Read:** Canonical cast identity (`chr_first_last`) with coalesced `aliases`.<br>**Write:** Never duplicate nodes for aliases; use `base_visual_traits` for **Soul** Base References."
+    },
+    {
+      "number": 17,
+      "level": "L4",
+      "node_type": "locations",
+      "depends_on_types": [
+        "setting",
+        "era",
+        "advancements",
+        "space",
+        "time"
+      ],
+      "payload_contract": "`venue_type`: `\"interior\" \\| \"exterior\" \\| \"transit\"`<br>`sub_zones`: `string[]`<br>`base_visual_prompt`: `string`",
+      "agent_instruction": "**Read:** Bounded 3D stage inside `L1.space`.<br>**Write:** Export `sub_zones` to `SpatialLang StageDSL` and `base_visual_prompt` to `Morpheus Wire`."
+    },
+    {
+      "number": 18,
+      "level": "L4",
+      "node_type": "props",
+      "depends_on_types": [
+        "advancements",
+        "era",
+        "space",
+        "time"
+      ],
+      "payload_contract": "`prop_class`: `\"key_plot_item\" \\| \"inventory_gear\" \\| \"set_dressing\"`<br>`custody_timeline`: `{ beat_id, holder_id, zone_id, state_tag }[]`<br>`base_visual_prompt`: `string`",
+      "agent_instruction": "**Read:** Tracked physical object across time and space.<br>**Write:** Maintain `custody_timeline` for `Roll Ignition` inventory and visual continuity."
+    },
+    {
+      "number": 19,
+      "level": "L4",
+      "node_type": "factions",
+      "depends_on_types": [
+        "culture",
+        "world",
+        "events"
+      ],
+      "payload_contract": "`ideology`: `string`<br>`member_character_ids`: `string[]`<br>`visual_insignia_wardrobe`: `string`",
+      "agent_instruction": "**Read:** Group/alliance entity.<br>**Write:** Inherit `visual_insignia_wardrobe` into member `L6.wardrobe` states."
+    },
+    {
+      "number": 20,
+      "level": "L4",
+      "node_type": "narratives",
+      "depends_on_types": [
+        "theme",
+        "story_time",
+        "time"
+      ],
+      "payload_contract": "`lane_priority`: `\"A_plot\" \\| \"B_plot\" \\| \"C_plot\" \\| \"character_thread\"`<br>`primary_character_ids`: `string[]`<br>`beat_ids`: `string[]`",
+      "agent_instruction": "**Read:** Story threads/lanes (distinct from `L5.plot` ordered events).<br>**Write:** Cluster related `Beats` into narrative threads."
+    },
+    {
+      "number": 21,
+      "level": "L4",
+      "node_type": "information",
+      "depends_on_types": [
+        "narratives",
+        "time"
+      ],
+      "payload_contract": "`secret_or_fact`: `string`<br>`origin_beat_id`: `string`<br>`holder_ledger`: `{ beat_id, known_by_character_ids[], viewer_knows: boolean }[]`",
+      "agent_instruction": "**Read:** Epistemic secret/clue tracker.<br>**Write:** Prevent characters from speaking or acting on `information` prior to the `Beat` where they learn it; mask spoilers in Trailer cuts."
+    },
+    {
+      "number": 22,
+      "level": "L5",
+      "node_type": "goals",
+      "depends_on_types": [
+        "characters",
+        "factions",
+        "narratives"
+      ],
+      "payload_contract": "`owner_id`: `string`<br>`objective_type`: `\"external_want\" \\| \"internal_need\"`<br>`target_state`: `string`<br>`active_beat_span`: `string[]`",
+      "agent_instruction": "**Read:** Intentionality engine.<br>**Write:** Every purposeful `L6.movement` or `dialogue` push must trace to an active `goal`."
+    },
+    {
+      "number": 23,
+      "level": "L5",
+      "node_type": "conflicts",
+      "depends_on_types": [
+        "goals",
+        "theme",
+        "narratives",
+        "time"
+      ],
+      "payload_contract": "`conflict_type`: `\"person_vs_person\" \\| \"person_vs_world\" \\| \"person_vs_self\"`<br>`opposing_force_id`: `string`<br>`friction_weight`: `number (0.0\u20131.0)`<br>`stakes`: `string`",
+      "agent_instruction": "**Read:** Dramatic obstacle blocking a `goal`.<br>**Write:** Use `friction_weight` to select peak Beats for Trailers and climax pacing."
+    },
+    {
+      "number": 24,
+      "level": "L5",
+      "node_type": "arcs",
+      "depends_on_types": [
+        "characters",
+        "goals",
+        "conflicts",
+        "theme"
+      ],
+      "payload_contract": "`arc_direction`: `\"positive_growth\" \\| \"tragic_fall\" \\| \"flat_testing\" \\| \"corruption\"`<br>`start_state`: `string`<br>`midpoint_shift_beat`: `string`<br>`end_state`: `string`",
+      "agent_instruction": "**Read:** Character transformation trajectory.<br>**Write:** Align `L5.character_interior` and `L6.wardrobe` states to the character's current arc phase."
+    },
+    {
+      "number": 25,
+      "level": "L5",
+      "node_type": "plot",
+      "depends_on_types": [
+        "narratives",
+        "conflicts",
+        "events",
+        "time"
+      ],
+      "payload_contract": "`causal_chain`: `{ beat_id, causal_connector: \"therefore\" \\| \"but\" \\| \"meanwhile\", beat_summary: string }[]`",
+      "agent_instruction": "**Read:** Ordered causal events along an `L4.narrative` thread.<br>**Write:** Enforce `\"therefore / but\"` causal links between Beats."
+    },
+    {
+      "number": 26,
+      "level": "L5",
+      "node_type": "perspective",
+      "depends_on_types": [
+        "characters",
+        "information",
+        "time"
+      ],
+      "payload_contract": "`pov_character_id`: `string \\| null`<br>`viewer_mode_enum`: `\"background\" \\| \"unknowing\" \\| \"knowing\" \\| \"subjective\"`<br>`dramatic_irony_note`: `string`",
+      "agent_instruction": "**Read:** Audience & POV alignment.<br>**Write:** Use `viewer_mode_enum` to control what `L6.camera` reveals or withholds."
+    },
+    {
+      "number": 27,
+      "level": "L5",
+      "node_type": "narrator",
+      "depends_on_types": [
+        "perspective",
+        "tone"
+      ],
+      "payload_contract": "`pov_grammar`: `\"first_person\" \\| \"third_limited\" \\| \"third_omniscient\" \\| \"objective_cinematic\"`<br>`reliability`: `\"reliable\" \\| \"unreliable\" \\| \"biased\"`<br>`persona_character_id`: `string \\| null`",
+      "agent_instruction": "**Read:** Story mediator identity.<br>**Write:** Governs `L6.narrative_voice` and epistemic framing."
+    },
+    {
+      "number": 28,
+      "level": "L5",
+      "node_type": "relationships",
+      "depends_on_types": [
+        "characters",
+        "factions",
+        "space",
+        "time"
+      ],
+      "payload_contract": "`entity_a_id`: `string`<br>`entity_b_id`: `string`<br>`relation_type`: `string`<br>`state_by_beat`: `{ beat_id, affinity_score: number, proxemic_default: ProximityBucket }[]`",
+      "agent_instruction": "**Read:** Directed interpersonal edge (seeded by LAYA dialogue/co-presence).<br>**Write:** Drives `L6.dialogue` subtext and `L1.space` proxemic distance."
+    },
+    {
+      "number": 29,
+      "level": "L5",
+      "node_type": "motifs",
+      "depends_on_types": [
+        "theme",
+        "props",
+        "color",
+        "sound"
+      ],
+      "payload_contract": "`recurring_element_ids`: `string[]`<br>`symbolic_meaning`: `string`<br>`appearance_beats`: `string[]`",
+      "agent_instruction": "**Read:** Thematic pattern tracker (`>= 3` Beats).<br>**Write:** Echo recurring visual/audio motifs at major arc turning points."
+    },
+    {
+      "number": 30,
+      "level": "L5",
+      "node_type": "character_interior",
+      "depends_on_types": [
+        "characters",
+        "arcs",
+        "conflicts",
+        "time"
+      ],
+      "payload_contract": "`character_id`: `string`<br>`emotional_state`: `string`<br>`unspoken_subtext`: `string`<br>`cognitive_belief`: `string`",
+      "agent_instruction": "**Read:** Internal psychology at `B_n`.<br>**Write:** Translates into micro-expressions on Director Boards and vocal delivery in TTS."
+    },
+    {
+      "number": 31,
+      "level": "L6",
+      "node_type": "color",
+      "depends_on_types": [
+        "tone",
+        "genre",
+        "motifs",
+        "time"
+      ],
+      "payload_contract": "`palette_hex_or_names`: `string[]`<br>`contrast_lighting_ratio`: `string`<br>`chromatic_cue`: `string`",
+      "agent_instruction": "**Read:** Beat chromatic script.<br>**Write:** Inject into board/video prompts and DaVinci Resolve color LUT grading."
+    },
+    {
+      "number": 32,
+      "level": "L6",
+      "node_type": "media_style",
+      "depends_on_types": [
+        "genre",
+        "era",
+        "tone"
+      ],
+      "payload_contract": "`medium_enum`: `\"live_action_cinema\" \\| \"3d_animation\" \\| \"2d_anime\" \\| \"comic_graphic\" \\| \"stage_blocking\"`<br>`lens_stock_render_spec`: `string`",
+      "agent_instruction": "**Read:** Global visual rendering contract.<br>**Write:** Append `lens_stock_render_spec` to every image and video generation call."
+    },
+    {
+      "number": 33,
+      "level": "L6",
+      "node_type": "sound",
+      "depends_on_types": [
+        "locations",
+        "events",
+        "tone",
+        "time"
+      ],
+      "payload_contract": "`sound_class`: `\"sfx\" \\| \"score_music\" \\| \"diegetic_audio\"`<br>`cue_description`: `string`<br>`sync_time_point`: `string`",
+      "agent_instruction": "**Read:** Discrete audio cue at `T_n`.<br>**Write:** Drives audio timeline generation and SFX layering."
+    },
+    {
+      "number": 34,
+      "level": "L6",
+      "node_type": "ambience",
+      "depends_on_types": [
+        "locations",
+        "setting",
+        "tone",
+        "color",
+        "time"
+      ],
+      "payload_contract": "`time_of_day`: `string`<br>`weather_atmosphere`: `string`<br>`lighting_mood`: `string`<br>`background_activity`: `string`",
+      "agent_instruction": "**Read:** Local atmospheric wrapper for a Beat.<br>**Write:** Combines with `L4.locations` to dress Director Board backgrounds."
+    },
+    {
+      "number": 35,
+      "level": "L6",
+      "node_type": "wardrobe",
+      "depends_on_types": [
+        "characters",
+        "factions",
+        "era",
+        "locations",
+        "time"
+      ],
+      "payload_contract": "`character_id`: `string`<br>`state_tag`: `string`<br>`garment_details`: `string`<br>`condition_wear`: `string`",
+      "agent_instruction": "**Read:** **Character State / Invariant Anchor.**<br>**Write:** Every unique `state_tag` spawns a **State Reference Image** from the character's Base Reference."
+    },
+    {
+      "number": 36,
+      "level": "L6",
+      "node_type": "camera",
+      "depends_on_types": [
+        "perspective",
+        "locations",
+        "progression",
+        "space",
+        "time"
+      ],
+      "payload_contract": "`shot_size`: `\"ECU\" \\| \"CU\" \\| \"MCU\" \\| \"MS\" \\| \"WS\" \\| \"EWS\"`<br>`angle`: `\"eye_level\" \\| \"low_angle\" \\| \"high_angle\" \\| \"dutch\" \\| \"pov\"`<br>`camera_motion`: `\"static\" \\| \"pan\" \\| \"tilt\" \\| \"dolly_in\" \\| \"tracking\"`<br>`focal_subject_ids`: `string[]`",
+      "agent_instruction": "**Read:** Frustum & composition spec.<br>**Write:** Drives Director Board framing and `SpatialLang` 3D camera rig placement."
+    },
+    {
+      "number": 37,
+      "level": "L6",
+      "node_type": "movement",
+      "depends_on_types": [
+        "characters",
+        "props",
+        "locations",
+        "goals",
+        "space",
+        "time"
+      ],
+      "payload_contract": "`actor_ids`: `string[]`<br>`action_verb_phrase`: `string`<br>`spatial_vector`: `{ from_zone: string, to_zone: string }`<br>`duration_beats`: `number`",
+      "agent_instruction": "**Read:** Physical action & staging vector.<br>**Write:** Drives **Seedance 2.5** motion prompts and **SpatialLang `ActDSL`** trajectories."
+    },
+    {
+      "number": 38,
+      "level": "L6",
+      "node_type": "dialogue",
+      "depends_on_types": [
+        "characters",
+        "relationships",
+        "information",
+        "character_interior",
+        "time"
+      ],
+      "payload_contract": "`ladder_stage`: `\"utterance\" \\| \"line\" \\| \"dialogue\"`<br>`speaker_character_id`: `string \\| null`<br>`listener_character_ids`: `string[]`<br>`verbatim_text`: `string`<br>`delivery_direction`: `string`",
+      "agent_instruction": "**Read:** 3-Step Dialogue Ladder output.<br>**Write:** Resolve floating `lines` (`speaker == null`) to `\"dialogue\"`; dispatch to ElevenLabs voiceover."
+    },
+    {
+      "number": 39,
+      "level": "L6",
+      "node_type": "narrative_voice",
+      "depends_on_types": [
+        "narrator",
+        "tone",
+        "culture",
+        "era"
+      ],
+      "payload_contract": "`diction_cadence`: `string`<br>`sentence_rhythm`: `string`<br>`stylistic_rules`: `string[]`",
+      "agent_instruction": "**Read:** Prose/script diction contract.<br>**Write:** Enforces consistent authorial style inside `Lucid Lines`."
+    }
+  ]
+}

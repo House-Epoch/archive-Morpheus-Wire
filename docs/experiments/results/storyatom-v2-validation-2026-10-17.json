@@ -1,0 +1,537 @@
+{
+  "authority": {
+    "document": "story-atom-master-specification-v2.md",
+    "sha256": "e65d9e4487cc900366fa44371c4c9861db767769208d71967887cde207556e59",
+    "status": "Governing document, supersedes v1 experiments.",
+    "byte_preserving_git_checkout_verified": true
+  },
+  "full_source": {
+    "pdf_sha256": "99358b9eb1a4a1a37a40f39d990b26ebc7677bf2b372459541c0afbed9b65ac2",
+    "text_sha256": "d15a5b63118c45eb2a57d53fec528388940d7c50084889c713ef907986294af6",
+    "pages": 114,
+    "tokenizer_id": "convaiinnovations/laya",
+    "tokenizer_revision": "7b928d828b7b0e022f929d9bd2e44165aa270148",
+    "tokenizer_sha256": "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30",
+    "source_tokens": 33752,
+    "points": 1351
+  },
+  "configuration": {
+    "version": "storyatom-master-v2.0",
+    "coreTokens": 25,
+    "warmupTokens": 10,
+    "cooldownTokens": 10,
+    "horizontalCombinedTokens": 750,
+    "investigatorMinTokens": 100,
+    "investigatorMaxTokens": 250,
+    "dialogueWindowTokens": 500,
+    "macroSourceTokens": 1000,
+    "semanticDigestTokens": 1000,
+    "weights": {
+      "L6": 0.4,
+      "L5": 0.22,
+      "L4": 0.2,
+      "L3": 0.1,
+      "L2": 0.05,
+      "L1": 0.03
+    },
+    "beatThreshold": 0.7,
+    "motifBeatMinimum": 3
+  },
+  "outputs": {
+    "micro_points": 1351,
+    "micro_questions_per_point": 20,
+    "raw_observations": 2947,
+    "node_proposals": 2948,
+    "horizontal_checkpoints": 91,
+    "macro_checkpoints": 34,
+    "latest_graph_reads": 92,
+    "unresolved_candidate_ids": 2947,
+    "provisional_beats": 1351,
+    "unknown_beat_boundaries": 1350,
+    "canonical_writes": 0
+  },
+  "live_tier_A_dialogue_presence": {
+    "positives": 832,
+    "negatives": 519,
+    "auc": 0.6340028438565288,
+    "thresholds": [
+      {
+        "threshold": 0.5,
+        "tp": 19,
+        "fn": 813,
+        "fp": 3,
+        "tn": 516
+      },
+      {
+        "threshold": 0.7,
+        "tp": 2,
+        "fn": 830,
+        "fp": 0,
+        "tn": 519
+      },
+      {
+        "threshold": 0.8,
+        "tp": 0,
+        "fn": 832,
+        "fp": 0,
+        "tn": 519
+      }
+    ]
+  },
+  "provider_all_successful_unique_requests": {
+    "requests": 1385,
+    "reported_input_tokens": 4551206,
+    "reported_output_tokens": 0,
+    "accounting": "Unique successful request receipts across initial interrupted attempt plus resumed run. Failed 429 attempts before receipt instrumentation are not included."
+  },
+  "resumed_invocation": {
+    "elapsed_ms": 269268,
+    "provider": {
+      "attempts": 1001,
+      "successes": 1001,
+      "errors": 0,
+      "input_tokens": 3294100,
+      "cache_hits": 9
+    }
+  },
+  "research_journal_record_counts": {
+    "micro": 1351,
+    "decision": 1385,
+    "investigate": 91,
+    "identity": 1
+  },
+  "source_assisted_candidate_counts": {
+    "ambience": 71,
+    "characters": 904,
+    "color": 43,
+    "dialogue": 1242,
+    "factions": 24,
+    "locations": 133,
+    "movement": 195,
+    "props": 221,
+    "sound": 28,
+    "story_time": 17,
+    "wardrobe": 69
+  },
+  "macro_enum_selection_counts": {
+    "genre": {
+      "comedy": 19,
+      "western": 6,
+      "sci_fi": 2,
+      "fantasy": 2,
+      "horror": 3,
+      "drama": 2
+    },
+    "space": {
+      "local": 31,
+      "unresolved": 2,
+      "contained": 1
+    },
+    "era": {
+      "contemporary": 32,
+      "medieval": 1,
+      "industrial": 1
+    },
+    "tone": {
+      "surreal": 21,
+      "naturalistic": 4,
+      "suspenseful": 5,
+      "satirical": 3,
+      "gritty": 1
+    },
+    "narrator": {
+      "objective_cinematic": 6,
+      "first_person": 28
+    },
+    "perspective": {
+      "subjective": 24,
+      "background": 4,
+      "knowing": 5,
+      "unknowing": 1
+    },
+    "media_style": {
+      "3d_animation": 6,
+      "live_action_cinema": 17,
+      "unresolved": 10,
+      "comic_graphic": 1
+    },
+    "narrative_voice": {
+      "conversational": 6,
+      "prose": 26,
+      "screenplay": 1,
+      "unresolved": 1
+    }
+  },
+  "internal_specification_audit": {
+    "source_sha256": "e65d9e4487cc900366fa44371c4c9861db767769208d71967887cde207556e59",
+    "declared_types": 35,
+    "enumerated_types": 39,
+    "by_level": {
+      "L1": 4,
+      "L2": 6,
+      "L3": 5,
+      "L4": 6,
+      "L5": 9,
+      "L6": 9
+    },
+    "issues": [
+      {
+        "code": "DECLARED_COUNT_MISMATCH",
+        "declared": 35,
+        "actual": 39,
+        "resolution": "Preserve every enumerated row; correct heading only with documented acceptance."
+      },
+      {
+        "code": "A2_FLAG_COUNT_MISMATCH",
+        "declared": 6,
+        "actual": 7,
+        "resolution": "Execute all seven explicitly listed flags."
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "space",
+        "to": "time"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "principles",
+        "to": "era"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "progression",
+        "to": "story_time"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "progression",
+        "to": "tone"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "culture",
+        "to": "world"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "existence",
+        "to": "world"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "advancements",
+        "to": "world"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "events",
+        "to": "world"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "information",
+        "to": "narratives"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "conflicts",
+        "to": "goals"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "arcs",
+        "to": "goals"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "arcs",
+        "to": "conflicts"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "plot",
+        "to": "conflicts"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "narrator",
+        "to": "perspective"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "motifs",
+        "to": "color"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "motifs",
+        "to": "sound"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "character_interior",
+        "to": "arcs"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "character_interior",
+        "to": "conflicts"
+      },
+      {
+        "code": "NOT_STRICTLY_DOWNWARD",
+        "from": "ambience",
+        "to": "color"
+      },
+      {
+        "code": "DEPENDENCY_CYCLE",
+        "path": [
+          "motifs",
+          "color",
+          "motifs"
+        ]
+      },
+      {
+        "code": "SPARSE_INHERITANCE_EXCEPTION",
+        "description": "Six-node mode cannot satisfy every full-schema named dependency; record sparse bridges explicitly, never silently pretend full completeness."
+      },
+      {
+        "code": "SPATIAL_UNITS_NOT_METRIC",
+        "description": "Road 1px and water 0px have no specified world-unit conversion or native StageDSL grammar."
+      },
+      {
+        "code": "NO_DIALOGUE_RATIO_UNDEFINED",
+        "description": "Action/dialogue ratio with zero dialogue is undefined; pending metric must not become Infinity or fabricated zero."
+      }
+    ],
+    "fully_consistent": false
+  },
+  "promotion": {
+    "ready": false,
+    "reasons": [
+      "AUTHORITATIVE_SPEC_INTERNAL_CONFLICTS",
+      "LIVE_PREGRAPH_ACCURACY_PASSED",
+      "HOST_SEMANTIC_ROUNDTRIP_PASSED",
+      "CANONICAL_GRAPH_ROUNDTRIP_PASSED",
+      "NATIVE_SPATIAL_COMPILER_PASSED"
+    ],
+    "specification_sha256": "e65d9e4487cc900366fa44371c4c9861db767769208d71967887cde207556e59",
+    "production_mutated": false
+  },
+  "limitations": [
+    "PDF geometry supplies speech/heading candidates.",
+    "Literal lexicons are incomplete; missed candidates must be measured.",
+    "No high-level semantic fact is generated here.",
+    "Whole-source Tier A and Tier C decision heads run live only with --live.",
+    "Horizontal packets cover every candidate, but no identity resolution is performed by this harness.",
+    "Unknown beat similarities remain unknown; conservative provisional beats are NOT human-validated beats.",
+    "Tier D awaits the connected host LLM. The actual canonical graph/database is not read or written.",
+    "Spatial state transition kernel is contract-tested; automatic extraction of spatial triples from this screenplay is not proven."
+  ],
+  "iterations": [
+    {
+      "change": "Preserve UTF-8 source bytes and convert offsets to UTF-16",
+      "warrant": "The original Windows source write introduced CRLF while tokenizer reading normalized newlines; source hash gate rejected the mismatch.",
+      "direction": "positive",
+      "validation": "Corrected source accepted; additional real tokenizer CRLF+emoji probe: 17 tokens, 1 slice, original CRLF preserved.",
+      "source_probe_sha256": "044f3af39d653f5fb2f2c424dc289638ec497acce60b05dbe740efa19bd3c93d"
+    },
+    {
+      "change": "Bounded provider pacing and advertised Retry-After with persistent request receipts",
+      "warrant": "Initial full live run hit HTTP429 after over315 points, despite successful authentication.",
+      "direction": "positive",
+      "validation": "Resumed from existing successful decisions; 1001 additional requests completed with no further errors in that invocation.",
+      "scope": "Does not bypass account limits or use alternate keys."
+    },
+    {
+      "change": "Pin derived checkpoint identity to explicit adapter revisions and question hashes",
+      "warrant": "Input/source revision alone cannot distinguish a changed recognizer or decision prompt.",
+      "direction": "structurally_positive",
+      "validation": "Old journal explicitly rejected if an adapter changes; same-version retry remains idempotent. Prior live records preserved as historical baseline, not rewritten."
+    }
+  ],
+  "prompt_iteration": {
+    "specification_sha256": "e65d9e4487cc900366fa44371c4c9861db767769208d71967887cde207556e59",
+    "source_sha256": "d15a5b63118c45eb2a57d53fec528388940d7c50084889c713ef907986294af6",
+    "sample_points": [
+      "T30",
+      "T89",
+      "T150",
+      "T205",
+      "T245",
+      "T286",
+      "T339",
+      "T378",
+      "T416",
+      "T479",
+      "T554",
+      "T603",
+      "T653",
+      "T722",
+      "T775",
+      "T815",
+      "T900",
+      "T967",
+      "T1015",
+      "T1069",
+      "T1118",
+      "T1166",
+      "T1237",
+      "T1277",
+      "T1321",
+      "T21",
+      "T72",
+      "T117",
+      "T166",
+      "T227",
+      "T329",
+      "T422",
+      "T465",
+      "T503",
+      "T541",
+      "T600",
+      "T663",
+      "T698",
+      "T744",
+      "T822",
+      "T868",
+      "T892",
+      "T930",
+      "T970",
+      "T1023",
+      "T1098",
+      "T1151",
+      "T1207",
+      "T1230",
+      "T1341"
+    ],
+    "positive": 25,
+    "negative": 25,
+    "baseline_at_050": {
+      "tp": 0,
+      "fn": 25,
+      "fp": 0,
+      "tn": 25
+    },
+    "short_binary_at_050": {
+      "tp": 4,
+      "fn": 21,
+      "fp": 2,
+      "tn": 23
+    },
+    "categorical": {
+      "tp": 0,
+      "fn": 25,
+      "fp": 0,
+      "tn": 25,
+      "abstentions": 0
+    },
+    "provider": {
+      "attempts": 100,
+      "successes": 100,
+      "errors": 0,
+      "input_tokens": 11500
+    },
+    "limitations": [
+      "Same-source exploratory sample, not a held-out generalization claim.",
+      "Question wording, explicit negative criteria and state serialization changed together; causal attribution is not isolated.",
+      "All three methods see the same authoritative 25-token core and 10+10 context.",
+      "No graph or source observation is pruned or promoted."
+    ]
+  },
+  "tier_B_dialogue_specialist": {
+    "specification_sha256": "e65d9e4487cc900366fa44371c4c9861db767769208d71967887cde207556e59",
+    "source_sha256": "d15a5b63118c45eb2a57d53fec528388940d7c50084889c713ef907986294af6",
+    "total": 60,
+    "true_continuation_cases": 30,
+    "true_distinct_cases": 30,
+    "positive_join_proposals": 17,
+    "missed_true_joins": 0,
+    "false_join_proposals": 19,
+    "correct_split_proposals": 0,
+    "abstentions": 24,
+    "provider": {
+      "attempts": 60,
+      "successes": 60,
+      "errors": 0,
+      "input_tokens": 40018
+    },
+    "limitations": [
+      "Source fragments are seeded by PDF layout, not discovered independently by Laya.",
+      "One same-source stratified probe with uncalibrated .8/.2 decision cutoffs.",
+      "The model sees the whole 500-token source passage and exact occurrence spans. PDF gold labels are not sent in the questions.",
+      "This validates the reusable Tier B speech specialist in isolation, not an integrated canonical graph or the whole dialogue ladder."
+    ],
+    "canonical_writes": 0
+  },
+  "automated_tests": {
+    "v2_focused": {
+      "tests": 86,
+      "passed": 86,
+      "failed": 0
+    },
+    "final_repository_suite": {
+      "tests": 215,
+      "passed": 213,
+      "failed": 1,
+      "skipped": 1,
+      "failure": "Pre-existing MCP prompt assertion: Narrative development"
+    }
+  },
+  "final_structural_run": {
+    "source": {
+      "pdf_sha256": "99358b9eb1a4a1a37a40f39d990b26ebc7677bf2b372459541c0afbed9b65ac2",
+      "text_sha256": "d15a5b63118c45eb2a57d53fec528388940d7c50084889c713ef907986294af6",
+      "pages": 114,
+      "tokenizer_id": "convaiinnovations/laya",
+      "tokenizer_revision": "7b928d828b7b0e022f929d9bd2e44165aa270148",
+      "tokenizer_sha256": "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30",
+      "source_tokens": 33752,
+      "points": 1351
+    },
+    "config": {
+      "version": "storyatom-master-v2.0",
+      "coreTokens": 25,
+      "warmupTokens": 10,
+      "cooldownTokens": 10,
+      "horizontalCombinedTokens": 750,
+      "investigatorMinTokens": 100,
+      "investigatorMaxTokens": 250,
+      "dialogueWindowTokens": 500,
+      "macroSourceTokens": 1000,
+      "semanticDigestTokens": 1000,
+      "weights": {
+        "L6": 0.4,
+        "L5": 0.22,
+        "L4": 0.2,
+        "L3": 0.1,
+        "L2": 0.05,
+        "L1": 0.03
+      },
+      "beatThreshold": 0.7,
+      "motifBeatMinimum": 3
+    },
+    "live_laya_used": false,
+    "elapsed_ms": 2925,
+    "outputs": {
+      "micro_points": 1351,
+      "micro_questions_per_point": 20,
+      "raw_observations": 2947,
+      "node_proposals": 2948,
+      "horizontal_checkpoints": 91,
+      "macro_checkpoints": 34,
+      "latest_graph_reads": 92,
+      "unresolved_candidate_ids": 2947,
+      "provisional_beats": 1351,
+      "unknown_beat_boundaries": 1350,
+      "canonical_writes": 0
+    }
+  },
+  "final_producer_contract": {
+    "runtime": "master-v2-research-1",
+    "explicit_adapter_revisions_required_for_journal": true,
+    "stale_derived_results_rejected": true,
+    "previous_live_outputs_retained": true
+  },
+  "successful_validation_request_total": 1545,
+  "provider_reported_validation_input_tokens": 4602724
+}
