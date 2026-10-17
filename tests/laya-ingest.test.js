@@ -107,3 +107,50 @@ test('recall-first scoring retains every candidate across bounded request batche
   assert.equal(scores[12], 0); // keep even low-confidence candidates for agent review
   assert.equal(scores.filter(x => x === 0.7).length, 17);
 });
+
+test('identity comparisons preserve evidence and never merge canonical IDs', async () => {
+  const { compareIdentityCandidates } = await import('../src/core/laya/identity.js');
+  const frozen = Object.freeze({
+    cid: 'char_ben', project_id: 'p', kind: 'character', level: 4,
+    label: 'Ben', evidence: Object.freeze(['T001']),
+  });
+  const incoming = [
+    { cid: 'char_mr_waters', project_id: 'p', level: 4, kind: 'character', label: 'Mr. Waters', evidence: ['T013'] },
+    { cid: 'char_ben_waters', project_id: 'p', level: 4, kind: 'character', label: 'Ben Waters', evidence: ['T027'] },
+  ];
+  const result = await compareIdentityCandidates({
+    projectId: 'p', standingEntities: [frozen], incomingEntities: incoming,
+    scorePairs: async ({ pairs }) => pairs.map(p => p.to_name === 'Ben Waters' ? 0.91 : 0.18),
+  });
+  assert.equal(result.comparisons.length, 3);
+  assert.deepEqual(result.comparisons[0].evidence, ['T001', 'T013']);
+  assert.deepEqual(result.comparisons[1].evidence, ['T001', 'T027']);
+  assert.ok(result.comparisons.every(p => p.op === 'needs_review'));
+  assert.equal(result.comparisons[1].probability, 0.91);
+  assert.equal(frozen.cid, 'char_ben');
+  assert.deepEqual(incoming.map(x => x.cid), ['char_mr_waters', 'char_ben_waters']);
+});
+
+test('identity comparison batches every pair without dropping low probabilities', async () => {
+  const { compareIdentityCandidates } = await import('../src/core/laya/identity.js');
+  const entity = i => ({ cid: 'id_' + i, project_id: 'p', kind: 'character', level: 4,
+    label: 'Name ' + i, evidence: ['T' + i] });
+  const sizes = [];
+  const result = await compareIdentityCandidates({
+    projectId: 'p', standingEntities: [entity(0)],
+    incomingEntities: [1, 2, 3, 4, 5, 6, 7].map(entity), batchSize: 5,
+    scorePairs: async ({ pairs }) => {
+      sizes.push(pairs.length);
+      return pairs.map(() => 0);
+    },
+  });
+  assert.deepEqual(sizes, [5, 5, 5, 5, 5, 3]);
+  assert.equal(result.comparisons.length, 28);
+  assert.ok(result.comparisons.every(x => x.probability === 0));
+  await assert.rejects(compareIdentityCandidates({
+    projectId: 'p',
+    standingEntities: [entity(0)],
+    incomingEntities: [{ ...entity(1), project_id: 'other' }],
+    scorePairs: async () => [],
+  }), /identity_entity_invalid/);
+});
