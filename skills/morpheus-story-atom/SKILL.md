@@ -79,6 +79,10 @@ During Level 4 cast extraction, explicitly capture source-established age stages
 
 During Level 5, put goals, conflicts and arcs in source-grounded contextual notes on their owner; use structured plot, perspective knowledge and wardrobe only where required. Preserve meaningful relationships as explicit links. Wardrobe references must inherit the character's resolved age stage plus base identity and verified clothing/conditions. If an outfit spans multiple ages, resolve or flag the ambiguity rather than applying one stage indiscriminately. Keep existing legacy node types readable for compatibility.
 
+## Level 6 expression identity and linking
+
+Emit **Dialogue and Movement as separate first-class Level 6 notes** following `prompts/levels/6.md`. Every dialogue record identifies who spoke and at which canonical Time point; every movement record identifies who acted and at which Time point. Require canonical Character references, stable expression IDs and original source evidence. Preserve the archive's read-full/write-pointer principle: subsequent scenes, frames and video operations cite expression IDs instead of paraphrasing or duplicating canonical dialogue/actions. Keep camera framing and shot blocking in production layers, not in story expression facts. Do not silently reduce movement to Time-point fields.
+
 ## Passing the levels, in order
 
 For a new vault, pass levels 1 through 6 in order. For each level:
