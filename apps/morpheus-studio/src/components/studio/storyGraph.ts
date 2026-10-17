@@ -701,3 +701,85 @@ export function momentStates(moments: StudioMoment[], renderingVideo: boolean): 
   return new Map(moments.map((m, i) => [m.id,
     m.clipUrl ? 'clip' : renderingVideo && i === firstPending ? 'rendering' : m.frameUrl ? 'frame' : 'written']));
 }
+
+// ---------------------------------------------------------------------------
+// Time points. The Laya build's key events (ke_*) carry exact token spans, so they are
+// the graph's time axis: beats (scene_*) group them, touches/contains edges say what
+// each point brings on stage, and the time bar scopes the graph to a window of them.
+
+/** One tick on the graph's time bar: a key event in story order. */
+export interface GraphTimePoint {
+  id: string;
+  /** span_from token offset — the story-order key. */
+  at: number;
+  spanTo: number | null;
+  /** The beat (scene node) that contains this point, when the graph says so. */
+  beat: string | null;
+  /** ke_t_012 -> "12". */
+  label: string;
+  excerpt: string;
+}
+
+/** Key events in story order, each tied to its beat where a `contains` edge says so. */
+export function graphTimePoints(nodes: StudioGraphNode[], edges: StudioGraphEdge[]): GraphTimePoint[] {
+  const typeOf = new Map(nodes.map((n) => [n.id, n.type]));
+  const beatOf = new Map<string, string>();
+  for (const e of edges) {
+    if (e.type === 'contains' && typeOf.get(e.source) === 'scene' && typeOf.get(e.target) === 'ke' && !beatOf.has(e.target)) {
+      beatOf.set(e.target, e.source);
+    }
+  }
+  return nodes
+    .filter((n) => n.type === 'ke')
+    .map((n) => {
+      const f = (n.fields ?? {}) as Record<string, unknown>;
+      const at = Number(f.span_from);
+      const to = Number(f.span_to);
+      return {
+        id: n.id,
+        at: Number.isFinite(at) ? at : Number.MAX_SAFE_INTEGER,
+        spanTo: Number.isFinite(to) ? to : null,
+        beat: beatOf.get(n.id) ?? null,
+        label: n.id.replace(/^ke_t_0*/, '') || n.id,
+        excerpt: typeof f.excerpt === 'string' ? f.excerpt : '',
+      };
+    })
+    .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+}
+
+/**
+ * The nodes inside a time window around a cursor: the window's key events, the beats
+ * holding them, and every entity a windowed event touches. A null cursor scopes nothing.
+ */
+export function timeScopeIds(
+  edges: StudioGraphEdge[], points: GraphTimePoint[], cursor: number | null, radius: number,
+): Set<string> | null {
+  if (cursor == null || !points.length) return null;
+  const lo = Math.max(0, cursor - radius), hi = Math.min(points.length - 1, cursor + radius);
+  const inWindow = new Set(points.slice(lo, hi + 1).map((p) => p.id));
+  const visible = new Set<string>(inWindow);
+  for (const p of points.slice(lo, hi + 1)) if (p.beat) visible.add(p.beat);
+  for (const e of edges) {
+    if (e.type !== 'touches') continue;
+    if (inWindow.has(e.source)) visible.add(e.target);
+    else if (inWindow.has(e.target)) visible.add(e.source);
+  }
+  return visible;
+}
+
+/** Beats in story order with where their first tick sits on the bar, for segment labels. */
+export function timeBeats(nodes: StudioGraphNode[], points: GraphTimePoint[]): { id: string; label: string; first: number; count: number }[] {
+  const seqOf = new Map(
+    nodes.filter((n) => n.type === 'scene').map((n) => [n.id, Number((n.fields ?? {}).seq) || 0]),
+  );
+  const grouped = new Map<string, { first: number; count: number }>();
+  points.forEach((p, i) => {
+    if (!p.beat) return;
+    const g = grouped.get(p.beat) ?? { first: i, count: 0 };
+    g.first = Math.min(g.first, i);
+    g.count += 1;
+    grouped.set(p.beat, g);
+  });
+  return Array.from(grouped, ([id, g]) => ({ id, label: `Beat ${seqOf.get(id) ?? ''}`.trim(), ...g }))
+    .sort((a, b) => (seqOf.get(a.id) ?? 0) - (seqOf.get(b.id) ?? 0) || a.first - b.first);
+}

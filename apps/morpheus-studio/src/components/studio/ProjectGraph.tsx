@@ -6,7 +6,8 @@ import { useStageRun } from '../../lib/stageRun';
 import { clock, momentSeconds, timelineMoments } from './studioMedia';
 import {
   DIALOGUE_TYPES, GRAPH_CATEGORIES, GRAPH_TYPE_LABEL, agentLabel, buildVaultGraph, dialogueMoment, dialogueSpeaker, dialogueText,
-  layoutStoryGraph, momentStates, momentStory, nodeCategory, nodeNames, nodeUnderstanding, type GraphCategory, type GraphLayout, type MomentState,
+  graphTimePoints, layoutStoryGraph, momentStates, momentStory, nodeCategory, nodeNames, nodeUnderstanding, timeBeats, timeScopeIds,
+  type GraphCategory, type GraphLayout, type GraphTimePoint, type MomentState,
   type PlacedNode,
 } from './storyGraph';
 import './projectGraph.css';
@@ -230,6 +231,17 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [filter, setFilter] = useState<GraphCategory | 'all'>('all');
+
+  // The time bar: Laya's key events as the axis; a cursor + window scopes what shows.
+  const [timeCursor, setTimeCursor] = useState<number | null>(null);
+  const [timeRadius, setTimeRadius] = useState(4);
+  const timePoints = useMemo(() => graphTimePoints(nodes, edges), [nodes, edges]);
+  const timeBeatList = useMemo(() => timeBeats(nodes, timePoints), [nodes, timePoints]);
+  const timeScope = useMemo(
+    () => timeScopeIds(edges, timePoints, timeCursor, timeRadius),
+    [edges, timePoints, timeCursor, timeRadius],
+  );
+  const timedOut = useCallback((id: string) => !!timeScope && !timeScope.has(id), [timeScope]);
 
   const stageRef = useRef<HTMLElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -460,13 +472,14 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
               const a = layout.placed.get(e.source), b = layout.placed.get(e.target);
               if (!a || !b) return null;
               const lit = !!active && (e.source === active || e.target === active);
+              const outOfTime = timedOut(e.source) || timedOut(e.target);
               const faint = active ? !lit : filter !== 'all' && nodeCategory(byId.get(e.source)!.type).id !== filter && nodeCategory(byId.get(e.target)!.type).id !== filter;
               // A line from a node to what it hangs off takes the owner's colour, so each group reads as one.
               const owner = a.parent === b.id ? b.id : b.parent === a.id ? a.id : null;
-              const kin = !lit && !faint && owner ? nodeCategory(byId.get(owner)!.type).color : undefined;
+              const kin = !lit && !faint && !outOfTime && owner ? nodeCategory(byId.get(owner)!.type).color : undefined;
               const color = lit ? nodeCategory(byId.get(active!)!.type).color : kin;
               return <line key={`${e.source}>${e.target}`} data-s={e.source} data-t={e.target} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
-                className={lit ? 'is-lit' : faint ? 'is-faint' : kin ? 'is-kin' : undefined} style={color ? { stroke: color } : undefined} />;
+                className={lit ? 'is-lit' : outOfTime ? 'is-timed-out' : faint ? 'is-faint' : kin ? 'is-kin' : undefined} style={color ? { stroke: color } : undefined} />;
             })}
           </svg>
           {layout.timeline ? <TimelineAxis layout={layout} studio={studio} momentById={momentById} states={states} dim={!!active && byId.get(active)?.type !== 'chr'} /> : null}
@@ -477,6 +490,7 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
             const moment = n.type === 'chr' ? momentById.get(n.id) : undefined;
             const img = n.type === 'chr' ? moment?.frameUrl ?? null : p.role === 'center' || p.role === 'hub' ? n.imageUrl ?? null : null;
             const dim = dimmed(n.id, n.type);
+            const outOfTime = timedOut(n.id);
             const selected = overlay && overlay.kind !== 'atom' && overlay.id === n.id;
             const name = names.get(n.id) ?? n.id;
             // A node is named once the zoom makes it big enough to read, hubs and the synopsis well before the rest
@@ -491,16 +505,18 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
                   data-x={Math.round(p.x)}
                   data-y={Math.round(p.y)}
                   data-testid="graph-node"
-                  className={`pg-node is-${p.role}${img ? ' has-img' : ''}${dim ? ' is-dim' : ''}${selected ? ' is-selected' : ''}${fresh.has(n.id) ? ' is-fresh' : ''}${moment ? ` is-${states.get(n.id)}` : ''}`}
+                  className={`pg-node is-${p.role}${img ? ' has-img' : ''}${dim ? ' is-dim' : ''}${outOfTime ? ' is-timed-out' : ''}${selected ? ' is-selected' : ''}${fresh.has(n.id) ? ' is-fresh' : ''}${moment ? ` is-${states.get(n.id)}` : ''}`}
                   style={{ transform: nodeTransform(p), width: p.size, height: p.size, '--c': cat.color } as CSSProperties}
                   aria-label={`${GRAPH_TYPE_LABEL[n.type] ?? n.type}: ${name}`}
+                  aria-hidden={outOfTime || undefined}
+                  tabIndex={outOfTime ? -1 : undefined}
                   onClick={() => open(n.id)}
                   onMouseEnter={() => setHover(n.id)}
                   onMouseLeave={() => setHover((h) => (h === n.id ? null : h))}
                 >
                   {img ? <img src={img} alt="" draggable={false} /> : moment ? <span>{pad2(moment.seq)}</span> : p.role === 'line' ? <span aria-hidden="true">”</span> : null}
                 </button>
-                <span data-label={n.id} className={`pg-label is-${p.role}${named ? ' is-named' : ''}${dim ? ' is-dim' : ''}`} aria-hidden="true"
+                <span data-label={n.id} className={`pg-label is-${p.role}${named ? ' is-named' : ''}${dim ? ' is-dim' : ''}${outOfTime ? ' is-timed-out' : ''}`} aria-hidden="true"
                   style={{ transform: labelTransform(p, besideRole(p)), '--s': reads } as CSSProperties}>
                   {truncate(name, p.role === 'moment' || p.role === 'line' ? 30 : 36)}
                 </span>
@@ -557,6 +573,21 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
           <p>Wheel to zoom. Drag or middle-click to move.</p>
         </div>
 
+        {timePoints.length ? (
+          <TimeScrubber
+            points={timePoints}
+            beats={timeBeatList}
+            cursor={timeCursor}
+            radius={timeRadius}
+            scopeCount={timeScope ? timeScope.size : null}
+            totalCount={nodes.length}
+            names={names}
+            onCursor={setTimeCursor}
+            onRadius={setTimeRadius}
+            onOpenPoint={open}
+          />
+        ) : null}
+
         {overlay ? (
           <GraphOverlay
             overlay={overlay}
@@ -578,6 +609,90 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
       </section>
 
       <MomentStrip studio={studio} states={states} selectedId={overlay?.kind === 'moment' ? overlay.id : null} onOpen={open} />
+    </div>
+  );
+}
+
+function TimeScrubber({ points, beats, cursor, radius, scopeCount, totalCount, names, onCursor, onRadius, onOpenPoint }: {
+  points: GraphTimePoint[];
+  beats: { id: string; label: string; first: number; count: number }[];
+  cursor: number | null;
+  radius: number;
+  scopeCount: number | null;
+  totalCount: number;
+  names: Map<string, string>;
+  onCursor: (i: number | null) => void;
+  onRadius: (r: number) => void;
+  onOpenPoint: (id: string) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const beatAt = useMemo(() => new Map(beats.map((b) => [b.first, b])), [beats]);
+  // Keep the cursor's tick in view as it moves through the bar.
+  useEffect(() => {
+    if (cursor == null) return;
+    const el = trackRef.current?.querySelector(`[data-tick="${cursor}"]`);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+    }
+  }, [cursor]);
+  const step = (d: number) => {
+    if (!points.length) return;
+    onCursor(cursor == null ? (d > 0 ? 0 : points.length - 1) : clamp(cursor + d, 0, points.length - 1));
+  };
+  const current = cursor != null ? points[cursor] ?? null : null;
+  return (
+    <div
+      className="pg-timebar"
+      data-ui
+      data-testid="graph-timebar"
+      role="group"
+      tabIndex={0}
+      aria-label="Time points. Click a tick to scope the graph around that event; arrow keys move through events; Escape shows all time."
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+        else if (e.key === 'Escape') onCursor(null);
+      }}
+    >
+      <div className="pg-timebar-top">
+        <button type="button" className={`pg-timebar-all${cursor == null ? ' is-on' : ''}`}
+          onClick={() => onCursor(null)} data-testid="timebar-all">All time</button>
+        <button type="button" aria-label="Previous event" onClick={() => step(-1)}><ChevronLeft size={14} /></button>
+        <button type="button" aria-label="Next event" onClick={() => step(1)}><ChevronRight size={14} /></button>
+        <span className="pg-timebar-readout" aria-live="polite" data-testid="timebar-readout">
+          {current
+            ? `${current.label} · ${truncate(current.excerpt || (current.beat ? names.get(current.beat) ?? current.beat : ''), 48)}`
+            : `${points.length} events`}
+          {scopeCount != null ? ` — showing ${scopeCount} of ${totalCount}` : ''}
+        </span>
+        <label className="pg-timebar-window">
+          Window
+          <input type="range" min={0} max={12} step={1} value={radius}
+            onChange={(e) => onRadius(Number(e.target.value))} aria-label="Time window radius in events" />
+          {radius * 2 + 1}
+        </label>
+      </div>
+      <div className="pg-timebar-track" ref={trackRef} data-scroll>
+        {points.map((p, i) => {
+          const beat = beatAt.get(i);
+          const inWindow = cursor != null && Math.abs(i - cursor) <= radius;
+          return (
+            <Fragment key={p.id}>
+              {beat ? <span className="pg-timebar-beat" title={names.get(beat.id) ?? beat.id}>{beat.label}</span> : null}
+              <button
+                type="button"
+                data-tick={i}
+                data-testid="timebar-tick"
+                className={`pg-timebar-tick${i === cursor ? ' is-cursor' : ''}${inWindow ? ' is-in' : ''}`}
+                title={`${p.label}: ${p.excerpt || p.id}`}
+                aria-label={`Event ${p.label}${p.excerpt ? `: ${p.excerpt}` : ''}`}
+                onClick={() => onCursor(i === cursor ? null : i)}
+                onDoubleClick={() => onOpenPoint(p.id)}
+              />
+            </Fragment>
+          );
+        })}
+      </div>
     </div>
   );
 }
