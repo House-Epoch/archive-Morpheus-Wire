@@ -6,9 +6,16 @@ export const TOKENIZER_VERSION = 'whitespace-v1';
 export const EXPOSURE_TOKENS = 15;
 export const RECONCILE_TOKENS = 1000;
 
+// Single authoritative tokenizer for all experimental source-exposure units.
+export function tokenizeSource(text) {
+  if (typeof text !== 'string') throw Error('invalid_source_text');
+  return [...text.matchAll(/\S+/g)].map((m, index) =>
+    Object.freeze({ index, text: m[0], start: m.index, end: m.index + m[0].length }));
+}
+
 export function exposurePoints({ sourceId, revision, text, width = EXPOSURE_TOKENS }) {
   if (!sourceId || !revision || typeof text !== 'string' || !Number.isSafeInteger(width) || width < 1) throw Error('invalid_source');
-  const tokens = [...text.matchAll(/\S+/g)].map(m => ({ text: m[0], start: m.index, end: m.index + m[0].length }));
+  const tokens = tokenizeSource(text);
   const points = [];
   for (let i = 0; i < tokens.length; i += width) {
     const slice = tokens.slice(i, i + width);

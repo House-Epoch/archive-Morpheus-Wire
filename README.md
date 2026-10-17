@@ -1,5 +1,13 @@
 # Experimental Laya Temporal Ingest
 
+> **2026-10-17 implementation & measured change ledger:** [Figma-informed Laya research](docs/experiments/laya-evidence-first-2026-10-17.md). Evidence-first cue joins and provisional speaker matching, optional 15/25-token context overlap, 750-token incremental investigators and taxonomy drift are now scaffolded and tested in this branch. **Not deployed or connected to canonical Story Atom writes.**
+>
+> **Full Julie screenplay:** 836/836 exact reconstructed lines from verified PDF geometry at both widths; 835/835 distinct neighboring lines protected by verified source boundaries, with no Laya calls for known cues. **200 live Laya ablation calls** showed poor raw dialogue filtering and mixed/negative overlap effects. See the ledger for failed variants and explicit limitations.
+>
+> **Regression:** 29/29 focused Laya tests passed. Full repository suite: 129 tests, 127 passed, 1 skipped, 1 failed; the `Narrative development` MCP prompt assertion also failed on main before these changes. **Do not claim full-suite green.**
+
+
+
 > **Branch:** `experiment/laya-temporal-ingest` · **Status:** design / experimental only. No production integration is implied. Do not merge to main, sync into SDK, or deploy before verified tests.
 
 ## Goal and boundaries
@@ -42,7 +50,7 @@ T001, T013, T027 remain intact and retain their original references.
 
 The preferred display name is evidenced **first name + last name** where available; name similarity is not sufficient to merge people. An ambiguity remains a candidate until evidence or agent correction resolves it. A mistaken merge must be reversible.
 
-## Dialogue-only contextual reconstruction (in scope; larger-window implementation pending)
+## Dialogue-only contextual reconstruction (proposals implemented; production wiring pending)
 
 **Current priority, explicitly confirmed by creator:** **Dialogue only.** Do not spend experimental engineering or tests on scene grouping. The existing beat strategy remains unchanged; scene grouping was an informal possibility and is **out of scope**.
 

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { tokenizeSource } from './clock.js';
 import { proposeDialogueContinuations } from './dialogue.js';
 
 // Source-exposure offsets use exactly the same whitespace-v1 tokenizer as
@@ -7,9 +8,7 @@ function sourceTokens(source) {
   if (!source || typeof source.sourceId !== 'string' || !source.sourceId ||
       typeof source.revision !== 'string' || !source.revision ||
       typeof source.text !== 'string') throw Error('dialogue_source_invalid');
-  return [...source.text.matchAll(/\S+/g)].map(m => ({
-    start: m.index, end: m.index + m[0].length,
-  }));
+  return tokenizeSource(source.text);
 }
 
 function checkedRange(start, end, total) {
@@ -114,6 +113,7 @@ export async function reconstructDialogueLines({
       ...pair, join_proposed: same, evidence: [...pair.evidence],
       explanation: decision?.evidence || [],
       review_status: same ? 'join_proposed' : 'separate_or_unresolved',
+      decision_source: decision?.resolution_path || 'unspecified',
       window: { token_start: context.token_start,
         token_end: context.token_end },
     }));
@@ -196,6 +196,8 @@ export async function proposeDialogueSpeakers({
       speaker_candidate_id: resolved ? id : null,
       status: resolved ? 'speaker_proposed' : 'speaker_unresolved',
       confidence: confidence ?? null,
+      decision_source: decision?.resolution_path || 'unspecified',
+      decision_evidence: Array.isArray(decision?.evidence) ? [...decision.evidence] : [],
       source_id: line.source_id, source_revision: line.source_revision,
       point_ids: [...line.point_ids],
       exact_source_text: line.text,
