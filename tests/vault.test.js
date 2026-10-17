@@ -263,3 +263,33 @@ test('older v1.5 projects keep the wave graph: syn, cast and chr satisfy the sto
     assert.equal((await v.call('complete_stage', { project_id: id, idempotency_key: v.key('s'), stage: 'story', expected_stage_version: await storyVersion(v, id), approved_by_user: true })).error, undefined);
   } finally { await v.s.close(); }
 });
+
+test('Level 1 chronology metadata survives graph writes and declared links navigate both directions', async () => {
+  const v = await vaultStack();
+  try {
+    const id = await project(v, 'Chronology verification');
+    const notes = [
+      { id: 'span_main', level: 1, kind: 'span', title: 'Julie story', body: 'A photograph reveals a concealed history.', fields: { root: true, clock: 'world' } },
+      { id: 'point_0001', level: 1, kind: 'point', title: 'Julie poses for a photograph', body: 'Julie is photographed fifty years earlier.',
+        during: ['span_main'], fields: { chronology: { story_order: 1, source_order: 20, delivery_order: 2,
+          evidence: [{ source_id: 'julie-screenplay', start: 440, end: 512, mode: 'evidence' }] } } },
+      { id: 'point_0002', level: 1, kind: 'point', title: 'Bartender finds photograph', body: 'The bartender discovers the photograph.',
+        during: ['span_main'], relates_to: ['point_0001'], fields: { chronology: { story_order: 2, source_order: 10, delivery_order: 1,
+          evidence: [{ source_id: 'julie-screenplay', start: 100, end: 180, mode: 'extent' }] } } },
+      { id: 'genre_thriller', level: 1, kind: 'genre', title: 'Thriller', body: 'Revelation and dread.' },
+      { id: 'theme_identity', level: 1, kind: 'theme', title: 'Hidden identity', body: 'Appearances conceal history.' },
+    ];
+    const write = await v.call('run_graph_batch', { project_id: id, idempotency_key: v.key('chrono'), notes });
+    assert.equal(write.error, undefined, write.message);
+    const first = await v.node(id, 'point_0001');
+    const second = await v.node(id, 'point_0002');
+    assert.deepEqual(first.fields.chronology, notes[1].fields.chronology);
+    assert.deepEqual(second.fields.chronology, notes[2].fields.chronology);
+    const n1 = await v.call('vault_neighbors', { project_id: id, id: 'point_0001' });
+    const n2 = await v.call('vault_neighbors', { project_id: id, id: 'point_0002' });
+    assert.equal(n1.error, undefined, n1.message);
+    assert.equal(n2.error, undefined, n2.message);
+    assert.ok(n1.data.notes.some(n => n.id === 'point_0002'), 'inbound relation is navigable');
+    assert.ok(n2.data.notes.some(n => n.id === 'point_0001'), 'outbound relation is navigable');
+  } finally { await v.s.close(); }
+});
