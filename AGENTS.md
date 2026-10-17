@@ -118,3 +118,20 @@ The Electron `skills/AGENT.md` defines the intended creative interaction pattern
 6. **Video, edits, and optional assembly last.** Produce approved clips from approved boards, inspect continuity and speech, prefer targeted repairs over wholesale regeneration, and assemble audio/voice only where appropriate to the requested deliverable. Never claim tools exist or outputs succeeded without live confirmation.
 
 These are the creative stages, not a reason to defer graphing. Live graph updates continue through all stages as decisions change. Cloud ownership, source authority, version checks, explicit paid-spend authorization and tool safety restrictions override any local-only command or automatic payment assumption.
+
+## Canonical Electron model and output parity
+The Electron specialist SKILL.md contracts are the creative model defaults; Cloud MCP ROUTES are their validated runtime equivalents. Do not select a model, fidelity tier, aspect ratio, length, fallback, bitrate or audio behavior ad hoc. In any disagreement between an Electron main-agent overview and its specialist skill, the specialist is authoritative for its stage. The moodboard specialist specifies six samples (the older main-agent overview says nine).
+
+| Stage | Primary | Default settings | Fallback |
+| --- | --- | --- | --- |
+| Style moodboard | Soul 2 / text2image_soul_v2 | six samples; 2k; 16:9 | Z Image |
+| Character base | Soul 2 / text2image_soul_v2 | 2k; 3:4; neutral identity base | Z Image |
+| Location base | Soul 2 / text2image_soul_v2 | 2k; 16:9 | Z Image |
+| Prop base | Z Image | 1:1 | Soul 2 |
+| Character age, wardrobe, condition, prop modes, location variants | GPT Image 2.5 Flare | medium quality; original base asset as identity ingredient; 3:4 person, 1:1 prop, 16:9 location, 21:9 tour | Nano Banana 2.1 |
+| Director Boards | GPT Image 2.5 Flare | high; 4k; 16:9; six timed anchor frames | Nano Banana 2.1 at 4k |
+| Clips | Seedance 2.5 omni_reference | 480p; standard bitrate; native audio on; board as first ingredient; 4–30 seconds per board | Grok Video 1.5 where compatible; silent; 15-second maximum |
+| Surgical clip editing | Seedance 2.5 video_edit | 480p; standard bitrate; source segment and handles | Kling edit in std mode |
+| Voiceover when requested | ElevenLabs v4 through text2speech_v2 | approved voice and script | Seed Audio |
+
+Upgrades such as 720p/1080p or high bitrate require an explicit creator request and the existing spending permissions. Prefer already approved media to new generations. Keep all instructions grounded in current provider schemas: a planned model route does not certify execution or account access. Use the requested format for comics and other non-video outputs; do not force a video pipeline.
