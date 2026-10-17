@@ -52,7 +52,7 @@ The preferred display name is evidenced **first name + last name** where availab
 flowchart TD
   S["Versioned screenplay / source text"] --> T["Immutable 15-token source-exposure Time points"]
   T --> U["Level 6 capture: utterance fragments, even if speaker unknown"]
-  U --> W["Pass 1: reopen 500–1,000 source tokens around nearby speech points"]
+  U --> W["Pass 1: reopen 250 source tokens around nearby speech points (configurable)"]
   W --> L["Reconstruct evidence-grounded continuous lines"]
   W --> R["Ambiguous fragments remain in review, never discarded"]
   L --> A["Pass 2: consult source context and latest standing graph"]
@@ -67,7 +67,7 @@ At **each 15-token exposure point**, L6 recognizes any language occurrence as a 
 
 ### Stage 2: Line, dialogue-only reconstruction
 
-Reopen **roughly 500–1,000 tokens of the original source** centered on the detected utterance fragments. Compare the candidate fragments against actual source wording and formatting, surrounding dialogue cues, Time-point adjacency, and explicit breaks. Decide whether fragments form **one continuous original utterance**, not whether they have identical words. Preserve a reconstructed Line with its **exact source words**, ordered fragment IDs, complete source extent, all source-exposure point IDs, possible delivery class and uncertainty. For example, fragments T1–T3 can form one line *when source evidence proves continuity*; a repetition at T28 remains a distinct occurrence. A larger context window is evidence for the grouping; its length alone does not authorize a merge. Never silently alter the text, collapse repeated speeches, or drop unjoined fragments.
+Reopen **250 source tokens by default** (configurable up to 1,000) centered on the detected utterance fragments. The initial 500-token default exceeded Boundless Laya's default request budget when instructions were included, causing HTTP 422; a controlled test succeeded at 250 or when explicitly increasing the provider budget. Compare the candidate fragments against actual source wording and formatting, surrounding dialogue cues, Time-point adjacency, and explicit breaks. Decide whether fragments form **one continuous original utterance**, not whether they have identical words. Preserve a reconstructed Line with its **exact source words**, ordered fragment IDs, complete source extent, all source-exposure point IDs, possible delivery class and uncertainty. For example, fragments T1–T3 can form one line *when source evidence proves continuity*; a repetition at T28 remains a distinct occurrence. A larger context window is evidence for the grouping; its length alone does not authorize a merge. Never silently alter the text, collapse repeated speeches, or drop unjoined fragments.
 
 ### Stage 3: Dialogue, speaker attribution
 
@@ -78,11 +78,27 @@ For **each reconstructed Line**, make a separate source/context pass using the *
 - This specialization is **dialogue-only**. Other 28-category first-pass recognition continues unchanged; existing beat derivation remains authoritative. **No scene grouping implementation.**
 - `src/core/laya/dialogue.js` currently proposes pairs of adjacent source fragments for review, **not** source-reviewed Line construction, reliable speaker attribution, or canonical graph writes.
 - Acceptance: recover a continuous utterance spanning T1–T3 with exact punctuation, distinct utterance boundaries in the same 15-token point, and repeated words at T28 without merging them.
-- Acceptance: preserve source revision, original fragments, points, offsets, confidence and source windows through both passes; never substitute the 500–1,000-token *review window* for the exact utterance extent.
+- Acceptance: preserve source revision, original fragments, points, offsets, confidence and source windows through both passes; never substitute the **250-token default review window** for the exact utterance extent.
 - Acceptance: unknown or ambiguous speaker remains a reviewable Line, while an evidenced and version-validated character can produce a canonical dialogue candidate.
 - Acceptance: rerunning after agent corrections checks the updated standing graph and does not mutate immutable exposure evidence. Verify mocked contract behavior separately from live Laya accuracy; do not imply runtime integration before tests.
 
-**Status:** The existing fragment-continuity proposal function has been locally unit-tested. Larger-context Line reconstruction and graph-backed attribution are next implementation targets, not completed features. No production changes.
+**Status:** The fragment-continuity proposals, source-grounded Line reconstruction, and provisional graph-candidate attribution interfaces are implemented and locally unit-tested; an actual Laya-driven SRT transcript probe is documented below. The generic screenplay candidate extractor, production wiring, canonical Story Atom graph validation/writes, and representative unstructured screenplay accuracy remain unproven. No production changes.
+
+## Live unseeded SRT transcript test (2026-10-16 Arizona; desktop, isolated branch)
+
+**User-directed test:** A real 8-caption SRT excerpt supplied by the user in this conversation was passed to the hosted **`convaiinnovations/laya`** Boundless model. This was **not a synthetic source** and no utterance fragments, merge scores or speaker decisions were mocked or pre-seeded. The source consists of **129 whitespace-v1 source tokens, 9 immutable 15-token exposure points, and 24 raw nonblank SRT rows**: 8 genuine spoken-text rows plus 16 numbers/timestamps.
+
+**Candidate proposal vs model extraction:** Code enumerated **every source row deterministically**, recording its exact character/token offsets without deciding whether it was speech. Laya then classified each source row with one `noul` question. For this explicitly tagged SRT (`assistant:` and `user:`), the source-local literal-speaker-tag question produced **8/8 true speech detections, 0 false positives, 0 misses**, using an **experimental 0.50 cutoff**. The wording was **critical**: a vague “is this a spoken utterance?” prompt performed poorly and misclassified timestamps; those failed attempts must not be masked by the final successful prompting. The model is a classifier, **not a free-form generator**; this does **not** prove discovery in unlabeled screenplay prose.
+
+**Pass 1, source-aligned lines:** From Laya-selected rows, deterministic token-to-Time projection generated **12** fragment observations without manually supplying fragments. At four actual 15-token boundaries, Laya was asked whether paired fragments were continuous within the **exact source SRT caption**. Its four returned probabilities were **0.9401, 0.9148, 0.9489 and 0.9087**; **4/4 joins** yielded the expected **8 complete, exact-source Lines**, with original point IDs and text preserved. A generic 250-token source-window question had instead returned **0.28–0.38** on these same true joins. Source-local cue anchoring is necessary for the observed success.
+
+**Pass 2, source-tag attribution:** Using the exact original SRT row and source-derived `assistant`/`user` options, Laya proposed the correct explicit speaker label on **8/8 Lines**, with **0 abstentions** using experimental selection rules. These are temporary **source label options**, *not* actual resolved Cloud Story Atom Character nodes. No canonical Time-anchor resolution or graph write was attempted.
+
+**Execution:** **36 live Boundless requests**, about **7.3 seconds** for the final passing run as measured on the user's Windows desktop, with the API key read only into a local test process. No model answers were mocked, no secret was printed or committed, and no production service/database was changed. The earlier misframed live variants are recorded here as honest negative controls. The full pipeline probe used a **temporary, uncommitted harness** in the isolated desktop checkout; reproducing it elsewhere requires the source SRT and a credential. Do **not** claim there is a committed automated end-to-end live test.
+
+**Independent local unit tests:** After changing the dialogue review default to **250 tokens** and correcting one stale test assumption that expected a remote cue to remain inside that window, Desktop Commander reported **22/22 focused Laya tests passed** on experimental commit `11dc392`. These unit tests employ injected/mocked decision heads; only the separate transcript run above used actual Laya inference.
+
+**Limitations and next gates:** The strong outcome relies on explicit SRT speaker tags, source-local cue boundaries, and carefully specified yes/no questions. No guarantee exists for unlabeled or messy screenplay dialogue, overlapping voices, reported speech, missing labels, speaker identity aliasing, precision/recall outside this small excerpt, or canonical Story Atom writes. **The next honest proof** is to run an actual unlabeled, differently formatted story transcript/screenplay with a generic source-grounded candidate discovery strategy, evaluate every missed and spurious utterance, and verify safe abstentions. The connected LLM may resolve unresolved speakers later; high-risk guesses must never be committed automatically.
 
 ## Incremental inputs and ownership
 
