@@ -18,12 +18,14 @@
 | **Living Epistemic Harness** | 🟢 Codified & Documented | Specification & diagrams complete | `docs/agent_harness_architecture.md` |
 | **Master Agent Instruction (`storyatom.reasoning/v2`)** | 🟢 Codified & Documented | Complete Socratic prompt harness | `docs/agent_instruction_harness.md` |
 | **1,000-Token Touch Diameter + Natural Overlap** | 🟢 Architecture Locked | Blast radius model approved | `docs/agent_harness_architecture.md#visual-architecture` |
-| **Align-to-Source Self-Healing Protocol** | 🔬 Ready to Implement | 2-call airlock lifecycle defined | `docs/agent_harness_architecture.md#the-4-fundamental-mechanisms` |
-| **6-Level Socratic DAG (L1–L6)** | 🔬 Ready to Implement | Upward dependency schema locked | `src/graph/` |
-| **Temporal Railroad Spine (`TP_0001`..`TP_N`)** | 🔬 Ready to Implement | Immutable chronological clock | `src/railroad/` |
-| **Disjoint-Set (Union-Find) Coalescence Engine** | 🔬 Ready to Implement | 4-Rank Specificity Hierarchy | `src/coalescence/` |
-| **4-Tool Canonical MCP Surface** | 🔬 Ready to Implement | Consolidated lifecycle tools | `src/mcp/` |
-| **Telemetry & Run Log Notifier (Telegram + JSON)** | 🔬 Ready to Implement | Metrics schema designed | `src/telemetry/` |
+| **Pre-Graph Pipeline Architecture** | 🟢 Strategy Locked | Pipeline-and-Filter design | `docs/pregraph_strategy.md` |
+| **Beat Chunker & 1,000-Token Overlap Slicer** | 🔬 Ready to Implement | Step 1.1 of Pre-Graph | `src/pregraph/beat_chunker.js` |
+| **Deterministic Entity Extractor** | 🔬 Ready to Implement | Step 1.2 of Pre-Graph | `src/pregraph/entity_extractor.js` |
+| **Boundless LAYA Socratic Classifier** | 🔬 Ready to Implement | Step 1.3 of Pre-Graph | `src/pregraph/socratic_classifier.js` |
+| **Pre-Graph Manifest & Airlock Contract** | 🔬 Ready to Implement | Step 1.4 of Pre-Graph | `src/pregraph/manifest.js` |
+| **Align-to-Source Self-Healing Protocol** | 🔬 In Queue (Stage 2) | 2-call airlock lifecycle defined | `docs/agent_harness_architecture.md` |
+| **Disjoint-Set (Union-Find) Coalescence Engine** | 🔬 In Queue (Stage 2) | 4-Rank Specificity Hierarchy | `src/coalescence/` |
+| **4-Tool Canonical MCP Surface** | 🔬 In Queue (Stage 3) | Consolidated lifecycle tools | `src/mcp/` |
 
 ---
 
