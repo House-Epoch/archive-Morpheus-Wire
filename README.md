@@ -50,6 +50,29 @@ Treat a script, conversation message, and later edit as typed source envelopes w
 
 The cloud experiment can call the standard Boundless Laya API using server-only `BOUNDLESS_API_KEY`. Do not place keys in git, logs or browser SDK. Model availability, free-tier pricing, limits and actual decision schemas require verification. If API access fails, mark the test blocked or use an **explicitly labeled mock**; do not claim mock accuracy as a Laya result. No new database, deployment, or paid service is required just to document the design.
 
+## Full L2-L6 breadth test (2026-10-16 Arizona / 2026-10-17 UTC)
+
+**Schema authority:** `docs/contracts/vault-skeleton.md` plus current `prompts/levels/2.md` through `6.md`. The taxonomy covers **28 classified kinds** in L2 (4), L3 (6), L4 (5), L5 (7), and L6 (6), not only characters. `src/core/laya/taxonomy.js` labels observations by appropriate **disposition**. In particular, L5 goals/conflicts/arcs are owner context rather than compulsory new notes; relationship is a proposed edge; perspective is point knowledge; L6 dialogue/movement are separately addressable occurrences. Unknown kinds remain review candidates rather than being silently discarded.
+
+**Mock integration breadth:** `tests/laya-taxonomy.test.js` processes all **28 categories in one L2-L6 pass**, with a second dialogue occurrence and an unknown L3 observation retained, all at a stable 15-token source coordinate. The tests also reject Level-1 classification and retired pseudo-kinds like age, sublocation and mode as canonical L4 kinds. Desktop Commander `node --test tests/laya-*.test.js`: **11 passed / 0 failed** on isolated experimental checkout at `3f36971`. This is **schema coverage, not inference accuracy**.
+
+**Real Boundless five-level probe:** One source excerpt of **exactly 15 whitespace tokens**: `Julie opens the bar door during rain, wearing a red coat, whispers 'Leave,' and runs.` All ten `noul` decisions ran in **one real API call** across L2 through L6, with **563 provider-reported input tokens**:
+
+| Level | Candidate | Model probability |
+|---|---|---:|
+| L2 | Tone conveys urgency or apprehension (interpretive) | 0.6163 |
+| L3 | Rain ambience (supported) | 0.8381 |
+| L3 | Shapeshifter species explicitly established (unsupported) | 0.0070 |
+| L4 | Julie identified (supported) | 0.9180 |
+| L4 | Bar location explicitly present (supported) | 0.5889 |
+| L4 | Hospital explicitly present (unsupported) | 0.0001 |
+| L5 | Julie wears red coat (supported) | 0.9514 |
+| L5 | Julie is sister of Ben (unsupported) | 0.0007 |
+| L6 | Whispered dialogue `Leave` (supported) | 0.5732 |
+| L6 | Julie runs (supported) | 0.9725 |
+
+**Interpretation:** The single synthetic cross-level probe is encouraging but **not a calibrated quality benchmark**. The L2 interpretation, L4 location and L6 dialogue were less decisive than wardrobe/movement. Keep **all observations** and route ambiguous candidates to agent cleanup. This does not prove recognition of all 28 kinds, source-evidence precision, a production extractor, merge correctness or canonical persistence. Neither the live call nor the Node tests changed production or wrote Story Atom records.
+
 ## Identity reconciliation scaffold (2026-10-16 Arizona)
 
 - Added `src/core/laya/identity.js` (`compareIdentityCandidates`): matches incoming identities against the standing graph and one another **within the same project, level and kind**. The results are scored comparisons with source-Time evidence, returned as review proposals; the module **never applies a merge**.
