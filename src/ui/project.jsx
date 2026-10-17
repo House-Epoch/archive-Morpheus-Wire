@@ -486,17 +486,14 @@ function ScopeBar({ total, start, span, strip, selIndex, kin, onMove }) {
     else if (e.key === 'End') { e.preventDefault(); onMove(total); }
   };
   const pct = i => (i / total) * 100 + '%';
-  const range = chrLabel(start + 1) + '–' + pad2(Math.min(total, start + span)) + ' of ' + total;
+  const range = 'Beats ' + (start + 1) + '–' + Math.min(total, start + span) + ' / ' + total;
   return (
     <div className="pg-scope">
       <div ref={ref} className="pg-scope-bar" role="slider" tabIndex={0} aria-label="Scope across the project"
         aria-valuemin={1} aria-valuemax={Math.max(1, total - span + 1)} aria-valuenow={start + 1} aria-valuetext={range}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
-        {strip.map(([i, s]) => (
-          <span key={i} className={'pg-scope-tick' + (selIndex === i ? ' is-selected' : kin.has(i) ? ' is-kin' : '')}
-            style={{ left: pct(i + 0.5), '--s': STATE_COLOR[s] }} />
-        ))}
         <span className="pg-scope-window" style={{ left: pct(start), width: pct(Math.min(span, total)) }} />
+        <span className="pg-scope-thumb" style={{ left: pct(start + Math.min(span, total) / 2) }} />
       </div>
       <span className="pg-scope-label mono">{range}</span>
     </div>
@@ -525,7 +522,7 @@ function ZoomBar({ span, max, onSpan }) {
         aria-valuemin={SPAN_MIN} aria-valuemax={max} aria-valuenow={span} aria-valuetext={span + ' CHR events in view'}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
         <span className="pg-zoombar-fill" style={{ height: v * 100 + '%' }} />
-        <span className="pg-zoombar-thumb" style={{ bottom: 'calc(' + v * 100 + '% - 11px)' }}>{span}</span>
+        <span className="pg-zoombar-thumb" style={{ bottom: 'calc(' + v * 100 + '% - 14px)' }} />
       </div>
     </div>
   );
