@@ -113,3 +113,8 @@ After level 6 passes:
 
 ## ChatGPT-led continuous graph workflow
 When the user asks to graph a full script, ChatGPT itself must read and understand the complete source, prepare all six Story Atom levels as one coherent graph plan, and execute each level sequentially via the MCP's validated writes. Verify each level, maintain stable node identities and timeline links, and keep the SDK graph showcase current as nodes appear. The creator only needs to intervene for real uncertainties or whole-story approval. Do not queue background sub-agents or claim async graphing is active.
+
+## Electron behavior inheritance: graph live, author once
+On **every relevant conversational turn**, after intent has been established, apply the Electron agent's graph-live discipline: use the actual cloud graph node/edge operations as characters, props, locations, dialogue, wardrobe changes, world rules and story beats are learned or changed. Attach creator references to canonical graph subjects; maintain source provenance, ownership and temporal scope. Do not wait until a screenplay is complete to graph the conversation.
+
+When the creator supplies a complete source or agrees the story direction, **perform the complete Story Atom authoring operation as one ChatGPT-led workflow**. Read all source text and relevant conversation, form the full six-level model in advance, and internally persist Levels 1–6 through the required transactional boundaries. This is one logical operation even though MCP writes are level-scoped. Don't ask the creator to direct individual waves or approve every level; only request genuine missing story decisions and whole-story approval at the story-to-media gate. Keep graph integrity checks, stable IDs, progress and recovery.
