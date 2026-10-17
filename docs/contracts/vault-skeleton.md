@@ -12,6 +12,10 @@ Wardrobe stays a note (the outfit plate). Age, sublocation, prop mode, body, cro
 
 `set_cut` and the time window read `atom_class = point`. References are a character, location or prop that `participates_in` a point.
 
+## Level 1 Time chronology semantics
+
+Time supersedes the archived `chr_` chronology lens at the six-level interface. The Level-1 point remains the canonical happening; `fields.chronology` distinguishes `story_order`, `source_order`, optional `delivery_order`, and source `evidence` coordinates. Unlike story-time events, audience reveal order is adaptation-dependent and can be absent. Source coordinates distinguish occurrence `extent` from supporting `evidence`. Missing locators remain explicitly unresolved. Identity and participation relations must be authored or indexed from declared references, never inferred from prose. This metadata contract is instruction-level until storage round-trip, reverse-edge derivation and coverage audits are verified with tests; do not represent it as an already-enforced SQL invariant.
+
 ## Atom class
 
 `mwcp_atom_class` is total. Unknown types return themselves. `syn` returns itself. Old types map with their kind: `lane` → `span`, `chr` → `point`, `cast` → `character`, `loc` → `location`, `state` → `wardrobe`, `dlg` and `dlgx` → `dialogue`, and the rest of the old-type column in the plan.
