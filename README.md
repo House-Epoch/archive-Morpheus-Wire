@@ -50,6 +50,20 @@ Treat a script, conversation message, and later edit as typed source envelopes w
 
 The cloud experiment can call the standard Boundless Laya API using server-only `BOUNDLESS_API_KEY`. Do not place keys in git, logs or browser SDK. Model availability, free-tier pricing, limits and actual decision schemas require verification. If API access fails, mark the test blocked or use an **explicitly labeled mock**; do not claim mock accuracy as a Laya result. No new database, deployment, or paid service is required just to document the design.
 
+## Recall-first evaluation and candidate batching (2026-10-16 Arizona)
+
+**Live hosted discrimination probe (temporary test process only, synthetic fictional passage):**
+- Passage mentions **Ben Waters**, **Julie** and **a bar**; it contains neither **Mara** nor **a hospital**.
+- One real Boundless `convaiinnovations/laya` `POST /v1/systemone` with five `noul` decisions returned **Ben 0.8181, Julie 0.7907, bar 0.9156, Mara 0.0, hospital 0.0**.
+- Provider reported **287 input tokens**; desktop-measured round trip **386 ms**. This demonstrates discrimination on **one synthetic example only**, not general accuracy, confidence calibration or throughput at screenplay scale.
+- Follow-up alias-versus-distinct-identity probe was not completed; **identity merge correctness remains unverified**.
+
+**Change to suit the creator's recall-first operating rule:** `src/core/laya/boundless.js` now divides arbitrary-length candidate lists into bounded batches (default eight questions per provider request), preserving original order and **every probability**. No candidate is thrown away on the basis of a probability; uncertain and false candidates remain available for subsequent graph and LLM reconciliation. The pipeline still returns proposals only, never authoritative graph writes.
+
+**Verified locally using Desktop Commander:** after pulling experiment commit `dde5c903`, `node --test tests/laya-ingest.test.js` returned **6 passed / 0 failed**. The added test passes **18 candidates** through three batches **[8, 8, 2]** without loss, including a zero-probability candidate. Mock and real tests are clearly separated.
+
+**Pending:** calibrate an actual held-out dataset, compare alias equivalence vs same-name different people, verify specialist state/graph feedback, source-grounded candidate generation, resilient network behavior, canonical preservation and durable writes. Do not infer that the untuned model is automatically reliable from this tiny discrimination test.
+
 ## Live Boundless connectivity smoke test (2026-10-16 Arizona / 2026-10-17 UTC)
 
 - **Executed via Desktop Commander** on `DESKTOP-MKGHKEL`. Source credential found at `Dropbox/bots/CENTRAL_ACCESS_LIBRARY.env` under `BOUNDLESS_API_KEY`.
