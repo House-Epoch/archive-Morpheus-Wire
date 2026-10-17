@@ -460,6 +460,17 @@ html.is-bare .lb-new{background:transparent}
 .pg.is-bare .pg-label{text-shadow:none}
 .pg.is-bare .pg-scope-bar::before,.pg.is-bare .pg-zoombar-track::before{background:rgba(155,170,255,.14)}
 .pg.is-bare .pg-node.is-chr:not(.has-img){background:transparent}
+html.is-bare .lb,html.is-bare .lb-scroll,html.is-bare .inline-graph,html.is-bare .pg,html.is-bare .pg-filters{background:transparent;border:0;box-shadow:none}
+html.is-bare .pg-pill{background:transparent;backdrop-filter:none}
+html.is-bare .lb-tile{box-shadow:none}
+/* Light chat: same layout, darker ink, tracks and thumbs that read on white */
+html.is-light{color-scheme:light;--sc-ink:#0d1622;--sc-sub:#4a5a70;--sc-faint:#6b7a90;--sc-line:rgba(13,22,34,.10);--sc-line-2:rgba(13,22,34,.18);--sc-panel:transparent;--sc-card:#f2f5fa;--sc-accent:#5b4fd6;--sc-accent-2:#0f9fc4;--grad:linear-gradient(110deg,#7b5cff,#5b7cff 55%,#14b3d9)}
+html.is-light body{color:var(--sc-ink)}
+html.is-light .pg-scope-bar::before,html.is-light .pg-zoombar-track::before{background:rgba(13,22,34,.14)}
+html.is-light .pg-scope-thumb,html.is-light .pg-zoombar-thumb,html.is-light .vt-head{background:#0d1622;box-shadow:0 0 10px rgba(91,79,214,.35)}
+html.is-light .pg-pill{border-color:var(--sc-line-2)}
+html.is-light .pg-node.has-img,html.is-light .pg-node.is-chr{background:var(--sc-card)}
+html.is-light .pg-node.is-added,html.is-light .pg-node.is-changed{--ring:#fff}
 
 /* Media */
 .sc-stack{display:flex;flex-direction:column;gap:18px}

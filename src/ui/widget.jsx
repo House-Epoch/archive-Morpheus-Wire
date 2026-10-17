@@ -378,6 +378,13 @@ function Workspace() {
   // In the chat a project is just the graph, floating on the conversation: no frame, no header, no fill.
   const bare = (Boolean(story) || Boolean(library)) && !inspector;
   useEffect(() => { document.documentElement.classList.toggle('is-bare', bare); }, [bare]);
+  // Floating in the chat it takes the host's light or dark, so the frame's canvas and our ink both match the conversation.
+  const light = bare && ctx.theme === 'light';
+  useEffect(() => {
+    const el = document.documentElement;
+    el.classList.toggle('is-light', light);
+    el.style.colorScheme = light ? 'light' : 'dark';
+  }, [light]);
   const shared = { story, previews, selection, onSelect: setSelection, onClear: clear, onExpired: expired, half, diff, bare };
   const canChat = ctx.displayMode !== 'inline' && ctx.available.includes('inline');
   const [menu, setMenu] = useState(false);
