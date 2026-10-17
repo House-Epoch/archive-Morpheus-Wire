@@ -50,6 +50,14 @@ Treat a script, conversation message, and later edit as typed source envelopes w
 
 The cloud experiment can call the standard Boundless Laya API using server-only `BOUNDLESS_API_KEY`. Do not place keys in git, logs or browser SDK. Model availability, free-tier pricing, limits and actual decision schemas require verification. If API access fails, mark the test blocked or use an **explicitly labeled mock**; do not claim mock accuracy as a Laya result. No new database, deployment, or paid service is required just to document the design.
 
+## Live Boundless connectivity smoke test (2026-10-16 Arizona / 2026-10-17 UTC)
+
+- **Executed via Desktop Commander** on `DESKTOP-MKGHKEL`. Source credential found at `Dropbox/bots/CENTRAL_ACCESS_LIBRARY.env` under `BOUNDLESS_API_KEY`.
+- The credential was loaded into **only the temporary PowerShell test process**; it was not displayed, copied into the repository, committed, or forwarded to the chat. The test process removed its environment variable afterward.
+- Direct HTTPS `POST https://api.inference.boundless.network/v1/systemone` with `model: convaiinnovations/laya` and a single `noul` question **succeeded**. Model reply probability was `0.7067` and reported `usage.input_tokens: 50`.
+- This is **real hosted inference**, but it is only a provider-credential/connectivity smoke test. The result is **not a calibration benchmark**; no screenplay ingestion, horizontal merging, Graph write, or service deployment was performed. Next test is invoking the committed `src/core/laya/boundless.js` adapter with representative candidate sets and measuring discrimination against negative controls.
+- Existing experimental branch remains isolated; no production service or user file was modified by this API call.
+
 ## Local execution verification (Desktop Commander, 2026-10-16 Arizona / 2026-10-17 UTC)
 
 Authorized Windows device: `DESKTOP-MKGHKEL`, Node `v26.7.0`, Git `2.52.0`. A **separate temporary clone** of `experiment/laya-temporal-ingest` at `2f5abe9` was used. No production project, device repository, database, or Railway setting was changed.
