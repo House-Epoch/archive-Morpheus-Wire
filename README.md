@@ -50,6 +50,16 @@ Treat a script, conversation message, and later edit as typed source envelopes w
 
 The cloud experiment can call the standard Boundless Laya API using server-only `BOUNDLESS_API_KEY`. Do not place keys in git, logs or browser SDK. Model availability, free-tier pricing, limits and actual decision schemas require verification. If API access fails, mark the test blocked or use an **explicitly labeled mock**; do not claim mock accuracy as a Laya result. No new database, deployment, or paid service is required just to document the design.
 
+## Scaffold status (2026-10-16)
+
+**Committed on this branch, not deployed:**
+- `src/core/laya/clock.js`: deterministic whitespace-v1 exposure coordinates (15 tokens/point), source-revision-bound IDs and approximately 1,000-token reconciliation windows.
+- `src/core/laya/contracts.js`: typed L2–L6 observation and candidate-operation validation.
+- `src/core/laya/pipeline.js`: API-agnostic parallel specialist interfaces and a horizontal reconciliation interface; returns **proposals only**.
+- `tests/laya-ingest.test.js`: mock-only coverage of point boundaries, repeatability, windows and immutability.
+
+**Not implemented:** actual Laya API adapter, full six-level category schemas, tokenization parity with Laya's tokenizer, graph snapshot refresh between reconciliation windows, production-approved write adapter, persistent checkpoints, merge rollback, real-inference quality or end-to-end tests. **No tests have been executed in this change set yet.** The simple scaffold intentionally does not claim the full README contracts are satisfied. The currently injected standingGraph snapshot stays fixed within one `planIngestion` call; refreshing it after validated reconciliations is future work. No API key needed until provider testing.
+
 ## Experimental milestones and acceptance tests
 
 1. **Deterministic clock:** Every source token belongs to exactly one ordered 15-token point; final partial slice is retained. Tokenizer identity, source revision and offsets are recorded. Repeat runs produce identical coordinate IDs; a source change never silently reindexes existing evidence.
