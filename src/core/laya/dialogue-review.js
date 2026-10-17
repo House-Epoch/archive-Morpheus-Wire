@@ -24,10 +24,10 @@ function sliceRange(source, tokens, start, end) {
     text: source.text.slice(char_start, char_end) };
 }
 
-// A review window of up to 500–1,000 tokens, around exact known source spans.
+// Default to 250 source tokens, preserving room in Laya's 512-token budget\n// for questions and other context. Larger windows require explicit tuning.
 // A long line cannot be squeezed into a shorter window without hiding evidence.
 export function dialogueSourceWindow(source, tokenStart, tokenEnd,
-    { windowTokens = 750 } = {}) {
+    { windowTokens = 250 } = {}) {
   const tokens = sourceTokens(source);
   if (!checkedRange(tokenStart, tokenEnd, tokens.length) ||
       !Number.isSafeInteger(windowTokens) || windowTokens < 1 ||
@@ -81,7 +81,7 @@ function prepareFragments(source, points, observations, tokens) {
 // eligible adjacent pair. It is not permitted to rewrite source content.
 // A positive answer yields a provisional Line, never a canonical Dialogue.
 export async function reconstructDialogueLines({
-  source, points, observations, judgeContinuity, windowTokens = 750, signal,
+  source, points, observations, judgeContinuity, windowTokens = 250, signal,
 } = {}) {
   if (!Array.isArray(points) || !Array.isArray(observations) ||
       typeof judgeContinuity !== 'function') throw Error('dialogue_reconstruction_invalid');
@@ -157,7 +157,7 @@ export async function reconstructDialogueLines({
 // The callback cannot mint a character: its ID must already exist in graph.
 // No threshold is silently treated as calibrated confidence, and no writes.
 export async function proposeDialogueSpeakers({
-  source, lines, standingGraph, chooseSpeaker, windowTokens = 750, signal,
+  source, lines, standingGraph, chooseSpeaker, windowTokens = 250, signal,
 } = {}) {
   if (!Array.isArray(lines) || !standingGraph ||
       !Array.isArray(standingGraph.characters) ||
