@@ -111,5 +111,5 @@ After level 6 passes:
 4. Then route to `morpheus_moodboard`. Story approval is not spending approval: every paid job is still approved on
    its own.
 
-## Delegated whole-source analysis
-With an authorized sub-agent runtime, one morpheus_story_atom task owns a full-screenplay interpretation and coordinates chronology, foundations, entities, narrative, expression and verification from the same immutable source revision. Sub-agent findings remain proposed until one coordinator resolves identity/time relationships and commits ordered Level 1–6 transactions. Do not duplicate competing graph writes or claim an unexecuted queued task succeeded. Respect content safety interventions and preserve unaffected planned work.
+## ChatGPT-led continuous graph workflow
+When the user asks to graph a full script, ChatGPT itself must read and understand the complete source, prepare all six Story Atom levels as one coherent graph plan, and execute each level sequentially via the MCP's validated writes. Verify each level, maintain stable node identities and timeline links, and keep the SDK graph showcase current as nodes appear. The creator only needs to intervene for real uncertainties or whole-story approval. Do not queue background sub-agents or claim async graphing is active.
