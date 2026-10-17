@@ -20,11 +20,21 @@ export function index(vault) {
     if (!inn.has(e.to)) inn.set(e.to, []);
     out.get(e.from).push(e); inn.get(e.to).push(e);
   }
-  // Point order: span by span (root first), then point_NNNN / chr_NNNN number, then cid (the SQL window order).
-  const num = c => { const m = /^(?:point|chr)_(\d{1,18})$/.exec(c); return m ? Number(m[1]) : Infinity; };
+  // Story order is explicit when present. Legacy ordinals are a deterministic fallback.
+  // Never use source_order or delivery_order as the canonical world clock.
+  const ordinal = c => { const m = /^(?:point|chr)_(\d{1,18})$/.exec(c); return m ? Number(m[1]) : Number.POSITIVE_INFINITY; };
+  const storyOrder = n => {
+    const value = n.fields?.chronology?.story_order;
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  };
   const rank = c => /^point_\d+$/.test(c) ? 0 : /^chr_\d+$/.test(c) ? 1 : 2;
   const points = vault.nodes.filter(n => atomClass(n.type) === 'point' && n.scope == null)
-    .sort((a, b) => rank(a.cid) - rank(b.cid) || num(a.cid) - num(b.cid) || a.cid.localeCompare(b.cid)).map(n => n.cid);
+    .sort((a, b) => {
+      const ao = storyOrder(a), bo = storyOrder(b);
+      if (ao !== null && bo !== null && ao !== bo) return ao - bo;
+      if ((ao === null) !== (bo === null)) return ao === null ? 1 : -1;
+      return rank(a.cid) - rank(b.cid) || ordinal(a.cid) - ordinal(b.cid) || a.cid.localeCompare(b.cid);
+    }).map(n => n.cid);
   const spans = vault.nodes.filter(n => atomClass(n.type) === 'span').map(n => n.cid);
   const root = vault.nodes.find(n => atomClass(n.type) === 'span' && n.fields?.root === true)?.cid || null;
   return { vault, nodes, out, inn, points, spans, root };
