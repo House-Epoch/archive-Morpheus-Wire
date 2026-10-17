@@ -147,3 +147,11 @@ test('speaker attribution leaves unknowns unresolved and rejects invalid confide
     ...args, chooseSpeaker: async () => ({ confidence: 12 }),
   }), /dialogue_speaker_decision_invalid/);
 });
+
+test('default 250-token context stays within the source envelope without moving evidence', () => {
+  const context = dialogueSourceWindow(source, 14, 31);
+  assert.equal(context.token_end - context.token_start, 250);
+  assert.deepEqual([context.exact_evidence.token_start, context.exact_evidence.token_end], [14, 31]);
+  assert.equal(context.exact_evidence.text, words.slice(14, 31).join(' '));
+  assert.equal(points[0].token_end, 15);
+});
