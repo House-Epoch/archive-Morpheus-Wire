@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Eye, EyeOff, LocateFixed, Minus, Play, Plus, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Crosshair, Eye, EyeOff, Play, X } from 'lucide-react';
 import { useMorpheusStore } from '../../store';
 import type { SelectedItem, StoryProgress, StudioEntity, StudioGraphEdge, StudioGraphNode, StudioMoment, StudioView } from '../../types';
 import { useStageRun } from '../../lib/stageRun';
@@ -438,6 +438,37 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
   };
   const dimmed = (id: string, type: string) => (active ? id !== active && !hood!.has(id) : filter !== 'all' && nodeCategory(type).id !== filter);
 
+  // The scope: which beats are in view (vertical bar = how many, horizontal bar = where). Only those beats, what links
+  // to them, and what hangs off that is drawn; everything else waits off stage.
+  const beatIds = layout.timeline?.ids ?? [];
+  const total = beatIds.length;
+  const [span, setSpan] = useState(8);
+  const [start, setStart] = useState(0);
+  const shown = Math.min(span, total);
+  const first = clamp(start, 0, Math.max(0, total - shown));
+  const scoped = useMemo(() => {
+    if (!total) return null;
+    const inView = beatIds.slice(first, first + shown);
+    const keep = new Set<string>(inView);
+    const direct = new Set<string>();
+    for (const id of inView) adjacency.get(id)?.forEach((x) => { if (byId.get(x)?.type !== 'chr') direct.add(x); });
+    direct.forEach((x) => keep.add(x));
+    for (const [id, p] of layout.placed) if (p.parent && direct.has(p.parent)) keep.add(id);
+    return keep;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beatIds.join('|'), first, shown, adjacency, byId, layout.placed]);
+  useEffect(() => {
+    if (!scoped) return;
+    const pts = Array.from(scoped).map((id) => layout.placed.get(id)).filter((p): p is NonNullable<typeof p> => !!p);
+    if (!pts.length) return;
+    fit(true, {
+      minX: Math.min(...pts.map((p) => p.x - p.size / 2)) - 60, maxX: Math.max(...pts.map((p) => p.x + p.size / 2)) + 60,
+      minY: Math.min(...pts.map((p) => p.y - p.size / 2)) - 40, maxY: Math.max(...pts.map((p) => p.y + p.size / 2)) + 40,
+    }, 1.6);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scoped]);
+  const inScope = (id: string) => !scoped || scoped.has(id);
+
   return (
     <div className="pg" data-testid="project-graph">
       <section
@@ -458,7 +489,7 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
           <svg className="pg-edges" aria-hidden="true" width="1" height="1">
             {edges.map((e) => {
               const a = layout.placed.get(e.source), b = layout.placed.get(e.target);
-              if (!a || !b) return null;
+              if (!a || !b || !inScope(e.source) || !inScope(e.target)) return null;
               const lit = !!active && (e.source === active || e.target === active);
               const faint = active ? !lit : filter !== 'all' && nodeCategory(byId.get(e.source)!.type).id !== filter && nodeCategory(byId.get(e.target)!.type).id !== filter;
               // A line from a node to what it hangs off takes the owner's colour, so each group reads as one.
@@ -472,7 +503,7 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
           {layout.timeline ? <TimelineAxis layout={layout} studio={studio} momentById={momentById} states={states} dim={!!active && byId.get(active)?.type !== 'chr'} /> : null}
           {nodes.map((n) => {
             const p = layout.placed.get(n.id);
-            if (!p) return null;
+            if (!p || !inScope(n.id)) return null;
             const cat = nodeCategory(n.type);
             const moment = n.type === 'chr' ? momentById.get(n.id) : undefined;
             const img = n.type === 'chr' ? moment?.frameUrl ?? null : p.role === 'center' || p.role === 'hub' ? n.imageUrl ?? null : null;
@@ -537,25 +568,7 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
 
         {progress ? <StoryAtomRing progress={progress} onOpen={() => setOverlay({ kind: 'atom' })} /> : null}
 
-        <div className="pg-hud" role="group" aria-label="Graph navigation" data-ui>
-          <div className="pg-pad">
-            <span />
-            <button type="button" aria-label="Pan up" onClick={() => panBy(0, 140)}><ChevronUp size={18} /></button>
-            <span />
-            <button type="button" aria-label="Pan left" onClick={() => panBy(140, 0)}><ChevronLeft size={18} /></button>
-            <button type="button" className="is-fit" aria-label="Fit the whole graph" onClick={() => { touched.current = false; fit(true); }}><LocateFixed size={18} /></button>
-            <button type="button" aria-label="Pan right" onClick={() => panBy(-140, 0)}><ChevronRight size={18} /></button>
-            <span />
-            <button type="button" aria-label="Pan down" onClick={() => panBy(0, -140)}><ChevronDown size={18} /></button>
-            <span />
-          </div>
-          <div className="pg-zoom">
-            <button type="button" aria-label="Zoom out" onClick={() => zoomBy(0.8)}><Minus size={18} /></button>
-            <span ref={zoomRef} aria-live="polite" data-testid="graph-zoom">90%</span>
-            <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.25)}><Plus size={18} /></button>
-          </div>
-          <p>Wheel to zoom. Drag or middle-click to move.</p>
-        </div>
+        {total > 1 ? <NavBar vertical value={shown} min={1} max={total} onChange={setSpan} label={`${shown} beats in view`} /> : null}
 
         {overlay ? (
           <GraphOverlay
@@ -577,7 +590,12 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
         ) : null}
       </section>
 
-      <MomentStrip studio={studio} states={states} selectedId={overlay?.kind === 'moment' ? overlay.id : null} onOpen={open} />
+      {total ? (
+        <div className="pg-nav" data-ui>
+          <NavBar value={first} min={0} max={Math.max(0, total - shown)} onChange={setStart} label={`Beats ${first + 1}–${first + shown} / ${total}`} />
+          <span className="pg-nav-label">Beats {first + 1}–{first + shown} / {total}</span>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -897,7 +915,7 @@ function AtomBody({ progress }: { progress: StoryProgress }) {
 }
 
 /** The film's moments as cards, a page at a time: words first, then the frame, then the clip. */
-function MomentStrip({ studio, states, selectedId, onOpen }: {
+export function MomentStrip({ studio, states, selectedId, onOpen }: {
   studio: StudioView; states: Map<string, MomentState>; selectedId: string | null; onOpen: (id: string) => void;
 }) {
   const toggle = useMorpheusStore((s) => s.toggleItemSelection);
@@ -984,5 +1002,35 @@ function MomentStrip({ studio, states, selectedId, onOpen }: {
       </ol>
       {!moments.length ? <p className="pg-strip-empty">Moments land here as Story Atom writes the chronology. Each starts as words; its frame, then its clip, replace them as media is made.</p> : null}
     </section>
+  );
+}
+
+/** The unified nav bar: a slim track with one big thumb. Drag, click, or use the arrow keys. */
+function NavBar({ value, min, max, onChange, label, vertical = false }: {
+  value: number; min: number; max: number; onChange: (v: number) => void; label: string; vertical?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef(false);
+  const range = Math.max(1, max - min);
+  const frac = clamp((value - min) / range, 0, 1);
+  const set = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const r = ref.current!.getBoundingClientRect();
+    const t = vertical ? 1 - (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
+    onChange(Math.round(min + clamp(t, 0, 1) * range));
+  };
+  const key = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const by = ({ ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 } as Record<string, number>)[e.key];
+    if (by) { e.preventDefault(); onChange(clamp(value + by, min, max)); }
+  };
+  return (
+    <div ref={ref} className={`pg-navbar${vertical ? ' is-vertical' : ''}`} role="slider" tabIndex={0} data-ui
+      aria-orientation={vertical ? 'vertical' : 'horizontal'} aria-valuemin={min} aria-valuemax={max} aria-valuenow={value} aria-valuetext={label}
+      onPointerDown={(e) => { if (e.button !== 0) return; drag.current = true; e.currentTarget.setPointerCapture?.(e.pointerId); set(e); }}
+      onPointerMove={(e) => { if (drag.current) set(e); }}
+      onPointerUp={() => { drag.current = false; }} onPointerCancel={() => { drag.current = false; }}
+      onKeyDown={key}>
+      <span className="pg-navbar-fill" style={vertical ? { height: `${frac * 100}%` } : { width: `${frac * 100}%` }} />
+      <span className="pg-navbar-thumb" style={vertical ? { bottom: `${frac * 100}%` } : { left: `${frac * 100}%` }} />
+    </div>
   );
 }
