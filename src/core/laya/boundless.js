@@ -43,25 +43,35 @@ export function createBoundlessClient({
 // A preceding recognizer supplies possible facts from this precise source slice.
 // Laya merely evaluates those options with "noul" probabilities. Neither step
 // promotes a candidate to canon, and no threshold is silently assumed.
-export function createCandidateScorer(client, { maxCandidates = 8 } = {}) {
-  if (typeof client?.decide !== 'function' || !Number.isSafeInteger(maxCandidates) || maxCandidates < 1) throw Error('laya_scorer_config_invalid');
+export function createCandidateScorer(client, { maxCandidatesPerCall = 8 } = {}) {
+  if (typeof client?.decide !== 'function' || !Number.isSafeInteger(maxCandidatesPerCall) ||
+      maxCandidatesPerCall < 1 || maxCandidatesPerCall > 20) throw Error('laya_scorer_config_invalid');
   return async function scoreCandidates({ level, point, candidates, signal }) {
-    if (!candidates.length) return [];
-    if (candidates.length > maxCandidates) throw Error('laya_candidates_over_budget');
-    const state = {
-      excerpt: point.excerpt,
-      level,
-      candidates: candidates.map((c, index) => ({ id: 'c' + index, kind: c.kind, name: c.label })),
-    };
-    const questions = Object.fromEntries(candidates.map((_, index) => [
-      'c' + index,
-      { type: 'noul', instructions: 'Is candidate c' + index + ' supported by the supplied excerpt as a Level ' + level + ' observation?' },
-    ]));
-    const answers = await client.decide({ state, questions, signal });
-    return candidates.map((_, index) => {
-      const probability = answers['c' + index]?.noul;
-      if (typeof probability !== 'number' || !Number.isFinite(probability) || probability < 0 || probability > 1) throw Error('laya_probability_invalid');
-      return probability;
-    });
+    if (!Array.isArray(candidates)) throw Error('laya_candidates_invalid');
+    const scores = [];
+    // Bounded provider batches, NOT a cap on how many candidates survive.
+    // Preserve their original order and report every probability to the agent.
+    for (let from = 0; from < candidates.length; from += maxCandidatesPerCall) {
+      if (signal?.aborted) throw signal.reason || Error('aborted');
+      const batch = candidates.slice(from, from + maxCandidatesPerCall);
+      const state = {
+        excerpt: point.excerpt,
+        level,
+        candidates: batch.map((c, index) => ({ id: 'c' + index, kind: c.kind, name: c.label })),
+      };
+      const questions = Object.fromEntries(batch.map((c, index) => [
+        'c' + index,
+        { type: 'noul', instructions: 'Does the supplied source excerpt support a Level ' + level +
+          ' observation of kind "' + c.kind + '" labeled "' + c.label + '"?' },
+      ]));
+      const answers = await client.decide({ state, questions, signal });
+      for (let index = 0; index < batch.length; index++) {
+        const probability = answers['c' + index]?.noul;
+        if (typeof probability !== 'number' || !Number.isFinite(probability) ||
+            probability < 0 || probability > 1) throw Error('laya_probability_invalid');
+        scores.push(probability);
+      }
+    }
+    return scores;
   };
 }
