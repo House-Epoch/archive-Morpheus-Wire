@@ -50,6 +50,14 @@ Treat a script, conversation message, and later edit as typed source envelopes w
 
 The cloud experiment can call the standard Boundless Laya API using server-only `BOUNDLESS_API_KEY`. Do not place keys in git, logs or browser SDK. Model availability, free-tier pricing, limits and actual decision schemas require verification. If API access fails, mark the test blocked or use an **explicitly labeled mock**; do not claim mock accuracy as a Laya result. No new database, deployment, or paid service is required just to document the design.
 
+## Identity reconciliation scaffold (2026-10-16 Arizona)
+
+- Added `src/core/laya/identity.js` (`compareIdentityCandidates`): matches incoming identities against the standing graph and one another **within the same project, level and kind**. The results are scored comparisons with source-Time evidence, returned as review proposals; the module **never applies a merge**.
+- Evaluates candidate pairs in bounded batches while **retaining every result regardless of score**. Existing canonical entities are not reconsidered against one another without fresh observations.
+- Unit checks cover **Ben / Mr. Waters / Ben Waters**, unchanged canonical node IDs and evidence, all-zero candidate batches (28 comparisons preserved), and rejecting cross-project candidates.
+- Verified on Desktop Commander, isolated branch checkout at commit `22964cb`: `node --test tests/laya-ingest.test.js` **8 passed, 0 failed**.
+- **Not yet verified:** actual Laya same-identity inference, a calibrated merge threshold, evidence-based automatic canonicalization, historical edge repointing, temporal state handling, checkpointed persistence or a live Cloud graph round trip. Avoid mistaking **proposal generation** for identity resolution being operational.
+
 ## Recall-first evaluation and candidate batching (2026-10-16 Arizona)
 
 **Live hosted discrimination probe (temporary test process only, synthetic fictional passage):**
