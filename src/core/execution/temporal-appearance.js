@@ -15,7 +15,18 @@ export function resolveMomentAppearances(vault,pointId){
     const specific=states.filter(s=>list(s.fields?.depends_on).includes(cid));
     const precise=specific.filter(s=>list(s.fields?.at).includes(pointId));
     const chosen=precise.length===1?precise[0]:precise.length===0&&specific.length===1?specific[0]:null;
-    return {cid,character,appearance:chosen?.cid??null,ambiguous:precise.length>1||(!precise.length&&specific.length>1),candidates:(precise.length?precise:specific).map(s=>s.cid)};
+    const ages=Array.isArray(character?.fields?.ages)?character.fields.ages.filter(a=>a && typeof a.slug==='string'):[];
+    const preciseAges=ages.filter(a=>list(a.at).includes(pointId));
+    const scopedAges=ages.filter(a=>spans.some(span=>list(a.during).includes(span)));
+    const eligibleAges=preciseAges.length?preciseAges:scopedAges.length?scopedAges:ages.length===1?ages:[];
+    const age=eligibleAges.length===1?eligibleAges[0]:null;
+    const ageAmbiguous=eligibleAges.length>1 || (ages.length>1&&!age);
+    const wardrobeAge=chosen?.fields?.age;
+    const ageMismatch=!!(wardrobeAge&&age&&wardrobeAge!==age.slug);
+    return {cid,character,appearance:chosen?.cid??null,age_slug:age?.slug??null,
+      age_ambiguous:ageAmbiguous,age_mismatch:ageMismatch,
+      ambiguous:precise.length>1||(!precise.length&&specific.length>1)||ageAmbiguous||ageMismatch,
+      candidates:(precise.length?precise:specific).map(s=>s.cid)};
  });
  return {point_id:pointId,spans,cast,related:attached.map(n=>n.cid)};
 }
@@ -23,9 +34,10 @@ export function resolveBlockAppearances(vault,cids){
  const moments=cids.map(cid=>resolveMomentAppearances(vault,cid));
  const by=new Map();
  for(const m of moments)for(const c of m.cast){
-   const prev=by.get(c.cid)||{cid:c.cid,appearances:[],moments:[],ambiguous:false};
+   const prev=by.get(c.cid)||{cid:c.cid,appearances:[],age_slugs:[],moments:[],ambiguous:false};
    if(c.appearance&&!prev.appearances.includes(c.appearance))prev.appearances.push(c.appearance);
-   prev.moments.push({point:m.point_id,appearance:c.appearance,ambiguous:c.ambiguous});
+   if(c.age_slug&&!prev.age_slugs.includes(c.age_slug))prev.age_slugs.push(c.age_slug);
+   prev.moments.push({point:m.point_id,appearance:c.appearance,age_slug:c.age_slug,age_ambiguous:c.age_ambiguous,age_mismatch:c.age_mismatch,ambiguous:c.ambiguous});
    prev.ambiguous ||=c.ambiguous;
    by.set(c.cid,prev);
  }
