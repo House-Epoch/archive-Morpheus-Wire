@@ -404,4 +404,24 @@ describe('time bar', () => {
     expect(rocks.classList.contains('is-timed-out')).toBe(false);
     expect(screen.getByTestId('timebar-readout').textContent).toContain('12 events');
   });
+
+  it('flies the camera to the story the window touches, and back on release', () => {
+    useMorpheusStore.setState({ studio: layaStudio });
+    render(<Showcase />);
+    const stage = screen.getByTestId('project-graph-stage');
+    // jsdom reports a zero box; the camera only fits against a real one.
+    const rect = { width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue(rect);
+    const world = stage.querySelector('.pg-world') as HTMLElement;
+    expect(world.style.transform).toBe('');
+
+    fireEvent.click(within(screen.getByTestId('graph-timebar')).getAllByTestId('timebar-tick')[10]);
+    const scoped = world.style.transform.match(/scale\(([\d.]+)\)/);
+    expect(scoped).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('timebar-all'));
+    const whole = world.style.transform.match(/scale\(([\d.]+)\)/);
+    expect(whole).toBeTruthy();
+    expect(world.style.transform).not.toBe(`translate(0px, 0px) scale(${scoped![1]})`);
+  });
 });

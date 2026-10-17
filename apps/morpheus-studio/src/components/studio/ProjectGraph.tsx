@@ -349,6 +349,20 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
     fit(true, b, 1.6);
   };
 
+  // The camera follows the time window: each scrub re-fits the story the window
+  // touches, so the visible cluster stays centered while moving through the story.
+  useEffect(() => {
+    if (!timeScope) return;
+    const pts = [...timeScope].map((id) => layout.placed.get(id)).filter((p): p is NonNullable<typeof p> => !!p);
+    if (!pts.length) return;
+    const b = {
+      minX: Math.min(...pts.map((p) => p.x - p.size / 2)) - 60, maxX: Math.max(...pts.map((p) => p.x + p.size / 2)) + 60,
+      minY: Math.min(...pts.map((p) => p.y - p.size / 2)) - 40, maxY: Math.max(...pts.map((p) => p.y + p.size / 2)) + 40,
+    };
+    touched.current = true;
+    fit(true, b, 1.6);
+  }, [timeScope, fit, layout.placed]);
+
   const focus = useCallback((id: string) => {
     const p = layout.placed.get(id), stage = stageRef.current;
     if (!p || !stage) return;
@@ -583,7 +597,12 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
             scopeCount={timeScope ? timeScope.size : null}
             totalCount={nodes.length}
             names={names}
-            onWindow={(start, anchor) => { setTimeStart(start); if (anchor !== undefined) setTimeAnchor(anchor); }}
+            onWindow={(start, anchor) => {
+              setTimeStart(start);
+              if (anchor !== undefined) setTimeAnchor(anchor);
+              // Releasing the window settles the camera back on the whole story.
+              if (start == null) { touched.current = false; fit(true); }
+            }}
             onOpenPoint={open}
           />
         ) : null}
