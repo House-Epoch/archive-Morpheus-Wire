@@ -115,7 +115,9 @@ test('pass 2 proposes only speakers already in the standing graph, never a write
     source, lines, standingGraph,
     chooseSpeaker: async ({ line, context, characters }) => {
       assert.deepEqual(characters.map(c => c.id), ['character_julie', 'character_ben']);
-      assert.ok(context.text.includes('JULIE:'));
+      assert.ok(context.text.includes(line.text),
+        'the local review window must contain this line, not a distant cue');
+      if (line.token_start < 40) assert.ok(context.text.includes('JULIE:'));
       return line.token_start < 40
         ? { speaker_id: 'character_julie', confidence: 0.83 }
         : { speaker_id: 'invented_character', confidence: 0.99 };
