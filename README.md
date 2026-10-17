@@ -42,6 +42,52 @@ T001, T013, T027 remain intact and retain their original references.
 
 The preferred display name is evidenced **first name + last name** where available; name similarity is not sufficient to merge people. An ambiguity remains a candidate until evidence or agent correction resolves it. A mistaken merge must be reversible.
 
+## Hierarchical consolidation: speech and scenes (proposed, not implemented)
+
+**Design decision (creator, 2026-10-16):** Treat source exposure coordinates as immutable evidence and **build larger units above them** without deleting their members. Two separate enrichment pipelines share this pattern but make different decisions: speech uses `Utterance → Line → Dialogue`, and narrative organization uses `Time points → Beats → Scene proposals`.
+
+```mermaid
+flowchart TD
+  S["Source with stable revision and token coordinates"] --> T["15-token exposure Time points (immutable)"]
+  T --> U["L6 speech detection: provisional utterance fragments"]
+  T --> B["Existing beat/time-pocket grouping"]
+  U --> L["Speech-only 500–1,000-token source review\nreconstruct continuous lines"]
+  L --> A["Second speech-only source + standing-graph review\npropose speaker identity"]
+  A --> D["Attributed dialogue candidate\nvalidated canonical write only after required links resolve"]
+  A --> X["Unresolved speaker or ambiguous join\nprovisional, evidence-preserving review lane"]
+  B --> C["Scene candidate review across ~1,000 source tokens\nlocation/time/action and continuity evidence"]
+  C --> SC["Provisional scene spans containing beats and Time points"]
+  C --> E["Ambiguous scene boundary\nleave beats independent for agent review"]
+  D --> G["Story Atom canonical writer: source, scope, revision and identity checks"]
+  SC --> G
+```
+
+### Speech-specific three-stage lifecycle
+
+1. **Utterance (provisional capture):** Each 15-token point emits any recognized spoken, written, thought, sung or reported words with `source_id`, `source_revision`, exact offsets, `point_id`, possible delivery type and optional unresolved speaker. A fragment remains valuable even without attribution.
+2. **Line (source-grounded utterance reconstruction):** A **dialogue-only** specialist reopens **500–1,000 tokens of original source** around adjacent speech-bearing Time points and checks whether fragments belong to one *continuous original utterance* versus different lines or a speaker/format break. A line carries exact original words, ordered fragment IDs, all member Time point IDs, a start/end source extent, delivery type and supporting evidence. Matching words alone do **not** justify a join; T1–T3 may form one line, while the same words repeated at T28 remain a separate occurrence. Ambiguous fragments stay independent, never discarded or silently concatenated.
+3. **Dialogue (speaker attribution):** A *second, separate* review pass uses each reconstructed line plus its relevant source context and the current standing graph (known characters, cues, adjacent movement, competing speakers) to propose a speaker. Do **not** guess a speaker merely because one character is present. Confidence/alternatives/evidence remain inspectable; if unresolved, the **Line stays provisional** for the connected LLM. The canonical Cloud Level 6 `dialogue` record still requires a valid `fields.speaker` and **one canonical story Time point** under the current contract. Its designated story anchor must coexist with the line's separately preserved multi-point *source exposure extent*, never turn a multi-point source span into fabricated canonical points.
+
+These are **distinct stages, not synonyms or compulsory new Vault node kinds**. `Utterance` and `Line` are provisional ingestion representations, not new canonical L6 node kinds. The existing experimental `src/core/laya/dialogue.js` only proposes proximity-based fragment continuation: it **does not yet** construct source-reviewed Lines or assign speakers. No production write or stage transition follows automatically from a Laya score.
+
+### Scene grouping as a parallel, testable hypothesis
+
+After beat/time-pocket grouping, a separate **scene candidate** pass may review roughly **1,000 tokens of original source** around neighboring beats. It decides whether the beats form one continuous dramatic/spatial/temporal unit. Useful *evidence*, in addition to semantic resemblance, includes screenplay sluglines, setting/location, explicit time change, continuity of action and participants, and an established scene break. Similar characters, place names or themes alone are **insufficient** to combine distinct scenes. A continuous scene may contain many beats; a location or time rupture can split otherwise similar beats.
+
+A proposed scene records its ordered member beats, member Time points, source extent, reasons for joins/splits and unresolved boundary alternatives. It does **not** rewrite original point identities, beat identities or fictional chronology. Flashbacks or simultaneous actions must preserve exposure order separately from actual story order. Because Cloud's `vault-v1` has canonical `span`, `point`, `event` and `narrative` kinds but no separate canonical `scene` kind, **do not invent or persist `scene` as a new Vault kind**. Treat it as a derived grouping or proposed span until the owner/consumer contract is chosen and validated against Director Board needs. One scene is *not* automatically one Director Board or one clip.
+
+### Required tests before promotion
+
+- A dialogue line split across T1–T3 can be reconstructed *exactly* using source positions, including punctuation; repeated identical words at T28 are a distinct line.
+- Two separate speakers or two separate utterances within the same 15-token point are not folded into one line; unresolved speakers never become invented canonical character IDs.
+- A Line's multi-point source extent is preserved when a canonical Dialogue record is anchored at one valid story Time point.
+- Scene review joins consecutive beats in one continuous bar encounter but splits at a real location/time/slugline break even if character/theme overlap is high.
+- Ambiguous scene boundaries and dialogue attribution survive as reviewable candidates with source evidence, while all original Time points and beats remain retrievable.
+- Agent corrections update later reconciliation against the current standing graph without destroying prior source spans, revisions or explicit creative intent.
+- Benchmark these tests with actual source windows and an untuned Laya decision head **separately** from mocked pipeline/transport tests; if accuracy is poor, leave grouping as proposals for the LLM rather than forcing automatic merges.
+
+**Status:** approved direction for experiment and README grounding; the two larger-window speech passes and derived scene grouping are **design only** at this stage. No claim of completed implementation, live accuracy or production compatibility.
+
 ## Incremental inputs and ownership
 
 Treat a script, conversation message, and later edit as typed source envelopes with source ID, revision, sequence and token spans. A conversation correction can *refer to* a story Time point but must not invent its own fictional-time coordinate. Process only new or changed evidence; do not rescan an unchanged screenplay or overwrite creator canon from a guess.
