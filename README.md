@@ -50,6 +50,18 @@ Treat a script, conversation message, and later edit as typed source envelopes w
 
 The cloud experiment can call the standard Boundless Laya API using server-only `BOUNDLESS_API_KEY`. Do not place keys in git, logs or browser SDK. Model availability, free-tier pricing, limits and actual decision schemas require verification. If API access fails, mark the test blocked or use an **explicitly labeled mock**; do not claim mock accuracy as a Laya result. No new database, deployment, or paid service is required just to document the design.
 
+## Local execution verification (Desktop Commander, 2026-10-16 Arizona / 2026-10-17 UTC)
+
+Authorized Windows device: `DESKTOP-MKGHKEL`, Node `v26.7.0`, Git `2.52.0`. A **separate temporary clone** of `experiment/laya-temporal-ingest` at `2f5abe9` was used. No production project, device repository, database, or Railway setting was changed.
+
+- `node --test tests/laya-ingest.test.js`: **5 passed, 0 failed**. Typed `noul` transport used a fake HTTP response, not a live Boundless request.
+- `npm ci --ignore-scripts --no-audit --no-fund`: completed successfully.
+- `npm test` (with PGlite / reference hash pretest): **105 tests, 103 passed, 1 failed, 1 skipped**. The sole failure was `tests/mcp.test.js` test `tool lists follow the orchestration bucket`, which reports `Story Atom prompt missing canonical level content: Narrative development`.
+- Clean **`main` baseline** clone at `c36e12e`, same host: `npm run build` then `node --test tests/mcp.test.js` reproduced **the identical failure** (`tests/mcp.test.js:63`), establishing it predates the Laya branch.
+- The branch was not deployed and no live Laya inference, canonical graph write, or full end-to-end test has run.
+
+**Interpretation:** the new Laya scaffold's current five focused mock tests pass under real Node; the repository-wide suite is **not green**, but its known failing Story Atom prompt assertion also fails on `main`. Keep that separate from Laya implementation acceptance.
+
 ## Corrected candidate / decision boundary (2026-10-16)
 
 The Electron implementation was confirmed directly in `House-Epoch/storyatom-cloud-mcp` `greenfield-laya-pipeline`, specifically `src/adapters/layaHttpAdapter.ts` and `src/engine/levelSpecialistCrosshatch.ts`: **Laya is a typed decision/scoring model, not a text extractor.** A separate recognizer supplies candidate nodes/names, and Laya evaluates them using `noul`, `choice` and `score` questions. The horizontal pass reconciles candidates and repairs graph pointers. This is **existing reference behavior**, not a novel discovery in this Cloud experiment.
