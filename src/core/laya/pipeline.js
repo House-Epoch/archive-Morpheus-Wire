@@ -1,5 +1,6 @@
 import { exposurePoints, reconciliationWindows } from './clock.js';
 import { LEVELS, validateObservation, validateCandidate } from './contracts.js';
+import { classifyKind } from './taxonomy.js';
 
 // The original Electron Laya engine separates candidate extraction from
 // decision heads. This Cloud scaffold must do the same:
@@ -33,8 +34,8 @@ export async function planIngestion(source, {
         const probability = scores[i];
         if (typeof probability !== 'number' || !Number.isFinite(probability) ||
             probability < 0 || probability > 1) throw Error('laya_probability_invalid');
-        return Object.freeze({ ...candidate, decision_probability: probability,
-          status: 'unreviewed_candidate' });
+        return Object.freeze({ ...candidate, classification: classifyKind(level, candidate.kind),
+          decision_probability: probability, status: 'unreviewed_candidate' });
       });
     }));
     for (const output of outputs) observations.push(...output);
