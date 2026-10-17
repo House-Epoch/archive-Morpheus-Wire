@@ -50,6 +50,18 @@ Treat a script, conversation message, and later edit as typed source envelopes w
 
 The cloud experiment can call the standard Boundless Laya API using server-only `BOUNDLESS_API_KEY`. Do not place keys in git, logs or browser SDK. Model availability, free-tier pricing, limits and actual decision schemas require verification. If API access fails, mark the test blocked or use an **explicitly labeled mock**; do not claim mock accuracy as a Laya result. No new database, deployment, or paid service is required just to document the design.
 
+## Corrected candidate / decision boundary (2026-10-16)
+
+The Electron implementation was confirmed directly in `House-Epoch/storyatom-cloud-mcp` `greenfield-laya-pipeline`, specifically `src/adapters/layaHttpAdapter.ts` and `src/engine/levelSpecialistCrosshatch.ts`: **Laya is a typed decision/scoring model, not a text extractor.** A separate recognizer supplies candidate nodes/names, and Laya evaluates them using `noul`, `choice` and `score` questions. The horizontal pass reconciles candidates and repairs graph pointers. This is **existing reference behavior**, not a novel discovery in this Cloud experiment.
+
+Changes now committed on this branch:
+- `src/core/laya/boundless.js`: pinned server-only Boundless `POST /v1/systemone` client, named typed questions (`model`, `state`, `questions`), and an adapter that scores pre-extracted candidate labels with `noul` probabilities. No text generation or autonomous graph writes.
+- `src/core/laya/pipeline.js`: `extractCandidates` is a separate injected recognizer; `scoreCandidates` is the injected Laya decision head; `reconcile` returns uncommitted graph proposals. A probability is recorded as unreviewed evidence, not treated as a calibrated truth.
+- `tests/laya-ingest.test.js`: mock HTTP/test cases for typed questions, immutable exposure coordinates, extraction/scoring separation, and rejection of invalid scores.
+- Isolated V8 execution of five behavioral checks **passed with deterministic-hash and AbortSignal stubs**; these are *not* a complete Node `npm test` pass or a real Boundless inference test.
+
+**Still missing:** real candidate recognizer, live provider-key invocation, true tokenization parity, input-budget management and decision calibration, level-specific horizontal comparison heads, revised standing-graph snapshots between checkpoints, durable ingestion/persistence/recovery and Cloud graph writer integration. Existing experimental code is **not production-ready**. The standard untuned checkpoint must be benchmarked against held-out extraction decisions before its probabilities can be relied upon for automatic merges. The uploaded Railway credential remains server-side and is not consumed by this branch until a separate test deployment or permitted execution path is configured.
+
 ## Scaffold status (2026-10-16)
 
 **Committed on this branch, not deployed:**
