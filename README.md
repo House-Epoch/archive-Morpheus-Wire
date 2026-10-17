@@ -15,17 +15,16 @@
 | Architectural Capability | Current Status | Verification State | Artifact / Test Reference |
 | :--- | :--- | :--- | :--- |
 | **Boundless SystemOne (LAYA)** | 🟢 Verified & Live | 200 OK (~400ms multi-primitive pass) | `src/boundless/client.js`, `test_primitives` |
-| **Pre-Graph Ingestion Pipeline** | 🟢 Proven & Verified | 100% Pass in 349ms (2 TPs, 8 Entities) | `src/pregraph/`, `test/pregraph.test.js` |
+| **Stage 1: Pre-Graph Pipeline** | 🟢 Proven & Sealed | 100% Pass (349ms, 2 TPs, 8 Entities) | `src/pregraph/`, `test/pregraph.test.js` |
+| **Stage 2: Align-to-Source Engine** | 🟢 Proven & Sealed | 100% Pass (1ms alignment, 307 tok detached) | `src/align/`, `test/align.test.js` |
+| **Disjoint-Set (Union-Find) Coalescence** | 🟢 Proven & Verified | 4-Rank Hierarchy (Rank 1 absorbs Rank 4) | `src/align/coalescence.js` |
+| **Progressive Source Detachment** | 🟢 Proven & Verified | Verbatim text moved to cold pointers | `src/align/detachment.js` |
+| **L2 Principle Invariant Gate** | 🟢 Proven & Verified | Deterministic unit-test blocking | `src/align/invariants.js` |
 | **Beat Chunker & 1,000-Token Overlap Slicer** | 🟢 Proven & Verified | Natural overlap verified in `test` | `src/pregraph/beat_chunker.js` |
-| **Deterministic Entity Extractor** | 🟢 Proven & Verified | 4-Rank Specificity verified | `src/pregraph/entity_extractor.js` |
-| **Boundless LAYA Socratic Classifier** | 🟢 Proven & Verified | 173ms avg latency on Boundless API | `src/pregraph/socratic_classifier.js` |
-| **Pre-Graph Manifest & Airlock Contract** | 🟢 Proven & Sealed | Data contract emitted & saved | `src/pregraph/manifest.js` |
 | **Living Epistemic Harness** | 🟢 Codified & Documented | Specification & diagrams complete | `docs/agent_harness_architecture.md` |
 | **Master Agent Instruction (`storyatom.reasoning/v2`)** | 🟢 Codified & Documented | Complete Socratic prompt harness | `docs/agent_instruction_harness.md` |
 | **1,000-Token Touch Diameter + Natural Overlap** | 🟢 Proven in Benchmark | Verified with `[PREV_BEAT_CONTEXT]` | `docs/agent_harness_architecture.md#visual-architecture` |
-| **Align-to-Source Self-Healing Protocol** | 🔬 In Queue (Stage 2) | 2-call airlock lifecycle defined | `docs/agent_harness_architecture.md` |
-| **Disjoint-Set (Union-Find) Coalescence Engine** | 🔬 In Queue (Stage 2) | 4-Rank Specificity Hierarchy | `src/coalescence/` |
-| **4-Tool Canonical MCP Surface** | 🔬 In Queue (Stage 3) | Consolidated lifecycle tools | `src/mcp/` |
+| **Stage 3: Canonical 4-Tool MCP Surface** | 🔬 Ready to Implement | Tools consuming Stage 2 Aligned Graph | `src/mcp/` |
 
 ---
 
@@ -90,23 +89,23 @@ In traditional agent architectures, LLMs suffer from "Lost-in-the-Middle" attent
      - `score`: Requires `criteria` to be a **non-empty array** of descriptive rubrics (e.g. `["Irrelevant", "Helpful", "Critical"]`). Returns continuous calibrated `score`, `confidence`, and bucket `probabilities`.
   4. **Key Takeaway**: We can query level classification, clue flags, and signpost relevance all in a single 400ms pass over a ~300-token slice.
 
-### Entry 003 — Pre-Graph Pipeline Proven: 1,000-Token Overlap & Multi-Head Classification (2026-10-17)
-- **Hypothesis**: The modular Pipeline-and-Filter Pre-Graph engine can split raw screenplays into discrete Temporal Points with natural ~200-token overlaps, discover provisional entities with 4-rank specificity, and classify beats with Boundless SystemOne (LAYA) in under 1 second.
-- **Empirical Results (`test/pregraph.test.js`)**:
-  1. **Run Status**: `PASSED` (Exit Code 0).
-  2. **Total Execution Duration**: **349ms** (entire pipeline for 2 temporal points and 8 minted entities).
-  3. **Natural Overlap Verification**: `TP_0002` successfully captured previous beat context (`[PREV_BEAT_CONTEXT]`) with ~200 tokens overlap without losing boundary alignment.
-  4. **Entity Extraction & Specificity Hierarchy**:
-     - `OFFICER REED` $\rightarrow$ Correctly classified as **Rank 2** (Title / Role).
-     - `A LIMPING MAN` $\rightarrow$ Correctly classified as **Rank 4** (Visual Descriptor provisional stub).
-     - `EVAN` $\rightarrow$ Correctly classified as **Rank 3** (First Name).
-  5. **Boundless SystemOne Telemetry**:
-     - 2 API calls executed.
-     - Latencies: `223ms` (`TP_0001`) and `123ms` (`TP_0002`).
-     - Average Boundless API Latency: **173ms**.
-     - `TP_0001` classified as `L1` / `LOC` with `rail_score: 0.96`.
-     - `TP_0002` classified as `L4` / `LOC` with `clue_prob: 0.41` and `rail_score: 1.02`.
-  6. **Telemetry Artifact**: Run output permanently logged to [`benchmarks/runs/benchmark_run_1792279484227.json`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/benchmarks/runs/benchmark_run_1792279484227.json).
+### Entry 004 — Stage 2 Proven: Disjoint-Set Coalescence & Progressive Source Detachment (2026-10-17)
+- **Hypothesis**: Stage 2 can consume the sealed Stage 1 Pre-Graph Manifest, resolve provisional personas using Union-Find coalescence, block L2 principle violations, rewrite historical temporal pointers atomically, and detach source text into cold storage in under 50ms.
+- **Empirical Results (`test/align.test.js`)**:
+  1. **Run Status**: `PASSED` (Exit Code 0 across both Stage 1 and Stage 2 test suites).
+  2. **Stage 2 Alignment Duration**: **1ms** execution latency.
+  3. **Disjoint-Set Coalescence Mechanics**:
+     - `A LIMPING MAN` (Rank 4 provisional stub: `L4:CHAR:provisional_a_limping_man`) was merged with `BILL HAMPSHIRE` (Rank 1: `L4:CHAR:bill_hampshire`).
+     - **Winner Promotion**: `L4:CHAR:bill_hampshire` retained master canonical status with Rank 1.
+     - **AKA Absorption**: `"A LIMPING MAN"` and its provisional ID were absorbed into `bill_hampshire.akas[]`.
+     - **Historical Pointer Rewriting**: `TP_0002` active entity list was atomically updated to index `L4:CHAR:bill_hampshire` directly, with the provisional stub removed.
+  4. **Progressive Source Detachment**:
+     - **307 raw source tokens** were detached from working memory into cold storage.
+     - `TP_0001` and `TP_0002` active objects dropped verbatim `source_slice` text, leaving only clean `cold_source_pointer` byte offsets (`byte_start`, `byte_end`, `token_count`).
+     - Working context reduced to ~420 tokens total for the entire active graph.
+  5. **L2 Principle Gate Verification**:
+     - Attempted injection of `L4:PROP:magic_wand` ("casting a psychic spell") was strictly blocked by `InvariantGate`, identifying violation of `"No supernatural elements allowed"`.
+  6. **Telemetry Artifact**: Run output permanently logged to [`benchmarks/runs/benchmark_run_stage2_1792281427565.json`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/benchmarks/runs/benchmark_run_stage2_1792281427565.json).
 
 ---
 
