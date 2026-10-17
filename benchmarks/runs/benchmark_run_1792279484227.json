@@ -1,0 +1,40 @@
+{
+  "test_run_id": "run_1792279484227",
+  "timestamp": "2026-10-17T23:24:44.227Z",
+  "status": "PASSED",
+  "duration_ms": 349,
+  "script_stats": {
+    "characters": 1119,
+    "estimated_tokens": 280
+  },
+  "pregraph_results": {
+    "temporal_points_minted": 2,
+    "provisional_entities_minted": 8,
+    "boundless_calls": 2,
+    "boundless_avg_latency_ms": 173,
+    "boundless_latencies": [
+      223,
+      123
+    ],
+    "boundless_decisions": [
+      {
+        "tp_id": "TP_0001",
+        "scene": "INT. PRECINCT ARCHIVE - NIGHT",
+        "level": "L1",
+        "category": "LOC",
+        "clue_prob": 0.4982,
+        "rail_score": 0.9609,
+        "latency_ms": 223
+      },
+      {
+        "tp_id": "TP_0002",
+        "scene": "EXT. PRECINCT PARKING LOT - NIGHT",
+        "level": "L4",
+        "category": "LOC",
+        "clue_prob": 0.4095,
+        "rail_score": 1.0186,
+        "latency_ms": 123
+      }
+    ]
+  }
+}
