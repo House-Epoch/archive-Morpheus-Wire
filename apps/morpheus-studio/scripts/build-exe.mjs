@@ -7,9 +7,15 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import asar from '@electron/asar';
-import { build, Platform } from 'electron-builder';
+import { Arch, build, Platform } from 'electron-builder';
 
 const projectDir = fileURLToPath(new URL('..', import.meta.url));
+
+// electron-builder follows the host arch when a custom electronDist is used; the shipped
+// Electron is x64 (see package.json's build.win.target), so pin it — MORPHEUS_BUILD_ARCH overrides.
+const archName = process.env.MORPHEUS_BUILD_ARCH ?? 'x64';
+const arch = Arch[archName];
+if (arch == null) throw new Error(`Unknown MORPHEUS_BUILD_ARCH "${archName}"`);
 
 // The installer ships its own Python (with the engine's packages) and FFmpeg; build them once.
 if (!existsSync(new URL('../build/runtime/python/python.exe', import.meta.url)) ||
@@ -54,9 +60,13 @@ function checkPackagedApp({ appOutDir }) {
 }
 
 const result = await build({
-  targets: Platform.WINDOWS.createTarget(['nsis']),
+  targets: Platform.WINDOWS.createTarget(['nsis'], arch),
   // Config loads from this package's `build` key in package.json; this hook is merged over it.
   projectDir,
-  config: { afterPack: checkPackagedApp },
+  config: {
+    afterPack: checkPackagedApp,
+    // A stale locked output dir (AV scan, interrupted run) must not block a new build.
+    directories: { output: process.env.MORPHEUS_OUT || 'release' },
+  },
 });
 for (const artifact of result || []) console.log(`built: ${artifact}`);
