@@ -748,17 +748,19 @@ export function graphTimePoints(nodes: StudioGraphNode[], edges: StudioGraphEdge
 }
 
 /**
- * The nodes inside a time window around a cursor: the window's key events, the beats
- * holding them, and every entity a windowed event touches. A null cursor scopes nothing.
+ * The nodes inside a window of the time bar (morpheus.chr_window/v1): the window's key
+ * events, the beats holding them (the evt_ → beat_ context hop), and every entity a
+ * windowed event touches (first degree). A null start scopes nothing (all-time view).
  */
 export function timeScopeIds(
-  edges: StudioGraphEdge[], points: GraphTimePoint[], cursor: number | null, radius: number,
+  edges: StudioGraphEdge[], points: GraphTimePoint[], start: number | null, size: number,
 ): Set<string> | null {
-  if (cursor == null || !points.length) return null;
-  const lo = Math.max(0, cursor - radius), hi = Math.min(points.length - 1, cursor + radius);
-  const inWindow = new Set(points.slice(lo, hi + 1).map((p) => p.id));
+  if (start == null || !points.length) return null;
+  const lo = Math.max(0, Math.min(start, Math.max(0, points.length - 1)));
+  const hi = Math.min(points.length, lo + size);
+  const inWindow = new Set(points.slice(lo, hi).map((p) => p.id));
   const visible = new Set<string>(inWindow);
-  for (const p of points.slice(lo, hi + 1)) if (p.beat) visible.add(p.beat);
+  for (const p of points.slice(lo, hi)) if (p.beat) visible.add(p.beat);
   for (const e of edges) {
     if (e.type !== 'touches') continue;
     if (inWindow.has(e.source)) visible.add(e.target);

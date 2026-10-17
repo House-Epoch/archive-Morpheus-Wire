@@ -189,7 +189,7 @@ describe('Project tab', () => {
   beforeEach(() => useMorpheusStore.setState({ studio, selectedItems: [], comicPages: [] }));
   afterEach(cleanup);
 
-  it('is the story graph: no brief, wiki or chronology cards, just the graph and the moment strip', () => {
+  it('is the story graph: no brief, wiki or chronology cards, just the graph', () => {
     render(<Showcase />);
     expect(screen.getByTestId('project-graph')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Synopsis: Lighthouse Bottle' })).toBeTruthy();
@@ -197,11 +197,8 @@ describe('Project tab', () => {
     expect(screen.getByTestId('graph-timeline').textContent).toContain('Timeline');
     expect(screen.queryByTestId('story-wiki')).toBeNull();
     expect(screen.queryByTestId('project-chronology')).toBeNull();
+    expect(screen.queryByTestId('project-timeline')).toBeNull();
     expect(screen.queryByText(/field details/)).toBeNull();
-    const cards = screen.getAllByTestId('moment-card');
-    expect(cards.map((c) => c.className)).toEqual([
-      expect.stringContaining('is-clip'), expect.stringContaining('is-frame'), expect.stringContaining('is-written')]);
-    expect(cards[2].textContent).toContain('The Keeper does thing 3');
   });
 
   it('opens a node as a card over the graph, explains it, and explores to its neighbours', () => {
@@ -219,7 +216,7 @@ describe('Project tab', () => {
 
   it('opens a moment from its card with what the graph knows about it, and steps through the timeline', () => {
     render(<Showcase />);
-    fireEvent.click(screen.getAllByTestId('moment-card')[1]);
+    fireEvent.click(document.querySelector('[data-node="chr_0002"]')!);
     const overlay = screen.getByTestId('graph-overlay');
     expect(overlay.textContent).toContain('Moment 02');
     expect(overlay.textContent).toContain('The hook: the tide gives up something warm.');
@@ -231,7 +228,7 @@ describe('Project tab', () => {
   it('lists the dialogue of a moment and opens a line with who says it, to whom and when', () => {
     render(<Showcase />);
     expect(screen.getByRole('button', { name: 'Dialogue' })).toBeTruthy();
-    fireEvent.click(screen.getAllByTestId('moment-card')[1]);
+    fireEvent.click(document.querySelector('[data-node="chr_0002"]')!);
     const lines = within(screen.getByTestId('graph-overlay')).getByTestId('graph-overlay-dialogue');
     fireEvent.click(within(lines).getByRole('button', { name: /Not tonight, sea\./ }));
     const overlay = screen.getByTestId('graph-overlay');
@@ -320,23 +317,15 @@ describe('Project tab', () => {
     expect(screen.getByTestId('graph-zoom').textContent).toBe('97%');
   });
 
-  it('pages the moment strip instead of scrolling it', () => {
-    const many = Array.from({ length: 11 }, (_, i) => moment(i + 1));
-    useMorpheusStore.setState({ studio: { ...studio, moments: many, authoredGraph: [] } });
-    render(<Showcase />);
-    expect(screen.getAllByTestId('moment-card')).toHaveLength(8);
-    expect(screen.getByTestId('timeline-page').textContent).toBe('1 / 2');
-    fireEvent.click(screen.getByRole('button', { name: 'Next moments' }));
-    expect(screen.getAllByTestId('moment-card')).toHaveLength(3);
-    expect(screen.getAllByTestId('moment-card')[0].textContent).toContain('09');
-  });
 });
 
-// The Laya build's temporal surface: key events as ticks, beats as segments, and a
-// cursor window that scopes the graph to what those events touch.
+// The Laya build's temporal surface (morpheus.chr_window/v1): at most 10 events in the
+// window, beats as segments, and only the story the window touches stays on the graph.
 describe('time bar', () => {
   const ke = (n: number, at: number, excerpt = ''): StudioGraphNode =>
     node(`ke_t_${String(n).padStart(3, '0')}`, 'ke', { time_id: `T_${n}`, span_from: at, span_to: at + 50, excerpt }, '1', 'Key event');
+  const events = Array.from({ length: 12 }, (_, i) =>
+    ke(i + 1, i * 50, i === 0 ? 'surf reveals the bottle' : i === 11 ? 'the keeper turns away' : ''));
   const layaStudio: StudioView = {
     ...studio,
     moments: [],
@@ -346,56 +335,66 @@ describe('time bar', () => {
       node('loc_rocks', 'loc', { display_name: 'the black rocks' }, '1', 'Location'),
       node('scene_tp_001', 'scene', { seq: 1, location: 'rocks' }, '1', 'Beat'),
       node('scene_tp_002', 'scene', { seq: 2, location: 'cottage' }, '1', 'Beat'),
-      ke(1, 0, 'surf reveals the bottle'), ke(2, 50), ke(3, 100), ke(4, 150), ke(5, 200, 'the keeper turns away'),
+      ...events,
     ],
     authoredEdges: [
-      { source: 'scene_tp_001', target: 'ke_t_001', type: 'contains' },
-      { source: 'scene_tp_001', target: 'ke_t_002', type: 'contains' },
-      { source: 'scene_tp_001', target: 'ke_t_003', type: 'contains' },
-      { source: 'scene_tp_002', target: 'ke_t_004', type: 'contains' },
-      { source: 'scene_tp_002', target: 'ke_t_005', type: 'contains' },
+      ...[1, 2, 3, 4, 5, 6].map((n) => ({ source: 'scene_tp_001', target: `ke_t_${String(n).padStart(3, '0')}`, type: 'contains' })),
+      ...[7, 8, 9, 10, 11, 12].map((n) => ({ source: 'scene_tp_002', target: `ke_t_${String(n).padStart(3, '0')}`, type: 'contains' })),
       { source: 'ke_t_001', target: 'cast_keeper', type: 'touches' },
       { source: 'ke_t_001', target: 'loc_rocks', type: 'touches' },
-      { source: 'ke_t_005', target: 'cast_keeper', type: 'touches' },
+      { source: 'ke_t_012', target: 'cast_keeper', type: 'touches' },
     ],
   };
 
   it('orders key events by span and ties them to their beats', () => {
     const { nodes, edges } = buildVaultGraph(layaStudio);
     const points = graphTimePoints(nodes, edges);
-    expect(points.map((p) => p.id)).toEqual(['ke_t_001', 'ke_t_002', 'ke_t_003', 'ke_t_004', 'ke_t_005']);
-    expect(points[0].beat).toBe('scene_tp_001');
-    expect(points[4].beat).toBe('scene_tp_002');
-    expect(points[0].label).toBe('1');
+    expect(points).toHaveLength(12);
+    expect(points[0]).toMatchObject({ id: 'ke_t_001', beat: 'scene_tp_001', label: '1' });
+    expect(points[11]).toMatchObject({ id: 'ke_t_012', beat: 'scene_tp_002' });
     const beats = timeBeats(nodes, points);
-    expect(beats.map((b) => b.label)).toEqual(['Beat 1', 'Beat 2']);
-    expect(beats[0]).toMatchObject({ first: 0, count: 3 });
-    expect(beats[1]).toMatchObject({ first: 3, count: 2 });
+    expect(beats).toEqual([
+      { id: 'scene_tp_001', label: 'Beat 1', first: 0, count: 6 },
+      { id: 'scene_tp_002', label: 'Beat 2', first: 6, count: 6 },
+    ]);
   });
 
   it('scopes to the window: its events, their beats, and what they touch', () => {
     const { nodes, edges } = buildVaultGraph(layaStudio);
     const points = graphTimePoints(nodes, edges);
-    const scope = timeScopeIds(edges, points, 4, 0)!;
-    expect(scope.has('ke_t_005')).toBe(true);
+    const scope = timeScopeIds(edges, points, 6, 10)!;
+    expect(scope.has('ke_t_012')).toBe(true);
     expect(scope.has('scene_tp_002')).toBe(true);
     expect(scope.has('cast_keeper')).toBe(true);
     expect(scope.has('ke_t_001')).toBe(false);
     expect(scope.has('loc_rocks')).toBe(false);
-    expect(timeScopeIds(edges, points, null, 4)).toBeNull();
+    expect(scope.has('scene_tp_001')).toBe(false);
+    expect(timeScopeIds(edges, points, null, 10)).toBeNull();
   });
 
-  it('renders one tick per key event and scopes the graph when a tick is chosen', () => {
+  it('renders each event as a framed thumbnail with its detail on the surface', () => {
     useMorpheusStore.setState({ studio: layaStudio });
     render(<Showcase />);
     const bar = screen.getByTestId('graph-timebar');
-    expect(within(bar).getAllByTestId('timebar-tick')).toHaveLength(5);
+    const ticks = within(bar).getAllByTestId('timebar-tick');
+    expect(ticks).toHaveLength(12);
+    expect(ticks[0].textContent).toContain('surf reveals the bottle');
     expect(within(bar).getByText('Beat 1')).toBeTruthy();
-    expect(screen.getByTestId('timebar-readout').textContent).toContain('5 events');
+    expect(screen.getByTestId('timebar-readout').textContent).toContain('12 events');
+  });
 
-    fireEvent.click(within(bar).getAllByTestId('timebar-tick')[4]);
-    fireEvent.change(screen.getByRole('slider', { name: /Time window radius/ }), { target: { value: '0' } });
-    expect(screen.getByTestId('timebar-readout').textContent).toContain('the keeper turns away');
+  it('pins an event fifth from the left and scopes the graph to its 10-event window', () => {
+    useMorpheusStore.setState({ studio: layaStudio });
+    render(<Showcase />);
+    const bar = screen.getByTestId('graph-timebar');
+    fireEvent.click(within(bar).getAllByTestId('timebar-tick')[10]);
+    // anchor 10 -> window starts at 10 - 4, clamped to 2 (12 events, window 10).
+    expect(screen.getByTestId('timebar-readout').textContent).toContain('CHR 3–12 of 12');
+    // excerpt rides on the frame surface; ke_t_012 sits inside the window.
+    const ticks = within(bar).getAllByTestId('timebar-tick');
+    expect(ticks[10].classList.contains('is-cursor')).toBe(true);
+    expect(ticks[11].classList.contains('is-in')).toBe(true);
+    expect(ticks[11].textContent).toContain('the keeper turns away');
     const keeper = document.querySelector('[data-node="cast_keeper"]')!;
     const rocks = document.querySelector('[data-node="loc_rocks"]')!;
     expect(keeper.classList.contains('is-timed-out')).toBe(false);
@@ -403,6 +402,6 @@ describe('time bar', () => {
 
     fireEvent.click(screen.getByTestId('timebar-all'));
     expect(rocks.classList.contains('is-timed-out')).toBe(false);
-    expect(screen.getByTestId('timebar-readout').textContent).toContain('5 events');
+    expect(screen.getByTestId('timebar-readout').textContent).toContain('12 events');
   });
 });

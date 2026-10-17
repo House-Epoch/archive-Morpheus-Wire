@@ -1,9 +1,9 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Eye, EyeOff, LocateFixed, Minus, Play, Plus, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Eye, EyeOff, LocateFixed, Minus, Plus, X } from 'lucide-react';
 import { useMorpheusStore } from '../../store';
 import type { SelectedItem, StoryProgress, StudioEntity, StudioGraphEdge, StudioGraphNode, StudioMoment, StudioView } from '../../types';
 import { useStageRun } from '../../lib/stageRun';
-import { clock, momentSeconds, timelineMoments } from './studioMedia';
+import { clock, momentSeconds } from './studioMedia';
 import {
   DIALOGUE_TYPES, GRAPH_CATEGORIES, GRAPH_TYPE_LABEL, agentLabel, buildVaultGraph, dialogueMoment, dialogueSpeaker, dialogueText,
   graphTimePoints, layoutStoryGraph, momentStates, momentStory, nodeCategory, nodeNames, nodeUnderstanding, timeBeats, timeScopeIds,
@@ -23,8 +23,8 @@ const MAX_Z = 3.2;
 const STATE_LABEL: Record<MomentState, string> = { written: 'Written', frame: 'Frame', rendering: 'Rendering', clip: 'Clip' };
 /** At or below this graph width the controls fold into one row (projectGraph.css @container pg). */
 const NARROW = 760;
-const CARD_MIN = 128;
-const CARD_GAP = 8;
+/** The chr_window contract: the Project tab shows at most this many events at a time. */
+const TIME_WINDOW = 10;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -232,14 +232,15 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
   const [hover, setHover] = useState<string | null>(null);
   const [filter, setFilter] = useState<GraphCategory | 'all'>('all');
 
-  // The time bar: Laya's key events as the axis; a cursor + window scopes what shows.
-  const [timeCursor, setTimeCursor] = useState<number | null>(null);
-  const [timeRadius, setTimeRadius] = useState(4);
+  // The time bar (morpheus.chr_window/v1): at most TIME_WINDOW events on screen, and only
+  // the story that touches them. The window slides with the scroll; a clicked event pins.
+  const [timeStart, setTimeStart] = useState<number | null>(null);
+  const [timeAnchor, setTimeAnchor] = useState<number | null>(null);
   const timePoints = useMemo(() => graphTimePoints(nodes, edges), [nodes, edges]);
   const timeBeatList = useMemo(() => timeBeats(nodes, timePoints), [nodes, timePoints]);
   const timeScope = useMemo(
-    () => timeScopeIds(edges, timePoints, timeCursor, timeRadius),
-    [edges, timePoints, timeCursor, timeRadius],
+    () => timeScopeIds(edges, timePoints, timeStart, TIME_WINDOW),
+    [edges, timePoints, timeStart],
   );
   const timedOut = useCallback((id: string) => !!timeScope && !timeScope.has(id), [timeScope]);
 
@@ -577,13 +578,12 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
           <TimeScrubber
             points={timePoints}
             beats={timeBeatList}
-            cursor={timeCursor}
-            radius={timeRadius}
+            start={timeStart}
+            anchor={timeAnchor}
             scopeCount={timeScope ? timeScope.size : null}
             totalCount={nodes.length}
             names={names}
-            onCursor={setTimeCursor}
-            onRadius={setTimeRadius}
+            onWindow={(start, anchor) => { setTimeStart(start); if (anchor !== undefined) setTimeAnchor(anchor); }}
             onOpenPoint={open}
           />
         ) : null}
@@ -607,39 +607,65 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
           />
         ) : null}
       </section>
-
-      <MomentStrip studio={studio} states={states} selectedId={overlay?.kind === 'moment' ? overlay.id : null} onOpen={open} />
     </div>
   );
 }
 
-function TimeScrubber({ points, beats, cursor, radius, scopeCount, totalCount, names, onCursor, onRadius, onOpenPoint }: {
+function TimeScrubber({ points, beats, start, anchor, scopeCount, totalCount, names, onWindow, onOpenPoint }: {
   points: GraphTimePoint[];
   beats: { id: string; label: string; first: number; count: number }[];
-  cursor: number | null;
-  radius: number;
+  start: number | null;
+  anchor: number | null;
   scopeCount: number | null;
   totalCount: number;
   names: Map<string, string>;
-  onCursor: (i: number | null) => void;
-  onRadius: (r: number) => void;
+  /** Move the window; pass an anchor index to pin an event, undefined to leave the pin, null to clear. */
+  onWindow: (start: number | null, anchor?: number | null) => void;
   onOpenPoint: (id: string) => void;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const beatAt = useMemo(() => new Map(beats.map((b) => [b.first, b])), [beats]);
-  // Keep the cursor's tick in view as it moves through the bar.
-  useEffect(() => {
-    if (cursor == null) return;
-    const el = trackRef.current?.querySelector(`[data-tick="${cursor}"]`);
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  const maxStart = Math.max(0, points.length - TIME_WINDOW);
+  // A pinned event sits fifth from the left where the ends allow (chr-window anchor rule).
+  const startFor = (i: number) => clamp(i - (Math.min(TIME_WINDOW, 5) - 1), 0, maxStart);
+  const windowing = start != null;
+  const end = windowing ? Math.min(points.length, start + TIME_WINDOW) : 0;
+  // Where the scroll lands, the window follows; a programmatic slide must not fight it.
+  // A smooth glide emits scroll events for its whole duration — while they flow, keep
+  // extending the guard; only a pause (settled, or a real user scroll) re-arms it.
+  const gliding = useRef(0);
+  const glideTo = (i: number) => {
+    const track = trackRef.current;
+    const el = track?.querySelector(`[data-tick="${i}"]`);
+    if (track && el && typeof el.scrollIntoView === 'function') {
+      gliding.current = Date.now() + 400;
+      el.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'smooth' });
     }
-  }, [cursor]);
+  };
+  const move = (next: number | null, anchorIdx?: number | null) => {
+    onWindow(next == null ? null : clamp(next, 0, maxStart), anchorIdx);
+    if (next != null) glideTo(clamp(next, 0, maxStart));
+  };
   const step = (d: number) => {
     if (!points.length) return;
-    onCursor(cursor == null ? (d > 0 ? 0 : points.length - 1) : clamp(cursor + d, 0, points.length - 1));
+    if (!windowing) { move(d > 0 ? 0 : maxStart, null); return; }
+    move(start + d);
   };
-  const current = cursor != null ? points[cursor] ?? null : null;
+  const onScroll = () => {
+    if (!windowing) return;
+    if (Date.now() < gliding.current) { gliding.current = Date.now() + 180; return; }
+    const track = trackRef.current;
+    if (!track) return;
+    const frames = track.querySelectorAll('[data-tick]');
+    const edge = track.scrollLeft + 24;
+    let first = 0;
+    frames.forEach((f) => {
+      const el = f as HTMLElement;
+      if (el.offsetLeft <= edge) first = Number(el.dataset.tick ?? 0);
+    });
+    if (first !== start) onWindow(clamp(first, 0, maxStart));
+  };
+  const anchorPoint = anchor != null ? points[anchor] ?? null : null;
   return (
     <div
       className="pg-timebar"
@@ -647,35 +673,35 @@ function TimeScrubber({ points, beats, cursor, radius, scopeCount, totalCount, n
       data-testid="graph-timebar"
       role="group"
       tabIndex={0}
-      aria-label="Time points. Click a tick to scope the graph around that event; arrow keys move through events; Escape shows all time."
+      aria-label="Timeline. Scroll the bar to move through the story; click an event to pin it; arrow keys step the window; Escape shows all time."
       onKeyDown={(e) => {
         if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
         else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
-        else if (e.key === 'Escape') onCursor(null);
+        else if (e.key === 'PageDown') { e.preventDefault(); step(TIME_WINDOW); }
+        else if (e.key === 'PageUp') { e.preventDefault(); step(-TIME_WINDOW); }
+        else if (e.key === 'Escape') onWindow(null, null);
       }}
     >
       <div className="pg-timebar-top">
-        <button type="button" className={`pg-timebar-all${cursor == null ? ' is-on' : ''}`}
-          onClick={() => onCursor(null)} data-testid="timebar-all">All time</button>
+        <button type="button" className={`pg-timebar-all${!windowing ? ' is-on' : ''}`}
+          onClick={() => onWindow(null, null)} data-testid="timebar-all">All time</button>
+        <button type="button" aria-label="Previous window" disabled={windowing && start <= 0}
+          onClick={() => step(-TIME_WINDOW)}><ChevronLeft size={14} /><ChevronLeft size={14} className="pg-timebar-dbl" /></button>
         <button type="button" aria-label="Previous event" onClick={() => step(-1)}><ChevronLeft size={14} /></button>
         <button type="button" aria-label="Next event" onClick={() => step(1)}><ChevronRight size={14} /></button>
+        <button type="button" aria-label="Next window" disabled={windowing && start >= maxStart}
+          onClick={() => step(TIME_WINDOW)}><ChevronRight size={14} /><ChevronRight size={14} className="pg-timebar-dbl" /></button>
         <span className="pg-timebar-readout" aria-live="polite" data-testid="timebar-readout">
-          {current
-            ? `${current.label} · ${truncate(current.excerpt || (current.beat ? names.get(current.beat) ?? current.beat : ''), 48)}`
+          {windowing
+            ? `CHR ${start + 1}–${end} of ${points.length}${anchorPoint ? ` · ${truncate(anchorPoint.excerpt || anchorPoint.label, 40)}` : ''}`
             : `${points.length} events`}
           {scopeCount != null ? ` — showing ${scopeCount} of ${totalCount}` : ''}
         </span>
-        <label className="pg-timebar-window">
-          Window
-          <input type="range" min={0} max={12} step={1} value={radius}
-            onChange={(e) => onRadius(Number(e.target.value))} aria-label="Time window radius in events" />
-          {radius * 2 + 1}
-        </label>
       </div>
-      <div className="pg-timebar-track" ref={trackRef} data-scroll>
+      <div className="pg-timebar-track" ref={trackRef} data-scroll onScroll={onScroll}>
         {points.map((p, i) => {
           const beat = beatAt.get(i);
-          const inWindow = cursor != null && Math.abs(i - cursor) <= radius;
+          const inWindow = windowing && i >= start && i < end;
           return (
             <Fragment key={p.id}>
               {beat ? <span className="pg-timebar-beat" title={names.get(beat.id) ?? beat.id}>{beat.label}</span> : null}
@@ -683,12 +709,16 @@ function TimeScrubber({ points, beats, cursor, radius, scopeCount, totalCount, n
                 type="button"
                 data-tick={i}
                 data-testid="timebar-tick"
-                className={`pg-timebar-tick${i === cursor ? ' is-cursor' : ''}${inWindow ? ' is-in' : ''}`}
+                className={`pg-timebar-tick${i === anchor ? ' is-cursor' : ''}${inWindow ? ' is-in' : ''}`}
                 title={`${p.label}: ${p.excerpt || p.id}`}
                 aria-label={`Event ${p.label}${p.excerpt ? `: ${p.excerpt}` : ''}`}
-                onClick={() => onCursor(i === cursor ? null : i)}
+                aria-pressed={i === anchor}
+                onClick={() => (i === anchor ? onWindow(null, null) : move(startFor(i), i))}
                 onDoubleClick={() => onOpenPoint(p.id)}
-              />
+              >
+                <span className="pg-timebar-frame-label">{p.label}</span>
+                {p.excerpt ? <span className="pg-timebar-frame-text">{p.excerpt}</span> : null}
+              </button>
             </Fragment>
           );
         })}
@@ -1011,93 +1041,3 @@ function AtomBody({ progress }: { progress: StoryProgress }) {
   );
 }
 
-/** The film's moments as cards, a page at a time: words first, then the frame, then the clip. */
-function MomentStrip({ studio, states, selectedId, onOpen }: {
-  studio: StudioView; states: Map<string, MomentState>; selectedId: string | null; onOpen: (id: string) => void;
-}) {
-  const toggle = useMorpheusStore((s) => s.toggleItemSelection);
-  const pointed = useMorpheusStore((s) => s.selectedItems);
-  const moments = useMemo(() => timelineMoments(studio), [studio]);
-  const seconds = useMemo(() => momentSeconds(studio, moments), [studio, moments]);
-  const total = seconds.reduce((a, b) => a + b, 0);
-  const cardsRef = useRef<HTMLOListElement>(null);
-  const [perPage, setPerPage] = useState(8);
-  const [page, setPage] = useState(0);
-
-  useLayoutEffect(() => {
-    const el = cardsRef.current;
-    if (!el) return;
-    const measure = () => { if (el.clientWidth) setPerPage(Math.max(1, Math.floor((el.clientWidth + CARD_GAP) / (CARD_MIN + CARD_GAP)))); };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  const pages = Math.max(1, Math.ceil(moments.length / perPage));
-  const selectedAt = selectedId ? moments.findIndex((m) => m.id === selectedId) : -1;
-  // Opening a moment from the graph turns the strip to its page.
-  const [followed, setFollowed] = useState<string | null>(null);
-  if (selectedId !== followed) {
-    setFollowed(selectedId);
-    if (selectedAt >= 0) setPage(Math.floor(selectedAt / perPage));
-  }
-  const current = Math.min(page, pages - 1);
-  const shown = moments.slice(current * perPage, current * perPage + perPage);
-  const startOf = (i: number) => seconds.slice(0, i).reduce((a, b) => a + b, 0);
-  const isPointed = (id: string) => (Array.isArray(pointed) ? pointed : []).some((p) => p.id === id);
-
-  return (
-    <section className="pg-strip" aria-label="Timeline" data-testid="project-timeline">
-      <header>
-        <div className="pg-strip-title">
-          <h2>Timeline</h2>
-          <span>{moments.length ? `${moments.length} moments · ${clock(total)}` : 'Waiting for moments'}</span>
-        </div>
-        <div className="pg-legend" aria-hidden="true">
-          <span className="is-written">Written</span><span className="is-frame">Frame</span>
-          <span className="is-rendering">Rendering</span><span className="is-clip">Clip</span>
-        </div>
-        {pages > 1 ? (
-          <div className="pg-pager">
-            <button type="button" className="pg-icon" aria-label="Previous moments" disabled={current === 0} onClick={() => setPage(current - 1)}><ChevronLeft size={18} /></button>
-            <span data-testid="timeline-page">{current + 1} / {pages}</span>
-            <button type="button" className="pg-icon" aria-label="Next moments" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}><ChevronRight size={18} /></button>
-          </div>
-        ) : null}
-      </header>
-      <ol ref={cardsRef} className="pg-cards" style={{ gridTemplateColumns: `repeat(${perPage}, minmax(0, 1fr))` }}>
-        {shown.map((m) => {
-          const at = moments.indexOf(m);
-          const state = states.get(m.id) ?? 'written';
-          const item = pointableMoment(m);
-          const media = state === 'frame' || state === 'clip';
-          return (
-            <li key={m.id}>
-              <button
-                type="button"
-                data-testid="moment-card"
-                className={`pg-card is-${state}${selectedId === m.id ? ' is-selected' : ''}${item && isPointed(item.id) ? ' is-pointed' : ''}`}
-                aria-label={`Moment ${m.seq}, ${STATE_LABEL[state]}: ${m.line}`}
-                title={item ? 'Shift-click to point the director at it' : undefined}
-                onClick={(e) => {
-                  if (e.shiftKey && item) { e.preventDefault(); toggle(item, true); return; }
-                  onOpen(m.id);
-                }}
-              >
-                {media && m.frameUrl ? <img src={m.frameUrl} alt="" /> : null}
-                <span className="pg-card-top">
-                  <span className="pg-card-seq">{pad2(m.seq)} · {clock(startOf(at))}</span>
-                  <span className="pg-card-state">{state === 'clip' ? <Play size={10} aria-hidden="true" /> : null}{STATE_LABEL[state]}</span>
-                </span>
-                {media && m.frameUrl ? <span className="pg-card-cap">{m.line}</span> : <span className="pg-card-text">{m.line}</span>}
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-      {!moments.length ? <p className="pg-strip-empty">Moments land here as Story Atom writes the chronology. Each starts as words; its frame, then its clip, replace them as media is made.</p> : null}
-    </section>
-  );
-}
