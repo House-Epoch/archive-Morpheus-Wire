@@ -1,8 +1,8 @@
-# Story Atom Research Lab & Developer Exposé (`storyatom-research`)
+# Story Atom Research Lab & Operational Blueprint (`storyatom-research`)
 
 > **"A Living Epistemic Harness: The Graph as the Agent's Externalized Cognitive Hippocampus."**  
 > 
-> **Repository Mission**: This repository serves as the dedicated experimental sandbox, developer note log, and operational proof lab for the Story Atom architecture. All hypotheses, schemas, algorithms, benchmarks, and model routing patterns are proven and thoroughly documented here first.  
+> **Repository Mission**: This repository serves as the dedicated experimental sandbox and operational proof lab for the Story Atom architecture. All hypotheses, schemas, algorithms, benchmarks, and model routing patterns are proven, cross-checked, and thoroughly documented here first.  
 > 
 > Once an operational standard is proven sound and resilient, it migrates directly into:
 > - [`storyatom-cloud-mcp`](../storyatom-cloud-mcp) — Cloud MCP instruction and context-graph service for Morpheus Wire Cloud.
@@ -10,33 +10,36 @@
 
 ---
 
-## 🔬 Clinical Data Standard & The "Entry" Protocol (Anti-Backtracking Law)
-Any agent, developer, or automated process interacting with this research repository is held to a **strict clinical standard of data logging**:
-1. **Never Backtrack on Answered Questions**: Every hypothesis tested, question asked, and calibration benchmarked must be definitively recorded with its exact conditions and verified outcomes. Once a question is answered and logged, future passes build upon it rather than re-querying or re-speculating.
-2. **The Definition of an "Entry"**: Every test, benchmark, or architectural decision MUST be recorded as a formal **Entry** containing:
-   - **Question / Hypothesis**: The exact architectural or operational question being investigated.
-   - **Test Conditions**: Models used, endpoints targeted, prompt payloads, input scripts, and token windows.
-   - **Empirical Results**: Precise latency in ms, token usage (input/output), error codes, pass/fail status, and diffs vs prior runs.
-   - **Clinical Findings & Evaluation**: What worked, what failed, why it occurred, and the exact architectural helper designed to resolve it.
-   - **Repeatability Vector**: How to reproduce the success or avoid the pitfall in downstream repositories (`storyatom-cloud-mcp`, `story-atom-local`).
-3. **Deterministic PDF Integration**: Every entry and evaluation log is programmatically and mechanically ingested by [`src/telemetry/pdf_exporter.js`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/src/telemetry/pdf_exporter.js) into the print-friendly visual PDF dossier ([`docs/telemetry_dashboard.pdf`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/docs/telemetry_dashboard.pdf)).
-4. **Canonical Sample Benchmark**: All full-lifecycle tests use the master 114-page screenplay *"There's Something About Julie"* located at [`data/theres_something_about_julie.txt`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/data/theres_something_about_julie.txt).
+## 🏛️ Division of Authority: README vs. Clinical Research PDF Dossier
+
+To maintain institutional clarity, prevent information drift, and eliminate backtracking, this repository strictly enforces a two-tier documentation standard:
+
+1. **The README (`README.md`) — The Active Operational Context**:
+   - Represents the **active compass** of the project: what we are aiming for, our design philosophy, the operational state matrix of proven vs. upcoming capabilities, and architectural blueprints.
+   - Houses the pre-decision rules, stage boundaries, and the mandatory upkeep protocols demanded of any developer or agent interacting with this codebase.
+
+2. **The Telemetry & Clinical Research Dossier (`docs/telemetry_dashboard.pdf`) — The Authoritative Source of Research Truth**:
+   - Serves as the **definitive, empirical source of all logging, findings, and research output**.
+   - Mechanically compiles every empirical run log from `benchmarks/runs/` into a single print-friendly Letter-format document (8.5x11 inches).
+   - Houses the live KPI diffs, historical SVG latency progression charts, detailed contact point & invariant evaluations, verified repeatable success patterns, failure vectors & mitigations, and formal clinical **Entries**.
 
 ---
 
-## 📊 Operational Telemetry & Deterministic PDF Dashboard Export
-Every operational run in this repository is **empirically tracked, cross-checked, and exported as a visual PDF report**:
-- **Artifact Location**: [`docs/telemetry_dashboard.pdf`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/docs/telemetry_dashboard.pdf)
-- **Formatting Standard**: CSS-enabled, print-friendly white-background, scaled precisely to standard Letter page format (8.5x11 inches).
-- **Dashboard Features**:
-  1. **Comparative Run KPI Cards**: Current execution latency vs. prior run diff, total Temporal Points touched, entity coalescence promotions, and raw tokens detached into cold storage.
-  2. **Empirical Progression Over Time**: Visual SVG bar chart displaying total latency and duration slope across historical runs.
-  3. **Contact Point & Invariant Evaluation Table**: Granular breakdown of what raw input was contacted at what stage, how it was resolved, which L2 world principles were verified, and final operational outcome.
-  4. **Dynamic Entries & Researcher Dossier**: Mechanically pulls clinical entries, success patterns, and failure mitigations directly into the PDF layout.
-- **Export Command**:
+## 🔬 Mandatory Rules & Clinical Upkeep Protocol for Contributors
+**Every developer, agent, or automated process touching this repository MUST adhere to these rules:**
+
+- **Rule 1 — Anti-Backtracking Law**: Never re-query or re-speculate on questions that have already been empirically evaluated. All future passes must cite and build upon existing verified entries.
+- **Rule 2 — Mandatory Entry Creation**: Every single experiment, benchmark, or architectural modification must record a formal **Entry** in `benchmarks/runs/` containing:
+  - `question`: The precise architectural question tested.
+  - `test_conditions`: Exact endpoints, models, token windows, and prompts used.
+  - `empirical_results`: Granular millisecond latencies, token input/output counts, confidence scores, and pass/fail states.
+  - `findings`: Concrete analysis of what worked, what failed, and why.
+  - `repeatability_vector`: Exact instructions on how to replicate the success or avoid the failure pattern in downstream services.
+- **Rule 3 — Deterministic PDF Re-Generation**: Any code or benchmark change that alters pipeline execution or answers a research question **MUST immediately re-generate and update `docs/telemetry_dashboard.pdf`** using:
   ```bash
   node -e "import { exportTelemetryPdf } from './src/telemetry/pdf_exporter.js'; exportTelemetryPdf('./benchmarks/runs', './docs/telemetry_dashboard.pdf');"
   ```
+- **Rule 4 — Canonical Screenplay Benchmark**: All multi-beat narrative evaluations must run against the master 114-page screenplay *"There's Something About Julie"* located at [`data/theres_something_about_julie.txt`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/data/theres_something_about_julie.txt).
 
 ---
 
