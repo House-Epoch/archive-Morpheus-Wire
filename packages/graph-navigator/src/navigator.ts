@@ -56,7 +56,7 @@ export class GraphNavigator {
   private W = 800; private H = 600;
 
   center = 0; span = 6; anchored = true;
-  hiddenLevels = new Set<string>(); hiddenTypes = new Set<string>(); solo = new Set<string>();
+  hiddenLevels = new Set<string>(); hiddenTypes = new Set<string>(); hiddenNodes = new Set<string>(); solo = new Set<string>();
   selected: N | null = null; hover: N | null = null;
 
   private el: { stage: HTMLElement; vis: HTMLElement; detail: HTMLElement; bar: HTMLElement; track: HTMLElement; win: HTMLElement; thumb: HTMLElement; span: HTMLInputElement; spanVal: HTMLElement; hud: HTMLElement };
@@ -292,8 +292,8 @@ export class GraphNavigator {
   }
   visible(n: N) {
     if (n.type === TP) return true;
-    if (this.solo.size) return this.solo.has(n.type) || this.solo.has(n.level);
-    return !this.hiddenLevels.has(n.level) && !this.hiddenTypes.has(n.type);
+    if (this.solo.size) return this.solo.has(n.type) || this.solo.has(n.level) || this.solo.has(n.id);
+    return !this.hiddenLevels.has(n.level) && !this.hiddenTypes.has(n.type) && !this.hiddenNodes.has(n.id);
   }
 
   // ───────────────────────────────────────────── frame
@@ -464,14 +464,17 @@ export class GraphNavigator {
       if (ev.key === 'Escape') this.select(null);
     });
     this.el.vis.addEventListener('click', ev => {
+      const pick = (ev.target as HTMLElement).closest('[data-pick]') as HTMLElement | null;
+      if (pick) { const n = this.nodes.get(pick.dataset.pick!); if (n) this.select(n); return; }
       const b = (ev.target as HTMLElement).closest('[data-act]') as HTMLElement | null; if (!b) return;
       const { act, key = '' } = b.dataset, flip = (s: Set<string>) => s.has(key) ? s.delete(key) : s.add(key);
       if (act === 'level') flip(this.hiddenLevels);
       if (act === 'type') flip(this.hiddenTypes);
+      if (act === 'node') flip(this.hiddenNodes);
       if (act === 'solo') flip(this.solo);
       if (act === 'fold') { flip(this.open); this.renderVis(); return; }
       if (act === 'tps') this.anchored = !this.anchored;
-      if (act === 'reset') { this.hiddenLevels.clear(); this.hiddenTypes.clear(); this.solo.clear(); this.anchored = true; }
+      if (act === 'reset') { this.hiddenLevels.clear(); this.hiddenTypes.clear(); this.hiddenNodes.clear(); this.solo.clear(); this.anchored = true; }
       this.commit(0.5);
     });
     this.el.detail.addEventListener('click', ev => {
@@ -480,7 +483,7 @@ export class GraphNavigator {
     });
   }
   select(n: N | null) {
-    this.selected = n; this.renderDetail(); this.reheat(n ? 0.35 : 0.15);
+    this.selected = n; this.renderDetail(); this.renderVis(); this.reheat(n ? 0.35 : 0.15);
     this.opts.onSelect?.(n ? { id: n.id, type: n.type, index: n.index } : null);
   }
   stats() { return { nodes: this.nodes.size - this.tps.length, edges: this.links.length, timepoints: this.tps.length }; }
@@ -499,6 +502,7 @@ export class GraphNavigator {
     if (v.solo) this.solo = new Set(v.solo);
     if (v.hideLevels) this.hiddenLevels = new Set(v.hideLevels);
     if (v.hideTypes) this.hiddenTypes = new Set(v.hideTypes);
+    if ((v as any).hideNodes) this.hiddenNodes = new Set((v as any).hideNodes);
     this.commit(0.3);
   }
   /** Everything an observer needs to know about what is on screen right now. */
@@ -569,10 +573,18 @@ export class GraphNavigator {
             <i class="not-italic tabular-nums ${total ? 'text-ink-300' : 'text-ink-500'}">${total}</i>${sBtn(l)}${eBtn('level', l, lon)}
           </div>
           ${isOpen ? `<div class="space-y-0.5 pb-1.5 pl-8 pr-2">${types.map(([t, c]) => {
-            const ton = lon && !this.hiddenTypes.has(t);
+            const ton = lon && !this.hiddenTypes.has(t), tOpen = this.open.has('t:' + t);
+            const members = tOpen ? [...this.nodes.values()].filter(n => n.type === t && n.act > 0).sort((a, b) => (b.sdeg ?? 0) - (a.sdeg ?? 0) || a.label.localeCompare(b.label)) : [];
             return `<div class="flex items-center gap-2 rounded-md px-1 py-0.5 hover:bg-ink-800 ${(soloOn ? this.solo.has(t) || this.solo.has(l) : ton) ? '' : 'opacity-50'}">
-              <span class="size-2 rounded-full" style="background:hsl(${typeHue(t)} 80% 62%)"></span><span class="flex-1 truncate capitalize">${esc(typeName(t))}</span>
-              <i class="not-italic tabular-nums ${c ? 'text-ink-300' : 'text-ink-500'}">${c}</i>${sBtn(t)}${eBtn('type', t, ton)}</div>`;
+              <button data-act="fold" data-key="t:${esc(t)}" title="${tOpen ? 'Hide' : 'Show'} each ${esc(typeName(t))}" class="grid size-5 shrink-0 place-items-center rounded text-ink-400 hover:text-ink-100"><svg viewBox="0 0 24 24" class="size-3.5 transition-transform duration-200 ${tOpen ? 'rotate-90' : ''}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+              <span class="size-2 rounded-full" style="background:hsl(${typeHue(t)} 80% 62%)"></span><button data-act="fold" data-key="t:${esc(t)}" class="flex-1 truncate text-left capitalize">${esc(typeName(t))}</button>
+              <i class="not-italic tabular-nums ${c ? 'text-ink-300' : 'text-ink-500'}">${c}</i>${sBtn(t)}${eBtn('type', t, ton)}</div>
+            ${tOpen ? `<div class="ml-6 max-h-56 space-y-px overflow-y-auto border-l border-ink-700 pl-2">${members.length ? members.map(n => {
+              const non = ton && !this.hiddenNodes.has(n.id), sel = this.selected?.id === n.id;
+              return `<div class="flex items-center gap-1.5 rounded px-1 py-px ${sel ? 'bg-focus/15' : 'hover:bg-ink-800'} ${(soloOn ? this.solo.has(n.id) || this.solo.has(t) || this.solo.has(l) : non) ? '' : 'opacity-50'}">
+                <button data-pick="${esc(n.id)}" title="Select" class="flex-1 truncate text-left text-[11px] ${sel ? 'text-focus' : 'text-ink-200'}">${esc(n.label)}</button>
+                <i class="not-italic tabular-nums text-[10px] text-ink-500" title="connections">${n.sdeg ?? 0}</i>${sBtn(n.id)}${eBtn('node', n.id, non)}</div>`;
+            }).join('') : '<div class="px-1 py-0.5 text-[11px] text-ink-500">none in view</div>'}</div>` : ''}`;
           }).join('')}</div>` : ''}
         </div>`;
       }).join('')}</div>`;
