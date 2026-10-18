@@ -1,0 +1,3352 @@
+[
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Nik"
+   },
+   {
+    "label": "PROP",
+    "text": "screenplay"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 58.690800000000024,
+  "tokens": 12,
+  "runaway": false,
+  "raw": "PERSON: Nik\nPROP: screenplay\nLOCATION: None"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL: STORY",
+   "- THERE'S",
+   "- SOMETHING",
+   "- ABOUT",
+   "- JULIE",
+   "LABEL: ACTION",
+   "- A",
+   "- feature",
+   "- screenplay",
+   "- STORY",
+   "- by",
+   "- Nik",
+   "- Screenplay",
+   "- developed",
+   "- with",
+   "- Luna",
+   "- Second",
+   "- draft",
+   "- revision",
+   "- 2.8",
+   "- October",
+   "- 16",
+   "- 2026",
+   "LABEL: NONE"
+  ],
+  "not_in_slice": 0,
+  "ms": 266.65160000000003,
+  "tokens": 86,
+  "runaway": false,
+  "raw": "LABEL: STORY\n- THERE'S\n- SOMETHING\n- ABOUT\n- JULIE\nLABEL: ACTION\n- A\n- feature\n- screenplay\n- STORY\n- by\n- Nik\n- Screenplay\n- developed\n- with\n- Luna\n- Second\n- draft\n- revision\n- 2.8\n- October\n- 16\n- 2026\nLABEL: NONE"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Evan"
+   },
+   {
+    "label": "PROP",
+    "text": "cup"
+   },
+   {
+    "label": "PROP",
+    "text": "table"
+   },
+   {
+    "label": "PROP",
+    "text": "chair"
+   },
+   {
+    "label": "LOCATION",
+    "text": "BLACK"
+   },
+   {
+    "label": "LOCATION",
+    "text": "table"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Evan's"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 40,
+  "ms": 751.4818999999999,
+  "tokens": 256,
+  "runaway": true,
+  "raw": "PERSON: Evan\nPROP: cup\nPROP: table\nPROP: chair\nLOCATION: BLACK\nLOCATION: table\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's room\nLOCATION: Evan's"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL:",
+   "Nik",
+   "Screenplay developed with Luna",
+   "Second draft - revision 2.8",
+   "October 16, 2026",
+   "LABEL:",
+   "FADE IN:",
+   "BLACK.",
+   "A cup touches a table. A chair shifts. Someone takes a breath.",
+   "EVAN (V.O.)",
+   "Everybod"
+  ],
+  "not_in_slice": 0,
+  "ms": 206.19500000000016,
+  "tokens": 63,
+  "runaway": false,
+  "raw": "LABEL: \nNik\nScreenplay developed with Luna\nSecond draft - revision 2.8\nOctober 16, 2026\n\nLABEL: \nFADE IN:\nBLACK.\nA cup touches a table. A chair shifts. Someone takes a breath.\nEVAN (V.O.)\nEverybod"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Evan"
+   },
+   {
+    "label": "PROP",
+    "text": "V.O."
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 2,
+  "ms": 63.03610000000003,
+  "tokens": 13,
+  "runaway": false,
+  "raw": "PERSON: Evan\nPROP: V.O.\nLOCATION: None"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL: A small, almost embarrassed laugh",
+   "LABEL: Which is funny. At the time",
+   "LABEL: Everybody wants to know how we met",
+   "LABEL: A small, almost embarrassed laugh",
+   "LABEL: Which is funny. At the time",
+   "LABEL: Evan (V.O.)",
+   "LABEL: Everybody wants to know how we met",
+   "LABEL: A small, almost embarrassed laugh",
+   "LABEL: Which is funny. At the time",
+   "LABEL: Evan (V.O.)",
+   "LABEL: Everybody wants to know how we met",
+   "LABEL: A small, almost embarrassed laugh",
+   "LABEL: Which is funny. At the time",
+   "LABEL: Evan (V.O.)",
+   "LABEL: Everybody wants to know how we met",
+   "LABEL: A small, almost embarrassed laugh",
+   "LABEL: Which is funny. At the time",
+   "LABEL: Evan (V.O.)",
+   "LABEL: Everybody wants to know how we met",
+   "LABEL: A small, almost embarrassed laugh",
+   "LABEL: Which is funny. At the time"
+  ],
+  "not_in_slice": 0,
+  "ms": 555.9138000000003,
+  "tokens": 192,
+  "runaway": false,
+  "raw": "LABEL: A small, almost embarrassed laugh\nLABEL: Which is funny. At the time\nLABEL: Everybody wants to know how we met\nLABEL: A small, almost embarrassed laugh\nLABEL: Which is funny. At the time\nLABEL: Evan (V.O.)\nLABEL: Everybody wants to know how we met\nLABEL: A small, almost embarrassed laugh\nLABEL: Which is funny. At the time\nLABEL: Evan (V.O.)\nLABEL: Everybody wants to know how we met\nLABEL: A small, almost embarrassed laugh\nLABEL: Which is funny. At the time\nLABEL: Evan (V.O.)\nLABEL: Everybody wants to know how we met\nLABEL: A small, almost embarrassed laugh\nLABEL: Which is funny. At the time\nLABEL: Evan (V.O.)\nLABEL: Everybody wants to know how we met\nLABEL: A small, almost embarrassed laugh\nLABEL: Which is funny. At the time"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Evan"
+   },
+   {
+    "label": "PROP",
+    "text": "microphone"
+   },
+   {
+    "label": "LOCATION",
+    "text": "The Last Light Bar - Night"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 3,
+  "ms": 89.11019999999962,
+  "tokens": 19,
+  "runaway": false,
+  "raw": "PERSON: Evan\nPROP: microphone\nLOCATION: The Last Light Bar - Night\nNONE"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL:",
+   "V.O.:",
+   "Evan (V.O.)",
+   "Which is funny. At the time, everybody had a fucking opinion about how we should.",
+   "LABEL:",
+   "INT. THE LAST LIGHT BAR - NIGHT",
+   "Early Sept",
+   "LABEL:",
+   "Evan (V.O.)",
+   "LABEL:",
+   "INT. THE LAST LIGHT BAR - NIGHT",
+   "Early Sept",
+   "LABEL:",
+   "Evan (V.O.)",
+   "LABEL:",
+   "INT. THE LAST LIGHT BAR - NIGHT",
+   "Early Sept",
+   "LABEL:",
+   "Evan (V.O.)",
+   "LABEL:",
+   "INT. THE LAST LIGHT BAR - NIGHT",
+   "Early Sept",
+   "LABEL:",
+   "Evan (V.O.)",
+   "LABEL:",
+   "INT. THE LAST LIGHT BAR - NIGHT",
+   "Early Sept",
+   "LABEL:",
+   "Evan (V.O.)",
+   "LABEL:",
+   "INT. THE LAST LIGHT BAR - NIGHT",
+   "Early Sept",
+   "LABEL:",
+   "Evan (V.O.)",
+   "LABEL:",
+   "INT. THE LAST LIGHT BAR - NIGHT",
+   "Early Sept",
+   "LABEL:",
+   "Evan (V.O.)",
+   "LABEL:",
+   "INT. THE LAST LIGHT BAR - NIGHT",
+   "Early Sept",
+   "LABEL:",
+   "Evan (V.O.)",
+   "LABEL:",
+   "INT. THE LAST LIGHT BAR - NIGHT",
+   "Early Sept"
+  ],
+  "not_in_slice": 0,
+  "ms": 769.2136999999998,
+  "tokens": 256,
+  "runaway": true,
+  "raw": "LABEL: \nV.O.: \nEvan (V.O.)\nWhich is funny. At the time, everybody had a fucking opinion about how we should.\n \nLABEL: \nINT. THE LAST LIGHT BAR - NIGHT\nEarly Sept\n \nLABEL: \nEvan (V.O.)\n \nLABEL: \nINT. THE LAST LIGHT BAR - NIGHT\nEarly Sept\n \nLABEL: \nEvan (V.O.)\n \nLABEL: \nINT. THE LAST LIGHT BAR - NIGHT\nEarly Sept\n \nLABEL: \nEvan (V.O.)\n \nLABEL: \nINT. THE LAST LIGHT BAR - NIGHT\nEarly Sept\n \nLABEL: \nEvan (V.O.)\n \nLABEL: \nINT. THE LAST LIGHT BAR - NIGHT\nEarly Sept\n \nLABEL: \nEvan (V.O.)\n \nLABEL: \nINT. THE LAST LIGHT BAR - NIGHT\nEarly Sept\n \nLABEL: \nEvan (V.O.)\n \nLABEL: \nINT. THE LAST LIGHT BAR - NIGHT\nEarly Sept\n \nLABEL: \nEvan (V.O.)\n \nLABEL: \nINT. THE LAST LIGHT BAR - NIGHT\nEarly Sept\n \nLABEL: \nEvan (V.O.)\n \nLABEL: \nINT. THE LAST LIGHT BAR - NIGHT\nEarly Sept\n \n"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Early"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "The Last Light Bar - Night - Jersey Shore town"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 2,
+  "ms": 84.51420000000007,
+  "tokens": 22,
+  "runaway": false,
+  "raw": "PERSON: Early\nPROP: None\nLOCATION: The Last Light Bar - Night - Jersey Shore town"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL:",
+   "LABEL"
+  ],
+  "not_in_slice": 0,
+  "ms": 768.1446999999998,
+  "tokens": 256,
+  "runaway": true,
+  "raw": "LABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL: \nNONE\nLABEL"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "THE LAST LIGHT"
+   },
+   {
+    "label": "PROP",
+    "text": "crooked floorboards"
+   },
+   {
+    "label": "LOCATION",
+    "text": "o re town"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 74.63420000000042,
+  "tokens": 19,
+  "runaway": false,
+  "raw": "PERSON: THE LAST LIGHT\nPROP: crooked floorboards\nLOCATION: o re town"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL: words",
+   "1. ore",
+   "2. town",
+   "3. The",
+   "4. tourists",
+   "5. have",
+   "6. started",
+   "7. leaving",
+   "8. The",
+   "9. people",
+   "10. who",
+   "11. live",
+   "12. here",
+   "13. have",
+   "14. started",
+   "15. enjoying",
+   "16. it",
+   "17. THE",
+   "18. LAST",
+   "19. LIGHT",
+   "20. has",
+   "21. crooked",
+   "22. floorboards",
+   "23. good",
+   "24. taps",
+   "25. and",
+   "26. a",
+   "27. jukebox",
+   "28. somebody",
+   "29. continues"
+  ],
+  "not_in_slice": 0,
+  "ms": 387.1088999999997,
+  "tokens": 125,
+  "runaway": false,
+  "raw": "LABEL: words\n1. ore\n2. town\n3. The\n4. tourists\n5. have\n6. started\n7. leaving\n8. The\n9. people\n10. who\n11. live\n12. here\n13. have\n14. started\n15. enjoying\n16. it\n17. THE\n18. LAST\n19. LIGHT\n20. has\n21. crooked\n22. floorboards\n23. good\n24. taps\n25. and\n26. a\n27. jukebox\n28. somebody\n29. continues"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Evan Mercer"
+   },
+   {
+    "label": "PROP",
+    "text": "drinks"
+   },
+   {
+    "label": "LOCATION",
+    "text": "gap"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 63.93299999999999,
+  "tokens": 13,
+  "runaway": false,
+  "raw": "PERSON: Evan Mercer\nPROP: drinks\nLOCATION: gap"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL: Evan Mercer, 32, carries three drinks through a gap that isn't there until he reaches",
+   "LABEL: reaches",
+   "LABEL: Evan Mercer, 32, carries three drinks through a gap that isn't there until he",
+   "LABEL: he",
+   "LABEL: reaches",
+   "LABEL: Evan Mercer, 32, carries three drinks through a gap that isn't there",
+   "LABEL: isn't",
+   "LABEL: there",
+   "LABEL: until",
+   "LABEL: he",
+   "LABEL: reaches",
+   "LABEL: Evan Mercer, 32, carries three drinks through a gap that isn't",
+   "LABEL: isn't",
+   "LABEL: there",
+   "LABEL: until",
+   "LABEL: he",
+   "LABEL: reaches",
+   "LABEL: Evan Mercer, 32, carries three drinks through a gap that isn't",
+   "LABEL: isn't",
+   "LABEL: there",
+   "LABEL: until",
+   "LABEL: he",
+   "LABEL: reaches",
+   "LABEL: Evan Mercer, 32, carries three drinks through a gap that isn't",
+   "LABEL: isn't",
+   "LABEL: there",
+   "LABEL: until",
+   "LABEL: he",
+   "LABEL: reaches",
+   "LABEL: Evan Mercer, 32, carries three drinks through a gap that isn't",
+   "LABEL: isn't",
+   "LABEL: there",
+   "LABEL: until",
+   "LABEL: he",
+   "LABEL: reaches",
+   "LABEL: Evan Mercer,"
+  ],
+  "not_in_slice": 0,
+  "ms": 742.6214,
+  "tokens": 256,
+  "runaway": true,
+  "raw": "LABEL: Evan Mercer, 32, carries three drinks through a gap that isn't there until he reaches\nLABEL: reaches\nLABEL: Evan Mercer, 32, carries three drinks through a gap that isn't there until he\nLABEL: he\nLABEL: reaches\nLABEL: Evan Mercer, 32, carries three drinks through a gap that isn't there\nLABEL: isn't\nLABEL: there\nLABEL: until\nLABEL: he\nLABEL: reaches\nLABEL: Evan Mercer, 32, carries three drinks through a gap that isn't\nLABEL: isn't\nLABEL: there\nLABEL: until\nLABEL: he\nLABEL: reaches\nLABEL: Evan Mercer, 32, carries three drinks through a gap that isn't\nLABEL: isn't\nLABEL: there\nLABEL: until\nLABEL: he\nLABEL: reaches\nLABEL: Evan Mercer, 32, carries three drinks through a gap that isn't\nLABEL: isn't\nLABEL: there\nLABEL: until\nLABEL: he\nLABEL: reaches\nLABEL: Evan Mercer, 32, carries three drinks through a gap that isn't\nLABEL: isn't\nLABEL: there\nLABEL: until\nLABEL: he\nLABEL: reaches\nLABEL: Evan Mercer,"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "MERCER"
+   },
+   {
+    "label": "PROP",
+    "text": "DRINKS"
+   },
+   {
+    "label": "LOCATION",
+    "text": "GAP"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 2,
+  "ms": 77.06640000000061,
+  "tokens": 17,
+  "runaway": false,
+  "raw": "PERSON: MERCER\nPROP: DRINKS\nLOCATION: GAP"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL:",
+   "MERCER: 32",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT",
+   "BUT"
+  ],
+  "not_in_slice": 0,
+  "ms": 740.5564999999997,
+  "tokens": 256,
+  "runaway": true,
+  "raw": "LABEL: \nMERCER: 32\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\nBUT\n"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "untidy curls, a little softness around the middle"
+   },
+   {
+    "label": "PROP",
+    "text": "warm, self-deprecating everyman energy of a guy"
+   },
+   {
+    "label": "LOCATION",
+    "text": "a quiet, compulsive radar"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 0,
+  "ms": 135.92139999999927,
+  "tokens": 38,
+  "runaway": false,
+  "raw": "PERSON: untidy curls, a little softness around the middle\nPROP: warm, self-deprecating everyman energy of a guy\nLOCATION: a quiet, compulsive radar"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "ACTION",
+    "text": ""
+   }
+  ],
+  "format_errors": [
+   "LABEL:",
+   "untidy curls, a little softness around the middle.",
+   "The warm, self-deprecating everyman energy of a guy who laughs from his chest, wired to a quiet, compulsive radar that clocks every",
+   "e"
+  ],
+  "not_in_slice": 0,
+  "ms": 178.54860000000008,
+  "tokens": 52,
+  "runaway": false,
+  "raw": "LABEL: \nuntidy curls, a little softness around the middle. \nThe warm, self-deprecating everyman energy of a guy who laughs from his chest, wired to a quiet, compulsive radar that clocks every\nACTION: \ne"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "guy"
+   },
+   {
+    "label": "PROP",
+    "text": "chipped glass"
+   },
+   {
+    "label": "LOCATION",
+    "text": "cust"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 0,
+  "ms": 72.09070000000065,
+  "tokens": 14,
+  "runaway": false,
+  "raw": "PERSON: guy\nPROP: chipped glass\nLOCATION: cust"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL: guy who laughs from his chest, wired to a quiet, compulsive radar that clocks every crooked millimeter in the room.",
+   "LABEL: swaps a chipped glass out of a cust.",
+   "LABEL: breaks stride."
+  ],
+  "not_in_slice": 0,
+  "ms": 153.9940000000006,
+  "tokens": 46,
+  "runaway": false,
+  "raw": "LABEL: guy who laughs from his chest, wired to a quiet, compulsive radar that clocks every crooked millimeter in the room.\nLABEL: swaps a chipped glass out of a cust.\nLABEL: breaks stride."
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": ""
+   },
+   {
+    "label": "PROP",
+    "text": "chipped glass, coaster, salt shakers, bar edge"
+   },
+   {
+    "label": "LOCATION",
+    "text": "room"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 89.69959999999992,
+  "tokens": 22,
+  "runaway": false,
+  "raw": "PERSON: \nPROP: chipped glass, coaster, salt shakers, bar edge\nLOCATION: room"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL:",
+   "ter in the room",
+   "swaps a chipped glass out of a customer's hand",
+   "squares a coaster parallel to the bar edge",
+   "aligns two salt shakers so their labels fac"
+  ],
+  "not_in_slice": 0,
+  "ms": 162.15599999999995,
+  "tokens": 48,
+  "runaway": false,
+  "raw": "LABEL: \nter in the room\nNONE\nswaps a chipped glass out of a customer's hand\nNONE\nsquares a coaster parallel to the bar edge\nNONE\naligns two salt shakers so their labels fac"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "a coaster"
+   },
+   {
+    "label": "PROP",
+    "text": "parallel to the bar edge"
+   },
+   {
+    "label": "PROP",
+    "text": "aligns two salt shakers"
+   },
+   {
+    "label": "PROP",
+    "text": "catches himself"
+   },
+   {
+    "label": "PROP",
+    "text": "doing it"
+   },
+   {
+    "label": "PROP",
+    "text": "forces himself"
+   },
+   {
+    "label": "PROP",
+    "text": "crook the coaster"
+   },
+   {
+    "label": "PROP",
+    "text": "fraction of an inch back"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 171.317,
+  "tokens": 52,
+  "runaway": false,
+  "raw": "PERSON: a coaster\nPROP: parallel to the bar edge\nPROP: aligns two salt shakers\nPROP: catches himself\nPROP: doing it\nPROP: forces himself\nPROP: crook the coaster\nPROP: fraction of an inch back"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL:",
+   "- a",
+   "- coaster",
+   "- parallel",
+   "- to",
+   "- the",
+   "- bar",
+   "- edge",
+   "- aligns",
+   "- two",
+   "- salt",
+   "- shakers",
+   "- so",
+   "- their",
+   "- labels",
+   "- face",
+   "- north",
+   "- catches",
+   "- himself",
+   "- doing",
+   "- it",
+   "- and",
+   "- forces",
+   "- himself",
+   "- to",
+   "- crook",
+   "- the",
+   "- coaster",
+   "- a",
+   "- fraction",
+   "- of",
+   "- an",
+   "- inch",
+   "- back"
+  ],
+  "not_in_slice": 0,
+  "ms": 322.34749999999985,
+  "tokens": 105,
+  "runaway": false,
+  "raw": "LABEL: \n- a\n- coaster\n- parallel\n- to\n- the\n- bar\n- edge\n- aligns\n- two\n- salt\n- shakers\n- so\n- their\n- labels\n- face\n- north\n- catches\n- himself\n- doing\n- it\n- and\n- forces\n- himself\n- to\n- crook\n- the\n- coaster\n- a\n- fraction\n- of\n- an\n- inch\n- back"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "MILO GRANT"
+   },
+   {
+    "label": "PROP",
+    "text": "COASTER"
+   },
+   {
+    "label": "LOCATION",
+    "text": "MILO GRANT'S KITCHEN"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 2,
+  "ms": 88.36859999999979,
+  "tokens": 23,
+  "runaway": false,
+  "raw": "PERSON: MILO GRANT\nPROP: COASTER\nLOCATION: MILO GRANT'S KITCHEN"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL: self doing it, and forces himself to crook the coaster a fraction of an inch back.",
+   "MILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on",
+   "LABEL: quick on",
+   "MILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on",
+   "LABEL: quick on",
+   "MILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on",
+   "LABEL: quick on",
+   "MILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on",
+   "LABEL: quick on",
+   "MILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on",
+   "LABEL: quick on",
+   "MILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on",
+   "LABEL: quick on",
+   "MILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on",
+   "LABEL: quick on",
+   "MILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey"
+  ],
+  "not_in_slice": 0,
+  "ms": 742.0421999999999,
+  "tokens": 256,
+  "runaway": true,
+  "raw": "LABEL: self doing it, and forces himself to crook the coaster a fraction of an inch back.\nMILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on\nLABEL: quick on\nMILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on\nLABEL: quick on\nMILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on\nLABEL: quick on\nMILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on\nLABEL: quick on\nMILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on\nLABEL: quick on\nMILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on\nLABEL: quick on\nMILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on\nLABEL: quick on\nMILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "MILO"
+   },
+   {
+    "label": "PROP",
+    "text": "geometry"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Jersey Shore"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 88.42920000000049,
+  "tokens": 14,
+  "runaway": false,
+  "raw": "PERSON: MILO\nPROP: geometry\nLOCATION: Jersey Shore"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL: MILO",
+   "They can't taste the geometry, boss. You're",
+   "LABEL: BOSS",
+   "Boyishly handsome, Jersey-Shore-confident, quick on his feet, and absolutely aware of the handsome part.",
+   "LABEL: MILO",
+   "They can't taste the geometry, boss. You're"
+  ],
+  "not_in_slice": 0,
+  "ms": 199.5622000000003,
+  "tokens": 62,
+  "runaway": false,
+  "raw": "LABEL: MILO\nThey can't taste the geometry, boss. You're\nLABEL: BOSS\nBoyishly handsome, Jersey-Shore-confident, quick on his feet, and absolutely aware of the handsome part.\nLABEL: MILO\nThey can't taste the geometry, boss. You're"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "MILO"
+   },
+   {
+    "label": "PROP",
+    "text": "glass"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Monk's Café"
+   },
+   {
+    "label": "PERSON",
+    "text": "EVAN"
+   },
+   {
+    "label": "PROP",
+    "text": "salt shakers"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 100.76670000000013,
+  "tokens": 26,
+  "runaway": false,
+  "raw": "PERSON: MILO\nPROP: glass\nLOCATION: Monk's Café\n\nPERSON: EVAN\nPROP: salt shakers"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "tely aware of the handsome part.",
+   "MILO",
+   "They can't taste the geometry, boss. You're doing the Monk thing again.",
+   "EVAN",
+   "That guy's glass had a rim chip, and the salt shakers were lookin"
+  ],
+  "not_in_slice": 0,
+  "ms": 166.3719000000001,
+  "tokens": 51,
+  "runaway": false,
+  "raw": "tely aware of the handsome part.\nMILO\nThey can't taste the geometry, boss. You're doing the Monk thing again.\nEVAN\nThat guy's glass had a rim chip, and the salt shakers were lookin\nNONE"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "MILO"
+   },
+   {
+    "label": "PROP",
+    "text": "salt shakers"
+   },
+   {
+    "label": "PROP",
+    "text": "coaster"
+   },
+   {
+    "label": "LOCATION",
+    "text": "A man in a nice jacket checks"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 101.03590000000077,
+  "tokens": 25,
+  "runaway": false,
+  "raw": "PERSON: MILO\nPROP: salt shakers\nPROP: coaster\nLOCATION: A man in a nice jacket checks"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL: EVAN",
+   "That guy's glass had a rim chip, and the salt shakers were looking at each other weird.",
+   "LABEL: MILO",
+   "And the coaster was leaning toward crime.",
+   "LABEL: A MAN in a nice jacket checks"
+  ],
+  "not_in_slice": 0,
+  "ms": 163.23649999999907,
+  "tokens": 49,
+  "runaway": false,
+  "raw": "LABEL: EVAN\nThat guy's glass had a rim chip, and the salt shakers were looking at each other weird.\nLABEL: MILO\nAnd the coaster was leaning toward crime.\nLABEL: A MAN in a nice jacket checks"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [],
+  "format_errors": [
+   "d: MILO",
+   "d: A MAN",
+   "d: EVAN",
+   "prop: COASTER",
+   "prop: PHONE",
+   "prop: DOOR",
+   "prop: WHISKEY",
+   "prop: WATER",
+   "location: NONE"
+  ],
+  "not_in_slice": 0,
+  "ms": 145.2515000000003,
+  "tokens": 43,
+  "runaway": false,
+  "raw": "d: MILO\nd: A MAN\nd: EVAN\nprop: COASTER\nprop: PHONE\nprop: DOOR\nprop: WHISKEY\nprop: WATER\nlocation: NONE"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "d.",
+   "MILO",
+   "And the coaster was leaning toward crime.",
+   "A MAN in a nice jacket checks his phone by the door.",
+   "EVAN",
+   "Water for him. He's driving.",
+   "MILO",
+   "He asked for another whiskey.",
+   "EVAN",
+   "Par",
+   "d.",
+   "A MAN in a nice jacket checks his phone by the door.",
+   "EVAN",
+   "Water for him. He's driving.",
+   "MILO",
+   "He asked for another whiskey.",
+   "d.",
+   "MILO",
+   "He asked for another whiskey.",
+   "A MAN in a nice jacket checks his phone by the door.",
+   "EVAN",
+   "Par",
+   "d.",
+   "A MAN in a nice jacket checks his phone by the door.",
+   "EVAN",
+   "Water for him. He's driving.",
+   "d.",
+   "MILO",
+   "He asked for another whiskey.",
+   "d.",
+   "A MAN in a nice jacket checks his phone by the door.",
+   "EVAN",
+   "Par",
+   "d.",
+   "MILO",
+   "He asked for another whiskey.",
+   "d.",
+   "A MAN in a nice jacket checks his phone by the door.",
+   "EVAN",
+   "Par",
+   "d.",
+   "MILO",
+   "He asked for another whiskey.",
+   "d.",
+   "A MAN in a nice jacket checks his phone by the door.",
+   "EVAN",
+   "Par",
+   "d.",
+   "MILO",
+   "He asked for another whiskey.",
+   "d.",
+   "A MAN in a nice jacket checks his phone"
+  ],
+  "not_in_slice": 0,
+  "ms": 732.7589000000007,
+  "tokens": 256,
+  "runaway": true,
+  "raw": "d.\nMILO\nAnd the coaster was leaning toward crime.\nA MAN in a nice jacket checks his phone by the door.\nEVAN\nWater for him. He's driving.\nMILO\nHe asked for another whiskey.\nEVAN\nPar\nd.\nA MAN in a nice jacket checks his phone by the door.\nEVAN\nWater for him. He's driving.\nMILO\nHe asked for another whiskey.\nd.\nMILO\nHe asked for another whiskey.\nA MAN in a nice jacket checks his phone by the door.\nEVAN\nPar\nd.\nA MAN in a nice jacket checks his phone by the door.\nEVAN\nWater for him. He's driving.\nd.\nMILO\nHe asked for another whiskey.\nd.\nA MAN in a nice jacket checks his phone by the door.\nEVAN\nPar\nd.\nMILO\nHe asked for another whiskey.\nd.\nA MAN in a nice jacket checks his phone by the door.\nEVAN\nPar\nd.\nMILO\nHe asked for another whiskey.\nd.\nA MAN in a nice jacket checks his phone by the door.\nEVAN\nPar\nd.\nMILO\nHe asked for another whiskey.\nd.\nA MAN in a nice jacket checks his phone"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Evan"
+   },
+   {
+    "label": "PROP",
+    "text": "Water"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Parking lot"
+   },
+   {
+    "label": "PERSON",
+    "text": "Milo"
+   },
+   {
+    "label": "PROP",
+    "text": "Parking app"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Parking lot"
+   },
+   {
+    "label": "PERSON",
+    "text": "Evan"
+   },
+   {
+    "label": "PROP",
+    "text": "Phone"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Parking lot"
+   },
+   {
+    "label": "PERSON",
+    "text": "Milo"
+   },
+   {
+    "label": "PROP",
+    "text": "Phone"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Parking lot"
+   },
+   {
+    "label": "PERSON",
+    "text": "Evan"
+   },
+   {
+    "label": "PROP",
+    "text": "Phone"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Parking lot"
+   },
+   {
+    "label": "PERSON",
+    "text": "Milo"
+   },
+   {
+    "label": "PROP",
+    "text": "Phone"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Parking lot"
+   },
+   {
+    "label": "PERSON",
+    "text": "Evan"
+   },
+   {
+    "label": "PROP",
+    "text": "Phone"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Parking lot"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 16,
+  "ms": 285.6177000000007,
+  "tokens": 92,
+  "runaway": false,
+  "raw": "PERSON: Evan\nPROP: Water\nLOCATION: Parking lot\nPERSON: Milo\nPROP: Parking app\nLOCATION: Parking lot\nPERSON: Evan\nPROP: Phone\nLOCATION: Parking lot\nPERSON: Milo\nPROP: Phone\nLOCATION: Parking lot\nPERSON: Evan\nPROP: Phone\nLOCATION: Parking lot\nPERSON: Milo\nPROP: Phone\nLOCATION: Parking lot\nPERSON: Evan\nPROP: Phone\nLOCATION: Parking lot"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "r: EVAN",
+   "water for him. he's driving.",
+   "milo",
+   "he asked for another whiskey.",
+   "evan",
+   "parking app. three times in ten minutes.",
+   "milo",
+   "the man checks his phone again.",
+   "milo",
+   "okay. creepy"
+  ],
+  "not_in_slice": 0,
+  "ms": 172.89330000000155,
+  "tokens": 52,
+  "runaway": false,
+  "raw": "r: EVAN\nwater for him. he's driving.\nmilo\nhe asked for another whiskey.\nevan\nparking app. three times in ten minutes.\nmilo\nthe man checks his phone again.\nmilo\nokay. creepy"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "ROSA VEGA"
+   },
+   {
+    "label": "PROP",
+    "text": "APRON"
+   },
+   {
+    "label": "LOCATION",
+    "text": "SCHOOL FUNDRAISER"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 2,
+  "ms": 82.36849999999868,
+  "tokens": 21,
+  "runaway": false,
+  "raw": "PERSON: ROSA VEGA\nPROP: APRON\nLOCATION: SCHOOL FUNDRAISER"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL:",
+   "s in ten minutes.",
+   "Milo checks. The man checks his phone again.",
+   "MILO",
+   "Okay. Creepy. Useful, but creepy.",
+   "ROSA VEGA, 36, arrives with an apron over a school-fundraiser T-shirt. She tees"
+  ],
+  "not_in_slice": 0,
+  "ms": 186.4963000000007,
+  "tokens": 58,
+  "runaway": false,
+  "raw": "LABEL: \ns in ten minutes.\nMilo checks. The man checks his phone again.\nMILO\nOkay. Creepy. Useful, but creepy.\nROSA VEGA, 36, arrives with an apron over a school-fundraiser T-shirt. She tees"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "ROSA VEGA"
+   },
+   {
+    "label": "PROP",
+    "text": "APRON"
+   },
+   {
+    "label": "LOCATION",
+    "text": "SCHOOL FLOOR"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 2,
+  "ms": 76.64180000000124,
+  "tokens": 18,
+  "runaway": false,
+  "raw": "PERSON: ROSA VEGA\nPROP: APRON\nLOCATION: SCHOOL FLOOR"
+ },
+ {
+  "model": "llama3.2:1b",
+  "kind": "expression",
+  "items": [],
+  "format_errors": [
+   "LABEL:",
+   "Vega, 36, arrives with an apron over a school-fundraiser T-shirt. She teaches fifth grade and runs this floor three nights a week. Only one job allows the vocabulary she desires.",
+   "LABEL:",
+   "None"
+  ],
+  "not_in_slice": 0,
+  "ms": 162.8052000000007,
+  "tokens": 50,
+  "runaway": false,
+  "raw": "LABEL: \nVega, 36, arrives with an apron over a school-fundraiser T-shirt. She teaches fifth grade and runs this floor three nights a week. Only one job allows the vocabulary she desires.\n\nLABEL: \nNone"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Julie"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Nik"
+   },
+   {
+    "label": "PERSON",
+    "text": "Luna"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somewhere"
+   },
+   {
+    "label": "PROP",
+    "text": "something"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 62,
+  "ms": 1281.0087999999996,
+  "tokens": 256,
+  "runaway": true,
+  "raw": "PERSON: Julie\nLOCATION: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Nik\nPERSON: Luna\nLOCATION: Somewhere\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\nLOCATION: Somewhere\nPERSON: Somewhere\nPROP: something\n"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "ACTION",
+    "text": "A woman in her 30s, JULES, sits at a table with a laptop, looking at a photo of a woman. She looks sad."
+   }
+  ],
+  "format_errors": [
+   "JULES: (softly) JULIE."
+  ],
+  "not_in_slice": 1,
+  "ms": 319.5113000000001,
+  "tokens": 46,
+  "runaway": false,
+  "raw": "ACTION: A woman in her 30s, JULES, sits at a table with a laptop, looking at a photo of a woman. She looks sad.\n\nJULES: (softly) JULIE."
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Evan"
+   },
+   {
+    "label": "PROP",
+    "text": "cup"
+   },
+   {
+    "label": "LOCATION",
+    "text": "table"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 62,
+  "ms": 1396.5179000000007,
+  "tokens": 256,
+  "runaway": true,
+  "raw": "PERSON: Evan\nPROP: cup\nLOCATION: table\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\nPROP: None\nLOCATION: None\nPERSON: None\n"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "Everybod"
+   },
+   {
+    "label": "ACTION",
+    "text": "A cup touches a table. A chair shifts. Someone takes a breath."
+   },
+   {
+    "label": "ACTION",
+    "text": "EVAN (V.O.) speaks."
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 251.1185000000005,
+  "tokens": 35,
+  "runaway": false,
+  "raw": "DIALOGUE: Everybod\nACTION: A cup touches a table. A chair shifts. Someone takes a breath.\nACTION: EVAN (V.O.) speaks."
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Evan"
+   },
+   {
+    "label": "PROP",
+    "text": "NONE"
+   },
+   {
+    "label": "LOCATION",
+    "text": "NONE"
+   },
+   {
+    "label": "PERSON",
+    "text": "NONE"
+   },
+   {
+    "label": "PROP",
+    "text": "NONE"
+   },
+   {
+    "label": "LOCATION",
+    "text": "NONE"
+   },
+   {
+    "label": "PERSON",
+    "text": "NONE"
+   },
+   {
+    "label": "PROP",
+    "text": "NONE"
+   },
+   {
+    "label": "LOCATION",
+    "text": "NONE"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 9,
+  "ms": 237.02269999999953,
+  "tokens": 36,
+  "runaway": false,
+  "raw": "PERSON: Evan\nPROP: NONE\nLOCATION: NONE\n\nPERSON: NONE\nPROP: NONE\nLOCATION: NONE\n\nPERSON: NONE\nPROP: NONE\nLOCATION: NONE"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "NONE"
+   },
+   {
+    "label": "ACTION",
+    "text": "Evan touches a table. A chair shifts. Someone takes a breath. Evan (V.O.) Everybody wants to know how we met. A small, almost embarrassed laugh. Evan (V.O.) Which is funny. At the ti"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 2,
+  "ms": 331.7657999999992,
+  "tokens": 55,
+  "runaway": false,
+  "raw": "DIALOGUE: NONE\nACTION: Evan touches a table. A chair shifts. Someone takes a breath. Evan (V.O.) Everybody wants to know how we met. A small, almost embarrassed laugh. Evan (V.O.) Which is funny. At the ti"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Evan"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "The Last Light Bar"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 9,
+  "ms": 252.63930000000255,
+  "tokens": 39,
+  "runaway": false,
+  "raw": "PERSON: Evan\nPROP: None\nLOCATION: The Last Light Bar\n\nPERSON: None\nPROP: None\nLOCATION: None\n\nPERSON: None\nPROP: None\nLOCATION: None"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "NONE"
+   },
+   {
+    "label": "ACTION",
+    "text": "NONE"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 2,
+  "ms": 100.06339999999909,
+  "tokens": 10,
+  "runaway": false,
+  "raw": "DIALOGUE: NONE\nACTION: NONE"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "The Last Light Bar"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "The Last Light Bar"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Early September"
+   },
+   {
+    "label": "PERSON",
+    "text": "The tourists"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "The people who live here"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   },
+   {
+    "label": "PERSON",
+    "text": "None"
+   },
+   {
+    "label": "PROP",
+    "text": "None"
+   },
+   {
+    "label": "LOCATION",
+    "text": "None"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 12,
+  "ms": 414.4304000000011,
+  "tokens": 72,
+  "runaway": false,
+  "raw": "PERSON: The Last Light Bar\nPROP: None\nLOCATION: The Last Light Bar\n\nPERSON: None\nPROP: None\nLOCATION: Early September\n\nPERSON: The tourists\nPROP: None\nLOCATION: None\n\nPERSON: The people who live here\nPROP: None\nLOCATION: None\n\nPERSON: None\nPROP: None\nLOCATION: None"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "ACTION",
+    "text": "People start leaving the bar."
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "NONE"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 2,
+  "ms": 121.19320000000153,
+  "tokens": 14,
+  "runaway": false,
+  "raw": "ACTION: People start leaving the bar.\nDIALOGUE: NONE"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "The tourists"
+   },
+   {
+    "label": "PERSON",
+    "text": "The people who live here"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somebody"
+   },
+   {
+    "label": "LOCATION",
+    "text": "The last light"
+   },
+   {
+    "label": "PROP",
+    "text": "floorboards"
+   },
+   {
+    "label": "PROP",
+    "text": "taps"
+   },
+   {
+    "label": "PROP",
+    "text": "jukebox"
+   },
+   {
+    "label": "LOCATION",
+    "text": "here"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 2,
+  "ms": 259.71789999999964,
+  "tokens": 41,
+  "runaway": false,
+  "raw": "PERSON: The tourists\nPERSON: The people who live here\nPERSON: Somebody\nLOCATION: The last light\nPROP: floorboards\nPROP: taps\nPROP: jukebox\nLOCATION: here"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "THE LAST LIGHT has crooked floorboards, good taps, and a jukebox somebody continues"
+   },
+   {
+    "label": "ACTION",
+    "text": "NONE"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 177.10800000000017,
+  "tokens": 26,
+  "runaway": false,
+  "raw": "DIALOGUE: THE LAST LIGHT has crooked floorboards, good taps, and a jukebox somebody continues\nACTION: NONE"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Evan Mercer"
+   },
+   {
+    "label": "PROP",
+    "text": "three drinks"
+   },
+   {
+    "label": "LOCATION",
+    "text": "a gap that isn't there"
+   },
+   {
+    "label": "PERSON",
+    "text": "Somebody"
+   },
+   {
+    "label": "PROP",
+    "text": "jukebox"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Last Light"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 3,
+  "ms": 221.20929999999862,
+  "tokens": 32,
+  "runaway": false,
+  "raw": "PERSON: Evan Mercer\nPROP: three drinks\nLOCATION: a gap that isn't there\nPERSON: Somebody\nPROP: jukebox\nLOCATION: Last Light"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "ACTION",
+    "text": "Evan Mercer, 32, carries three drinks through a gap that isn't there until he reaches a jukebox."
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 171.85440000000017,
+  "tokens": 25,
+  "runaway": false,
+  "raw": "ACTION: Evan Mercer, 32, carries three drinks through a gap that isn't there until he reaches a jukebox."
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Mercer"
+   },
+   {
+    "label": "PROP",
+    "text": "three drinks"
+   },
+   {
+    "label": "LOCATION",
+    "text": "a gap that isn't there"
+   },
+   {
+    "label": "LOCATION",
+    "text": "the middle"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 155.95910000000003,
+  "tokens": 22,
+  "runaway": false,
+  "raw": "PERSON: Mercer\nPROP: three drinks\nLOCATION: a gap that isn't there\nLOCATION: the middle"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "NONE"
+   },
+   {
+    "label": "ACTION",
+    "text": "MERCER, 32 carries three drinks through a gap that isn't there until he reaches it. Broad shoulders, untidy curls, a little softness around the middle."
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 2,
+  "ms": 261.58530000000246,
+  "tokens": 42,
+  "runaway": false,
+  "raw": "DIALOGUE: NONE\nACTION: MERCER, 32 carries three drinks through a gap that isn't there until he reaches it. Broad shoulders, untidy curls, a little softness around the middle."
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "untidy curls"
+   },
+   {
+    "label": "PERSON",
+    "text": "warmth"
+   },
+   {
+    "label": "PERSON",
+    "text": "self-deprecating everyman energy"
+   },
+   {
+    "label": "PERSON",
+    "text": "guy"
+   },
+   {
+    "label": "PERSON",
+    "text": "chest"
+   },
+   {
+    "label": "PERSON",
+    "text": "quiet, compulsive radar"
+   },
+   {
+    "label": "PERSON",
+    "text": "everyman"
+   },
+   {
+    "label": "PERSON",
+    "text": "guy"
+   },
+   {
+    "label": "PERSON",
+    "text": "warmth"
+   },
+   {
+    "label": "PERSON",
+    "text": "self-deprecating everyman energy"
+   },
+   {
+    "label": "PERSON",
+    "text": "guy"
+   },
+   {
+    "label": "PERSON",
+    "text": "warmth"
+   },
+   {
+    "label": "PERSON",
+    "text": "self-deprecating everyman energy"
+   },
+   {
+    "label": "PERSON",
+    "text": "guy"
+   },
+   {
+    "label": "PERSON",
+    "text": "warmth"
+   },
+   {
+    "label": "PERSON",
+    "text": "self-deprecating everyman energy"
+   },
+   {
+    "label": "PERSON",
+    "text": "guy"
+   },
+   {
+    "label": "PERSON",
+    "text": "warmth"
+   },
+   {
+    "label": "PERSON",
+    "text": "self-deprecating everyman energy"
+   },
+   {
+    "label": "PERSON",
+    "text": "guy"
+   },
+   {
+    "label": "PERSON",
+    "text": "warmth"
+   },
+   {
+    "label": "PERSON",
+    "text": "self-deprecating everyman energy"
+   },
+   {
+    "label": "PERSON",
+    "text": "guy"
+   },
+   {
+    "label": "PERSON",
+    "text": "warmth"
+   },
+   {
+    "label": "PERSON",
+    "text": "self-deprecating everyman energy"
+   },
+   {
+    "label": "PERSON",
+    "text": "guy"
+   },
+   {
+    "label": "PERSON",
+    "text": "warmth"
+   },
+   {
+    "label": "PERSON",
+    "text": "self-deprecating everyman energy"
+   },
+   {
+    "label": "PERSON",
+    "text": "guy"
+   },
+   {
+    "label": "PERSON",
+    "text": "warmth"
+   },
+   {
+    "label": "PERSON",
+    "text": "self-deprecating everyman energy"
+   },
+   {
+    "label": "PERSON",
+    "text": "guy"
+   },
+   {
+    "label": "PERSON",
+    "text": "warmth"
+   },
+   {
+    "label": "PERSON",
+    "text": "self-deprecating everyman energy"
+   },
+   {
+    "label": "PERSON",
+    "text": "guy"
+   },
+   {
+    "label": "PERSON",
+    "text": "warmth"
+   },
+   {
+    "label": "PERSON",
+    "text": "self-deprecating everyman energy"
+   },
+   {
+    "label": "PERSON",
+    "text": "guy"
+   },
+   {
+    "label": "PERSON",
+    "text": "warmth"
+   },
+   {
+    "label": "PERSON",
+    "text": "self-deprecating everyman energy"
+   },
+   {
+    "label": "PERSON",
+    "text": "guy"
+   },
+   {
+    "label": "PERSON",
+    "text": "warmth"
+   },
+   {
+    "label": "PERSON",
+    "text": "self-deprecating everyman energy"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 13,
+  "ms": 1407.0456999999988,
+  "tokens": 256,
+  "runaway": true,
+  "raw": "PERSON: untidy curls\nPERSON: warmth\nPERSON: self-deprecating everyman energy\nPERSON: guy\nPERSON: chest\nPERSON: quiet, compulsive radar\nPERSON: everyman\nPERSON: guy\nPERSON: warmth\nPERSON: self-deprecating everyman energy\nPERSON: guy\nPERSON: warmth\nPERSON: self-deprecating everyman energy\nPERSON: guy\nPERSON: warmth\nPERSON: self-deprecating everyman energy\nPERSON: guy\nPERSON: warmth\nPERSON: self-deprecating everyman energy\nPERSON: guy\nPERSON: warmth\nPERSON: self-deprecating everyman energy\nPERSON: guy\nPERSON: warmth\nPERSON: self-deprecating everyman energy\nPERSON: guy\nPERSON: warmth\nPERSON: self-deprecating everyman energy\nPERSON: guy\nPERSON: warmth\nPERSON: self-deprecating everyman energy\nPERSON: guy\nPERSON: warmth\nPERSON: self-deprecating everyman energy\nPERSON: guy\nPERSON: warmth\nPERSON: self-deprecating everyman energy\nPERSON: guy\nPERSON: warmth\nPERSON: self-deprecating everyman energy\nPERSON: guy\nPERSON: warmth\nPERSON: self-deprecating everyman energy"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "untidy curls, a little softness around the middle. The warm, self-deprecating everyman energy of a guy who laughs from his chest, wired to a quiet, compulsive radar that clocks e"
+   },
+   {
+    "label": "ACTION",
+    "text": "NONE"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 324.86169999999765,
+  "tokens": 50,
+  "runaway": false,
+  "raw": "DIALOGUE: untidy curls, a little softness around the middle. The warm, self-deprecating everyman energy of a guy who laughs from his chest, wired to a quiet, compulsive radar that clocks e\nACTION: NONE"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "guy who laughs from his chest"
+   },
+   {
+    "label": "PROP",
+    "text": "chipped glass"
+   },
+   {
+    "label": "LOCATION",
+    "text": "room"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 0,
+  "ms": 144.76239999999962,
+  "tokens": 18,
+  "runaway": false,
+  "raw": "PERSON: guy who laughs from his chest\nPROP: chipped glass\nLOCATION: room"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "Without breaking stride, he swaps a chipped glass out of a cust"
+   },
+   {
+    "label": "ACTION",
+    "text": "None"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 156.92069999999876,
+  "tokens": 22,
+  "runaway": false,
+  "raw": "DIALOGUE: Without breaking stride, he swaps a chipped glass out of a cust\nACTION: None"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "John"
+   },
+   {
+    "label": "PROP",
+    "text": "glass"
+   },
+   {
+    "label": "PROP",
+    "text": "coaster"
+   },
+   {
+    "label": "PROP",
+    "text": "salt shakers"
+   },
+   {
+    "label": "LOCATION",
+    "text": "room"
+   },
+   {
+    "label": "LOCATION",
+    "text": "bar"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 177.8847999999998,
+  "tokens": 26,
+  "runaway": false,
+  "raw": "PERSON: John\nPROP: glass\nPROP: coaster\nPROP: salt shakers\nLOCATION: room\nLOCATION: bar"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "None"
+   },
+   {
+    "label": "ACTION",
+    "text": "None"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 2,
+  "ms": 97.70630000000165,
+  "tokens": 10,
+  "runaway": false,
+  "raw": "DIALOGUE: None\nACTION: None"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "NONE"
+   },
+   {
+    "label": "PROP",
+    "text": "coaster, salt shakers"
+   },
+   {
+    "label": "LOCATION",
+    "text": "NONE"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 3,
+  "ms": 124.47409999999945,
+  "tokens": 16,
+  "runaway": false,
+  "raw": "PERSON: NONE\nPROP: coaster, salt shakers\nLOCATION: NONE"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "ACTION",
+    "text": "Aligns two salt shakers so their labels face north"
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "NONE"
+   },
+   {
+    "label": "ACTION",
+    "text": "Catches himself doing it"
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "NONE"
+   },
+   {
+    "label": "ACTION",
+    "text": "Forces himself to crook the coaster a fraction of an inch back"
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "NONE"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 6,
+  "ms": 336.91789999999673,
+  "tokens": 56,
+  "runaway": false,
+  "raw": "ACTION: Aligns two salt shakers so their labels face north\nDIALOGUE: NONE\nACTION: Catches himself doing it\nDIALOGUE: NONE\nACTION: Forces himself to crook the coaster a fraction of an inch back\nDIALOGUE: NONE"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Milo Grant"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Jersey-Shore"
+   },
+   {
+    "label": "PROP",
+    "text": "coaster"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 128.2927000000018,
+  "tokens": 16,
+  "runaway": false,
+  "raw": "PERSON: Milo Grant\nLOCATION: Jersey-Shore\nPROP: coaster"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "NONE"
+   },
+   {
+    "label": "ACTION",
+    "text": "MILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 227.18059999999969,
+  "tokens": 35,
+  "runaway": false,
+  "raw": "DIALOGUE: NONE\nACTION: MILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on "
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Milo"
+   },
+   {
+    "label": "LOCATION",
+    "text": "Jersey-Shore"
+   },
+   {
+    "label": "PROP",
+    "text": "operation"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 115.7355000000025,
+  "tokens": 14,
+  "runaway": false,
+  "raw": "PERSON: Milo\nLOCATION: Jersey-Shore\nPROP: operation"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "They can't taste the geometry, boss. You'r"
+   },
+   {
+    "label": "ACTION",
+    "text": "NONE"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 141.71789999999964,
+  "tokens": 19,
+  "runaway": false,
+  "raw": "DIALOGUE: They can't taste the geometry, boss. You'r\nACTION: NONE"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Milo"
+   },
+   {
+    "label": "PERSON",
+    "text": "Evan"
+   },
+   {
+    "label": "PROP",
+    "text": "glass"
+   },
+   {
+    "label": "PROP",
+    "text": "salt shakers"
+   },
+   {
+    "label": "LOCATION",
+    "text": "NONE"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 3,
+  "ms": 156.07560000000012,
+  "tokens": 22,
+  "runaway": false,
+  "raw": "PERSON: Milo\nPERSON: Evan\nPROP: glass\nPROP: salt shakers\nLOCATION: NONE"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "ACTION",
+    "text": "Milo raises an eyebrow, looking thoughtful."
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "Milo"
+   },
+   {
+    "label": "ACTION",
+    "text": "Evan looks at Milo, then at a nearby table where a glass with a rim chip and salt shakers are placed."
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "Evan"
+   },
+   {
+    "label": "ACTION",
+    "text": "Evan gestures towards the glass and salt shakers."
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "NONE"
+   }
+  ],
+  "format_errors": [
+   "They can't taste the geometry, boss. You're doing the Monk thing again.",
+   "That guy's glass had a rim chip, and the salt shakers were lookin"
+  ],
+  "not_in_slice": 6,
+  "ms": 564.5902999999998,
+  "tokens": 99,
+  "runaway": false,
+  "raw": "ACTION: Milo raises an eyebrow, looking thoughtful.\nDIALOGUE: Milo\nThey can't taste the geometry, boss. You're doing the Monk thing again.\n\nACTION: Evan looks at Milo, then at a nearby table where a glass with a rim chip and salt shakers are placed.\nDIALOGUE: Evan\nThat guy's glass had a rim chip, and the salt shakers were lookin\n\nACTION: Evan gestures towards the glass and salt shakers.\nDIALOGUE: NONE"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Evan"
+   },
+   {
+    "label": "PERSON",
+    "text": "Milo"
+   },
+   {
+    "label": "PERSON",
+    "text": "A MAN"
+   },
+   {
+    "label": "PROP",
+    "text": "glass"
+   },
+   {
+    "label": "PROP",
+    "text": "rim chip"
+   },
+   {
+    "label": "PROP",
+    "text": "salt shakers"
+   },
+   {
+    "label": "PROP",
+    "text": "coaster"
+   },
+   {
+    "label": "LOCATION",
+    "text": "NONE"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 3,
+  "ms": 239.045100000003,
+  "tokens": 36,
+  "runaway": false,
+  "raw": "PERSON: Evan\nPERSON: Milo\nPERSON: A MAN\nPROP: glass\nPROP: rim chip\nPROP: salt shakers\nPROP: coaster\nLOCATION: NONE"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "That guy's glass had a rim chip, and the salt shakers were looking at each other weird."
+   },
+   {
+    "label": "ACTION",
+    "text": "NONE"
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "And the coaster was leaning toward crime."
+   },
+   {
+    "label": "ACTION",
+    "text": "NONE"
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "NONE"
+   },
+   {
+    "label": "ACTION",
+    "text": "NONE"
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "NONE"
+   },
+   {
+    "label": "ACTION",
+    "text": "A MAN in a nice jacket checks something."
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 6,
+  "ms": 423.09720000000016,
+  "tokens": 73,
+  "runaway": false,
+  "raw": "DIALOGUE: That guy's glass had a rim chip, and the salt shakers were looking at each other weird.\nACTION: NONE\n\nDIALOGUE: And the coaster was leaning toward crime.\nACTION: NONE\n\nDIALOGUE: NONE\nACTION: NONE\n\nDIALOGUE: NONE\nACTION: A MAN in a nice jacket checks something."
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Milo"
+   },
+   {
+    "label": "PERSON",
+    "text": "Evan"
+   },
+   {
+    "label": "PERSON",
+    "text": "A MAN"
+   },
+   {
+    "label": "PROP",
+    "text": "a nice jacket"
+   },
+   {
+    "label": "LOCATION",
+    "text": "the door"
+   },
+   {
+    "label": "PROP",
+    "text": "another whiskey"
+   },
+   {
+    "label": "PROP",
+    "text": "his phone"
+   },
+   {
+    "label": "LOCATION",
+    "text": "the door"
+   },
+   {
+    "label": "PROP",
+    "text": "Water"
+   },
+   {
+    "label": "LOCATION",
+    "text": "the door"
+   },
+   {
+    "label": "PROP",
+    "text": "his car"
+   },
+   {
+    "label": "LOCATION",
+    "text": "the door"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 3,
+  "ms": 350.65759999999864,
+  "tokens": 58,
+  "runaway": false,
+  "raw": "PERSON: Milo\nPERSON: Evan\nPERSON: A MAN\nPROP: a nice jacket\nLOCATION: the door\nPROP: another whiskey\nPROP: his phone\nLOCATION: the door\nPROP: Water\nLOCATION: the door\nPROP: his car\nLOCATION: the door"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "And the coaster was leaning toward crime."
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "A MAN in a nice jacket checks his phone by the door."
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "Water for him. He's driving."
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "He asked for another whiskey."
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "Par"
+   },
+   {
+    "label": "ACTION",
+    "text": "Evan pours whiskey."
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 378.15390000000116,
+  "tokens": 63,
+  "runaway": false,
+  "raw": "DIALOGUE: And the coaster was leaning toward crime.\nDIALOGUE: A MAN in a nice jacket checks his phone by the door.\nDIALOGUE: Water for him. He's driving.\nDIALOGUE: He asked for another whiskey.\nDIALOGUE: Par\nACTION: Evan pours whiskey."
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Evan"
+   },
+   {
+    "label": "PERSON",
+    "text": "Milo"
+   },
+   {
+    "label": "PERSON",
+    "text": "The man"
+   },
+   {
+    "label": "PROP",
+    "text": "whiskey"
+   },
+   {
+    "label": "PROP",
+    "text": "phone"
+   },
+   {
+    "label": "LOCATION",
+    "text": "app"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 176.02499999999782,
+  "tokens": 25,
+  "runaway": false,
+  "raw": "PERSON: Evan\nPERSON: Milo\nPERSON: The man\nPROP: whiskey\nPROP: phone\nLOCATION: app"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "He's driving."
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "He asked for another whiskey."
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "Parking app. Three times in ten minutes."
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "Okay."
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "Creepy."
+   },
+   {
+    "label": "ACTION",
+    "text": "Evan hands water to someone."
+   },
+   {
+    "label": "ACTION",
+    "text": "Evan checks a phone."
+   },
+   {
+    "label": "ACTION",
+    "text": "Milo checks a phone."
+   },
+   {
+    "label": "ACTION",
+    "text": "Milo checks his phone again."
+   },
+   {
+    "label": "ACTION",
+    "text": "Milo checks."
+   },
+   {
+    "label": "ACTION",
+    "text": "Evan uses a parking app."
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 6,
+  "ms": 494.8833999999988,
+  "tokens": 87,
+  "runaway": false,
+  "raw": "DIALOGUE: He's driving.\nDIALOGUE: He asked for another whiskey.\nDIALOGUE: Parking app. Three times in ten minutes.\nDIALOGUE: Okay.\nDIALOGUE: Creepy.\nACTION: Evan hands water to someone.\nACTION: Evan checks a phone.\nACTION: Milo checks a phone.\nACTION: Milo checks his phone again.\nACTION: Milo checks.\nACTION: Evan uses a parking app."
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "Milo"
+   },
+   {
+    "label": "PERSON",
+    "text": "Rosa Vega, 36"
+   },
+   {
+    "label": "PROP",
+    "text": "apron"
+   },
+   {
+    "label": "PROP",
+    "text": "school-fundraiser T-shirt"
+   },
+   {
+    "label": "LOCATION",
+    "text": "NONE"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 2,
+  "ms": 201.40279999999984,
+  "tokens": 29,
+  "runaway": false,
+  "raw": "PERSON: Milo\nPERSON: Rosa Vega, 36\nPROP: apron\nPROP: school-fundraiser T-shirt\nLOCATION: NONE"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "Milo"
+   },
+   {
+    "label": "ACTION",
+    "text": "Checks. The man checks his phone again."
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "Milo"
+   },
+   {
+    "label": "ACTION",
+    "text": "None"
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "Milo"
+   },
+   {
+    "label": "ACTION",
+    "text": "None"
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "Milo"
+   },
+   {
+    "label": "ACTION",
+    "text": "None"
+   },
+   {
+    "label": "DIALOGUE",
+    "text": "None"
+   },
+   {
+    "label": "ACTION",
+    "text": "Rosa Vega, 36, arrives with an apron over a school-fundraiser T-shirt. She does nothing."
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 6,
+  "ms": 455.7505000000019,
+  "tokens": 79,
+  "runaway": false,
+  "raw": "DIALOGUE: Milo\nACTION: Checks. The man checks his phone again.\n\nDIALOGUE: Milo\nACTION: None\n\nDIALOGUE: Milo\nACTION: None\n\nDIALOGUE: Milo\nACTION: None\n\nDIALOGUE: None\n\nACTION: Rosa Vega, 36, arrives with an apron over a school-fundraiser T-shirt. She does nothing."
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "entities",
+  "items": [
+   {
+    "label": "PERSON",
+    "text": "ROSA VEGA"
+   },
+   {
+    "label": "PROP",
+    "text": "apron"
+   },
+   {
+    "label": "PROP",
+    "text": "school-fundraiser T-shirt"
+   },
+   {
+    "label": "LOCATION",
+    "text": "36"
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 0,
+  "ms": 188.8908999999985,
+  "tokens": 27,
+  "runaway": false,
+  "raw": "PERSON: ROSA VEGA\nPROP: apron\nPROP: school-fundraiser T-shirt\nLOCATION: 36\n\nNONE"
+ },
+ {
+  "model": "phi4-mini",
+  "kind": "expression",
+  "items": [
+   {
+    "label": "DIALOGUE",
+    "text": "ROSA VEGA, 36, arrives with an apron over a school-fundraiser T-shirt. She teaches fifth grade and runs this floor three nights a week. Only one job allows the vocabulary she desires."
+   },
+   {
+    "label": "ACTION",
+    "text": "ROSA VEGA, 36, arrives with an apron over a school-fundraiser T-shirt."
+   }
+  ],
+  "format_errors": [],
+  "not_in_slice": 1,
+  "ms": 414.862000000001,
+  "tokens": 71,
+  "runaway": false,
+  "raw": "DIALOGUE: ROSA VEGA, 36, arrives with an apron over a school-fundraiser T-shirt. She teaches fifth grade and runs this floor three nights a week. Only one job allows the vocabulary she desires.\nACTION: ROSA VEGA, 36, arrives with an apron over a school-fundraiser T-shirt."
+ }
+]

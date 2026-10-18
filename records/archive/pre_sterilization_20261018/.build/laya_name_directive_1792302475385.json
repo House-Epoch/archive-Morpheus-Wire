@@ -1,0 +1,553 @@
+{
+  "question": "Does NAME. PERSON. PEOPLE. IDENTITY. as the first state text improve cast-presence detection?",
+  "answer_key_status": "draft_unverified",
+  "question_verbatim": {
+    "type": "noul",
+    "instructions": "Is a person present in this passage?"
+  },
+  "directive_verbatim": "NAME. PERSON. PEOPLE. IDENTITY.",
+  "threshold": 0.5,
+  "wall_ms": 1158,
+  "summary": {
+    "baseline": {
+      "calls": 20,
+      "errors": 0,
+      "correct": 5,
+      "checked": 20,
+      "accuracy": 0.25,
+      "positive_recall": 0.21052631578947367,
+      "false_alarms": 0
+    },
+    "directive": {
+      "calls": 20,
+      "errors": 0,
+      "correct": 6,
+      "checked": 20,
+      "accuracy": 0.3,
+      "positive_recall": 0.2631578947368421,
+      "false_alarms": 0
+    }
+  },
+  "rows": [
+    {
+      "tp": "TP_0002",
+      "truth": false,
+      "variant": "baseline",
+      "state": "Nik\nScreenplay developed with Luna\nSecond draft - revision 2.8\nOctober 16, 2026\n\nFADE IN:\nBLACK.\nA cup touches a table. A chair shifts. Someone takes a breath.\nEVAN (V.O.)\nEverybod",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.1227,
+      "error": null,
+      "latency_ms": 566
+    },
+    {
+      "tp": "TP_0002",
+      "truth": false,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\nNik\nScreenplay developed with Luna\nSecond draft - revision 2.8\nOctober 16, 2026\n\nFADE IN:\nBLACK.\nA cup touches a table. A chair shifts. Someone takes a breath.\nEVAN (V.O.)\nEverybod",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.1688,
+      "error": null,
+      "latency_ms": 224
+    },
+    {
+      "tp": "TP_0014",
+      "truth": true,
+      "variant": "baseline",
+      "state": "atches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on his feet, and absolutely aware of the handsome part.\nMILO\nThey can't taste the geometry, boss. You'r",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.7832,
+      "error": null,
+      "latency_ms": 380
+    },
+    {
+      "tp": "TP_0014",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\natches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on his feet, and absolutely aware of the handsome part.\nMILO\nThey can't taste the geometry, boss. You'r",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.5463,
+      "error": null,
+      "latency_ms": 225
+    },
+    {
+      "tp": "TP_0026",
+      "truth": true,
+      "variant": "baseline",
+      "state": "? Should we call somebody?\nBEN\nA date, asshole. She does payroll.\nEVAN\nSo she already knows I'm disappointing.\nBEN\nShe's funny.\nEVAN\nYou said that about the last one.\nBEN\nThe last ",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.771,
+      "error": null,
+      "latency_ms": 283
+    },
+    {
+      "tp": "TP_0026",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\n? Should we call somebody?\nBEN\nA date, asshole. She does payroll.\nEVAN\nSo she already knows I'm disappointing.\nBEN\nShe's funny.\nEVAN\nYou said that about the last one.\nBEN\nThe last ",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.7379,
+      "error": null,
+      "latency_ms": 238
+    },
+    {
+      "tp": "TP_0038",
+      "truth": true,
+      "variant": "baseline",
+      "state": "'s ten-thirty on a Tuesday. Tell your teacher friends to grade faster.\nROSA\nThey're fifth-grade teachers, Milo. Grilled cheese and mocktails are the only things standing between th",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.2453,
+      "error": null,
+      "latency_ms": 206
+    },
+    {
+      "tp": "TP_0038",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\n's ten-thirty on a Tuesday. Tell your teacher friends to grade faster.\nROSA\nThey're fifth-grade teachers, Milo. Grilled cheese and mocktails are the only things standing between th",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.1994,
+      "error": null,
+      "latency_ms": 218
+    },
+    {
+      "tp": "TP_0050",
+      "truth": true,
+      "variant": "baseline",
+      "state": "VAN (V.O.)\nIt wasn't a bad life. I just knew exactly what tomorrow was going to look like.\nHe flips the neon sign off. The room goes dark.\n\nEXT. CORNER STREET POST / OUTSIDE BAR - ",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.2523,
+      "error": null,
+      "latency_ms": 122
+    },
+    {
+      "tp": "TP_0050",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\nVAN (V.O.)\nIt wasn't a bad life. I just knew exactly what tomorrow was going to look like.\nHe flips the neon sign off. The room goes dark.\n\nEXT. CORNER STREET POST / OUTSIDE BAR - ",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.1767,
+      "error": null,
+      "latency_ms": 208
+    },
+    {
+      "tp": "TP_0062",
+      "truth": true,
+      "variant": "baseline",
+      "state": "ng, follows so closely that he cannot put it down. Neat gray curls. Sturdy shoes. A handbag that could contain a sewing kit or an entire second handbag.\nThe landing serves two apar",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.1084,
+      "error": null,
+      "latency_ms": 150
+    },
+    {
+      "tp": "TP_0062",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\nng, follows so closely that he cannot put it down. Neat gray curls. Sturdy shoes. A handbag that could contain a sewing kit or an entire second handbag.\nThe landing serves two apar",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.1661,
+      "error": null,
+      "latency_ms": 137
+    },
+    {
+      "tp": "TP_0074",
+      "truth": true,
+      "variant": "baseline",
+      "state": " laugh and, easing his fingers free, holds up a single brass key between them.\nEVAN\nTemporary key. For the boxes. Don't lose it.\nShe slips it into her handbag. He backs toward the ",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.1153,
+      "error": null,
+      "latency_ms": 142
+    },
+    {
+      "tp": "TP_0074",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\n laugh and, easing his fingers free, holds up a single brass key between them.\nEVAN\nTemporary key. For the boxes. Don't lose it.\nShe slips it into her handbag. He backs toward the ",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.2046,
+      "error": null,
+      "latency_ms": 151
+    },
+    {
+      "tp": "TP_0086",
+      "truth": true,
+      "variant": "baseline",
+      "state": "ng peppery behind it. He tastes it again.\nMILO\nThat's good, right?\nEVAN\nAnnoyingly.\n\nINT. EVAN'S APARTMENT / LANDING - MORNING\nAnother pie. Another note. Evan looks down at it in y",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.2176,
+      "error": null,
+      "latency_ms": 149
+    },
+    {
+      "tp": "TP_0086",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\nng peppery behind it. He tastes it again.\nMILO\nThat's good, right?\nEVAN\nAnnoyingly.\n\nINT. EVAN'S APARTMENT / LANDING - MORNING\nAnother pie. Another note. Evan looks down at it in y",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.1193,
+      "error": null,
+      "latency_ms": 116
+    },
+    {
+      "tp": "TP_0098",
+      "truth": true,
+      "variant": "baseline",
+      "state": "-rimmed glasses perched on a nose dusted with faint sun-kissed freckles, a fitted dark-navy long-sleeve top and low-rise black jeans, hands clasped casually behind her back. She ha",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.8996,
+      "error": null,
+      "latency_ms": 163
+    },
+    {
+      "tp": "TP_0098",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\n-rimmed glasses perched on a nose dusted with faint sun-kissed freckles, a fitted dark-navy long-sleeve top and low-rise black jeans, hands clasped casually behind her back. She ha",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.8526,
+      "error": null,
+      "latency_ms": 475
+    },
+    {
+      "tp": "TP_0110",
+      "truth": true,
+      "variant": "baseline",
+      "state": " coffee all the time. Except coffee's worse—at least beer doesn't give you a second-degree burn.\nMILO\nHonestly, I was just testing the drainage. We run a very scientific operation ",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.1168,
+      "error": null,
+      "latency_ms": 162
+    },
+    {
+      "tp": "TP_0110",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\n coffee all the time. Except coffee's worse—at least beer doesn't give you a second-degree burn.\nMILO\nHonestly, I was just testing the drainage. We run a very scientific operation ",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.0874,
+      "error": null,
+      "latency_ms": 144
+    },
+    {
+      "tp": "TP_0122",
+      "truth": true,
+      "variant": "baseline",
+      "state": "ting. And on a plate, if you can spare one.\nMilo smooths his shirt down the bar. Evan turns toward the grill, realizes he is still holding a bar spoon for no reason, aligns it para",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.1246,
+      "error": null,
+      "latency_ms": 147
+    },
+    {
+      "tp": "TP_0122",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\nting. And on a plate, if you can spare one.\nMilo smooths his shirt down the bar. Evan turns toward the grill, realizes he is still holding a bar spoon for no reason, aligns it para",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.157,
+      "error": null,
+      "latency_ms": 171
+    },
+    {
+      "tp": "TP_0134",
+      "truth": true,
+      "variant": "baseline",
+      "state": "t.\nEVAN\nYeah. They do.\nShe takes another bite and gets a strand of melted cheddar attached to her chin. Finds it with her thumb, laughs at herself without an ounce of vanity, and f",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.4156,
+      "error": null,
+      "latency_ms": 126
+    },
+    {
+      "tp": "TP_0134",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\nt.\nEVAN\nYeah. They do.\nShe takes another bite and gets a strand of melted cheddar attached to her chin. Finds it with her thumb, laughs at herself without an ounce of vanity, and f",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.5424,
+      "error": null,
+      "latency_ms": 196
+    },
+    {
+      "tp": "TP_0146",
+      "truth": true,
+      "variant": "baseline",
+      "state": "low with Evan behind the counter.\nBEN\nWhat the hell are you doing?\nEvan gestures violently from the floor: SHUT UP.\nBEN\nDid you drop a contact? You don't wear contacts.\nEVAN\nIt's h",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.4156,
+      "error": null,
+      "latency_ms": 105
+    },
+    {
+      "tp": "TP_0146",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\nlow with Evan behind the counter.\nBEN\nWhat the hell are you doing?\nEvan gestures violently from the floor: SHUT UP.\nBEN\nDid you drop a contact? You don't wear contacts.\nEVAN\nIt's h",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.4947,
+      "error": null,
+      "latency_ms": 154
+    },
+    {
+      "tp": "TP_0158",
+      "truth": true,
+      "variant": "baseline",
+      "state": "hat all I can get for you today, ma'am?\n\nINT. THE LAST LIGHT BAR - THAT EVENING\nMilo gives Ben his version of Julie's visit. Evan stocks glasses beside them. Ben remains unconvince",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.3095,
+      "error": null,
+      "latency_ms": 124
+    },
+    {
+      "tp": "TP_0158",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\nhat all I can get for you today, ma'am?\n\nINT. THE LAST LIGHT BAR - THAT EVENING\nMilo gives Ben his version of Julie's visit. Evan stocks glasses beside them. Ben remains unconvince",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.2272,
+      "error": null,
+      "latency_ms": 144
+    },
+    {
+      "tp": "TP_0170",
+      "truth": true,
+      "variant": "baseline",
+      "state": "normally quieter. It involves medication, and we keep forgetting it.\nJulie grins. The room recovers.\nBen stares at Evan with an expression that demands both an explanation and an a",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.2912,
+      "error": null,
+      "latency_ms": 143
+    },
+    {
+      "tp": "TP_0170",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\nnormally quieter. It involves medication, and we keep forgetting it.\nJulie grins. The room recovers.\nBen stares at Evan with an expression that demands both an explanation and an a",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.2055,
+      "error": null,
+      "latency_ms": 173
+    },
+    {
+      "tp": "TP_0182",
+      "truth": true,
+      "variant": "baseline",
+      "state": "wood and the hammer up with him.\nReaching overhead, he holds the wood against the loose patch. Tries to catch it with a nail, just enough to hold until morning.\nWater runs along th",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.1034,
+      "error": null,
+      "latency_ms": 177
+    },
+    {
+      "tp": "TP_0182",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\nwood and the hammer up with him.\nReaching overhead, he holds the wood against the loose patch. Tries to catch it with a nail, just enough to hold until morning.\nWater runs along th",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.0996,
+      "error": null,
+      "latency_ms": 204
+    },
+    {
+      "tp": "TP_0194",
+      "truth": true,
+      "variant": "baseline",
+      "state": "stairs:\nJULIE (O.S.)\nEvan? What was that?\nEVAN\nNothing. I'm okay. Just knocked something over.\nHe waits. No approaching footsteps. Looks back at the open pages.\nA page labeled DANI",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.1734,
+      "error": null,
+      "latency_ms": 141
+    },
+    {
+      "tp": "TP_0194",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\nstairs:\nJULIE (O.S.)\nEvan? What was that?\nEVAN\nNothing. I'm okay. Just knocked something over.\nHe waits. No approaching footsteps. Looks back at the open pages.\nA page labeled DANI",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.1332,
+      "error": null,
+      "latency_ms": 298
+    },
+    {
+      "tp": "TP_0206",
+      "truth": true,
+      "variant": "baseline",
+      "state": "rent angle to explain it.\nHe takes out his phone and starts a VIDEO RECORDING.\nA recent photograph: Evan behind his own bar, shot through the front window. Below it: \"At first it w",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.1772,
+      "error": null,
+      "latency_ms": 112
+    },
+    {
+      "tp": "TP_0206",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\nrent angle to explain it.\nHe takes out his phone and starts a VIDEO RECORDING.\nA recent photograph: Evan behind his own bar, shot through the front window. Below it: \"At first it w",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.3165,
+      "error": null,
+      "latency_ms": 173
+    },
+    {
+      "tp": "TP_0230",
+      "truth": true,
+      "variant": "baseline",
+      "state": "artment. June. That was you.\nJULIE\nI wanted to be sure.\nEVAN\nAnd Officer Reed?\nShe pauses, then gives his wrist two quick, rhythmic little taps. The exact same double-tap June gave",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.2794,
+      "error": null,
+      "latency_ms": 139
+    },
+    {
+      "tp": "TP_0230",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\nartment. June. That was you.\nJULIE\nI wanted to be sure.\nEVAN\nAnd Officer Reed?\nShe pauses, then gives his wrist two quick, rhythmic little taps. The exact same double-tap June gave",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.4784,
+      "error": null,
+      "latency_ms": 154
+    },
+    {
+      "tp": "TP_0242",
+      "truth": true,
+      "variant": "baseline",
+      "state": "eek file.\nShe stands and heads for the door.\n\nEXT. THE LAST LIGHT / SIDEWALK - DAY\nOfficer Reed steps onto the sunny sidewalk. A delivery van passes, momentarily obscuring her.\nWhe",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.7528,
+      "error": null,
+      "latency_ms": 137
+    },
+    {
+      "tp": "TP_0242",
+      "truth": true,
+      "variant": "directive",
+      "state": "NAME. PERSON. PEOPLE. IDENTITY.\n\neek file.\nShe stands and heads for the door.\n\nEXT. THE LAST LIGHT / SIDEWALK - DAY\nOfficer Reed steps onto the sunny sidewalk. A delivery van passes, momentarily obscuring her.\nWhe",
+      "question": {
+        "type": "noul",
+        "instructions": "Is a person present in this passage?"
+      },
+      "score": 0.5118,
+      "error": null,
+      "latency_ms": 297
+    }
+  ]
+}

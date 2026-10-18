@@ -1,0 +1,59 @@
+{
+  "id": "ts_20261018_065416",
+  "dir": "D:\\Developer Portal\\Story Atom\\storyatom-research\\records\\test-sessions\\ts_20261018_065416",
+  "purpose": "Can LAYA find named people in raw unstructured source through detect-pick-validate-completeness without prior context?",
+  "opened": "2026-10-18T06:54:16.272Z",
+  "closed": null,
+  "project": "20261018_065416_laya-clean-cast-multi-stack-raw-source",
+  "graph_state": "20261018_065416_0_raw",
+  "source": "data/theres_something_about_julie.txt",
+  "chars": 24486,
+  "url": "http://localhost:5178",
+  "events": [
+    {
+      "seq": 0,
+      "t": "2026-10-18T06:54:16.272Z",
+      "type": "session_open",
+      "purpose": "Can LAYA find named people in raw unstructured source through detect-pick-validate-completeness without prior context?",
+      "project": "20261018_065416_laya-clean-cast-multi-stack-raw-source",
+      "server_started": false
+    },
+    {
+      "seq": 1,
+      "t": "2026-10-18T06:54:17.147Z",
+      "type": "browser_error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "seq": 2,
+      "t": "2026-10-18T06:54:18.590Z",
+      "type": "project_loaded",
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 5,
+          "span": 6,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 0,
+        "byType": {},
+        "heaviest": [],
+        "totals": {
+          "nodes": 0,
+          "edges": 0,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    }
+  ],
+  "shots": [],
+  "recorded": []
+}

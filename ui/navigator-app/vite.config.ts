@@ -31,7 +31,22 @@ async function createProject(name: string, text: string, sourceName: string, opt
   // REAL PIPELINE ONLY: live LAYA calls to Boundless, then alignment. No mock data, no heuristics (README "Zero mock data").
   const { runRealPipeline, countByType } = await import(pathToFileURL(resolve(REPO, 'src/pipeline/real_graph.js')).href + `?t=${Date.now()}`);
   const id = `${stamp()}_${slug(name)}`, dir = resolve(STORE, id);
-  const stages = opts.stages?.length ? opts.stages : ['pregraph'];
+  // INTEGRITY: no default stages. Empty = raw project (source + time-point slices, zero nodes, zero model calls).
+  const stages = Array.isArray(opts.stages) ? opts.stages : [];
+  if (!stages.length) {
+    const { chunkIntoTemporalPoints } = await import(pathToFileURL(resolve(REPO, 'src/pregraph/beat_chunker.js')).href + `?t=${Date.now()}`);
+    const tps = chunkIntoTemporalPoints(text);
+    const graph = { project: { id, name, sourceName }, source: { name: sourceName, text },
+      timepoints: tps.map((t: any, i: number) => ({ id: t.tp_id, index: i, label: t.scene_slugline || `time point ${i + 1}`, start: i * 100, end: i * 100 + 100 })), nodes: [], edges: [] };
+    mkdirSync(resolve(dir, 'states'), { recursive: true });
+    const created = new Date().toISOString(), sid = `${stamp()}_0_raw`;
+    writeFileSync(resolve(dir, 'source.txt'), text);
+    writeFileSync(resolve(dir, 'project.json'), JSON.stringify({ id, name, source: sourceName, created, chars: text.length, pipeline: 'raw', model_calls: 0 }, null, 2));
+    writeFileSync(resolve(dir, 'states', `${sid}.json`), JSON.stringify({ id: sid, label: 'Raw · source + time points only', stage: 'raw', created, ms: 0,
+      counts: { timepoints: graph.timepoints.length, nodes: 0, edges: 0 }, provenance: { model: null, calls: 0 }, graph }));
+    broadcast('storyatom:run-done', { id, name, state: sid });
+    return { id, state: sid };
+  }
   broadcast('storyatom:run-start', { id, name, stages, chars: text.length, started: Date.now(), source: { name: sourceName, text } });
   let last = 0;
   let r;
@@ -93,11 +108,7 @@ function projectApi(): Plugin {
     name: 'storyatom-project-store',
     async configureServer(server) {
       hub = server;
-      // seed the benchmark screenplay as the first project if the store is empty
-      if (!listProjects().length) {
-        const src = resolve(REPO, 'data/theres_something_about_julie.txt');
-        if (existsSync(src)) await createProject("There's Something About Julie", readFileSync(src, 'utf-8'), 'data/theres_something_about_julie.txt', { seed: true });
-      }
+      // INTEGRITY: no seed project. Nothing is built or model-called until a test or user asks for it.
       // live analytics: push an event to the page whenever a run record lands or changes
       const RUNS = resolve(REPO, 'records/runs');
       server.watcher.add(RUNS);

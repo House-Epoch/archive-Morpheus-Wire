@@ -434,3 +434,7 @@ When the session ends, tell Nik in plain words what was tested, what happened, w
 - Don't put judgments in run records, or new numbers in entries.
 - Don't change two things in one run.
 - Don't commit secrets. `.env` and `api_key*.txt` are git-ignored.
+
+
+## ⛔ No inherited answers (law, after ENTRY_018)
+No test may read names, lists or labels produced by an earlier run. Rolling context built step by step inside one run is allowed; anything carried across runs is contamination and voids the result.

@@ -1,0 +1,24 @@
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+[TypeError: fetch failed] {
+  [cause]: Error: getaddrinfo ERR_ACCESS_DENIED api.inference.boundless.network
+      at lookup (node:dns:236:32)
+      at emitLookup (node:net:1815:5)
+      at defaultTriggerAsyncIdScope (node:internal/async_hooks:474:12)
+      at lookupAndConnectMultiple (node:net:1814:3)
+      at node:net:1760:7
+      at defaultTriggerAsyncIdScope (node:internal/async_hooks:474:12)
+      at lookupAndConnect (node:net:1759:5)
+      at Socket.connect (node:net:1583:5)
+      at Object.connect (node:internal/tls/wrap:1902:13)
+      at connect (node:internal/deps/undici/undici:3250:24) {
+    errno: undefined,
+    code: 'ERR_ACCESS_DENIED',
+    syscall: 'getaddrinfo',
+    hostname: 'api.inference.boundless.network'
+  }
+}
+
+Node.js v26.7.0

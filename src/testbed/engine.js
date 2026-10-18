@@ -31,6 +31,11 @@ export const BENCHMARKS = {
   schema_treatment: 'test_schema_treatment_eval.js',
   unpoisoned_schema: 'test_unpoisoned_schema.js',
   laya_prompting: 'test/laya_prompting.mjs',
+  laya_name_directive: 'test/laya_name_directive.mjs',
+  laya_person_choice: 'test/laya_person_choice.mjs',
+  jev_cast_comparison: 'test/jev_cast_comparison.mjs',
+  jev_stack: 'test/jev_stack.mjs',
+  laya_clean_stack: 'test/laya_clean_stack.mjs',
 };
 
 export const NOTE_KINDS = ['observation', 'hypothesis', 'anomaly', 'decision', 'doubt'];
@@ -72,8 +77,9 @@ export class Testbed {
   // ── open: always a FRESH project, never an existing one
   async open({ name, source_path, text, purpose, stages, viewport = { width: 1600, height: 960 } }) {
     if (!purpose?.trim()) throw new Error('A session needs a purpose: the question this test is asking (see AGENT.md §7).');
-    if (!text && !source_path) source_path = 'data/theres_something_about_julie.txt';
-    if (!text) { const p = resolve(REPO, source_path); if (!existsSync(p)) throw new Error(`Source not found: ${source_path}`); text = readFileSync(p, 'utf-8'); }
+    if (!source_path || text !== undefined) throw new Error('A clinical Testbed session requires an explicit source_path file. No defaults or inline source.');
+    { const p = resolve(REPO, source_path); if (!existsSync(p)) throw new Error(`Source not found: ${source_path}`); text = readFileSync(p, 'utf-8'); }
+    if (!text.trim()) throw new Error('Selected source file is empty.');
     const server = await this.ensureServer();
     const id = `ts_${stamp()}`, dir = resolve(SESSIONS, id);
     mkdirSync(resolve(dir, 'shots'), { recursive: true });
@@ -148,6 +154,7 @@ export class Testbed {
 
   // ── run: an allow-listed benchmark script; stdout/stderr stream into the event feed
   async runBenchmark(id, name, { timeout_s = 600 } = {}) {
+    if (name === 'laya_clean_stack') return this.runSealedLayaStack(id, { timeout_s });
     const s = this.get(id), script = BENCHMARKS[name];
     if (!script) throw new Error(`Unknown benchmark '${name}'. One of: ${Object.keys(BENCHMARKS).join(', ')}`);
     this.log(s, 'benchmark_start', { name, script });
@@ -162,6 +169,67 @@ export class Testbed {
     const ms = Math.round(performance.now() - t0);
     this.log(s, 'benchmark_end', { name, exit_code: code, ms });
     return { name, exit_code: code, ms, tail: s.events.filter(e => e.type === 'benchmark_output' && e.name === name).slice(-25).map(e => e.text) };
+  }
+
+  // Dedicated clean LAYA benchmark. Routed through the sealed launcher and the Testbed logger.
+  async runSealedLayaStack(id, { timeout_s = 600 } = {}) {
+    const s = this.get(id), name = 'laya_clean_stack';
+    if (!s.source || s.source === 'inline text') throw new Error('A clean test requires an explicit source_path file.');
+    const source = resolve(REPO, s.source);
+    if (!existsSync(source)) throw new Error('Explicit source file no longer exists.');
+    const specPath = resolve(s.dir, 'sealed-spec.json');
+    const test = 'test/laya_clean_stack.mjs';
+    writeFileSync(specPath, JSON.stringify({ test, source, model: 'laya',
+      question: 'Can live LAYA discover person names with detect, neutral word choice, validation and completeness while starting from raw source alone?' }, null, 2));
+    this.log(s, 'benchmark_start', { name, script: test, launcher: 'src/sealed/run.mjs', source: s.source });
+    await this.note(id, { kind: 'decision', text: 'Selected explicit source file ' + s.source + '. Run isolated LAYA cast-only detect, pick, validate, completeness sequence. No answer key, previous graph, or cast registry may enter inference.' });
+    const t0 = performance.now();
+    const output = await new Promise(resolveResult => {
+      const p = spawn(process.execPath, ['src/sealed/run.mjs', specPath], { cwd: REPO, windowsHide: true });
+      let stdout = '', stderr = '', timedOut = false;
+      p.stdout.on('data', d => { stdout += String(d); });
+      p.stderr.on('data', d => { stderr += String(d); });
+      const timeout = setTimeout(() => { timedOut = true; p.kill(); this.log(s, 'benchmark_timeout', { name, timeout_s }); }, timeout_s * 1000);
+      p.on('close', code => { clearTimeout(timeout); resolveResult({ code, stdout, stderr, timedOut }); });
+      p.on('error', error => { clearTimeout(timeout); resolveResult({ code: 1, stdout, stderr: String(error), timedOut }); });
+    });
+    const ms = Math.round(performance.now() - t0);
+    let manifest;
+    try { manifest = JSON.parse(output.stdout.trim()); }
+    catch { this.log(s, 'benchmark_end', { name, exit_code: output.code ?? 1, ms, error: 'Manifest parse failed' });
+      await this.note(id, { kind: 'anomaly', text: 'Sealed launcher did not produce a readable manifest. Exit code ' + output.code + ', reason ' + output.stderr.slice(0, 200) });
+      return { name, exit_code: 1, ms, reason: 'sealed launcher returned no valid manifest' }; }
+    if (output.code !== 0 || !manifest.valid) {
+      this.log(s, 'benchmark_end', { name, exit_code: output.code ?? 1, ms, invalid_reasons: manifest.invalid_reasons });
+      await this.note(id, { kind: 'anomaly', text: 'Sealed LAYA inference failed or invalid: ' + (manifest.invalid_reasons ?? []).join('; ') });
+      return { name, exit_code: 1, ms, sealed_run: manifest.id, invalid_reasons: manifest.invalid_reasons };
+    }
+    const { publishSealedStack } = await import('./sealed_stack_graph.mjs');
+    const graph = publishSealedStack({ repo: REPO, project: s.project, manifest });
+    s.graph_state = graph.graph_state;
+    await s.page.evaluate(([project,state]) => window.__testbed.openProject(project,state), [s.project,s.graph_state]);
+    const shot = await this.screenshot(id, { target: 'graph', label: 'laya-clean-stack' });
+    await this.note(id, { kind: 'observation', text: 'Sealed LAYA completed ' + manifest.model_calls + ' recorded model calls across ' + graph.summary.timepoints + ' time points. Candidate-bearing points ' + graph.summary.points_with_names + ', accepted source-word assignments ' + graph.summary.name_assignments + ', graph nodes ' + graph.node_count + ', graph edges ' + graph.edge_count + '. Evidence: ' + manifest.id });
+    await this.note(id, { kind: 'doubt', text: 'These are model candidate assignments, not ground-truth identities. The test has no answer-key access, uses 4-character estimated tokens, and any same-model validation/completeness judgments can share semantic biases.' });
+    const label = 'LAYA · Clean cast multi-stack · Raw source';
+    const record = { origin: 'testbed', label,
+      question: 'Can LAYA discover and validate person names from only freshly loaded unstructured source by stacking detection, neutral word selection, validation and completeness?',
+      change: 'Clean research baseline: isolated 25-estimated-token time points; cast-only detect, batched choice, name validation, completeness (maximum 3 candidates); no inherited cast or answer-key input.',
+      input: { name: s.source, chars: manifest.source.chars, sha256: manifest.source.sha256 },
+      model: 'convaiinnovations/laya', source_sha256: manifest.source.sha256,
+      live_calls: { boundless_calls: manifest.model_calls, boundless_errors: graph.summary.errors },
+      sealed_run: manifest.id,
+      stages: { pregraph: { status: 'ran', duration_ms: manifest.ms, node_counts: { 'L4.characters': graph.node_count }, edge_count: graph.edge_count,
+        metrics: { timepoints: { value: graph.summary.timepoints, unit: 'points' }, model_calls: { value: manifest.model_calls, unit: 'calls' },
+          calls_failed: { value: graph.summary.errors, better: 'lower' }, positive_presence: { value: graph.summary.positive_presence },
+          points_with_candidates: { value: graph.summary.points_with_names }, candidate_assignments: { value: graph.summary.name_assignments } },
+        observations: ['Unverified model candidates only; no answer key accessed during inference.', 'Sealed manifest: ' + manifest.id + ', source sha256: ' + manifest.source.sha256],
+        artifacts: [ 'records/sealed/' + manifest.id + '/manifest.json', 'records/sealed/' + manifest.id + '/evidence.jsonl',
+          'records/sealed/' + manifest.id + '/result.json', shot.file ] },
+        adjust: { status: 'not_reached' }, use: { status: 'not_reached' } } };
+    const written = await this.record(id, record);
+    this.log(s, 'benchmark_end', { name, exit_code: 0, ms, sealed_run: manifest.id, graph_state: s.graph_state, recorded: written.file });
+    return { name, exit_code: 0, ms, sealed_run: manifest.id, graph_state: s.graph_state, record: written.file, summary: graph.summary, graph_nodes: graph.node_count, graph_edges: graph.edge_count };
   }
 
   // ── record: the ONLY way a session writes results — validated, append-only, evidence attached

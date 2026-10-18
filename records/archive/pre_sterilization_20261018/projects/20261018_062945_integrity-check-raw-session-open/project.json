@@ -1,0 +1,9 @@
+{
+  "id": "20261018_062945_integrity-check-raw-session-open",
+  "name": "Integrity check - raw session open",
+  "source": "data/theres_something_about_julie.txt",
+  "created": "2026-10-18T06:29:45.330Z",
+  "chars": 24486,
+  "pipeline": "raw",
+  "model_calls": 0
+}

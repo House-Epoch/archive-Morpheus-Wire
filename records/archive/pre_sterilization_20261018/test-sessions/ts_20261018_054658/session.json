@@ -1,0 +1,131 @@
+{
+  "id": "ts_20261018_054658",
+  "dir": "D:\\Developer Portal\\Story Atom\\storyatom-research\\records\\test-sessions\\ts_20261018_054658",
+  "purpose": "Cast-only paired verbatim leading directive against unchanged baseline",
+  "opened": "2026-10-18T05:47:56.352Z",
+  "closed": "2026-10-18T05:48:07.938Z",
+  "project": "20261018_054658_test-ts-20261018-054658",
+  "graph_state": "20261018_054756_1_pregraph",
+  "source": "data/theres_something_about_julie.txt",
+  "chars": 24486,
+  "url": "http://localhost:5178",
+  "events": [
+    {
+      "seq": 0,
+      "t": "2026-10-18T05:47:56.352Z",
+      "type": "session_open",
+      "purpose": "Cast-only paired verbatim leading directive against unchanged baseline",
+      "project": "20261018_054658_test-ts-20261018-054658",
+      "server_started": false
+    },
+    {
+      "seq": 1,
+      "t": "2026-10-18T05:47:58.483Z",
+      "type": "project_loaded",
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 5,
+          "span": 6,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 5,
+        "byType": {
+          "L4.characters": 1,
+          "L4.props": 1,
+          "L4.locations": 1,
+          "L6.movement": 1,
+          "L6.dialogue": 1
+        },
+        "heaviest": [
+          {
+            "id": "flag_prop",
+            "type": "L4.props",
+            "label": "props (flag)",
+            "weight": 5
+          },
+          {
+            "id": "flag_cast",
+            "type": "L4.characters",
+            "label": "characters (flag)",
+            "weight": 3
+          },
+          {
+            "id": "flag_action",
+            "type": "L6.movement",
+            "label": "movement (flag)",
+            "weight": 3
+          },
+          {
+            "id": "flag_dialogue",
+            "type": "L6.dialogue",
+            "label": "dialogue (flag)",
+            "weight": 2
+          },
+          {
+            "id": "flag_location",
+            "type": "L4.locations",
+            "label": "locations (flag)",
+            "weight": 1
+          }
+        ],
+        "totals": {
+          "nodes": 5,
+          "edges": 383,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 2,
+      "t": "2026-10-18T05:48:00.625Z",
+      "type": "note",
+      "kind": "observation",
+      "text": "Paired live LAYA run: 20 keyed slices per arm, zero errors, baseline 5/20 correct and 4/19 positive recall; directive 6/20 correct and 5/19 positive recall; zero false alarms in both. Verbatim state and question saved in records/.build/laya_name_directive_1792302475385.json."
+    },
+    {
+      "seq": 3,
+      "t": "2026-10-18T05:48:00.943Z",
+      "type": "note",
+      "kind": "doubt",
+      "text": "Answer key tierA_draft unverified; single run, mostly positive slices (19/20); cannot infer stable improvement or identity naming from presence detection."
+    },
+    {
+      "seq": 4,
+      "t": "2026-10-18T05:48:07.938Z",
+      "type": "session_close",
+      "summary": "Additional session notes captured; no independent benchmark launched in this session.",
+      "recorded": 0,
+      "screenshots": 0,
+      "gaps": [
+        "notes: 2 notes for 0 steers. Note what each important state showed before closing."
+      ]
+    }
+  ],
+  "shots": [],
+  "recorded": [],
+  "notes": [
+    {
+      "t": "2026-10-18T05:48:00.625Z",
+      "kind": "observation",
+      "text": "Paired live LAYA run: 20 keyed slices per arm, zero errors, baseline 5/20 correct and 4/19 positive recall; directive 6/20 correct and 5/19 positive recall; zero false alarms in both. Verbatim state and question saved in records/.build/laya_name_directive_1792302475385.json."
+    },
+    {
+      "t": "2026-10-18T05:48:00.943Z",
+      "kind": "doubt",
+      "text": "Answer key tierA_draft unverified; single run, mostly positive slices (19/20); cannot infer stable improvement or identity naming from presence detection."
+    }
+  ],
+  "summary": "Additional session notes captured; no independent benchmark launched in this session.",
+  "disclosure_gaps": [
+    "notes: 2 notes for 0 steers. Note what each important state showed before closing."
+  ]
+}

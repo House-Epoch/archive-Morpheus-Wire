@@ -1,0 +1,115 @@
+{
+  "schema": "storyatom.run/v1",
+  "timestamp": "2026-10-18T06:26:18.820Z",
+  "commit": "e6d74a8",
+  "branch": "main",
+  "label": "Jev cast — one-call word check vs three-step stack",
+  "question": "On the same 245 slices, does Jev name characters better with one call (yes/no per word) or with the stack (present? -> which word? -> anyone else?), and at what token cost?",
+  "change": "New test/jev_stack.mjs, run through the testbed. Jev (TypeSafe jev-latest). Every word asked, no filters, nothing carried across runs. Bar 0.5.",
+  "stages": {
+    "pregraph": {
+      "status": "ran",
+      "duration_ms": 15345,
+      "metrics": {
+        "one_call_calls": {
+          "value": 245
+        },
+        "one_call_errors": {
+          "value": 0,
+          "better": "lower"
+        },
+        "one_call_wall_s": {
+          "value": 1.648,
+          "better": "lower"
+        },
+        "one_call_mean_call_ms": {
+          "value": 104,
+          "better": "lower"
+        },
+        "one_call_tokens_in": {
+          "value": 280656,
+          "better": "lower"
+        },
+        "one_call_tokens_out": {
+          "value": 140244,
+          "better": "lower"
+        },
+        "one_call_cast_hits": {
+          "value": 19
+        },
+        "one_call_cast_misses": {
+          "value": 0,
+          "better": "lower"
+        },
+        "one_call_cast_false_alarms": {
+          "value": 1,
+          "better": "lower"
+        },
+        "one_call_tokens_per_hit": {
+          "value": 22153,
+          "better": "lower"
+        },
+        "stack_calls": {
+          "value": 1731
+        },
+        "stack_errors": {
+          "value": 0,
+          "better": "lower"
+        },
+        "stack_wall_s": {
+          "value": 13.697,
+          "better": "lower"
+        },
+        "stack_mean_call_ms": {
+          "value": 124,
+          "better": "lower"
+        },
+        "stack_tokens_in": {
+          "value": 906441,
+          "better": "lower"
+        },
+        "stack_tokens_out": {
+          "value": 234340,
+          "better": "lower"
+        },
+        "stack_cast_hits": {
+          "value": 19
+        },
+        "stack_cast_misses": {
+          "value": 0,
+          "better": "lower"
+        },
+        "stack_cast_false_alarms": {
+          "value": 1,
+          "better": "lower"
+        },
+        "stack_tokens_per_hit": {
+          "value": 60041,
+          "better": "lower"
+        }
+      },
+      "accuracy": {
+        "key": "tierA_draft (unverified), cast, one-call arm",
+        "checked": 20,
+        "correct": 19
+      },
+      "observations": [
+        "one-call cast: {\"hit\":19,\"miss\":0,\"false_alarm\":1,\"correct_empty\":0}",
+        "stack cast: {\"hit\":19,\"miss\":0,\"false_alarm\":1,\"correct_empty\":0}",
+        "one-call names: EVAN (99), Evan (62), his (50), He (47), She (38), JULIE (36), BEN (25), MILO (24), her (23), Milo (22), Ben (21), he (20), Julie (19), she (15), Julie's (14)",
+        "stack names: EVAN (57), Evan (54), He (31), JULIE (30), She (25), you (22), Milo (19), Julie (18), Ben (16), her (14), MILO (13), he (12), BEN (11), Rosa (11), Julie's (11)",
+        "stack mean loops when present: 3.05"
+      ],
+      "artifacts": [
+        "records/.build/jev_stack_rows.json"
+      ]
+    },
+    "adjust": {
+      "status": "not_reached"
+    },
+    "use": {
+      "status": "not_reached"
+    }
+  },
+  "run_id": "run_20261018062618"
+}

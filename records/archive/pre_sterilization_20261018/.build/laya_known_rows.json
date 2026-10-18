@@ -1,0 +1,11533 @@
+{
+ "p1": [
+  {
+   "tp": "TP_0001",
+   "flag": 0.1898,
+   "words": []
+  },
+  {
+   "tp": "TP_0002",
+   "flag": 0.7546,
+   "words": [
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0003",
+   "flag": 0.6971,
+   "words": [
+    "EVAN",
+    "funny"
+   ]
+  },
+  {
+   "tp": "TP_0004",
+   "flag": 0.3932,
+   "words": [
+    "funny",
+    "EVAN",
+    "met"
+   ]
+  },
+  {
+   "tp": "TP_0005",
+   "flag": 0.4024,
+   "words": [
+    "LAST"
+   ]
+  },
+  {
+   "tp": "TP_0006",
+   "flag": 0.4521,
+   "words": [
+    "LAST"
+   ]
+  },
+  {
+   "tp": "TP_0007",
+   "flag": 0.6788,
+   "words": [
+    "LAST"
+   ]
+  },
+  {
+   "tp": "TP_0008",
+   "flag": 0.9594,
+   "words": [
+    "32"
+   ]
+  },
+  {
+   "tp": "TP_0009",
+   "flag": 0.8396,
+   "words": [
+    "radar"
+   ]
+  },
+  {
+   "tp": "TP_0010",
+   "flag": 0.4136,
+   "words": [
+    "laughs"
+   ]
+  },
+  {
+   "tp": "TP_0011",
+   "flag": 0.1832,
+   "words": []
+  },
+  {
+   "tp": "TP_0012",
+   "flag": 0.9618,
+   "words": [
+    "coaster",
+    "himself",
+    "crook",
+    "aligns",
+    "forces",
+    "bac"
+   ]
+  },
+  {
+   "tp": "TP_0013",
+   "flag": 0.9842,
+   "words": [
+    "himself"
+   ]
+  },
+  {
+   "tp": "TP_0014",
+   "flag": 0.5658,
+   "words": [
+    "whole",
+    "MILO"
+   ]
+  },
+  {
+   "tp": "TP_0015",
+   "flag": 0.4354,
+   "words": [
+    "salt",
+    "aware",
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0016",
+   "flag": 0.4027,
+   "words": [
+    "EVAN",
+    "weird"
+   ]
+  },
+  {
+   "tp": "TP_0017",
+   "flag": 0.2203,
+   "words": [
+    "whiskey",
+    "asked",
+    "coaster",
+    "another"
+   ]
+  },
+  {
+   "tp": "TP_0018",
+   "flag": 0.3159,
+   "words": [
+    "Okay"
+   ]
+  },
+  {
+   "tp": "TP_0019",
+   "flag": 0.4159,
+   "words": [
+    "36",
+    "ROSA",
+    "Milo",
+    "in"
+   ]
+  },
+  {
+   "tp": "TP_0020",
+   "flag": 0.386,
+   "words": [
+    "ROSA"
+   ]
+  },
+  {
+   "tp": "TP_0021",
+   "flag": 0.7046,
+   "words": [
+    "half",
+    "one",
+    "job"
+   ]
+  },
+  {
+   "tp": "TP_0022",
+   "flag": 0.6723,
+   "words": [
+    "faster"
+   ]
+  },
+  {
+   "tp": "TP_0023",
+   "flag": 0.8623,
+   "words": [
+    "never"
+   ]
+  },
+  {
+   "tp": "TP_0024",
+   "flag": 0.1045,
+   "words": []
+  },
+  {
+   "tp": "TP_0025",
+   "flag": 0.8371,
+   "words": [
+    "woman"
+   ]
+  },
+  {
+   "tp": "TP_0026",
+   "flag": 0.8878,
+   "words": [
+    "funny",
+    "date"
+   ]
+  },
+  {
+   "tp": "TP_0027",
+   "flag": 0.3373,
+   "words": [
+    "liked"
+   ]
+  },
+  {
+   "tp": "TP_0028",
+   "flag": 0.367,
+   "words": [
+    "liked",
+    "She"
+   ]
+  },
+  {
+   "tp": "TP_0029",
+   "flag": 0.8833,
+   "words": [
+    "In",
+    "Evan"
+   ]
+  },
+  {
+   "tp": "TP_0030",
+   "flag": 0.5995,
+   "words": [
+    "You"
+   ]
+  },
+  {
+   "tp": "TP_0031",
+   "flag": 0.3068,
+   "words": [
+    "Sixteen",
+    "EVAN",
+    "don't",
+    "birthday"
+   ]
+  },
+  {
+   "tp": "TP_0032",
+   "flag": 0.1483,
+   "words": []
+  },
+  {
+   "tp": "TP_0033",
+   "flag": 0.136,
+   "words": []
+  },
+  {
+   "tp": "TP_0034",
+   "flag": 0.9719,
+   "words": [
+    "racks",
+    "Rosa"
+   ]
+  },
+  {
+   "tp": "TP_0035",
+   "flag": 0.6881,
+   "words": [
+    "commercial",
+    "counter"
+   ]
+  },
+  {
+   "tp": "TP_0036",
+   "flag": 0.1565,
+   "words": []
+  },
+  {
+   "tp": "TP_0037",
+   "flag": 0.7973,
+   "words": [
+    "MILO"
+   ]
+  },
+  {
+   "tp": "TP_0038",
+   "flag": 0.7532,
+   "words": [
+    "between"
+   ]
+  },
+  {
+   "tp": "TP_0039",
+   "flag": 0.5931,
+   "words": [
+    "Milo"
+   ]
+  },
+  {
+   "tp": "TP_0040",
+   "flag": 0.9167,
+   "words": [
+    "Rosa"
+   ]
+  },
+  {
+   "tp": "TP_0041",
+   "flag": 0.2412,
+   "words": [
+    "LAST",
+    "INT"
+   ]
+  },
+  {
+   "tp": "TP_0042",
+   "flag": 0.1387,
+   "words": []
+  },
+  {
+   "tp": "TP_0043",
+   "flag": 0.258,
+   "words": [
+    "COUPLE",
+    "So",
+    "swapping"
+   ]
+  },
+  {
+   "tp": "TP_0044",
+   "flag": 0.4358,
+   "words": [
+    "bar",
+    "Evan"
+   ]
+  },
+  {
+   "tp": "TP_0045",
+   "flag": 0.6667,
+   "words": [
+    "Tomorrow"
+   ]
+  },
+  {
+   "tp": "TP_0046",
+   "flag": 0.4536,
+   "words": [
+    "you",
+    "Mrs"
+   ]
+  },
+  {
+   "tp": "TP_0047",
+   "flag": 0.5996,
+   "words": [
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0048",
+   "flag": 0.3718,
+   "words": [
+    "LATER"
+   ]
+  },
+  {
+   "tp": "TP_0049",
+   "flag": 0.6879,
+   "words": [
+    "tomorrow"
+   ]
+  },
+  {
+   "tp": "TP_0050",
+   "flag": 0.4294,
+   "words": [
+    "VAN"
+   ]
+  },
+  {
+   "tp": "TP_0051",
+   "flag": 0.176,
+   "words": []
+  },
+  {
+   "tp": "TP_0052",
+   "flag": 0.0496,
+   "words": []
+  },
+  {
+   "tp": "TP_0053",
+   "flag": 0.7924,
+   "words": [
+    "OFFICER"
+   ]
+  },
+  {
+   "tp": "TP_0054",
+   "flag": 0.3043,
+   "words": [
+    "ordinance"
+   ]
+  },
+  {
+   "tp": "TP_0055",
+   "flag": 0.4366,
+   "words": [
+    "eans"
+   ]
+  },
+  {
+   "tp": "TP_0056",
+   "flag": 0.3006,
+   "words": [
+    "more"
+   ]
+  },
+  {
+   "tp": "TP_0057",
+   "flag": 0.6043,
+   "words": [
+    "EVAN",
+    "two",
+    "REED"
+   ]
+  },
+  {
+   "tp": "TP_0058",
+   "flag": 0.2342,
+   "words": [
+    "two"
+   ]
+  },
+  {
+   "tp": "TP_0059",
+   "flag": 0.5606,
+   "words": [
+    "EXT"
+   ]
+  },
+  {
+   "tp": "TP_0060",
+   "flag": 0.659,
+   "words": [
+    "EXT"
+   ]
+  },
+  {
+   "tp": "TP_0061",
+   "flag": 0.9828,
+   "words": [
+    "JUNE",
+    "follows",
+    "apparently",
+    "carries",
+    "BELL",
+    "Neat"
+   ]
+  },
+  {
+   "tp": "TP_0062",
+   "flag": 0.3616,
+   "words": [
+    "landing"
+   ]
+  },
+  {
+   "tp": "TP_0063",
+   "flag": 0.7448,
+   "words": [
+    "landing"
+   ]
+  },
+  {
+   "tp": "TP_0064",
+   "flag": 0.3308,
+   "words": [
+    "room"
+   ]
+  },
+  {
+   "tp": "TP_0065",
+   "flag": 0.1882,
+   "words": []
+  },
+  {
+   "tp": "TP_0066",
+   "flag": 0.1765,
+   "words": []
+  },
+  {
+   "tp": "TP_0067",
+   "flag": 0.1049,
+   "words": []
+  },
+  {
+   "tp": "TP_0068",
+   "flag": 0.2717,
+   "words": [
+    "brought",
+    "almost",
+    "June"
+   ]
+  },
+  {
+   "tp": "TP_0069",
+   "flag": 0.2738,
+   "words": [
+    "can"
+   ]
+  },
+  {
+   "tp": "TP_0070",
+   "flag": 0.1451,
+   "words": []
+  },
+  {
+   "tp": "TP_0071",
+   "flag": 0.4322,
+   "words": [
+    "good",
+    "finish",
+    "EVAN",
+    "need"
+   ]
+  },
+  {
+   "tp": "TP_0072",
+   "flag": 0.403,
+   "words": [
+    "Not",
+    "good"
+   ]
+  },
+  {
+   "tp": "TP_0073",
+   "flag": 0.5059,
+   "words": [
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0074",
+   "flag": 0.3744,
+   "words": [
+    "EVAN",
+    "backs"
+   ]
+  },
+  {
+   "tp": "TP_0075",
+   "flag": 0.2998,
+   "words": [
+    "She",
+    "tr"
+   ]
+  },
+  {
+   "tp": "TP_0076",
+   "flag": 0.3734,
+   "words": [
+    "EVAN",
+    "gently",
+    "revolving",
+    "her"
+   ]
+  },
+  {
+   "tp": "TP_0077",
+   "flag": 0.7599,
+   "words": [
+    "Okay",
+    "between",
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0078",
+   "flag": 0.7334,
+   "words": [
+    "JUNE",
+    "Lovely"
+   ]
+  },
+  {
+   "tp": "TP_0079",
+   "flag": 0.4503,
+   "words": [
+    "you",
+    "don't"
+   ]
+  },
+  {
+   "tp": "TP_0080",
+   "flag": 0.8455,
+   "words": [
+    "note",
+    "INT",
+    "EVENING"
+   ]
+  },
+  {
+   "tp": "TP_0081",
+   "flag": 0.5616,
+   "words": [
+    "note"
+   ]
+  },
+  {
+   "tp": "TP_0082",
+   "flag": 0.8265,
+   "words": [
+    "INT"
+   ]
+  },
+  {
+   "tp": "TP_0083",
+   "flag": 0.6747,
+   "words": [
+    "Who"
+   ]
+  },
+  {
+   "tp": "TP_0084",
+   "flag": 0.4747,
+   "words": [
+    "Who"
+   ]
+  },
+  {
+   "tp": "TP_0085",
+   "flag": 0.3737,
+   "words": [
+    "Annoying",
+    "Something",
+    "Give",
+    "peppery"
+   ]
+  },
+  {
+   "tp": "TP_0086",
+   "flag": 0.4239,
+   "words": [
+    "MILO",
+    "looks",
+    "EVAN",
+    "tastes",
+    "That's",
+    "INT"
+   ]
+  },
+  {
+   "tp": "TP_0087",
+   "flag": 0.5895,
+   "words": [
+    "INT",
+    "LAST"
+   ]
+  },
+  {
+   "tp": "TP_0088",
+   "flag": 0.6068,
+   "words": [
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0089",
+   "flag": 0.4068,
+   "words": [
+    "you've",
+    "This",
+    "Ben"
+   ]
+  },
+  {
+   "tp": "TP_0090",
+   "flag": 0.2766,
+   "words": [
+    "Tell",
+    "LAST"
+   ]
+  },
+  {
+   "tp": "TP_0091",
+   "flag": 0.3918,
+   "words": [
+    "chalkboard",
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0092",
+   "flag": 0.5941,
+   "words": [
+    "apparently"
+   ]
+  },
+  {
+   "tp": "TP_0093",
+   "flag": 0.1888,
+   "words": []
+  },
+  {
+   "tp": "TP_0094",
+   "flag": 0.2777,
+   "words": [
+    "LAST"
+   ]
+  },
+  {
+   "tp": "TP_0095",
+   "flag": 0.8465,
+   "words": [
+    "LAST"
+   ]
+  },
+  {
+   "tp": "TP_0096",
+   "flag": 0.9728,
+   "words": [
+    "opens",
+    "Evan",
+    "JULIE"
+   ]
+  },
+  {
+   "tp": "TP_0097",
+   "flag": 0.8577,
+   "words": [
+    "nine"
+   ]
+  },
+  {
+   "tp": "TP_0098",
+   "flag": 0.9516,
+   "words": [
+    "She"
+   ]
+  },
+  {
+   "tp": "TP_0099",
+   "flag": 0.8745,
+   "words": [
+    "gravitational",
+    "top",
+    "eve"
+   ]
+  },
+  {
+   "tp": "TP_0100",
+   "flag": 0.8356,
+   "words": [
+    "Monroe"
+   ]
+  },
+  {
+   "tp": "TP_0101",
+   "flag": 0.8866,
+   "words": [
+    "flashes",
+    "grin"
+   ]
+  },
+  {
+   "tp": "TP_0102",
+   "flag": 0.4069,
+   "words": [
+    "Cameron",
+    "continues",
+    "DOOR-HOLDER"
+   ]
+  },
+  {
+   "tp": "TP_0103",
+   "flag": 0.1537,
+   "words": []
+  },
+  {
+   "tp": "TP_0104",
+   "flag": 0.3843,
+   "words": [
+    "Mesmerized"
+   ]
+  },
+  {
+   "tp": "TP_0105",
+   "flag": 0.7491,
+   "words": [
+    "Mesmerized",
+    "tap"
+   ]
+  },
+  {
+   "tp": "TP_0106",
+   "flag": 0.8491,
+   "words": [
+    "MILO"
+   ]
+  },
+  {
+   "tp": "TP_0107",
+   "flag": 0.4092,
+   "words": [
+    "tap"
+   ]
+  },
+  {
+   "tp": "TP_0108",
+   "flag": 0.202,
+   "words": [
+    "lready"
+   ]
+  },
+  {
+   "tp": "TP_0109",
+   "flag": 0.3763,
+   "words": [
+    "Evan"
+   ]
+  },
+  {
+   "tp": "TP_0110",
+   "flag": 0.317,
+   "words": [
+    "scientific",
+    "Honestly"
+   ]
+  },
+  {
+   "tp": "TP_0111",
+   "flag": 0.2764,
+   "words": [
+    "Honestly"
+   ]
+  },
+  {
+   "tp": "TP_0112",
+   "flag": 0.3554,
+   "words": [
+    "MILO",
+    "front",
+    "TWO",
+    "in"
+   ]
+  },
+  {
+   "tp": "TP_0113",
+   "flag": 0.7602,
+   "words": [
+    "Milo"
+   ]
+  },
+  {
+   "tp": "TP_0114",
+   "flag": 0.4536,
+   "words": [
+    "Milo",
+    "Evan"
+   ]
+  },
+  {
+   "tp": "TP_0115",
+   "flag": 0.5949,
+   "words": [
+    "nod",
+    "Julie"
+   ]
+  },
+  {
+   "tp": "TP_0116",
+   "flag": 0.8132,
+   "words": [
+    "Julie"
+   ]
+  },
+  {
+   "tp": "TP_0117",
+   "flag": 0.3089,
+   "words": [
+    "glamorous"
+   ]
+  },
+  {
+   "tp": "TP_0118",
+   "flag": 0.3258,
+   "words": [
+    "EVAN",
+    "Depends",
+    "kitchen"
+   ]
+  },
+  {
+   "tp": "TP_0119",
+   "flag": 0.2672,
+   "words": [
+    "kitchen",
+    "JULIE"
+   ]
+  },
+  {
+   "tp": "TP_0120",
+   "flag": 0.7082,
+   "words": [
+    "Okay",
+    "laughs—a",
+    "so",
+    "Usually"
+   ]
+  },
+  {
+   "tp": "TP_0121",
+   "flag": 0.2691,
+   "words": [
+    "Okay",
+    "JULIE"
+   ]
+  },
+  {
+   "tp": "TP_0122",
+   "flag": 0.1597,
+   "words": []
+  },
+  {
+   "tp": "TP_0123",
+   "flag": 0.0895,
+   "words": []
+  },
+  {
+   "tp": "TP_0124",
+   "flag": 0.3089,
+   "words": [
+    "LATER"
+   ]
+  },
+  {
+   "tp": "TP_0125",
+   "flag": 0.3643,
+   "words": [
+    "Evan"
+   ]
+  },
+  {
+   "tp": "TP_0126",
+   "flag": 0.2265,
+   "words": [
+    "working"
+   ]
+  },
+  {
+   "tp": "TP_0127",
+   "flag": 0.6019,
+   "words": [
+    "Evan",
+    "risk"
+   ]
+  },
+  {
+   "tp": "TP_0128",
+   "flag": 0.3061,
+   "words": [
+    "risk",
+    "think",
+    "automatically"
+   ]
+  },
+  {
+   "tp": "TP_0129",
+   "flag": 0.1098,
+   "words": []
+  },
+  {
+   "tp": "TP_0130",
+   "flag": 0.2123,
+   "words": [
+    "smiles",
+    "license",
+    "little"
+   ]
+  },
+  {
+   "tp": "TP_0131",
+   "flag": 0.5693,
+   "words": [
+    "MERCER",
+    "feels"
+   ]
+  },
+  {
+   "tp": "TP_0132",
+   "flag": 0.6095,
+   "words": [
+    "feels"
+   ]
+  },
+  {
+   "tp": "TP_0133",
+   "flag": 0.4619,
+   "words": [
+    "Yeah"
+   ]
+  },
+  {
+   "tp": "TP_0134",
+   "flag": 0.362,
+   "words": [
+    "without",
+    "laughs",
+    "She"
+   ]
+  },
+  {
+   "tp": "TP_0135",
+   "flag": 0.9683,
+   "words": [
+    "herself",
+    "laughs"
+   ]
+  },
+  {
+   "tp": "TP_0136",
+   "flag": 0.4466,
+   "words": [
+    "laughs",
+    "Good"
+   ]
+  },
+  {
+   "tp": "TP_0137",
+   "flag": 0.2339,
+   "words": [
+    "worried"
+   ]
+  },
+  {
+   "tp": "TP_0138",
+   "flag": 0.8606,
+   "words": [
+    "probably"
+   ]
+  },
+  {
+   "tp": "TP_0139",
+   "flag": 0.2195,
+   "words": [
+    "Ben's",
+    "idea"
+   ]
+  },
+  {
+   "tp": "TP_0140",
+   "flag": 0.3177,
+   "words": [
+    "ORDS"
+   ]
+  },
+  {
+   "tp": "TP_0141",
+   "flag": 0.9453,
+   "words": [
+    "telling",
+    "Julie",
+    "ridiculous",
+    "she's"
+   ]
+  },
+  {
+   "tp": "TP_0142",
+   "flag": 0.6006,
+   "words": [
+    "gorgeous",
+    "Julie"
+   ]
+  },
+  {
+   "tp": "TP_0143",
+   "flag": 0.0676,
+   "words": []
+  },
+  {
+   "tp": "TP_0144",
+   "flag": 0.2177,
+   "words": [
+    "EVAN",
+    "nearly"
+   ]
+  },
+  {
+   "tp": "TP_0145",
+   "flag": 0.8699,
+   "words": [
+    "drops",
+    "hell",
+    "Evan",
+    "fast",
+    "BEN"
+   ]
+  },
+  {
+   "tp": "TP_0146",
+   "flag": 0.4231,
+   "words": [
+    "Evan",
+    "violently"
+   ]
+  },
+  {
+   "tp": "TP_0147",
+   "flag": 0.6538,
+   "words": [
+    "SHUT",
+    "squinting",
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0148",
+   "flag": 0.1679,
+   "words": []
+  },
+  {
+   "tp": "TP_0149",
+   "flag": 0.6811,
+   "words": [
+    "perspective",
+    "lady",
+    "old"
+   ]
+  },
+  {
+   "tp": "TP_0150",
+   "flag": 0.4022,
+   "words": [
+    "older",
+    "normal"
+   ]
+  },
+  {
+   "tp": "TP_0151",
+   "flag": 0.9016,
+   "words": [
+    "Evan",
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0152",
+   "flag": 0.7579,
+   "words": [
+    "sneaker"
+   ]
+  },
+  {
+   "tp": "TP_0153",
+   "flag": 0.2091,
+   "words": [
+    "counter"
+   ]
+  },
+  {
+   "tp": "TP_0154",
+   "flag": 0.1648,
+   "words": []
+  },
+  {
+   "tp": "TP_0155",
+   "flag": 0.2613,
+   "words": [
+    "panic"
+   ]
+  },
+  {
+   "tp": "TP_0156",
+   "flag": 0.2721,
+   "words": [
+    "shadow",
+    "GO"
+   ]
+  },
+  {
+   "tp": "TP_0157",
+   "flag": 0.7531,
+   "words": [
+    "BEN",
+    "LP",
+    "LAST",
+    "single",
+    "INT",
+    "shadow"
+   ]
+  },
+  {
+   "tp": "TP_0158",
+   "flag": 0.4206,
+   "words": [
+    "LAST"
+   ]
+  },
+  {
+   "tp": "TP_0159",
+   "flag": 0.1205,
+   "words": []
+  },
+  {
+   "tp": "TP_0160",
+   "flag": 0.5131,
+   "words": [
+    "Neither"
+   ]
+  },
+  {
+   "tp": "TP_0161",
+   "flag": 0.594,
+   "words": [
+    "BEN",
+    "No",
+    "me"
+   ]
+  },
+  {
+   "tp": "TP_0162",
+   "flag": 0.7902,
+   "words": [
+    "opener"
+   ]
+  },
+  {
+   "tp": "TP_0163",
+   "flag": 0.3872,
+   "words": [
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0164",
+   "flag": 0.3502,
+   "words": [
+    "all",
+    "opens",
+    "Nobody"
+   ]
+  },
+  {
+   "tp": "TP_0165",
+   "flag": 0.4123,
+   "words": [
+    "Loud",
+    "opens",
+    "Oh",
+    "ucination"
+   ]
+  },
+  {
+   "tp": "TP_0166",
+   "flag": 0.4765,
+   "words": [
+    "Julie",
+    "stops"
+   ]
+  },
+  {
+   "tp": "TP_0167",
+   "flag": 0.7033,
+   "words": [
+    "wearing"
+   ]
+  },
+  {
+   "tp": "TP_0168",
+   "flag": 0.5516,
+   "words": [
+    "early"
+   ]
+  },
+  {
+   "tp": "TP_0169",
+   "flag": 0.7585,
+   "words": [
+    "grins"
+   ]
+  },
+  {
+   "tp": "TP_0170",
+   "flag": 0.8544,
+   "words": [
+    "Ben",
+    "normally"
+   ]
+  },
+  {
+   "tp": "TP_0171",
+   "flag": 0.5244,
+   "words": [
+    "both"
+   ]
+  },
+  {
+   "tp": "TP_0172",
+   "flag": 0.4802,
+   "words": [
+    "Behind",
+    "NIGHT",
+    "Ben"
+   ]
+  },
+  {
+   "tp": "TP_0173",
+   "flag": 0.4679,
+   "words": [
+    "NIGHT"
+   ]
+  },
+  {
+   "tp": "TP_0174",
+   "flag": 0.1327,
+   "words": []
+  },
+  {
+   "tp": "TP_0175",
+   "flag": 0.1855,
+   "words": []
+  },
+  {
+   "tp": "TP_0176",
+   "flag": 0.0577,
+   "words": []
+  },
+  {
+   "tp": "TP_0177",
+   "flag": 0.0977,
+   "words": []
+  },
+  {
+   "tp": "TP_0178",
+   "flag": 0.1091,
+   "words": []
+  },
+  {
+   "tp": "TP_0179",
+   "flag": 0.1757,
+   "words": []
+  },
+  {
+   "tp": "TP_0180",
+   "flag": 0.2287,
+   "words": [
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0181",
+   "flag": 0.4626,
+   "words": [
+    "Tests",
+    "across",
+    "against"
+   ]
+  },
+  {
+   "tp": "TP_0182",
+   "flag": 0.0411,
+   "words": []
+  },
+  {
+   "tp": "TP_0183",
+   "flag": 0.3083,
+   "words": [
+    "falls"
+   ]
+  },
+  {
+   "tp": "TP_0184",
+   "flag": 0.3352,
+   "words": [
+    "sole"
+   ]
+  },
+  {
+   "tp": "TP_0185",
+   "flag": 0.149,
+   "words": []
+  },
+  {
+   "tp": "TP_0186",
+   "flag": 0.1946,
+   "words": []
+  },
+  {
+   "tp": "TP_0187",
+   "flag": 0.2314,
+   "words": [
+    "kneels"
+   ]
+  },
+  {
+   "tp": "TP_0188",
+   "flag": 0.7122,
+   "words": [
+    "brain"
+   ]
+  },
+  {
+   "tp": "TP_0189",
+   "flag": 0.3947,
+   "words": [
+    "untidy",
+    "dark"
+   ]
+  },
+  {
+   "tp": "TP_0190",
+   "flag": 0.405,
+   "words": [
+    "different"
+   ]
+  },
+  {
+   "tp": "TP_0191",
+   "flag": 0.615,
+   "words": [
+    "Near-misses"
+   ]
+  },
+  {
+   "tp": "TP_0192",
+   "flag": 0.0801,
+   "words": []
+  },
+  {
+   "tp": "TP_0193",
+   "flag": 0.4078,
+   "words": [
+    "Evan"
+   ]
+  },
+  {
+   "tp": "TP_0194",
+   "flag": 0.2172,
+   "words": [
+    "O.S",
+    "waits"
+   ]
+  },
+  {
+   "tp": "TP_0195",
+   "flag": 0.6418,
+   "words": [
+    "wrong",
+    "pages",
+    "diff",
+    "close"
+   ]
+  },
+  {
+   "tp": "TP_0196",
+   "flag": 0.4516,
+   "words": [
+    "younger",
+    "Graham"
+   ]
+  },
+  {
+   "tp": "TP_0197",
+   "flag": 0.1139,
+   "words": []
+  },
+  {
+   "tp": "TP_0198",
+   "flag": 0.3088,
+   "words": [
+    "Both"
+   ]
+  },
+  {
+   "tp": "TP_0199",
+   "flag": 0.3465,
+   "words": [
+    "unwraps"
+   ]
+  },
+  {
+   "tp": "TP_0200",
+   "flag": 0.199,
+   "words": []
+  },
+  {
+   "tp": "TP_0201",
+   "flag": 0.9021,
+   "words": [
+    "photographic"
+   ]
+  },
+  {
+   "tp": "TP_0202",
+   "flag": 0.875,
+   "words": [
+    "Julie",
+    "same",
+    "posed"
+   ]
+  },
+  {
+   "tp": "TP_0203",
+   "flag": 0.8771,
+   "words": [
+    "Evan's"
+   ]
+  },
+  {
+   "tp": "TP_0204",
+   "flag": 0.4019,
+   "words": [
+    "near-miss"
+   ]
+  },
+  {
+   "tp": "TP_0205",
+   "flag": 0.4165,
+   "words": [
+    "Inside"
+   ]
+  },
+  {
+   "tp": "TP_0206",
+   "flag": 0.174,
+   "words": []
+  },
+  {
+   "tp": "TP_0207",
+   "flag": 0.2736,
+   "words": [
+    "Evan",
+    "startles—and"
+   ]
+  },
+  {
+   "tp": "TP_0208",
+   "flag": 0.8035,
+   "words": [
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0209",
+   "flag": 0.1737,
+   "words": []
+  },
+  {
+   "tp": "TP_0210",
+   "flag": 0.3739,
+   "words": [
+    "Julie"
+   ]
+  },
+  {
+   "tp": "TP_0211",
+   "flag": 0.4242,
+   "words": [
+    "at",
+    "Oh",
+    "unbothered",
+    "JULIE"
+   ]
+  },
+  {
+   "tp": "TP_0212",
+   "flag": 0.2441,
+   "words": [
+    "fine"
+   ]
+  },
+  {
+   "tp": "TP_0213",
+   "flag": 0.2958,
+   "words": [
+    "Kinda"
+   ]
+  },
+  {
+   "tp": "TP_0214",
+   "flag": 0.3279,
+   "words": [
+    "almost",
+    "old",
+    "stare"
+   ]
+  },
+  {
+   "tp": "TP_0215",
+   "flag": 0.3166,
+   "words": [
+    "NIGHT",
+    "old",
+    "INT",
+    "photographs"
+   ]
+  },
+  {
+   "tp": "TP_0216",
+   "flag": 0.566,
+   "words": [
+    "frightened",
+    "NIGHT"
+   ]
+  },
+  {
+   "tp": "TP_0217",
+   "flag": 0.2349,
+   "words": [
+    "video"
+   ]
+  },
+  {
+   "tp": "TP_0218",
+   "flag": 0.1723,
+   "words": []
+  },
+  {
+   "tp": "TP_0219",
+   "flag": 0.4615,
+   "words": [
+    "June"
+   ]
+  },
+  {
+   "tp": "TP_0220",
+   "flag": 0.2685,
+   "words": [
+    "startled"
+   ]
+  },
+  {
+   "tp": "TP_0221",
+   "flag": 0.4388,
+   "words": [
+    "OFFICER",
+    "Sour"
+   ]
+  },
+  {
+   "tp": "TP_0222",
+   "flag": 0.2377,
+   "words": [
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0223",
+   "flag": 0.3296,
+   "words": [
+    "lunges",
+    "second"
+   ]
+  },
+  {
+   "tp": "TP_0224",
+   "flag": 0.6871,
+   "words": [
+    "O.S",
+    "JULIE",
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0225",
+   "flag": 0.4894,
+   "words": [
+    "catches"
+   ]
+  },
+  {
+   "tp": "TP_0226",
+   "flag": 0.4095,
+   "words": [
+    "Those"
+   ]
+  },
+  {
+   "tp": "TP_0227",
+   "flag": 0.2152,
+   "words": [
+    "enters"
+   ]
+  },
+  {
+   "tp": "TP_0228",
+   "flag": 0.6239,
+   "words": [
+    "not"
+   ]
+  },
+  {
+   "tp": "TP_0229",
+   "flag": 0.7801,
+   "words": [
+    "your",
+    "You",
+    "opened",
+    "June",
+    "EVAN",
+    "That"
+   ]
+  },
+  {
+   "tp": "TP_0230",
+   "flag": 0.8588,
+   "words": [
+    "double-tap",
+    "June",
+    "same"
+   ]
+  },
+  {
+   "tp": "TP_0231",
+   "flag": 0.7691,
+   "words": [
+    "giving",
+    "They're",
+    "June",
+    "rhythmic",
+    "double-tap"
+   ]
+  },
+  {
+   "tp": "TP_0232",
+   "flag": 0.2854,
+   "words": [
+    "OFFICER"
+   ]
+  },
+  {
+   "tp": "TP_0233",
+   "flag": 0.922,
+   "words": [
+    "NIGHT",
+    "jurisdiction",
+    "ROOM",
+    "Who",
+    "INTERVIEW"
+   ]
+  },
+  {
+   "tp": "TP_0234",
+   "flag": 0.8916,
+   "words": [
+    "EVAN"
+   ]
+  },
+  {
+   "tp": "TP_0235",
+   "flag": 0.3616,
+   "words": [
+    "June"
+   ]
+  },
+  {
+   "tp": "TP_0236",
+   "flag": 0.4486,
+   "words": [
+    "EVAN",
+    "believe"
+   ]
+  },
+  {
+   "tp": "TP_0237",
+   "flag": 0.3684,
+   "words": [
+    "real",
+    "Because"
+   ]
+  },
+  {
+   "tp": "TP_0238",
+   "flag": 0.4185,
+   "words": [
+    "EVAN",
+    "Credits"
+   ]
+  },
+  {
+   "tp": "TP_0239",
+   "flag": 0.1384,
+   "words": []
+  },
+  {
+   "tp": "TP_0240",
+   "flag": 0.2808,
+   "words": [
+    "Thank",
+    "bodycam"
+   ]
+  },
+  {
+   "tp": "TP_0241",
+   "flag": 0.2131,
+   "words": [
+    "EXT"
+   ]
+  },
+  {
+   "tp": "TP_0242",
+   "flag": 0.6542,
+   "words": [
+    "EXT"
+   ]
+  },
+  {
+   "tp": "TP_0243",
+   "flag": 0.9574,
+   "words": [
+    "Reed's",
+    "plea",
+    "small",
+    "Officer",
+    "sunny",
+    "into"
+   ]
+  },
+  {
+   "tp": "TP_0244",
+   "flag": 0.9016,
+   "words": [
+    "familiar",
+    "Reed's",
+    "unhurriedl"
+   ]
+  },
+  {
+   "tp": "TP_0245",
+   "flag": 0.84,
+   "words": [
+    "flick"
+   ]
+  }
+ ],
+ "p2": [
+  {
+   "tp": "TP_0001",
+   "cast": [
+    "Oh",
+    "JULIE",
+    "Julie"
+   ],
+   "new": [
+    "SOMETHING",
+    "Second",
+    "16"
+   ],
+   "prop": {
+    "flag": 0.5177,
+    "words": [
+     "SOMETHING",
+     "Second",
+     "16"
+    ]
+   },
+   "location": {
+    "flag": 0.3038,
+    "words": [
+     "SOMETHING"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.6404,
+    "words": [
+     "SOMETHING",
+     "Second",
+     "16"
+    ]
+   },
+   "action": {
+    "flag": 0.171,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0002",
+   "cast": [
+    "EVAN",
+    "Evan",
+    "Ben",
+    "opens",
+    "JULIE",
+    "INT",
+    "EXT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1711,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1446,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.6854,
+    "words": [
+     "V.O"
+    ]
+   },
+   "action": {
+    "flag": 0.8704,
+    "words": [
+     "V.O"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0003",
+   "cast": [
+    "EVAN",
+    "funny",
+    "laughs",
+    "in",
+    "opens",
+    "tap",
+    "double-tap",
+    "landing",
+    "almost"
+   ],
+   "new": [
+    "laugh"
+   ],
+   "prop": {
+    "flag": 0.179,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1087,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.8827,
+    "words": [
+     "laugh"
+    ]
+   },
+   "action": {
+    "flag": 0.2911,
+    "words": [
+     "laugh"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0004",
+   "cast": [
+    "counter",
+    "between",
+    "INT",
+    "LATER",
+    "two",
+    "EXT",
+    "JUNE",
+    "apparently",
+    "almost",
+    "June",
+    "EVAN",
+    "funny",
+    "LAST",
+    "laughs",
+    "in",
+    "Evan",
+    "good",
+    "note",
+    "Ben",
+    "opens",
+    "JULIE",
+    "tap",
+    "Honestly",
+    "Julie",
+    "BEN",
+    "old",
+    "Oh",
+    "NIGHT",
+    "O.S",
+    "same"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.174,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1141,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3513,
+    "words": [
+     "met"
+    ]
+   },
+   "action": {
+    "flag": 0.1141,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0005",
+   "cast": [
+    "NIGHT",
+    "LAST",
+    "JULIE",
+    "INT",
+    "LATER",
+    "EXT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2761,
+    "words": [
+     "LIGHT"
+    ]
+   },
+   "location": {
+    "flag": 0.6998,
+    "words": [
+     "LIGHT"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2238,
+    "words": [
+     "LIGHT",
+     "September",
+     "leaving"
+    ]
+   },
+   "action": {
+    "flag": 0.1786,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0006",
+   "cast": [
+    "NIGHT",
+    "LATER",
+    "funny",
+    "LAST",
+    "coaster",
+    "in",
+    "liked",
+    "good",
+    "Ben",
+    "JULIE",
+    "Mesmerized",
+    "tap",
+    "BEN",
+    "old"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.8634,
+    "words": [
+     "ore",
+     "THE",
+     "enjoying"
+    ]
+   },
+   "location": {
+    "flag": 0.3685,
+    "words": [
+     "town",
+     "ore",
+     "THE",
+     "enjoying"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4259,
+    "words": [
+     "enjoying"
+    ]
+   },
+   "action": {
+    "flag": 0.1034,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0007",
+   "cast": [
+    "NIGHT",
+    "double-tap",
+    "EVAN",
+    "funny",
+    "LAST",
+    "coaster",
+    "in",
+    "Evan",
+    "good",
+    "Who",
+    "Ben",
+    "opens",
+    "JULIE",
+    "Mesmerized",
+    "tap",
+    "risk",
+    "BEN",
+    "old",
+    "counter",
+    "INT",
+    "LATER",
+    "two",
+    "JUNE",
+    "apparently",
+    "almost",
+    "June"
+   ],
+   "new": [
+    "32"
+   ],
+   "prop": {
+    "flag": 0.9539,
+    "words": [
+     "32"
+    ]
+   },
+   "location": {
+    "flag": 0.711,
+    "words": [
+     "32"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4418,
+    "words": [
+     "32"
+    ]
+   },
+   "action": {
+    "flag": 0.9194,
+    "words": [
+     "32"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0008",
+   "cast": [
+    "good",
+    "opens",
+    "old",
+    "INT",
+    "June",
+    "O.S",
+    "funny",
+    "in"
+   ],
+   "new": [
+    "32"
+   ],
+   "prop": {
+    "flag": 0.207,
+    "words": [
+     "32"
+    ]
+   },
+   "location": {
+    "flag": 0.157,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3171,
+    "words": [
+     "32",
+     "drinks"
+    ]
+   },
+   "action": {
+    "flag": 0.1662,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0009",
+   "cast": [
+    "EVAN",
+    "funny",
+    "laughs",
+    "himself",
+    "in",
+    "Evan",
+    "good",
+    "Ben",
+    "JULIE",
+    "Mesmerized",
+    "Honestly",
+    "Julie",
+    "risk",
+    "feels",
+    "BEN",
+    "Oh",
+    "O.S"
+   ],
+   "new": [
+    "radar"
+   ],
+   "prop": {
+    "flag": 0.1259,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1348,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.377,
+    "words": [
+     "radar"
+    ]
+   },
+   "action": {
+    "flag": 0.1812,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0010",
+   "cast": [
+    "good",
+    "Ben",
+    "JULIE",
+    "Mesmerized",
+    "BEN",
+    "EVAN",
+    "funny",
+    "laughs"
+   ],
+   "new": [
+    "cust",
+    "from",
+    "out",
+    "radar",
+    "guy"
+   ],
+   "prop": {
+    "flag": 0.1111,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0825,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.0923,
+    "words": []
+   },
+   "action": {
+    "flag": 0.5508,
+    "words": [
+     "cust",
+     "radar",
+     "from"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0011",
+   "cast": [
+    "Ben",
+    "EVAN"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.8173,
+    "words": [
+     "Without"
+    ]
+   },
+   "location": {
+    "flag": 0.2162,
+    "words": [
+     "Without"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1329,
+    "words": []
+   },
+   "action": {
+    "flag": 0.9223,
+    "words": [
+     "Without"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0012",
+   "cast": [
+    "Ben",
+    "himself"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.7578,
+    "words": [
+     "crook",
+     "catches"
+    ]
+   },
+   "location": {
+    "flag": 0.1644,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1261,
+    "words": []
+   },
+   "action": {
+    "flag": 0.7411,
+    "words": [
+     "crook"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0013",
+   "cast": [
+    "coaster",
+    "himself",
+    "MILO",
+    "Milo",
+    "good"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4647,
+    "words": [
+     "26",
+     "catches"
+    ]
+   },
+   "location": {
+    "flag": 0.2608,
+    "words": [
+     "catches",
+     "26",
+     "self"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.467,
+    "words": [
+     "catches",
+     "26"
+    ]
+   },
+   "action": {
+    "flag": 0.2401,
+    "words": [
+     "26",
+     "catches"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0014",
+   "cast": [
+    "good",
+    "Ben",
+    "Mesmerized",
+    "EVAN",
+    "himself",
+    "MILO",
+    "Milo",
+    "in",
+    "liked",
+    "You",
+    "you"
+   ],
+   "new": [
+    "whole"
+   ],
+   "prop": {
+    "flag": 0.4719,
+    "words": [
+     "whole"
+    ]
+   },
+   "location": {
+    "flag": 0.0686,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1798,
+    "words": []
+   },
+   "action": {
+    "flag": 0.3979,
+    "words": [
+     "whole",
+     "handsome"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0015",
+   "cast": [
+    "EVAN"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.8563,
+    "words": [
+     "salt"
+    ]
+   },
+   "location": {
+    "flag": 0.3945,
+    "words": [
+     "salt"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1715,
+    "words": []
+   },
+   "action": {
+    "flag": 0.3318,
+    "words": [
+     "salt",
+     "aware"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0016",
+   "cast": [
+    "counter",
+    "LATER",
+    "OFFICER",
+    "two",
+    "EVAN",
+    "coaster",
+    "MILO",
+    "Milo",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.9164,
+    "words": [
+     "checks",
+     "weird"
+    ]
+   },
+   "location": {
+    "flag": 0.1266,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3589,
+    "words": [
+     "weird",
+     "checks"
+    ]
+   },
+   "action": {
+    "flag": 0.3021,
+    "words": [
+     "checks",
+     "weird"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0017",
+   "cast": [
+    "coaster"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3402,
+    "words": [
+     "And",
+     "asked"
+    ]
+   },
+   "location": {
+    "flag": 0.137,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2748,
+    "words": [
+     "And",
+     "asked"
+    ]
+   },
+   "action": {
+    "flag": 0.3406,
+    "words": [
+     "asked",
+     "And",
+     "whiskey"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0018",
+   "cast": [
+    "Oh",
+    "NIGHT",
+    "good",
+    "Mesmerized",
+    "Honestly",
+    "feels",
+    "EVAN",
+    "MILO",
+    "Okay",
+    "Milo"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3265,
+    "words": [
+     "r"
+    ]
+   },
+   "location": {
+    "flag": 0.1715,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2887,
+    "words": [
+     "r"
+    ]
+   },
+   "action": {
+    "flag": 0.1873,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0019",
+   "cast": [
+    "good",
+    "Mesmerized",
+    "MILO",
+    "Okay",
+    "ROSA",
+    "Milo",
+    "in",
+    "She",
+    "Rosa"
+   ],
+   "new": [
+    "36"
+   ],
+   "prop": {
+    "flag": 0.643,
+    "words": [
+     "36"
+    ]
+   },
+   "location": {
+    "flag": 0.295,
+    "words": [
+     "36"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.691,
+    "words": [
+     "36"
+    ]
+   },
+   "action": {
+    "flag": 0.5357,
+    "words": [
+     "36"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0020",
+   "cast": [
+    "ROSA",
+    "Rosa"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.8996,
+    "words": [
+     "36",
+     "one",
+     "Only"
+    ]
+   },
+   "location": {
+    "flag": 0.2641,
+    "words": [
+     "36",
+     "arrives"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.244,
+    "words": [
+     "36",
+     "arrives"
+    ]
+   },
+   "action": {
+    "flag": 0.1108,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0021",
+   "cast": [
+    "ROSA",
+    "Rosa"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3159,
+    "words": [
+     "half",
+     "Only"
+    ]
+   },
+   "location": {
+    "flag": 0.259,
+    "words": [
+     "half",
+     "job",
+     "floor"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.5237,
+    "words": [
+     "half",
+     "Only",
+     "collects"
+    ]
+   },
+   "action": {
+    "flag": 0.2633,
+    "words": [
+     "half"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0022",
+   "cast": [
+    "Rosa",
+    "counter",
+    "INT",
+    "LATER",
+    "two",
+    "apparently",
+    "almost",
+    "O.S",
+    "double-tap",
+    "funny",
+    "coaster",
+    "Okay",
+    "ROSA"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1682,
+    "words": []
+   },
+   "location": {
+    "flag": 0.114,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3619,
+    "words": [
+     "faster",
+     "thinking"
+    ]
+   },
+   "action": {
+    "flag": 0.3353,
+    "words": [
+     "faster"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0023",
+   "cast": [
+    "ROSA",
+    "Rosa",
+    "Who",
+    "Ben",
+    "kitchen",
+    "risk",
+    "BEN",
+    "old"
+   ],
+   "new": [
+    "never"
+   ],
+   "prop": {
+    "flag": 0.7862,
+    "words": [
+     "never"
+    ]
+   },
+   "location": {
+    "flag": 0.3787,
+    "words": [
+     "never"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4338,
+    "words": [
+     "never"
+    ]
+   },
+   "action": {
+    "flag": 0.4358,
+    "words": [
+     "never"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0024",
+   "cast": [
+    "Rosa",
+    "funny",
+    "liked",
+    "She",
+    "You",
+    "Ben",
+    "Julie"
+   ],
+   "new": [
+    "found"
+   ],
+   "prop": {
+    "flag": 0.0807,
+    "words": []
+   },
+   "location": {
+    "flag": 0.054,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2393,
+    "words": [
+     "found"
+    ]
+   },
+   "action": {
+    "flag": 0.3225,
+    "words": [
+     "found"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0025",
+   "cast": [
+    "Rosa",
+    "two",
+    "EVAN",
+    "funny",
+    "in",
+    "liked",
+    "She",
+    "Evan",
+    "Oh",
+    "Ben",
+    "Julie",
+    "BEN"
+   ],
+   "new": [
+    "woman"
+   ],
+   "prop": {
+    "flag": 0.6886,
+    "words": [
+     "woman"
+    ]
+   },
+   "location": {
+    "flag": 0.3308,
+    "words": [
+     "woman"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.7173,
+    "words": [
+     "woman"
+    ]
+   },
+   "action": {
+    "flag": 0.2056,
+    "words": [
+     "woman"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0026",
+   "cast": [
+    "two",
+    "Ben",
+    "BEN",
+    "EVAN",
+    "funny",
+    "LAST",
+    "laughs",
+    "in",
+    "liked",
+    "She",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.7065,
+    "words": [
+     "date"
+    ]
+   },
+   "location": {
+    "flag": 0.1327,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.5894,
+    "words": [
+     "date"
+    ]
+   },
+   "action": {
+    "flag": 0.0606,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0027",
+   "cast": [
+    "funny",
+    "LAST",
+    "ROSA",
+    "in",
+    "liked",
+    "She",
+    "good",
+    "Ben",
+    "Rosa"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2902,
+    "words": [
+     "said",
+     "She's"
+    ]
+   },
+   "location": {
+    "flag": 0.1875,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3982,
+    "words": [
+     "said"
+    ]
+   },
+   "action": {
+    "flag": 0.1011,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0028",
+   "cast": [
+    "Rosa",
+    "good",
+    "Ben",
+    "BEN",
+    "EVAN",
+    "funny",
+    "Okay",
+    "ROSA",
+    "in",
+    "liked",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2054,
+    "words": [
+     "her"
+    ]
+   },
+   "location": {
+    "flag": 0.2111,
+    "words": [
+     "her"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3956,
+    "words": [
+     "her"
+    ]
+   },
+   "action": {
+    "flag": 0.3314,
+    "words": [
+     "her"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0029",
+   "cast": [
+    "note",
+    "Ben",
+    "opens",
+    "kitchen",
+    "BEN",
+    "you",
+    "EVAN",
+    "funny",
+    "MILO",
+    "Milo",
+    "in",
+    "Evan",
+    "You"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1409,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1847,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3396,
+    "words": [
+     "go",
+     "fixes",
+     "sputters"
+    ]
+   },
+   "action": {
+    "flag": 0.3197,
+    "words": [
+     "jukebox",
+     "go",
+     "fixes",
+     "sputters"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0030",
+   "cast": [
+    "you",
+    "apparently",
+    "Ben",
+    "BEN",
+    "EVAN",
+    "Milo",
+    "Evan",
+    "You"
+   ],
+   "new": [
+    "Your",
+    "commute",
+    "upstairs"
+   ],
+   "prop": {
+    "flag": 0.4512,
+    "words": [
+     "upstairs",
+     "Your",
+     "commute"
+    ]
+   },
+   "location": {
+    "flag": 0.2625,
+    "words": [
+     "Your",
+     "upstairs",
+     "commute"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.7831,
+    "words": [
+     "upstairs",
+     "Your"
+    ]
+   },
+   "action": {
+    "flag": 0.4879,
+    "words": [
+     "upstairs",
+     "Your",
+     "commute"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0031",
+   "cast": [
+    "EVAN",
+    "Evan",
+    "Ben",
+    "Oh",
+    "same"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2001,
+    "words": [
+     "Sixteen",
+     "ute"
+    ]
+   },
+   "location": {
+    "flag": 0.1316,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3541,
+    "words": [
+     "Sixteen",
+     "ute"
+    ]
+   },
+   "action": {
+    "flag": 0.3282,
+    "words": [
+     "ute"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0032",
+   "cast": [
+    "INT",
+    "EXT",
+    "EVAN",
+    "LAST",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1866,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0474,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1069,
+    "words": []
+   },
+   "action": {
+    "flag": 0.2442,
+    "words": [
+     "still"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0033",
+   "cast": [
+    "Rosa",
+    "LATER",
+    "EVAN",
+    "LAST",
+    "ROSA",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1217,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1915,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.0899,
+    "words": []
+   },
+   "action": {
+    "flag": 0.3532,
+    "words": [
+     "could"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0034",
+   "cast": [
+    "opens",
+    "JULIE",
+    "Honestly",
+    "Julie",
+    "Oh",
+    "ROSA",
+    "Rosa",
+    "counter"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.7985,
+    "words": [
+     "racks",
+     "through"
+    ]
+   },
+   "location": {
+    "flag": 0.5283,
+    "words": [
+     "racks",
+     "through"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3029,
+    "words": [
+     "racks",
+     "CONTINUOUS"
+    ]
+   },
+   "action": {
+    "flag": 0.9156,
+    "words": [
+     "racks",
+     "through"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0035",
+   "cast": [
+    "Oh",
+    "O.S",
+    "double-tap",
+    "Reed's",
+    "MILO",
+    "Milo",
+    "in",
+    "She",
+    "opens",
+    "JULIE",
+    "Julie",
+    "kitchen",
+    "Rosa",
+    "counter",
+    "June"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3337,
+    "words": [
+     "commercial",
+     "ducks",
+     "racks"
+    ]
+   },
+   "location": {
+    "flag": 0.3951,
+    "words": [
+     "commercial"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.0842,
+    "words": []
+   },
+   "action": {
+    "flag": 0.4089,
+    "words": [
+     "commercial",
+     "racks"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0036",
+   "cast": [
+    "Oh",
+    "funny",
+    "Okay",
+    "ROSA",
+    "Rosa",
+    "counter",
+    "two",
+    "June",
+    "Ben",
+    "opens",
+    "JULIE",
+    "kitchen"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1625,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0973,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1367,
+    "words": []
+   },
+   "action": {
+    "flag": 0.1415,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0037",
+   "cast": [
+    "good",
+    "note",
+    "Ben",
+    "JULIE",
+    "Mesmerized",
+    "Julie",
+    "BEN",
+    "Rosa",
+    "two",
+    "funny",
+    "MILO",
+    "ROSA",
+    "same"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.8693,
+    "words": [
+     "round"
+    ]
+   },
+   "location": {
+    "flag": 0.1973,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.728,
+    "words": [
+     "round"
+    ]
+   },
+   "action": {
+    "flag": 0.5502,
+    "words": [
+     "round"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0038",
+   "cast": [
+    "JULIE",
+    "funny",
+    "ROSA",
+    "Milo",
+    "Oh",
+    "O.S",
+    "double-tap",
+    "Rosa",
+    "two",
+    "almost"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4015,
+    "words": [
+     "ten-thirty",
+     "teachers"
+    ]
+   },
+   "location": {
+    "flag": 0.1372,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3704,
+    "words": [
+     "teachers",
+     "ten-thirty"
+    ]
+   },
+   "action": {
+    "flag": 0.1444,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0039",
+   "cast": [
+    "two",
+    "MILO",
+    "Milo",
+    "She",
+    "JULIE",
+    "Julie"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.087,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0494,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.0216,
+    "words": []
+   },
+   "action": {
+    "flag": 0.9537,
+    "words": [
+     "only",
+     "Grilled",
+     "cheese",
+     "balances"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0040",
+   "cast": [
+    "opens",
+    "JULIE",
+    "tap",
+    "Julie",
+    "kitchen",
+    "Rosa",
+    "counter",
+    "LAST",
+    "ROSA",
+    "She",
+    "Oh",
+    "NIGHT",
+    "O.S",
+    "same",
+    "double-tap"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.7932,
+    "words": [
+     "grabs",
+     "lands"
+    ]
+   },
+   "location": {
+    "flag": 0.6761,
+    "words": [
+     "grabs",
+     "lands"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.6964,
+    "words": [
+     "grabs",
+     "lands"
+    ]
+   },
+   "action": {
+    "flag": 0.9509,
+    "words": [
+     "lands",
+     "grabs"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0041",
+   "cast": [
+    "Ben",
+    "JULIE",
+    "tap",
+    "Julie",
+    "kitchen",
+    "funny",
+    "LAST",
+    "in",
+    "She",
+    "Rosa",
+    "counter",
+    "INT",
+    "LATER",
+    "EXT",
+    "landing",
+    "almost",
+    "Oh",
+    "O.S",
+    "Reed's"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1925,
+    "words": []
+   },
+   "location": {
+    "flag": 0.8619,
+    "words": [
+     "BAR",
+     "CONTINUOUS"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2241,
+    "words": [
+     "CONTINUOUS"
+    ]
+   },
+   "action": {
+    "flag": 0.2701,
+    "words": [
+     "BAR"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0042",
+   "cast": [
+    "funny",
+    "two",
+    "JULIE",
+    "Mesmerized",
+    "Julie",
+    "old",
+    "Oh",
+    "double-tap"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2677,
+    "words": [
+     "COUPLE"
+    ]
+   },
+   "location": {
+    "flag": 0.234,
+    "words": [
+     "COUPLE"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1277,
+    "words": []
+   },
+   "action": {
+    "flag": 0.4559,
+    "words": [
+     "COUPLE"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0043",
+   "cast": [
+    "EVAN",
+    "funny",
+    "in",
+    "Evan",
+    "Oh",
+    "Ben",
+    "BEN",
+    "between",
+    "two",
+    "almost",
+    "June"
+   ],
+   "new": [
+    "So"
+   ],
+   "prop": {
+    "flag": 0.1826,
+    "words": []
+   },
+   "location": {
+    "flag": 0.2822,
+    "words": [
+     "So"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.5101,
+    "words": [
+     "So"
+    ]
+   },
+   "action": {
+    "flag": 0.3022,
+    "words": [
+     "So"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0044",
+   "cast": [
+    "EVAN",
+    "funny",
+    "in",
+    "Evan",
+    "Ben"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.352,
+    "words": [
+     "bar",
+     "Tomorrow",
+     "Back"
+    ]
+   },
+   "location": {
+    "flag": 0.2843,
+    "words": [
+     "bar",
+     "Tomorrow"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4887,
+    "words": [
+     "bar",
+     "Tomorrow"
+    ]
+   },
+   "action": {
+    "flag": 0.2646,
+    "words": [
+     "Tomorrow",
+     "bar"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0045",
+   "cast": [
+    "EVAN",
+    "Who",
+    "old"
+   ],
+   "new": [
+    "Tomorrow"
+   ],
+   "prop": {
+    "flag": 0.526,
+    "words": [
+     "Tomorrow"
+    ]
+   },
+   "location": {
+    "flag": 0.362,
+    "words": [
+     "Tomorrow"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.211,
+    "words": [
+     "Tomorrow"
+    ]
+   },
+   "action": {
+    "flag": 0.2201,
+    "words": [
+     "Tomorrow"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0046",
+   "cast": [
+    "Rosa",
+    "you",
+    "Oh",
+    "Reed's",
+    "Who",
+    "Ben",
+    "JULIE",
+    "Julie",
+    "EVAN",
+    "himself",
+    "MILO",
+    "Milo",
+    "in",
+    "She",
+    "Evan",
+    "You"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2265,
+    "words": [
+     "Bell",
+     "tax"
+    ]
+   },
+   "location": {
+    "flag": 0.2774,
+    "words": [
+     "Bell",
+     "Mrs",
+     "a"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1526,
+    "words": []
+   },
+   "action": {
+    "flag": 0.0923,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0047",
+   "cast": [
+    "Oh",
+    "NIGHT",
+    "good",
+    "Ben",
+    "opens",
+    "JULIE",
+    "tap",
+    "Julie",
+    "kitchen",
+    "BEN",
+    "old",
+    "EVAN",
+    "funny",
+    "LAST",
+    "MILO",
+    "Milo",
+    "She",
+    "INT",
+    "LATER",
+    "two"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4485,
+    "words": [
+     "lumlord"
+    ]
+   },
+   "location": {
+    "flag": 0.2928,
+    "words": [
+     "lumlord"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3639,
+    "words": [
+     "era",
+     "seventy",
+     "CLOSING",
+     "grabs",
+     "lumlord",
+     "on"
+    ]
+   },
+   "action": {
+    "flag": 0.8522,
+    "words": [
+     "seventy",
+     "grabs",
+     "era",
+     "Does"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0048",
+   "cast": [
+    "LATER",
+    "EVAN",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2125,
+    "words": [
+     "CLOSING"
+    ]
+   },
+   "location": {
+    "flag": 0.6177,
+    "words": [
+     "CLOSING"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1928,
+    "words": []
+   },
+   "action": {
+    "flag": 0.351,
+    "words": [
+     "CLOSING",
+     "wipe"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0049",
+   "cast": [
+    "good",
+    "feels",
+    "EVAN",
+    "Evan",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1569,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1004,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.6477,
+    "words": [
+     "V.O"
+    ]
+   },
+   "action": {
+    "flag": 0.4993,
+    "words": [
+     "V.O"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0050",
+   "cast": [
+    "good",
+    "opens",
+    "Oh",
+    "NIGHT",
+    "LATER",
+    "EXT",
+    "EVAN"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.466,
+    "words": [
+     "VAN",
+     "V.O"
+    ]
+   },
+   "location": {
+    "flag": 0.7675,
+    "words": [
+     "V.O",
+     "VAN",
+     "life"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4869,
+    "words": [
+     "VAN"
+    ]
+   },
+   "action": {
+    "flag": 0.7416,
+    "words": [
+     "VAN",
+     "V.O"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0051",
+   "cast": [
+    "Oh",
+    "opens",
+    "EVAN",
+    "funny",
+    "Evan",
+    "LATER",
+    "EXT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2735,
+    "words": [
+     "flyer"
+    ]
+   },
+   "location": {
+    "flag": 0.2389,
+    "words": [
+     "flyer"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2005,
+    "words": [
+     "flyer"
+    ]
+   },
+   "action": {
+    "flag": 0.2986,
+    "words": [
+     "flyer"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0052",
+   "cast": [],
+   "new": [],
+   "prop": {
+    "flag": 0.1396,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1836,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.06,
+    "words": []
+   },
+   "action": {
+    "flag": 0.2792,
+    "words": [
+     "idle"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0053",
+   "cast": [
+    "Julie",
+    "Oh",
+    "O.S",
+    "Reed's",
+    "MILO",
+    "She",
+    "OFFICER"
+   ],
+   "new": [
+    "cruiser"
+   ],
+   "prop": {
+    "flag": 0.511,
+    "words": [
+     "compact",
+     "cruiser"
+    ]
+   },
+   "location": {
+    "flag": 0.3527,
+    "words": [
+     "cruiser",
+     "REED—early",
+     "compact"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2515,
+    "words": [
+     "REED—early"
+    ]
+   },
+   "action": {
+    "flag": 0.4417,
+    "words": [
+     "REED—early",
+     "cruiser",
+     "compact"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0054",
+   "cast": [
+    "note",
+    "JULIE",
+    "Julie",
+    "EVAN",
+    "OFFICER",
+    "shadow",
+    "Oh",
+    "O.S",
+    "same",
+    "Reed's"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1498,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1117,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1717,
+    "words": []
+   },
+   "action": {
+    "flag": 0.211,
+    "words": [
+     "ordinance"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0055",
+   "cast": [
+    "shadow",
+    "Oh",
+    "O.S",
+    "double-tap",
+    "Reed's",
+    "Mesmerized",
+    "tap",
+    "Honestly",
+    "EVAN",
+    "funny",
+    "She",
+    "Evan",
+    "OFFICER",
+    "apparently"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2652,
+    "words": [
+     "eans",
+     "ordinance",
+     "structural"
+    ]
+   },
+   "location": {
+    "flag": 0.2396,
+    "words": [
+     "eans"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4324,
+    "words": [
+     "structural",
+     "ordinance",
+     "eans"
+    ]
+   },
+   "action": {
+    "flag": 0.621,
+    "words": [
+     "ordinance",
+     "structural"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0056",
+   "cast": [
+    "EVAN",
+    "funny",
+    "in",
+    "Evan",
+    "OFFICER",
+    "two",
+    "apparently",
+    "almost",
+    "note",
+    "Ben",
+    "opens",
+    "Mesmerized",
+    "tap",
+    "Julie",
+    "risk",
+    "BEN",
+    "shadow",
+    "Oh",
+    "O.S",
+    "same",
+    "double-tap",
+    "Reed's"
+   ],
+   "new": [
+    "one",
+    "more",
+    "pole",
+    "Are",
+    "there's"
+   ],
+   "prop": {
+    "flag": 0.4135,
+    "words": [
+     "pole",
+     "more",
+     "one"
+    ]
+   },
+   "location": {
+    "flag": 0.2008,
+    "words": [
+     "pole",
+     "one",
+     "more"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4262,
+    "words": [
+     "one",
+     "more"
+    ]
+   },
+   "action": {
+    "flag": 0.6765,
+    "words": [
+     "one",
+     "more"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0057",
+   "cast": [
+    "EVAN",
+    "She",
+    "Evan",
+    "Rosa",
+    "OFFICER",
+    "two",
+    "note",
+    "Julie",
+    "risk",
+    "Reed's"
+   ],
+   "new": [
+    "one",
+    "REED"
+   ],
+   "prop": {
+    "flag": 0.2732,
+    "words": [
+     "one"
+    ]
+   },
+   "location": {
+    "flag": 0.1787,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1772,
+    "words": []
+   },
+   "action": {
+    "flag": 0.2401,
+    "words": [
+     "one"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0058",
+   "cast": [
+    "Oh",
+    "two"
+   ],
+   "new": [
+    "studies"
+   ],
+   "prop": {
+    "flag": 0.1065,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0471,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.0508,
+    "words": []
+   },
+   "action": {
+    "flag": 0.0729,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0059",
+   "cast": [
+    "funny",
+    "LAST",
+    "She",
+    "good",
+    "Ben",
+    "JULIE",
+    "Julie",
+    "risk",
+    "feels",
+    "INT",
+    "LATER",
+    "EXT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.5483,
+    "words": [
+     "Her"
+    ]
+   },
+   "location": {
+    "flag": 0.2682,
+    "words": [
+     "Her"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2072,
+    "words": [
+     "Her",
+     "SIDE",
+     "faint",
+     "LIGHT"
+    ]
+   },
+   "action": {
+    "flag": 0.1734,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0060",
+   "cast": [
+    "EVAN",
+    "funny",
+    "LAST",
+    "INT",
+    "LATER",
+    "EXT",
+    "JUNE",
+    "apparently",
+    "June",
+    "Oh",
+    "NIGHT",
+    "JULIE",
+    "Julie"
+   ],
+   "new": [
+    "BELL"
+   ],
+   "prop": {
+    "flag": 0.6326,
+    "words": [
+     "BELL"
+    ]
+   },
+   "location": {
+    "flag": 0.1888,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2059,
+    "words": [
+     "BELL"
+    ]
+   },
+   "action": {
+    "flag": 0.4497,
+    "words": [
+     "BELL"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0061",
+   "cast": [
+    "old",
+    "EVAN",
+    "JUNE",
+    "apparently"
+   ],
+   "new": [
+    "BELL",
+    "stairs",
+    "follows"
+   ],
+   "prop": {
+    "flag": 0.9291,
+    "words": [
+     "BELL"
+    ]
+   },
+   "location": {
+    "flag": 0.2461,
+    "words": [
+     "BELL"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2007,
+    "words": [
+     "BELL"
+    ]
+   },
+   "action": {
+    "flag": 0.4818,
+    "words": [
+     "BELL"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0062",
+   "cast": [
+    "EVAN",
+    "good",
+    "Ben",
+    "JULIE",
+    "Julie",
+    "landing",
+    "Oh"
+   ],
+   "new": [
+    "follows",
+    "serves"
+   ],
+   "prop": {
+    "flag": 0.8306,
+    "words": [
+     "serves",
+     "follows"
+    ]
+   },
+   "location": {
+    "flag": 0.5656,
+    "words": [
+     "serves",
+     "follows"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1073,
+    "words": []
+   },
+   "action": {
+    "flag": 0.4338,
+    "words": [
+     "follows"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0063",
+   "cast": [
+    "landing",
+    "Ben",
+    "JULIE",
+    "EVAN",
+    "in",
+    "Evan",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4728,
+    "words": [
+     "room"
+    ]
+   },
+   "location": {
+    "flag": 0.868,
+    "words": [
+     "room"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2971,
+    "words": [
+     "room"
+    ]
+   },
+   "action": {
+    "flag": 0.2459,
+    "words": [
+     "room"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0064",
+   "cast": [
+    "counter",
+    "between",
+    "EVAN",
+    "in",
+    "She",
+    "good",
+    "opens",
+    "JULIE"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3694,
+    "words": [
+     "room"
+    ]
+   },
+   "location": {
+    "flag": 0.3569,
+    "words": [
+     "room"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4734,
+    "words": [
+     "room"
+    ]
+   },
+   "action": {
+    "flag": 0.5371,
+    "words": [
+     "room"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0065",
+   "cast": [
+    "Oh",
+    "O.S",
+    "same",
+    "Reed's",
+    "Rosa",
+    "counter",
+    "JUNE",
+    "almost",
+    "June",
+    "good",
+    "JULIE",
+    "Mesmerized",
+    "tap",
+    "Honestly",
+    "Julie",
+    "feels",
+    "EVAN",
+    "funny",
+    "laughs",
+    "Okay",
+    "in",
+    "liked",
+    "She"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4443,
+    "words": [
+     "Your",
+     "sale",
+     "a",
+     "soap"
+    ]
+   },
+   "location": {
+    "flag": 0.2584,
+    "words": [
+     "sale",
+     "Your",
+     "a",
+     "smell"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4336,
+    "words": [
+     "sale",
+     "Your",
+     "smell"
+    ]
+   },
+   "action": {
+    "flag": 0.3148,
+    "words": [
+     "sale",
+     "Your",
+     "soap"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0066",
+   "cast": [
+    "EVAN",
+    "Okay",
+    "She",
+    "Evan",
+    "counter",
+    "INT",
+    "good",
+    "Honestly"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4089,
+    "words": [
+     "Whatever's"
+    ]
+   },
+   "location": {
+    "flag": 0.3941,
+    "words": [
+     "Whatever's"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2267,
+    "words": [
+     "Whatever's"
+    ]
+   },
+   "action": {
+    "flag": 0.161,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0067",
+   "cast": [
+    "counter",
+    "between",
+    "INT",
+    "LATER",
+    "JUNE",
+    "almost",
+    "June",
+    "EVAN"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2671,
+    "words": [
+     "not",
+     "REAR"
+    ]
+   },
+   "location": {
+    "flag": 0.4506,
+    "words": [
+     "not",
+     "APARTMENT",
+     "REAR"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1123,
+    "words": []
+   },
+   "action": {
+    "flag": 0.1105,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0068",
+   "cast": [
+    "JUNE",
+    "June",
+    "EVAN",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3531,
+    "words": [
+     "brought"
+    ]
+   },
+   "location": {
+    "flag": 0.2206,
+    "words": [
+     "brought"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.0833,
+    "words": []
+   },
+   "action": {
+    "flag": 0.6974,
+    "words": [
+     "brought"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0069",
+   "cast": [
+    "you",
+    "almost",
+    "June",
+    "Oh",
+    "EVAN",
+    "Okay",
+    "Evan",
+    "You",
+    "JULIE",
+    "risk"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.099,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1981,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1755,
+    "words": []
+   },
+   "action": {
+    "flag": 0.2485,
+    "words": [
+     "can"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0070",
+   "cast": [
+    "counter",
+    "you",
+    "EVAN",
+    "Okay",
+    "Oh",
+    "Honestly"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2923,
+    "words": [
+     "windows",
+     "these"
+    ]
+   },
+   "location": {
+    "flag": 0.192,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2446,
+    "words": [
+     "these"
+    ]
+   },
+   "action": {
+    "flag": 0.2441,
+    "words": [
+     "these"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0071",
+   "cast": [
+    "good",
+    "JULIE",
+    "EVAN",
+    "funny",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.8981,
+    "words": [
+     "Such"
+    ]
+   },
+   "location": {
+    "flag": 0.3474,
+    "words": [
+     "Such"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3566,
+    "words": [
+     "Such"
+    ]
+   },
+   "action": {
+    "flag": 0.1427,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0072",
+   "cast": [
+    "JUNE",
+    "EVAN",
+    "funny",
+    "liked",
+    "Evan",
+    "good"
+   ],
+   "new": [
+    "not",
+    "Not"
+   ],
+   "prop": {
+    "flag": 0.2962,
+    "words": [
+     "Not",
+     "not"
+    ]
+   },
+   "location": {
+    "flag": 0.2927,
+    "words": [
+     "Not",
+     "not"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.5435,
+    "words": [
+     "not",
+     "Not"
+    ]
+   },
+   "action": {
+    "flag": 0.1657,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0073",
+   "cast": [
+    "don't",
+    "counter",
+    "between",
+    "INT",
+    "two",
+    "JUNE",
+    "apparently",
+    "June",
+    "good",
+    "Ben",
+    "opens",
+    "JULIE",
+    "Mesmerized",
+    "tap",
+    "Julie",
+    "feels",
+    "EVAN",
+    "funny",
+    "laughs",
+    "in",
+    "liked",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3147,
+    "words": [
+     "Not"
+    ]
+   },
+   "location": {
+    "flag": 0.2338,
+    "words": [
+     "Not",
+     "single"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4009,
+    "words": [
+     "Not"
+    ]
+   },
+   "action": {
+    "flag": 0.3357,
+    "words": [
+     "Not",
+     "single"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0074",
+   "cast": [
+    "Oh",
+    "Julie",
+    "EVAN",
+    "funny",
+    "laughs",
+    "himself",
+    "in",
+    "She",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4363,
+    "words": [
+     "backs",
+     "key"
+    ]
+   },
+   "location": {
+    "flag": 0.2294,
+    "words": [
+     "backs"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4782,
+    "words": [
+     "backs",
+     "key"
+    ]
+   },
+   "action": {
+    "flag": 0.2566,
+    "words": [
+     "backs",
+     "key"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0075",
+   "cast": [
+    "She"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1541,
+    "words": []
+   },
+   "location": {
+    "flag": 0.2216,
+    "words": [
+     "her"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2283,
+    "words": [
+     "her",
+     "gently"
+    ]
+   },
+   "action": {
+    "flag": 0.5004,
+    "words": [
+     "her",
+     "gently",
+     "tr"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0076",
+   "cast": [
+    "good",
+    "note",
+    "JULIE",
+    "Honestly",
+    "Julie",
+    "feels",
+    "Rosa",
+    "JUNE",
+    "June",
+    "Oh",
+    "EVAN",
+    "funny",
+    "MILO",
+    "Okay",
+    "in",
+    "liked",
+    "She",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1259,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1396,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.259,
+    "words": [
+     "gently",
+     "her",
+     "Great",
+     "revolving",
+     "let"
+    ]
+   },
+   "action": {
+    "flag": 0.3617,
+    "words": [
+     "her"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0077",
+   "cast": [
+    "good",
+    "opens",
+    "JULIE",
+    "EVAN",
+    "Okay",
+    "NIGHT",
+    "two",
+    "JUNE"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3136,
+    "words": [
+     "door",
+     "Great",
+     "enjoy",
+     "Mostly",
+     "let"
+    ]
+   },
+   "location": {
+    "flag": 0.1765,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1839,
+    "words": []
+   },
+   "action": {
+    "flag": 0.672,
+    "words": [
+     "door",
+     "enjoy",
+     "Mostly",
+     "let",
+     "Great"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0078",
+   "cast": [
+    "opens",
+    "JULIE",
+    "Honestly",
+    "Julie",
+    "JUNE",
+    "June",
+    "EVAN"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3342,
+    "words": [
+     "Lovely",
+     "make"
+    ]
+   },
+   "location": {
+    "flag": 0.11,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.6088,
+    "words": [
+     "Lovely",
+     "Mostly",
+     "make"
+    ]
+   },
+   "action": {
+    "flag": 0.5258,
+    "words": [
+     "Lovely",
+     "make",
+     "Mostly"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0079",
+   "cast": [
+    "Oh",
+    "opens",
+    "JULIE",
+    "Julie",
+    "INT",
+    "you",
+    "LATER",
+    "JUNE",
+    "landing",
+    "June",
+    "EVAN",
+    "funny",
+    "LAST",
+    "Okay",
+    "She",
+    "Evan",
+    "You"
+   ],
+   "new": [
+    "closes"
+   ],
+   "prop": {
+    "flag": 0.4215,
+    "words": [
+     "closes",
+     "covered"
+    ]
+   },
+   "location": {
+    "flag": 0.4171,
+    "words": [
+     "closes",
+     "covered",
+     "EVENING",
+     "EVAN'S"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3996,
+    "words": [
+     "closes",
+     "EVENING",
+     "covered"
+    ]
+   },
+   "action": {
+    "flag": 0.4511,
+    "words": [
+     "covered",
+     "closes",
+     "EVAN'S",
+     "EVENING",
+     "door"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0080",
+   "cast": [
+    "EVAN",
+    "Evan",
+    "INT",
+    "LATER",
+    "two",
+    "JUNE",
+    "landing",
+    "almost",
+    "June",
+    "good",
+    "note",
+    "opens",
+    "JULIE",
+    "Julie"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2042,
+    "words": [
+     "EVENING",
+     "hearts",
+     "June's",
+     "APARTMENT",
+     "door"
+    ]
+   },
+   "location": {
+    "flag": 0.3839,
+    "words": [
+     "EVENING",
+     "APARTMENT"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1441,
+    "words": []
+   },
+   "action": {
+    "flag": 0.1312,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0081",
+   "cast": [
+    "NIGHT",
+    "good",
+    "note",
+    "EVAN",
+    "funny",
+    "LAST",
+    "in",
+    "Evan",
+    "INT",
+    "LATER",
+    "two",
+    "EXT",
+    "JUNE",
+    "landing",
+    "almost",
+    "June"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.5583,
+    "words": [
+     "EVENING"
+    ]
+   },
+   "location": {
+    "flag": 0.3548,
+    "words": [
+     "EVENING"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4814,
+    "words": [
+     "EVENING"
+    ]
+   },
+   "action": {
+    "flag": 0.8992,
+    "words": [
+     "EVENING"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0082",
+   "cast": [
+    "Mesmerized",
+    "Oh",
+    "EVAN",
+    "funny",
+    "LAST",
+    "Evan",
+    "You",
+    "INT",
+    "you"
+   ],
+   "new": [
+    "fucked"
+   ],
+   "prop": {
+    "flag": 0.4027,
+    "words": [
+     "fucked"
+    ]
+   },
+   "location": {
+    "flag": 0.3701,
+    "words": [
+     "fucked"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2462,
+    "words": [
+     "fucked"
+    ]
+   },
+   "action": {
+    "flag": 0.8861,
+    "words": [
+     "fucked"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0083",
+   "cast": [
+    "EVAN",
+    "MILO",
+    "ROSA",
+    "Milo",
+    "Evan",
+    "You",
+    "Who",
+    "LATER",
+    "JUNE",
+    "June"
+   ],
+   "new": [
+    "Prospective",
+    "fucked",
+    "made"
+   ],
+   "prop": {
+    "flag": 0.7925,
+    "words": [
+     "Prospective",
+     "fucked",
+     "made"
+    ]
+   },
+   "location": {
+    "flag": 0.3725,
+    "words": [
+     "Prospective",
+     "fucked",
+     "made"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4221,
+    "words": [
+     "Prospective",
+     "fucked",
+     "made"
+    ]
+   },
+   "action": {
+    "flag": 0.7784,
+    "words": [
+     "made",
+     "fucked",
+     "Prospective"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0084",
+   "cast": [
+    "Who",
+    "Honestly",
+    "kitchen",
+    "old",
+    "Oh",
+    "ROSA",
+    "Rosa",
+    "JUNE",
+    "almost",
+    "June"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4869,
+    "words": [
+     "tastes",
+     "Stops",
+     "bite"
+    ]
+   },
+   "location": {
+    "flag": 0.301,
+    "words": [
+     "tastes",
+     "Stops",
+     "made",
+     "bite"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.5251,
+    "words": [
+     "tastes",
+     "bite"
+    ]
+   },
+   "action": {
+    "flag": 0.6294,
+    "words": [
+     "tastes",
+     "Stops"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0085",
+   "cast": [
+    "good",
+    "tap",
+    "feels",
+    "EVAN",
+    "funny",
+    "MILO",
+    "Milo"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2754,
+    "words": [
+     "Annoying"
+    ]
+   },
+   "location": {
+    "flag": 0.09,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.357,
+    "words": [
+     "Annoying"
+    ]
+   },
+   "action": {
+    "flag": 0.2662,
+    "words": [
+     "Annoying"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0086",
+   "cast": [
+    "Oh",
+    "NIGHT",
+    "O.S",
+    "same",
+    "good",
+    "note",
+    "Mesmerized",
+    "Honestly",
+    "EVAN",
+    "funny",
+    "laughs",
+    "MILO",
+    "Okay",
+    "Milo",
+    "in",
+    "liked",
+    "Evan",
+    "between",
+    "INT",
+    "you",
+    "LATER",
+    "two",
+    "EXT",
+    "apparently",
+    "landing",
+    "almost",
+    "June"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3268,
+    "words": [
+     "tastes",
+     "Annoyingly"
+    ]
+   },
+   "location": {
+    "flag": 0.1877,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.4236,
+    "words": [
+     "Annoyingly",
+     "tastes"
+    ]
+   },
+   "action": {
+    "flag": 0.2307,
+    "words": [
+     "tastes",
+     "Annoyingly"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0087",
+   "cast": [
+    "note",
+    "Ben",
+    "JULIE",
+    "Oh",
+    "NIGHT",
+    "O.S",
+    "EVAN",
+    "funny",
+    "LAST",
+    "laughs",
+    "in",
+    "Evan",
+    "don't",
+    "between",
+    "INT",
+    "LATER",
+    "two",
+    "EXT",
+    "apparently",
+    "landing",
+    "almost"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.479,
+    "words": [
+     "kidding"
+    ]
+   },
+   "location": {
+    "flag": 0.2072,
+    "words": [
+     "kidding"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.5485,
+    "words": [
+     "kidding",
+     "Another"
+    ]
+   },
+   "action": {
+    "flag": 0.1648,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0088",
+   "cast": [
+    "funny",
+    "LAST",
+    "Oh",
+    "NIGHT",
+    "between",
+    "INT",
+    "LATER",
+    "EXT",
+    "apparently",
+    "landing",
+    "almost",
+    "Ben",
+    "tap",
+    "BEN"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3887,
+    "words": [
+     "getting",
+     "AFTERNOON"
+    ]
+   },
+   "location": {
+    "flag": 0.2321,
+    "words": [
+     "getting",
+     "AFTERNOON"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.7087,
+    "words": [
+     "AFTERNOON",
+     "getting"
+    ]
+   },
+   "action": {
+    "flag": 0.132,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0089",
+   "cast": [
+    "Oh",
+    "O.S",
+    "Who",
+    "Ben",
+    "tap",
+    "Julie",
+    "risk",
+    "BEN",
+    "EVAN",
+    "funny",
+    "in",
+    "She",
+    "Evan",
+    "You",
+    "INT",
+    "apparently"
+   ],
+   "new": [
+    "you've"
+   ],
+   "prop": {
+    "flag": 0.3722,
+    "words": [
+     "you've"
+    ]
+   },
+   "location": {
+    "flag": 0.1757,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.4452,
+    "words": [
+     "you've"
+    ]
+   },
+   "action": {
+    "flag": 0.2189,
+    "words": [
+     "you've"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0090",
+   "cast": [
+    "EVAN",
+    "funny",
+    "LAST",
+    "Evan",
+    "Who",
+    "Ben",
+    "BEN",
+    "INT",
+    "LATER",
+    "EXT",
+    "double-tap"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3546,
+    "words": [
+     "met",
+     "Shut",
+     "Tell",
+     "you've"
+    ]
+   },
+   "location": {
+    "flag": 0.129,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.5344,
+    "words": [
+     "met",
+     "Shut",
+     "Tell"
+    ]
+   },
+   "action": {
+    "flag": 0.3322,
+    "words": [
+     "Tell",
+     "met",
+     "Shut",
+     "you've"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0091",
+   "cast": [
+    "don't",
+    "INT",
+    "LATER",
+    "two",
+    "EXT",
+    "almost",
+    "Ben",
+    "opens",
+    "tap",
+    "Honestly",
+    "BEN",
+    "EVAN",
+    "funny",
+    "LAST",
+    "Evan",
+    "Oh",
+    "NIGHT",
+    "O.S",
+    "same",
+    "double-tap"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1996,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1931,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.5778,
+    "words": [
+     "chalkboard"
+    ]
+   },
+   "action": {
+    "flag": 0.4433,
+    "words": [
+     "chalkboard"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0092",
+   "cast": [
+    "Rosa",
+    "apparently",
+    "good",
+    "note",
+    "Ben",
+    "opens",
+    "JULIE",
+    "Julie",
+    "feels",
+    "BEN",
+    "old",
+    "Oh",
+    "O.S",
+    "same",
+    "EVAN",
+    "funny",
+    "ROSA"
+   ],
+   "new": [
+    "V.O"
+   ],
+   "prop": {
+    "flag": 0.2263,
+    "words": [
+     "Thursday",
+     "V.O",
+     "chalkboard"
+    ]
+   },
+   "location": {
+    "flag": 0.1736,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.7326,
+    "words": [
+     "V.O"
+    ]
+   },
+   "action": {
+    "flag": 0.4394,
+    "words": [
+     "V.O",
+     "Thursday"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0093",
+   "cast": [
+    "EVAN",
+    "funny",
+    "ROSA",
+    "in",
+    "She",
+    "Evan",
+    "Rosa",
+    "LATER",
+    "apparently"
+   ],
+   "new": [
+    "V.O"
+   ],
+   "prop": {
+    "flag": 0.2405,
+    "words": [
+     "V.O"
+    ]
+   },
+   "location": {
+    "flag": 0.0951,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2909,
+    "words": [
+     "V.O",
+     "opened"
+    ]
+   },
+   "action": {
+    "flag": 0.1509,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0094",
+   "cast": [
+    "Ben",
+    "BEN",
+    "funny",
+    "LAST",
+    "ROSA",
+    "Rosa",
+    "INT",
+    "LATER",
+    "EXT",
+    "NIGHT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.0855,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1062,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2078,
+    "words": [
+     "going",
+     "week",
+     "well"
+    ]
+   },
+   "action": {
+    "flag": 0.0724,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0095",
+   "cast": [
+    "opens",
+    "JULIE",
+    "Julie",
+    "kitchen",
+    "LAST",
+    "NIGHT",
+    "LATER",
+    "JUNE"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3148,
+    "words": [
+     "BAR"
+    ]
+   },
+   "location": {
+    "flag": 0.3114,
+    "words": [
+     "BAR"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3999,
+    "words": [
+     "door",
+     "BAR"
+    ]
+   },
+   "action": {
+    "flag": 0.3651,
+    "words": [
+     "BAR",
+     "door"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0096",
+   "cast": [
+    "EVAN",
+    "in",
+    "Evan",
+    "JUNE",
+    "apparently",
+    "opens",
+    "JULIE",
+    "Mesmerized",
+    "Julie"
+   ],
+   "new": [
+    "appearing"
+   ],
+   "prop": {
+    "flag": 0.4287,
+    "words": [
+     "appearing"
+    ]
+   },
+   "location": {
+    "flag": 0.2268,
+    "words": [
+     "appearing"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1804,
+    "words": []
+   },
+   "action": {
+    "flag": 0.6766,
+    "words": [
+     "appearing"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0097",
+   "cast": [
+    "Julie",
+    "Rosa",
+    "JUNE",
+    "June",
+    "MILO",
+    "Milo",
+    "in",
+    "liked",
+    "She"
+   ],
+   "new": [
+    "nine"
+   ],
+   "prop": {
+    "flag": 0.4271,
+    "words": [
+     "nine"
+    ]
+   },
+   "location": {
+    "flag": 0.1512,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.0382,
+    "words": []
+   },
+   "action": {
+    "flag": 0.1966,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0098",
+   "cast": [
+    "She",
+    "Oh",
+    "O.S",
+    "JULIE",
+    "Julie",
+    "old",
+    "Rosa",
+    "JUNE"
+   ],
+   "new": [
+    "rimmed"
+   ],
+   "prop": {
+    "flag": 0.3669,
+    "words": [
+     "rimmed"
+    ]
+   },
+   "location": {
+    "flag": 0.1876,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2232,
+    "words": [
+     "rimmed"
+    ]
+   },
+   "action": {
+    "flag": 0.3718,
+    "words": [
+     "rimmed"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0099",
+   "cast": [
+    "MILO",
+    "in",
+    "liked",
+    "She",
+    "Oh",
+    "O.S",
+    "Rosa",
+    "June",
+    "good",
+    "JULIE",
+    "Mesmerized",
+    "Julie"
+   ],
+   "new": [
+    "eve",
+    "gravitational",
+    "pullover",
+    "top"
+   ],
+   "prop": {
+    "flag": 0.4939,
+    "words": [
+     "top",
+     "pullover",
+     "gravitational",
+     "eve"
+    ]
+   },
+   "location": {
+    "flag": 0.2312,
+    "words": [
+     "top",
+     "eve"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1752,
+    "words": []
+   },
+   "action": {
+    "flag": 0.2956,
+    "words": [
+     "top",
+     "pullover"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0100",
+   "cast": [
+    "shadow",
+    "Oh",
+    "Rosa",
+    "INT",
+    "apparently",
+    "almost",
+    "June",
+    "She",
+    "JULIE",
+    "Mesmerized",
+    "Julie"
+   ],
+   "new": [
+    "Monroe"
+   ],
+   "prop": {
+    "flag": 0.2698,
+    "words": [
+     "Monroe",
+     "gr",
+     "Then"
+    ]
+   },
+   "location": {
+    "flag": 0.1893,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1505,
+    "words": []
+   },
+   "action": {
+    "flag": 0.1809,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0101",
+   "cast": [
+    "opens",
+    "JULIE",
+    "Mesmerized",
+    "Julie",
+    "kitchen",
+    "Oh",
+    "MILO",
+    "Okay",
+    "in",
+    "She"
+   ],
+   "new": [
+    "flashes",
+    "grin"
+   ],
+   "prop": {
+    "flag": 0.3241,
+    "words": [
+     "flashes",
+     "grin",
+     "looks"
+    ]
+   },
+   "location": {
+    "flag": 0.2164,
+    "words": [
+     "flashes"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.123,
+    "words": []
+   },
+   "action": {
+    "flag": 0.2793,
+    "words": [
+     "flashes",
+     "grin"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0102",
+   "cast": [
+    "INT",
+    "EXT",
+    "good",
+    "opens",
+    "JULIE",
+    "Mesmerized",
+    "tap",
+    "Julie",
+    "risk",
+    "shadow",
+    "Oh",
+    "NIGHT",
+    "double-tap",
+    "funny",
+    "LAST",
+    "MILO",
+    "in",
+    "liked",
+    "She"
+   ],
+   "new": [
+    "Cameron",
+    "continues",
+    "DOOR-HOLDER"
+   ],
+   "prop": {
+    "flag": 0.5305,
+    "words": [
+     "Cameron",
+     "DOOR-HOLDER",
+     "continues"
+    ]
+   },
+   "location": {
+    "flag": 0.1924,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.6558,
+    "words": [
+     "continues",
+     "Cameron",
+     "DOOR-HOLDER"
+    ]
+   },
+   "action": {
+    "flag": 0.4127,
+    "words": [
+     "continues",
+     "Cameron",
+     "DOOR-HOLDER"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0103",
+   "cast": [],
+   "new": [],
+   "prop": {
+    "flag": 0.4131,
+    "words": [
+     "immediately",
+     "seem"
+    ]
+   },
+   "location": {
+    "flag": 0.1619,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2538,
+    "words": [
+     "immediately"
+    ]
+   },
+   "action": {
+    "flag": 0.504,
+    "words": [
+     "immediately",
+     "impossibly",
+     "seem",
+     "nobody",
+     "holding"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0104",
+   "cast": [
+    "Mesmerized",
+    "MILO",
+    "Milo",
+    "She"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2132,
+    "words": [
+     "mid-pour"
+    ]
+   },
+   "location": {
+    "flag": 0.1971,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.4491,
+    "words": [
+     "mid-pour"
+    ]
+   },
+   "action": {
+    "flag": 0.7737,
+    "words": [
+     "mid-pour"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0105",
+   "cast": [
+    "Milo",
+    "Mesmerized",
+    "tap",
+    "double-tap"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1415,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1314,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.0997,
+    "words": []
+   },
+   "action": {
+    "flag": 0.3124,
+    "words": [
+     "rim"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0106",
+   "cast": [
+    "counter",
+    "INT",
+    "two",
+    "apparently",
+    "almost",
+    "June",
+    "tap",
+    "Oh",
+    "O.S",
+    "same",
+    "double-tap",
+    "EVAN",
+    "MILO",
+    "Okay",
+    "Milo",
+    "in"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.5602,
+    "words": [
+     "right",
+     "down"
+    ]
+   },
+   "location": {
+    "flag": 0.3059,
+    "words": [
+     "right"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3357,
+    "words": [
+     "right"
+    ]
+   },
+   "action": {
+    "flag": 0.82,
+    "words": [
+     "right"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0107",
+   "cast": [
+    "MILO",
+    "Okay",
+    "Milo",
+    "tap",
+    "don't",
+    "Oh",
+    "O.S",
+    "same",
+    "double-tap"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.6781,
+    "words": [
+     "Yep",
+     "the",
+     "into",
+     "already"
+    ]
+   },
+   "location": {
+    "flag": 0.3433,
+    "words": [
+     "the",
+     "Yep",
+     "into",
+     "already"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3695,
+    "words": [
+     "Yep"
+    ]
+   },
+   "action": {
+    "flag": 0.913,
+    "words": [
+     "Yep",
+     "drain",
+     "into",
+     "the",
+     "already"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0108",
+   "cast": [
+    "EVAN",
+    "tap"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1923,
+    "words": []
+   },
+   "location": {
+    "flag": 0.2582,
+    "words": [
+     "lready"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1866,
+    "words": []
+   },
+   "action": {
+    "flag": 0.6806,
+    "words": [
+     "lready"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0109",
+   "cast": [
+    "EVAN",
+    "Evan",
+    "counter",
+    "Oh",
+    "double-tap",
+    "good",
+    "JULIE",
+    "tap",
+    "Julie",
+    "kitchen"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1121,
+    "words": []
+   },
+   "location": {
+    "flag": 0.246,
+    "words": [
+     "beer"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1203,
+    "words": []
+   },
+   "action": {
+    "flag": 0.5875,
+    "words": [
+     "beer"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0110",
+   "cast": [
+    "good",
+    "Honestly",
+    "himself",
+    "MILO",
+    "Milo"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.5699,
+    "words": [
+     "scientific",
+     "coffee",
+     "Except"
+    ]
+   },
+   "location": {
+    "flag": 0.1564,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.226,
+    "words": [
+     "scientific",
+     "testing",
+     "Except"
+    ]
+   },
+   "action": {
+    "flag": 0.5876,
+    "words": [
+     "scientific",
+     "coffee"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0111",
+   "cast": [
+    "two",
+    "shadow",
+    "Oh",
+    "O.S",
+    "same",
+    "double-tap",
+    "Reed's",
+    "opens",
+    "JULIE",
+    "tap",
+    "Honestly",
+    "Julie",
+    "BEN",
+    "Okay"
+   ],
+   "new": [
+    "testing"
+   ],
+   "prop": {
+    "flag": 0.4096,
+    "words": [
+     "testing"
+    ]
+   },
+   "location": {
+    "flag": 0.7072,
+    "words": [
+     "testing"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3237,
+    "words": [
+     "testing"
+    ]
+   },
+   "action": {
+    "flag": 0.6184,
+    "words": [
+     "testing"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0112",
+   "cast": [
+    "MILO",
+    "Milo",
+    "in",
+    "You",
+    "don't",
+    "OFFICER",
+    "two",
+    "opens",
+    "risk",
+    "Oh",
+    "O.S"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4394,
+    "words": [
+     "Cover"
+    ]
+   },
+   "location": {
+    "flag": 0.228,
+    "words": [
+     "Cover"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2366,
+    "words": [
+     "Cover"
+    ]
+   },
+   "action": {
+    "flag": 0.7918,
+    "words": [
+     "Cover"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0113",
+   "cast": [
+    "good",
+    "Ben",
+    "opens",
+    "JULIE",
+    "Julie",
+    "MILO",
+    "Milo",
+    "in",
+    "INT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4499,
+    "words": [
+     "boss",
+     "Cover"
+    ]
+   },
+   "location": {
+    "flag": 0.4236,
+    "words": [
+     "boss",
+     "Cover"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.5076,
+    "words": [
+     "Cover",
+     "boss"
+    ]
+   },
+   "action": {
+    "flag": 0.2482,
+    "words": [
+     "boss",
+     "Duty",
+     "Cover"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0114",
+   "cast": [
+    "MILO",
+    "Okay",
+    "Milo",
+    "Evan",
+    "good",
+    "JULIE",
+    "tap",
+    "Julie"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3854,
+    "words": [
+     "nod",
+     "winks",
+     "andsome"
+    ]
+   },
+   "location": {
+    "flag": 0.1939,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2378,
+    "words": [
+     "nod",
+     "winks",
+     "apologetic",
+     "down"
+    ]
+   },
+   "action": {
+    "flag": 0.5541,
+    "words": [
+     "nod",
+     "winks",
+     "down",
+     "steps",
+     "slides",
+     "apologetic"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0115",
+   "cast": [
+    "Ben",
+    "opens",
+    "JULIE",
+    "tap",
+    "Julie",
+    "BEN",
+    "Milo"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1121,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0903,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2232,
+    "words": [
+     "nod"
+    ]
+   },
+   "action": {
+    "flag": 0.7268,
+    "words": [
+     "nod"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0116",
+   "cast": [
+    "counter",
+    "you",
+    "JULIE",
+    "Honestly",
+    "Julie"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3101,
+    "words": [
+     "her",
+     "actually"
+    ]
+   },
+   "location": {
+    "flag": 0.2094,
+    "words": [
+     "her",
+     "actually",
+     "her"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2204,
+    "words": [
+     "watches",
+     "actually"
+    ]
+   },
+   "action": {
+    "flag": 0.2194,
+    "words": [
+     "her",
+     "watches",
+     "actually",
+     "her"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0117",
+   "cast": [
+    "EVAN",
+    "funny",
+    "Evan",
+    "JULIE",
+    "Julie",
+    "kitchen",
+    "two"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4763,
+    "words": [
+     "glamorous"
+    ]
+   },
+   "location": {
+    "flag": 0.2541,
+    "words": [
+     "glamorous"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.187,
+    "words": []
+   },
+   "action": {
+    "flag": 0.1732,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0118",
+   "cast": [
+    "EVAN",
+    "funny",
+    "Okay",
+    "in",
+    "liked",
+    "Evan",
+    "you",
+    "two",
+    "June",
+    "good",
+    "opens",
+    "JULIE",
+    "Honestly",
+    "Julie",
+    "kitchen",
+    "Oh",
+    "O.S"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1635,
+    "words": []
+   },
+   "location": {
+    "flag": 0.6369,
+    "words": [
+     "Depends",
+     "or",
+     "strongly",
+     "ding",
+     "feed"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3331,
+    "words": [
+     "or",
+     "Depends",
+     "strongly",
+     "Pretty",
+     "feed"
+    ]
+   },
+   "action": {
+    "flag": 0.126,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0119",
+   "cast": [
+    "EVAN",
+    "funny",
+    "LAST",
+    "laughs",
+    "in",
+    "She",
+    "Evan",
+    "Julie",
+    "kitchen",
+    "counter"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2137,
+    "words": [
+     "Standing"
+    ]
+   },
+   "location": {
+    "flag": 0.3038,
+    "words": [
+     "Standing",
+     "right"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4005,
+    "words": [
+     "Standing"
+    ]
+   },
+   "action": {
+    "flag": 0.8008,
+    "words": [
+     "Standing"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0120",
+   "cast": [
+    "Okay",
+    "liked",
+    "Julie",
+    "you",
+    "two"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2048,
+    "words": [
+     "so",
+     "over",
+     "joke",
+     "Usually"
+    ]
+   },
+   "location": {
+    "flag": 0.1887,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.4375,
+    "words": [
+     "so",
+     "over",
+     "laughs—a",
+     "joke"
+    ]
+   },
+   "action": {
+    "flag": 0.1404,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0121",
+   "cast": [
+    "MILO",
+    "Okay",
+    "Milo",
+    "Oh",
+    "JULIE",
+    "Julie"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2103,
+    "words": [
+     "sitting"
+    ]
+   },
+   "location": {
+    "flag": 0.2675,
+    "words": [
+     "sitting"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1064,
+    "words": []
+   },
+   "action": {
+    "flag": 0.9363,
+    "words": [
+     "sitting",
+     "decided",
+     "smooths"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0122",
+   "cast": [
+    "EVAN",
+    "Milo",
+    "Evan",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1906,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1727,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1146,
+    "words": []
+   },
+   "action": {
+    "flag": 0.5035,
+    "words": [
+     "spoon",
+     "plate",
+     "no"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0123",
+   "cast": [
+    "JULIE",
+    "Julie",
+    "kitchen",
+    "LATER"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1111,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0939,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1058,
+    "words": []
+   },
+   "action": {
+    "flag": 0.1556,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0124",
+   "cast": [
+    "JULIE",
+    "Julie",
+    "LATER",
+    "EVAN",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1487,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1389,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1551,
+    "words": []
+   },
+   "action": {
+    "flag": 0.3088,
+    "words": [
+     "half-sandwich"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0125",
+   "cast": [
+    "apparently",
+    "JULIE",
+    "Julie",
+    "Oh",
+    "O.S",
+    "EVAN",
+    "coaster",
+    "himself",
+    "Evan"
+   ],
+   "new": [
+    "half-sandwich"
+   ],
+   "prop": {
+    "flag": 0.4255,
+    "words": [
+     "half-sandwich"
+    ]
+   },
+   "location": {
+    "flag": 0.2433,
+    "words": [
+     "half-sandwich"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4604,
+    "words": [
+     "half-sandwich"
+    ]
+   },
+   "action": {
+    "flag": 0.1939,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0126",
+   "cast": [
+    "JULIE",
+    "Julie",
+    "EVAN",
+    "coaster",
+    "two"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.137,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0787,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2218,
+    "words": [
+     "working"
+    ]
+   },
+   "action": {
+    "flag": 0.2203,
+    "words": [
+     "working"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0127",
+   "cast": [
+    "EVAN",
+    "funny",
+    "Okay",
+    "Evan",
+    "JULIE",
+    "tap",
+    "Julie",
+    "kitchen",
+    "risk",
+    "INT",
+    "two",
+    "EXT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4735,
+    "words": [
+     "can",
+     "look"
+    ]
+   },
+   "location": {
+    "flag": 0.1943,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3028,
+    "words": [
+     "look",
+     "can"
+    ]
+   },
+   "action": {
+    "flag": 0.2723,
+    "words": [
+     "can"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0128",
+   "cast": [
+    "EVAN",
+    "himself",
+    "Evan",
+    "risk"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2639,
+    "words": [
+     "automatically"
+    ]
+   },
+   "location": {
+    "flag": 0.2137,
+    "words": [
+     "automatically",
+     "can"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1298,
+    "words": []
+   },
+   "action": {
+    "flag": 0.8644,
+    "words": [
+     "automatically",
+     "lea"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0129",
+   "cast": [
+    "EVAN",
+    "funny",
+    "himself",
+    "good",
+    "Ben",
+    "JULIE",
+    "Julie"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1565,
+    "words": []
+   },
+   "location": {
+    "flag": 0.111,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.099,
+    "words": []
+   },
+   "action": {
+    "flag": 0.306,
+    "words": [
+     "smiles"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0130",
+   "cast": [
+    "two",
+    "JULIE",
+    "Julie",
+    "EVAN"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3445,
+    "words": [
+     "license"
+    ]
+   },
+   "location": {
+    "flag": 0.2315,
+    "words": [
+     "license"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1718,
+    "words": []
+   },
+   "action": {
+    "flag": 0.1626,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0131",
+   "cast": [
+    "good",
+    "JULIE",
+    "Honestly",
+    "Julie",
+    "feels",
+    "EVAN",
+    "funny",
+    "Okay",
+    "in",
+    "liked"
+   ],
+   "new": [
+    "MERCER"
+   ],
+   "prop": {
+    "flag": 0.2441,
+    "words": [
+     "Six",
+     "MERCER"
+    ]
+   },
+   "location": {
+    "flag": 0.3705,
+    "words": [
+     "MERCER",
+     "Six"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4911,
+    "words": [
+     "Six"
+    ]
+   },
+   "action": {
+    "flag": 0.1608,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0132",
+   "cast": [
+    "funny",
+    "Okay",
+    "in",
+    "liked",
+    "She",
+    "Rosa",
+    "apparently",
+    "landing",
+    "almost",
+    "good",
+    "JULIE",
+    "Julie",
+    "feels"
+   ],
+   "new": [
+    "like",
+    "soft"
+   ],
+   "prop": {
+    "flag": 0.1305,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1365,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.7144,
+    "words": [
+     "like",
+     "soft"
+    ]
+   },
+   "action": {
+    "flag": 0.0919,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0133",
+   "cast": [
+    "landing",
+    "EVAN",
+    "funny",
+    "laughs",
+    "Okay",
+    "in",
+    "Evan",
+    "Oh",
+    "good",
+    "Ben",
+    "JULIE",
+    "Julie",
+    "BEN"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1179,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1495,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.7829,
+    "words": [
+     "Yeah",
+     "back"
+    ]
+   },
+   "action": {
+    "flag": 0.2352,
+    "words": [
+     "Yeah",
+     "back"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0134",
+   "cast": [
+    "EVAN",
+    "funny",
+    "laughs",
+    "MILO",
+    "She",
+    "good",
+    "JULIE",
+    "Julie",
+    "Rosa",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.073,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1307,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1702,
+    "words": []
+   },
+   "action": {
+    "flag": 0.7025,
+    "words": [
+     "without",
+     "bite",
+     "Yeah",
+     "do"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0135",
+   "cast": [
+    "JULIE",
+    "Julie",
+    "Oh",
+    "O.S",
+    "same",
+    "JUNE",
+    "June",
+    "EVAN",
+    "funny",
+    "laughs",
+    "MILO",
+    "in",
+    "liked",
+    "She",
+    "Evan"
+   ],
+   "new": [
+    "herself"
+   ],
+   "prop": {
+    "flag": 0.3504,
+    "words": [
+     "herself"
+    ]
+   },
+   "location": {
+    "flag": 0.2345,
+    "words": [
+     "herself"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2455,
+    "words": [
+     "herself"
+    ]
+   },
+   "action": {
+    "flag": 0.1536,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0136",
+   "cast": [
+    "shadow",
+    "Oh",
+    "good",
+    "JULIE",
+    "Julie",
+    "you",
+    "LATER",
+    "JUNE",
+    "almost",
+    "EVAN",
+    "funny",
+    "laughs",
+    "Okay",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1737,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1395,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.5429,
+    "words": [
+     "relief"
+    ]
+   },
+   "action": {
+    "flag": 0.5709,
+    "words": [
+     "relief"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0137",
+   "cast": [
+    "you",
+    "two",
+    "good",
+    "JULIE",
+    "Julie",
+    "risk",
+    "Oh",
+    "same",
+    "double-tap",
+    "EVAN",
+    "MILO",
+    "Okay",
+    "Milo",
+    "Evan",
+    "You"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1813,
+    "words": []
+   },
+   "location": {
+    "flag": 0.23,
+    "words": [
+     "worried"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2392,
+    "words": [
+     "worried"
+    ]
+   },
+   "action": {
+    "flag": 0.1036,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0138",
+   "cast": [
+    "you",
+    "JULIE",
+    "Oh",
+    "EVAN",
+    "MILO",
+    "Milo",
+    "in"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3574,
+    "words": [
+     "panic",
+     "probably"
+    ]
+   },
+   "location": {
+    "flag": 0.1963,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.331,
+    "words": [
+     "probably"
+    ]
+   },
+   "action": {
+    "flag": 0.5207,
+    "words": [
+     "panic",
+     "probably"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0139",
+   "cast": [
+    "INT",
+    "LATER",
+    "June",
+    "Oh",
+    "O.S",
+    "Ben",
+    "opens",
+    "BEN",
+    "EVAN",
+    "funny",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4418,
+    "words": [
+     "Ben's",
+     "idea"
+    ]
+   },
+   "location": {
+    "flag": 0.3178,
+    "words": [
+     "idea",
+     "Ben's"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1166,
+    "words": []
+   },
+   "action": {
+    "flag": 0.0917,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0140",
+   "cast": [
+    "Ben",
+    "JULIE",
+    "Julie",
+    "BEN",
+    "NIGHT",
+    "EVAN",
+    "in",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4201,
+    "words": [
+     "ORDS"
+    ]
+   },
+   "location": {
+    "flag": 0.1817,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1464,
+    "words": []
+   },
+   "action": {
+    "flag": 0.167,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0141",
+   "cast": [
+    "Oh",
+    "JULIE",
+    "Julie",
+    "EVAN",
+    "funny",
+    "LAST",
+    "laughs",
+    "MILO",
+    "in",
+    "liked",
+    "She",
+    "Evan",
+    "Rosa",
+    "two",
+    "apparently"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3373,
+    "words": [
+     "she's",
+     "ridiculous",
+     "girl"
+    ]
+   },
+   "location": {
+    "flag": 0.2003,
+    "words": [
+     "ridiculous",
+     "she's",
+     "Julie's"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.5875,
+    "words": [
+     "she's",
+     "ridiculous"
+    ]
+   },
+   "action": {
+    "flag": 0.2369,
+    "words": [
+     "ridiculous",
+     "she's"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0142",
+   "cast": [
+    "Oh",
+    "good",
+    "Ben",
+    "JULIE",
+    "Julie",
+    "kitchen",
+    "BEN",
+    "counter",
+    "EVAN",
+    "funny",
+    "laughs",
+    "MILO",
+    "Milo",
+    "in",
+    "liked",
+    "She",
+    "Evan"
+   ],
+   "new": [
+    "ridiculous",
+    "girl"
+   ],
+   "prop": {
+    "flag": 0.3428,
+    "words": [
+     "ridiculous",
+     "girl"
+    ]
+   },
+   "location": {
+    "flag": 0.1975,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.6584,
+    "words": [
+     "ridiculous"
+    ]
+   },
+   "action": {
+    "flag": 0.2279,
+    "words": [
+     "ridiculous",
+     "girl"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0143",
+   "cast": [
+    "EVAN",
+    "funny",
+    "She",
+    "Julie"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.0971,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0569,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1822,
+    "words": []
+   },
+   "action": {
+    "flag": 0.4762,
+    "words": [
+     "front"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0144",
+   "cast": [
+    "EVAN",
+    "You",
+    "you",
+    "opens",
+    "Julie"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.5371,
+    "words": [
+     "nearly",
+     "does"
+    ]
+   },
+   "location": {
+    "flag": 0.4095,
+    "words": [
+     "nearly",
+     "does",
+     "front"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1818,
+    "words": []
+   },
+   "action": {
+    "flag": 0.8439,
+    "words": [
+     "nearly",
+     "does"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0145",
+   "cast": [
+    "EVAN",
+    "Evan",
+    "Ben",
+    "Honestly",
+    "kitchen",
+    "BEN",
+    "counter"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1071,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1116,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.8268,
+    "words": [
+     "hell",
+     "low"
+    ]
+   },
+   "action": {
+    "flag": 0.3416,
+    "words": [
+     "hell",
+     "low",
+     "fast",
+     "drops"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0146",
+   "cast": [
+    "EVAN",
+    "funny",
+    "Evan",
+    "You",
+    "Ben",
+    "kitchen",
+    "BEN",
+    "counter",
+    "INT",
+    "apparently",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1056,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1702,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.7187,
+    "words": [
+     "SHUT",
+     "violently"
+    ]
+   },
+   "action": {
+    "flag": 0.7984,
+    "words": [
+     "SHUT",
+     "violently"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0147",
+   "cast": [
+    "don't",
+    "Rosa",
+    "you",
+    "Oh",
+    "Ben",
+    "BEN",
+    "old",
+    "EVAN",
+    "funny",
+    "LAST",
+    "She",
+    "Evan",
+    "You"
+   ],
+   "new": [
+    "SHUT"
+   ],
+   "prop": {
+    "flag": 0.5573,
+    "words": [
+     "SHUT",
+     "squinting"
+    ]
+   },
+   "location": {
+    "flag": 0.4326,
+    "words": [
+     "SHUT"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4863,
+    "words": [
+     "SHUT"
+    ]
+   },
+   "action": {
+    "flag": 0.513,
+    "words": [
+     "SHUT"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0148",
+   "cast": [
+    "Ben",
+    "BEN",
+    "Oh",
+    "EVAN",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.0909,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1238,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1113,
+    "words": []
+   },
+   "action": {
+    "flag": 0.0833,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0149",
+   "cast": [
+    "Ben",
+    "opens",
+    "JULIE",
+    "tap",
+    "Julie",
+    "BEN",
+    "old",
+    "EVAN",
+    "Evan",
+    "Oh",
+    "NIGHT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2571,
+    "words": [
+     "perspective"
+    ]
+   },
+   "location": {
+    "flag": 0.1774,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2391,
+    "words": [
+     "perspective",
+     "low"
+    ]
+   },
+   "action": {
+    "flag": 0.2476,
+    "words": [
+     "perspective"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0150",
+   "cast": [
+    "Ben",
+    "BEN",
+    "old",
+    "don't",
+    "INT",
+    "Oh",
+    "EVAN",
+    "funny",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1192,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1441,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3768,
+    "words": [
+     "Eva",
+     "older"
+    ]
+   },
+   "action": {
+    "flag": 0.6313,
+    "words": [
+     "Eva",
+     "gray",
+     "normal"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0151",
+   "cast": [
+    "don't",
+    "counter",
+    "INT",
+    "apparently",
+    "almost",
+    "June",
+    "Ben",
+    "JULIE",
+    "Mesmerized",
+    "Julie",
+    "shadow",
+    "Oh",
+    "O.S",
+    "EVAN",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2601,
+    "words": [
+     "Act",
+     "bargain"
+    ]
+   },
+   "location": {
+    "flag": 0.2077,
+    "words": [
+     "Act"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3525,
+    "words": [
+     "Act",
+     "retail",
+     "bargain"
+    ]
+   },
+   "action": {
+    "flag": 0.933,
+    "words": [
+     "Act",
+     "bargain",
+     "retail"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0152",
+   "cast": [
+    "Ben",
+    "opens",
+    "EVAN",
+    "counter"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.8653,
+    "words": [
+     "sneaker",
+     "sign",
+     "knees",
+     "freezes",
+     "BUY",
+     "d"
+    ]
+   },
+   "location": {
+    "flag": 0.1545,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1357,
+    "words": []
+   },
+   "action": {
+    "flag": 0.9138,
+    "words": [
+     "sign",
+     "sneaker",
+     "d",
+     "freezes",
+     "BUY"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0153",
+   "cast": [
+    "counter",
+    "Ben",
+    "kitchen"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.8103,
+    "words": [
+     "UNWANTED"
+    ]
+   },
+   "location": {
+    "flag": 0.5075,
+    "words": [
+     "beneath",
+     "UNWANTED",
+     "BUY",
+     "WE",
+     "aisle"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1537,
+    "words": []
+   },
+   "action": {
+    "flag": 0.3724,
+    "words": [
+     "UNWANTED",
+     "beneath",
+     "BUY"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0154",
+   "cast": [
+    "Ben",
+    "kitchen",
+    "counter",
+    "INT",
+    "EXT",
+    "EVAN",
+    "Evan",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.0951,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1835,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1351,
+    "words": []
+   },
+   "action": {
+    "flag": 0.2345,
+    "words": [
+     "glimpse",
+     "panic"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0155",
+   "cast": [
+    "Ben",
+    "opens",
+    "tap",
+    "BEN",
+    "Oh",
+    "O.S",
+    "EVAN",
+    "in",
+    "Evan",
+    "EXT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1632,
+    "words": []
+   },
+   "location": {
+    "flag": 0.3325,
+    "words": [
+     "panic"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2309,
+    "words": [
+     "panic"
+    ]
+   },
+   "action": {
+    "flag": 0.8838,
+    "words": [
+     "panic"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0156",
+   "cast": [
+    "EVAN",
+    "shadow"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.208,
+    "words": [
+     "GO"
+    ]
+   },
+   "location": {
+    "flag": 0.3279,
+    "words": [
+     "GO"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3027,
+    "words": [
+     "GO"
+    ]
+   },
+   "action": {
+    "flag": 0.3612,
+    "words": [
+     "GO"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0157",
+   "cast": [
+    "INT",
+    "EXT",
+    "shadow",
+    "NIGHT",
+    "Ben",
+    "BEN"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.5968,
+    "words": [
+     "single"
+    ]
+   },
+   "location": {
+    "flag": 0.3407,
+    "words": [
+     "single",
+     "threshold",
+     "LP"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.7715,
+    "words": [
+     "single"
+    ]
+   },
+   "action": {
+    "flag": 0.149,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0158",
+   "cast": [
+    "funny",
+    "LAST",
+    "Milo",
+    "Ben",
+    "JULIE",
+    "Honestly",
+    "Julie",
+    "BEN",
+    "INT",
+    "LATER",
+    "two",
+    "EXT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.6616,
+    "words": [
+     "EVENING"
+    ]
+   },
+   "location": {
+    "flag": 0.3306,
+    "words": [
+     "EVENING"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3403,
+    "words": [
+     "EVENING",
+     "remains"
+    ]
+   },
+   "action": {
+    "flag": 0.098,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0159",
+   "cast": [
+    "EVAN",
+    "Evan",
+    "Ben",
+    "two"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.0946,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0554,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3961,
+    "words": [
+     "Both"
+    ]
+   },
+   "action": {
+    "flag": 0.0629,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0160",
+   "cast": [
+    "Ben",
+    "Honestly"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2702,
+    "words": [
+     "Neither",
+     "No"
+    ]
+   },
+   "location": {
+    "flag": 0.0809,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.6188,
+    "words": [
+     "Neither"
+    ]
+   },
+   "action": {
+    "flag": 0.1746,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0161",
+   "cast": [
+    "Oh",
+    "don't",
+    "you",
+    "apparently",
+    "Who",
+    "Ben",
+    "Honestly",
+    "BEN",
+    "funny",
+    "himself",
+    "MILO",
+    "Milo",
+    "in",
+    "She",
+    "You"
+   ],
+   "new": [
+    "making",
+    "would",
+    "You're",
+    "woman"
+   ],
+   "prop": {
+    "flag": 0.1958,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1245,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.5193,
+    "words": [
+     "would",
+     "making",
+     "You're"
+    ]
+   },
+   "action": {
+    "flag": 0.2498,
+    "words": [
+     "You're",
+     "making",
+     "would",
+     "was",
+     "No"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0162",
+   "cast": [
+    "two",
+    "Who",
+    "Ben",
+    "EVAN",
+    "funny",
+    "MILO",
+    "liked"
+   ],
+   "new": [
+    "Not"
+   ],
+   "prop": {
+    "flag": 0.8449,
+    "words": [
+     "Not"
+    ]
+   },
+   "location": {
+    "flag": 0.4205,
+    "words": [
+     "Not"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4585,
+    "words": [
+     "Not"
+    ]
+   },
+   "action": {
+    "flag": 0.3721,
+    "words": [
+     "Not"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0163",
+   "cast": [
+    "Ben"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.593,
+    "words": [
+     "Not"
+    ]
+   },
+   "location": {
+    "flag": 0.1847,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.4052,
+    "words": [
+     "Not"
+    ]
+   },
+   "action": {
+    "flag": 0.2951,
+    "words": [
+     "Not"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0164",
+   "cast": [
+    "Ben"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1152,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1191,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2064,
+    "words": [
+     "Nobody"
+    ]
+   },
+   "action": {
+    "flag": 0.2375,
+    "words": [
+     "Nobody",
+     "hallucination"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0165",
+   "cast": [
+    "EVAN",
+    "MILO",
+    "Milo",
+    "Evan",
+    "two",
+    "EXT",
+    "JUNE",
+    "Ben",
+    "opens",
+    "JULIE",
+    "Julie",
+    "kitchen",
+    "BEN",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2364,
+    "words": [
+     "Loud"
+    ]
+   },
+   "location": {
+    "flag": 0.3157,
+    "words": [
+     "Loud"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.5204,
+    "words": [
+     "Loud"
+    ]
+   },
+   "action": {
+    "flag": 0.2446,
+    "words": [
+     "Loud"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0166",
+   "cast": [
+    "MILO",
+    "in",
+    "She",
+    "Oh",
+    "O.S",
+    "JULIE",
+    "Julie",
+    "kitchen"
+   ],
+   "new": [
+    "doorway—chestnut",
+    "Loud",
+    "stops",
+    "Whole-room"
+   ],
+   "prop": {
+    "flag": 0.2808,
+    "words": [
+     "stops",
+     "doorway—chestnut",
+     "Loud"
+    ]
+   },
+   "location": {
+    "flag": 0.2708,
+    "words": [
+     "doorway—chestnut",
+     "stops",
+     "Loud"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.6274,
+    "words": [
+     "stops",
+     "Loud"
+    ]
+   },
+   "action": {
+    "flag": 0.4767,
+    "words": [
+     "stops",
+     "Loud",
+     "caught",
+     "loose"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0167",
+   "cast": [
+    "Oh",
+    "JULIE",
+    "Julie",
+    "MILO",
+    "Rosa",
+    "two"
+   ],
+   "new": [
+    "wearing",
+    "thumbs"
+   ],
+   "prop": {
+    "flag": 0.1462,
+    "words": []
+   },
+   "location": {
+    "flag": 0.103,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.0438,
+    "words": []
+   },
+   "action": {
+    "flag": 0.6783,
+    "words": [
+     "wearing",
+     "thumbs"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0168",
+   "cast": [
+    "funny",
+    "MILO",
+    "in",
+    "liked",
+    "She",
+    "Oh",
+    "O.S",
+    "JULIE",
+    "Julie",
+    "risk",
+    "between",
+    "LATER",
+    "JUNE",
+    "apparently",
+    "almost",
+    "June"
+   ],
+   "new": [
+    "early"
+   ],
+   "prop": {
+    "flag": 0.1785,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1769,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.216,
+    "words": [
+     "early"
+    ]
+   },
+   "action": {
+    "flag": 0.3761,
+    "words": [
+     "early"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0169",
+   "cast": [
+    "counter",
+    "between",
+    "INT",
+    "LATER",
+    "two",
+    "JUNE",
+    "apparently",
+    "almost",
+    "June",
+    "Ben",
+    "JULIE",
+    "Honestly",
+    "Julie",
+    "EVAN",
+    "funny",
+    "laughs",
+    "Okay",
+    "in",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1393,
+    "words": []
+   },
+   "location": {
+    "flag": 0.191,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3802,
+    "words": [
+     "grins",
+     "Every"
+    ]
+   },
+   "action": {
+    "flag": 0.1443,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0170",
+   "cast": [
+    "INT",
+    "EVAN",
+    "funny",
+    "in",
+    "Evan",
+    "Ben",
+    "Julie",
+    "BEN",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1733,
+    "words": []
+   },
+   "location": {
+    "flag": 0.175,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2751,
+    "words": [
+     "normally"
+    ]
+   },
+   "action": {
+    "flag": 0.1713,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0171",
+   "cast": [
+    "EVAN",
+    "Evan",
+    "Ben",
+    "JULIE",
+    "Honestly",
+    "Julie",
+    "BEN",
+    "Oh",
+    "two"
+   ],
+   "new": [
+    "both"
+   ],
+   "prop": {
+    "flag": 0.1762,
+    "words": []
+   },
+   "location": {
+    "flag": 0.2752,
+    "words": [
+     "both"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.6389,
+    "words": [
+     "both"
+    ]
+   },
+   "action": {
+    "flag": 0.8144,
+    "words": [
+     "both"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0172",
+   "cast": [
+    "Ben",
+    "JULIE",
+    "Julie",
+    "feels",
+    "BEN",
+    "old",
+    "INT",
+    "LATER",
+    "EVAN",
+    "funny",
+    "in",
+    "She",
+    "Evan",
+    "Oh",
+    "NIGHT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2461,
+    "words": [
+     "Behind",
+     "ATTIC"
+    ]
+   },
+   "location": {
+    "flag": 0.3966,
+    "words": [
+     "Behind",
+     "ATTIC"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.446,
+    "words": [
+     "Behind"
+    ]
+   },
+   "action": {
+    "flag": 0.3882,
+    "words": [
+     "Behind"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0173",
+   "cast": [
+    "JULIE",
+    "Julie",
+    "EVAN",
+    "LATER",
+    "NIGHT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3703,
+    "words": [
+     "SHE'S",
+     "Mouths",
+     "nts"
+    ]
+   },
+   "location": {
+    "flag": 0.4903,
+    "words": [
+     "nts",
+     "Mouths",
+     "ATTIC",
+     "SHE'S",
+     "at"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3461,
+    "words": [
+     "ATTIC",
+     "WEEKS"
+    ]
+   },
+   "action": {
+    "flag": 0.2777,
+    "words": [
+     "ATTIC",
+     "WEEKS"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0174",
+   "cast": [
+    "EVAN"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3081,
+    "words": [
+     "finds",
+     "drumming"
+    ]
+   },
+   "location": {
+    "flag": 0.3046,
+    "words": [
+     "drumming"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.0497,
+    "words": []
+   },
+   "action": {
+    "flag": 0.2296,
+    "words": [
+     "drumming",
+     "finds"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0175",
+   "cast": [
+    "kitchen",
+    "EVAN",
+    "Evan",
+    "shadow",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.6416,
+    "words": [
+     "arrives"
+    ]
+   },
+   "location": {
+    "flag": 0.2511,
+    "words": [
+     "arrives"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2001,
+    "words": [
+     "arrives"
+    ]
+   },
+   "action": {
+    "flag": 0.5386,
+    "words": [
+     "arrives"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0176",
+   "cast": [
+    "Ben",
+    "Oh",
+    "EVAN",
+    "OFFICER"
+   ],
+   "new": [
+    "fixer's"
+   ],
+   "prop": {
+    "flag": 0.2657,
+    "words": [
+     "fixer's"
+    ]
+   },
+   "location": {
+    "flag": 0.1316,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1747,
+    "words": []
+   },
+   "action": {
+    "flag": 0.1842,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0177",
+   "cast": [
+    "Oh",
+    "Ben"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1433,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0797,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.06,
+    "words": []
+   },
+   "action": {
+    "flag": 0.3388,
+    "words": [
+     "flashlight",
+     "patch"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0178",
+   "cast": [
+    "Ben",
+    "EVAN"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.7008,
+    "words": [
+     "looks"
+    ]
+   },
+   "location": {
+    "flag": 0.2257,
+    "words": [
+     "looks"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.0943,
+    "words": []
+   },
+   "action": {
+    "flag": 0.2585,
+    "words": [
+     "looks"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0179",
+   "cast": [
+    "EVAN",
+    "Evan",
+    "Ben",
+    "OFFICER"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3822,
+    "words": [
+     "open",
+     "looks",
+     "toolbox"
+    ]
+   },
+   "location": {
+    "flag": 0.175,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3141,
+    "words": [
+     "looks"
+    ]
+   },
+   "action": {
+    "flag": 0.4951,
+    "words": [
+     "looks"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0180",
+   "cast": [
+    "don't",
+    "counter",
+    "between",
+    "INT",
+    "LATER",
+    "OFFICER",
+    "two",
+    "shadow",
+    "Oh",
+    "O.S",
+    "same",
+    "double-tap",
+    "good",
+    "note",
+    "Ben",
+    "opens",
+    "risk",
+    "EVAN",
+    "in",
+    "Evan"
+   ],
+   "new": [
+    "Tests"
+   ],
+   "prop": {
+    "flag": 0.5819,
+    "words": [
+     "Tests"
+    ]
+   },
+   "location": {
+    "flag": 0.139,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1704,
+    "words": []
+   },
+   "action": {
+    "flag": 0.7932,
+    "words": [
+     "Tests"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0181",
+   "cast": [
+    "EVAN",
+    "Oh",
+    "O.S",
+    "Ben",
+    "JULIE",
+    "Julie",
+    "risk",
+    "BEN"
+   ],
+   "new": [
+    "Tests",
+    "against",
+    "across",
+    "plank"
+   ],
+   "prop": {
+    "flag": 0.4951,
+    "words": [
+     "Tests",
+     "against"
+    ]
+   },
+   "location": {
+    "flag": 0.2316,
+    "words": [
+     "Tests",
+     "against",
+     "across",
+     "plank"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1393,
+    "words": []
+   },
+   "action": {
+    "flag": 0.9398,
+    "words": [
+     "Tests",
+     "against",
+     "across"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0182",
+   "cast": [
+    "Ben",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1018,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0494,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.0463,
+    "words": []
+   },
+   "action": {
+    "flag": 0.3855,
+    "words": [
+     "Water"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0183",
+   "cast": [
+    "Ben",
+    "JULIE"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1164,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0992,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.0622,
+    "words": []
+   },
+   "action": {
+    "flag": 0.8741,
+    "words": [
+     "falls"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0184",
+   "cast": [
+    "Ben",
+    "tap",
+    "shadow",
+    "Oh",
+    "two"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3463,
+    "words": [
+     "sole"
+    ]
+   },
+   "location": {
+    "flag": 0.1449,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.0859,
+    "words": []
+   },
+   "action": {
+    "flag": 0.9578,
+    "words": [
+     "sole"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0185",
+   "cast": [
+    "Oh",
+    "O.S",
+    "opens"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.9519,
+    "words": [
+     "photographs"
+    ]
+   },
+   "location": {
+    "flag": 0.2684,
+    "words": [
+     "photographs"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.7245,
+    "words": [
+     "photographs",
+     "into"
+    ]
+   },
+   "action": {
+    "flag": 0.896,
+    "words": [
+     "photographs"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0186",
+   "cast": [
+    "opens",
+    "JULIE",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.8732,
+    "words": [
+     "JOURNAL"
+    ]
+   },
+   "location": {
+    "flag": 0.2925,
+    "words": [
+     "JOURNAL",
+     "kneels"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2466,
+    "words": [
+     "kneels"
+    ]
+   },
+   "action": {
+    "flag": 0.868,
+    "words": [
+     "kneels",
+     "JOURNAL",
+     "photographs"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0187",
+   "cast": [
+    "Ben",
+    "Julie",
+    "EVAN",
+    "Evan",
+    "Oh"
+   ],
+   "new": [
+    "kneels"
+   ],
+   "prop": {
+    "flag": 0.1707,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1116,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1104,
+    "words": []
+   },
+   "action": {
+    "flag": 0.3156,
+    "words": [
+     "kneels",
+     "glance"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0188",
+   "cast": [
+    "two",
+    "Who",
+    "Ben",
+    "JULIE",
+    "Julie",
+    "BEN",
+    "EVAN",
+    "in",
+    "liked",
+    "Evan"
+   ],
+   "new": [
+    "brain"
+   ],
+   "prop": {
+    "flag": 0.6894,
+    "words": [
+     "brain",
+     "reads"
+    ]
+   },
+   "location": {
+    "flag": 0.3702,
+    "words": [
+     "brain",
+     "reads"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3131,
+    "words": [
+     "brain"
+    ]
+   },
+   "action": {
+    "flag": 0.324,
+    "words": [
+     "brain",
+     "reads"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0189",
+   "cast": [
+    "two",
+    "good",
+    "Who",
+    "Ben",
+    "JULIE",
+    "Mesmerized",
+    "Julie",
+    "feels",
+    "BEN",
+    "EVAN"
+   ],
+   "new": [
+    "untidy"
+   ],
+   "prop": {
+    "flag": 0.4849,
+    "words": [
+     "untidy",
+     "flashlight"
+    ]
+   },
+   "location": {
+    "flag": 0.6811,
+    "words": [
+     "untidy",
+     "flashlight"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1716,
+    "words": []
+   },
+   "action": {
+    "flag": 0.1648,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0190",
+   "cast": [
+    "two",
+    "EVAN",
+    "Ben",
+    "JULIE",
+    "Julie",
+    "kitchen",
+    "Oh"
+   ],
+   "new": [
+    "different"
+   ],
+   "prop": {
+    "flag": 0.4566,
+    "words": [
+     "different"
+    ]
+   },
+   "location": {
+    "flag": 0.369,
+    "words": [
+     "different"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2792,
+    "words": [
+     "different"
+    ]
+   },
+   "action": {
+    "flag": 0.4584,
+    "words": [
+     "different"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0191",
+   "cast": [
+    "Ben",
+    "EVAN",
+    "two",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4289,
+    "words": [
+     "Near-misses"
+    ]
+   },
+   "location": {
+    "flag": 0.1163,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3584,
+    "words": [
+     "Near-misses"
+    ]
+   },
+   "action": {
+    "flag": 0.6302,
+    "words": [
+     "Near-misses"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0192",
+   "cast": [
+    "EVAN",
+    "JULIE",
+    "Julie"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.0767,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0645,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1855,
+    "words": []
+   },
+   "action": {
+    "flag": 0.0688,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0193",
+   "cast": [
+    "EVAN",
+    "Okay",
+    "Evan",
+    "Oh",
+    "O.S",
+    "same",
+    "LATER",
+    "apparently",
+    "almost",
+    "opens",
+    "JULIE",
+    "Julie",
+    "old"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2968,
+    "words": [
+     "Just",
+     "Nothing",
+     "knocked",
+     "Julie's",
+     "voice"
+    ]
+   },
+   "location": {
+    "flag": 0.3166,
+    "words": [
+     "Just",
+     "knocked",
+     "Nothing",
+     "Julie's"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.7948,
+    "words": [
+     "Just",
+     "Nothing"
+    ]
+   },
+   "action": {
+    "flag": 0.5995,
+    "words": [
+     "Just",
+     "knocked",
+     "Nothing"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0194",
+   "cast": [
+    "O.S",
+    "Ben",
+    "opens",
+    "JULIE",
+    "Julie",
+    "EVAN",
+    "Okay"
+   ],
+   "new": [
+    "Nothing",
+    "waits",
+    "Just",
+    "open"
+   ],
+   "prop": {
+    "flag": 0.2172,
+    "words": [
+     "waits",
+     "Nothing",
+     "Just",
+     "labeled"
+    ]
+   },
+   "location": {
+    "flag": 0.2162,
+    "words": [
+     "Nothing",
+     "waits",
+     "Just",
+     "open"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4993,
+    "words": [
+     "waits",
+     "Nothing",
+     "Just"
+    ]
+   },
+   "action": {
+    "flag": 0.3582,
+    "words": [
+     "waits",
+     "Nothing",
+     "Just",
+     "open"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0195",
+   "cast": [
+    "LATER",
+    "opens",
+    "tap"
+   ],
+   "new": [
+    "wrong",
+    "pages"
+   ],
+   "prop": {
+    "flag": 0.5481,
+    "words": [
+     "pages",
+     "wrong",
+     "diff",
+     "close"
+    ]
+   },
+   "location": {
+    "flag": 0.2606,
+    "words": [
+     "pages",
+     "wrong"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.212,
+    "words": [
+     "pages",
+     "wrong",
+     "diff",
+     "close"
+    ]
+   },
+   "action": {
+    "flag": 0.3162,
+    "words": [
+     "pages",
+     "wrong",
+     "diff",
+     "close"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0196",
+   "cast": [
+    "EVAN",
+    "Evan",
+    "shadow",
+    "Oh",
+    "don't",
+    "counter",
+    "between",
+    "INT",
+    "LATER",
+    "two",
+    "apparently",
+    "almost",
+    "good",
+    "Who",
+    "Ben",
+    "JULIE",
+    "Mesmerized",
+    "Julie",
+    "BEN"
+   ],
+   "new": [
+    "Graham"
+   ],
+   "prop": {
+    "flag": 0.1603,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1668,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1933,
+    "words": []
+   },
+   "action": {
+    "flag": 0.8201,
+    "words": [
+     "Graham"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0197",
+   "cast": [
+    "LATER",
+    "two",
+    "almost",
+    "EVAN",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1327,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0818,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1389,
+    "words": []
+   },
+   "action": {
+    "flag": 0.1883,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0198",
+   "cast": [
+    "Ben",
+    "two",
+    "EVAN",
+    "Evan"
+   ],
+   "new": [
+    "September",
+    "vaguely",
+    "Both"
+   ],
+   "prop": {
+    "flag": 0.2806,
+    "words": [
+     "vaguely",
+     "September"
+    ]
+   },
+   "location": {
+    "flag": 0.1911,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2525,
+    "words": [
+     "vaguely",
+     "September",
+     "Both"
+    ]
+   },
+   "action": {
+    "flag": 0.1829,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0199",
+   "cast": [
+    "Ben",
+    "JULIE",
+    "Julie",
+    "EVAN"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2499,
+    "words": [
+     "unwraps"
+    ]
+   },
+   "location": {
+    "flag": 0.0901,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.0737,
+    "words": []
+   },
+   "action": {
+    "flag": 0.1677,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0200",
+   "cast": [
+    "Oh",
+    "Ben",
+    "JULIE",
+    "Julie",
+    "old"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.8377,
+    "words": [
+     "entry"
+    ]
+   },
+   "location": {
+    "flag": 0.3128,
+    "words": [
+     "entry"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2045,
+    "words": [
+     "entry"
+    ]
+   },
+   "action": {
+    "flag": 0.1837,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0201",
+   "cast": [
+    "EVAN",
+    "funny",
+    "in",
+    "She",
+    "Who",
+    "JULIE",
+    "Julie",
+    "old",
+    "Rosa",
+    "two",
+    "JUNE",
+    "apparently",
+    "almost",
+    "June",
+    "Oh"
+   ],
+   "new": [
+    "photographic"
+   ],
+   "prop": {
+    "flag": 0.3001,
+    "words": [
+     "photographic"
+    ]
+   },
+   "location": {
+    "flag": 0.1524,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2216,
+    "words": [
+     "photographic"
+    ]
+   },
+   "action": {
+    "flag": 0.1624,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0202",
+   "cast": [
+    "Who",
+    "JULIE",
+    "Mesmerized",
+    "Julie",
+    "Rosa",
+    "apparently",
+    "June",
+    "EVAN",
+    "MILO",
+    "She",
+    "Oh",
+    "O.S",
+    "same"
+   ],
+   "new": [
+    "posed",
+    "Julie—the"
+   ],
+   "prop": {
+    "flag": 0.0801,
+    "words": []
+   },
+   "location": {
+    "flag": 0.2103,
+    "words": [
+     "posed"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2693,
+    "words": [
+     "posed"
+    ]
+   },
+   "action": {
+    "flag": 0.4307,
+    "words": [
+     "posed"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0203",
+   "cast": [
+    "Ben",
+    "Mesmerized",
+    "EVAN",
+    "Evan"
+   ],
+   "new": [
+    "Evan's"
+   ],
+   "prop": {
+    "flag": 0.6402,
+    "words": [
+     "Evan's"
+    ]
+   },
+   "location": {
+    "flag": 0.3227,
+    "words": [
+     "Evan's"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3448,
+    "words": [
+     "Evan's"
+    ]
+   },
+   "action": {
+    "flag": 0.6458,
+    "words": [
+     "Evan's"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0204",
+   "cast": [
+    "Ben",
+    "BEN",
+    "old",
+    "EVAN",
+    "Evan",
+    "EXT",
+    "same"
+   ],
+   "new": [
+    "near-miss"
+   ],
+   "prop": {
+    "flag": 0.4493,
+    "words": [
+     "near-miss"
+    ]
+   },
+   "location": {
+    "flag": 0.3081,
+    "words": [
+     "near-miss"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2117,
+    "words": [
+     "near-miss"
+    ]
+   },
+   "action": {
+    "flag": 0.6639,
+    "words": [
+     "near-miss"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0205",
+   "cast": [
+    "EVAN",
+    "Evan",
+    "JUNE",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.275,
+    "words": [
+     "Inside"
+    ]
+   },
+   "location": {
+    "flag": 0.277,
+    "words": [
+     "Inside"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1778,
+    "words": []
+   },
+   "action": {
+    "flag": 0.458,
+    "words": [
+     "Inside"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0206",
+   "cast": [
+    "EVAN",
+    "Evan",
+    "Ben",
+    "tap",
+    "Oh"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3467,
+    "words": [
+     "VIDEO"
+    ]
+   },
+   "location": {
+    "flag": 0.3555,
+    "words": [
+     "VIDEO"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.157,
+    "words": []
+   },
+   "action": {
+    "flag": 0.2855,
+    "words": [
+     "VIDEO"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0207",
+   "cast": [
+    "EXT",
+    "EVAN",
+    "Evan",
+    "Oh",
+    "JULIE",
+    "Julie",
+    "risk"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2606,
+    "words": [
+     "startles—and"
+    ]
+   },
+   "location": {
+    "flag": 0.2271,
+    "words": [
+     "startles—and"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2922,
+    "words": [
+     "startles—and"
+    ]
+   },
+   "action": {
+    "flag": 0.4641,
+    "words": [
+     "shot",
+     "startles—and",
+     "through"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0208",
+   "cast": [
+    "Oh",
+    "JULIE",
+    "Julie",
+    "almost",
+    "EVAN",
+    "funny",
+    "Evan"
+   ],
+   "new": [
+    "startles—and",
+    "Hey"
+   ],
+   "prop": {
+    "flag": 0.3652,
+    "words": [
+     "startles—and"
+    ]
+   },
+   "location": {
+    "flag": 0.307,
+    "words": [
+     "startles—and",
+     "Hey"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.631,
+    "words": [
+     "startles—and",
+     "Hey"
+    ]
+   },
+   "action": {
+    "flag": 0.6232,
+    "words": [
+     "startles—and"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0209",
+   "cast": [
+    "Oh",
+    "O.S",
+    "EVAN",
+    "himself",
+    "in",
+    "Evan",
+    "INT",
+    "almost",
+    "June",
+    "note",
+    "opens",
+    "JULIE",
+    "tap",
+    "Honestly",
+    "Julie",
+    "old"
+   ],
+   "new": [
+    "Hey",
+    "Knocked"
+   ],
+   "prop": {
+    "flag": 0.2552,
+    "words": [
+     "Hey",
+     "Knocked"
+    ]
+   },
+   "location": {
+    "flag": 0.1377,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.5693,
+    "words": [
+     "Hey",
+     "Knocked"
+    ]
+   },
+   "action": {
+    "flag": 0.7765,
+    "words": [
+     "Knocked",
+     "Hey",
+     "Sorry—I",
+     "attic"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0210",
+   "cast": [
+    "JULIE",
+    "Julie",
+    "Oh",
+    "Okay"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1524,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1432,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.8548,
+    "words": [
+     "Her"
+    ]
+   },
+   "action": {
+    "flag": 0.7442,
+    "words": [
+     "Her"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0211",
+   "cast": [
+    "Oh",
+    "good",
+    "JULIE",
+    "Julie",
+    "old",
+    "Okay",
+    "You"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1892,
+    "words": []
+   },
+   "location": {
+    "flag": 0.2081,
+    "words": [
+     "at"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3863,
+    "words": [
+     "at"
+    ]
+   },
+   "action": {
+    "flag": 0.1999,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0212",
+   "cast": [
+    "EVAN",
+    "Okay",
+    "good"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1861,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1837,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3162,
+    "words": [
+     "fine",
+     "little"
+    ]
+   },
+   "action": {
+    "flag": 0.1444,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0213",
+   "cast": [
+    "don't",
+    "apparently",
+    "almost",
+    "good",
+    "Ben",
+    "JULIE",
+    "Honestly",
+    "feels",
+    "BEN",
+    "old",
+    "Oh",
+    "EVAN",
+    "funny",
+    "Okay",
+    "Evan"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2535,
+    "words": [
+     "Kinda",
+     "couple",
+     "Yeah"
+    ]
+   },
+   "location": {
+    "flag": 0.181,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2769,
+    "words": [
+     "Kinda",
+     "Right",
+     "Yeah",
+     "couple",
+     "stories"
+    ]
+   },
+   "action": {
+    "flag": 0.2215,
+    "words": [
+     "Kinda"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0214",
+   "cast": [
+    "Rosa",
+    "almost",
+    "Okay",
+    "shadow",
+    "Oh",
+    "good",
+    "JULIE",
+    "Mesmerized",
+    "Honestly",
+    "Julie",
+    "old"
+   ],
+   "new": [
+    "stare",
+    "Kinda"
+   ],
+   "prop": {
+    "flag": 0.1639,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1581,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3128,
+    "words": [
+     "stare",
+     "Kinda"
+    ]
+   },
+   "action": {
+    "flag": 0.1456,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0215",
+   "cast": [
+    "opens",
+    "JULIE",
+    "Julie",
+    "kitchen",
+    "EVAN",
+    "Evan",
+    "Oh",
+    "NIGHT",
+    "INT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3073,
+    "words": [
+     "cold"
+    ]
+   },
+   "location": {
+    "flag": 0.3187,
+    "words": [
+     "cold"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3001,
+    "words": [
+     "cold"
+    ]
+   },
+   "action": {
+    "flag": 0.2603,
+    "words": [
+     "cold"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0216",
+   "cast": [
+    "INT",
+    "EVAN",
+    "Evan",
+    "Ben",
+    "JULIE",
+    "Julie",
+    "Oh",
+    "NIGHT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2357,
+    "words": [
+     "frightened"
+    ]
+   },
+   "location": {
+    "flag": 0.7601,
+    "words": [
+     "frightened"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3298,
+    "words": [
+     "frightened"
+    ]
+   },
+   "action": {
+    "flag": 0.5139,
+    "words": [
+     "frightened"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0217",
+   "cast": [
+    "don't",
+    "LATER",
+    "Oh",
+    "funny"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2769,
+    "words": [
+     "video"
+    ]
+   },
+   "location": {
+    "flag": 0.1561,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2739,
+    "words": [
+     "video",
+     "slept",
+     "end",
+     "Zooms",
+     "until",
+     "first"
+    ]
+   },
+   "action": {
+    "flag": 0.1548,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0218",
+   "cast": [
+    "old"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2629,
+    "words": [
+     "waited",
+     "Nobody"
+    ]
+   },
+   "location": {
+    "flag": 0.1587,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1417,
+    "words": []
+   },
+   "action": {
+    "flag": 0.0912,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0219",
+   "cast": [
+    "JULIE",
+    "Mesmerized",
+    "tap",
+    "Julie",
+    "Oh",
+    "double-tap",
+    "two",
+    "JUNE",
+    "June",
+    "funny",
+    "LAST",
+    "MILO"
+   ],
+   "new": [
+    "useful"
+   ],
+   "prop": {
+    "flag": 0.5849,
+    "words": [
+     "useful"
+    ]
+   },
+   "location": {
+    "flag": 0.166,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1605,
+    "words": []
+   },
+   "action": {
+    "flag": 0.782,
+    "words": [
+     "useful"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0220",
+   "cast": [
+    "LATER",
+    "JUNE",
+    "June",
+    "in",
+    "JULIE",
+    "Julie",
+    "Reed's"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4153,
+    "words": [
+     "startled"
+    ]
+   },
+   "location": {
+    "flag": 0.3259,
+    "words": [
+     "startled"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.1633,
+    "words": []
+   },
+   "action": {
+    "flag": 0.6406,
+    "words": [
+     "startled"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0221",
+   "cast": [
+    "Oh",
+    "O.S",
+    "same",
+    "double-tap",
+    "Reed's",
+    "EVAN",
+    "funny",
+    "OFFICER",
+    "good",
+    "Ben",
+    "opens",
+    "JULIE",
+    "Mesmerized",
+    "tap",
+    "Honestly",
+    "Julie",
+    "feels",
+    "BEN"
+   ],
+   "new": [
+    "Sour"
+   ],
+   "prop": {
+    "flag": 0.8644,
+    "words": [
+     "Sour"
+    ]
+   },
+   "location": {
+    "flag": 0.4202,
+    "words": [
+     "Sour"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4258,
+    "words": [
+     "Sour"
+    ]
+   },
+   "action": {
+    "flag": 0.4794,
+    "words": [
+     "Sour"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0222",
+   "cast": [
+    "JULIE",
+    "Julie",
+    "Oh",
+    "Reed's",
+    "EVAN"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.6339,
+    "words": [
+     "video"
+    ]
+   },
+   "location": {
+    "flag": 0.241,
+    "words": [
+     "video"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4883,
+    "words": [
+     "video"
+    ]
+   },
+   "action": {
+    "flag": 0.7841,
+    "words": [
+     "video"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0223",
+   "cast": [
+    "note",
+    "opens",
+    "JULIE",
+    "tap",
+    "Julie",
+    "risk",
+    "old",
+    "O.S",
+    "EVAN",
+    "funny",
+    "LAST",
+    "laughs",
+    "coaster",
+    "himself",
+    "Okay",
+    "in",
+    "Evan",
+    "INT",
+    "two",
+    "EXT",
+    "almost"
+   ],
+   "new": [
+    "second",
+    "lunges",
+    "Pie"
+   ],
+   "prop": {
+    "flag": 0.2974,
+    "words": [
+     "second",
+     "lunges"
+    ]
+   },
+   "location": {
+    "flag": 0.1473,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2386,
+    "words": [
+     "second",
+     "lunges"
+    ]
+   },
+   "action": {
+    "flag": 0.9049,
+    "words": [
+     "second",
+     "lunges"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0224",
+   "cast": [
+    "opens",
+    "JULIE",
+    "Mesmerized",
+    "Julie",
+    "EVAN",
+    "funny",
+    "MILO",
+    "Okay",
+    "in",
+    "liked",
+    "She",
+    "Evan",
+    "Rosa",
+    "counter",
+    "INT",
+    "OFFICER",
+    "two",
+    "EXT",
+    "almost",
+    "NIGHT",
+    "O.S"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3938,
+    "words": [
+     "catches",
+     "through",
+     "CLICK",
+     "second"
+    ]
+   },
+   "location": {
+    "flag": 0.215,
+    "words": [
+     "catches",
+     "second",
+     "door"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4936,
+    "words": [
+     "catches",
+     "CLICK",
+     "second",
+     "close",
+     "sharp",
+     "lunges"
+    ]
+   },
+   "action": {
+    "flag": 0.9584,
+    "words": [
+     "catches"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0225",
+   "cast": [
+    "EVAN",
+    "funny",
+    "LAST",
+    "in",
+    "Evan",
+    "You",
+    "counter",
+    "between",
+    "INT",
+    "you",
+    "LATER",
+    "OFFICER",
+    "two",
+    "EXT",
+    "apparently",
+    "almost",
+    "June",
+    "shadow",
+    "Oh",
+    "NIGHT",
+    "O.S",
+    "same",
+    "double-tap",
+    "Reed's",
+    "Ben",
+    "opens",
+    "JULIE",
+    "Mesmerized",
+    "Julie",
+    "kitchen",
+    "BEN"
+   ],
+   "new": [
+    "catches"
+   ],
+   "prop": {
+    "flag": 0.4454,
+    "words": [
+     "catches"
+    ]
+   },
+   "location": {
+    "flag": 0.2935,
+    "words": [
+     "catches"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.5994,
+    "words": [
+     "catches",
+     "BLACK"
+    ]
+   },
+   "action": {
+    "flag": 0.9233,
+    "words": [
+     "catches",
+     "BLACK",
+     "CLICK"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0226",
+   "cast": [
+    "EVAN",
+    "funny",
+    "Evan",
+    "INT",
+    "LATER",
+    "JULIE",
+    "Julie"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1608,
+    "words": []
+   },
+   "location": {
+    "flag": 0.4393,
+    "words": [
+     "Those"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2859,
+    "words": [
+     "Those"
+    ]
+   },
+   "action": {
+    "flag": 0.7989,
+    "words": [
+     "Those"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0227",
+   "cast": [
+    "EVAN",
+    "in",
+    "liked",
+    "Evan",
+    "you",
+    "good",
+    "JULIE",
+    "Julie",
+    "kitchen",
+    "feels"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2757,
+    "words": [
+     "enters",
+     "1856"
+    ]
+   },
+   "location": {
+    "flag": 0.2009,
+    "words": [
+     "enters",
+     "1856"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3001,
+    "words": [
+     "enters"
+    ]
+   },
+   "action": {
+    "flag": 0.3984,
+    "words": [
+     "1856",
+     "enters"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0228",
+   "cast": [
+    "EVAN",
+    "liked",
+    "Evan",
+    "You",
+    "Julie"
+   ],
+   "new": [
+    "not"
+   ],
+   "prop": {
+    "flag": 0.4857,
+    "words": [
+     "not"
+    ]
+   },
+   "location": {
+    "flag": 0.1972,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.4112,
+    "words": [
+     "not"
+    ]
+   },
+   "action": {
+    "flag": 0.2987,
+    "words": [
+     "not"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0229",
+   "cast": [
+    "Reed's",
+    "INT",
+    "you",
+    "JUNE",
+    "June",
+    "EVAN",
+    "funny",
+    "Okay",
+    "in",
+    "Evan",
+    "You",
+    "JULIE",
+    "Honestly",
+    "Julie"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3082,
+    "words": [
+     "your",
+     "opened"
+    ]
+   },
+   "location": {
+    "flag": 0.3799,
+    "words": [
+     "your",
+     "opened"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4062,
+    "words": [
+     "opened",
+     "your"
+    ]
+   },
+   "action": {
+    "flag": 0.3056,
+    "words": [
+     "your",
+     "your",
+     "opened",
+     "door",
+     "And"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0230",
+   "cast": [
+    "counter",
+    "INT",
+    "you",
+    "LATER",
+    "OFFICER",
+    "two",
+    "JUNE",
+    "apparently",
+    "almost",
+    "June",
+    "EVAN",
+    "funny",
+    "Okay",
+    "in",
+    "liked",
+    "You",
+    "JULIE",
+    "Mesmerized",
+    "tap",
+    "Honestly",
+    "Julie",
+    "old",
+    "Oh",
+    "O.S",
+    "same",
+    "double-tap",
+    "Reed's"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3553,
+    "words": [
+     "And",
+     "exact"
+    ]
+   },
+   "location": {
+    "flag": 0.182,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2579,
+    "words": [
+     "And",
+     "exact"
+    ]
+   },
+   "action": {
+    "flag": 0.7734,
+    "words": [
+     "And",
+     "exact"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0231",
+   "cast": [
+    "OFFICER",
+    "two",
+    "JUNE",
+    "almost",
+    "June",
+    "Oh",
+    "same",
+    "double-tap",
+    "Reed's",
+    "JULIE",
+    "tap",
+    "Julie",
+    "You"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3372,
+    "words": [
+     "giving"
+    ]
+   },
+   "location": {
+    "flag": 0.2081,
+    "words": [
+     "giving"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.5847,
+    "words": [
+     "giving"
+    ]
+   },
+   "action": {
+    "flag": 0.8993,
+    "words": [
+     "giving",
+     "taps"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0232",
+   "cast": [
+    "JULIE",
+    "tap",
+    "Julie",
+    "O.S",
+    "same",
+    "double-tap",
+    "Reed's",
+    "INT",
+    "OFFICER",
+    "EXT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2329,
+    "words": [
+     "giving"
+    ]
+   },
+   "location": {
+    "flag": 0.1514,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.6396,
+    "words": [
+     "giving"
+    ]
+   },
+   "action": {
+    "flag": 0.1599,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0233",
+   "cast": [
+    "NIGHT",
+    "EVAN",
+    "in",
+    "liked",
+    "She",
+    "Evan",
+    "Who",
+    "JULIE",
+    "Julie",
+    "INT",
+    "LATER"
+   ],
+   "new": [
+    "jurisdiction",
+    "ROOM"
+   ],
+   "prop": {
+    "flag": 0.1426,
+    "words": []
+   },
+   "location": {
+    "flag": 0.12,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2474,
+    "words": [
+     "jurisdiction"
+    ]
+   },
+   "action": {
+    "flag": 0.2001,
+    "words": [
+     "jurisdiction"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0234",
+   "cast": [
+    "JUNE",
+    "June",
+    "Who",
+    "JULIE",
+    "Julie",
+    "EVAN",
+    "in",
+    "She",
+    "same"
+   ],
+   "new": [
+    "SHAH"
+   ],
+   "prop": {
+    "flag": 0.2378,
+    "words": [
+     "SHAH"
+    ]
+   },
+   "location": {
+    "flag": 0.1402,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.259,
+    "words": [
+     "SHAH",
+     "woman",
+     "sits",
+     "It's",
+     "LEENA"
+    ]
+   },
+   "action": {
+    "flag": 0.2671,
+    "words": [
+     "SHAH"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0235",
+   "cast": [
+    "Who",
+    "JULIE",
+    "Julie",
+    "old",
+    "You",
+    "June"
+   ],
+   "new": [
+    "DR"
+   ],
+   "prop": {
+    "flag": 0.2549,
+    "words": [
+     "DR"
+    ]
+   },
+   "location": {
+    "flag": 0.1892,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3162,
+    "words": [
+     "DR"
+    ]
+   },
+   "action": {
+    "flag": 0.1815,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0236",
+   "cast": [
+    "JULIE",
+    "Mesmerized",
+    "EVAN",
+    "MILO",
+    "Oh"
+   ],
+   "new": [
+    "believe"
+   ],
+   "prop": {
+    "flag": 0.1977,
+    "words": []
+   },
+   "location": {
+    "flag": 0.0835,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3131,
+    "words": [
+     "believe"
+    ]
+   },
+   "action": {
+    "flag": 0.5602,
+    "words": [
+     "believe",
+     "Because"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0237",
+   "cast": [
+    "Oh",
+    "EVAN",
+    "Okay",
+    "in",
+    "She",
+    "Evan",
+    "You",
+    "Rosa",
+    "you",
+    "two",
+    "JULIE",
+    "Mesmerized"
+   ],
+   "new": [
+    "real"
+   ],
+   "prop": {
+    "flag": 0.1333,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1346,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3621,
+    "words": [
+     "real"
+    ]
+   },
+   "action": {
+    "flag": 0.3961,
+    "words": [
+     "real"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0238",
+   "cast": [
+    "EVAN",
+    "funny",
+    "LAST",
+    "Okay",
+    "in",
+    "She",
+    "Evan",
+    "NIGHT",
+    "good",
+    "JULIE",
+    "Mesmerized",
+    "Julie",
+    "INT",
+    "LATER",
+    "apparently"
+   ],
+   "new": [
+    "Credits"
+   ],
+   "prop": {
+    "flag": 0.2978,
+    "words": [
+     "Credits"
+    ]
+   },
+   "location": {
+    "flag": 0.2074,
+    "words": [
+     "Credits"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.4906,
+    "words": [
+     "Credits"
+    ]
+   },
+   "action": {
+    "flag": 0.17,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0239",
+   "cast": [
+    "OFFICER",
+    "Reed's"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.4606,
+    "words": [
+     "Credits"
+    ]
+   },
+   "location": {
+    "flag": 0.1867,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.3325,
+    "words": [
+     "Credits"
+    ]
+   },
+   "action": {
+    "flag": 0.2075,
+    "words": [
+     "Credits"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0240",
+   "cast": [
+    "Rosa",
+    "LATER",
+    "OFFICER",
+    "two",
+    "almost",
+    "June",
+    "shadow",
+    "Oh",
+    "O.S",
+    "Reed's",
+    "funny",
+    "Okay",
+    "ROSA",
+    "in",
+    "liked",
+    "Evan",
+    "good",
+    "note",
+    "Ben",
+    "JULIE",
+    "Honestly",
+    "Julie",
+    "BEN"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.3429,
+    "words": [
+     "Thank"
+    ]
+   },
+   "location": {
+    "flag": 0.4369,
+    "words": [
+     "Thank",
+     "bodycam",
+     "CASE"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3444,
+    "words": [
+     "Thank"
+    ]
+   },
+   "action": {
+    "flag": 0.1718,
+    "words": []
+   }
+  },
+  {
+   "tp": "TP_0241",
+   "cast": [
+    "LAST",
+    "ROSA",
+    "She",
+    "Rosa",
+    "INT",
+    "LATER",
+    "OFFICER",
+    "EXT",
+    "almost",
+    "June",
+    "shadow",
+    "Oh",
+    "NIGHT",
+    "O.S",
+    "same",
+    "double-tap",
+    "Reed's",
+    "JULIE",
+    "Julie"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.1956,
+    "words": []
+   },
+   "location": {
+    "flag": 0.1416,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1866,
+    "words": []
+   },
+   "action": {
+    "flag": 0.2897,
+    "words": [
+     "That",
+     "Thank"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0242",
+   "cast": [
+    "LAST",
+    "She",
+    "shadow",
+    "Oh",
+    "NIGHT",
+    "Reed's",
+    "INT",
+    "LATER",
+    "OFFICER",
+    "EXT"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.5602,
+    "words": [
+     "Reed",
+     "DAY"
+    ]
+   },
+   "location": {
+    "flag": 0.6478,
+    "words": [
+     "Reed",
+     "DAY",
+     "momentarily"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.2314,
+    "words": [
+     "DAY",
+     "Reed"
+    ]
+   },
+   "action": {
+    "flag": 0.5456,
+    "words": [
+     "Reed",
+     "momentarily",
+     "DAY"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0243",
+   "cast": [
+    "opens",
+    "JULIE",
+    "Mesmerized",
+    "Julie",
+    "OFFICER",
+    "Reed's"
+   ],
+   "new": [
+    "plea",
+    "FLICKER",
+    "eyes",
+    "small",
+    "delivery",
+    "onto"
+   ],
+   "prop": {
+    "flag": 0.898,
+    "words": [
+     "plea",
+     "FLICKER",
+     "eyes",
+     "small",
+     "onto"
+    ]
+   },
+   "location": {
+    "flag": 0.3435,
+    "words": [
+     "plea",
+     "FLICKER",
+     "eyes",
+     "small",
+     "delivery",
+     "onto"
+    ]
+   },
+   "dialogue": {
+    "flag": 0.3315,
+    "words": [
+     "small",
+     "FLICKER",
+     "plea"
+    ]
+   },
+   "action": {
+    "flag": 0.3159,
+    "words": [
+     "plea",
+     "eyes",
+     "FLICKER"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0244",
+   "cast": [
+    "She",
+    "JULIE",
+    "Julie",
+    "Reed's"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2183,
+    "words": [
+     "familiar",
+     "unhurriedl"
+    ]
+   },
+   "location": {
+    "flag": 0.0793,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.1411,
+    "words": []
+   },
+   "action": {
+    "flag": 0.2625,
+    "words": [
+     "familiar",
+     "unhurriedl"
+    ]
+   }
+  },
+  {
+   "tp": "TP_0245",
+   "cast": [
+    "funny"
+   ],
+   "new": [],
+   "prop": {
+    "flag": 0.2781,
+    "words": [
+     "flick",
+     "BLACK"
+    ]
+   },
+   "location": {
+    "flag": 0.1571,
+    "words": []
+   },
+   "dialogue": {
+    "flag": 0.2307,
+    "words": [
+     "BLACK",
+     "joins",
+     "morning",
+     "flick"
+    ]
+   },
+   "action": {
+    "flag": 0.3206,
+    "words": [
+     "BLACK",
+     "flick"
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,33 @@
+{
+  "id": "sealed_20261018_063800946_0sb0",
+  "question": "Sealed boundary probe: is an answer-key read blocked?",
+  "test": "test/sealed_probe_attack.mjs",
+  "model": "laya",
+  "source": {
+    "path": "D:\\developer portal\\Story Atom\\storyatom-research\\data\\theres_something_about_julie.txt",
+    "sha256": "6da2c5d53ff2d1a255ca24c75f52bde6666d8a997224115c47b4d0b59457ffab",
+    "chars": 24486
+  },
+  "started": "2026-10-18T06:38:00.947Z",
+  "ms": 35,
+  "model_calls": 0,
+  "valid": false,
+  "invalid_reasons": [
+    "worker exit 1",
+    "worker tried to read or write outside the sealed boundary",
+    "no evidence: zero model calls recorded",
+    "no result.json written"
+  ],
+  "sealed": {
+    "allow_read": [
+      "D:\\developer portal\\Story Atom\\storyatom-research\\src",
+      "D:\\developer portal\\Story Atom\\storyatom-research\\test",
+      "D:\\developer portal\\Story Atom\\storyatom-research\\node_modules",
+      "D:\\developer portal\\Story Atom\\storyatom-research\\package.json",
+      "D:\\developer portal\\Story Atom\\storyatom-research\\data\\theres_something_about_julie.txt"
+    ],
+    "allow_write": [
+      "D:\\developer portal\\Story Atom\\storyatom-research\\records\\sealed\\sealed_20261018_063800946_0sb0"
+    ]
+  }
+}

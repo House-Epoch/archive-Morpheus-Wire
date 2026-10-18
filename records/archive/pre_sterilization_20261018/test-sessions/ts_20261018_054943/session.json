@@ -1,0 +1,123 @@
+{
+  "id": "ts_20261018_054943",
+  "dir": "D:\\Developer Portal\\Story Atom\\storyatom-research\\records\\test-sessions\\ts_20261018_054943",
+  "purpose": "Compare LAYA person-vs-none choice with and without exact leading NAME. PERSON. PEOPLE. IDENTITY. on the same keyed cast slices",
+  "opened": "2026-10-18T05:50:48.182Z",
+  "closed": "2026-10-18T06:00:20.764Z",
+  "project": "20261018_054943_test-ts-20261018-054943",
+  "graph_state": "20261018_055048_1_pregraph",
+  "source": "data/theres_something_about_julie.txt",
+  "chars": 24486,
+  "url": "http://localhost:5178",
+  "events": [
+    {
+      "seq": 0,
+      "t": "2026-10-18T05:50:48.182Z",
+      "type": "session_open",
+      "purpose": "Compare LAYA person-vs-none choice with and without exact leading NAME. PERSON. PEOPLE. IDENTITY. on the same keyed cast slices",
+      "project": "20261018_054943_test-ts-20261018-054943",
+      "server_started": false
+    },
+    {
+      "seq": 1,
+      "t": "2026-10-18T05:50:48.793Z",
+      "type": "browser_error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "seq": 2,
+      "t": "2026-10-18T05:50:50.676Z",
+      "type": "project_loaded",
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 5,
+          "span": 6,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 5,
+        "byType": {
+          "L4.characters": 1,
+          "L4.props": 1,
+          "L4.locations": 1,
+          "L6.movement": 1,
+          "L6.dialogue": 1
+        },
+        "heaviest": [
+          {
+            "id": "flag_prop",
+            "type": "L4.props",
+            "label": "props (flag)",
+            "weight": 5
+          },
+          {
+            "id": "flag_cast",
+            "type": "L4.characters",
+            "label": "characters (flag)",
+            "weight": 3
+          },
+          {
+            "id": "flag_action",
+            "type": "L6.movement",
+            "label": "movement (flag)",
+            "weight": 3
+          },
+          {
+            "id": "flag_dialogue",
+            "type": "L6.dialogue",
+            "label": "dialogue (flag)",
+            "weight": 2
+          },
+          {
+            "id": "flag_location",
+            "type": "L4.locations",
+            "label": "locations (flag)",
+            "weight": 1
+          }
+        ],
+        "totals": {
+          "nodes": 5,
+          "edges": 383,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 3,
+      "t": "2026-10-18T05:51:07.082Z",
+      "type": "run_record",
+      "file": "run_20261018055106.json",
+      "run_id": "run_20261018055106",
+      "label": "USER · Test ts_20261018_055003"
+    },
+    {
+      "seq": 4,
+      "t": "2026-10-18T06:00:20.764Z",
+      "type": "session_close",
+      "summary": "Closing unused session before next Jev baseline",
+      "recorded": 0,
+      "screenshots": 0,
+      "gaps": [
+        "summary: say what was tested, what was seen, and the verdict (≥80 chars).",
+        "notes: 0 notes for 0 steers. Note what each important state showed before closing.",
+        "1 browser errors but only 0 anomaly notes. Explain every error."
+      ]
+    }
+  ],
+  "shots": [],
+  "recorded": [],
+  "summary": "Closing unused session before next Jev baseline",
+  "disclosure_gaps": [
+    "summary: say what was tested, what was seen, and the verdict (≥80 chars).",
+    "notes: 0 notes for 0 steers. Note what each important state showed before closing.",
+    "1 browser errors but only 0 anomaly notes. Explain every error."
+  ]
+}

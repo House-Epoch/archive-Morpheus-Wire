@@ -1,0 +1,1440 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Story Atom Research Dossier</title><style>
+@page { size: letter portrait; margin: 0.35in; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font: 9.5px/1.4 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; }
+table.frame { width: 100%; border-collapse: collapse; } table.frame > thead > tr > td, table.frame > tbody > tr > td { padding: 0; border: 0; }
+.rh { display: flex; justify-content: space-between; gap: 12px; border-bottom: 2px solid #0f172a; padding-bottom: 4px; margin-bottom: 8px; }
+.brand { font-weight: 800; font-size: 8px; letter-spacing: .8px; color: #64748b; } .label { font-weight: 800; font-size: 13px; color: #0f172a; margin: 1px 0 2px; }
+.kind { display: inline-block; font-size: 7.5px; font-weight: 800; padding: 0 4px; border: 1px solid #6366f1; color: #4338ca; border-radius: 2px; margin-right: 4px; } .rq { font-size: 8.5px; color: #334155; }
+.runbar { display: flex; justify-content: space-between; align-items: center; background: #e2e8f0; padding: 4px 8px; border-radius: 4px; margin-bottom: 4px; font-size: 10px; }
+.runbar.now { background: #0f172a; color: #fff; } .rb-tag { font-size: 8px; font-weight: 800; letter-spacing: .6px; color: #2563eb; margin-right: 4px; } .runbar.now .rb-tag { color: #93c5fd; }
+.arch { color: #b91c1c; }
+.rh-r { text-align: right; white-space: nowrap; } .mono, code { font-family: Consolas, monospace; font-size: 8.5px; }
+.hero { display: flex; gap: 14px; justify-content: space-between; border: 3px solid #0f172a; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; background: #f8fafc; }
+.hero.now { background: #0f172a; color: #fff; }
+.hero-l { flex: 1; } .hero-tag { font-size: 8px; font-weight: 900; letter-spacing: 1.4px; color: #2563eb; margin-bottom: 4px; } .hero.now .hero-tag { color: #93c5fd; }
+.hero-q { font-size: 21px; line-height: 1.2; font-weight: 900; } .hero-c { font-size: 9.5px; margin-top: 7px; opacity: .85; }
+.hero-r { width: 170px; text-align: right; font-size: 8px; opacity: .9; display: flex; flex-direction: column; gap: 2px; align-items: flex-end; }
+.hero-v { font-size: 15px; font-weight: 900; letter-spacing: 1px; padding: 3px 10px; border-radius: 6px; margin-bottom: 5px; color: #fff; }
+.v-pass { background: #16a34a; } .v-watch { background: #d97706; } .v-fail { background: #dc2626; }
+.hero-lbl { font-size: 8.5px; font-weight: 700; }
+h1.band { background: var(--sec); color: #fff; font-size: 17px; font-weight: 900; padding: 8px 12px; border-radius: 7px; margin: 0 0 10px; letter-spacing: .3px; box-shadow: inset 0 -4px 0 #0003; }
+h1.band .sub { color: #ffffffcc; font-size: 9px; font-weight: 600; }
+.page { break-before: page; } .page:first-child { break-before: auto; }
+h1 { font-size: 15px; margin: 2px 0 8px; display: flex; align-items: center; gap: 8px; } h2 { font-size: 11.5px; margin: 10px 0 4px; }
+h3 { font-size: 11px; margin-bottom: 4px; } h4 { font-size: 9px; text-transform: uppercase; letter-spacing: .4px; color: #475569; margin: 4px 0 3px; } h5 { font-size: 9.5px; margin: 5px 0 2px; }
+.sub { color: #64748b; font-size: 8.5px; font-weight: 400; } .empty { color: #94a3b8; font-style: italic; } .warn-t { color: #b45309; font-weight: 600; }
+.block { border: 1px solid #e2e8f0; border-radius: 5px; padding: 7px 9px; margin-bottom: 7px; break-inside: avoid; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; } .two > .block { margin-bottom: 7px; }
+.stages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 7px; }
+.stage { border: 1px solid #cbd5e1; border-top: 4px solid #2563eb; border-radius: 5px; padding: 6px 8px; }
+.stage.off { border-top-color: #cbd5e1; color: #94a3b8; background: #f8fafc; } .stage.bad { border-top-color: #dc2626; }
+.stage-h { font-weight: 800; font-size: 10px; margin-bottom: 3px; } .big { font-size: 13px; font-weight: 700; text-transform: uppercase; margin-top: 8px; }
+.kv { display: flex; justify-content: space-between; border-bottom: 1px dotted #e2e8f0; padding: 1px 0; } .kv span { color: #64748b; }
+table { width: 100%; border-collapse: collapse; margin: 2px 0 4px; } th, td { text-align: left; padding: 2px 5px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+th { background: #f1f5f9; font-size: 8px; text-transform: uppercase; } table.tight td { font-size: 8.5px; }
+td.good { color: #15803d; font-weight: 700; } td.bad, .bad { color: #b91c1c; font-weight: 700; }
+.chip { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 8px; font-weight: 800; letter-spacing: .3px; color: #fff; vertical-align: middle; }
+.chip.pass, .chip.keep { background: #16a34a; } .chip.watch, .chip.rethink { background: #ca8a04; } .chip.fail, .chip.cut { background: #dc2626; }
+.chip.open, .chip.note { background: #64748b; }
+.legend { margin-bottom: 8px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.entry, .q, .logcard { border: 1px solid #cbd5e1; border-left: 5px solid #64748b; border-radius: 5px; padding: 7px 9px; margin-bottom: 7px; break-inside: avoid; }
+.entry.keep { border-left-color: #16a34a; background: #f0fdf4; } .entry.rethink { border-left-color: #ca8a04; background: #fefce8; } .entry.cut { border-left-color: #dc2626; background: #fef2f2; }
+.q.answered { border-left-color: #16a34a; } .q.dropped { border-left-color: #94a3b8; color: #64748b; } .q.open { border-left-color: #2563eb; }
+.entry-h { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; font-size: 10px; } .eid { font-family: Consolas, monospace; color: #1e3a8a; }
+.summary { margin: 4px 0; font-weight: 600; } .md p { margin: 2px 0; } .md ul, .block ul { margin: 2px 0 2px 14px; }
+.hl { display: inline-block; font-size: 7.5px; font-weight: 800; padding: 0 4px; border-radius: 2px; color: #fff; } .hl.keep { background: #16a34a; } .hl.rethink { background: #ca8a04; } .hl.cut { background: #dc2626; }
+.handwritten { border: 1.5px dashed #6366f1; background: #eef2ff; border-radius: 5px; padding: 7px 9px; }
+.hw-label { font-size: 8px; font-weight: 800; color: #4338ca; letter-spacing: .5px; margin-bottom: 3px; }
+.err { border: 1px solid #fca5a5; background: #fef2f2; color: #991b1b; padding: 5px 8px; border-radius: 4px; margin-bottom: 7px; }
+.strip { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; } .seg { font-size: 8px; padding: 1px 5px; border-radius: 3px; background: #dbeafe; }
+.seg.failed { background: #fee2e2; } .seg.not_reached, .seg.skipped { background: #f1f5f9; color: #94a3b8; }
+svg text { font-family: 'Segoe UI', Arial, sans-serif; } svg .lbl { font-size: 9px; font-weight: 700; fill: #334155; } svg .num { font-size: 9px; font-weight: 700; fill: #0f172a; }
+svg .sub { font-size: 7.5px; fill: #64748b; } svg .track { fill: #f1f5f9; } svg .fill { fill: #2563eb; } svg .warn { fill: #ca8a04; } svg .off { fill: #e2e8f0; } svg .bad { fill: #dc2626; }
+svg .delta { font-size: 10px; font-weight: 800; } svg .neg { fill: #b91c1c; } svg .pos { fill: #15803d; }
+svg .axis { stroke: #cbd5e1; } svg .line { fill: none; stroke: #2563eb; stroke-width: 2; } svg .dot { fill: #94a3b8; } svg .dot-now { fill: #2563eb; }
+</style></head><body>
+<table class="frame"><thead><tr><td><div class="rh"><div class="rh-l"><div class="brand">STORY ATOM · RESEARCH DOSSIER · VOLUME 1</div>
+        <div class="label">Jev cast — one-call word check vs three-step stack</div>
+        <div class="rq"><b>Testing:</b> On the same 245 slices, does Jev name characters better with one call (yes/no per word) or with the stack (present? -&gt; which word? -&gt; anyone else?), and at what token cost?</div><div class="rq"><b>Changed:</b> New test/jev_stack.mjs, run through the testbed. Jev (TypeSafe jev-latest). Every word asked, no filters, nothing carried across runs. Bar 0.5.</div></div>
+        <div class="rh-r"><div class="mono">run_20261018062618</div><div class="mono">2026-10-17 11:26:18 PM Phoenix</div>
+        <div class="mono sub">main @ e6d74a8</div></div></div></td></tr></thead><tbody><tr><td>
+
+    <section class="page">
+      <div class="hero now">
+        <div class="hero-l">
+          <div class="hero-tag">LATEST RUN · TESTING</div>
+          <div class="hero-q">On the same 245 slices, does Jev name characters better with one call (yes/no per word) or with the stack (present? -&gt; which word? -&gt; anyone else?), and at what token cost?</div>
+          <div class="hero-c"><b>Changed:</b> New test/jev_stack.mjs, run through the testbed. Jev (TypeSafe jev-latest). Every word asked, no filters, nothing carried across runs. Bar 0.5.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-pass">PASS</div>
+          <div class="hero-lbl">Jev cast — one-call word check vs three-step stack</div>
+          <div class="mono">run_20261018062618</div>
+          <div class="mono">2026-10-17 11:26:18 PM Phoenix</div>
+          <div class="mono">main @ e6d74a8</div>
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>15,345 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>—</b></div>
+    <div class="kv"><span>Edges</span><b>—</b></div>
+    <div class="kv"><span>Accuracy</span><b>95% <span class="sub">(19/20)</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Graph adjustment</div><div class="big">not reached</div></div><div class="stage off"><div class="stage-h">Using</div><div class="big">not reached</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="96" width="76" height="2" class="off"/><text x="66" y="92" class="num" text-anchor="middle">no counts</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">15,345 ms</text><rect x="132" y="96" width="76" height="2" class="off"/><text x="170" y="92" class="num" text-anchor="middle">not reached</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle"></text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">not reached</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower </h4><div class="empty">No node counts recorded in any stage</div></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,59.8 L44.9,16.0 L65.7,50.4 L86.6,72.3 L211.7,72.3 L232.6,72.3 L253.4,72.3 L274.3,72.3 L295.1,72.3" class="line"/><circle cx="24" cy="59.826086956521735" r="2.5" class="dot"/><circle cx="44.85714285714286" cy="16" r="2.5" class="dot"/><circle cx="65.71428571428572" cy="50.434782608695656" r="2.5" class="dot"/><circle cx="86.57142857142857" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="211.71428571428572" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="232.57142857142858" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="253.42857142857142" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="274.2857142857143" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="295.14285714285717" cy="72.34782608695652" r="4" class="dot-now"/><text x="295.14285714285717" y="64.34782608695652" class="num" text-anchor="end">5</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018062618</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,44.0 L44.9,16.0 L65.7,67.6 L86.6,55.1 L107.4,80.6 L128.3,76.4 L149.1,74.4 L170.0,73.8 L190.9,76.4 L211.7,58.0 L232.6,60.1 L253.4,56.8 L274.3,57.7 L295.1,59.2 L316.0,80.6" class="line"/><circle cx="24" cy="43.96457339798822" r="2.5" class="dot"/><circle cx="44.85714285714286" cy="16" r="2.5" class="dot"/><circle cx="65.71428571428572" cy="67.61447521340119" r="2.5" class="dot"/><circle cx="86.57142857142857" cy="55.10952590870837" r="2.5" class="dot"/><circle cx="107.42857142857143" cy="80.63110648018274" r="2.5" class="dot"/><circle cx="128.28571428571428" cy="76.44916442912675" r="2.5" class="dot"/><circle cx="149.14285714285714" cy="74.41782551196249" r="2.5" class="dot"/><circle cx="170" cy="73.80082555203784" r="2.5" class="dot"/><circle cx="190.85714285714286" cy="76.43473730613553" r="2.5" class="dot"/><circle cx="211.71428571428572" cy="57.98725604135775" r="2.5" class="dot"/><circle cx="232.57142857142858" cy="60.09938684727287" r="2.5" class="dot"/><circle cx="253.42857142857142" cy="56.78643850438825" r="2.5" class="dot"/><circle cx="274.2857142857143" cy="57.668416623251716" r="2.5" class="dot"/><circle cx="295.14285714285717" cy="59.21067607101351" r="2.5" class="dot"/><circle cx="316" cy="80.62052658998918" r="4" class="dot-now"/><text x="316" y="72.62052658998918" class="num" text-anchor="end">15,345 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018062618</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <div>Every stage ran, nothing regressed, every check met its floor.</div></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div class="warn-t">No entry has been written for this run. Write one in records/entries/ (see AGENT.md).</div>
+        <div class="sub" style="margin-top:4px">7 open question(s) — see Open Questions.</div>
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">On the same 245 slices, does Jev name characters better with one call (yes/no per word) or with the stack (present? -&gt; which word? -&gt; anyone else?), and at what token cost?</span></h1>
+      
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 15,345 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>one_call_calls</td><td>245 </td><td>—</td><td class="">first</td></tr><tr><td>one_call_errors</td><td>0 </td><td>—</td><td class="">first</td></tr><tr><td>one_call_wall_s</td><td>1.648 </td><td>—</td><td class="">first</td></tr><tr><td>one_call_mean_call_ms</td><td>104 </td><td>—</td><td class="">first</td></tr><tr><td>one_call_tokens_in</td><td>280,656 </td><td>—</td><td class="">first</td></tr><tr><td>one_call_tokens_out</td><td>140,244 </td><td>—</td><td class="">first</td></tr><tr><td>one_call_cast_hits</td><td>19 </td><td>—</td><td class="">first</td></tr><tr><td>one_call_cast_misses</td><td>0 </td><td>—</td><td class="">first</td></tr><tr><td>one_call_cast_false_alarms</td><td>1 </td><td>—</td><td class="">first</td></tr><tr><td>one_call_tokens_per_hit</td><td>22,153 </td><td>—</td><td class="">first</td></tr><tr><td>stack_calls</td><td>1,731 </td><td>—</td><td class="">first</td></tr><tr><td>stack_errors</td><td>0 </td><td>—</td><td class="">first</td></tr><tr><td>stack_wall_s</td><td>13.697 </td><td>—</td><td class="">first</td></tr><tr><td>stack_mean_call_ms</td><td>124 </td><td>—</td><td class="">first</td></tr><tr><td>stack_tokens_in</td><td>906,441 </td><td>—</td><td class="">first</td></tr><tr><td>stack_tokens_out</td><td>234,340 </td><td>—</td><td class="">first</td></tr><tr><td>stack_cast_hits</td><td>19 </td><td>—</td><td class="">first</td></tr><tr><td>stack_cast_misses</td><td>0 </td><td>—</td><td class="">first</td></tr><tr><td>stack_cast_false_alarms</td><td>1 </td><td>—</td><td class="">first</td></tr><tr><td>stack_tokens_per_hit</td><td>60,041 </td><td>—</td><td class="">first</td></tr>
+        </table>
+        <h4>Answer-key check</h4><div>19 of 20 correct against <code>tierA_draft (unverified), cast, one-call arm</code></div>
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <div class="empty">No node counts recorded</div>
+      </div>
+    </div>
+    <h4>Harness observations</h4><ul><li>one-call cast: {&quot;hit&quot;:19,&quot;miss&quot;:0,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:0}</li><li>stack cast: {&quot;hit&quot;:19,&quot;miss&quot;:0,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:0}</li><li>one-call names: EVAN (99), Evan (62), his (50), He (47), She (38), JULIE (36), BEN (25), MILO (24), her (23), Milo (22), Ben (21), he (20), Julie (19), she (15), Julie's (14)</li><li>stack names: EVAN (57), Evan (54), He (31), JULIE (30), She (25), you (22), Milo (19), Julie (18), Ben (16), her (14), MILO (13), he (12), BEN (11), Rosa (11), Julie's (11)</li><li>stack mean loops when present: 3.05</li></ul>
+    
+    <div class="sub">Artifacts: <code>records/.build/jev_stack_rows.json</code></div>
+  </div><div class="block"><h3>Graph adjustment <span class="sub">— not reached</span></h3></div><div class="block"><h3>Using <span class="sub">— not reached</span></h3></div>
+    </section><section class="page"><h1 class="band" style="--sec:#059669">Entries <span class="sub">hand-written judgments, newest first</span></h1>
+    <div class="legend"><span class="chip keep">KEEP</span> works — standardise it <span class="chip rethink">RE-STRATEGISE</span> promising, approach must change <span class="chip cut">CUT</span> drop it <span class="chip open">UNDECIDED</span> not judged yet</div>
+    <div class="entry open">
+    <div class="entry-h"><div><span class="eid">ENTRY_018</span> Known-cast two-pass — zero cast misses, but the choice over-assigns</div><span class="chip open">UNDECIDED</span></div>
+    <div class="sub">2026-10-18 · agent · runs: <code>run_20261018053431</code></div>
+    <div class="summary">Choosing from a run-built known-cast list catches all 19 keyed cast slices (pass 1 missed 3). But &quot;beats nobody&quot; is too lenient: EVAN lands in 157 of 245 slices, and filler words in the list (Oh, funny, in) get assigned like names.</div>
+    <div class="md"><h5>What we asked — ⛔ INVALID (inherited cast list)</h5>
+<p>Does choosing from a run-built known-cast list float cast as well as the open pick, and does removing cast words clean the other categories?</p>
+<h5>What the data shows</h5>
+<ul>
+<li>3,148 calls, 24.0 s, 0 errors. The known cast has 52 words (seen in at least 2 slices), split into 4 batches of up to 15. &quot;Someone new&quot; was triggered in 78 slices.</li>
+<li>Cast (draft key): pass 1 open pick 16 hit / 3 miss / 1 false alarm; pass 2 known-cast choice 19 hit / 0 miss / 1 false alarm.</li>
+<li>Assigned slices: EVAN 157, JULIE 127, Julie 123, Oh 121, Evan 105, Ben 95, funny 87, in 71, out of 245.</li>
+<li>The known list mixes real names (EVAN, MILO, ROSA, JUNE, JULIE, Ben, OFFICER, Reed's) with filler (funny, in, Oh, two, good, don't).</li>
+<li>With cast words removed, other-category picks lose the names. Action now surfaces verbs (door, grabs, racks, panic, opens). Prop and location remain noisy (catches, her, Not, EVENING).</li>
+<li>Presence for prop, location, dialogue and action is unchanged from ENTRY_017 (same flag wording and bar).</li>
+</ul>
+<h5>Judgment</h5>
+<ul>
+<li><span class="hl keep">KEEP</span> Known-cast choice with &quot;someone new&quot;: zero misses is the floating goal.</li>
+<li><span class="hl rethink">RETHINK</span> The winner rule. &quot;Beats nobody in its batch&quot; passes too many names. Candidate: a winner must beat &quot;nobody&quot; by a margin, or be the batch top.</li>
+<li><span class="hl rethink">RETHINK</span> The known-list rule. Two slices is too low; filler enters. Candidate: require 3+ slices, or a second LAYA check, &quot;Is X a character's name?&quot;, before a word joins the list.</li>
+<li><span class="hl keep">KEEP</span> Removing cast words from the other categories' picks.</li>
+</ul>
+<h5>Doubts</h5>
+<ul>
+<li>The draft key is unverified, about 20 keyed slices per category.</li>
+<li>Over-assignment can't show as false alarms here: the key marks presence, not which character.</li>
+<li>records/known_cast.json now persists between runs, so the next run inherits this list, filler included.</li>
+</ul>
+<h5>Next</h5>
+<ul>
+<li>Add a name check before a word joins the known list, and tighten the winner rule.</li>
+<li>Report rebuild is now automatic: writeRunRecord rebuilds the PDF after every saved run.</li>
+</ul>
+<h5>⛔ INVALID FOR BENCHMARKING — DO NOT DO THIS AGAIN</h5>
+<p>Marked by Nik, 2026-10-17 (Phoenix). test/laya_known.mjs line 43 read records/known_cast.json from earlier runs and merged it into this run's candidate list before pass 2. An inherited cast list is a pre-supplied answer: it is contamination, the same class as the regex poisoning. Results kept as an audit trail only. Not a result.</p>
+<p>Rule: a run may only use names it found itself in that run. A rolling list built step by step inside one clean run is allowed; any list carried in from another run is not.</p></div>
+  </div><div class="entry open">
+    <div class="entry-h"><div><span class="eid">ENTRY_017</span> Float everything — flag bar 0.2 cuts misses sharply; picks pull character names into every category</div><span class="chip open">UNDECIDED</span></div>
+    <div class="sub">2026-10-18 · agent · runs: <code>run_20261018052925</code></div>
+    <div class="summary">Dropping the flag bar from 0.5 to 0.2 cuts cast misses from 12 to 3 and dialogue misses from 8 to 1, at modest false-alarm cost. But the word picks for props, locations, dialogue and action mostly return character names.</div>
+    <div class="md"><h5>What we asked</h5>
+<p>With no name assembly, how many keyed slices does each category catch as the flag bar drops from 0.5 to 0.2?</p>
+<h5>What the data shows</h5>
+<ul>
+<li>3,189 calls, 29.5 s, 0 errors, 234 re-picks after &quot;are these all?&quot; said no.</li>
+<li>Misses at bar 0.5 → 0.2 (draft key): cast 12 → 3, prop 9 → 4, location 2 → 1, dialogue 8 → 1, action 6 → 2.</li>
+<li>False alarms at bar 0.5 → 0.2: cast 1 → 1, prop 2 → 7, location 1 → 4, dialogue 1 → 5, action 1 → 5.</li>
+<li>Cast index top: EVAN 32, Evan 14, Julie 9, MILO 6, June 6, JULIE 6, BEN 5, plus noise (LAST 12, INT 10).</li>
+<li>Prop, location, dialogue and action indexes are also topped by EVAN, Evan, JULIE and MILO. Only a few category words appear (bar, NIGHT, opens, laughs).</li>
+</ul>
+<h5>Judgment</h5>
+<ul>
+<li><span class="hl keep">KEEP</span> Flag bar at 0.2 for all categories. Misses fall sharply, and noise is acceptable by design.</li>
+<li><span class="hl keep">KEEP</span> Multi-pick plus &quot;are these all?&quot;; cast now floats nearly every keyed character slice.</li>
+<li><span class="hl rethink">RETHINK</span> The pick wording for non-cast categories (&quot;Which words name the X?&quot;). Capitalised character names win regardless of category. Candidate: exclude words already floated as cast before the category pick (a filter, not a label).</li>
+<li>[doubt] Location has only 3 positive keyed slices, so its numbers mean little.</li>
+</ul>
+<h5>Doubts</h5>
+<ul>
+<li>The draft key is unverified, with about 20 keyed slices per category.</li>
+<li>One run.</li>
+</ul>
+<h5>Next</h5>
+<ul>
+<li>Re-run with cast words removed from the non-cast pick lists, and compare the indexes.</li>
+</ul></div>
+  </div><div class="entry open">
+    <div class="entry-h"><div><span class="eid">ENTRY_016</span> Review sweep — adversarial closes names; the cast flag is the bottleneck</div><span class="chip open">UNDECIDED</span></div>
+    <div class="sub">2026-10-18 · agent · runs: <code>run_20261018052322</code></div>
+    <div class="summary">Adversarial review halves word-cap hits (15 to 8). Neighbour challenge says yes to almost everything. Cast misses (12 of 19) come from the flag, not the review.</div>
+    <div class="md"><h5>What we asked</h5>
+<p>Which review wording lets the cast name loop close, and does a &quot;same sentence?&quot; neighbour challenge bound dialogue?</p>
+<h5>What the data shows</h5>
+<ul>
+<li>2,814 calls, 28.2 s, 0 errors.</li>
+<li>Cast presence (draft key, 20 slices): 7 hit, 12 miss, 1 false alarm, the same in all three modes, because the flag is shared.</li>
+<li>Word-cap hits: control 15, adversarial 8, neighbour 105. Multi-word names: 34, 18 and 117.</li>
+<li>The neighbour challenge accepts almost every next word (&quot;EXT THE LAST&quot;, &quot;Then she looks&quot;, &quot;Julie she's ridiculous&quot;).</li>
+<li>Dialogue (draft key): 4 hit, 6 miss, 2 false alarm, 8 correct empty. Mean span 6.8 words. 25 spans ran to the slice edge without a &quot;no&quot;.</li>
+<li>Slice cores cut mid-word (&quot;Everybod&quot;, &quot;ti&quot;), so the last word of a slice can be a fragment.</li>
+</ul>
+<h5>Judgment</h5>
+<ul>
+<li><span class="hl keep">KEEP</span> Adversarial review for name closing.</li>
+<li><span class="hl cut">CUT</span> Neighbour challenge, as worded, for names. It has a yes-bias.</li>
+<li><span class="hl rethink">RETHINK</span> The cast flag. Misses dominate; lower its threshold, since noise is acceptable and misses are not.</li>
+<li><span class="hl rethink">RETHINK</span> The dialogue &quot;same sentence?&quot; check has the same yes-bias. Flip it adversarially: &quot;Does the sentence end before X?&quot;</li>
+<li><span class="hl rethink">RETHINK</span> Mid-word slice cuts. The warm-up/cool-down overlap should complete the word; check the chunker.</li>
+</ul>
+<h5>Doubts</h5>
+<ul>
+<li>Draft key is unverified, about 20 slices per category.</li>
+<li>One run.</li>
+</ul>
+<h5>Next</h5>
+<ul>
+<li>Cast flag threshold sweep (0.5 down to 0.2), measured as misses vs false alarms.</li>
+<li>Adversarial dialogue end check.</li>
+</ul></div>
+  </div><div class="entry open">
+    <div class="entry-h"><div><span class="eid">ENTRY_015</span> Small LLMs rejected; LAYA cast wording sweep; stacked naming loops</div><span class="chip open">UNDECIDED</span></div>
+    <div class="sub">2026-10-18 · agent · runs: <code>run_20261018051739</code>, <code>run_20261018051803</code></div>
+    <div class="summary">Llama 3.2 1B and Phi-4-mini were worse than LAYA. No zero-shot wording separates cast well. Stacked loops run fast (2,440 calls, 24 s) but pick the wrong words.</div>
+    <div class="md"><h5>What we asked</h5>
+<p>1. Can a small local generative model (Llama 3.2 1B, Phi-4-mini) name entities in the exact source wording?</p>
+<p>2. Which single-question wording makes zero-shot cloud LAYA detect cast presence?</p>
+<p>3. Can stacked LAYA loops (flag, pick a word, review &quot;full name?&quot;, subtract and pick again) name cast, props and locations, and bound dialogue and action spans?</p>
+<h5>What the data shows</h5>
+<ul>
+<li>Small LLMs, 20 slices (unregistered, records/.build/slm_naming_*): Llama 3.2 1B had 79 items not found in the slice, 464 format-error lines and 7 runaway generations. Phi-4-mini had 241 of 354 items not found in the slice. Both repeated themselves, made up characters and paraphrased.</li>
+<li>Cast wording sweep (run_20261018051739): 245 slices × 7 wordings, 1,715 calls, 15.3 s, 0 errors. Best separation was n_person at +0.22. n_speaks (−0.42) and both A/B choices (about −0.2) were inverted. The earlier bare A/B (0.70 on 20 keyed slices) is still the best detector.</li>
+<li>Stacked loops (run_20261018051803): 2,440 calls, 24.0 s, 0 errors. Draft-key presence accuracy: cast 7/20, prop 10/21, location 17/20, dialogue 11/20, action 13/21.</li>
+<li>Cap hits: cast 15 at the word cap and 6 at the name cap, prop 12 and 9. Dialogue and action had 1 each.</li>
+<li>Name picks include real cast (EVAN 6, Julie 5, MILO/Milo 4, JUNE 2, Reed's 2) mixed with junk (EXT, INT, LAST, funny, Okay). Spans often come back as a single word (&quot;EVAN&quot;, &quot;EVAN V.O&quot;).</li>
+</ul>
+<h5>Judgment</h5>
+<ul>
+<li><span class="hl cut">CUT</span> Small local generative models for naming.</li>
+<li><span class="hl keep">KEEP</span> LAYA throughput: about 100 calls/s at concurrency 16, so stacked loops cost seconds.</li>
+<li><span class="hl rethink">RETHINK</span> The pick step. Choosing from every word in the slice lets scene headers and filler win. Candidate fix: limit the pick list to capitalised tokens or speaker-cue lines (a filter, not a label).</li>
+<li><span class="hl rethink">RETHINK</span> The review step rarely says &quot;yes, full name&quot;, which drives the word-cap hits.</li>
+<li><span class="hl rethink">RETHINK</span> Span bounding: the end pick lands on the start word.</li>
+</ul>
+<h5>Doubts</h5>
+<ul>
+<li>The answer key is a draft and unverified, with about 20 keyed slices per category.</li>
+<li>Loops used the bare A/B flag wording for every category; only the cast wording has been swept.</li>
+<li>One run each.</li>
+</ul>
+<h5>Next</h5>
+<ul>
+<li>Sweep the pick-list filter and the review wording, cast first.</li>
+<li>Nik verifies tierA_draft.json.</li>
+</ul></div>
+  </div><div class="entry open">
+    <div class="entry-h"><div><span class="eid">ENTRY_014</span> 25-token full-script baseline</div><span class="chip open">UNDECIDED</span></div>
+    <div class="sub">2026-10-18 · agent · runs: <code>run_20261018035135</code></div>
+    <div class="summary">The whole Julie script is now 245 slices of 25 tokens and detaches 6,122 tokens, but adjustment still accepts 184 pair records to reach 23 canonical entities.</div>
+    <div class="md"><h5>What we asked</h5>
+<p>What does the full pipeline record when every time point is a 25-token slice and detached tokens are the union of the cores?</p>
+<h5>What the data shows</h5>
+<ul>
+<li>Pre-graph ran in 46.1 s: 245 time points, bytes 0 through 24,486, 115 provisional entities, 245 LAYA calls at 188 ms average.</li>
+<li>Domain counts on those slices: 176 dialogue, 25 action, 28 cast, 12 location, 4 prop. 98 slices flagged as clues.</li>
+<li>Adjustment ran in 103.6 s: 678 candidate pairs, 184 accepted pair records, 23 canonical entities.</li>
+<li>Detached tokens are 6,122, the same figure as the whole file at 4 characters per token.</li>
+<li>The use stage was not reached.</li>
+</ul>
+<h5>Judgment</h5>
+<ul>
+<li><span class="hl keep">KEEP</span> The slice cut covers the file from the first character, and the detach total matches that coverage.</li>
+<li><span class="hl rethink">RETHINK</span> 184 accepted pair records from 115 entities is still a pair count. The net drop is 115 to 23.</li>
+</ul>
+<h5>Doubts</h5>
+<ul>
+<li>No answer key, so 23 canonical entities is unverified.</li>
+<li>Neighbour overlap is still 200 tokens, and the token size is still 4 characters per token.</li>
+<li>One run. This is the baseline, not a comparison against the v2 spec.</li>
+</ul>
+<h5>Next</h5>
+<ul>
+<li>Align the slice overfill and the merge path to the v2 spec, one change at a time.</li>
+</ul>
+<p>---</p></div>
+  </div><div class="entry rethink">
+    <div class="entry-h"><div><span class="eid">ENTRY_013</span> Full benchmark screenplay, end to end</div><span class="chip rethink">RE-STRATEGISE</span></div>
+    <div class="sub">2026-10-17 · migrated from README (original author: agent) · runs: <code>run_full_script_feature_1792289640704</code></div>
+    <div class="summary">The whole script runs without crashing, but graph adjustment takes 87 s and two of its counters are not trustworthy.</div>
+    <div class="md"><h5>What we asked</h5>
+<p>What happens when pre-graph and graph adjustment run across all 20 scenes of the benchmark script?</p>
+<h5>What the data shows</h5>
+<ul>
+<li>Pre-graph finished in about 4.9 s; graph adjustment took about 86.7 s, so 95% of the time is in adjustment.</li>
+<li>95 provisional entities collapsed to 9 canonical ones.</li>
+</ul>
+<h5>Judgment</h5>
+<ul>
+<li><span class="hl keep">KEEP</span> Pre-graph scales to a full feature without errors.</li>
+<li><span class="hl rethink">RETHINK</span> Adjustment compares 524 candidate pairs one by one; it needs a co-occurrence gate before calling LAYA.</li>
+<li><span class="hl rethink">RETHINK</span> The original write-up said the whole script ran &quot;under 5 seconds&quot;. That was pre-graph only. Total was 91.6 s.</li>
+</ul>
+<h5>Doubts</h5>
+<ul>
+<li>183 merges from 95 entities is impossible as unique merges; the counter is wrong.</li>
+<li>14,017 tokens &quot;detached&quot; from a ~6,122-token script means overlapping windows are double-counted.</li>
+<li>A time point here is a whole scene, not a 25-token slice, so this does not yet test the spec's ingest.</li>
+<li>No answer key: 9 canonical entities may or may not be the right 9.</li>
+</ul>
+<h5>Next</h5>
+<ul>
+<li>Fix both counters, add the co-occurrence gate, and build the answer key (Q004).</li>
+</ul></div>
+  </div><div class="entry keep">
+    <div class="entry-h"><div><span class="eid">ENTRY_012</span> Story-neutral directive for LAYA</div><span class="chip keep">KEEP</span></div>
+    <div class="sub">2026-10-17 · migrated from README (original author: agent) · <span class="warn-t">no linked run record</span></div>
+    <div class="summary">Removing story-specific wording from the LAYA directive still gave sensible scene domains and clue flags, so the neutral directive stays.</div>
+    <div class="md"><h5>What we asked</h5>
+<p>Does a directive with no story-specific assumptions still let LAYA sort scenes by domain and flag planted clues?</p>
+<h5>What the data shows (legacy record, not validated)</h5>
+<ul>
+<li>6 scenes, 34 provisional entities, 6 calls, about 271 ms average.</li>
+<li>Scenes 1–5 came back as dialogue and scene 6 as action. Clue probability was 0.765 and 0.688 on scenes 1–2, and 0.243 on routine dialogue.</li>
+</ul>
+<h5>Judgment</h5>
+<ul>
+<li><span class="hl keep">KEEP</span> Keep the neutral directive as the default. It removes the risk of leaking the answer into the prompt.</li>
+</ul>
+<h5>Doubts</h5>
+<ul>
+<li>Six scenes, and nobody checked them against a hand-made answer, so &quot;correctly identified&quot; was a judgment call, not a measurement.</li>
+</ul></div>
+  </div><div class="entry keep">
+    <div class="entry-h"><div><span class="eid">ENTRY_011</span> What LAYA is good at, and what it is not</div><span class="chip keep">KEEP</span></div>
+    <div class="sub">2026-10-17 · migrated from README (original author: agent) · <span class="warn-t">no linked run record</span></div>
+    <div class="summary">LAYA handles small choices (3–5 options), yes/no checks and priority scores well; long option lists flatten its confidence, so those go to the LLM.</div>
+    <div class="md"><h5>What the data shows (legacy record, not validated)</h5>
+<ul>
+<li>With no directive, a dialogue excerpt was labelled L1 at 0.082 confidence. With the level directive it picked DIALOGUE_LINE, with a yes/no score of 0.945.</li>
+<li>Lists of 10 or more options pushed the winning confidence below 0.05.</li>
+<li>Four questions in one call took about 150 ms.</li>
+</ul>
+<h5>Judgment</h5>
+<ul>
+<li><span class="hl keep">KEEP</span> Use short option lists, yes/no checks and scores, always with a directive.</li>
+<li><span class="hl cut">CUT</span> Deep category trees in one LAYA call.</li>
+<li><span class="hl keep">KEEP</span> Hand any fine-grained reading of meaning to the graph-adjustment agent.</li>
+</ul>
+<h5>Doubts</h5>
+<ul>
+<li>A handful of excerpts. This sets the scope rule, but it isn't a measured accuracy.</li>
+</ul></div>
+  </div><div class="entry keep">
+    <div class="entry-h"><div><span class="eid">ENTRY_010</span> Four-tool MCP surface</div><span class="chip keep">KEEP</span></div>
+    <div class="sub">2026-10-17 · migrated from README (original author: agent) · <span class="warn-t">no linked run record</span></div>
+    <div class="summary">The four tools (contract, pack, unpack_commit, advance_time) completed one full loop and blocked a rule-breaking edit; this needs a longer run before it counts as proven.</div>
+    <div class="md"><h5>What the data shows (legacy record, not validated)</h5>
+<ul>
+<li>One loop across two time points in about 436 ms. The rule check rejected a supernatural edit and accepted the legitimate ones.</li>
+</ul>
+<h5>Judgment</h5>
+<ul>
+<li><span class="hl keep">KEEP</span> Keep the four-tool shape as the agent interface.</li>
+</ul>
+<h5>Doubts</h5>
+<ul>
+<li>Two time points and one scripted agent. It hasn't been run by a real LLM across the full script.</li>
+<li>The old PDF showed 452 ms for this entry while the README said 436 ms. The legacy record decides.</li>
+</ul>
+<h5>Next</h5>
+<ul>
+<li>Drive the four tools with a real LLM across all 20 scenes and record it as a &quot;use&quot; stage run.</li>
+</ul></div>
+  </div><div class="entry rethink">
+    <div class="entry-h"><div><span class="eid">ENTRY_009</span> Directive injection on the full assembly</div><span class="chip rethink">RE-STRATEGISE</span></div>
+    <div class="sub">2026-10-17 · migrated from README (original author: agent) · <span class="warn-t">no linked run record</span></div>
+    <div class="summary">Total time dropped from 3.4 s to 2.1 s after adding the directive, but one before-and-after pair can't show that the directive caused it.</div>
+    <div class="md"><h5>What the data shows (legacy record, not validated)</h5>
+<ul>
+<li>Pre-graph went from 548 ms to 265 ms, adjustment from 2,850 ms to 1,839 ms, and the total from 3,398 ms to 2,105 ms.</li>
+</ul>
+<h5>Judgment</h5>
+<ul>
+<li><span class="hl keep">KEEP</span> Keep the directive. Entry 008 already justifies it on quality.</li>
+<li><span class="hl rethink">RETHINK</span> Drop the claim that the directive halves API latency. Remote latency changes from call to call; it needs repeated runs (at least 5 each way) before any speed claim.</li>
+</ul>
+<h5>Doubts</h5>
+<ul>
+<li>Adjustment detached 682 tokens and left 546 active, the exact numbers the old exporter used as fake defaults. Check the raw record before trusting them.</li>
+</ul></div>
+  </div><div class="entry keep">
+    <div class="entry-h"><div><span class="eid">ENTRY_008</span> How to give LAYA instructions</div><span class="chip keep">KEEP</span></div>
+    <div class="sub">2026-10-17 · migrated from README (original author: agent) · <span class="warn-t">no linked run record</span></div>
+    <div class="summary">LAYA ignores a separate system field; a directive written at the top of the state text roughly doubles its sensitivity, so all calls put the directive there.</div>
+    <div class="md"><h5>What the data shows (legacy record benchmark_run_entry008_laya_system_prompt.json)</h5>
+<ul>
+<li>Separate system field: 0.0358, the same as no directive at all.</li>
+<li>Plain text: 0.0546. Directive at the top of the state text: 0.1167.</li>
+</ul>
+<h5>Judgment</h5>
+<ul>
+<li><span class="hl keep">KEEP</span> Always put the directive at the top of the state text. Never send a separate system field.</li>
+</ul>
+<h5>Doubts</h5>
+<ul>
+<li>One excerpt. A larger number doesn't automatically mean a better answer, so this needs an answer-key check.</li>
+<li>The README called this Entry 006 while the old PDF called it 008. It's settled as 008 here (see Q007).</li>
+</ul></div>
+  </div><div class="entry rethink">
+    <div class="entry-h"><div><span class="eid">ENTRY_007</span> Level-by-level category lists for LAYA</div><span class="chip rethink">RE-STRATEGISE</span></div>
+    <div class="sub">2026-10-17 · migrated from README (original author: agent) · <span class="warn-t">no linked run record</span></div>
+    <div class="summary">Per-level category lists work, but they were written before the level moves agreed in planning, so they need updating to match the spec.</div>
+    <div class="md"><h5>What the data shows (legacy record, not validated)</h5>
+<ul>
+<li>L6 dialogue: 262 ms. L5 wardrobe: 154 ms. L3 ambience: 173 ms. All three landed in sensible categories.</li>
+</ul>
+<h5>Judgment</h5>
+<ul>
+<li><span class="hl keep">KEEP</span> One category list per level, kept in <code>src/boundless/laya_taxonomies.js</code>.</li>
+<li><span class="hl rethink">RETHINK</span> The lists still put wardrobe at L5 and ambience at L3. Both have since been moved to L6, so they must be updated.</li>
+</ul>
+<h5>Doubts</h5>
+<ul>
+<li>Only 3 excerpts, and no answer key.</li>
+</ul></div>
+  </div><div class="entry keep">
+    <div class="entry-h"><div><span class="eid">ENTRY_005</span> First joined-up pre-graph plus adjustment run</div><span class="chip keep">KEEP</span></div>
+    <div class="sub">2026-10-17 · migrated from README (original author: agent) · <span class="warn-t">no linked run record</span></div>
+    <div class="summary">The two stages hand off correctly; &quot;A Limping Man&quot; merged into Bill Hampshire as expected, on a two-scene sample.</div>
+    <div class="md"><h5>What the data shows (legacy record, not validated)</h5>
+<ul>
+<li>2 time points, 7 provisional entities. Pre-graph took 548 ms and adjustment 2,850 ms.</li>
+</ul>
+<h5>Judgment</h5>
+<ul>
+<li><span class="hl keep">KEEP</span> Keep the handoff between stages through a sealed pre-graph manifest.</li>
+</ul>
+<h5>Doubts</h5>
+<ul>
+<li>The old PDF printed &quot;92% memory cut&quot; on every run. That figure was hard-coded, not measured.</li>
+</ul></div>
+  </div><div class="entry keep">
+    <div class="entry-h"><div><span class="eid">ENTRY_001</span> Boundless LAYA endpoint works</div><span class="chip keep">KEEP</span></div>
+    <div class="sub">2026-10-17 · migrated from README (original author: agent) · <span class="warn-t">no linked run record</span></div>
+    <div class="summary">The LAYA endpoint answers several typed questions in one call in about 400 ms with zero output tokens.</div>
+    <div class="md"><h5>What the data shows (not recorded as a run)</h5>
+<ul>
+<li>200 OK in 401 ms, with 306 input tokens and 0 output tokens.</li>
+<li>choice needs a non-empty dictionary of options, score needs a non-empty list, and noul needs instructions.</li>
+</ul>
+<h5>Judgment</h5>
+<ul>
+<li><span class="hl keep">KEEP</span> Batch several questions into one call.</li>
+</ul>
+<h5>Doubts</h5>
+<ul>
+<li>The README lists the endpoint as api.inference.boundless.network/v1/systemone, but the spec says inference.boundless.network/v1. Confirm which one is live.</li>
+</ul></div>
+  </div></section><section class="page"><h1 class="band" style="--sec:#d97706">Open questions &amp; research topics <span class="sub">7 open · 1 closed</span></h1>
+    <div class="q open"><div class="entry-h"><div><span class="kind">QUESTION</span><span class="eid">Q001</span> Is the canonical schema 35 node types or 39?</div><span class="chip open">OPEN</span></div>
+      <div class="sub">raised 2026-10-17 · owner: Nik</div>
+      <div class="md"><p>The spec calls it a 35-node schema, but its own level counts (4 + 6 + 5 + 6 + 9 + 9) add up to 39, and the tables are numbered 1–39. Node-type counting in run records needs the final list.</p></div></div><div class="q open"><div class="entry-h"><div><span class="kind">QUESTION</span><span class="eid">Q002</span> Does Pass A2 throw 6 flags or 7?</div><span class="chip open">OPEN</span></div>
+      <div class="sub">raised 2026-10-17 · owner: Nik</div>
+      <div class="md"><p>The spec says &quot;6 flags&quot; and then lists 7.</p></div></div><div class="q open"><div class="entry-h"><div><span class="kind">QUESTION</span><span class="eid">Q003</span> Which 15 surface nodes make up density Mode 2?</div><span class="chip open">OPEN</span></div>
+      <div class="sub">raised 2026-10-17 · owner: Nik</div>
+      <div class="md"><p>The spec gives the count but doesn't name them, so the density score can't be computed yet.</p></div></div><div class="q open"><div class="entry-h"><div><span class="kind">QUESTION</span><span class="eid">Q004</span> What is the hand-checked answer key for the benchmark screenplay?</div><span class="chip open">OPEN</span></div>
+      <div class="sub">raised 2026-10-18 · owner: Nik</div>
+      <div class="md"><p>Without one, every result is speed and token counts, not correctness. Minimum: the true cast list with aliases, the locations, the key props, and which speaker owns each line. It would live at data/answer_keys/julie.json and be referenced in each stage's accuracy.key.</p></div></div><div class="q open"><div class="entry-h"><div><span class="kind">QUESTION</span><span class="eid">Q005</span> When does the code switch from one-time-point-per-scene to the spec's 25-token slices?</div><span class="chip open">OPEN</span></div>
+      <div class="sub">raised 2026-10-18 · owner: Nik · entries: ENTRY_013</div>
+      <div class="md"><p>Every run so far treats a whole scene as one time point. None of the beat-formation or dialogue-ladder logic in the spec has been tested yet.</p></div></div><div class="q open"><div class="entry-h"><div><span class="kind">QUESTION</span><span class="eid">Q006</span> Why does graph adjustment record more merges than entities, and more detached tokens than the script contains?</div><span class="chip open">OPEN</span></div>
+      <div class="sub">raised 2026-10-18 · entries: ENTRY_013</div>
+      <div class="md"><p>183 merges from 95 entities, and 14,017 tokens detached from a ~6,122-token script. Both counters in src/align/ need checking before any compression figure is quoted again.</p></div></div><div class="q open"><div class="entry-h"><div><span class="kind">QUESTION</span><span class="eid">Q008</span> How does LAYA identify and name characters, locations and props, with no regex or deterministic extraction?</div><span class="chip open">OPEN</span></div>
+      <div class="sub">raised 2026-10-18 · owner: Nik</div>
+      <div class="md"><h5>The question</h5>
+<p>The seed spec has LAYA identify characters, locations and props. LAYA only answers yes/no (noul), picks from a list (choice) or scores (score). It cannot write a name. So how does a name get into the graph without regex or deterministic extraction?</p>
+<h5>Why it matters</h5>
+<p>The old build used regex on capital letters to invent the names, then asked LAYA &quot;same entity?&quot; with no source text. The results (titles as characters, everything merged into one node) were poisoned. Stage 2 (Adjust) merges named entities, so it is blocked until this is answered.</p>
+<h5>Constraints</h5>
+<ul>
+<li>LAYA decides. No regex or pattern-based extraction, no story-specific wording.</li>
+<li>Agnostic: must work on any narrative text, not tuned to the Julie sample.</li>
+<li>Live calls only.</li>
+</ul>
+<h5>Options to test (none chosen)</h5>
+<ul>
+<li>Span questions: ask LAYA per word or phrase in a slice &quot;is this a character's name?&quot; (code proposes every span; LAYA decides).</li>
+<li>Choice against a running cast list: &quot;which of these is present?&quot;, growing the list from spans LAYA confirmed.</li>
+<li>Hand naming to the Tier D LLM, with LAYA only flagging presence.</li>
+</ul></div></div><div class="q answered"><div class="entry-h"><div><span class="kind">QUESTION</span><span class="eid">Q007</span> Was the directive-injection entry number 006 or 008?</div><span class="chip keep">ANSWERED</span></div>
+      <div class="sub">raised 2026-10-18</div>
+      <div class="summary"><b>Answer:</b> Filed as ENTRY_008, matching the legacy run file name. Entries 002–004 and 006 were never written down and are treated as missing.</div><div class="md"></div></div></section><section class="page"><h1 class="band" style="--sec:#475569">Prior runs <span class="sub">14 in volume 1, newest first — each kept in full</span></h1>
+    <div class="log-index"><table class="tight"><tr><th>Run</th><th>When</th><th>Label</th><th>Verdict</th></tr><tr><td><code>run_20261018062600</code></td><td>2026-10-17 11:26:00 PM Phoenix</td><td>USER · Jev cast - one-call word check vs three-step stack</td><td><span class="chip pass">PASS</span></td></tr><tr><td><code>run_20261018055106</code></td><td>2026-10-17 10:51:06 PM Phoenix</td><td>USER · Test ts_20261018_055003</td><td><span class="chip pass">PASS</span></td></tr><tr><td><code>run_20261018055048</code></td><td>2026-10-17 10:50:48 PM Phoenix</td><td>USER · Test ts_20261018_054943</td><td><span class="chip pass">PASS</span></td></tr><tr><td><code>run_20261018054756</code></td><td>2026-10-17 10:47:56 PM Phoenix</td><td>USER · Test ts_20261018_054658</td><td><span class="chip pass">PASS</span></td></tr><tr><td><code>run_20261018054736</code></td><td>2026-10-17 10:47:36 PM Phoenix</td><td>USER · Test ts_20261018_054634</td><td><span class="chip pass">PASS</span></td></tr><tr><td><code>run_20261018053431</code></td><td>2026-10-17 10:34:31 PM Phoenix</td><td>LAYA known-cast two-pass — enum choice + someone new</td><td><span class="chip pass">PASS</span></td></tr><tr><td><code>run_20261018052925</code></td><td>2026-10-17 10:29:25 PM Phoenix</td><td>LAYA float-everything — multi-pick, all five categories, flag bar sweep</td><td><span class="chip pass">PASS</span></td></tr><tr><td><code>run_20261018052322</code></td><td>2026-10-17 10:23:22 PM Phoenix</td><td>LAYA review sweep — cast name closing + dialogue same-sentence</td><td><span class="chip watch">WATCH</span></td></tr><tr><td><code>run_20261018051803</code></td><td>2026-10-17 10:18:03 PM Phoenix</td><td>LAYA stacked loops — all five specialists</td><td><span class="chip watch">WATCH</span></td></tr><tr><td><code>run_20261018051739</code></td><td>2026-10-17 10:17:39 PM Phoenix</td><td>LAYA cast detection — 7 wording variants</td><td><span class="chip pass">PASS</span></td></tr><tr><td><code>run_20261018044232</code></td><td>2026-10-17 9:42:32 PM Phoenix</td><td>USER · LAYA prompting comparison</td><td><span class="chip pass">PASS</span></td></tr><tr><td><code>run_20261018042209</code></td><td>2026-10-17 9:22:09 PM Phoenix</td><td>USER · Tier A baseline - Julie full script</td><td><span class="chip pass">PASS</span></td></tr><tr><td><code>run_20261018035135</code></td><td>2026-10-17 8:51:35 PM Phoenix</td><td>PRE-GRAPH + ADJUST · 25-token full-script baseline</td><td><span class="chip watch">WATCH</span></td></tr><tr><td><code>run_full_script_feature_1792289640704</code></td><td>2026-10-17 7:14:00 PM Phoenix</td><td>PRE-GRAPH + ADJUST · Full script baseline (20 scenes)</td><td><span class="chip pass">PASS</span></td></tr></table></div>
+    
+  </section>
+  
+    <section class="page">
+      <div class="hero ">
+        <div class="hero-l">
+          <div class="hero-tag">PRIOR RUN · USER RUN · TESTING</div>
+          <div class="hero-q">User run: &quot;Jev cast - one-call word check vs three-step stack&quot; built from data/theres_something_about_julie.txt in the app (no test question recorded).</div>
+          <div class="hero-c"><b>Changed:</b> None recorded: user-initiated project, not a controlled test.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-pass">PASS</div>
+          <div class="hero-lbl">USER · Jev cast - one-call word check vs three-step stack</div>
+          <div class="mono">run_20261018062600</div>
+          <div class="mono">2026-10-17 11:26:00 PM Phoenix</div>
+          <div class="mono">main @ e6d74a8</div>
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>59,865 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>5</b></div>
+    <div class="kv"><span>Edges</span><b>383</b></div>
+    <div class="kv"><span>Accuracy</span><b><span class="warn-t">no answer key</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Graph adjustment</div><div class="big">skipped</div></div><div class="stage off"><div class="stage-h">Using</div><div class="big">skipped</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="20" width="76" height="78" class="fill"/><text x="66" y="14" class="num" text-anchor="middle">5</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">59,865 ms</text><rect x="132" y="96" width="76" height="2" class="off"/><text x="170" y="92" class="num" text-anchor="middle">skipped</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle"></text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">skipped</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower <span class="sub">— after Pre-graph</span></h4><svg viewBox="0 0 340 128" width="100%"><text x="0" y="17" class="lbl">L6</text><rect x="78" y="7" width="210" height="13" class="track"/><rect x="78" y="7" width="140" height="13" class="fill"/><text x="336" y="17" class="num" text-anchor="end">2</text><text x="0" y="37" class="lbl">L5</text><rect x="78" y="27" width="210" height="13" class="track"/><text x="336" y="37" class="num" text-anchor="end">empty</text><text x="0" y="57" class="lbl">L4</text><rect x="78" y="47" width="210" height="13" class="track"/><rect x="78" y="47" width="210" height="13" class="fill"/><text x="336" y="57" class="num" text-anchor="end">3</text><text x="0" y="77" class="lbl">L3</text><rect x="78" y="67" width="210" height="13" class="track"/><text x="336" y="77" class="num" text-anchor="end">empty</text><text x="0" y="97" class="lbl">L2</text><rect x="78" y="87" width="210" height="13" class="track"/><text x="336" y="97" class="num" text-anchor="end">empty</text><text x="0" y="117" class="lbl">L1</text><rect x="78" y="107" width="210" height="13" class="track"/><text x="336" y="117" class="num" text-anchor="end">empty</text></svg></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,59.8 L46.5,16.0 L68.9,50.4 L91.4,72.3 L226.2,72.3 L248.6,72.3 L271.1,72.3 L293.5,72.3 L316.0,72.3" class="line"/><circle cx="24" cy="59.826086956521735" r="2.5" class="dot"/><circle cx="46.46153846153846" cy="16" r="2.5" class="dot"/><circle cx="68.92307692307692" cy="50.434782608695656" r="2.5" class="dot"/><circle cx="91.38461538461539" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="226.15384615384616" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="248.6153846153846" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="271.0769230769231" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="293.53846153846155" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="316" cy="72.34782608695652" r="4" class="dot-now"/><text x="316" y="64.34782608695652" class="num" text-anchor="end">5</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018062600</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,44.0 L46.5,16.0 L68.9,67.6 L91.4,55.1 L113.8,80.6 L136.3,76.4 L158.8,74.4 L181.2,73.8 L203.7,76.4 L226.2,58.0 L248.6,60.1 L271.1,56.8 L293.5,57.7 L316.0,59.2" class="line"/><circle cx="24" cy="43.96457339798822" r="2.5" class="dot"/><circle cx="46.46153846153846" cy="16" r="2.5" class="dot"/><circle cx="68.92307692307692" cy="67.61447521340119" r="2.5" class="dot"/><circle cx="91.38461538461539" cy="55.10952590870837" r="2.5" class="dot"/><circle cx="113.84615384615384" cy="80.63110648018274" r="2.5" class="dot"/><circle cx="136.30769230769232" cy="76.44916442912675" r="2.5" class="dot"/><circle cx="158.76923076923077" cy="74.41782551196249" r="2.5" class="dot"/><circle cx="181.23076923076923" cy="73.80082555203784" r="2.5" class="dot"/><circle cx="203.69230769230768" cy="76.43473730613553" r="2.5" class="dot"/><circle cx="226.15384615384616" cy="57.98725604135775" r="2.5" class="dot"/><circle cx="248.6153846153846" cy="60.09938684727287" r="2.5" class="dot"/><circle cx="271.0769230769231" cy="56.78643850438825" r="2.5" class="dot"/><circle cx="293.53846153846155" cy="57.668416623251716" r="2.5" class="dot"/><circle cx="316" cy="59.21067607101351" r="4" class="dot-now"/><text x="316" y="51.21067607101351" class="num" text-anchor="end">59,865 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018062600</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <ul><li><span class="chip note">NOTE</span> Pre-graph: no answer-key check recorded — results are unverified</li></ul></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div class="warn-t">No entry has been written for this run. Write one in records/entries/ (see AGENT.md).</div>
+        
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">User run: &quot;Jev cast - one-call word check vs three-step stack&quot; built from data/theres_something_about_julie.txt in the app (no test question recorded).</span></h1>
+      <div class="block"><h4>Input</h4><div>data/theres_something_about_julie.txt · 24,486 chars · ~6,122 tokens</div></div>
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 59,865 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>timepoints</td><td>245 points</td><td>245</td><td class="">+0.0%</td></tr><tr><td>boundless_calls</td><td>1,225 calls</td><td>1,225</td><td class="">+0.0%</td></tr><tr><td>boundless_errors</td><td>0 calls</td><td>0</td><td class="">0%</td></tr><tr><td>boundless_avg_latency_ms</td><td>154 ms</td><td>155</td><td class="">-0.6%</td></tr>
+        </table>
+        
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <table><tr><th>Type</th><th>Level</th><th>Count</th></tr><tr><td><code>L4.characters</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.locations</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.props</code></td><td>L4</td><td>1</td></tr><tr><td><code>L6.dialogue</code></td><td>L6</td><td>1</td></tr><tr><td><code>L6.movement</code></td><td>L6</td><td>1</td></tr></table>
+      </div>
+    </div>
+    
+    
+    
+  </div><div class="block"><h3>Graph adjustment <span class="sub">— skipped</span></h3></div><div class="block"><h3>Using <span class="sub">— skipped</span></h3></div>
+    </section>
+    <section class="page">
+      <div class="hero ">
+        <div class="hero-l">
+          <div class="hero-tag">PRIOR RUN · USER RUN · TESTING</div>
+          <div class="hero-q">User run: &quot;Test ts_20261018_055003&quot; built from data/theres_something_about_julie.txt in the app (no test question recorded).</div>
+          <div class="hero-c"><b>Changed:</b> None recorded: user-initiated project, not a controlled test.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-pass">PASS</div>
+          <div class="hero-lbl">USER · Test ts_20261018_055003</div>
+          <div class="mono">run_20261018055106</div>
+          <div class="mono">2026-10-17 10:51:06 PM Phoenix</div>
+          <div class="mono">main @ e6d74a8</div>
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>63,072 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>5</b></div>
+    <div class="kv"><span>Edges</span><b>383</b></div>
+    <div class="kv"><span>Accuracy</span><b><span class="warn-t">no answer key</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Graph adjustment</div><div class="big">skipped</div></div><div class="stage off"><div class="stage-h">Using</div><div class="big">skipped</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="20" width="76" height="78" class="fill"/><text x="66" y="14" class="num" text-anchor="middle">5</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">63,072 ms</text><rect x="132" y="96" width="76" height="2" class="off"/><text x="170" y="92" class="num" text-anchor="middle">skipped</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle"></text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">skipped</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower <span class="sub">— after Pre-graph</span></h4><svg viewBox="0 0 340 128" width="100%"><text x="0" y="17" class="lbl">L6</text><rect x="78" y="7" width="210" height="13" class="track"/><rect x="78" y="7" width="140" height="13" class="fill"/><text x="336" y="17" class="num" text-anchor="end">2</text><text x="0" y="37" class="lbl">L5</text><rect x="78" y="27" width="210" height="13" class="track"/><text x="336" y="37" class="num" text-anchor="end">empty</text><text x="0" y="57" class="lbl">L4</text><rect x="78" y="47" width="210" height="13" class="track"/><rect x="78" y="47" width="210" height="13" class="fill"/><text x="336" y="57" class="num" text-anchor="end">3</text><text x="0" y="77" class="lbl">L3</text><rect x="78" y="67" width="210" height="13" class="track"/><text x="336" y="77" class="num" text-anchor="end">empty</text><text x="0" y="97" class="lbl">L2</text><rect x="78" y="87" width="210" height="13" class="track"/><text x="336" y="97" class="num" text-anchor="end">empty</text><text x="0" y="117" class="lbl">L1</text><rect x="78" y="107" width="210" height="13" class="track"/><text x="336" y="117" class="num" text-anchor="end">empty</text></svg></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,59.8 L48.3,16.0 L72.7,50.4 L97.0,72.3 L243.0,72.3 L267.3,72.3 L291.7,72.3 L316.0,72.3" class="line"/><circle cx="24" cy="59.826086956521735" r="2.5" class="dot"/><circle cx="48.33333333333333" cy="16" r="2.5" class="dot"/><circle cx="72.66666666666666" cy="50.434782608695656" r="2.5" class="dot"/><circle cx="97" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="243" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="267.33333333333337" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="291.6666666666667" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="316" cy="72.34782608695652" r="4" class="dot-now"/><text x="316" y="64.34782608695652" class="num" text-anchor="end">5</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018055106</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,44.0 L48.3,16.0 L72.7,67.6 L97.0,55.1 L121.3,80.6 L145.7,76.4 L170.0,74.4 L194.3,73.8 L218.7,76.4 L243.0,58.0 L267.3,60.1 L291.7,56.8 L316.0,57.7" class="line"/><circle cx="24" cy="43.96457339798822" r="2.5" class="dot"/><circle cx="48.33333333333333" cy="16" r="2.5" class="dot"/><circle cx="72.66666666666666" cy="67.61447521340119" r="2.5" class="dot"/><circle cx="97" cy="55.10952590870837" r="2.5" class="dot"/><circle cx="121.33333333333333" cy="80.63110648018274" r="2.5" class="dot"/><circle cx="145.66666666666669" cy="76.44916442912675" r="2.5" class="dot"/><circle cx="170" cy="74.41782551196249" r="2.5" class="dot"/><circle cx="194.33333333333334" cy="73.80082555203784" r="2.5" class="dot"/><circle cx="218.66666666666666" cy="76.43473730613553" r="2.5" class="dot"/><circle cx="243" cy="57.98725604135775" r="2.5" class="dot"/><circle cx="267.33333333333337" cy="60.09938684727287" r="2.5" class="dot"/><circle cx="291.6666666666667" cy="56.78643850438825" r="2.5" class="dot"/><circle cx="316" cy="57.668416623251716" r="4" class="dot-now"/><text x="316" y="49.668416623251716" class="num" text-anchor="end">63,072 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018055106</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <ul><li><span class="chip note">NOTE</span> Pre-graph: no answer-key check recorded — results are unverified</li></ul></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div class="warn-t">No entry has been written for this run. Write one in records/entries/ (see AGENT.md).</div>
+        
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">User run: &quot;Test ts_20261018_055003&quot; built from data/theres_something_about_julie.txt in the app (no test question recorded).</span></h1>
+      <div class="block"><h4>Input</h4><div>data/theres_something_about_julie.txt · 24,486 chars · ~6,122 tokens</div></div>
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 63,072 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>timepoints</td><td>245 points</td><td>245</td><td class="">+0.0%</td></tr><tr><td>boundless_calls</td><td>1,225 calls</td><td>1,225</td><td class="">+0.0%</td></tr><tr><td>boundless_errors</td><td>0 calls</td><td>0</td><td class="">0%</td></tr><tr><td>boundless_avg_latency_ms</td><td>155 ms</td><td>162</td><td class="">-4.3%</td></tr>
+        </table>
+        
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <table><tr><th>Type</th><th>Level</th><th>Count</th></tr><tr><td><code>L4.characters</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.locations</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.props</code></td><td>L4</td><td>1</td></tr><tr><td><code>L6.dialogue</code></td><td>L6</td><td>1</td></tr><tr><td><code>L6.movement</code></td><td>L6</td><td>1</td></tr></table>
+      </div>
+    </div>
+    
+    
+    
+  </div><div class="block"><h3>Graph adjustment <span class="sub">— skipped</span></h3></div><div class="block"><h3>Using <span class="sub">— skipped</span></h3></div>
+    </section>
+    <section class="page">
+      <div class="hero ">
+        <div class="hero-l">
+          <div class="hero-tag">PRIOR RUN · USER RUN · TESTING</div>
+          <div class="hero-q">User run: &quot;Test ts_20261018_054943&quot; built from data/theres_something_about_julie.txt in the app (no test question recorded).</div>
+          <div class="hero-c"><b>Changed:</b> None recorded: user-initiated project, not a controlled test.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-pass">PASS</div>
+          <div class="hero-lbl">USER · Test ts_20261018_054943</div>
+          <div class="mono">run_20261018055048</div>
+          <div class="mono">2026-10-17 10:50:48 PM Phoenix</div>
+          <div class="mono">main @ e6d74a8</div>
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>64,906 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>5</b></div>
+    <div class="kv"><span>Edges</span><b>383</b></div>
+    <div class="kv"><span>Accuracy</span><b><span class="warn-t">no answer key</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Graph adjustment</div><div class="big">skipped</div></div><div class="stage off"><div class="stage-h">Using</div><div class="big">skipped</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="20" width="76" height="78" class="fill"/><text x="66" y="14" class="num" text-anchor="middle">5</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">64,906 ms</text><rect x="132" y="96" width="76" height="2" class="off"/><text x="170" y="92" class="num" text-anchor="middle">skipped</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle"></text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">skipped</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower <span class="sub">— after Pre-graph</span></h4><svg viewBox="0 0 340 128" width="100%"><text x="0" y="17" class="lbl">L6</text><rect x="78" y="7" width="210" height="13" class="track"/><rect x="78" y="7" width="140" height="13" class="fill"/><text x="336" y="17" class="num" text-anchor="end">2</text><text x="0" y="37" class="lbl">L5</text><rect x="78" y="27" width="210" height="13" class="track"/><text x="336" y="37" class="num" text-anchor="end">empty</text><text x="0" y="57" class="lbl">L4</text><rect x="78" y="47" width="210" height="13" class="track"/><rect x="78" y="47" width="210" height="13" class="fill"/><text x="336" y="57" class="num" text-anchor="end">3</text><text x="0" y="77" class="lbl">L3</text><rect x="78" y="67" width="210" height="13" class="track"/><text x="336" y="77" class="num" text-anchor="end">empty</text><text x="0" y="97" class="lbl">L2</text><rect x="78" y="87" width="210" height="13" class="track"/><text x="336" y="97" class="num" text-anchor="end">empty</text><text x="0" y="117" class="lbl">L1</text><rect x="78" y="107" width="210" height="13" class="track"/><text x="336" y="117" class="num" text-anchor="end">empty</text></svg></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,59.8 L50.5,16.0 L77.1,50.4 L103.6,72.3 L262.9,72.3 L289.5,72.3 L316.0,72.3" class="line"/><circle cx="24" cy="59.826086956521735" r="2.5" class="dot"/><circle cx="50.54545454545455" cy="16" r="2.5" class="dot"/><circle cx="77.0909090909091" cy="50.434782608695656" r="2.5" class="dot"/><circle cx="103.63636363636364" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="262.9090909090909" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="289.45454545454544" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="316" cy="72.34782608695652" r="4" class="dot-now"/><text x="316" y="64.34782608695652" class="num" text-anchor="end">5</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018055048</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,44.0 L50.5,16.0 L77.1,67.6 L103.6,55.1 L130.2,80.6 L156.7,76.4 L183.3,74.4 L209.8,73.8 L236.4,76.4 L262.9,58.0 L289.5,60.1 L316.0,56.8" class="line"/><circle cx="24" cy="43.96457339798822" r="2.5" class="dot"/><circle cx="50.54545454545455" cy="16" r="2.5" class="dot"/><circle cx="77.0909090909091" cy="67.61447521340119" r="2.5" class="dot"/><circle cx="103.63636363636364" cy="55.10952590870837" r="2.5" class="dot"/><circle cx="130.1818181818182" cy="80.63110648018274" r="2.5" class="dot"/><circle cx="156.72727272727272" cy="76.44916442912675" r="2.5" class="dot"/><circle cx="183.27272727272728" cy="74.41782551196249" r="2.5" class="dot"/><circle cx="209.8181818181818" cy="73.80082555203784" r="2.5" class="dot"/><circle cx="236.36363636363637" cy="76.43473730613553" r="2.5" class="dot"/><circle cx="262.9090909090909" cy="57.98725604135775" r="2.5" class="dot"/><circle cx="289.45454545454544" cy="60.09938684727287" r="2.5" class="dot"/><circle cx="316" cy="56.78643850438825" r="4" class="dot-now"/><text x="316" y="48.78643850438825" class="num" text-anchor="end">64,906 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018055048</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <ul><li><span class="chip note">NOTE</span> Pre-graph: no answer-key check recorded — results are unverified</li></ul></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div class="warn-t">No entry has been written for this run. Write one in records/entries/ (see AGENT.md).</div>
+        
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">User run: &quot;Test ts_20261018_054943&quot; built from data/theres_something_about_julie.txt in the app (no test question recorded).</span></h1>
+      <div class="block"><h4>Input</h4><div>data/theres_something_about_julie.txt · 24,486 chars · ~6,122 tokens</div></div>
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 64,906 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>timepoints</td><td>245 points</td><td>245</td><td class="">+0.0%</td></tr><tr><td>boundless_calls</td><td>1,225 calls</td><td>1,225</td><td class="">+0.0%</td></tr><tr><td>boundless_errors</td><td>0 calls</td><td>0</td><td class="">0%</td></tr><tr><td>boundless_avg_latency_ms</td><td>162 ms</td><td>150</td><td class="">+8.0%</td></tr>
+        </table>
+        
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <table><tr><th>Type</th><th>Level</th><th>Count</th></tr><tr><td><code>L4.characters</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.locations</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.props</code></td><td>L4</td><td>1</td></tr><tr><td><code>L6.dialogue</code></td><td>L6</td><td>1</td></tr><tr><td><code>L6.movement</code></td><td>L6</td><td>1</td></tr></table>
+      </div>
+    </div>
+    
+    
+    
+  </div><div class="block"><h3>Graph adjustment <span class="sub">— skipped</span></h3></div><div class="block"><h3>Using <span class="sub">— skipped</span></h3></div>
+    </section>
+    <section class="page">
+      <div class="hero ">
+        <div class="hero-l">
+          <div class="hero-tag">PRIOR RUN · USER RUN · TESTING</div>
+          <div class="hero-q">User run: &quot;Test ts_20261018_054658&quot; built from data/theres_something_about_julie.txt in the app (no test question recorded).</div>
+          <div class="hero-c"><b>Changed:</b> None recorded: user-initiated project, not a controlled test.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-pass">PASS</div>
+          <div class="hero-lbl">USER · Test ts_20261018_054658</div>
+          <div class="mono">run_20261018054756</div>
+          <div class="mono">2026-10-17 10:47:56 PM Phoenix</div>
+          <div class="mono">main @ e6d74a8</div>
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>58,017 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>5</b></div>
+    <div class="kv"><span>Edges</span><b>383</b></div>
+    <div class="kv"><span>Accuracy</span><b><span class="warn-t">no answer key</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Graph adjustment</div><div class="big">skipped</div></div><div class="stage off"><div class="stage-h">Using</div><div class="big">skipped</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="20" width="76" height="78" class="fill"/><text x="66" y="14" class="num" text-anchor="middle">5</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">58,017 ms</text><rect x="132" y="96" width="76" height="2" class="off"/><text x="170" y="92" class="num" text-anchor="middle">skipped</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle"></text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">skipped</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower <span class="sub">— after Pre-graph</span></h4><svg viewBox="0 0 340 128" width="100%"><text x="0" y="17" class="lbl">L6</text><rect x="78" y="7" width="210" height="13" class="track"/><rect x="78" y="7" width="140" height="13" class="fill"/><text x="336" y="17" class="num" text-anchor="end">2</text><text x="0" y="37" class="lbl">L5</text><rect x="78" y="27" width="210" height="13" class="track"/><text x="336" y="37" class="num" text-anchor="end">empty</text><text x="0" y="57" class="lbl">L4</text><rect x="78" y="47" width="210" height="13" class="track"/><rect x="78" y="47" width="210" height="13" class="fill"/><text x="336" y="57" class="num" text-anchor="end">3</text><text x="0" y="77" class="lbl">L3</text><rect x="78" y="67" width="210" height="13" class="track"/><text x="336" y="77" class="num" text-anchor="end">empty</text><text x="0" y="97" class="lbl">L2</text><rect x="78" y="87" width="210" height="13" class="track"/><text x="336" y="97" class="num" text-anchor="end">empty</text><text x="0" y="117" class="lbl">L1</text><rect x="78" y="107" width="210" height="13" class="track"/><text x="336" y="117" class="num" text-anchor="end">empty</text></svg></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,59.8 L53.2,16.0 L82.4,50.4 L111.6,72.3 L286.8,72.3 L316.0,72.3" class="line"/><circle cx="24" cy="59.826086956521735" r="2.5" class="dot"/><circle cx="53.2" cy="16" r="2.5" class="dot"/><circle cx="82.4" cy="50.434782608695656" r="2.5" class="dot"/><circle cx="111.6" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="286.8" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="316" cy="72.34782608695652" r="4" class="dot-now"/><text x="316" y="64.34782608695652" class="num" text-anchor="end">5</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018054756</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,44.0 L53.2,16.0 L82.4,67.6 L111.6,55.1 L140.8,80.6 L170.0,76.4 L199.2,74.4 L228.4,73.8 L257.6,76.4 L286.8,58.0 L316.0,60.1" class="line"/><circle cx="24" cy="43.96457339798822" r="2.5" class="dot"/><circle cx="53.2" cy="16" r="2.5" class="dot"/><circle cx="82.4" cy="67.61447521340119" r="2.5" class="dot"/><circle cx="111.6" cy="55.10952590870837" r="2.5" class="dot"/><circle cx="140.8" cy="80.63110648018274" r="2.5" class="dot"/><circle cx="170" cy="76.44916442912675" r="2.5" class="dot"/><circle cx="199.2" cy="74.41782551196249" r="2.5" class="dot"/><circle cx="228.4" cy="73.80082555203784" r="2.5" class="dot"/><circle cx="257.6" cy="76.43473730613553" r="2.5" class="dot"/><circle cx="286.8" cy="57.98725604135775" r="2.5" class="dot"/><circle cx="316" cy="60.09938684727287" r="4" class="dot-now"/><text x="316" y="52.09938684727287" class="num" text-anchor="end">58,017 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018054756</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <ul><li><span class="chip note">NOTE</span> Pre-graph: no answer-key check recorded — results are unverified</li></ul></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div class="warn-t">No entry has been written for this run. Write one in records/entries/ (see AGENT.md).</div>
+        
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">User run: &quot;Test ts_20261018_054658&quot; built from data/theres_something_about_julie.txt in the app (no test question recorded).</span></h1>
+      <div class="block"><h4>Input</h4><div>data/theres_something_about_julie.txt · 24,486 chars · ~6,122 tokens</div></div>
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 58,017 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>timepoints</td><td>245 points</td><td>245</td><td class="">+0.0%</td></tr><tr><td>boundless_calls</td><td>1,225 calls</td><td>1,225</td><td class="">+0.0%</td></tr><tr><td>boundless_errors</td><td>0 calls</td><td>0</td><td class="">0%</td></tr><tr><td>boundless_avg_latency_ms</td><td>150 ms</td><td>157</td><td class="">-4.5%</td></tr>
+        </table>
+        
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <table><tr><th>Type</th><th>Level</th><th>Count</th></tr><tr><td><code>L4.characters</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.locations</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.props</code></td><td>L4</td><td>1</td></tr><tr><td><code>L6.dialogue</code></td><td>L6</td><td>1</td></tr><tr><td><code>L6.movement</code></td><td>L6</td><td>1</td></tr></table>
+      </div>
+    </div>
+    
+    
+    
+  </div><div class="block"><h3>Graph adjustment <span class="sub">— skipped</span></h3></div><div class="block"><h3>Using <span class="sub">— skipped</span></h3></div>
+    </section>
+    <section class="page">
+      <div class="hero ">
+        <div class="hero-l">
+          <div class="hero-tag">PRIOR RUN · USER RUN · TESTING</div>
+          <div class="hero-q">User run: &quot;Test ts_20261018_054634&quot; built from data/theres_something_about_julie.txt in the app (no test question recorded).</div>
+          <div class="hero-c"><b>Changed:</b> None recorded: user-initiated project, not a controlled test.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-pass">PASS</div>
+          <div class="hero-lbl">USER · Test ts_20261018_054634</div>
+          <div class="mono">run_20261018054736</div>
+          <div class="mono">2026-10-17 10:47:36 PM Phoenix</div>
+          <div class="mono">main @ e6d74a8</div>
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>62,409 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>5</b></div>
+    <div class="kv"><span>Edges</span><b>383</b></div>
+    <div class="kv"><span>Accuracy</span><b><span class="warn-t">no answer key</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Graph adjustment</div><div class="big">skipped</div></div><div class="stage off"><div class="stage-h">Using</div><div class="big">skipped</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="20" width="76" height="78" class="fill"/><text x="66" y="14" class="num" text-anchor="middle">5</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">62,409 ms</text><rect x="132" y="96" width="76" height="2" class="off"/><text x="170" y="92" class="num" text-anchor="middle">skipped</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle"></text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">skipped</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower <span class="sub">— after Pre-graph</span></h4><svg viewBox="0 0 340 128" width="100%"><text x="0" y="17" class="lbl">L6</text><rect x="78" y="7" width="210" height="13" class="track"/><rect x="78" y="7" width="140" height="13" class="fill"/><text x="336" y="17" class="num" text-anchor="end">2</text><text x="0" y="37" class="lbl">L5</text><rect x="78" y="27" width="210" height="13" class="track"/><text x="336" y="37" class="num" text-anchor="end">empty</text><text x="0" y="57" class="lbl">L4</text><rect x="78" y="47" width="210" height="13" class="track"/><rect x="78" y="47" width="210" height="13" class="fill"/><text x="336" y="57" class="num" text-anchor="end">3</text><text x="0" y="77" class="lbl">L3</text><rect x="78" y="67" width="210" height="13" class="track"/><text x="336" y="77" class="num" text-anchor="end">empty</text><text x="0" y="97" class="lbl">L2</text><rect x="78" y="87" width="210" height="13" class="track"/><text x="336" y="97" class="num" text-anchor="end">empty</text><text x="0" y="117" class="lbl">L1</text><rect x="78" y="107" width="210" height="13" class="track"/><text x="336" y="117" class="num" text-anchor="end">empty</text></svg></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,59.8 L56.4,16.0 L88.9,50.4 L121.3,72.3 L316.0,72.3" class="line"/><circle cx="24" cy="59.826086956521735" r="2.5" class="dot"/><circle cx="56.44444444444444" cy="16" r="2.5" class="dot"/><circle cx="88.88888888888889" cy="50.434782608695656" r="2.5" class="dot"/><circle cx="121.33333333333333" cy="72.34782608695652" r="2.5" class="dot"/><circle cx="316" cy="72.34782608695652" r="4" class="dot-now"/><text x="316" y="64.34782608695652" class="num" text-anchor="end">5</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018054736</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,44.0 L56.4,16.0 L88.9,67.6 L121.3,55.1 L153.8,80.6 L186.2,76.4 L218.7,74.4 L251.1,73.8 L283.6,76.4 L316.0,58.0" class="line"/><circle cx="24" cy="43.96457339798822" r="2.5" class="dot"/><circle cx="56.44444444444444" cy="16" r="2.5" class="dot"/><circle cx="88.88888888888889" cy="67.61447521340119" r="2.5" class="dot"/><circle cx="121.33333333333333" cy="55.10952590870837" r="2.5" class="dot"/><circle cx="153.77777777777777" cy="80.63110648018274" r="2.5" class="dot"/><circle cx="186.22222222222223" cy="76.44916442912675" r="2.5" class="dot"/><circle cx="218.66666666666666" cy="74.41782551196249" r="2.5" class="dot"/><circle cx="251.11111111111111" cy="73.80082555203784" r="2.5" class="dot"/><circle cx="283.55555555555554" cy="76.43473730613553" r="2.5" class="dot"/><circle cx="316" cy="57.98725604135775" r="4" class="dot-now"/><text x="316" y="49.98725604135775" class="num" text-anchor="end">62,409 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018054736</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <ul><li><span class="chip note">NOTE</span> Pre-graph: no answer-key check recorded — results are unverified</li></ul></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div class="warn-t">No entry has been written for this run. Write one in records/entries/ (see AGENT.md).</div>
+        
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">User run: &quot;Test ts_20261018_054634&quot; built from data/theres_something_about_julie.txt in the app (no test question recorded).</span></h1>
+      <div class="block"><h4>Input</h4><div>data/theres_something_about_julie.txt · 24,486 chars · ~6,122 tokens</div></div>
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 62,409 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>timepoints</td><td>245 points</td><td>245</td><td class="">+0.0%</td></tr><tr><td>boundless_calls</td><td>1,225 calls</td><td>1,225</td><td class="">+0.0%</td></tr><tr><td>boundless_errors</td><td>0 calls</td><td>0</td><td class="">0%</td></tr><tr><td>boundless_avg_latency_ms</td><td>157 ms</td><td>166</td><td class="">-5.4%</td></tr>
+        </table>
+        
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <table><tr><th>Type</th><th>Level</th><th>Count</th></tr><tr><td><code>L4.characters</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.locations</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.props</code></td><td>L4</td><td>1</td></tr><tr><td><code>L6.dialogue</code></td><td>L6</td><td>1</td></tr><tr><td><code>L6.movement</code></td><td>L6</td><td>1</td></tr></table>
+      </div>
+    </div>
+    
+    
+    
+  </div><div class="block"><h3>Graph adjustment <span class="sub">— skipped</span></h3></div><div class="block"><h3>Using <span class="sub">— skipped</span></h3></div>
+    </section>
+    <section class="page">
+      <div class="hero ">
+        <div class="hero-l">
+          <div class="hero-tag">PRIOR RUN · TESTING</div>
+          <div class="hero-q">Does choosing from a run-built known-cast list (batched, &quot;nobody&quot; as the bar) float cast as well as the open pick, and does removing cast words clean the other categories?</div>
+          <div class="hero-c"><b>Changed:</b> New test/laya_known.mjs: pass 1 cast float -&gt; records/known_cast.json (&gt;= 2 slices); pass 2 batched known-cast choice with NEW/NONE options; other categories pick from non-cast words. Flag bar 0.2.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-pass">PASS</div>
+          <div class="hero-lbl">LAYA known-cast two-pass — enum choice + someone new</div>
+          <div class="mono">run_20261018053431</div>
+          <div class="mono">2026-10-17 10:34:31 PM Phoenix</div>
+          <div class="mono">main @ 80d444a</div>
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>24,049 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>—</b></div>
+    <div class="kv"><span>Edges</span><b>—</b></div>
+    <div class="kv"><span>Accuracy</span><b>95% <span class="sub">(19/20)</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Graph adjustment</div><div class="big">not reached</div></div><div class="stage off"><div class="stage-h">Using</div><div class="big">not reached</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="96" width="76" height="2" class="off"/><text x="66" y="92" class="num" text-anchor="middle">no counts</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">24,049 ms</text><rect x="132" y="96" width="76" height="2" class="off"/><text x="170" y="92" class="num" text-anchor="middle">not reached</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle"></text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">not reached</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower </h4><div class="empty">No node counts recorded in any stage</div></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,59.8 L60.5,16.0 L97.0,50.4 L133.5,72.3" class="line"/><circle cx="24" cy="59.826086956521735" r="2.5" class="dot"/><circle cx="60.5" cy="16" r="2.5" class="dot"/><circle cx="97" cy="50.434782608695656" r="2.5" class="dot"/><circle cx="133.5" cy="72.34782608695652" r="4" class="dot-now"/><text x="133.5" y="64.34782608695652" class="num" text-anchor="end">5</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018053431</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,44.0 L60.5,16.0 L97.0,67.6 L133.5,55.1 L170.0,80.6 L206.5,76.4 L243.0,74.4 L279.5,73.8 L316.0,76.4" class="line"/><circle cx="24" cy="43.96457339798822" r="2.5" class="dot"/><circle cx="60.5" cy="16" r="2.5" class="dot"/><circle cx="97" cy="67.61447521340119" r="2.5" class="dot"/><circle cx="133.5" cy="55.10952590870837" r="2.5" class="dot"/><circle cx="170" cy="80.63110648018274" r="2.5" class="dot"/><circle cx="206.5" cy="76.44916442912675" r="2.5" class="dot"/><circle cx="243" cy="74.41782551196249" r="2.5" class="dot"/><circle cx="279.5" cy="73.80082555203784" r="2.5" class="dot"/><circle cx="316" cy="76.43473730613553" r="4" class="dot-now"/><text x="316" y="68.43473730613553" class="num" text-anchor="end">24,049 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018053431</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <div>Every stage ran, nothing regressed, every check met its floor.</div></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div><span class="eid">ENTRY_018</span> <span class="chip open">UNDECIDED</span> Choosing from a run-built known-cast list catches all 19 keyed cast slices (pass 1 missed 3). But &quot;beats nobody&quot; is too lenient: EVAN lands in 157 of 245 slices, and filler words in the list (Oh, funny, in) get assigned like names.</div>
+        
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">Does choosing from a run-built known-cast list (batched, &quot;nobody&quot; as the bar) float cast as well as the open pick, and does removing cast words clean the other categories?</span></h1>
+      
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 24,049 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>calls</td><td>3,148 </td><td>3,189</td><td class="">-1.3%</td></tr><tr><td>errors</td><td>0 </td><td>0</td><td class="">0%</td></tr><tr><td>wall_s</td><td>24.049 </td><td>29.526</td><td class="good">-18.5%</td></tr><tr><td>known_cast</td><td>52 </td><td>—</td><td class="">first</td></tr><tr><td>batches</td><td>4 </td><td>—</td><td class="">first</td></tr><tr><td>new_character_calls</td><td>78 </td><td>—</td><td class="">first</td></tr><tr><td>cast_pass1_misses</td><td>3 </td><td>—</td><td class="">first</td></tr><tr><td>cast_pass1_false_alarms</td><td>1 </td><td>—</td><td class="">first</td></tr><tr><td>cast_pass2_misses</td><td>0 </td><td>—</td><td class="">first</td></tr><tr><td>cast_pass2_false_alarms</td><td>1 </td><td>—</td><td class="">first</td></tr><tr><td>prop_misses</td><td>4 </td><td>—</td><td class="">first</td></tr><tr><td>prop_false_alarms</td><td>7 </td><td>—</td><td class="">first</td></tr><tr><td>location_misses</td><td>1 </td><td>—</td><td class="">first</td></tr><tr><td>location_false_alarms</td><td>4 </td><td>—</td><td class="">first</td></tr><tr><td>dialogue_misses</td><td>1 </td><td>—</td><td class="">first</td></tr><tr><td>dialogue_false_alarms</td><td>5 </td><td>—</td><td class="">first</td></tr><tr><td>action_misses</td><td>2 </td><td>—</td><td class="">first</td></tr><tr><td>action_false_alarms</td><td>5 </td><td>—</td><td class="">first</td></tr>
+        </table>
+        <h4>Answer-key check</h4><div>19 of 20 correct against <code>tierA_draft (unverified), cast pass 2</code></div>
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <div class="empty">No node counts recorded</div>
+      </div>
+    </div>
+    <h4>Harness observations</h4><ul><li>known cast (52): EVAN, funny, LAST, laughs, coaster, himself, MILO, Okay, ROSA, Milo, in, liked, She, Evan, You, don't, Rosa, counter, between, INT, you, LATER, OFFICER, two, EXT, JUNE, apparently, landing, almost, June, good, note, Who, Ben, opens, JULIE, Mesmerized, tap, Honestly, Julie, kitchen, risk, feels, BEN, old, shadow, Oh, NIGHT, O.S, same, double-tap, Reed's</li><li>cast_pass1: {&quot;hit&quot;:16,&quot;miss&quot;:3,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:0}</li><li>cast_pass2: {&quot;hit&quot;:19,&quot;miss&quot;:0,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:0}</li><li>prop: {&quot;hit&quot;:8,&quot;miss&quot;:4,&quot;false_alarm&quot;:7,&quot;correct_empty&quot;:2}</li><li>location: {&quot;hit&quot;:2,&quot;miss&quot;:1,&quot;false_alarm&quot;:4,&quot;correct_empty&quot;:13}</li><li>dialogue: {&quot;hit&quot;:9,&quot;miss&quot;:1,&quot;false_alarm&quot;:5,&quot;correct_empty&quot;:5}</li><li>action: {&quot;hit&quot;:11,&quot;miss&quot;:2,&quot;false_alarm&quot;:5,&quot;correct_empty&quot;:3}</li><li>cast top: EVAN (157), JULIE (127), Julie (123), Oh (121), Evan (105), Ben (95), funny (87), in (71), two (59), good (57), INT (56), She (53)</li><li>new top: 32 (2), radar (2), woman (2), one (2), BELL (2), follows (2), not (2), Not (2), fucked (2), V.O (2), Tests (2), Hey (2)</li><li>prop top: catches (4), Not (4), one (3), V.O (3), not (3), EVENING (3), looks (3), 32 (2), 36 (2), And (2), Only (2), her (2)</li><li>location top: EVENING (4), catches (3), her (3), Not (3), 36 (2), arrives (2), Your (2), BAR (2), Tomorrow (2), a (2), room (2), not (2)</li><li>dialogue top: V.O (4), Not (4), catches (3), her (3), EVENING (3), 32 (2), 36 (2), met (2), LIGHT (2), September (2), And (2), arrives (2)</li><li>action top: V.O (4), her (4), door (4), catches (3), And (3), Not (3), panic (3), Your (2), racks (2), through (2), grabs (2), BAR (2)</li></ul>
+    
+    <div class="sub">Artifacts: <code>records/known_cast.json</code> · <code>records/.build/laya_known_rows.json</code> · <code>records/.build/laya_known_index.json</code></div>
+  </div><div class="block"><h3>Graph adjustment <span class="sub">— not reached</span></h3></div><div class="block"><h3>Using <span class="sub">— not reached</span></h3></div>
+    </section>
+    <section class="page">
+      <div class="hero ">
+        <div class="hero-l">
+          <div class="hero-tag">PRIOR RUN · TESTING</div>
+          <div class="hero-q">With no name assembly, how many keyed slices does each category catch as the flag bar drops from 0.5 to 0.2?</div>
+          <div class="hero-c"><b>Changed:</b> New test/laya_float.mjs: flag score kept; multi-pick (&gt;= 1/3 of top, max 6); &quot;are these all?&quot; with one re-pick; index word -&gt; time points. Full-name review removed.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-pass">PASS</div>
+          <div class="hero-lbl">LAYA float-everything — multi-pick, all five categories, flag bar sweep</div>
+          <div class="mono">run_20261018052925</div>
+          <div class="mono">2026-10-17 10:29:25 PM Phoenix</div>
+          <div class="mono">main @ 80d444a</div>
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>29,526 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>—</b></div>
+    <div class="kv"><span>Edges</span><b>—</b></div>
+    <div class="kv"><span>Accuracy</span><b>80% <span class="sub">(16/20)</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Graph adjustment</div><div class="big">not reached</div></div><div class="stage off"><div class="stage-h">Using</div><div class="big">not reached</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="96" width="76" height="2" class="off"/><text x="66" y="92" class="num" text-anchor="middle">no counts</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">29,526 ms</text><rect x="132" y="96" width="76" height="2" class="off"/><text x="170" y="92" class="num" text-anchor="middle">not reached</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle"></text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">not reached</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower </h4><div class="empty">No node counts recorded in any stage</div></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,59.8 L65.7,16.0 L107.4,50.4 L149.1,72.3" class="line"/><circle cx="24" cy="59.826086956521735" r="2.5" class="dot"/><circle cx="65.71428571428572" cy="16" r="2.5" class="dot"/><circle cx="107.42857142857143" cy="50.434782608695656" r="2.5" class="dot"/><circle cx="149.14285714285714" cy="72.34782608695652" r="4" class="dot-now"/><text x="149.14285714285714" y="64.34782608695652" class="num" text-anchor="end">5</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018052925</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,44.0 L65.7,16.0 L107.4,67.6 L149.1,55.1 L190.9,80.6 L232.6,76.4 L274.3,74.4 L316.0,73.8" class="line"/><circle cx="24" cy="43.96457339798822" r="2.5" class="dot"/><circle cx="65.71428571428572" cy="16" r="2.5" class="dot"/><circle cx="107.42857142857143" cy="67.61447521340119" r="2.5" class="dot"/><circle cx="149.14285714285714" cy="55.10952590870837" r="2.5" class="dot"/><circle cx="190.85714285714286" cy="80.63110648018274" r="2.5" class="dot"/><circle cx="232.57142857142858" cy="76.44916442912675" r="2.5" class="dot"/><circle cx="274.2857142857143" cy="74.41782551196249" r="2.5" class="dot"/><circle cx="316" cy="73.80082555203784" r="4" class="dot-now"/><text x="316" y="65.80082555203784" class="num" text-anchor="end">29,526 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018052925</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <div>Every stage ran, nothing regressed, every check met its floor.</div></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div><span class="eid">ENTRY_017</span> <span class="chip open">UNDECIDED</span> Dropping the flag bar from 0.5 to 0.2 cuts cast misses from 12 to 3 and dialogue misses from 8 to 1, at modest false-alarm cost. But the word picks for props, locations, dialogue and action mostly return character names.</div>
+        
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">With no name assembly, how many keyed slices does each category catch as the flag bar drops from 0.5 to 0.2?</span></h1>
+      
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 29,526 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>calls</td><td>3,189 </td><td>2,814</td><td class="">+13.3%</td></tr><tr><td>errors</td><td>0 </td><td>0</td><td class="">0%</td></tr><tr><td>wall_s</td><td>29.526 </td><td>28.243</td><td class="">+4.5%</td></tr><tr><td>repicks</td><td>234 </td><td>—</td><td class="">first</td></tr><tr><td>cast_misses_at_0.2</td><td>3 </td><td>—</td><td class="">first</td></tr><tr><td>cast_index_terms</td><td>325 </td><td>—</td><td class="">first</td></tr><tr><td>prop_misses_at_0.2</td><td>4 </td><td>—</td><td class="">first</td></tr><tr><td>prop_index_terms</td><td>298 </td><td>—</td><td class="">first</td></tr><tr><td>location_misses_at_0.2</td><td>1 </td><td>—</td><td class="">first</td></tr><tr><td>location_index_terms</td><td>241 </td><td>—</td><td class="">first</td></tr><tr><td>dialogue_misses_at_0.2</td><td>1 </td><td>—</td><td class="">first</td></tr><tr><td>dialogue_index_terms</td><td>293 </td><td>—</td><td class="">first</td></tr><tr><td>action_misses_at_0.2</td><td>2 </td><td>—</td><td class="">first</td></tr><tr><td>action_index_terms</td><td>301 </td><td>—</td><td class="">first</td></tr>
+        </table>
+        <h4>Answer-key check</h4><div>16 of 20 correct against <code>tierA_draft (unverified), cast @0.2</code></div>
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <div class="empty">No node counts recorded</div>
+      </div>
+    </div>
+    <h4>Harness observations</h4><ul><li>cast: {&quot;0.5&quot;:{&quot;hit&quot;:7,&quot;miss&quot;:12,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:0},&quot;0.4&quot;:{&quot;hit&quot;:11,&quot;miss&quot;:8,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:0},&quot;0.3&quot;:{&quot;hit&quot;:15,&quot;miss&quot;:4,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:0},&quot;0.2&quot;:{&quot;hit&quot;:16,&quot;miss&quot;:3,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:0}} | top: EVAN (32), Evan (14), LAST (12), INT (10), Julie (9), MILO (6), June (6), JULIE (6), Milo (5), She (5), BEN (5), Not (5)</li><li>prop: {&quot;0.5&quot;:{&quot;hit&quot;:3,&quot;miss&quot;:9,&quot;false_alarm&quot;:2,&quot;correct_empty&quot;:7},&quot;0.4&quot;:{&quot;hit&quot;:5,&quot;miss&quot;:7,&quot;false_alarm&quot;:4,&quot;correct_empty&quot;:5},&quot;0.3&quot;:{&quot;hit&quot;:7,&quot;miss&quot;:5,&quot;false_alarm&quot;:6,&quot;correct_empty&quot;:3},&quot;0.2&quot;:{&quot;hit&quot;:8,&quot;miss&quot;:4,&quot;false_alarm&quot;:7,&quot;correct_empty&quot;:2}} | top: EVAN (28), Evan (13), LAST (12), INT (9), MILO (6), Milo (6), JULIE (6), Julie (6), June (6), Okay (5), ROSA (5), Not (5)</li><li>location: {&quot;0.5&quot;:{&quot;hit&quot;:1,&quot;miss&quot;:2,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:16},&quot;0.4&quot;:{&quot;hit&quot;:1,&quot;miss&quot;:2,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:16},&quot;0.3&quot;:{&quot;hit&quot;:2,&quot;miss&quot;:1,&quot;false_alarm&quot;:2,&quot;correct_empty&quot;:15},&quot;0.2&quot;:{&quot;hit&quot;:2,&quot;miss&quot;:1,&quot;false_alarm&quot;:4,&quot;correct_empty&quot;:13}} | top: EVAN (18), Evan (12), LAST (11), JULIE (10), INT (10), Julie (5), bar (4), Not (4), MILO (4), NIGHT (4), in (3), Milo (3)</li><li>dialogue: {&quot;0.5&quot;:{&quot;hit&quot;:2,&quot;miss&quot;:8,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:9},&quot;0.4&quot;:{&quot;hit&quot;:5,&quot;miss&quot;:5,&quot;false_alarm&quot;:2,&quot;correct_empty&quot;:8},&quot;0.3&quot;:{&quot;hit&quot;:6,&quot;miss&quot;:4,&quot;false_alarm&quot;:3,&quot;correct_empty&quot;:7},&quot;0.2&quot;:{&quot;hit&quot;:9,&quot;miss&quot;:1,&quot;false_alarm&quot;:5,&quot;correct_empty&quot;:5}} | top: EVAN (25), LAST (13), Evan (11), INT (8), Julie (7), Okay (5), JULIE (5), NIGHT (5), funny (4), You (4), MILO (4), Not (4)</li><li>action: {&quot;0.5&quot;:{&quot;hit&quot;:7,&quot;miss&quot;:6,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:7},&quot;0.4&quot;:{&quot;hit&quot;:7,&quot;miss&quot;:6,&quot;false_alarm&quot;:2,&quot;correct_empty&quot;:6},&quot;0.3&quot;:{&quot;hit&quot;:9,&quot;miss&quot;:4,&quot;false_alarm&quot;:4,&quot;correct_empty&quot;:4},&quot;0.2&quot;:{&quot;hit&quot;:11,&quot;miss&quot;:2,&quot;false_alarm&quot;:5,&quot;correct_empty&quot;:3}} | top: EVAN (24), Evan (12), LAST (9), Julie (8), INT (5), MILO (4), Milo (4), BEN (4), opens (4), JULIE (4), NIGHT (4), laughs (3)</li></ul>
+    
+    <div class="sub">Artifacts: <code>records/.build/laya_float_rows.json</code> · <code>records/.build/laya_float_index.json</code></div>
+  </div><div class="block"><h3>Graph adjustment <span class="sub">— not reached</span></h3></div><div class="block"><h3>Using <span class="sub">— not reached</span></h3></div>
+    </section>
+    <section class="page">
+      <div class="hero ">
+        <div class="hero-l">
+          <div class="hero-tag">PRIOR RUN · TESTING</div>
+          <div class="hero-q">Which review wording lets the cast name loop close, and does a &quot;same sentence?&quot; neighbour challenge bound dialogue?</div>
+          <div class="hero-c"><b>Changed:</b> New test/laya_review.mjs: cast review control vs adversarial vs neighbour challenge; dialogue grows word by word while &quot;same sentence?&quot; says yes; searchable name-&gt;time point index.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-watch">WATCH</div>
+          <div class="hero-lbl">LAYA review sweep — cast name closing + dialogue same-sentence</div>
+          <div class="mono">run_20261018052322</div>
+          <div class="mono">2026-10-17 10:23:22 PM Phoenix</div>
+          <div class="mono">main @ 80d444a</div>
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>28,243 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>—</b></div>
+    <div class="kv"><span>Edges</span><b>—</b></div>
+    <div class="kv"><span>Accuracy</span><b>35% <span class="sub">(7/20)</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Graph adjustment</div><div class="big">not reached</div></div><div class="stage off"><div class="stage-h">Using</div><div class="big">not reached</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="96" width="76" height="2" class="off"/><text x="66" y="92" class="num" text-anchor="middle">no counts</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">28,243 ms</text><rect x="132" y="96" width="76" height="2" class="off"/><text x="170" y="92" class="num" text-anchor="middle">not reached</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle"></text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">not reached</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower </h4><div class="empty">No node counts recorded in any stage</div></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,59.8 L72.7,16.0 L121.3,50.4 L170.0,72.3" class="line"/><circle cx="24" cy="59.826086956521735" r="2.5" class="dot"/><circle cx="72.66666666666666" cy="16" r="2.5" class="dot"/><circle cx="121.33333333333333" cy="50.434782608695656" r="2.5" class="dot"/><circle cx="170" cy="72.34782608695652" r="4" class="dot-now"/><text x="170" y="64.34782608695652" class="num" text-anchor="end">5</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018052322</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,44.0 L72.7,16.0 L121.3,67.6 L170.0,55.1 L218.7,80.6 L267.3,76.4 L316.0,74.4" class="line"/><circle cx="24" cy="43.96457339798822" r="2.5" class="dot"/><circle cx="72.66666666666666" cy="16" r="2.5" class="dot"/><circle cx="121.33333333333333" cy="67.61447521340119" r="2.5" class="dot"/><circle cx="170" cy="55.10952590870837" r="2.5" class="dot"/><circle cx="218.66666666666666" cy="80.63110648018274" r="2.5" class="dot"/><circle cx="267.33333333333337" cy="76.44916442912675" r="2.5" class="dot"/><circle cx="316" cy="74.41782551196249" r="4" class="dot-now"/><text x="316" y="66.41782551196249" class="num" text-anchor="end">28,243 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018052322</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <ul><li><span class="chip watch">WATCH</span> Pre-graph · wall_s moved +17.6% (wrong direction)</li><li><span class="chip watch">WATCH</span> Pre-graph accuracy 35% against tierA_draft (unverified)</li></ul></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div><span class="eid">ENTRY_016</span> <span class="chip open">UNDECIDED</span> Adversarial review halves word-cap hits (15 to 8). Neighbour challenge says yes to almost everything. Cast misses (12 of 19) come from the flag, not the review.</div>
+        
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">Which review wording lets the cast name loop close, and does a &quot;same sentence?&quot; neighbour challenge bound dialogue?</span></h1>
+      
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 28,243 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>calls</td><td>2,814 </td><td>2,440</td><td class="">+15.3%</td></tr><tr><td>errors</td><td>0 </td><td>0</td><td class="">0%</td></tr><tr><td>wall_s</td><td>28.243 </td><td>24.019</td><td class="bad">+17.6%</td></tr><tr><td>control_misses</td><td>12 </td><td>—</td><td class="">first</td></tr><tr><td>control_cap_words</td><td>15 </td><td>—</td><td class="">first</td></tr><tr><td>control_multi_word</td><td>34 </td><td>—</td><td class="">first</td></tr><tr><td>adversarial_misses</td><td>12 </td><td>—</td><td class="">first</td></tr><tr><td>adversarial_cap_words</td><td>8 </td><td>—</td><td class="">first</td></tr><tr><td>adversarial_multi_word</td><td>18 </td><td>—</td><td class="">first</td></tr><tr><td>neighbour_misses</td><td>12 </td><td>—</td><td class="">first</td></tr><tr><td>neighbour_cap_words</td><td>105 </td><td>—</td><td class="">first</td></tr><tr><td>neighbour_multi_word</td><td>117 </td><td>—</td><td class="">first</td></tr><tr><td>dialogue_mean_words</td><td>6.8 </td><td>—</td><td class="">first</td></tr>
+        </table>
+        <h4>Answer-key check</h4><div>7 of 20 correct against <code>tierA_draft (unverified)</code></div>
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <div class="empty">No node counts recorded</div>
+      </div>
+    </div>
+    <h4>Harness observations</h4><ul><li>control: {&quot;hit&quot;:7,&quot;miss&quot;:12,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:0,&quot;names&quot;:116,&quot;multi_word&quot;:34,&quot;cap_words&quot;:15} | top: EVAN (6), Julie (5), EXT (3), funny (2), LAST (2), You (2), MILO (2), Milo (2), JUNE (2), Okay (2)</li><li>adversarial: {&quot;hit&quot;:7,&quot;miss&quot;:12,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:0,&quot;names&quot;:126,&quot;multi_word&quot;:18,&quot;cap_words&quot;:8} | top: EVAN (10), EXT (3), Evan (3), Julie (3), funny (2), LAST (2), woman (2), You (2), MILO (2), Milo (2)</li><li>neighbour: {&quot;hit&quot;:7,&quot;miss&quot;:12,&quot;false_alarm&quot;:1,&quot;correct_empty&quot;:0,&quot;names&quot;:145,&quot;multi_word&quot;:117,&quot;cap_words&quot;:105} | top: EVAN (4), EXT THE LAST (3), Julie (3), LAST LIGHT BAR (2), Then she looks (2), Julie she's ridiculous (2), Reed's pale blue (2), EVAN V.O Everybod (1), funny At the (1), LAST LIGHT has (1)</li><li>dialogue: {&quot;hit&quot;:4,&quot;miss&quot;:6,&quot;false_alarm&quot;:2,&quot;correct_empty&quot;:8,&quot;mean_words&quot;:6.8,&quot;fail&quot;:{&quot;slice_edge&quot;:25,&quot;cap_words&quot;:1}}</li></ul>
+    
+    <div class="sub">Artifacts: <code>records/.build/laya_review_rows.json</code> · <code>records/.build/laya_review_index.json</code></div>
+  </div><div class="block"><h3>Graph adjustment <span class="sub">— not reached</span></h3></div><div class="block"><h3>Using <span class="sub">— not reached</span></h3></div>
+    </section>
+    <section class="page">
+      <div class="hero ">
+        <div class="hero-l">
+          <div class="hero-tag">PRIOR RUN · TESTING</div>
+          <div class="hero-q">Can zero-shot LAYA name cast/props/locations word-by-word and bound dialogue/action spans, with every step a LAYA decision?</div>
+          <div class="hero-c"><b>Changed:</b> New test/laya_loops.mjs: flag -&gt; pick -&gt; review -&gt; subtract-and-repick loops; A/B choice flags; caps 3 words/4 names/3 tries.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-watch">WATCH</div>
+          <div class="hero-lbl">LAYA stacked loops — all five specialists</div>
+          <div class="mono">run_20261018051803</div>
+          <div class="mono">2026-10-17 10:18:03 PM Phoenix</div>
+          <div class="mono">main @ 80d444a</div>
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>24,019 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>—</b></div>
+    <div class="kv"><span>Edges</span><b>—</b></div>
+    <div class="kv"><span>Accuracy</span><b>35% <span class="sub">(7/20)</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Graph adjustment</div><div class="big">not reached</div></div><div class="stage off"><div class="stage-h">Using</div><div class="big">not reached</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="96" width="76" height="2" class="off"/><text x="66" y="92" class="num" text-anchor="middle">no counts</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">24,019 ms</text><rect x="132" y="96" width="76" height="2" class="off"/><text x="170" y="92" class="num" text-anchor="middle">not reached</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle"></text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">not reached</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower </h4><div class="empty">No node counts recorded in any stage</div></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,59.8 L82.4,16.0 L140.8,50.4 L199.2,72.3" class="line"/><circle cx="24" cy="59.826086956521735" r="2.5" class="dot"/><circle cx="82.4" cy="16" r="2.5" class="dot"/><circle cx="140.8" cy="50.434782608695656" r="2.5" class="dot"/><circle cx="199.2" cy="72.34782608695652" r="4" class="dot-now"/><text x="199.2" y="64.34782608695652" class="num" text-anchor="end">5</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018051803</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,44.0 L82.4,16.0 L140.8,67.6 L199.2,55.1 L257.6,80.6 L316.0,76.4" class="line"/><circle cx="24" cy="43.96457339798822" r="2.5" class="dot"/><circle cx="82.4" cy="16" r="2.5" class="dot"/><circle cx="140.8" cy="67.61447521340119" r="2.5" class="dot"/><circle cx="199.2" cy="55.10952590870837" r="2.5" class="dot"/><circle cx="257.6" cy="80.63110648018274" r="2.5" class="dot"/><circle cx="316" cy="76.44916442912675" r="4" class="dot-now"/><text x="316" y="68.44916442912675" class="num" text-anchor="end">24,019 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018051803</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <ul><li><span class="chip watch">WATCH</span> Pre-graph · wall_s moved +56.8% (wrong direction)</li><li><span class="chip watch">WATCH</span> Pre-graph accuracy 35% against tierA_draft (unverified)</li></ul></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div><span class="eid">ENTRY_015</span> <span class="chip open">UNDECIDED</span> Llama 3.2 1B and Phi-4-mini were worse than LAYA. No zero-shot wording separates cast well. Stacked loops run fast (2,440 calls, 24 s) but pick the wrong words.</div>
+        
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">Can zero-shot LAYA name cast/props/locations word-by-word and bound dialogue/action spans, with every step a LAYA decision?</span></h1>
+      
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 24,019 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>calls</td><td>2,440 </td><td>1,715</td><td class="">+42.3%</td></tr><tr><td>errors</td><td>0 </td><td>0</td><td class="">0%</td></tr><tr><td>wall_s</td><td>24.019 </td><td>15.323</td><td class="bad">+56.8%</td></tr><tr><td>p50_ms</td><td>112 </td><td>—</td><td class="">first</td></tr><tr><td>cast_slices_found</td><td>93 </td><td>—</td><td class="">first</td></tr><tr><td>prop_slices_found</td><td>50 </td><td>—</td><td class="">first</td></tr><tr><td>location_slices_found</td><td>15 </td><td>—</td><td class="">first</td></tr><tr><td>dialogue_slices_found</td><td>42 </td><td>—</td><td class="">first</td></tr><tr><td>action_slices_found</td><td>71 </td><td>—</td><td class="">first</td></tr>
+        </table>
+        <h4>Answer-key check</h4><div>7 of 20 correct against <code>tierA_draft (unverified)</code></div>
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <div class="empty">No node counts recorded</div>
+      </div>
+    </div>
+    <h4>Harness observations</h4><ul><li>accuracy by category (draft key): {&quot;cast&quot;:{&quot;checked&quot;:20,&quot;correct&quot;:7},&quot;prop&quot;:{&quot;checked&quot;:21,&quot;correct&quot;:10},&quot;location&quot;:{&quot;checked&quot;:20,&quot;correct&quot;:17},&quot;dialogue&quot;:{&quot;checked&quot;:20,&quot;correct&quot;:11},&quot;action&quot;:{&quot;checked&quot;:21,&quot;correct&quot;:13}}</li><li>failures: {&quot;cast&quot;:{&quot;cap_names&quot;:6,&quot;cap_words&quot;:15},&quot;prop&quot;:{&quot;cap_names&quot;:9,&quot;cap_words&quot;:12},&quot;dialogue&quot;:{&quot;pick_failed&quot;:1,&quot;cap_tries&quot;:1},&quot;action&quot;:{&quot;cap_tries&quot;:1}}</li><li>top names: {&quot;cast&quot;:[[&quot;EVAN&quot;,6],[&quot;Julie&quot;,5],[&quot;EXT&quot;,3],[&quot;funny&quot;,2],[&quot;LAST&quot;,2],[&quot;You&quot;,2],[&quot;MILO&quot;,2],[&quot;Milo&quot;,2],[&quot;JUNE&quot;,2],[&quot;Okay&quot;,2],[&quot;INT&quot;,2],[&quot;Reed's&quot;,2]],&quot;prop&quot;:[[&quot;LAST&quot;,5],[&quot;EVAN&quot;,5],[&quot;JUNE&quot;,3],[&quot;36&quot;,2],[&quot;ROSA&quot;,2],[&quot;MILO&quot;,2],[&quot;Second&quot;,1],[&quot;enjoying&quot;,1],[&quot;continues&quot;,1],[&quot;ore THE&quot;,1],[&quot;Without swaps&quot;,1],[&quot;forces&quot;,1]],&quot;location&quot;:[[&quot;Rosa&quot;,2],[&quot;LAST NIGHT&quot;,1],[&quot;LAST&quot;,1],[&quot;INT&quot;,1],[&quot;LATER&quot;,1],[&quot;VAN V.O&quot;,1],[&quot;two&quot;,1],[&quot;landing&quot;,1],[&quot;Honestly&quot;,1],[&quot;kitchen&quot;,1],[&quot;counter&quot;,1],[&quot;untidy&quot;,1]]}</li></ul>
+    
+    <div class="sub">Artifacts: <code>records/.build/laya_loops_rows.json</code></div>
+  </div><div class="block"><h3>Graph adjustment <span class="sub">— not reached</span></h3></div><div class="block"><h3>Using <span class="sub">— not reached</span></h3></div>
+    </section>
+    <section class="page">
+      <div class="hero ">
+        <div class="hero-l">
+          <div class="hero-tag">PRIOR RUN · TESTING</div>
+          <div class="hero-q">Which single-question wording makes zero-shot LAYA detect cast presence most reliably?</div>
+          <div class="hero-c"><b>Changed:</b> test/laya_cast.mjs: 245 TPs x 7 variants, one question per call, concurrency 16.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-pass">PASS</div>
+          <div class="hero-lbl">LAYA cast detection — 7 wording variants</div>
+          <div class="mono">run_20261018051739</div>
+          <div class="mono">2026-10-17 10:17:39 PM Phoenix</div>
+          <div class="mono">main @ 80d444a</div>
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>15,323 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>—</b></div>
+    <div class="kv"><span>Edges</span><b>—</b></div>
+    <div class="kv"><span>Accuracy</span><b><span class="warn-t">no answer key</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Graph adjustment</div><div class="big">not reached</div></div><div class="stage off"><div class="stage-h">Using</div><div class="big">not reached</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="96" width="76" height="2" class="off"/><text x="66" y="92" class="num" text-anchor="middle">no counts</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">15,323 ms</text><rect x="132" y="96" width="76" height="2" class="off"/><text x="170" y="92" class="num" text-anchor="middle">not reached</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle"></text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">not reached</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower </h4><div class="empty">No node counts recorded in any stage</div></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,59.8 L97.0,16.0 L170.0,50.4 L243.0,72.3" class="line"/><circle cx="24" cy="59.826086956521735" r="2.5" class="dot"/><circle cx="97" cy="16" r="2.5" class="dot"/><circle cx="170" cy="50.434782608695656" r="2.5" class="dot"/><circle cx="243" cy="72.34782608695652" r="4" class="dot-now"/><text x="243" y="64.34782608695652" class="num" text-anchor="end">5</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018051739</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,44.0 L97.0,16.0 L170.0,67.6 L243.0,55.1 L316.0,80.6" class="line"/><circle cx="24" cy="43.96457339798822" r="2.5" class="dot"/><circle cx="97" cy="16" r="2.5" class="dot"/><circle cx="170" cy="67.61447521340119" r="2.5" class="dot"/><circle cx="243" cy="55.10952590870837" r="2.5" class="dot"/><circle cx="316" cy="80.63110648018274" r="4" class="dot-now"/><text x="316" y="72.63110648018274" class="num" text-anchor="end">15,323 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018051739</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <ul><li><span class="chip note">NOTE</span> Pre-graph: no answer-key check recorded — results are unverified</li></ul></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div><span class="eid">ENTRY_015</span> <span class="chip open">UNDECIDED</span> Llama 3.2 1B and Phi-4-mini were worse than LAYA. No zero-shot wording separates cast well. Stacked loops run fast (2,440 calls, 24 s) but pick the wrong words.</div>
+        
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">Which single-question wording makes zero-shot LAYA detect cast presence most reliably?</span></h1>
+      
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 15,323 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>calls</td><td>1,715 </td><td>—</td><td class="">first</td></tr><tr><td>errors</td><td>0 </td><td>—</td><td class="">first</td></tr><tr><td>wall_s</td><td>15.323 </td><td>—</td><td class="">first</td></tr><tr><td>n_person_separation</td><td>0.222 </td><td>—</td><td class="">first</td></tr><tr><td>n_character_separation</td><td>0.037 </td><td>—</td><td class="">first</td></tr><tr><td>n_speaks_separation</td><td>-0.423 </td><td>—</td><td class="">first</td></tr><tr><td>n_named_separation</td><td>0.081 </td><td>—</td><td class="">first</td></tr><tr><td>n_fields_separation</td><td>-0.012 </td><td>—</td><td class="">first</td></tr><tr><td>c_ab_separation</td><td>-0.201 </td><td>—</td><td class="">first</td></tr><tr><td>c_ab_short_separation</td><td>-0.212 </td><td>—</td><td class="">first</td></tr>
+        </table>
+        
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <div class="empty">No node counts recorded</div>
+      </div>
+    </div>
+    <h4>Harness observations</h4><ul><li>n_person: keyed_acc 0.25, separation 0.222, positive_rate 0.224</li><li>n_character: keyed_acc 0.05, separation 0.037, positive_rate 0.11</li><li>n_speaks: keyed_acc 0.1, separation -0.423, positive_rate 0.061</li><li>n_named: keyed_acc 0.1, separation 0.081, positive_rate 0.114</li><li>n_fields: keyed_acc 0.05, separation -0.012, positive_rate 0.086</li><li>c_ab: keyed_acc 0.4, separation -0.201, positive_rate 0.429</li><li>c_ab_short: keyed_acc 0.4, separation -0.212, positive_rate 0.645</li></ul>
+    
+    <div class="sub">Artifacts: <code>records/.build/laya_cast_rows.json</code> · <code>records/.build/laya_cast_summary.json</code></div>
+  </div><div class="block"><h3>Graph adjustment <span class="sub">— not reached</span></h3></div><div class="block"><h3>Using <span class="sub">— not reached</span></h3></div>
+    </section>
+    <section class="page">
+      <div class="hero ">
+        <div class="hero-l">
+          <div class="hero-tag">PRIOR RUN · USER RUN · TESTING</div>
+          <div class="hero-q">User run: &quot;LAYA prompting comparison&quot; built from data/theres_something_about_julie.txt in the app (no test question recorded).</div>
+          <div class="hero-c"><b>Changed:</b> None recorded: user-initiated project, not a controlled test.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-pass">PASS</div>
+          <div class="hero-lbl">USER · LAYA prompting comparison</div>
+          <div class="mono">run_20261018044232</div>
+          <div class="mono">2026-10-17 9:42:32 PM Phoenix</div>
+          <div class="mono">main @ 80d444a</div>
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>68,393 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>5</b></div>
+    <div class="kv"><span>Edges</span><b>383</b></div>
+    <div class="kv"><span>Accuracy</span><b><span class="warn-t">no answer key</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Graph adjustment</div><div class="big">skipped</div></div><div class="stage off"><div class="stage-h">Using</div><div class="big">skipped</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="20" width="76" height="78" class="fill"/><text x="66" y="14" class="num" text-anchor="middle">5</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">68,393 ms</text><rect x="132" y="96" width="76" height="2" class="off"/><text x="170" y="92" class="num" text-anchor="middle">skipped</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle"></text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">skipped</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower <span class="sub">— after Pre-graph</span></h4><svg viewBox="0 0 340 128" width="100%"><text x="0" y="17" class="lbl">L6</text><rect x="78" y="7" width="210" height="13" class="track"/><rect x="78" y="7" width="140" height="13" class="fill"/><text x="336" y="17" class="num" text-anchor="end">2</text><text x="0" y="37" class="lbl">L5</text><rect x="78" y="27" width="210" height="13" class="track"/><text x="336" y="37" class="num" text-anchor="end">empty</text><text x="0" y="57" class="lbl">L4</text><rect x="78" y="47" width="210" height="13" class="track"/><rect x="78" y="47" width="210" height="13" class="fill"/><text x="336" y="57" class="num" text-anchor="end">3</text><text x="0" y="77" class="lbl">L3</text><rect x="78" y="67" width="210" height="13" class="track"/><text x="336" y="77" class="num" text-anchor="end">empty</text><text x="0" y="97" class="lbl">L2</text><rect x="78" y="87" width="210" height="13" class="track"/><text x="336" y="97" class="num" text-anchor="end">empty</text><text x="0" y="117" class="lbl">L1</text><rect x="78" y="107" width="210" height="13" class="track"/><text x="336" y="117" class="num" text-anchor="end">empty</text></svg></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,59.8 L121.3,16.0 L218.7,50.4 L316.0,72.3" class="line"/><circle cx="24" cy="59.826086956521735" r="2.5" class="dot"/><circle cx="121.33333333333333" cy="16" r="2.5" class="dot"/><circle cx="218.66666666666666" cy="50.434782608695656" r="2.5" class="dot"/><circle cx="316" cy="72.34782608695652" r="4" class="dot-now"/><text x="316" y="64.34782608695652" class="num" text-anchor="end">5</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018044232</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,44.0 L121.3,16.0 L218.7,67.6 L316.0,55.1" class="line"/><circle cx="24" cy="43.96457339798822" r="2.5" class="dot"/><circle cx="121.33333333333333" cy="16" r="2.5" class="dot"/><circle cx="218.66666666666666" cy="67.61447521340119" r="2.5" class="dot"/><circle cx="316" cy="55.10952590870837" r="4" class="dot-now"/><text x="316" y="47.10952590870837" class="num" text-anchor="end">68,393 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018044232</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <ul><li><span class="chip note">NOTE</span> Pre-graph: no answer-key check recorded — results are unverified</li></ul></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div class="warn-t">No entry has been written for this run. Write one in records/entries/ (see AGENT.md).</div>
+        
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">User run: &quot;LAYA prompting comparison&quot; built from data/theres_something_about_julie.txt in the app (no test question recorded).</span></h1>
+      <div class="block"><h4>Input</h4><div>data/theres_something_about_julie.txt · 24,486 chars · ~6,122 tokens</div></div>
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 68,393 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>timepoints</td><td>245 points</td><td>245</td><td class="">+0.0%</td></tr><tr><td>boundless_calls</td><td>1,225 calls</td><td>245</td><td class="">+400.0%</td></tr><tr><td>boundless_errors</td><td>0 calls</td><td>0</td><td class="">0%</td></tr><tr><td>boundless_avg_latency_ms</td><td>166 ms</td><td>173</td><td class="">-4.0%</td></tr>
+        </table>
+        
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <table><tr><th>Type</th><th>Level</th><th>Count</th></tr><tr><td><code>L4.characters</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.locations</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.props</code></td><td>L4</td><td>1</td></tr><tr><td><code>L6.dialogue</code></td><td>L6</td><td>1</td></tr><tr><td><code>L6.movement</code></td><td>L6</td><td>1</td></tr></table>
+      </div>
+    </div>
+    
+    
+    
+  </div><div class="block"><h3>Graph adjustment <span class="sub">— skipped</span></h3></div><div class="block"><h3>Using <span class="sub">— skipped</span></h3></div>
+    </section>
+    <section class="page">
+      <div class="hero ">
+        <div class="hero-l">
+          <div class="hero-tag">PRIOR RUN · USER RUN · TESTING</div>
+          <div class="hero-q">User run: &quot;Tier A baseline - Julie full script&quot; built from data/theres_something_about_julie.txt in the app (no test question recorded).</div>
+          <div class="hero-c"><b>Changed:</b> None recorded: user-initiated project, not a controlled test.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-pass">PASS</div>
+          <div class="hero-lbl">USER · Tier A baseline - Julie full script</div>
+          <div class="mono">run_20261018042209</div>
+          <div class="mono">2026-10-17 9:22:09 PM Phoenix</div>
+          <div class="mono">main @ 969fdb4</div>
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>42,390 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>12</b></div>
+    <div class="kv"><span>Edges</span><b>184</b></div>
+    <div class="kv"><span>Accuracy</span><b><span class="warn-t">no answer key</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Graph adjustment</div><div class="big">skipped</div></div><div class="stage off"><div class="stage-h">Using</div><div class="big">skipped</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="20" width="76" height="78" class="fill"/><text x="66" y="14" class="num" text-anchor="middle">12</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">42,390 ms</text><rect x="132" y="96" width="76" height="2" class="off"/><text x="170" y="92" class="num" text-anchor="middle">skipped</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle"></text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">skipped</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower <span class="sub">— after Pre-graph</span></h4><svg viewBox="0 0 340 128" width="100%"><text x="0" y="17" class="lbl">L6</text><rect x="78" y="7" width="210" height="13" class="track"/><rect x="78" y="7" width="210" height="13" class="fill"/><text x="336" y="17" class="num" text-anchor="end">7</text><text x="0" y="37" class="lbl">L5</text><rect x="78" y="27" width="210" height="13" class="track"/><text x="336" y="37" class="num" text-anchor="end">empty</text><text x="0" y="57" class="lbl">L4</text><rect x="78" y="47" width="210" height="13" class="track"/><rect x="78" y="47" width="120" height="13" class="fill"/><text x="336" y="57" class="num" text-anchor="end">4</text><text x="0" y="77" class="lbl">L3</text><rect x="78" y="67" width="210" height="13" class="track"/><text x="336" y="77" class="num" text-anchor="end">empty</text><text x="0" y="97" class="lbl">L2</text><rect x="78" y="87" width="210" height="13" class="track"/><rect x="78" y="87" width="30" height="13" class="fill"/><text x="336" y="97" class="num" text-anchor="end">1</text><text x="0" y="117" class="lbl">L1</text><rect x="78" y="107" width="210" height="13" class="track"/><text x="336" y="117" class="num" text-anchor="end">empty</text></svg></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,59.8 L170.0,16.0 L316.0,50.4" class="line"/><circle cx="24" cy="59.826086956521735" r="2.5" class="dot"/><circle cx="170" cy="16" r="2.5" class="dot"/><circle cx="316" cy="50.434782608695656" r="4" class="dot-now"/><text x="316" y="42.434782608695656" class="num" text-anchor="end">12</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018042209</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,44.0 L170.0,16.0 L316.0,67.6" class="line"/><circle cx="24" cy="43.96457339798822" r="2.5" class="dot"/><circle cx="170" cy="16" r="2.5" class="dot"/><circle cx="316" cy="67.61447521340119" r="4" class="dot-now"/><text x="316" y="59.61447521340119" class="num" text-anchor="end">42,390 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018042209</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <ul><li><span class="chip note">NOTE</span> Pre-graph: no answer-key check recorded — results are unverified</li></ul></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div class="warn-t">No entry has been written for this run. Write one in records/entries/ (see AGENT.md).</div>
+        
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">User run: &quot;Tier A baseline - Julie full script&quot; built from data/theres_something_about_julie.txt in the app (no test question recorded).</span></h1>
+      <div class="block"><h4>Input</h4><div>data/theres_something_about_julie.txt · 24,486 chars · ~6,122 tokens</div></div>
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 42,390 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>timepoints</td><td>245 points</td><td>—</td><td class="">first</td></tr><tr><td>boundless_calls</td><td>245 calls</td><td>—</td><td class="">first</td></tr><tr><td>boundless_errors</td><td>0 calls</td><td>—</td><td class="">first</td></tr><tr><td>boundless_avg_latency_ms</td><td>173 ms</td><td>—</td><td class="">first</td></tr>
+        </table>
+        
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <table><tr><th>Type</th><th>Level</th><th>Count</th></tr><tr><td><code>L2.story_time</code></td><td>L2</td><td>1</td></tr><tr><td><code>L4.characters</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.factions</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.locations</code></td><td>L4</td><td>1</td></tr><tr><td><code>L4.props</code></td><td>L4</td><td>1</td></tr><tr><td><code>L6.ambience</code></td><td>L6</td><td>1</td></tr><tr><td><code>L6.camera</code></td><td>L6</td><td>1</td></tr><tr><td><code>L6.color</code></td><td>L6</td><td>1</td></tr><tr><td><code>L6.dialogue</code></td><td>L6</td><td>1</td></tr><tr><td><code>L6.movement</code></td><td>L6</td><td>1</td></tr><tr><td><code>L6.sound</code></td><td>L6</td><td>1</td></tr><tr><td><code>L6.wardrobe</code></td><td>L6</td><td>1</td></tr></table>
+      </div>
+    </div>
+    
+    
+    
+  </div><div class="block"><h3>Graph adjustment <span class="sub">— skipped</span></h3></div><div class="block"><h3>Using <span class="sub">— skipped</span></h3></div>
+    </section>
+    <section class="page">
+      <div class="hero ">
+        <div class="hero-l">
+          <div class="hero-tag">PRIOR RUN · TESTING</div>
+          <div class="hero-q">What does the full pipeline record when every time point is a 25-token slice and detached tokens are the union of the cores?</div>
+          <div class="hero-c"><b>Changed:</b> Baseline. 25-token slices of the whole file, and detached tokens counted as the union of core byte spans.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-watch">WATCH</div>
+          <div class="hero-lbl">PRE-GRAPH + ADJUST · 25-token full-script baseline</div>
+          <div class="mono">run_20261018035135</div>
+          <div class="mono">2026-10-17 8:51:35 PM Phoenix</div>
+          <div class="mono">main @ 702b495</div>
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>46,083 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>115</b></div>
+    <div class="kv"><span>Edges</span><b>—</b></div>
+    <div class="kv"><span>Accuracy</span><b><span class="warn-t">no answer key</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage ">
+    <div class="stage-h">Graph adjustment </div>
+    <div class="kv"><span>Time</span><b>103,635 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>23</b></div>
+    <div class="kv"><span>Edges</span><b>—</b></div>
+    <div class="kv"><span>Accuracy</span><b><span class="warn-t">no answer key</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Using</div><div class="big">not reached</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="20" width="76" height="78" class="fill"/><text x="66" y="14" class="num" text-anchor="middle">115</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">46,083 ms</text><rect x="132" y="82.4" width="76" height="15.600000000000001" class="fill"/><text x="170" y="76.4" class="num" text-anchor="middle">23</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle">103,635 ms</text><text x="118" y="54" class="delta neg" text-anchor="middle">-80%</text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">not reached</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower <span class="sub">— after Graph adjustment</span></h4><svg viewBox="0 0 340 128" width="100%"><text x="0" y="17" class="lbl">L6</text><rect x="78" y="7" width="210" height="13" class="track"/><text x="336" y="17" class="num" text-anchor="end">empty</text><text x="0" y="37" class="lbl">L5</text><rect x="78" y="27" width="210" height="13" class="track"/><text x="336" y="37" class="num" text-anchor="end">empty</text><text x="0" y="57" class="lbl">L4</text><rect x="78" y="47" width="210" height="13" class="track"/><rect x="78" y="47" width="210" height="13" class="fill"/><text x="336" y="57" class="num" text-anchor="end">23</text><text x="0" y="77" class="lbl">L3</text><rect x="78" y="67" width="210" height="13" class="track"/><text x="336" y="77" class="num" text-anchor="end">empty</text><text x="0" y="97" class="lbl">L2</text><rect x="78" y="87" width="210" height="13" class="track"/><text x="336" y="97" class="num" text-anchor="end">empty</text><text x="0" y="117" class="lbl">L1</text><rect x="78" y="107" width="210" height="13" class="track"/><text x="336" y="117" class="num" text-anchor="end">empty</text></svg></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,59.8 L316.0,16.0" class="line"/><circle cx="24" cy="59.826086956521735" r="2.5" class="dot"/><circle cx="316" cy="16" r="4" class="dot-now"/><text x="316" y="8" class="num" text-anchor="end">23</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018035135</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,44.0 L316.0,16.0" class="line"/><circle cx="24" cy="43.96457339798822" r="2.5" class="dot"/><circle cx="316" cy="16" r="4" class="dot-now"/><text x="316" y="8" class="num" text-anchor="end">149,718 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_20261018035135</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <ul><li><span class="chip note">NOTE</span> Pre-graph: no answer-key check recorded — results are unverified</li><li><span class="chip watch">WATCH</span> Graph adjustment · active_context_tokens moved +172.0% (wrong direction)</li><li><span class="chip note">NOTE</span> Graph adjustment: no answer-key check recorded — results are unverified</li></ul></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div><span class="eid">ENTRY_014</span> <span class="chip open">UNDECIDED</span> The whole Julie script is now 245 slices of 25 tokens and detaches 6,122 tokens, but adjustment still accepts 184 pair records to reach 23 canonical entities.</div>
+        
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">What does the full pipeline record when every time point is a 25-token slice and detached tokens are the union of the cores?</span></h1>
+      <div class="block"><h4>Input</h4><div>There's Something About Julie · 24,486 chars · ~6,122 tokens</div></div>
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 46,083 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>temporal_points</td><td>245 points</td><td>20</td><td class="">+1125.0%</td></tr><tr><td>provisional_entities</td><td>115 entities</td><td>95</td><td class="">+21.1%</td></tr><tr><td>laya_calls</td><td>245 calls</td><td>20</td><td class="">+1125.0%</td></tr><tr><td>laya_avg_latency</td><td>188 ms</td><td>244</td><td class="good">-23.0%</td></tr><tr><td>clue_slices_flagged</td><td>98 slices</td><td>—</td><td class="">first</td></tr>
+        </table>
+        
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <table><tr><th>Type</th><th>Level</th><th>Count</th></tr><tr><td><code>L4.CHAR</code></td><td>L4</td><td>115</td></tr></table>
+      </div>
+    </div>
+    <h4>Harness observations</h4><ul><li>Domain counts: {&quot;DIALOGUE&quot;:176,&quot;ACTION&quot;:25,&quot;CAST&quot;:28,&quot;LOCATION&quot;:12,&quot;PROP&quot;:4}</li><li>First slice byte_start 0, last byte_end 24486</li></ul>
+    
+    
+  </div><div class="block">
+    <h3>Graph adjustment <span class="sub">— 103,635 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>coalescence_candidates</td><td>678 pairs</td><td>524</td><td class="">+29.4%</td></tr><tr><td>coalescence_merges<div class="sub">accepted pair records, not unique entity collapses</div></td><td>184 pair-records</td><td>183</td><td class="">+0.5%</td></tr><tr><td>canonical_entities</td><td>23 entities</td><td>—</td><td class="">first</td></tr><tr><td>source_tokens_detached</td><td>6,122 tokens</td><td>14,017</td><td class="">-56.3%</td></tr><tr><td>active_context_tokens</td><td>5,299 tokens</td><td>1,948</td><td class="bad">+172.0%</td></tr>
+        </table>
+        
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <table><tr><th>Type</th><th>Level</th><th>Count</th></tr><tr><td><code>L4.CHAR</code></td><td>L4</td><td>23</td></tr></table>
+      </div>
+    </div>
+    <h4>Harness observations</h4><ul><li>Provisional entities 115, canonical entities 23, accepted pair records 184</li></ul>
+    
+    
+  </div><div class="block"><h3>Using <span class="sub">— not reached</span></h3></div>
+    </section>
+    <section class="page">
+      <div class="hero ">
+        <div class="hero-l">
+          <div class="hero-tag">PRIOR RUN · TESTING</div>
+          <div class="hero-q">What happens when the full pipeline runs across 100% of the benchmark screenplay?</div>
+          <div class="hero-c"><b>Changed:</b> First full-script run (all 20 scenes) — previous runs used 2–6 scenes.</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-pass">PASS</div>
+          <div class="hero-lbl">PRE-GRAPH + ADJUST · Full script baseline (20 scenes)</div>
+          <div class="mono">run_full_script_feature_1792289640704</div>
+          <div class="mono">2026-10-17 7:14:00 PM Phoenix</div>
+          
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
+      
+      <div class="stages"><div class="stage ">
+    <div class="stage-h">Pre-graph </div>
+    <div class="kv"><span>Time</span><b>4,894 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>115</b></div>
+    <div class="kv"><span>Edges</span><b>—</b></div>
+    <div class="kv"><span>Accuracy</span><b><span class="warn-t">no answer key</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage ">
+    <div class="stage-h">Graph adjustment </div>
+    <div class="kv"><span>Time</span><b>86,674 ms</b></div>
+    <div class="kv"><span>Nodes</span><b>9</b></div>
+    <div class="kv"><span>Edges</span><b>—</b></div>
+    <div class="kv"><span>Accuracy</span><b><span class="warn-t">no answer key</span></b></div>
+    <div class="kv"><span>Cost</span><b>—</b></div>
+  </div><div class="stage off"><div class="stage-h">Using</div><div class="big">not reached</div></div></div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4><svg viewBox="0 0 340 128" width="100%"><rect x="28" y="20" width="76" height="78" class="fill"/><text x="66" y="14" class="num" text-anchor="middle">115</text><text x="66" y="112" class="lbl" text-anchor="middle">Pre-graph</text><text x="66" y="123" class="sub" text-anchor="middle">4,894 ms</text><rect x="132" y="91.89565217391305" width="76" height="6.104347826086957" class="fill"/><text x="170" y="85.89565217391305" class="num" text-anchor="middle">9</text><text x="170" y="112" class="lbl" text-anchor="middle">Graph adjustment</text><text x="170" y="123" class="sub" text-anchor="middle">86,674 ms</text><text x="118" y="54" class="delta neg" text-anchor="middle">-92%</text><rect x="236" y="96" width="76" height="2" class="off"/><text x="274" y="92" class="num" text-anchor="middle">not reached</text><text x="274" y="112" class="lbl" text-anchor="middle">Using</text><text x="274" y="123" class="sub" text-anchor="middle"></text></svg></div>
+        <div class="block"><h4>Six-level tower <span class="sub">— after Graph adjustment</span></h4><svg viewBox="0 0 340 148" width="100%"><text x="0" y="17" class="lbl">L6</text><rect x="78" y="7" width="210" height="13" class="track"/><text x="336" y="17" class="num" text-anchor="end">empty</text><text x="0" y="37" class="lbl">L5</text><rect x="78" y="27" width="210" height="13" class="track"/><text x="336" y="37" class="num" text-anchor="end">empty</text><text x="0" y="57" class="lbl">L4</text><rect x="78" y="47" width="210" height="13" class="track"/><text x="336" y="57" class="num" text-anchor="end">empty</text><text x="0" y="77" class="lbl">L3</text><rect x="78" y="67" width="210" height="13" class="track"/><text x="336" y="77" class="num" text-anchor="end">empty</text><text x="0" y="97" class="lbl">L2</text><rect x="78" y="87" width="210" height="13" class="track"/><text x="336" y="97" class="num" text-anchor="end">empty</text><text x="0" y="117" class="lbl">L1</text><rect x="78" y="107" width="210" height="13" class="track"/><text x="336" y="117" class="num" text-anchor="end">empty</text><text x="0" y="137" class="lbl">Unassigned</text><rect x="78" y="127" width="210" height="13" class="track"/><rect x="78" y="127" width="210" height="13" class="warn"/><text x="336" y="137" class="num" text-anchor="end">9</text></svg></div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,16.0" class="line"/><circle cx="24" cy="16" r="4" class="dot-now"/><text x="24" y="8" class="num" text-anchor="end">9</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_full_script_feature_1792289640704</text></svg></div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4><svg viewBox="0 0 340 110" width="100%"><line x1="24" y1="88" x2="316" y2="88" class="axis"/><path d="M24.0,16.0" class="line"/><circle cx="24" cy="16" r="4" class="dot-now"/><text x="24" y="8" class="num" text-anchor="end">91,568 ms</text><text x="24" y="104" class="sub">run_full_script_feature_1792289640704</text><text x="316" y="104" class="sub" text-anchor="end">run_full_script_feature_1792289640704</text></svg></div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        <ul><li><span class="chip note">NOTE</span> Pre-graph: no answer-key check recorded — results are unverified</li><li><span class="chip note">NOTE</span> Graph adjustment: no answer-key check recorded — results are unverified</li></ul></div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        <div><span class="eid">ENTRY_013</span> <span class="chip rethink">RE-STRATEGISE</span> The whole script runs without crashing, but graph adjustment takes 87 s and two of its counters are not trustworthy.</div>
+        
+      </div>
+    </section>
+    <section class="page">
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">What happens when the full pipeline runs across 100% of the benchmark screenplay?</span></h1>
+      <div class="block"><h4>Input</h4><div>There's Something About Julie · 24,486 chars · ~6,122 tokens</div></div>
+      <div class="block">
+    <h3>Pre-graph <span class="sub">— 4,894 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>temporal_points<div class="sub">one per scene, not 25-token slices</div></td><td>20 TPs</td><td>—</td><td class="">first</td></tr><tr><td>provisional_entities</td><td>95 entities</td><td>—</td><td class="">first</td></tr><tr><td>laya_calls</td><td>20 calls</td><td>—</td><td class="">first</td></tr><tr><td>laya_avg_latency</td><td>244 ms</td><td>—</td><td class="">first</td></tr><tr><td>clue_scenes_flagged<div class="sub">is_clue_prob &gt; 0.5</div></td><td>7 scenes</td><td>—</td><td class="">first</td></tr><tr><td>domain_dialogue</td><td>17 scenes</td><td>—</td><td class="">first</td></tr><tr><td>domain_cast</td><td>2 scenes</td><td>—</td><td class="">first</td></tr><tr><td>domain_action</td><td>1 scenes</td><td>—</td><td class="">first</td></tr>
+        </table>
+        
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <table><tr><th>Type</th><th>Level</th><th>Count</th></tr><tr><td><code>PROVISIONAL_ENTITY</code></td><td>Unassigned</td><td>95</td></tr><tr><td><code>TEMPORAL_POINT</code></td><td>Unassigned</td><td>20</td></tr></table>
+      </div>
+    </div>
+    <h4>Harness observations</h4><ul><li>Migrated from a legacy record: node types were not tagged with levels, so they appear as Unassigned.</li></ul>
+    
+    
+  </div><div class="block">
+    <h3>Graph adjustment <span class="sub">— 86,674 ms</span></h3>
+    <div class="two">
+      <div>
+        <h4>Metrics</h4>
+        <table><tr><th>Metric</th><th>Value</th><th>Prior</th><th>Δ</th></tr>
+          <tr><td>coalescence_candidates</td><td>524 pairs</td><td>—</td><td class="">first</td></tr><tr><td>coalescence_merges</td><td>183 merges</td><td>—</td><td class="">first</td></tr><tr><td>source_tokens_detached</td><td>14,017 tokens</td><td>—</td><td class="">first</td></tr><tr><td>active_context_tokens</td><td>1,948 tokens</td><td>—</td><td class="">first</td></tr>
+        </table>
+        
+      </div>
+      <div>
+        <h4>Node counts by type</h4>
+        <table><tr><th>Type</th><th>Level</th><th>Count</th></tr><tr><td><code>CANONICAL_ENTITY</code></td><td>Unassigned</td><td>9</td></tr></table>
+      </div>
+    </div>
+    <h4>Harness observations</h4><ul><li>183 merges recorded from only 95 provisional entities — the merge counter is counting something other than unique merges.</li><li>14,017 tokens detached from a ~6,122-token script — the detach counter is double-counting overlapping windows.</li></ul>
+    
+    
+  </div><div class="block"><h3>Using <span class="sub">— not reached</span></h3></div>
+    </section>
+  <section class="page"><h1 class="band" style="--sec:#be123c">Appendix</h1>
+    <h2>Legacy records (before schema v1 — not validated)</h2>
+    <div class="sub">Shown as-is from <code>benchmarks/runs/</code>. These used five different shapes, so they are not compared or charted.</div>
+    <table class="tight"><tr><th>File</th><th>Timestamp</th><th>Stage label</th><th>Duration</th></tr>
+    <tr><td><code>benchmark_run_1792279484227.json</code></td><td>2026-10-17 4:24:44 PM Phoenix</td><td>—</td><td>349 ms</td></tr><tr><td><code>benchmark_run_1792281427493.json</code></td><td>2026-10-17 4:57:07 PM Phoenix</td><td>—</td><td>328 ms</td></tr><tr><td><code>benchmark_run_1792285923399.json</code></td><td>2026-10-17 6:12:03 PM Phoenix</td><td>—</td><td>241 ms</td></tr><tr><td><code>benchmark_run_1792285933607.json</code></td><td>2026-10-17 6:12:13 PM Phoenix</td><td>—</td><td>327 ms</td></tr><tr><td><code>benchmark_run_1792285989218.json</code></td><td>2026-10-17 6:13:09 PM Phoenix</td><td>—</td><td>574 ms</td></tr><tr><td><code>benchmark_run_1792289193873.json</code></td><td>2026-10-17 7:06:33 PM Phoenix</td><td>—</td><td>456 ms</td></tr><tr><td><code>benchmark_run_assembly_1792282412660.json</code></td><td>2026-10-17 5:13:32 PM Phoenix</td><td>—</td><td>3,398 ms</td></tr><tr><td><code>benchmark_run_assembly_1792285754085.json</code></td><td>2026-10-17 6:09:14 PM Phoenix</td><td>—</td><td>2,320 ms</td></tr><tr><td><code>benchmark_run_assembly_1792285792399.json</code></td><td>2026-10-17 6:09:52 PM Phoenix</td><td>—</td><td>2,105 ms</td></tr><tr><td><code>benchmark_run_assembly_1792285909315.json</code></td><td>2026-10-17 6:11:49 PM Phoenix</td><td>—</td><td>2,328 ms</td></tr><tr><td><code>benchmark_run_assembly_1792289210592.json</code></td><td>2026-10-17 7:06:50 PM Phoenix</td><td>—</td><td>2,571 ms</td></tr><tr><td><code>benchmark_run_entry008_laya_system_prompt.json</code></td><td>2026-10-17 5:55:50 PM Phoenix</td><td>RESEARCH_DISCOVERY</td><td>320 ms</td></tr><tr><td><code>benchmark_run_full_script_feature_1792289640704.json</code></td><td>2026-10-17 7:14:00 PM Phoenix</td><td>FULL_SCRIPT_FEATURE_ASSEMBLED</td><td>91,569 ms</td></tr><tr><td><code>benchmark_run_laya_taxonomies_1792284822951.json</code></td><td>2026-10-17 5:53:42 PM Phoenix</td><td>—</td><td>589 ms</td></tr><tr><td><code>benchmark_run_laya_taxonomies_1792285923637.json</code></td><td>2026-10-17 6:12:03 PM Phoenix</td><td>—</td><td>459 ms</td></tr><tr><td><code>benchmark_run_laya_taxonomies_1792285933711.json</code></td><td>2026-10-17 6:12:13 PM Phoenix</td><td>—</td><td>436 ms</td></tr><tr><td><code>benchmark_run_laya_taxonomies_1792285989547.json</code></td><td>2026-10-17 6:13:09 PM Phoenix</td><td>—</td><td>902 ms</td></tr><tr><td><code>benchmark_run_laya_taxonomies_1792289194190.json</code></td><td>2026-10-17 7:06:34 PM Phoenix</td><td>—</td><td>782 ms</td></tr><tr><td><code>benchmark_run_mcp_autonomous_1792285999531.json</code></td><td>2026-10-17 6:13:19 PM Phoenix</td><td>STAGE 3 MCP AGENT</td><td>452 ms</td></tr><tr><td><code>benchmark_run_mcp_autonomous_1792286010456.json</code></td><td>2026-10-17 6:13:30 PM Phoenix</td><td>STAGE 3 MCP AGENT</td><td>436 ms</td></tr><tr><td><code>benchmark_run_mcp_autonomous_1792286338200.json</code></td><td>2026-10-17 6:18:58 PM Phoenix</td><td>STAGE 3 MCP AGENT</td><td>376 ms</td></tr><tr><td><code>benchmark_run_mcp_autonomous_1792286359002.json</code></td><td>2026-10-17 6:19:19 PM Phoenix</td><td>STAGE 3 MCP AGENT</td><td>278 ms</td></tr><tr><td><code>benchmark_run_schema_treatment_eval_1792286845390.json</code></td><td>2026-10-17 6:27:25 PM Phoenix</td><td>LAYA_SCHEMA_TREATMENT_EVAL</td><td>1,185 ms</td></tr><tr><td><code>benchmark_run_schema_treatment_eval_1792286866207.json</code></td><td>2026-10-17 6:27:46 PM Phoenix</td><td>LAYA_SCHEMA_TREATMENT_EVAL</td><td>1,235 ms</td></tr><tr><td><code>benchmark_run_schema_treatment_eval_1792286909391.json</code></td><td>2026-10-17 6:28:29 PM Phoenix</td><td>LAYA_SCHEMA_TREATMENT_EVAL</td><td>990 ms</td></tr><tr><td><code>benchmark_run_schema_treatment_eval_1792286928016.json</code></td><td>2026-10-17 6:28:48 PM Phoenix</td><td>LAYA_SCHEMA_TREATMENT_EVAL</td><td>1,674 ms</td></tr><tr><td><code>benchmark_run_schema_treatment_eval_1792286962501.json</code></td><td>2026-10-17 6:29:22 PM Phoenix</td><td>LAYA_SCHEMA_TREATMENT_EVAL</td><td>1,568 ms</td></tr><tr><td><code>benchmark_run_stage2_1792281423962.json</code></td><td>2026-10-17 4:57:03 PM Phoenix</td><td>—</td><td>1,139 ms</td></tr><tr><td><code>benchmark_run_stage2_1792281427565.json</code></td><td>2026-10-17 4:57:07 PM Phoenix</td><td>—</td><td>418 ms</td></tr><tr><td><code>benchmark_run_stage2_1792285933621.json</code></td><td>2026-10-17 6:12:13 PM Phoenix</td><td>—</td><td>345 ms</td></tr><tr><td><code>benchmark_run_stage2_1792285989492.json</code></td><td>2026-10-17 6:13:09 PM Phoenix</td><td>—</td><td>864 ms</td></tr><tr><td><code>benchmark_run_stage2_1792289193959.json</code></td><td>2026-10-17 7:06:33 PM Phoenix</td><td>—</td><td>560 ms</td></tr><tr><td><code>benchmark_run_unpoisoned_schema_1792289234926.json</code></td><td>2026-10-17 7:07:14 PM Phoenix</td><td>UNPOISONED_SCHEMA_SIEVE</td><td>1,706 ms</td></tr><tr><td><code>benchmark_run_unpoisoned_schema_1792289258210.json</code></td><td>2026-10-17 7:07:38 PM Phoenix</td><td>UNPOISONED_SCHEMA_SIEVE</td><td>1,062 ms</td></tr><tr><td><code>benchmark_run_unpoisoned_schema_1792289288824.json</code></td><td>2026-10-17 7:08:08 PM Phoenix</td><td>UNPOISONED_SCHEMA_SIEVE</td><td>2,449 ms</td></tr><tr><td><code>benchmark_run_unpoisoned_schema_1792289304830.json</code></td><td>2026-10-17 7:08:24 PM Phoenix</td><td>UNPOISONED_SCHEMA_SIEVE</td><td>1,426 ms</td></tr><tr><td><code>benchmark_run_unpoisoned_schema_1792289361342.json</code></td><td>2026-10-17 7:09:21 PM Phoenix</td><td>UNPOISONED_SCHEMA_SIEVE</td><td>1,629 ms</td></tr><tr><td><code>benchmark_run_unpoisoned_schema_1792289385746.json</code></td><td>2026-10-17 7:09:45 PM Phoenix</td><td>UNPOISONED_SCHEMA_SIEVE</td><td>1,742 ms</td></tr></table>
+    
+  </section>
+</td></tr></tbody></table></body></html>

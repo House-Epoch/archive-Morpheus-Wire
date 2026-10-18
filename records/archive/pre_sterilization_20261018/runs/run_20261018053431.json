@@ -113,5 +113,9 @@
       "status": "not_reached"
     }
   },
-  "run_id": "run_20261018053431"
+  "run_id": "run_20261018053431",
+  "invalid": {
+    "reason": "Inherited known_cast.json from prior runs merged into candidate list (contamination). Kept as audit trail.",
+    "marked": "2026-10-18T06:13:10.388Z"
+  }
 }

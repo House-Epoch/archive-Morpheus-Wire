@@ -8,7 +8,7 @@ author: agent
 summary: Choosing from a run-built known-cast list catches all 19 keyed cast slices (pass 1 missed 3). But "beats nobody" is too lenient: EVAN lands in 157 of 245 slices, and filler words in the list (Oh, funny, in) get assigned like names.
 ---
 
-## What we asked
+## What we asked — ⛔ INVALID (inherited cast list)
 Does choosing from a run-built known-cast list float cast as well as the open pick, and does removing cast words clean the other categories?
 
 ## What the data shows
@@ -33,3 +33,8 @@ Does choosing from a run-built known-cast list float cast as well as the open pi
 ## Next
 - Add a name check before a word joins the known list, and tighten the winner rule.
 - Report rebuild is now automatic: writeRunRecord rebuilds the PDF after every saved run.
+
+
+## ⛔ INVALID FOR BENCHMARKING — DO NOT DO THIS AGAIN
+Marked by Nik, 2026-10-17 (Phoenix). test/laya_known.mjs line 43 read records/known_cast.json from earlier runs and merged it into this run's candidate list before pass 2. An inherited cast list is a pre-supplied answer: it is contamination, the same class as the regex poisoning. Results kept as an audit trail only. Not a result.
+Rule: a run may only use names it found itself in that run. A rolling list built step by step inside one clean run is allowed; any list carried in from another run is not.

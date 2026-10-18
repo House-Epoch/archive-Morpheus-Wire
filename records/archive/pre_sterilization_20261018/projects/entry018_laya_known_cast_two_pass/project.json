@@ -1,0 +1,9 @@
+{
+  "id": "entry018_laya_known_cast_two_pass",
+  "name": "ENTRY_018 · LAYA known-cast two-pass",
+  "source": "data/theres_something_about_julie.txt",
+  "created": "2026-10-18T06:10:09.204Z",
+  "chars": 24486,
+  "pipeline": "imported-live-experiment",
+  "source_run": "run_20261018053431"
+}

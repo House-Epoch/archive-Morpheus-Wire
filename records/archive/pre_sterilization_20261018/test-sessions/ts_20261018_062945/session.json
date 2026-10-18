@@ -1,0 +1,76 @@
+{
+  "id": "ts_20261018_062945",
+  "dir": "D:\\developer portal\\Story Atom\\storyatom-research\\records\\test-sessions\\ts_20261018_062945",
+  "purpose": "Integrity check: does opening a session produce a raw project with zero model calls?",
+  "opened": "2026-10-18T06:29:45.334Z",
+  "closed": "2026-10-18T06:35:23.545Z",
+  "project": "20261018_062945_integrity-check-raw-session-open",
+  "graph_state": "20261018_062945_0_raw",
+  "source": "data/theres_something_about_julie.txt",
+  "chars": 24486,
+  "url": "http://localhost:5178",
+  "events": [
+    {
+      "seq": 0,
+      "t": "2026-10-18T06:29:45.334Z",
+      "type": "session_open",
+      "purpose": "Integrity check: does opening a session produce a raw project with zero model calls?",
+      "project": "20261018_062945_integrity-check-raw-session-open",
+      "server_started": false
+    },
+    {
+      "seq": 1,
+      "t": "2026-10-18T06:29:46.074Z",
+      "type": "browser_error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "seq": 2,
+      "t": "2026-10-18T06:29:48.122Z",
+      "type": "project_loaded",
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 5,
+          "span": 6,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 0,
+        "byType": {},
+        "heaviest": [],
+        "totals": {
+          "nodes": 0,
+          "edges": 0,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 3,
+      "t": "2026-10-18T06:35:23.545Z",
+      "type": "session_close",
+      "summary": "Integrity check passed: session opened raw with 245 time points zero nodes zero edges zero model calls.",
+      "recorded": 0,
+      "screenshots": 0,
+      "gaps": [
+        "notes: 0 notes for 0 steers. Note what each important state showed before closing.",
+        "1 browser errors but only 0 anomaly notes. Explain every error."
+      ]
+    }
+  ],
+  "shots": [],
+  "recorded": [],
+  "summary": "Integrity check passed: session opened raw with 245 time points zero nodes zero edges zero model calls.",
+  "disclosure_gaps": [
+    "notes: 0 notes for 0 steers. Note what each important state showed before closing.",
+    "1 browser errors but only 0 anomaly notes. Explain every error."
+  ]
+}

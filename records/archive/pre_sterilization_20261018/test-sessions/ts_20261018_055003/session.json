@@ -1,0 +1,107 @@
+{
+  "id": "ts_20261018_055003",
+  "dir": "D:\\Developer Portal\\Story Atom\\storyatom-research\\records\\test-sessions\\ts_20261018_055003",
+  "purpose": "Cast-only LAYA choice prompt comparison",
+  "opened": "2026-10-18T05:51:06.781Z",
+  "closed": "2026-10-18T06:00:21.070Z",
+  "project": "20261018_055003_test-ts-20261018-055003",
+  "graph_state": "20261018_055106_1_pregraph",
+  "source": "data/theres_something_about_julie.txt",
+  "chars": 24486,
+  "url": "http://localhost:5178",
+  "events": [
+    {
+      "seq": 0,
+      "t": "2026-10-18T05:51:06.781Z",
+      "type": "session_open",
+      "purpose": "Cast-only LAYA choice prompt comparison",
+      "project": "20261018_055003_test-ts-20261018-055003",
+      "server_started": false
+    },
+    {
+      "seq": 1,
+      "t": "2026-10-18T05:51:08.960Z",
+      "type": "project_loaded",
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 5,
+          "span": 6,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 5,
+        "byType": {
+          "L4.characters": 1,
+          "L4.props": 1,
+          "L4.locations": 1,
+          "L6.movement": 1,
+          "L6.dialogue": 1
+        },
+        "heaviest": [
+          {
+            "id": "flag_prop",
+            "type": "L4.props",
+            "label": "props (flag)",
+            "weight": 5
+          },
+          {
+            "id": "flag_cast",
+            "type": "L4.characters",
+            "label": "characters (flag)",
+            "weight": 3
+          },
+          {
+            "id": "flag_action",
+            "type": "L6.movement",
+            "label": "movement (flag)",
+            "weight": 3
+          },
+          {
+            "id": "flag_dialogue",
+            "type": "L6.dialogue",
+            "label": "dialogue (flag)",
+            "weight": 2
+          },
+          {
+            "id": "flag_location",
+            "type": "L4.locations",
+            "label": "locations (flag)",
+            "weight": 1
+          }
+        ],
+        "totals": {
+          "nodes": 5,
+          "edges": 383,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 2,
+      "t": "2026-10-18T06:00:21.070Z",
+      "type": "session_close",
+      "summary": "Closing unused duplicate session before next Jev baseline",
+      "recorded": 0,
+      "screenshots": 0,
+      "gaps": [
+        "summary: say what was tested, what was seen, and the verdict (≥80 chars).",
+        "notes: 0 notes for 0 steers. Note what each important state showed before closing."
+      ]
+    }
+  ],
+  "shots": [],
+  "recorded": [],
+  "summary": "Closing unused duplicate session before next Jev baseline",
+  "disclosure_gaps": [
+    "summary: say what was tested, what was seen, and the verdict (≥80 chars).",
+    "notes: 0 notes for 0 steers. Note what each important state showed before closing."
+  ]
+}
