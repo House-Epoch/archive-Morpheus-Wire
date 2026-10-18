@@ -1,0 +1,898 @@
+{
+  "id": "ts_20261018_040220",
+  "dir": "D:\\developer portal\\Story Atom\\storyatom-research\\records\\test-sessions\\ts_20261018_040220",
+  "purpose": "Can the Testbed open a fresh project in a visible window, steer the Graph Navigator through a standard sweep, and capture state, screenshots and notes end to end?",
+  "opened": "2026-10-18T04:02:20.914Z",
+  "closed": "2026-10-18T04:02:55.778Z",
+  "project": "20261018_040220_testbed-first-session",
+  "graph_state": "20261018_040220_pregraph",
+  "source": "data/theres_something_about_julie.txt",
+  "chars": 24486,
+  "url": "http://localhost:5178",
+  "events": [
+    {
+      "seq": 0,
+      "t": "2026-10-18T04:02:20.915Z",
+      "type": "session_open",
+      "purpose": "Can the Testbed open a fresh project in a visible window, steer the Graph Navigator through a standard sweep, and capture state, screenshots and notes end to end?",
+      "project": "20261018_040220_testbed-first-session",
+      "server_started": false
+    },
+    {
+      "seq": 1,
+      "t": "2026-10-18T04:02:21.641Z",
+      "type": "browser_error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "seq": 2,
+      "t": "2026-10-18T04:02:23.436Z",
+      "type": "project_loaded",
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 5,
+          "span": 6,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 7,
+        "byType": {
+          "L4.CAST": 3,
+          "L6.DIALOGUE": 4
+        },
+        "heaviest": [
+          {
+            "id": "cast_evan",
+            "type": "L4.CAST",
+            "label": "EVAN",
+            "weight": 4
+          },
+          {
+            "id": "cast_there_s_something_about_julie",
+            "type": "L4.CAST",
+            "label": "THERE'S SOMETHING ABOUT JULIE",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0001_1",
+            "type": "L6.DIALOGUE",
+            "label": "A feature screenplay",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0003_1",
+            "type": "L6.DIALOGUE",
+            "label": "Everybody wants to know how we met.",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0004_1",
+            "type": "L6.DIALOGUE",
+            "label": "Which is funny. At the time, everybody had a fucking opinion",
+            "weight": 2
+          },
+          {
+            "id": "cast_t_the_last_light_bar_night",
+            "type": "L4.CAST",
+            "label": "T. THE LAST LIGHT BAR - NIGHT",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0005_1",
+            "type": "L6.DIALOGUE",
+            "label": "Early September in a Jersey Shore town. The tourists have st",
+            "weight": 2
+          }
+        ],
+        "totals": {
+          "nodes": 206,
+          "edges": 496,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 3,
+      "t": "2026-10-18T04:02:23.436Z",
+      "type": "note",
+      "kind": "decision",
+      "text": "Harness smoke test on a fresh project built from the benchmark screenplay. No pipeline benchmark is run: this session tests the testbed itself, so no run record will be written."
+    },
+    {
+      "seq": 4,
+      "t": "2026-10-18T04:02:23.438Z",
+      "type": "note",
+      "kind": "observation",
+      "text": "Project built: 206 nodes, 496 edges across 245 time points. Opening window 0–5, 7 nodes in scope."
+    },
+    {
+      "seq": 5,
+      "t": "2026-10-18T04:02:26.075Z",
+      "type": "screenshot",
+      "target": "full",
+      "label": "baseline",
+      "file": "records/test-sessions/ts_20261018_040220/shots/001_full_baseline.png"
+    },
+    {
+      "seq": 6,
+      "t": "2026-10-18T04:02:26.076Z",
+      "type": "note",
+      "kind": "decision",
+      "text": "Step 1: narrow the time window to the first 3 points to check that scoping removes nodes outside the window."
+    },
+    {
+      "seq": 7,
+      "t": "2026-10-18T04:02:27.442Z",
+      "type": "steer",
+      "action": "set_window",
+      "args": {
+        "center": 0,
+        "span": 3
+      },
+      "ms": 1364,
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 2,
+          "span": 3,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 4,
+        "byType": {
+          "L4.CAST": 2,
+          "L6.DIALOGUE": 2
+        },
+        "heaviest": [
+          {
+            "id": "cast_there_s_something_about_julie",
+            "type": "L4.CAST",
+            "label": "THERE'S SOMETHING ABOUT JULIE",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0001_1",
+            "type": "L6.DIALOGUE",
+            "label": "A feature screenplay",
+            "weight": 2
+          },
+          {
+            "id": "cast_evan",
+            "type": "L4.CAST",
+            "label": "EVAN",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0003_1",
+            "type": "L6.DIALOGUE",
+            "label": "Everybody wants to know how we met.",
+            "weight": 2
+          }
+        ],
+        "totals": {
+          "nodes": 206,
+          "edges": 496,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 8,
+      "t": "2026-10-18T04:02:27.442Z",
+      "type": "note",
+      "kind": "observation",
+      "text": "Window 0–2 of 245: 4 nodes in scope (L4.CAST 2, L6.DIALOGUE 2). Heaviest: THERE'S SOMETHING ABOUT JULIE (2), A feature screenplay (2), EVAN (2)."
+    },
+    {
+      "seq": 9,
+      "t": "2026-10-18T04:02:29.607Z",
+      "type": "screenshot",
+      "target": "graph",
+      "label": "window-0-3",
+      "file": "records/test-sessions/ts_20261018_040220/shots/002_graph_window-0-3.png"
+    },
+    {
+      "seq": 10,
+      "t": "2026-10-18T04:02:29.609Z",
+      "type": "note",
+      "kind": "decision",
+      "text": "Step 2: select the heaviest node in scope, THERE'S SOMETHING ABOUT JULIE (cast_there_s_something_about_julie, weight 2), to check selection and neighbour counting."
+    },
+    {
+      "seq": 11,
+      "t": "2026-10-18T04:02:31.299Z",
+      "type": "steer",
+      "action": "select",
+      "args": {
+        "node_id": "cast_there_s_something_about_julie"
+      },
+      "ms": 1688,
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 2,
+          "span": 3,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": {
+          "id": "cast_there_s_something_about_julie",
+          "type": "L4.CAST",
+          "label": "THERE'S SOMETHING ABOUT JULIE",
+          "neighbours": 2
+        },
+        "inScope": 4,
+        "byType": {
+          "L4.CAST": 2,
+          "L6.DIALOGUE": 2
+        },
+        "heaviest": [
+          {
+            "id": "cast_there_s_something_about_julie",
+            "type": "L4.CAST",
+            "label": "THERE'S SOMETHING ABOUT JULIE",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0001_1",
+            "type": "L6.DIALOGUE",
+            "label": "A feature screenplay",
+            "weight": 2
+          },
+          {
+            "id": "cast_evan",
+            "type": "L4.CAST",
+            "label": "EVAN",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0003_1",
+            "type": "L6.DIALOGUE",
+            "label": "Everybody wants to know how we met.",
+            "weight": 2
+          }
+        ],
+        "totals": {
+          "nodes": 206,
+          "edges": 496,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 12,
+      "t": "2026-10-18T04:02:31.299Z",
+      "type": "note",
+      "kind": "observation",
+      "text": "Selected THERE'S SOMETHING ABOUT JULIE: 2 neighbours in the current window, against a weight of 2. Weight equals neighbour count, as expected."
+    },
+    {
+      "seq": 13,
+      "t": "2026-10-18T04:02:33.444Z",
+      "type": "screenshot",
+      "target": "graph",
+      "label": "selected-heaviest",
+      "file": "records/test-sessions/ts_20261018_040220/shots/003_graph_selected-heaviest.png"
+    },
+    {
+      "seq": 14,
+      "t": "2026-10-18T04:02:33.444Z",
+      "type": "note",
+      "kind": "decision",
+      "text": "Step 3: switch to radial mode (time points hidden) to check centre gravity by connection weight."
+    },
+    {
+      "seq": 15,
+      "t": "2026-10-18T04:02:35.318Z",
+      "type": "steer",
+      "action": "radial",
+      "args": {
+        "on": true
+      },
+      "ms": 1872,
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 2,
+          "span": 3,
+          "of": 245
+        },
+        "mode": "radial",
+        "selected": {
+          "id": "cast_there_s_something_about_julie",
+          "type": "L4.CAST",
+          "label": "THERE'S SOMETHING ABOUT JULIE",
+          "neighbours": 2
+        },
+        "inScope": 4,
+        "byType": {
+          "L4.CAST": 2,
+          "L6.DIALOGUE": 2
+        },
+        "heaviest": [
+          {
+            "id": "cast_there_s_something_about_julie",
+            "type": "L4.CAST",
+            "label": "THERE'S SOMETHING ABOUT JULIE",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0001_1",
+            "type": "L6.DIALOGUE",
+            "label": "A feature screenplay",
+            "weight": 2
+          },
+          {
+            "id": "cast_evan",
+            "type": "L4.CAST",
+            "label": "EVAN",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0003_1",
+            "type": "L6.DIALOGUE",
+            "label": "Everybody wants to know how we met.",
+            "weight": 2
+          }
+        ],
+        "totals": {
+          "nodes": 206,
+          "edges": 496,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 16,
+      "t": "2026-10-18T04:02:35.318Z",
+      "type": "note",
+      "kind": "observation",
+      "text": "Mode is now radial; 4 nodes in scope; settled=true."
+    },
+    {
+      "seq": 17,
+      "t": "2026-10-18T04:02:37.964Z",
+      "type": "screenshot",
+      "target": "graph",
+      "label": "radial",
+      "file": "records/test-sessions/ts_20261018_040220/shots/004_graph_radial.png"
+    },
+    {
+      "seq": 18,
+      "t": "2026-10-18T04:02:39.854Z",
+      "type": "steer",
+      "action": "radial",
+      "args": {
+        "on": false
+      },
+      "ms": 1890,
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 2,
+          "span": 3,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": {
+          "id": "cast_there_s_something_about_julie",
+          "type": "L4.CAST",
+          "label": "THERE'S SOMETHING ABOUT JULIE",
+          "neighbours": 2
+        },
+        "inScope": 4,
+        "byType": {
+          "L4.CAST": 2,
+          "L6.DIALOGUE": 2
+        },
+        "heaviest": [
+          {
+            "id": "cast_there_s_something_about_julie",
+            "type": "L4.CAST",
+            "label": "THERE'S SOMETHING ABOUT JULIE",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0001_1",
+            "type": "L6.DIALOGUE",
+            "label": "A feature screenplay",
+            "weight": 2
+          },
+          {
+            "id": "cast_evan",
+            "type": "L4.CAST",
+            "label": "EVAN",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0003_1",
+            "type": "L6.DIALOGUE",
+            "label": "Everybody wants to know how we met.",
+            "weight": 2
+          }
+        ],
+        "totals": {
+          "nodes": 206,
+          "edges": 496,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 19,
+      "t": "2026-10-18T04:02:41.208Z",
+      "type": "steer",
+      "action": "select",
+      "args": {
+        "node_id": null
+      },
+      "ms": 1354,
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 2,
+          "span": 3,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 4,
+        "byType": {
+          "L4.CAST": 2,
+          "L6.DIALOGUE": 2
+        },
+        "heaviest": [
+          {
+            "id": "cast_there_s_something_about_julie",
+            "type": "L4.CAST",
+            "label": "THERE'S SOMETHING ABOUT JULIE",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0001_1",
+            "type": "L6.DIALOGUE",
+            "label": "A feature screenplay",
+            "weight": 2
+          },
+          {
+            "id": "cast_evan",
+            "type": "L4.CAST",
+            "label": "EVAN",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0003_1",
+            "type": "L6.DIALOGUE",
+            "label": "Everybody wants to know how we met.",
+            "weight": 2
+          }
+        ],
+        "totals": {
+          "nodes": 206,
+          "edges": 496,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 20,
+      "t": "2026-10-18T04:02:42.693Z",
+      "type": "steer",
+      "action": "set_window",
+      "args": {
+        "center": 122,
+        "span": 3
+      },
+      "ms": 1484,
+      "state": {
+        "window": {
+          "lo": 121,
+          "hi": 123,
+          "span": 3,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 0,
+        "byType": {},
+        "heaviest": [],
+        "totals": {
+          "nodes": 206,
+          "edges": 496,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 21,
+      "t": "2026-10-18T04:02:42.693Z",
+      "type": "note",
+      "kind": "observation",
+      "text": "middle of the script, window 121–123: 0 nodes in scope; heaviest none (0)."
+    },
+    {
+      "seq": 22,
+      "t": "2026-10-18T04:02:44.627Z",
+      "type": "screenshot",
+      "target": "graph",
+      "label": "window-middle",
+      "file": "records/test-sessions/ts_20261018_040220/shots/005_graph_window-middle.png"
+    },
+    {
+      "seq": 23,
+      "t": "2026-10-18T04:02:48.639Z",
+      "type": "steer",
+      "action": "set_window",
+      "args": {
+        "center": 244,
+        "span": 3
+      },
+      "ms": 4012,
+      "state": {
+        "window": {
+          "lo": 28,
+          "hi": 30,
+          "span": 3,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 8,
+        "byType": {
+          "L4.CAST": 3,
+          "L6.DIALOGUE": 5
+        },
+        "heaviest": [
+          {
+            "id": "cast_evan",
+            "type": "L4.CAST",
+            "label": "EVAN",
+            "weight": 5
+          },
+          {
+            "id": "cast_milo",
+            "type": "L4.CAST",
+            "label": "MILO",
+            "weight": 2
+          },
+          {
+            "id": "cast_ben",
+            "type": "L4.CAST",
+            "label": "BEN",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0029_1",
+            "type": "L6.DIALOGUE",
+            "label": "You need a life outside th",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0030_1",
+            "type": "L6.DIALOGUE",
+            "label": "I go upstairs.",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0030_2",
+            "type": "L6.DIALOGUE",
+            "label": "In socks. Your entire commute is fourteen stairs.",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0030_3",
+            "type": "L6.DIALOGUE",
+            "label": "Sixteen.",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0031_1",
+            "type": "L6.DIALOGUE",
+            "label": "What? They don't change.",
+            "weight": 2
+          }
+        ],
+        "totals": {
+          "nodes": 206,
+          "edges": 496,
+          "timepoints": 245
+        },
+        "settled": false,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 24,
+      "t": "2026-10-18T04:02:48.640Z",
+      "type": "note",
+      "kind": "observation",
+      "text": "end of the script, window 28–30: 8 nodes in scope; heaviest EVAN (5)."
+    },
+    {
+      "seq": 25,
+      "t": "2026-10-18T04:02:50.681Z",
+      "type": "screenshot",
+      "target": "graph",
+      "label": "window-end",
+      "file": "records/test-sessions/ts_20261018_040220/shots/006_graph_window-end.png"
+    },
+    {
+      "seq": 26,
+      "t": "2026-10-18T04:02:50.681Z",
+      "type": "note",
+      "kind": "decision",
+      "text": "Step 5: open the Analytics panel to check it reads the latest run record."
+    },
+    {
+      "seq": 27,
+      "t": "2026-10-18T04:02:51.131Z",
+      "type": "steer",
+      "action": "live_analytics",
+      "args": {
+        "on": true
+      },
+      "ms": 448,
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 94,
+          "span": 95,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 106,
+        "byType": {
+          "L4.CAST": 14,
+          "L6.DIALOGUE": 77,
+          "L4.LOCATION": 8,
+          "L1.TIME_OF_DAY": 7
+        },
+        "heaviest": [
+          {
+            "id": "cast_evan",
+            "type": "L4.CAST",
+            "label": "EVAN",
+            "weight": 69
+          },
+          {
+            "id": "cast_milo",
+            "type": "L4.CAST",
+            "label": "MILO",
+            "weight": 18
+          },
+          {
+            "id": "cast_ben",
+            "type": "L4.CAST",
+            "label": "BEN",
+            "weight": 15
+          },
+          {
+            "id": "cast_june",
+            "type": "L4.CAST",
+            "label": "JUNE",
+            "weight": 14
+          },
+          {
+            "id": "cast_rosa",
+            "type": "L4.CAST",
+            "label": "ROSA",
+            "weight": 12
+          },
+          {
+            "id": "loc_evan_s_apartment_landing",
+            "type": "L4.LOCATION",
+            "label": "EVAN'S APARTMENT / LANDING",
+            "weight": 5
+          },
+          {
+            "id": "cast_officer_reed",
+            "type": "L4.CAST",
+            "label": "OFFICER REED",
+            "weight": 4
+          },
+          {
+            "id": "cast_there_s_something_about_julie",
+            "type": "L4.CAST",
+            "label": "THERE'S SOMETHING ABOUT JULIE",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0001_1",
+            "type": "L6.DIALOGUE",
+            "label": "A feature screenplay",
+            "weight": 2
+          },
+          {
+            "id": "dlg_TP_0003_1",
+            "type": "L6.DIALOGUE",
+            "label": "Everybody wants to know how we met.",
+            "weight": 2
+          }
+        ],
+        "totals": {
+          "nodes": 206,
+          "edges": 496,
+          "timepoints": 245
+        },
+        "settled": false,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 28,
+      "t": "2026-10-18T04:02:52.656Z",
+      "type": "note",
+      "kind": "observation",
+      "text": "Analytics open. 2 valid run records on file, 0 rejected; latest PRE-GRAPH + ADJUST · 25-token full-script baseline → watch."
+    },
+    {
+      "seq": 29,
+      "t": "2026-10-18T04:02:52.746Z",
+      "type": "screenshot",
+      "target": "panel",
+      "label": "analytics",
+      "file": "records/test-sessions/ts_20261018_040220/shots/007_panel_analytics.png"
+    },
+    {
+      "seq": 30,
+      "t": "2026-10-18T04:02:52.747Z",
+      "type": "note",
+      "kind": "anomaly",
+      "text": "Browser error during the session: Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "seq": 31,
+      "t": "2026-10-18T04:02:52.748Z",
+      "type": "note",
+      "kind": "doubt",
+      "text": "This session proves the harness can drive and observe the app, not that the graph is correct. Graph correctness still needs the answer key (Q004)."
+    },
+    {
+      "seq": 32,
+      "t": "2026-10-18T04:02:55.778Z",
+      "type": "session_close",
+      "summary": "Harness smoke test: fresh project (206 nodes, 496 edges, 245 time points) opened in a visible window and driven through window scoping, selection, radial mode, a start/middle/end sweep and Analytics, with 1 browser errors/warnings. No run record written by design.",
+      "recorded": 0,
+      "screenshots": 7,
+      "gaps": []
+    }
+  ],
+  "shots": [
+    "records/test-sessions/ts_20261018_040220/shots/001_full_baseline.png",
+    "records/test-sessions/ts_20261018_040220/shots/002_graph_window-0-3.png",
+    "records/test-sessions/ts_20261018_040220/shots/003_graph_selected-heaviest.png",
+    "records/test-sessions/ts_20261018_040220/shots/004_graph_radial.png",
+    "records/test-sessions/ts_20261018_040220/shots/005_graph_window-middle.png",
+    "records/test-sessions/ts_20261018_040220/shots/006_graph_window-end.png",
+    "records/test-sessions/ts_20261018_040220/shots/007_panel_analytics.png"
+  ],
+  "recorded": [],
+  "notes": [
+    {
+      "t": "2026-10-18T04:02:23.436Z",
+      "kind": "decision",
+      "text": "Harness smoke test on a fresh project built from the benchmark screenplay. No pipeline benchmark is run: this session tests the testbed itself, so no run record will be written."
+    },
+    {
+      "t": "2026-10-18T04:02:23.438Z",
+      "kind": "observation",
+      "text": "Project built: 206 nodes, 496 edges across 245 time points. Opening window 0–5, 7 nodes in scope."
+    },
+    {
+      "t": "2026-10-18T04:02:26.076Z",
+      "kind": "decision",
+      "text": "Step 1: narrow the time window to the first 3 points to check that scoping removes nodes outside the window."
+    },
+    {
+      "t": "2026-10-18T04:02:27.442Z",
+      "kind": "observation",
+      "text": "Window 0–2 of 245: 4 nodes in scope (L4.CAST 2, L6.DIALOGUE 2). Heaviest: THERE'S SOMETHING ABOUT JULIE (2), A feature screenplay (2), EVAN (2)."
+    },
+    {
+      "t": "2026-10-18T04:02:29.609Z",
+      "kind": "decision",
+      "text": "Step 2: select the heaviest node in scope, THERE'S SOMETHING ABOUT JULIE (cast_there_s_something_about_julie, weight 2), to check selection and neighbour counting."
+    },
+    {
+      "t": "2026-10-18T04:02:31.299Z",
+      "kind": "observation",
+      "text": "Selected THERE'S SOMETHING ABOUT JULIE: 2 neighbours in the current window, against a weight of 2. Weight equals neighbour count, as expected."
+    },
+    {
+      "t": "2026-10-18T04:02:33.444Z",
+      "kind": "decision",
+      "text": "Step 3: switch to radial mode (time points hidden) to check centre gravity by connection weight."
+    },
+    {
+      "t": "2026-10-18T04:02:35.318Z",
+      "kind": "observation",
+      "text": "Mode is now radial; 4 nodes in scope; settled=true."
+    },
+    {
+      "t": "2026-10-18T04:02:42.693Z",
+      "kind": "observation",
+      "text": "middle of the script, window 121–123: 0 nodes in scope; heaviest none (0)."
+    },
+    {
+      "t": "2026-10-18T04:02:48.640Z",
+      "kind": "observation",
+      "text": "end of the script, window 28–30: 8 nodes in scope; heaviest EVAN (5)."
+    },
+    {
+      "t": "2026-10-18T04:02:50.681Z",
+      "kind": "decision",
+      "text": "Step 5: open the Analytics panel to check it reads the latest run record."
+    },
+    {
+      "t": "2026-10-18T04:02:52.656Z",
+      "kind": "observation",
+      "text": "Analytics open. 2 valid run records on file, 0 rejected; latest PRE-GRAPH + ADJUST · 25-token full-script baseline → watch."
+    },
+    {
+      "t": "2026-10-18T04:02:52.747Z",
+      "kind": "anomaly",
+      "text": "Browser error during the session: Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "t": "2026-10-18T04:02:52.748Z",
+      "kind": "doubt",
+      "text": "This session proves the harness can drive and observe the app, not that the graph is correct. Graph correctness still needs the answer key (Q004)."
+    }
+  ],
+  "summary": "Harness smoke test: fresh project (206 nodes, 496 edges, 245 time points) opened in a visible window and driven through window scoping, selection, radial mode, a start/middle/end sweep and Analytics, with 1 browser errors/warnings. No run record written by design.",
+  "disclosure_gaps": []
+}

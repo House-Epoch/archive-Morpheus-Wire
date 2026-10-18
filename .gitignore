@@ -10,3 +10,4 @@ ui/navigator-app/dist/
 records/projects/
 packages/*/dist/
 records/test-sessions/*/shots/
+records/test-sessions/.current

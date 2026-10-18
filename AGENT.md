@@ -232,7 +232,7 @@ Commit the run record, its entry, any new or closed questions, and the re-render
 - **Never** run `run_*_benchmark.js` or `test_*.js` directly from a shell to "test something". Run them with `testbed_run_benchmark` inside a session, so Nik can watch and the evidence is captured.
 - **Never** write a run record with a script or by hand during a test. Use `testbed_record_run`.
 - If Nik says "test", "run", "try", "benchmark", "check whether", "see if", or "trial", that is a test session. Open one.
-- If the Testbed MCP isn't available, **stop and tell Nik**. Don't fall back to running things invisibly. An invisible test is a test that didn't happen.
+- If the Testbed MCP isn't connected, use the **Testbed CLI** (below). It drives the same engine with the same visible window. If neither works, **stop and tell Nik**. Never fall back to running things invisibly. An invisible test is a test that didn't happen.
 - The only work done without a session: reading code, editing code, and answering questions that need no run.
 
 ### Setup: once per machine, then check every time
@@ -242,6 +242,27 @@ Commit the run record, its entry, any new or closed questions, and the re-render
 4. **The app server:** the testbed reuses one already running on port 5178, or starts its own and stops it at the end. You don't need to start it.
 5. **Pre-flight, every session:** call `testbed_list_sessions`. If it errors, the MCP isn't connected (fix step 3). If a session is still open, close it with a summary before opening a new one.
 6. **First call after opening:** check the returned `state.navigator.totals`. Zero nodes means the project didn't build, which is an `anomaly`. Screenshot it, note it, and stop.
+
+### The Testbed CLI (same engine, from any terminal)
+Every MCP tool has a CLI command. A background daemon (port 5190) keeps the session and its window alive between commands, and starts on first use. The current session is remembered, so you don't pass `session_id`.
+```
+npm run -s tb -- list
+npm run -s tb -- knowledge
+npm run -s tb -- open purpose="Does X do Y?"
+npm run -s tb -- shot target=full label=baseline
+npm run -s tb -- steer action=set_window args='{"center":0,"span":3}'
+npm run -s tb -- steer action=list_nodes
+npm run -s tb -- note kind=observation text="Window 0-2: 4 nodes in scope, 2 cast, 2 dialogue."
+npm run -s tb -- state | telemetry | events since=0
+npm run -s tb -- bench name=full_script
+npm run -s tb -- record record='{ ...storyatom.run/v1... }'
+npm run -s tb -- entry title=... summary=... method=... explanation=... data='[...]' judgment='[...]' doubts='[...]' next='[...]'
+npm run -s tb -- question question="...?" why="..."
+npm run -s tb -- close summary="..."
+npm run -s tb -- stop
+```
+Values are parsed as JSON when they can be (numbers, booleans, arrays, objects). Everything else is a string. Output is JSON. `npm run tb -- help` prints this list.
+MCP tool → CLI command: `testbed_open_session`→`open`, `testbed_steer`→`steer`, `testbed_screenshot`→`shot`, `testbed_telemetry`→`telemetry`, `testbed_events`→`events`, `testbed_note`→`note`, `testbed_run_benchmark`→`bench`, `testbed_record_run`→`record`, `testbed_write_entry`→`entry`, `testbed_open_question`→`question`, `testbed_close_session`→`close`, `testbed_list_sessions`→`list`, `testbed_knowledge`→`knowledge`.
 
 ### Steering: exact arguments
 `testbed_steer` takes `{ session_id, action, args }` and returns the new state. Read the returned state after every steer and note what changed.
