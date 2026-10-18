@@ -20,7 +20,7 @@ const isCast = (t: string) => /(^|\.)CAST$/.test(t);
 interface N extends SimulationNodeDatum {
   id: string; type: string; label: string; level: Level | 'T'; props?: Record<string, unknown>;
   index?: number; act: number; deg: number; linear: boolean;
-  r: number; a: number; tx?: number; bx0?: number; bx1?: number; lw?: number; lh?: number;
+  sdeg?: number; r: number; a: number; tx?: number; bx0?: number; bx1?: number; lw?: number; lh?: number;
 }
 interface L { source: N; target: N; kind?: string; tp: boolean }
 
@@ -101,7 +101,7 @@ export class GraphNavigator {
       .force('link', forceLink<N, L>([]).id(d => d.id).distance(l => l.tp ? 0 : 56).strength(l => l.tp ? 0 : 0.35))
       .force('charge', forceManyBody<N>().strength(-46).distanceMax(240).theta(0.9))
       .force('collide', forceCollide<N>(d => this.collideR(d)).iterations(2))
-      .force('level', forceY<N>(d => this.levelY(d)).strength(d => isDialogue(d.type) ? 0 : this.anchored ? 0.22 : 0.02))
+      .force('level', forceY<N>(d => this.levelY(d)).strength(d => isDialogue(d.type) || !this.anchored ? 0 : 0.22))
       .force('time', (alpha: number) => this.timeForce(alpha));
     this.measure();
     new ResizeObserver(() => { this.measure(); this.placeLinear(true); this.renderBar(); this.reheat(0.2); }).observe(this.el.stage);
@@ -120,7 +120,7 @@ export class GraphNavigator {
     g.timepoints.forEach(t => this.addTimepoint(t, true));
     g.nodes.forEach(n => this.addNode(n, true));
     g.edges.forEach(e => this.addEdge(e, true));
-    this.center = Math.min(Math.floor(this.span / 2), Math.max(0, this.tps.length - 1));
+    this.center = Math.min(Math.floor((this.span - 1) / 2), Math.max(0, this.tps.length - 1));   // open on the first points
     this.commit(1);
     this.placeLinear(true);
     this.sim.stop(); for (let i = 0; i < 220; i++) this.sim.tick(); this.sim.alpha(0.05).restart();   // open already settled
@@ -159,7 +159,7 @@ export class GraphNavigator {
     this.sim.nodes(vis);
     // spread to fill the frame: fewer nodes in scope -> stronger repulsion, so they use the whole space
     const free = vis.filter(n => !n.linear).length || 1, area = this.W * (this.tpY - 60);
-    (this.sim.force('charge') as ReturnType<typeof forceManyBody<N>>).strength(-Math.max(40, Math.min(600, area / free / 9))).distanceMax(Math.max(this.W, this.H));
+    (this.sim.force('charge') as ReturnType<typeof forceManyBody<N>>).strength(-Math.max(30, Math.min(600, area / free / 9)) * (this.anchored ? 1 : 0.4)).distanceMax(Math.max(this.W, this.H));
     (this.sim.force('link') as ReturnType<typeof forceLink<N, L>>).distance(l => l.tp ? 0 : Math.max(40, Math.min(160, Math.sqrt(area / free) * 0.9)));
     (this.sim.force('link') as ReturnType<typeof forceLink<N, L>>).links(this.links.filter(l => visSet.has(l.source) && visSet.has(l.target)));
     this.el.span.max = String(Math.max(1, this.tps.length));
@@ -181,10 +181,13 @@ export class GraphNavigator {
     return base - (lv - 1) * ((base - top) / 5);
   }
   // spacing follows density: fewer points in view → wider gaps; more → tighter
+  // even division of the full width: 1 in view → centred, 2 → halves, 3 → thirds, …
+  // points outside the window park just off-screen on their side, ready to slide in
   private tpTargetX(i: number) {
-    const W = this.W, gap = (W * 0.86) / Math.max(this.span, 1), d = i - this.center, half = this.span / 2;
-    if (Math.abs(d) <= half) return W / 2 + d * gap;
-    return W / 2 + Math.sign(d) * (half * gap + Math.log1p(Math.abs(d) - half) * gap * 0.3);
+    const [lo, hi] = this.windowRange(), v = hi - lo + 1, W = this.W;
+    if (i < lo) return -24 - (lo - i) * 6;
+    if (i > hi) return W + 24 + (i - hi) * 6;
+    return W * (i - lo + 0.5) / v;
   }
   private placeLinear(instant = false) {
     for (const t of this.tps) if (t) { t.tx = this.tpTargetX(t.index!); t.fy = this.tpY; if (instant) { t.fx = t.tx; t.x = t.tx; t.y = t.fy; } }
@@ -208,8 +211,18 @@ export class GraphNavigator {
       const tx = sp ? tp.fx! + (sp.x! - tp.fx!) * 0.42 : tp.fx!, ty = sp ? tp.fy! + (sp.y! - tp.fy!) * 0.42 : tp.fy! - 90;
       n.vx! += (tx - n.x!) * 0.35 * alpha * 3; n.vy! += (ty - n.y!) * 0.35 * alpha * 3;
     }
+    // radial mode (time points hidden): gravity to the centre, heavier (more-connected) nodes pulled harder
+    if (!this.anchored) {
+      const cx = this.W / 2, cy = this.H / 2;
+      for (const n of inSim) {
+        if (n.linear) continue;
+        const g = 0.03 + 0.025 * Math.sqrt(n.sdeg ?? 0);
+        n.vx! += (cx - n.x!) * g * alpha; n.vy! += (cy - n.y!) * g * alpha;
+      }
+    }
     for (const n of this.sim.nodes()) {
-      if (n.linear || (isDialogue(n.type) && this.anchored)) continue;
+      if (!this.anchored) break;
+      if (n.linear || isDialogue(n.type)) continue;
       let sx = 0, w = 0;
       for (const id of this.adj.get(n.id)!) {
         const t = this.nodes.get(id)!; if (t.type !== TP) continue;
@@ -229,7 +242,7 @@ export class GraphNavigator {
       }
     }
     // fixed frame with a safety margin, sized to each node's label so text never leaves the page
-    const M = 56, top = 44, bottom = this.tpY - (this.tps.some(t => t) ? 56 : 24);
+    const M = 56, top = 44, bottom = this.anchored ? this.tpY - 56 : this.H - 24;
     for (const n of this.sim.nodes()) {
       if (n.linear) continue;
       const r = Math.max(n.r + 2, n.lw ?? 0), m = M - 24, rt = n.r + 2 + (n.lh ?? 0);
@@ -239,8 +252,13 @@ export class GraphNavigator {
   }
 
   // ───────────────────────────────────────────── focus window
-  inWindow(i: number) { return Math.abs(i - this.center) <= this.span / 2; }
-  windowRange(): [number, number] { return [Math.max(0, Math.ceil(this.center - this.span / 2)), Math.min(this.tps.length - 1, Math.floor(this.center + this.span / 2))]; }
+  // exactly `span` points in view; the window slides with `center` but never runs past either end
+  windowRange(): [number, number] {
+    const n = this.tps.length, v = Math.min(this.span, Math.max(n, 1));
+    const lo = Math.max(0, Math.min(Math.max(0, n - v), this.center - Math.floor((v - 1) / 2)));
+    return [lo, Math.min(n - 1, lo + v - 1)];
+  }
+  inWindow(i: number) { const [lo, hi] = this.windowRange(); return i >= lo && i <= hi; }
   setWindow(center: number, span = this.span) {
     const max = Math.max(0, this.tps.length - 1);
     const nc = Math.max(0, Math.min(max, Math.round(center))), ns = Math.max(1, Math.min(Math.max(1, this.tps.length), Math.round(span)));
@@ -256,6 +274,12 @@ export class GraphNavigator {
       if (n.type === TP) { n.act = this.inWindow(n.index!) ? 1 : 0; continue; }
       let a = 0; for (const id of this.adj.get(n.id)!) { const t = this.nodes.get(id)!; if (t.type === TP && this.inWindow(t.index!)) a++; }
       n.act = a;
+    }
+    // weight = connections that are live in the current time scope (drives size and gravity)
+    for (const n of this.nodes.values()) {
+      if (n.type === TP) continue;
+      let s = 0; for (const id of this.adj.get(n.id)!) { const m = this.nodes.get(id)!; if (m.type === TP ? m.act : m.act > 0) s++; }
+      n.sdeg = s;
     }
   }
   inScope(n: N) { return n.type === TP ? true : n.act > 0; }
@@ -279,7 +303,7 @@ export class GraphNavigator {
     }
     const focus = this.selected ?? this.hover, near = focus ? this.scopedNeighbours(focus) : null;
     for (const n of nodes) {
-      const tr = n.act ? 3.5 + 2.8 * Math.sqrt(n.act) + 0.6 * Math.sqrt(n.deg) : 2.6;
+      const tr = n.act ? Math.min(30, 3 + 2.6 * Math.sqrt(n.sdeg ?? 0)) : 2.6;   // Obsidian-style: grows with weight
       const tpR = n.act ? 7 : 4;
       const dim = focus && n !== focus && !near!.has(n.id);
       const ta = dim ? 0.12 : n.act ? 0.95 : 0.28;
