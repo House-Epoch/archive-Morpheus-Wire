@@ -9,7 +9,7 @@ The server owns source segmentation, graph state, job order, and completion. The
 
 ## Complete the server-driven loop
 
-1. For a new run, call `story_atom_start` with the user-supplied `text` and an optional `name`. For an existing run, call `story_atom_next` with its exact `run` ID. Do not restart an interrupted run.
+1. For a new run with an attached script or PDF, call `story_atom_start` with the supplied ChatGPT file object in `file` and an optional `name`; the isolated service fetches and parses it. Do not copy the document into the prompt or replace the file object with a filesystem path. If there is no attachment, use user-supplied `text` and an optional `name`. For an existing run, call `story_atom_next` with its exact `run` ID. Do not restart an interrupted run.
 2. Read the returned job's `instructions`, `source`, `KNOWN_IDS` or `graph`, and any operator notes. The job instructions define the answer schema.
 3. Perform the requested extraction or cleanup and call `story_atom_submit` with `{run, answer}`. Submit an object, not a JSON string.
 4. Each accepted submission returns the next job directly. Continue processing and submitting that returned job without waiting for another user prompt and without inserting an extra `next` call. A submission is also the request for the next job; no ready flag is needed.
@@ -33,4 +33,4 @@ The default window is 30 time points, or 750 words. Follow the returned cleanup 
 
 ## Isolated cloud test
 
-This test endpoint accepts inline synthetic or non-sensitive test text only. It has no source-file access and is separate from production. Do not submit private scripts, credentials, or unrelated material. For a completion test, use one initial user request and record any additional user nudges as failures of unattended completion. Server job counts prove loop completion, not extraction accuracy or universal reliability.
+This workflow is authorized only against the isolated Story Atom pregraph test service. For the requested script workflow, the user may attach a script or PDF and ask to run Story Atom; pass the attachment through `story_atom_start.file` so the service fetches and parses it server-side. When no attachment is present, use inline `text` as a fallback. Never route this test to the production Story Atom service. Do not submit credentials or unrelated material. For a completion test, use one initial user request and record any additional user nudges as failures of unattended completion. Server job counts prove loop completion, not extraction accuracy or universal reliability.

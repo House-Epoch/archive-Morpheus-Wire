@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import { startTool } from '../service/tool-contract.mjs';
 import {
@@ -10,6 +11,15 @@ import {
   validateDownloadUrl,
 } from '../service/upload.mjs';
 import { startUploadedRun } from '../service/file-start.mjs';
+
+test('served skill directs attachments through file and limits use to isolated service', () => {
+  const skill = readFileSync(new URL('../skill/SKILL.md', import.meta.url), 'utf8');
+  assert.match(skill, /attached script or PDF[\s\S]*in `file`[\s\S]*service fetches and parses it/);
+  assert.match(skill, /If there is no attachment, use user-supplied `text`/);
+  assert.match(skill, /authorized only against the isolated Story Atom pregraph test service/);
+  assert.match(skill, /Never route this test to the production Story Atom service/);
+  assert.doesNotMatch(skill, /accepts inline synthetic or non-sensitive test text only|has no source-file access/);
+});
 
 function makePdf(text) {
   const content = `BT /F1 12 Tf 72 720 Td (${text.replace(/[()\\]/g, '\\$&')}) Tj ET`;
