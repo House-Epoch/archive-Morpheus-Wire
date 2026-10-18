@@ -54,6 +54,7 @@ export function status(run) {
 }
 
 export function startRun({ source_path, text, name, agent, mode = 'schema' }) {
+  if (process.env.SA_TEXT_ONLY === 'true' && (source_path || typeof text !== 'string' || !text.trim())) throw new Error('This isolated test endpoint accepts inline text only; source_path is disabled.');
   let body, src;
   if (text) { src = resolve(DATA, 'approved', `${Date.now()}_${slug(name || 'approved')}.txt`); mkdirSync(dirname(src), { recursive: true }); writeFileSync(src, text); body = text; }
   else { src = resolve(REPO, source_path || ''); if (!source_path || !existsSync(src)) throw new Error('no such source: ' + source_path); body = readFileSync(src, 'utf8'); }

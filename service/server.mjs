@@ -6,7 +6,7 @@
 //   POST /api/runs {source_path|text,name}   POST /api/runs/:id/control {action: pause|resume|note, text}
 import { createServer } from 'node:http';
 import { SKILL, bus, listRuns, status, startRun, issue, submit, control, graphOf } from './core.mjs';
-const PORT = Number(process.env.SA_PORT || 7788);
+const PORT = Number(process.env.PORT || process.env.SA_PORT || 7788);
 
 const tools = [
   { name: 'story_atom_start', description: 'START HERE. Begin a Story Atom run on a source file (source_path) or on user-approved text (text). Returns the first job. Every reply tells you exactly what to do next.', inputSchema: { type: 'object', properties: { source_path: { type: 'string' }, text: { type: 'string' }, name: { type: 'string' } } } },
@@ -37,7 +37,7 @@ function rpc(m, sid) {
 }
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS', 'Access-Control-Expose-Headers': 'Mcp-Session-Id' };
-const body = req => new Promise(r => { let s = ''; req.on('data', d => s += d); req.on('end', () => { try { r(s ? JSON.parse(s) : {}); } catch { r(null); } }); });
+const body = req => new Promise(r => { let s = '', oversized = false; req.on('data', d => { if (oversized) return; s += d; if (Buffer.byteLength(s) > 262144) { oversized = true; s = ''; } }); req.on('end', () => { try { r(oversized ? null : s ? JSON.parse(s) : {}); } catch { r(null); } }); });
 const send = (res, code, obj, h = {}) => { res.writeHead(code, { 'Content-Type': 'application/json', ...cors, ...h }); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
 
 createServer(async (req, res) => {
