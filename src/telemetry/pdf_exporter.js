@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { loadRuns, loadEntries, loadQuestions, STAGES, STAGE_LABELS } from './records.js';
 
 const BROWSER = process.env.PDF_BROWSER || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const RUN_LOG_DETAIL_LIMIT = 25;      // older runs collapse to one line each, keeps the PDF bounded
+const VOLUME_SIZE = 25;               // runs per PDF volume; a full volume is frozen to docs/archive/ and a new one starts
 const REGRESSION_THRESHOLD = 0.10;    // a metric moving 10%+ the wrong way flags WATCH
 const ACCURACY_FLOOR = 0.80;          // accuracy below 80% flags WATCH
 
@@ -236,67 +236,95 @@ function legacyTable(dir) {
 
 // ------------------------------------------------------------------ document
 
-export function buildDossierHtml(root) {
+// One run's complete report: dated run bar, dashboard, and analytical breakdown.
+// The newest run renders this at the top; every prior run keeps the same full report further down.
+function runReport(runs, i, entries, opts = {}) {
+  const run = runs[i], v = verdict(runs, i);
+  const linked = entries.filter(e => e.runs.includes(run.run_id));
+  const finalStage = [...STAGES].reverse().find(s => ran(run.stages[s]) && run.stages[s].node_counts);
+  const hist = runs.slice(0, i + 1);
+  const tag = opts.current ? 'LATEST RUN' : 'PRIOR RUN';
+  return `
+    <section class="page">
+      <div class="runbar ${opts.current ? 'now' : ''}"><div><span class="rb-tag">${tag}</span> <b>${esc(run.label)}</b></div><div class="mono">${stamp(run.timestamp)} · ${esc(run.run_id)}</div></div>
+      <div class="rq"><b>Testing:</b> ${esc(run.question)}</div><div class="rq" style="margin-bottom:6px"><b>Changed:</b> ${esc(run.change)}</div>
+      <h1>Dashboard ${chip(v.v)}</h1>
+      ${opts.problems ? `<div class="err"><b>${opts.problems} record(s) rejected by the validator</b> — see the appendix.</div>` : ''}
+      <div class="stages">${STAGES.map(s => stageCard(run, s)).join('')}</div>
+      <div class="two">
+        <div class="block"><h4>Drop-off between stages (total nodes)</h4>${funnelSvg(run)}</div>
+        <div class="block"><h4>Six-level tower ${finalStage ? `<span class="sub">— after ${STAGE_LABELS[finalStage]}</span>` : ''}</h4>${finalStage ? towerSvg(run.stages[finalStage].node_counts) : '<div class="empty">No node counts recorded in any stage</div>'}</div>
+      </div>
+      <div class="two">
+        <div class="block"><h4>Graph size across runs <span class="sub">up to this run</span></h4>${lineSvg(hist.map(finalNodes), hist[0].run_id, run.run_id, '')}</div>
+        <div class="block"><h4>Total time across runs <span class="sub">up to this run</span></h4>${lineSvg(hist.map(totalMs), hist[0].run_id, run.run_id, ' ms')}</div>
+      </div>
+      <div class="block"><h4>Why this verdict</h4>
+        ${v.reasons.length ? `<ul>${v.reasons.map(x => `<li>${chip(x.level)} ${esc(x.text)}</li>`).join('')}</ul>` : '<div>Every stage ran, nothing regressed, every check met its floor.</div>'}</div>
+      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
+        ${linked.length ? linked.map(e => `<div><span class="eid">${esc(e.id)}</span> ${chip(e.status, STATUS_TEXT[e.status])} ${esc(e.summary)}</div>`).join('') : '<div class="warn-t">No entry has been written for this run. Write one in records/entries/ (see AGENT.md).</div>'}
+        ${opts.openQs ? `<div class="sub" style="margin-top:4px">${opts.openQs} open question(s) — see Open Questions.</div>` : ''}
+      </div>
+    </section>
+    <section class="page">
+      <h1>Analytical breakdown — ${esc(run.run_id)} <span class="sub">${stamp(run.timestamp)}</span></h1>
+      ${run.input ? `<div class="block"><h4>Input</h4><div>${esc(run.input.name || run.input.path || '')}${run.input.chars ? ` · ${fmt(run.input.chars)} chars` : ''}${run.input.tokens ? ` · ~${fmt(run.input.tokens)} tokens` : ''}</div></div>` : ''}
+      ${STAGES.map(s => stageDetail(runs, i, s)).join('')}
+    </section>`;
+}
+
+const volFile = v => `clinical_research_vol${String(v).padStart(2, '0')}.pdf`;
+
+// opts.volume renders a specific (frozen) volume; default is the current, growing volume.
+export function buildDossierHtml(root, opts = {}) {
   const R = p => resolve(root, p);
   const { runs, invalid: badRuns } = loadRuns(R('records/runs'));
   const { entries, invalid: badEntries } = loadEntries(R('records/entries'));
   const { questions, invalid: badQs } = loadQuestions(R('records/questions'));
   const problems = [...badRuns.map(x => ['run', x]), ...badEntries.map(x => ['entry', x]), ...badQs.map(x => ['question', x])];
 
-  const latest = runs[runs.length - 1];
-  const idx = runs.length - 1;
-  const v = latest ? verdict(runs, idx) : null;
-  const latestEntries = latest ? entries.filter(e => e.runs.includes(latest.run_id)) : [];
-  const finalStage = latest ? [...STAGES].reverse().find(s => ran(latest.stages[s]) && latest.stages[s].node_counts) : null;
+  const vols = Math.max(1, Math.ceil(runs.length / VOLUME_SIZE));
+  const vol = opts.volume || vols;
+  const archived = vol < vols;
+  const lo = (vol - 1) * VOLUME_SIZE, hi = Math.min(runs.length, vol * VOLUME_SIZE);
+  const idx = hi - 1;
+  const latest = idx >= lo ? runs[idx] : undefined;
+  const volIds = new Set(runs.slice(lo, hi).map(r => r.run_id));
+  const shownEntries = archived ? entries.filter(e => e.runs.some(id => volIds.has(id))) : entries;
   const openQs = questions.filter(q => q.status === 'open');
+  const brand = `STORY ATOM · RESEARCH DOSSIER · VOLUME ${vol}${archived ? ' · <span class="arch">ARCHIVE — INACTIVE</span>' : ''}`;
 
   const header = latest
-    ? `<div class="rh"><div class="rh-l"><div class="brand">STORY ATOM · RESEARCH DOSSIER</div>
+    ? `<div class="rh"><div class="rh-l"><div class="brand">${brand}</div>
         <div class="label">${esc(latest.label || 'UNLABELLED TEST')}</div>
         <div class="rq"><b>Testing:</b> ${esc(latest.question)}</div><div class="rq"><b>Changed:</b> ${esc(latest.change)}</div></div>
         <div class="rh-r"><div class="mono">${esc(latest.run_id)}</div><div class="mono">${stamp(latest.timestamp)}</div>
         <div class="mono sub">${esc(latest.branch || 'branch —')} @ ${esc(latest.commit || 'commit —')}</div></div></div>`
     : `<div class="rh"><div class="brand">STORY ATOM · RESEARCH DOSSIER</div><div class="rh-r mono">no v1 run records yet</div></div>`;
 
-  const dashboard = latest ? `
-    <section class="page">
-      <h1>Dashboard ${chip(v.v)}</h1>
-      ${problems.length ? `<div class="err"><b>${problems.length} record(s) rejected by the validator</b> — see the end of this document.</div>` : ''}
-      <div class="stages">${STAGES.map(s => stageCard(latest, s)).join('')}</div>
-      <div class="two">
-        <div class="block"><h4>Drop-off between stages (total nodes)</h4>${funnelSvg(latest)}</div>
-        <div class="block"><h4>Six-level tower ${finalStage ? `<span class="sub">— after ${STAGE_LABELS[finalStage]}</span>` : ''}</h4>${finalStage ? towerSvg(latest.stages[finalStage].node_counts) : '<div class="empty">No node counts recorded in any stage</div>'}</div>
-      </div>
-      <div class="two">
-        <div class="block"><h4>Graph size across runs</h4>${lineSvg(runs.map(finalNodes), runs[0].run_id, latest.run_id, '')}</div>
-        <div class="block"><h4>Total time across runs</h4>${lineSvg(runs.map(totalMs), runs[0].run_id, latest.run_id, ' ms')}</div>
-      </div>
-      <div class="block"><h4>Why this verdict</h4>
-        ${v.reasons.length ? `<ul>${v.reasons.map(x => `<li>${chip(x.level)} ${esc(x.text)}</li>`).join('')}</ul>` : '<div>Every stage ran, nothing regressed, every check met its floor.</div>'}</div>
-      <div class="handwritten"><div class="hw-label">AGENT FINDINGS — hand-written entry</div>
-        ${latestEntries.length ? latestEntries.map(e => `<div><span class="eid">${esc(e.id)}</span> ${chip(e.status, STATUS_TEXT[e.status])} ${esc(e.summary)}</div>`).join('') : '<div class="warn-t">No entry has been written for this run yet. Write one in records/entries/ (see AGENT.md).</div>'}
-        ${openQs.length ? `<div class="sub" style="margin-top:4px">${openQs.length} open question(s) — see Open Questions.</div>` : ''}
-      </div>
-    </section>
-    <section class="page">
-      <h1>Analytical breakdown — ${esc(latest.run_id)}</h1>
-      ${latest.input ? `<div class="block"><h4>Input</h4><div>${esc(latest.input.name || latest.input.path || '')}${latest.input.chars ? ` · ${fmt(latest.input.chars)} chars` : ''}${latest.input.tokens ? ` · ~${fmt(latest.input.tokens)} tokens` : ''}</div></div>` : ''}
-      ${STAGES.map(s => stageDetail(runs, idx, s)).join('')}
-    </section>` : `<section class="page"><h1>Dashboard</h1><div class="err">No valid run records in records/runs/. Harness code must save runs with writeRunRecord() — see AGENT.md.</div></section>`;
+  const dashboard = latest
+    ? runReport(runs, idx, entries, { current: !archived, problems: problems.length, openQs: archived ? 0 : openQs.length })
+    : `<section class="page"><h1>Dashboard</h1><div class="err">No valid run records in records/runs/. Harness code must save runs with writeRunRecord() — see AGENT.md.</div></section>`;
 
   const entriesSec = `<section class="page"><h1>Entries <span class="sub">hand-written judgments, newest first</span></h1>
     <div class="legend">${chip('keep', 'KEEP')} works — standardise it ${chip('rethink', 'RE-STRATEGISE')} promising, approach must change ${chip('cut', 'CUT')} drop it ${chip('open', 'UNDECIDED')} not judged yet</div>
-    ${entries.length ? entries.map(entryBox).join('') : '<div class="empty">No entries yet.</div>'}</section>`;
+    ${shownEntries.length ? shownEntries.map(entryBox).join('') : '<div class="empty">No entries yet.</div>'}</section>`;
 
   const qSec = `<section class="page"><h1>Open questions &amp; research topics <span class="sub">${openQs.length} open · ${questions.length - openQs.length} closed</span></h1>
     ${questions.length ? questions.map(q => `<div class="q ${q.status}"><div class="entry-h"><div><span class="kind">${q.kind === 'topic' ? 'RESEARCH TOPIC' : 'QUESTION'}</span><span class="eid">${esc(q.id)}</span> ${esc(q.question)}</div>${chip(q.status === 'open' ? 'open' : q.status === 'answered' ? 'keep' : 'cut', q.status.toUpperCase())}</div>
       <div class="sub">raised ${esc(q.raised)}${q.owner ? ' · owner: ' + esc(q.owner) : ''}${q.entries ? ' · entries: ' + esc([].concat(q.entries).join(', ')) : ''}</div>
       ${q.answer ? `<div class="summary"><b>Answer:</b> ${esc(q.answer)}</div>` : ''}<div class="md">${md(q.body)}</div></div>`).join('') : '<div class="empty">No questions recorded.</div>'}</section>`;
 
-  const prior = runs.slice(0, -1).reverse();
-  const logSec = `<section class="page"><h1>Run log <span class="sub">${runs.length} validated run(s), newest first</span></h1>
-    ${prior.slice(0, RUN_LOG_DETAIL_LIMIT).map(r => runLogCard(runs, runs.indexOf(r))).join('') || '<div class="empty">No prior runs.</div>'}
-    ${prior.length > RUN_LOG_DETAIL_LIMIT ? `<h2>Older runs</h2><table class="tight"><tr><th>Run</th><th>When</th><th>Question</th><th>Total ms</th></tr>${prior.slice(RUN_LOG_DETAIL_LIMIT).map(r => `<tr><td><code>${esc(r.run_id)}</code></td><td>${stamp(r.timestamp)}</td><td>${esc(r.question)}</td><td>${fmt(totalMs(r))}</td></tr>`).join('')}</table>` : ''}
+  // Prior runs: every earlier run in this volume keeps its full dated report, newest first.
+  const priorIdx = [];
+  for (let i = idx - 1; i >= lo; i--) priorIdx.push(i);
+  const earlierVols = Array.from({ length: vol - 1 }, (_, k) => `<code>docs/archive/${volFile(k + 1)}</code>`).join(' · ');
+  const logSec = `<section class="page"><h1>Prior runs <span class="sub">${priorIdx.length} in volume ${vol}, newest first — each kept in full</span></h1>
+    <div class="log-index">${priorIdx.length ? `<table class="tight"><tr><th>Run</th><th>When</th><th>Label</th><th>Verdict</th></tr>${priorIdx.map(i => `<tr><td><code>${esc(runs[i].run_id)}</code></td><td>${stamp(runs[i].timestamp)}</td><td>${esc(runs[i].label)}</td><td>${chip(verdict(runs, i).v)}</td></tr>`).join('')}</table>` : '<div class="empty">No prior runs in this volume.</div>'}</div>
+    ${earlierVols ? `<div class="sub" style="margin-top:6px">Earlier volumes (archived, inactive): ${earlierVols}</div>` : ''}
+  </section>
+  ${priorIdx.map(i => runReport(runs, i, entries)).join('')}
+  <section class="page"><h1>Appendix</h1>
     ${legacyTable(R('benchmarks/runs'))}
     ${problems.length ? `<h2>Rejected records</h2><table class="tight"><tr><th>Kind</th><th>File</th><th>Problems</th></tr>${problems.map(([k, p]) => `<tr><td>${k}</td><td><code>${esc(p.file)}</code></td><td class="bad">${p.errors.map(esc).join('<br>')}</td></tr>`).join('')}</table>` : ''}
   </section>`;
@@ -309,6 +337,9 @@ table.frame { width: 100%; border-collapse: collapse; } table.frame > thead > tr
 .rh { display: flex; justify-content: space-between; gap: 12px; border-bottom: 2px solid #0f172a; padding-bottom: 4px; margin-bottom: 8px; }
 .brand { font-weight: 800; font-size: 8px; letter-spacing: .8px; color: #64748b; } .label { font-weight: 800; font-size: 13px; color: #0f172a; margin: 1px 0 2px; }
 .kind { display: inline-block; font-size: 7.5px; font-weight: 800; padding: 0 4px; border: 1px solid #6366f1; color: #4338ca; border-radius: 2px; margin-right: 4px; } .rq { font-size: 8.5px; color: #334155; }
+.runbar { display: flex; justify-content: space-between; align-items: center; background: #e2e8f0; padding: 4px 8px; border-radius: 4px; margin-bottom: 4px; font-size: 10px; }
+.runbar.now { background: #0f172a; color: #fff; } .rb-tag { font-size: 8px; font-weight: 800; letter-spacing: .6px; color: #2563eb; margin-right: 4px; } .runbar.now .rb-tag { color: #93c5fd; }
+.arch { color: #b91c1c; }
 .rh-r { text-align: right; white-space: nowrap; } .mono, code { font-family: Consolas, monospace; font-size: 8.5px; }
 .page { break-before: page; } .page:first-child { break-before: auto; }
 h1 { font-size: 15px; margin: 2px 0 8px; display: flex; align-items: center; gap: 8px; } h2 { font-size: 11.5px; margin: 10px 0 4px; }
@@ -354,8 +385,25 @@ export function exportTelemetryPdf(root = process.cwd(), outputPdfPath = null) {
   const target = outputPdfPath ? resolve(outputPdfPath) : join(base, 'docs', 'clinical_research.pdf');
   const buildDir = join(base, 'records', '.build');
   mkdirSync(buildDir, { recursive: true });
-  const htmlPath = join(buildDir, 'dossier.html');
-  writeFileSync(htmlPath, buildDossierHtml(base), 'utf-8');
+  // Freeze any completed volume that hasn't been archived yet. Archives are never re-rendered.
+  const { runs } = loadRuns(join(base, 'records', 'runs'));
+  const vols = Math.max(1, Math.ceil(runs.length / VOLUME_SIZE));
+  const archiveDir = join(base, 'docs', 'archive');
+  const archived = [];
+  for (let v = 1; v < vols; v++) {
+    const p = join(archiveDir, volFile(v));
+    if (existsSync(p)) continue;
+    mkdirSync(archiveDir, { recursive: true });
+    const r = render(buildDossierHtml(base, { volume: v }), p, join(buildDir, `vol${v}.html`));
+    if (!r.ok) return r;
+    archived.push(p);
+  }
+  const r = render(buildDossierHtml(base), target, join(buildDir, 'dossier.html'));
+  return { ...r, volume: vols, archived };
+}
+
+function render(html, target, htmlPath) {
+  writeFileSync(htmlPath, html, 'utf-8');
   try {
     execFileSync(BROWSER, ['--headless', '--disable-gpu', '--no-pdf-header-footer', `--print-to-pdf=${target}`, pathToFileURL(htmlPath).href], { stdio: 'ignore' });
     return { ok: true, pdfPath: target, htmlPath };

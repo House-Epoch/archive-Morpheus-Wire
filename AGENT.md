@@ -213,7 +213,9 @@ Commit the run record, its entry, any new or closed questions, and the re-render
 3. **Analytical breakdown:** each stage's metrics with prior values and changes, node counts by type, observations and artifacts.
 4. **Entries:** colour-coded, newest first.
 5. **Open questions & research topics:** open ones first.
-6. **Run log:** prior runs, newest first. After 25 runs, older ones collapse to one line each. Legacy and rejected records come at the end.
+6. **Prior runs:** nothing is ever dropped. When a new run lands, the previous latest run's full dashboard and breakdown move down to the top of this section, labelled with its date, and the new run takes the top of the document. An index table lists them all. Legacy and rejected records are in the appendix.
+
+**Volumes and archives:** each PDF volume holds 25 runs. When run 26 lands, volume 1 is frozen to `docs/archive/clinical_research_vol01.pdf` (marked ARCHIVE — INACTIVE) and is never re-rendered. `docs/clinical_research.pdf` then starts volume 2. Charts still trend across all runs. Entries and open questions always appear in full in the current volume.
 
 ---
 
