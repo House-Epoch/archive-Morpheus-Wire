@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -73,6 +73,17 @@ test('HTTP MCP starts a run from a local source_path, refuses paths when text-on
     const refused = await rpc('tools/call', { name: 'story_atom_start', arguments: { source_path: p } });
     assert.equal(refused.isError, true);
     assert.match(refused.content[0].text, /Filesystem paths are not available/);
+    // structured error observability: stable code, pipeline stage, correlation id, server-side log
+    assert.deepEqual(refused.structuredContent.code, 'SOURCE_PATH_DISABLED');
+    assert.equal(refused.structuredContent.stage, 'source-selection');
+    assert.ok(refused.structuredContent.cid);
+    const logLines = readFileSync(join(dir, 'errors.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    const entry = logLines.at(-1);
+    assert.equal(entry.code, 'SOURCE_PATH_DISABLED');
+    assert.equal(entry.stage, 'source-selection');
+    assert.equal(entry.tool, 'story_atom_start');
+    assert.equal(entry.cid, refused.structuredContent.cid);
+    assert.equal(JSON.stringify(entry).includes(String(p)), false, 'log must never record source contents or paths');
     // URL source_path is attempted even in text-only mode (host attachment transformation)
     const urlTry = await rpc('tools/call', { name: 'story_atom_start', arguments: { source_path: 'https://example.com/nope.txt' } });
     assert.equal(urlTry.isError, true);

@@ -5,7 +5,9 @@
 //   GET  /api/runs | GET /api/runs/:id | GET /api/runs/:id/graph
 //   POST /api/runs {source_path|text,name}   POST /api/runs/:id/control {action: pause|resume|note, text}
 import { createServer } from 'node:http';
-import { SKILL, bus, listRuns, status, startRun, issue, submit, control, graphOf } from './core.mjs';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { SKILL, bus, listRuns, status, startRun, issue, submit, control, graphOf, DATA } from './core.mjs';
 import { find as liveFind, node as liveNode, win as liveWin, source as liveSource, change as liveChange, addSource } from './living.mjs';
 import { INSTR_C, INSTR_REHYDRATE } from './schema_mode.mjs';
 import { readFileSync } from 'node:fs';
@@ -59,7 +61,27 @@ async function callTool(name, a, sid) {
   if (name === 'story_atom_add_source') return addSource(a.run, a.text);
   throw new Error('unknown tool ' + name);
 }
-async function rpc(m, sid) {
+// error observability: every failure carries a stable machine-readable code, a pipeline
+// stage, and a correlation id; a server-side log records the same triplet. Arguments are
+// never logged — no screenplay text, no signed download URLs.
+const ERROR_STAGES = [
+  [/^(CHOOSE_ONE_SOURCE|MISSING_SOURCE|NO_SUCH_SOURCE|SOURCE_PATH_DISABLED)$/, 'source-selection'],
+  [/^(INVALID_FILE_URL|FILE_URL_NOT_ALLOWED|FILE_HOST_UNAVAILABLE|FILE_DOWNLOAD_TIMEOUT|FILE_DOWNLOAD_FAILED|FILE_TOO_LARGE)$/, 'download'],
+  [/^(INVALID_FILE|EMPTY_FILE|UNSUPPORTED_FILE_TYPE|FILE_TYPE_MISMATCH|UNSUPPORTED_FILE_ENCODING|PDF_TOO_MANY_PAGES|DOCUMENT_TEXT_TOO_LARGE|PDF_NO_EXTRACTABLE_TEXT|PDF_PARSE_FAILED|EMPTY_SOURCE)$/, 'extract'],
+  [/^no such (run|source)/i, 'lookup'],
+  [/^unknown tool|^unknown action/i, 'dispatch'],
+];
+const errorStage = e => (ERROR_STAGES.find(([re]) => re.test(e?.message || '')) || [null, 'internal'])[1];
+const errorCode = e => (typeof e?.message === 'string' && /^[A-Z][A-Z0-9_]*$/.test(e.message)) ? e.message : 'INTERNAL_ERROR';
+function logError(rec) {
+  try { mkdirSync(DATA, { recursive: true }); appendFileSync(`${DATA}/errors.jsonl`, JSON.stringify(rec) + '\n'); } catch { /* logging must never break a request */ }
+}
+function mcpToolError(e, m, cid) {
+  const rec = { at: new Date().toISOString(), cid, tool: m.params?.name, stage: errorStage(e), code: errorCode(e), run: m.params?.arguments?.run || null };
+  logError(rec);
+  return { isError: true, content: [{ type: 'text', text: readableUploadError(e) }], structuredContent: { code: rec.code, stage: rec.stage, cid } };
+}
+async function rpc(m, sid, cid) {
   if (m.method === 'initialize') { const c = m.params?.clientInfo; if (c?.name) agentOf.set(sid, `${c.name}${c.version ? ' ' + c.version : ''}`);
     return { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'story-atom', version: '0.2.0' },
       instructions: 'You are connected to Story Atom. Follow this skill exactly. Begin by calling story_atom_start (or story_atom_next to resume a run).\n\n' + SKILL() }; }
@@ -67,7 +89,7 @@ async function rpc(m, sid) {
   if (m.method === 'ping') return {};
   if (m.method === 'tools/call') { try { const r = await callTool(m.params.name, m.params.arguments || {}, sid);
       return { content: [{ type: 'text', text: typeof r === 'string' ? r : JSON.stringify(r) }] }; }
-    catch (e) { return { isError: true, content: [{ type: 'text', text: readableUploadError(e) }] }; } }
+    catch (e) { return mcpToolError(e, m, cid); } }
   throw Object.assign(new Error('method not found'), { code: -32601 });
 }
 
@@ -84,9 +106,10 @@ createServer(async (req, res) => {
       const list = Array.isArray(msg) ? msg : [msg];
       let sid = req.headers['mcp-session-id']; if (list.some(m => m.method === 'initialize')) sid = 'sa_' + Math.random().toString(36).slice(2, 10);
       const out = [];
+      const cid = req.headers['x-request-id'] || randomUUID();
       for (const m of list.filter(m => m.id !== undefined)) {
-        try { out.push({ jsonrpc: '2.0', id: m.id, result: await rpc(m, sid) }); }
-        catch (e) { out.push({ jsonrpc: '2.0', id: m.id, error: { code: e.code || -32603, message: readableUploadError(e) } }); }
+        try { out.push({ jsonrpc: '2.0', id: m.id, result: await rpc(m, sid, cid) }); }
+        catch (e) { out.push({ jsonrpc: '2.0', id: m.id, error: { code: e.code || -32603, message: readableUploadError(e), data: { cid } } }); }
       }
       const h = sid ? { 'Mcp-Session-Id': sid } : {};
       if (!out.length) return send(res, 202, undefined, h);
