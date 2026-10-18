@@ -83,6 +83,8 @@ Use these stage prefixes in the label: `PRE-GRAPH`, `ADJUST`, `USE`, or combinat
 
 ## 3. Recording the run (mechanical)
 
+> During a test, record through `testbed_record_run` (§7), which calls `writeRunRecord()` for you. The Testbed MCP is the only way tests are run.
+
 Harness code calls `writeRunRecord()` once at the end of the run:
 
 ```js
@@ -224,6 +226,47 @@ Commit the run record, its entry, any new or closed questions, and the re-render
 ### Two MCPs — do not confuse them
 - **Product MCP** (`src/mcp/`) ships with Story Atom and the Graph Navigator into other tools. It is the thing under test.
 - **Testbed MCP** (`src/testbed/`, server name `storyatom-testbed`) is this lab's harness. You use it to run tests. Start it with `npm run testbed`, or let your client load `.mcp.json`.
+
+### When to use it: always, for any test
+**Every test goes through the Testbed MCP.** That means anything that runs Story Atom, a benchmark, or the navigator to learn something. No exceptions.
+- **Never** run `run_*_benchmark.js` or `test_*.js` directly from a shell to "test something". Run them with `testbed_run_benchmark` inside a session, so Nik can watch and the evidence is captured.
+- **Never** write a run record with a script or by hand during a test. Use `testbed_record_run`.
+- If Nik says "test", "run", "try", "benchmark", "check whether", "see if", or "trial", that is a test session. Open one.
+- If the Testbed MCP isn't available, **stop and tell Nik**. Don't fall back to running things invisibly. An invisible test is a test that didn't happen.
+- The only work done without a session: reading code, editing code, and answering questions that need no run.
+
+### Setup: once per machine, then check every time
+1. **Install**, from the repo root: `npm install`, then `cd ui/navigator-app && npm install`.
+2. **Browser:** Microsoft Edge at its default path. If it's elsewhere, set `PDF_BROWSER` to its full path. The window is never headless.
+3. **Connect:** `.mcp.json` in the repo root registers `storyatom-testbed` (`node src/testbed/mcp.js`). Claude Code loads it automatically. For other clients, add the same command, with the working directory set to the repo root.
+4. **The app server:** the testbed reuses one already running on port 5178, or starts its own and stops it at the end. You don't need to start it.
+5. **Pre-flight, every session:** call `testbed_list_sessions`. If it errors, the MCP isn't connected (fix step 3). If a session is still open, close it with a summary before opening a new one.
+6. **First call after opening:** check the returned `state.navigator.totals`. Zero nodes means the project didn't build, which is an `anomaly`. Screenshot it, note it, and stop.
+
+### Steering: exact arguments
+`testbed_steer` takes `{ session_id, action, args }` and returns the new state. Read the returned state after every steer and note what changed.
+
+| action | args | example | what it does |
+|---|---|---|---|
+| `set_window` | `center` (time-point index, 0-based), `span` (how many points show) | `{ "center": 0, "span": 3 }` | moves through time; only nodes touching the window exist |
+| `list_nodes` | `scoped_only` (default true) | `{}` | returns `{id, type, label}` for nodes in scope. Get ids here before `select` |
+| `select` | `node_id`, or `null` to clear | `{ "node_id": "cast_evan_mercer" }` | focuses a node; returns `ok:false` if it's out of the current window |
+| `radial` | `on` | `{ "on": true }` | hides time points; nodes gather around the centre by connection weight |
+| `visibility` | `solo`, `hideLevels`, `hideTypes`: arrays; `[]` clears | `{ "solo": ["L4.CAST"] }`, `{ "hideLevels": ["L6"] }` | level ids `L1`–`L6`; type ids `L4.CAST`, `L4.LOCATION`, `L4.PROP`, `L6.DIALOGUE`… (take exact ids from `list_nodes` / `byType`) |
+| `source_mode` | `mode`: `spec25` (Time) or `engine` (Reasoning) | `{ "mode": "engine" }` | switches the source panel |
+| `live_analytics` | `on` | `{ "on": true }` | Analytics panel takes over the source panel |
+| `replay` | none | `{}` | replays intake from scratch |
+
+The returned `navigator` state has `window`, `mode`, `selected` (with neighbour count), `inScope`, `byType`, `heaviest` (top 10 by weight), `totals`, `settled`, and `visibility`. Quote these numbers in your notes.
+
+**A standard sweep**, when a test is about the graph:
+1. `set_window {center:0, span:3}`, then screenshot `graph`.
+2. `list_nodes`, then `select` the heaviest node, then screenshot.
+3. `radial {on:true}`, then screenshot.
+4. Step `set_window` across the run (start, middle, end), screenshotting each.
+5. `live_analytics {on:true}`, then screenshot `panel`.
+
+Note before and after each step (§8).
 
 ### What a test session is
 One session = **one fresh project** + **one visible browser window** on the research app + **one append-only log**.
