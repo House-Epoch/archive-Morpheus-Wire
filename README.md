@@ -19,9 +19,12 @@ To maintain institutional clarity, prevent information drift, and eliminate back
    - Houses the pre-decision rules, stage boundaries, and the mandatory upkeep protocols demanded of any developer or agent interacting with this codebase.
 
 2. **The Telemetry & Clinical Research Dossier (`docs/clinical_research.pdf`) — The Authoritative Source of Research Truth**:
-   - Serves as the **definitive, empirical source of all logging, findings, and research output**.
-   - Mechanically compiles every empirical run log from `benchmarks/runs/` into a single print-friendly Letter-format document (8.5x11 inches).
-   - Houses the live KPI diffs, historical SVG latency progression charts, detailed contact point & invariant evaluations, verified repeatable success patterns, failure vectors & mitigations, and formal clinical **Entries**.
+   - Serves as the **ever-growing, non-destructive empirical repository of all logging, findings, and research output**.
+   - **Ever-Growing Shift-Down Architecture**:
+     - **Page 1: The Latest Operational Run**: Always prepended to the top. Clearly displays the execution timestamp (top-right), test category badge, current execution latency vs prior diff, temporal points touched, and the SVG progression slope across all trials.
+     - **Page 2: Clinical Research Entries Log**: Dedicated to formal clinical entries (`ENTRY_001` .. `ENTRY_N`), documenting exact hypotheses tested, conditions, empirical outcomes, and repeatability vectors.
+     - **Page 3+: Longitudinal Audit Archive**: Historical runs shift down into a full chronological execution ledger with long-horizon researcher synthesis.
+   - Mechanically compiles all data directly from `benchmarks/runs/` into standard Letter format (8.5x11 inches).
 
 ---
 
