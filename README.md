@@ -10,6 +10,21 @@
 
 ---
 
+## 📊 Operational Telemetry & Deterministic PDF Dashboard Export
+Every operational run in this repository is **empirically tracked, cross-checked, and exported as a visual PDF report**:
+- **Artifact Location**: [`docs/telemetry_dashboard.pdf`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/docs/telemetry_dashboard.pdf)
+- **Formatting Standard**: CSS-enabled, print-friendly white-background, scaled precisely to standard Letter page format (8.5x11 inches).
+- **Dashboard Features**:
+  1. **Comparative Run KPI Cards**: Current execution latency vs. prior run diff, total Temporal Points touched, entity coalescence promotions, and raw tokens detached into cold storage.
+  2. **Empirical Progression Over Time**: Visual SVG bar chart displaying total latency and duration slope across historical runs.
+  3. **Contact Point & Invariant Evaluation Table**: Granular breakdown of what raw input was contacted at what stage, how it was resolved, which L2 world principles were verified, and final operational outcome.
+- **Export Command**:
+  ```bash
+  node -e "import { exportTelemetryPdf } from './src/telemetry/pdf_exporter.js'; exportTelemetryPdf('./benchmarks/runs', './docs/telemetry_dashboard.pdf');"
+  ```
+
+---
+
 ## 🚦 Live Operational State & Capability Matrix
 
 | Architectural Capability | Current Status | Verification State | Artifact / Test Reference |
