@@ -50,7 +50,7 @@ server.tool('testbed_record_run',
   safe(async a => json(await tb.record(a.session_id, a.record))));
 
 server.tool('testbed_note',
-  'Think out loud, in real time. The note appears in the visible window, streams into the event feed, and compiles into the session notes.md. kind: observation | hypothesis | anomaly | decision | doubt. Note as you go, not at the end.',
+  'Think out loud, in real time — religiously. Note every step: what you are about to do and why, what you saw (with numbers), what surprised you, what you decided. Each note is a complete thought a reader understands cold. Notes appear in the visible window, stream into the event feed, compile into notes.md, and are embedded unedited in the entry. kind: observation | hypothesis | anomaly | decision | doubt. Too many notes is never the failure; too few is.',
   { session_id: z.string(), kind: z.enum(NOTE_KINDS), text: z.string(), ref: z.string().optional().describe('What it refers to: a screenshot, node id, metric, run id.') },
   safe(async a => json(await tb.note(a.session_id, a))));
 
@@ -59,12 +59,17 @@ server.tool('testbed_knowledge',
   {}, safe(async () => json(await tb.knowledge())));
 
 server.tool('testbed_write_entry',
-  'Write a lab entry (records/entries/ENTRY_NNN.md, next number automatically) — your judgment on runs. Doubts are mandatory. judgment items: {tag: keep|rethink|cut, text}. Pass session_id when written during a session.',
-  { session_id: z.string().optional(), title: z.string(), summary: z.string().describe('One sentence verdict.'),
-    status: z.enum(['keep', 'rethink', 'cut', 'open']).optional(), runs: z.array(z.string()).optional(), asked: z.string().optional(),
-    data: z.array(z.string()).optional().describe('Point at numbers in the linked runs.'),
-    judgment: z.array(z.object({ tag: z.enum(['keep', 'rethink', 'cut']), text: z.string() })).optional(),
-    doubts: z.array(z.string()).min(1), next: z.array(z.string()).optional() },
+  'Write a lab entry (records/entries/ENTRY_NNN.md) — FULL DISCLOSURE (AGENT.md §8). Write it so Nik, reading cold, never has to ask "why?", "which one?" or "how do you know?". Fill every field exhaustively; err long. The unedited session trail is attached automatically. Any gaps come back as coaching — then edit the file to close them.',
+  { session_id: z.string().optional(), title: z.string(), summary: z.string().describe('One full-sentence verdict with the key number in it.'),
+    status: z.enum(['keep', 'rethink', 'cut', 'open']).optional(), runs: z.array(z.string()).optional(),
+    asked: z.string().optional().describe('The question in plain words, why it was asked, and which open question it serves.'),
+    method: z.string().optional().describe('Exactly how it was run: input, settings, every step, what changed vs the prior run, what was held fixed.'),
+    data: z.array(z.string()).optional().describe('Every finding: the number, where it came from (run id / metric / screenshot), what it is compared to, what it means.'),
+    explanation: z.string().optional().describe('WHY the numbers are what they are — the mechanism in the code or data. Name files and functions. "It is slow" is not an explanation; say what is slow and why.'),
+    judgment: z.array(z.object({ tag: z.enum(['keep', 'rethink', 'cut']), text: z.string(), because: z.string().optional() })).optional(),
+    doubts: z.array(z.string()).optional().describe('Each names the specific thing (which counter, which stage), why it weakens the result, and what would fix it.'),
+    next: z.array(z.string()).optional().describe('What the next run changes and which question it answers.'),
+    evidence: z.array(z.string()).optional().describe('Files backing it: run records, screenshots, logs, source lines.') },
   safe(async a => json(tb.writeEntry(a.session_id, a))));
 
 server.tool('testbed_open_question',

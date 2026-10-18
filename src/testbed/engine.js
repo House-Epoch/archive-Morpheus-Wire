@@ -207,6 +207,7 @@ export class Testbed {
     for (const f of s.recorded) L.push(`- Run record: \`${f}\``);
     for (const f of s.written ?? []) L.push(`- Wrote: \`${f}\``);
     if (s.summary) L.push('', '## Summary', '', s.summary);
+    if (s.disclosure_gaps?.length) L.push('', '## Disclosure gaps at close', '', ...s.disclosure_gaps.map(g => `- ${g}`));
     writeFileSync(resolve(s.dir, 'notes.md'), L.join('\n') + '\n');
   }
 
@@ -221,15 +222,29 @@ export class Testbed {
     };
   }
   writeEntry(sessionId, f) {
-    if (!f.title || !f.summary) throw new Error('An entry needs a title and a one-sentence summary.');
-    if (!f.doubts?.length) throw new Error('An entry must list its doubts (AGENT.md §4). If you truly have none, say why the result is solid.');
+    // FULL DISCLOSURE standard (AGENT.md §8): a thin entry is rejected with every reason at once.
+    const errs = [], thin = (x, n) => !x || String(x).trim().length < n;
+    if (thin(f.title, 8)) errs.push('title: name what was judged.');
+    if (thin(f.summary, 40)) errs.push('summary: one full sentence verdict (≥40 chars), not a headline.');
+    if (thin(f.asked, 60)) errs.push('asked: the question in plain words and why it was asked (≥60 chars).');
+    if (thin(f.method, 80)) errs.push('method: exactly how the test was run: input, settings, what was changed, what was held fixed (≥80 chars).');
+    if ((f.data ?? []).length < 2) errs.push('data: at least 2 findings, each pointing at a number and where it came from.');
+    for (const [i, d] of (f.data ?? []).entries()) if (!/\d/.test(d) || d.length < 40) errs.push(`data[${i}]: must cite a number and its source (run id, metric, screenshot), and say what it means (≥40 chars).`);
+    if (thin(f.explanation, 120)) errs.push('explanation: WHY the numbers are what they are: the mechanism, what in the code or data causes it (≥120 chars). "It is slow" is not an explanation.');
+    if (!(f.judgment ?? []).length) errs.push('judgment: at least one keep/rethink/cut item.');
+    for (const [i, j] of (f.judgment ?? []).entries()) if (thin(j.text, 40) || thin(j.because, 40)) errs.push(`judgment[${i}]: needs text AND because (the reasoning, ≥40 chars each).`);
+    if (!(f.doubts ?? []).length) errs.push('doubts: list what weakens the result. "Untrustworthy counter" must say which counter, why, and what it would take to fix.');
+    for (const [i, d] of (f.doubts ?? []).entries()) if (thin(d, 50)) errs.push(`doubts[${i}]: name the specific thing and why it undermines the result (≥50 chars).`);
+    if (!(f.next ?? []).length) errs.push('next: what the next run should change, and which question it answers.');
+    if (!(f.evidence ?? []).length && !sessionId) errs.push('evidence: list the files that back this (run records, screenshots, logs), or write it inside a session.');
+    // never blocks: the entry is written, and the gaps come back as coaching so the agent can amend it
     const id = nextId(resolve(REPO, 'records/entries'), /^ENTRY_(\d+)\.md$/, n => `ENTRY_${String(n).padStart(3, '0')}`);
     const st = f.status ?? 'open'; if (!['keep', 'rethink', 'cut', 'open'].includes(st)) throw new Error('status: keep | rethink | cut | open');
     const list = a => (a?.length ? a.map(x => `- ${x}`).join('\n') : '- —');
-    const body = `---\nid: ${id}\ntitle: ${f.title}\ndate: ${new Date().toISOString().slice(0, 10)}\nstatus: ${st}\nruns: [${(f.runs ?? []).join(', ')}]\nauthor: ${f.author ?? 'testbed agent'}\nsummary: ${f.summary}\n${sessionId ? `session: ${sessionId}\n` : ''}---\n\n## What we asked\n${f.asked ?? '—'}\n\n## What the data shows\n${list(f.data)}\n\n## Judgment\n${(f.judgment ?? []).map(j => `- [${j.tag}] ${j.text}`).join('\n') || '- [open] Not judged yet.'}\n\n## Doubts\n${list(f.doubts)}\n\n## Next\n${list(f.next)}\n`;
+    const body = `---\nid: ${id}\ntitle: ${f.title}\ndate: ${new Date().toISOString().slice(0, 10)}\nstatus: ${st}\nruns: [${(f.runs ?? []).join(', ')}]\nauthor: ${f.author ?? 'testbed agent'}\nsummary: ${f.summary}\n${sessionId ? `session: ${sessionId}\n` : ''}---\n\n## What we asked\n${f.asked ?? '—'}\n\n## How it was run\n${f.method ?? '—'}\n\n## What the data shows\n${list(f.data)}\n\n## Why (mechanism)\n${f.explanation ?? '—'}\n\n## Judgment\n${(f.judgment ?? []).map(j => `- [${j.tag}] ${j.text}${j.because ? `\n  - Because: ${j.because}` : ''}`).join('\n') || '- [open] Not judged yet.'}\n\n## Doubts\n${list(f.doubts)}\n\n## Next\n${list(f.next)}\n\n## Evidence\n${list(f.evidence)}\n${this.sessionTrail(sessionId)}`;
     const rel = `records/entries/${id}.md`; writeFileSync(resolve(REPO, rel), body);
-    this.track(sessionId, rel, 'entry_written', { id, title: f.title });
-    return { id, file: rel };
+    this.track(sessionId, rel, 'entry_written', { id, title: f.title, gaps: errs.length });
+    return { id, file: rel, ...(errs.length ? { disclosure_gaps: errs, coaching: `Written, but ${errs.length} gaps against the full-disclosure standard (AGENT.md §8). A reader should never have to ask "why?" or "which one?". Edit ${rel} to close them.` } : { disclosure: 'complete' }) };
   }
   openQuestion(sessionId, f) {
     if (!f.question?.trim().endsWith('?')) throw new Error('A question must be one clear question ending in "?".');
@@ -239,6 +254,22 @@ export class Testbed {
     this.track(sessionId, rel, 'question_opened', { id, question: f.question });
     return { id, file: rel };
   }
+  // the full, unedited trail of the session, embedded in the entry so nothing is summarised away
+  sessionTrail(sessionId) {
+    const s = sessionId && this.sessions.get(sessionId); if (!s) return '';
+    const L = ['', `## Session trail (${s.id}, unedited)`, '', `Purpose: ${s.purpose}`, `Project: ${s.project} · Source: ${s.source} (${s.chars} chars)`, ''];
+    for (const e of s.events) {
+      const t = e.t.slice(11, 19);
+      if (e.type === 'note') L.push(`- \`${t}\` **${e.kind}**: ${e.text}${e.ref ? ` _(${e.ref})_` : ''}`);
+      else if (e.type === 'steer') L.push(`- \`${t}\` steer \`${e.action}\` ${JSON.stringify(e.args)} → ${e.ms} ms, window ${e.state?.window?.lo}–${e.state?.window?.hi}, ${e.state?.inScope} nodes in scope${e.state?.selected ? `, selected ${e.state.selected.label}` : ''}`);
+      else if (e.type === 'screenshot') L.push(`- \`${t}\` screenshot \`${e.file}\``);
+      else if (e.type.startsWith('browser_')) L.push(`- \`${t}\` **${e.type}**: ${e.text}`);
+      else if (e.type === 'benchmark_end') L.push(`- \`${t}\` benchmark \`${e.name}\` exited ${e.exit_code} after ${e.ms} ms`);
+      else if (e.type === 'benchmark_timeout') L.push(`- \`${t}\` **benchmark timeout** \`${e.name}\` at ${e.timeout_s} s`);
+      else if (['recorded', 'run_record', 'entry_written', 'question_opened'].includes(e.type)) L.push(`- \`${t}\` ${e.type} \`${e.file}\``);
+    }
+    return L.join('\n') + '\n';
+  }
   track(sessionId, rel, type, data) {
     if (!sessionId || !this.sessions.has(sessionId)) return;
     const s = this.sessions.get(sessionId); s.written = s.written ?? []; s.written.push(rel); this.log(s, type, { file: rel, ...data }); this.writeNotes(s);
@@ -247,13 +278,21 @@ export class Testbed {
   // ── close: finalise the log; the window closes, the app server stops only if this engine started it
   async close(id, { summary = '' } = {}) {
     const s = this.get(id);
+    const notes = (s.notes ?? []).length, steers = s.events.filter(e => e.type === 'steer').length;
+    const errs = s.events.filter(e => e.type === 'browser_error' || e.type === 'browser_exception').length;
+    const anomalies = (s.notes ?? []).filter(n => n.kind === 'anomaly').length;
+    const problems = [];
+    if (summary.trim().length < 80) problems.push('summary: say what was tested, what was seen, and the verdict (≥80 chars).');
+    if (notes < Math.max(3, Math.ceil(steers / 2))) problems.push(`notes: ${notes} notes for ${steers} steers. Note what each important state showed before closing.`);
+    if (errs > anomalies) problems.push(`${errs} browser errors but only ${anomalies} anomaly notes. Explain every error.`);
+    // never blocks: closes anyway, gaps are logged into the notes and returned as coaching
     s.watcher?.close(); await s.ctx?.close().catch(() => {});
-    s.closed = new Date().toISOString(); s.summary = summary;
-    this.log(s, 'session_close', { summary, recorded: s.recorded.length, screenshots: s.shots.length });
+    s.closed = new Date().toISOString(); s.summary = summary; s.disclosure_gaps = problems;
+    this.log(s, 'session_close', { summary, recorded: s.recorded.length, screenshots: s.shots.length, gaps: problems });
     this.writeNotes(s);
     this.sessions.delete(id);
     if (!this.sessions.size) await this.shutdown();
-    return { session_id: id, log: `records/test-sessions/${id}/session.json`, notes: `records/test-sessions/${id}/notes.md`, written: s.written ?? [], recorded: s.recorded, screenshots: s.shots.length, unrecorded: !s.recorded.length };
+    return { ...(problems.length ? { disclosure_gaps: problems, coaching: 'Closed, but the notes are thinner than the standard (AGENT.md §8). Add what is missing to notes.md and the entry now, while you still remember.' } : {}), session_id: id, log: `records/test-sessions/${id}/session.json`, notes: `records/test-sessions/${id}/notes.md`, written: s.written ?? [], recorded: s.recorded, screenshots: s.shots.length, unrecorded: !s.recorded.length };
   }
   list() {
     const open = [...this.sessions.values()].map(s => ({ id: s.id, purpose: s.purpose, project: s.project, opened: s.opened, events: s.events.length }));

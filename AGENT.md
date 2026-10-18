@@ -269,6 +269,35 @@ Never reuse an existing project for a test. Fresh input, fresh project, every ti
 - One question per session. A second question gets a second session.
 - Don't leave a session open. If you stop early, close it and say why.
 
+## 8. Full disclosure: observability and communication
+
+You are the lab's eyes. Nik reads your notes and entries cold, often hours later, with no chance to ask you anything. If it isn't written down, it didn't happen. If it's written down without the why, it's useless.
+
+**The test for everything you write:** could Nik act on it without asking "why?", "which one?", "compared to what?" or "how do you know?". If he'd have to ask any of those, you're not done.
+
+### Bad vs good
+> **Bad:** "The whole script runs without crashing, but the graph adjustment takes 87 seconds. Two of its counters are not trustworthy."
+>
+> **Good:** "Stage 2 (adjust) took 86,674 ms of the 91,569 ms total (95%), run `run_…`. The time is in the pairwise alias-merge loop in `src/align/…`: 524 candidate pairs are each scored by a separate LLM call, made one after another. That's ~165 ms per pair, so it grows with the square of the entity count. Counters: `tokens_detached` (14,017) exceeds the 6,122-token input, which is impossible, so it's double-counting overlap. `merges` (183) exceeds 95 provisional − 9 canonical = 86 possible merges, so it's counting attempts, not merges. Until both are fixed, the 91.2% compression figure can't be quoted."
+
+The good one names the stage, the share of time, the mechanism, the file, which counters are broken, the evidence that they're broken, and the consequence.
+
+### Live notes (`testbed_note`): religiously, the whole way through
+- **Before each action**, a `decision`: what you're about to do and why.
+- **After each action**, an `observation`: what changed, with the numbers from the returned state.
+- **Every surprise** is an `anomaly`, with a screenshot, even if it turns out to be nothing. Then a follow-up note saying what it was.
+- **Every guess** is a `hypothesis`, stated so a later note can confirm or kill it, and a later note does.
+- **Every weakness** is a `doubt`, the moment you notice it.
+- Each note is a complete thought: subject, number, comparison, meaning. Never "looks off" or "slow". Say what looks off, by how much, compared to what.
+- Too many notes is never the failure. Too few always is.
+
+### Entries: exhaustive
+Fill every field and err long. **Asked** (and which question it serves), **method** (every step; what changed, what was held fixed), **data** (every number with its source and what it means), **why** (the mechanism, naming files and functions), **judgment** (each with a *because*), **doubts** (which thing, why it weakens the result, what fixes it), **next**, **evidence**. The unedited session trail is attached automatically.
+The tools never block a thin entry or close. They return `disclosure_gaps` as coaching. When you get them, edit the file and close every gap before you report back. A gap you leave open is a gap you've chosen.
+
+### Reporting back
+When the session ends, tell Nik in plain words what was tested, what happened, what it means, what's broken, and what's next. Link `notes.md` and the entry. Never a one-liner.
+
 ## Don'ts
 - Don't write a run record by hand. The one exception is migrating legacy data, which must include `migrated_from`.
 - Don't put judgments in run records, or new numbers in entries.
