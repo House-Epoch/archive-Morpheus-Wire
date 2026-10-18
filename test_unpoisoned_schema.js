@@ -61,7 +61,7 @@ async function runUnpoisonedMasterTest() {
     total_duration_ms: duration,
     script_stats: {
       total_characters: TEST_CHUNK.length,
-      scenes_processed: preGraph.temporal_railroad.length
+      temporal_points: preGraph.temporal_railroad.length
     },
     pregraph_results: {
       temporal_points_minted: preGraph.temporal_railroad.length,

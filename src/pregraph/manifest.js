@@ -13,10 +13,10 @@ export async function createPreGraph(rawText, options = {}) {
   const apiKey = options.apiKey || process.env.BOUNDLESS_API_KEY;
   const endpoint = options.endpoint || process.env.BOUNDLESS_SYSTEMONE_URL || 'https://api.inference.boundless.network/v1/systemone';
 
-  // 1. Chunk into Temporal Points with 1,000-token diameter + overlap
+  // 1. Chunk the whole stream into 25-token temporal points, with ~200-token overlap
   const temporalPoints = chunkIntoTemporalPoints(rawText, {
-    targetWindowTokens: options.targetWindowTokens || 1000,
-    overlapTokens: options.overlapTokens || 200
+    sliceTokens: options.sliceTokens ?? 25,
+    overlapTokens: options.overlapTokens ?? 200
   });
 
   // 2. Extract Provisional Entities

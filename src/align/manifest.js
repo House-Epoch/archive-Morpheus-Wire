@@ -2,6 +2,43 @@ import { DisjointSetCoalescence } from './coalescence.js';
 import { InvariantGate } from './invariants.js';
 import { SourceDetachmentManager } from './detachment.js';
 
+const CHARS_PER_TOKEN = 4;
+
+/**
+ * Tokens of original source covered by the detached cores.
+ * Each character inside a byte_start/byte_end span counts once.
+ * Overlap context and window labels are not part of these spans.
+ */
+export function unionSourceTokens(temporalPoints) {
+  const ranges = [];
+  for (const tp of temporalPoints) {
+    const start = tp.source_slice?.byte_start;
+    const end = tp.source_slice?.byte_end;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+    ranges.push([start, end]);
+  }
+  ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+
+  let chars = 0;
+  let start = null;
+  let end = null;
+  for (const [s, e] of ranges) {
+    if (start === null) {
+      start = s;
+      end = e;
+      continue;
+    }
+    if (s <= end) end = Math.max(end, e);
+    else {
+      chars += end - start;
+      start = s;
+      end = e;
+    }
+  }
+  if (start !== null) chars += end - start;
+  return Math.round(chars / CHARS_PER_TOKEN);
+}
+
 /**
  * Step 2.4: Stage 2 Full Graph Alignment Engine & Facade
  * Consumes the sealed Pre-Graph Manifest from Stage 1:
@@ -14,7 +51,7 @@ import { SourceDetachmentManager } from './detachment.js';
  */
 export async function alignStoryGraph(preGraphManifest, options = {}) {
   const startTime = Date.now();
-  const apiKey = options.apiKey || process.env.BOUNDLESS_API_KEY;
+  const apiKey = options.apiKey !== undefined ? options.apiKey : process.env.BOUNDLESS_API_KEY;
   const endpoint = options.endpoint || process.env.BOUNDLESS_SYSTEMONE_URL || 'https://api.inference.boundless.network/v1/systemone';
   const principles = options.principles || [
     'All anomalies have a physical human paper trail',
@@ -57,14 +94,13 @@ export async function alignStoryGraph(preGraphManifest, options = {}) {
   // 3. Progressive Source Detachment & Railroad Rewriting
   const detachmentManager = new SourceDetachmentManager();
   const alignedRailroad = [];
-  let totalDetachedTokens = 0;
+  const totalDetachedTokens = unionSourceTokens(preGraphManifest.temporal_railroad);
 
   for (const tp of preGraphManifest.temporal_railroad) {
     // Atomically rewrite entity pointers via Union-Find map
     tp.active_entities = coalescence.resolveEntityIds(tp.active_entities);
 
     // Detach verbatim source text into cold storage
-    totalDetachedTokens += tp.source_slice?.estimated_tokens || 0;
     const detachedTp = detachmentManager.detachSlice(tp);
     alignedRailroad.push(detachedTp);
   }

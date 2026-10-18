@@ -50,14 +50,15 @@ test('Stage 2: Align-to-Source, Disjoint-Set Coalescence & Progressive Detachmen
   assert.equal(limpingMan.specificity_rank, 4, 'Must be Rank 4 provisional stub');
 
   // 3. Inject Canonical Master Bill Hampshire (Rank 1 Full Proper Name)
+  const hostTp = limpingMan.first_seen_tp;
   const billHampshire = {
     canonical_id: 'L4:CHAR:bill_hampshire',
     display_name: 'Bill Hampshire',
     level: 4,
     category: 'CHAR',
     specificity_rank: 1, // Winner
-    first_seen_tp: 'TP_0002',
-    active_tps: ['TP_0002'],
+    first_seen_tp: hostTp,
+    active_tps: [hostTp],
     akas: ['Bill Hampshire', 'Bill']
   };
   preGraph.provisional_entities.push(billHampshire);
@@ -89,15 +90,15 @@ test('Stage 2: Align-to-Source, Disjoint-Set Coalescence & Progressive Detachmen
   assert.ok(winner.akas.includes(limpingMan.display_name) || winner.akas.includes(limpingMan.canonical_id), 'Must absorb Limping Man into AKAs');
 
   // Verify Historical Railroad Pointer Rewriting
-  const tp2 = alignedManifest.canonical_graph.temporal_railroad.find(t => t.tp_id === 'TP_0002');
-  assert.ok(tp2.active_entities.includes('L4:CHAR:bill_hampshire'), 'TP_0002 must now reference Bill Hampshire directly');
-  assert.ok(!tp2.active_entities.includes(limpingMan.canonical_id), 'TP_0002 must NOT contain the merged stub ID');
+  const tpHost = alignedManifest.canonical_graph.temporal_railroad.find(t => t.tp_id === hostTp);
+  assert.ok(tpHost.active_entities.includes('L4:CHAR:bill_hampshire'), `${hostTp} must now reference Bill Hampshire directly`);
+  assert.ok(!tpHost.active_entities.includes(limpingMan.canonical_id), `${hostTp} must NOT contain the merged stub ID`);
 
   // 6. Verify Source Detachment
   assert.equal(alignedManifest.alignment_summary.source_detached, true);
   assert.ok(alignedManifest.alignment_summary.raw_source_tokens_detached > 0);
-  assert.ok(tp2.cold_source_pointer.byte_end > 0, 'Must have cold source byte pointer');
-  assert.equal(tp2.source_slice, undefined, 'Verbatim source slice must be detached from active graph');
+  assert.ok(tpHost.cold_source_pointer.byte_end > 0, 'Must have cold source byte pointer');
+  assert.equal(tpHost.source_slice, undefined, 'Verbatim source slice must be detached from active graph');
 
   // 7. Test Invariant Gate Unit-Test Rejection
   const gate = new InvariantGate(['No supernatural elements allowed']);
@@ -140,4 +141,26 @@ test('Stage 2: Align-to-Source, Disjoint-Set Coalescence & Progressive Detachmen
 
   console.log('✅ Stage 2 Benchmark Complete. Run Log written to:', logFile);
   console.log(JSON.stringify(runLog, null, 2));
+});
+
+test('detached tokens are the union of core byte spans', async () => {
+  const preGraph = {
+    story_id: 'union_count',
+    provisional_entities: [],
+    temporal_railroad: [
+      {
+        tp_id: 'TP_0001', seq_order: 1, scene_slugline: 'a', active_entities: [],
+        source_slice: { text: 'packaged window with overlap labels', estimated_tokens: 500, byte_start: 0, byte_end: 100 }
+      },
+      {
+        tp_id: 'TP_0002', seq_order: 2, scene_slugline: 'b', active_entities: [],
+        source_slice: { text: 'another packaged window', estimated_tokens: 500, byte_start: 80, byte_end: 180 }
+      }
+    ]
+  };
+
+  const aligned = await alignStoryGraph(preGraph, { apiKey: '' });
+  // [0, 100) ∪ [80, 180) = 180 characters = 45 tokens. Summing estimated_tokens would be 1000.
+  assert.equal(aligned.alignment_summary.raw_source_tokens_detached, 45);
+  assert.equal(aligned.telemetry.raw_source_tokens_detached, 45);
 });

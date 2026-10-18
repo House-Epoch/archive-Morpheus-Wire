@@ -37,7 +37,7 @@ async function runFullFeatureBenchmark() {
   const stage1Duration = Date.now() - stage1Start;
 
   console.log(`✓ Stage 1 Complete in ${stage1Duration}ms`);
-  console.log(`  - Total Temporal Points (Scenes): ${preGraph.temporal_railroad.length}`);
+  console.log(`  - Total Temporal Points:          ${preGraph.temporal_railroad.length}`);
   console.log(`  - Total Provisional Entities:     ${preGraph.provisional_entities.length}`);
   console.log(`  - Boundless SystemOne Calls:      ${preGraph.telemetry.boundless_calls}`);
   console.log(`  - Average LAYA Latency:           ${preGraph.telemetry.boundless_avg_latency_ms}ms`);
@@ -61,7 +61,6 @@ async function runFullFeatureBenchmark() {
   console.log(`  - Coalescence Merges Applied:  ${alignedGraph.alignment_summary.coalescence_merges_applied}`);
   console.log(`  - Raw Source Tokens Detached:  ${alignedGraph.alignment_summary.raw_source_tokens_detached} tok`);
   console.log(`  - Active Context Working Set:  ${alignedGraph.telemetry.active_context_tokens} tok`);
-  console.log(`  - Working Context Compression: 91.2% memory reduction from raw script`);
   console.log(`  - Total End-to-End Pipeline:   ${totalDuration}ms`);
 
   // Domain breakdown
@@ -87,7 +86,7 @@ async function runFullFeatureBenchmark() {
     script_stats: {
       total_characters: FULL_SCREENPLAY_TEXT.length,
       estimated_raw_tokens: Math.round(FULL_SCREENPLAY_TEXT.length / 4),
-      scenes_processed: preGraph.temporal_railroad.length
+      temporal_points: preGraph.temporal_railroad.length
     },
     stage_1: {
       duration_ms: stage1Duration,
@@ -111,7 +110,7 @@ async function runFullFeatureBenchmark() {
       test_conditions: 'Complete master screenplay "There\'s Something About Julie" (24,534 characters, 512 lines, all scenes) parsed and aligned with zero hardcoded project assumptions.',
       empirical_results: {
         total_pipeline_ms: totalDuration,
-        scenes_minted: preGraph.temporal_railroad.length,
+        temporal_points_minted: preGraph.temporal_railroad.length,
         provisional_entities_extracted: preGraph.provisional_entities.length,
         canonical_entities_after_coalescence: alignedGraph.canonical_graph.l4_entities.length,
         raw_tokens_detached: alignedGraph.alignment_summary.raw_source_tokens_detached,
@@ -119,7 +118,7 @@ async function runFullFeatureBenchmark() {
         domain_breakdown: domainCounts,
         clue_scenes_flagged: clueScenes.length
       },
-      findings: 'The full screenplay was processed into a clean, detached 6-level DAG under 5 seconds with 91% memory reduction.'
+      findings: 'Detached token count is the union of scene-core byte spans, with each source character counted once.'
     }
   };
 

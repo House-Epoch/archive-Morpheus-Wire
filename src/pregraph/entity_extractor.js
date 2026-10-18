@@ -66,29 +66,6 @@ export function extractProvisionalEntities(temporalPoints) {
         }
       }
     }
-
-    // 2. Extract Location Entities from Slugline
-    const locSlug = tp.scene_slugline.replace(/^(INT\.|EXT\.|INT\.\/EXT\.|I\/E\.)\s*/i, '').split('-')[0].trim();
-    if (locSlug) {
-      const locId = `L4:LOC:provisional_${locSlug.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
-      if (!entityMap.has(locId)) {
-        entityMap.set(locId, {
-          canonical_id: locId,
-          display_name: locSlug,
-          level: 4,
-          category: 'LOC',
-          specificity_rank: 2,
-          first_seen_tp: tp.tp_id,
-          active_tps: [tp.tp_id],
-          akas: [locSlug]
-        });
-      } else {
-        const existing = entityMap.get(locId);
-        if (!existing.active_tps.includes(tp.tp_id)) {
-          existing.active_tps.push(tp.tp_id);
-        }
-      }
-    }
   }
 
   // Populate active_entities array onto each Temporal Point

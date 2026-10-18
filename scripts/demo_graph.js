@@ -32,14 +32,19 @@ export function buildGraph(rawText, meta = {}) {
 
   timepoints.forEach(tp => {
     const body = text.slice(tp.start, tp.end).split('\n');
-    const m = body[0].trim().match(SLUG);
     let loc = null;
-    if (m) {
+    let slugLine = -1;
+    for (let k = 0; k < body.length; k++) {
+      const m = body[k].trim().match(SLUG);
+      if (!m) continue;
+      slugLine = k;
       loc = add(`loc_${slug(m[2])}`, 'L4.LOCATION', m[2].trim()); link(loc, tp.id, 'appears_in');
       if (m[3]) link(add(`tod_${slug(m[3])}`, 'L1.TIME_OF_DAY', m[3].trim()), tp.id, 'sets');
+      break;
     }
     let speaker = null, block = 0; const present = new Set();
-    for (let k = 1; k < body.length; k++) {
+    for (let k = 0; k < body.length; k++) {
+      if (k === slugLine) continue;
       const name = cueName(body[k]); if (name) { speaker = name; continue; }
       const line = body[k].trim();
       if (speaker && line && !line.startsWith('(')) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createPreGraph } from '../src/pregraph/index.js';
+import { createPreGraph, chunkIntoTemporalPoints } from '../src/pregraph/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -49,7 +49,24 @@ In the shadows across the street, A LIMPING MAN stands under a flickering street
 The man pulls up his collar, turning away before Evan can see his face.
 `;
 
-test('Pre-Graph Pipeline: Ingestion, 1,000-Token Overlap Windows, Entity Extraction & LAYA Classification', async () => {
+test('25-token slices cover the whole stream', () => {
+  const points = chunkIntoTemporalPoints(SAMPLE_SCRIPT);
+  const sliceChars = 25 * 4;
+  assert.equal(points.length, Math.ceil(SAMPLE_SCRIPT.length / sliceChars));
+  assert.equal(points[0].source_slice.byte_start, 0);
+  assert.equal(points.at(-1).source_slice.byte_end, SAMPLE_SCRIPT.length);
+  for (const tp of points.slice(0, -1)) {
+    assert.equal(tp.source_slice.byte_end - tp.source_slice.byte_start, sliceChars);
+    assert.equal(tp.source_slice.core_tokens, 25);
+  }
+  assert.ok(points.at(-1).source_slice.core_tokens <= 25);
+  const middle = points[Math.min(10, points.length - 1)];
+  if (middle.source_slice.byte_start >= 200 * 4) assert.equal(middle.source_slice.overlap_prev_tokens, 200);
+  if (SAMPLE_SCRIPT.length - middle.source_slice.byte_end >= 200 * 4) assert.equal(middle.source_slice.overlap_next_tokens, 200);
+  assert.match(points[1].source_slice.text, /\[PREV_BEAT_CONTEXT\]/);
+});
+
+test('Pre-Graph Pipeline: Ingestion, 25-Token Slices, Entity Extraction & LAYA Classification', async () => {
   const startTime = Date.now();
   
   const manifest = await createPreGraph(SAMPLE_SCRIPT, {
@@ -61,11 +78,12 @@ test('Pre-Graph Pipeline: Ingestion, 1,000-Token Overlap Windows, Entity Extract
 
   // 1. Verify Structure & Metadata
   assert.equal(manifest.alignment_status, 'unaligned');
-  assert.equal(manifest.temporal_railroad.length, 2, 'Should detect 2 distinct scenes');
+  assert.equal(manifest.temporal_railroad.length, Math.ceil(SAMPLE_SCRIPT.length / 100));
   assert.equal(manifest.temporal_railroad[0].tp_id, 'TP_0001');
-  assert.equal(manifest.temporal_railroad[1].tp_id, 'TP_0002');
+  assert.equal(manifest.temporal_railroad[0].source_slice.byte_start, 0);
+  assert.equal(manifest.temporal_railroad.at(-1).source_slice.byte_end, SAMPLE_SCRIPT.length);
 
-  // 2. Verify 1,000-Token Touch Diameter & Natural Overlap
+  // 2. Verify 25-token cores and neighbour overlap
   const tp1 = manifest.temporal_railroad[0];
   const tp2 = manifest.temporal_railroad[1];
 
@@ -88,7 +106,7 @@ test('Pre-Graph Pipeline: Ingestion, 1,000-Token Overlap Windows, Entity Extract
 
   // 5. Verify Boundless LAYA Decisions (if API key active)
   if (apiKey) {
-    assert.equal(manifest.telemetry.boundless_calls, 2);
+    assert.equal(manifest.telemetry.boundless_calls, manifest.temporal_railroad.length);
     assert.ok(manifest.telemetry.boundless_avg_latency_ms > 0);
     assert.ok(tp1.laya_decision.level, 'Must have Story Atom level');
     assert.ok(tp1.laya_decision.rail_score > 0, 'Must have rail score');
