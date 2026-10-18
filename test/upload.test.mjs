@@ -18,7 +18,8 @@ test('served skill directs attachments through file and limits use to isolated s
     readFileSync(new URL('../test-plugin/skills/story-atom-pregraph/SKILL.md', import.meta.url), 'utf8'),
   ];
   for (const skill of skills) {
-    assert.match(skill, /attached script or PDF[\s\S]*ChatGPT file object in `file`[\s\S]*service fetches and parses it/);
+    assert.match(skill, /attached script or PDF[\s\S]*`source_path`[\s\S]*host turns an uploaded file into a URL[\s\S]*service fetches and parses it/);
+    assert.match(skill, /file object[\s\S]*`file` also works/);
     assert.match(skill, /no attachment[\s\S]*`text`/);
     assert.match(skill, /isolated Story Atom pregraph test service/);
     assert.match(skill, /never production|Never route this test to the production Story Atom service/);
@@ -48,15 +49,15 @@ function makePdf(text) {
   return Buffer.from(pdf, 'latin1');
 }
 
-test('start tool declares the complete OpenAI file parameter and keeps text input', () => {
+test('start tool declares the complete OpenAI file parameter, source_path, and text input', () => {
   assert.deepEqual(startTool._meta['openai/fileParams'], ['file']);
   assert.deepEqual(startTool.inputSchema.$defs.OpenAIFile, OPENAI_FILE_SCHEMA);
   assert.deepEqual(OPENAI_FILE_SCHEMA.required, ['download_url', 'file_id']);
   assert.ok('mime_type' in OPENAI_FILE_SCHEMA.properties);
   assert.ok('file_name' in OPENAI_FILE_SCHEMA.properties);
   assert.ok(startTool.inputSchema.properties.text);
-  assert.equal('source_path' in startTool.inputSchema.properties, false);
-  assert.deepEqual(startTool.inputSchema.anyOf, [{ required: ['file'] }, { required: ['text'] }]);
+  assert.ok(startTool.inputSchema.properties.source_path);
+  assert.deepEqual(startTool.inputSchema.anyOf, [{ required: ['file'] }, { required: ['source_path'] }, { required: ['text'] }]);
 });
 
 test('download URL policy requires HTTPS and rejects private destinations', async () => {

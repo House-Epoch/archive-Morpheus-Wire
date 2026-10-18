@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const ADD_SOURCE_PROMPT = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../skill/ADD-SOURCE.md'), 'utf8').replace(/\n$/, '');
-import { startUploadedRun } from './file-start.mjs';
+import { startUploadedRun, startSourceRun } from './file-start.mjs';
 import { startTool } from './tool-contract.mjs';
 import { readableUploadError } from './upload.mjs';
 const PORT = Number(process.env.PORT || process.env.SA_PORT || 7788);
@@ -42,11 +42,10 @@ async function callTool(name, a, sid) {
   if (name === 'story_atom_runs') return listRuns();
   if (name === 'story_atom_start') {
     const agent = agentOf.get(sid) || 'mcp client';
-    if (a.file) {
-      if (a.text !== undefined || a.source_path !== undefined) throw new Error('CHOOSE_ONE_SOURCE');
-      return startUploadedRun({ file: a.file, name: a.name, agent });
-    }
-    if (a.source_path !== undefined) throw new Error('SOURCE_PATH_DISABLED');
+    const sources = [a.file, a.text, a.source_path].filter(v => v !== undefined);
+    if (sources.length > 1) throw new Error('CHOOSE_ONE_SOURCE');
+    if (a.file) return startUploadedRun({ file: a.file, name: a.name, agent });
+    if (a.source_path !== undefined) return startSourceRun({ source_path: a.source_path, name: a.name, agent });
     if (typeof a.text !== 'string') throw new Error('MISSING_SOURCE');
     return startRun({ ...a, agent });
   }

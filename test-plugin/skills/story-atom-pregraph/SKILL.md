@@ -9,7 +9,7 @@ The server owns source segmentation, graph state, job order, and completion. The
 
 ## Complete the server-driven loop
 
-1. For a new run with an attached script or PDF, call `story_atom_start` with the supplied ChatGPT file object in `file` and an optional `name`; the isolated service fetches and parses it. If there is no attachment, use supplied `text` and an optional `name`. Do not ask the user to extract document text or provide a filesystem path. For an existing run, call `story_atom_next` with its exact `run` ID. Do not restart an interrupted run.
+1. For a new run with an attached script or PDF, call `story_atom_start` with the attachment as `source_path` and an optional `name` — the host turns an uploaded file into a URL and the isolated service fetches and parses it. Where the host exposes the file object, passing it in `file` also works. Do not copy the document into the prompt. If there is no attachment, use supplied `text` and an optional `name`. For an existing run, call `story_atom_next` with its exact `run` ID. Do not restart an interrupted run.
 2. Read the returned job's `instructions`, `source`, `KNOWN_IDS` or `graph`, and any operator notes. The job instructions define the answer schema.
 3. Perform the requested extraction or cleanup and call `story_atom_submit` with `{run, answer}`. Submit an object, not a JSON string.
 4. Each accepted submission returns the next job directly. Continue processing and submitting that returned job without waiting for another user prompt and without inserting an extra `next` call. A submission is also the request for the next job; no ready flag is needed.

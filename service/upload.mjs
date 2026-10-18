@@ -126,8 +126,9 @@ function getHttps(url, resolved, { timeoutMs = DOWNLOAD_TIMEOUT_MS, maxBytes = M
 
 export function readableUploadError(error) {
   const messages = {
-    CHOOSE_ONE_SOURCE: 'Provide either one attached file or text, not both.',
+    CHOOSE_ONE_SOURCE: 'Provide exactly one source: an attached file (file or source_path) or text, not several.',
     MISSING_SOURCE: 'Attach a script or provide its text to start a Story Atom run.',
+    NO_SUCH_SOURCE: 'The source file could not be found. Attach the file again or provide its text.',
     SOURCE_PATH_DISABLED: 'Attach the document directly. Filesystem paths are not available.',
     INVALID_FILE: 'The attachment details were incomplete. Please attach the file again.',
     INVALID_FILE_URL: 'The attachment download link was invalid. Please attach the file again.',
