@@ -61,8 +61,22 @@ function projectApi(): Plugin {
         const src = resolve(REPO, 'data/theres_something_about_julie.txt');
         if (existsSync(src)) await createProject("There's Something About Julie", readFileSync(src, 'utf-8'), 'data/theres_something_about_julie.txt');
       }
+      // live analytics: push an event to the page whenever a run record lands or changes
+      const RUNS = resolve(REPO, 'records/runs');
+      server.watcher.add(RUNS);
+      const ping = (f: string) => { if (f.startsWith(RUNS)) server.ws.send({ type: 'custom', event: 'storyatom:runs' }); };
+      server.watcher.on('add', ping); server.watcher.on('change', ping); server.watcher.on('unlink', ping);
       server.middlewares.use(async (req, res, next) => {
         if (!req.url?.startsWith('/api/')) return next();
+        if (req.url === '/api/runs') {
+          // same loader and same mechanical verdict as the PDF dossier, so the two never disagree
+          const { loadRuns } = await import(pathToFileURL(resolve(REPO, 'src/telemetry/records.js')).href + `?t=${Date.now()}`);
+          const { verdict } = await import(pathToFileURL(resolve(REPO, 'src/telemetry/pdf_exporter.js')).href + `?t=${Date.now()}`);
+          const { runs, invalid } = loadRuns(RUNS);
+          const out = runs.map((r: unknown, i: number) => ({ run: r, verdict: verdict(runs, i) }));
+          res.setHeader('Content-Type', 'application/json');
+          return res.end(JSON.stringify({ runs: out, invalid }));
+        }
         const send = (code: number, body: unknown) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(body)); };
         try {
           const url = new URL(req.url, 'http://x');

@@ -3,6 +3,7 @@ import { animate } from 'motion';
 // Research shell. The two embeddable pieces live in /packages and are used here exactly as any host app would.
 import { GraphNavigator, esc, type Graph } from '@storyatom/graph-navigator';
 import { SourceView, type SourceMode } from '@storyatom/source-view';
+import { AnalyticsPanel } from './analytics';
 
 interface StateMeta { id: string; label: string; stage: string; created: string; ms?: number; counts?: { timepoints: number; nodes: number; edges: number } }
 interface Project { id: string; name: string; source: string; created: string; chars: number; states: StateMeta[] }
@@ -24,9 +25,10 @@ app.innerHTML = `
     </div>
   </header>
   <div class="grid min-h-0 grid-cols-[400px_1fr]">
-    <div class="grid min-h-0 grid-rows-[auto_auto_1fr] border-r border-ink-700 bg-ink-950">
-      <div class="flex items-center gap-2 border-b border-ink-700 px-4 py-2">
-        <span class="text-[10px] font-semibold uppercase tracking-[.18em] text-ink-300">Source</span>
+    <div class="relative grid min-h-0 grid-rows-[auto_auto_1fr] border-r border-ink-700 bg-ink-950">
+      <div id="srchead" class="flex items-center gap-2 border-b border-ink-700 px-4 py-2">
+        <button id="live" title="Live analytics — takes over this panel" class="flex items-center gap-1.5 rounded-full border border-ink-700 px-2.5 py-0.5 text-[11px] text-ink-300 transition hover:text-ink-100">
+          <span id="livedot" class="size-1.5 rounded-full bg-ink-500"></span>Live analytics</button>
         <div id="modes" class="ml-auto flex rounded-full border border-ink-700 p-0.5 text-[11px]">
           <button data-mode="spec25" class="rounded-full px-2.5 py-0.5">Time points</button>
           <button data-mode="engine" class="rounded-full px-2.5 py-0.5">Reasoning window</button>
@@ -34,6 +36,7 @@ app.innerHTML = `
       </div>
       <div id="srcinfo" class="border-b border-ink-700 px-4 py-1.5 text-[10.5px] text-ink-500"></div>
       <div id="source" class="min-h-0"></div>
+      <div id="analytics" class="absolute inset-x-0 bottom-0 z-10 hidden grid-rows-[auto_1fr] bg-ink-950 text-[12px]"></div>
     </div>
     <div id="nav" class="min-h-0"></div>
   </div>
@@ -86,6 +89,20 @@ function setMode(m: SourceMode) {
   document.querySelectorAll<HTMLElement>('#modes button').forEach(b =>
     b.className = `rounded-full px-2.5 py-0.5 transition ${b.dataset.mode === m ? 'bg-ink-100 text-ink-900 font-semibold' : 'text-ink-300 hover:text-ink-100'}`);
 }
+
+// ── live analytics: a toggle that takes over the source panel; off again shows the source
+const analytics = new AnalyticsPanel($('analytics'));
+let liveOn = false;
+$('live').onclick = async () => {
+  liveOn = !liveOn;
+  const a = $('analytics');
+  a.style.top = `${$('srchead').offsetHeight}px`;
+  a.classList.toggle('hidden', !liveOn); a.classList.toggle('grid', liveOn);
+  $('modes').classList.toggle('invisible', liveOn);
+  $('live').className = `flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] transition ${liveOn ? 'border-[#3ddc84]/60 bg-[#3ddc84]/10 text-ink-100' : 'border-ink-700 text-ink-300 hover:text-ink-100'}`;
+  $('livedot').className = `size-1.5 rounded-full ${liveOn ? 'bg-[#3ddc84] shadow-[0_0_8px_#3ddc84]' : 'bg-ink-500'}`;
+  if (liveOn) { await analytics.refresh(); animate('#analytics', { opacity: [0, 1] }, { duration: .2 }); }
+};
 
 $('proj').onchange = e => openProject((e.target as HTMLSelectElement).value);
 $('state').onchange = e => { const p = projects.find(x => x.id === $<HTMLSelectElement>('proj').value)!; openState(p, (e.target as HTMLSelectElement).value); };

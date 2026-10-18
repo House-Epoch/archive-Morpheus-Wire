@@ -62,7 +62,7 @@ function metricRows(runs, idx, stage) {
   });
 }
 
-function verdict(runs, idx) {
+export function verdict(runs, idx) {
   const r = runs[idx], reasons = [];
   for (const s of STAGES) {
     const st = r.stages[s];
