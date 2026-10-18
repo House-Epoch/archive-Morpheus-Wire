@@ -1,0 +1,514 @@
+// Story Atom · Graph Navigator — the one UI component embedded in Story Atom itself.
+//
+// Layout: d3-force, heavily damped with a cooling schedule, so the graph settles to a standstill
+// (Obsidian-style) and only re-warms briefly when something changes.
+// Time points and beats are ordinary nodes that look like every other node; the only difference
+// is behaviour: they line up horizontally along the bottom (beats one row above, stretched over
+// the time points they span). Their spacing follows how many points are in view.
+// Labels run their own small collision solver: when you focus a node, its neighbours' labels push
+// apart until nothing overlaps (with leader lines), and recondense when focus leaves.
+// Rendering: PixiJS (WebGL). Size / opacity changes are eased per frame, never snapped.
+import { Application, Container, Graphics, Text } from 'pixi.js';
+import { forceSimulation, forceLink, forceManyBody, forceCollide, forceY, type Simulation, type SimulationNodeDatum } from 'd3-force';
+import { animate } from 'motion';
+import { type Graph, type GNode, type GEdge, type TimePoint, type Level, LEVELS, LEVEL_NAMES, LEVEL_HUE, levelOf, typeName, typeHue, esc } from './types';
+
+const TP = 'TIME_POINT';
+const isBeat = (t: string) => /(^|\.)BEAT$/.test(t);
+interface N extends SimulationNodeDatum {
+  id: string; type: string; label: string; level: Level | 'T'; props?: Record<string, unknown>;
+  index?: number; act: number; deg: number; linear: boolean;
+  r: number; a: number; tx?: number; bx0?: number; bx1?: number; lw?: number; lh?: number;
+}
+interface L { source: N; target: N; kind?: string; tp: boolean }
+
+export interface NavigatorOptions {
+  onWindow?: (lo: number, hi: number) => void;
+  onSelect?: (n: { id: string; type: string; index?: number } | null) => void;
+}
+
+const hsl = (h: number, s: number, l: number) => {
+  s /= 100; l /= 100;
+  const k = (n: number) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return (Math.round(f(0) * 255) << 16) | (Math.round(f(8) * 255) << 8) | Math.round(f(4) * 255);
+};
+const nodeHue = (n: N) => n.type === TP ? 205 : typeHue(n.type);
+const nodeSat = (n: N, act: boolean) => n.type === TP ? (act ? 30 : 8) : act ? 82 : 20;
+
+export class GraphNavigator {
+  private app = new Application();
+  private world = new Container();
+  private edgeG = new Graphics();
+  private nodeG = new Graphics();
+  private leaderG = new Graphics();
+  private labels = new Container();
+  private labelPool: Text[] = [];
+  private labOff = new Map<string, { ox: number; oy: number }>();
+  private sim!: Simulation<N, L>;
+  private nodes = new Map<string, N>();
+  private links: L[] = [];
+  private adj = new Map<string, Set<string>>();
+  private tps: N[] = [];
+  private W = 800; private H = 600;
+
+  center = 0; span = 6; anchored = true;
+  hiddenLevels = new Set<string>(); hiddenTypes = new Set<string>(); solo = new Set<string>();
+  selected: N | null = null; hover: N | null = null;
+
+  private el: { stage: HTMLElement; vis: HTMLElement; detail: HTMLElement; bar: HTMLElement; track: HTMLElement; win: HTMLElement; thumb: HTMLElement; span: HTMLInputElement; spanVal: HTMLElement; hud: HTMLElement };
+  private ready: Promise<void>;
+
+  constructor(private root: HTMLElement, private opts: NavigatorOptions = {}) {
+    root.innerHTML = `
+    <div class="grid h-full grid-cols-[1fr_300px] bg-ink-900 text-[12px] text-ink-100">
+      <div class="relative grid min-h-0 grid-cols-[52px_1fr] grid-rows-[1fr_60px]">
+        <div class="flex flex-col items-center gap-2 border-r border-ink-700 bg-ink-950/60 py-3">
+          <span class="text-[9px] font-semibold tracking-[.2em] text-ink-500 [writing-mode:vertical-rl] rotate-180">IN VIEW</span>
+          <input data-span type="range" min="1" max="20" value="6" class="gn-vrange flex-1">
+          <span data-spanval class="text-sm font-bold tabular-nums text-focus">6</span>
+        </div>
+        <div data-stage class="relative min-h-0 overflow-hidden bg-[radial-gradient(ellipse_at_50%_35%,#141c38_0%,#0b1020_65%)]">
+          <div data-hud class="pointer-events-none absolute left-4 top-3 z-10 text-[11px] text-ink-300"></div>
+        </div>
+        <div class="border-t border-r border-ink-700 bg-ink-950/60"></div>
+        <div data-bar class="relative cursor-pointer select-none border-t border-ink-700 bg-ink-950/60">
+          <div data-track class="absolute inset-x-8 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-ink-700"></div>
+          <div data-win class="pointer-events-none absolute top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-focus/70"></div>
+          <div data-thumb class="absolute top-1/2 size-6 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-focus bg-ink-900 shadow-[0_0_16px_rgba(92,200,255,.55)] transition-transform hover:scale-110 active:scale-95"></div>
+        </div>
+      </div>
+      <aside class="grid min-h-0 grid-rows-[auto_1fr] border-l border-ink-700 bg-ink-850">
+        <section data-vis class="max-h-[55vh] overflow-auto border-b border-ink-700 p-3"></section>
+        <section data-detail class="min-h-0 overflow-auto p-4"></section>
+      </aside>
+    </div>`;
+    const q = (s: string) => root.querySelector(`[data-${s}]`) as HTMLElement;
+    this.el = { stage: q('stage'), vis: q('vis'), detail: q('detail'), bar: q('bar'), track: q('track'), win: q('win'), thumb: q('thumb'), span: q('span') as HTMLInputElement, spanVal: q('spanval'), hud: q('hud') };
+    this.ready = this.init();
+  }
+
+  // ───────────────────────────────────────────── setup
+  private async init() {
+    await this.app.init({ resizeTo: this.el.stage, antialias: true, backgroundAlpha: 0, resolution: window.devicePixelRatio || 1, autoDensity: true });
+    this.el.stage.appendChild(this.app.canvas);
+    this.world.addChild(this.edgeG, this.nodeG, this.leaderG, this.labels);
+    this.app.stage.addChild(this.world);
+    this.sim = forceSimulation<N, L>([])
+      .alphaDecay(0.035).velocityDecay(0.6).alphaMin(0.002)
+      .force('link', forceLink<N, L>([]).id(d => d.id).distance(l => l.tp ? 0 : 56).strength(l => l.tp ? 0 : 0.35))
+      .force('charge', forceManyBody<N>().strength(-46).distanceMax(240).theta(0.9))
+      .force('collide', forceCollide<N>(d => this.collideR(d)).iterations(2))
+      .force('level', forceY<N>(d => this.levelY(d)).strength(() => this.anchored ? 0.22 : 0.02))
+      .force('time', (alpha: number) => this.timeForce(alpha));
+    this.measure();
+    new ResizeObserver(() => { this.measure(); this.placeLinear(true); this.renderBar(); this.reheat(0.2); }).observe(this.el.stage);
+    this.app.ticker.add(() => this.frame());
+    this.bindInput();
+  }
+  private measure() { const r = this.el.stage.getBoundingClientRect(); this.W = r.width || 800; this.H = r.height || 600; }
+  private get tpY() { return this.H - 34; }
+  private get beatY() { return this.H - 70; }
+
+  // ───────────────────────────────────────────── data
+  async load(g: Graph) {
+    await this.ready;
+    this.nodes.clear(); this.links = []; this.adj.clear(); this.tps = []; this.labOff.clear();
+    this.selected = this.hover = null; this.world.position.set(0, 0); this.world.scale.set(1);
+    g.timepoints.forEach(t => this.addTimepoint(t, true));
+    g.nodes.forEach(n => this.addNode(n, true));
+    g.edges.forEach(e => this.addEdge(e, true));
+    this.center = Math.min(Math.floor(this.span / 2), Math.max(0, this.tps.length - 1));
+    this.commit(1);
+    this.placeLinear(true);
+    this.sim.stop(); for (let i = 0; i < 220; i++) this.sim.tick(); this.sim.alpha(0.05).restart();   // open already settled
+  }
+  addTimepoint(t: TimePoint, quiet = false) {
+    const n: N = { id: t.id, type: TP, label: t.label, level: 'T', index: t.index, act: 0, deg: 0, r: 0, a: 0, linear: true,
+      props: { start: t.start, end: t.end } as Record<string, unknown> };
+    n.fx = n.tx = this.tpTargetX(t.index); n.fy = this.tpY;
+    this.nodes.set(t.id, n); this.tps[t.index] = n; this.adj.set(t.id, new Set());
+    if (!quiet) this.commit(0.35);
+  }
+  addNode(d: GNode, quiet = false) {
+    if (this.nodes.has(d.id)) return;
+    const n: N = { ...d, level: levelOf(d.type), act: 0, deg: 0, r: 0, a: 0, x: this.W / 2, y: this.H / 2, linear: isBeat(d.type) };
+    this.nodes.set(d.id, n); this.adj.set(d.id, new Set());
+    if (!quiet) this.commit(0.35);
+  }
+  addEdge(e: GEdge, quiet = false) {
+    const a = this.nodes.get(e.source), b = this.nodes.get(e.target);
+    if (!a || !b || this.adj.get(a.id)!.has(b.id)) return;
+    this.links.push({ source: a, target: b, kind: e.kind, tp: a.type === TP || b.type === TP });
+    this.adj.get(a.id)!.add(b.id); this.adj.get(b.id)!.add(a.id); a.deg++; b.deg++;
+    const tp = a.type === TP ? a : b.type === TP ? b : null, o = tp === a ? b : a;   // new nodes grow next to their first time point
+    if (tp && !o.linear && o.deg === 1) { o.x = (tp.tx ?? 0) + (Math.random() - .5) * 40; o.y = this.levelY(o) + (Math.random() - .5) * 20; }
+    if (!quiet) this.commit(0.25);
+  }
+  private commit(heat: number) {
+    this.computeActivity();
+    // time scope: only time points in view, and nodes touching them, exist in the layout
+    const vis = [...this.nodes.values()].filter(n => this.visible(n) && this.inScope(n)), visSet = new Set(vis);
+    for (const n of vis) if (!n.linear && n.r < 0.5) {      // re-entering: start beside its in-view time points
+      let sx = 0, c = 0; for (const id of this.adj.get(n.id)!) { const t = this.nodes.get(id)!; if (t.type === TP && this.inWindow(t.index!)) { sx += t.tx!; c++; } }
+      if (c) { n.x = sx / c + (Math.random() - .5) * 30; n.y = this.levelY(n) + (Math.random() - .5) * 20; n.vx = n.vy = 0; }
+    }
+    for (const n of this.nodes.values()) if (!visSet.has(n)) { n.r = 0; n.a = 0; this.labOff.delete(n.id); }
+    this.sim.nodes(vis);
+    // spread to fill the frame: fewer nodes in scope -> stronger repulsion, so they use the whole space
+    const free = vis.filter(n => !n.linear).length || 1, area = this.W * (this.tpY - 60);
+    (this.sim.force('charge') as ReturnType<typeof forceManyBody<N>>).strength(-Math.max(40, Math.min(600, area / free / 9))).distanceMax(Math.max(this.W, this.H));
+    (this.sim.force('link') as ReturnType<typeof forceLink<N, L>>).distance(l => l.tp ? 0 : Math.max(40, Math.min(160, Math.sqrt(area / free) * 0.9)));
+    (this.sim.force('link') as ReturnType<typeof forceLink<N, L>>).links(this.links.filter(l => visSet.has(l.source) && visSet.has(l.target)));
+    this.el.span.max = String(Math.max(1, this.tps.length));
+    this.computeActivity(); this.placeLinear(); this.renderBar(); this.renderVis(); this.renderDetail();
+    this.reheat(heat);
+  }
+  // collision includes the node's label box, so text gets room too
+  private collideR(d: N) { return d.linear ? 0 : Math.max(d.r + 3, (d.lw ?? 0) * 0.6, (d.lh ?? 0) + d.r); }
+  private refreshCollide() { (this.sim.force('collide') as ReturnType<typeof forceCollide<N>>).radius(d => this.collideR(d)); }
+  private reheat(a: number) { if (this.sim && this.sim.alpha() < a) this.sim.alpha(a).restart(); }
+
+  // ───────────────────────────────────────────── layout
+  private levelY(n: N) {
+    if (n.type === TP) return this.tpY;
+    if (n.linear) return this.beatY;
+    if (!this.anchored) return this.H / 2;
+    const lv = n.level === 'U' || n.level === 'T' ? 3.5 : Number(n.level.slice(1));
+    const top = 60, base = this.H - 120;
+    return base - (lv - 1) * ((base - top) / 5);
+  }
+  // spacing follows density: fewer points in view → wider gaps; more → tighter
+  private tpTargetX(i: number) {
+    const W = this.W, gap = (W * 0.86) / Math.max(this.span, 1), d = i - this.center, half = this.span / 2;
+    if (Math.abs(d) <= half) return W / 2 + d * gap;
+    return W / 2 + Math.sign(d) * (half * gap + Math.log1p(Math.abs(d) - half) * gap * 0.3);
+  }
+  private placeLinear(instant = false) {
+    for (const t of this.tps) if (t) { t.tx = this.tpTargetX(t.index!); t.fy = this.tpY; if (instant) { t.fx = t.tx; t.x = t.tx; t.y = t.fy; } }
+  }
+  private beatSpan(b: N) {
+    let lo = Infinity, hi = -Infinity;
+    for (const id of this.adj.get(b.id)!) { const t = this.nodes.get(id)!; if (t.type === TP) { lo = Math.min(lo, t.fx!); hi = Math.max(hi, t.fx!); } }
+    return lo === Infinity ? [this.W / 2, this.W / 2] : [lo, hi];
+  }
+  private timeForce(alpha: number) {
+    for (const n of this.sim.nodes()) {
+      if (n.linear) continue;
+      let sx = 0, w = 0;
+      for (const id of this.adj.get(n.id)!) {
+        const t = this.nodes.get(id)!; if (t.type !== TP) continue;
+        const k = this.inWindow(t.index!) ? 1 : 0.15; sx += (t.fx ?? 0) * k; w += k;
+      }
+      const target = w ? sx / w : this.W / 2, k = this.anchored ? (w ? 0.12 : 0.02) : 0.02;
+      n.vx! += (target - n.x!) * k * alpha;
+    }
+    // selection: pull the selected node and everything it touches in toward the centre
+    const sel = this.selected;
+    if (sel && !sel.linear) {
+      const near = this.scopedNeighbours(sel), cx = this.W / 2, cy = (this.tpY - 40) / 2 + 20;
+      for (const n of this.sim.nodes()) {
+        if (n.linear || (n !== sel && !near.has(n.id))) continue;
+        const k = n === sel ? 0.08 : 0.05;
+        n.vx! += (cx - n.x!) * k * alpha * 4; n.vy! += (cy - n.y!) * k * alpha * 2;
+      }
+    }
+    // fixed frame with a safety margin, sized to each node's label so text never leaves the page
+    const M = 56, top = 44, bottom = this.tpY - (this.tps.some(t => t) ? 56 : 24);
+    for (const n of this.sim.nodes()) {
+      if (n.linear) continue;
+      const r = Math.max(n.r + 2, n.lw ?? 0), m = M - 24, rt = n.r + 2 + (n.lh ?? 0);
+      if (n.x! < m + r) n.vx! += (m + r - n.x!) * 0.3; else if (n.x! > this.W - m - r) n.vx! -= (n.x! - (this.W - m - r)) * 0.3;
+      if (n.y! < top + rt) n.vy! += (top + rt - n.y!) * 0.3; else if (n.y! > bottom - n.r) n.vy! -= (n.y! - (bottom - n.r)) * 0.3;
+    }
+  }
+
+  // ───────────────────────────────────────────── focus window
+  inWindow(i: number) { return Math.abs(i - this.center) <= this.span / 2; }
+  windowRange(): [number, number] { return [Math.max(0, Math.ceil(this.center - this.span / 2)), Math.min(this.tps.length - 1, Math.floor(this.center + this.span / 2))]; }
+  setWindow(center: number, span = this.span) {
+    const max = Math.max(0, this.tps.length - 1);
+    const nc = Math.max(0, Math.min(max, Math.round(center))), ns = Math.max(1, Math.min(Math.max(1, this.tps.length), Math.round(span)));
+    if (nc === this.center && ns === this.span) return;
+    this.center = nc; this.span = ns;
+    this.el.span.value = String(ns); this.el.spanVal.textContent = String(ns);
+    if (this.selected && !this.inScope(this.selected)) this.selected = null;
+    this.commit(0.18);
+    const [lo, hi] = this.windowRange(); this.opts.onWindow?.(lo, hi);
+  }
+  private computeActivity() {
+    for (const n of this.nodes.values()) {
+      if (n.type === TP) { n.act = this.inWindow(n.index!) ? 1 : 0; continue; }
+      let a = 0; for (const id of this.adj.get(n.id)!) { const t = this.nodes.get(id)!; if (t.type === TP && this.inWindow(t.index!)) a++; }
+      n.act = a;
+    }
+  }
+  inScope(n: N) { return n.type === TP ? true : n.act > 0; }
+  private scopedNeighbours(n: N) {
+    const out = new Set<string>();
+    for (const id of this.adj.get(n.id)!) { const m = this.nodes.get(id)!; if (m.type === TP ? this.inWindow(m.index!) : m.act > 0 && this.visible(m)) out.add(id); }
+    return out;
+  }
+  visible(n: N) {
+    if (n.type === TP) return true;
+    if (this.solo.size) return this.solo.has(n.type) || this.solo.has(n.level);
+    return !this.hiddenLevels.has(n.level) && !this.hiddenTypes.has(n.type);
+  }
+
+  // ───────────────────────────────────────────── frame
+  private frame() {
+    for (const t of this.tps) if (t) { t.fx! += (t.tx! - t.fx!) * 0.16; t.x = t.fx!; t.y = t.fy!; if (Math.abs(t.tx! - t.fx!) > 0.5) this.reheat(0.04); }
+    const nodes = this.sim.nodes();
+    for (const n of nodes) if (n.linear && n.type !== TP) {     // beats: centred over, and stretched across, their time points
+      const [lo, hi] = this.beatSpan(n); n.bx0 = lo; n.bx1 = hi; n.fx = n.x = (lo + hi) / 2; n.fy = n.y = this.beatY;
+    }
+    const focus = this.selected ?? this.hover, near = focus ? this.scopedNeighbours(focus) : null;
+    for (const n of nodes) {
+      const tr = n.act ? 3.5 + 2.8 * Math.sqrt(n.act) + 0.6 * Math.sqrt(n.deg) : 2.6;
+      const tpR = n.act ? 7 : 4;
+      const dim = focus && n !== focus && !near!.has(n.id);
+      const ta = dim ? 0.12 : n.act ? 0.95 : 0.28;
+      n.r += ((n.type === TP ? tpR : tr) - n.r) * 0.14; n.a += (ta - n.a) * 0.14;
+    }
+    const e = this.edgeG.clear(), g = this.nodeG.clear(), vis = new Set(nodes);
+    const any = [false, false, false];
+    for (const pass of [0, 1, 2]) {
+      for (const l of this.links) {
+        const s = l.source, t = l.target; if (!vis.has(s) || !vis.has(t)) continue;
+        if (!this.anchored && l.tp) continue;
+        if ((s.type === TP && !s.act) || (t.type === TP && !t.act)) continue;   // nothing connects to time outside the scope
+        const hot = focus && (s === focus || t === focus), act = s.act > 0 && t.act > 0;
+        if ((hot ? 2 : act ? 1 : 0) !== pass) continue;
+        e.moveTo(s.x!, s.y!).lineTo(t.x!, t.y!); any[pass] = true;
+      }
+      if (any[pass]) e.stroke([{ width: .6, color: 0x64748b, alpha: focus ? .03 : .07 }, { width: .9, color: 0x9fb4d8, alpha: focus ? .08 : .2 }, { width: 1.4, color: 0xffffff, alpha: .7 }][pass]);
+    }
+    for (const n of [...nodes].sort((p, q) => p.act - q.act)) {
+      if (n.type === TP && !this.anchored) continue;
+      const h = nodeHue(n), act = n.act > 0, x = n.x!, y = n.y!;
+      if (n.linear && n.type !== TP) {                           // beat pill
+        const w = Math.max(n.r * 2, (n.bx1! - n.bx0!) + n.r * 2);
+        g.roundRect(x - w / 2, y - n.r, w, n.r * 2, n.r).fill({ color: hsl(h, nodeSat(n, act), act ? 62 : 42), alpha: n.a * .85 });
+      } else {
+        if (act && n.a > .5) g.circle(x, y, n.r + 5).fill({ color: hsl(h, 90, 64), alpha: .12 });
+        g.circle(x, y, n.r).fill({ color: hsl(h, nodeSat(n, act), act ? (n.type === TP ? 86 : 62) : 42), alpha: n.a });
+      }
+      if (n === this.selected || n === this.hover) g.circle(x, y, n.r + 2.5).stroke({ width: 1.5, color: 0xffffff, alpha: .9 });
+    }
+    this.drawLabels(nodes, focus, near);
+  }
+
+  // labels: pick, then relax overlaps with a small box-collision solver; offsets spring back to 0
+  private drawLabels(nodes: N[], focus: N | null, near: Set<string> | null) {
+    const k = this.world.scale.x;
+    const want: { n: N; s: string; pinned: boolean }[] = [];
+    if (this.anchored) for (const t of this.tps) if (t && t.act) want.push({ n: t, s: String(t.index! + 1), pinned: true });
+    const pick = new Set<N>();
+    if (focus) { pick.add(focus); for (const id of near!) { const m = this.nodes.get(id)!; if (m.type !== TP && this.visible(m)) pick.add(m); } }
+    else for (const n of nodes.filter(n => n.type !== TP && n.act).sort((a, b) => b.r - a.r).slice(0, 16)) pick.add(n);
+    for (const n of pick) want.push({ n, s: n.label.length > 30 ? n.label.slice(0, 29) + '…' : n.label, pinned: false });
+
+    while (this.labelPool.length < want.length) {
+      const t = new Text({ text: '', style: { fontFamily: 'Segoe UI', fontSize: 11, fill: 0xe4e8f4 }, resolution: 2 });
+      t.anchor.set(0.5, 0.5); this.labels.addChild(t); this.labelPool.push(t);
+    }
+    const items = want.map((w, i) => {
+      const t = this.labelPool[i]; if (t.text !== w.s) t.text = w.s; t.scale.set(1 / k);
+      const o = this.labOff.get(w.n.id) ?? { ox: 0, oy: 0 }; this.labOff.set(w.n.id, o);
+      const ax = w.n.x!, ay = w.pinned ? w.n.y! + 20 / k : w.n.y! - w.n.r - 9 / k;
+      return { ...w, t, o, ax, ay, w: t.width + 10 / k, h: t.height + 4 / k };
+    });
+    // feed label sizes back into node collision + frame bounds; re-arm collide when the labelled set changes
+    const labelled = new Set(items.filter(i => !i.pinned).map(i => i.n));
+    let changed = false;
+    for (const n of nodes) {
+      const it = labelled.has(n) ? items.find(i => i.n === n)! : null;
+      const lw = it ? it.w / 2 : 0, lh = it ? it.h + 9 : 0;
+      if (Math.abs((n.lw ?? 0) - lw) > 4 || Math.abs((n.lh ?? 0) - lh) > 4) { n.lw = lw; n.lh = lh; changed = true; }
+    }
+    if (changed) { this.refreshCollide(); this.reheat(0.12); }
+    // relax: push overlapping boxes apart (more iterations while something is focused)
+    // seed: focused neighbours' labels start pushed radially away from the focus so they fan out
+    if (focus) for (const it of items) if (!it.pinned && it.n !== focus && Math.hypot(it.o.ox, it.o.oy) < 1 / k) {
+      const dx = it.ax - focus.x!, dy = it.ay - focus.y!, d = Math.hypot(dx, dy) || 1; it.o.ox = dx / d * 24 / k; it.o.oy = dy / d * 24 / k;
+    }
+    const pad = (focus ? 8 : 4) / k, iters = focus ? 14 : 4;
+    for (let it = 0; it < iters; it++) {
+      for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+        const A = items[i], B = items[j];
+        const dx = (B.ax + B.o.ox) - (A.ax + A.o.ox), dy = (B.ay + B.o.oy) - (A.ay + A.o.oy);
+        const ox = (A.w + B.w) / 2 + pad - Math.abs(dx), oy = (A.h + B.h) / 2 + pad - Math.abs(dy);
+        if (ox <= 0 || oy <= 0) continue;
+        const wa = A.pinned || A.n === focus ? 0 : 1, wb = B.pinned || B.n === focus ? 0 : 1; if (!wa && !wb) continue;
+        const share = 0.9 / (wa + wb);
+        if (oy < ox * 1.6) { const s = (dy >= 0 ? 1 : -1) * oy * share; A.o.oy -= s * wa; B.o.oy += s * wb; }   // prefer vertical separation
+        else { const s = (dx >= 0 ? 1 : -1) * ox * share; A.o.ox -= s * wa; B.o.ox += s * wb; }
+      }
+    }
+    const spring = focus ? 0.995 : 0.82, lim = 420 / k;          // recondense when focus leaves
+    const lg = this.leaderG.clear();
+    this.labelPool.forEach((t, i) => {
+      const it = items[i]; t.visible = !!it; if (!it) return;
+      it.o.ox = Math.max(-lim, Math.min(lim, it.o.ox * spring)); it.o.oy = Math.max(-lim, Math.min(lim, it.o.oy * spring));
+      // keep every label box inside the frame's safety margin
+      const SM = 12;
+      const cxL = Math.max(SM + it.w / 2, Math.min(this.W - SM - it.w / 2, it.ax + it.o.ox));
+      const cyL = Math.max(SM + it.h / 2, Math.min(this.H - SM - it.h / 2, it.ay + it.o.oy));
+      it.o.ox = cxL - it.ax; it.o.oy = cyL - it.ay;
+      const x = cxL, y = cyL, dim = focus && it.n !== focus && !near!.has(it.n.id);
+      t.position.set(x, y); t.alpha = dim ? .25 : it.pinned ? .8 : 1;
+      if (!it.pinned) {
+        if (Math.hypot(it.o.ox, it.o.oy) > 6 / k) lg.moveTo(it.n.x!, it.n.y!).lineTo(x, y + it.h / 2 - 2 / k).stroke({ width: 1 / k, color: 0x94a0c0, alpha: .35 });
+        if (focus) lg.roundRect(x - it.w / 2, y - it.h / 2, it.w, it.h, 4 / k).fill({ color: 0x0b1020, alpha: .78 });
+      }
+    });
+  }
+
+  // ───────────────────────────────────────────── input
+  private toWorld(ev: PointerEvent | WheelEvent) {
+    const r = this.app.canvas.getBoundingClientRect();
+    return { x: (ev.clientX - r.left - this.world.x) / this.world.scale.x, y: (ev.clientY - r.top - this.world.y) / this.world.scale.y };
+  }
+  private hit(p: { x: number; y: number }) {
+    let best: N | null = null, bd = Infinity;
+    for (const n of this.sim.nodes()) {
+      if (n.type === TP && !this.anchored) continue;
+      let d = Math.hypot(n.x! - p.x, n.y! - p.y);
+      if (n.linear && n.type !== TP && Math.abs(n.y! - p.y) < n.r + 4 && p.x >= n.bx0! - n.r && p.x <= n.bx1! + n.r) d = 0;
+      if (d < n.r + 6 / this.world.scale.x && d < bd) { best = n; bd = d; }
+    }
+    return best;
+  }
+  private bindInput() {
+    const cv = this.app.canvas; let drag: null | { x: number; y: number; wx: number; wy: number; moved: boolean; node: N | null } = null;
+    cv.addEventListener('pointerdown', ev => {
+      const node = this.hit(this.toWorld(ev));
+      drag = { x: ev.clientX, y: ev.clientY, wx: this.world.x, wy: this.world.y, moved: false, node: node && !node.linear ? node : null };
+      cv.setPointerCapture(ev.pointerId);
+    });
+    cv.addEventListener('pointermove', ev => {
+      if (!drag) { const h = this.hit(this.toWorld(ev)); if (h !== this.hover) { this.hover = h; cv.style.cursor = h ? 'pointer' : 'grab'; } return; }
+      const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+      if (drag.node && drag.moved) { const p = this.toWorld(ev); drag.node.fx = p.x; drag.node.fy = p.y; this.reheat(0.15); }
+
+    });
+    cv.addEventListener('pointerup', ev => {
+      if (drag?.node) { drag.node.fx = undefined; drag.node.fy = undefined; }
+      if (drag && !drag.moved) this.select(this.hit(this.toWorld(ev)));
+      drag = null;
+    });
+    cv.addEventListener('pointerleave', () => { this.hover = null; });
+    // fixed frame: no zoom or pan. Wheel over the graph steps through time instead.
+    cv.addEventListener('wheel', ev => { ev.preventDefault(); this.setWindow(this.center + Math.sign(ev.deltaY || ev.deltaX)); }, { passive: false });
+
+    // bottom bar: one solid line + a round thumb; click or drag anywhere on it
+    const barIndex = (ev: PointerEvent) => { const r = this.el.track.getBoundingClientRect(); return ((ev.clientX - r.left) / r.width) * Math.max(this.tps.length - 1, 1); };
+    let barDrag = false;
+    this.el.bar.addEventListener('pointerdown', ev => { barDrag = true; this.el.bar.setPointerCapture(ev.pointerId); this.setWindow(barIndex(ev)); });
+    this.el.bar.addEventListener('pointermove', ev => { if (barDrag) this.setWindow(barIndex(ev)); });
+    this.el.bar.addEventListener('pointerup', () => { barDrag = false; });
+    this.el.bar.addEventListener('wheel', ev => { ev.preventDefault(); this.setWindow(this.center + Math.sign(ev.deltaY || ev.deltaX)); }, { passive: false });
+    this.el.span.addEventListener('input', () => this.setWindow(this.center, Number(this.el.span.value)));
+    window.addEventListener('keydown', ev => {
+      const tag = (ev.target as HTMLElement).tagName; if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (ev.key === 'ArrowRight') this.setWindow(this.center + 1);
+      if (ev.key === 'ArrowLeft') this.setWindow(this.center - 1);
+      if (ev.key === 'ArrowUp') this.setWindow(this.center, this.span + 1);
+      if (ev.key === 'ArrowDown') this.setWindow(this.center, this.span - 1);
+      if (ev.key === 'Escape') this.select(null);
+    });
+    this.el.vis.addEventListener('click', ev => {
+      const b = (ev.target as HTMLElement).closest('[data-act]') as HTMLElement | null; if (!b) return;
+      const { act, key = '' } = b.dataset, flip = (s: Set<string>) => s.has(key) ? s.delete(key) : s.add(key);
+      if (act === 'level') flip(this.hiddenLevels);
+      if (act === 'type') flip(this.hiddenTypes);
+      if (act === 'solo') flip(this.solo);
+      if (act === 'fold') { flip(this.open); this.renderVis(); return; }
+      if (act === 'tps') this.anchored = !this.anchored;
+      if (act === 'reset') { this.hiddenLevels.clear(); this.hiddenTypes.clear(); this.solo.clear(); this.anchored = true; }
+      this.commit(0.5);
+    });
+    this.el.detail.addEventListener('click', ev => {
+      const b = (ev.target as HTMLElement).closest('[data-node]') as HTMLElement | null; if (!b) return;
+      const n = this.nodes.get(b.dataset.node!); if (n?.type === TP) this.setWindow(n.index!); this.select(n ?? null);
+    });
+  }
+  select(n: N | null) {
+    this.selected = n; this.renderDetail(); this.reheat(n ? 0.35 : 0.15);
+    this.opts.onSelect?.(n ? { id: n.id, type: n.type, index: n.index } : null);
+  }
+  stats() { return { nodes: this.nodes.size - this.tps.length, edges: this.links.length, timepoints: this.tps.length }; }
+
+  // ───────────────────────────────────────────── panels
+  private renderBar() {
+    const n = this.tps.length; if (!n) { this.el.win.style.opacity = this.el.thumb.style.opacity = '0'; return; }
+    const tr = this.el.track.getBoundingClientRect(), br = this.el.bar.getBoundingClientRect();
+    const x = (i: number) => tr.left - br.left + (i / Math.max(n - 1, 1)) * tr.width;
+    const [lo, hi] = this.windowRange();
+    this.el.win.style.opacity = this.el.thumb.style.opacity = '1';
+    const spring = { type: 'spring' as const, stiffness: 420, damping: 38 };
+    animate(this.el.win, { left: `${x(lo)}px`, width: `${Math.max(3, x(hi) - x(lo))}px` }, spring);
+    animate(this.el.thumb, { left: `${x(this.center)}px` }, spring);
+    const s = this.stats();
+    this.el.hud.innerHTML = `<span class="font-semibold text-ink-100">${s.nodes}</span> nodes · <span class="font-semibold text-ink-100">${s.edges}</span> edges · time points <span class="font-semibold text-focus">${lo + 1}–${hi + 1}</span> of ${n}`;
+  }
+  // Visibility as editor tracks: [▸ fold] ● name … count [S] [eye]; levels fold open into their node types
+  private open = new Set<string>();
+  private renderVis() {
+    const byLevel: Partial<Record<Level, Record<string, number>>> = {};
+    for (const n of this.nodes.values()) if (n.type !== TP && n.act > 0) { const l = n.level as Level; (byLevel[l] ??= {})[n.type] = (byLevel[l]![n.type] ?? 0) + 1; }
+    for (const n of this.nodes.values()) if (n.type !== TP) { const l = n.level as Level; (byLevel[l] ??= {})[n.type] ??= 0; }
+    const eye = (on: boolean) => on
+      ? `<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`
+      : `<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.6-.6 5-1.4"/></svg>`;
+    const sBtn = (key: string) => `<button data-act="solo" data-key="${esc(key)}" title="Solo (combine several)" class="grid size-6 place-items-center rounded-md text-[11px] font-bold transition-colors ${this.solo.has(key) ? 'bg-solo text-ink-900' : 'bg-ink-800 text-ink-500 hover:text-ink-100'}">S</button>`;
+    const eBtn = (act: string, key: string, on: boolean) => `<button data-act="${act}" data-key="${esc(key)}" title="${on ? 'Hide' : 'Show'}" class="grid size-6 place-items-center rounded-md transition-colors ${on ? 'bg-ink-800 text-ink-100 hover:bg-ink-700' : 'bg-transparent text-ink-500 hover:text-ink-300'}">${eye(on)}</button>`;
+    const levels: Level[] = [...LEVELS, ...(byLevel.U ? ['U' as Level] : [])];
+    const soloOn = this.solo.size > 0;
+    this.el.vis.innerHTML = `
+      <div class="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.18em] text-ink-300">Tracks
+        <span class="normal-case tracking-normal text-ink-500">in view only</span>
+        <button data-act="reset" class="ml-auto normal-case tracking-normal text-focus hover:underline">reset</button></div>
+      <div class="space-y-1">
+      <div class="flex items-center gap-2 rounded-lg bg-ink-900 px-2 py-1.5">
+        <span class="size-4"></span><span class="size-2.5 rounded-full bg-ink-100"></span><span class="flex-1 font-medium">Time points</span>
+        <i class="not-italic tabular-nums text-ink-500">${this.windowRange()[1] - this.windowRange()[0] + 1}</i>
+        <span class="size-6"></span>${eBtn('tps', '', this.anchored)}</div>
+      ${levels.map(l => {
+        const types = Object.entries(byLevel[l] ?? {}).sort(), total = types.reduce((a, [, c]) => a + c, 0), h = LEVEL_HUE[l];
+        if (!types.length) return '';
+        const lon = !this.hiddenLevels.has(l), isOpen = this.open.has(l);
+        const lit = soloOn ? this.solo.has(l) || types.some(([t]) => this.solo.has(t)) : lon;
+        return `<div class="rounded-lg bg-ink-900 ${lit ? '' : 'opacity-50'}">
+          <div class="flex items-center gap-2 px-2 py-1.5">
+            <button data-act="fold" data-key="${l}" class="grid size-4 place-items-center text-ink-500 transition-transform hover:text-ink-100 ${isOpen ? 'rotate-90' : ''}">▸</button>
+            <span class="size-2.5 rounded-full" style="background:hsl(${h} 75% 60%)"></span>
+            <button data-act="fold" data-key="${l}" class="flex-1 truncate text-left font-medium">${l === 'U' ? 'Unassigned' : `${l} · ${LEVEL_NAMES[l]}`}</button>
+            <i class="not-italic tabular-nums ${total ? 'text-ink-300' : 'text-ink-500'}">${total}</i>${sBtn(l)}${eBtn('level', l, lon)}
+          </div>
+          ${isOpen ? `<div class="space-y-0.5 pb-1.5 pl-8 pr-2">${types.map(([t, c]) => {
+            const ton = lon && !this.hiddenTypes.has(t);
+            return `<div class="flex items-center gap-2 rounded-md px-1 py-0.5 hover:bg-ink-800 ${(soloOn ? this.solo.has(t) || this.solo.has(l) : ton) ? '' : 'opacity-50'}">
+              <span class="size-2 rounded-full" style="background:hsl(${typeHue(t)} 80% 62%)"></span><span class="flex-1 truncate capitalize">${esc(typeName(t))}</span>
+              <i class="not-italic tabular-nums ${c ? 'text-ink-300' : 'text-ink-500'}">${c}</i>${sBtn(t)}${eBtn('type', t, ton)}</div>`;
+          }).join('')}</div>` : ''}
+        </div>`;
+      }).join('')}</div>`;
+  }
+  private renderDetail() {
+    const n = this.selected;
+    if (!n) { this.el.detail.innerHTML = `<div class="mt-6 text-center text-ink-500">Click a node to inspect it<div class="mt-2 text-[11px]">← → move through time · ↑ ↓ more / fewer in view · scroll to step through time</div></div>`; return; }
+    const nb = [...this.scopedNeighbours(n)].map(id => this.nodes.get(id)!);
+    const groups: Record<string, N[]> = {}; for (const m of nb) (groups[m.type] ??= []).push(m);
+    const tpl = (groups[TP] ?? []).sort((a, b) => a.index! - b.index!); delete groups[TP];
+    const h = nodeHue(n), props = Object.entries(n.props ?? {}).filter(([, v]) => v !== undefined && typeof v !== 'object');
+    this.el.detail.innerHTML = `
+      <div class="text-[10px] font-bold uppercase tracking-[.18em]" style="color:hsl(${h} 80% 72%)">${n.type === TP ? 'Time point ' + (n.index! + 1) : esc(n.level + ' · ' + typeName(n.type))}</div>
+      <div class="mt-1 text-[15px] font-semibold leading-snug">${esc(n.label)}</div>
+      <div class="mt-1 text-ink-300">${nb.length} connections${n.type === TP ? '' : ` · in ${tpl.length} time point${tpl.length === 1 ? '' : 's'}`}</div>
+      ${props.length ? `<div class="mt-3 space-y-1">${props.map(([k, v]) => `<div class="flex gap-2 border-b border-ink-700 pb-1"><span class="min-w-16 text-ink-500">${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}</div>` : ''}
+      ${tpl.length ? `<div class="mt-4 mb-1 text-[10px] uppercase tracking-[.18em] text-ink-300">Time points</div><div class="flex flex-wrap gap-1">${tpl.map(t => `<button data-node="${t.id}" class="min-w-7 rounded-full border px-2 py-0.5 tabular-nums transition-colors ${this.inWindow(t.index!) ? 'border-ink-100 bg-ink-100 text-ink-900' : 'border-ink-700 text-ink-300 hover:border-ink-300'}">${t.index! + 1}</button>`).join('')}</div>` : ''}
+      ${Object.entries(groups).map(([t, ms]) => `<div class="mt-4 mb-1 flex items-center gap-2 text-[10px] uppercase tracking-[.18em] text-ink-300"><span class="size-2 rounded-full" style="background:hsl(${typeHue(t)} 80% 62%)"></span>${esc(typeName(t))} · ${ms.length}</div>
+        ${ms.slice(0, 40).map(m => `<button data-node="${m.id}" class="block w-full truncate rounded px-2 py-0.5 text-left hover:bg-ink-800">${esc(m.label)}</button>`).join('')}${ms.length > 40 ? `<div class="px-2 text-ink-500">+${ms.length - 40} more</div>` : ''}`).join('')}`;
+  }
+}

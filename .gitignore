@@ -4,3 +4,7 @@ node_modules/
 records/.build/
 benchmarks/runs/temp_dashboard.html
 api_key*.txt
+
+node_modules/
+ui/navigator-app/dist/
+records/projects/

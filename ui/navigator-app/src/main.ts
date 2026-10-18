@@ -1,0 +1,137 @@
+import './style.css';
+import { animate } from 'motion';
+import { GraphNavigator } from './navigator';
+import { SourcePane, type SourceMode } from './source';
+import { esc, type Graph } from './types';
+
+interface StateMeta { id: string; label: string; stage: string; created: string; ms?: number; counts?: { timepoints: number; nodes: number; edges: number } }
+interface Project { id: string; name: string; source: string; created: string; chars: number; states: StateMeta[] }
+
+const app = document.getElementById('app')!;
+app.innerHTML = `
+<div class="grid h-full grid-rows-[52px_1fr]">
+  <header class="flex items-center gap-3 border-b border-ink-700 bg-ink-950 px-4">
+    <div class="flex items-center gap-2 pr-2"><span class="size-2.5 rounded-full bg-focus shadow-[0_0_12px_#5cc8ff]"></span>
+      <span class="text-[11px] font-bold tracking-[.22em]">STORY ATOM</span></div>
+    <label class="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.16em] text-ink-500">Project
+      <select id="proj" class="max-w-[280px] rounded-lg border border-ink-700 bg-ink-850 px-2.5 py-1.5 text-[12px] font-medium normal-case tracking-normal text-ink-100 outline-none focus:border-focus/60"></select></label>
+    <label class="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.16em] text-ink-500">Graph state
+      <select id="state" class="max-w-[300px] rounded-lg border border-ink-700 bg-ink-850 px-2.5 py-1.5 text-[12px] font-medium normal-case tracking-normal text-ink-100 outline-none focus:border-focus/60"></select></label>
+    <span id="note" class="rounded-full border border-solo/40 bg-solo/10 px-2 py-0.5 text-[10px] font-semibold text-solo"></span>
+    <div class="ml-auto flex items-center gap-2">
+      <button id="replay" class="rounded-lg border border-ink-700 bg-ink-800 px-3 py-1.5 text-[12px] font-medium transition hover:border-focus/60 hover:bg-ink-700">▶ Replay intake</button>
+      <button id="new" class="rounded-lg bg-focus px-3 py-1.5 text-[12px] font-semibold text-ink-950 shadow-[0_0_18px_rgba(92,200,255,.35)] transition hover:brightness-110">+ New project</button>
+    </div>
+  </header>
+  <div class="grid min-h-0 grid-cols-[400px_1fr]">
+    <div class="grid min-h-0 grid-rows-[auto_auto_1fr] border-r border-ink-700 bg-ink-950">
+      <div class="flex items-center gap-2 border-b border-ink-700 px-4 py-2">
+        <span class="text-[10px] font-semibold uppercase tracking-[.18em] text-ink-300">Source</span>
+        <div id="modes" class="ml-auto flex rounded-full border border-ink-700 p-0.5 text-[11px]">
+          <button data-mode="spec25" class="rounded-full px-2.5 py-0.5">Time points</button>
+          <button data-mode="engine" class="rounded-full px-2.5 py-0.5">Reasoning window</button>
+        </div>
+      </div>
+      <div id="srcinfo" class="border-b border-ink-700 px-4 py-1.5 text-[10.5px] text-ink-500"></div>
+      <div id="source" class="min-h-0 overflow-auto px-3 py-3 font-mono text-[11.5px] leading-[1.7] whitespace-pre-wrap text-ink-300"></div>
+    </div>
+    <div id="nav" class="min-h-0"></div>
+  </div>
+</div>
+<div id="modal" class="fixed inset-0 z-50 hidden place-items-center bg-ink-950/70 backdrop-blur-sm">
+  <div id="sheet" class="w-[min(680px,92vw)] rounded-2xl border border-ink-700 bg-ink-850 p-6 shadow-2xl">
+    <div class="text-[10px] font-semibold uppercase tracking-[.18em] text-focus">New project · fresh run</div>
+    <div class="mt-1 text-lg font-semibold">Start from a new input source</div>
+    <p class="mt-1 text-[12px] text-ink-300">Runs the engine's deterministic time-point cut on the text and saves it as its own project. Entities are the heuristic stand-in until the LAYA pass is wired in.</p>
+    <input id="pname" placeholder="Project name" class="mt-4 w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 outline-none focus:border-focus/60">
+    <div class="mt-3 flex items-center gap-3 text-[12px]"><label class="cursor-pointer rounded-lg border border-ink-700 bg-ink-800 px-3 py-1.5 hover:border-focus/60">Choose file…<input id="pfile" type="file" accept=".txt,.md,.fountain,text/*" class="hidden"></label><span id="pfname" class="text-ink-500">or paste below</span></div>
+    <textarea id="ptext" rows="12" placeholder="Paste a screenplay, treatment or story text…" class="mt-3 w-full resize-y rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 font-mono text-[11.5px] outline-none focus:border-focus/60"></textarea>
+    <div class="mt-4 flex items-center gap-2"><span id="perr" class="text-[12px] text-red-400"></span>
+      <button id="pcancel" class="ml-auto rounded-lg px-3 py-1.5 text-ink-300 hover:text-ink-100">Cancel</button>
+      <button id="pgo" class="rounded-lg bg-focus px-4 py-1.5 font-semibold text-ink-950 hover:brightness-110">Run & create</button></div>
+  </div>
+</div>`;
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+let projects: Project[] = [], graph: Graph | null = null, src: SourcePane | null = null, mode: SourceMode = 'spec25';
+
+const nav = new GraphNavigator($('nav'), { onWindow: (lo, hi) => src?.focus(lo, hi) });
+
+async function refresh(selectId?: string, stateId?: string) {
+  projects = await (await fetch('/api/projects')).json();
+  $<HTMLSelectElement>('proj').innerHTML = projects.map(p => `<option value="${p.id}">${esc(p.name)} · ${new Date(p.created).toLocaleString()}</option>`).join('')
+    || '<option>No projects yet</option>';
+  if (projects.length) await openProject(selectId ?? projects[0].id, stateId);
+}
+async function openProject(id: string, stateId?: string) {
+  const p = projects.find(x => x.id === id)!; $<HTMLSelectElement>('proj').value = id;
+  $<HTMLSelectElement>('state').innerHTML = [...p.states].reverse().map((s, i) =>
+    `<option value="${s.id}">${i === 0 ? '● ' : ''}${esc(s.label)}${s.counts ? ` — ${s.counts.nodes} nodes` : ''}</option>`).join('');
+  await openState(p, stateId ?? p.states[p.states.length - 1]?.id);
+}
+async function openState(p: Project, stateId: string) {
+  if (!stateId) return;
+  $<HTMLSelectElement>('state').value = stateId;
+  const st = await (await fetch(`/api/projects/${p.id}/states/${stateId}`)).json();
+  graph = st.graph as Graph;
+  $('note').textContent = graph.project?.note ?? '';
+  src = new SourcePane($('source'), graph.source?.text ?? '', graph.timepoints, i => nav.setWindow(i));
+  setMode(mode);
+  await nav.load(graph);
+  const [lo, hi] = nav.windowRange(); src.focus(lo, hi);
+  animate('#nav', { opacity: [0, 1] }, { duration: .35 });
+}
+function setMode(m: SourceMode) {
+  mode = m; src?.setMode(m); $('srcinfo').textContent = src?.info ?? '';
+  document.querySelectorAll<HTMLElement>('#modes button').forEach(b =>
+    b.className = `rounded-full px-2.5 py-0.5 transition ${b.dataset.mode === m ? 'bg-ink-100 text-ink-900 font-semibold' : 'text-ink-300 hover:text-ink-100'}`);
+}
+
+$('proj').onchange = e => openProject((e.target as HTMLSelectElement).value);
+$('state').onchange = e => { const p = projects.find(x => x.id === $<HTMLSelectElement>('proj').value)!; openState(p, (e.target as HTMLSelectElement).value); };
+$('modes').onclick = e => { const b = (e.target as HTMLElement).closest('[data-mode]') as HTMLElement | null; if (b) setMode(b.dataset.mode as SourceMode); };
+
+// ── new project modal
+const modal = $('modal');
+const openModal = (on: boolean) => {
+  modal.classList.toggle('hidden', !on); modal.classList.toggle('grid', on);
+  if (on) { $('perr').textContent = ''; animate('#sheet', { opacity: [0, 1], scale: [.96, 1] }, { duration: .2 }); $('pname').focus(); }
+};
+let fileName = '';
+$('new').onclick = () => openModal(true);
+$('pcancel').onclick = () => openModal(false);
+modal.onclick = e => { if (e.target === modal) openModal(false); };
+$<HTMLInputElement>('pfile').onchange = async e => {
+  const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
+  fileName = f.name; $('pfname').textContent = f.name;
+  $<HTMLTextAreaElement>('ptext').value = await f.text();
+  if (!$<HTMLInputElement>('pname').value) $<HTMLInputElement>('pname').value = f.name.replace(/\.[^.]+$/, '');
+};
+$('pgo').onclick = async () => {
+  const text = $<HTMLTextAreaElement>('ptext').value, name = $<HTMLInputElement>('pname').value;
+  if (!text.trim()) { $('perr').textContent = 'Add a file or paste some text first.'; return; }
+  $('pgo').textContent = 'Running…';
+  const r = await fetch('/api/projects', { method: 'POST', body: JSON.stringify({ name, text, sourceName: fileName || 'pasted text' }) });
+  const out = await r.json(); $('pgo').textContent = 'Run & create';
+  if (!r.ok) { $('perr').textContent = out.error ?? 'Failed'; return; }
+  openModal(false); $<HTMLTextAreaElement>('ptext').value = ''; $<HTMLInputElement>('pname').value = ''; fileName = ''; $('pfname').textContent = 'or paste below';
+  await refresh(out.id, out.state);
+};
+
+// ── replay: stream the current state in one time point at a time, as the live pipeline will
+$('replay').onclick = async () => {
+  if (!graph) return; const G = graph;
+  await nav.load({ timepoints: [], nodes: [], edges: [] });
+  const byId = new Map(G.nodes.map(n => [n.id, n])), tpIds = new Set(G.timepoints.map(t => t.id));
+  for (const t of G.timepoints) {
+    nav.addTimepoint(t); nav.setWindow(t.index, Math.min(6, t.index + 1));
+    for (const e of G.edges.filter(e => e.source === t.id || e.target === t.id)) {
+      const other = e.source === t.id ? e.target : e.source;
+      nav.addNode(byId.get(other)!); nav.addEdge(e);
+      for (const e2 of G.edges) if ((e2.source === other || e2.target === other) && !tpIds.has(e2.source) && !tpIds.has(e2.target)) nav.addEdge(e2);
+      await new Promise(r => setTimeout(r, 30));
+    }
+  }
+};
+
+refresh();

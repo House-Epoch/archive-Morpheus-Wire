@@ -1,0 +1,83 @@
+import { defineConfig, type Plugin } from 'vite';
+import tailwindcss from '@tailwindcss/vite';
+import { resolve } from 'node:path';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Local project store.  Every fresh run is its own project; a project holds one or
+// more graph states (snapshots) so you can step through how its graph evolved.
+//
+//   records/projects/<project_id>/project.json            name, source, created
+//   records/projects/<project_id>/source.txt              the exact input text
+//   records/projects/<project_id>/states/<state_id>.json  one graph state
+// ─────────────────────────────────────────────────────────────────────────────
+const REPO = resolve(__dirname, '../..');
+const STORE = resolve(REPO, 'records/projects');
+const readJson = (p: string) => JSON.parse(readFileSync(p, 'utf-8'));
+const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '_');
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'project';
+
+async function createProject(name: string, text: string, sourceName: string) {
+  const { buildGraph } = await import(pathToFileURL(resolve(REPO, 'scripts/demo_graph.js')).href);
+  const id = `${stamp()}_${slug(name)}`, dir = resolve(STORE, id);
+  mkdirSync(resolve(dir, 'states'), { recursive: true });
+  const t0 = performance.now();
+  const graph = buildGraph(text, { id, name, sourceName });
+  const ms = Math.round(performance.now() - t0);
+  const created = new Date().toISOString();
+  writeFileSync(resolve(dir, 'source.txt'), text);
+  writeFileSync(resolve(dir, 'project.json'), JSON.stringify({ id, name, source: sourceName, created, chars: text.length }, null, 2));
+  const state = { id: `${stamp()}_pregraph`, label: 'Pre-graph · engine time points + heuristic entities', stage: 'pregraph', created, ms,
+    counts: { timepoints: graph.timepoints.length, nodes: graph.nodes.length, edges: graph.edges.length } };
+  writeFileSync(resolve(dir, 'states', `${state.id}.json`), JSON.stringify({ ...state, graph }));
+  return { id, state: state.id };
+}
+
+function listProjects() {
+  if (!existsSync(STORE)) return [];
+  return readdirSync(STORE, { withFileTypes: true }).filter(d => d.isDirectory() && existsSync(resolve(STORE, d.name, 'project.json')))
+    .map(d => {
+      const p = readJson(resolve(STORE, d.name, 'project.json'));
+      const sd = resolve(STORE, d.name, 'states');
+      const states = existsSync(sd) ? readdirSync(sd).filter(f => f.endsWith('.json')).sort().map(f => {
+        const { graph, ...meta } = readJson(resolve(sd, f)); return meta;
+      }) : [];
+      return { ...p, states };
+    }).sort((a, b) => b.created.localeCompare(a.created));
+}
+
+function projectApi(): Plugin {
+  return {
+    name: 'storyatom-project-store',
+    async configureServer(server) {
+      // seed the benchmark screenplay as the first project if the store is empty
+      if (!listProjects().length) {
+        const src = resolve(REPO, 'data/theres_something_about_julie.txt');
+        if (existsSync(src)) await createProject("There's Something About Julie", readFileSync(src, 'utf-8'), 'data/theres_something_about_julie.txt');
+      }
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url?.startsWith('/api/')) return next();
+        const send = (code: number, body: unknown) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(body)); };
+        try {
+          const url = new URL(req.url, 'http://x');
+          if (req.method === 'GET' && url.pathname === '/api/projects') return send(200, listProjects());
+          const m = url.pathname.match(/^\/api\/projects\/([^/]+)\/states\/([^/]+)$/);
+          if (req.method === 'GET' && m) return send(200, readJson(resolve(STORE, m[1], 'states', `${m[2]}.json`)));
+          if (req.method === 'POST' && url.pathname === '/api/projects') {
+            let body = ''; for await (const c of req) body += c;
+            const { name, text, sourceName } = JSON.parse(body);
+            if (!text?.trim()) return send(400, { error: 'No source text' });
+            return send(200, await createProject(name?.trim() || 'Untitled', text, sourceName || 'pasted text'));
+          }
+          send(404, { error: 'not found' });
+        } catch (e) { send(500, { error: String(e) }); }
+      });
+    },
+  };
+}
+
+export default defineConfig({
+  plugins: [tailwindcss(), projectApi()],
+  server: { port: 5178, open: true, fs: { allow: [REPO] } },
+});
