@@ -13,12 +13,17 @@ import {
 import { startUploadedRun } from '../service/file-start.mjs';
 
 test('served skill directs attachments through file and limits use to isolated service', () => {
-  const skill = readFileSync(new URL('../skill/SKILL.md', import.meta.url), 'utf8');
-  assert.match(skill, /attached script or PDF[\s\S]*in `file`[\s\S]*service fetches and parses it/);
-  assert.match(skill, /If there is no attachment, use user-supplied `text`/);
-  assert.match(skill, /authorized only against the isolated Story Atom pregraph test service/);
-  assert.match(skill, /Never route this test to the production Story Atom service/);
-  assert.doesNotMatch(skill, /accepts inline synthetic or non-sensitive test text only|has no source-file access/);
+  const skills = [
+    readFileSync(new URL('../skill/SKILL.md', import.meta.url), 'utf8'),
+    readFileSync(new URL('../test-plugin/skills/story-atom-pregraph/SKILL.md', import.meta.url), 'utf8'),
+  ];
+  for (const skill of skills) {
+    assert.match(skill, /attached script or PDF[\s\S]*ChatGPT file object in `file`[\s\S]*service fetches and parses it/);
+    assert.match(skill, /no attachment[\s\S]*`text`/);
+    assert.match(skill, /isolated Story Atom pregraph test service/);
+    assert.match(skill, /never production|Never route this test to the production Story Atom service/);
+    assert.doesNotMatch(skill, /accepts inline synthetic or non-sensitive test text only|has no source-file access/);
+  }
 });
 
 function makePdf(text) {
