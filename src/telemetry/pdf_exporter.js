@@ -61,6 +61,11 @@ export function analyzeResearchFindings(runs) {
         title: 'Progressive Source Detachment via Cold Byte Pointers',
         pattern: 'Replacing the verbatim 1,000-token source slice with { byte_start, byte_end, token_count } once alignment is certified.',
         impact: 'Prevents context window saturation, shrinking active memory footprint from ~1,200 tokens per beat to ~420–546 tokens total.'
+      },
+      {
+        title: 'In-Context Directive Injection (Entry 008)',
+        pattern: 'Injecting pinned [STORY ATOM SYSTEM DIRECTIVE: ...] header inside the state parameter rather than attempting chat role system calls.',
+        impact: 'More than doubles LAYA semantic sensitivity (+213% gain, 0.054 -> 0.1167) to subtle narrative clues in a single pass.'
       }
     ],
     failure_vectors_and_mitigations: [
