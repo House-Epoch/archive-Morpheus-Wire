@@ -5,6 +5,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPreGraph } from '../pregraph/index.js';
 import { alignStoryGraph } from '../align/index.js';
+import { TIER_A_FLAGS, FLAG_THRESHOLD } from '../pregraph/socratic_classifier.js';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -18,26 +19,27 @@ export function boundlessKey() {
 const TYPE = { CHAR: 'CAST', LOC: 'LOCATION', LOCATION: 'LOCATION', PROP: 'PROP' };
 const nodeType = e => `L${e.level ?? 4}.${TYPE[e.category] ?? e.category ?? 'ENTITY'}`;
 
-// convert one stage's output into the navigator graph shape
-function toGraph({ railroad, entities, meta, text }) {
-  const timepoints = railroad.map((tp, i) => ({
-    id: tp.tp_id, index: i, label: tp.scene_slugline,
-    start: tp.source_slice?.byte_start ?? tp.cold_source_pointer?.byte_start,
-    end: tp.source_slice?.byte_end ?? tp.cold_source_pointer?.byte_end,
-  }));
-  const nodes = entities.map(e => ({ id: e.canonical_id, type: nodeType(e), label: e.display_name,
-    props: { akas: e.akas, first_seen_tp: e.first_seen_tp, specificity_rank: e.specificity_rank } }));
-  const ids = new Set(nodes.map(n => n.id)), edges = [];
-  for (const tp of railroad) for (const eid of tp.active_entities ?? []) if (ids.has(eid)) edges.push({ source: eid, target: tp.tp_id, kind: 'appears_in' });
+// Tier A view: time points + one node per spec flag type (L4.characters, L6.sound...), linked to every time point LAYA flagged.
+// These are presence flags, not named entities: naming is open question Q008.
+function flagGraph({ railroad, meta, text }) {
+  const timepoints = railroad.map((tp, i) => ({ id: tp.tp_id, index: i, label: tp.scene_slugline, start: tp.source_slice?.byte_start, end: tp.source_slice?.byte_end }));
+  const nodes = [], edges = [];
+  for (const [k, spec] of TIER_A_FLAGS) {
+    const id = 'flag_' + k; let hits = 0;
+    for (const tp of railroad) { const v = tp.laya_decision?.flags?.[k]; if (typeof v === 'number' && v >= FLAG_THRESHOLD) { edges.push({ source: id, target: tp.tp_id, kind: 'flagged', p: v }); hits++; } }
+    nodes.push({ id, type: spec, label: spec.split('.')[1] + ' (flag)', props: { flag: k, threshold: FLAG_THRESHOLD, time_points_flagged: hits } });
+  }
   return { project: meta, source: { name: meta.sourceName, text }, timepoints, nodes, edges,
     laya: railroad.map(tp => ({ tp: tp.tp_id, ...tp.laya_decision })) };
 }
+const toGraph = flagGraph;
 
 export const STAGE_ORDER = ['pregraph', 'adjust', 'use'];
 // stages requested -> stages that must run (a later stage needs every earlier one's output)
-export function plan(stages = ['pregraph', 'adjust']) {
+export function plan(stages = ['pregraph']) {
   const bad = stages.filter(s => !STAGE_ORDER.includes(s)); if (bad.length) throw new Error(`Unknown stage(s): ${bad.join(', ')}`);
   if (stages.includes('use')) throw new Error('Stage 3 (use) is not wired into the live pipeline yet.');
+  if (stages.includes('adjust')) throw new Error('Stage 2 (adjust) is blocked: it merges named entities, and LAYA entity naming is not designed yet (open question Q008).');
   const last = Math.max(...stages.map(s => STAGE_ORDER.indexOf(s)));
   return { requested: stages, run: STAGE_ORDER.slice(0, last + 1) };
 }

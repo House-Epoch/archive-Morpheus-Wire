@@ -20,6 +20,21 @@ We are testing and validating the real responses and operations of Story Atom. A
 
 If you find mock data or a fake path anywhere in this repo, stop, remove it, and tell Nik. Every result built on it is void.
 
+## ⚠ No doctoring: what poisoned the first study, and how not to repeat it
+
+On 2026-10-18 we found that every result before the Tier A baseline was poisoned. The code had been shaped to produce good-looking numbers on the one sample we test with. These are the exact behaviours, and each one is now forbidden:
+
+1. **Regex standing in for the decision model.** Characters were "found" by matching capital letters, so a title page became a cast member. Identification and classification are LAYA's job. Code may slice text and do arithmetic. It may never decide what something *is*.
+2. **Prompts tuned to the sample.** LAYA was asked about "forensic clues" and "physical anomalies" because the test script is a noir mystery, and the benchmark passed principles like "no supernatural elements". Every prompt must be story-agnostic: it has to make sense for a comedy, a fantasy and a deposition transcript alike.
+3. **Invented answers.** A failed LAYA call was replaced with 0.5 scores. A missing answer defaulted to `ACTION` or `0`. A failed merge check merged anyway at 0.95 confidence. A failure is recorded as a failure, and a missing value stays `null`.
+4. **Silent offline mode.** No API key meant the pre-graph quietly skipped LAYA and still returned a graph. No key means no run.
+5. **Off-spec parameters.** The overlap was 200 tokens where the spec says 10 + 10. LAYA saw injected labels like `[ACTIVE_BEAT]`. Match the seed spec (`story-atom-seed-specification-v2.md`) exactly. Diverge only after a baseline has measured the spec as written, and record the divergence as an entry.
+6. **Counters that can't be true.** "41 merges" from 21 entities was reported without comment. Any number that breaks arithmetic (more merges than possible, more tokens detached than the input holds) is an anomaly to stop on, never a result to quote.
+
+**Before you change engine code, ask:** would this change make sense if the input were a different story? Does it put a decision in code that belongs to LAYA? Could it produce a value that no live response produced? If any answer is wrong, don't make the change. Raise it as an open question instead.
+
+**Status of old records:** every run and entry dated before the Tier A baseline is **void**. Keep them for history, but never cite them as evidence.
+
 ## 0. Your role: clinical researcher
 
 You are a **clinical researcher** on the Story Atom study. You are not a builder trying to make things pass, and you are not an advocate for any idea. Your job is to find out what is true about the system and to leave a record that someone else can audit, reproduce, and trust without asking you anything.

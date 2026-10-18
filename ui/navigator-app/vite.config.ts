@@ -31,7 +31,7 @@ async function createProject(name: string, text: string, sourceName: string, opt
   // REAL PIPELINE ONLY: live LAYA calls to Boundless, then alignment. No mock data, no heuristics (README "Zero mock data").
   const { runRealPipeline, countByType } = await import(pathToFileURL(resolve(REPO, 'src/pipeline/real_graph.js')).href + `?t=${Date.now()}`);
   const id = `${stamp()}_${slug(name)}`, dir = resolve(STORE, id);
-  const stages = opts.stages?.length ? opts.stages : ['pregraph', 'adjust'];
+  const stages = opts.stages?.length ? opts.stages : ['pregraph'];
   broadcast('storyatom:run-start', { id, name, stages, chars: text.length, started: Date.now(), source: { name: sourceName, text } });
   let last = 0;
   let r;
@@ -65,7 +65,7 @@ async function createProject(name: string, text: string, sourceName: string, opt
       stages: {
         pregraph: { status: 'ran', ...(why('pregraph') ? { note: why('pregraph') } : {}), duration_ms: r.preMs, node_counts: countByType(r.preGraph), edge_count: r.preGraph.edges.length,
           metrics: { timepoints: { value: pt.tps_minted, unit: 'points' }, boundless_calls: { value: pt.boundless_calls, unit: 'calls' }, boundless_errors: { value: pt.boundless_errors?.length ?? 0, unit: 'calls', better: 'lower' }, boundless_avg_latency_ms: { value: pt.boundless_avg_latency_ms, unit: 'ms', better: 'lower' } } },
-        adjust: !r.adjGraph ? { status: 'skipped', reason: 'not requested for this run' } : { status: 'ran', duration_ms: r.alMs, node_counts: countByType(r.adjGraph), edge_count: r.adjGraph.edges.length,
+        adjust: !r.adjGraph ? { status: 'skipped', reason: 'blocked by open question Q008 (LAYA entity naming)' } : { status: 'ran', duration_ms: r.alMs, node_counts: countByType(r.adjGraph), edge_count: r.adjGraph.edges.length,
           metrics: { candidates: { value: sm.coalescence_candidates_discovered, unit: 'pairs' }, merges_reported: { value: sm.coalescence_merges_applied, unit: 'merges' }, active_context_tokens: { value: at.active_context_tokens, unit: 'tokens', better: 'lower' } } },
         use: { status: 'skipped', reason: 'not requested for this run' },
       },

@@ -51,7 +51,7 @@ app.innerHTML = `
     <textarea id="ptext" rows="12" placeholder="Paste a screenplay, treatment or story text…" class="mt-3 w-full resize-y rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 font-mono text-[11.5px] outline-none focus:border-focus/60"></textarea>
     <div id="pstages" class="mt-3 flex items-center gap-2 text-[12px]"><span class="text-ink-400">Stages</span>
       <label class="flex items-center gap-1.5 rounded-full border border-ink-700 px-2.5 py-1"><input type="checkbox" value="pregraph" checked> 1 · Pre-graph</label>
-      <label class="flex items-center gap-1.5 rounded-full border border-ink-700 px-2.5 py-1"><input type="checkbox" value="adjust" checked> 2 · Adjust</label>
+      <label class="flex items-center gap-1.5 rounded-full border border-ink-700 px-2.5 py-1 opacity-40" title="Blocked: Q008, LAYA entity naming"><input type="checkbox" value="adjust" disabled> 2 · Adjust</label>
       <label class="flex items-center gap-1.5 rounded-full border border-ink-700 px-2.5 py-1 opacity-40" title="Not wired into the live pipeline yet"><input type="checkbox" value="use" disabled> 3 · Use</label></div>
     <div class="mt-4 flex items-center gap-2"><span id="perr" class="text-[12px] text-red-400"></span>
       <button id="pcancel" class="ml-auto rounded-lg px-3 py-1.5 text-ink-300 hover:text-ink-100">Cancel</button>

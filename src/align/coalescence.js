@@ -171,16 +171,10 @@ export class DisjointSetCoalescence {
             });
           }
         }
+        else { this.failedChecks = (this.failedChecks ?? 0) + 1; }
       } catch (err) {
-        // Fallback: heuristic merge if token overlap is strong
-        if (c.reason === 'TOKEN_OVERLAP') {
-          verifiedMerges.push({
-            source_id: c.entityA.canonical_id,
-            target_id: c.entityB.canonical_id,
-            confidence: 0.95,
-            method: 'HEURISTIC_FALLBACK'
-          });
-        }
+        // NO FABRICATION: a failed check merges nothing and is counted (README "Zero mock data")
+        this.failedChecks = (this.failedChecks ?? 0) + 1;
       }
     }
 
