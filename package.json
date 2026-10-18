@@ -1,27 +1,28 @@
 {
-    "name":  "storyatom-research",
-    "version":  "0.2.0",
-    "description":  "Story Atom research lab: pipeline experiments, validated run records, and the deterministic research dossier",
-    "type":  "module",
-    "scripts":  {
-                    "test":  "node --test test/**/*.test.js",
-                    "check":  "node scripts/report.js --check",
-                    "report":  "node scripts/report.js",
-                    "testbed":  "node src/testbed/mcp.js",
-                    "tb":  "node src/testbed/cli.js"
-                },
-    "keywords":  [
-                     "story-atom",
-                     "mcp",
-                     "context-engine",
-                     "dag",
-                     "boundless-api"
-                 ],
-    "author":  "",
-    "license":  "Apache-2.0",
-    "dependencies":  {
-                         "@modelcontextprotocol/sdk":  "^1.32.1",
-                         "playwright-core":  "^1.64.1",
-                         "zod":  "^4.6.7"
-                     }
+  "name": "storyatom-research",
+  "version": "0.2.0",
+  "description": "Story Atom research lab: pipeline experiments, validated run records, and the deterministic research dossier",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/**/*.test.js",
+    "check": "node scripts/report.js --check",
+    "report": "node scripts/report.js",
+    "testbed": "node src/testbed/mcp.js",
+    "tb": "node src/testbed/cli.js",
+    "watch:report": "node scripts/watch_report.js"
+  },
+  "keywords": [
+    "story-atom",
+    "mcp",
+    "context-engine",
+    "dag",
+    "boundless-api"
+  ],
+  "author": "",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "playwright-core": "^1.64.1",
+    "zod": "^4.6.7"
+  }
 }

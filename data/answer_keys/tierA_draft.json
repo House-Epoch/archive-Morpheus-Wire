@@ -1,0 +1,28 @@
+{
+  "status": "draft_unverified",
+  "note": "Drafted by Claude from each slice's 25-token CORE only (LAYA also reads the 10-token warm-up and cool-down). Nik must check and set status to verified before results count as accuracy. null = ambiguous, excluded from scoring.",
+  "source": "data/theres_something_about_julie.txt",
+  "labels": {
+    "TP_0002": { "cast": false, "prop": true,  "location": false, "action": true,  "dialogue": false },
+    "TP_0014": { "cast": true,  "prop": false, "location": false, "action": false, "dialogue": true  },
+    "TP_0026": { "cast": true,  "prop": false, "location": false, "action": false, "dialogue": true  },
+    "TP_0038": { "cast": true,  "prop": false, "location": false, "action": false, "dialogue": true  },
+    "TP_0050": { "cast": true,  "prop": true,  "location": null,  "action": true,  "dialogue": false },
+    "TP_0062": { "cast": true,  "prop": true,  "location": false, "action": false, "dialogue": false },
+    "TP_0074": { "cast": true,  "prop": true,  "location": false, "action": true,  "dialogue": true  },
+    "TP_0086": { "cast": true,  "prop": true,  "location": true,  "action": false, "dialogue": true  },
+    "TP_0098": { "cast": true,  "prop": false, "location": false, "action": false, "dialogue": false },
+    "TP_0110": { "cast": true,  "prop": false, "location": false, "action": false, "dialogue": true  },
+    "TP_0122": { "cast": true,  "prop": true,  "location": false, "action": true,  "dialogue": false },
+    "TP_0134": { "cast": true,  "prop": true,  "location": false, "action": true,  "dialogue": false },
+    "TP_0146": { "cast": true,  "prop": false, "location": false, "action": true,  "dialogue": true  },
+    "TP_0158": { "cast": true,  "prop": true,  "location": true,  "action": true,  "dialogue": false },
+    "TP_0170": { "cast": true,  "prop": false, "location": false, "action": true,  "dialogue": true  },
+    "TP_0182": { "cast": true,  "prop": true,  "location": false, "action": true,  "dialogue": false },
+    "TP_0194": { "cast": true,  "prop": false, "location": false, "action": true,  "dialogue": true  },
+    "TP_0206": { "cast": true,  "prop": true,  "location": false, "action": true,  "dialogue": false },
+    "TP_0218": { "cast": null,  "prop": true,  "location": false, "action": false, "dialogue": null  },
+    "TP_0230": { "cast": true,  "prop": false, "location": false, "action": true,  "dialogue": true  },
+    "TP_0242": { "cast": true,  "prop": true,  "location": true,  "action": true,  "dialogue": false }
+  }
+}

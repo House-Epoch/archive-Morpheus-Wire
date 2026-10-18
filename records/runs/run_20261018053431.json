@@ -1,0 +1,117 @@
+{
+  "schema": "storyatom.run/v1",
+  "timestamp": "2026-10-18T05:34:31.865Z",
+  "commit": "80d444a",
+  "branch": "main",
+  "label": "LAYA known-cast two-pass — enum choice + someone new",
+  "question": "Does choosing from a run-built known-cast list (batched, \"nobody\" as the bar) float cast as well as the open pick, and does removing cast words clean the other categories?",
+  "change": "New test/laya_known.mjs: pass 1 cast float -> records/known_cast.json (>= 2 slices); pass 2 batched known-cast choice with NEW/NONE options; other categories pick from non-cast words. Flag bar 0.2.",
+  "stages": {
+    "pregraph": {
+      "status": "ran",
+      "duration_ms": 24049,
+      "metrics": {
+        "calls": {
+          "value": 3148
+        },
+        "errors": {
+          "value": 0,
+          "better": "lower"
+        },
+        "wall_s": {
+          "value": 24.049,
+          "better": "lower"
+        },
+        "known_cast": {
+          "value": 52
+        },
+        "batches": {
+          "value": 4
+        },
+        "new_character_calls": {
+          "value": 78
+        },
+        "cast_pass1_misses": {
+          "value": 3,
+          "better": "lower"
+        },
+        "cast_pass1_false_alarms": {
+          "value": 1,
+          "better": "lower"
+        },
+        "cast_pass2_misses": {
+          "value": 0,
+          "better": "lower"
+        },
+        "cast_pass2_false_alarms": {
+          "value": 1,
+          "better": "lower"
+        },
+        "prop_misses": {
+          "value": 4,
+          "better": "lower"
+        },
+        "prop_false_alarms": {
+          "value": 7,
+          "better": "lower"
+        },
+        "location_misses": {
+          "value": 1,
+          "better": "lower"
+        },
+        "location_false_alarms": {
+          "value": 4,
+          "better": "lower"
+        },
+        "dialogue_misses": {
+          "value": 1,
+          "better": "lower"
+        },
+        "dialogue_false_alarms": {
+          "value": 5,
+          "better": "lower"
+        },
+        "action_misses": {
+          "value": 2,
+          "better": "lower"
+        },
+        "action_false_alarms": {
+          "value": 5,
+          "better": "lower"
+        }
+      },
+      "accuracy": {
+        "key": "tierA_draft (unverified), cast pass 2",
+        "checked": 20,
+        "correct": 19
+      },
+      "observations": [
+        "known cast (52): EVAN, funny, LAST, laughs, coaster, himself, MILO, Okay, ROSA, Milo, in, liked, She, Evan, You, don't, Rosa, counter, between, INT, you, LATER, OFFICER, two, EXT, JUNE, apparently, landing, almost, June, good, note, Who, Ben, opens, JULIE, Mesmerized, tap, Honestly, Julie, kitchen, risk, feels, BEN, old, shadow, Oh, NIGHT, O.S, same, double-tap, Reed's",
+        "cast_pass1: {\"hit\":16,\"miss\":3,\"false_alarm\":1,\"correct_empty\":0}",
+        "cast_pass2: {\"hit\":19,\"miss\":0,\"false_alarm\":1,\"correct_empty\":0}",
+        "prop: {\"hit\":8,\"miss\":4,\"false_alarm\":7,\"correct_empty\":2}",
+        "location: {\"hit\":2,\"miss\":1,\"false_alarm\":4,\"correct_empty\":13}",
+        "dialogue: {\"hit\":9,\"miss\":1,\"false_alarm\":5,\"correct_empty\":5}",
+        "action: {\"hit\":11,\"miss\":2,\"false_alarm\":5,\"correct_empty\":3}",
+        "cast top: EVAN (157), JULIE (127), Julie (123), Oh (121), Evan (105), Ben (95), funny (87), in (71), two (59), good (57), INT (56), She (53)",
+        "new top: 32 (2), radar (2), woman (2), one (2), BELL (2), follows (2), not (2), Not (2), fucked (2), V.O (2), Tests (2), Hey (2)",
+        "prop top: catches (4), Not (4), one (3), V.O (3), not (3), EVENING (3), looks (3), 32 (2), 36 (2), And (2), Only (2), her (2)",
+        "location top: EVENING (4), catches (3), her (3), Not (3), 36 (2), arrives (2), Your (2), BAR (2), Tomorrow (2), a (2), room (2), not (2)",
+        "dialogue top: V.O (4), Not (4), catches (3), her (3), EVENING (3), 32 (2), 36 (2), met (2), LIGHT (2), September (2), And (2), arrives (2)",
+        "action top: V.O (4), her (4), door (4), catches (3), And (3), Not (3), panic (3), Your (2), racks (2), through (2), grabs (2), BAR (2)"
+      ],
+      "artifacts": [
+        "records/known_cast.json",
+        "records/.build/laya_known_rows.json",
+        "records/.build/laya_known_index.json"
+      ]
+    },
+    "adjust": {
+      "status": "not_reached"
+    },
+    "use": {
+      "status": "not_reached"
+    }
+  },
+  "run_id": "run_20261018053431"
+}

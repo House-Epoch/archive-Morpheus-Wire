@@ -30,6 +30,7 @@ export const BENCHMARKS = {
   mcp: 'run_mcp_benchmark.js',
   schema_treatment: 'test_schema_treatment_eval.js',
   unpoisoned_schema: 'test_unpoisoned_schema.js',
+  laya_prompting: 'test/laya_prompting.mjs',
 };
 
 export const NOTE_KINDS = ['observation', 'hypothesis', 'anomaly', 'decision', 'doubt'];

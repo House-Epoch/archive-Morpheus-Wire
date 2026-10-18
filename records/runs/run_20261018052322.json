@@ -1,0 +1,86 @@
+{
+  "schema": "storyatom.run/v1",
+  "timestamp": "2026-10-18T05:23:22.299Z",
+  "commit": "80d444a",
+  "branch": "main",
+  "label": "LAYA review sweep — cast name closing + dialogue same-sentence",
+  "question": "Which review wording lets the cast name loop close, and does a \"same sentence?\" neighbour challenge bound dialogue?",
+  "change": "New test/laya_review.mjs: cast review control vs adversarial vs neighbour challenge; dialogue grows word by word while \"same sentence?\" says yes; searchable name->time point index.",
+  "stages": {
+    "pregraph": {
+      "status": "ran",
+      "duration_ms": 28243,
+      "metrics": {
+        "calls": {
+          "value": 2814
+        },
+        "errors": {
+          "value": 0,
+          "better": "lower"
+        },
+        "wall_s": {
+          "value": 28.243,
+          "better": "lower"
+        },
+        "control_misses": {
+          "value": 12,
+          "better": "lower"
+        },
+        "control_cap_words": {
+          "value": 15,
+          "better": "lower"
+        },
+        "control_multi_word": {
+          "value": 34
+        },
+        "adversarial_misses": {
+          "value": 12,
+          "better": "lower"
+        },
+        "adversarial_cap_words": {
+          "value": 8,
+          "better": "lower"
+        },
+        "adversarial_multi_word": {
+          "value": 18
+        },
+        "neighbour_misses": {
+          "value": 12,
+          "better": "lower"
+        },
+        "neighbour_cap_words": {
+          "value": 105,
+          "better": "lower"
+        },
+        "neighbour_multi_word": {
+          "value": 117
+        },
+        "dialogue_mean_words": {
+          "value": 6.8
+        }
+      },
+      "accuracy": {
+        "key": "tierA_draft (unverified)",
+        "checked": 20,
+        "correct": 7
+      },
+      "observations": [
+        "control: {\"hit\":7,\"miss\":12,\"false_alarm\":1,\"correct_empty\":0,\"names\":116,\"multi_word\":34,\"cap_words\":15} | top: EVAN (6), Julie (5), EXT (3), funny (2), LAST (2), You (2), MILO (2), Milo (2), JUNE (2), Okay (2)",
+        "adversarial: {\"hit\":7,\"miss\":12,\"false_alarm\":1,\"correct_empty\":0,\"names\":126,\"multi_word\":18,\"cap_words\":8} | top: EVAN (10), EXT (3), Evan (3), Julie (3), funny (2), LAST (2), woman (2), You (2), MILO (2), Milo (2)",
+        "neighbour: {\"hit\":7,\"miss\":12,\"false_alarm\":1,\"correct_empty\":0,\"names\":145,\"multi_word\":117,\"cap_words\":105} | top: EVAN (4), EXT THE LAST (3), Julie (3), LAST LIGHT BAR (2), Then she looks (2), Julie she's ridiculous (2), Reed's pale blue (2), EVAN V.O Everybod (1), funny At the (1), LAST LIGHT has (1)",
+        "dialogue: {\"hit\":4,\"miss\":6,\"false_alarm\":2,\"correct_empty\":8,\"mean_words\":6.8,\"fail\":{\"slice_edge\":25,\"cap_words\":1}}"
+      ],
+      "artifacts": [
+        "records/.build/laya_review_rows.json",
+        "records/.build/laya_review_index.json"
+      ]
+    },
+    "adjust": {
+      "status": "not_reached"
+    },
+    "use": {
+      "status": "not_reached"
+    }
+  },
+  "run_id": "run_20261018052322"
+}

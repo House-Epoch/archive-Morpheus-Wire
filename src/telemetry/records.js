@@ -84,6 +84,11 @@ export function writeRunRecord(record, dir = 'records/runs') {
   const p = resolve(dir, `${r.run_id}.json`);
   if (existsSync(p)) throw new Error(`Run ${r.run_id} already exists — run records are append-only`);
   writeFileSync(p, JSON.stringify(r, null, 2));
+  // Deterministic: every saved run rebuilds the PDF report. Not optional, not agent-triggered.
+  if (process.env.STORYATOM_NO_AUTOREPORT !== '1') {
+    try { execSync('node scripts/report.js', { stdio: ['ignore', 'ignore', 'inherit'] }); }
+    catch (e) { console.error(`[records] run saved, but PDF rebuild FAILED: ${e.message}`); }
+  }
   return p;
 }
 

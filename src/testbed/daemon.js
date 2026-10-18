@@ -6,6 +6,13 @@ import { Testbed } from './engine.js';
 export const DAEMON_PORT = Number(process.env.TESTBED_DAEMON_PORT || 5190);
 const tb = new Testbed();
 
+// Report keeper launches with the local server: any new run, entry or question rebuilds the PDF. Dies with the daemon.
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const reportWatcher = spawn(process.execPath, ['scripts/watch_report.js'], { cwd: ROOT, stdio: 'inherit', windowsHide: true });
+for (const sig of ['exit', 'SIGINT', 'SIGTERM']) process.on(sig, () => { try { reportWatcher.kill(); } catch {} });
+
 export const COMMANDS = {
   list: () => tb.list(),
   knowledge: () => tb.knowledge(),

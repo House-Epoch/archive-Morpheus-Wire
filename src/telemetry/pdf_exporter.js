@@ -21,7 +21,12 @@ const fmt = n => (typeof n === 'number' ? n.toLocaleString('en-US') : '—');
 const sum = o => Object.values(o || {}).reduce((a, b) => a + (typeof b === 'number' ? b : 0), 0);
 const ran = st => !!st && (st.status === 'ran' || st.status === 'failed');
 const levelOf = t => { const m = String(t).match(/^L([1-6])(?![0-9])/); return m ? `L${m[1]}` : 'Unassigned'; };
-const stamp = ts => String(ts || '').slice(0, 19).replace('T', ' ') + ' UTC';
+// Times shown in Phoenix time (America/Phoenix, MST year-round, no DST). Records stay stored in UTC.
+const stamp = ts => {
+  const d = new Date(ts); if (!ts || isNaN(d)) return '—';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Phoenix', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }).formatToParts(d).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second} ${p.dayPeriod} Phoenix`;
+};
 
 // ------------------------------------------------------------------ analysis
 

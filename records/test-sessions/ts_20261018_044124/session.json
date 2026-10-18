@@ -1,0 +1,353 @@
+{
+  "id": "ts_20261018_044124",
+  "dir": "D:\\Developer Portal\\Story Atom\\storyatom-research\\records\\test-sessions\\ts_20261018_044124",
+  "purpose": "Which way of asking LAYA (cloud base, zero-shot, one question per call) best detects the 5 Tier A anchors: yes/no, two-option pick with briefing, or two-option pick without briefing?",
+  "opened": "2026-10-18T04:42:32.592Z",
+  "closed": null,
+  "project": "20261018_044124_laya-prompting-comparison",
+  "graph_state": "20261018_044232_1_pregraph",
+  "source": "data/theres_something_about_julie.txt",
+  "chars": 24486,
+  "url": "http://localhost:5178",
+  "events": [
+    {
+      "seq": 0,
+      "t": "2026-10-18T04:42:32.592Z",
+      "type": "session_open",
+      "purpose": "Which way of asking LAYA (cloud base, zero-shot, one question per call) best detects the 5 Tier A anchors: yes/no, two-option pick with briefing, or two-option pick without briefing?",
+      "project": "20261018_044124_laya-prompting-comparison",
+      "server_started": true
+    },
+    {
+      "seq": 1,
+      "t": "2026-10-18T04:42:33.596Z",
+      "type": "browser_error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "seq": 2,
+      "t": "2026-10-18T04:42:35.236Z",
+      "type": "project_loaded",
+      "state": {
+        "window": {
+          "lo": 0,
+          "hi": 5,
+          "span": 6,
+          "of": 245
+        },
+        "mode": "anchored",
+        "selected": null,
+        "inScope": 5,
+        "byType": {
+          "L4.characters": 1,
+          "L4.props": 1,
+          "L4.locations": 1,
+          "L6.movement": 1,
+          "L6.dialogue": 1
+        },
+        "heaviest": [
+          {
+            "id": "flag_prop",
+            "type": "L4.props",
+            "label": "props (flag)",
+            "weight": 5
+          },
+          {
+            "id": "flag_cast",
+            "type": "L4.characters",
+            "label": "characters (flag)",
+            "weight": 3
+          },
+          {
+            "id": "flag_action",
+            "type": "L6.movement",
+            "label": "movement (flag)",
+            "weight": 3
+          },
+          {
+            "id": "flag_dialogue",
+            "type": "L6.dialogue",
+            "label": "dialogue (flag)",
+            "weight": 2
+          },
+          {
+            "id": "flag_location",
+            "type": "L4.locations",
+            "label": "locations (flag)",
+            "weight": 1
+          }
+        ],
+        "totals": {
+          "nodes": 5,
+          "edges": 383,
+          "timepoints": 245
+        },
+        "settled": true,
+        "visibility": {
+          "solo": [],
+          "hideLevels": [],
+          "hideTypes": []
+        }
+      }
+    },
+    {
+      "seq": 3,
+      "t": "2026-10-18T04:43:19.798Z",
+      "type": "note",
+      "kind": "observation",
+      "text": "Pre-graph finished in ~68 s (Nik's reading of the LIVE pill): 245 time points x 5 specialist calls, five anchor nodes linked to their flagged time points."
+    },
+    {
+      "seq": 4,
+      "t": "2026-10-18T04:43:20.100Z",
+      "type": "note",
+      "kind": "decision",
+      "text": "Running the LAYA prompting comparison: 21 slices x 5 anchors x 3 variants (noul / choiceAB with briefing / choiceAB bare), one question per call, against the DRAFT answer key (unverified)."
+    },
+    {
+      "seq": 5,
+      "t": "2026-10-18T04:43:20.389Z",
+      "type": "benchmark_start",
+      "name": "laya_prompting",
+      "script": "test/laya_prompting.mjs"
+    },
+    {
+      "seq": 6,
+      "t": "2026-10-18T04:43:22.731Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0002 "
+    },
+    {
+      "seq": 7,
+      "t": "2026-10-18T04:43:23.844Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0014 "
+    },
+    {
+      "seq": 8,
+      "t": "2026-10-18T04:43:25.113Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0026 "
+    },
+    {
+      "seq": 9,
+      "t": "2026-10-18T04:43:26.175Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0038 "
+    },
+    {
+      "seq": 10,
+      "t": "2026-10-18T04:43:27.134Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0050 "
+    },
+    {
+      "seq": 11,
+      "t": "2026-10-18T04:43:27.961Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0062 "
+    },
+    {
+      "seq": 12,
+      "t": "2026-10-18T04:43:28.690Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0074 "
+    },
+    {
+      "seq": 13,
+      "t": "2026-10-18T04:43:31.068Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0086 "
+    },
+    {
+      "seq": 14,
+      "t": "2026-10-18T04:43:32.001Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0098 "
+    },
+    {
+      "seq": 15,
+      "t": "2026-10-18T04:43:33.389Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0110 "
+    },
+    {
+      "seq": 16,
+      "t": "2026-10-18T04:43:34.800Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0122 "
+    },
+    {
+      "seq": 17,
+      "t": "2026-10-18T04:43:36.024Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0134 "
+    },
+    {
+      "seq": 18,
+      "t": "2026-10-18T04:43:36.873Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0146 "
+    },
+    {
+      "seq": 19,
+      "t": "2026-10-18T04:43:37.538Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0158 "
+    },
+    {
+      "seq": 20,
+      "t": "2026-10-18T04:43:38.975Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0170 "
+    },
+    {
+      "seq": 21,
+      "t": "2026-10-18T04:43:39.823Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0182 "
+    },
+    {
+      "seq": 22,
+      "t": "2026-10-18T04:43:40.610Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0194 "
+    },
+    {
+      "seq": 23,
+      "t": "2026-10-18T04:43:41.293Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0206 "
+    },
+    {
+      "seq": 24,
+      "t": "2026-10-18T04:43:42.515Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0218 "
+    },
+    {
+      "seq": 25,
+      "t": "2026-10-18T04:43:43.205Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0230 "
+    },
+    {
+      "seq": 26,
+      "t": "2026-10-18T04:43:45.036Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "TP_0242 "
+    },
+    {
+      "seq": 27,
+      "t": "2026-10-18T04:43:45.037Z",
+      "type": "benchmark_output",
+      "name": "laya_prompting",
+      "stream": "stdout",
+      "text": "{\"answer_key_status\":\"draft_unverified\",\"slices\":21,\"majority_baseline\":0.559,\"calls\":315,\"errors\":0,\"avg_latency_ms\":163,\"duration_ms\":24603,\"summary\":{\"noul\":{\"accuracy\":0.51,\"mean_p_when_true\":0.481,\"mean_p_when_false\":0.447,\"separation\":0.034,\"per_anchor\":{\"cast\":0.2,\"prop\":0.571,\"location\":0.8,\"action\":0.619,\"dialogue\":0.35},\"scored\":102,\"missing\":0},\"choiceAB\":{\"accuracy\":0.598,\"mean_p_when_"
+    },
+    {
+      "seq": 28,
+      "t": "2026-10-18T04:43:45.053Z",
+      "type": "benchmark_end",
+      "name": "laya_prompting",
+      "exit_code": 0,
+      "ms": 24662
+    },
+    {
+      "seq": 29,
+      "t": "2026-10-18T05:17:39.696Z",
+      "type": "run_record",
+      "file": "run_20261018051739.json",
+      "run_id": "run_20261018051739",
+      "label": "LAYA cast detection — 7 wording variants"
+    },
+    {
+      "seq": 30,
+      "t": "2026-10-18T05:18:03.837Z",
+      "type": "run_record",
+      "file": "run_20261018051803.json",
+      "run_id": "run_20261018051803",
+      "label": "LAYA stacked loops — all five specialists"
+    },
+    {
+      "seq": 31,
+      "t": "2026-10-18T05:23:22.689Z",
+      "type": "run_record",
+      "file": "run_20261018052322.json",
+      "run_id": "run_20261018052322",
+      "label": "LAYA review sweep — cast name closing + dialogue same-sentence"
+    },
+    {
+      "seq": 32,
+      "t": "2026-10-18T05:29:26.248Z",
+      "type": "run_record",
+      "file": "run_20261018052925.json",
+      "run_id": "run_20261018052925",
+      "label": "LAYA float-everything — multi-pick, all five categories, flag bar sweep"
+    },
+    {
+      "seq": 33,
+      "t": "2026-10-18T05:34:32.259Z",
+      "type": "run_record",
+      "file": "run_20261018053431.json",
+      "run_id": "run_20261018053431",
+      "label": "LAYA known-cast two-pass — enum choice + someone new"
+    }
+  ],
+  "shots": [],
+  "recorded": [],
+  "notes": [
+    {
+      "t": "2026-10-18T04:43:19.798Z",
+      "kind": "observation",
+      "text": "Pre-graph finished in ~68 s (Nik's reading of the LIVE pill): 245 time points x 5 specialist calls, five anchor nodes linked to their flagged time points."
+    },
+    {
+      "t": "2026-10-18T04:43:20.100Z",
+      "kind": "decision",
+      "text": "Running the LAYA prompting comparison: 21 slices x 5 anchors x 3 variants (noul / choiceAB with briefing / choiceAB bare), one question per call, against the DRAFT answer key (unverified)."
+    }
+  ]
+}
