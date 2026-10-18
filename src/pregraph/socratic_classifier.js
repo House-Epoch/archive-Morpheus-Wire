@@ -16,58 +16,47 @@ export async function classifyTemporalPointsWithLaya(temporalPoints, apiKey, end
   };
 
   for (const tp of temporalPoints) {
-    // Extract micro-window slice
-    const microSlice = tp.source_slice.text.slice(0, 1200);
+    // Extract focused micro-window slice (~100-120 tokens) to ensure prompt + slice fits comfortably in encoder budget
+    const microSlice = tp.source_slice.text.slice(0, 400);
 
-    // SINGLE CONTROLLED CHANGE: Inject Pinned Story Atom System Directive into state canvas
-    const pinnedDirective = `[STORY ATOM SYSTEM DIRECTIVE: Socratic Classifier]
-WORLD RULES & INVARIANTS:
-- Setting: Coastal Shore town, contemporary 2026.
-- Tone: Hyper-observant Neo-Noir Psychological Thriller.
-- Invariant Gate: Physical paper trails only, sensory clues (scents, scars, tastes) reveal disguised entities.
-- Task: Classify dependency level, narrative category, physical clues, and story spine priority.
+    // UNPOISONED OMNIPOTENT STORY ATOM SCHEMA DIRECTIVE (Zero story-specific bias)
+    const universalDirective = `[STORY ATOM DIRECTIVE: UNIVERSAL SIEVE]
+TAXONOMY: CAST (characters), LOCATION (spaces), DIALOGUE (spoken lines), ACTION (movement), PROP (objects), SENSORY AMBIENCE (sound/lighting), FORENSIC CLUES (evidence).
+Evaluate verbatim text strictly against these definitions with zero story assumptions.
+[BEAT: ${tp.tp_id} | ${tp.scene_slugline}]`;
 
-[BEAT CONTEXT: ${tp.tp_id} | ${tp.scene_slugline}]
-`;
-    const groundedState = `${pinnedDirective}\n${microSlice}`;
+    const groundedState = `${universalDirective}\n${microSlice}`;
 
     const payload = {
       model: 'convaiinnovations/laya',
       state: groundedState,
       questions: {
-        story_level: {
+        primary_domain: {
           type: 'choice',
-          instructions: 'Which Story Atom dependency level does this beat primarily establish?',
+          instructions: 'Which Story Atom taxonomic domain primarily characterizes the central focus of this beat?',
           criteria: {
-            'L1': 'Core Story Atom (Time, Genre, Theme)',
-            'L2': 'Story Foundations (Setting, Era, Tone, Principles)',
-            'L3': 'World & Environment (Culture, Advancements, Ambience)',
-            'L4': 'Entities & Structure (Characters, Locations, Props)',
-            'L5': 'Narrative Development (Goals, Conflicts, Plot)',
-            'L6': 'Expression (Visuals, Movement, Sound, Dialogue)'
+            'CAST': 'Introducing, naming, or establishing an active character or persona',
+            'LOCATION': 'Establishing the physical spatial arena, room, or setting environment',
+            'DIALOGUE': 'Spoken character conversation, verbal exchange, or spoken lines',
+            'ACTION': 'Physical movement, choreography, blocking, or non-verbal character behavior',
+            'PROP': 'Manipulating, holding, examining, or discovering a tangible physical object'
           }
         },
-        category: {
-          type: 'choice',
-          instructions: 'What primary narrative category dominates this beat?',
-          criteria: {
-            'CHAR': 'Character introduction, interaction, or speech',
-            'LOC': 'Setting the stage, spatial atmosphere, location',
-            'PROP': 'Handling objects, forensic clues, documents',
-            'PLOT': 'Major plot turn, obstacle, action, or escalation'
-          }
-        },
-        is_physical_clue: {
+        has_dialogue: {
           type: 'noul',
-          instructions: 'Does this beat introduce, discover, or pay off a physical forensic clue?'
+          instructions: 'Does this beat contain verbatim spoken character speech or verbal dialogue lines?'
         },
-        rail_importance: {
+        is_forensic_clue: {
+          type: 'noul',
+          instructions: 'Does this beat reveal, discover, or anchor a physical anomaly, marker, evidence, or clue?'
+        },
+        spine_priority: {
           type: 'score',
-          instructions: 'Score the importance of this beat to the story spine.',
+          instructions: 'Score the structural priority of this beat to narrative timeline progression.',
           criteria: [
-            'Surface banter or transitional filler',
-            'Supporting context and atmospheric depth',
-            'Critical spine mutation or pivotal reveal'
+            'Routine surface action, filler movement, or transitional detail',
+            'Contextual narrative texture, character interaction, or spatial setup',
+            'Critical narrative turn, discovery, or pivotal causal anchor'
           ]
         }
       }
@@ -96,16 +85,32 @@ WORLD RULES & INVARIANTS:
 
       const data = await res.json();
       tp.laya_decision = {
-        level: data.answers.story_level?.choice || 'L4',
-        category: data.answers.category?.choice || 'CHAR',
-        is_clue_prob: data.answers.is_physical_clue?.noul ?? 0.0,
-        rail_score: data.answers.rail_importance?.score ?? 1.0,
+        primary_domain: data.answers.primary_domain?.choice || 'ACTION',
+        domain_confidence: data.answers.primary_domain?.confidence ?? 0.0,
+        has_dialogue: data.answers.has_dialogue?.noul ?? 0.0,
+        has_physical_prop: data.answers.has_physical_prop?.noul ?? 0.0,
+        is_forensic_clue: data.answers.is_forensic_clue?.noul ?? 0.0,
+        has_ambient_texture: data.answers.has_ambient_texture?.noul ?? 0.0,
+        spine_priority: data.answers.spine_priority?.score ?? 1.0,
+        // Retain backward-compatible fields for manifest & downstream consumers
+        level: data.answers.primary_domain?.choice === 'DIALOGUE' ? 'L6' : (data.answers.has_ambient_texture?.noul > 0.6 ? 'L3' : 'L4'),
+        category: data.answers.primary_domain?.choice === 'DIALOGUE' ? 'CHAR' : (data.answers.primary_domain?.choice || 'CHAR'),
+        is_clue_prob: data.answers.is_forensic_clue?.noul ?? 0.0,
+        rail_score: data.answers.spine_priority?.score ?? 1.0,
         latency_ms: callLatency
       };
     } catch (err) {
+      console.error(`[SOCRATIC CLASSIFIER ERROR on ${tp.tp_id}]:`, err.message);
       telemetry.errors.push({ tp_id: tp.tp_id, error: err.message });
       // Deterministic fallback if API fails
       tp.laya_decision = {
+        primary_domain: 'ACTION',
+        domain_confidence: 0.5,
+        has_dialogue: 0.5,
+        has_physical_prop: 0.5,
+        is_forensic_clue: 0.5,
+        has_ambient_texture: 0.5,
+        spine_priority: 1.0,
         level: 'L4',
         category: 'CHAR',
         is_clue_prob: 0.5,
