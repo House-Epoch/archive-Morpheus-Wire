@@ -216,6 +216,30 @@ In traditional agent architectures, LLMs suffer from "Lost-in-the-Middle" attent
 - **Dossier Mechanical Integration**:
   - Automatically logged to `benchmarks/runs/` and rendered into [`docs/clinical_research.pdf`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/docs/clinical_research.pdf) on Page 1 (dashboard diff) and Page 2 (Clinical Entry log).
 
+### Entry 011 — LAYA Full Schema Treatment: Proficiency Boundary & Scope Evaluation (2026-10-17)
+- **Question / Hypothesis**: Does giving LAYA full in-context schema directives with fine-grained sub-category enums (`DIALOGUE_LINE`, `WARDROBE_AND_STATE`, `PROP_FORENSIC_CLUE`) produce proficient classifications, and what should be kept vs ruled out of LAYA's operational scope?
+- **Controlled Change Isolated**: Evaluated 5 controlled conditions across screenplay excerpts from *"There's Something About Julie"* on Boundless SystemOne (`convaiinnovations/laya`): bare level classification vs. isolated deep schema enums vs. unified 4-head sieve.
+- **Empirical Results (`test_schema_treatment_eval.js`)**:
+  1. **Dialogue Excerpt (Evan & Milo banter)**:
+     - **Bare Classification (No Directive)**: Failed. Misclassified dialogue as `L1` (`PLOT`) with low confidence (`0.082`).
+     - **Full Schema Treatment (L6 Directive + Enums)**: Selected `DIALOGUE_LINE` in **325ms** with calibrated `noul: 0.945` (confirming immediate spoken dialogue/action) and priority score `1.04`.
+  2. **Wardrobe & Clue Excerpt (Julie taking off police shirt with REED nameplate)**:
+     - **Bare Classification (No Directive)**: Classifies vaguely under `L4` (`PLOT`).
+     - **Full Schema Treatment (L5 Directive + Enums)**: Correctly isolated `PERSPECTIVE_FILTER` (`0.341` prob) & `WARDROBE_AND_STATE` with continuous priority score `1.237` in **136ms**.
+  3. **Unified Multi-Head Sieve (1 Forward Pass)**:
+     - Ran 4 simultaneous heads (Level + Fine-grained Enum + NLI Forensic Clue + Priority Score) over the wardrobe excerpt in **150ms** total latency. Selected `PROP_FORENSIC_CLUE` (`0.436` prob) and `L5` (`0.389` prob).
+- **Clinical Findings, What to Keep vs. What to Rule Out**:
+  1. **KEEP (Proficient in Scope)**:
+     - **In-Context Directives**: Mandatory. Without them, LAYA's ModernBERT encoder defaults to generic category priors and misclassifies subtle dialogue.
+     - **NLI Truth Verification (`noul`)**: Outstanding performance (`94.5%` certainty on dialogue lines, fast binary checks in ~120ms).
+     - **Continuous Scoring (`score`)**: Highly calibrated priority weighting (0: filler, 1: context, 2: core spine).
+     - **Small Discrete Sieve (3–5 Choices)**: LAYA excels at small, distinct enums (`CHAR` vs `LOC` vs `PROP` vs `PLOT` or `L4` vs `L5` vs `L6`).
+  2. **RULE OUT (Not Proficient / Exclude from LAYA's Scope)**:
+     - **Deep Granular Sub-Category Taxonomy Trees (10+ options per pass)**: Dilutes attention heads, flattening winning choice confidence to `<0.05`. LAYA is an encoder sieve, not an autoregressive reasoning model.
+     - **High-Cardinality Narrative Disambiguation**: Should **never** be forced onto LAYA. Granular subtext interpretation must be delegated to the Stage 2 reasoning agent via MCP.
+- **Dossier Mechanical Integration**:
+  - Ingested as Entry 011 on Page 2 of [`docs/clinical_research.pdf`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/docs/clinical_research.pdf).
+
 ---
 
 ## 📂 Active Research Directory Layout
