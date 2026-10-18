@@ -66,6 +66,20 @@ var u = [
 	nodeG = new n();
 	leaderG = new n();
 	labels = new t();
+	topG = new n();
+	topText = new r({
+		text: "",
+		style: {
+			fontFamily: "Segoe UI",
+			fontSize: 10,
+			fill: 1448226,
+			wordWrap: !0,
+			breakWords: !0,
+			wordWrapWidth: 160,
+			lineHeight: 13
+		},
+		resolution: 3
+	});
 	labelPool = [];
 	labOff = /* @__PURE__ */ new Map();
 	sim;
@@ -109,7 +123,7 @@ var u = [
 			backgroundAlpha: 0,
 			resolution: window.devicePixelRatio || 1,
 			autoDensity: !0
-		}), this.el.stage.appendChild(this.app.canvas), this.world.addChild(this.edgeG, this.nodeG, this.leaderG, this.labels), this.app.stage.addChild(this.world), this.sim = s([]).alphaDecay(.035).velocityDecay(.6).alphaMin(.002).force("link", a([]).id((e) => e.id).distance((e) => e.tp ? 0 : 56).strength((e) => e.tp ? 0 : .35)).force("charge", o().strength(-46).distanceMax(240).theta(.9)).force("collide", i((e) => this.collideR(e)).iterations(2)).force("level", c((e) => this.levelY(e)).strength((e) => this.anchored ? b(e.type) ? .3 : /prop/i.test(e.type) ? .5 : .28 : 0)).force("time", (e) => this.timeForce(e)).force("gimbal", () => this.gimbal()), this.measure(), new ResizeObserver(() => {
+		}), this.el.stage.appendChild(this.app.canvas), this.world.addChild(this.edgeG, this.nodeG, this.leaderG, this.labels, this.topG, this.topText), this.topText.anchor.set(.5, .5), this.app.stage.addChild(this.world), this.sim = s([]).alphaDecay(.035).velocityDecay(.6).alphaMin(.002).force("link", a([]).id((e) => e.id).distance((e) => e.tp ? 0 : 56).strength((e) => e.tp ? 0 : .35)).force("charge", o().strength(-46).distanceMax(240).theta(.9)).force("collide", i((e) => this.collideR(e)).iterations(2)).force("level", c((e) => this.levelY(e)).strength((e) => this.anchored ? b(e.type) ? .3 : /prop/i.test(e.type) ? .5 : .28 : 0)).force("time", (e) => this.timeForce(e)).force("gimbal", () => this.gimbal()), this.measure(), new ResizeObserver(() => {
 			this.measure(), this.placeLinear(!0), this.renderBar(), this.reheat(.2);
 		}).observe(this.el.stage), this.app.ticker.add(() => this.frame()), this.bindInput();
 	}
@@ -297,7 +311,7 @@ var u = [
 			let i = r._rx ?? e.x, a = r._lane ?? 0, o = Math.min(i - 4, this.W - 4 - i) * 2 + 40;
 			for (let t of this.sim.nodes()) {
 				let n = t;
-				if (t === e || !b(t.type) || t.a < .15 || (n._lane ?? 0) !== a) continue;
+				if (t === e || !b(t.type) || (n._lane ?? 0) !== a) continue;
 				let r = n._tier === 2 ? 5 : n._tier === 1 ? 50 : 80;
 				o = Math.min(o, (Math.abs((n._rx ?? t.x) - i) - r) * 2);
 			}
@@ -318,6 +332,11 @@ var u = [
 			dot: !1,
 			fs: 9,
 			lh: 12
+		} : e === this.hover || e === this.selected ? {
+			...t,
+			dot: !1,
+			fs: 10,
+			lh: 13
 		} : {
 			L: t.L,
 			w: 10,
@@ -504,7 +523,9 @@ var u = [
 			let e = r.act ? Math.min(30, 3 + 2.6 * Math.sqrt(r.sdeg ?? 0)) : 2.6, i = r.act ? 7 : 4, a = t && r !== t && !n.has(r.id) ? .12 : r.act ? .95 : .28;
 			r.r += ((r.type === v ? i : e) - r.r) * .14, r.a += (a - r.a) * .14;
 		}
-		let r = this.edgeG.clear(), i = this.nodeG.clear(), a = new Set(e), o = [
+		let r = this.edgeG.clear(), i = this.nodeG.clear(), a = new Set(e);
+		this.topG.clear();
+		let o = [
 			!1,
 			!1,
 			!1
@@ -538,62 +559,78 @@ var u = [
 				}
 			][e]);
 		}
-		for (let t of [...e].sort((e, t) => e.act - t.act)) {
-			if (t.type === v && !this.anchored) continue;
-			let e = T(t), n = t.act > 0, r = t.x, a = t.y;
-			if (t.linear && t.type !== v) {
-				let o = Math.max(t.r * 2, t.bx1 - t.bx0 + t.r * 2);
-				i.roundRect(r - o / 2, a - t.r, o, t.r * 2, t.r).fill({
-					color: w(e, E(t, n), n ? 62 : 42),
-					alpha: t.a * .85
+		for (let n of [...e].sort((e, t) => e.act - t.act)) {
+			if (n.type === v && !this.anchored) continue;
+			let e = T(n), r = n.act > 0, a = n.x, o = n.y;
+			if (n.linear && n.type !== v) {
+				let t = Math.max(n.r * 2, n.bx1 - n.bx0 + n.r * 2);
+				i.roundRect(a - t / 2, o - n.r, t, n.r * 2, n.r).fill({
+					color: w(e, E(n, r), r ? 62 : 42),
+					alpha: n.a * .85
 				});
-			} else if (t.type === v) {
-				let e = w(0, E(t, n), n ? 60 : 40);
-				n && i.circle(r, a, t.r + 6).fill({
+			} else if (n.type === v) {
+				let e = w(0, E(n, r), r ? 60 : 40);
+				r && i.circle(a, o, n.r + 6).fill({
 					color: w(0, 90, 55),
 					alpha: .14
-				}), i.circle(r, a, t.r + 1.5).fill({
+				}), i.circle(a, o, n.r + 1.5).fill({
 					color: 725024,
-					alpha: t.a
+					alpha: n.a
 				}).stroke({
 					width: 2.2,
 					color: e,
-					alpha: t.a
-				}), i.circle(r, a, Math.max(1.6, t.r * .38)).fill({
+					alpha: n.a
+				}), i.circle(a, o, Math.max(1.6, n.r * .38)).fill({
 					color: e,
-					alpha: t.a
+					alpha: n.a
 				});
-			} else if (b(t.type)) {
-				let e = this.bb(t), o = n ? 15659252 : 9080988, s = r - e.w / 2, c = a + e.h / 2;
-				if (e.dot) {
-					i.circle(r, a, 4.5).fill({
-						color: o,
-						alpha: t.a
+			} else if (b(n.type)) {
+				let e = n === t ? this.topG : i, s = this.bb(n), c = r ? 15659252 : 9080988, l = a - s.w / 2, u = o + s.h / 2;
+				if (s.dot) {
+					e.circle(a, o, 4.5).fill({
+						color: c,
+						alpha: n.a
+					}), (n === this.selected || n === this.hover) && e.circle(a, o, 7).stroke({
+						width: 1.5,
+						color: 16777215,
+						alpha: .9
 					});
 					continue;
 				}
-				i.roundRect(s, a - e.h / 2, e.w, e.h, 9).fill({
-					color: o,
-					alpha: t.a
-				}), i.poly([
-					s + 9,
-					c - 1,
-					s + 3,
-					c + 7,
-					s + 19,
-					c - 1
-				]).fill({
-					color: o,
-					alpha: t.a
+				let d = Math.min(1, n.a * 4), f = [
+					l + 9,
+					u - 1,
+					l + 3,
+					u + 7,
+					l + 19,
+					u - 1
+				];
+				e.roundRect(l, o - s.h / 2, s.w, s.h, 9).fill({
+					color: 725024,
+					alpha: d
+				}), e.poly(f).fill({
+					color: 725024,
+					alpha: d
+				}), e.roundRect(l, o - s.h / 2, s.w, s.h, 9).fill({
+					color: c,
+					alpha: n.a
+				}), e.poly(f).fill({
+					color: c,
+					alpha: n.a
+				}), (n === this.selected || n === this.hover) && e.roundRect(l - 2.5, o - s.h / 2 - 2.5, s.w + 5, s.h + 5, 11).stroke({
+					width: 1.5,
+					color: 16777215,
+					alpha: .9
 				});
-			} else n && t.a > .5 && i.circle(r, a, t.r + 5).fill({
+				continue;
+			} else r && n.a > .5 && i.circle(a, o, n.r + 5).fill({
 				color: w(e, 90, 64),
 				alpha: .12
-			}), i.circle(r, a, t.r).fill({
-				color: w(e, E(t, n), n ? t.type === v ? 86 : 62 : 42),
-				alpha: t.a
+			}), i.circle(a, o, n.r).fill({
+				color: w(e, E(n, r), r ? n.type === v ? 86 : 62 : 42),
+				alpha: n.a
 			});
-			(t === this.selected || t === this.hover) && i.circle(r, a, t.r + 2.5).stroke({
+			(n === this.selected || n === this.hover) && i.circle(a, o, n.r + 2.5).stroke({
 				width: 1.5,
 				color: 16777215,
 				alpha: .9
@@ -610,7 +647,7 @@ var u = [
 		});
 		let o = /* @__PURE__ */ new Set();
 		if (t) {
-			o.add(t);
+			b(t.type) || o.add(t);
 			for (let e of n) {
 				let t = this.nodes.get(e);
 				t.type !== v && !b(t.type) && this.visible(t) && o.add(t);
@@ -719,9 +756,18 @@ var u = [
 		h.forEach((e, r) => {
 			let i = g[r];
 			if (e.visible = !!i, !i) return;
+			if (i === t) {
+				e.visible = !1;
+				return;
+			}
 			let a = this.bb(i);
 			a.dot ? e.visible = !1 : (e.text !== a.L && (e.text = a.L), e.style.wordWrapWidth = a.w - 10, e.style.fontSize !== a.fs && (e.style.fontSize = a.fs, e.style.lineHeight = a.lh), e.position.set(i.x, i.y), e.alpha = i.a * (t && i !== t && !n.has(i.id) ? .35 : 1));
 		});
+		let _ = this.topText;
+		if (_.visible = !1, t && b(t.type)) {
+			let e = this.bb(t);
+			e.dot || (_.visible = !0, _.text !== e.L && (_.text = e.L), _.style.wordWrapWidth = e.w - 10, _.style.fontSize = e.fs, _.style.lineHeight = e.lh, _.position.set(t.x, t.y), _.alpha = 1);
+		}
 	}
 	toWorld(e) {
 		let t = this.app.canvas.getBoundingClientRect();
@@ -735,7 +781,11 @@ var u = [
 		for (let r of this.sim.nodes()) {
 			if (r.type === v && !this.anchored) continue;
 			let i = Math.hypot(r.x - e.x, r.y - e.y);
-			r.linear && r.type !== v && Math.abs(r.y - e.y) < r.r + 4 && e.x >= r.bx0 - r.r && e.x <= r.bx1 + r.r && (i = 0), i < r.r + 6 / this.world.scale.x && i < n && (t = r, n = i);
+			if (r.linear && r.type !== v && Math.abs(r.y - e.y) < r.r + 4 && e.x >= r.bx0 - r.r && e.x <= r.bx1 + r.r && (i = 0), b(r.type)) {
+				let t = this.bb(r);
+				Math.abs(r.x - e.x) <= t.w / 2 + 3 && Math.abs(r.y - e.y) <= t.h / 2 + 3 && (i = 0);
+			}
+			i < r.r + 6 / this.world.scale.x && i < n && (t = r, n = i);
 		}
 		return t;
 	}

@@ -48,6 +48,8 @@ export class GraphNavigator {
   private nodeG = new Graphics();
   private leaderG = new Graphics();
   private labels = new Container();
+  private topG = new Graphics();
+  private topText = new Text({ text: '', style: { fontFamily: 'Segoe UI', fontSize: 10, fill: 0x161922, wordWrap: true, breakWords: true, wordWrapWidth: 160, lineHeight: 13 }, resolution: 3 });
   private labelPool: Text[] = [];
   private labOff = new Map<string, { ox: number; oy: number }>();
   private sim!: Simulation<N, L>;
@@ -98,7 +100,7 @@ export class GraphNavigator {
   private async init() {
     await this.app.init({ resizeTo: this.el.stage, antialias: true, backgroundAlpha: 0, resolution: window.devicePixelRatio || 1, autoDensity: true });
     this.el.stage.appendChild(this.app.canvas);
-    this.world.addChild(this.edgeG, this.nodeG, this.leaderG, this.labels);
+    this.world.addChild(this.edgeG, this.nodeG, this.leaderG, this.labels, this.topG, this.topText); this.topText.anchor.set(0.5, 0.5);
     this.app.stage.addChild(this.world);
     this.sim = forceSimulation<N, L>([])
       .alphaDecay(0.035).velocityDecay(0.6).alphaMin(0.002)
@@ -261,7 +263,7 @@ export class GraphNavigator {
       const rx = m._rx ?? n.x!, lane = m._lane ?? 0;
       let gap = Math.min(rx - 4, this.W - 4 - rx) * 2 + 40;
       for (const o of this.sim.nodes() as N[]) {
-        const q = o as any; if (o === n || !isDialogue(o.type) || o.a < .15 || (q._lane ?? 0) !== lane) continue;
+        const q = o as any; if (o === n || !isDialogue(o.type) || (q._lane ?? 0) !== lane) continue;
         const ow = q._tier === 2 ? 5 : q._tier === 1 ? 50 : 80;
         gap = Math.min(gap, (Math.abs((q._rx ?? o.x!) - rx) - ow) * 2);
       }
@@ -274,6 +276,7 @@ export class GraphNavigator {
     }
     if (m._tier === 0) return { ...full, dot: false, fs: 10, lh: 13 };
     if (m._tier === 1) return { ...c, dot: false, fs: 9, lh: 12 };
+    if (n === this.hover || n === this.selected) return { ...full, dot: false, fs: 10, lh: 13 };   // a dot opens while you point at it
     return { L: full.L, w: 10, h: 10, dot: true, fs: 9, lh: 12 };
   }
   private collideR(d: N) { if (isDialogue(d.type)) return this.bb(d).h / 2 + 4; return d.linear ? 0 : Math.max(d.r + 3, (d.lw ?? 0) * 0.6, (d.lh ?? 0) + d.r); }
@@ -448,7 +451,7 @@ export class GraphNavigator {
       const ta = dim ? 0.12 : n.act ? 0.95 : 0.28;
       n.r += ((n.type === TP ? tpR : tr) - n.r) * 0.14; n.a += (ta - n.a) * 0.14;
     }
-    const e = this.edgeG.clear(), g = this.nodeG.clear(), vis = new Set(nodes);
+    const e = this.edgeG.clear(), g = this.nodeG.clear(), vis = new Set(nodes); this.topG.clear();
     const any = [false, false, false];
     for (const pass of [0, 1, 2]) {
       for (const l of this.links) {
@@ -473,10 +476,14 @@ export class GraphNavigator {
         g.circle(x, y, n.r + 1.5).fill({ color: 0x0b1020, alpha: n.a }).stroke({ width: 2.2, color: c, alpha: n.a });
         g.circle(x, y, Math.max(1.6, n.r * 0.38)).fill({ color: c, alpha: n.a });
       } else if (isDialogue(n.type)) {                         // dialogue: speech bubble
+        const G = n === focus ? this.topG : g;
         const b = this.bb(n), c = act ? 0xeef0f4 : 0x8a909c, L0 = x - b.w / 2, B0 = y + b.h / 2;
-        if (b.dot) { g.circle(x, y, 4.5).fill({ color: c, alpha: n.a }); continue; }
-        g.roundRect(L0, y - b.h / 2, b.w, b.h, 9).fill({ color: c, alpha: n.a });
-        g.poly([L0 + 9, B0 - 1, L0 + 3, B0 + 7, L0 + 19, B0 - 1]).fill({ color: c, alpha: n.a });
+        if (b.dot) { G.circle(x, y, 4.5).fill({ color: c, alpha: n.a }); if (n === this.selected || n === this.hover) G.circle(x, y, 7).stroke({ width: 1.5, color: 0xffffff, alpha: .9 }); continue; }
+        const back = Math.min(1, n.a * 4), tail = [L0 + 9, B0 - 1, L0 + 3, B0 + 7, L0 + 19, B0 - 1];
+        G.roundRect(L0, y - b.h / 2, b.w, b.h, 9).fill({ color: 0x0b1020, alpha: back }); G.poly(tail).fill({ color: 0x0b1020, alpha: back });
+        G.roundRect(L0, y - b.h / 2, b.w, b.h, 9).fill({ color: c, alpha: n.a }); G.poly(tail).fill({ color: c, alpha: n.a });
+        if (n === this.selected || n === this.hover) G.roundRect(L0 - 2.5, y - b.h / 2 - 2.5, b.w + 5, b.h + 5, 11).stroke({ width: 1.5, color: 0xffffff, alpha: .9 });
+        continue;
       } else {
         if (act && n.a > .5) g.circle(x, y, n.r + 5).fill({ color: hsl(h, 90, 64), alpha: .12 });
         g.circle(x, y, n.r).fill({ color: hsl(h, nodeSat(n, act), act ? (n.type === TP ? 86 : 62) : 42), alpha: n.a });
@@ -492,7 +499,7 @@ export class GraphNavigator {
     const want: { n: N; s: string; pinned: boolean }[] = [];
     if (this.anchored) for (const t of this.tps) if (t && t.act) want.push({ n: t, s: String(t.index! + 1), pinned: true });
     const pick = new Set<N>();
-    if (focus) { pick.add(focus); for (const id of near!) { const m = this.nodes.get(id)!; if (m.type !== TP && !isDialogue(m.type) && this.visible(m)) pick.add(m); } }
+    if (focus) { if (!isDialogue(focus.type)) pick.add(focus); for (const id of near!) { const m = this.nodes.get(id)!; if (m.type !== TP && !isDialogue(m.type) && this.visible(m)) pick.add(m); } }
     else for (const n of nodes.filter(n => n.type !== TP && !isDialogue(n.type) && n.act).sort((a, b) => b.r - a.r).slice(0, 16)) pick.add(n);
     for (const n of pick) want.push({ n, s: n.label.length > 30 ? n.label.slice(0, 29) + '…' : n.label, pinned: false });
 
@@ -559,10 +566,15 @@ export class GraphNavigator {
     }
     pool.forEach((t, i) => {
       const n = dl[i]; t.visible = !!n; if (!n) return;
+      if (n === focus) { t.visible = false; return; }
       const b = this.bb(n); if (b.dot) { t.visible = false; return; } if (t.text !== b.L) t.text = b.L;
       t.style.wordWrapWidth = b.w - 10; if (t.style.fontSize !== b.fs) { t.style.fontSize = b.fs; t.style.lineHeight = b.lh; } t.position.set(n.x!, n.y!);
       t.alpha = n.a * (focus && n !== focus && !near!.has(n.id) ? .35 : 1);
     });
+    const tt = this.topText; tt.visible = false;
+    if (focus && isDialogue(focus.type)) { const b = this.bb(focus); if (!b.dot) {
+      tt.visible = true; if (tt.text !== b.L) tt.text = b.L; tt.style.wordWrapWidth = b.w - 10; tt.style.fontSize = b.fs; tt.style.lineHeight = b.lh;
+      tt.position.set(focus.x!, focus.y!); tt.alpha = 1; } }
   }
 
   // ───────────────────────────────────────────── input
@@ -576,6 +588,7 @@ export class GraphNavigator {
       if (n.type === TP && !this.anchored) continue;
       let d = Math.hypot(n.x! - p.x, n.y! - p.y);
       if (n.linear && n.type !== TP && Math.abs(n.y! - p.y) < n.r + 4 && p.x >= n.bx0! - n.r && p.x <= n.bx1! + n.r) d = 0;
+      if (isDialogue(n.type)) { const b = this.bb(n); if (Math.abs(n.x! - p.x) <= b.w / 2 + 3 && Math.abs(n.y! - p.y) <= b.h / 2 + 3) d = 0; }
       if (d < n.r + 6 / this.world.scale.x && d < bd) { best = n; bd = d; }
     }
     return best;
