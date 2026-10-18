@@ -104,6 +104,16 @@ $('live').onclick = async () => {
   if (liveOn) { await analytics.refresh(); animate('#analytics', { opacity: [0, 1] }, { duration: .2 }); }
 };
 
+// ── Research: open the clinical research dossier as a live page in its own window
+{
+  const b = document.createElement('button');
+  b.id = 'research'; b.title = 'Open the clinical research report in a new window (updates live)';
+  b.className = 'ml-1.5 flex items-center gap-1.5 rounded-full border border-ink-700 px-2.5 py-0.5 text-[11px] text-ink-300 transition hover:border-[#5cc8ff]/60 hover:text-ink-100';
+  b.innerHTML = 'Research <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 1H1v8h8V6M6 1h3v3M9 1L4.5 5.5"/></svg>';
+  b.onclick = () => window.open('/research', 'storyatom-research');
+  $('live').insertAdjacentElement('afterend', b);
+}
+
 // ── testbed control surface: the Testbed MCP drives the app through this (headless browser → page.evaluate)
 const settle = async (maxMs = 4000) => { const t = Date.now(); while (!nav.snapshot().settled && Date.now() - t < maxMs) await new Promise(r => setTimeout(r, 100)); };
 (window as any).__testbed = {

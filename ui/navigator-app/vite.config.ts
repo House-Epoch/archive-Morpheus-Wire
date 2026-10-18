@@ -67,7 +67,28 @@ function projectApi(): Plugin {
       const ping = (f: string) => { if (f.startsWith(RUNS)) server.ws.send({ type: 'custom', event: 'storyatom:runs' }); };
       server.watcher.on('add', ping); server.watcher.on('change', ping); server.watcher.on('unlink', ping);
       server.middlewares.use(async (req, res, next) => {
-        if (!req.url?.startsWith('/api/')) return next();
+        if (!req.url?.startsWith('/api/') && !req.url?.startsWith('/research')) return next();
+        // Research: the clinical research dossier as a live page (same renderer as the PDF), self-refreshing
+        if (req.url === '/api/research-version') {
+          const dirs = ['records/runs', 'records/entries', 'records/questions'].map(d => resolve(REPO, d));
+          let v = 0;
+          for (const d of dirs) if (existsSync(d)) for (const f of readdirSync(d)) { const { statSync } = await import('node:fs'); v = Math.max(v, statSync(resolve(d, f)).mtimeMs); }
+          res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ v })); return;
+        }
+        if (req.url === '/research' || req.url?.startsWith('/research?')) {
+          try {
+            const { buildDossierHtml } = await import(pathToFileURL(resolve(REPO, 'src/telemetry/pdf_exporter.js')).href + `?t=${Date.now()}`);
+            let html = await buildDossierHtml(REPO);
+            if (typeof html !== 'string') html = readFileSync(resolve(REPO, 'records/.build/dossier.html'), 'utf8');
+            const live = `<style>body{max-width:1100px;margin:0 auto;padding:18px 22px;background:#fff}.page{break-before:auto;margin-bottom:28px}#rlive{position:fixed;top:10px;right:14px;z-index:9;font:700 11px system-ui;background:#0f172a;color:#3ddc84;padding:5px 10px;border-radius:999px;box-shadow:0 4px 14px #0004}</style>
+<div id="rlive">● LIVE · updates as runs land</div>
+<script>let v=null;const y=sessionStorage.getItem('ry');if(y)scrollTo(0,+y);
+setInterval(async()=>{try{const n=(await (await fetch('/api/research-version')).json()).v;if(v!==null&&n!==v){sessionStorage.setItem('ry',scrollY);location.reload()}v=n}catch{}},2000);</script>`;
+            html = html.replace('</body>', live + '</body>');
+            res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(html);
+          } catch (e) { res.statusCode = 500; res.end('Research render failed: ' + String(e)); }
+          return;
+        }
         if (req.url === '/api/runs') {
           // same loader and same mechanical verdict as the PDF dossier, so the two never disagree
           const { loadRuns } = await import(pathToFileURL(resolve(REPO, 'src/telemetry/records.js')).href + `?t=${Date.now()}`);

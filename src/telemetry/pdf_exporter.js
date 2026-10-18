@@ -246,9 +246,21 @@ function runReport(runs, i, entries, opts = {}) {
   const tag = opts.current ? 'LATEST RUN' : 'PRIOR RUN';
   return `
     <section class="page">
-      <div class="runbar ${opts.current ? 'now' : ''}"><div><span class="rb-tag">${tag}</span> <b>${esc(run.label)}</b></div><div class="mono">${stamp(run.timestamp)} · ${esc(run.run_id)}</div></div>
-      <div class="rq"><b>Testing:</b> ${esc(run.question)}</div><div class="rq" style="margin-bottom:6px"><b>Changed:</b> ${esc(run.change)}</div>
-      <h1>Dashboard ${chip(v.v)}</h1>
+      <div class="hero ${opts.current ? 'now' : ''}">
+        <div class="hero-l">
+          <div class="hero-tag">${tag} · TESTING</div>
+          <div class="hero-q">${esc(run.question)}</div>
+          <div class="hero-c"><b>Changed:</b> ${esc(run.change)}</div>
+        </div>
+        <div class="hero-r">
+          <div class="hero-v v-${v.v}">${String(v.v).toUpperCase()}</div>
+          <div class="hero-lbl">${esc(run.label)}</div>
+          <div class="mono">${esc(run.run_id)}</div>
+          <div class="mono">${stamp(run.timestamp)}</div>
+          ${run.branch ? `<div class="mono">${esc(run.branch)} @ ${esc(String(run.commit || ''))}</div>` : ''}
+        </div>
+      </div>
+      <h1 class="band" style="--sec:#2563eb">Dashboard</h1>
       ${opts.problems ? `<div class="err"><b>${opts.problems} record(s) rejected by the validator</b> — see the appendix.</div>` : ''}
       <div class="stages">${STAGES.map(s => stageCard(run, s)).join('')}</div>
       <div class="two">
@@ -267,7 +279,7 @@ function runReport(runs, i, entries, opts = {}) {
       </div>
     </section>
     <section class="page">
-      <h1>Analytical breakdown — ${esc(run.run_id)} <span class="sub">${stamp(run.timestamp)}</span></h1>
+      <h1 class="band" style="--sec:#7c3aed">Analytical breakdown <span class="sub">${esc(run.question)}</span></h1>
       ${run.input ? `<div class="block"><h4>Input</h4><div>${esc(run.input.name || run.input.path || '')}${run.input.chars ? ` · ${fmt(run.input.chars)} chars` : ''}${run.input.tokens ? ` · ~${fmt(run.input.tokens)} tokens` : ''}</div></div>` : ''}
       ${STAGES.map(s => stageDetail(runs, i, s)).join('')}
     </section>`;
@@ -304,13 +316,13 @@ export function buildDossierHtml(root, opts = {}) {
 
   const dashboard = latest
     ? runReport(runs, idx, entries, { current: !archived, problems: problems.length, openQs: archived ? 0 : openQs.length })
-    : `<section class="page"><h1>Dashboard</h1><div class="err">No valid run records in records/runs/. Harness code must save runs with writeRunRecord() — see AGENT.md.</div></section>`;
+    : `<section class="page"><h1 class="band" style="--sec:#2563eb">Dashboard</h1><div class="err">No valid run records in records/runs/. Harness code must save runs with writeRunRecord() — see AGENT.md.</div></section>`;
 
-  const entriesSec = `<section class="page"><h1>Entries <span class="sub">hand-written judgments, newest first</span></h1>
+  const entriesSec = `<section class="page"><h1 class="band" style="--sec:#059669">Entries <span class="sub">hand-written judgments, newest first</span></h1>
     <div class="legend">${chip('keep', 'KEEP')} works — standardise it ${chip('rethink', 'RE-STRATEGISE')} promising, approach must change ${chip('cut', 'CUT')} drop it ${chip('open', 'UNDECIDED')} not judged yet</div>
     ${shownEntries.length ? shownEntries.map(entryBox).join('') : '<div class="empty">No entries yet.</div>'}</section>`;
 
-  const qSec = `<section class="page"><h1>Open questions &amp; research topics <span class="sub">${openQs.length} open · ${questions.length - openQs.length} closed</span></h1>
+  const qSec = `<section class="page"><h1 class="band" style="--sec:#d97706">Open questions &amp; research topics <span class="sub">${openQs.length} open · ${questions.length - openQs.length} closed</span></h1>
     ${questions.length ? questions.map(q => `<div class="q ${q.status}"><div class="entry-h"><div><span class="kind">${q.kind === 'topic' ? 'RESEARCH TOPIC' : 'QUESTION'}</span><span class="eid">${esc(q.id)}</span> ${esc(q.question)}</div>${chip(q.status === 'open' ? 'open' : q.status === 'answered' ? 'keep' : 'cut', q.status.toUpperCase())}</div>
       <div class="sub">raised ${esc(q.raised)}${q.owner ? ' · owner: ' + esc(q.owner) : ''}${q.entries ? ' · entries: ' + esc([].concat(q.entries).join(', ')) : ''}</div>
       ${q.answer ? `<div class="summary"><b>Answer:</b> ${esc(q.answer)}</div>` : ''}<div class="md">${md(q.body)}</div></div>`).join('') : '<div class="empty">No questions recorded.</div>'}</section>`;
@@ -319,12 +331,12 @@ export function buildDossierHtml(root, opts = {}) {
   const priorIdx = [];
   for (let i = idx - 1; i >= lo; i--) priorIdx.push(i);
   const earlierVols = Array.from({ length: vol - 1 }, (_, k) => `<code>docs/archive/${volFile(k + 1)}</code>`).join(' · ');
-  const logSec = `<section class="page"><h1>Prior runs <span class="sub">${priorIdx.length} in volume ${vol}, newest first — each kept in full</span></h1>
+  const logSec = `<section class="page"><h1 class="band" style="--sec:#475569">Prior runs <span class="sub">${priorIdx.length} in volume ${vol}, newest first — each kept in full</span></h1>
     <div class="log-index">${priorIdx.length ? `<table class="tight"><tr><th>Run</th><th>When</th><th>Label</th><th>Verdict</th></tr>${priorIdx.map(i => `<tr><td><code>${esc(runs[i].run_id)}</code></td><td>${stamp(runs[i].timestamp)}</td><td>${esc(runs[i].label)}</td><td>${chip(verdict(runs, i).v)}</td></tr>`).join('')}</table>` : '<div class="empty">No prior runs in this volume.</div>'}</div>
     ${earlierVols ? `<div class="sub" style="margin-top:6px">Earlier volumes (archived, inactive): ${earlierVols}</div>` : ''}
   </section>
   ${priorIdx.map(i => runReport(runs, i, entries)).join('')}
-  <section class="page"><h1>Appendix</h1>
+  <section class="page"><h1 class="band" style="--sec:#be123c">Appendix</h1>
     ${legacyTable(R('benchmarks/runs'))}
     ${problems.length ? `<h2>Rejected records</h2><table class="tight"><tr><th>Kind</th><th>File</th><th>Problems</th></tr>${problems.map(([k, p]) => `<tr><td>${k}</td><td><code>${esc(p.file)}</code></td><td class="bad">${p.errors.map(esc).join('<br>')}</td></tr>`).join('')}</table>` : ''}
   </section>`;
@@ -341,6 +353,16 @@ table.frame { width: 100%; border-collapse: collapse; } table.frame > thead > tr
 .runbar.now { background: #0f172a; color: #fff; } .rb-tag { font-size: 8px; font-weight: 800; letter-spacing: .6px; color: #2563eb; margin-right: 4px; } .runbar.now .rb-tag { color: #93c5fd; }
 .arch { color: #b91c1c; }
 .rh-r { text-align: right; white-space: nowrap; } .mono, code { font-family: Consolas, monospace; font-size: 8.5px; }
+.hero { display: flex; gap: 14px; justify-content: space-between; border: 3px solid #0f172a; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; background: #f8fafc; }
+.hero.now { background: #0f172a; color: #fff; }
+.hero-l { flex: 1; } .hero-tag { font-size: 8px; font-weight: 900; letter-spacing: 1.4px; color: #2563eb; margin-bottom: 4px; } .hero.now .hero-tag { color: #93c5fd; }
+.hero-q { font-size: 21px; line-height: 1.2; font-weight: 900; } .hero-c { font-size: 9.5px; margin-top: 7px; opacity: .85; }
+.hero-r { width: 170px; text-align: right; font-size: 8px; opacity: .9; display: flex; flex-direction: column; gap: 2px; align-items: flex-end; }
+.hero-v { font-size: 15px; font-weight: 900; letter-spacing: 1px; padding: 3px 10px; border-radius: 6px; margin-bottom: 5px; color: #fff; }
+.v-pass { background: #16a34a; } .v-watch { background: #d97706; } .v-fail { background: #dc2626; }
+.hero-lbl { font-size: 8.5px; font-weight: 700; }
+h1.band { background: var(--sec); color: #fff; font-size: 17px; font-weight: 900; padding: 8px 12px; border-radius: 7px; margin: 0 0 10px; letter-spacing: .3px; box-shadow: inset 0 -4px 0 #0003; }
+h1.band .sub { color: #ffffffcc; font-size: 9px; font-weight: 600; }
 .page { break-before: page; } .page:first-child { break-before: auto; }
 h1 { font-size: 15px; margin: 2px 0 8px; display: flex; align-items: center; gap: 8px; } h2 { font-size: 11.5px; margin: 10px 0 4px; }
 h3 { font-size: 11px; margin-bottom: 4px; } h4 { font-size: 9px; text-transform: uppercase; letter-spacing: .4px; color: #475569; margin: 4px 0 3px; } h5 { font-size: 9.5px; margin: 5px 0 2px; }
