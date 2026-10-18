@@ -588,7 +588,7 @@ export class GraphNavigator {
       cv.setPointerCapture(ev.pointerId);
     });
     cv.addEventListener('pointermove', ev => {
-      if (!drag) { (this as any)._mouse = this.toWorld(ev); this.reheat(0.03); const h = this.hit(this.toWorld(ev)); if (h !== this.hover) { this.hover = h; cv.style.cursor = h ? 'pointer' : 'grab'; } return; }
+      if (!drag) { (this as any)._mouse = this.toWorld(ev); this.reheat(0.03); const h = this.hit(this.toWorld(ev)); if (h !== this.hover) { this.hover = h; cv.style.cursor = h ? 'pointer' : 'default'; } return; }
       const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
       if (drag.node && drag.moved) { const p = this.toWorld(ev); drag.node.fx = p.x; drag.node.fy = p.y; this.reheat(0.15); }
 

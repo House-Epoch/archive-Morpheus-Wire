@@ -755,7 +755,7 @@ var u = [
 			if (!t) {
 				this._mouse = this.toWorld(n), this.reheat(.03);
 				let t = this.hit(this.toWorld(n));
-				t !== this.hover && (this.hover = t, e.style.cursor = t ? "pointer" : "grab");
+				t !== this.hover && (this.hover = t, e.style.cursor = t ? "pointer" : "default");
 				return;
 			}
 			let r = n.clientX - t.x, i = n.clientY - t.y;
