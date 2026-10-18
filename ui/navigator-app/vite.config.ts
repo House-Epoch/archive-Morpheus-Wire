@@ -23,7 +23,7 @@ const readJson = (p: string) => JSON.parse(readFileSync(p, 'utf-8'));
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '_');
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'project';
 
-async function createProject(name: string, text: string, sourceName: string) {
+async function createProject(name: string, text: string, sourceName: string, opts: { seed?: boolean } = {}) {
   const { buildGraph } = await import(pathToFileURL(resolve(REPO, 'scripts/demo_graph.js')).href);
   const id = `${stamp()}_${slug(name)}`, dir = resolve(STORE, id);
   mkdirSync(resolve(dir, 'states'), { recursive: true });
@@ -36,6 +36,24 @@ async function createProject(name: string, text: string, sourceName: string) {
   const state = { id: `${stamp()}_pregraph`, label: 'Pre-graph · engine time points + heuristic entities', stage: 'pregraph', created, ms,
     counts: { timepoints: graph.timepoints.length, nodes: graph.nodes.length, edges: graph.edges.length } };
   writeFileSync(resolve(dir, 'states', `${state.id}.json`), JSON.stringify({ ...state, graph }));
+  // user run: every project built from the app leaves telemetry in the research record (no notes, no entry)
+  if (!opts.seed) try {
+    const { writeRunRecord } = await import(pathToFileURL(resolve(REPO, 'src/telemetry/records.js')).href);
+    const node_counts: Record<string, number> = {};
+    for (const n of graph.nodes) node_counts[n.type] = (node_counts[n.type] ?? 0) + 1;
+    writeRunRecord({
+      origin: 'user', label: `USER · ${name}`,
+      question: `User run: "${name}" built from ${sourceName} in the app (no test question recorded).`,
+      change: 'None recorded: user-initiated project, not a controlled test.',
+      input: { name: sourceName, chars: text.length, tokens: Math.round(text.length / 4) },
+      project: id,
+      stages: {
+        pregraph: { status: 'ran', duration_ms: ms, node_counts, edge_count: graph.edges.length,
+          observations: [`HEURISTIC STAND-IN, not the LAYA pre-graph: time points from beat_chunker (${graph.timepoints.length}), entities from capital-letter/slugline matching in scripts/demo_graph.js.`] },
+        adjust: { status: 'not_reached' }, use: { status: 'not_reached' },
+      },
+    }, resolve(REPO, 'records/runs'));
+  } catch (e) { console.error('[user run] telemetry not recorded:', e); }
   return { id, state: state.id };
 }
 
@@ -59,7 +77,7 @@ function projectApi(): Plugin {
       // seed the benchmark screenplay as the first project if the store is empty
       if (!listProjects().length) {
         const src = resolve(REPO, 'data/theres_something_about_julie.txt');
-        if (existsSync(src)) await createProject("There's Something About Julie", readFileSync(src, 'utf-8'), 'data/theres_something_about_julie.txt');
+        if (existsSync(src)) await createProject("There's Something About Julie", readFileSync(src, 'utf-8'), 'data/theres_something_about_julie.txt', { seed: true });
       }
       // live analytics: push an event to the page whenever a run record lands or changes
       const RUNS = resolve(REPO, 'records/runs');

@@ -243,7 +243,7 @@ function runReport(runs, i, entries, opts = {}) {
   const linked = entries.filter(e => e.runs.includes(run.run_id));
   const finalStage = [...STAGES].reverse().find(s => ran(run.stages[s]) && run.stages[s].node_counts);
   const hist = runs.slice(0, i + 1);
-  const tag = opts.current ? 'LATEST RUN' : 'PRIOR RUN';
+  const tag = (opts.current ? 'LATEST RUN' : 'PRIOR RUN') + (run.origin === 'user' ? ' · USER RUN' : run.test_session ? ' · AGENT TEST' : '');
   return `
     <section class="page">
       <div class="hero ${opts.current ? 'now' : ''}">
