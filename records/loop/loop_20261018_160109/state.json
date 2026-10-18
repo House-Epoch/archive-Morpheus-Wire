@@ -1,0 +1,18 @@
+{
+ "run": "loop_20261018_160109",
+ "name": "harness split smoke",
+ "source": "D:\\developer portal\\Story Atom\\storyatom-research\\data\\approved\\1792339269808_harness_split_smoke.txt",
+ "sha256": "966a7e19ac44e2d2ebeadf6ceefc5cc5a2b2b938a4c0093a78d25c08252d9537",
+ "tps": [
+  {
+   "id": "T_0001",
+   "text": "INT. TEST ROOM - DAY. Ana sits at a desk and picks up a pen. ANA Hello there."
+  }
+ ],
+ "cursor": 0,
+ "started": 1792339269809,
+ "agent": "ui",
+ "notes": [],
+ "mode": "schema",
+ "issued": 1792339269812
+}

@@ -7,12 +7,13 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import * as SM from './schema_mode.mjs';
-import * as REC from '../telemetry/stage_recorder.mjs';
 export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-export const RUNS = resolve(REPO, 'records/loop');
+export const RUNS = process.env.SA_RUNS_DIR ? resolve(process.env.SA_RUNS_DIR) : resolve(REPO, 'records/loop');
+export const DATA = process.env.SA_DATA_DIR ? resolve(process.env.SA_DATA_DIR) : resolve(REPO, 'data');
 const TP_WORDS = 25, WIN_TPS = Number(process.env.SA_WIN_TPS || 40), SNIPS = 4;
 const J = p => JSON.parse(readFileSync(p, 'utf8')), W = (p, o) => writeFileSync(p, JSON.stringify(o, null, 1));
-export const SKILL = () => readFileSync(resolve(REPO, 'skills/story-atom/SKILL.md'), 'utf8');
+export const SKILL = () => readFileSync(process.env.SA_SKILL_PATH ? resolve(process.env.SA_SKILL_PATH) : resolve(REPO, 'skills/story-atom/SKILL.md'), 'utf8');
+export const stageOf = job => /^(A_point|P1_point)$/.test(job) ? 'pregraph' : /^(B_window|P2_canon)$|^S_/.test(job) ? 'adjust' : 'use';
 export const bus = new EventEmitter(); bus.setMaxListeners(100);
 const KINDS = ['characters','locations','props','dialogue','sound','movement','ambience','wardrobe','camera','character_interior','information','story_time','events'];
 const PFX = { characters: 'chr_', locations: 'loc_', props: 'prop_' };
@@ -21,9 +22,9 @@ const SORTERS = [['characters','L4'],['locations','L4'],['props','L4'],['informa
 const L4_ANCHORS = ['characters', 'locations', 'props'];
 const slug = s => String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 const label = f => String(f.written || f.name || f.speaker || f.character || f.cue || f.action || f.fact || f.event || f.lane || f.mood || f.state || f.shot || f.kind).trim();
-const dirOf = run => { const d = `${RUNS}/${run}`; if (!run || !existsSync(`${d}/state.json`)) throw new Error('no such run: ' + run); return d; };
+export const dirOf = run => { const d = `${RUNS}/${run}`; if (!run || !existsSync(`${d}/state.json`)) throw new Error('no such run: ' + run); return d; };
 const windows = st => Array.from({ length: Math.ceil(st.tps.length / WIN_TPS) }, (_, i) => st.tps.slice(i * WIN_TPS, (i + 1) * WIN_TPS));
-const jobList = st => st.mode === 'schema' ? SM.jobsFor(st, WIN_TPS) : [...windows(st).map((_, i) => ({ job: 'P1_point', win: i })), ...SORTERS.map(([kind, level]) => ({ job: 'S_' + kind, kind, level }))];
+export const jobList = st => st.mode === 'schema' ? SM.jobsFor(st, WIN_TPS) : [...windows(st).map((_, i) => ({ job: 'P1_point', win: i })), ...SORTERS.map(([kind, level]) => ({ job: 'S_' + kind, kind, level }))];
 const srcText = tps => tps.map(t => `[${t.id}] ${t.text}`).join('\n');
 const log = (dir, o) => appendFileSync(`${dir}/calls.jsonl`, JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n');
 
@@ -52,7 +53,7 @@ export function status(run) {
 
 export function startRun({ source_path, text, name, agent, mode = 'schema' }) {
   let body, src;
-  if (text) { src = resolve(REPO, 'data/approved', `${Date.now()}_${slug(name || 'approved')}.txt`); mkdirSync(dirname(src), { recursive: true }); writeFileSync(src, text); body = text; }
+  if (text) { src = resolve(DATA, 'approved', `${Date.now()}_${slug(name || 'approved')}.txt`); mkdirSync(dirname(src), { recursive: true }); writeFileSync(src, text); body = text; }
   else { src = resolve(REPO, source_path || ''); if (!source_path || !existsSync(src)) throw new Error('no such source: ' + source_path); body = readFileSync(src, 'utf8'); }
   const words = body.split(/\s+/).filter(Boolean), tps = [];
   for (let i = 0; i < words.length; i += TP_WORDS) tps.push({ id: 'T_' + String(tps.length + 1).padStart(4, '0'), text: words.slice(i, i + TP_WORDS).join(' ') });
@@ -61,7 +62,7 @@ export function startRun({ source_path, text, name, agent, mode = 'schema' }) {
   W(`${dir}/state.json`, { run, name: name || null, source: src, sha256: createHash('sha256').update(body).digest('hex'), tps, cursor: 0, started: Date.now(), agent: agent || null, notes: [], mode });
   W(`${dir}/graph.json`, { run, finds: [], sorted: {} });
   log(dir, { tool: 'start', agent, time_points: tps.length, windows: windows({ tps }).length });
-  publish(dir); bus.emit('update', { type: 'run-start', ...status(run) });
+  bus.emit('update', { type: 'run-start', ...status(run) });
   return issue(run);
 }
 
@@ -147,15 +148,12 @@ export function submit(run, answer) {
   log(dir, { tool: 'submit', job: j.job, level: j.level, entries: its.length, groups: out.length, merged_groups: merged, unproven_split: unproven, ms, answer_chars: JSON.stringify(ans).length });
   return advance(dir, st, run, { job: j.job, ms, entries: its.length, groups: out.length });
 }
-function finalize(dir, run) {
-  try { const p = REC.recordRun(dir); log(dir, { tool: 'recorder', run_record: p }); if (p) log(dir, { tool: 'recorder', report_pid: REC.spawnReport() }); bus.emit('update', { type: 'run-recorded', run }); }
-  catch (e) { log(dir, { tool: 'recorder', error: e.message }); }
-}
+function finalize(dir, run) { bus.emit('update', { type: 'run-finished', ...status(run) }); }
 function advance(dir, st, run, last) {
   st.cursor++; delete st.issued; W(`${dir}/state.json`, st);
-  { const nxt = jobList(st)[st.cursor], was = REC.stageOf(last.job);
-    if (nxt && REC.stageOf(nxt.job) !== was) setImmediate(() => { try { REC.recordStage(dir, was); log(dir, { tool: 'recorder', stage: was }); bus.emit('update', { type: 'stage-recorded', run, stage: was }); } catch (e) { log(dir, { tool: 'recorder', error: e.message }); } }); }
-  publish(dir); bus.emit('update', { type: 'job-done', ...status(run), last }); return issue(run);
+  { const nxt = jobList(st)[st.cursor], was = stageOf(last.job);
+    if (nxt && stageOf(nxt.job) !== was) setImmediate(() => bus.emit('update', { type: 'stage-finished', run, stage: was })); }
+  bus.emit('update', { type: 'job-done', ...status(run), last }); return issue(run);
 }
 
 export function control(run, action, text) {
@@ -177,41 +175,4 @@ function summary(dir) {
     slowest: [...calls].sort((a, b) => b.ms - a.ms).slice(0, 3).map(c => ({ job: c.job, window: c.window, ms: c.ms })) };
 }
 export function graphOf(run) { return J(`${dirOf(run)}/graph.json`); }
-
-// mirror to the navigator's project store (records/projects/<run>) so the existing UI renders it
-export function publish(dir) {
-  const st = J(`${dir}/state.json`), g = J(`${dir}/graph.json`), jobs = jobList(st);
-  const pdir = resolve(REPO, 'records/projects', st.run); mkdirSync(`${pdir}/states`, { recursive: true });
-  const name = `Story Atom loop · ${st.name || st.agent || 'agent'} · job ${Math.min(st.cursor, jobs.length)}/${jobs.length}`, src = readFileSync(st.source, 'utf8');
-  W(`${pdir}/project.json`, { id: st.run, name, source: st.source, created: new Date(st.started).toISOString(), chars: src.length, pipeline: 'story_atom_service', model_calls: st.cursor });
-  if (!existsSync(`${pdir}/source.txt`)) writeFileSync(`${pdir}/source.txt`, src);
-  if (st.mode === 'schema') {
-    const all = SM.jobsFor(st), nA = all.filter(x => x.job === 'A_point').length, nB = all.length - nA, doneA = Math.min(st.cursor, nA), doneB = Math.max(0, st.cursor - nA);
-    const snap = (key, stage, label, upto, done, total) => { const v = SM.view(g, upto);
-      W(`${pdir}/states/${st.run}_${key}.json`, { id: `${st.run}_${key}`, label, stage, created: new Date().toISOString(), ms: Date.now() - st.started,
-        progress: { done, total, complete: done >= total }, provenance: { model: st.agent, calls: st.cursor, pipeline: 'story_atom_service' }, counts: { timepoints: st.tps.length, nodes: v.nodes.length, edges: v.edges.length },
-        graph: { project: { id: st.run, name, sourceName: st.source }, source: { name: st.source, text: src },
-          timepoints: st.tps.map((t, i) => ({ id: t.id, index: i, label: `time point ${i + 1}`, start: i * 100, end: i * 100 + 100 })), nodes: v.nodes, edges: v.edges } }); };
-    snap('temporal', 'pregraph', 'Stage 1 · Temporal pass', 'A', doneA, nA);
-    if (doneB > 0 || doneA >= nA) snap('repair', 'adjust', 'Stage 2 · Graph repair', 'B', doneB, nB);
-    return; }
-  const grpOf = (k, n) => (g.sorted?.[k] || []).find(x => x.members.includes(n));
-  const nodes = new Map(), edges = [], seen = new Set();
-  for (const f of g.finds.filter(f => f.layer === 'p1')) {
-    const lab = label(f), grp = grpOf(f.kind, lab);
-    const id = grp?.id || (PFX[f.kind] ? PFX[f.kind] + slug(lab) : `${f.kind}:${slug(lab)}`);
-    if (!nodes.has(id)) nodes.set(id, { id, type: UI_TYPE[f.kind] || f.kind, label: grp?.name || lab,
-      props: { aliases: (grp?.members || []).filter(m => m !== grp.name), evidence: grp?.evidence || [], reason: grp?.reason || '', sorted: !!grp } });
-    const e = `${id}|${f.tp}`; if (!seen.has(e)) { seen.add(e); edges.push({ source: id, target: f.tp, kind: 'present_at' }); }
-  }
-  // L6 -> L4 "comes from" edges
-  for (const [k, list] of Object.entries(g.sorted || {})) for (const x of list) for (const fn of x.from || []) {
-    let tgt = null; for (const a of L4_ANCHORS) { const ag = (g.sorted?.[a] || []).find(y => y.name === fn || y.members.includes(fn)); if (ag) { tgt = ag.id; break; } }
-    if (tgt && nodes.has(x.id)) edges.push({ source: x.id, target: tgt, kind: 'comes_from' });
-  }
-  const layer = Object.keys(g.sorted || {}).length ? `sorted (${Object.keys(g.sorted).join(', ')})` : 'pass 1';
-  W(`${pdir}/states/${st.run}_live.json`, { id: `${st.run}_live`, label: `${name} · ${layer}`, stage: 'pregraph', created: new Date().toISOString(), ms: Date.now() - st.started,
-    provenance: { model: st.agent, calls: st.cursor, pipeline: 'story_atom_service' }, counts: { timepoints: st.tps.length, nodes: nodes.size, edges: edges.length },
-    graph: { project: { id: st.run, name, sourceName: st.source }, source: { name: st.source, text: src },
-      timepoints: st.tps.map((t, i) => ({ id: t.id, index: i, label: `time point ${i + 1}`, start: i * 100, end: i * 100 + 100 })), nodes: [...nodes.values()], edges } });
-}
+export const VIEW_HELPERS = { label, slug, PFX, UI_TYPE, L4_ANCHORS };
