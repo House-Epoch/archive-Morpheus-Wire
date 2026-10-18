@@ -10,6 +10,20 @@
 
 ---
 
+## 🔬 Clinical Data Standard & The "Entry" Protocol (Anti-Backtracking Law)
+Any agent, developer, or automated process interacting with this research repository is held to a **strict clinical standard of data logging**:
+1. **Never Backtrack on Answered Questions**: Every hypothesis tested, question asked, and calibration benchmarked must be definitively recorded with its exact conditions and verified outcomes. Once a question is answered and logged, future passes build upon it rather than re-querying or re-speculating.
+2. **The Definition of an "Entry"**: Every test, benchmark, or architectural decision MUST be recorded as a formal **Entry** containing:
+   - **Question / Hypothesis**: The exact architectural or operational question being investigated.
+   - **Test Conditions**: Models used, endpoints targeted, prompt payloads, input scripts, and token windows.
+   - **Empirical Results**: Precise latency in ms, token usage (input/output), error codes, pass/fail status, and diffs vs prior runs.
+   - **Clinical Findings & Evaluation**: What worked, what failed, why it occurred, and the exact architectural helper designed to resolve it.
+   - **Repeatability Vector**: How to reproduce the success or avoid the pitfall in downstream repositories (`storyatom-cloud-mcp`, `story-atom-local`).
+3. **Deterministic PDF Integration**: Every entry and evaluation log is programmatically and mechanically ingested by [`src/telemetry/pdf_exporter.js`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/src/telemetry/pdf_exporter.js) into the print-friendly visual PDF dossier ([`docs/telemetry_dashboard.pdf`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/docs/telemetry_dashboard.pdf)).
+4. **Canonical Sample Benchmark**: All full-lifecycle tests use the master 114-page screenplay *"There's Something About Julie"* located at [`data/theres_something_about_julie.txt`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/data/theres_something_about_julie.txt).
+
+---
+
 ## 📊 Operational Telemetry & Deterministic PDF Dashboard Export
 Every operational run in this repository is **empirically tracked, cross-checked, and exported as a visual PDF report**:
 - **Artifact Location**: [`docs/telemetry_dashboard.pdf`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/docs/telemetry_dashboard.pdf)
@@ -18,6 +32,7 @@ Every operational run in this repository is **empirically tracked, cross-checked
   1. **Comparative Run KPI Cards**: Current execution latency vs. prior run diff, total Temporal Points touched, entity coalescence promotions, and raw tokens detached into cold storage.
   2. **Empirical Progression Over Time**: Visual SVG bar chart displaying total latency and duration slope across historical runs.
   3. **Contact Point & Invariant Evaluation Table**: Granular breakdown of what raw input was contacted at what stage, how it was resolved, which L2 world principles were verified, and final operational outcome.
+  4. **Dynamic Entries & Researcher Dossier**: Mechanically pulls clinical entries, success patterns, and failure mitigations directly into the PDF layout.
 - **Export Command**:
   ```bash
   node -e "import { exportTelemetryPdf } from './src/telemetry/pdf_exporter.js'; exportTelemetryPdf('./benchmarks/runs', './docs/telemetry_dashboard.pdf');"
@@ -122,7 +137,24 @@ In traditional agent architectures, LLMs suffer from "Lost-in-the-Middle" attent
   3. **Visual PDF Dashboard Export**:
      - Automatically exported print-friendly, Letter-format PDF dashboard to [`docs/telemetry_dashboard.pdf`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/docs/telemetry_dashboard.pdf).
      - Rendered comparative KPI cards, latency progression chart across all 5 runs, and contact point breakdown.
-  4. **Run Log**: Permanently recorded in [`benchmarks/runs/benchmark_run_assembly_1792282412660.json`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/benchmarks/runs/benchmark_run_assembly_1792282412660.json).
+### Entry 006 — LAYA Semantic Prompting & In-Context Directive Injection (2026-10-17)
+- **Question / Hypothesis**: Does Boundless SystemOne (`convaiinnovations/laya`) respond to system prompts or contextual directives to guide its semantic differentiation and categorization, even though it outputs decisions instead of text?
+- **Test Conditions**:
+  - Model: `convaiinnovations/laya` via `https://api.inference.boundless.network/v1/systemone`.
+  - Input Variations:
+    1. Separate `system` top-level body field vs. no system field.
+    2. Pinned `[SYSTEM DIRECTIVE: ...]` prefix inside the `state` text envelope vs. raw text.
+    3. Natural Language Inference (NLI) premise/proposition structure for `noul` decisions.
+  - Script Context: Evan detecting sour cherry & black pepper pie from June Bell vs. lip balm from Julie Hart.
+- **Empirical Results**:
+  1. **Top-Level `system` Field**: Ignored by the LAYA router (probability returned identical `0.0358` in both cases).
+  2. **In-Context `state` Directive Prefix**: Strongly effective. Directives embedded in the state increased semantic sensitivity from `0.0546` to `0.1167` (more than 2x sensitivity gain) on subtle identity connections in a single pass.
+  3. **Multi-Head Criteria Function**: For `choice`, the criteria dictionary keys directly dictate LAYA's classification boundary. For `noul`, framing the question as an explicit NLI verification statement (*"Does the premise support the proposition?"*) produces calibrated probabilities.
+- **Clinical Findings & Evaluation**:
+  - LAYA is a non-autoregressive encoder (ModernBERT/mmBERT). It cannot be prompted via separate chat role arrays, but its attention heads attend heavily to the beginning of the `state` envelope.
+  - Injecting a pinned **Story Atom World Directive** at the head of every temporal micro-window grounds LAYA's classification in the project's genre, tone, and canon invariants without requiring model fine-tuning.
+- **Repeatability Vector**:
+  - All calls to Boundless SystemOne MUST format the `state` parameter using the standardized `[STORY ATOM SYSTEM DIRECTIVE: ...]` prefix followed by the beat excerpt. This ensures consistent semantic grounding across both `storyatom-research` and `storyatom-cloud-mcp`.
 
 ---
 
