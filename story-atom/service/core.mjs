@@ -7,12 +7,14 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import * as SM from './schema_mode.mjs';
-export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-export const RUNS = process.env.SA_RUNS_DIR ? resolve(process.env.SA_RUNS_DIR) : resolve(REPO, 'records/loop');
-export const DATA = process.env.SA_DATA_DIR ? resolve(process.env.SA_DATA_DIR) : resolve(REPO, 'data');
+export const PKG = resolve(dirname(fileURLToPath(import.meta.url)), '..');            // the story-atom folder
+export const BASE = process.env.SA_BASE_DIR ? resolve(process.env.SA_BASE_DIR) : process.cwd();   // host app root; source_path resolves here
+export const REPO = BASE;
+export const RUNS = process.env.SA_RUNS_DIR ? resolve(process.env.SA_RUNS_DIR) : resolve(BASE, 'story-atom-data/runs');
+export const DATA = process.env.SA_DATA_DIR ? resolve(process.env.SA_DATA_DIR) : resolve(BASE, 'story-atom-data');
 const TP_WORDS = 25, WIN_TPS = Number(process.env.SA_WIN_TPS || 40), SNIPS = 4;
 const J = p => JSON.parse(readFileSync(p, 'utf8')), W = (p, o) => writeFileSync(p, JSON.stringify(o, null, 1));
-export const SKILL = () => readFileSync(process.env.SA_SKILL_PATH ? resolve(process.env.SA_SKILL_PATH) : resolve(REPO, 'skills/story-atom/SKILL.md'), 'utf8');
+export const SKILL = () => readFileSync(process.env.SA_SKILL_PATH ? resolve(process.env.SA_SKILL_PATH) : resolve(PKG, 'skill/SKILL.md'), 'utf8');
 export const stageOf = job => /^(A_point|P1_point)$/.test(job) ? 'pregraph' : /^(B_window|P2_canon)$|^S_/.test(job) ? 'adjust' : 'use';
 export const bus = new EventEmitter(); bus.setMaxListeners(100);
 const KINDS = ['characters','locations','props','dialogue','sound','movement','ambience','wardrobe','camera','character_interior','information','story_time','events'];

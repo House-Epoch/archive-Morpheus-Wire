@@ -15,8 +15,8 @@ import { pathToFileURL } from 'node:url';
 const REPO = resolve(__dirname, '../..');
 // the shell consumes the embeddable packages straight from source (no build step while developing)
 const PKG = {
-  '@storyatom/graph-navigator': resolve(REPO, 'packages/graph-navigator/src/index.ts'),
-  '@storyatom/source-view': resolve(REPO, 'packages/source-view/src/index.ts'),
+  '@storyatom/graph-navigator': resolve(REPO, 'story-atom/display/graph-navigator/src/index.ts'),
+  '@storyatom/source-view': resolve(REPO, 'story-atom/display/source-view/src/index.ts'),
 };
 const STORE = resolve(REPO, 'records/projects');
 const readJson = (p: string) => JSON.parse(readFileSync(p, 'utf-8'));

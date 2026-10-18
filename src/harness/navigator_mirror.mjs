@@ -2,8 +2,11 @@
 // Not part of the Story Atom core; attach.mjs drives it from the service's event bus.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { REPO, jobList, VIEW_HELPERS } from '../service/core.mjs';
-import * as SM from '../service/schema_mode.mjs';
+import { jobList, VIEW_HELPERS } from '../../story-atom/service/core.mjs';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+import * as SM from '../../story-atom/service/schema_mode.mjs';
 const { label, slug, PFX, UI_TYPE, L4_ANCHORS } = VIEW_HELPERS;
 const J = p => JSON.parse(readFileSync(p, 'utf8')), W = (p, o) => writeFileSync(p, JSON.stringify(o, null, 1));
 export function publish(dir) {

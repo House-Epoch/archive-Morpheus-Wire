@@ -2,7 +2,7 @@
 //   run-start / job-done  -> navigator mirror
 //   stage-finished        -> clinical stage record
 //   run-finished          -> clinical run record + PDF report
-import { bus, dirOf } from '../service/core.mjs';
+import { bus, dirOf } from '../../story-atom/service/core.mjs';
 import { publish } from './navigator_mirror.mjs';
 import * as REC from '../telemetry/stage_recorder.mjs';
 export function attach() {
