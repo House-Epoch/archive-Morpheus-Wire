@@ -6,33 +6,45 @@
 //   POST /api/runs {source_path|text,name}   POST /api/runs/:id/control {action: pause|resume|note, text}
 import { createServer } from 'node:http';
 import { SKILL, bus, listRuns, status, startRun, issue, submit, control, graphOf } from './core.mjs';
+import { startUploadedRun } from './file-start.mjs';
+import { startTool } from './tool-contract.mjs';
+import { readableUploadError } from './upload.mjs';
 const PORT = Number(process.env.PORT || process.env.SA_PORT || 7788);
 
 const tools = [
-  { name: 'story_atom_start', description: 'START HERE. Begin a Story Atom run on a source file (source_path) or on user-approved text (text). Returns the first job. Every reply tells you exactly what to do next.', inputSchema: { type: 'object', properties: { source_path: { type: 'string' }, text: { type: 'string' }, name: { type: 'string' } } } },
+  startTool,
   { name: 'story_atom_submit', description: 'Submit the filled form for the current job. Returns the next job, a rejection to fix, or {done:true}. Keep looping until done.', inputSchema: { type: 'object', properties: { run: { type: 'string' }, answer: { type: 'object' } }, required: ['run', 'answer'] } },
   { name: 'story_atom_next', description: 'Re-issue the current job for a run (use to resume, or after a pause).', inputSchema: { type: 'object', properties: { run: { type: 'string' } }, required: ['run'] } },
   { name: 'story_atom_runs', description: 'List runs and their progress.', inputSchema: { type: 'object', properties: {} } },
   { name: 'story_atom_skill', description: 'The full Story Atom skill: forms, naming rules, loop.', inputSchema: { type: 'object', properties: {} } },
 ];
 const agentOf = new Map();
-function callTool(name, a, sid) {
+async function callTool(name, a, sid) {
   if (name === 'story_atom_skill') return SKILL();
   if (name === 'story_atom_runs') return listRuns();
-  if (name === 'story_atom_start') return startRun({ ...a, agent: agentOf.get(sid) || 'mcp client' });
+  if (name === 'story_atom_start') {
+    const agent = agentOf.get(sid) || 'mcp client';
+    if (a.file) {
+      if (a.text !== undefined || a.source_path !== undefined) throw new Error('CHOOSE_ONE_SOURCE');
+      return startUploadedRun({ file: a.file, name: a.name, agent });
+    }
+    if (a.source_path !== undefined) throw new Error('SOURCE_PATH_DISABLED');
+    if (typeof a.text !== 'string') throw new Error('MISSING_SOURCE');
+    return startRun({ ...a, agent });
+  }
   if (name === 'story_atom_next') return issue(a.run);
   if (name === 'story_atom_submit') return submit(a.run, a.answer);
   throw new Error('unknown tool ' + name);
 }
-function rpc(m, sid) {
+async function rpc(m, sid) {
   if (m.method === 'initialize') { const c = m.params?.clientInfo; if (c?.name) agentOf.set(sid, `${c.name}${c.version ? ' ' + c.version : ''}`);
     return { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'story-atom', version: '0.2.0' },
       instructions: 'You are connected to Story Atom. Follow this skill exactly. Begin by calling story_atom_start (or story_atom_next to resume a run).\n\n' + SKILL() }; }
   if (m.method === 'tools/list') return { tools };
   if (m.method === 'ping') return {};
-  if (m.method === 'tools/call') { try { const r = callTool(m.params.name, m.params.arguments || {}, sid);
+  if (m.method === 'tools/call') { try { const r = await callTool(m.params.name, m.params.arguments || {}, sid);
       return { content: [{ type: 'text', text: typeof r === 'string' ? r : JSON.stringify(r) }] }; }
-    catch (e) { return { isError: true, content: [{ type: 'text', text: 'ERROR: ' + e.message }] }; } }
+    catch (e) { return { isError: true, content: [{ type: 'text', text: readableUploadError(e) }] }; } }
   throw Object.assign(new Error('method not found'), { code: -32601 });
 }
 
@@ -48,8 +60,11 @@ createServer(async (req, res) => {
       const msg = await body(req); if (!msg) return send(res, 400, { jsonrpc: '2.0', error: { code: -32700, message: 'parse error' }, id: null });
       const list = Array.isArray(msg) ? msg : [msg];
       let sid = req.headers['mcp-session-id']; if (list.some(m => m.method === 'initialize')) sid = 'sa_' + Math.random().toString(36).slice(2, 10);
-      const out = list.filter(m => m.id !== undefined).map(m => { try { return { jsonrpc: '2.0', id: m.id, result: rpc(m, sid) }; }
-        catch (e) { return { jsonrpc: '2.0', id: m.id, error: { code: e.code || -32603, message: e.message } }; } });
+      const out = [];
+      for (const m of list.filter(m => m.id !== undefined)) {
+        try { out.push({ jsonrpc: '2.0', id: m.id, result: await rpc(m, sid) }); }
+        catch (e) { out.push({ jsonrpc: '2.0', id: m.id, error: { code: e.code || -32603, message: readableUploadError(e) } }); }
+      }
       const h = sid ? { 'Mcp-Session-Id': sid } : {};
       if (!out.length) return send(res, 202, undefined, h);
       return send(res, 200, Array.isArray(msg) ? out : out[0], h);

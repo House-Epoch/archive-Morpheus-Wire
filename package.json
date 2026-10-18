@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "description": "Story Atom: script -> minimum viable story graph via an MCP skill, plus embeddable display components (graph navigator, source view).",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "exports": {
     "./service": "./service/core.mjs",
     "./schema": "./service/schema_mode.mjs",
@@ -19,5 +22,8 @@
   "workspaces": [
     "display/graph-navigator",
     "display/source-view"
-  ]
+  ],
+  "dependencies": {
+    "pdfjs-dist": "6.4.299"
+  }
 }

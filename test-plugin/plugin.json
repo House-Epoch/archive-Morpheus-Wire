@@ -11,11 +11,11 @@
       "interface": {
         "displayName": "Story Atom Pregraph Test",
         "shortDescription": "Test the complete graph loop",
-        "longDescription": "Connects an isolated Railway test service to exercise temporal extraction and evidence-backed cleanup from one request. Synthetic test text only.",
+        "longDescription": "Connects an isolated Railway test service to exercise temporal extraction and evidence-backed cleanup from one request. Attach a script or PDF, or provide text; the service processes the document directly without a filesystem path.",
         "developerName": "House-Epoch",
         "category": "Productivity",
         "capabilities": [],
-        "defaultPrompt": "Run the complete Story Atom pregraph on my supplied test text, through both stages, and verify server completion."
+        "defaultPrompt": "Run the complete Story Atom pregraph on my attached script or PDF, through both stages, and verify server completion."
       }
     }
   }
