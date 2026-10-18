@@ -16,12 +16,24 @@ export async function classifyTemporalPointsWithLaya(temporalPoints, apiKey, end
   };
 
   for (const tp of temporalPoints) {
-    // Construct focused micro-window (first ~300 tokens of the beat)
+    // Extract micro-window slice
     const microSlice = tp.source_slice.text.slice(0, 1200);
+
+    // SINGLE CONTROLLED CHANGE: Inject Pinned Story Atom System Directive into state canvas
+    const pinnedDirective = `[STORY ATOM SYSTEM DIRECTIVE: Socratic Classifier]
+WORLD RULES & INVARIANTS:
+- Setting: Coastal Shore town, contemporary 2026.
+- Tone: Hyper-observant Neo-Noir Psychological Thriller.
+- Invariant Gate: Physical paper trails only, sensory clues (scents, scars, tastes) reveal disguised entities.
+- Task: Classify dependency level, narrative category, physical clues, and story spine priority.
+
+[BEAT CONTEXT: ${tp.tp_id} | ${tp.scene_slugline}]
+`;
+    const groundedState = `${pinnedDirective}\n${microSlice}`;
 
     const payload = {
       model: 'convaiinnovations/laya',
-      state: microSlice,
+      state: groundedState,
       questions: {
         story_level: {
           type: 'choice',

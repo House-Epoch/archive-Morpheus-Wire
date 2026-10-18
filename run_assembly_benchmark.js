@@ -166,10 +166,10 @@ async function runAssemblyBenchmark() {
   const logFile = join(runsDir, `benchmark_${runLog.test_run_id}.json`);
   writeFileSync(logFile, JSON.stringify(runLog, null, 2), 'utf-8');
 
-  console.log('\n[OBSERVABILITY] Exporting Visual Letter-Format PDF Dashboard...');
-  const pdfPath = join(__dirname, 'docs/telemetry_dashboard.pdf');
+  console.log('\n[OBSERVABILITY] Exporting Visual Letter-Format PDF Dossier...');
+  const pdfPath = join(__dirname, 'docs/clinical_research.pdf');
   const pdfResult = exportTelemetryPdf(runsDir, pdfPath);
-  console.log(`✓ Telemetry Dashboard PDF successfully updated: ${pdfPath}`);
+  console.log(`✓ Clinical Research Dossier PDF successfully updated: ${pdfPath}`);
   console.log(`  (Consolidated across ${pdfResult.totalRuns} empirical runs)`);
 
   return runLog;
