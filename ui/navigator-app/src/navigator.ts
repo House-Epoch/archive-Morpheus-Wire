@@ -35,8 +35,8 @@ const hsl = (h: number, s: number, l: number) => {
   const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
   return (Math.round(f(0) * 255) << 16) | (Math.round(f(8) * 255) << 8) | Math.round(f(4) * 255);
 };
-const nodeHue = (n: N) => n.type === TP ? 205 : typeHue(n.type);
-const nodeSat = (n: N, act: boolean) => n.type === TP ? (act ? 30 : 8) : act ? 82 : 20;
+const nodeHue = (n: N) => n.type === TP ? 0 : typeHue(n.type);
+const nodeSat = (n: N, act: boolean) => n.type === TP ? (act ? 85 : 35) : act ? 82 : 20;
 
 export class GraphNavigator {
   private app = new Application();
@@ -304,6 +304,11 @@ export class GraphNavigator {
       if (n.linear && n.type !== TP) {                           // beat pill
         const w = Math.max(n.r * 2, (n.bx1! - n.bx0!) + n.r * 2);
         g.roundRect(x - w / 2, y - n.r, w, n.r * 2, n.r).fill({ color: hsl(h, nodeSat(n, act), act ? 62 : 42), alpha: n.a * .85 });
+      } else if (n.type === TP) {                                // time point: red target — ring + centre dot
+        const c = hsl(0, nodeSat(n, act), act ? 60 : 40);
+        if (act) g.circle(x, y, n.r + 6).fill({ color: hsl(0, 90, 55), alpha: .14 });
+        g.circle(x, y, n.r + 1.5).fill({ color: 0x0b1020, alpha: n.a }).stroke({ width: 2.2, color: c, alpha: n.a });
+        g.circle(x, y, Math.max(1.6, n.r * 0.38)).fill({ color: c, alpha: n.a });
       } else {
         if (act && n.a > .5) g.circle(x, y, n.r + 5).fill({ color: hsl(h, 90, 64), alpha: .12 });
         g.circle(x, y, n.r).fill({ color: hsl(h, nodeSat(n, act), act ? (n.type === TP ? 86 : 62) : 42), alpha: n.a });
@@ -486,7 +491,7 @@ export class GraphNavigator {
         <button data-act="reset" class="ml-auto normal-case tracking-normal text-focus hover:underline">reset</button></div>
       <div class="space-y-1">
       <div class="flex items-center gap-2 rounded-lg bg-ink-900 px-2 py-1.5">
-        <span class="size-6 shrink-0"></span><span class="size-2.5 rounded-full bg-ink-100"></span><span class="flex-1 font-medium">Time points</span>
+        <span class="size-6 shrink-0"></span><span class="grid size-3 place-items-center rounded-full border-2 border-[#e5484d]"><span class="size-1 rounded-full bg-[#e5484d]"></span></span><span class="flex-1 font-medium">Time points</span>
         <i class="not-italic tabular-nums text-ink-500">${this.windowRange()[1] - this.windowRange()[0] + 1}</i>
         <span class="size-6"></span>${eBtn('tps', '', this.anchored)}</div>
       ${levels.map(l => {
