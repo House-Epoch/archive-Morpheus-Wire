@@ -18,7 +18,7 @@ To maintain institutional clarity, prevent information drift, and eliminate back
    - Represents the **active compass** of the project: what we are aiming for, our design philosophy, the operational state matrix of proven vs. upcoming capabilities, and architectural blueprints.
    - Houses the pre-decision rules, stage boundaries, and the mandatory upkeep protocols demanded of any developer or agent interacting with this codebase.
 
-2. **The Telemetry & Clinical Research Dossier (`docs/telemetry_dashboard.pdf`) — The Authoritative Source of Research Truth**:
+2. **The Telemetry & Clinical Research Dossier (`docs/clinical_research.pdf`) — The Authoritative Source of Research Truth**:
    - Serves as the **definitive, empirical source of all logging, findings, and research output**.
    - Mechanically compiles every empirical run log from `benchmarks/runs/` into a single print-friendly Letter-format document (8.5x11 inches).
    - Houses the live KPI diffs, historical SVG latency progression charts, detailed contact point & invariant evaluations, verified repeatable success patterns, failure vectors & mitigations, and formal clinical **Entries**.
@@ -35,9 +35,9 @@ To maintain institutional clarity, prevent information drift, and eliminate back
   - `empirical_results`: Granular millisecond latencies, token input/output counts, confidence scores, and pass/fail states.
   - `findings`: Concrete analysis of what worked, what failed, and why.
   - `repeatability_vector`: Exact instructions on how to replicate the success or avoid the failure pattern in downstream services.
-- **Rule 3 — Deterministic PDF Re-Generation**: Any code or benchmark change that alters pipeline execution or answers a research question **MUST immediately re-generate and update `docs/telemetry_dashboard.pdf`** using:
+- **Rule 3 — Deterministic PDF Re-Generation**: Any code or benchmark change that alters pipeline execution or answers a research question **MUST immediately re-generate and update `docs/clinical_research.pdf`** using:
   ```bash
-  node -e "import { exportTelemetryPdf } from './src/telemetry/pdf_exporter.js'; exportTelemetryPdf('./benchmarks/runs', './docs/telemetry_dashboard.pdf');"
+  node -e "import { exportTelemetryPdf } from './src/telemetry/pdf_exporter.js'; exportTelemetryPdf('./benchmarks/runs');"
   ```
 - **Rule 4 — Canonical Screenplay Benchmark**: All multi-beat narrative evaluations must run against the master 114-page screenplay *"There's Something About Julie"* located at [`data/theres_something_about_julie.txt`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/data/theres_something_about_julie.txt).
 
@@ -138,8 +138,8 @@ In traditional agent architectures, LLMs suffer from "Lost-in-the-Middle" attent
      - **Source Detached**: **682 raw source tokens** permanently moved from working context to cold storage pointers.
      - **Active Context Working Set**: Reduced to **546 tokens** (~92% token compression from raw input).
   3. **Visual PDF Dashboard Export**:
-     - Automatically exported print-friendly, Letter-format PDF dashboard to [`docs/telemetry_dashboard.pdf`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/docs/telemetry_dashboard.pdf).
-     - Rendered comparative KPI cards, latency progression chart across all 5 runs, and contact point breakdown.
+     - Automatically exported print-friendly, Letter-format PDF dossier to [`docs/clinical_research.pdf`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/docs/clinical_research.pdf).
+     - Rendered comparative KPI cards, latency progression chart across all historical runs, and contact point breakdown.
 ### Entry 006 — LAYA Semantic Prompting & In-Context Directive Injection (2026-10-17)
 - **Question / Hypothesis**: Does Boundless SystemOne (`convaiinnovations/laya`) respond to system prompts or contextual directives to guide its semantic differentiation and categorization, even though it outputs decisions instead of text?
 - **Test Conditions**:

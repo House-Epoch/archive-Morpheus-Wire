@@ -413,7 +413,10 @@ export function generateDashboardHtml(runs) {
 </html>`;
 }
 
-export function exportTelemetryPdf(runsDir, outputPdfPath) {
+export function exportTelemetryPdf(runsDir, outputPdfPath = null) {
+  const defaultPath = resolve(join(process.cwd(), 'docs/clinical_research.pdf'));
+  const targetPdf = outputPdfPath ? resolve(outputPdfPath) : defaultPath;
+
   const runs = loadAllRuns(runsDir);
   const html = generateDashboardHtml(runs);
   const tempHtmlPath = resolve(join(runsDir, 'temp_dashboard.html'));
@@ -426,10 +429,10 @@ export function exportTelemetryPdf(runsDir, outputPdfPath) {
       '--headless',
       '--disable-gpu',
       '--no-pdf-header-footer',
-      `--print-to-pdf=${resolve(outputPdfPath)}`,
+      `--print-to-pdf=${targetPdf}`,
       fileUrl
     ]);
-    return { ok: true, pdfPath: outputPdfPath, totalRuns: runs.length };
+    return { ok: true, pdfPath: targetPdf, totalRuns: runs.length };
   } catch (err) {
     return { ok: false, error: err.message };
   }

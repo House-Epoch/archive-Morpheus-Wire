@@ -172,8 +172,8 @@
 <div class="grid-cards">
   <div class="card">
     <div class="card-label">Run Execution Time</div>
-    <div class="card-value">589 ms</div>
-    <div class="card-diff diff-neutral">-2809ms vs prior run</div>
+    <div class="card-value">320 ms</div>
+    <div class="card-diff diff-neutral">-269ms vs prior run</div>
   </div>
   <div class="card">
     <div class="card-label">Temporal Points Touched</div>
@@ -207,33 +207,39 @@
       </g>
     
       <g>
-        <rect x="125.83333333333333" y="81.53619776339022" width="45" height="23.463802236609773" rx="4" fill="#94a3b8" />
-        <text x="148.33333333333331" y="76.53619776339022" font-size="9" font-weight="700" fill="#1e293b" text-anchor="middle">1139ms</text>
-        <text x="148.33333333333331" y="119" font-size="8" fill="#64748b" text-anchor="middle">423962</text>
+        <rect x="115" y="81.53619776339022" width="45" height="23.463802236609773" rx="4" fill="#94a3b8" />
+        <text x="137.5" y="76.53619776339022" font-size="9" font-weight="700" fill="#1e293b" text-anchor="middle">1139ms</text>
+        <text x="137.5" y="119" font-size="8" fill="#64748b" text-anchor="middle">423962</text>
       </g>
     
       <g>
-        <rect x="201.66666666666666" y="98.24308416715715" width="45" height="6.756915832842849" rx="4" fill="#94a3b8" />
-        <text x="224.16666666666666" y="93.24308416715715" font-size="9" font-weight="700" fill="#1e293b" text-anchor="middle">328ms</text>
-        <text x="224.16666666666666" y="119" font-size="8" fill="#64748b" text-anchor="middle">427493</text>
+        <rect x="180" y="98.24308416715715" width="45" height="6.756915832842849" rx="4" fill="#94a3b8" />
+        <text x="202.5" y="93.24308416715715" font-size="9" font-weight="700" fill="#1e293b" text-anchor="middle">328ms</text>
+        <text x="202.5" y="119" font-size="8" fill="#64748b" text-anchor="middle">427493</text>
       </g>
     
       <g>
-        <rect x="277.5" y="96.38905238375514" width="45" height="8.61094761624485" rx="4" fill="#94a3b8" />
-        <text x="300" y="91.38905238375514" font-size="9" font-weight="700" fill="#1e293b" text-anchor="middle">418ms</text>
-        <text x="300" y="119" font-size="8" fill="#64748b" text-anchor="middle">427565</text>
+        <rect x="245" y="96.38905238375514" width="45" height="8.61094761624485" rx="4" fill="#94a3b8" />
+        <text x="267.5" y="91.38905238375514" font-size="9" font-weight="700" fill="#1e293b" text-anchor="middle">418ms</text>
+        <text x="267.5" y="119" font-size="8" fill="#64748b" text-anchor="middle">427565</text>
       </g>
     
       <g>
-        <rect x="353.3333333333333" y="35" width="45" height="70" rx="4" fill="#94a3b8" />
-        <text x="375.8333333333333" y="30" font-size="9" font-weight="700" fill="#1e293b" text-anchor="middle">3398ms</text>
-        <text x="375.8333333333333" y="119" font-size="8" fill="#64748b" text-anchor="middle">412660</text>
+        <rect x="310" y="35" width="45" height="70" rx="4" fill="#94a3b8" />
+        <text x="332.5" y="30" font-size="9" font-weight="700" fill="#1e293b" text-anchor="middle">3398ms</text>
+        <text x="332.5" y="119" font-size="8" fill="#64748b" text-anchor="middle">412660</text>
       </g>
     
       <g>
-        <rect x="429.16666666666663" y="92.86639199529135" width="45" height="12.133608004708652" rx="4" fill="#2563eb" />
-        <text x="451.66666666666663" y="87.86639199529135" font-size="9" font-weight="700" fill="#1e293b" text-anchor="middle">589ms</text>
-        <text x="451.66666666666663" y="119" font-size="8" fill="#64748b" text-anchor="middle">822951</text>
+        <rect x="375" y="92.86639199529135" width="45" height="12.133608004708652" rx="4" fill="#94a3b8" />
+        <text x="397.5" y="87.86639199529135" font-size="9" font-weight="700" fill="#1e293b" text-anchor="middle">589ms</text>
+        <text x="397.5" y="119" font-size="8" fill="#64748b" text-anchor="middle">822951</text>
+      </g>
+    
+      <g>
+        <rect x="440" y="98.40788699234844" width="45" height="6.59211300765156" rx="4" fill="#2563eb" />
+        <text x="462.5" y="93.40788699234844" font-size="9" font-weight="700" fill="#1e293b" text-anchor="middle">320ms</text>
+        <text x="462.5" y="119" font-size="8" fill="#64748b" text-anchor="middle">150000</text>
       </g>
     
   </svg>
@@ -262,6 +268,13 @@
         <div class="item-title">Progressive Source Detachment via Cold Byte Pointers</div>
         <div class="item-desc">Replacing the verbatim 1,000-token source slice with { byte_start, byte_end, token_count } once alignment is certified.</div>
         <div style="font-size:10px; color:#15803d; font-weight:600;">Impact: Prevents context window saturation, shrinking active memory footprint from ~1,200 tokens per beat to ~420–546 tokens total.</div>
+      </div>
+    
+      <div style="margin-bottom:8px;">
+        <span class="tag-success">REVERT-FREE PATTERN</span>
+        <div class="item-title">In-Context Directive Injection (Entry 008)</div>
+        <div class="item-desc">Injecting pinned [STORY ATOM SYSTEM DIRECTIVE: ...] header inside the state parameter rather than attempting chat role system calls.</div>
+        <div style="font-size:10px; color:#15803d; font-weight:600;">Impact: More than doubles LAYA semantic sensitivity (+213% gain, 0.054 -> 0.1167) to subtle narrative clues in a single pass.</div>
       </div>
     
   </div>
@@ -332,7 +345,7 @@
 
 <div class="footer">
   <div>Story Atom Research Lab // Operational Dossier: v2.0.0</div>
-  <div>Generated: 2026-10-18T00:53:42.954Z // Format: Letter Print-Friendly (8.5x11)</div>
+  <div>Generated: 2026-10-18T00:57:45.752Z // Format: Letter Print-Friendly (8.5x11)</div>
 </div>
 
 </body>
