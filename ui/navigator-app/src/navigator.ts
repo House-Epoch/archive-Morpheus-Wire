@@ -471,7 +471,7 @@ export class GraphNavigator {
         <button data-act="reset" class="ml-auto normal-case tracking-normal text-focus hover:underline">reset</button></div>
       <div class="space-y-1">
       <div class="flex items-center gap-2 rounded-lg bg-ink-900 px-2 py-1.5">
-        <span class="size-4"></span><span class="size-2.5 rounded-full bg-ink-100"></span><span class="flex-1 font-medium">Time points</span>
+        <span class="size-6 shrink-0"></span><span class="size-2.5 rounded-full bg-ink-100"></span><span class="flex-1 font-medium">Time points</span>
         <i class="not-italic tabular-nums text-ink-500">${this.windowRange()[1] - this.windowRange()[0] + 1}</i>
         <span class="size-6"></span>${eBtn('tps', '', this.anchored)}</div>
       ${levels.map(l => {
@@ -481,7 +481,8 @@ export class GraphNavigator {
         const lit = soloOn ? this.solo.has(l) || types.some(([t]) => this.solo.has(t)) : lon;
         return `<div class="rounded-lg bg-ink-900 ${lit ? '' : 'opacity-50'}">
           <div class="flex items-center gap-2 px-2 py-1.5">
-            <button data-act="fold" data-key="${l}" class="grid size-4 place-items-center text-ink-500 transition-transform hover:text-ink-100 ${isOpen ? 'rotate-90' : ''}">▸</button>
+            <button data-act="fold" data-key="${l}" title="${isOpen ? 'Collapse' : 'Expand'} node types" class="grid size-6 shrink-0 place-items-center rounded-md border transition-colors ${isOpen ? 'border-focus/60 bg-focus/15 text-focus' : 'border-ink-700 bg-ink-800 text-ink-300 hover:border-ink-500 hover:text-ink-100'}">
+              <svg viewBox="0 0 24 24" class="size-4 transition-transform duration-200 ${isOpen ? 'rotate-90' : ''}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
             <span class="size-2.5 rounded-full" style="background:hsl(${h} 75% 60%)"></span>
             <button data-act="fold" data-key="${l}" class="flex-1 truncate text-left font-medium">${l === 'U' ? 'Unassigned' : `${l} · ${LEVEL_NAMES[l]}`}</button>
             <i class="not-italic tabular-nums ${total ? 'text-ink-300' : 'text-ink-500'}">${total}</i>${sBtn(l)}${eBtn('level', l, lon)}
