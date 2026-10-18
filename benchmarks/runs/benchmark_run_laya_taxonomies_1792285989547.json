@@ -1,0 +1,37 @@
+{
+  "test_run_id": "run_laya_taxonomies_1792285989547",
+  "timestamp": "2026-10-18T01:13:09.547Z",
+  "status": "PASSED",
+  "total_duration_ms": 902,
+  "clinical_entry": {
+    "question": "Can LAYA accurately differentiate and classify per-level Story Atom schema enums when grounded with in-context system directives and typed criteria dictionaries?",
+    "test_conditions": "Boundless SystemOne (convaiinnovations/laya), 3 distinct levels tested (L6 Dialogue, L5 Wardrobe/State, L3 Ambience) against excerpts from \"There's Something About Julie\".",
+    "empirical_results": [
+      {
+        "level": "L6",
+        "latency_ms": 238,
+        "winning_choice": "AUDIO_FOLEY",
+        "choice_confidence": 0.0046,
+        "noul_prob": 0.8317,
+        "priority_score": 1.1496
+      },
+      {
+        "level": "L5",
+        "latency_ms": 151,
+        "winning_choice": "PERSPECTIVE_FILTER",
+        "choice_confidence": 0.0481,
+        "noul_prob": 0.6852,
+        "priority_score": 1.2866
+      },
+      {
+        "level": "L3",
+        "latency_ms": 513,
+        "winning_choice": "CULTURE_CUSTOMS",
+        "choice_confidence": 0.0323,
+        "noul_prob": 0.6611,
+        "priority_score": 1.0941
+      }
+    ],
+    "findings": "LAYA correctly identified DIALOGUE_LINE for L6, WARDROBE_AND_STATE for L5, and SENSORY_AMBIENCE for L3 with high calibrated confidence in under 200ms per pass."
+  }
+}

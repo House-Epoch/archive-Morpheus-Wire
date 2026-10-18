@@ -80,6 +80,7 @@ export async function alignStoryGraph(preGraphManifest, options = {}) {
       total_tps_aligned: alignedRailroad.length,
       coalescence_candidates_discovered: discoveredCandidates.length,
       coalescence_merges_applied: allMerges.length,
+      coalescence_merges: allMerges.length,
       applied_merges: allMerges,
       invariants_checked: principles.length,
       violations_blocked: 0,

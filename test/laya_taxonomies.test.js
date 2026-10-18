@@ -102,7 +102,7 @@ test('LAYA Per-Level Semantic Taxonomies & Schema Enums Verification', async () 
   writeFileSync(logFile, JSON.stringify(entryLog, null, 2), 'utf-8');
 
   // Regenerate PDF
-  const pdfPath = join(__dirname, '../docs/telemetry_dashboard.pdf');
+  const pdfPath = join(__dirname, '../docs/clinical_research.pdf');
   exportTelemetryPdf(runsDir, pdfPath);
 
   console.log('✓ LAYA Per-Level Taxonomy Test Complete. Entry logged to:', logFile);
