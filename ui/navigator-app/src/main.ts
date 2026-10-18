@@ -64,6 +64,7 @@ let projects: Project[] = [], graph: Graph | null = null, src: SourceView | null
 
 const nav = new GraphNavigator($('nav'), { onWindow: (lo, hi) => src?.focus(lo, hi) });
 
+let loadedKey = '', syncNext = false;
 async function refresh(selectId?: string, stateId?: string) {
   projects = await (await fetch('/api/projects')).json();
   $<HTMLSelectElement>('proj').innerHTML = projects.map(p => `<option value="${p.id}">${esc(p.name)} · ${new Date(p.created).toLocaleString()}</option>`).join('')
@@ -81,6 +82,7 @@ async function openState(p: Project, stateId: string) {
   $<HTMLSelectElement>('state').value = stateId;
   const st = await (await fetch(`/api/projects/${p.id}/states/${stateId}`)).json();
   graph = st.graph as Graph;
+  { const key = p.id + '|' + stateId, inc = syncNext && key === loadedKey; syncNext = false; loadedKey = key; if (inc) { await nav.sync(graph); return; } }
   $('note').textContent = graph.project?.note ?? '';
   src = new SourceView($('source'), graph.source?.text ?? '', graph.timepoints, i => nav.setWindow(i));
   setMode(mode);
@@ -121,7 +123,7 @@ $('live').onclick = async () => {
     import.meta.hot.on('storyatom:run-progress', async (p: any) => {
       if (!run || p.id !== run.id) return;
       status = (p.stage === 'pregraph' ? 'Stage 1 · ' : 'Stage 2 · ') + (p.stage === 'pregraph' ? `Pre-graph ${p.done}/${p.total} time points${p.errors ? ` · <span style="color:#fca5a5">${p.errors} failed calls</span>` : ''}` : 'Adjust: aligning + coalescing');
-      if (p.graph) await nav.load({ ...p.graph, source: run.source, project: { id: run.id, name: run.name } });
+      if (p.graph) await nav.sync({ ...p.graph, source: run.source, project: { id: run.id, name: run.name } });
     });
     import.meta.hot.on('storyatom:run-start', async (d: any) => {
       clearInterval(tick); run = d; status = 'Pre-graph: starting';
@@ -233,7 +235,7 @@ $('replay').onclick = async () => {
       if (now === sig) return; sig = now;
       projects = list;
       $<HTMLSelectElement>('proj').innerHTML = projects.map(p => `<option value="${p.id}">${esc(p.name)} · ${new Date(p.created).toLocaleString()}</option>`).join('');
-      await openProject(newest.id, last?.id);
+      syncNext = true; await openProject(newest.id, last?.id);
     } catch {}
   };
   // SA_EVENTS: the Story Atom service pushes every job/operator change; the UI reloads on push. Poll is a 10 s fallback.

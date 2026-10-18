@@ -19,7 +19,7 @@ const isBeat = (t: string) => /(^|\.)BEAT$/.test(t);
 const isDialogue = (t: string) => /(^|\.)dialogue$/i.test(t);
 const isCast = (t: string) => /(^|\.)(cast|character)$/i.test(t);
 const BUB_CH = 28;
-const bub = (s: string) => { const L = s.length > BUB_CH * 3 ? s.slice(0, BUB_CH * 3 - 1) + '\u2026' : s; const lines = Math.min(3, Math.max(1, Math.ceil(L.length / BUB_CH))); return { L, w: Math.min(L.length, BUB_CH) * 5.6 + 16, h: lines * 13 + 10 }; };
+const bub = (s: string, CH = BUB_CH, px = 5.6, lh = 13, maxL = 3) => { const L = s.length > CH * maxL ? s.slice(0, CH * maxL - 1) + '\u2026' : s; const lines = Math.min(maxL, Math.max(1, Math.ceil(L.length / CH))); return { L, w: Math.min(L.length, CH) * px + 16, h: lines * lh + 10 }; };
 interface N extends SimulationNodeDatum {
   id: string; type: string; label: string; level: Level | 'T'; props?: Record<string, unknown>;
   index?: number; act: number; deg: number; linear: boolean;
@@ -130,6 +130,28 @@ export class GraphNavigator {
     this.placeLinear(true);
     this.sim.stop(); for (let i = 0; i < 220; i++) this.sim.tick(); this.sim.alpha(0.05).restart();   // open already settled
   }
+  // live update: add only what is new; nothing already on screen moves, camera and window stay put
+  async sync(g: Graph) {
+    await this.ready;
+    if (!this.tps.length || !g.timepoints.length || this.tps[0]?.id !== g.timepoints[0].id) return this.load(g);
+    const old = [...this.nodes.values()], oldTps = this.tps.length;
+    for (const t of g.timepoints) if (!this.nodes.has(t.id)) this.addTimepoint(t, true);
+    const fresh: N[] = [];
+    for (const d of g.nodes) {
+      const n = this.nodes.get(d.id);
+      if (n) Object.assign(n, d); else { this.addNode(d, true); fresh.push(this.nodes.get(d.id)!); }
+    }
+    const nl = this.links.length;
+    for (const e of g.edges) this.addEdge(e, true);
+    if (!fresh.length && this.links.length === nl && this.tps.length === oldTps) { this.renderDetail(); return; }
+    const pinned: N[] = [];
+    for (const n of old) if (!n.linear && n.fx == null) { n.fx = n.x; n.fy = n.y; pinned.push(n); }
+    for (const n of fresh) n.a = 0;
+    this.commit(0);
+    this.sim.alpha(0.3); for (let i = 0; i < 80; i++) this.sim.tick();
+    for (const n of pinned) { n.fx = null; n.fy = null; n.vx = 0; n.vy = 0; }
+    this.sim.alpha(0.02).restart();
+  }
   addTimepoint(t: TimePoint, quiet = false) {
     const n: N = { id: t.id, type: TP, label: t.label, level: 'T', index: t.index, act: 0, deg: 0, r: 0, a: 0, linear: true,
       props: { start: t.start, end: t.end } as Record<string, unknown> };
@@ -173,7 +195,9 @@ export class GraphNavigator {
   }
   // collision includes the node's label box, so text gets room too
   private scrollV = 0;
+  private _tk = 0;
   private gimbal() {
+    this._tk++;
     // timeline speed = mean movement of in-view time points this tick (smoothed)
     let mv = 0, c = 0;
     for (const t of this.tps) if (t) { const p = (t as any)._px ?? t.fx!; mv += Math.abs(t.fx! - p); (t as any)._px = t.fx; c++; }
@@ -209,6 +233,14 @@ export class GraphNavigator {
       }
       if (!moved) break;
     }
+    // sub-location rule: a location inside another sits below its parent
+    const ilinks = ((this.sim.force('link') as any)?.links?.() ?? []) as L[];
+    for (const l of ilinks) {
+      if (!/inside/i.test(l.kind ?? '')) continue;
+      const ch = l.source, p = l.target; if (p.y == null) continue;
+      const floor = p.y + p.r + ch.r + 14;
+      if (ch.y! < floor) { ch.y = floor; if (ch.vy! < 0) ch.vy = 0; }
+    }
     // enactor rule: action.y >= enactor.y + both radii + 6
     const links = ((this.sim.force('link') as any)?.links?.() ?? []) as L[];
     for (const l of links) {
@@ -218,10 +250,31 @@ export class GraphNavigator {
       if (act.y! < floor) { act.y = floor; if (act.vy! < 0) act.vy = 0; }
     }
   }
+  private _dk = ''; private _dtp = new Set<number>();
+  private tpOf(n: N) { let b = -1; for (const id of this.adj.get(n.id) ?? []) { const t = this.nodes.get(id); if (t?.type === TP && (b < 0 || t.index! < b)) b = t.index!; } return b; }
   private bb(n: N) {
-    const b = bub(n.label); if (!this.anchored) return { ...b, dot: false };
-    const [lo, hi] = this.windowRange(), slot = this.W / Math.max(1, hi - lo + 1);
-    return b.w > slot - 8 ? { L: b.L, w: 10, h: 10, dot: true } : { ...b, dot: false };
+    const full = bub(n.label); if (!this.anchored) return { ...full, dot: false, fs: 10, lh: 13 };
+    const c = bub(n.label, 18, 5.0, 12, 4), m = n as any;
+    if (m._tk !== this._tk && !(m._lock > this._tk)) {
+      m._tk = this._tk;
+      // free width = twice the gap to the nearest bubble whose box shares this row (screen edges count too)
+      const rx = m._rx ?? n.x!, lane = m._lane ?? 0;
+      let gap = Math.min(rx - 4, this.W - 4 - rx) * 2 + 40;
+      for (const o of this.sim.nodes() as N[]) {
+        const q = o as any; if (o === n || !isDialogue(o.type) || o.a < .15 || (q._lane ?? 0) !== lane) continue;
+        const ow = q._tier === 2 ? 5 : q._tier === 1 ? 50 : 80;
+        gap = Math.min(gap, (Math.abs((q._rx ?? o.x!) - rx) - ow) * 2);
+      }
+      const cur = m._tier ?? 0, need = [full.w, c.w, 0];
+      let t = gap >= full.w ? 0 : gap >= c.w ? 1 : 2;
+      if (t > cur && gap > need[cur] - 30) t = cur;            // hold a size until clearly too tight
+      if (t < cur && gap < need[t] + 60) t = cur;              // only grow back with real headroom
+      if (m._tier !== undefined && t !== m._tier) m._lock = this._tk + 90;   // hold the new size ~1.5 s
+      m._tier = t;
+    }
+    if (m._tier === 0) return { ...full, dot: false, fs: 10, lh: 13 };
+    if (m._tier === 1) return { ...c, dot: false, fs: 9, lh: 12 };
+    return { L: full.L, w: 10, h: 10, dot: true, fs: 9, lh: 12 };
   }
   private collideR(d: N) { if (isDialogue(d.type)) return this.bb(d).h / 2 + 4; return d.linear ? 0 : Math.max(d.r + 3, (d.lw ?? 0) * 0.6, (d.lh ?? 0) + d.r); }
   private refreshCollide() { (this.sim.force('collide') as ReturnType<typeof forceCollide<N>>).radius(d => this.collideR(d)); }
@@ -281,7 +334,7 @@ export class GraphNavigator {
     for (let i = 0; i < dlg.length; i++) laneOf.set(dlg[i].n, i > 0 && dlg[i - 1].tp === dlg[i].tp ? laneOf.get(dlg[i - 1].n)! + 1 : 0);
     for (const { n, tp } of dlg) {
       const lane = laneOf.get(n)!, h = [...n.id].reduce((x, c) => (x * 31 + c.charCodeAt(0)) | 0, 7), j = ((h >>> 0) % 1000) / 1000 - 0.5;
-      const b = this.bb(n), tx = tp.fx! + (lane % 2 ? 1 : -1) * 16 + j * 24, ty = this.levelY(n) + laneOf.get(n)! * (b.h + 8);
+      const b = this.bb(n), tx = tp.fx! + (lane % 2 ? 1 : -1) * 16 + j * 24, ty = this.levelY(n) + laneOf.get(n)! * (b.h + 8); (n as any)._lane = laneOf.get(n); (n as any)._rx = tx;
       n.vx! += (tx - n.x!) * 0.375 * alpha * 3; n.vy! += (ty - n.y!) * 0.45 * alpha * 3;
     }
     // reading order: an earlier line never sits to the right of a later one in the same lane
@@ -507,7 +560,7 @@ export class GraphNavigator {
     pool.forEach((t, i) => {
       const n = dl[i]; t.visible = !!n; if (!n) return;
       const b = this.bb(n); if (b.dot) { t.visible = false; return; } if (t.text !== b.L) t.text = b.L;
-      t.style.wordWrapWidth = b.w - 10; t.position.set(n.x!, n.y!);
+      t.style.wordWrapWidth = b.w - 10; if (t.style.fontSize !== b.fs) { t.style.fontSize = b.fs; t.style.lineHeight = b.lh; } t.position.set(n.x!, n.y!);
       t.alpha = n.a * (focus && n !== focus && !near!.has(n.id) ? .35 : 1);
     });
   }
