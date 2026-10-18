@@ -23,10 +23,10 @@ export async function createPreGraph(rawText, options = {}) {
   const provisionalEntities = extractProvisionalEntities(temporalPoints);
 
   // 3. Classify with Boundless LAYA (if apiKey provided, otherwise note mock/offline)
-  let layaTelemetry = { total_calls: 0, total_ms: 0, latencies: [], errors: [] };
-  if (apiKey) {
-    layaTelemetry = await classifyTemporalPointsWithLaya(temporalPoints, apiKey, endpoint);
-  }
+  // LIVE CALLS ONLY: no key means no run (README "Zero mock data"); there is no offline mode
+  if (!apiKey) throw new Error('createPreGraph: BOUNDLESS_API_KEY missing. The pre-graph only runs on live LAYA calls.');
+  const layaTelemetry = await classifyTemporalPointsWithLaya(temporalPoints, apiKey, endpoint,
+    options.onProgress ? (done, total) => options.onProgress({ done, total, temporalPoints, provisionalEntities }) : null);
 
   const totalDurationMs = Date.now() - startTime;
   const rawHash = createHash('sha256').update(rawText).digest('hex');

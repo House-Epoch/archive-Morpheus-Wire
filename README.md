@@ -6,6 +6,22 @@ The implementation target is the **Story Atom Master Specification v2**. This re
 
 > **Agents: read [AGENT.md](AGENT.md) before doing anything.** You work here as a **clinical researcher**: hypothesis first, one change per run, measure rather than estimate, and document religiously. AGENT.md defines that role and explains exactly how runs, entries, open questions and research topics are recorded.
 
+## ⚠ Zero mock data: every result comes from a live call
+
+**This is the rule the whole lab stands on. If it breaks, no result here can be trusted.**
+
+We are testing and validating the real responses and operations of Story Atom. A result that didn't come from a real response measures nothing.
+
+- **Live calls only.** Every run goes through the real pipeline (`src/pipeline/real_graph.js` → `createPreGraph` → `alignStoryGraph`), with live requests to the LAYA model on Boundless (`https://inference.boundless.network/v1`). No stubs, fixtures, cached or replayed responses, or heuristic stand-ins. No "offline mode".
+- **No mock data anywhere.** No hand-made graphs, invented numbers, placeholder values, or sample outputs presented as results. If a value wasn't produced by a live run, it doesn't go in a run record. Use `skipped` / `not_reached` and say why.
+- **Fail loudly, never fake.** If the API key is missing, Boundless errors, or a stage makes zero live calls, the run fails and is recorded as failed. It never falls back to something that looks like a result.
+- **Authentic agents.** Tests are run by CLI-driven agents through the Testbed (MCP or `npm run tb`), each starting from **fresh context**: no prior conversation, no pre-loaded expected answers, and no leading prompts that poison the result. The agent gets the question, the tools and AGENT.md. Nothing else.
+- **Fresh input, fresh project.** Every test builds a new project from source. Never reuse a previous graph.
+- **Proof of liveness.** Every run record carries `live_calls` (Boundless call count and errors). A run with zero live calls is invalid.
+- The app's **New project** button runs this same real pipeline (about 90 s for a full script). What you see is what the engine produced.
+
+If you find mock data or a fake path anywhere in this repo, stop, remove it, and tell Nik. Every result built on it is void.
+
 ## The research process (every test, every time)
 
 ```text

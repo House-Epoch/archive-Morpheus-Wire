@@ -7,7 +7,7 @@
  * - score: rail_importance (0: surface, 1: context, 2: core spine)
  */
 
-export async function classifyTemporalPointsWithLaya(temporalPoints, apiKey, endpoint = 'https://api.inference.boundless.network/v1/systemone') {
+export async function classifyTemporalPointsWithLaya(temporalPoints, apiKey, endpoint = 'https://api.inference.boundless.network/v1/systemone', onProgress = null) {
   const telemetry = {
     total_calls: 0,
     total_ms: 0,
@@ -15,7 +15,7 @@ export async function classifyTemporalPointsWithLaya(temporalPoints, apiKey, end
     errors: []
   };
 
-  for (const tp of temporalPoints) {
+  for (const [tpIndex, tp] of temporalPoints.entries()) {
     // Extract focused micro-window slice (~100-120 tokens) to ensure prompt + slice fits comfortably in encoder budget
     const microSlice = tp.source_slice.text.slice(0, 400);
 
@@ -102,23 +102,10 @@ Evaluate verbatim text strictly against these definitions with zero story assump
     } catch (err) {
       console.error(`[SOCRATIC CLASSIFIER ERROR on ${tp.tp_id}]:`, err.message);
       telemetry.errors.push({ tp_id: tp.tp_id, error: err.message });
-      // Deterministic fallback if API fails
-      tp.laya_decision = {
-        primary_domain: 'ACTION',
-        domain_confidence: 0.5,
-        has_dialogue: 0.5,
-        has_physical_prop: 0.5,
-        is_forensic_clue: 0.5,
-        has_ambient_texture: 0.5,
-        spine_priority: 1.0,
-        level: 'L4',
-        category: 'CHAR',
-        is_clue_prob: 0.5,
-        rail_score: 1.0,
-        latency_ms: Date.now() - callStart,
-        fallback: true
-      };
+      // NO FABRICATION: a failed call is recorded as failed, never replaced with made-up scores (README "Zero mock data")
+      tp.laya_decision = { failed: true, error: err.message, latency_ms: Date.now() - callStart };
     }
+    onProgress?.(tpIndex + 1, temporalPoints.length);
   }
 
   return telemetry;

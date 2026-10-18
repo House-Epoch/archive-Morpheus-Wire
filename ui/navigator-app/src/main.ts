@@ -104,6 +104,39 @@ $('live').onclick = async () => {
   if (liveOn) { await analytics.refresh(); animate('#analytics', { opacity: [0, 1] }, { duration: .2 }); }
 };
 
+// ── hot-load: follow new runs live. A run starting anywhere (app, CLI, testbed) shows a banner; when it finishes, the app switches to it.
+{
+  const bar = document.createElement('div');
+  bar.id = 'runbar';
+  bar.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:50;display:none;font:600 12px system-ui;padding:6px 14px;border-radius:999px;box-shadow:0 6px 20px #0006;';
+  document.body.appendChild(bar);
+  let tick: number | undefined;
+  const show = (html: string, bg: string, fg: string) => { bar.innerHTML = html; bar.style.background = bg; bar.style.color = fg; bar.style.display = 'block'; };
+  if (import.meta.hot) {
+    let run: any = null, status = '';
+    import.meta.hot.on('storyatom:run-progress', async (p: any) => {
+      if (!run || p.id !== run.id) return;
+      status = p.stage === 'pregraph' ? `Pre-graph ${p.done}/${p.total} time points${p.errors ? ` · <span style="color:#fca5a5">${p.errors} failed calls</span>` : ''}` : 'Adjust: aligning + coalescing';
+      if (p.graph) await nav.load({ ...p.graph, source: run.source, project: { id: run.id, name: run.name } });
+    });
+    import.meta.hot.on('storyatom:run-start', async (d: any) => {
+      clearInterval(tick); run = d; status = 'Pre-graph: starting';
+      await nav.load({ timepoints: [], nodes: [], edges: [], source: d.source, project: { id: d.id, name: d.name } });
+      const draw = () => show(`<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#3ddc84;box-shadow:0 0 8px #3ddc84;margin-right:7px"></span><b style="color:#3ddc84;letter-spacing:1px">LIVE</b>&nbsp; ${d.name} · ${status} · ${Math.round((Date.now() - d.started) / 1000)} s`, '#0f172a', '#e2e8f0');
+      draw(); tick = window.setInterval(draw, 1000);
+    });
+    import.meta.hot.on('storyatom:run-done', async (d: any) => {
+      clearInterval(tick); run = null;
+      await refresh(d.id, d.state);
+      show(`Loaded: <b>${d.name}</b>`, '#14532d', '#dcfce7'); setTimeout(() => (bar.style.display = 'none'), 4000);
+    });
+    import.meta.hot.on('storyatom:run-failed', (d: any) => {
+      clearInterval(tick); run = null;
+      show(`Run failed: <b>${d.name}</b>: ${d.error}`, '#7f1d1d', '#fee2e2'); setTimeout(() => (bar.style.display = 'none'), 15000);
+    });
+  }
+}
+
 // ── Research: open the clinical research dossier as a live page in its own window
 {
   const b = document.createElement('button');

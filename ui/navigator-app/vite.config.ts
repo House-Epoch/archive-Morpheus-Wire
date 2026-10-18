@@ -23,38 +23,53 @@ const readJson = (p: string) => JSON.parse(readFileSync(p, 'utf-8'));
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '_');
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'project';
 
+// hot-load: every open app window follows new runs (no refresh)
+let hub: { ws: { send: (m: any) => void } } | null = null;
+const broadcast = (event: string, data: unknown) => hub?.ws.send({ type: 'custom', event, data });
+
 async function createProject(name: string, text: string, sourceName: string, opts: { seed?: boolean } = {}) {
-  const { buildGraph } = await import(pathToFileURL(resolve(REPO, 'scripts/demo_graph.js')).href);
+  // REAL PIPELINE ONLY: live LAYA calls to Boundless, then alignment. No mock data, no heuristics (README "Zero mock data").
+  const { runRealPipeline, countByType } = await import(pathToFileURL(resolve(REPO, 'src/pipeline/real_graph.js')).href + `?t=${Date.now()}`);
   const id = `${stamp()}_${slug(name)}`, dir = resolve(STORE, id);
+  broadcast('storyatom:run-start', { id, name, chars: text.length, started: Date.now(), source: { name: sourceName, text } });
+  let last = 0;
+  let r;
+  try { r = await runRealPipeline(text, { id, name, sourceName, onProgress: (p: any) => {
+    const now = Date.now(); if (p.stage === 'pregraph' && p.done < p.total && now - last < 1200) return; last = now;
+    broadcast('storyatom:run-progress', { id, name, ...p });
+  } }); }
+  catch (e) { broadcast('storyatom:run-failed', { id, name, error: String((e as Error)?.message ?? e) }); throw e; }
   mkdirSync(resolve(dir, 'states'), { recursive: true });
-  const t0 = performance.now();
-  const graph = buildGraph(text, { id, name, sourceName });
-  const ms = Math.round(performance.now() - t0);
   const created = new Date().toISOString();
   writeFileSync(resolve(dir, 'source.txt'), text);
-  writeFileSync(resolve(dir, 'project.json'), JSON.stringify({ id, name, source: sourceName, created, chars: text.length }, null, 2));
-  const state = { id: `${stamp()}_pregraph`, label: 'Pre-graph · engine time points + heuristic entities', stage: 'pregraph', created, ms,
-    counts: { timepoints: graph.timepoints.length, nodes: graph.nodes.length, edges: graph.edges.length } };
-  writeFileSync(resolve(dir, 'states', `${state.id}.json`), JSON.stringify({ ...state, graph }));
-  // user run: every project built from the app leaves telemetry in the research record (no notes, no entry)
+  writeFileSync(resolve(dir, 'project.json'), JSON.stringify({ id, name, source: sourceName, created, chars: text.length, pipeline: 'live' }, null, 2));
+  const save = (sid: string, label: string, stage: string, ms: number, graph: any) => {
+    const st = { id: sid, label, stage, created, ms, counts: { timepoints: graph.timepoints.length, nodes: graph.nodes.length, edges: graph.edges.length } };
+    writeFileSync(resolve(dir, 'states', `${sid}.json`), JSON.stringify({ ...st, graph }));
+  };
+  const s0 = stamp();
+  save(`${s0}_1_pregraph`, 'Pre-graph · live LAYA', 'pregraph', r.preMs, r.preGraph);
+  save(`${s0}_2_adjust`, 'Adjust · aligned + coalesced', 'adjust', r.alMs, r.adjGraph);
   if (!opts.seed) try {
     const { writeRunRecord } = await import(pathToFileURL(resolve(REPO, 'src/telemetry/records.js')).href);
-    const node_counts: Record<string, number> = {};
-    for (const n of graph.nodes) node_counts[n.type] = (node_counts[n.type] ?? 0) + 1;
+    const pt = r.pre.telemetry, sm = r.al.alignment_summary, at = r.al.telemetry;
     writeRunRecord({
       origin: 'user', label: `USER · ${name}`,
       question: `User run: "${name}" built from ${sourceName} in the app (no test question recorded).`,
       change: 'None recorded: user-initiated project, not a controlled test.',
       input: { name: sourceName, chars: text.length, tokens: Math.round(text.length / 4) },
-      project: id,
+      project: id, live_calls: { boundless_calls: pt.boundless_calls, boundless_errors: pt.boundless_errors?.length ?? 0 },
       stages: {
-        pregraph: { status: 'ran', duration_ms: ms, node_counts, edge_count: graph.edges.length,
-          observations: [`HEURISTIC STAND-IN, not the LAYA pre-graph: time points from beat_chunker (${graph.timepoints.length}), entities from capital-letter/slugline matching in scripts/demo_graph.js.`] },
-        adjust: { status: 'not_reached' }, use: { status: 'not_reached' },
+        pregraph: { status: 'ran', duration_ms: r.preMs, node_counts: countByType(r.preGraph), edge_count: r.preGraph.edges.length,
+          metrics: { timepoints: { value: pt.tps_minted, unit: 'points' }, boundless_calls: { value: pt.boundless_calls, unit: 'calls' }, boundless_errors: { value: pt.boundless_errors?.length ?? 0, unit: 'calls', better: 'lower' }, boundless_avg_latency_ms: { value: pt.boundless_avg_latency_ms, unit: 'ms', better: 'lower' } } },
+        adjust: { status: 'ran', duration_ms: r.alMs, node_counts: countByType(r.adjGraph), edge_count: r.adjGraph.edges.length,
+          metrics: { candidates: { value: sm.coalescence_candidates_discovered, unit: 'pairs' }, merges_reported: { value: sm.coalescence_merges_applied, unit: 'merges' }, active_context_tokens: { value: at.active_context_tokens, unit: 'tokens', better: 'lower' } } },
+        use: { status: 'not_reached' },
       },
     }, resolve(REPO, 'records/runs'));
   } catch (e) { console.error('[user run] telemetry not recorded:', e); }
-  return { id, state: state.id };
+  broadcast('storyatom:run-done', { id, name, state: `${s0}_2_adjust` });
+  return { id, state: `${s0}_2_adjust` };
 }
 
 function listProjects() {
@@ -74,6 +89,7 @@ function projectApi(): Plugin {
   return {
     name: 'storyatom-project-store',
     async configureServer(server) {
+      hub = server;
       // seed the benchmark screenplay as the first project if the store is empty
       if (!listProjects().length) {
         const src = resolve(REPO, 'data/theres_something_about_julie.txt');
