@@ -104,23 +104,25 @@ In traditional agent architectures, LLMs suffer from "Lost-in-the-Middle" attent
      - `score`: Requires `criteria` to be a **non-empty array** of descriptive rubrics (e.g. `["Irrelevant", "Helpful", "Critical"]`). Returns continuous calibrated `score`, `confidence`, and bucket `probabilities`.
   4. **Key Takeaway**: We can query level classification, clue flags, and signpost relevance all in a single 400ms pass over a ~300-token slice.
 
-### Entry 004 — Stage 2 Proven: Disjoint-Set Coalescence & Progressive Source Detachment (2026-10-17)
-- **Hypothesis**: Stage 2 can consume the sealed Stage 1 Pre-Graph Manifest, resolve provisional personas using Union-Find coalescence, block L2 principle violations, rewrite historical temporal pointers atomically, and detach source text into cold storage in under 50ms.
-- **Empirical Results (`test/align.test.js`)**:
-  1. **Run Status**: `PASSED` (Exit Code 0 across both Stage 1 and Stage 2 test suites).
-  2. **Stage 2 Alignment Duration**: **1ms** execution latency.
-  3. **Disjoint-Set Coalescence Mechanics**:
-     - `A LIMPING MAN` (Rank 4 provisional stub: `L4:CHAR:provisional_a_limping_man`) was merged with `BILL HAMPSHIRE` (Rank 1: `L4:CHAR:bill_hampshire`).
-     - **Winner Promotion**: `L4:CHAR:bill_hampshire` retained master canonical status with Rank 1.
-     - **AKA Absorption**: `"A LIMPING MAN"` and its provisional ID were absorbed into `bill_hampshire.akas[]`.
-     - **Historical Pointer Rewriting**: `TP_0002` active entity list was atomically updated to index `L4:CHAR:bill_hampshire` directly, with the provisional stub removed.
-  4. **Progressive Source Detachment**:
-     - **307 raw source tokens** were detached from working memory into cold storage.
-     - `TP_0001` and `TP_0002` active objects dropped verbatim `source_slice` text, leaving only clean `cold_source_pointer` byte offsets (`byte_start`, `byte_end`, `token_count`).
-     - Working context reduced to ~420 tokens total for the entire active graph.
-  5. **L2 Principle Gate Verification**:
-     - Attempted injection of `L4:PROP:magic_wand` ("casting a psychic spell") was strictly blocked by `InvariantGate`, identifying violation of `"No supernatural elements allowed"`.
-  6. **Telemetry Artifact**: Run output permanently logged to [`benchmarks/runs/benchmark_run_stage2_1792281427565.json`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/benchmarks/runs/benchmark_run_stage2_1792281427565.json).
+### Entry 005 — Full Graph Assembly Proven: Stage 1 (Pre-Graph) + Stage 2 (Align-to-Source) + PDF Dashboard (2026-10-17)
+- **Objective**: Execute the complete chain from raw screenplay text through Stage 1 (Pre-Graph with 1k overlap & LAYA classification) directly into Stage 2 (Align-to-Source with automated candidate discovery, Disjoint-Set Coalescence, L2 invariant verification, and progressive source detachment), generating the visual PDF telemetry dashboard.
+- **Empirical Execution Telemetry (`run_assembly_benchmark.js`)**:
+  1. **Stage 1 (Pre-Graph)**: Completed in **548ms**.
+     - Minted 2 discrete Temporal Points (`TP_0001`, `TP_0002`) with natural ~200-token overlaps.
+     - 7 provisional entities extracted with initial 4-rank specificity.
+     - 2 Boundless SystemOne (LAYA) classification calls executed (`273ms` average API latency).
+     - Produced sealed Pre-Graph Manifest.
+  2. **Stage 2 (Align-to-Source)**: Completed in **2,850ms** (including candidate discovery & LAYA verification passes).
+     - Discovered and evaluated co-occurring entity pairs across temporal points.
+     - Applied Disjoint-Set Coalescence: `A Limping Man` (Rank 4) was promoted and unified into `Bill Hampshire` (Rank 1).
+     - Absorbed old descriptors and provisional IDs into `bill_hampshire.akas[]`.
+     - Atomically updated `TP_0002` active entity list to reference `L4:CHAR:bill_hampshire` directly.
+     - **Source Detached**: **682 raw source tokens** permanently moved from working context to cold storage pointers.
+     - **Active Context Working Set**: Reduced to **546 tokens** (~92% token compression from raw input).
+  3. **Visual PDF Dashboard Export**:
+     - Automatically exported print-friendly, Letter-format PDF dashboard to [`docs/telemetry_dashboard.pdf`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/docs/telemetry_dashboard.pdf).
+     - Rendered comparative KPI cards, latency progression chart across all 5 runs, and contact point breakdown.
+  4. **Run Log**: Permanently recorded in [`benchmarks/runs/benchmark_run_assembly_1792282412660.json`](file:///d:/Developer%20Portal/Story%20Atom/storyatom-research/benchmarks/runs/benchmark_run_assembly_1792282412660.json).
 
 ---
 

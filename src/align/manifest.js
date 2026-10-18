@@ -3,27 +3,50 @@ import { InvariantGate } from './invariants.js';
 import { SourceDetachmentManager } from './detachment.js';
 
 /**
- * Step 2.4: Aligned Graph Manifest Assembler & Facade
- * Consumes the sealed Pre-Graph Manifest from Stage 1,
- * applies coalescence pairs, evaluates L2 invariants, and detaches the source.
+ * Step 2.4: Stage 2 Full Graph Alignment Engine & Facade
+ * Consumes the sealed Pre-Graph Manifest from Stage 1:
+ * 1. Discovers and verifies entity coalescence pairs (via LAYA / heuristics)
+ * 2. Unifies personas using the 4-Rank Specificity Hierarchy
+ * 3. Rewrites historical Temporal Railroad pointers atomically
+ * 4. Evaluates immutable L2 World Principles
+ * 5. Detaches verbatim source text into cold storage with byte-offset pointers
+ * 6. Emits the sealed Aligned Graph Contract
  */
 export async function alignStoryGraph(preGraphManifest, options = {}) {
   const startTime = Date.now();
-  const coalescencePairs = options.coalescencePairs || [];
+  const apiKey = options.apiKey || process.env.BOUNDLESS_API_KEY;
+  const endpoint = options.endpoint || process.env.BOUNDLESS_SYSTEMONE_URL || 'https://api.inference.boundless.network/v1/systemone';
   const principles = options.principles || [
     'All anomalies have a physical human paper trail',
-    'Every planted clue must be observable before it is spoken'
+    'No supernatural elements allowed'
   ];
 
-  // 1. Initialize Coalescence Resolver with Stage 1 Provisional Entities
+  // 1. Initialize Coalescence Resolver with Stage 1 Entities
   const coalescence = new DisjointSetCoalescence(preGraphManifest.provisional_entities);
 
-  // Apply explicit or discovered coalescence pairs (e.g. Limping Man -> Bill Hampshire)
-  for (const pair of coalescencePairs) {
-    coalescence.coalesce(pair.source_id, pair.target_id);
+  // Auto-discover candidate pairs
+  const discoveredCandidates = coalescence.discoverCandidatePairs();
+  
+  // Verify candidates with Boundless LAYA (or fallback)
+  let verifiedMerges = [];
+  if (apiKey && discoveredCandidates.length > 0) {
+    verifiedMerges = await coalescence.verifyCandidatesWithLaya(discoveredCandidates, apiKey, endpoint);
   }
 
-  // 2. Initialize Invariant Gate
+  // Combine with explicit merges if passed by caller
+  const explicitMerges = (options.coalescencePairs || []).map(p => ({
+    source_id: p.source_id,
+    target_id: p.target_id,
+    confidence: 1.0,
+    method: 'EXPLICIT_CALL'
+  }));
+
+  const allMerges = [...verifiedMerges, ...explicitMerges];
+  for (const merge of allMerges) {
+    coalescence.coalesce(merge.source_id, merge.target_id);
+  }
+
+  // 2. Evaluate Invariants
   const invariantGate = new InvariantGate(principles);
   const invariantResult = invariantGate.evaluate(options.proposedMutations || []);
 
@@ -31,17 +54,17 @@ export async function alignStoryGraph(preGraphManifest, options = {}) {
     throw new Error(`INVARIANT_VIOLATION: ${JSON.stringify(invariantResult.violations)}`);
   }
 
-  // 3. Progressive Source Detachment & Railroad Entity Rewriting
+  // 3. Progressive Source Detachment & Railroad Rewriting
   const detachmentManager = new SourceDetachmentManager();
   const alignedRailroad = [];
   let totalDetachedTokens = 0;
 
   for (const tp of preGraphManifest.temporal_railroad) {
-    // Rewrite entity IDs using the coalescence redirect map
+    // Atomically rewrite entity pointers via Union-Find map
     tp.active_entities = coalescence.resolveEntityIds(tp.active_entities);
-    
-    // Detach verbatim source text to cold storage
-    totalDetachedTokens += tp.source_slice.estimated_tokens;
+
+    // Detach verbatim source text into cold storage
+    totalDetachedTokens += tp.source_slice?.estimated_tokens || 0;
     const detachedTp = detachmentManager.detachSlice(tp);
     alignedRailroad.push(detachedTp);
   }
@@ -55,7 +78,9 @@ export async function alignStoryGraph(preGraphManifest, options = {}) {
     alignment_status: 'aligned',
     alignment_summary: {
       total_tps_aligned: alignedRailroad.length,
-      coalescence_merges: coalescencePairs.length,
+      coalescence_candidates_discovered: discoveredCandidates.length,
+      coalescence_merges_applied: allMerges.length,
+      applied_merges: allMerges,
       invariants_checked: principles.length,
       violations_blocked: 0,
       source_detached: true,
@@ -81,9 +106,9 @@ export async function alignStoryGraph(preGraphManifest, options = {}) {
     },
     telemetry: {
       stage_2_duration_ms: durationMs,
-      coalescence_merges: coalescencePairs.length,
       active_context_tokens: Math.round(JSON.stringify(canonicalEntities).length / 4) + 250,
-      raw_source_tokens_detached: totalDetachedTokens
+      raw_source_tokens_detached: totalDetachedTokens,
+      cold_store_records: detachmentManager.coldStore.size
     }
   };
 
