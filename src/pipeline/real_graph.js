@@ -37,6 +37,8 @@ const toGraph = flagGraph;
 export const STAGE_ORDER = ['pregraph', 'adjust', 'use'];
 // stages requested -> stages that must run (a later stage needs every earlier one's output)
 export function plan(stages = ['pregraph']) {
+  if (typeof stages === 'string') stages = stages.replace(/[\[\]"' ]/g, '').split(',').filter(Boolean);
+  if (!stages?.length) stages = ['pregraph'];
   const bad = stages.filter(s => !STAGE_ORDER.includes(s)); if (bad.length) throw new Error(`Unknown stage(s): ${bad.join(', ')}`);
   if (stages.includes('use')) throw new Error('Stage 3 (use) is not wired into the live pipeline yet.');
   if (stages.includes('adjust')) throw new Error('Stage 2 (adjust) is blocked: it merges named entities, and LAYA entity naming is not designed yet (open question Q008).');

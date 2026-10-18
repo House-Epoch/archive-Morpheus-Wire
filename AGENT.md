@@ -35,6 +35,42 @@ On 2026-10-18 we found that every result before the Tier A baseline was poisoned
 
 **Status of old records:** every run and entry dated before the Tier A baseline is **void**. Keep them for history, but never cite them as evidence.
 
+## LAYA: how the model works and how to prompt it
+
+Read this before writing or changing any LAYA call. Researched 2026-10-18 from Convai Innovations' own docs: the Hugging Face model cards for `convaiinnovations/laya`, `laya-multilingual` and `laya-typed-decisions`, laya.convaiinnovations.com, the Ollama library page, and the public 100-scenario evaluation on the HF discussion board. Re-check these sources if anything here looks out of date.
+
+### What it is
+- A **System-1 decision model**: an encoder (ModernBERT-large for English `laya`) with a scoring head. One forward pass, about 33 ms. **It never generates text.** It cannot write a name, a summary or anything not offered to it.
+- Input: a **state** (the text being judged) plus a dict of **typed questions**. Output: calibrated probabilities per question.
+- Three question types:
+  - **choice**: pick one key from `criteria` (`{key: description}`). Returns `choice`, `probabilities` for every key, and `answer_confidence`. Each option is packed with its own [MASK] token and scored, then softmaxed across options, so **the description text is what gets judged against the state**. A bare word as a description gives the model nothing to reason with.
+  - **noul**: yes/no proposition. Returns `noul` = P(true).
+  - **score**: ordered rubric (list of levels). Returns an expected level. **Flagged by Convai as the weakest primitive**; treat it as a candidate signal only.
+- We call it through Boundless SystemOne (`/v1/systemone`, model `convaiinnovations/laya`): the **English** checkpoint.
+
+### Hard limits (from the model card)
+- **Context: 512 tokens total.** About 192 go to the questions and options, about 320 to the state. Anything past that is cut off silently. Briefing + passage must fit in ~320 tokens.
+- **Every question in a call is scored with the full state and the whole question set in its prompt.** Several questions in one call share the same budget and can interfere. **One question per call** is the clean default; batch only after measuring that batching doesn't change answers.
+- **choice: keep under ~20 options.** Options share the fixed option budget. At 77 options each label gets ~3–4 tokens and accuracy collapses (0.425). A list of every word in a slice breaks this.
+- **Option order affects answers.** Pin the order and treat it as part of the schema. If you shuffle to test position bias, log the order used.
+- **Base checkpoint is near chance zero-shot** on typed decisions: 0.362 vs 0.318 random and 0.461 majority-class. Fine-tuned on the task: 0.766. Convai's own words: "a fast base to specialise, not a zero-shot decision engine." **Expect weak zero-shot baselines; the real fix is fine-tuning.**
+- **Overconfident; accuracy is flat above 0.5 confidence** in the public evaluation. Don't treat 0.9 as more trustworthy than 0.6 until we've calibrated on our own labelled set.
+
+### How to write questions (Convai's guidance)
+- **Phrase noul questions positively.** Negations and "does X want / not want" questions invert.
+- **noul can collapse onto keyword presence** ("option labels can dominate the input"): it answers whether a word appears, not whether the proposition is true.
+- **If noul answers look stuck** (all near the same value), ask the same thing as a **two-option choice with neutral keys** and the yes/no wording in the descriptions:
+  `{ type: 'choice', instructions: 'Is a character present?', criteria: { A: 'yes, a person or being is present in the passage', B: 'no, no person or being is present' } }`
+- **Always add a none option to a choice** when none of the options might fit, and describe it as a real outcome.
+- **Write descriptions as boundaries**, not labels: what this option means and how it differs from its neighbours. Same for score levels.
+- **Keep inputs short.** State = the minimum text needed.
+- **No arithmetic, no counting.** Do that in code from LAYA's answers.
+
+### What this means for Story Atom (our current understanding, not proven)
+- The first naming probe broke three rules at once: ~28 options, bare-word descriptions, and a briefing asking a different question from the instruction. Its result ("arrives" = character at 0.97) says nothing about LAYA's real ability.
+- Sound designs to test next: one noul or two-option choice per call; per-candidate questions whose description puts the candidate in context; choice questions with fewer than 20 well-described options.
+- Every baseline we run is a **zero-shot** baseline on the base model. Record that on the run. Fine-tuning is the expected path to production accuracy.
+
 ## 0. Your role: clinical researcher
 
 You are a **clinical researcher** on the Story Atom study. You are not a builder trying to make things pass, and you are not an advocate for any idea. Your job is to find out what is true about the system and to leave a record that someone else can audit, reproduce, and trust without asking you anything.

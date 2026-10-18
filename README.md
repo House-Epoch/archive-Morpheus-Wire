@@ -37,6 +37,8 @@ On 2026-10-18 we found that every result before the Tier A baseline was poisoned
 
 **Status of old records:** every run and entry dated before the Tier A baseline is **void**. Keep them for history, but never cite them as evidence.
 
+> **Before touching any LAYA call, read "LAYA: how the model works and how to prompt it" in AGENT.md.** 512-token context, one question per call, under 20 options, near-chance zero-shot.
+
 ## The research process (every test, every time)
 
 ```text
