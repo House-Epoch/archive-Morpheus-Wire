@@ -6,6 +6,12 @@
 //   POST /api/runs {source_path|text,name}   POST /api/runs/:id/control {action: pause|resume|note, text}
 import { createServer } from 'node:http';
 import { SKILL, bus, listRuns, status, startRun, issue, submit, control, graphOf } from './core.mjs';
+import { find as liveFind, node as liveNode, win as liveWin, source as liveSource, change as liveChange, addSource } from './living.mjs';
+import { INSTR_C, INSTR_REHYDRATE } from './schema_mode.mjs';
+import { readFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const ADD_SOURCE_PROMPT = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../skill/ADD-SOURCE.md'), 'utf8').replace(/\n$/, '');
 import { startUploadedRun } from './file-start.mjs';
 import { startTool } from './tool-contract.mjs';
 import { readableUploadError } from './upload.mjs';
@@ -17,6 +23,18 @@ const tools = [
   { name: 'story_atom_next', description: 'Re-issue the current job for a run (use to resume, or after a pause).', inputSchema: { type: 'object', properties: { run: { type: 'string' } }, required: ['run'] } },
   { name: 'story_atom_runs', description: 'List runs and their progress.', inputSchema: { type: 'object', properties: {} } },
   { name: 'story_atom_skill', description: 'The full Story Atom skill: forms, naming rules, loop.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'story_atom_find', description: 'Living stage (pregraph must be SATISFIED): search the graph. query matches id/label/notes; filter by type, level, or a time point range (from/to). Every read returns the verbatim 25-word source slices of the time points it touches. First contact also returns the graph overview + PROMPT C.',
+    inputSchema: { type: 'object', properties: { run: { type: 'string' }, query: { type: 'string' }, type: { type: 'string' }, level: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' } }, required: ['run'] } },
+  { name: 'story_atom_node', description: 'Living stage: read one node (id), the edges touching it, and the verbatim source slices of its time points.',
+    inputSchema: { type: 'object', properties: { run: { type: 'string' }, id: { type: 'string' } }, required: ['run', 'id'] } },
+  { name: 'story_atom_window', description: 'Living stage: read the time points in a range (from/to ids) with verbatim source text, plus the nodes and edges touching them.',
+    inputSchema: { type: 'object', properties: { run: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' } }, required: ['run', 'from', 'to'] } },
+  { name: 'story_atom_source', description: 'Living stage: the verbatim 25-word source slices for the given time point ids.',
+    inputSchema: { type: 'object', properties: { run: { type: 'string' }, time_points: { type: 'array', items: { type: 'string' } } }, required: ['run', 'time_points'] } },
+  { name: 'story_atom_change', description: 'Living stage: write the graph. Structure-checked only. add_time_points (new source text), place_time_points (order in the timeline), add_nodes {id,type,label,notes,at,basis,evidence?}, add_edges {from,to,relation}, update_nodes, remove_nodes, remove_edges, merges {into,members,reason}. Pregraph-created nodes may be updated/merged/removed. Replies {changed, revision} or the exact problem. During REHYDRATE, finish with done: true.\n\n' + INSTR_C + '\n\n' + INSTR_REHYDRATE,
+    inputSchema: { type: 'object', properties: { run: { type: 'string' }, add_time_points: { type: 'array' }, place_time_points: { type: 'array' }, add_nodes: { type: 'array' }, add_edges: { type: 'array' }, update_nodes: { type: 'array' }, remove_nodes: { type: 'array' }, remove_edges: { type: 'array' }, merges: { type: 'array' }, done: { type: 'boolean' } }, required: ['run'] } },
+  { name: 'story_atom_add_source', description: ADD_SOURCE_PROMPT,
+    inputSchema: { type: 'object', properties: { run: { type: 'string' }, text: { type: 'string' } }, required: ['run', 'text'] } },
 ];
 const agentOf = new Map();
 async function callTool(name, a, sid) {
@@ -34,6 +52,12 @@ async function callTool(name, a, sid) {
   }
   if (name === 'story_atom_next') return issue(a.run);
   if (name === 'story_atom_submit') return submit(a.run, a.answer);
+  if (name === 'story_atom_find') return liveFind(a.run, a);
+  if (name === 'story_atom_node') return liveNode(a.run, a.id);
+  if (name === 'story_atom_window') return liveWin(a.run, a.from, a.to);
+  if (name === 'story_atom_source') return liveSource(a.run, a.time_points);
+  if (name === 'story_atom_change') return liveChange(a.run, a);
+  if (name === 'story_atom_add_source') return addSource(a.run, a.text);
   throw new Error('unknown tool ' + name);
 }
 async function rpc(m, sid) {

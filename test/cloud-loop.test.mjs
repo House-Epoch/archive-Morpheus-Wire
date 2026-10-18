@@ -24,7 +24,7 @@ test('HTTP MCP rejects invalid work, resumes a job, and completes both stages', 
     const init = await rpc('initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'mechanical-contract-test', version: '1' } });
     assert.match(init.instructions, /A_point/);
     const registered = await rpc('tools/list', {});
-    assert.equal(registered.tools.length, 5);
+    assert.equal(registered.tools.length, 11);
     const startTool = registered.tools.find(t => t.name === 'story_atom_start');
     assert.deepEqual(startTool._meta['openai/fileParams'], ['file']);
     assert.deepEqual(startTool.inputSchema.$defs.OpenAIFile.required, ['download_url', 'file_id']);
