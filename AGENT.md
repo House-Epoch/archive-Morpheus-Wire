@@ -219,6 +219,56 @@ Commit the run record, its entry, any new or closed questions, and the re-render
 
 ---
 
+## 7. Running a test through the Testbed MCP
+
+### Two MCPs — do not confuse them
+- **Product MCP** (`src/mcp/`) ships with Story Atom and the Graph Navigator into other tools. It is the thing under test.
+- **Testbed MCP** (`src/testbed/`, server name `storyatom-testbed`) is this lab's harness. You use it to run tests. Start it with `npm run testbed`, or let your client load `.mcp.json`.
+
+### What a test session is
+One session = **one fresh project** + **one visible browser window** on the research app + **one append-only log**.
+The window is on screen on purpose: Nik watches you drive the test live, and your notes appear in it as you take them.
+Everything lands in `records/test-sessions/<session_id>/`: `session.json` (every event), `notes.md` (your live notes compiled), `shots/` (screenshots).
+Never reuse an existing project for a test. Fresh input, fresh project, every time.
+
+### The circuit — run it in this order, every time
+1. **Check what's known.** `testbed_knowledge`. Read the entries and open questions that touch your test (§2a). If your test answers an open question, say which.
+2. **Open.** `testbed_open_session` with a one-sentence `purpose` (the question this test asks). Default input is the benchmark screenplay; pass `source_path` or `text` for anything else.
+3. **Baseline.** `testbed_screenshot` (target `full`, label `baseline`) and `testbed_telemetry`. Note what you see before you touch anything.
+4. **Run.** If the test needs the pipeline, `testbed_run_benchmark`. Watch `testbed_events` (poll with `since`) while it runs.
+5. **Steer and observe.** `testbed_steer` through the views the question needs: `set_window`, `select`, `radial`, `visibility`, `source_mode`, `live_analytics`, `replay`. Screenshot each state that matters, with a label.
+6. **Note as you go.** `testbed_note` the moment you see something, not at the end. Kinds:
+   - `observation`: what is on screen or in the numbers.
+   - `hypothesis`: what you think explains it.
+   - `anomaly`: something wrong or unexpected (always screenshot it).
+   - `decision`: a choice you made about how to run the test.
+   - `doubt`: anything that weakens the result.
+7. **Record.** `testbed_record_run` with a full `storyatom.run/v1` record (§3). Evidence (project, screenshots, log) is attached automatically. If it's rejected, fix the record. Never invent values to pass validation; use `skipped` / `not_reached` and say why.
+8. **Judge.** `testbed_write_entry` with your judgment on the run (§4). Doubts are mandatory. `testbed_open_question` for anything the test raised that it can't settle (§5).
+9. **Close.** `testbed_close_session` with a one-line summary. This finalises `notes.md`. A session closed with nothing recorded is a failed test. Say so in the summary and note why.
+10. **Report back** to Nik in plain words: the purpose, the verdict, the anomalies, and the path to `notes.md`.
+
+### Tool reference
+| Tool | Use |
+|---|---|
+| `testbed_knowledge` | entries + questions already on file |
+| `testbed_open_session` | fresh project + visible window + log |
+| `testbed_steer` | drive the app; returns the resulting state |
+| `testbed_screenshot` | capture `full` / `graph` / `panel`; returns the image |
+| `testbed_telemetry` | live state + session counters + latest run verdict |
+| `testbed_events` | event feed (steers, notes, errors, benchmark output, new run records) |
+| `testbed_run_benchmark` | allow-listed benchmark scripts only |
+| `testbed_note` | live notes, shown in the window and compiled to notes.md |
+| `testbed_record_run` | validated, append-only run record |
+| `testbed_write_entry` / `testbed_open_question` | lab entries and questions in the house format |
+| `testbed_close_session` / `testbed_list_sessions` | finish, and see what's open |
+
+### Rules of the bench
+- A browser error or exception in the feed is an `anomaly` until explained. Screenshot it.
+- Screenshots are evidence. If you claim something about the graph, a screenshot shows it.
+- One question per session. A second question gets a second session.
+- Don't leave a session open. If you stop early, close it and say why.
+
 ## Don'ts
 - Don't write a run record by hand. The one exception is migrating legacy data, which must include `migrated_from`.
 - Don't put judgments in run records, or new numbers in entries.

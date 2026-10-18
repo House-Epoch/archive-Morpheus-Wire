@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "storyatom-testbed": { "command": "node", "args": ["src/testbed/mcp.js"] }
+  }
+}

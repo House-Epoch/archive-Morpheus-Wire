@@ -1,0 +1,90 @@
+{
+  "schema": "storyatom.run/v1",
+  "timestamp": "2026-10-18T03:51:35.808Z",
+  "commit": "702b495",
+  "branch": "main",
+  "label": "PRE-GRAPH + ADJUST · 25-token full-script baseline",
+  "question": "What does the full pipeline record when every time point is a 25-token slice and detached tokens are the union of the cores?",
+  "change": "Baseline. 25-token slices of the whole file, and detached tokens counted as the union of core byte spans.",
+  "input": {
+    "name": "There's Something About Julie",
+    "path": "data/theres_something_about_julie.txt",
+    "chars": 24486,
+    "tokens": 6122
+  },
+  "stages": {
+    "pregraph": {
+      "status": "ran",
+      "duration_ms": 46083,
+      "node_counts": {
+        "L4.CHAR": 115
+      },
+      "metrics": {
+        "temporal_points": {
+          "value": 245,
+          "unit": "points"
+        },
+        "provisional_entities": {
+          "value": 115,
+          "unit": "entities"
+        },
+        "laya_calls": {
+          "value": 245,
+          "unit": "calls"
+        },
+        "laya_avg_latency": {
+          "value": 188,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "clue_slices_flagged": {
+          "value": 98,
+          "unit": "slices"
+        }
+      },
+      "observations": [
+        "Domain counts: {\"DIALOGUE\":176,\"ACTION\":25,\"CAST\":28,\"LOCATION\":12,\"PROP\":4}",
+        "First slice byte_start 0, last byte_end 24486"
+      ]
+    },
+    "adjust": {
+      "status": "ran",
+      "duration_ms": 103635,
+      "node_counts": {
+        "L4.CHAR": 23
+      },
+      "metrics": {
+        "coalescence_candidates": {
+          "value": 678,
+          "unit": "pairs"
+        },
+        "coalescence_merges": {
+          "value": 184,
+          "unit": "pair-records",
+          "note": "accepted pair records, not unique entity collapses"
+        },
+        "canonical_entities": {
+          "value": 23,
+          "unit": "entities",
+          "better": "lower"
+        },
+        "source_tokens_detached": {
+          "value": 6122,
+          "unit": "tokens"
+        },
+        "active_context_tokens": {
+          "value": 5299,
+          "unit": "tokens",
+          "better": "lower"
+        }
+      },
+      "observations": [
+        "Provisional entities 115, canonical entities 23, accepted pair records 184"
+      ]
+    },
+    "use": {
+      "status": "not_reached"
+    }
+  },
+  "run_id": "run_20261018035135"
+}

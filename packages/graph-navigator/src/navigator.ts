@@ -485,6 +485,41 @@ export class GraphNavigator {
   }
   stats() { return { nodes: this.nodes.size - this.tps.length, edges: this.links.length, timepoints: this.tps.length }; }
 
+  // ── programmatic control (host apps, automation, the testbed) ──
+  /** Select a node by id (or clear with null). Returns false if the id is unknown or out of scope. */
+  selectById(id: string | null) {
+    if (id == null) { this.select(null); return true; }
+    const n = this.nodes.get(id); if (!n || !this.inScope(n)) return false;
+    this.select(n); return true;
+  }
+  /** Time points on (anchored) or hidden (radial gravity mode). */
+  setRadial(on: boolean) { if (this.anchored === !on) return; this.anchored = !on; this.commit(0.5); }
+  /** Solo / hide by level ('L4') or type ('L4.CAST'). Empty arrays clear. */
+  setVisibility(v: { solo?: string[]; hideLevels?: string[]; hideTypes?: string[] }) {
+    if (v.solo) this.solo = new Set(v.solo);
+    if (v.hideLevels) this.hiddenLevels = new Set(v.hideLevels);
+    if (v.hideTypes) this.hiddenTypes = new Set(v.hideTypes);
+    this.commit(0.3);
+  }
+  /** Everything an observer needs to know about what is on screen right now. */
+  snapshot() {
+    const [lo, hi] = this.windowRange();
+    const scoped = [...this.nodes.values()].filter(n => n.type !== TP && this.inScope(n) && this.visible(n));
+    const byType: Record<string, number> = {}; for (const n of scoped) byType[n.type] = (byType[n.type] ?? 0) + 1;
+    const top = [...scoped].sort((a, b) => (b.sdeg ?? 0) - (a.sdeg ?? 0)).slice(0, 10).map(n => ({ id: n.id, type: n.type, label: n.label, weight: n.sdeg ?? 0 }));
+    return {
+      window: { lo, hi, span: this.span, of: this.tps.length }, mode: this.anchored ? 'anchored' : 'radial',
+      selected: this.selected ? { id: this.selected.id, type: this.selected.type, label: this.selected.label, neighbours: this.scopedNeighbours(this.selected).size } : null,
+      inScope: scoped.length, byType, heaviest: top, totals: this.stats(),
+      settled: (this.sim?.alpha() ?? 0) < 0.01,
+      visibility: { solo: [...this.solo], hideLevels: [...this.hiddenLevels], hideTypes: [...this.hiddenTypes] },
+    };
+  }
+  /** Node ids/labels/types (for an agent picking something to select). */
+  listNodes(scopedOnly = true) {
+    return [...this.nodes.values()].filter(n => n.type !== TP && (!scopedOnly || this.inScope(n))).map(n => ({ id: n.id, type: n.type, label: n.label }));
+  }
+
   // ───────────────────────────────────────────── panels
   private renderBar() {
     const n = this.tps.length; if (!n) { this.el.win.style.opacity = this.el.thumb.style.opacity = '0'; return; }

@@ -9,3 +9,4 @@ node_modules/
 ui/navigator-app/dist/
 records/projects/
 packages/*/dist/
+records/test-sessions/*/shots/

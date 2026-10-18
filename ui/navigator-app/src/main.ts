@@ -104,6 +104,22 @@ $('live').onclick = async () => {
   if (liveOn) { await analytics.refresh(); animate('#analytics', { opacity: [0, 1] }, { duration: .2 }); }
 };
 
+// ── testbed control surface: the Testbed MCP drives the app through this (headless browser → page.evaluate)
+const settle = async (maxMs = 4000) => { const t = Date.now(); while (!nav.snapshot().settled && Date.now() - t < maxMs) await new Promise(r => setTimeout(r, 100)); };
+(window as any).__testbed = {
+  ready: true,
+  async openProject(id: string, stateId?: string) { await refresh(id, stateId); await settle(); return this.state(); },
+  async setWindow(center: number, span?: number) { nav.setWindow(center, span); await settle(); return this.state(); },
+  async select(id: string | null) { const ok = nav.selectById(id); await settle(); return { ok, ...this.state() }; },
+  async setRadial(on: boolean) { nav.setRadial(on); await settle(); return this.state(); },
+  async setVisibility(v: { solo?: string[]; hideLevels?: string[]; hideTypes?: string[] }) { nav.setVisibility(v); await settle(); return this.state(); },
+  setSourceMode(m: SourceMode) { setMode(m); return this.state(); },
+  async setLive(on: boolean) { if (on !== liveOn) { $('live').click(); await new Promise(r => setTimeout(r, 400)); } return this.state(); },
+  async replay() { $('replay').click(); await new Promise(r => setTimeout(r, 500)); await settle(8000); return this.state(); },
+  nodes: (scopedOnly = true) => nav.listNodes(scopedOnly),
+  state: () => ({ project: $<HTMLSelectElement>('proj').value, graphState: $<HTMLSelectElement>('state').value, sourceMode: mode, live: liveOn, navigator: nav.snapshot() }),
+};
+
 $('proj').onchange = e => openProject((e.target as HTMLSelectElement).value);
 $('state').onchange = e => { const p = projects.find(x => x.id === $<HTMLSelectElement>('proj').value)!; openState(p, (e.target as HTMLSelectElement).value); };
 $('modes').onclick = e => { const b = (e.target as HTMLElement).closest('[data-mode]') as HTMLElement | null; if (b) setMode(b.dataset.mode as SourceMode); };
