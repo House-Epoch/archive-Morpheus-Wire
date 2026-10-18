@@ -15,6 +15,8 @@ import { type Graph, type GNode, type GEdge, type TimePoint, type Level, LEVELS,
 
 const TP = 'TIME_POINT';
 const isBeat = (t: string) => /(^|\.)BEAT$/.test(t);
+const isDialogue = (t: string) => /(^|\.)DIALOGUE$/.test(t);
+const isCast = (t: string) => /(^|\.)CAST$/.test(t);
 interface N extends SimulationNodeDatum {
   id: string; type: string; label: string; level: Level | 'T'; props?: Record<string, unknown>;
   index?: number; act: number; deg: number; linear: boolean;
@@ -99,7 +101,7 @@ export class GraphNavigator {
       .force('link', forceLink<N, L>([]).id(d => d.id).distance(l => l.tp ? 0 : 56).strength(l => l.tp ? 0 : 0.35))
       .force('charge', forceManyBody<N>().strength(-46).distanceMax(240).theta(0.9))
       .force('collide', forceCollide<N>(d => this.collideR(d)).iterations(2))
-      .force('level', forceY<N>(d => this.levelY(d)).strength(() => this.anchored ? 0.22 : 0.02))
+      .force('level', forceY<N>(d => this.levelY(d)).strength(d => isDialogue(d.type) ? 0 : this.anchored ? 0.22 : 0.02))
       .force('time', (alpha: number) => this.timeForce(alpha));
     this.measure();
     new ResizeObserver(() => { this.measure(); this.placeLinear(true); this.renderBar(); this.reheat(0.2); }).observe(this.el.stage);
@@ -193,8 +195,21 @@ export class GraphNavigator {
     return lo === Infinity ? [this.W / 2, this.W / 2] : [lo, hi];
   }
   private timeForce(alpha: number) {
+    // dialogue sits on the straight line between its time point (below) and its speaker (above)
+    const inSim = new Set(this.sim.nodes());
+    for (const n of inSim) {
+      if (!isDialogue(n.type) || !this.anchored) continue;
+      let tp: N | null = null, sp: N | null = null;
+      for (const id of this.adj.get(n.id)!) {
+        const m = this.nodes.get(id)!;
+        if (m.type === TP && this.inWindow(m.index!)) tp = m; else if (isCast(m.type) && inSim.has(m)) sp = m;
+      }
+      if (!tp) continue;
+      const tx = sp ? tp.fx! + (sp.x! - tp.fx!) * 0.42 : tp.fx!, ty = sp ? tp.fy! + (sp.y! - tp.fy!) * 0.42 : tp.fy! - 90;
+      n.vx! += (tx - n.x!) * 0.35 * alpha * 3; n.vy! += (ty - n.y!) * 0.35 * alpha * 3;
+    }
     for (const n of this.sim.nodes()) {
-      if (n.linear) continue;
+      if (n.linear || (isDialogue(n.type) && this.anchored)) continue;
       let sx = 0, w = 0;
       for (const id of this.adj.get(n.id)!) {
         const t = this.nodes.get(id)!; if (t.type !== TP) continue;
