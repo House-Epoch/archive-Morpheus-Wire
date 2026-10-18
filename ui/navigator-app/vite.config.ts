@@ -13,6 +13,11 @@ import { pathToFileURL } from 'node:url';
 //   records/projects/<project_id>/states/<state_id>.json  one graph state
 // ─────────────────────────────────────────────────────────────────────────────
 const REPO = resolve(__dirname, '../..');
+// the shell consumes the embeddable packages straight from source (no build step while developing)
+const PKG = {
+  '@storyatom/graph-navigator': resolve(REPO, 'packages/graph-navigator/src/index.ts'),
+  '@storyatom/source-view': resolve(REPO, 'packages/source-view/src/index.ts'),
+};
 const STORE = resolve(REPO, 'records/projects');
 const readJson = (p: string) => JSON.parse(readFileSync(p, 'utf-8'));
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '_');
@@ -79,5 +84,6 @@ function projectApi(): Plugin {
 
 export default defineConfig({
   plugins: [tailwindcss(), projectApi()],
+  resolve: { alias: PKG },
   server: { port: 5178, open: true, fs: { allow: [REPO] } },
 });

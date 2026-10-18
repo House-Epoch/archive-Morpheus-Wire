@@ -7,7 +7,12 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "isolatedModules": true
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "paths": {
+      "@storyatom/graph-navigator": ["../../packages/graph-navigator/src/index.ts"],
+      "@storyatom/source-view": ["../../packages/source-view/src/index.ts"]
+    }
   },
   "include": ["src"]
 }

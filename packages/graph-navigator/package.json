@@ -1,0 +1,32 @@
+{
+  "name": "@storyatom/graph-navigator",
+  "version": "0.1.0",
+  "description": "Embeddable Story Atom Graph Navigator: physics graph, time bar, in-view slider and visibility tracks",
+  "type": "module",
+  "main": "./dist/graph-navigator.js",
+  "module": "./dist/graph-navigator.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/graph-navigator.js" },
+    "./style.css": "./dist/graph-navigator.css"
+  },
+  "files": ["dist", "src"],
+  "sideEffects": ["*.css"],
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && tsc -p tsconfig.json --emitDeclarationOnly --declaration --noEmit false --rootDir src --outDir dist",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "d3-force": "^3.0.0",
+    "motion": "^14.3.0",
+    "pixi.js": "^8.22.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/d3-force": "^3.0.10",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.4"
+  }
+}

@@ -11,6 +11,7 @@
 import { Application, Container, Graphics, Text } from 'pixi.js';
 import { forceSimulation, forceLink, forceManyBody, forceCollide, forceY, type Simulation, type SimulationNodeDatum } from 'd3-force';
 import { animate } from 'motion';
+import './graph-navigator.css';
 import { type Graph, type GNode, type GEdge, type TimePoint, type Level, LEVELS, LEVEL_NAMES, LEVEL_HUE, levelOf, typeName, typeHue, esc } from './types';
 
 const TP = 'TIME_POINT';
@@ -62,6 +63,7 @@ export class GraphNavigator {
   private ready: Promise<void>;
 
   constructor(private root: HTMLElement, private opts: NavigatorOptions = {}) {
+    root.classList.add('sa-graph-navigator');
     root.innerHTML = `
     <div class="grid h-full grid-cols-[1fr_300px] bg-ink-900 text-[12px] text-ink-100">
       <div class="relative grid min-h-0 grid-cols-[52px_1fr] grid-rows-[1fr_60px]">

@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Story Atom design tokens */
+/* Research-shell styles only. Graph Navigator and Source View ship their own CSS in /packages. */
 @theme {
   --color-ink-950: #070b16;
   --color-ink-900: #0b1020;
@@ -19,38 +19,3 @@
 html, body { background: var(--color-ink-950); color: var(--color-ink-100); font-family: var(--font-sans); }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--color-ink-700); border-radius: 8px; }
-
-/* ── source: engine time-point boxes (two alternating tones, rounded, clear start/end) */
-.src-head { color: var(--color-ink-500); margin-bottom: 10px; }
-.src-unit { position: relative; display: block; margin: 0 0 10px; padding: 26px 12px 10px; border-radius: 12px;
-  border: 1px solid transparent; opacity: .5; cursor: pointer; transition: opacity .3s, background-color .3s, border-color .3s, box-shadow .3s; }
-.src-unit.a { background: rgba(92, 200, 255, .05); border-color: rgba(92, 200, 255, .18); }
-.src-unit.b { background: rgba(255, 181, 71, .05); border-color: rgba(255, 181, 71, .18); }
-.src-unit.in { opacity: 1; color: var(--color-ink-100); }
-.src-unit.a.in { background: rgba(92, 200, 255, .13); border-color: rgba(92, 200, 255, .6); box-shadow: 0 0 0 1px rgba(92,200,255,.15), 0 6px 24px -10px rgba(92,200,255,.5); }
-.src-unit.b.in { background: rgba(255, 181, 71, .12); border-color: rgba(255, 181, 71, .6); box-shadow: 0 0 0 1px rgba(255,181,71,.15), 0 6px 24px -10px rgba(255,181,71,.5); }
-.src-tag { position: absolute; top: 6px; left: 12px; right: 12px; display: flex; gap: 8px; font: 600 9.5px/1.4 var(--font-sans); letter-spacing: .06em; color: var(--color-ink-500); white-space: nowrap; overflow: hidden; }
-.src-tag span:first-child { color: var(--color-ink-300); }
-.src-tag span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
-.src-tag span:last-child { margin-left: auto; }
-.src-unit.in .src-tag span:first-child { color: var(--color-focus); }
-.src-ctx { border-radius: 6px; transition: outline-color .3s, background-color .3s; outline: 1px dashed transparent; outline-offset: 1px;
-  -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.src-ctx.lent { outline-color: rgba(228, 232, 244, .45); background: rgba(228, 232, 244, .06); color: var(--color-ink-100); }
-
-/* ── source: 25-token spec slices (inline, rounded on every wrapped line) */
-.src-slice { border-radius: 7px; padding: 1px 3px; margin: 0 1px; opacity: .55; cursor: pointer;
-  -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: opacity .25s, background-color .25s; }
-.src-slice.a { background: rgba(92, 200, 255, .10); box-shadow: inset 0 0 0 1px rgba(92,200,255,.25); }
-.src-slice.b { background: rgba(255, 181, 71, .10); box-shadow: inset 0 0 0 1px rgba(255,181,71,.25); }
-.src-slice.in { opacity: 1; color: var(--color-ink-100); }
-.src-slice.a.in { background: rgba(92, 200, 255, .24); }
-.src-slice.b.in { background: rgba(255, 181, 71, .22); }
-
-/* ── vertical "in view" slider: solid line + round thumb */
-.gn-vrange { -webkit-appearance: none; appearance: none; writing-mode: vertical-lr; direction: rtl; width: 24px; background: transparent; cursor: pointer; }
-.gn-vrange::-webkit-slider-runnable-track { width: 3px; border-radius: 3px; background: var(--color-ink-700); }
-.gn-vrange::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-left: -9.5px; border-radius: 50%;
-  background: var(--color-ink-900); border: 2px solid var(--color-focus); box-shadow: 0 0 14px rgba(92,200,255,.55); }
-.gn-vrange::-moz-range-track { width: 3px; background: var(--color-ink-700); border-radius: 3px; }
-.gn-vrange::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--color-ink-900); border: 2px solid var(--color-focus); }

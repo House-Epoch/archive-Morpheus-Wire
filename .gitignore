@@ -8,3 +8,4 @@ api_key*.txt
 node_modules/
 ui/navigator-app/dist/
 records/projects/
+packages/*/dist/

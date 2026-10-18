@@ -8,20 +8,24 @@
 //   currently cut this way — shown for comparison only.
 import { Tiktoken } from 'js-tiktoken/lite';
 import cl100k_base from 'js-tiktoken/ranks/cl100k_base';
-import { esc, type TimePoint } from './types';
+import './source-view.css';
+
+export interface TimePoint { id: string; index: number; label: string; start?: number; end?: number }
+const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 export type SourceMode = 'engine' | 'spec25';
 type TPx = TimePoint & { overlap_prev?: number; overlap_next?: number; est_tokens?: number };
 const CHARS_PER_TOKEN = 4;           // the engine's own estimate (beat_chunker.js)
 
-export class SourcePane {
+export class SourceView {
   mode: SourceMode = 'engine';
   info = '';
   private units: { el: HTMLElement; start: number; end: number; tp: number }[] = [];
   private ctxEls: { el: HTMLElement; owner: number; of: number }[] = [];
   private lo = 0; private hi = 0;
 
-  constructor(private el: HTMLElement, private text: string, private tps: TPx[], private onPick: (i: number) => void) {
+  constructor(private el: HTMLElement, private text: string, private tps: TPx[], private onPick: (i: number) => void = () => {}) {
+    el.classList.add('sa-source-view');
     el.onclick = ev => {
       const u = (ev.target as HTMLElement).closest('[data-tp]') as HTMLElement | null;
       if (u) onPick(Number(u.dataset.tp));

@@ -1,8 +1,8 @@
 import './style.css';
 import { animate } from 'motion';
-import { GraphNavigator } from './navigator';
-import { SourcePane, type SourceMode } from './source';
-import { esc, type Graph } from './types';
+// Research shell. The two embeddable pieces live in /packages and are used here exactly as any host app would.
+import { GraphNavigator, esc, type Graph } from '@storyatom/graph-navigator';
+import { SourceView, type SourceMode } from '@storyatom/source-view';
 
 interface StateMeta { id: string; label: string; stage: string; created: string; ms?: number; counts?: { timepoints: number; nodes: number; edges: number } }
 interface Project { id: string; name: string; source: string; created: string; chars: number; states: StateMeta[] }
@@ -33,7 +33,7 @@ app.innerHTML = `
         </div>
       </div>
       <div id="srcinfo" class="border-b border-ink-700 px-4 py-1.5 text-[10.5px] text-ink-500"></div>
-      <div id="source" class="min-h-0 overflow-auto px-3 py-3 font-mono text-[11.5px] leading-[1.7] whitespace-pre-wrap text-ink-300"></div>
+      <div id="source" class="min-h-0"></div>
     </div>
     <div id="nav" class="min-h-0"></div>
   </div>
@@ -53,7 +53,7 @@ app.innerHTML = `
 </div>`;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-let projects: Project[] = [], graph: Graph | null = null, src: SourcePane | null = null, mode: SourceMode = 'spec25';
+let projects: Project[] = [], graph: Graph | null = null, src: SourceView | null = null, mode: SourceMode = 'spec25';
 
 const nav = new GraphNavigator($('nav'), { onWindow: (lo, hi) => src?.focus(lo, hi) });
 
@@ -75,7 +75,7 @@ async function openState(p: Project, stateId: string) {
   const st = await (await fetch(`/api/projects/${p.id}/states/${stateId}`)).json();
   graph = st.graph as Graph;
   $('note').textContent = graph.project?.note ?? '';
-  src = new SourcePane($('source'), graph.source?.text ?? '', graph.timepoints, i => nav.setWindow(i));
+  src = new SourceView($('source'), graph.source?.text ?? '', graph.timepoints, i => nav.setWindow(i));
   setMode(mode);
   await nav.load(graph);
   const [lo, hi] = nav.windowRange(); src.focus(lo, hi);
