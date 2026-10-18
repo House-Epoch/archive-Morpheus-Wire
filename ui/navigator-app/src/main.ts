@@ -28,10 +28,10 @@ app.innerHTML = `
     <div class="relative grid min-h-0 grid-rows-[auto_auto_1fr] border-r border-ink-700 bg-ink-950">
       <div id="srchead" class="flex items-center gap-2 border-b border-ink-700 px-4 py-2">
         <button id="live" title="Live analytics — takes over this panel" class="flex items-center gap-1.5 rounded-full border border-ink-700 px-2.5 py-0.5 text-[11px] text-ink-300 transition hover:text-ink-100">
-          <span id="livedot" class="size-1.5 rounded-full bg-ink-500"></span>Live analytics</button>
+          <span id="livedot" class="size-1.5 rounded-full bg-ink-500"></span>Analytics</button>
         <div id="modes" class="ml-auto flex rounded-full border border-ink-700 p-0.5 text-[11px]">
-          <button data-mode="spec25" class="rounded-full px-2.5 py-0.5">Time points</button>
-          <button data-mode="engine" class="rounded-full px-2.5 py-0.5">Reasoning window</button>
+          <button data-mode="spec25" class="rounded-full px-2.5 py-0.5">Time</button>
+          <button data-mode="engine" class="rounded-full px-2.5 py-0.5">Reasoning</button>
         </div>
       </div>
       <div id="srcinfo" class="border-b border-ink-700 px-4 py-1.5 text-[10.5px] text-ink-500"></div>
