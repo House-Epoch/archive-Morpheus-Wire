@@ -27,14 +27,15 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 let hub: { ws: { send: (m: any) => void } } | null = null;
 const broadcast = (event: string, data: unknown) => hub?.ws.send({ type: 'custom', event, data });
 
-async function createProject(name: string, text: string, sourceName: string, opts: { seed?: boolean } = {}) {
+async function createProject(name: string, text: string, sourceName: string, opts: { seed?: boolean; stages?: string[] } = {}) {
   // REAL PIPELINE ONLY: live LAYA calls to Boundless, then alignment. No mock data, no heuristics (README "Zero mock data").
   const { runRealPipeline, countByType } = await import(pathToFileURL(resolve(REPO, 'src/pipeline/real_graph.js')).href + `?t=${Date.now()}`);
   const id = `${stamp()}_${slug(name)}`, dir = resolve(STORE, id);
-  broadcast('storyatom:run-start', { id, name, chars: text.length, started: Date.now(), source: { name: sourceName, text } });
+  const stages = opts.stages?.length ? opts.stages : ['pregraph', 'adjust'];
+  broadcast('storyatom:run-start', { id, name, stages, chars: text.length, started: Date.now(), source: { name: sourceName, text } });
   let last = 0;
   let r;
-  try { r = await runRealPipeline(text, { id, name, sourceName, onProgress: (p: any) => {
+  try { r = await runRealPipeline(text, { id, name, sourceName, stages, onProgress: (p: any) => {
     const now = Date.now(); if (p.stage === 'pregraph' && p.done < p.total && now - last < 1200) return; last = now;
     broadcast('storyatom:run-progress', { id, name, ...p });
   } }); }
@@ -49,27 +50,29 @@ async function createProject(name: string, text: string, sourceName: string, opt
   };
   const s0 = stamp();
   save(`${s0}_1_pregraph`, 'Pre-graph · live LAYA', 'pregraph', r.preMs, r.preGraph);
-  save(`${s0}_2_adjust`, 'Adjust · aligned + coalesced', 'adjust', r.alMs, r.adjGraph);
+  if (r.adjGraph) save(`${s0}_2_adjust`, 'Adjust · aligned + coalesced', 'adjust', r.alMs, r.adjGraph);
+  const lastState = r.adjGraph ? `${s0}_2_adjust` : `${s0}_1_pregraph`;
   if (!opts.seed) try {
     const { writeRunRecord } = await import(pathToFileURL(resolve(REPO, 'src/telemetry/records.js')).href);
-    const pt = r.pre.telemetry, sm = r.al.alignment_summary, at = r.al.telemetry;
+    const pt = r.pre.telemetry, sm = r.al?.alignment_summary, at = r.al?.telemetry;
+    const why = (s: string) => r.plan.requested.includes(s) ? undefined : `ran as a dependency of ${r.plan.requested.join(' + ')}`;
     writeRunRecord({
       origin: 'user', label: `USER · ${name}`,
       question: `User run: "${name}" built from ${sourceName} in the app (no test question recorded).`,
       change: 'None recorded: user-initiated project, not a controlled test.',
       input: { name: sourceName, chars: text.length, tokens: Math.round(text.length / 4) },
-      project: id, live_calls: { boundless_calls: pt.boundless_calls, boundless_errors: pt.boundless_errors?.length ?? 0 },
+      stages_requested: r.plan.requested, project: id, live_calls: { boundless_calls: pt.boundless_calls, boundless_errors: pt.boundless_errors?.length ?? 0 },
       stages: {
-        pregraph: { status: 'ran', duration_ms: r.preMs, node_counts: countByType(r.preGraph), edge_count: r.preGraph.edges.length,
+        pregraph: { status: 'ran', ...(why('pregraph') ? { note: why('pregraph') } : {}), duration_ms: r.preMs, node_counts: countByType(r.preGraph), edge_count: r.preGraph.edges.length,
           metrics: { timepoints: { value: pt.tps_minted, unit: 'points' }, boundless_calls: { value: pt.boundless_calls, unit: 'calls' }, boundless_errors: { value: pt.boundless_errors?.length ?? 0, unit: 'calls', better: 'lower' }, boundless_avg_latency_ms: { value: pt.boundless_avg_latency_ms, unit: 'ms', better: 'lower' } } },
-        adjust: { status: 'ran', duration_ms: r.alMs, node_counts: countByType(r.adjGraph), edge_count: r.adjGraph.edges.length,
+        adjust: !r.adjGraph ? { status: 'skipped', reason: 'not requested for this run' } : { status: 'ran', duration_ms: r.alMs, node_counts: countByType(r.adjGraph), edge_count: r.adjGraph.edges.length,
           metrics: { candidates: { value: sm.coalescence_candidates_discovered, unit: 'pairs' }, merges_reported: { value: sm.coalescence_merges_applied, unit: 'merges' }, active_context_tokens: { value: at.active_context_tokens, unit: 'tokens', better: 'lower' } } },
-        use: { status: 'not_reached' },
+        use: { status: 'skipped', reason: 'not requested for this run' },
       },
     }, resolve(REPO, 'records/runs'));
   } catch (e) { console.error('[user run] telemetry not recorded:', e); }
-  broadcast('storyatom:run-done', { id, name, state: `${s0}_2_adjust` });
-  return { id, state: `${s0}_2_adjust` };
+  broadcast('storyatom:run-done', { id, name, state: lastState });
+  return { id, state: lastState };
 }
 
 function listProjects() {
@@ -140,9 +143,9 @@ setInterval(async()=>{try{const n=(await (await fetch('/api/research-version')).
           if (req.method === 'GET' && m) return send(200, readJson(resolve(STORE, m[1], 'states', `${m[2]}.json`)));
           if (req.method === 'POST' && url.pathname === '/api/projects') {
             let body = ''; for await (const c of req) body += c;
-            const { name, text, sourceName } = JSON.parse(body);
+            const { name, text, sourceName, stages } = JSON.parse(body);
             if (!text?.trim()) return send(400, { error: 'No source text' });
-            return send(200, await createProject(name?.trim() || 'Untitled', text, sourceName || 'pasted text'));
+            return send(200, await createProject(name?.trim() || 'Untitled', text, sourceName || 'pasted text', { stages }));
           }
           send(404, { error: 'not found' });
         } catch (e) { send(500, { error: String(e) }); }

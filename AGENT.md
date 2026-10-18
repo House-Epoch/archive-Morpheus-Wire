@@ -264,7 +264,7 @@ Every MCP tool has a CLI command. A background daemon (port 5190) keeps the sess
 ```
 npm run -s tb -- list
 npm run -s tb -- knowledge
-npm run -s tb -- open purpose="Does X do Y?"
+npm run -s tb -- open purpose="Does X do Y?" stages='["pregraph"]'   # stages: run only what the test needs; default pregraph+adjust
 npm run -s tb -- shot target=full label=baseline
 npm run -s tb -- steer action=set_window args='{"center":0,"span":3}'
 npm run -s tb -- steer action=list_nodes

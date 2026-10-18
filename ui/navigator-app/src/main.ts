@@ -45,10 +45,14 @@ app.innerHTML = `
   <div id="sheet" class="w-[min(680px,92vw)] rounded-2xl border border-ink-700 bg-ink-850 p-6 shadow-2xl">
     <div class="text-[10px] font-semibold uppercase tracking-[.18em] text-focus">New project · fresh run</div>
     <div class="mt-1 text-lg font-semibold">Start from a new input source</div>
-    <p class="mt-1 text-[12px] text-ink-300">Runs the engine's deterministic time-point cut on the text and saves it as its own project. Entities are the heuristic stand-in until the LAYA pass is wired in.</p>
+    <p class="mt-1 text-[12px] text-ink-300">Runs the real pipeline on live LAYA calls to Boundless. No mock data. Pick the stages to run; a later stage brings the earlier ones with it.</p>
     <input id="pname" placeholder="Project name" class="mt-4 w-full rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 outline-none focus:border-focus/60">
     <div class="mt-3 flex items-center gap-3 text-[12px]"><label class="cursor-pointer rounded-lg border border-ink-700 bg-ink-800 px-3 py-1.5 hover:border-focus/60">Choose file…<input id="pfile" type="file" accept=".txt,.md,.fountain,text/*" class="hidden"></label><span id="pfname" class="text-ink-500">or paste below</span></div>
     <textarea id="ptext" rows="12" placeholder="Paste a screenplay, treatment or story text…" class="mt-3 w-full resize-y rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 font-mono text-[11.5px] outline-none focus:border-focus/60"></textarea>
+    <div id="pstages" class="mt-3 flex items-center gap-2 text-[12px]"><span class="text-ink-400">Stages</span>
+      <label class="flex items-center gap-1.5 rounded-full border border-ink-700 px-2.5 py-1"><input type="checkbox" value="pregraph" checked> 1 · Pre-graph</label>
+      <label class="flex items-center gap-1.5 rounded-full border border-ink-700 px-2.5 py-1"><input type="checkbox" value="adjust" checked> 2 · Adjust</label>
+      <label class="flex items-center gap-1.5 rounded-full border border-ink-700 px-2.5 py-1 opacity-40" title="Not wired into the live pipeline yet"><input type="checkbox" value="use" disabled> 3 · Use</label></div>
     <div class="mt-4 flex items-center gap-2"><span id="perr" class="text-[12px] text-red-400"></span>
       <button id="pcancel" class="ml-auto rounded-lg px-3 py-1.5 text-ink-300 hover:text-ink-100">Cancel</button>
       <button id="pgo" class="rounded-lg bg-focus px-4 py-1.5 font-semibold text-ink-950 hover:brightness-110">Run & create</button></div>
@@ -116,7 +120,7 @@ $('live').onclick = async () => {
     let run: any = null, status = '';
     import.meta.hot.on('storyatom:run-progress', async (p: any) => {
       if (!run || p.id !== run.id) return;
-      status = p.stage === 'pregraph' ? `Pre-graph ${p.done}/${p.total} time points${p.errors ? ` · <span style="color:#fca5a5">${p.errors} failed calls</span>` : ''}` : 'Adjust: aligning + coalescing';
+      status = (p.stage === 'pregraph' ? 'Stage 1 · ' : 'Stage 2 · ') + (p.stage === 'pregraph' ? `Pre-graph ${p.done}/${p.total} time points${p.errors ? ` · <span style="color:#fca5a5">${p.errors} failed calls</span>` : ''}` : 'Adjust: aligning + coalescing');
       if (p.graph) await nav.load({ ...p.graph, source: run.source, project: { id: run.id, name: run.name } });
     });
     import.meta.hot.on('storyatom:run-start', async (d: any) => {
@@ -187,7 +191,7 @@ $('pgo').onclick = async () => {
   const text = $<HTMLTextAreaElement>('ptext').value, name = $<HTMLInputElement>('pname').value;
   if (!text.trim()) { $('perr').textContent = 'Add a file or paste some text first.'; return; }
   $('pgo').textContent = 'Running…';
-  const r = await fetch('/api/projects', { method: 'POST', body: JSON.stringify({ name, text, sourceName: fileName || 'pasted text' }) });
+  const r = await fetch('/api/projects', { method: 'POST', body: JSON.stringify({ name, text, sourceName: fileName || 'pasted text', stages: [...document.querySelectorAll<HTMLInputElement>('#pstages input:checked')].map(i => i.value) }) });
   const out = await r.json(); $('pgo').textContent = 'Run & create';
   if (!r.ok) { $('perr').textContent = out.error ?? 'Failed'; return; }
   openModal(false); $<HTMLTextAreaElement>('ptext').value = ''; $<HTMLInputElement>('pname').value = ''; fileName = ''; $('pfname').textContent = 'or paste below';

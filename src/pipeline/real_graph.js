@@ -33,7 +33,16 @@ function toGraph({ railroad, entities, meta, text }) {
     laya: railroad.map(tp => ({ tp: tp.tp_id, ...tp.laya_decision })) };
 }
 
-export async function runRealPipeline(text, { id, name, sourceName, onProgress } = {}) {
+export const STAGE_ORDER = ['pregraph', 'adjust', 'use'];
+// stages requested -> stages that must run (a later stage needs every earlier one's output)
+export function plan(stages = ['pregraph', 'adjust']) {
+  const bad = stages.filter(s => !STAGE_ORDER.includes(s)); if (bad.length) throw new Error(`Unknown stage(s): ${bad.join(', ')}`);
+  if (stages.includes('use')) throw new Error('Stage 3 (use) is not wired into the live pipeline yet.');
+  const last = Math.max(...stages.map(s => STAGE_ORDER.indexOf(s)));
+  return { requested: stages, run: STAGE_ORDER.slice(0, last + 1) };
+}
+export async function runRealPipeline(text, { id, name, sourceName, onProgress, stages } = {}) {
+  const p = plan(stages);
   const apiKey = boundlessKey(), meta = { id, name, sourceName };
   const t0 = Date.now();
   const pre = await createPreGraph(text, { storyId: id, apiKey, onProgress: onProgress && (p => {
@@ -44,6 +53,7 @@ export async function runRealPipeline(text, { id, name, sourceName, onProgress }
   const preMs = Date.now() - t0;
   if (!pre.telemetry?.boundless_calls) throw new Error('Pre-graph made zero Boundless calls. Refusing a result that did not come from a live response.');
   const preGraph = toGraph({ railroad: pre.temporal_railroad, entities: pre.provisional_entities, meta, text });
+  if (!p.run.includes('adjust')) return { plan: p, pre, al: null, preGraph, adjGraph: null, preMs, alMs: 0 };
   onProgress?.({ stage: 'adjust', done: 0, total: 1 });
   const t1 = Date.now();
   const al = await alignStoryGraph(pre, { apiKey });
@@ -54,7 +64,7 @@ export async function runRealPipeline(text, { id, name, sourceName, onProgress }
   const walk = x => { if (!x || typeof x !== 'object') return; if (x.canonical_id && !seen.has(x.canonical_id)) { seen.add(x.canonical_id); ents.push(x); return; } for (const v of Array.isArray(x) ? x : Object.values(x)) walk(v); };
   for (const [k, v] of Object.entries(cg)) if (k !== 'temporal_railroad') walk(v);
   const adjGraph = toGraph({ railroad: cg.temporal_railroad, entities: ents, meta, text });
-  return { pre, al, preGraph, adjGraph, preMs, alMs };
+  return { plan: p, pre, al, preGraph, adjGraph, preMs, alMs };
 }
 
 export const countByType = g => g.nodes.reduce((m, n) => ((m[n.type] = (m[n.type] ?? 0) + 1), m), {});

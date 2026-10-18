@@ -16,6 +16,7 @@ server.tool('testbed_open_session',
   'Open a test session: creates a FRESH project from the input, opens a visible browser window on the research app, starts the event log. Always the first call of a test.',
   { purpose: z.string().describe('The question this test asks (one sentence).'),
     name: z.string().optional().describe('Project name; defaults to the session id.'),
+    stages: z.array(z.enum(['pregraph', 'adjust', 'use'])).optional().describe('Stages this test runs (default pregraph+adjust). A later stage brings earlier ones as dependencies; unrequested stages are recorded as skipped.'),
     source_path: z.string().optional().describe('Repo-relative input file. Default: data/theres_something_about_julie.txt'),
     text: z.string().optional().describe('Inline input text instead of a file.') },
   safe(async a => json(await tb.open(a))));

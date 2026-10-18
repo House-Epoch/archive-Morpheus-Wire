@@ -69,14 +69,14 @@ export class Testbed {
   }
 
   // ── open: always a FRESH project, never an existing one
-  async open({ name, source_path, text, purpose, viewport = { width: 1600, height: 960 } }) {
+  async open({ name, source_path, text, purpose, stages, viewport = { width: 1600, height: 960 } }) {
     if (!purpose?.trim()) throw new Error('A session needs a purpose: the question this test is asking (see AGENT.md §7).');
     if (!text && !source_path) source_path = 'data/theres_something_about_julie.txt';
     if (!text) { const p = resolve(REPO, source_path); if (!existsSync(p)) throw new Error(`Source not found: ${source_path}`); text = readFileSync(p, 'utf-8'); }
     const server = await this.ensureServer();
     const id = `ts_${stamp()}`, dir = resolve(SESSIONS, id);
     mkdirSync(resolve(dir, 'shots'), { recursive: true });
-    const r = await fetch(`${BASE}/api/projects`, { method: 'POST', body: JSON.stringify({ name: name || `Test ${id}`, text, sourceName: source_path || 'inline text' }) });
+    const r = await fetch(`${BASE}/api/projects`, { method: 'POST', body: JSON.stringify({ name: name || `Test ${id}`, text, sourceName: source_path || 'inline text', stages }) });
     const proj = await r.json(); if (!r.ok) throw new Error(`Project creation failed: ${proj.error}`);
     const s = { id, dir, purpose, opened: new Date().toISOString(), closed: null, project: proj.id, graph_state: proj.state,
       source: source_path || 'inline text', chars: text.length, url: BASE, events: [], shots: [], recorded: [] };
