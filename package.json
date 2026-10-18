@@ -1,0 +1,23 @@
+{
+  "name": "@storyatom/story-atom",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Story Atom: script -> minimum viable story graph via an MCP skill, plus embeddable display components (graph navigator, source view).",
+  "exports": {
+    "./service": "./service/core.mjs",
+    "./schema": "./service/schema_mode.mjs",
+    "./skill": "./skill/SKILL.md"
+  },
+  "bin": {
+    "story-atom": "./service/server.mjs"
+  },
+  "scripts": {
+    "serve": "node service/server.mjs",
+    "build:display": "cd display/graph-navigator && npm run build && cd ../source-view && npm run build"
+  },
+  "workspaces": [
+    "display/graph-navigator",
+    "display/source-view"
+  ]
+}
