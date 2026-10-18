@@ -1,3 +1,6 @@
 node_modules/
 .env
 *.log
+records/.build/
+benchmarks/runs/temp_dashboard.html
+api_key*.txt

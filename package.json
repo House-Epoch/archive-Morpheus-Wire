@@ -1,19 +1,14 @@
 {
   "name": "storyatom-research",
-  "version": "0.1.0",
-  "description": "Story Atom R&D lab, 6-level DAG validation, coalescent playhead scrubbing, and Boundless API benchmark harness",
+  "version": "0.2.0",
+  "description": "Story Atom research lab: pipeline experiments, validated run records, and the deterministic research dossier",
   "type": "module",
-  "main": "src/index.js",
   "scripts": {
-    "test": "node --test test/**/*.test.js"
+    "test": "node --test test/**/*.test.js",
+    "check": "node scripts/report.js --check",
+    "report": "node scripts/report.js"
   },
-  "keywords": [
-    "story-atom",
-    "mcp",
-    "context-engine",
-    "dag",
-    "boundless-api"
-  ],
+  "keywords": ["story-atom", "mcp", "context-engine", "dag", "boundless-api"],
   "author": "",
   "license": "Apache-2.0"
 }
