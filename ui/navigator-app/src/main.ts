@@ -214,4 +214,36 @@ $('replay').onclick = async () => {
   }
 };
 
+// ── FOLLOW-LIVE: the agent loop writes runs to disk; follow them by polling, independent of who started the run.
+{
+  let follow = true, sig = '';
+  const pill = document.createElement('button');
+  pill.className = 'ml-1.5 rounded-full border border-ink-700 px-2.5 py-0.5 text-[11px] text-ink-300';
+  const paint = () => { pill.innerHTML = follow ? '<span style="color:#3ddc84">●</span> Following live' : '○ Follow live'; };
+  pill.onclick = () => { follow = !follow; paint(); }; paint();
+  $('live').insertAdjacentElement('afterend', pill);
+  $('proj').addEventListener('change', () => { follow = false; paint(); });
+  const pull = async () => {
+    if (!follow) return;
+    try {
+      const list: Project[] = await (await fetch('/api/projects')).json();
+      const newest = [...list].sort((a, b) => +new Date(b.created) - +new Date(a.created))[0]; if (!newest) return;
+      const last = newest.states[newest.states.length - 1];
+      const now = `${newest.id}|${newest.name}|${last?.id}|${last?.created}|${last?.counts?.nodes}|${last?.counts?.edges}`;
+      if (now === sig) return; sig = now;
+      projects = list;
+      $<HTMLSelectElement>('proj').innerHTML = projects.map(p => `<option value="${p.id}">${esc(p.name)} · ${new Date(p.created).toLocaleString()}</option>`).join('');
+      await openProject(newest.id, last?.id);
+    } catch {}
+  };
+  // SA_EVENTS: the Story Atom service pushes every job/operator change; the UI reloads on push. Poll is a 10 s fallback.
+  const SA = (import.meta as any).env?.VITE_SA_URL || 'http://localhost:7788';
+  const es = new EventSource(SA + '/events');
+  es.addEventListener('update', () => pull());
+  es.onopen = () => { pill.title = 'connected to Story Atom service'; };
+  es.onerror = () => { pill.title = 'Story Atom service not reachable — falling back to polling'; };
+  setInterval(pull, 10000);
+  (window as any).__sa = { url: SA, control: (run: string, action: string, text?: string) => fetch(`${SA}/api/runs/${run}/control`, { method: 'POST', body: JSON.stringify({ action, text }) }).then(r => r.json()) };
+}
+
 refresh();

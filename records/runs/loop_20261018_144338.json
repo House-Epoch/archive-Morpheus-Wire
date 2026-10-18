@@ -1,0 +1,230 @@
+{
+  "schema": "storyatom.run/v1",
+  "timestamp": "2026-10-18T14:55:25.978Z",
+  "commit": "47ccd76",
+  "branch": "story-atom-v2-reasoning",
+  "run_id": "loop_20261018_144338",
+  "label": "batch6 + action + owners",
+  "question": "How much clean, connected graph does this pipeline produce from the raw source, and at what time and cost per stage?",
+  "change": "Pass A: 6 time points per call (SA_A_WIN), story_time / character / location / dialogue / action, owners closed in-call (spoken_by, done_by). Pass B: graph repair over ~1000-token windows — character merges with cited evidence and dialogue owners only.",
+  "mode": "schema",
+  "model": "codex-mcp-client 0.162.0",
+  "source": "D:\\developer portal\\Story Atom\\storyatom-research\\data\\theres_something_about_julie.txt",
+  "source_sha256": "6da2c5d53ff2d1a255ca24c75f52bde6666d8a997224115c47b4d0b59457ffab",
+  "time_points": 172,
+  "stages": {
+    "pregraph": {
+      "status": "ran",
+      "duration_ms": 637194,
+      "node_counts": {
+        "L4.locations": 14,
+        "L6.dialogue": 206,
+        "L4.props": 154,
+        "L4.characters": 28,
+        "L6.action": 272
+      },
+      "edge_count": 518,
+      "metrics": {
+        "jobs": {
+          "value": 172,
+          "unit": "calls"
+        },
+        "rejections": {
+          "value": 1,
+          "unit": "calls",
+          "better": "lower"
+        },
+        "agent_ms": {
+          "value": 630147,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_mean": {
+          "value": 3622,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_max": {
+          "value": 9715,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_time_point": {
+          "value": 3664,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "answer_chars": {
+          "value": 187087,
+          "unit": "chars",
+          "better": "lower"
+        },
+        "nodes_total": {
+          "value": 674,
+          "unit": "nodes"
+        },
+        "entity_nodes": {
+          "value": 196,
+          "unit": "nodes"
+        },
+        "relation_edges": {
+          "value": 518,
+          "unit": "edges",
+          "better": "higher"
+        },
+        "duplicate_candidates": {
+          "value": 28,
+          "unit": "pairs",
+          "better": "lower"
+        },
+        "floating_pct": {
+          "value": 4.2,
+          "unit": "%",
+          "better": "lower"
+        },
+        "dialogue_owned_pct": {
+          "value": 90.3,
+          "unit": "%",
+          "better": "higher"
+        },
+        "action_owned_pct": {
+          "value": 100,
+          "unit": "%",
+          "better": "higher"
+        },
+        "character_coverage_pct": {
+          "value": 98.8,
+          "unit": "%",
+          "better": "higher"
+        },
+        "nodes_per_time_point": {
+          "value": 3.9,
+          "unit": "nodes"
+        }
+      },
+      "observations": [
+        "172 jobs accepted, 1 rejected; wall 637 s, agent 630 s",
+        "Slowest jobs: A_point T_0001..T_0001 9715 ms · A_point T_0002..T_0002 7953 ms · A_point T_0064..T_0064 7468 ms",
+        "Rejections: A_point T_0001..T_0001 — every action needs done_by and every dialogue needs spoken_by (use character_off",
+        "Duplicate candidates (name-token overlap, unverified): character_evan ~ character_evan_mercer · location_the_last_light_bar ~ location_the_last_light_bar_kitchen_and_back_hall · prop_phone ~ prop_phone_charger · prop_school_fundraiser_t_shirt ~ prop_shirt · prop_two_empty_glasses ~ prop_glasses · prop_faded_band_shirt ~ prop_shirt · prop_swinging_door ~ prop_door · prop_bus_tub_of_glasses ~ prop_glasses · prop_stainless_steel_counter ~ prop_counter · prop_glasses ~ prop_dark_rimmed_glasses · +18 more"
+      ],
+      "artifacts": [
+        "records/loop/loop_20261018_144338/stages/pregraph.json"
+      ]
+    },
+    "adjust": {
+      "status": "ran",
+      "duration_ms": 69656,
+      "node_counts": {
+        "L4.locations": 14,
+        "L6.dialogue": 206,
+        "L4.props": 154,
+        "L4.characters": 25,
+        "L6.action": 272
+      },
+      "edge_count": 524,
+      "metrics": {
+        "jobs": {
+          "value": 6,
+          "unit": "calls"
+        },
+        "rejections": {
+          "value": 0,
+          "unit": "calls",
+          "better": "lower"
+        },
+        "agent_ms": {
+          "value": 69535,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_mean": {
+          "value": 11589,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_max": {
+          "value": 20691,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_time_point": {
+          "value": 404,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "answer_chars": {
+          "value": 3007,
+          "unit": "chars",
+          "better": "lower"
+        },
+        "nodes_total": {
+          "value": 671,
+          "unit": "nodes"
+        },
+        "entity_nodes": {
+          "value": 193,
+          "unit": "nodes"
+        },
+        "relation_edges": {
+          "value": 524,
+          "unit": "edges",
+          "better": "higher"
+        },
+        "duplicate_candidates": {
+          "value": 27,
+          "unit": "pairs",
+          "better": "lower"
+        },
+        "floating_pct": {
+          "value": 2.5,
+          "unit": "%",
+          "better": "lower"
+        },
+        "dialogue_owned_pct": {
+          "value": 94.2,
+          "unit": "%",
+          "better": "higher"
+        },
+        "action_owned_pct": {
+          "value": 100,
+          "unit": "%",
+          "better": "higher"
+        },
+        "character_coverage_pct": {
+          "value": 98.8,
+          "unit": "%",
+          "better": "higher"
+        },
+        "nodes_per_time_point": {
+          "value": 3.9,
+          "unit": "nodes"
+        },
+        "character_merges": {
+          "value": 4,
+          "unit": "merges"
+        },
+        "ids_added": {
+          "value": 0,
+          "unit": "nodes"
+        },
+        "ids_dropped": {
+          "value": 3,
+          "unit": "nodes"
+        }
+      },
+      "observations": [
+        "6 jobs accepted, 0 rejected; wall 70 s, agent 70 s",
+        "Slowest jobs: B_window T_0151..T_0172 20691 ms · B_window T_0121..T_0150 12493 ms · B_window T_0061..T_0090 12266 ms",
+        "Duplicate candidates (name-token overlap, unverified): location_the_last_light_bar ~ location_the_last_light_bar_kitchen_and_back_hall · prop_phone ~ prop_phone_charger · prop_school_fundraiser_t_shirt ~ prop_shirt · prop_two_empty_glasses ~ prop_glasses · prop_faded_band_shirt ~ prop_shirt · prop_swinging_door ~ prop_door · prop_bus_tub_of_glasses ~ prop_glasses · prop_stainless_steel_counter ~ prop_counter · prop_glasses ~ prop_dark_rimmed_glasses · character_group_older_peruvian_couple ~ character_group_older_couple · +17 more",
+        "vs temporal pass: 0 node ids added, 3 dropped/merged away"
+      ],
+      "artifacts": [
+        "records/loop/loop_20261018_144338/stages/adjust.json"
+      ]
+    },
+    "use": {
+      "status": "not_reached"
+    }
+  }
+}

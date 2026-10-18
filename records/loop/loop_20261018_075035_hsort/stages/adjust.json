@@ -1,0 +1,3039 @@
+{
+ "stage": "adjust",
+ "name": "Graph repair",
+ "recorded": "2026-10-18T08:36:39.440Z",
+ "status": "ran",
+ "duration_ms": 76098,
+ "node_counts": {
+  "L4.characters": 17,
+  "L4.locations": 15,
+  "L4.props": 141,
+  "L4.information": 18,
+  "L6.dialogue": 7,
+  "L6.sound": 15,
+  "L6.movement": 70,
+  "L6.ambience": 3,
+  "L6.wardrobe": 1,
+  "L2.story_time": 5,
+  "L3.events": 3
+ },
+ "edge_count": 412,
+ "metrics": {
+  "jobs": {
+   "value": 9,
+   "unit": "calls"
+  },
+  "rejections": {
+   "value": 0,
+   "unit": "calls",
+   "better": "lower"
+  },
+  "agent_ms": {
+   "value": 31804,
+   "unit": "ms",
+   "better": "lower"
+  },
+  "ms_per_job_mean": {
+   "value": 3534,
+   "unit": "ms",
+   "better": "lower"
+  },
+  "ms_per_job_max": {
+   "value": 11736,
+   "unit": "ms",
+   "better": "lower"
+  },
+  "ms_per_time_point": {
+   "value": 0,
+   "unit": "ms",
+   "better": "lower"
+  },
+  "answer_chars": {
+   "value": 54282,
+   "unit": "chars",
+   "better": "lower"
+  },
+  "nodes_total": {
+   "value": 295,
+   "unit": "nodes"
+  },
+  "entity_nodes": {
+   "value": 173,
+   "unit": "nodes"
+  },
+  "relation_edges": {
+   "value": 412,
+   "unit": "edges",
+   "better": "higher"
+  },
+  "duplicate_candidates": {
+   "value": 24,
+   "unit": "pairs",
+   "better": "lower"
+  },
+  "floating_pct": {
+   "value": 21.3,
+   "unit": "%",
+   "better": "lower"
+  },
+  "dialogue_owned_pct": {
+   "value": 100,
+   "unit": "%",
+   "better": "higher"
+  },
+  "character_coverage_pct": {
+   "value": 98.8,
+   "unit": "%",
+   "better": "higher"
+  },
+  "nodes_per_time_point": {
+   "value": 1.7,
+   "unit": "nodes"
+  },
+  "ids_added": {
+   "value": 2,
+   "unit": "nodes"
+  },
+  "ids_dropped": {
+   "value": 20,
+   "unit": "nodes"
+  }
+ },
+ "observations": [
+  "9 jobs accepted, 0 rejected; wall 76 s, agent 32 s",
+  "Slowest jobs: S_characters L4 11736 ms · S_dialogue L6 10978 ms · S_locations L4 8971 ms",
+  "Duplicate candidates (name-token overlap, unverified): loc_the_last_light_bar ~ loc_the_last_light_bar_kitchen_back_hall · loc_landing ~ loc_evan_s_apartment_landing · prop_photographs ~ prop_vintage_photographs · prop_glasses ~ prop_empty_glasses · prop_glasses ~ prop_dark_rimmed_glasses · prop_phone ~ prop_phone_charger · prop_phone ~ prop_phone_in_a_belt_case · prop_door ~ prop_front_door · prop_door ~ prop_stockroom_door · prop_plates ~ prop_empty_plates · +14 more",
+  "vs temporal pass: 2 node ids added, 20 dropped/merged away"
+ ],
+ "artifacts": [
+  "records/loop/loop_20261018_075035_hsort/stages/adjust.json"
+ ],
+ "_nodes": [
+  {
+   "id": "chr_julie_hart",
+   "type": "L4.characters",
+   "label": "Julie Hart",
+   "at": [
+    "T_0032",
+    "T_0037",
+    "T_0038",
+    "T_0039",
+    "T_0040",
+    "T_0041",
+    "T_0043",
+    "T_0044",
+    "T_0045",
+    "T_0046",
+    "T_0047",
+    "T_0048",
+    "T_0049",
+    "T_0050",
+    "T_0051",
+    "T_0052",
+    "T_0053",
+    "T_0054",
+    "T_0055",
+    "T_0057",
+    "T_0059",
+    "T_0068",
+    "T_0069",
+    "T_0070",
+    "T_0071",
+    "T_0072",
+    "T_0073",
+    "T_0074",
+    "T_0075",
+    "T_0076",
+    "T_0077",
+    "T_0078",
+    "T_0079",
+    "T_0080",
+    "T_0081",
+    "T_0082",
+    "T_0083",
+    "T_0084",
+    "T_0085",
+    "T_0087",
+    "T_0088",
+    "T_0089",
+    "T_0090",
+    "T_0091",
+    "T_0092",
+    "T_0093",
+    "T_0094",
+    "T_0095",
+    "T_0096",
+    "T_0097",
+    "T_0100",
+    "T_0105",
+    "T_0108",
+    "T_0110",
+    "T_0111",
+    "T_0117",
+    "T_0118",
+    "T_0119",
+    "T_0120",
+    "T_0121",
+    "T_0136",
+    "T_0137",
+    "T_0142",
+    "T_0143",
+    "T_0146",
+    "T_0147",
+    "T_0148",
+    "T_0149",
+    "T_0150",
+    "T_0151",
+    "T_0154",
+    "T_0155",
+    "T_0156",
+    "T_0157",
+    "T_0158",
+    "T_0159",
+    "T_0160",
+    "T_0161",
+    "T_0162",
+    "T_0163",
+    "T_0165",
+    "T_0168",
+    "T_0169",
+    "T_0170",
+    "T_0171",
+    "T_0172"
+   ]
+  },
+  {
+   "id": "chr_evan",
+   "type": "L4.characters",
+   "label": "Evan",
+   "at": [
+    "T_0002",
+    "T_0003",
+    "T_0005",
+    "T_0006",
+    "T_0007",
+    "T_0008",
+    "T_0009",
+    "T_0010",
+    "T_0011",
+    "T_0012",
+    "T_0017",
+    "T_0018",
+    "T_0019",
+    "T_0020",
+    "T_0021",
+    "T_0023",
+    "T_0030",
+    "T_0031",
+    "T_0032",
+    "T_0033",
+    "T_0034",
+    "T_0035",
+    "T_0036",
+    "T_0037",
+    "T_0038",
+    "T_0039",
+    "T_0040",
+    "T_0041",
+    "T_0042",
+    "T_0043",
+    "T_0044",
+    "T_0045",
+    "T_0046",
+    "T_0047",
+    "T_0048",
+    "T_0049",
+    "T_0050",
+    "T_0051",
+    "T_0052",
+    "T_0053",
+    "T_0054",
+    "T_0055",
+    "T_0056",
+    "T_0057",
+    "T_0058",
+    "T_0059",
+    "T_0060",
+    "T_0061",
+    "T_0062",
+    "T_0063",
+    "T_0064",
+    "T_0065",
+    "T_0066",
+    "T_0067",
+    "T_0068",
+    "T_0075",
+    "T_0076",
+    "T_0080",
+    "T_0081",
+    "T_0082",
+    "T_0083",
+    "T_0084",
+    "T_0085",
+    "T_0086",
+    "T_0087",
+    "T_0088",
+    "T_0089",
+    "T_0090",
+    "T_0091",
+    "T_0092",
+    "T_0093",
+    "T_0094",
+    "T_0095",
+    "T_0096",
+    "T_0097",
+    "T_0099",
+    "T_0100",
+    "T_0101",
+    "T_0102",
+    "T_0103",
+    "T_0104",
+    "T_0105",
+    "T_0106",
+    "T_0107",
+    "T_0108",
+    "T_0109",
+    "T_0110",
+    "T_0112",
+    "T_0113",
+    "T_0114",
+    "T_0115",
+    "T_0116",
+    "T_0117",
+    "T_0120",
+    "T_0121",
+    "T_0123",
+    "T_0124",
+    "T_0125",
+    "T_0126",
+    "T_0127",
+    "T_0128",
+    "T_0129",
+    "T_0130",
+    "T_0131",
+    "T_0132",
+    "T_0133",
+    "T_0134",
+    "T_0135",
+    "T_0136",
+    "T_0137",
+    "T_0138",
+    "T_0139",
+    "T_0140",
+    "T_0141",
+    "T_0142",
+    "T_0143",
+    "T_0144",
+    "T_0145",
+    "T_0146",
+    "T_0147",
+    "T_0148",
+    "T_0150",
+    "T_0151",
+    "T_0152",
+    "T_0153",
+    "T_0154",
+    "T_0155",
+    "T_0156",
+    "T_0157",
+    "T_0158",
+    "T_0159",
+    "T_0160",
+    "T_0161",
+    "T_0162",
+    "T_0163",
+    "T_0164",
+    "T_0165",
+    "T_0166",
+    "T_0167"
+   ]
+  },
+  {
+   "id": "chr_milo_grant",
+   "type": "L4.characters",
+   "label": "Milo Grant",
+   "at": [
+    "T_0009",
+    "T_0010",
+    "T_0011",
+    "T_0012",
+    "T_0013",
+    "T_0021",
+    "T_0022",
+    "T_0023",
+    "T_0025",
+    "T_0026",
+    "T_0027",
+    "T_0033",
+    "T_0034",
+    "T_0058",
+    "T_0059",
+    "T_0060",
+    "T_0067",
+    "T_0068",
+    "T_0072",
+    "T_0073",
+    "T_0074",
+    "T_0075",
+    "T_0076",
+    "T_0077",
+    "T_0078",
+    "T_0079",
+    "T_0085",
+    "T_0086",
+    "T_0097",
+    "T_0098",
+    "T_0100",
+    "T_0101",
+    "T_0112",
+    "T_0113",
+    "T_0114",
+    "T_0115",
+    "T_0116",
+    "T_0117"
+   ]
+  },
+  {
+   "id": "chr_ben_russo",
+   "type": "L4.characters",
+   "label": "Ben Russo",
+   "at": [
+    "T_0016",
+    "T_0017",
+    "T_0018",
+    "T_0019",
+    "T_0020",
+    "T_0021",
+    "T_0031",
+    "T_0062",
+    "T_0063",
+    "T_0064",
+    "T_0099",
+    "T_0100",
+    "T_0101",
+    "T_0102",
+    "T_0103",
+    "T_0104",
+    "T_0105",
+    "T_0106",
+    "T_0109",
+    "T_0111",
+    "T_0112",
+    "T_0113",
+    "T_0115",
+    "T_0116",
+    "T_0117",
+    "T_0119",
+    "T_0120",
+    "T_0121",
+    "T_0122",
+    "T_0169"
+   ]
+  },
+  {
+   "id": "chr_rosa_vega",
+   "type": "L4.characters",
+   "label": "Rosa Vega",
+   "at": [
+    "T_0013",
+    "T_0014",
+    "T_0015",
+    "T_0019",
+    "T_0024",
+    "T_0025",
+    "T_0026",
+    "T_0027",
+    "T_0028",
+    "T_0029",
+    "T_0030",
+    "T_0059",
+    "T_0065",
+    "T_0169"
+   ]
+  },
+  {
+   "id": "chr_man_in_a_nice_jacket",
+   "type": "L4.characters",
+   "label": "man in a nice jacket",
+   "at": [
+    "T_0012",
+    "T_0013",
+    "T_0022"
+   ]
+  },
+  {
+   "id": "chr_dr_leena_shah",
+   "type": "L4.characters",
+   "label": "Dr. Leena Shah",
+   "at": [
+    "T_0164",
+    "T_0165",
+    "T_0166"
+   ]
+  },
+  {
+   "id": "chr_customer",
+   "type": "L4.characters",
+   "label": "customer",
+   "at": [
+    "T_0008",
+    "T_0015"
+   ]
+  },
+  {
+   "id": "chr_older_peruvian_couple",
+   "type": "L4.characters",
+   "label": "older Peruvian couple",
+   "at": [
+    "T_0029",
+    "T_0030"
+   ]
+  },
+  {
+   "id": "chr_customers",
+   "type": "L4.characters",
+   "label": "customers",
+   "at": [
+    "T_0065",
+    "T_0119"
+   ]
+  },
+  {
+   "id": "chr_friend",
+   "type": "L4.characters",
+   "label": "friend",
+   "at": [
+    "T_0022"
+   ]
+  },
+  {
+   "id": "chr_three_local_teachers",
+   "type": "L4.characters",
+   "label": "three local teachers",
+   "at": [
+    "T_0029"
+   ]
+  },
+  {
+   "id": "chr_door_holder",
+   "type": "L4.characters",
+   "label": "door-holder",
+   "at": [
+    "T_0072"
+   ]
+  },
+  {
+   "id": "chr_two_local_regulars",
+   "type": "L4.characters",
+   "label": "two local regulars",
+   "at": [
+    "T_0078"
+   ]
+  },
+  {
+   "id": "chr_regular",
+   "type": "L4.characters",
+   "label": "regular",
+   "at": [
+    "T_0089"
+   ]
+  },
+  {
+   "id": "chr_owen",
+   "type": "L4.characters",
+   "label": "Owen",
+   "at": [
+    "T_0161"
+   ]
+  },
+  {
+   "id": "chr_attendant",
+   "type": "L4.characters",
+   "label": "attendant",
+   "at": [
+    "T_0167"
+   ]
+  },
+  {
+   "id": "loc_the_last_light_bar",
+   "type": "L4.locations",
+   "label": "The Last Light Bar",
+   "at": [
+    "T_0003",
+    "T_0004",
+    "T_0005",
+    "T_0016",
+    "T_0028",
+    "T_0029",
+    "T_0031",
+    "T_0058",
+    "T_0062",
+    "T_0065",
+    "T_0067",
+    "T_0068",
+    "T_0098",
+    "T_0112",
+    "T_0121",
+    "T_0168"
+   ]
+  },
+  {
+   "id": "loc_corner_street_post_outside_bar",
+   "type": "L4.locations",
+   "label": "Corner Street Post / Outside Bar",
+   "at": [
+    "T_0036",
+    "T_0037"
+   ]
+  },
+  {
+   "id": "loc_landing",
+   "type": "L4.locations",
+   "label": "landing",
+   "at": [
+    "T_0044",
+    "T_0053"
+   ]
+  },
+  {
+   "id": "loc_rear_apartment",
+   "type": "L4.locations",
+   "label": "rear apartment",
+   "at": [
+    "T_0031",
+    "T_0044",
+    "T_0046",
+    "T_0047"
+   ]
+  },
+  {
+   "id": "loc_evan_s_apartment_landing",
+   "type": "L4.locations",
+   "label": "Evan's apartment / landing",
+   "at": [
+    "T_0056",
+    "T_0061"
+   ]
+  },
+  {
+   "id": "loc_second_chance_records",
+   "type": "L4.locations",
+   "label": "Second Chance Records",
+   "at": [
+    "T_0099",
+    "T_0102"
+   ]
+  },
+  {
+   "id": "loc_julie_s_house_attic",
+   "type": "L4.locations",
+   "label": "Julie's house / attic",
+   "at": [
+    "T_0122",
+    "T_0123"
+   ]
+  },
+  {
+   "id": "loc_jersey_shore_town",
+   "type": "L4.locations",
+   "label": "Jersey Shore town",
+   "at": [
+    "T_0004"
+   ]
+  },
+  {
+   "id": "loc_the_last_light_bar_kitchen_back_hall",
+   "type": "L4.locations",
+   "label": "The Last Light Bar / Kitchen & Back Hall",
+   "at": [
+    "T_0024"
+   ]
+  },
+  {
+   "id": "loc_the_last_light_side_stairs",
+   "type": "L4.locations",
+   "label": "The Last Light / Side Stairs",
+   "at": [
+    "T_0042"
+   ]
+  },
+  {
+   "id": "loc_attic_steps",
+   "type": "L4.locations",
+   "label": "attic steps",
+   "at": [
+    "T_0147"
+   ]
+  },
+  {
+   "id": "loc_julie_s_bathroom",
+   "type": "L4.locations",
+   "label": "Julie's bathroom",
+   "at": [
+    "T_0152"
+   ]
+  },
+  {
+   "id": "loc_julie_s_garden_bedroom",
+   "type": "L4.locations",
+   "label": "Julie's garden bedroom",
+   "at": [
+    "T_0159"
+   ]
+  },
+  {
+   "id": "loc_hospital_interview_room",
+   "type": "L4.locations",
+   "label": "Hospital interview room",
+   "at": [
+    "T_0164"
+   ]
+  },
+  {
+   "id": "loc_the_last_light_sidewalk",
+   "type": "L4.locations",
+   "label": "The Last Light / Sidewalk",
+   "at": [
+    "T_0171"
+   ]
+  },
+  {
+   "id": "prop_pie",
+   "type": "L4.props",
+   "label": "pie",
+   "at": [
+    "T_0056",
+    "T_0057",
+    "T_0058",
+    "T_0059",
+    "T_0060",
+    "T_0061",
+    "T_0062",
+    "T_0064",
+    "T_0065",
+    "T_0112",
+    "T_0115",
+    "T_0116",
+    "T_0156"
+   ]
+  },
+  {
+   "id": "prop_leather_journal",
+   "type": "L4.props",
+   "label": "leather journal",
+   "at": [
+    "T_0131",
+    "T_0136",
+    "T_0137",
+    "T_0138",
+    "T_0139",
+    "T_0140",
+    "T_0148",
+    "T_0153",
+    "T_0154"
+   ]
+  },
+  {
+   "id": "prop_apartment_for_rent_flyer",
+   "type": "L4.props",
+   "label": "apartment for rent flyer",
+   "at": [
+    "T_0032",
+    "T_0036",
+    "T_0037",
+    "T_0040",
+    "T_0041"
+   ]
+  },
+  {
+   "id": "prop_photographic_case",
+   "type": "L4.props",
+   "label": "photographic case",
+   "at": [
+    "T_0141",
+    "T_0142",
+    "T_0143",
+    "T_0144",
+    "T_0150",
+    "T_0160"
+   ]
+  },
+  {
+   "id": "prop_video",
+   "type": "L4.props",
+   "label": "video",
+   "at": [
+    "T_0145",
+    "T_0146",
+    "T_0152",
+    "T_0153",
+    "T_0157"
+   ]
+  },
+  {
+   "id": "prop_hammer",
+   "type": "L4.props",
+   "label": "hammer",
+   "at": [
+    "T_0126",
+    "T_0128",
+    "T_0130"
+   ]
+  },
+  {
+   "id": "prop_framed_liquor_license",
+   "type": "L4.props",
+   "label": "framed liquor license",
+   "at": [
+    "T_0091",
+    "T_0092"
+   ]
+  },
+  {
+   "id": "prop_photographs",
+   "type": "L4.props",
+   "label": "photographs",
+   "at": [
+    "T_0131",
+    "T_0132",
+    "T_0134",
+    "T_0135",
+    "T_0136",
+    "T_0138",
+    "T_0140"
+   ]
+  },
+  {
+   "id": "prop_glasses",
+   "type": "L4.props",
+   "label": "glasses",
+   "at": [
+    "T_0024",
+    "T_0025",
+    "T_0071",
+    "T_0081",
+    "T_0112",
+    "T_0118"
+   ]
+  },
+  {
+   "id": "prop_flashlight",
+   "type": "L4.props",
+   "label": "flashlight",
+   "at": [
+    "T_0123",
+    "T_0124",
+    "T_0125",
+    "T_0132",
+    "T_0134",
+    "T_0144"
+   ]
+  },
+  {
+   "id": "prop_phone",
+   "type": "L4.props",
+   "label": "phone",
+   "at": [
+    "T_0012",
+    "T_0013",
+    "T_0145",
+    "T_0146"
+   ]
+  },
+  {
+   "id": "prop_door",
+   "type": "L4.props",
+   "label": "door",
+   "at": [
+    "T_0055",
+    "T_0116",
+    "T_0152",
+    "T_0170"
+   ]
+  },
+  {
+   "id": "prop_plank",
+   "type": "L4.props",
+   "label": "plank",
+   "at": [
+    "T_0127",
+    "T_0128",
+    "T_0129",
+    "T_0130"
+   ]
+  },
+  {
+   "id": "prop_plates",
+   "type": "L4.props",
+   "label": "plates",
+   "at": [
+    "T_0027",
+    "T_0028",
+    "T_0065"
+   ]
+  },
+  {
+   "id": "prop_utility_pole",
+   "type": "L4.props",
+   "label": "utility pole",
+   "at": [
+    "T_0036",
+    "T_0038",
+    "T_0040"
+   ]
+  },
+  {
+   "id": "prop_patrol_cruiser",
+   "type": "L4.props",
+   "label": "patrol cruiser",
+   "at": [
+    "T_0037",
+    "T_0038",
+    "T_0041"
+   ]
+  },
+  {
+   "id": "prop_carton",
+   "type": "L4.props",
+   "label": "carton",
+   "at": [
+    "T_0047",
+    "T_0048",
+    "T_0126"
+   ]
+  },
+  {
+   "id": "prop_bar",
+   "type": "L4.props",
+   "label": "bar",
+   "at": [
+    "T_0058",
+    "T_0080",
+    "T_0090"
+   ]
+  },
+  {
+   "id": "prop_plate",
+   "type": "L4.props",
+   "label": "plate",
+   "at": [
+    "T_0064",
+    "T_0089",
+    "T_0090"
+   ]
+  },
+  {
+   "id": "prop_front_door",
+   "type": "L4.props",
+   "label": "front door",
+   "at": [
+    "T_0078",
+    "T_0102",
+    "T_0157"
+   ]
+  },
+  {
+   "id": "prop_photograph",
+   "type": "L4.props",
+   "label": "photograph",
+   "at": [
+    "T_0133",
+    "T_0145",
+    "T_0154"
+   ]
+  },
+  {
+   "id": "prop_silver_image",
+   "type": "L4.props",
+   "label": "silver image",
+   "at": [
+    "T_0141",
+    "T_0142",
+    "T_0143"
+   ]
+  },
+  {
+   "id": "prop_chair",
+   "type": "L4.props",
+   "label": "chair",
+   "at": [
+    "T_0002",
+    "T_0159"
+   ]
+  },
+  {
+   "id": "prop_jukebox",
+   "type": "L4.props",
+   "label": "jukebox",
+   "at": [
+    "T_0005",
+    "T_0020"
+   ]
+  },
+  {
+   "id": "prop_coaster",
+   "type": "L4.props",
+   "label": "coaster",
+   "at": [
+    "T_0008",
+    "T_0009"
+   ]
+  },
+  {
+   "id": "prop_commercial_dishwasher",
+   "type": "L4.props",
+   "label": "commercial dishwasher",
+   "at": [
+    "T_0024",
+    "T_0025"
+   ]
+  },
+  {
+   "id": "prop_handbag",
+   "type": "L4.props",
+   "label": "handbag",
+   "at": [
+    "T_0043",
+    "T_0052"
+   ]
+  },
+  {
+   "id": "prop_note",
+   "type": "L4.props",
+   "label": "note",
+   "at": [
+    "T_0057",
+    "T_0061"
+   ]
+  },
+  {
+   "id": "prop_serving_knife",
+   "type": "L4.props",
+   "label": "serving knife",
+   "at": [
+    "T_0059",
+    "T_0060"
+   ]
+  },
+  {
+   "id": "prop_pint_glass",
+   "type": "L4.props",
+   "label": "pint glass",
+   "at": [
+    "T_0073",
+    "T_0074"
+   ]
+  },
+  {
+   "id": "prop_tap",
+   "type": "L4.props",
+   "label": "tap",
+   "at": [
+    "T_0074",
+    "T_0076"
+   ]
+  },
+  {
+   "id": "prop_counter",
+   "type": "L4.props",
+   "label": "counter",
+   "at": [
+    "T_0076",
+    "T_0103"
+   ]
+  },
+  {
+   "id": "prop_register",
+   "type": "L4.props",
+   "label": "register",
+   "at": [
+    "T_0081",
+    "T_0092"
+   ]
+  },
+  {
+   "id": "prop_half_sandwich",
+   "type": "L4.props",
+   "label": "half-sandwich",
+   "at": [
+    "T_0087",
+    "T_0088"
+   ]
+  },
+  {
+   "id": "prop_wax_paper",
+   "type": "L4.props",
+   "label": "wax paper",
+   "at": [
+    "T_0087",
+    "T_0088"
+   ]
+  },
+  {
+   "id": "prop_napkin_dispenser",
+   "type": "L4.props",
+   "label": "napkin dispenser",
+   "at": [
+    "T_0090",
+    "T_0091"
+   ]
+  },
+  {
+   "id": "prop_napkin",
+   "type": "L4.props",
+   "label": "napkin",
+   "at": [
+    "T_0094",
+    "T_0095"
+   ]
+  },
+  {
+   "id": "prop_stockroom_door",
+   "type": "L4.props",
+   "label": "stockroom door",
+   "at": [
+    "T_0107",
+    "T_0110"
+   ]
+  },
+  {
+   "id": "prop_lp",
+   "type": "L4.props",
+   "label": "LP",
+   "at": [
+    "T_0110",
+    "T_0111"
+   ]
+  },
+  {
+   "id": "prop_mixing_bowl",
+   "type": "L4.props",
+   "label": "mixing bowl",
+   "at": [
+    "T_0124",
+    "T_0127"
+   ]
+  },
+  {
+   "id": "prop_crates",
+   "type": "L4.props",
+   "label": "crates",
+   "at": [
+    "T_0127",
+    "T_0128"
+   ]
+  },
+  {
+   "id": "prop_cloth_bundle",
+   "type": "L4.props",
+   "label": "cloth bundle",
+   "at": [
+    "T_0131",
+    "T_0141"
+   ]
+  },
+  {
+   "id": "prop_cup",
+   "type": "L4.props",
+   "label": "cup",
+   "at": [
+    "T_0002"
+   ]
+  },
+  {
+   "id": "prop_chipped_glass",
+   "type": "L4.props",
+   "label": "chipped glass",
+   "at": [
+    "T_0008"
+   ]
+  },
+  {
+   "id": "prop_salt_shakers",
+   "type": "L4.props",
+   "label": "salt shakers",
+   "at": [
+    "T_0008"
+   ]
+  },
+  {
+   "id": "prop_whiskey",
+   "type": "L4.props",
+   "label": "whiskey",
+   "at": [
+    "T_0012"
+   ]
+  },
+  {
+   "id": "prop_apron",
+   "type": "L4.props",
+   "label": "apron",
+   "at": [
+    "T_0014"
+   ]
+  },
+  {
+   "id": "prop_school_fundraiser_t_shirt",
+   "type": "L4.props",
+   "label": "school-fundraiser T-shirt",
+   "at": [
+    "T_0014"
+   ]
+  },
+  {
+   "id": "prop_empty_glasses",
+   "type": "L4.props",
+   "label": "empty glasses",
+   "at": [
+    "T_0015"
+   ]
+  },
+  {
+   "id": "prop_empty_basket",
+   "type": "L4.props",
+   "label": "empty basket",
+   "at": [
+    "T_0019"
+   ]
+  },
+  {
+   "id": "prop_cable",
+   "type": "L4.props",
+   "label": "cable",
+   "at": [
+    "T_0020"
+   ]
+  },
+  {
+   "id": "prop_birthday_cake",
+   "type": "L4.props",
+   "label": "birthday cake",
+   "at": [
+    "T_0022"
+   ]
+  },
+  {
+   "id": "prop_phone_charger",
+   "type": "L4.props",
+   "label": "phone charger",
+   "at": [
+    "T_0022"
+   ]
+  },
+  {
+   "id": "prop_untouched_water",
+   "type": "L4.props",
+   "label": "untouched water",
+   "at": [
+    "T_0022"
+   ]
+  },
+  {
+   "id": "prop_water",
+   "type": "L4.props",
+   "label": "water",
+   "at": [
+    "T_0023"
+   ]
+  },
+  {
+   "id": "prop_bus_tub",
+   "type": "L4.props",
+   "label": "bus tub",
+   "at": [
+    "T_0024"
+   ]
+  },
+  {
+   "id": "prop_stainless_steel_counter",
+   "type": "L4.props",
+   "label": "stainless steel counter",
+   "at": [
+    "T_0024"
+   ]
+  },
+  {
+   "id": "prop_ice",
+   "type": "L4.props",
+   "label": "ice",
+   "at": [
+    "T_0025"
+   ]
+  },
+  {
+   "id": "prop_baskets_of_fries",
+   "type": "L4.props",
+   "label": "baskets of fries",
+   "at": [
+    "T_0027"
+   ]
+  },
+  {
+   "id": "prop_red_pens",
+   "type": "L4.props",
+   "label": "red pens",
+   "at": [
+    "T_0029"
+   ]
+  },
+  {
+   "id": "prop_spelling_tests",
+   "type": "L4.props",
+   "label": "spelling tests",
+   "at": [
+    "T_0029"
+   ]
+  },
+  {
+   "id": "prop_empty_plates",
+   "type": "L4.props",
+   "label": "empty plates",
+   "at": [
+    "T_0029"
+   ]
+  },
+  {
+   "id": "prop_jacket",
+   "type": "L4.props",
+   "label": "jacket",
+   "at": [
+    "T_0034"
+   ]
+  },
+  {
+   "id": "prop_drawer",
+   "type": "L4.props",
+   "label": "drawer",
+   "at": [
+    "T_0034"
+   ]
+  },
+  {
+   "id": "prop_deadbolt",
+   "type": "L4.props",
+   "label": "deadbolt",
+   "at": [
+    "T_0034"
+   ]
+  },
+  {
+   "id": "prop_neon_sign",
+   "type": "L4.props",
+   "label": "neon sign",
+   "at": [
+    "T_0035"
+   ]
+  },
+  {
+   "id": "prop_band_posters",
+   "type": "L4.props",
+   "label": "band posters",
+   "at": [
+    "T_0036"
+   ]
+  },
+  {
+   "id": "prop_lost_dog_notices",
+   "type": "L4.props",
+   "label": "lost-dog notices",
+   "at": [
+    "T_0036"
+   ]
+  },
+  {
+   "id": "prop_cardboard_box",
+   "type": "L4.props",
+   "label": "cardboard box",
+   "at": [
+    "T_0042"
+   ]
+  },
+  {
+   "id": "prop_sturdy_shoes",
+   "type": "L4.props",
+   "label": "sturdy shoes",
+   "at": [
+    "T_0043"
+   ]
+  },
+  {
+   "id": "prop_boxes",
+   "type": "L4.props",
+   "label": "boxes",
+   "at": [
+    "T_0047"
+   ]
+  },
+  {
+   "id": "prop_plastic_wrapped_mattress",
+   "type": "L4.props",
+   "label": "plastic-wrapped mattress",
+   "at": [
+    "T_0047"
+   ]
+  },
+  {
+   "id": "prop_small_case",
+   "type": "L4.props",
+   "label": "small case",
+   "at": [
+    "T_0047"
+   ]
+  },
+  {
+   "id": "prop_kitchen",
+   "type": "L4.props",
+   "label": "kitchen",
+   "at": [
+    "T_0048"
+   ]
+  },
+  {
+   "id": "prop_windows",
+   "type": "L4.props",
+   "label": "windows",
+   "at": [
+    "T_0048"
+   ]
+  },
+  {
+   "id": "prop_lease",
+   "type": "L4.props",
+   "label": "lease",
+   "at": [
+    "T_0049"
+   ]
+  },
+  {
+   "id": "prop_id",
+   "type": "L4.props",
+   "label": "ID",
+   "at": [
+    "T_0049"
+   ]
+  },
+  {
+   "id": "prop_deposit",
+   "type": "L4.props",
+   "label": "deposit",
+   "at": [
+    "T_0049"
+   ]
+  },
+  {
+   "id": "prop_folder",
+   "type": "L4.props",
+   "label": "folder",
+   "at": [
+    "T_0050"
+   ]
+  },
+  {
+   "id": "prop_brass_key",
+   "type": "L4.props",
+   "label": "brass key",
+   "at": [
+    "T_0052"
+   ]
+  },
+  {
+   "id": "prop_coffee",
+   "type": "L4.props",
+   "label": "coffee",
+   "at": [
+    "T_0062"
+   ]
+  },
+  {
+   "id": "prop_chalkboard",
+   "type": "L4.props",
+   "label": "chalkboard",
+   "at": [
+    "T_0065"
+   ]
+  },
+  {
+   "id": "prop_glass_doorway",
+   "type": "L4.props",
+   "label": "glass doorway",
+   "at": [
+    "T_0068"
+   ]
+  },
+  {
+   "id": "prop_blue_neon",
+   "type": "L4.props",
+   "label": "blue neon",
+   "at": [
+    "T_0068"
+   ]
+  },
+  {
+   "id": "prop_dark_rimmed_glasses",
+   "type": "L4.props",
+   "label": "dark-rimmed glasses",
+   "at": [
+    "T_0069"
+   ]
+  },
+  {
+   "id": "prop_beer",
+   "type": "L4.props",
+   "label": "beer",
+   "at": [
+    "T_0073"
+   ]
+  },
+  {
+   "id": "prop_stack_of_napkins",
+   "type": "L4.props",
+   "label": "stack of napkins",
+   "at": [
+    "T_0074"
+   ]
+  },
+  {
+   "id": "prop_drain_grate",
+   "type": "L4.props",
+   "label": "drain grate",
+   "at": [
+    "T_0074"
+   ]
+  },
+  {
+   "id": "prop_softball_jerseys",
+   "type": "L4.props",
+   "label": "softball jerseys",
+   "at": [
+    "T_0078"
+   ]
+  },
+  {
+   "id": "prop_taps",
+   "type": "L4.props",
+   "label": "taps",
+   "at": [
+    "T_0080"
+   ]
+  },
+  {
+   "id": "prop_stool",
+   "type": "L4.props",
+   "label": "stool",
+   "at": [
+    "T_0081"
+   ]
+  },
+  {
+   "id": "prop_bar_spoon",
+   "type": "L4.props",
+   "label": "bar spoon",
+   "at": [
+    "T_0086"
+   ]
+  },
+  {
+   "id": "prop_cutting_board",
+   "type": "L4.props",
+   "label": "cutting board",
+   "at": [
+    "T_0086"
+   ]
+  },
+  {
+   "id": "prop_toasted_sourdough",
+   "type": "L4.props",
+   "label": "toasted sourdough",
+   "at": [
+    "T_0087"
+   ]
+  },
+  {
+   "id": "prop_till",
+   "type": "L4.props",
+   "label": "till",
+   "at": [
+    "T_0088"
+   ]
+  },
+  {
+   "id": "prop_television",
+   "type": "L4.props",
+   "label": "television",
+   "at": [
+    "T_0089"
+   ]
+  },
+  {
+   "id": "prop_cheddar",
+   "type": "L4.props",
+   "label": "cheddar",
+   "at": [
+    "T_0094"
+   ]
+  },
+  {
+   "id": "prop_milk_crates",
+   "type": "L4.props",
+   "label": "milk crates",
+   "at": [
+    "T_0099"
+   ]
+  },
+  {
+   "id": "prop_cds",
+   "type": "L4.props",
+   "label": "CDs",
+   "at": [
+    "T_0099"
+   ]
+  },
+  {
+   "id": "prop_turntables",
+   "type": "L4.props",
+   "label": "turntables",
+   "at": [
+    "T_0099"
+   ]
+  },
+  {
+   "id": "prop_record",
+   "type": "L4.props",
+   "label": "record",
+   "at": [
+    "T_0099"
+   ]
+  },
+  {
+   "id": "prop_crate_of_lps",
+   "type": "L4.props",
+   "label": "crate of LPs",
+   "at": [
+    "T_0102"
+   ]
+  },
+  {
+   "id": "prop_front_display",
+   "type": "L4.props",
+   "label": "front display",
+   "at": [
+    "T_0105"
+   ]
+  },
+  {
+   "id": "prop_cd_racks",
+   "type": "L4.props",
+   "label": "CD racks",
+   "at": [
+    "T_0107"
+   ]
+  },
+  {
+   "id": "prop_sign",
+   "type": "L4.props",
+   "label": "sign",
+   "at": [
+    "T_0108"
+   ]
+  },
+  {
+   "id": "prop_sleeves",
+   "type": "L4.props",
+   "label": "sleeves",
+   "at": [
+    "T_0108"
+   ]
+  },
+  {
+   "id": "prop_back_exit",
+   "type": "L4.props",
+   "label": "back exit",
+   "at": [
+    "T_0109"
+   ]
+  },
+  {
+   "id": "prop_phone_in_a_belt_case",
+   "type": "L4.props",
+   "label": "phone in a belt case",
+   "at": [
+    "T_0115"
+   ]
+  },
+  {
+   "id": "prop_bottle_opener",
+   "type": "L4.props",
+   "label": "bottle opener",
+   "at": [
+    "T_0115"
+   ]
+  },
+  {
+   "id": "prop_wooden_doorway",
+   "type": "L4.props",
+   "label": "wooden doorway",
+   "at": [
+    "T_0117"
+   ]
+  },
+  {
+   "id": "prop_gold_pendant",
+   "type": "L4.props",
+   "label": "gold pendant",
+   "at": [
+    "T_0118"
+   ]
+  },
+  {
+   "id": "prop_storage_boxes",
+   "type": "L4.props",
+   "label": "storage boxes",
+   "at": [
+    "T_0123"
+   ]
+  },
+  {
+   "id": "prop_kitchen_carton",
+   "type": "L4.props",
+   "label": "kitchen carton",
+   "at": [
+    "T_0124"
+   ]
+  },
+  {
+   "id": "prop_steps",
+   "type": "L4.props",
+   "label": "steps",
+   "at": [
+    "T_0124"
+   ]
+  },
+  {
+   "id": "prop_loose_shingle_patch",
+   "type": "L4.props",
+   "label": "loose shingle patch",
+   "at": [
+    "T_0125"
+   ]
+  },
+  {
+   "id": "prop_steel_pry_mark",
+   "type": "L4.props",
+   "label": "steel pry-mark",
+   "at": [
+    "T_0125"
+   ]
+  },
+  {
+   "id": "prop_roof_seam",
+   "type": "L4.props",
+   "label": "roof seam",
+   "at": [
+    "T_0125"
+   ]
+  },
+  {
+   "id": "prop_toolbox",
+   "type": "L4.props",
+   "label": "toolbox",
+   "at": [
+    "T_0126"
+   ]
+  },
+  {
+   "id": "prop_nails",
+   "type": "L4.props",
+   "label": "nails",
+   "at": [
+    "T_0126"
+   ]
+  },
+  {
+   "id": "prop_offcuts_of_wood",
+   "type": "L4.props",
+   "label": "offcuts of wood",
+   "at": [
+    "T_0126"
+   ]
+  },
+  {
+   "id": "prop_scrap_of_wood",
+   "type": "L4.props",
+   "label": "scrap of wood",
+   "at": [
+    "T_0128"
+   ]
+  },
+  {
+   "id": "prop_loose_patch",
+   "type": "L4.props",
+   "label": "loose patch",
+   "at": [
+    "T_0129"
+   ]
+  },
+  {
+   "id": "prop_wood",
+   "type": "L4.props",
+   "label": "wood",
+   "at": [
+    "T_0129"
+   ]
+  },
+  {
+   "id": "prop_nail",
+   "type": "L4.props",
+   "label": "nail",
+   "at": [
+    "T_0129"
+   ]
+  },
+  {
+   "id": "prop_storage_shelf",
+   "type": "L4.props",
+   "label": "storage shelf",
+   "at": [
+    "T_0130"
+   ]
+  },
+  {
+   "id": "prop_box",
+   "type": "L4.props",
+   "label": "box",
+   "at": [
+    "T_0131"
+   ]
+  },
+  {
+   "id": "prop_vintage_photographs",
+   "type": "L4.props",
+   "label": "vintage photographs",
+   "at": [
+    "T_0149"
+   ]
+  },
+  {
+   "id": "prop_toilet_lid",
+   "type": "L4.props",
+   "label": "toilet lid",
+   "at": [
+    "T_0152"
+   ]
+  },
+  {
+   "id": "prop_police_shirt",
+   "type": "L4.props",
+   "label": "police shirt",
+   "at": [
+    "T_0156"
+   ]
+  },
+  {
+   "id": "prop_nameplate",
+   "type": "L4.props",
+   "label": "nameplate",
+   "at": [
+    "T_0156"
+   ]
+  },
+  {
+   "id": "prop_lip_balm",
+   "type": "L4.props",
+   "label": "lip balm",
+   "at": [
+    "T_0156"
+   ]
+  },
+  {
+   "id": "prop_keys",
+   "type": "L4.props",
+   "label": "keys",
+   "at": [
+    "T_0158"
+   ]
+  },
+  {
+   "id": "prop_bindings",
+   "type": "L4.props",
+   "label": "bindings",
+   "at": [
+    "T_0159"
+   ]
+  },
+  {
+   "id": "prop_ankle_tether",
+   "type": "L4.props",
+   "label": "ankle tether",
+   "at": [
+    "T_0159"
+   ]
+  },
+  {
+   "id": "prop_plate_of_breakfast",
+   "type": "L4.props",
+   "label": "plate of breakfast",
+   "at": [
+    "T_0159"
+   ]
+  },
+  {
+   "id": "prop_bandages",
+   "type": "L4.props",
+   "label": "bandages",
+   "at": [
+    "T_0164"
+   ]
+  },
+  {
+   "id": "prop_injection",
+   "type": "L4.props",
+   "label": "injection",
+   "at": [
+    "T_0167"
+   ]
+  },
+  {
+   "id": "prop_police_bodycam",
+   "type": "L4.props",
+   "label": "police bodycam",
+   "at": [
+    "T_0168"
+   ]
+  },
+  {
+   "id": "prop_case_26_1019_supplemental_interviews",
+   "type": "L4.props",
+   "label": "case #26-1019 supplemental interviews",
+   "at": [
+    "T_0168"
+   ]
+  },
+  {
+   "id": "prop_binder",
+   "type": "L4.props",
+   "label": "binder",
+   "at": [
+    "T_0169"
+   ]
+  },
+  {
+   "id": "prop_delivery_van",
+   "type": "L4.props",
+   "label": "delivery van",
+   "at": [
+    "T_0171"
+   ]
+  },
+  {
+   "id": "information:photographed_man_resembles_evan",
+   "type": "L4.information",
+   "label": "photographed man resembles Evan",
+   "at": [
+    "T_0133"
+   ]
+  },
+  {
+   "id": "information:photographs_show_different_women",
+   "type": "L4.information",
+   "label": "photographs show different women",
+   "at": [
+    "T_0134"
+   ]
+  },
+  {
+   "id": "information:men_are_different_but_resemble_evan",
+   "type": "L4.information",
+   "label": "men are different but resemble Evan",
+   "at": [
+    "T_0135"
+   ]
+  },
+  {
+   "id": "information:journal_page_labeled_daniel_says_man_s_mouth_was_wrong",
+   "type": "L4.information",
+   "label": "journal page labeled Daniel says man's mouth was wrong",
+   "at": [
+    "T_0137"
+   ]
+  },
+  {
+   "id": "information:journal_describes_graham_and_another_near_match",
+   "type": "L4.information",
+   "label": "journal describes Graham and another near-match",
+   "at": [
+    "T_0138"
+   ]
+  },
+  {
+   "id": "information:entries_dated_within_days_of_each_other_in_september",
+   "type": "L4.information",
+   "label": "entries dated within days of each other in September",
+   "at": [
+    "T_0139"
+   ]
+  },
+  {
+   "id": "information:different_women_and_similar_looking_men_same_first_person_handwriting",
+   "type": "L4.information",
+   "label": "different women and similar-looking men, same first-person handwriting",
+   "at": [
+    "T_0140"
+   ]
+  },
+  {
+   "id": "information:woman_in_old_photograph_is_julie",
+   "type": "L4.information",
+   "label": "woman in old photograph is Julie",
+   "at": [
+    "T_0142"
+   ]
+  },
+  {
+   "id": "information:man_in_old_photograph_has_evan_s_exact_face",
+   "type": "L4.information",
+   "label": "man in old photograph has Evan's exact face",
+   "at": [
+    "T_0143"
+   ]
+  },
+  {
+   "id": "information:case_identifies_owen_october_1856",
+   "type": "L4.information",
+   "label": "case identifies Owen, October 1856",
+   "at": [
+    "T_0144"
+   ]
+  },
+  {
+   "id": "information:journal_says_men_become_frightened_and_daniel_died_without_fear",
+   "type": "L4.information",
+   "label": "journal says men become frightened and Daniel died without fear",
+   "at": [
+    "T_0153"
+   ]
+  },
+  {
+   "id": "information:journal_calls_june_useful_and_says_nobody_remembers_looking_at_her",
+   "type": "L4.information",
+   "label": "journal calls June useful and says nobody remembers looking at her",
+   "at": [
+    "T_0154"
+   ]
+  },
+  {
+   "id": "information:evan_recalls_june_julie_and_officer_reed_touching_him",
+   "type": "L4.information",
+   "label": "Evan recalls June, Julie, and Officer Reed touching him",
+   "at": [
+    "T_0155"
+   ]
+  },
+  {
+   "id": "information:pie_and_julie_s_lip_balm_share_sour_cherry_and_black_pepper",
+   "type": "L4.information",
+   "label": "pie and Julie's lip balm share sour cherry and black pepper",
+   "at": [
+    "T_0156"
+   ]
+  },
+  {
+   "id": "information:evan_accuses_julie_of_killing_the_men_julie_confirms",
+   "type": "L4.information",
+   "label": "Evan accuses Julie of killing the men; Julie confirms",
+   "at": [
+    "T_0160"
+   ]
+  },
+  {
+   "id": "information:julie_says_she_knows_evan_s_name",
+   "type": "L4.information",
+   "label": "Julie says she knows Evan's name",
+   "at": [
+    "T_0161"
+   ]
+  },
+  {
+   "id": "information:julie_says_officers_give_evan_space_because_she_asked",
+   "type": "L4.information",
+   "label": "Julie says officers give Evan space because she asked",
+   "at": [
+    "T_0163"
+   ]
+  },
+  {
+   "id": "information:evan_says_julie_changes_appearance_and_is_june_and_officer_reed",
+   "type": "L4.information",
+   "label": "Evan says Julie changes appearance and is June and Officer Reed",
+   "at": [
+    "T_0165"
+   ]
+  },
+  {
+   "id": "dialogue:julie_hart",
+   "type": "L6.dialogue",
+   "label": "Julie Hart",
+   "at": [
+    "T_0038",
+    "T_0039",
+    "T_0040",
+    "T_0046",
+    "T_0050",
+    "T_0051",
+    "T_0054",
+    "T_0055",
+    "T_0077",
+    "T_0082",
+    "T_0083",
+    "T_0085",
+    "T_0088",
+    "T_0089",
+    "T_0092",
+    "T_0093",
+    "T_0096",
+    "T_0097",
+    "T_0119",
+    "T_0121",
+    "T_0136",
+    "T_0146",
+    "T_0149",
+    "T_0151",
+    "T_0157",
+    "T_0160",
+    "T_0161",
+    "T_0163",
+    "T_0169"
+   ]
+  },
+  {
+   "id": "dialogue:evan",
+   "type": "L6.dialogue",
+   "label": "Evan",
+   "at": [
+    "T_0002",
+    "T_0003",
+    "T_0010",
+    "T_0012",
+    "T_0017",
+    "T_0018",
+    "T_0019",
+    "T_0021",
+    "T_0023",
+    "T_0030",
+    "T_0031",
+    "T_0032",
+    "T_0033",
+    "T_0035",
+    "T_0039",
+    "T_0040",
+    "T_0044",
+    "T_0045",
+    "T_0046",
+    "T_0049",
+    "T_0050",
+    "T_0051",
+    "T_0052",
+    "T_0054",
+    "T_0055",
+    "T_0058",
+    "T_0059",
+    "T_0060",
+    "T_0061",
+    "T_0063",
+    "T_0064",
+    "T_0066",
+    "T_0075",
+    "T_0083",
+    "T_0084",
+    "T_0088",
+    "T_0092",
+    "T_0094",
+    "T_0096",
+    "T_0097",
+    "T_0100",
+    "T_0101",
+    "T_0104",
+    "T_0106",
+    "T_0113",
+    "T_0115",
+    "T_0120",
+    "T_0121",
+    "T_0127",
+    "T_0136",
+    "T_0147",
+    "T_0150",
+    "T_0157",
+    "T_0160",
+    "T_0161",
+    "T_0162",
+    "T_0165",
+    "T_0167"
+   ]
+  },
+  {
+   "id": "dialogue:milo_grant",
+   "type": "L6.dialogue",
+   "label": "Milo Grant",
+   "at": [
+    "T_0010",
+    "T_0011",
+    "T_0012",
+    "T_0013",
+    "T_0021",
+    "T_0026",
+    "T_0033",
+    "T_0058",
+    "T_0060",
+    "T_0075",
+    "T_0077",
+    "T_0079",
+    "T_0113",
+    "T_0114",
+    "T_0115"
+   ]
+  },
+  {
+   "id": "dialogue:ben_russo",
+   "type": "L6.dialogue",
+   "label": "Ben Russo",
+   "at": [
+    "T_0017",
+    "T_0021",
+    "T_0031",
+    "T_0063",
+    "T_0100",
+    "T_0101",
+    "T_0103",
+    "T_0104",
+    "T_0106",
+    "T_0111",
+    "T_0113",
+    "T_0116",
+    "T_0117"
+   ]
+  },
+  {
+   "id": "dialogue:rosa_vega",
+   "type": "L6.dialogue",
+   "label": "Rosa Vega",
+   "at": [
+    "T_0015",
+    "T_0019",
+    "T_0026",
+    "T_0027",
+    "T_0059"
+   ]
+  },
+  {
+   "id": "dialogue:dr_leena_shah",
+   "type": "L6.dialogue",
+   "label": "Dr. Leena Shah",
+   "at": [
+    "T_0165",
+    "T_0166"
+   ]
+  },
+  {
+   "id": "dialogue:customer",
+   "type": "L6.dialogue",
+   "label": "customer",
+   "at": [
+    "T_0015"
+   ]
+  },
+  {
+   "id": "sound:cup_touches_table",
+   "type": "L6.sound",
+   "label": "cup touches table",
+   "at": [
+    "T_0002"
+   ]
+  },
+  {
+   "id": "sound:chair_shifts",
+   "type": "L6.sound",
+   "label": "chair shifts",
+   "at": [
+    "T_0002"
+   ]
+  },
+  {
+   "id": "sound:someone_takes_a_breath",
+   "type": "L6.sound",
+   "label": "someone takes a breath",
+   "at": [
+    "T_0002"
+   ]
+  },
+  {
+   "id": "sound:jukebox_sputters",
+   "type": "L6.sound",
+   "label": "jukebox sputters",
+   "at": [
+    "T_0020"
+   ]
+  },
+  {
+   "id": "sound:dishwasher_cycle",
+   "type": "L6.sound",
+   "label": "dishwasher cycle",
+   "at": [
+    "T_0025"
+   ]
+  },
+  {
+   "id": "sound:beer_pours_into_drain",
+   "type": "L6.sound",
+   "label": "beer pours into drain",
+   "at": [
+    "T_0074"
+   ]
+  },
+  {
+   "id": "sound:front_door_opens",
+   "type": "L6.sound",
+   "label": "front door opens",
+   "at": [
+    "T_0078"
+   ]
+  },
+  {
+   "id": "sound:julie_laughs",
+   "type": "L6.sound",
+   "label": "Julie laughs",
+   "at": [
+    "T_0084"
+   ]
+  },
+  {
+   "id": "sound:front_door_chimes",
+   "type": "L6.sound",
+   "label": "front door chimes",
+   "at": [
+    "T_0102"
+   ]
+  },
+  {
+   "id": "sound:sneaker_squeaks",
+   "type": "L6.sound",
+   "label": "sneaker squeaks",
+   "at": [
+    "T_0107"
+   ]
+  },
+  {
+   "id": "sound:door_clicks_shut",
+   "type": "L6.sound",
+   "label": "door clicks shut",
+   "at": [
+    "T_0110"
+   ]
+  },
+  {
+   "id": "sound:door_opens",
+   "type": "L6.sound",
+   "label": "door opens",
+   "at": [
+    "T_0117"
+   ]
+  },
+  {
+   "id": "sound:hammer_clangs",
+   "type": "L6.sound",
+   "label": "hammer clangs",
+   "at": [
+    "T_0130"
+   ]
+  },
+  {
+   "id": "sound:sharp_click_near_evan_s_neck",
+   "type": "L6.sound",
+   "label": "sharp click near Evan's neck",
+   "at": [
+    "T_0158"
+   ]
+  },
+  {
+   "id": "sound:keys_hit_floor",
+   "type": "L6.sound",
+   "label": "keys hit floor",
+   "at": [
+    "T_0158"
+   ]
+  },
+  {
+   "id": "movement:swaps_chipped_glass_squares_coaster_and_salt_shakers",
+   "type": "L6.movement",
+   "label": "swaps chipped glass; squares coaster and salt shakers",
+   "at": [
+    "T_0008"
+   ]
+  },
+  {
+   "id": "movement:fixes_jukebox_cable",
+   "type": "L6.movement",
+   "label": "fixes jukebox cable",
+   "at": [
+    "T_0020"
+   ]
+  },
+  {
+   "id": "movement:leaves_on_foot",
+   "type": "L6.movement",
+   "label": "leaves on foot",
+   "at": [
+    "T_0022"
+   ]
+  },
+  {
+   "id": "movement:pushes_through_swinging_door_with_bus_tub",
+   "type": "L6.movement",
+   "label": "pushes through swinging door with bus tub",
+   "at": [
+    "T_0024"
+   ]
+  },
+  {
+   "id": "movement:balances_plates_and_shoulders_through_swinging_door",
+   "type": "L6.movement",
+   "label": "balances plates and shoulders through swinging door",
+   "at": [
+    "T_0027"
+   ]
+  },
+  {
+   "id": "movement:carries_plates_through_swinging_door",
+   "type": "L6.movement",
+   "label": "carries plates through swinging door",
+   "at": [
+    "T_0028"
+   ]
+  },
+  {
+   "id": "movement:serves_teachers_and_swaps_couple_s_plates",
+   "type": "L6.movement",
+   "label": "serves teachers and swaps couple's plates",
+   "at": [
+    "T_0029"
+   ]
+  },
+  {
+   "id": "movement:speaks_spanish_with_couple",
+   "type": "L6.movement",
+   "label": "speaks Spanish with couple",
+   "at": [
+    "T_0030"
+   ]
+  },
+  {
+   "id": "movement:heads_out_the_back",
+   "type": "L6.movement",
+   "label": "heads out the back",
+   "at": [
+    "T_0034"
+   ]
+  },
+  {
+   "id": "movement:counts_drawer_and_locks_deadbolt",
+   "type": "L6.movement",
+   "label": "counts drawer and locks deadbolt",
+   "at": [
+    "T_0034"
+   ]
+  },
+  {
+   "id": "movement:flips_neon_sign_off",
+   "type": "L6.movement",
+   "label": "flips neon sign off",
+   "at": [
+    "T_0035"
+   ]
+  },
+  {
+   "id": "movement:staples_flyer_to_utility_pole",
+   "type": "L6.movement",
+   "label": "staples flyer to utility pole",
+   "at": [
+    "T_0036"
+   ]
+  },
+  {
+   "id": "movement:pulls_cruiser_away",
+   "type": "L6.movement",
+   "label": "pulls cruiser away",
+   "at": [
+    "T_0041"
+   ]
+  },
+  {
+   "id": "movement:carry_box_up_exterior_stairs",
+   "type": "L6.movement",
+   "label": "carry box up exterior stairs",
+   "at": [
+    "T_0043"
+   ]
+  },
+  {
+   "id": "movement:sniffs_beside_evan_s_neck",
+   "type": "L6.movement",
+   "label": "sniffs beside Evan's neck",
+   "at": [
+    "T_0045"
+   ]
+  },
+  {
+   "id": "movement:sets_down_carton",
+   "type": "L6.movement",
+   "label": "sets down carton",
+   "at": [
+    "T_0048"
+   ]
+  },
+  {
+   "id": "movement:closes_both_hands_around_evan_s",
+   "type": "L6.movement",
+   "label": "closes both hands around Evan's",
+   "at": [
+    "T_0050"
+   ]
+  },
+  {
+   "id": "movement:eases_fingers_free",
+   "type": "L6.movement",
+   "label": "eases fingers free",
+   "at": [
+    "T_0051"
+   ]
+  },
+  {
+   "id": "movement:slips_key_into_handbag",
+   "type": "L6.movement",
+   "label": "slips key into handbag",
+   "at": [
+    "T_0052"
+   ]
+  },
+  {
+   "id": "movement:evan_turns_june_into_room_she_turns_toward_him",
+   "type": "L6.movement",
+   "label": "Evan turns June into room; she turns toward him",
+   "at": [
+    "T_0053"
+   ]
+  },
+  {
+   "id": "movement:closes_door_it_opens_an_inch",
+   "type": "L6.movement",
+   "label": "closes door; it opens an inch",
+   "at": [
+    "T_0055"
+   ]
+  },
+  {
+   "id": "movement:picks_up_pie",
+   "type": "L6.movement",
+   "label": "picks up pie",
+   "at": [
+    "T_0057"
+   ]
+  },
+  {
+   "id": "movement:tastes_pie_filling_twice",
+   "type": "L6.movement",
+   "label": "tastes pie filling twice",
+   "at": [
+    "T_0060"
+   ]
+  },
+  {
+   "id": "movement:pushes_plate_toward_ben",
+   "type": "L6.movement",
+   "label": "pushes plate toward Ben",
+   "at": [
+    "T_0064"
+   ]
+  },
+  {
+   "id": "movement:rosa_adds_price_evan_erases_it_rosa_puts_it_back",
+   "type": "L6.movement",
+   "label": "Rosa adds price; Evan erases it; Rosa puts it back",
+   "at": [
+    "T_0065"
+   ]
+  },
+  {
+   "id": "movement:grins_at_door_holder",
+   "type": "L6.movement",
+   "label": "grins at door-holder",
+   "at": [
+    "T_0071"
+   ]
+  },
+  {
+   "id": "movement:continues_holding_open_door",
+   "type": "L6.movement",
+   "label": "continues holding open door",
+   "at": [
+    "T_0072"
+   ]
+  },
+  {
+   "id": "movement:watches_julie",
+   "type": "L6.movement",
+   "label": "watches Julie",
+   "at": [
+    "T_0072"
+   ]
+  },
+  {
+   "id": "movement:watches_julie_beer_spills_over_glass_rim",
+   "type": "L6.movement",
+   "label": "watches Julie; beer spills over glass rim",
+   "at": [
+    "T_0073"
+   ]
+  },
+  {
+   "id": "movement:sets_glass_down_and_steps_toward_julie",
+   "type": "L6.movement",
+   "label": "sets glass down and steps toward Julie",
+   "at": [
+    "T_0074"
+   ]
+  },
+  {
+   "id": "movement:shuts_tap_off",
+   "type": "L6.movement",
+   "label": "shuts tap off",
+   "at": [
+    "T_0076"
+   ]
+  },
+  {
+   "id": "movement:winks_at_julie",
+   "type": "L6.movement",
+   "label": "winks at Julie",
+   "at": [
+    "T_0079"
+   ]
+  },
+  {
+   "id": "movement:wipes_puddle_and_gives_julie_apologetic_nod",
+   "type": "L6.movement",
+   "label": "wipes puddle and gives Julie apologetic nod",
+   "at": [
+    "T_0080"
+   ]
+  },
+  {
+   "id": "movement:aligns_bar_spoon_parallel_to_cutting_board",
+   "type": "L6.movement",
+   "label": "aligns bar spoon parallel to cutting board",
+   "at": [
+    "T_0086"
+   ]
+  },
+  {
+   "id": "movement:eats_toasted_sourdough",
+   "type": "L6.movement",
+   "label": "eats toasted sourdough",
+   "at": [
+    "T_0087"
+   ]
+  },
+  {
+   "id": "movement:brings_plate_over_and_squares_napkin_dispenser_then_leaves_it",
+   "type": "L6.movement",
+   "label": "brings plate over and squares napkin dispenser, then leaves it",
+   "at": [
+    "T_0090"
+   ]
+  },
+  {
+   "id": "movement:wipes_melted_cheddar_from_chin",
+   "type": "L6.movement",
+   "label": "wipes melted cheddar from chin",
+   "at": [
+    "T_0095"
+   ]
+  },
+  {
+   "id": "movement:drops_behind_counter",
+   "type": "L6.movement",
+   "label": "drops behind counter",
+   "at": [
+    "T_0102"
+   ]
+  },
+  {
+   "id": "movement:gestures_from_floor",
+   "type": "L6.movement",
+   "label": "gestures from floor",
+   "at": [
+    "T_0103"
+   ]
+  },
+  {
+   "id": "movement:moves_past_front_display",
+   "type": "L6.movement",
+   "label": "moves past front display",
+   "at": [
+    "T_0105"
+   ]
+  },
+  {
+   "id": "movement:crawls_toward_stockroom_door",
+   "type": "L6.movement",
+   "label": "crawls toward stockroom door",
+   "at": [
+    "T_0107"
+   ]
+  },
+  {
+   "id": "movement:pauses_at_aisle_end",
+   "type": "L6.movement",
+   "label": "pauses at aisle end",
+   "at": [
+    "T_0108"
+   ]
+  },
+  {
+   "id": "movement:points_at_back_exit",
+   "type": "L6.movement",
+   "label": "points at back exit",
+   "at": [
+    "T_0109"
+   ]
+  },
+  {
+   "id": "movement:waves_evan_toward_exit",
+   "type": "L6.movement",
+   "label": "waves Evan toward exit",
+   "at": [
+    "T_0109"
+   ]
+  },
+  {
+   "id": "movement:scrambles_out_back_door",
+   "type": "L6.movement",
+   "label": "scrambles out back door",
+   "at": [
+    "T_0110"
+   ]
+  },
+  {
+   "id": "movement:sets_lp_on_counter",
+   "type": "L6.movement",
+   "label": "sets LP on counter",
+   "at": [
+    "T_0110"
+   ]
+  },
+  {
+   "id": "movement:gestures_at_his_face",
+   "type": "L6.movement",
+   "label": "gestures at his face",
+   "at": [
+    "T_0114"
+   ]
+  },
+  {
+   "id": "movement:takes_bite_of_pie",
+   "type": "L6.movement",
+   "label": "takes bite of pie",
+   "at": [
+    "T_0116"
+   ]
+  },
+  {
+   "id": "movement:look_at_ben_then_julie",
+   "type": "L6.movement",
+   "label": "look at Ben, then Julie",
+   "at": [
+    "T_0119"
+   ]
+  },
+  {
+   "id": "movement:grins",
+   "type": "L6.movement",
+   "label": "grins",
+   "at": [
+    "T_0120"
+   ]
+  },
+  {
+   "id": "movement:puts_hands_on_head_and_points_at_julie_and_evan",
+   "type": "L6.movement",
+   "label": "puts hands on head and points at Julie and Evan",
+   "at": [
+    "T_0121"
+   ]
+  },
+  {
+   "id": "movement:lifts_mixing_bowl_and_starts_back_toward_steps",
+   "type": "L6.movement",
+   "label": "lifts mixing bowl and starts back toward steps",
+   "at": [
+    "T_0124"
+   ]
+  },
+  {
+   "id": "movement:sets_bowl_down_and_props_plank_across_crates",
+   "type": "L6.movement",
+   "label": "sets bowl down and props plank across crates",
+   "at": [
+    "T_0127"
+   ]
+  },
+  {
+   "id": "movement:tests_improvised_step_and_climbs_with_wood_and_hammer",
+   "type": "L6.movement",
+   "label": "tests improvised step and climbs with wood and hammer",
+   "at": [
+    "T_0128"
+   ]
+  },
+  {
+   "id": "movement:tries_to_nail_wood_over_loose_patch",
+   "type": "L6.movement",
+   "label": "tries to nail wood over loose patch",
+   "at": [
+    "T_0129"
+   ]
+  },
+  {
+   "id": "movement:slips_and_falls_onto_hip",
+   "type": "L6.movement",
+   "label": "slips and falls onto hip",
+   "at": [
+    "T_0130"
+   ]
+  },
+  {
+   "id": "movement:kneels_to_gather_fallen_items",
+   "type": "L6.movement",
+   "label": "kneels to gather fallen items",
+   "at": [
+    "T_0131"
+   ]
+  },
+  {
+   "id": "movement:unwraps_cloth_bundle",
+   "type": "L6.movement",
+   "label": "unwraps cloth bundle",
+   "at": [
+    "T_0141"
+   ]
+  },
+  {
+   "id": "movement:starts_video_recording",
+   "type": "L6.movement",
+   "label": "starts video recording",
+   "at": [
+    "T_0145"
+   ]
+  },
+  {
+   "id": "movement:stops_video_and_pockets_phone",
+   "type": "L6.movement",
+   "label": "stops video and pockets phone",
+   "at": [
+    "T_0146"
+   ]
+  },
+  {
+   "id": "movement:takes_journal_from_evan",
+   "type": "L6.movement",
+   "label": "takes journal from Evan",
+   "at": [
+    "T_0148"
+   ]
+  },
+  {
+   "id": "movement:locks_door_and_opens_video",
+   "type": "L6.movement",
+   "label": "locks door and opens video",
+   "at": [
+    "T_0152"
+   ]
+  },
+  {
+   "id": "movement:lunges_for_front_door",
+   "type": "L6.movement",
+   "label": "lunges for front door",
+   "at": [
+    "T_0157"
+   ]
+  },
+  {
+   "id": "movement:catches_evan",
+   "type": "L6.movement",
+   "label": "catches Evan",
+   "at": [
+    "T_0158"
+   ]
+  },
+  {
+   "id": "movement:taps_evan_s_wrist_twice",
+   "type": "L6.movement",
+   "label": "taps Evan's wrist twice",
+   "at": [
+    "T_0162"
+   ]
+  },
+  {
+   "id": "movement:approaches_with_injection",
+   "type": "L6.movement",
+   "label": "approaches with injection",
+   "at": [
+    "T_0167"
+   ]
+  },
+  {
+   "id": "movement:takes_notes",
+   "type": "L6.movement",
+   "label": "takes notes",
+   "at": [
+    "T_0169"
+   ]
+  },
+  {
+   "id": "movement:stands_and_heads_for_door",
+   "type": "L6.movement",
+   "label": "stands and heads for door",
+   "at": [
+    "T_0170"
+   ]
+  },
+  {
+   "id": "movement:passes_and_obscures_officer_reed",
+   "type": "L6.movement",
+   "label": "passes and obscures Officer Reed",
+   "at": [
+    "T_0171"
+   ]
+  },
+  {
+   "id": "movement:eyes_flicker_blue_to_hazel_and_back_joins_ordinary_morning",
+   "type": "L6.movement",
+   "label": "eyes flicker blue to hazel and back; joins ordinary morning",
+   "at": [
+    "T_0172"
+   ]
+  },
+  {
+   "id": "ambience:ambience",
+   "type": "L6.ambience",
+   "label": "ambience",
+   "at": [
+    "T_0003",
+    "T_0004",
+    "T_0037",
+    "T_0042",
+    "T_0056",
+    "T_0061",
+    "T_0062",
+    "T_0067",
+    "T_0068",
+    "T_0078",
+    "T_0112",
+    "T_0152",
+    "T_0164",
+    "T_0168"
+   ]
+  },
+  {
+   "id": "ambience:rain",
+   "type": "L6.ambience",
+   "label": "rain",
+   "at": [
+    "T_0122",
+    "T_0123"
+   ]
+  },
+  {
+   "id": "ambience:sunny",
+   "type": "L6.ambience",
+   "label": "sunny",
+   "at": [
+    "T_0171"
+   ]
+  },
+  {
+   "id": "wardrobe:julie",
+   "type": "L6.wardrobe",
+   "label": "Julie",
+   "at": [
+    "T_0069",
+    "T_0070",
+    "T_0118"
+   ]
+  },
+  {
+   "id": "story_time:earlier_that_week",
+   "type": "L2.story_time",
+   "label": "earlier that week",
+   "at": [
+    "T_0036"
+   ]
+  },
+  {
+   "id": "story_time:next_afternoon",
+   "type": "L2.story_time",
+   "label": "next afternoon",
+   "at": [
+    "T_0042"
+   ]
+  },
+  {
+   "id": "story_time:next_day",
+   "type": "L2.story_time",
+   "label": "next day",
+   "at": [
+    "T_0099"
+   ]
+  },
+  {
+   "id": "story_time:weeks_later",
+   "type": "L2.story_time",
+   "label": "weeks later",
+   "at": [
+    "T_0122",
+    "T_0159"
+   ]
+  },
+  {
+   "id": "story_time:flashback",
+   "type": "L2.story_time",
+   "label": "flashback",
+   "at": [
+    "T_0154",
+    "T_0155",
+    "T_0156"
+   ]
+  },
+  {
+   "id": "events:evan_is_captured",
+   "type": "L3.events",
+   "label": "Evan is captured",
+   "at": [
+    "T_0158"
+   ]
+  },
+  {
+   "id": "events:police_witness_recording",
+   "type": "L3.events",
+   "label": "police witness recording",
+   "at": [
+    "T_0168"
+   ]
+  },
+  {
+   "id": "events:officer_reed_s_eyes_shift_to_julie_s_then_back",
+   "type": "L3.events",
+   "label": "Officer Reed's eyes shift to Julie's then back",
+   "at": [
+    "T_0172"
+   ]
+  }
+ ]
+}

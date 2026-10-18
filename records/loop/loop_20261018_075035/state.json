@@ -1,0 +1,700 @@
+{
+ "run": "loop_20261018_075035",
+ "name": null,
+ "source": "D:\\developer portal\\Story Atom\\storyatom-research\\data\\theres_something_about_julie.txt",
+ "sha256": "6da2c5d53ff2d1a255ca24c75f52bde6666d8a997224115c47b4d0b59457ffab",
+ "tps": [
+  {
+   "id": "T_0001",
+   "text": "THERE'S SOMETHING ABOUT JULIE A feature screenplay Story by Nik Screenplay developed with Luna Second draft - revision 2.8 October 16, 2026 FADE IN: BLACK."
+  },
+  {
+   "id": "T_0002",
+   "text": "A cup touches a table. A chair shifts. Someone takes a breath. EVAN (V.O.) Everybody wants to know how we met. A small, almost embarrassed"
+  },
+  {
+   "id": "T_0003",
+   "text": "laugh. EVAN (V.O.) Which is funny. At the time, everybody had a fucking opinion about how we should. INT. THE LAST LIGHT BAR - NIGHT"
+  },
+  {
+   "id": "T_0004",
+   "text": "Early September in a Jersey Shore town. The tourists have started leaving. The people who live here have started enjoying it. THE LAST LIGHT has"
+  },
+  {
+   "id": "T_0005",
+   "text": "crooked floorboards, good taps, and a jukebox somebody continues to believe in. EVAN MERCER, 32, carries three drinks through a gap that isn't there until"
+  },
+  {
+   "id": "T_0006",
+   "text": "he reaches it. Broad shoulders, untidy curls, a little softness around the middle. The warm, self-deprecating everyman energy of a guy who laughs from his"
+  },
+  {
+   "id": "T_0007",
+   "text": "chest, wired to a quiet, compulsive radar that clocks every crooked millimeter in the room. Without breaking stride, he swaps a chipped glass out of"
+  },
+  {
+   "id": "T_0008",
+   "text": "a customer's hand, squares a coaster parallel to the bar edge, aligns two salt shakers so their labels face north, catches himself doing it, and"
+  },
+  {
+   "id": "T_0009",
+   "text": "forces himself to crook the coaster a fraction of an inch back. MILO GRANT, 26, catches the whole operation. Boyishly handsome, Jersey-Shore-confident, quick on his"
+  },
+  {
+   "id": "T_0010",
+   "text": "feet, and absolutely aware of the handsome part. MILO They can't taste the geometry, boss. You're doing the Monk thing again. EVAN That guy's glass"
+  },
+  {
+   "id": "T_0011",
+   "text": "had a rim chip, and the salt shakers were looking at each other weird. MILO And the coaster was leaning toward crime. A MAN in"
+  },
+  {
+   "id": "T_0012",
+   "text": "a nice jacket checks his phone by the door. EVAN Water for him. He's driving. MILO He asked for another whiskey. EVAN Parking app. Three"
+  },
+  {
+   "id": "T_0013",
+   "text": "times in ten minutes. Milo checks. The man checks his phone again. MILO Okay. Creepy. Useful, but creepy. ROSA VEGA, 36, arrives with an apron"
+  },
+  {
+   "id": "T_0014",
+   "text": "over a school-fundraiser T-shirt. She teaches fifth grade and runs this floor three nights a week. Only one job allows the vocabulary she deserves. She"
+  },
+  {
+   "id": "T_0015",
+   "text": "collects two empty glasses from a CUSTOMER who tries to add a third, still half full. ROSA You finished? CUSTOMER I was thinking about it."
+  },
+  {
+   "id": "T_0016",
+   "text": "ROSA Well, think faster. I'm right here. At a table: BEN RUSSO, 33. Permanent stubble, faded band shirt, the posture of a man who has"
+  },
+  {
+   "id": "T_0017",
+   "text": "never willingly participated in an icebreaker. He owns the used-record shop down the block. BEN I found you a woman. EVAN Is she missing? Should"
+  },
+  {
+   "id": "T_0018",
+   "text": "we call somebody? BEN A date, asshole. She does payroll. EVAN So she already knows I'm disappointing. BEN She's funny. EVAN You said that about"
+  },
+  {
+   "id": "T_0019",
+   "text": "the last one. BEN The last one was funny. EVAN She brought her husband, Ben. Rosa takes Ben's empty basket. ROSA I liked him. EVAN"
+  },
+  {
+   "id": "T_0020",
+   "text": "I liked him too. That's not the point. The jukebox sputters. Evan reaches behind it, fixes a cable, and keeps looking at Ben. BEN You"
+  },
+  {
+   "id": "T_0021",
+   "text": "need a life outside this room. EVAN I go upstairs. MILO In socks. Your entire commute is fourteen stairs. EVAN Sixteen. Everybody looks at him."
+  },
+  {
+   "id": "T_0022",
+   "text": "EVAN What? They don't change. The man in the jacket collects a birthday cake and a PHONE CHARGER from a friend. Leaves on foot. Milo"
+  },
+  {
+   "id": "T_0023",
+   "text": "holds up the untouched water. EVAN He could still own a car. INT. THE LAST LIGHT BAR / KITCHEN & BACK HALL - CONTINUOUS Rosa"
+  },
+  {
+   "id": "T_0024",
+   "text": "pushes through the swinging door with a bus tub of glasses, sliding it onto the stainless steel counter beside the commercial dishwasher. She racks glasses"
+  },
+  {
+   "id": "T_0025",
+   "text": "with practiced, hypnotic speed, pulls down the hood, and engages the cycle. Milo ducks in to scoop ice. ROSA Table four wants another round of"
+  },
+  {
+   "id": "T_0026",
+   "text": "cranberry-lime sodas, and table two is asking if the grill is still hot. MILO It's ten-thirty on a Tuesday. Tell your teacher friends to grade"
+  },
+  {
+   "id": "T_0027",
+   "text": "faster. ROSA They're fifth-grade teachers, Milo. Grilled cheese and mocktails are the only things standing between them and felony arson. She grabs two fresh baskets"
+  },
+  {
+   "id": "T_0028",
+   "text": "of fries, balances three plates up her forearm, and shoulders back through the swinging door. INT. THE LAST LIGHT BAR - CONTINUOUS Rosa lands the"
+  },
+  {
+   "id": "T_0029",
+   "text": "plates at a corner booth where THREE LOCAL TEACHERS sit surrounded by red pens and spelling tests. She pivots to an older PERUVIAN COUPLE by"
+  },
+  {
+   "id": "T_0030",
+   "text": "the window, swapping their empty plates with a warm, rapid exchange in Spanish that makes the husband beam. Back at the bar, Evan wipes down"
+  },
+  {
+   "id": "T_0031",
+   "text": "the wood. BEN So when are you actually renting out the back unit? After you finish turning into a monk? EVAN Tomorrow, actually. Older lady"
+  },
+  {
+   "id": "T_0032",
+   "text": "answered the flyer on the corner pole. Mrs. Bell. Moving her boxes in after lunch. MILO Look at you. Slumlord era. Does she have a"
+  },
+  {
+   "id": "T_0033",
+   "text": "granddaughter, or is this strictly a tax write-off? EVAN She's seventy, Milo. Go wipe down the taps. LATER - CLOSING. Chairs up on tables. Milo"
+  },
+  {
+   "id": "T_0034",
+   "text": "grabs his jacket and heads out the back. Evan counts the last of the drawer, walks to the front door, and locks the deadbolt. EVAN"
+  },
+  {
+   "id": "T_0035",
+   "text": "(V.O.) It wasn't a bad life. I just knew exactly what tomorrow was going to look like. He flips the neon sign off. The room"
+  },
+  {
+   "id": "T_0036",
+   "text": "goes dark. EXT. CORNER STREET POST / OUTSIDE BAR - DAY Earlier that week: Evan staples a bright APARTMENT FOR RENT flyer onto a wooden"
+  },
+  {
+   "id": "T_0037",
+   "text": "utility pole already choked with twenty layers of weathered band posters and lost-dog notices. A patrol cruiser idles at the curb. OFFICER REED—early thirties, blonde"
+  },
+  {
+   "id": "T_0038",
+   "text": "hair tucked sharply beneath her cap, compact and intensely watchful—leans out the window. OFFICER REED Town ordinance says no posting on utility poles. Evan looks"
+  },
+  {
+   "id": "T_0039",
+   "text": "at the pole. Looks at her. EVAN Are you kidding me? There's a structural layer of staples holding this pole together. OFFICER REED My beat,"
+  },
+  {
+   "id": "T_0040",
+   "text": "my poles. And now there's one more. EVAN Tell you what—if I take down two of the twenty already here, do we call it community"
+  },
+  {
+   "id": "T_0041",
+   "text": "service? She studies his face a beat longer than necessary. A faint, evaluating half-smile. Her eyes flick to the phone number and address on his"
+  },
+  {
+   "id": "T_0042",
+   "text": "flyer before the cruiser pulls away. EXT. THE LAST LIGHT / SIDE STAIRS - AFTERNOON The next afternoon: Evan carries a cardboard box up the"
+  },
+  {
+   "id": "T_0043",
+   "text": "exterior stairs. JUNE BELL, apparently seventy-something, follows so closely that he cannot put it down. Neat gray curls. Sturdy shoes. A handbag that could contain"
+  },
+  {
+   "id": "T_0044",
+   "text": "a sewing kit or an entire second handbag. The landing serves two apartments. Evan's in front. The vacant rental in back. EVAN Little room, Mrs."
+  },
+  {
+   "id": "T_0045",
+   "text": "Bell. Just need to get my elbow through. She takes a slow, appreciative sniff beside his neck. He stops. EVAN Did you just smell me?"
+  },
+  {
+   "id": "T_0046",
+   "text": "JUNE Your soap. EVAN Okay. JUNE What is it? EVAN Whatever's on sale. She considers this a satisfactory answer. INT. REAR APARTMENT - CONTINUOUS Bare"
+  },
+  {
+   "id": "T_0047",
+   "text": "rooms. Evan's father's boxes against a wall. A plastic-wrapped mattress. June has brought one carton and a small case, not a household. Evan sets the"
+  },
+  {
+   "id": "T_0048",
+   "text": "carton down, pausing a fraction—for a moving box, it weighs almost nothing. June doesn't glance at the kitchen or the windows. She stays right beside"
+  },
+  {
+   "id": "T_0049",
+   "text": "him, watching his face. EVAN You can leave these here while we finish up. I still need the lease signed, ID, deposit. Then it's yours."
+  },
+  {
+   "id": "T_0050",
+   "text": "He hands her a folder. She closes both hands around his. JUNE Such a good face. EVAN Comes with the apartment. She does not let"
+  },
+  {
+   "id": "T_0051",
+   "text": "go. EVAN Not, like... with the apartment. I live next door. JUNE I know. He gives a trapped, polite laugh and, easing his fingers free,"
+  },
+  {
+   "id": "T_0052",
+   "text": "holds up a single brass key between them. EVAN Temporary key. For the boxes. Don't lose it. She slips it into her handbag. He backs"
+  },
+  {
+   "id": "T_0053",
+   "text": "toward the landing. She follows. He gently turns her back into the room. She turns right back toward him. He tries again. A polite revolving"
+  },
+  {
+   "id": "T_0054",
+   "text": "door made of two people. EVAN Okay. Great. I'm going to let you enjoy the walls. JUNE You're here every night? EVAN Mostly. JUNE Lovely."
+  },
+  {
+   "id": "T_0055",
+   "text": "He gets the door between them. Closes it. It opens an inch. JUNE I'm going to make you something. EVAN You really don't have to."
+  },
+  {
+   "id": "T_0056",
+   "text": "JUNE I know. She closes it. INT. EVAN'S APARTMENT / LANDING - EVENING Evan opens his door. A covered PIE sits squarely in his path."
+  },
+  {
+   "id": "T_0057",
+   "text": "A note: FOR EVAN. JUNE. Two little hearts. He looks at June's closed door. Picks up the pie. INT. THE LAST LIGHT BAR - EVENING"
+  },
+  {
+   "id": "T_0058",
+   "text": "The pie lands on the bar. Evan cuts it into slices. MILO You bake now? EVAN Prospective tenant. MILO You fucked a tenant? EVAN Prospective."
+  },
+  {
+   "id": "T_0059",
+   "text": "You missed the entire word. Rosa takes a bite. Stops what she is doing. ROSA Who made this? EVAN June. Old lady upstairs. ROSA Give"
+  },
+  {
+   "id": "T_0060",
+   "text": "her the building. Evan tastes a little filling from the serving knife. Sour cherry. Something peppery behind it. He tastes it again. MILO That's good,"
+  },
+  {
+   "id": "T_0061",
+   "text": "right? EVAN Annoyingly. INT. EVAN'S APARTMENT / LANDING - MORNING Another pie. Another note. Evan looks down at it in yesterday's T-shirt. EVAN You have"
+  },
+  {
+   "id": "T_0062",
+   "text": "got to be kidding me. INT. THE LAST LIGHT BAR - AFTERNOON Another pie lands on the bar. Ben looks up from his coffee. BEN"
+  },
+  {
+   "id": "T_0063",
+   "text": "This a cry for help or are we getting a pastry case? EVAN She keeps leaving them. BEN Tell her you've met someone. A cobbler,"
+  },
+  {
+   "id": "T_0064",
+   "text": "maybe. Evan pushes a plate toward him. EVAN Shut up and eat the pie. INT. THE LAST LIGHT BAR - ANOTHER AFTERNOON THREE plates slide"
+  },
+  {
+   "id": "T_0065",
+   "text": "toward three delighted customers. The chalkboard now reads: CHERRY PIE. ASK NICELY. Rosa adds a price. Evan erases it. Rosa puts it back. EVAN (V.O.)"
+  },
+  {
+   "id": "T_0066",
+   "text": "By Thursday, I was apparently in a relationship with a woman I hadn't rented an apartment to. It was going well. We'd opened a dessert"
+  },
+  {
+   "id": "T_0067",
+   "text": "business. INT. THE LAST LIGHT BAR - LATE NIGHT Several days into the week. Rosa has gone home. Ben is not here. Milo and Evan"
+  },
+  {
+   "id": "T_0068",
+   "text": "finish a quiet shift with four lingering customers. The door opens. JULIE, appearing twenty-nine, pauses in the glass doorway under the blue neon. Chestnut-brown waves"
+  },
+  {
+   "id": "T_0069",
+   "text": "over her shoulders, dark-rimmed glasses perched on a nose dusted with faint sun-kissed freckles, a fitted dark-navy long-sleeve top and low-rise black jeans, hands clasped"
+  },
+  {
+   "id": "T_0070",
+   "text": "casually behind her back. She has that classic Marilyn Monroe gravitational pull—stunning enough in a simple pullover to make a room briefly forget how rooms"
+  },
+  {
+   "id": "T_0071",
+   "text": "work. Then she looks over and flashes a wide, crinkly-eyed, zero-vanity grin at the person holding the door—pure Cameron Diaz warmth, deep hazel-brown eyes crinkling"
+  },
+  {
+   "id": "T_0072",
+   "text": "above a tiny chin dimple—making her seem immediately, impossibly approachable. The DOOR-HOLDER continues holding the open door after she is through. For nobody. Milo, mid-pour,"
+  },
+  {
+   "id": "T_0073",
+   "text": "watches her walk to the bar. Foam and beer spill over the rim of the pint glass onto his knuckles. Mesmerized, Milo pulls the glass"
+  },
+  {
+   "id": "T_0074",
+   "text": "away, sets it down, and steps right down the bar toward her with a stack of napkins—leaving the tap wide open, pouring straight into the"
+  },
+  {
+   "id": "T_0075",
+   "text": "drain grate. EVAN Milo. The tap. MILO Yep. Got it, boss. Milo doesn't move. He's already leaning on the bar in front of Julie, flexing"
+  },
+  {
+   "id": "T_0076",
+   "text": "his forearm slightly as he wipes the dry side of the counter. Evan walks over, shakes his head, and shuts the tap off himself. JULIE"
+  },
+  {
+   "id": "T_0077",
+   "text": "I do that with coffee all the time. Except coffee's worse—at least beer doesn't give you a second-degree burn. MILO Honestly, I was just testing"
+  },
+  {
+   "id": "T_0078",
+   "text": "the drainage. We run a very scientific operation here. JULIE It looks advanced. The front door opens. TWO LOCAL REGULARS in softball jerseys step in"
+  },
+  {
+   "id": "T_0079",
+   "text": "and slap the far end of the bar. MILO Cover me, boss. Duty calls. Don't go anywhere—you're in very safe, slightly less handsome hands. Milo"
+  },
+  {
+   "id": "T_0080",
+   "text": "winks at Julie and slides down the bar to greet the regulars. Evan finishes wiping up Milo's puddle behind the taps, gives Julie an apologetic"
+  },
+  {
+   "id": "T_0081",
+   "text": "nod, and steps back to the register. Julie watches him go, slips her glasses off to tuck them into her collar, and slides onto the"
+  },
+  {
+   "id": "T_0082",
+   "text": "least glamorous stool right beside the till. JULIE Are you the one who actually keeps this place from flooding, or do you still feed people"
+  },
+  {
+   "id": "T_0083",
+   "text": "too? EVAN Depends how you feel about grilled cheese. JULIE Pretty strongly, actually. EVAN Then you've come to the right kitchen. JULIE What do you"
+  },
+  {
+   "id": "T_0084",
+   "text": "eat? EVAN Standing up. Usually over a trash can so I don't have to wipe a counter twice. She laughs—a warm, unguarded sound—before he has"
+  },
+  {
+   "id": "T_0085",
+   "text": "decided whether it was a joke. JULIE Okay. I'll have what you're having, but sitting. And on a plate, if you can spare one. Milo"
+  },
+  {
+   "id": "T_0086",
+   "text": "smooths his shirt down the bar. Evan turns toward the grill, realizes he is still holding a bar spoon for no reason, aligns it parallel"
+  },
+  {
+   "id": "T_0087",
+   "text": "to the cutting board, and puts it down. LATER. Julie eats with zero preciousness, happily pulling apart the toasted sourdough. Evan has made himself a"
+  },
+  {
+   "id": "T_0088",
+   "text": "half-sandwich and left it on wax paper near the till. JULIE Is that yours? EVAN In theory. JULIE Come eat it before it turns into"
+  },
+  {
+   "id": "T_0089",
+   "text": "a coaster. EVAN I'm working. They look at the room. One regular is asleep beneath a muted television. JULIE He seems very demanding. I think"
+  },
+  {
+   "id": "T_0090",
+   "text": "you can risk thirty seconds. Evan brings his plate over, staying on his side of the bar. He automatically squares the napkin dispenser between them,"
+  },
+  {
+   "id": "T_0091",
+   "text": "catches himself, and leaves it alone. Julie notices the little habit—and smiles as if she's seen it a hundred times. She glances at the framed"
+  },
+  {
+   "id": "T_0092",
+   "text": "liquor license behind the register: EVAN MERCER. JULIE How long have you owned this place? EVAN Six years. You can tell by how new everything"
+  },
+  {
+   "id": "T_0093",
+   "text": "isn't. JULIE No, I like it. It feels like somewhere people go back to. She says it with a soft, wistful stillness that lands somewhere"
+  },
+  {
+   "id": "T_0094",
+   "text": "his friends' jokes do not. EVAN Yeah. They do. She takes another bite and gets a strand of melted cheddar attached to her chin. Finds"
+  },
+  {
+   "id": "T_0095",
+   "text": "it with her thumb, laughs at herself without an ounce of vanity, and fixes it with a napkin. He laughs too, partly from relief. JULIE"
+  },
+  {
+   "id": "T_0096",
+   "text": "I'm Julie, by the way. EVAN Evan. JULIE I know. It's on the receipt. And the wall. EVAN Right. Good. I was about to be"
+  },
+  {
+   "id": "T_0097",
+   "text": "worried. JULIE Should I pretend I didn't notice? EVAN No, I'd probably panic and give you Milo's name the second time. Milo watches this from"
+  },
+  {
+   "id": "T_0098",
+   "text": "the far end of the bar. Straightens his perfectly straight shirt again. INT. SECOND CHANCE RECORDS - NEXT DAY Milk crates, CDs, turntables. Ben's idea"
+  },
+  {
+   "id": "T_0099",
+   "text": "of organization is deeply legible to Ben. Evan helps unpack a delivery in back, telling Ben about Julie's visit last night. Ben prices a record"
+  },
+  {
+   "id": "T_0100",
+   "text": "at the counter. EVAN I'm telling you, man. This girl, Julie... she's ridiculous. BEN What does that mean? EVAN She's gorgeous. Funny, too. We ate,"
+  },
+  {
+   "id": "T_0101",
+   "text": "we talked. Milo poured beer down his own arm. BEN He does that when the phone rings. EVAN You had to see her. The front"
+  },
+  {
+   "id": "T_0102",
+   "text": "door CHIMES. Evan glances toward the entrance—and drops behind the counter so fast he nearly takes a crate of LPs with him. We stay low"
+  },
+  {
+   "id": "T_0103",
+   "text": "with Evan behind the counter. BEN What the hell are you doing? Evan gestures violently from the floor: SHUT UP. BEN Did you drop a"
+  },
+  {
+   "id": "T_0104",
+   "text": "contact? You don't wear contacts. EVAN It's her. The old lady from upstairs. The pie lady. Ben looks toward the front of the shop, squinting"
+  },
+  {
+   "id": "T_0105",
+   "text": "in genuine confusion. From Evan's low perspective, we only see Ben's baffled expression and the indistinct silhouette of an older woman's gray curls moving slowly"
+  },
+  {
+   "id": "T_0106",
+   "text": "past the front display. BEN An old lady walked in. It's a public store, Evan. That's how retail works. EVAN Don't look at me! Act"
+  },
+  {
+   "id": "T_0107",
+   "text": "normal! Evan crawls on hands and knees behind a row of bargain CD racks toward the stockroom door. His sneaker SQUEAKS. He freezes beneath a"
+  },
+  {
+   "id": "T_0108",
+   "text": "sign reading: WE BUY YOUR UNWANTED COLLECTIONS. Through a gap in the sleeves, he catches a glimpse of sturdy shoes pausing at the end of"
+  },
+  {
+   "id": "T_0109",
+   "text": "the aisle. Up at the counter, Ben watches Evan's crouched panic with utter bewilderment. Evan points frantically at the back exit. Ben gives a baffled,"
+  },
+  {
+   "id": "T_0110",
+   "text": "dismissive wave: GO, THEN. Evan scrambles out the back stockroom door. It clicks shut behind him. From the threshold shadow, an older woman approaches the"
+  },
+  {
+   "id": "T_0111",
+   "text": "counter and sets down a single LP. BEN ...Is that all I can get for you today, ma'am? INT. THE LAST LIGHT BAR - THAT"
+  },
+  {
+   "id": "T_0112",
+   "text": "EVENING Milo gives Ben his version of Julie's visit. Evan stocks glasses beside them. Ben remains unconvinced. BEN Both of you? Neither of you took"
+  },
+  {
+   "id": "T_0113",
+   "text": "a picture of the angel that came in for American cheese? EVAN I didn't say angel. MILO No, that was me. BEN You're making this"
+  },
+  {
+   "id": "T_0114",
+   "text": "shit up. MILO Honestly, I would think he was making it up too. What woman walks in here, sees this... (gestures at his face) ...and"
+  },
+  {
+   "id": "T_0115",
+   "text": "goes with the guy whose phone is in a belt case? EVAN It's a bottle opener. MILO Not better. Ben takes a bite of pie."
+  },
+  {
+   "id": "T_0116",
+   "text": "BEN Nobody is that good-looking. You're thirsty. You're all trapped in this room. It's a workplace hallucination. The door opens behind him. Milo goes quiet."
+  },
+  {
+   "id": "T_0117",
+   "text": "Evan looks past Ben. Ben turns. BEN Oh my GOD. Loud. Whole-room loud. Julie stops in the wooden doorway—chestnut hair caught up in a loose,"
+  },
+  {
+   "id": "T_0118",
+   "text": "effortless knot with tendrils framing her glasses, wearing a fitted black button-front henley unbuttoned at the collarbone over a tiny gold pendant, both thumbs hooked"
+  },
+  {
+   "id": "T_0119",
+   "text": "casually in the front pockets of her dark jeans. Every customer looks at Ben, then at her. JULIE Am I early for something? EVAN No."
+  },
+  {
+   "id": "T_0120",
+   "text": "He's normally quieter. It involves medication, and we keep forgetting it. Julie grins. The room recovers. Ben stares at Evan with an expression that demands"
+  },
+  {
+   "id": "T_0121",
+   "text": "both an explanation and an apology. Julie comes to the bar. JULIE Hi, Evan. EVAN Hi. Behind her, Ben puts both hands on his head."
+  },
+  {
+   "id": "T_0122",
+   "text": "Points at her. Points at Evan. Mouths: SHE'S REAL. INT. JULIE'S HOUSE / ATTIC - NIGHT (WEEKS LATER) Low rafters. Rain drumming on the shingles."
+  },
+  {
+   "id": "T_0123",
+   "text": "A narrow shelf crowded with old storage boxes. Water glints on the boards beneath a wet seam overhead. Evan arrives with a flashlight. He finds"
+  },
+  {
+   "id": "T_0124",
+   "text": "the kitchen carton, lifts out a large mixing bowl, and starts back toward the steps. Then his fixer's eye catches the loose shingle patch hanging"
+  },
+  {
+   "id": "T_0125",
+   "text": "beneath the roof seam. As he shines the flashlight up, he notices a fresh steel pry-mark gouged into the wood—as if the flashing was pulled"
+  },
+  {
+   "id": "T_0126",
+   "text": "back from the inside. Beside the carton sits an open toolbox: a claw hammer, nails, offcuts of wood. He looks from the drip to the"
+  },
+  {
+   "id": "T_0127",
+   "text": "tools. He cannot leave a five-minute fix unfixed. He sets the bowl down beside the steps. EVAN Two minutes. He props a broad plank across"
+  },
+  {
+   "id": "T_0128",
+   "text": "two low crates. Tests his improvised step with one foot. Takes a scrap of wood and the hammer up with him. Reaching overhead, he holds"
+  },
+  {
+   "id": "T_0129",
+   "text": "the wood against the loose patch. Tries to catch it with a nail, just enough to hold until morning. Water runs along the plank beneath"
+  },
+  {
+   "id": "T_0130",
+   "text": "his shoe. He stretches for one more inch. His sole skates sideways. He falls hard onto his hip, crashing into the storage shelf. The hammer"
+  },
+  {
+   "id": "T_0131",
+   "text": "CLANGS against the boards. A box tips off the top shelf. A leather JOURNAL hits the floor and opens. Loose photographs scatter. A small cloth"
+  },
+  {
+   "id": "T_0132",
+   "text": "bundle rolls against his hand. He kneels to gather what fell. Picks up a photograph. Then another. Then a third. At first glance, his brain"
+  },
+  {
+   "id": "T_0133",
+   "text": "reads it as the same man with different women: a guy with Evan's broad shoulders, untidy dark curls, and soft jaw standing beside a redhead"
+  },
+  {
+   "id": "T_0134",
+   "text": "outside a motel, a blonde on a boat, a dark-haired woman in an ordinary kitchen. He angles the flashlight closer. Blinks. It isn't the same"
+  },
+  {
+   "id": "T_0135",
+   "text": "man. They are different men—slightly different noses, different mouths, different heights—all variations of the exact same physical archetype. Near-misses of Evan's own reflection. He lifts"
+  },
+  {
+   "id": "T_0136",
+   "text": "the open journal to put them back. Notices the handwriting beneath the pictures. Julie's voice carries from downstairs: JULIE (O.S.) Evan? What was that? EVAN"
+  },
+  {
+   "id": "T_0137",
+   "text": "Nothing. I'm okay. Just knocked something over. He waits. No approaching footsteps. Looks back at the open pages. A page labeled DANIEL: \"He looked like"
+  },
+  {
+   "id": "T_0138",
+   "text": "him from across the street. Up close, his mouth was wrong.\" Another page. A different woman, another man with Evan's build: \"Graham wants my hair"
+  },
+  {
+   "id": "T_0139",
+   "text": "up. He says I look younger. Almost the right eyes, until he speaks.\" Both dated within days of each other. This September. Evan checks the"
+  },
+  {
+   "id": "T_0140",
+   "text": "first page again. Different men who all look vaguely like him. Different women who don't resemble each other at all—yet every entry is written in"
+  },
+  {
+   "id": "T_0141",
+   "text": "the same first-person hand. He unwraps the little cloth bundle. A hinged photographic case. Inside, an old silver image beneath glass. Nineteenth-century clothes. A couple"
+  },
+  {
+   "id": "T_0142",
+   "text": "posed for a long exposure. The woman is Julie. Not a resemblance. Julie—the exact same freckles across the bridge of her nose, the same deep"
+  },
+  {
+   "id": "T_0143",
+   "text": "gaze, the same subtle chin dimple. And the man is not a near-miss. He has Evan's exact face. The same eyes, same mouth, same little"
+  },
+  {
+   "id": "T_0144",
+   "text": "asymmetry when his lips rest. Inside the case: OWEN. OCTOBER, 1856. Evan tilts it toward the flashlight. Waiting for a different angle to explain it."
+  },
+  {
+   "id": "T_0145",
+   "text": "He takes out his phone and starts a VIDEO RECORDING. A recent photograph: Evan behind his own bar, shot through the front window. Below it:"
+  },
+  {
+   "id": "T_0146",
+   "text": "\"At first it was only the face.\" JULIE Evan? This time, close. He startles—and stops the video, slipping the phone into his pocket a half-second"
+  },
+  {
+   "id": "T_0147",
+   "text": "before Julie's head clears the top of the attic steps. EVAN Hey. Sorry—I tried to tack that loose roof patch from the inside and my"
+  },
+  {
+   "id": "T_0148",
+   "text": "foot slipped off the crate. Knocked your box down. Julie reaches down and takes the journal from his hands. Her voice is warm, completely unbothered."
+  },
+  {
+   "id": "T_0149",
+   "text": "JULIE Oh, you're fine. It's just an old project. I pick up vintage photographs at estate sales and write little stories about the people in"
+  },
+  {
+   "id": "T_0150",
+   "text": "them. EVAN Right. Yeah. I saw a couple when they spilled—that old one in the little case almost looked like us for a second. Kinda"
+  },
+  {
+   "id": "T_0151",
+   "text": "tripped me out. JULIE Sweetheart, people in old photographs always look like somebody if you stare at them in the dark. Come down. Everything's getting"
+  },
+  {
+   "id": "T_0152",
+   "text": "cold. INT. JULIE'S BATHROOM - NIGHT Evan locks the door. Sits on the closed toilet lid. Opens the video. He pauses on the first page."
+  },
+  {
+   "id": "T_0153",
+   "text": "Zooms. \"He gets frightened afterward. They all do.\" \"I waited until Daniel slept. He didn't have to be frightened at the end.\" A photograph of"
+  },
+  {
+   "id": "T_0154",
+   "text": "JUNE beside a man on somebody else's porch: \"June is useful. Nobody remembers looking at her.\" Evan covers his mouth. FLASH: June inhaling beside his"
+  },
+  {
+   "id": "T_0155",
+   "text": "neck. FLASH: Julie's fingers on his cheek. FLASH: The traffic stop. OFFICER REED's hand lingering on his jeans. FLASH: Julie startled in the dark-blue POLICE"
+  },
+  {
+   "id": "T_0156",
+   "text": "SHIRT. The brass nameplate: REED. FLASH: The pie filling on his tongue. Sour cherry. Black pepper. FLASH: Julie's lip balm. Sour cherry. Black pepper. EVAN"
+  },
+  {
+   "id": "T_0157",
+   "text": "Pie. The video jumps. Julie's voice comes through the door. JULIE (O.S.) You okay? EVAN Yeah. Just a second. He lunges for the front door."
+  },
+  {
+   "id": "T_0158",
+   "text": "She catches him with almost no effort. A sharp CLICK close to his neck. His keys hit the floor. JULIE I've got you. BLACK. INT."
+  },
+  {
+   "id": "T_0159",
+   "text": "JULIE'S GARDEN BEDROOM - WEEKS LATER Evan wakes in a chair. Wrists bound. Ankle tethered. Julie enters with a plate of breakfast. EVAN Those men."
+  },
+  {
+   "id": "T_0160",
+   "text": "In the book. You killed them. JULIE Yes. But I won't kill you. I actually like you. She opens the 1856 case: OWEN. EVAN That's"
+  },
+  {
+   "id": "T_0161",
+   "text": "not me. JULIE I know what your name is. EVAN You opened your door, and you had his whole face. The apartment. June. That was"
+  },
+  {
+   "id": "T_0162",
+   "text": "you. JULIE I wanted to be sure. EVAN And Officer Reed? She pauses, then gives his wrist two quick, rhythmic little taps. The exact same"
+  },
+  {
+   "id": "T_0163",
+   "text": "double-tap June gave the pie tin. The exact same tap from the traffic stop. OFFICER REED / JULIE They're giving you space. Because I asked"
+  },
+  {
+   "id": "T_0164",
+   "text": "them to. Who do you think has jurisdiction over this street? INT. HOSPITAL INTERVIEW ROOM - NIGHT EVAN, wrists bandaged, sits across from DR. LEENA"
+  },
+  {
+   "id": "T_0165",
+   "text": "SHAH. EVAN It's Julie. Julie Hart—she changes what she looks like. June, Officer Reed, Julie... they're all the same woman! DR. SHAH You're asking me"
+  },
+  {
+   "id": "T_0166",
+   "text": "to believe that your ex-girlfriend, your seventy-year-old neighbor, and the police officer investigating your disappearance are all the same woman. EVAN Because she changes her"
+  },
+  {
+   "id": "T_0167",
+   "text": "face! That's how she does it! The attendant approaches with an injection. EVAN Please. She's real. You have to believe me! INT. THE LAST LIGHT"
+  },
+  {
+   "id": "T_0168",
+   "text": "BAR - DAY - POLICE WITNESS RECORDING Credits share the frame with official police bodycam: [CASE #26-1019 - SUPPLEMENTAL INTERVIEWS - OFC. K. REED]. OFFICER"
+  },
+  {
+   "id": "T_0169",
+   "text": "REED sits across from Ben and Rosa, taking notes in her binder. OFFICER REED Thank you, Mr. Russo. That closes out the six-week file. She"
+  },
+  {
+   "id": "T_0170",
+   "text": "stands and heads for the door. EXT. THE LAST LIGHT / SIDEWALK - DAY Officer Reed steps onto the sunny sidewalk. A delivery van passes,"
+  },
+  {
+   "id": "T_0171",
+   "text": "momentarily obscuring her. When it clears, Officer Reed's pale blue eyes FLICKER into Julie's deep hazel-brown eyes. A small, pleased grin. A familiar flick of"
+  },
+  {
+   "id": "T_0172",
+   "text": "her hair behind her ear. Her eyes shift back to blue as she unhurriedly joins the ordinary morning. BLACK. THE END."
+  }
+ ],
+ "cursor": 10,
+ "started": 1792309835995,
+ "agent": "codex-mcp-client 0.162.0",
+ "notes": []
+}
