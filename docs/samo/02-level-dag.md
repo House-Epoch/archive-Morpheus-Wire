@@ -1,6 +1,6 @@
 # 02 · LEVEL DAG — node kinds + born_from
 
-ROOTS: time points (`chr_NNNN`).
+ROOTS: time points (`time_point_0001`).
 
 | Level | Kinds |
 |---|---|
@@ -27,7 +27,7 @@ Rejects: DAG-disallowed edge · cycle · missing time point link (except Genre/T
 
 ## Which stage writes what
 - Stage 1 EXTRACT (window = 1 time point): cast, location, prop, action, dialogue, time of day, wardrobe; born_from empty.
-- Stage 2 CLEANUP (window = 30): merges, nesting (parent), owners, wardrobe worn_by, L2–L4 easy reaches incl. factions + information; fills born_from.
+- Stage 2 CLEANUP (window = 30): merges, nesting (parent), owners, wardrobe worn_by, L1–L4 easy reaches incl. space, narratives, factions + information; fills born_from.
 - Stage 2B L5 PASS (same window): goals, conflicts, arcs, plot, perspective, narrator, relationships, motifs, character interior as window candidates.
 - Stage 3 LIVING STAGE: whole-story join, one theme + one genre, Progression; remaining L6 raised as talking points with the person.
 - REHYDRATE: new source → same kinds over new time points; state flags + REBASE flags.
