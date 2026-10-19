@@ -1,0 +1,13 @@
+import postgres from 'postgres';
+import {KnowledgeWorker} from '../../api/src/worker.js';
+import {StoryboardExportWorker} from '../../api/src/storyboard-export.js';
+import {CompositionWorker} from '../../api/src/composition-worker.js';
+import {SourceExtractionWorker} from '../../api/src/source-worker.js';
+import {ComicWorker} from '../../api/src/comic-worker.js';
+import {startWorkerService} from '../../api/src/service-runtime.js';
+import {serviceLogger} from '../../api/src/observability.js';
+if(!process.env.DATABASE_URL)throw new Error('DATABASE_URL is required');
+const db=postgres(process.env.DATABASE_URL,{max:8,idle_timeout:20,connect_timeout:10});
+const log=serviceLogger('worker');
+const workers=[new StoryboardExportWorker(db,log),new CompositionWorker(db,log),new SourceExtractionWorker(db,log),new ComicWorker(db,log),new KnowledgeWorker(db,log)];
+await startWorkerService({kind:'worker',db,workers,capabilities:['knowledge.analyze','bible.propose_edit','location.recipe','staging.propose','reference.image','model.generate','model.rig','video.segment.prepare','video.reference_preview','storyboard.export','composition.export','source.extract','source.image.interpret','comic.page','comic.export']});

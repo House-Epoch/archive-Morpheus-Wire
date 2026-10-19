@@ -1,0 +1,3701 @@
+{
+  "audit": "Actual InterKnotted exact-source retry identity evidence",
+  "audited_at": "2026-09-20T05:59:08.550Z",
+  "operation_id": "7be388b1-989c-4246-9a80-09f9e31c69fc",
+  "project_id": "ccf774b0-b0f1-4fc2-9a8a-2d07de9943da",
+  "read_only": true,
+  "providers_called": false,
+  "status": "running",
+  "error_code": null,
+  "stages": [
+    {
+      "stage": "v3_identities",
+      "provider_call_id": "234c3a48-13ab-41ae-9329-2474ee121b5a",
+      "provider_request_id": "req_8eb41ec8e7d94929a9ca849eec10b22c",
+      "provider_response_id": "resp_07e391fa4a6f2db8016aaf75b41a8487d089ba5cdcd549e4d4",
+      "status": "completed",
+      "response_status": "completed",
+      "estimated_cost_usd": "0.226040",
+      "usage": {
+        "input_tokens": 34070,
+        "total_tokens": 43461,
+        "output_tokens": 9391,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens_details": {
+          "reasoning_tokens": 67
+        }
+      },
+      "entities": 82,
+      "evidence_valid": 164,
+      "evidence_invalid": 2,
+      "invalid_evidence": [
+        {
+          "entity_key": "lyra",
+          "display_name": "Lyra",
+          "anchor_id": "c0003",
+          "quote": "I'm not certain about leaving. I'm certain about going.",
+          "reason": "not_an_exact_source_span",
+          "exact_other_anchor": null
+        },
+        {
+          "entity_key": "shuttle",
+          "display_name": "shuttle",
+          "anchor_id": "c0002",
+          "quote": "Saw the dark hull between the trunks. Saw steam rolling from beneath it. Saw the insignia of the interstellar command on its side.",
+          "reason": "not_an_exact_source_span",
+          "exact_other_anchor": null
+        }
+      ],
+      "payload": {
+        "entities": [
+          {
+            "key": "lyra",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "Lyra",
+            "aliases": [
+              "Commander Alsire's daughter"
+            ],
+            "summary": "Central young character from Lyr. Daughter of Lyron Alsire and her unnamed mother. Close with Kirya and Bok. Accepts an offer to leave Lyr on a colony journey expected to last six years.",
+            "appearance": "Has mobile ears, a tail, claws, and pupils that visibly change with emotion. At the party, \"Her ears rose so sharply they nearly touched.\" Later she is seen with \"one ear drooping\" from fatigue. During the offer, \"Her ears rose\" and \"Her pupils widened.\" At departure she \"wore her travel coat\" and carried \"one personal case across her back.\" In orbit, \"Her claws pressed into the seat\" and \"Her ears lowered until they nearly disappeared into her hair.\"",
+            "psychology": "Energetic, impulsive, communal, food-loving, and intensely curious about the wider universe. She loves home, misses her father, is sometimes angry about his absences, and is committed to going despite uncertainty about leaving. In orbit, her excitement gives way to fear of vastness.",
+            "voice": "Often loud, quick, joking, and enthusiastic; can also speak with wonder or emotional restraint.",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "Her ears rose so sharply they nearly touched."
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "one ear drooping and the other still trying to keep time"
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "Her ears rose."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "Her pupils widened."
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "I'm not certain about leaving. I'm certain about going."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "wore her travel coat"
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "one personal case across her back"
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "Her claws pressed into the seat."
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "Her ears lowered until they nearly disappeared into her hair."
+              }
+            ]
+          },
+          {
+            "key": "kirya",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "Kirya",
+            "aliases": [],
+            "summary": "Lyra's closest friend and frequent companion. Teasing, perceptive, physically affectionate, and strongly loyal. Repeatedly states she intends to follow Lyra later.",
+            "appearance": "Has a tail. No further stable physical description is given here.",
+            "psychology": "Quick-witted, grounding, observant, and emotionally loyal. Encourages Lyra to go, plans Lyra's last-day outing, and hides some of her own distress at departure.",
+            "voice": "Teasing, playful, and direct; can turn gentle and urgent.",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "Kirya leaned into her shoulder, triumphant."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "If you go, you know I'll follow you."
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "Kirya's tail curled around the branch behind them, anchoring them both against the height."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "I'll train. I'll earn passage. I'll find a ship."
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "Kirya refused to cry where Lyra could see her."
+              }
+            ]
+          },
+          {
+            "key": "bok",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "Bok",
+            "aliases": [],
+            "summary": "Friend from Lyra's community. Often cautious and practical on the trail. He has long-standing romantic love for Lyra and later decides for himself that he will follow.",
+            "appearance": "Tall enough to see Lyra over much of the crowd. On the morning outing he appears sleep-rumpled with \"hair disordered, one ear flattened from sleep,\" then rushes out wearing \"two different wrist guards\" and carrying \"one boot.\"",
+            "psychology": "Shy, hesitant, attentive to Lyra, practical, and quietly steadfast. He struggles to confess his feelings, eventually does so, and frames following Lyra as his own decision rather than a plea.",
+            "voice": "Usually quieter than Lyra and Kirya; cautious, dry, and sincere.",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "Bok stood near the drink table rehearsing a sentence into his cup."
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "He was tall enough to see Lyra over most of the crowd"
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "hair disordered, one ear flattened from sleep."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Bok wore two different wrist guards and carried one boot in his hand."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "I love you."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "Then I'll follow."
+              }
+            ]
+          },
+          {
+            "key": "lyron_alsire",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "Commander Lyron Alsire",
+            "aliases": [
+              "Lyron",
+              "Commander Alsire",
+              "Dad",
+              "her father"
+            ],
+            "summary": "Lyra's father, an interstellar commander who returns home briefly and offers Lyra passage on a colony expedition. Publicly a commander, privately a warm and deeply missed father.",
+            "appearance": "On arrival, \"Travel dust dulled the edges of his black-and-white uniform.\" He has a \"golden mane,\" a bracer with \"A fresh mark,\" and looks \"tired enough to sleep for a week.\" At dawn he is \"transformed once more into Commander Alsire except for the softness in his eyes.\"",
+            "psychology": "Caring, authoritative, and aware of the danger and distance of space. He is proud of Lyra, guilt-shadowed about the cost, and quick to understand her fear.",
+            "voice": "Calm, measured, gently humorous, and instructive.",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "Commander Lyron Alsire"
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "Travel dust dulled the edges of his black-and-white uniform."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "His golden mane was longer than when she had last seen him."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "A fresh mark crossed one bracer."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "He looked tired enough to sleep for a week."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "The commander's face disappeared. Her father remained."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "transformed once more into Commander Alsire except for the softness in his eyes"
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "Dad..."
+              }
+            ]
+          },
+          {
+            "key": "lyras_mother",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "Lyra's mother",
+            "aliases": [
+              "Mom",
+              "her mother"
+            ],
+            "summary": "Lyra's unnamed mother. Partner of Lyron and parent to Lyra. She will inherit the role of High Priestess of Ohe and articulates the perspective of those who stay behind.",
+            "appearance": "",
+            "psychology": "Observant, caring, emotionally complex, and unsentimental. She understands cycles of return and leaving, supports Lyra, and frames distance as not abandonment while acknowledging grief.",
+            "voice": "Gentle, steady, and clear-eyed.",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "Lyra's mother watched from the inner room"
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "I will be inheriting the role of High Priestess of Ohe."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "She had seen this return before."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "She had also seen every leaving that followed."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "I am many things. Angry is not one of them."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "distance is not abandonment."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "Return honestly,"
+              }
+            ]
+          },
+          {
+            "key": "elderly_woman",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "elderly woman",
+            "aliases": [
+              "the elder"
+            ],
+            "summary": "An older dance partner Lyra meets at the party.",
+            "appearance": "\"an elderly woman half her height and twice as fierce\"",
+            "psychology": "Fierce, amused, and welcoming.",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "an elderly woman half her height and twice as fierce"
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "The elder barked a laugh"
+              }
+            ]
+          },
+          {
+            "key": "cook",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "cook",
+            "aliases": [],
+            "summary": "Party cook serving smoked river fish.",
+            "appearance": "",
+            "psychology": "Affectionately teasing toward Lyra.",
+            "voice": "Shouts across the food terrace.",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "the cook noticed her taking a third"
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "\"Lyra!\" he yelled. \"Don't eat all the smoked river fish!\""
+              }
+            ]
+          },
+          {
+            "key": "older_hunter",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "older hunter",
+            "aliases": [
+              "The older hunter"
+            ],
+            "summary": "Older community member present at party and farewell scenes.",
+            "appearance": "",
+            "psychology": "Affectionately teasing.",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "An older hunter passed with a cup of spiced nectar and shook his head."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "The older hunter pressed a small trail token into her hand."
+              }
+            ]
+          },
+          {
+            "key": "older_hunters_companion",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "older hunter's companion",
+            "aliases": [
+              "His companion"
+            ],
+            "summary": "Companion speaking with the older hunter at the party.",
+            "appearance": "",
+            "psychology": "Playfully observant.",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "His companion considered Lyra, who was now eating from both hands while scanning the dessert trays."
+              }
+            ]
+          },
+          {
+            "key": "bridge_worker_1",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "young bridge worker",
+            "aliases": [
+              "one of the bridge workers"
+            ],
+            "summary": "One of two young bridge workers who notice Bok's hesitation at the party.",
+            "appearance": "",
+            "psychology": "Teasing.",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "Two young bridge workers noticed."
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "\"If Bok doesn't ask tonight,\" one said loudly, \"he'll wait until we're old.\""
+              }
+            ]
+          },
+          {
+            "key": "bridge_worker_2",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "young bridge worker",
+            "aliases": [
+              "the other",
+              "one of the bridge workers"
+            ],
+            "summary": "Second of the two young bridge workers teasing Bok.",
+            "appearance": "",
+            "psychology": "Teasing and helpful in the moment.",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "The other caught the cup against his chest, spilling half of it down Bok's sleeve."
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "One of the bridge workers appeared beside him. \"Until we're old.\""
+              }
+            ]
+          },
+          {
+            "key": "organizer",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "organizer",
+            "aliases": [],
+            "summary": "Party organizer who speaks to Lyra and Kirya as they leave.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "When an organizer asked whether they had enjoyed themselves"
+              }
+            ]
+          },
+          {
+            "key": "neighbors_child",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "neighbor's child",
+            "aliases": [],
+            "summary": "Child sent to retrieve Lyra's abandoned fish parcel.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "Her mother sent a neighbor's child to retrieve it."
+              }
+            ]
+          },
+          {
+            "key": "old_shopkeeper",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "old shopkeeper",
+            "aliases": [],
+            "summary": "Village shopkeeper who calls out while Lyra runs home.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "Shouts from the village as Lyra runs.",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "An old shopkeeper shouted that running would not make the ship arrive twice."
+              }
+            ]
+          },
+          {
+            "key": "baker",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "baker",
+            "aliases": [
+              "The baker"
+            ],
+            "summary": "Community baker; Bok is roused from a bakery, and later the baker promises to keep him busy.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "a small bakery built into the next trunk"
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "The baker promised to keep Bok too busy to brood."
+              }
+            ]
+          },
+          {
+            "key": "carpenter",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "carpenter",
+            "aliases": [],
+            "summary": "Background partygoer arguing amiably with a seamstress.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "A carpenter and a seamstress argued amiably over whose roof had survived the last rain better."
+              }
+            ]
+          },
+          {
+            "key": "seamstress",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "seamstress",
+            "aliases": [],
+            "summary": "Background partygoer arguing amiably with a carpenter.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "A carpenter and a seamstress argued amiably over whose roof had survived the last rain better."
+              }
+            ]
+          },
+          {
+            "key": "neighbor_spilled_tea",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "neighbor three platforms away",
+            "aliases": [
+              "a neighbor three platforms away"
+            ],
+            "summary": "Neighbor briefly affected by Lyra's shout.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "a neighbor three platforms away to spill his tea"
+              }
+            ]
+          },
+          {
+            "key": "voice_from_crowd",
+            "entity_kind": "cast",
+            "identity_status": "unresolved",
+            "display_name": "someone",
+            "aliases": [],
+            "summary": "Unidentified person at the departure gathering who asks Lyra for a souvenir-like return of rain.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "Someone asked her to bring back rain."
+              }
+            ]
+          },
+          {
+            "key": "lyr",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "Lyr",
+            "aliases": [],
+            "summary": "The inhabited forest world that is Lyra's home and the nearest inhabited world to the Maglo-system colony route.",
+            "appearance": "A world of colossal trees, living-built structures, glowing bark, luminous oceans, twin moons, and layered settlements among forest canopies.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "the oldest living branches of Lyr"
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "Lyr is the nearest inhabited world"
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "Lyr opened beneath them."
+              }
+            ]
+          },
+          {
+            "key": "high_forest",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "High Forest",
+            "aliases": [
+              "the High Forest"
+            ],
+            "summary": "Major forest community and celebration site within Lyr. Also the source region from which the Last Fall carries fresh water.",
+            "appearance": "Living halls, terraces, lantern walks, immense branches, and civic gathering spaces.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "The High Forest did not build halls. It grew them."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "the last fresh water to leave the high forest before the sea"
+              }
+            ]
+          },
+          {
+            "key": "party_terrace",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "party terrace",
+            "aliases": [
+              "the terrace",
+              "food terrace",
+              "dance floor"
+            ],
+            "summary": "The communal celebration space in the High Forest where the opening party occurs.",
+            "appearance": "\"balconies, dance floors, food terraces, and lantern walks\" braided from branches, with blue-green veins of light and hanging flame globes.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "braided into balconies, dance floors, food terraces, and lantern walks"
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "Veins of blue-green light ran through the bark"
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "Hundreds of small glass globes hung from vines overhead"
+              }
+            ]
+          },
+          {
+            "key": "older_paths_toward_home",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "older paths toward home",
+            "aliases": [],
+            "summary": "The quieter route Lyra and Kirya take after leaving the party.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "crossed from High Forest territory into the older paths toward home"
+              }
+            ]
+          },
+          {
+            "key": "root_district",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "root district",
+            "aliases": [],
+            "summary": "District of Lyr identified through its healers.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "healers from the root district"
+              }
+            ]
+          },
+          {
+            "key": "eastern_paths",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "eastern paths",
+            "aliases": [],
+            "summary": "Area of Lyr associated with hunters.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "hunters from the eastern paths"
+              }
+            ]
+          },
+          {
+            "key": "crossing",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "crossing where their paths divided",
+            "aliases": [
+              "the crossing"
+            ],
+            "summary": "Point where Kirya and Lyra separate on the way home.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "They reached the crossing where their paths divided."
+              }
+            ]
+          },
+          {
+            "key": "kirya_home_cluster",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "cluster of homes tucked among broad silver leaves",
+            "aliases": [],
+            "summary": "Area toward which Kirya's route descends.",
+            "appearance": "Homes among \"broad silver leaves.\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "a cluster of homes tucked among broad silver leaves"
+              }
+            ]
+          },
+          {
+            "key": "long_uncovered_bridge",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "long, uncovered bridge",
+            "aliases": [],
+            "summary": "Bridge Lyra crosses toward home, where she first senses the arriving shuttle.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "a long, uncovered bridge"
+              }
+            ]
+          },
+          {
+            "key": "central_trunks",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "central trunks",
+            "aliases": [],
+            "summary": "Core trunk area of the settlement where Lyra's home is located.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "toward the central trunks"
+              }
+            ]
+          },
+          {
+            "key": "alsire_home",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "Lyra's home",
+            "aliases": [
+              "her family home",
+              "the Alsire home"
+            ],
+            "summary": "Lyra's family residence on Lyr.",
+            "appearance": "Situated \"on a high shelf of living wood.\" Inside, \"The central room curved with the tree\" and has an \"open wall looking across the village lights.\" Lyra's room contains star maps, growth marks, and Bok's carved shuttle.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "her family home sat on a high shelf of living wood"
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "The central room curved with the tree, warm and amber, its open wall looking across the village lights."
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "Nobody in the Alsire home slept."
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "The wall beside her bed held crude star maps from childhood."
+              }
+            ]
+          },
+          {
+            "key": "landing_shelf",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "landing shelf",
+            "aliases": [],
+            "summary": "Village shuttle landing and departure site.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "the landing shelf"
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "The entire village crowded the landing shelf."
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "The landing shelf fell away."
+              }
+            ]
+          },
+          {
+            "key": "observation_limb",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "observation limb",
+            "aliases": [],
+            "summary": "Night lookout branch beyond the last row of homes where Lyra and Kirya discuss her decision.",
+            "appearance": "\"a natural platform over open darkness\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "she reached an observation limb beyond the last row of homes."
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "The branch widened into a natural platform over open darkness."
+              }
+            ]
+          },
+          {
+            "key": "east_bridge",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "east bridge",
+            "aliases": [],
+            "summary": "Meeting point for Lyra and Kirya on the final day outing.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "meet me at the east bridge after breakfast."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Kirya was waiting at the east bridge"
+              }
+            ]
+          },
+          {
+            "key": "bakery",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "bakery",
+            "aliases": [
+              "small bakery"
+            ],
+            "summary": "Bakery built into a trunk near the east bridge, where Bok is awakened.",
+            "appearance": "\"a small bakery built into the next trunk\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "a small bakery built into the next trunk"
+              }
+            ]
+          },
+          {
+            "key": "orchard_district",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "orchard district",
+            "aliases": [],
+            "summary": "District marking the end of the maintained bridge and village-managed trail.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "The maintained bridge ended after the orchard district."
+              }
+            ]
+          },
+          {
+            "key": "warning_cairn",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "warning cairn",
+            "aliases": [],
+            "summary": "Trail marker beyond which Lyra had not previously gone.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "never beyond the warning cairn"
+              }
+            ]
+          },
+          {
+            "key": "living_wood_chamber",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "chamber of living wood",
+            "aliases": [],
+            "summary": "Hidden chamber on the route to the coast.",
+            "appearance": "Contains pale insects and a thin curtain of falling water.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "into a chamber of living wood"
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Pale insects drifted beneath the ceiling."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Water fell in a thin silver curtain from a crack high above."
+              }
+            ]
+          },
+          {
+            "key": "fallen_trunk_ravine_bridge",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "fallen trunk over ravine",
+            "aliases": [
+              "fallen trunk",
+              "green ravine"
+            ],
+            "summary": "A fallen trunk spanning a ravine, used as part of the route.",
+            "appearance": "A secondary forest grows on its back above a green ravine.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "They emerged onto a fallen trunk bridging a green ravine."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "The trunk had been there so long that another forest grew along its back."
+              }
+            ]
+          },
+          {
+            "key": "lightning_gap",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "lightning-split gap",
+            "aliases": [
+              "the gap"
+            ],
+            "summary": "Break in the fallen trunk that Lyra jumps across.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "a break in the fallen trunk where lightning had split it years ago"
+              }
+            ]
+          },
+          {
+            "key": "coast",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "the coast",
+            "aliases": [
+              "black coast"
+            ],
+            "summary": "The coastal destination region below the forest and near Twin Moon Falls.",
+            "appearance": "Seen as black sand and luminous ocean beyond the forest.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "the coast"
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "a strip of luminous ocean appeared, blue as a blade."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "toward the black coast below"
+              }
+            ]
+          },
+          {
+            "key": "crystal_descent",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "crystal descent",
+            "aliases": [
+              "lower crystal trail"
+            ],
+            "summary": "Wet mineral route of natural slides leading down toward the coast.",
+            "appearance": "\"Great mineral sheets\" that are \"translucent and pale violet.\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "The lower crystal trail will still be wet."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "The crystal descent began beneath an arch of roots."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Great mineral sheets pushed from the cliff at steep angles, translucent and pale violet."
+              }
+            ]
+          },
+          {
+            "key": "clear_pool",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "clear pool",
+            "aliases": [],
+            "summary": "Pool where the trio wash off pollen and splash one another.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "They washed in a clear pool beneath the next shelf."
+              }
+            ]
+          },
+          {
+            "key": "sunroot_shelf",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "Sunroot Shelf",
+            "aliases": [],
+            "summary": "Midday overlook ledge above mist, black sand, and glowing ocean.",
+            "appearance": "A ledge supported by golden roots over coast and luminous currents.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "At midday, they reached Sunroot Shelf."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "The ledge projected beyond the forest wall, supported by golden roots gripping the cliff."
+              }
+            ]
+          },
+          {
+            "key": "hidden_fruit_grove",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "hidden grove",
+            "aliases": [],
+            "summary": "Cliffside grove containing the red numbing fruit.",
+            "appearance": "Contains \"red fruit\" on \"short silver branches.\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "The cliff curved inward and formed a hidden grove."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Strange red fruit hung from short silver branches"
+              }
+            ]
+          },
+          {
+            "key": "suspended_rope_bridge",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "suspended rope bridge",
+            "aliases": [
+              "rope bridge"
+            ],
+            "summary": "Old bridge near Twin Moon Falls crossing a gorge.",
+            "appearance": "\"old enough that moss covered half the planks\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "The path ended at a suspended rope bridge, old enough that moss covered half the planks."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "The bridge crossed a gorge cut deep into the cliff."
+              }
+            ]
+          },
+          {
+            "key": "crystal_corridor",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "mist crystal corridor",
+            "aliases": [
+              "giant crystals",
+              "tilted windows"
+            ],
+            "summary": "Mist-thickened approach to Twin Moon Falls lined with huge crystals.",
+            "appearance": "\"giant crystals that emerged from the earth like tilted windows\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "The trail wound between giant crystals that emerged from the earth like tilted windows."
+              }
+            ]
+          },
+          {
+            "key": "twin_moon_falls",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "Twin Moon Falls",
+            "aliases": [
+              "the Fall",
+              "the Last Fall"
+            ],
+            "summary": "Major natural landmark reached on Lyra's final day before departure.",
+            "appearance": "Two rivers braid briefly, then separate and fall in twin columns, one pale and one red-stained by mineral light, with crystal shelves, mist, and thunder over the black coast.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "We're not letting her leave without seeing the Fall."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "\"Twin Moon Falls?\" Bok asked."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "Twin Moon Falls opened before them."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "Because it is the last fresh water to leave the high forest before the sea."
+              }
+            ]
+          },
+          {
+            "key": "overlook",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "overlook",
+            "aliases": [],
+            "summary": "Viewing point at Twin Moon Falls where Lyra first takes in the landmark and later speaks privately with Bok.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "Lyra moved to the overlook."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "Lyra remained at the overlook."
+              }
+            ]
+          },
+          {
+            "key": "lower_crystal_shelf",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "lower crystal shelf",
+            "aliases": [],
+            "summary": "Crystal shelf below the overlook where the trio gets soaked.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "They climbed down to a lower crystal shelf where the spray soaked their clothes."
+              }
+            ]
+          },
+          {
+            "key": "cave_behind_red_fall",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "cave behind the red fall",
+            "aliases": [],
+            "summary": "Cave behind one branch of Twin Moon Falls containing old hand marks.",
+            "appearance": "Its walls are filled with \"ancient hand marks from other young travelers.\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "They discovered a cave behind the red fall, its walls filled with ancient hand marks from other young travelers"
+              }
+            ]
+          },
+          {
+            "key": "quiet_pool_above_drop",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "quiet pool above the drop",
+            "aliases": [],
+            "summary": "Pool above the falls where Kirya refills water flasks.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "Kirya went to refill their water flasks at a quiet pool above the drop."
+              }
+            ]
+          },
+          {
+            "key": "final_bridge_into_village",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "final bridge into the village",
+            "aliases": [],
+            "summary": "Bridge crossed on the trio's return from Twin Moon Falls.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "The final bridge into the village glowed beneath the rising moons."
+              }
+            ]
+          },
+          {
+            "key": "open_balcony",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "open balcony",
+            "aliases": [],
+            "summary": "Balcony at Lyra's home where Lyra and her mother talk the night before departure.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "Later, Lyra found her mother on the open balcony."
+              }
+            ]
+          },
+          {
+            "key": "shuttle",
+            "entity_kind": "vehicle",
+            "identity_status": "established",
+            "display_name": "shuttle",
+            "aliases": [
+              "local shuttle"
+            ],
+            "summary": "The craft that arrives at Lyr, reunites Lyra with Lyron, and later launches Lyra and Lyron from the planet toward the colony cruiser.",
+            "appearance": "Associated with engine hum, landing lights, steam, a dark hull, and interstellar command insignia; inside is a small cabin with seats, harnesses, a door, and windows.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "The shuttle descended beyond the western canopy."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "Saw the dark hull between the trunks. Saw steam rolling from beneath it. Saw the insignia of the interstellar command on its side."
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "A local shuttle would carry them beyond Lyr's atmosphere to the colony cruiser"
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "The shuttle door began to close."
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "small cabin"
+              }
+            ]
+          },
+          {
+            "key": "colony_cruiser",
+            "entity_kind": "vehicle",
+            "identity_status": "established",
+            "display_name": "colony cruiser",
+            "aliases": [
+              "the cruiser",
+              "the colony's founding expedition"
+            ],
+            "summary": "The civilian-sustained colony vessel Lyron is assigned to and on which Lyra is offered passage. It will not return directly and is tied to a six-year journey.",
+            "appearance": "Not directly seen here.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "The colony cruiser is civilian sustained."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "builders, researchers, families, pilots, medics, and students"
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "The cruiser will not return directly,"
+              }
+            ]
+          },
+          {
+            "key": "travel_case",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "Lyron's travel case",
+            "aliases": [],
+            "summary": "Lyron's case, present during his return and later fussed over during the sleepless night.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "Lyron's travel case sat near the entrance."
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "Lyron opened and closed the same compartment in his travel case three times."
+              }
+            ]
+          },
+          {
+            "key": "paper_parcel_fish",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "paper parcel of leftover fish",
+            "aliases": [
+              "river fish parcel",
+              "parcel"
+            ],
+            "summary": "Parcel Lyra carries home from the party, drops during the shuttle arrival, and later shares at home.",
+            "appearance": "A paper parcel, later returned \"damp at one corner.\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "Lyra carried a paper parcel of leftover fish under one arm."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "The river fish parcel slipped from Lyra's arm"
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "The parcel returned damp at one corner but otherwise unharmed."
+              }
+            ]
+          },
+          {
+            "key": "glowing_blue_drinks",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "glowing blue drinks",
+            "aliases": [],
+            "summary": "Drinks Kirya brings at the party.",
+            "appearance": "\"two glowing blue drinks\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "Kirya arrived carrying two glowing blue drinks."
+              }
+            ]
+          },
+          {
+            "key": "climbing_rope",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "climbing rope",
+            "aliases": [
+              "rope"
+            ],
+            "summary": "Rope Kirya brings for the outing and Bok uses on the route.",
+            "appearance": "\"a coil of climbing rope\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "two packs and a coil of climbing rope"
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Bok anchored the rope around a branch."
+              }
+            ]
+          },
+          {
+            "key": "green_jacket",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "green jacket",
+            "aliases": [],
+            "summary": "Borrowed garment contested jokingly between Lyra and Kirya.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "a green jacket Kirya had borrowed so often that even Lyra's mother now called it Kirya's"
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "He left the green jacket folded on her chair."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "Touch the green jacket and I will turn the shuttle around."
+              }
+            ]
+          },
+          {
+            "key": "field_notebook",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "field notebook",
+            "aliases": [],
+            "summary": "One of the items Lyron packs for Lyra.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "Field notebook."
+              }
+            ]
+          },
+          {
+            "key": "keepsake_box",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "small keepsake box",
+            "aliases": [],
+            "summary": "One of the items Lyron chooses for Lyra's packing.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "A small keepsake box."
+              }
+            ]
+          },
+          {
+            "key": "carved_game_board",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "carved game board",
+            "aliases": [],
+            "summary": "Item Lyra considers packing and removes.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "added a carved game board, removed that"
+              }
+            ]
+          },
+          {
+            "key": "wooden_shuttle",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "tiny wooden shuttle",
+            "aliases": [
+              "The carved shuttle on her shelf"
+            ],
+            "summary": "Small shuttle Bok carved for Lyra earlier.",
+            "appearance": "\"one wing slightly uneven\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "A tiny wooden shuttle Bok had carved for her sat on the shelf, one wing slightly uneven."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "The carved shuttle on her shelf."
+              }
+            ]
+          },
+          {
+            "key": "travel_coat",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "travel coat",
+            "aliases": [],
+            "summary": "Lyra's coat for departure, later repaired by her mother.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "repairing a loose seam on Lyra's travel coat."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "Lyra wore her travel coat"
+              }
+            ]
+          },
+          {
+            "key": "trail_token",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "small trail token",
+            "aliases": [],
+            "summary": "Farewell token given to Lyra by the older hunter.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "The older hunter pressed a small trail token into her hand."
+              }
+            ]
+          },
+          {
+            "key": "ceremonial_sash",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "ceremonial sash",
+            "aliases": [],
+            "summary": "Garment Lyra's mother folds repeatedly during the sleepless night.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "Lyra's mother folded a ceremonial sash that did not need folding."
+              }
+            ]
+          },
+          {
+            "key": "smoked_river_fish",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "smoked river fish",
+            "aliases": [],
+            "summary": "Recurring food associated with the party and Lyra's home return.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "The smell of smoked river fish finally pulled Lyra away from the dance floor."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "The cooks from High Forest had somehow sent a final parcel of smoked river fish."
+              }
+            ]
+          },
+          {
+            "key": "ciep_plums",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "Ciep plums",
+            "aliases": [],
+            "summary": "Ingredient Lyra uses in tea for Lyron.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "Two Ciep plums, right?"
+              }
+            ]
+          },
+          {
+            "key": "interstellar_command",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "interstellar command",
+            "aliases": [],
+            "summary": "Organization signified on Lyron's shuttle and tied to his role as commander.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "the insignia of the interstellar command"
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "Commander Lyron Alsire"
+              }
+            ]
+          },
+          {
+            "key": "maglo_system",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "Maglo system",
+            "aliases": [],
+            "summary": "System where the newly approved settlement planet is located.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "the Maglo system"
+              }
+            ]
+          },
+          {
+            "key": "ohe",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "Ohe",
+            "aliases": [],
+            "summary": "Entity or institution named in the title High Priestess of Ohe; exact nature unspecified here.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "High Priestess of Ohe"
+              }
+            ]
+          },
+          {
+            "key": "deep_reef_light_spores",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "light-spores from the deep reefs",
+            "aliases": [
+              "light-spores"
+            ],
+            "summary": "Bok's explanation for the glowing oceans.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "The current carries light-spores from the deep reefs."
+              }
+            ]
+          },
+          {
+            "key": "gliders",
+            "entity_kind": "animal",
+            "identity_status": "unresolved",
+            "display_name": "gliders",
+            "aliases": [
+              "sleeping gliders"
+            ],
+            "summary": "Creatures sleeping nearby when Lyra shouts about the six-year journey.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "a nest of sleeping gliders"
+              }
+            ]
+          },
+          {
+            "key": "tiny_winged_creatures",
+            "entity_kind": "animal",
+            "identity_status": "unresolved",
+            "display_name": "tiny winged creatures",
+            "aliases": [],
+            "summary": "Small creatures sleeping inside orange flowers.",
+            "appearance": "\"Tiny winged creatures\" wrapped in pollen.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "Tiny winged creatures slept inside them, wrapped in pollen."
+              }
+            ]
+          },
+          {
+            "key": "long_tailed_birds",
+            "entity_kind": "animal",
+            "identity_status": "unresolved",
+            "display_name": "long-tailed birds",
+            "aliases": [],
+            "summary": "Birds startled by Lyra's sneeze.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "a flock of long-tailed birds launched from a nearby tree."
+              }
+            ]
+          },
+          {
+            "key": "unnamed_sea_creature",
+            "entity_kind": "animal",
+            "identity_status": "unresolved",
+            "display_name": "enormous sea creature",
+            "aliases": [
+              "something enormous",
+              "A silver back"
+            ],
+            "summary": "Large offshore creature briefly surfacing near Sunroot Shelf. Bok says it has no local name.",
+            "appearance": "Seen only as \"A silver back\" that rises, curves, and disappears.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "Far offshore, something enormous broke the surface."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "A silver back rose, curved, and disappeared."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "No local name,"
+              }
+            ]
+          },
+          {
+            "key": "flower_that_sneezes",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "broad orange flower",
+            "aliases": [],
+            "summary": "Flower near the lower cliffs that expels pollen when touched.",
+            "appearance": "\"broad orange flowers\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "broad orange flowers opened to the rising sun."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "The flower sneezed."
+              }
+            ]
+          },
+          {
+            "key": "red_numbing_fruit",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "red fruit",
+            "aliases": [],
+            "summary": "Fruit in the hidden grove that would numb the tongue for an hour if eaten.",
+            "appearance": "On \"short silver branches,\" covered in \"harmless soft spines.\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "Strange red fruit hung from short silver branches, each one covered in harmless soft spines."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Those make your tongue numb."
+              }
+            ]
+          },
+          {
+            "key": "pale_insects",
+            "entity_kind": "animal",
+            "identity_status": "unresolved",
+            "display_name": "pale insects",
+            "aliases": [],
+            "summary": "Insects drifting in the hidden chamber.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "Pale insects drifted beneath the ceiling."
+              }
+            ]
+          },
+          {
+            "key": "twin_moons",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "twin moons",
+            "aliases": [
+              "white moon",
+              "red moon"
+            ],
+            "summary": "The two moons visible over Lyr, one white and one red.",
+            "appearance": "One moon is white; the other hangs lower and red.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "One moon burned white. The other hung lower and red"
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "beneath the twin moons"
+              }
+            ]
+          },
+          {
+            "key": "kenophobia",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "kenophobia",
+            "aliases": [],
+            "summary": "Narrator-supplied word for the fear Lyra does not know by name in orbit.",
+            "appearance": "",
+            "psychology": "Explicitly tied to fear shaped by vastness; Lyra herself does not know the term.",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0006",
+                "quote": "Lyra did not know the word kenophobia."
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "fear could be shaped like vastness"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "stage": "v3_identities_repair",
+      "provider_call_id": "49f263df-c20a-41fb-aaab-b47dfcfe384d",
+      "provider_request_id": "req_3ee17deaa55a42958a567b588b1356e2",
+      "provider_response_id": "resp_0fa9c79689ba01e6016aaf75f0102487d0b4e7af1e66b7ef92",
+      "status": "completed",
+      "response_status": "completed",
+      "estimated_cost_usd": "0.253933",
+      "usage": {
+        "input_tokens": 44639,
+        "total_tokens": 54128,
+        "output_tokens": 9489,
+        "input_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 0
+        },
+        "output_tokens_details": {
+          "reasoning_tokens": 167
+        }
+      },
+      "entities": 82,
+      "evidence_valid": 166,
+      "evidence_invalid": 0,
+      "invalid_evidence": [],
+      "payload": {
+        "entities": [
+          {
+            "key": "lyra",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "Lyra",
+            "aliases": [
+              "Commander Alsire's daughter"
+            ],
+            "summary": "Central young character from Lyr. Daughter of Lyron Alsire and her unnamed mother. Close with Kirya and Bok. Accepts an offer to leave Lyr on a colony journey expected to last six years.",
+            "appearance": "Has mobile ears, a tail, claws, and pupils that visibly change with emotion. At the party, \"Her ears rose so sharply they nearly touched.\" Later she is seen with \"one ear drooping\" from fatigue. During the offer, \"Her ears rose\" and \"Her pupils widened.\" At departure she \"wore her travel coat\" and carried \"one personal case across her back.\" In orbit, \"Her claws pressed into the seat\" and \"Her ears lowered until they nearly disappeared into her hair.\"",
+            "psychology": "Energetic, impulsive, communal, food-loving, and intensely curious about the wider universe. She loves home, misses her father, is sometimes angry about his absences, and is committed to going despite uncertainty about leaving. In orbit, her excitement gives way to fear of vastness.",
+            "voice": "Often loud, quick, joking, and enthusiastic; can also speak with wonder or emotional restraint.",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "Her ears rose so sharply they nearly touched."
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "one ear drooping and the other still trying to keep time"
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "Her ears rose."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "Her pupils widened."
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "I'm certain about going."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "wore her travel coat"
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "one personal case across her back"
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "Her claws pressed into the seat."
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "Her ears lowered until they nearly disappeared into her hair."
+              }
+            ]
+          },
+          {
+            "key": "kirya",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "Kirya",
+            "aliases": [],
+            "summary": "Lyra's closest friend and frequent companion. Teasing, perceptive, physically affectionate, and strongly loyal. Repeatedly states she intends to follow Lyra later.",
+            "appearance": "Has a tail. No further stable physical description is given here.",
+            "psychology": "Quick-witted, grounding, observant, and emotionally loyal. Encourages Lyra to go, plans Lyra's last-day outing, and hides some of her own distress at departure.",
+            "voice": "Teasing, playful, and direct; can turn gentle and urgent.",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "Kirya leaned into her shoulder, triumphant."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "If you go, you know I'll follow you."
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "Kirya's tail curled around the branch behind them, anchoring them both against the height."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "I'll train. I'll earn passage. I'll find a ship."
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "Kirya refused to cry where Lyra could see her."
+              }
+            ]
+          },
+          {
+            "key": "bok",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "Bok",
+            "aliases": [],
+            "summary": "Friend from Lyra's community. Often cautious and practical on the trail. He has long-standing romantic love for Lyra and later decides for himself that he will follow.",
+            "appearance": "Tall enough to see Lyra over much of the crowd. On the morning outing he appears sleep-rumpled with \"hair disordered, one ear flattened from sleep,\" then rushes out wearing \"two different wrist guards\" and carrying \"one boot.\"",
+            "psychology": "Shy, hesitant, attentive to Lyra, practical, and quietly steadfast. He struggles to confess his feelings, eventually does so, and frames following Lyra as his own decision rather than a plea.",
+            "voice": "Usually quieter than Lyra and Kirya; cautious, dry, and sincere.",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "Bok stood near the drink table rehearsing a sentence into his cup."
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "He was tall enough to see Lyra over most of the crowd"
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "hair disordered, one ear flattened from sleep."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Bok wore two different wrist guards and carried one boot in his hand."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "I love you."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "Then I'll follow."
+              }
+            ]
+          },
+          {
+            "key": "lyron_alsire",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "Commander Lyron Alsire",
+            "aliases": [
+              "Lyron",
+              "Commander Alsire",
+              "Dad",
+              "her father"
+            ],
+            "summary": "Lyra's father, an interstellar commander who returns home briefly and offers Lyra passage on a colony expedition. Publicly a commander, privately a warm and deeply missed father.",
+            "appearance": "On arrival, \"Travel dust dulled the edges of his black-and-white uniform.\" He has a \"golden mane,\" a bracer with \"A fresh mark,\" and looks \"tired enough to sleep for a week.\" At dawn he is \"transformed once more into Commander Alsire except for the softness in his eyes.\"",
+            "psychology": "Caring, authoritative, and aware of the danger and distance of space. He is proud of Lyra, guilt-shadowed about the cost, and quick to understand her fear.",
+            "voice": "Calm, measured, gently humorous, and instructive.",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "Commander Lyron Alsire"
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "Travel dust dulled the edges of his black-and-white uniform."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "His golden mane was longer than when she had last seen him."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "A fresh mark crossed one bracer."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "He looked tired enough to sleep for a week."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "The commander's face disappeared. Her father remained."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "transformed once more into Commander Alsire except for the softness in his eyes"
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "Dad..."
+              }
+            ]
+          },
+          {
+            "key": "lyras_mother",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "Lyra's mother",
+            "aliases": [
+              "Mom",
+              "her mother"
+            ],
+            "summary": "Lyra's unnamed mother. Partner of Lyron and parent to Lyra. She will inherit the role of High Priestess of Ohe and articulates the perspective of those who stay behind.",
+            "appearance": "",
+            "psychology": "Observant, caring, emotionally complex, and unsentimental. She understands cycles of return and leaving, supports Lyra, and frames distance as not abandonment while acknowledging grief.",
+            "voice": "Gentle, steady, and clear-eyed.",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "Lyra's mother watched from the inner room"
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "I will be inheriting the role of High Priestess of Ohe."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "She had seen this return before."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "She had also seen every leaving that followed."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "I am many things. Angry is not one of them."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "distance is not abandonment."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "Return honestly,"
+              }
+            ]
+          },
+          {
+            "key": "elderly_woman",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "elderly woman",
+            "aliases": [
+              "the elder"
+            ],
+            "summary": "An older dance partner Lyra meets at the party.",
+            "appearance": "\"an elderly woman half her height and twice as fierce\"",
+            "psychology": "Fierce, amused, and welcoming.",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "an elderly woman half her height and twice as fierce"
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "The elder barked a laugh"
+              }
+            ]
+          },
+          {
+            "key": "cook",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "cook",
+            "aliases": [],
+            "summary": "Party cook serving smoked river fish.",
+            "appearance": "",
+            "psychology": "Affectionately teasing toward Lyra.",
+            "voice": "Shouts across the food terrace.",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "the cook noticed her taking a third"
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "\"Lyra!\" he yelled. \"Don't eat all the smoked river fish!\""
+              }
+            ]
+          },
+          {
+            "key": "older_hunter",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "older hunter",
+            "aliases": [
+              "The older hunter"
+            ],
+            "summary": "Older community member present at party and farewell scenes.",
+            "appearance": "",
+            "psychology": "Affectionately teasing.",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "An older hunter passed with a cup of spiced nectar and shook his head."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "The older hunter pressed a small trail token into her hand."
+              }
+            ]
+          },
+          {
+            "key": "older_hunters_companion",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "older hunter's companion",
+            "aliases": [
+              "His companion"
+            ],
+            "summary": "Companion speaking with the older hunter at the party.",
+            "appearance": "",
+            "psychology": "Playfully observant.",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "His companion considered Lyra, who was now eating from both hands while scanning the dessert trays."
+              }
+            ]
+          },
+          {
+            "key": "bridge_worker_1",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "young bridge worker",
+            "aliases": [
+              "one of the bridge workers"
+            ],
+            "summary": "One of two young bridge workers who notice Bok's hesitation at the party.",
+            "appearance": "",
+            "psychology": "Teasing.",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "Two young bridge workers noticed."
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "\"If Bok doesn't ask tonight,\" one said loudly, \"he'll wait until we're old.\""
+              }
+            ]
+          },
+          {
+            "key": "bridge_worker_2",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "young bridge worker",
+            "aliases": [
+              "the other",
+              "one of the bridge workers"
+            ],
+            "summary": "Second of the two young bridge workers teasing Bok.",
+            "appearance": "",
+            "psychology": "Teasing and helpful in the moment.",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "The other caught the cup against his chest, spilling half of it down Bok's sleeve."
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "One of the bridge workers appeared beside him. \"Until we're old.\""
+              }
+            ]
+          },
+          {
+            "key": "organizer",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "organizer",
+            "aliases": [],
+            "summary": "Party organizer who speaks to Lyra and Kirya as they leave.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "When an organizer asked whether they had enjoyed themselves"
+              }
+            ]
+          },
+          {
+            "key": "neighbors_child",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "neighbor's child",
+            "aliases": [],
+            "summary": "Child sent to retrieve Lyra's abandoned fish parcel.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "Her mother sent a neighbor's child to retrieve it."
+              }
+            ]
+          },
+          {
+            "key": "old_shopkeeper",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "old shopkeeper",
+            "aliases": [],
+            "summary": "Village shopkeeper who calls out while Lyra runs home.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "Shouts from the village as Lyra runs.",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "An old shopkeeper shouted that running would not make the ship arrive twice."
+              }
+            ]
+          },
+          {
+            "key": "baker",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "baker",
+            "aliases": [
+              "The baker"
+            ],
+            "summary": "Community baker; Bok is roused from a bakery, and later the baker promises to keep him busy.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "a small bakery built into the next trunk"
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "The baker promised to keep Bok too busy to brood."
+              }
+            ]
+          },
+          {
+            "key": "carpenter",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "carpenter",
+            "aliases": [],
+            "summary": "Background partygoer arguing amiably with a seamstress.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "A carpenter and a seamstress argued amiably over whose roof had survived the last rain better."
+              }
+            ]
+          },
+          {
+            "key": "seamstress",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "seamstress",
+            "aliases": [],
+            "summary": "Background partygoer arguing amiably with a carpenter.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "A carpenter and a seamstress argued amiably over whose roof had survived the last rain better."
+              }
+            ]
+          },
+          {
+            "key": "neighbor_spilled_tea",
+            "entity_kind": "cast",
+            "identity_status": "established",
+            "display_name": "neighbor three platforms away",
+            "aliases": [
+              "a neighbor three platforms away"
+            ],
+            "summary": "Neighbor briefly affected by Lyra's shout.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "a neighbor three platforms away to spill his tea"
+              }
+            ]
+          },
+          {
+            "key": "voice_from_crowd",
+            "entity_kind": "cast",
+            "identity_status": "unresolved",
+            "display_name": "someone",
+            "aliases": [],
+            "summary": "Unidentified person at the departure gathering who asks Lyra for a souvenir-like return of rain.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "Someone asked her to bring back rain."
+              }
+            ]
+          },
+          {
+            "key": "lyr",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "Lyr",
+            "aliases": [],
+            "summary": "The inhabited forest world that is Lyra's home and the nearest inhabited world to the Maglo-system colony route.",
+            "appearance": "A world of colossal trees, living-built structures, glowing bark, luminous oceans, twin moons, and layered settlements among forest canopies.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "the oldest living branches of Lyr"
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "Lyr is the nearest inhabited world"
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "Lyr opened beneath them."
+              }
+            ]
+          },
+          {
+            "key": "high_forest",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "High Forest",
+            "aliases": [
+              "the High Forest"
+            ],
+            "summary": "Major forest community and celebration site within Lyr. Also the source region from which the Last Fall carries fresh water.",
+            "appearance": "Living halls, terraces, lantern walks, immense branches, and civic gathering spaces.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "The High Forest did not build halls. It grew them."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "the last fresh water to leave the high forest before the sea"
+              }
+            ]
+          },
+          {
+            "key": "party_terrace",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "party terrace",
+            "aliases": [
+              "the terrace",
+              "food terrace",
+              "dance floor"
+            ],
+            "summary": "The communal celebration space in the High Forest where the opening party occurs.",
+            "appearance": "\"braided into balconies, dance floors, food terraces, and lantern walks\" braided from branches, with blue-green veins of light and hanging flame globes.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "braided into balconies, dance floors, food terraces, and lantern walks"
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "Veins of blue-green light ran through the bark"
+              },
+              {
+                "anchor_id": "c0001",
+                "quote": "Hundreds of small glass globes hung from vines overhead"
+              }
+            ]
+          },
+          {
+            "key": "older_paths_toward_home",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "older paths toward home",
+            "aliases": [],
+            "summary": "The quieter route Lyra and Kirya take after leaving the party.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "crossed from High Forest territory into the older paths toward home"
+              }
+            ]
+          },
+          {
+            "key": "root_district",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "root district",
+            "aliases": [],
+            "summary": "District of Lyr identified through its healers.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "healers from the root district"
+              }
+            ]
+          },
+          {
+            "key": "eastern_paths",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "eastern paths",
+            "aliases": [],
+            "summary": "Area of Lyr associated with hunters.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "hunters from the eastern paths"
+              }
+            ]
+          },
+          {
+            "key": "crossing",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "crossing where their paths divided",
+            "aliases": [
+              "the crossing"
+            ],
+            "summary": "Point where Kirya and Lyra separate on the way home.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "They reached the crossing where their paths divided."
+              }
+            ]
+          },
+          {
+            "key": "kirya_home_cluster",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "cluster of homes tucked among broad silver leaves",
+            "aliases": [],
+            "summary": "Area toward which Kirya's route descends.",
+            "appearance": "Homes among \"broad silver leaves.\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "a cluster of homes tucked among broad silver leaves"
+              }
+            ]
+          },
+          {
+            "key": "long_uncovered_bridge",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "long, uncovered bridge",
+            "aliases": [],
+            "summary": "Bridge Lyra crosses toward home, where she first senses the arriving shuttle.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "a long, uncovered bridge"
+              }
+            ]
+          },
+          {
+            "key": "central_trunks",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "central trunks",
+            "aliases": [],
+            "summary": "Core trunk area of the settlement where Lyra's home is located.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "toward the central trunks"
+              }
+            ]
+          },
+          {
+            "key": "alsire_home",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "Lyra's home",
+            "aliases": [
+              "her family home",
+              "the Alsire home"
+            ],
+            "summary": "Lyra's family residence on Lyr.",
+            "appearance": "Situated \"on a high shelf of living wood.\" Inside, \"The central room curved with the tree\" and has an \"open wall looking across the village lights.\" Lyra's room contains star maps, growth marks, and Bok's carved shuttle.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "her family home sat on a high shelf of living wood"
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "The central room curved with the tree, warm and amber, its open wall looking across the village lights."
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "Nobody in the Alsire home slept."
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "The wall beside her bed held crude star maps from childhood."
+              }
+            ]
+          },
+          {
+            "key": "landing_shelf",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "landing shelf",
+            "aliases": [],
+            "summary": "Village shuttle landing and departure site.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "the landing shelf"
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "The entire village crowded the landing shelf."
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "The landing shelf fell away."
+              }
+            ]
+          },
+          {
+            "key": "observation_limb",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "observation limb",
+            "aliases": [],
+            "summary": "Night lookout branch beyond the last row of homes where Lyra and Kirya discuss her decision.",
+            "appearance": "\"a natural platform over open darkness\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "she reached an observation limb beyond the last row of homes."
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "The branch widened into a natural platform over open darkness."
+              }
+            ]
+          },
+          {
+            "key": "east_bridge",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "east bridge",
+            "aliases": [],
+            "summary": "Meeting point for Lyra and Kirya on the final day outing.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "meet me at the east bridge after breakfast."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Kirya was waiting at the east bridge"
+              }
+            ]
+          },
+          {
+            "key": "bakery",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "bakery",
+            "aliases": [
+              "small bakery"
+            ],
+            "summary": "Bakery built into a trunk near the east bridge, where Bok is awakened.",
+            "appearance": "\"a small bakery built into the next trunk\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "a small bakery built into the next trunk"
+              }
+            ]
+          },
+          {
+            "key": "orchard_district",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "orchard district",
+            "aliases": [],
+            "summary": "District marking the end of the maintained bridge and village-managed trail.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "The maintained bridge ended after the orchard district."
+              }
+            ]
+          },
+          {
+            "key": "warning_cairn",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "warning cairn",
+            "aliases": [],
+            "summary": "Trail marker beyond which Lyra had not previously gone.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "never beyond the warning cairn"
+              }
+            ]
+          },
+          {
+            "key": "living_wood_chamber",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "chamber of living wood",
+            "aliases": [],
+            "summary": "Hidden chamber on the route to the coast.",
+            "appearance": "Contains pale insects and a thin curtain of falling water.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "into a chamber of living wood"
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Pale insects drifted beneath the ceiling."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Water fell in a thin silver curtain from a crack high above."
+              }
+            ]
+          },
+          {
+            "key": "fallen_trunk_ravine_bridge",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "fallen trunk over ravine",
+            "aliases": [
+              "fallen trunk",
+              "green ravine"
+            ],
+            "summary": "A fallen trunk spanning a ravine, used as part of the route.",
+            "appearance": "A secondary forest grows on its back above a green ravine.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "They emerged onto a fallen trunk bridging a green ravine."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "The trunk had been there so long that another forest grew along its back."
+              }
+            ]
+          },
+          {
+            "key": "lightning_gap",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "lightning-split gap",
+            "aliases": [
+              "the gap"
+            ],
+            "summary": "Break in the fallen trunk that Lyra jumps across.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "a break in the fallen trunk where lightning had split it years ago"
+              }
+            ]
+          },
+          {
+            "key": "coast",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "the coast",
+            "aliases": [
+              "black coast"
+            ],
+            "summary": "The coastal destination region below the forest and near Twin Moon Falls.",
+            "appearance": "Seen as black sand and luminous ocean beyond the forest.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "the coast"
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "a strip of luminous ocean appeared, blue as a blade."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "toward the black coast below"
+              }
+            ]
+          },
+          {
+            "key": "crystal_descent",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "crystal descent",
+            "aliases": [
+              "lower crystal trail"
+            ],
+            "summary": "Wet mineral route of natural slides leading down toward the coast.",
+            "appearance": "\"Great mineral sheets\" that are \"translucent and pale violet.\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "The lower crystal trail will still be wet."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "The crystal descent began beneath an arch of roots."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Great mineral sheets pushed from the cliff at steep angles, translucent and pale violet."
+              }
+            ]
+          },
+          {
+            "key": "clear_pool",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "clear pool",
+            "aliases": [],
+            "summary": "Pool where the trio wash off pollen and splash one another.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "They washed in a clear pool beneath the next shelf."
+              }
+            ]
+          },
+          {
+            "key": "sunroot_shelf",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "Sunroot Shelf",
+            "aliases": [],
+            "summary": "Midday overlook ledge above mist, black sand, and glowing ocean.",
+            "appearance": "A ledge supported by golden roots over coast and luminous currents.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "At midday, they reached Sunroot Shelf."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "The ledge projected beyond the forest wall, supported by golden roots gripping the cliff."
+              }
+            ]
+          },
+          {
+            "key": "hidden_fruit_grove",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "hidden grove",
+            "aliases": [],
+            "summary": "Cliffside grove containing the red numbing fruit.",
+            "appearance": "Contains \"red fruit\" on \"short silver branches.\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "The cliff curved inward and formed a hidden grove."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Strange red fruit hung from short silver branches"
+              }
+            ]
+          },
+          {
+            "key": "suspended_rope_bridge",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "suspended rope bridge",
+            "aliases": [
+              "rope bridge"
+            ],
+            "summary": "Old bridge near Twin Moon Falls crossing a gorge.",
+            "appearance": "\"old enough that moss covered half the planks\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "The path ended at a suspended rope bridge, old enough that moss covered half the planks."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "The bridge crossed a gorge cut deep into the cliff."
+              }
+            ]
+          },
+          {
+            "key": "crystal_corridor",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "mist crystal corridor",
+            "aliases": [
+              "giant crystals",
+              "tilted windows"
+            ],
+            "summary": "Mist-thickened approach to Twin Moon Falls lined with huge crystals.",
+            "appearance": "\"giant crystals that emerged from the earth like tilted windows\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "The trail wound between giant crystals that emerged from the earth like tilted windows."
+              }
+            ]
+          },
+          {
+            "key": "twin_moon_falls",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "Twin Moon Falls",
+            "aliases": [
+              "the Fall",
+              "the Last Fall"
+            ],
+            "summary": "Major natural landmark reached on Lyra's final day before departure.",
+            "appearance": "Two rivers braid briefly, then separate and fall in twin columns, one pale and one red-stained by mineral light, with crystal shelves, mist, and thunder over the black coast.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "We're not letting her leave without seeing the Fall."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "\"Twin Moon Falls?\" Bok asked."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "Twin Moon Falls opened before them."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "Because it is the last fresh water to leave the high forest before the sea."
+              }
+            ]
+          },
+          {
+            "key": "overlook",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "overlook",
+            "aliases": [],
+            "summary": "Viewing point at Twin Moon Falls where Lyra first takes in the landmark and later speaks privately with Bok.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "Lyra moved to the overlook."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "Lyra remained at the overlook."
+              }
+            ]
+          },
+          {
+            "key": "lower_crystal_shelf",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "lower crystal shelf",
+            "aliases": [],
+            "summary": "Crystal shelf below the overlook where the trio gets soaked.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "They climbed down to a lower crystal shelf where the spray soaked their clothes."
+              }
+            ]
+          },
+          {
+            "key": "cave_behind_red_fall",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "cave behind the red fall",
+            "aliases": [],
+            "summary": "Cave behind one branch of Twin Moon Falls containing old hand marks.",
+            "appearance": "Its walls are filled with \"ancient hand marks from other young travelers.\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "They discovered a cave behind the red fall, its walls filled with ancient hand marks from other young travelers"
+              }
+            ]
+          },
+          {
+            "key": "quiet_pool_above_drop",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "quiet pool above the drop",
+            "aliases": [],
+            "summary": "Pool above the falls where Kirya refills water flasks.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "Kirya went to refill their water flasks at a quiet pool above the drop."
+              }
+            ]
+          },
+          {
+            "key": "final_bridge_into_village",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "final bridge into the village",
+            "aliases": [],
+            "summary": "Bridge crossed on the trio's return from Twin Moon Falls.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "The final bridge into the village glowed beneath the rising moons."
+              }
+            ]
+          },
+          {
+            "key": "open_balcony",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "open balcony",
+            "aliases": [],
+            "summary": "Balcony at Lyra's home where Lyra and her mother talk the night before departure.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "Later, Lyra found her mother on the open balcony."
+              }
+            ]
+          },
+          {
+            "key": "shuttle",
+            "entity_kind": "vehicle",
+            "identity_status": "established",
+            "display_name": "shuttle",
+            "aliases": [
+              "local shuttle"
+            ],
+            "summary": "The craft that arrives at Lyr, reunites Lyra with Lyron, and later launches Lyra and Lyron from the planet toward the colony cruiser.",
+            "appearance": "Associated with engine hum, landing lights, steam, a dark hull, and interstellar command insignia; inside is a small cabin with seats, harnesses, a door, and windows.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "The shuttle descended beyond the western canopy."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "She saw the dark hull between the trunks. Saw steam rolling from beneath it. Saw the insignia of the interstellar command on its side."
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "A local shuttle would carry them beyond Lyr's atmosphere to the colony cruiser"
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "The shuttle door began to close."
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "small cabin"
+              }
+            ]
+          },
+          {
+            "key": "colony_cruiser",
+            "entity_kind": "vehicle",
+            "identity_status": "established",
+            "display_name": "colony cruiser",
+            "aliases": [
+              "the cruiser",
+              "the colony's founding expedition"
+            ],
+            "summary": "The civilian-sustained colony vessel Lyron is assigned to and on which Lyra is offered passage. It will not return directly and is tied to a six-year journey.",
+            "appearance": "Not directly seen here.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "The colony cruiser is civilian sustained."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "builders, researchers, families, pilots, medics, and students"
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "The cruiser will not return directly,"
+              }
+            ]
+          },
+          {
+            "key": "travel_case",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "Lyron's travel case",
+            "aliases": [],
+            "summary": "Lyron's case, present during his return and later fussed over during the sleepless night.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "Lyron's travel case sat near the entrance."
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "Lyron opened and closed the same compartment in his travel case three times."
+              }
+            ]
+          },
+          {
+            "key": "paper_parcel_fish",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "paper parcel of leftover fish",
+            "aliases": [
+              "river fish parcel",
+              "parcel"
+            ],
+            "summary": "Parcel Lyra carries home from the party, drops during the shuttle arrival, and later shares at home.",
+            "appearance": "A paper parcel, later returned \"damp at one corner.\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "Lyra carried a paper parcel of leftover fish under one arm."
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "The river fish parcel slipped from Lyra's arm"
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "The parcel returned damp at one corner but otherwise unharmed."
+              }
+            ]
+          },
+          {
+            "key": "glowing_blue_drinks",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "glowing blue drinks",
+            "aliases": [],
+            "summary": "Drinks Kirya brings at the party.",
+            "appearance": "\"two glowing blue drinks\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "Kirya arrived carrying two glowing blue drinks."
+              }
+            ]
+          },
+          {
+            "key": "climbing_rope",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "climbing rope",
+            "aliases": [
+              "rope"
+            ],
+            "summary": "Rope Kirya brings for the outing and Bok uses on the route.",
+            "appearance": "\"a coil of climbing rope\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "two packs and a coil of climbing rope"
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Bok anchored the rope around a branch."
+              }
+            ]
+          },
+          {
+            "key": "green_jacket",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "green jacket",
+            "aliases": [],
+            "summary": "Borrowed garment contested jokingly between Lyra and Kirya.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "a green jacket Kirya had borrowed so often that even Lyra's mother now called it Kirya's"
+              },
+              {
+                "anchor_id": "c0003",
+                "quote": "He left the green jacket folded on her chair."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "Touch the green jacket and I will turn the shuttle around."
+              }
+            ]
+          },
+          {
+            "key": "field_notebook",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "field notebook",
+            "aliases": [],
+            "summary": "One of the items Lyron packs for Lyra.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "Field notebook."
+              }
+            ]
+          },
+          {
+            "key": "keepsake_box",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "small keepsake box",
+            "aliases": [],
+            "summary": "One of the items Lyron chooses for Lyra's packing.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "A small keepsake box."
+              }
+            ]
+          },
+          {
+            "key": "carved_game_board",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "carved game board",
+            "aliases": [],
+            "summary": "Item Lyra considers packing and removes.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "added a carved game board, removed that"
+              }
+            ]
+          },
+          {
+            "key": "wooden_shuttle",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "tiny wooden shuttle",
+            "aliases": [
+              "The carved shuttle on her shelf"
+            ],
+            "summary": "Small shuttle Bok carved for Lyra earlier.",
+            "appearance": "\"one wing slightly uneven\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "A tiny wooden shuttle Bok had carved for her sat on the shelf, one wing slightly uneven."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "The carved shuttle on her shelf."
+              }
+            ]
+          },
+          {
+            "key": "travel_coat",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "travel coat",
+            "aliases": [],
+            "summary": "Lyra's coat for departure, later repaired by her mother.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "repairing a loose seam on Lyra's travel coat."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "Lyra wore her travel coat"
+              }
+            ]
+          },
+          {
+            "key": "trail_token",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "small trail token",
+            "aliases": [],
+            "summary": "Farewell token given to Lyra by the older hunter.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0005",
+                "quote": "The older hunter pressed a small trail token into her hand."
+              }
+            ]
+          },
+          {
+            "key": "ceremonial_sash",
+            "entity_kind": "prop",
+            "identity_status": "established",
+            "display_name": "ceremonial sash",
+            "aliases": [],
+            "summary": "Garment Lyra's mother folds repeatedly during the sleepless night.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "Lyra's mother folded a ceremonial sash that did not need folding."
+              }
+            ]
+          },
+          {
+            "key": "smoked_river_fish",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "smoked river fish",
+            "aliases": [],
+            "summary": "Recurring food associated with the party and Lyra's home return.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "The smell of smoked river fish finally pulled Lyra away from the dance floor."
+              },
+              {
+                "anchor_id": "c0005",
+                "quote": "The cooks from High Forest had somehow sent a final parcel of smoked river fish."
+              }
+            ]
+          },
+          {
+            "key": "ciep_plums",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "Ciep plums",
+            "aliases": [],
+            "summary": "Ingredient Lyra uses in tea for Lyron.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "Two Ciep plums, right?"
+              }
+            ]
+          },
+          {
+            "key": "interstellar_command",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "interstellar command",
+            "aliases": [],
+            "summary": "Organization signified on Lyron's shuttle and tied to his role as commander.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "the insignia of the interstellar command"
+              },
+              {
+                "anchor_id": "c0002",
+                "quote": "Commander Lyron Alsire"
+              }
+            ]
+          },
+          {
+            "key": "maglo_system",
+            "entity_kind": "location",
+            "identity_status": "established",
+            "display_name": "Maglo system",
+            "aliases": [],
+            "summary": "System where the newly approved settlement planet is located.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "the Maglo system"
+              }
+            ]
+          },
+          {
+            "key": "ohe",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "Ohe",
+            "aliases": [],
+            "summary": "Entity or institution named in the title High Priestess of Ohe; exact nature unspecified here.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0002",
+                "quote": "High Priestess of Ohe"
+              }
+            ]
+          },
+          {
+            "key": "deep_reef_light_spores",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "light-spores from the deep reefs",
+            "aliases": [
+              "light-spores"
+            ],
+            "summary": "Bok's explanation for the glowing oceans.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "The current carries light-spores from the deep reefs."
+              }
+            ]
+          },
+          {
+            "key": "gliders",
+            "entity_kind": "animal",
+            "identity_status": "unresolved",
+            "display_name": "gliders",
+            "aliases": [
+              "sleeping gliders"
+            ],
+            "summary": "Creatures sleeping nearby when Lyra shouts about the six-year journey.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0003",
+                "quote": "a nest of sleeping gliders"
+              }
+            ]
+          },
+          {
+            "key": "tiny_winged_creatures",
+            "entity_kind": "animal",
+            "identity_status": "unresolved",
+            "display_name": "tiny winged creatures",
+            "aliases": [],
+            "summary": "Small creatures sleeping inside orange flowers.",
+            "appearance": "\"Tiny winged creatures\" wrapped in pollen.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "Tiny winged creatures slept inside them, wrapped in pollen."
+              }
+            ]
+          },
+          {
+            "key": "long_tailed_birds",
+            "entity_kind": "animal",
+            "identity_status": "unresolved",
+            "display_name": "long-tailed birds",
+            "aliases": [],
+            "summary": "Birds startled by Lyra's sneeze.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "a flock of long-tailed birds launched from a nearby tree."
+              }
+            ]
+          },
+          {
+            "key": "unnamed_sea_creature",
+            "entity_kind": "animal",
+            "identity_status": "unresolved",
+            "display_name": "enormous sea creature",
+            "aliases": [
+              "something enormous",
+              "A silver back"
+            ],
+            "summary": "Large offshore creature briefly surfacing near Sunroot Shelf. Bok says it has no local name.",
+            "appearance": "Seen only as \"A silver back\" that rises, curves, and disappears.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "Far offshore, something enormous broke the surface."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "A silver back rose, curved, and disappeared."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "No local name,"
+              }
+            ]
+          },
+          {
+            "key": "flower_that_sneezes",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "broad orange flower",
+            "aliases": [],
+            "summary": "Flower near the lower cliffs that expels pollen when touched.",
+            "appearance": "\"broad orange flowers\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "broad orange flowers opened to the rising sun."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "The flower sneezed."
+              }
+            ]
+          },
+          {
+            "key": "red_numbing_fruit",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "red fruit",
+            "aliases": [],
+            "summary": "Fruit in the hidden grove that would numb the tongue for an hour if eaten.",
+            "appearance": "On \"short silver branches,\" covered in \"harmless soft spines.\"",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "Strange red fruit hung from short silver branches, each one covered in harmless soft spines."
+              },
+              {
+                "anchor_id": "c0004",
+                "quote": "Those make your tongue numb."
+              }
+            ]
+          },
+          {
+            "key": "pale_insects",
+            "entity_kind": "animal",
+            "identity_status": "unresolved",
+            "display_name": "pale insects",
+            "aliases": [],
+            "summary": "Insects drifting in the hidden chamber.",
+            "appearance": "",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0004",
+                "quote": "Pale insects drifted beneath the ceiling."
+              }
+            ]
+          },
+          {
+            "key": "twin_moons",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "twin moons",
+            "aliases": [
+              "white moon",
+              "red moon"
+            ],
+            "summary": "The two moons visible over Lyr, one white and one red.",
+            "appearance": "One moon is white; the other hangs lower and red.",
+            "psychology": "",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0001",
+                "quote": "One moon burned white. The other hung lower and red"
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "beneath the twin moons"
+              }
+            ]
+          },
+          {
+            "key": "kenophobia",
+            "entity_kind": "other",
+            "identity_status": "established",
+            "display_name": "kenophobia",
+            "aliases": [],
+            "summary": "Narrator-supplied word for the fear Lyra does not know by name in orbit.",
+            "appearance": "",
+            "psychology": "Explicitly tied to fear shaped by vastness; Lyra herself does not know the term.",
+            "voice": "",
+            "evidence": [
+              {
+                "anchor_id": "c0006",
+                "quote": "Lyra did not know the word kenophobia."
+              },
+              {
+                "anchor_id": "c0006",
+                "quote": "fear could be shaped like vastness"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

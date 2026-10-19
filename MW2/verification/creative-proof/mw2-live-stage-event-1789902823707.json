@@ -1,0 +1,458 @@
+{
+  "scenario": "stage-event",
+  "started_at": "2026-09-20T11:13:13.398Z",
+  "steps": [
+    {
+      "step": "stage_event",
+      "plan": {
+        "id": "68193d79-b388-487c-856c-7bd49ca5042d",
+        "status": "succeeded",
+        "error_code": null,
+        "result": {
+          "ops": {
+            "props": [
+              {
+                "note": "Carried by Nara on entry.",
+                "handling": "held_by",
+                "prop_key": "brass_key",
+                "anchor_key": "",
+                "holder_key": "nara_sen",
+                "offset_right_m": 0,
+                "offset_forward_m": 0
+              },
+              {
+                "note": "With the brass key as Nara enters.",
+                "handling": "held_by",
+                "prop_key": "blue_ribbon",
+                "anchor_key": "",
+                "holder_key": "nara_sen",
+                "offset_right_m": 0,
+                "offset_forward_m": 0
+              },
+              {
+                "note": "Visible beside the root-side burial site beneath the central orange tree; found empty.",
+                "handling": "on_ground",
+                "prop_key": "tin_box",
+                "anchor_key": "root_side_burial_site",
+                "holder_key": "",
+                "offset_right_m": 0.5,
+                "offset_forward_m": 0
+              }
+            ],
+            "camera": {
+              "shot": "wide",
+              "angle": "eye",
+              "rationale": "A wide eye-level frame can include Nara just inside the greenhouse and the empty tin box by the tree roots, emphasizing the discovery and the spatial relation between entrance and burial site.",
+              "side_degrees": 0,
+              "subject_keys": [
+                "nara_sen"
+              ]
+            },
+            "summary": "Nara has just come inside the greenhouse from the north side and is oriented toward the central orange tree, with the empty tin box left visible near the root-side burial site. The brass key and blue ribbon remain with her as she enters.",
+            "placements": [
+              {
+                "note": "Just inside from the north-door side of the greenhouse, moving inward toward the tree and the box.",
+                "facing": "toward_anchor",
+                "posture": "walking",
+                "anchor_key": "central_orange_tree",
+                "facing_key": "",
+                "anchor_kind": "landmark",
+                "subject_key": "nara_sen",
+                "facing_degrees": 0,
+                "offset_right_m": 0,
+                "offset_forward_m": -3
+              }
+            ],
+            "open_questions": [
+              "The supplied anchors do not include the north door, so Nara's exact doorway position inside the greenhouse cannot be placed more precisely.",
+              "The precise orientation of the greenhouse and of the tree-area landmarks is not specified, so offsets are approximate blocking rather than measured architecture.",
+              "The tin box is described as found empty beneath the central orange tree, but its exact opened/closed state is not specified."
+            ]
+          },
+          "camera": {
+            "shot": "wide",
+            "angle": "eye",
+            "rationale": "A wide eye-level frame can include Nara just inside the greenhouse and the empty tin box by the tree roots, emphasizing the discovery and the spatial relation between entrance and burial site.",
+            "side_degrees": 0,
+            "subject_keys": [
+              "nara_sen"
+            ]
+          },
+          "summary": "Nara has just come inside the greenhouse from the north side and is oriented toward the central orange tree, with the empty tin box left visible near the root-side burial site. The brass key and blue ribbon remain with her as she enters.",
+          "event_id": "935a96e1-783a-482c-8d3e-ed59d162b9d7",
+          "readiness": [
+            {
+              "status": "model",
+              "subject_key": "nara_sen",
+              "display_name": "Nara Sen"
+            },
+            {
+              "status": "blockout_only",
+              "subject_key": "blue_ribbon",
+              "display_name": "blue ribbon"
+            },
+            {
+              "status": "blockout_only",
+              "subject_key": "brass_key",
+              "display_name": "brass key"
+            },
+            {
+              "status": "blockout_only",
+              "subject_key": "tin_box",
+              "display_name": "tin box"
+            }
+          ],
+          "placements": [
+            {
+              "position": [
+                0,
+                0,
+                -2.2
+              ],
+              "subject_key": "nara_sen",
+              "yaw_degrees": 0,
+              "representation": "model"
+            }
+          ],
+          "open_questions": [
+            "The supplied anchors do not include the north door, so Nara's exact doorway position inside the greenhouse cannot be placed more precisely.",
+            "The precise orientation of the greenhouse and of the tree-area landmarks is not specified, so offsets are approximate blocking rather than measured architecture.",
+            "The tin box is described as found empty beneath the central orange tree, but its exact opened/closed state is not specified."
+          ],
+          "scene_revision_id": "b9d0f649-63f3-4f8c-9443-bd0bf80bece8"
+        },
+        "created_at": "2026-09-20T11:13:16.858Z",
+        "event_id": "935a96e1-783a-482c-8d3e-ed59d162b9d7",
+        "estimated_cost_usd": "0.018448"
+      },
+      "scene": {
+        "id": "0a9da810-00ca-4ae4-adcb-bfc7eff24913",
+        "account_id": "038137b7-4460-4020-8f0c-427a0b2ee96f",
+        "project_id": "1825fd31-7926-4dcf-8ef4-059debc292ef",
+        "production_id": "38cc2c18-414d-4ee2-bc61-76a23938b3af",
+        "revision_id": "b9d0f649-63f3-4f8c-9443-bd0bf80bece8",
+        "schema_version": "1.0",
+        "state": {
+          "nodes": [
+            {
+              "id": "c154fed9-e1d4-48bb-8a85-174cc6007394",
+              "name": "abandoned greenhouse",
+              "color": "#6e6a63",
+              "visible": true,
+              "geometry": {
+                "kind": "room",
+                "depth": 12,
+                "floor": true,
+                "width": 8,
+                "height": 4,
+                "ceiling": true,
+                "openings": [
+                  {
+                    "id": "75b0ff9e-138f-4698-8e61-160b345b3db7",
+                    "wall": "north",
+                    "width": 0.9,
+                    "bottom": 0,
+                    "height": 2.1,
+                    "offset": 0
+                  },
+                  {
+                    "id": "30c14346-b067-46f0-8b10-aad397b3dddf",
+                    "wall": "south",
+                    "width": 5,
+                    "bottom": 0.6,
+                    "height": 2.4,
+                    "offset": 0
+                  }
+                ],
+                "wall_thickness": 0.2
+              },
+              "entity_id": "43d0ee51-a19d-45e8-8a8b-cbd617ed8199",
+              "parent_id": null,
+              "transform": {
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "position": [
+                  0,
+                  0,
+                  0
+                ],
+                "quaternion": [
+                  0,
+                  0,
+                  0,
+                  1
+                ]
+              },
+              "semantic_role": "structure",
+              "entity_revision_id": "604f7bb8-bc62-4c6f-9d59-43918ea8ab08"
+            },
+            {
+              "id": "a967e8e6-c91a-42b0-82b6-0173eecea99f",
+              "name": "tree area",
+              "color": "#5f6a4f",
+              "visible": true,
+              "geometry": {
+                "kind": "cylinder",
+                "height": 2.8,
+                "radius": 1.2
+              },
+              "entity_id": "43d0ee51-a19d-45e8-8a8b-cbd617ed8199",
+              "parent_id": null,
+              "transform": {
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "position": [
+                  0,
+                  1.4,
+                  0.8
+                ],
+                "quaternion": [
+                  0,
+                  0,
+                  0,
+                  1
+                ]
+              },
+              "semantic_role": "landmark",
+              "entity_revision_id": "604f7bb8-bc62-4c6f-9d59-43918ea8ab08"
+            },
+            {
+              "id": "47c56cad-e756-41a7-8c14-8538c0823a88",
+              "name": "central orange tree",
+              "color": "#4f5a42",
+              "visible": true,
+              "geometry": {
+                "kind": "cylinder",
+                "height": 3.2,
+                "radius": 0.9
+              },
+              "entity_id": "43d0ee51-a19d-45e8-8a8b-cbd617ed8199",
+              "parent_id": null,
+              "transform": {
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "position": [
+                  0,
+                  1.6,
+                  0.8
+                ],
+                "quaternion": [
+                  0,
+                  0,
+                  0,
+                  1
+                ]
+              },
+              "semantic_role": "prop",
+              "entity_revision_id": "604f7bb8-bc62-4c6f-9d59-43918ea8ab08"
+            },
+            {
+              "id": "5c226134-a3b2-4766-87f3-88a184660c49",
+              "name": "root-side burial site",
+              "color": "#6b5d4a",
+              "visible": true,
+              "geometry": {
+                "kind": "box",
+                "depth": 0.8,
+                "width": 0.8,
+                "height": 0.1
+              },
+              "entity_id": "43d0ee51-a19d-45e8-8a8b-cbd617ed8199",
+              "parent_id": null,
+              "transform": {
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "position": [
+                  0.6,
+                  0.05,
+                  1.1
+                ],
+                "quaternion": [
+                  0,
+                  0,
+                  0,
+                  1
+                ]
+              },
+              "semantic_role": "landmark",
+              "entity_revision_id": "604f7bb8-bc62-4c6f-9d59-43918ea8ab08"
+            },
+            {
+              "id": "02e189f5-4b89-4f7f-8930-60606c5df450",
+              "name": "Nara Sen",
+              "color": "#ffffff",
+              "visible": true,
+              "geometry": {
+                "kind": "model",
+                "artifact_id": "036d1928-fa74-4311-ac1a-39daac9dd014",
+                "representation_id": "888e19ef-74cf-4644-a0e3-7c2745657fdf",
+                "artifact_revision_id": "2cc9d42c-33f6-4bf4-ae30-58a7a81fb6b9",
+                "representation_revision_id": "afce0381-21ce-4864-9f58-ddaaf7282e42"
+              },
+              "entity_id": "adb97b3d-b852-40e0-8596-9e291d0cb983",
+              "parent_id": null,
+              "transform": {
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "position": [
+                  0,
+                  0,
+                  -2.2
+                ],
+                "quaternion": [
+                  0,
+                  0,
+                  0,
+                  1
+                ]
+              },
+              "semantic_role": "cast_representation",
+              "entity_revision_id": "e1dd5bac-c17c-42e4-8e29-f91dc8496324"
+            },
+            {
+              "id": "65224a01-e88f-452b-8ef3-a394cf5bde04",
+              "name": "brass key (placeholder)",
+              "color": "#9c8f6c",
+              "visible": true,
+              "geometry": {
+                "kind": "box",
+                "depth": 0.24,
+                "width": 0.24,
+                "height": 0.4
+              },
+              "entity_id": "ba06ea22-5bc9-4762-b6f7-85e6e77255e1",
+              "parent_id": null,
+              "transform": {
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "position": [
+                  0.25,
+                  1.135,
+                  -1.9000000000000001
+                ],
+                "quaternion": [
+                  0,
+                  0,
+                  0,
+                  1
+                ]
+              },
+              "semantic_role": "prop",
+              "entity_revision_id": "01f3de11-1e2e-4af9-a788-d314e3782f0b"
+            },
+            {
+              "id": "cec351e7-10f5-4b5d-8512-b87237214072",
+              "name": "blue ribbon (placeholder)",
+              "color": "#9c8f6c",
+              "visible": true,
+              "geometry": {
+                "kind": "box",
+                "depth": 0.24,
+                "width": 0.24,
+                "height": 0.4
+              },
+              "entity_id": "29d8658e-cf39-4dc8-bc71-b9692d685d4d",
+              "parent_id": null,
+              "transform": {
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "position": [
+                  0.25,
+                  1.135,
+                  -1.9000000000000001
+                ],
+                "quaternion": [
+                  0,
+                  0,
+                  0,
+                  1
+                ]
+              },
+              "semantic_role": "prop",
+              "entity_revision_id": "254c1d13-ed8a-44e6-b399-33ebd9759d0a"
+            },
+            {
+              "id": "0559566d-965c-4c1f-8e88-bff8b188e730",
+              "name": "tin box (placeholder)",
+              "color": "#9c8f6c",
+              "visible": true,
+              "geometry": {
+                "kind": "box",
+                "depth": 0.24,
+                "width": 0.24,
+                "height": 0.4
+              },
+              "entity_id": "fe065717-8005-4c55-a861-b8eac825a6a8",
+              "parent_id": null,
+              "transform": {
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "position": [
+                  0.5,
+                  0.2,
+                  0
+                ],
+                "quaternion": [
+                  0,
+                  0,
+                  0,
+                  1
+                ]
+              },
+              "semantic_role": "prop",
+              "entity_revision_id": "e253fcdb-7f3d-4d35-b3cc-6e7e774dd6f1"
+            }
+          ],
+          "camera": {
+            "far": 2000,
+            "fov": 55,
+            "name": "Production camera",
+            "near": 0.1,
+            "aspect": 1.7777777777777777,
+            "position": [
+              0,
+              1.55,
+              4.8
+            ],
+            "quaternion": [
+              -0.024976600270606556,
+              0,
+              0,
+              0.9996880360587109
+            ]
+          },
+          "background": "#7a7468",
+          "schema_version": "1.0",
+          "evaluator_version": "msr-1.0.0"
+        },
+        "updated_at": "2026-09-20T11:13:30.295Z"
+      }
+    }
+  ],
+  "project_id": "1825fd31-7926-4dcf-8ef4-059debc292ef",
+  "finished_at": "2026-09-20T11:13:43.707Z"
+}

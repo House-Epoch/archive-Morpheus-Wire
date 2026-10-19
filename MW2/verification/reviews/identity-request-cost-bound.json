@@ -1,0 +1,19 @@
+{
+  "read_only": true,
+  "providers_called": false,
+  "operation_id": "7a07e0cc-1252-4253-ad6f-150431130f3a",
+  "measured_input": "Complete retained source, six retained briefs, exact production instructions and compiled output schema",
+  "primary": {
+    "stage": "v3_identities",
+    "input_upper_tokens_utf8_bytes": 145952,
+    "output_token_cap": 14000,
+    "conservative_dispatch_upper_usd": 0.57488
+  },
+  "repair_with_prior_actual_rejected_payload": {
+    "stage": "v3_identities_repair",
+    "input_upper_tokens_utf8_bytes": 184848,
+    "output_token_cap": 14000,
+    "conservative_dispatch_upper_usd": 0.67212
+  },
+  "limitation": "A future repair uses its actual rejected payload, so its bound is rechecked at dispatch. These are individual conservative dispatch bounds, not a total-run price or promise of success within cap."
+}

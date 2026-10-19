@@ -1,0 +1,16 @@
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {Search,X} from 'lucide-react';
+import './source-reader.css';
+export type ReadableSource={id:string;revision_id?:string;title:string;authored_text:string;content_hash?:string;origin?:string};
+export function SourceReader({source,quote='',startOffset,close}:{source:ReadableSource;quote?:string;startOffset?:number;close:()=>void}){
+ const [query,setQuery]=useState(''),[matchIndex,setMatchIndex]=useState(0);const panel=useRef<HTMLDialogElement>(null),marked=useRef<HTMLSpanElement>(null);
+ const matches=useMemo(()=>{const result:number[]=[];const term=query||quote;if(!term)return result;const text=source.authored_text.toLocaleLowerCase(),needle=term.toLocaleLowerCase();let pos=0;while((pos=text.indexOf(needle,pos))>=0){result.push(pos);pos+=Math.max(1,needle.length);}return result;},[source,quote,query]);
+ const start=matches[matchIndex]??-1,term=query||quote,end=start+term.length;
+ const before=start<0?'':source.authored_text.slice(0,start),after=start<0?'':source.authored_text.slice(end);
+ const line=start<0?null:before.split('\n').length;
+ useEffect(()=>{const previous=document.activeElement as HTMLElement|null;panel.current?.showModal();return()=>{panel.current?.close();previous?.focus();};},[]);
+ useEffect(()=>{setMatchIndex(!query&&startOffset!==undefined?Math.max(0,matches.indexOf(startOffset)):0);},[query,quote,startOffset]);
+ useEffect(()=>{marked.current?.scrollIntoView({block:'center'});},[start]);
+ useEffect(()=>{const observer=new ResizeObserver(()=>marked.current?.scrollIntoView({block:'center'}));if(panel.current)observer.observe(panel.current);return()=>observer.disconnect();},[]);
+ return <dialog className="source-reader" ref={panel} onCancel={event=>{event.preventDefault();close();}} aria-labelledby="source-reader-title"><header><div><span className="eyebrow">RETAINED SOURCE TEXT</span><h2 id="source-reader-title">{source.title}</h2></div><button className="square" onClick={close} aria-label="Close source reader"><X size={20}/></button></header><p className="source-reader-provenance">{source.origin?.replaceAll('_',' ')} · revision <code>{source.revision_id??'Unavailable'}</code>{source.content_hash&&<> · SHA-256 <code>{source.content_hash}</code></>}</p><div className="source-reader-search"><label><Search size={16}/><input type="search" aria-label="Search retained source" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Find exact words in this source"/></label><button className="secondary" disabled={!matches.length} onClick={()=>setMatchIndex(i=>(i-1+matches.length)%matches.length)}>Previous match</button><button className="secondary" disabled={!matches.length} onClick={()=>setMatchIndex(i=>(i+1)%matches.length)}>Next match</button></div><p role="status">{term?matches.length?`${matchIndex+1} of ${matches.length} matches · line ${line} · characters ${start}–${end}`:'No matching text in this source revision.':'Search or open a Bible evidence quotation to locate its source context.'}</p><div className="source-reader-content" tabIndex={0} aria-label="Full retained source text"><pre>{start<0?source.authored_text:<>{before}<span ref={marked}><mark>{source.authored_text.slice(start,end)}</mark></span>{after}</>}</pre></div></dialog>;
+}

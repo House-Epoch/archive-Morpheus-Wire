@@ -1,0 +1,59 @@
+{
+  "scenario": "video-generate",
+  "started_at": "2026-09-20T15:04:10.120Z",
+  "steps": [
+    {
+      "step": "video_generate",
+      "operation": {
+        "id": "2b14cec9-fe1a-4337-974f-32a9b4e81356",
+        "status": "blocked",
+        "error_code": "replicate_prediction_failed",
+        "result": null,
+        "operation_type": "video.generate_segment",
+        "created_at": "2026-09-20T15:04:11.347Z",
+        "segment_id": "3f73b1b3-c66e-4396-955b-a634a349b69d",
+        "max_cost_usd": 0.5,
+        "provider_calls": [
+          {
+            "stage": "replicate_seedance_segment",
+            "status": "completed",
+            "rejection": null,
+            "prediction": {
+              "id": "6drqzye97hrmy0d0qxc81j6gcw",
+              "error": "Prediction failed: Async prediction failed: ModelError: The input was invalid. Please try again with different inputs. (E006) (uIJ6l3ruRD): Duration must be between 4 and 15 seconds, or -1 for intelligent duration.",
+              "output": null,
+              "status": "failed",
+              "metrics": {
+                "total_time": 0.866969555,
+                "predict_time": 0.828579192
+              },
+              "version": "hidden",
+              "logs_tail": "",
+              "created_at": "2026-09-20T15:04:22.076Z",
+              "started_at": "2026-09-20T15:04:22.114390373Z",
+              "completed_at": "2026-09-20T15:04:22.942969555Z"
+            },
+            "actual_cost_usd": 0,
+            "pricing_evidence": {
+              "tier": "video_in:480p",
+              "source": "https://replicate.com/bytedance/seedance-2.0-fast",
+              "checked_at": "2026-09-20",
+              "estimate_basis": "requested_seconds_times_tier",
+              "usd_per_output_second": 0.08
+            },
+            "estimated_cost_usd": 0,
+            "provider_response_id": "6drqzye97hrmy0d0qxc81j6gcw"
+          }
+        ]
+      },
+      "output": null,
+      "budget_after": {
+        "authorized_usd": "5.000000",
+        "spent_usd": "4.019230",
+        "held_usd": "0.000000"
+      }
+    }
+  ],
+  "project_id": "1825fd31-7926-4dcf-8ef4-059debc292ef",
+  "finished_at": "2026-09-20T15:04:41.343Z"
+}

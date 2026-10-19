@@ -1,0 +1,5855 @@
+{
+  "checked_at": "2026-09-20T05:33:32.632Z",
+  "algorithm": "mw2-source-structure-v2",
+  "method": "Read original user TXT/DOCX bytes, verify SHA, run production DOCX extractor and pure mechanical scanner. No DB, storage, provider requests or product records.",
+  "power_rangers": {
+    "original_sha256": "9f842a36ce1f8f0c4646763738c4933209c83480e80d0cbe829baf772a86e608",
+    "source_id": "read-only-power-rangers",
+    "source_revision_id": "9f842a36ce1f8f0c4646763738c4933209c83480e80d0cbe829baf772a86e608",
+    "text_sha256": "9f842a36ce1f8f0c4646763738c4933209c83480e80d0cbe829baf772a86e608",
+    "text_length": 113414,
+    "chunk_limit": 6000,
+    "chunks": 22,
+    "section_count": 90,
+    "auxiliary_sections": 0,
+    "counts": {
+      "line_count": 3359,
+      "scene_heading_count": 89,
+      "story_page_count": 0,
+      "screenplay_candidate_count": 553,
+      "quote_candidate_count": 11,
+      "spoken_physical_line_count": 978
+    },
+    "unmatched_quotes": [],
+    "all_chunks_and_sections_cover_exact_source": true,
+    "all_spoken_and_parenthetical_and_cue_spans_round_trip": true,
+    "all_553_blocks_and_978_spoken_lines_match_independent_parser": true,
+    "all_89_headings_match_independent_parser": true
+  },
+  "interknotted": {
+    "original_sha256": "3cfdd5c4514fc767ac45e3383ac813c0498bed9f85ff89180ad5798a182d583b",
+    "source_id": "read-only-interknotted",
+    "source_revision_id": "3cfdd5c4514fc767ac45e3383ac813c0498bed9f85ff89180ad5798a182d583b",
+    "text_sha256": "190ff8849c33aa88e23e19953e5e6f45a84c8ecc0e7e5ace596edabc93e911dd",
+    "text_length": 60703,
+    "chunk_limit": 12000,
+    "chunks": 6,
+    "section_count": 47,
+    "auxiliary_sections": 2,
+    "counts": {
+      "line_count": 2086,
+      "scene_heading_count": 0,
+      "story_page_count": 44,
+      "screenplay_candidate_count": 0,
+      "quote_candidate_count": 452,
+      "spoken_physical_line_count": 0
+    },
+    "unmatched_quotes": [],
+    "all_chunks_and_sections_cover_exact_source": true,
+    "all_spoken_and_parenthetical_and_cue_spans_round_trip": true,
+    "production_docx_extractor": "mw2-ooxml@1+saxes@6.0.0",
+    "title_and_retrospective_quote_kept_as_unclassified_occurrences": true,
+    "story_pages_own_narrative_until_next_page": true,
+    "nested_act_headings": 44,
+    "paragraphs_with_verified_page_ownership": 966,
+    "page_ownership": [
+      {
+        "paragraph": 11,
+        "page": "STORY PAGE 01",
+        "start": 186,
+        "end": 199
+      },
+      {
+        "paragraph": 12,
+        "page": "STORY PAGE 01",
+        "start": 201,
+        "end": 220
+      },
+      {
+        "paragraph": 13,
+        "page": "STORY PAGE 01",
+        "start": 222,
+        "end": 272
+      },
+      {
+        "paragraph": 14,
+        "page": "STORY PAGE 01",
+        "start": 274,
+        "end": 746
+      },
+      {
+        "paragraph": 15,
+        "page": "STORY PAGE 01",
+        "start": 748,
+        "end": 819
+      },
+      {
+        "paragraph": 16,
+        "page": "STORY PAGE 01",
+        "start": 821,
+        "end": 866
+      },
+      {
+        "paragraph": 17,
+        "page": "STORY PAGE 01",
+        "start": 868,
+        "end": 965
+      },
+      {
+        "paragraph": 18,
+        "page": "STORY PAGE 01",
+        "start": 967,
+        "end": 1017
+      },
+      {
+        "paragraph": 19,
+        "page": "STORY PAGE 01",
+        "start": 1019,
+        "end": 1095
+      },
+      {
+        "paragraph": 20,
+        "page": "STORY PAGE 01",
+        "start": 1097,
+        "end": 1111
+      },
+      {
+        "paragraph": 21,
+        "page": "STORY PAGE 01",
+        "start": 1113,
+        "end": 1347
+      },
+      {
+        "paragraph": 22,
+        "page": "STORY PAGE 01",
+        "start": 1349,
+        "end": 1498
+      },
+      {
+        "paragraph": 23,
+        "page": "STORY PAGE 01",
+        "start": 1500,
+        "end": 1571
+      },
+      {
+        "paragraph": 24,
+        "page": "STORY PAGE 01",
+        "start": 1573,
+        "end": 1607
+      },
+      {
+        "paragraph": 25,
+        "page": "STORY PAGE 01",
+        "start": 1609,
+        "end": 1674
+      },
+      {
+        "paragraph": 26,
+        "page": "STORY PAGE 01",
+        "start": 1676,
+        "end": 1722
+      },
+      {
+        "paragraph": 27,
+        "page": "STORY PAGE 01",
+        "start": 1724,
+        "end": 1799
+      },
+      {
+        "paragraph": 29,
+        "page": "STORY PAGE 02",
+        "start": 1804,
+        "end": 1817
+      },
+      {
+        "paragraph": 30,
+        "page": "STORY PAGE 02",
+        "start": 1819,
+        "end": 1838
+      },
+      {
+        "paragraph": 31,
+        "page": "STORY PAGE 02",
+        "start": 1840,
+        "end": 1902
+      },
+      {
+        "paragraph": 32,
+        "page": "STORY PAGE 02",
+        "start": 1904,
+        "end": 2121
+      },
+      {
+        "paragraph": 33,
+        "page": "STORY PAGE 02",
+        "start": 2123,
+        "end": 2154
+      },
+      {
+        "paragraph": 34,
+        "page": "STORY PAGE 02",
+        "start": 2156,
+        "end": 2188
+      },
+      {
+        "paragraph": 35,
+        "page": "STORY PAGE 02",
+        "start": 2190,
+        "end": 2254
+      },
+      {
+        "paragraph": 36,
+        "page": "STORY PAGE 02",
+        "start": 2256,
+        "end": 2514
+      },
+      {
+        "paragraph": 37,
+        "page": "STORY PAGE 02",
+        "start": 2516,
+        "end": 2822
+      },
+      {
+        "paragraph": 38,
+        "page": "STORY PAGE 02",
+        "start": 2824,
+        "end": 2883
+      },
+      {
+        "paragraph": 39,
+        "page": "STORY PAGE 02",
+        "start": 2885,
+        "end": 3122
+      },
+      {
+        "paragraph": 40,
+        "page": "STORY PAGE 02",
+        "start": 3124,
+        "end": 3138
+      },
+      {
+        "paragraph": 41,
+        "page": "STORY PAGE 02",
+        "start": 3140,
+        "end": 3157
+      },
+      {
+        "paragraph": 42,
+        "page": "STORY PAGE 02",
+        "start": 3159,
+        "end": 3238
+      },
+      {
+        "paragraph": 43,
+        "page": "STORY PAGE 02",
+        "start": 3240,
+        "end": 3309
+      },
+      {
+        "paragraph": 44,
+        "page": "STORY PAGE 02",
+        "start": 3311,
+        "end": 3334
+      },
+      {
+        "paragraph": 45,
+        "page": "STORY PAGE 02",
+        "start": 3336,
+        "end": 3368
+      },
+      {
+        "paragraph": 46,
+        "page": "STORY PAGE 02",
+        "start": 3370,
+        "end": 3474
+      },
+      {
+        "paragraph": 48,
+        "page": "STORY PAGE 03",
+        "start": 3479,
+        "end": 3492
+      },
+      {
+        "paragraph": 49,
+        "page": "STORY PAGE 03",
+        "start": 3494,
+        "end": 3513
+      },
+      {
+        "paragraph": 50,
+        "page": "STORY PAGE 03",
+        "start": 3515,
+        "end": 3592
+      },
+      {
+        "paragraph": 51,
+        "page": "STORY PAGE 03",
+        "start": 3594,
+        "end": 3750
+      },
+      {
+        "paragraph": 52,
+        "page": "STORY PAGE 03",
+        "start": 3752,
+        "end": 3809
+      },
+      {
+        "paragraph": 53,
+        "page": "STORY PAGE 03",
+        "start": 3811,
+        "end": 3876
+      },
+      {
+        "paragraph": 54,
+        "page": "STORY PAGE 03",
+        "start": 3878,
+        "end": 3998
+      },
+      {
+        "paragraph": 55,
+        "page": "STORY PAGE 03",
+        "start": 4000,
+        "end": 4146
+      },
+      {
+        "paragraph": 56,
+        "page": "STORY PAGE 03",
+        "start": 4148,
+        "end": 4247
+      },
+      {
+        "paragraph": 57,
+        "page": "STORY PAGE 03",
+        "start": 4249,
+        "end": 4269
+      },
+      {
+        "paragraph": 58,
+        "page": "STORY PAGE 03",
+        "start": 4271,
+        "end": 4278
+      },
+      {
+        "paragraph": 59,
+        "page": "STORY PAGE 03",
+        "start": 4280,
+        "end": 4300
+      },
+      {
+        "paragraph": 60,
+        "page": "STORY PAGE 03",
+        "start": 4302,
+        "end": 4371
+      },
+      {
+        "paragraph": 61,
+        "page": "STORY PAGE 03",
+        "start": 4373,
+        "end": 4471
+      },
+      {
+        "paragraph": 62,
+        "page": "STORY PAGE 03",
+        "start": 4473,
+        "end": 4482
+      },
+      {
+        "paragraph": 63,
+        "page": "STORY PAGE 03",
+        "start": 4484,
+        "end": 4544
+      },
+      {
+        "paragraph": 64,
+        "page": "STORY PAGE 03",
+        "start": 4546,
+        "end": 4575
+      },
+      {
+        "paragraph": 65,
+        "page": "STORY PAGE 03",
+        "start": 4577,
+        "end": 4631
+      },
+      {
+        "paragraph": 66,
+        "page": "STORY PAGE 03",
+        "start": 4633,
+        "end": 4949
+      },
+      {
+        "paragraph": 67,
+        "page": "STORY PAGE 03",
+        "start": 4951,
+        "end": 5005
+      },
+      {
+        "paragraph": 68,
+        "page": "STORY PAGE 03",
+        "start": 5007,
+        "end": 5034
+      },
+      {
+        "paragraph": 69,
+        "page": "STORY PAGE 03",
+        "start": 5036,
+        "end": 5083
+      },
+      {
+        "paragraph": 71,
+        "page": "STORY PAGE 04",
+        "start": 5088,
+        "end": 5101
+      },
+      {
+        "paragraph": 72,
+        "page": "STORY PAGE 04",
+        "start": 5103,
+        "end": 5122
+      },
+      {
+        "paragraph": 73,
+        "page": "STORY PAGE 04",
+        "start": 5124,
+        "end": 5190
+      },
+      {
+        "paragraph": 74,
+        "page": "STORY PAGE 04",
+        "start": 5192,
+        "end": 5441
+      },
+      {
+        "paragraph": 75,
+        "page": "STORY PAGE 04",
+        "start": 5443,
+        "end": 5476
+      },
+      {
+        "paragraph": 76,
+        "page": "STORY PAGE 04",
+        "start": 5478,
+        "end": 5554
+      },
+      {
+        "paragraph": 77,
+        "page": "STORY PAGE 04",
+        "start": 5556,
+        "end": 5585
+      },
+      {
+        "paragraph": 78,
+        "page": "STORY PAGE 04",
+        "start": 5587,
+        "end": 5669
+      },
+      {
+        "paragraph": 79,
+        "page": "STORY PAGE 04",
+        "start": 5671,
+        "end": 5695
+      },
+      {
+        "paragraph": 80,
+        "page": "STORY PAGE 04",
+        "start": 5697,
+        "end": 5734
+      },
+      {
+        "paragraph": 81,
+        "page": "STORY PAGE 04",
+        "start": 5736,
+        "end": 5746
+      },
+      {
+        "paragraph": 82,
+        "page": "STORY PAGE 04",
+        "start": 5748,
+        "end": 5776
+      },
+      {
+        "paragraph": 83,
+        "page": "STORY PAGE 04",
+        "start": 5778,
+        "end": 5798
+      },
+      {
+        "paragraph": 84,
+        "page": "STORY PAGE 04",
+        "start": 5800,
+        "end": 5858
+      },
+      {
+        "paragraph": 85,
+        "page": "STORY PAGE 04",
+        "start": 5860,
+        "end": 5931
+      },
+      {
+        "paragraph": 86,
+        "page": "STORY PAGE 04",
+        "start": 5933,
+        "end": 6007
+      },
+      {
+        "paragraph": 87,
+        "page": "STORY PAGE 04",
+        "start": 6009,
+        "end": 6076
+      },
+      {
+        "paragraph": 88,
+        "page": "STORY PAGE 04",
+        "start": 6078,
+        "end": 6107
+      },
+      {
+        "paragraph": 89,
+        "page": "STORY PAGE 04",
+        "start": 6109,
+        "end": 6165
+      },
+      {
+        "paragraph": 90,
+        "page": "STORY PAGE 04",
+        "start": 6167,
+        "end": 6393
+      },
+      {
+        "paragraph": 91,
+        "page": "STORY PAGE 04",
+        "start": 6395,
+        "end": 6492
+      },
+      {
+        "paragraph": 92,
+        "page": "STORY PAGE 04",
+        "start": 6494,
+        "end": 6522
+      },
+      {
+        "paragraph": 93,
+        "page": "STORY PAGE 04",
+        "start": 6524,
+        "end": 6539
+      },
+      {
+        "paragraph": 94,
+        "page": "STORY PAGE 04",
+        "start": 6541,
+        "end": 6583
+      },
+      {
+        "paragraph": 95,
+        "page": "STORY PAGE 04",
+        "start": 6585,
+        "end": 6643
+      },
+      {
+        "paragraph": 97,
+        "page": "STORY PAGE 05",
+        "start": 6648,
+        "end": 6661
+      },
+      {
+        "paragraph": 98,
+        "page": "STORY PAGE 05",
+        "start": 6663,
+        "end": 6682
+      },
+      {
+        "paragraph": 99,
+        "page": "STORY PAGE 05",
+        "start": 6684,
+        "end": 6750
+      },
+      {
+        "paragraph": 100,
+        "page": "STORY PAGE 05",
+        "start": 6752,
+        "end": 6960
+      },
+      {
+        "paragraph": 101,
+        "page": "STORY PAGE 05",
+        "start": 6962,
+        "end": 7018
+      },
+      {
+        "paragraph": 102,
+        "page": "STORY PAGE 05",
+        "start": 7020,
+        "end": 7108
+      },
+      {
+        "paragraph": 103,
+        "page": "STORY PAGE 05",
+        "start": 7110,
+        "end": 7321
+      },
+      {
+        "paragraph": 104,
+        "page": "STORY PAGE 05",
+        "start": 7323,
+        "end": 7365
+      },
+      {
+        "paragraph": 105,
+        "page": "STORY PAGE 05",
+        "start": 7367,
+        "end": 7455
+      },
+      {
+        "paragraph": 106,
+        "page": "STORY PAGE 05",
+        "start": 7457,
+        "end": 7487
+      },
+      {
+        "paragraph": 107,
+        "page": "STORY PAGE 05",
+        "start": 7489,
+        "end": 7560
+      },
+      {
+        "paragraph": 108,
+        "page": "STORY PAGE 05",
+        "start": 7562,
+        "end": 7637
+      },
+      {
+        "paragraph": 109,
+        "page": "STORY PAGE 05",
+        "start": 7639,
+        "end": 7649
+      },
+      {
+        "paragraph": 110,
+        "page": "STORY PAGE 05",
+        "start": 7651,
+        "end": 7668
+      },
+      {
+        "paragraph": 111,
+        "page": "STORY PAGE 05",
+        "start": 7670,
+        "end": 7710
+      },
+      {
+        "paragraph": 112,
+        "page": "STORY PAGE 05",
+        "start": 7712,
+        "end": 7740
+      },
+      {
+        "paragraph": 113,
+        "page": "STORY PAGE 05",
+        "start": 7742,
+        "end": 7796
+      },
+      {
+        "paragraph": 114,
+        "page": "STORY PAGE 05",
+        "start": 7798,
+        "end": 7863
+      },
+      {
+        "paragraph": 115,
+        "page": "STORY PAGE 05",
+        "start": 7865,
+        "end": 7890
+      },
+      {
+        "paragraph": 116,
+        "page": "STORY PAGE 05",
+        "start": 7892,
+        "end": 7907
+      },
+      {
+        "paragraph": 117,
+        "page": "STORY PAGE 05",
+        "start": 7909,
+        "end": 8053
+      },
+      {
+        "paragraph": 119,
+        "page": "STORY PAGE 06",
+        "start": 8058,
+        "end": 8071
+      },
+      {
+        "paragraph": 120,
+        "page": "STORY PAGE 06",
+        "start": 8073,
+        "end": 8092
+      },
+      {
+        "paragraph": 121,
+        "page": "STORY PAGE 06",
+        "start": 8094,
+        "end": 8122
+      },
+      {
+        "paragraph": 122,
+        "page": "STORY PAGE 06",
+        "start": 8124,
+        "end": 8363
+      },
+      {
+        "paragraph": 123,
+        "page": "STORY PAGE 06",
+        "start": 8365,
+        "end": 8424
+      },
+      {
+        "paragraph": 124,
+        "page": "STORY PAGE 06",
+        "start": 8426,
+        "end": 8470
+      },
+      {
+        "paragraph": 125,
+        "page": "STORY PAGE 06",
+        "start": 8472,
+        "end": 8477
+      },
+      {
+        "paragraph": 126,
+        "page": "STORY PAGE 06",
+        "start": 8479,
+        "end": 8486
+      },
+      {
+        "paragraph": 127,
+        "page": "STORY PAGE 06",
+        "start": 8488,
+        "end": 8531
+      },
+      {
+        "paragraph": 128,
+        "page": "STORY PAGE 06",
+        "start": 8533,
+        "end": 8685
+      },
+      {
+        "paragraph": 129,
+        "page": "STORY PAGE 06",
+        "start": 8687,
+        "end": 8906
+      },
+      {
+        "paragraph": 130,
+        "page": "STORY PAGE 06",
+        "start": 8908,
+        "end": 8946
+      },
+      {
+        "paragraph": 131,
+        "page": "STORY PAGE 06",
+        "start": 8948,
+        "end": 8983
+      },
+      {
+        "paragraph": 132,
+        "page": "STORY PAGE 06",
+        "start": 8985,
+        "end": 9010
+      },
+      {
+        "paragraph": 133,
+        "page": "STORY PAGE 06",
+        "start": 9012,
+        "end": 9137
+      },
+      {
+        "paragraph": 134,
+        "page": "STORY PAGE 06",
+        "start": 9139,
+        "end": 9211
+      },
+      {
+        "paragraph": 135,
+        "page": "STORY PAGE 06",
+        "start": 9213,
+        "end": 9283
+      },
+      {
+        "paragraph": 137,
+        "page": "STORY PAGE 07",
+        "start": 9288,
+        "end": 9301
+      },
+      {
+        "paragraph": 138,
+        "page": "STORY PAGE 07",
+        "start": 9303,
+        "end": 9337
+      },
+      {
+        "paragraph": 139,
+        "page": "STORY PAGE 07",
+        "start": 9339,
+        "end": 9395
+      },
+      {
+        "paragraph": 140,
+        "page": "STORY PAGE 07",
+        "start": 9397,
+        "end": 9555
+      },
+      {
+        "paragraph": 141,
+        "page": "STORY PAGE 07",
+        "start": 9557,
+        "end": 9581
+      },
+      {
+        "paragraph": 142,
+        "page": "STORY PAGE 07",
+        "start": 9583,
+        "end": 9651
+      },
+      {
+        "paragraph": 143,
+        "page": "STORY PAGE 07",
+        "start": 9653,
+        "end": 9788
+      },
+      {
+        "paragraph": 144,
+        "page": "STORY PAGE 07",
+        "start": 9790,
+        "end": 9815
+      },
+      {
+        "paragraph": 145,
+        "page": "STORY PAGE 07",
+        "start": 9817,
+        "end": 9886
+      },
+      {
+        "paragraph": 146,
+        "page": "STORY PAGE 07",
+        "start": 9888,
+        "end": 9982
+      },
+      {
+        "paragraph": 147,
+        "page": "STORY PAGE 07",
+        "start": 9984,
+        "end": 10038
+      },
+      {
+        "paragraph": 148,
+        "page": "STORY PAGE 07",
+        "start": 10040,
+        "end": 10071
+      },
+      {
+        "paragraph": 149,
+        "page": "STORY PAGE 07",
+        "start": 10073,
+        "end": 10226
+      },
+      {
+        "paragraph": 150,
+        "page": "STORY PAGE 07",
+        "start": 10228,
+        "end": 10262
+      },
+      {
+        "paragraph": 151,
+        "page": "STORY PAGE 07",
+        "start": 10264,
+        "end": 10280
+      },
+      {
+        "paragraph": 152,
+        "page": "STORY PAGE 07",
+        "start": 10282,
+        "end": 10300
+      },
+      {
+        "paragraph": 153,
+        "page": "STORY PAGE 07",
+        "start": 10302,
+        "end": 10429
+      },
+      {
+        "paragraph": 154,
+        "page": "STORY PAGE 07",
+        "start": 10431,
+        "end": 10505
+      },
+      {
+        "paragraph": 155,
+        "page": "STORY PAGE 07",
+        "start": 10507,
+        "end": 10580
+      },
+      {
+        "paragraph": 156,
+        "page": "STORY PAGE 07",
+        "start": 10582,
+        "end": 10638
+      },
+      {
+        "paragraph": 157,
+        "page": "STORY PAGE 07",
+        "start": 10640,
+        "end": 10653
+      },
+      {
+        "paragraph": 159,
+        "page": "STORY PAGE 08",
+        "start": 10658,
+        "end": 10671
+      },
+      {
+        "paragraph": 160,
+        "page": "STORY PAGE 08",
+        "start": 10673,
+        "end": 10707
+      },
+      {
+        "paragraph": 161,
+        "page": "STORY PAGE 08",
+        "start": 10709,
+        "end": 10744
+      },
+      {
+        "paragraph": 162,
+        "page": "STORY PAGE 08",
+        "start": 10746,
+        "end": 10761
+      },
+      {
+        "paragraph": 163,
+        "page": "STORY PAGE 08",
+        "start": 10763,
+        "end": 10770
+      },
+      {
+        "paragraph": 164,
+        "page": "STORY PAGE 08",
+        "start": 10772,
+        "end": 10790
+      },
+      {
+        "paragraph": 165,
+        "page": "STORY PAGE 08",
+        "start": 10792,
+        "end": 10838
+      },
+      {
+        "paragraph": 166,
+        "page": "STORY PAGE 08",
+        "start": 10840,
+        "end": 11028
+      },
+      {
+        "paragraph": 167,
+        "page": "STORY PAGE 08",
+        "start": 11030,
+        "end": 11058
+      },
+      {
+        "paragraph": 168,
+        "page": "STORY PAGE 08",
+        "start": 11060,
+        "end": 11120
+      },
+      {
+        "paragraph": 169,
+        "page": "STORY PAGE 08",
+        "start": 11122,
+        "end": 11292
+      },
+      {
+        "paragraph": 170,
+        "page": "STORY PAGE 08",
+        "start": 11294,
+        "end": 11312
+      },
+      {
+        "paragraph": 171,
+        "page": "STORY PAGE 08",
+        "start": 11314,
+        "end": 11326
+      },
+      {
+        "paragraph": 172,
+        "page": "STORY PAGE 08",
+        "start": 11328,
+        "end": 11344
+      },
+      {
+        "paragraph": 173,
+        "page": "STORY PAGE 08",
+        "start": 11346,
+        "end": 11455
+      },
+      {
+        "paragraph": 174,
+        "page": "STORY PAGE 08",
+        "start": 11457,
+        "end": 11561
+      },
+      {
+        "paragraph": 175,
+        "page": "STORY PAGE 08",
+        "start": 11563,
+        "end": 11766
+      },
+      {
+        "paragraph": 176,
+        "page": "STORY PAGE 08",
+        "start": 11768,
+        "end": 11811
+      },
+      {
+        "paragraph": 177,
+        "page": "STORY PAGE 08",
+        "start": 11813,
+        "end": 11849
+      },
+      {
+        "paragraph": 178,
+        "page": "STORY PAGE 08",
+        "start": 11851,
+        "end": 11872
+      },
+      {
+        "paragraph": 179,
+        "page": "STORY PAGE 08",
+        "start": 11874,
+        "end": 11937
+      },
+      {
+        "paragraph": 181,
+        "page": "STORY PAGE 09",
+        "start": 11942,
+        "end": 11955
+      },
+      {
+        "paragraph": 182,
+        "page": "STORY PAGE 09",
+        "start": 11957,
+        "end": 11991
+      },
+      {
+        "paragraph": 183,
+        "page": "STORY PAGE 09",
+        "start": 11993,
+        "end": 12041
+      },
+      {
+        "paragraph": 184,
+        "page": "STORY PAGE 09",
+        "start": 12043,
+        "end": 12087
+      },
+      {
+        "paragraph": 185,
+        "page": "STORY PAGE 09",
+        "start": 12089,
+        "end": 12340
+      },
+      {
+        "paragraph": 186,
+        "page": "STORY PAGE 09",
+        "start": 12342,
+        "end": 12433
+      },
+      {
+        "paragraph": 187,
+        "page": "STORY PAGE 09",
+        "start": 12435,
+        "end": 12689
+      },
+      {
+        "paragraph": 188,
+        "page": "STORY PAGE 09",
+        "start": 12691,
+        "end": 12743
+      },
+      {
+        "paragraph": 189,
+        "page": "STORY PAGE 09",
+        "start": 12745,
+        "end": 12799
+      },
+      {
+        "paragraph": 190,
+        "page": "STORY PAGE 09",
+        "start": 12801,
+        "end": 12858
+      },
+      {
+        "paragraph": 191,
+        "page": "STORY PAGE 09",
+        "start": 12860,
+        "end": 12971
+      },
+      {
+        "paragraph": 192,
+        "page": "STORY PAGE 09",
+        "start": 12973,
+        "end": 13014
+      },
+      {
+        "paragraph": 193,
+        "page": "STORY PAGE 09",
+        "start": 13016,
+        "end": 13069
+      },
+      {
+        "paragraph": 194,
+        "page": "STORY PAGE 09",
+        "start": 13071,
+        "end": 13088
+      },
+      {
+        "paragraph": 195,
+        "page": "STORY PAGE 09",
+        "start": 13090,
+        "end": 13136
+      },
+      {
+        "paragraph": 196,
+        "page": "STORY PAGE 09",
+        "start": 13138,
+        "end": 13163
+      },
+      {
+        "paragraph": 197,
+        "page": "STORY PAGE 09",
+        "start": 13165,
+        "end": 13197
+      },
+      {
+        "paragraph": 198,
+        "page": "STORY PAGE 09",
+        "start": 13199,
+        "end": 13256
+      },
+      {
+        "paragraph": 199,
+        "page": "STORY PAGE 09",
+        "start": 13258,
+        "end": 13329
+      },
+      {
+        "paragraph": 201,
+        "page": "STORY PAGE 10",
+        "start": 13334,
+        "end": 13347
+      },
+      {
+        "paragraph": 202,
+        "page": "STORY PAGE 10",
+        "start": 13349,
+        "end": 13383
+      },
+      {
+        "paragraph": 203,
+        "page": "STORY PAGE 10",
+        "start": 13385,
+        "end": 13437
+      },
+      {
+        "paragraph": 204,
+        "page": "STORY PAGE 10",
+        "start": 13439,
+        "end": 13656
+      },
+      {
+        "paragraph": 205,
+        "page": "STORY PAGE 10",
+        "start": 13658,
+        "end": 13742
+      },
+      {
+        "paragraph": 206,
+        "page": "STORY PAGE 10",
+        "start": 13744,
+        "end": 13754
+      },
+      {
+        "paragraph": 207,
+        "page": "STORY PAGE 10",
+        "start": 13756,
+        "end": 13790
+      },
+      {
+        "paragraph": 208,
+        "page": "STORY PAGE 10",
+        "start": 13792,
+        "end": 13842
+      },
+      {
+        "paragraph": 209,
+        "page": "STORY PAGE 10",
+        "start": 13844,
+        "end": 13893
+      },
+      {
+        "paragraph": 210,
+        "page": "STORY PAGE 10",
+        "start": 13895,
+        "end": 14009
+      },
+      {
+        "paragraph": 211,
+        "page": "STORY PAGE 10",
+        "start": 14011,
+        "end": 14028
+      },
+      {
+        "paragraph": 212,
+        "page": "STORY PAGE 10",
+        "start": 14030,
+        "end": 14065
+      },
+      {
+        "paragraph": 213,
+        "page": "STORY PAGE 10",
+        "start": 14067,
+        "end": 14095
+      },
+      {
+        "paragraph": 214,
+        "page": "STORY PAGE 10",
+        "start": 14097,
+        "end": 14154
+      },
+      {
+        "paragraph": 215,
+        "page": "STORY PAGE 10",
+        "start": 14156,
+        "end": 14211
+      },
+      {
+        "paragraph": 216,
+        "page": "STORY PAGE 10",
+        "start": 14213,
+        "end": 14362
+      },
+      {
+        "paragraph": 217,
+        "page": "STORY PAGE 10",
+        "start": 14364,
+        "end": 14399
+      },
+      {
+        "paragraph": 218,
+        "page": "STORY PAGE 10",
+        "start": 14401,
+        "end": 14544
+      },
+      {
+        "paragraph": 219,
+        "page": "STORY PAGE 10",
+        "start": 14546,
+        "end": 14618
+      },
+      {
+        "paragraph": 220,
+        "page": "STORY PAGE 10",
+        "start": 14620,
+        "end": 14651
+      },
+      {
+        "paragraph": 221,
+        "page": "STORY PAGE 10",
+        "start": 14653,
+        "end": 14679
+      },
+      {
+        "paragraph": 222,
+        "page": "STORY PAGE 10",
+        "start": 14681,
+        "end": 14771
+      },
+      {
+        "paragraph": 223,
+        "page": "STORY PAGE 10",
+        "start": 14773,
+        "end": 14779
+      },
+      {
+        "paragraph": 225,
+        "page": "STORY PAGE 11",
+        "start": 14784,
+        "end": 14797
+      },
+      {
+        "paragraph": 226,
+        "page": "STORY PAGE 11",
+        "start": 14799,
+        "end": 14833
+      },
+      {
+        "paragraph": 227,
+        "page": "STORY PAGE 11",
+        "start": 14835,
+        "end": 14883
+      },
+      {
+        "paragraph": 228,
+        "page": "STORY PAGE 11",
+        "start": 14885,
+        "end": 15110
+      },
+      {
+        "paragraph": 229,
+        "page": "STORY PAGE 11",
+        "start": 15112,
+        "end": 15121
+      },
+      {
+        "paragraph": 230,
+        "page": "STORY PAGE 11",
+        "start": 15123,
+        "end": 15420
+      },
+      {
+        "paragraph": 231,
+        "page": "STORY PAGE 11",
+        "start": 15422,
+        "end": 15461
+      },
+      {
+        "paragraph": 232,
+        "page": "STORY PAGE 11",
+        "start": 15463,
+        "end": 15703
+      },
+      {
+        "paragraph": 233,
+        "page": "STORY PAGE 11",
+        "start": 15705,
+        "end": 15728
+      },
+      {
+        "paragraph": 234,
+        "page": "STORY PAGE 11",
+        "start": 15730,
+        "end": 15864
+      },
+      {
+        "paragraph": 235,
+        "page": "STORY PAGE 11",
+        "start": 15866,
+        "end": 15936
+      },
+      {
+        "paragraph": 236,
+        "page": "STORY PAGE 11",
+        "start": 15938,
+        "end": 16029
+      },
+      {
+        "paragraph": 237,
+        "page": "STORY PAGE 11",
+        "start": 16031,
+        "end": 16063
+      },
+      {
+        "paragraph": 238,
+        "page": "STORY PAGE 11",
+        "start": 16065,
+        "end": 16104
+      },
+      {
+        "paragraph": 239,
+        "page": "STORY PAGE 11",
+        "start": 16106,
+        "end": 16144
+      },
+      {
+        "paragraph": 240,
+        "page": "STORY PAGE 11",
+        "start": 16146,
+        "end": 16190
+      },
+      {
+        "paragraph": 241,
+        "page": "STORY PAGE 11",
+        "start": 16192,
+        "end": 16210
+      },
+      {
+        "paragraph": 243,
+        "page": "STORY PAGE 12",
+        "start": 16215,
+        "end": 16228
+      },
+      {
+        "paragraph": 244,
+        "page": "STORY PAGE 12",
+        "start": 16230,
+        "end": 16264
+      },
+      {
+        "paragraph": 245,
+        "page": "STORY PAGE 12",
+        "start": 16266,
+        "end": 16387
+      },
+      {
+        "paragraph": 246,
+        "page": "STORY PAGE 12",
+        "start": 16389,
+        "end": 16586
+      },
+      {
+        "paragraph": 247,
+        "page": "STORY PAGE 12",
+        "start": 16588,
+        "end": 16604
+      },
+      {
+        "paragraph": 248,
+        "page": "STORY PAGE 12",
+        "start": 16606,
+        "end": 16660
+      },
+      {
+        "paragraph": 249,
+        "page": "STORY PAGE 12",
+        "start": 16662,
+        "end": 16669
+      },
+      {
+        "paragraph": 250,
+        "page": "STORY PAGE 12",
+        "start": 16671,
+        "end": 16689
+      },
+      {
+        "paragraph": 251,
+        "page": "STORY PAGE 12",
+        "start": 16691,
+        "end": 16697
+      },
+      {
+        "paragraph": 252,
+        "page": "STORY PAGE 12",
+        "start": 16699,
+        "end": 16832
+      },
+      {
+        "paragraph": 253,
+        "page": "STORY PAGE 12",
+        "start": 16834,
+        "end": 16861
+      },
+      {
+        "paragraph": 254,
+        "page": "STORY PAGE 12",
+        "start": 16863,
+        "end": 17143
+      },
+      {
+        "paragraph": 255,
+        "page": "STORY PAGE 12",
+        "start": 17145,
+        "end": 17182
+      },
+      {
+        "paragraph": 256,
+        "page": "STORY PAGE 12",
+        "start": 17184,
+        "end": 17206
+      },
+      {
+        "paragraph": 257,
+        "page": "STORY PAGE 12",
+        "start": 17208,
+        "end": 17407
+      },
+      {
+        "paragraph": 258,
+        "page": "STORY PAGE 12",
+        "start": 17409,
+        "end": 17441
+      },
+      {
+        "paragraph": 259,
+        "page": "STORY PAGE 12",
+        "start": 17443,
+        "end": 17489
+      },
+      {
+        "paragraph": 261,
+        "page": "STORY PAGE 13",
+        "start": 17494,
+        "end": 17507
+      },
+      {
+        "paragraph": 262,
+        "page": "STORY PAGE 13",
+        "start": 17509,
+        "end": 17528
+      },
+      {
+        "paragraph": 263,
+        "page": "STORY PAGE 13",
+        "start": 17530,
+        "end": 17563
+      },
+      {
+        "paragraph": 264,
+        "page": "STORY PAGE 13",
+        "start": 17565,
+        "end": 17589
+      },
+      {
+        "paragraph": 265,
+        "page": "STORY PAGE 13",
+        "start": 17591,
+        "end": 17619
+      },
+      {
+        "paragraph": 266,
+        "page": "STORY PAGE 13",
+        "start": 17621,
+        "end": 17629
+      },
+      {
+        "paragraph": 267,
+        "page": "STORY PAGE 13",
+        "start": 17631,
+        "end": 17657
+      },
+      {
+        "paragraph": 268,
+        "page": "STORY PAGE 13",
+        "start": 17659,
+        "end": 17677
+      },
+      {
+        "paragraph": 269,
+        "page": "STORY PAGE 13",
+        "start": 17679,
+        "end": 17776
+      },
+      {
+        "paragraph": 270,
+        "page": "STORY PAGE 13",
+        "start": 17778,
+        "end": 17793
+      },
+      {
+        "paragraph": 271,
+        "page": "STORY PAGE 13",
+        "start": 17795,
+        "end": 17817
+      },
+      {
+        "paragraph": 272,
+        "page": "STORY PAGE 13",
+        "start": 17819,
+        "end": 17839
+      },
+      {
+        "paragraph": 273,
+        "page": "STORY PAGE 13",
+        "start": 17841,
+        "end": 17965
+      },
+      {
+        "paragraph": 274,
+        "page": "STORY PAGE 13",
+        "start": 17967,
+        "end": 17990
+      },
+      {
+        "paragraph": 275,
+        "page": "STORY PAGE 13",
+        "start": 17992,
+        "end": 18012
+      },
+      {
+        "paragraph": 276,
+        "page": "STORY PAGE 13",
+        "start": 18014,
+        "end": 18028
+      },
+      {
+        "paragraph": 277,
+        "page": "STORY PAGE 13",
+        "start": 18030,
+        "end": 18044
+      },
+      {
+        "paragraph": 278,
+        "page": "STORY PAGE 13",
+        "start": 18046,
+        "end": 18059
+      },
+      {
+        "paragraph": 279,
+        "page": "STORY PAGE 13",
+        "start": 18061,
+        "end": 18133
+      },
+      {
+        "paragraph": 280,
+        "page": "STORY PAGE 13",
+        "start": 18135,
+        "end": 18220
+      },
+      {
+        "paragraph": 281,
+        "page": "STORY PAGE 13",
+        "start": 18222,
+        "end": 18506
+      },
+      {
+        "paragraph": 282,
+        "page": "STORY PAGE 13",
+        "start": 18508,
+        "end": 18562
+      },
+      {
+        "paragraph": 283,
+        "page": "STORY PAGE 13",
+        "start": 18564,
+        "end": 18680
+      },
+      {
+        "paragraph": 284,
+        "page": "STORY PAGE 13",
+        "start": 18682,
+        "end": 18718
+      },
+      {
+        "paragraph": 285,
+        "page": "STORY PAGE 13",
+        "start": 18720,
+        "end": 18753
+      },
+      {
+        "paragraph": 287,
+        "page": "STORY PAGE 14",
+        "start": 18758,
+        "end": 18771
+      },
+      {
+        "paragraph": 288,
+        "page": "STORY PAGE 14",
+        "start": 18773,
+        "end": 18792
+      },
+      {
+        "paragraph": 289,
+        "page": "STORY PAGE 14",
+        "start": 18794,
+        "end": 18820
+      },
+      {
+        "paragraph": 290,
+        "page": "STORY PAGE 14",
+        "start": 18822,
+        "end": 19066
+      },
+      {
+        "paragraph": 291,
+        "page": "STORY PAGE 14",
+        "start": 19068,
+        "end": 19145
+      },
+      {
+        "paragraph": 292,
+        "page": "STORY PAGE 14",
+        "start": 19147,
+        "end": 19207
+      },
+      {
+        "paragraph": 293,
+        "page": "STORY PAGE 14",
+        "start": 19209,
+        "end": 19340
+      },
+      {
+        "paragraph": 294,
+        "page": "STORY PAGE 14",
+        "start": 19342,
+        "end": 19402
+      },
+      {
+        "paragraph": 295,
+        "page": "STORY PAGE 14",
+        "start": 19404,
+        "end": 19458
+      },
+      {
+        "paragraph": 296,
+        "page": "STORY PAGE 14",
+        "start": 19460,
+        "end": 19516
+      },
+      {
+        "paragraph": 297,
+        "page": "STORY PAGE 14",
+        "start": 19518,
+        "end": 19549
+      },
+      {
+        "paragraph": 298,
+        "page": "STORY PAGE 14",
+        "start": 19551,
+        "end": 19561
+      },
+      {
+        "paragraph": 299,
+        "page": "STORY PAGE 14",
+        "start": 19563,
+        "end": 19602
+      },
+      {
+        "paragraph": 300,
+        "page": "STORY PAGE 14",
+        "start": 19604,
+        "end": 19609
+      },
+      {
+        "paragraph": 301,
+        "page": "STORY PAGE 14",
+        "start": 19611,
+        "end": 19753
+      },
+      {
+        "paragraph": 302,
+        "page": "STORY PAGE 14",
+        "start": 19755,
+        "end": 19838
+      },
+      {
+        "paragraph": 303,
+        "page": "STORY PAGE 14",
+        "start": 19840,
+        "end": 19967
+      },
+      {
+        "paragraph": 304,
+        "page": "STORY PAGE 14",
+        "start": 19969,
+        "end": 20030
+      },
+      {
+        "paragraph": 305,
+        "page": "STORY PAGE 14",
+        "start": 20032,
+        "end": 20050
+      },
+      {
+        "paragraph": 306,
+        "page": "STORY PAGE 14",
+        "start": 20052,
+        "end": 20109
+      },
+      {
+        "paragraph": 308,
+        "page": "STORY PAGE 15",
+        "start": 20114,
+        "end": 20127
+      },
+      {
+        "paragraph": 309,
+        "page": "STORY PAGE 15",
+        "start": 20129,
+        "end": 20148
+      },
+      {
+        "paragraph": 310,
+        "page": "STORY PAGE 15",
+        "start": 20150,
+        "end": 20197
+      },
+      {
+        "paragraph": 311,
+        "page": "STORY PAGE 15",
+        "start": 20199,
+        "end": 20353
+      },
+      {
+        "paragraph": 312,
+        "page": "STORY PAGE 15",
+        "start": 20355,
+        "end": 20372
+      },
+      {
+        "paragraph": 313,
+        "page": "STORY PAGE 15",
+        "start": 20374,
+        "end": 20519
+      },
+      {
+        "paragraph": 314,
+        "page": "STORY PAGE 15",
+        "start": 20521,
+        "end": 20601
+      },
+      {
+        "paragraph": 315,
+        "page": "STORY PAGE 15",
+        "start": 20603,
+        "end": 20728
+      },
+      {
+        "paragraph": 316,
+        "page": "STORY PAGE 15",
+        "start": 20730,
+        "end": 20810
+      },
+      {
+        "paragraph": 317,
+        "page": "STORY PAGE 15",
+        "start": 20812,
+        "end": 20835
+      },
+      {
+        "paragraph": 318,
+        "page": "STORY PAGE 15",
+        "start": 20837,
+        "end": 21044
+      },
+      {
+        "paragraph": 319,
+        "page": "STORY PAGE 15",
+        "start": 21046,
+        "end": 21129
+      },
+      {
+        "paragraph": 320,
+        "page": "STORY PAGE 15",
+        "start": 21131,
+        "end": 21186
+      },
+      {
+        "paragraph": 321,
+        "page": "STORY PAGE 15",
+        "start": 21188,
+        "end": 21360
+      },
+      {
+        "paragraph": 322,
+        "page": "STORY PAGE 15",
+        "start": 21362,
+        "end": 21403
+      },
+      {
+        "paragraph": 323,
+        "page": "STORY PAGE 15",
+        "start": 21405,
+        "end": 21520
+      },
+      {
+        "paragraph": 324,
+        "page": "STORY PAGE 15",
+        "start": 21522,
+        "end": 21547
+      },
+      {
+        "paragraph": 326,
+        "page": "STORY PAGE 16",
+        "start": 21552,
+        "end": 21565
+      },
+      {
+        "paragraph": 327,
+        "page": "STORY PAGE 16",
+        "start": 21567,
+        "end": 21586
+      },
+      {
+        "paragraph": 328,
+        "page": "STORY PAGE 16",
+        "start": 21588,
+        "end": 21714
+      },
+      {
+        "paragraph": 329,
+        "page": "STORY PAGE 16",
+        "start": 21716,
+        "end": 21736
+      },
+      {
+        "paragraph": 330,
+        "page": "STORY PAGE 16",
+        "start": 21738,
+        "end": 21943
+      },
+      {
+        "paragraph": 331,
+        "page": "STORY PAGE 16",
+        "start": 21945,
+        "end": 21964
+      },
+      {
+        "paragraph": 332,
+        "page": "STORY PAGE 16",
+        "start": 21966,
+        "end": 21989
+      },
+      {
+        "paragraph": 333,
+        "page": "STORY PAGE 16",
+        "start": 21991,
+        "end": 22043
+      },
+      {
+        "paragraph": 334,
+        "page": "STORY PAGE 16",
+        "start": 22045,
+        "end": 22059
+      },
+      {
+        "paragraph": 335,
+        "page": "STORY PAGE 16",
+        "start": 22061,
+        "end": 22080
+      },
+      {
+        "paragraph": 336,
+        "page": "STORY PAGE 16",
+        "start": 22082,
+        "end": 22120
+      },
+      {
+        "paragraph": 337,
+        "page": "STORY PAGE 16",
+        "start": 22122,
+        "end": 22145
+      },
+      {
+        "paragraph": 338,
+        "page": "STORY PAGE 16",
+        "start": 22147,
+        "end": 22158
+      },
+      {
+        "paragraph": 339,
+        "page": "STORY PAGE 16",
+        "start": 22160,
+        "end": 22222
+      },
+      {
+        "paragraph": 340,
+        "page": "STORY PAGE 16",
+        "start": 22224,
+        "end": 22310
+      },
+      {
+        "paragraph": 341,
+        "page": "STORY PAGE 16",
+        "start": 22312,
+        "end": 22378
+      },
+      {
+        "paragraph": 342,
+        "page": "STORY PAGE 16",
+        "start": 22380,
+        "end": 22427
+      },
+      {
+        "paragraph": 343,
+        "page": "STORY PAGE 16",
+        "start": 22429,
+        "end": 22475
+      },
+      {
+        "paragraph": 344,
+        "page": "STORY PAGE 16",
+        "start": 22477,
+        "end": 22493
+      },
+      {
+        "paragraph": 345,
+        "page": "STORY PAGE 16",
+        "start": 22495,
+        "end": 22521
+      },
+      {
+        "paragraph": 346,
+        "page": "STORY PAGE 16",
+        "start": 22523,
+        "end": 22549
+      },
+      {
+        "paragraph": 347,
+        "page": "STORY PAGE 16",
+        "start": 22551,
+        "end": 22591
+      },
+      {
+        "paragraph": 348,
+        "page": "STORY PAGE 16",
+        "start": 22593,
+        "end": 22784
+      },
+      {
+        "paragraph": 349,
+        "page": "STORY PAGE 16",
+        "start": 22786,
+        "end": 22811
+      },
+      {
+        "paragraph": 350,
+        "page": "STORY PAGE 16",
+        "start": 22813,
+        "end": 22825
+      },
+      {
+        "paragraph": 351,
+        "page": "STORY PAGE 16",
+        "start": 22827,
+        "end": 22833
+      },
+      {
+        "paragraph": 352,
+        "page": "STORY PAGE 16",
+        "start": 22835,
+        "end": 22879
+      },
+      {
+        "paragraph": 354,
+        "page": "STORY PAGE 17",
+        "start": 22884,
+        "end": 22897
+      },
+      {
+        "paragraph": 355,
+        "page": "STORY PAGE 17",
+        "start": 22899,
+        "end": 22918
+      },
+      {
+        "paragraph": 356,
+        "page": "STORY PAGE 17",
+        "start": 22920,
+        "end": 22946
+      },
+      {
+        "paragraph": 357,
+        "page": "STORY PAGE 17",
+        "start": 22948,
+        "end": 23193
+      },
+      {
+        "paragraph": 358,
+        "page": "STORY PAGE 17",
+        "start": 23195,
+        "end": 23510
+      },
+      {
+        "paragraph": 359,
+        "page": "STORY PAGE 17",
+        "start": 23512,
+        "end": 23609
+      },
+      {
+        "paragraph": 360,
+        "page": "STORY PAGE 17",
+        "start": 23611,
+        "end": 23804
+      },
+      {
+        "paragraph": 361,
+        "page": "STORY PAGE 17",
+        "start": 23806,
+        "end": 23849
+      },
+      {
+        "paragraph": 362,
+        "page": "STORY PAGE 17",
+        "start": 23851,
+        "end": 23870
+      },
+      {
+        "paragraph": 363,
+        "page": "STORY PAGE 17",
+        "start": 23872,
+        "end": 24095
+      },
+      {
+        "paragraph": 364,
+        "page": "STORY PAGE 17",
+        "start": 24097,
+        "end": 24110
+      },
+      {
+        "paragraph": 365,
+        "page": "STORY PAGE 17",
+        "start": 24112,
+        "end": 24121
+      },
+      {
+        "paragraph": 366,
+        "page": "STORY PAGE 17",
+        "start": 24123,
+        "end": 24137
+      },
+      {
+        "paragraph": 367,
+        "page": "STORY PAGE 17",
+        "start": 24139,
+        "end": 24157
+      },
+      {
+        "paragraph": 368,
+        "page": "STORY PAGE 17",
+        "start": 24159,
+        "end": 24217
+      },
+      {
+        "paragraph": 369,
+        "page": "STORY PAGE 17",
+        "start": 24219,
+        "end": 24279
+      },
+      {
+        "paragraph": 371,
+        "page": "STORY PAGE 18",
+        "start": 24284,
+        "end": 24297
+      },
+      {
+        "paragraph": 372,
+        "page": "STORY PAGE 18",
+        "start": 24299,
+        "end": 24318
+      },
+      {
+        "paragraph": 373,
+        "page": "STORY PAGE 18",
+        "start": 24320,
+        "end": 24401
+      },
+      {
+        "paragraph": 374,
+        "page": "STORY PAGE 18",
+        "start": 24403,
+        "end": 24524
+      },
+      {
+        "paragraph": 375,
+        "page": "STORY PAGE 18",
+        "start": 24526,
+        "end": 24651
+      },
+      {
+        "paragraph": 376,
+        "page": "STORY PAGE 18",
+        "start": 24653,
+        "end": 24665
+      },
+      {
+        "paragraph": 377,
+        "page": "STORY PAGE 18",
+        "start": 24667,
+        "end": 24678
+      },
+      {
+        "paragraph": 378,
+        "page": "STORY PAGE 18",
+        "start": 24680,
+        "end": 24734
+      },
+      {
+        "paragraph": 379,
+        "page": "STORY PAGE 18",
+        "start": 24736,
+        "end": 24748
+      },
+      {
+        "paragraph": 380,
+        "page": "STORY PAGE 18",
+        "start": 24750,
+        "end": 24779
+      },
+      {
+        "paragraph": 381,
+        "page": "STORY PAGE 18",
+        "start": 24781,
+        "end": 24812
+      },
+      {
+        "paragraph": 382,
+        "page": "STORY PAGE 18",
+        "start": 24814,
+        "end": 24830
+      },
+      {
+        "paragraph": 383,
+        "page": "STORY PAGE 18",
+        "start": 24832,
+        "end": 24840
+      },
+      {
+        "paragraph": 384,
+        "page": "STORY PAGE 18",
+        "start": 24842,
+        "end": 24867
+      },
+      {
+        "paragraph": 385,
+        "page": "STORY PAGE 18",
+        "start": 24869,
+        "end": 24956
+      },
+      {
+        "paragraph": 386,
+        "page": "STORY PAGE 18",
+        "start": 24958,
+        "end": 24983
+      },
+      {
+        "paragraph": 387,
+        "page": "STORY PAGE 18",
+        "start": 24985,
+        "end": 25027
+      },
+      {
+        "paragraph": 388,
+        "page": "STORY PAGE 18",
+        "start": 25029,
+        "end": 25080
+      },
+      {
+        "paragraph": 389,
+        "page": "STORY PAGE 18",
+        "start": 25082,
+        "end": 25119
+      },
+      {
+        "paragraph": 390,
+        "page": "STORY PAGE 18",
+        "start": 25121,
+        "end": 25131
+      },
+      {
+        "paragraph": 391,
+        "page": "STORY PAGE 18",
+        "start": 25133,
+        "end": 25290
+      },
+      {
+        "paragraph": 392,
+        "page": "STORY PAGE 18",
+        "start": 25292,
+        "end": 25314
+      },
+      {
+        "paragraph": 393,
+        "page": "STORY PAGE 18",
+        "start": 25316,
+        "end": 25398
+      },
+      {
+        "paragraph": 394,
+        "page": "STORY PAGE 18",
+        "start": 25400,
+        "end": 25480
+      },
+      {
+        "paragraph": 395,
+        "page": "STORY PAGE 18",
+        "start": 25482,
+        "end": 25529
+      },
+      {
+        "paragraph": 396,
+        "page": "STORY PAGE 18",
+        "start": 25531,
+        "end": 25581
+      },
+      {
+        "paragraph": 398,
+        "page": "STORY PAGE 19",
+        "start": 25586,
+        "end": 25599
+      },
+      {
+        "paragraph": 399,
+        "page": "STORY PAGE 19",
+        "start": 25601,
+        "end": 25620
+      },
+      {
+        "paragraph": 400,
+        "page": "STORY PAGE 19",
+        "start": 25622,
+        "end": 25659
+      },
+      {
+        "paragraph": 401,
+        "page": "STORY PAGE 19",
+        "start": 25661,
+        "end": 25698
+      },
+      {
+        "paragraph": 402,
+        "page": "STORY PAGE 19",
+        "start": 25700,
+        "end": 25741
+      },
+      {
+        "paragraph": 403,
+        "page": "STORY PAGE 19",
+        "start": 25743,
+        "end": 25863
+      },
+      {
+        "paragraph": 404,
+        "page": "STORY PAGE 19",
+        "start": 25865,
+        "end": 25976
+      },
+      {
+        "paragraph": 405,
+        "page": "STORY PAGE 19",
+        "start": 25978,
+        "end": 25996
+      },
+      {
+        "paragraph": 406,
+        "page": "STORY PAGE 19",
+        "start": 25998,
+        "end": 26012
+      },
+      {
+        "paragraph": 407,
+        "page": "STORY PAGE 19",
+        "start": 26014,
+        "end": 26133
+      },
+      {
+        "paragraph": 408,
+        "page": "STORY PAGE 19",
+        "start": 26135,
+        "end": 26361
+      },
+      {
+        "paragraph": 409,
+        "page": "STORY PAGE 19",
+        "start": 26363,
+        "end": 26415
+      },
+      {
+        "paragraph": 410,
+        "page": "STORY PAGE 19",
+        "start": 26417,
+        "end": 26467
+      },
+      {
+        "paragraph": 411,
+        "page": "STORY PAGE 19",
+        "start": 26469,
+        "end": 26489
+      },
+      {
+        "paragraph": 412,
+        "page": "STORY PAGE 19",
+        "start": 26491,
+        "end": 26536
+      },
+      {
+        "paragraph": 413,
+        "page": "STORY PAGE 19",
+        "start": 26538,
+        "end": 26595
+      },
+      {
+        "paragraph": 414,
+        "page": "STORY PAGE 19",
+        "start": 26597,
+        "end": 26662
+      },
+      {
+        "paragraph": 415,
+        "page": "STORY PAGE 19",
+        "start": 26664,
+        "end": 26716
+      },
+      {
+        "paragraph": 416,
+        "page": "STORY PAGE 19",
+        "start": 26718,
+        "end": 26800
+      },
+      {
+        "paragraph": 417,
+        "page": "STORY PAGE 19",
+        "start": 26802,
+        "end": 26815
+      },
+      {
+        "paragraph": 418,
+        "page": "STORY PAGE 19",
+        "start": 26817,
+        "end": 26840
+      },
+      {
+        "paragraph": 419,
+        "page": "STORY PAGE 19",
+        "start": 26842,
+        "end": 26883
+      },
+      {
+        "paragraph": 420,
+        "page": "STORY PAGE 19",
+        "start": 26885,
+        "end": 26906
+      },
+      {
+        "paragraph": 421,
+        "page": "STORY PAGE 19",
+        "start": 26908,
+        "end": 26959
+      },
+      {
+        "paragraph": 423,
+        "page": "STORY PAGE 20",
+        "start": 26964,
+        "end": 26977
+      },
+      {
+        "paragraph": 424,
+        "page": "STORY PAGE 20",
+        "start": 26979,
+        "end": 27002
+      },
+      {
+        "paragraph": 425,
+        "page": "STORY PAGE 20",
+        "start": 27004,
+        "end": 27036
+      },
+      {
+        "paragraph": 426,
+        "page": "STORY PAGE 20",
+        "start": 27038,
+        "end": 27272
+      },
+      {
+        "paragraph": 427,
+        "page": "STORY PAGE 20",
+        "start": 27274,
+        "end": 27284
+      },
+      {
+        "paragraph": 428,
+        "page": "STORY PAGE 20",
+        "start": 27286,
+        "end": 27428
+      },
+      {
+        "paragraph": 429,
+        "page": "STORY PAGE 20",
+        "start": 27430,
+        "end": 27441
+      },
+      {
+        "paragraph": 430,
+        "page": "STORY PAGE 20",
+        "start": 27443,
+        "end": 27607
+      },
+      {
+        "paragraph": 431,
+        "page": "STORY PAGE 20",
+        "start": 27609,
+        "end": 27849
+      },
+      {
+        "paragraph": 432,
+        "page": "STORY PAGE 20",
+        "start": 27851,
+        "end": 27899
+      },
+      {
+        "paragraph": 433,
+        "page": "STORY PAGE 20",
+        "start": 27901,
+        "end": 27957
+      },
+      {
+        "paragraph": 434,
+        "page": "STORY PAGE 20",
+        "start": 27959,
+        "end": 27975
+      },
+      {
+        "paragraph": 435,
+        "page": "STORY PAGE 20",
+        "start": 27977,
+        "end": 27996
+      },
+      {
+        "paragraph": 436,
+        "page": "STORY PAGE 20",
+        "start": 27998,
+        "end": 28289
+      },
+      {
+        "paragraph": 437,
+        "page": "STORY PAGE 20",
+        "start": 28291,
+        "end": 28321
+      },
+      {
+        "paragraph": 438,
+        "page": "STORY PAGE 20",
+        "start": 28323,
+        "end": 28371
+      },
+      {
+        "paragraph": 440,
+        "page": "STORY PAGE 21",
+        "start": 28376,
+        "end": 28389
+      },
+      {
+        "paragraph": 441,
+        "page": "STORY PAGE 21",
+        "start": 28391,
+        "end": 28414
+      },
+      {
+        "paragraph": 442,
+        "page": "STORY PAGE 21",
+        "start": 28416,
+        "end": 28466
+      },
+      {
+        "paragraph": 443,
+        "page": "STORY PAGE 21",
+        "start": 28468,
+        "end": 28500
+      },
+      {
+        "paragraph": 444,
+        "page": "STORY PAGE 21",
+        "start": 28502,
+        "end": 28529
+      },
+      {
+        "paragraph": 445,
+        "page": "STORY PAGE 21",
+        "start": 28531,
+        "end": 28595
+      },
+      {
+        "paragraph": 446,
+        "page": "STORY PAGE 21",
+        "start": 28597,
+        "end": 28664
+      },
+      {
+        "paragraph": 447,
+        "page": "STORY PAGE 21",
+        "start": 28666,
+        "end": 28685
+      },
+      {
+        "paragraph": 448,
+        "page": "STORY PAGE 21",
+        "start": 28687,
+        "end": 28699
+      },
+      {
+        "paragraph": 449,
+        "page": "STORY PAGE 21",
+        "start": 28701,
+        "end": 28713
+      },
+      {
+        "paragraph": 450,
+        "page": "STORY PAGE 21",
+        "start": 28715,
+        "end": 28722
+      },
+      {
+        "paragraph": 451,
+        "page": "STORY PAGE 21",
+        "start": 28724,
+        "end": 28742
+      },
+      {
+        "paragraph": 452,
+        "page": "STORY PAGE 21",
+        "start": 28744,
+        "end": 28901
+      },
+      {
+        "paragraph": 453,
+        "page": "STORY PAGE 21",
+        "start": 28903,
+        "end": 28915
+      },
+      {
+        "paragraph": 454,
+        "page": "STORY PAGE 21",
+        "start": 28917,
+        "end": 28961
+      },
+      {
+        "paragraph": 455,
+        "page": "STORY PAGE 21",
+        "start": 28963,
+        "end": 28972
+      },
+      {
+        "paragraph": 456,
+        "page": "STORY PAGE 21",
+        "start": 28974,
+        "end": 29001
+      },
+      {
+        "paragraph": 457,
+        "page": "STORY PAGE 21",
+        "start": 29003,
+        "end": 29115
+      },
+      {
+        "paragraph": 458,
+        "page": "STORY PAGE 21",
+        "start": 29117,
+        "end": 29148
+      },
+      {
+        "paragraph": 459,
+        "page": "STORY PAGE 21",
+        "start": 29150,
+        "end": 29216
+      },
+      {
+        "paragraph": 460,
+        "page": "STORY PAGE 21",
+        "start": 29218,
+        "end": 29228
+      },
+      {
+        "paragraph": 461,
+        "page": "STORY PAGE 21",
+        "start": 29230,
+        "end": 29277
+      },
+      {
+        "paragraph": 462,
+        "page": "STORY PAGE 21",
+        "start": 29279,
+        "end": 29330
+      },
+      {
+        "paragraph": 463,
+        "page": "STORY PAGE 21",
+        "start": 29332,
+        "end": 29357
+      },
+      {
+        "paragraph": 464,
+        "page": "STORY PAGE 21",
+        "start": 29359,
+        "end": 29371
+      },
+      {
+        "paragraph": 465,
+        "page": "STORY PAGE 21",
+        "start": 29373,
+        "end": 29463
+      },
+      {
+        "paragraph": 466,
+        "page": "STORY PAGE 21",
+        "start": 29465,
+        "end": 29536
+      },
+      {
+        "paragraph": 468,
+        "page": "STORY PAGE 22",
+        "start": 29541,
+        "end": 29554
+      },
+      {
+        "paragraph": 469,
+        "page": "STORY PAGE 22",
+        "start": 29556,
+        "end": 29579
+      },
+      {
+        "paragraph": 470,
+        "page": "STORY PAGE 22",
+        "start": 29581,
+        "end": 29626
+      },
+      {
+        "paragraph": 471,
+        "page": "STORY PAGE 22",
+        "start": 29628,
+        "end": 29649
+      },
+      {
+        "paragraph": 472,
+        "page": "STORY PAGE 22",
+        "start": 29651,
+        "end": 29670
+      },
+      {
+        "paragraph": 473,
+        "page": "STORY PAGE 22",
+        "start": 29672,
+        "end": 29689
+      },
+      {
+        "paragraph": 474,
+        "page": "STORY PAGE 22",
+        "start": 29691,
+        "end": 29862
+      },
+      {
+        "paragraph": 475,
+        "page": "STORY PAGE 22",
+        "start": 29864,
+        "end": 29942
+      },
+      {
+        "paragraph": 476,
+        "page": "STORY PAGE 22",
+        "start": 29944,
+        "end": 29982
+      },
+      {
+        "paragraph": 477,
+        "page": "STORY PAGE 22",
+        "start": 29984,
+        "end": 30009
+      },
+      {
+        "paragraph": 478,
+        "page": "STORY PAGE 22",
+        "start": 30011,
+        "end": 30033
+      },
+      {
+        "paragraph": 479,
+        "page": "STORY PAGE 22",
+        "start": 30035,
+        "end": 30056
+      },
+      {
+        "paragraph": 480,
+        "page": "STORY PAGE 22",
+        "start": 30058,
+        "end": 30143
+      },
+      {
+        "paragraph": 481,
+        "page": "STORY PAGE 22",
+        "start": 30145,
+        "end": 30188
+      },
+      {
+        "paragraph": 482,
+        "page": "STORY PAGE 22",
+        "start": 30190,
+        "end": 30258
+      },
+      {
+        "paragraph": 483,
+        "page": "STORY PAGE 22",
+        "start": 30260,
+        "end": 30289
+      },
+      {
+        "paragraph": 484,
+        "page": "STORY PAGE 22",
+        "start": 30291,
+        "end": 30314
+      },
+      {
+        "paragraph": 485,
+        "page": "STORY PAGE 22",
+        "start": 30316,
+        "end": 30342
+      },
+      {
+        "paragraph": 486,
+        "page": "STORY PAGE 22",
+        "start": 30344,
+        "end": 30494
+      },
+      {
+        "paragraph": 487,
+        "page": "STORY PAGE 22",
+        "start": 30496,
+        "end": 30546
+      },
+      {
+        "paragraph": 488,
+        "page": "STORY PAGE 22",
+        "start": 30548,
+        "end": 30801
+      },
+      {
+        "paragraph": 489,
+        "page": "STORY PAGE 22",
+        "start": 30803,
+        "end": 30829
+      },
+      {
+        "paragraph": 490,
+        "page": "STORY PAGE 22",
+        "start": 30831,
+        "end": 30851
+      },
+      {
+        "paragraph": 491,
+        "page": "STORY PAGE 22",
+        "start": 30853,
+        "end": 30874
+      },
+      {
+        "paragraph": 492,
+        "page": "STORY PAGE 22",
+        "start": 30876,
+        "end": 30943
+      },
+      {
+        "paragraph": 494,
+        "page": "STORY PAGE 23",
+        "start": 30948,
+        "end": 30961
+      },
+      {
+        "paragraph": 495,
+        "page": "STORY PAGE 23",
+        "start": 30963,
+        "end": 30986
+      },
+      {
+        "paragraph": 496,
+        "page": "STORY PAGE 23",
+        "start": 30988,
+        "end": 31033
+      },
+      {
+        "paragraph": 497,
+        "page": "STORY PAGE 23",
+        "start": 31035,
+        "end": 31045
+      },
+      {
+        "paragraph": 498,
+        "page": "STORY PAGE 23",
+        "start": 31047,
+        "end": 31055
+      },
+      {
+        "paragraph": 499,
+        "page": "STORY PAGE 23",
+        "start": 31057,
+        "end": 31082
+      },
+      {
+        "paragraph": 500,
+        "page": "STORY PAGE 23",
+        "start": 31084,
+        "end": 31101
+      },
+      {
+        "paragraph": 501,
+        "page": "STORY PAGE 23",
+        "start": 31103,
+        "end": 31115
+      },
+      {
+        "paragraph": 502,
+        "page": "STORY PAGE 23",
+        "start": 31117,
+        "end": 31140
+      },
+      {
+        "paragraph": 503,
+        "page": "STORY PAGE 23",
+        "start": 31142,
+        "end": 31225
+      },
+      {
+        "paragraph": 504,
+        "page": "STORY PAGE 23",
+        "start": 31227,
+        "end": 31233
+      },
+      {
+        "paragraph": 505,
+        "page": "STORY PAGE 23",
+        "start": 31235,
+        "end": 31346
+      },
+      {
+        "paragraph": 506,
+        "page": "STORY PAGE 23",
+        "start": 31348,
+        "end": 31374
+      },
+      {
+        "paragraph": 507,
+        "page": "STORY PAGE 23",
+        "start": 31376,
+        "end": 31425
+      },
+      {
+        "paragraph": 508,
+        "page": "STORY PAGE 23",
+        "start": 31427,
+        "end": 31436
+      },
+      {
+        "paragraph": 509,
+        "page": "STORY PAGE 23",
+        "start": 31438,
+        "end": 31456
+      },
+      {
+        "paragraph": 510,
+        "page": "STORY PAGE 23",
+        "start": 31458,
+        "end": 31563
+      },
+      {
+        "paragraph": 511,
+        "page": "STORY PAGE 23",
+        "start": 31565,
+        "end": 31574
+      },
+      {
+        "paragraph": 512,
+        "page": "STORY PAGE 23",
+        "start": 31576,
+        "end": 31596
+      },
+      {
+        "paragraph": 513,
+        "page": "STORY PAGE 23",
+        "start": 31598,
+        "end": 31730
+      },
+      {
+        "paragraph": 514,
+        "page": "STORY PAGE 23",
+        "start": 31732,
+        "end": 31807
+      },
+      {
+        "paragraph": 515,
+        "page": "STORY PAGE 23",
+        "start": 31809,
+        "end": 31835
+      },
+      {
+        "paragraph": 516,
+        "page": "STORY PAGE 23",
+        "start": 31837,
+        "end": 31874
+      },
+      {
+        "paragraph": 517,
+        "page": "STORY PAGE 23",
+        "start": 31876,
+        "end": 31921
+      },
+      {
+        "paragraph": 518,
+        "page": "STORY PAGE 23",
+        "start": 31923,
+        "end": 31953
+      },
+      {
+        "paragraph": 519,
+        "page": "STORY PAGE 23",
+        "start": 31955,
+        "end": 32075
+      },
+      {
+        "paragraph": 520,
+        "page": "STORY PAGE 23",
+        "start": 32077,
+        "end": 32100
+      },
+      {
+        "paragraph": 521,
+        "page": "STORY PAGE 23",
+        "start": 32102,
+        "end": 32215
+      },
+      {
+        "paragraph": 522,
+        "page": "STORY PAGE 23",
+        "start": 32217,
+        "end": 32247
+      },
+      {
+        "paragraph": 524,
+        "page": "STORY PAGE 24",
+        "start": 32252,
+        "end": 32265
+      },
+      {
+        "paragraph": 525,
+        "page": "STORY PAGE 24",
+        "start": 32267,
+        "end": 32290
+      },
+      {
+        "paragraph": 526,
+        "page": "STORY PAGE 24",
+        "start": 32292,
+        "end": 32310
+      },
+      {
+        "paragraph": 527,
+        "page": "STORY PAGE 24",
+        "start": 32312,
+        "end": 32511
+      },
+      {
+        "paragraph": 528,
+        "page": "STORY PAGE 24",
+        "start": 32513,
+        "end": 32546
+      },
+      {
+        "paragraph": 529,
+        "page": "STORY PAGE 24",
+        "start": 32548,
+        "end": 32582
+      },
+      {
+        "paragraph": 530,
+        "page": "STORY PAGE 24",
+        "start": 32584,
+        "end": 32603
+      },
+      {
+        "paragraph": 531,
+        "page": "STORY PAGE 24",
+        "start": 32605,
+        "end": 32637
+      },
+      {
+        "paragraph": 532,
+        "page": "STORY PAGE 24",
+        "start": 32639,
+        "end": 32687
+      },
+      {
+        "paragraph": 533,
+        "page": "STORY PAGE 24",
+        "start": 32689,
+        "end": 32874
+      },
+      {
+        "paragraph": 534,
+        "page": "STORY PAGE 24",
+        "start": 32876,
+        "end": 32897
+      },
+      {
+        "paragraph": 535,
+        "page": "STORY PAGE 24",
+        "start": 32899,
+        "end": 32908
+      },
+      {
+        "paragraph": 536,
+        "page": "STORY PAGE 24",
+        "start": 32910,
+        "end": 32931
+      },
+      {
+        "paragraph": 537,
+        "page": "STORY PAGE 24",
+        "start": 32933,
+        "end": 32951
+      },
+      {
+        "paragraph": 538,
+        "page": "STORY PAGE 24",
+        "start": 32953,
+        "end": 33033
+      },
+      {
+        "paragraph": 539,
+        "page": "STORY PAGE 24",
+        "start": 33035,
+        "end": 33063
+      },
+      {
+        "paragraph": 540,
+        "page": "STORY PAGE 24",
+        "start": 33065,
+        "end": 33354
+      },
+      {
+        "paragraph": 541,
+        "page": "STORY PAGE 24",
+        "start": 33356,
+        "end": 33371
+      },
+      {
+        "paragraph": 542,
+        "page": "STORY PAGE 24",
+        "start": 33373,
+        "end": 33396
+      },
+      {
+        "paragraph": 543,
+        "page": "STORY PAGE 24",
+        "start": 33398,
+        "end": 33475
+      },
+      {
+        "paragraph": 544,
+        "page": "STORY PAGE 24",
+        "start": 33477,
+        "end": 33568
+      },
+      {
+        "paragraph": 545,
+        "page": "STORY PAGE 24",
+        "start": 33570,
+        "end": 33593
+      },
+      {
+        "paragraph": 546,
+        "page": "STORY PAGE 24",
+        "start": 33595,
+        "end": 33638
+      },
+      {
+        "paragraph": 547,
+        "page": "STORY PAGE 24",
+        "start": 33640,
+        "end": 33670
+      },
+      {
+        "paragraph": 549,
+        "page": "STORY PAGE 25",
+        "start": 33675,
+        "end": 33688
+      },
+      {
+        "paragraph": 550,
+        "page": "STORY PAGE 25",
+        "start": 33690,
+        "end": 33716
+      },
+      {
+        "paragraph": 551,
+        "page": "STORY PAGE 25",
+        "start": 33718,
+        "end": 33798
+      },
+      {
+        "paragraph": 552,
+        "page": "STORY PAGE 25",
+        "start": 33800,
+        "end": 33835
+      },
+      {
+        "paragraph": 553,
+        "page": "STORY PAGE 25",
+        "start": 33837,
+        "end": 33852
+      },
+      {
+        "paragraph": 554,
+        "page": "STORY PAGE 25",
+        "start": 33854,
+        "end": 33877
+      },
+      {
+        "paragraph": 555,
+        "page": "STORY PAGE 25",
+        "start": 33879,
+        "end": 33910
+      },
+      {
+        "paragraph": 556,
+        "page": "STORY PAGE 25",
+        "start": 33912,
+        "end": 33948
+      },
+      {
+        "paragraph": 557,
+        "page": "STORY PAGE 25",
+        "start": 33950,
+        "end": 33971
+      },
+      {
+        "paragraph": 558,
+        "page": "STORY PAGE 25",
+        "start": 33973,
+        "end": 34123
+      },
+      {
+        "paragraph": 559,
+        "page": "STORY PAGE 25",
+        "start": 34125,
+        "end": 34146
+      },
+      {
+        "paragraph": 560,
+        "page": "STORY PAGE 25",
+        "start": 34148,
+        "end": 34153
+      },
+      {
+        "paragraph": 561,
+        "page": "STORY PAGE 25",
+        "start": 34155,
+        "end": 34256
+      },
+      {
+        "paragraph": 562,
+        "page": "STORY PAGE 25",
+        "start": 34258,
+        "end": 34300
+      },
+      {
+        "paragraph": 563,
+        "page": "STORY PAGE 25",
+        "start": 34302,
+        "end": 34319
+      },
+      {
+        "paragraph": 564,
+        "page": "STORY PAGE 25",
+        "start": 34321,
+        "end": 34339
+      },
+      {
+        "paragraph": 565,
+        "page": "STORY PAGE 25",
+        "start": 34341,
+        "end": 34428
+      },
+      {
+        "paragraph": 566,
+        "page": "STORY PAGE 25",
+        "start": 34430,
+        "end": 34458
+      },
+      {
+        "paragraph": 567,
+        "page": "STORY PAGE 25",
+        "start": 34460,
+        "end": 34466
+      },
+      {
+        "paragraph": 568,
+        "page": "STORY PAGE 25",
+        "start": 34468,
+        "end": 34500
+      },
+      {
+        "paragraph": 569,
+        "page": "STORY PAGE 25",
+        "start": 34502,
+        "end": 34531
+      },
+      {
+        "paragraph": 570,
+        "page": "STORY PAGE 25",
+        "start": 34533,
+        "end": 34572
+      },
+      {
+        "paragraph": 571,
+        "page": "STORY PAGE 25",
+        "start": 34574,
+        "end": 34593
+      },
+      {
+        "paragraph": 572,
+        "page": "STORY PAGE 25",
+        "start": 34595,
+        "end": 34706
+      },
+      {
+        "paragraph": 573,
+        "page": "STORY PAGE 25",
+        "start": 34708,
+        "end": 34720
+      },
+      {
+        "paragraph": 574,
+        "page": "STORY PAGE 25",
+        "start": 34722,
+        "end": 34763
+      },
+      {
+        "paragraph": 575,
+        "page": "STORY PAGE 25",
+        "start": 34765,
+        "end": 34777
+      },
+      {
+        "paragraph": 576,
+        "page": "STORY PAGE 25",
+        "start": 34779,
+        "end": 34823
+      },
+      {
+        "paragraph": 577,
+        "page": "STORY PAGE 25",
+        "start": 34825,
+        "end": 34917
+      },
+      {
+        "paragraph": 578,
+        "page": "STORY PAGE 25",
+        "start": 34919,
+        "end": 34945
+      },
+      {
+        "paragraph": 579,
+        "page": "STORY PAGE 25",
+        "start": 34947,
+        "end": 35022
+      },
+      {
+        "paragraph": 581,
+        "page": "STORY PAGE 26",
+        "start": 35027,
+        "end": 35040
+      },
+      {
+        "paragraph": 582,
+        "page": "STORY PAGE 26",
+        "start": 35042,
+        "end": 35068
+      },
+      {
+        "paragraph": 583,
+        "page": "STORY PAGE 26",
+        "start": 35070,
+        "end": 35108
+      },
+      {
+        "paragraph": 584,
+        "page": "STORY PAGE 26",
+        "start": 35110,
+        "end": 35134
+      },
+      {
+        "paragraph": 585,
+        "page": "STORY PAGE 26",
+        "start": 35136,
+        "end": 35221
+      },
+      {
+        "paragraph": 586,
+        "page": "STORY PAGE 26",
+        "start": 35223,
+        "end": 35250
+      },
+      {
+        "paragraph": 587,
+        "page": "STORY PAGE 26",
+        "start": 35252,
+        "end": 35284
+      },
+      {
+        "paragraph": 588,
+        "page": "STORY PAGE 26",
+        "start": 35286,
+        "end": 35334
+      },
+      {
+        "paragraph": 589,
+        "page": "STORY PAGE 26",
+        "start": 35336,
+        "end": 35372
+      },
+      {
+        "paragraph": 590,
+        "page": "STORY PAGE 26",
+        "start": 35374,
+        "end": 35446
+      },
+      {
+        "paragraph": 591,
+        "page": "STORY PAGE 26",
+        "start": 35448,
+        "end": 35454
+      },
+      {
+        "paragraph": 592,
+        "page": "STORY PAGE 26",
+        "start": 35456,
+        "end": 35472
+      },
+      {
+        "paragraph": 593,
+        "page": "STORY PAGE 26",
+        "start": 35474,
+        "end": 35499
+      },
+      {
+        "paragraph": 594,
+        "page": "STORY PAGE 26",
+        "start": 35501,
+        "end": 35523
+      },
+      {
+        "paragraph": 595,
+        "page": "STORY PAGE 26",
+        "start": 35525,
+        "end": 35661
+      },
+      {
+        "paragraph": 596,
+        "page": "STORY PAGE 26",
+        "start": 35663,
+        "end": 35949
+      },
+      {
+        "paragraph": 597,
+        "page": "STORY PAGE 26",
+        "start": 35951,
+        "end": 36028
+      },
+      {
+        "paragraph": 598,
+        "page": "STORY PAGE 26",
+        "start": 36030,
+        "end": 36068
+      },
+      {
+        "paragraph": 599,
+        "page": "STORY PAGE 26",
+        "start": 36070,
+        "end": 36120
+      },
+      {
+        "paragraph": 600,
+        "page": "STORY PAGE 26",
+        "start": 36122,
+        "end": 36168
+      },
+      {
+        "paragraph": 601,
+        "page": "STORY PAGE 26",
+        "start": 36170,
+        "end": 36197
+      },
+      {
+        "paragraph": 602,
+        "page": "STORY PAGE 26",
+        "start": 36199,
+        "end": 36252
+      },
+      {
+        "paragraph": 603,
+        "page": "STORY PAGE 26",
+        "start": 36254,
+        "end": 36281
+      },
+      {
+        "paragraph": 604,
+        "page": "STORY PAGE 26",
+        "start": 36283,
+        "end": 36354
+      },
+      {
+        "paragraph": 606,
+        "page": "STORY PAGE 27",
+        "start": 36359,
+        "end": 36372
+      },
+      {
+        "paragraph": 607,
+        "page": "STORY PAGE 27",
+        "start": 36374,
+        "end": 36400
+      },
+      {
+        "paragraph": 608,
+        "page": "STORY PAGE 27",
+        "start": 36402,
+        "end": 36447
+      },
+      {
+        "paragraph": 609,
+        "page": "STORY PAGE 27",
+        "start": 36449,
+        "end": 36703
+      },
+      {
+        "paragraph": 610,
+        "page": "STORY PAGE 27",
+        "start": 36705,
+        "end": 36885
+      },
+      {
+        "paragraph": 611,
+        "page": "STORY PAGE 27",
+        "start": 36887,
+        "end": 36936
+      },
+      {
+        "paragraph": 612,
+        "page": "STORY PAGE 27",
+        "start": 36938,
+        "end": 36970
+      },
+      {
+        "paragraph": 613,
+        "page": "STORY PAGE 27",
+        "start": 36972,
+        "end": 36990
+      },
+      {
+        "paragraph": 614,
+        "page": "STORY PAGE 27",
+        "start": 36992,
+        "end": 37048
+      },
+      {
+        "paragraph": 615,
+        "page": "STORY PAGE 27",
+        "start": 37050,
+        "end": 37083
+      },
+      {
+        "paragraph": 616,
+        "page": "STORY PAGE 27",
+        "start": 37085,
+        "end": 37189
+      },
+      {
+        "paragraph": 617,
+        "page": "STORY PAGE 27",
+        "start": 37191,
+        "end": 37248
+      },
+      {
+        "paragraph": 618,
+        "page": "STORY PAGE 27",
+        "start": 37250,
+        "end": 37408
+      },
+      {
+        "paragraph": 619,
+        "page": "STORY PAGE 27",
+        "start": 37410,
+        "end": 37466
+      },
+      {
+        "paragraph": 620,
+        "page": "STORY PAGE 27",
+        "start": 37468,
+        "end": 37492
+      },
+      {
+        "paragraph": 621,
+        "page": "STORY PAGE 27",
+        "start": 37494,
+        "end": 37514
+      },
+      {
+        "paragraph": 622,
+        "page": "STORY PAGE 27",
+        "start": 37516,
+        "end": 37552
+      },
+      {
+        "paragraph": 623,
+        "page": "STORY PAGE 27",
+        "start": 37554,
+        "end": 37591
+      },
+      {
+        "paragraph": 624,
+        "page": "STORY PAGE 27",
+        "start": 37593,
+        "end": 37667
+      },
+      {
+        "paragraph": 625,
+        "page": "STORY PAGE 27",
+        "start": 37669,
+        "end": 37686
+      },
+      {
+        "paragraph": 626,
+        "page": "STORY PAGE 27",
+        "start": 37688,
+        "end": 37707
+      },
+      {
+        "paragraph": 627,
+        "page": "STORY PAGE 27",
+        "start": 37709,
+        "end": 37733
+      },
+      {
+        "paragraph": 629,
+        "page": "STORY PAGE 28",
+        "start": 37738,
+        "end": 37751
+      },
+      {
+        "paragraph": 630,
+        "page": "STORY PAGE 28",
+        "start": 37753,
+        "end": 37779
+      },
+      {
+        "paragraph": 631,
+        "page": "STORY PAGE 28",
+        "start": 37781,
+        "end": 37876
+      },
+      {
+        "paragraph": 632,
+        "page": "STORY PAGE 28",
+        "start": 37878,
+        "end": 37973
+      },
+      {
+        "paragraph": 633,
+        "page": "STORY PAGE 28",
+        "start": 37975,
+        "end": 38039
+      },
+      {
+        "paragraph": 634,
+        "page": "STORY PAGE 28",
+        "start": 38041,
+        "end": 38059
+      },
+      {
+        "paragraph": 635,
+        "page": "STORY PAGE 28",
+        "start": 38061,
+        "end": 38090
+      },
+      {
+        "paragraph": 636,
+        "page": "STORY PAGE 28",
+        "start": 38092,
+        "end": 38111
+      },
+      {
+        "paragraph": 637,
+        "page": "STORY PAGE 28",
+        "start": 38113,
+        "end": 38226
+      },
+      {
+        "paragraph": 638,
+        "page": "STORY PAGE 28",
+        "start": 38228,
+        "end": 38356
+      },
+      {
+        "paragraph": 639,
+        "page": "STORY PAGE 28",
+        "start": 38358,
+        "end": 38404
+      },
+      {
+        "paragraph": 640,
+        "page": "STORY PAGE 28",
+        "start": 38406,
+        "end": 38467
+      },
+      {
+        "paragraph": 641,
+        "page": "STORY PAGE 28",
+        "start": 38469,
+        "end": 38496
+      },
+      {
+        "paragraph": 642,
+        "page": "STORY PAGE 28",
+        "start": 38498,
+        "end": 38623
+      },
+      {
+        "paragraph": 643,
+        "page": "STORY PAGE 28",
+        "start": 38625,
+        "end": 38638
+      },
+      {
+        "paragraph": 644,
+        "page": "STORY PAGE 28",
+        "start": 38640,
+        "end": 38650
+      },
+      {
+        "paragraph": 645,
+        "page": "STORY PAGE 28",
+        "start": 38652,
+        "end": 38702
+      },
+      {
+        "paragraph": 646,
+        "page": "STORY PAGE 28",
+        "start": 38704,
+        "end": 38770
+      },
+      {
+        "paragraph": 647,
+        "page": "STORY PAGE 28",
+        "start": 38772,
+        "end": 38787
+      },
+      {
+        "paragraph": 648,
+        "page": "STORY PAGE 28",
+        "start": 38789,
+        "end": 38946
+      },
+      {
+        "paragraph": 649,
+        "page": "STORY PAGE 28",
+        "start": 38948,
+        "end": 38970
+      },
+      {
+        "paragraph": 650,
+        "page": "STORY PAGE 28",
+        "start": 38972,
+        "end": 39039
+      },
+      {
+        "paragraph": 651,
+        "page": "STORY PAGE 28",
+        "start": 39041,
+        "end": 39080
+      },
+      {
+        "paragraph": 653,
+        "page": "STORY PAGE 29",
+        "start": 39085,
+        "end": 39098
+      },
+      {
+        "paragraph": 654,
+        "page": "STORY PAGE 29",
+        "start": 39100,
+        "end": 39126
+      },
+      {
+        "paragraph": 655,
+        "page": "STORY PAGE 29",
+        "start": 39128,
+        "end": 39179
+      },
+      {
+        "paragraph": 656,
+        "page": "STORY PAGE 29",
+        "start": 39181,
+        "end": 39386
+      },
+      {
+        "paragraph": 657,
+        "page": "STORY PAGE 29",
+        "start": 39388,
+        "end": 39439
+      },
+      {
+        "paragraph": 658,
+        "page": "STORY PAGE 29",
+        "start": 39441,
+        "end": 39470
+      },
+      {
+        "paragraph": 659,
+        "page": "STORY PAGE 29",
+        "start": 39472,
+        "end": 39496
+      },
+      {
+        "paragraph": 660,
+        "page": "STORY PAGE 29",
+        "start": 39498,
+        "end": 39513
+      },
+      {
+        "paragraph": 661,
+        "page": "STORY PAGE 29",
+        "start": 39515,
+        "end": 39613
+      },
+      {
+        "paragraph": 662,
+        "page": "STORY PAGE 29",
+        "start": 39615,
+        "end": 39636
+      },
+      {
+        "paragraph": 663,
+        "page": "STORY PAGE 29",
+        "start": 39638,
+        "end": 39678
+      },
+      {
+        "paragraph": 664,
+        "page": "STORY PAGE 29",
+        "start": 39680,
+        "end": 39691
+      },
+      {
+        "paragraph": 665,
+        "page": "STORY PAGE 29",
+        "start": 39693,
+        "end": 39821
+      },
+      {
+        "paragraph": 666,
+        "page": "STORY PAGE 29",
+        "start": 39823,
+        "end": 39881
+      },
+      {
+        "paragraph": 667,
+        "page": "STORY PAGE 29",
+        "start": 39883,
+        "end": 39903
+      },
+      {
+        "paragraph": 668,
+        "page": "STORY PAGE 29",
+        "start": 39905,
+        "end": 39936
+      },
+      {
+        "paragraph": 669,
+        "page": "STORY PAGE 29",
+        "start": 39938,
+        "end": 40029
+      },
+      {
+        "paragraph": 670,
+        "page": "STORY PAGE 29",
+        "start": 40031,
+        "end": 40047
+      },
+      {
+        "paragraph": 671,
+        "page": "STORY PAGE 29",
+        "start": 40049,
+        "end": 40218
+      },
+      {
+        "paragraph": 672,
+        "page": "STORY PAGE 29",
+        "start": 40220,
+        "end": 40315
+      },
+      {
+        "paragraph": 673,
+        "page": "STORY PAGE 29",
+        "start": 40317,
+        "end": 40350
+      },
+      {
+        "paragraph": 674,
+        "page": "STORY PAGE 29",
+        "start": 40352,
+        "end": 40372
+      },
+      {
+        "paragraph": 675,
+        "page": "STORY PAGE 29",
+        "start": 40374,
+        "end": 40396
+      },
+      {
+        "paragraph": 677,
+        "page": "STORY PAGE 30",
+        "start": 40401,
+        "end": 40414
+      },
+      {
+        "paragraph": 678,
+        "page": "STORY PAGE 30",
+        "start": 40416,
+        "end": 40442
+      },
+      {
+        "paragraph": 679,
+        "page": "STORY PAGE 30",
+        "start": 40444,
+        "end": 40486
+      },
+      {
+        "paragraph": 680,
+        "page": "STORY PAGE 30",
+        "start": 40488,
+        "end": 40722
+      },
+      {
+        "paragraph": 681,
+        "page": "STORY PAGE 30",
+        "start": 40724,
+        "end": 40754
+      },
+      {
+        "paragraph": 682,
+        "page": "STORY PAGE 30",
+        "start": 40756,
+        "end": 40765
+      },
+      {
+        "paragraph": 683,
+        "page": "STORY PAGE 30",
+        "start": 40767,
+        "end": 40786
+      },
+      {
+        "paragraph": 684,
+        "page": "STORY PAGE 30",
+        "start": 40788,
+        "end": 40843
+      },
+      {
+        "paragraph": 685,
+        "page": "STORY PAGE 30",
+        "start": 40845,
+        "end": 40905
+      },
+      {
+        "paragraph": 686,
+        "page": "STORY PAGE 30",
+        "start": 40907,
+        "end": 40928
+      },
+      {
+        "paragraph": 687,
+        "page": "STORY PAGE 30",
+        "start": 40930,
+        "end": 41007
+      },
+      {
+        "paragraph": 688,
+        "page": "STORY PAGE 30",
+        "start": 41009,
+        "end": 41053
+      },
+      {
+        "paragraph": 689,
+        "page": "STORY PAGE 30",
+        "start": 41055,
+        "end": 41173
+      },
+      {
+        "paragraph": 690,
+        "page": "STORY PAGE 30",
+        "start": 41175,
+        "end": 41192
+      },
+      {
+        "paragraph": 691,
+        "page": "STORY PAGE 30",
+        "start": 41194,
+        "end": 41206
+      },
+      {
+        "paragraph": 692,
+        "page": "STORY PAGE 30",
+        "start": 41208,
+        "end": 41235
+      },
+      {
+        "paragraph": 693,
+        "page": "STORY PAGE 30",
+        "start": 41237,
+        "end": 41394
+      },
+      {
+        "paragraph": 694,
+        "page": "STORY PAGE 30",
+        "start": 41396,
+        "end": 41486
+      },
+      {
+        "paragraph": 695,
+        "page": "STORY PAGE 30",
+        "start": 41488,
+        "end": 41516
+      },
+      {
+        "paragraph": 696,
+        "page": "STORY PAGE 30",
+        "start": 41518,
+        "end": 41649
+      },
+      {
+        "paragraph": 698,
+        "page": "STORY PAGE 31",
+        "start": 41654,
+        "end": 41667
+      },
+      {
+        "paragraph": 699,
+        "page": "STORY PAGE 31",
+        "start": 41669,
+        "end": 41695
+      },
+      {
+        "paragraph": 700,
+        "page": "STORY PAGE 31",
+        "start": 41697,
+        "end": 41735
+      },
+      {
+        "paragraph": 701,
+        "page": "STORY PAGE 31",
+        "start": 41737,
+        "end": 41984
+      },
+      {
+        "paragraph": 702,
+        "page": "STORY PAGE 31",
+        "start": 41986,
+        "end": 42043
+      },
+      {
+        "paragraph": 703,
+        "page": "STORY PAGE 31",
+        "start": 42045,
+        "end": 42078
+      },
+      {
+        "paragraph": 704,
+        "page": "STORY PAGE 31",
+        "start": 42080,
+        "end": 42126
+      },
+      {
+        "paragraph": 705,
+        "page": "STORY PAGE 31",
+        "start": 42128,
+        "end": 42163
+      },
+      {
+        "paragraph": 706,
+        "page": "STORY PAGE 31",
+        "start": 42165,
+        "end": 42264
+      },
+      {
+        "paragraph": 707,
+        "page": "STORY PAGE 31",
+        "start": 42266,
+        "end": 42301
+      },
+      {
+        "paragraph": 708,
+        "page": "STORY PAGE 31",
+        "start": 42303,
+        "end": 42321
+      },
+      {
+        "paragraph": 709,
+        "page": "STORY PAGE 31",
+        "start": 42323,
+        "end": 42359
+      },
+      {
+        "paragraph": 710,
+        "page": "STORY PAGE 31",
+        "start": 42361,
+        "end": 42393
+      },
+      {
+        "paragraph": 711,
+        "page": "STORY PAGE 31",
+        "start": 42395,
+        "end": 42426
+      },
+      {
+        "paragraph": 712,
+        "page": "STORY PAGE 31",
+        "start": 42428,
+        "end": 42453
+      },
+      {
+        "paragraph": 713,
+        "page": "STORY PAGE 31",
+        "start": 42455,
+        "end": 42518
+      },
+      {
+        "paragraph": 714,
+        "page": "STORY PAGE 31",
+        "start": 42520,
+        "end": 42610
+      },
+      {
+        "paragraph": 715,
+        "page": "STORY PAGE 31",
+        "start": 42612,
+        "end": 42640
+      },
+      {
+        "paragraph": 716,
+        "page": "STORY PAGE 31",
+        "start": 42642,
+        "end": 42784
+      },
+      {
+        "paragraph": 717,
+        "page": "STORY PAGE 31",
+        "start": 42786,
+        "end": 42844
+      },
+      {
+        "paragraph": 718,
+        "page": "STORY PAGE 31",
+        "start": 42846,
+        "end": 42862
+      },
+      {
+        "paragraph": 719,
+        "page": "STORY PAGE 31",
+        "start": 42864,
+        "end": 42890
+      },
+      {
+        "paragraph": 720,
+        "page": "STORY PAGE 31",
+        "start": 42892,
+        "end": 42922
+      },
+      {
+        "paragraph": 721,
+        "page": "STORY PAGE 31",
+        "start": 42924,
+        "end": 42951
+      },
+      {
+        "paragraph": 723,
+        "page": "STORY PAGE 32",
+        "start": 42956,
+        "end": 42969
+      },
+      {
+        "paragraph": 724,
+        "page": "STORY PAGE 32",
+        "start": 42971,
+        "end": 42997
+      },
+      {
+        "paragraph": 725,
+        "page": "STORY PAGE 32",
+        "start": 42999,
+        "end": 43053
+      },
+      {
+        "paragraph": 726,
+        "page": "STORY PAGE 32",
+        "start": 43055,
+        "end": 43298
+      },
+      {
+        "paragraph": 727,
+        "page": "STORY PAGE 32",
+        "start": 43300,
+        "end": 43345
+      },
+      {
+        "paragraph": 728,
+        "page": "STORY PAGE 32",
+        "start": 43347,
+        "end": 43387
+      },
+      {
+        "paragraph": 729,
+        "page": "STORY PAGE 32",
+        "start": 43389,
+        "end": 43532
+      },
+      {
+        "paragraph": 730,
+        "page": "STORY PAGE 32",
+        "start": 43534,
+        "end": 43556
+      },
+      {
+        "paragraph": 731,
+        "page": "STORY PAGE 32",
+        "start": 43558,
+        "end": 43610
+      },
+      {
+        "paragraph": 732,
+        "page": "STORY PAGE 32",
+        "start": 43612,
+        "end": 43623
+      },
+      {
+        "paragraph": 733,
+        "page": "STORY PAGE 32",
+        "start": 43625,
+        "end": 43656
+      },
+      {
+        "paragraph": 734,
+        "page": "STORY PAGE 32",
+        "start": 43658,
+        "end": 43688
+      },
+      {
+        "paragraph": 735,
+        "page": "STORY PAGE 32",
+        "start": 43690,
+        "end": 43744
+      },
+      {
+        "paragraph": 736,
+        "page": "STORY PAGE 32",
+        "start": 43746,
+        "end": 43778
+      },
+      {
+        "paragraph": 737,
+        "page": "STORY PAGE 32",
+        "start": 43780,
+        "end": 43816
+      },
+      {
+        "paragraph": 738,
+        "page": "STORY PAGE 32",
+        "start": 43818,
+        "end": 43954
+      },
+      {
+        "paragraph": 739,
+        "page": "STORY PAGE 32",
+        "start": 43956,
+        "end": 44086
+      },
+      {
+        "paragraph": 740,
+        "page": "STORY PAGE 32",
+        "start": 44088,
+        "end": 44127
+      },
+      {
+        "paragraph": 741,
+        "page": "STORY PAGE 32",
+        "start": 44129,
+        "end": 44165
+      },
+      {
+        "paragraph": 742,
+        "page": "STORY PAGE 32",
+        "start": 44167,
+        "end": 44205
+      },
+      {
+        "paragraph": 743,
+        "page": "STORY PAGE 32",
+        "start": 44207,
+        "end": 44222
+      },
+      {
+        "paragraph": 745,
+        "page": "STORY PAGE 33",
+        "start": 44227,
+        "end": 44240
+      },
+      {
+        "paragraph": 746,
+        "page": "STORY PAGE 33",
+        "start": 44242,
+        "end": 44268
+      },
+      {
+        "paragraph": 747,
+        "page": "STORY PAGE 33",
+        "start": 44270,
+        "end": 44321
+      },
+      {
+        "paragraph": 748,
+        "page": "STORY PAGE 33",
+        "start": 44323,
+        "end": 44469
+      },
+      {
+        "paragraph": 749,
+        "page": "STORY PAGE 33",
+        "start": 44471,
+        "end": 44500
+      },
+      {
+        "paragraph": 750,
+        "page": "STORY PAGE 33",
+        "start": 44502,
+        "end": 44536
+      },
+      {
+        "paragraph": 751,
+        "page": "STORY PAGE 33",
+        "start": 44538,
+        "end": 44564
+      },
+      {
+        "paragraph": 752,
+        "page": "STORY PAGE 33",
+        "start": 44566,
+        "end": 44607
+      },
+      {
+        "paragraph": 753,
+        "page": "STORY PAGE 33",
+        "start": 44609,
+        "end": 44654
+      },
+      {
+        "paragraph": 754,
+        "page": "STORY PAGE 33",
+        "start": 44656,
+        "end": 44663
+      },
+      {
+        "paragraph": 755,
+        "page": "STORY PAGE 33",
+        "start": 44665,
+        "end": 44694
+      },
+      {
+        "paragraph": 756,
+        "page": "STORY PAGE 33",
+        "start": 44696,
+        "end": 44829
+      },
+      {
+        "paragraph": 757,
+        "page": "STORY PAGE 33",
+        "start": 44831,
+        "end": 45045
+      },
+      {
+        "paragraph": 758,
+        "page": "STORY PAGE 33",
+        "start": 45047,
+        "end": 45249
+      },
+      {
+        "paragraph": 759,
+        "page": "STORY PAGE 33",
+        "start": 45251,
+        "end": 45283
+      },
+      {
+        "paragraph": 760,
+        "page": "STORY PAGE 33",
+        "start": 45285,
+        "end": 45329
+      },
+      {
+        "paragraph": 761,
+        "page": "STORY PAGE 33",
+        "start": 45331,
+        "end": 45364
+      },
+      {
+        "paragraph": 762,
+        "page": "STORY PAGE 33",
+        "start": 45366,
+        "end": 45382
+      },
+      {
+        "paragraph": 763,
+        "page": "STORY PAGE 33",
+        "start": 45384,
+        "end": 45447
+      },
+      {
+        "paragraph": 764,
+        "page": "STORY PAGE 33",
+        "start": 45449,
+        "end": 45472
+      },
+      {
+        "paragraph": 765,
+        "page": "STORY PAGE 33",
+        "start": 45474,
+        "end": 45482
+      },
+      {
+        "paragraph": 766,
+        "page": "STORY PAGE 33",
+        "start": 45484,
+        "end": 45503
+      },
+      {
+        "paragraph": 767,
+        "page": "STORY PAGE 33",
+        "start": 45505,
+        "end": 45510
+      },
+      {
+        "paragraph": 768,
+        "page": "STORY PAGE 33",
+        "start": 45512,
+        "end": 45552
+      },
+      {
+        "paragraph": 770,
+        "page": "STORY PAGE 34",
+        "start": 45557,
+        "end": 45570
+      },
+      {
+        "paragraph": 771,
+        "page": "STORY PAGE 34",
+        "start": 45572,
+        "end": 45598
+      },
+      {
+        "paragraph": 772,
+        "page": "STORY PAGE 34",
+        "start": 45600,
+        "end": 45635
+      },
+      {
+        "paragraph": 773,
+        "page": "STORY PAGE 34",
+        "start": 45637,
+        "end": 45930
+      },
+      {
+        "paragraph": 774,
+        "page": "STORY PAGE 34",
+        "start": 45932,
+        "end": 46077
+      },
+      {
+        "paragraph": 775,
+        "page": "STORY PAGE 34",
+        "start": 46079,
+        "end": 46270
+      },
+      {
+        "paragraph": 776,
+        "page": "STORY PAGE 34",
+        "start": 46272,
+        "end": 46292
+      },
+      {
+        "paragraph": 777,
+        "page": "STORY PAGE 34",
+        "start": 46294,
+        "end": 46328
+      },
+      {
+        "paragraph": 778,
+        "page": "STORY PAGE 34",
+        "start": 46330,
+        "end": 46423
+      },
+      {
+        "paragraph": 779,
+        "page": "STORY PAGE 34",
+        "start": 46425,
+        "end": 46688
+      },
+      {
+        "paragraph": 780,
+        "page": "STORY PAGE 34",
+        "start": 46690,
+        "end": 46734
+      },
+      {
+        "paragraph": 781,
+        "page": "STORY PAGE 34",
+        "start": 46736,
+        "end": 46834
+      },
+      {
+        "paragraph": 782,
+        "page": "STORY PAGE 34",
+        "start": 46836,
+        "end": 46938
+      },
+      {
+        "paragraph": 783,
+        "page": "STORY PAGE 34",
+        "start": 46940,
+        "end": 46996
+      },
+      {
+        "paragraph": 784,
+        "page": "STORY PAGE 34",
+        "start": 46998,
+        "end": 47020
+      },
+      {
+        "paragraph": 785,
+        "page": "STORY PAGE 34",
+        "start": 47022,
+        "end": 47068
+      },
+      {
+        "paragraph": 787,
+        "page": "STORY PAGE 35",
+        "start": 47073,
+        "end": 47086
+      },
+      {
+        "paragraph": 788,
+        "page": "STORY PAGE 35",
+        "start": 47088,
+        "end": 47114
+      },
+      {
+        "paragraph": 789,
+        "page": "STORY PAGE 35",
+        "start": 47116,
+        "end": 47138
+      },
+      {
+        "paragraph": 790,
+        "page": "STORY PAGE 35",
+        "start": 47140,
+        "end": 47425
+      },
+      {
+        "paragraph": 791,
+        "page": "STORY PAGE 35",
+        "start": 47427,
+        "end": 47601
+      },
+      {
+        "paragraph": 792,
+        "page": "STORY PAGE 35",
+        "start": 47603,
+        "end": 47637
+      },
+      {
+        "paragraph": 793,
+        "page": "STORY PAGE 35",
+        "start": 47639,
+        "end": 47711
+      },
+      {
+        "paragraph": 794,
+        "page": "STORY PAGE 35",
+        "start": 47713,
+        "end": 47722
+      },
+      {
+        "paragraph": 795,
+        "page": "STORY PAGE 35",
+        "start": 47724,
+        "end": 47752
+      },
+      {
+        "paragraph": 796,
+        "page": "STORY PAGE 35",
+        "start": 47754,
+        "end": 47958
+      },
+      {
+        "paragraph": 797,
+        "page": "STORY PAGE 35",
+        "start": 47960,
+        "end": 48001
+      },
+      {
+        "paragraph": 798,
+        "page": "STORY PAGE 35",
+        "start": 48003,
+        "end": 48066
+      },
+      {
+        "paragraph": 799,
+        "page": "STORY PAGE 35",
+        "start": 48068,
+        "end": 48139
+      },
+      {
+        "paragraph": 800,
+        "page": "STORY PAGE 35",
+        "start": 48141,
+        "end": 48171
+      },
+      {
+        "paragraph": 801,
+        "page": "STORY PAGE 35",
+        "start": 48173,
+        "end": 48233
+      },
+      {
+        "paragraph": 802,
+        "page": "STORY PAGE 35",
+        "start": 48235,
+        "end": 48264
+      },
+      {
+        "paragraph": 803,
+        "page": "STORY PAGE 35",
+        "start": 48266,
+        "end": 48326
+      },
+      {
+        "paragraph": 804,
+        "page": "STORY PAGE 35",
+        "start": 48328,
+        "end": 48352
+      },
+      {
+        "paragraph": 805,
+        "page": "STORY PAGE 35",
+        "start": 48354,
+        "end": 48365
+      },
+      {
+        "paragraph": 806,
+        "page": "STORY PAGE 35",
+        "start": 48367,
+        "end": 48422
+      },
+      {
+        "paragraph": 807,
+        "page": "STORY PAGE 35",
+        "start": 48424,
+        "end": 48459
+      },
+      {
+        "paragraph": 808,
+        "page": "STORY PAGE 35",
+        "start": 48461,
+        "end": 48489
+      },
+      {
+        "paragraph": 810,
+        "page": "STORY PAGE 36",
+        "start": 48494,
+        "end": 48507
+      },
+      {
+        "paragraph": 811,
+        "page": "STORY PAGE 36",
+        "start": 48509,
+        "end": 48535
+      },
+      {
+        "paragraph": 812,
+        "page": "STORY PAGE 36",
+        "start": 48537,
+        "end": 48585
+      },
+      {
+        "paragraph": 813,
+        "page": "STORY PAGE 36",
+        "start": 48587,
+        "end": 48623
+      },
+      {
+        "paragraph": 814,
+        "page": "STORY PAGE 36",
+        "start": 48625,
+        "end": 48766
+      },
+      {
+        "paragraph": 815,
+        "page": "STORY PAGE 36",
+        "start": 48768,
+        "end": 48800
+      },
+      {
+        "paragraph": 816,
+        "page": "STORY PAGE 36",
+        "start": 48802,
+        "end": 48841
+      },
+      {
+        "paragraph": 817,
+        "page": "STORY PAGE 36",
+        "start": 48843,
+        "end": 48885
+      },
+      {
+        "paragraph": 818,
+        "page": "STORY PAGE 36",
+        "start": 48887,
+        "end": 48895
+      },
+      {
+        "paragraph": 819,
+        "page": "STORY PAGE 36",
+        "start": 48897,
+        "end": 49057
+      },
+      {
+        "paragraph": 820,
+        "page": "STORY PAGE 36",
+        "start": 49059,
+        "end": 49076
+      },
+      {
+        "paragraph": 821,
+        "page": "STORY PAGE 36",
+        "start": 49078,
+        "end": 49169
+      },
+      {
+        "paragraph": 822,
+        "page": "STORY PAGE 36",
+        "start": 49171,
+        "end": 49191
+      },
+      {
+        "paragraph": 823,
+        "page": "STORY PAGE 36",
+        "start": 49193,
+        "end": 49290
+      },
+      {
+        "paragraph": 824,
+        "page": "STORY PAGE 36",
+        "start": 49292,
+        "end": 49318
+      },
+      {
+        "paragraph": 825,
+        "page": "STORY PAGE 36",
+        "start": 49320,
+        "end": 49356
+      },
+      {
+        "paragraph": 826,
+        "page": "STORY PAGE 36",
+        "start": 49358,
+        "end": 49473
+      },
+      {
+        "paragraph": 827,
+        "page": "STORY PAGE 36",
+        "start": 49475,
+        "end": 49499
+      },
+      {
+        "paragraph": 828,
+        "page": "STORY PAGE 36",
+        "start": 49501,
+        "end": 49507
+      },
+      {
+        "paragraph": 829,
+        "page": "STORY PAGE 36",
+        "start": 49509,
+        "end": 49588
+      },
+      {
+        "paragraph": 830,
+        "page": "STORY PAGE 36",
+        "start": 49590,
+        "end": 49616
+      },
+      {
+        "paragraph": 831,
+        "page": "STORY PAGE 36",
+        "start": 49618,
+        "end": 49632
+      },
+      {
+        "paragraph": 832,
+        "page": "STORY PAGE 36",
+        "start": 49634,
+        "end": 49760
+      },
+      {
+        "paragraph": 834,
+        "page": "STORY PAGE 37",
+        "start": 49765,
+        "end": 49778
+      },
+      {
+        "paragraph": 835,
+        "page": "STORY PAGE 37",
+        "start": 49780,
+        "end": 49806
+      },
+      {
+        "paragraph": 836,
+        "page": "STORY PAGE 37",
+        "start": 49808,
+        "end": 49855
+      },
+      {
+        "paragraph": 837,
+        "page": "STORY PAGE 37",
+        "start": 49857,
+        "end": 49917
+      },
+      {
+        "paragraph": 838,
+        "page": "STORY PAGE 37",
+        "start": 49919,
+        "end": 49980
+      },
+      {
+        "paragraph": 839,
+        "page": "STORY PAGE 37",
+        "start": 49982,
+        "end": 49991
+      },
+      {
+        "paragraph": 840,
+        "page": "STORY PAGE 37",
+        "start": 49993,
+        "end": 50052
+      },
+      {
+        "paragraph": 841,
+        "page": "STORY PAGE 37",
+        "start": 50054,
+        "end": 50163
+      },
+      {
+        "paragraph": 842,
+        "page": "STORY PAGE 37",
+        "start": 50165,
+        "end": 50194
+      },
+      {
+        "paragraph": 843,
+        "page": "STORY PAGE 37",
+        "start": 50196,
+        "end": 50297
+      },
+      {
+        "paragraph": 844,
+        "page": "STORY PAGE 37",
+        "start": 50299,
+        "end": 50318
+      },
+      {
+        "paragraph": 845,
+        "page": "STORY PAGE 37",
+        "start": 50320,
+        "end": 50332
+      },
+      {
+        "paragraph": 846,
+        "page": "STORY PAGE 37",
+        "start": 50334,
+        "end": 50350
+      },
+      {
+        "paragraph": 847,
+        "page": "STORY PAGE 37",
+        "start": 50352,
+        "end": 50496
+      },
+      {
+        "paragraph": 848,
+        "page": "STORY PAGE 37",
+        "start": 50498,
+        "end": 50531
+      },
+      {
+        "paragraph": 849,
+        "page": "STORY PAGE 37",
+        "start": 50533,
+        "end": 50586
+      },
+      {
+        "paragraph": 850,
+        "page": "STORY PAGE 37",
+        "start": 50588,
+        "end": 50791
+      },
+      {
+        "paragraph": 851,
+        "page": "STORY PAGE 37",
+        "start": 50793,
+        "end": 50831
+      },
+      {
+        "paragraph": 852,
+        "page": "STORY PAGE 37",
+        "start": 50833,
+        "end": 50911
+      },
+      {
+        "paragraph": 853,
+        "page": "STORY PAGE 37",
+        "start": 50913,
+        "end": 50960
+      },
+      {
+        "paragraph": 854,
+        "page": "STORY PAGE 37",
+        "start": 50962,
+        "end": 50977
+      },
+      {
+        "paragraph": 855,
+        "page": "STORY PAGE 37",
+        "start": 50979,
+        "end": 50994
+      },
+      {
+        "paragraph": 857,
+        "page": "STORY PAGE 38",
+        "start": 50999,
+        "end": 51012
+      },
+      {
+        "paragraph": 858,
+        "page": "STORY PAGE 38",
+        "start": 51014,
+        "end": 51041
+      },
+      {
+        "paragraph": 859,
+        "page": "STORY PAGE 38",
+        "start": 51043,
+        "end": 51109
+      },
+      {
+        "paragraph": 860,
+        "page": "STORY PAGE 38",
+        "start": 51111,
+        "end": 51264
+      },
+      {
+        "paragraph": 861,
+        "page": "STORY PAGE 38",
+        "start": 51266,
+        "end": 51307
+      },
+      {
+        "paragraph": 862,
+        "page": "STORY PAGE 38",
+        "start": 51309,
+        "end": 51345
+      },
+      {
+        "paragraph": 863,
+        "page": "STORY PAGE 38",
+        "start": 51347,
+        "end": 51382
+      },
+      {
+        "paragraph": 864,
+        "page": "STORY PAGE 38",
+        "start": 51384,
+        "end": 51421
+      },
+      {
+        "paragraph": 865,
+        "page": "STORY PAGE 38",
+        "start": 51423,
+        "end": 51480
+      },
+      {
+        "paragraph": 866,
+        "page": "STORY PAGE 38",
+        "start": 51482,
+        "end": 51529
+      },
+      {
+        "paragraph": 867,
+        "page": "STORY PAGE 38",
+        "start": 51531,
+        "end": 51575
+      },
+      {
+        "paragraph": 868,
+        "page": "STORY PAGE 38",
+        "start": 51577,
+        "end": 51614
+      },
+      {
+        "paragraph": 869,
+        "page": "STORY PAGE 38",
+        "start": 51616,
+        "end": 51675
+      },
+      {
+        "paragraph": 870,
+        "page": "STORY PAGE 38",
+        "start": 51677,
+        "end": 51687
+      },
+      {
+        "paragraph": 871,
+        "page": "STORY PAGE 38",
+        "start": 51689,
+        "end": 51705
+      },
+      {
+        "paragraph": 872,
+        "page": "STORY PAGE 38",
+        "start": 51707,
+        "end": 51816
+      },
+      {
+        "paragraph": 873,
+        "page": "STORY PAGE 38",
+        "start": 51818,
+        "end": 51845
+      },
+      {
+        "paragraph": 874,
+        "page": "STORY PAGE 38",
+        "start": 51847,
+        "end": 51934
+      },
+      {
+        "paragraph": 875,
+        "page": "STORY PAGE 38",
+        "start": 51936,
+        "end": 51963
+      },
+      {
+        "paragraph": 876,
+        "page": "STORY PAGE 38",
+        "start": 51965,
+        "end": 52031
+      },
+      {
+        "paragraph": 877,
+        "page": "STORY PAGE 38",
+        "start": 52033,
+        "end": 52063
+      },
+      {
+        "paragraph": 878,
+        "page": "STORY PAGE 38",
+        "start": 52065,
+        "end": 52109
+      },
+      {
+        "paragraph": 879,
+        "page": "STORY PAGE 38",
+        "start": 52111,
+        "end": 52193
+      },
+      {
+        "paragraph": 880,
+        "page": "STORY PAGE 38",
+        "start": 52195,
+        "end": 52231
+      },
+      {
+        "paragraph": 881,
+        "page": "STORY PAGE 38",
+        "start": 52233,
+        "end": 52259
+      },
+      {
+        "paragraph": 882,
+        "page": "STORY PAGE 38",
+        "start": 52261,
+        "end": 52280
+      },
+      {
+        "paragraph": 884,
+        "page": "STORY PAGE 39",
+        "start": 52285,
+        "end": 52298
+      },
+      {
+        "paragraph": 885,
+        "page": "STORY PAGE 39",
+        "start": 52300,
+        "end": 52327
+      },
+      {
+        "paragraph": 886,
+        "page": "STORY PAGE 39",
+        "start": 52329,
+        "end": 52367
+      },
+      {
+        "paragraph": 887,
+        "page": "STORY PAGE 39",
+        "start": 52369,
+        "end": 52535
+      },
+      {
+        "paragraph": 888,
+        "page": "STORY PAGE 39",
+        "start": 52537,
+        "end": 52832
+      },
+      {
+        "paragraph": 889,
+        "page": "STORY PAGE 39",
+        "start": 52834,
+        "end": 52855
+      },
+      {
+        "paragraph": 890,
+        "page": "STORY PAGE 39",
+        "start": 52857,
+        "end": 52886
+      },
+      {
+        "paragraph": 891,
+        "page": "STORY PAGE 39",
+        "start": 52888,
+        "end": 52913
+      },
+      {
+        "paragraph": 892,
+        "page": "STORY PAGE 39",
+        "start": 52915,
+        "end": 52954
+      },
+      {
+        "paragraph": 893,
+        "page": "STORY PAGE 39",
+        "start": 52956,
+        "end": 52979
+      },
+      {
+        "paragraph": 894,
+        "page": "STORY PAGE 39",
+        "start": 52981,
+        "end": 53039
+      },
+      {
+        "paragraph": 895,
+        "page": "STORY PAGE 39",
+        "start": 53041,
+        "end": 53130
+      },
+      {
+        "paragraph": 896,
+        "page": "STORY PAGE 39",
+        "start": 53132,
+        "end": 53144
+      },
+      {
+        "paragraph": 897,
+        "page": "STORY PAGE 39",
+        "start": 53146,
+        "end": 53199
+      },
+      {
+        "paragraph": 898,
+        "page": "STORY PAGE 39",
+        "start": 53201,
+        "end": 53261
+      },
+      {
+        "paragraph": 899,
+        "page": "STORY PAGE 39",
+        "start": 53263,
+        "end": 53284
+      },
+      {
+        "paragraph": 900,
+        "page": "STORY PAGE 39",
+        "start": 53286,
+        "end": 53332
+      },
+      {
+        "paragraph": 901,
+        "page": "STORY PAGE 39",
+        "start": 53334,
+        "end": 53425
+      },
+      {
+        "paragraph": 902,
+        "page": "STORY PAGE 39",
+        "start": 53427,
+        "end": 53507
+      },
+      {
+        "paragraph": 903,
+        "page": "STORY PAGE 39",
+        "start": 53509,
+        "end": 53544
+      },
+      {
+        "paragraph": 904,
+        "page": "STORY PAGE 39",
+        "start": 53546,
+        "end": 53569
+      },
+      {
+        "paragraph": 905,
+        "page": "STORY PAGE 39",
+        "start": 53571,
+        "end": 53658
+      },
+      {
+        "paragraph": 907,
+        "page": "STORY PAGE 40",
+        "start": 53663,
+        "end": 53676
+      },
+      {
+        "paragraph": 908,
+        "page": "STORY PAGE 40",
+        "start": 53678,
+        "end": 53705
+      },
+      {
+        "paragraph": 909,
+        "page": "STORY PAGE 40",
+        "start": 53707,
+        "end": 53756
+      },
+      {
+        "paragraph": 910,
+        "page": "STORY PAGE 40",
+        "start": 53758,
+        "end": 53845
+      },
+      {
+        "paragraph": 911,
+        "page": "STORY PAGE 40",
+        "start": 53847,
+        "end": 53891
+      },
+      {
+        "paragraph": 912,
+        "page": "STORY PAGE 40",
+        "start": 53893,
+        "end": 53935
+      },
+      {
+        "paragraph": 913,
+        "page": "STORY PAGE 40",
+        "start": 53937,
+        "end": 53971
+      },
+      {
+        "paragraph": 914,
+        "page": "STORY PAGE 40",
+        "start": 53973,
+        "end": 53986
+      },
+      {
+        "paragraph": 915,
+        "page": "STORY PAGE 40",
+        "start": 53988,
+        "end": 54033
+      },
+      {
+        "paragraph": 916,
+        "page": "STORY PAGE 40",
+        "start": 54035,
+        "end": 54044
+      },
+      {
+        "paragraph": 917,
+        "page": "STORY PAGE 40",
+        "start": 54046,
+        "end": 54196
+      },
+      {
+        "paragraph": 918,
+        "page": "STORY PAGE 40",
+        "start": 54198,
+        "end": 54231
+      },
+      {
+        "paragraph": 919,
+        "page": "STORY PAGE 40",
+        "start": 54233,
+        "end": 54325
+      },
+      {
+        "paragraph": 920,
+        "page": "STORY PAGE 40",
+        "start": 54327,
+        "end": 54337
+      },
+      {
+        "paragraph": 921,
+        "page": "STORY PAGE 40",
+        "start": 54339,
+        "end": 54505
+      },
+      {
+        "paragraph": 922,
+        "page": "STORY PAGE 40",
+        "start": 54507,
+        "end": 54532
+      },
+      {
+        "paragraph": 923,
+        "page": "STORY PAGE 40",
+        "start": 54534,
+        "end": 54585
+      },
+      {
+        "paragraph": 924,
+        "page": "STORY PAGE 40",
+        "start": 54587,
+        "end": 54601
+      },
+      {
+        "paragraph": 925,
+        "page": "STORY PAGE 40",
+        "start": 54603,
+        "end": 54841
+      },
+      {
+        "paragraph": 927,
+        "page": "STORY PAGE 41",
+        "start": 54846,
+        "end": 54859
+      },
+      {
+        "paragraph": 928,
+        "page": "STORY PAGE 41",
+        "start": 54861,
+        "end": 54888
+      },
+      {
+        "paragraph": 929,
+        "page": "STORY PAGE 41",
+        "start": 54890,
+        "end": 54923
+      },
+      {
+        "paragraph": 930,
+        "page": "STORY PAGE 41",
+        "start": 54925,
+        "end": 55037
+      },
+      {
+        "paragraph": 931,
+        "page": "STORY PAGE 41",
+        "start": 55039,
+        "end": 55069
+      },
+      {
+        "paragraph": 932,
+        "page": "STORY PAGE 41",
+        "start": 55071,
+        "end": 55434
+      },
+      {
+        "paragraph": 933,
+        "page": "STORY PAGE 41",
+        "start": 55436,
+        "end": 55469
+      },
+      {
+        "paragraph": 934,
+        "page": "STORY PAGE 41",
+        "start": 55471,
+        "end": 55654
+      },
+      {
+        "paragraph": 935,
+        "page": "STORY PAGE 41",
+        "start": 55656,
+        "end": 55675
+      },
+      {
+        "paragraph": 936,
+        "page": "STORY PAGE 41",
+        "start": 55677,
+        "end": 55714
+      },
+      {
+        "paragraph": 937,
+        "page": "STORY PAGE 41",
+        "start": 55716,
+        "end": 55776
+      },
+      {
+        "paragraph": 938,
+        "page": "STORY PAGE 41",
+        "start": 55778,
+        "end": 55901
+      },
+      {
+        "paragraph": 939,
+        "page": "STORY PAGE 41",
+        "start": 55903,
+        "end": 55929
+      },
+      {
+        "paragraph": 940,
+        "page": "STORY PAGE 41",
+        "start": 55931,
+        "end": 55996
+      },
+      {
+        "paragraph": 941,
+        "page": "STORY PAGE 41",
+        "start": 55998,
+        "end": 56051
+      },
+      {
+        "paragraph": 942,
+        "page": "STORY PAGE 41",
+        "start": 56053,
+        "end": 56060
+      },
+      {
+        "paragraph": 943,
+        "page": "STORY PAGE 41",
+        "start": 56062,
+        "end": 56139
+      },
+      {
+        "paragraph": 944,
+        "page": "STORY PAGE 41",
+        "start": 56141,
+        "end": 56169
+      },
+      {
+        "paragraph": 945,
+        "page": "STORY PAGE 41",
+        "start": 56171,
+        "end": 56194
+      },
+      {
+        "paragraph": 947,
+        "page": "STORY PAGE 42",
+        "start": 56199,
+        "end": 56212
+      },
+      {
+        "paragraph": 948,
+        "page": "STORY PAGE 42",
+        "start": 56214,
+        "end": 56243
+      },
+      {
+        "paragraph": 949,
+        "page": "STORY PAGE 42",
+        "start": 56245,
+        "end": 56287
+      },
+      {
+        "paragraph": 950,
+        "page": "STORY PAGE 42",
+        "start": 56289,
+        "end": 56547
+      },
+      {
+        "paragraph": 951,
+        "page": "STORY PAGE 42",
+        "start": 56549,
+        "end": 56613
+      },
+      {
+        "paragraph": 952,
+        "page": "STORY PAGE 42",
+        "start": 56615,
+        "end": 56755
+      },
+      {
+        "paragraph": 953,
+        "page": "STORY PAGE 42",
+        "start": 56757,
+        "end": 56796
+      },
+      {
+        "paragraph": 954,
+        "page": "STORY PAGE 42",
+        "start": 56798,
+        "end": 57013
+      },
+      {
+        "paragraph": 955,
+        "page": "STORY PAGE 42",
+        "start": 57015,
+        "end": 57044
+      },
+      {
+        "paragraph": 956,
+        "page": "STORY PAGE 42",
+        "start": 57046,
+        "end": 57093
+      },
+      {
+        "paragraph": 957,
+        "page": "STORY PAGE 42",
+        "start": 57095,
+        "end": 57135
+      },
+      {
+        "paragraph": 958,
+        "page": "STORY PAGE 42",
+        "start": 57137,
+        "end": 57146
+      },
+      {
+        "paragraph": 959,
+        "page": "STORY PAGE 42",
+        "start": 57148,
+        "end": 57271
+      },
+      {
+        "paragraph": 960,
+        "page": "STORY PAGE 42",
+        "start": 57273,
+        "end": 57294
+      },
+      {
+        "paragraph": 961,
+        "page": "STORY PAGE 42",
+        "start": 57296,
+        "end": 57325
+      },
+      {
+        "paragraph": 962,
+        "page": "STORY PAGE 42",
+        "start": 57327,
+        "end": 57355
+      },
+      {
+        "paragraph": 963,
+        "page": "STORY PAGE 42",
+        "start": 57357,
+        "end": 57404
+      },
+      {
+        "paragraph": 964,
+        "page": "STORY PAGE 42",
+        "start": 57406,
+        "end": 57419
+      },
+      {
+        "paragraph": 965,
+        "page": "STORY PAGE 42",
+        "start": 57421,
+        "end": 57458
+      },
+      {
+        "paragraph": 966,
+        "page": "STORY PAGE 42",
+        "start": 57460,
+        "end": 57484
+      },
+      {
+        "paragraph": 968,
+        "page": "STORY PAGE 43",
+        "start": 57489,
+        "end": 57502
+      },
+      {
+        "paragraph": 969,
+        "page": "STORY PAGE 43",
+        "start": 57504,
+        "end": 57533
+      },
+      {
+        "paragraph": 970,
+        "page": "STORY PAGE 43",
+        "start": 57535,
+        "end": 57581
+      },
+      {
+        "paragraph": 971,
+        "page": "STORY PAGE 43",
+        "start": 57583,
+        "end": 57656
+      },
+      {
+        "paragraph": 972,
+        "page": "STORY PAGE 43",
+        "start": 57658,
+        "end": 57685
+      },
+      {
+        "paragraph": 973,
+        "page": "STORY PAGE 43",
+        "start": 57687,
+        "end": 57756
+      },
+      {
+        "paragraph": 974,
+        "page": "STORY PAGE 43",
+        "start": 57758,
+        "end": 57793
+      },
+      {
+        "paragraph": 975,
+        "page": "STORY PAGE 43",
+        "start": 57795,
+        "end": 57834
+      },
+      {
+        "paragraph": 976,
+        "page": "STORY PAGE 43",
+        "start": 57836,
+        "end": 57859
+      },
+      {
+        "paragraph": 977,
+        "page": "STORY PAGE 43",
+        "start": 57861,
+        "end": 57895
+      },
+      {
+        "paragraph": 978,
+        "page": "STORY PAGE 43",
+        "start": 57897,
+        "end": 57988
+      },
+      {
+        "paragraph": 979,
+        "page": "STORY PAGE 43",
+        "start": 57990,
+        "end": 58022
+      },
+      {
+        "paragraph": 980,
+        "page": "STORY PAGE 43",
+        "start": 58024,
+        "end": 58200
+      },
+      {
+        "paragraph": 981,
+        "page": "STORY PAGE 43",
+        "start": 58202,
+        "end": 58218
+      },
+      {
+        "paragraph": 982,
+        "page": "STORY PAGE 43",
+        "start": 58220,
+        "end": 58309
+      },
+      {
+        "paragraph": 983,
+        "page": "STORY PAGE 43",
+        "start": 58311,
+        "end": 58333
+      },
+      {
+        "paragraph": 984,
+        "page": "STORY PAGE 43",
+        "start": 58335,
+        "end": 58424
+      },
+      {
+        "paragraph": 985,
+        "page": "STORY PAGE 43",
+        "start": 58426,
+        "end": 58481
+      },
+      {
+        "paragraph": 986,
+        "page": "STORY PAGE 43",
+        "start": 58483,
+        "end": 58689
+      },
+      {
+        "paragraph": 987,
+        "page": "STORY PAGE 43",
+        "start": 58691,
+        "end": 58725
+      },
+      {
+        "paragraph": 988,
+        "page": "STORY PAGE 43",
+        "start": 58727,
+        "end": 58742
+      },
+      {
+        "paragraph": 989,
+        "page": "STORY PAGE 43",
+        "start": 58744,
+        "end": 58800
+      },
+      {
+        "paragraph": 990,
+        "page": "STORY PAGE 43",
+        "start": 58802,
+        "end": 58834
+      },
+      {
+        "paragraph": 991,
+        "page": "STORY PAGE 43",
+        "start": 58836,
+        "end": 58860
+      },
+      {
+        "paragraph": 993,
+        "page": "STORY PAGE 44",
+        "start": 58865,
+        "end": 58878
+      },
+      {
+        "paragraph": 994,
+        "page": "STORY PAGE 44",
+        "start": 58880,
+        "end": 58909
+      },
+      {
+        "paragraph": 995,
+        "page": "STORY PAGE 44",
+        "start": 58911,
+        "end": 58949
+      },
+      {
+        "paragraph": 996,
+        "page": "STORY PAGE 44",
+        "start": 58951,
+        "end": 59196
+      },
+      {
+        "paragraph": 997,
+        "page": "STORY PAGE 44",
+        "start": 59198,
+        "end": 59223
+      },
+      {
+        "paragraph": 998,
+        "page": "STORY PAGE 44",
+        "start": 59225,
+        "end": 59284
+      },
+      {
+        "paragraph": 999,
+        "page": "STORY PAGE 44",
+        "start": 59286,
+        "end": 59455
+      },
+      {
+        "paragraph": 1000,
+        "page": "STORY PAGE 44",
+        "start": 59457,
+        "end": 59486
+      },
+      {
+        "paragraph": 1001,
+        "page": "STORY PAGE 44",
+        "start": 59488,
+        "end": 59627
+      },
+      {
+        "paragraph": 1002,
+        "page": "STORY PAGE 44",
+        "start": 59629,
+        "end": 59655
+      },
+      {
+        "paragraph": 1003,
+        "page": "STORY PAGE 44",
+        "start": 59657,
+        "end": 59696
+      },
+      {
+        "paragraph": 1004,
+        "page": "STORY PAGE 44",
+        "start": 59698,
+        "end": 59827
+      },
+      {
+        "paragraph": 1005,
+        "page": "STORY PAGE 44",
+        "start": 59829,
+        "end": 59856
+      },
+      {
+        "paragraph": 1006,
+        "page": "STORY PAGE 44",
+        "start": 59858,
+        "end": 59974
+      },
+      {
+        "paragraph": 1007,
+        "page": "STORY PAGE 44",
+        "start": 59976,
+        "end": 60035
+      },
+      {
+        "paragraph": 1008,
+        "page": "STORY PAGE 44",
+        "start": 60037,
+        "end": 60091
+      },
+      {
+        "paragraph": 1009,
+        "page": "STORY PAGE 44",
+        "start": 60093,
+        "end": 60114
+      },
+      {
+        "paragraph": 1010,
+        "page": "STORY PAGE 44",
+        "start": 60116,
+        "end": 60129
+      },
+      {
+        "paragraph": 1011,
+        "page": "STORY PAGE 44",
+        "start": 60131,
+        "end": 60139
+      },
+      {
+        "paragraph": 1012,
+        "page": "STORY PAGE 44",
+        "start": 60141,
+        "end": 60154
+      },
+      {
+        "paragraph": 1013,
+        "page": "STORY PAGE 44",
+        "start": 60156,
+        "end": 60196
+      },
+      {
+        "paragraph": 1014,
+        "page": "STORY PAGE 44",
+        "start": 60198,
+        "end": 60384
+      },
+      {
+        "paragraph": 1015,
+        "page": "STORY PAGE 44",
+        "start": 60386,
+        "end": 60461
+      },
+      {
+        "paragraph": 1016,
+        "page": "STORY PAGE 44",
+        "start": 60463,
+        "end": 60514
+      },
+      {
+        "paragraph": 1017,
+        "page": "STORY PAGE 44",
+        "start": 60516,
+        "end": 60548
+      },
+      {
+        "paragraph": 1018,
+        "page": "STORY PAGE 44",
+        "start": 60550,
+        "end": 60563
+      },
+      {
+        "paragraph": 1019,
+        "page": "STORY PAGE 44",
+        "start": 60565,
+        "end": 60583
+      }
+    ]
+  },
+  "limitation": "These checks prove deterministic source retention and candidate coverage for the supplied documents, not semantic Bible correctness or provider execution."
+}

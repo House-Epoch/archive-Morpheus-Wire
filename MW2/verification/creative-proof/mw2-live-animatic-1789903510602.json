@@ -1,0 +1,75 @@
+{
+  "scenario": "animatic",
+  "started_at": "2026-09-20T11:24:39.627Z",
+  "steps": [
+    {
+      "step": "animatic",
+      "operation": {
+        "id": "c3b8636f-e4ac-4516-ad83-b3c75e0ee505",
+        "status": "succeeded",
+        "error_code": null,
+        "checkpoint": {
+          "phase": "published",
+          "total": 72,
+          "completed": 72
+        }
+      },
+      "artifact": {
+        "id": "f3d79c8b-51a8-4762-ac02-17310c658c47",
+        "revision_id": "7b267a5a-0393-4b0c-b63f-6795850c973f",
+        "metadata": {
+          "fps": 24,
+          "probe": {
+            "format": {
+              "duration": "3.000000"
+            },
+            "streams": [
+              {
+                "width": 1280,
+                "height": 720,
+                "codec_name": "h264",
+                "r_frame_rate": "24/1",
+                "nb_read_frames": "72"
+              }
+            ],
+            "programs": [],
+            "stream_groups": []
+          },
+          "width": 1280,
+          "height": 720,
+          "profile": {
+            "browser": "Edg/153.0.4234.48",
+            "encoder": "ffmpeg version 8.1.1-essentials_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers\r",
+            "graphics": "angle-swiftshader",
+            "renderer": "three-0.180.0",
+            "color_space": "srgb",
+            "pixel_ratio": 1,
+            "evaluator_version": "msr-motion-1.0.0"
+          },
+          "frame_count": 72,
+          "duration_ticks": 72000,
+          "sampled_frames": [
+            {
+              "frame": 0,
+              "sha256": "1e2f3b929e397086cdf99a14e955b13a425520d8eddbe72fa9a8c094ade27510"
+            },
+            {
+              "frame": 24,
+              "sha256": "1690cd8b2756dfe7d799de34720ac5b05f5b927fef8b97e7fec2b7d9501bf691"
+            },
+            {
+              "frame": 48,
+              "sha256": "d1d109daf8b0e71bf5652aa8e1c42cb2d73d40697f6ed98870a8f1945efe1cc7"
+            },
+            {
+              "frame": 71,
+              "sha256": "1edbe30b2510a635a42698b79e77d76cb202f94b1518d63e60cc3d02b6fa9fa3"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "project_id": "1825fd31-7926-4dcf-8ef4-059debc292ef",
+  "finished_at": "2026-09-20T11:25:10.602Z"
+}
