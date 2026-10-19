@@ -31,3 +31,10 @@ Costs: Soul 2 1 · Z Image 0.15 · GPT edit 0.5 · cover 2.75 · comic page 0.25
 
 ## H. Build order
 1 delete graph/vault tools, read via story_atom_* · 2 service token · 3 provider engine + flags · 4 APPROVE from required_media · 5 references + sheet stitch · 6 layout sheet → cut → frame review → edit · 7 director board → video · 8 comic, audio, assembly · 9 style transfer, re-execution, ceiling, savings, usurper · 10 editor · 11 renames · 12 acceptance test on Julie.
+
+## I. Deployment (see DEPLOYMENT_PLAN.md)
+[BUILD] morpheuswire-homepage = Story House wrapper at brand domain /mcp: one link for every host; OAuth discovery passed through to morpheus-cloud-mcp; merged tools/list; routed tools/call over *.railway.internal; widgets from the Story Atom SDK; host detection (core/hosts.js) picks behaviour.
+[DELETE] Supabase story tables: mwcp_graph_nodes/edges, mwcp_story_nodes/edges/node_versions, mwcp_documents/document_versions, mwcp_vault_queries, mwcp_agent_tasks, mwcp_level_pass (test data).
+[BUILD] shared Railway variables: SUPABASE_URL, SUPABASE_SECRET_KEY, SERVICE_TOKEN, SA_INTERNAL_URL, SA_SDK_INTERNAL_URL, MW_INTERNAL_URL.
+[CHANGE] morpheus-cloud-mcp becomes private behind the wrapper; point Claude/ChatGPT connectors at brand /mcp.
+[KEEP] Morpheus Wire MCP SDK repo untouched; its Railway service is handed to the Story Atom SDK.

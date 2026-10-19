@@ -36,3 +36,6 @@ See the MEDIA WIRING section and `MORPHEUS_WIRE_SPEC.md §F`.
 - `storyatom-cloud-mcp/docs/STORY_ATOM_SPEC.md`
 - `morpheus-cloud-mcp/docs/MORPHEUS_WIRE_SPEC.md`
 Both build toward the contract in parallel.
+
+## 9. Deployment
+One link: brand domain /mcp on web-home (Story House wrapper) -> Story Atom MCP, Story Atom SDK (widgets), Morpheus MCP, all private on Railway, one Supabase. See DEPLOYMENT_PLAN.md.
