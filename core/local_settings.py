@@ -38,7 +38,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "providerId": "agy",
         "modelId": "gemini-3.8-flash",
         "reasoningEffort": "high",
-        "timeoutSeconds": 120,
+        "timeoutSeconds": 600,
     },
     "electron": {
         "windowWidth": 1440,
