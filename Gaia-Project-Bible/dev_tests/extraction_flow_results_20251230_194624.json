@@ -1,0 +1,39 @@
+{
+  "run_date": "2025-12-30T19:46:24.132005",
+  "duration_seconds": 25.244603,
+  "total_tests": 4,
+  "passed": 3,
+  "failed": 1,
+  "results": [
+    {
+      "timestamp": "2025-12-30T19:46:25.118036",
+      "test": "Authentication",
+      "status": "PASS",
+      "details": "User ID: 9490b101...",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:46:25.840910",
+      "test": "Create Project",
+      "status": "PASS",
+      "details": "Created: The Virtuous Courtesan",
+      "data": {
+        "project_id": "90e8c69e-3dc6-48bb-9a73-f0780982bad4"
+      }
+    },
+    {
+      "timestamp": "2025-12-30T19:46:48.719496",
+      "test": "Entity Extraction",
+      "status": "FAIL",
+      "details": "Status: 500, {\"error\":\"Internal server error\",\"detail\":\"{'message': 'new row violates row-level security policy for table \\\"gaia_bible_extraction_results\\\"', 'code': '42501', 'hint': None, 'details': None}\"}",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:46:49.376405",
+      "test": "Cleanup",
+      "status": "PASS",
+      "details": "Test project deleted",
+      "data": null
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "run_date": "2025-12-30T19:38:36.378662",
+  "duration_seconds": 0.880804,
+  "total_tests": 8,
+  "passed": 1,
+  "failed": 7,
+  "skipped": 0,
+  "results": [
+    {
+      "timestamp": "2025-12-30T19:38:36.458290",
+      "test": "Config Loading",
+      "status": "FAIL",
+      "details": "2 validation errors for Settings\nsupa_db_id\n  Extra inputs are not permitted [type=extra_forbidden, input_value='lhliiwgmksdygnwhrjft', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden\nsupa_project_login\n  Extra inputs are not permitted [type=extra_forbidden, input_value='tNRazuH9Nt0YwO57', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:38:37.100528",
+      "test": "Supabase Connection",
+      "status": "FAIL",
+      "details": "2 validation errors for Settings\nsupa_db_id\n  Extra inputs are not permitted [type=extra_forbidden, input_value='lhliiwgmksdygnwhrjft', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden\nsupa_project_login\n  Extra inputs are not permitted [type=extra_forbidden, input_value='tNRazuH9Nt0YwO57', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:38:37.103319",
+      "test": "Supabase Auth",
+      "status": "FAIL",
+      "details": "2 validation errors for Settings\nsupa_db_id\n  Extra inputs are not permitted [type=extra_forbidden, input_value='lhliiwgmksdygnwhrjft', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden\nsupa_project_login\n  Extra inputs are not permitted [type=extra_forbidden, input_value='tNRazuH9Nt0YwO57', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:38:37.108905",
+      "test": "Grok API Connection",
+      "status": "FAIL",
+      "details": "2 validation errors for Settings\nsupa_db_id\n  Extra inputs are not permitted [type=extra_forbidden, input_value='lhliiwgmksdygnwhrjft', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden\nsupa_project_login\n  Extra inputs are not permitted [type=extra_forbidden, input_value='tNRazuH9Nt0YwO57', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:38:37.132080",
+      "test": "Models Import",
+      "status": "PASS",
+      "details": "All models imported successfully",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:38:37.137116",
+      "test": "Services Import",
+      "status": "FAIL",
+      "details": "2 validation errors for Settings\nsupa_db_id\n  Extra inputs are not permitted [type=extra_forbidden, input_value='lhliiwgmksdygnwhrjft', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden\nsupa_project_login\n  Extra inputs are not permitted [type=extra_forbidden, input_value='tNRazuH9Nt0YwO57', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:38:37.255989",
+      "test": "FastAPI App",
+      "status": "FAIL",
+      "details": "2 validation errors for Settings\nsupa_db_id\n  Extra inputs are not permitted [type=extra_forbidden, input_value='lhliiwgmksdygnwhrjft', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden\nsupa_project_login\n  Extra inputs are not permitted [type=extra_forbidden, input_value='tNRazuH9Nt0YwO57', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:38:37.259190",
+      "test": "Database Tables",
+      "status": "FAIL",
+      "details": "2 validation errors for Settings\nsupa_db_id\n  Extra inputs are not permitted [type=extra_forbidden, input_value='lhliiwgmksdygnwhrjft', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden\nsupa_project_login\n  Extra inputs are not permitted [type=extra_forbidden, input_value='tNRazuH9Nt0YwO57', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.12/v/extra_forbidden",
+      "data": null
+    }
+  ]
+}

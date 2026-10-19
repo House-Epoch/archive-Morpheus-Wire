@@ -1,0 +1,1029 @@
+-- ============================================================
+-- WORLD BIBLE BUILDER - COMPLETE DATABASE SCHEMA
+-- Supabase (PostgreSQL) with Row Level Security
+-- ============================================================
+
+-- ============================================================
+-- PART 1: CORE PROJECT & ENTITY TABLES
+-- ============================================================
+
+-- --------------------------------------
+-- WORLD BIBLE PROJECTS (The main container)
+-- --------------------------------------
+CREATE TABLE world_bible_projects (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
+
+    -- Basic Info
+    name TEXT NOT NULL,
+    description TEXT,
+
+    -- Input tracking
+    input_type TEXT CHECK (input_type IN ('synopsis', 'script', 'import', 'file')),
+    original_input TEXT,                    -- The raw story/script they pasted
+    input_file_path TEXT,                   -- If uploaded file
+    richness_score FLOAT DEFAULT 0.0,       -- 0.0 to 1.0, from analysis
+
+    -- World Configuration (global settings)
+    world_config JSONB NOT NULL DEFAULT '{}'::jsonb,
+    /*
+    world_config structure:
+    {
+        "era": "Song Dynasty (960-1279 CE)",
+        "tech_level": "Pre-industrial",
+        "visual_style": "live_action",
+        "tone": "Romantic drama with political intrigue",
+        "setting": "Imperial capital",
+        "themes": ["power", "authenticity", "love"],
+        "dominant_style": "[STYLE_SONG_DYNASTY]",
+        "dominant_political": "[POLITICAL_IMPERIAL_COURT]",
+        "dominant_biomes": ["[BIOME_TEMPERATE_EAST]"],
+        "celestial_context": "[CELESTIAL_SINGLE_SUN_MOON]"
+    }
+    */
+
+    -- Progress tracking
+    status TEXT DEFAULT 'input' CHECK (status IN (
+        'input',        -- Initial story input phase
+        'extracting',   -- Running extraction
+        'discovery',    -- Entity curation phase
+        'building',     -- Profile building phase
+        'complete'      -- All entities complete
+    )),
+    overall_completion FLOAT DEFAULT 0.0,   -- 0.0 to 1.0
+    entity_count INT DEFAULT 0,
+
+    -- Timestamps
+    created_at TIMESTAMPTZ DEFAULT now(),
+    updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- Trigger to update updated_at
+CREATE OR REPLACE FUNCTION update_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER update_world_bible_projects_updated_at
+    BEFORE UPDATE ON world_bible_projects
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at();
+
+
+-- --------------------------------------
+-- ENTITY CATEGORIES (Reference table)
+-- --------------------------------------
+CREATE TABLE entity_categories (
+    prefix TEXT PRIMARY KEY,              -- CHAR_, LOC_, PROP_, etc.
+    name TEXT NOT NULL,                   -- Characters, Locations, Props
+    glyph TEXT NOT NULL,                  -- ◇, ⬡, ◈ (internal use)
+    tab_count INT NOT NULL,               -- Number of profile tabs
+    foundation_fields JSONB NOT NULL,     -- Fields for foundation stage
+    display_order INT NOT NULL            -- Order in UI
+);
+
+-- Seed the categories
+INSERT INTO entity_categories (prefix, name, glyph, tab_count, foundation_fields, display_order) VALUES
+('CHAR_', 'Characters', '◇', 6, '["name", "role", "age", "species", "concept", "core_tension"]', 1),
+('LOC_', 'Locations', '⬡', 6, '["name", "location_type", "biome", "political_territory", "style", "narrative_function"]', 2),
+('PROP_', 'Props', '◈', 5, '["name", "prop_type", "owner", "location", "significance"]', 3),
+('POLITICAL_', 'Political', '⚑', 6, '["name", "political_type", "territory", "founding_era"]', 4),
+('SPECIES_', 'Species', '⬟', 5, '["name", "species_type", "sentience", "rarity", "native_biome"]', 5),
+('BIOME_', 'Biomes', '◐', 5, '["name", "biome_type", "climate", "celestial_context"]', 6),
+('CELESTIAL_', 'Celestial', '✧', 4, '["name", "celestial_type", "visibility", "significance"]', 7),
+('TECH_', 'Tech/Magic', '⚙', 5, '["name", "tech_type", "prevalence", "source", "accessibility"]', 8),
+('STYLE_', 'Styles', '◎', 4, '["name", "style_type", "era_association", "origin_culture"]', 9),
+('CULTURE_', 'Cultures', '☲', 5, '["name", "culture_type", "geographic_center", "assoc_political", "assoc_species"]', 10);
+
+
+-- --------------------------------------
+-- ENTITIES (All world bible entities)
+-- --------------------------------------
+CREATE TABLE entities (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID REFERENCES world_bible_projects(id) ON DELETE CASCADE NOT NULL,
+
+    -- Identity
+    tag TEXT NOT NULL,                      -- [CHAR_MEI], [LOC_PALACE], etc.
+    category_prefix TEXT REFERENCES entity_categories(prefix) NOT NULL,
+    name TEXT NOT NULL,                     -- Human-readable name
+
+    -- Hierarchy (derived from tag naming)
+    parent_tag TEXT,                        -- [LOC_PALACE] for [LOC_PALACE_GARDENS]
+
+    -- Foundation stage
+    foundation_complete BOOLEAN DEFAULT false,
+    foundation_data JSONB DEFAULT '{}'::jsonb,
+    /*
+    foundation_data structure:
+    {
+        "name": "Mei",
+        "role": "protagonist",
+        "age": "Early 20s",
+        "species": "[SPECIES_HUMAN]",
+        "concept": "A courtesan who...",
+        "core_tension": "Performance vs. Authenticity"
+    }
+    */
+
+    -- Full profile data (all tabs)
+    profile_data JSONB DEFAULT '{}'::jsonb,
+    /*
+    profile_data structure (Character example):
+    {
+        "essence": { ... },       -- Tab 1
+        "history": { ... },       -- Tab 2
+        "external": { ... },      -- Tab 3
+        "voice": { ... },         -- Tab 4
+        "psyche": { ... },        -- Tab 5
+        "emotional": { ... }      -- Tab 6
+    }
+    */
+
+    -- Progress tracking
+    completion_percent FLOAT DEFAULT 0.0,   -- 0.0 to 1.0
+    status TEXT DEFAULT 'pending' CHECK (status IN (
+        'pending',      -- Not started
+        'foundation',   -- In foundation flow
+        'building',     -- Profile building
+        'complete',     -- All fields filled
+        'needs_review'  -- Has stale/flagged fields
+    )),
+
+    -- Tab completion tracking
+    tab_completion JSONB DEFAULT '{}'::jsonb,
+    /*
+    tab_completion structure:
+    {
+        "1": { "complete": true, "percent": 100 },
+        "2": { "complete": true, "percent": 100 },
+        "3": { "complete": false, "percent": 45 },
+        ...
+    }
+    */
+
+    -- Extraction metadata
+    extraction_confidence TEXT CHECK (extraction_confidence IN ('explicit', 'implied', 'manual')),
+    extraction_source TEXT,                 -- Quote from original input
+
+    -- Timestamps
+    created_at TIMESTAMPTZ DEFAULT now(),
+    updated_at TIMESTAMPTZ DEFAULT now(),
+
+    -- Constraints
+    UNIQUE(project_id, tag)
+);
+
+CREATE TRIGGER update_entities_updated_at
+    BEFORE UPDATE ON entities
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at();
+
+
+-- --------------------------------------
+-- ENTITY FIELD VALUES (Individual fields with metadata)
+-- --------------------------------------
+CREATE TABLE entity_fields (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    entity_id UUID REFERENCES entities(id) ON DELETE CASCADE NOT NULL,
+
+    -- Field identity
+    tab_number INT NOT NULL,                -- 1-6
+    field_path TEXT NOT NULL,               -- "speech.vocabulary" or "visual_appearance"
+
+    -- Value
+    field_value TEXT,                       -- The actual content
+    field_value_json JSONB,                 -- For array/object fields
+
+    -- Metadata
+    source TEXT DEFAULT 'empty' CHECK (source IN (
+        'empty',        -- Not yet filled
+        'extracted',    -- From story input
+        'ai_generated', -- Grok inference
+        'user_edited',  -- User wrote/modified
+        'inherited'     -- From parent entity
+    )),
+    confidence FLOAT DEFAULT 0.0,           -- 0.0 to 1.0
+    stale BOOLEAN DEFAULT false,            -- Needs re-evaluation due to upstream change
+    inherited_from TEXT,                    -- Tag of parent if inherited
+
+    -- Timestamps
+    created_at TIMESTAMPTZ DEFAULT now(),
+    updated_at TIMESTAMPTZ DEFAULT now(),
+
+    UNIQUE(entity_id, tab_number, field_path)
+);
+
+CREATE TRIGGER update_entity_fields_updated_at
+    BEFORE UPDATE ON entity_fields
+    FOR EACH ROW
+    EXECUTE FUNCTION update_updated_at();
+
+
+-- ============================================================
+-- PART 2: FOUNDATION & PROPOSAL SYSTEM
+-- ============================================================
+
+-- --------------------------------------
+-- FOUNDATION PROPOSALS (3 proposals per entity)
+-- --------------------------------------
+CREATE TABLE foundation_proposals (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    entity_id UUID REFERENCES entities(id) ON DELETE CASCADE NOT NULL,
+
+    -- Proposal set
+    proposals JSONB NOT NULL,
+    /*
+    proposals structure:
+    [
+        {
+            "id": "A",
+            "fields": {
+                "name": "Mei",
+                "role": "protagonist",
+                "concept": "A courtesan who...",
+                ...
+            },
+            "reasoning": "Based on the story's focus on..."
+        },
+        { "id": "B", ... },
+        { "id": "C", ... }
+    ]
+    */
+
+    -- Generation context
+    generation_context JSONB,               -- Micro context used
+    user_guidance TEXT,                     -- User's custom direction if any
+
+    -- Selection
+    selected_proposal_id TEXT,              -- A, B, C, or null
+    selection_type TEXT CHECK (selection_type IN ('select', 'merge', 'custom')),
+    merged_from JSONB,                      -- If merged, which fields from which
+    custom_input TEXT,                      -- If fully custom
+
+    -- Timestamps
+    created_at TIMESTAMPTZ DEFAULT now()
+);
+
+
+-- --------------------------------------
+-- FOUNDATION SYNTHESIS (Lock-in results)
+-- --------------------------------------
+CREATE TABLE foundation_synthesis (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    entity_id UUID REFERENCES entities(id) ON DELETE CASCADE NOT NULL,
+    proposal_id UUID REFERENCES foundation_proposals(id),
+
+    -- Input to synthesis
+    selected_data JSONB NOT NULL,           -- What was selected/merged/custom
+    synthesis_context JSONB,                -- Full context used
+
+    -- Output
+    synthesized_data JSONB NOT NULL,        -- Expanded, validated result
+    consistency_notes TEXT[],               -- Any notes from validation
+    warnings TEXT[],                        -- Any warnings
+
+    -- Timestamps
+    created_at TIMESTAMPTZ DEFAULT now(),
+
+    UNIQUE(entity_id)
+);
+
+
+-- ============================================================
+-- PART 3: VERSION HISTORY
+-- ============================================================
+
+-- --------------------------------------
+-- FIELD VERSION HISTORY
+-- --------------------------------------
+CREATE TABLE field_versions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    entity_id UUID REFERENCES entities(id) ON DELETE CASCADE NOT NULL,
+    field_id UUID REFERENCES entity_fields(id) ON DELETE CASCADE,
+
+    -- Change info
+    tab_number INT NOT NULL,
+    field_path TEXT NOT NULL,
+    old_value TEXT,
+    new_value TEXT,
+
+    -- Change metadata
+    change_type TEXT NOT NULL CHECK (change_type IN (
+        'created',
+        'inferred',
+        'edited',
+        'inherited',
+        'cascade_updated',
+        'restored'
+    )),
+    changed_by TEXT DEFAULT 'user',         -- 'user' or 'system'
+
+    -- Version number (sequential per entity)
+    version_number INT NOT NULL,
+
+    -- Timestamps
+    created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- Function to get next version number
+CREATE OR REPLACE FUNCTION get_next_version_number(p_entity_id UUID)
+RETURNS INT AS $$
+DECLARE
+    next_version INT;
+BEGIN
+    SELECT COALESCE(MAX(version_number), 0) + 1 INTO next_version
+    FROM field_versions
+    WHERE entity_id = p_entity_id;
+    RETURN next_version;
+END;
+$$ LANGUAGE plpgsql;
+
+
+-- ============================================================
+-- PART 4: CASCADE & DEPENDENCY SYSTEM
+-- ============================================================
+
+-- --------------------------------------
+-- GLYPH MAPPINGS (Internal notation)
+-- --------------------------------------
+CREATE TABLE glyph_tabs (
+    id SERIAL PRIMARY KEY,
+    category_prefix TEXT REFERENCES entity_categories(prefix) NOT NULL,
+    tab_number INT NOT NULL,
+    tab_glyph TEXT NOT NULL,                -- ①, ②, ③, etc.
+    tab_name TEXT NOT NULL,                 -- essence, history, external
+    tab_label TEXT NOT NULL,                -- Essence, History, External
+
+    UNIQUE(category_prefix, tab_number)
+);
+
+-- Seed character tabs
+INSERT INTO glyph_tabs (category_prefix, tab_number, tab_glyph, tab_name, tab_label) VALUES
+('CHAR_', 1, '①', 'essence', 'Essence'),
+('CHAR_', 2, '②', 'history', 'History'),
+('CHAR_', 3, '③', 'external', 'External'),
+('CHAR_', 4, '④', 'voice', 'Voice'),
+('CHAR_', 5, '⑤', 'psyche', 'Psyche'),
+('CHAR_', 6, '⑥', 'emotional', 'Emotional');
+
+-- Seed location tabs
+INSERT INTO glyph_tabs (category_prefix, tab_number, tab_glyph, tab_name, tab_label) VALUES
+('LOC_', 1, '①', 'identity', 'Identity'),
+('LOC_', 2, '②', 'physical', 'Physical'),
+('LOC_', 3, '③', 'sensory', 'Sensory'),
+('LOC_', 4, '④', 'atmosphere', 'Atmosphere'),
+('LOC_', 5, '⑤', 'directional', 'Directional'),
+('LOC_', 6, '⑥', 'associations', 'Associations');
+
+-- Seed prop tabs
+INSERT INTO glyph_tabs (category_prefix, tab_number, tab_glyph, tab_name, tab_label) VALUES
+('PROP_', 1, '①', 'identity', 'Identity'),
+('PROP_', 2, '②', 'physical', 'Physical'),
+('PROP_', 3, '③', 'sensory', 'Sensory'),
+('PROP_', 4, '④', 'history', 'History'),
+('PROP_', 5, '⑤', 'associations', 'Associations');
+
+-- Seed political tabs
+INSERT INTO glyph_tabs (category_prefix, tab_number, tab_glyph, tab_name, tab_label) VALUES
+('POLITICAL_', 1, '①', 'identity', 'Identity'),
+('POLITICAL_', 2, '②', 'structure', 'Structure'),
+('POLITICAL_', 3, '③', 'culture', 'Culture'),
+('POLITICAL_', 4, '④', 'aesthetics', 'Aesthetics'),
+('POLITICAL_', 5, '⑤', 'relations', 'Relations'),
+('POLITICAL_', 6, '⑥', 'history', 'History');
+
+-- Seed species tabs
+INSERT INTO glyph_tabs (category_prefix, tab_number, tab_glyph, tab_name, tab_label) VALUES
+('SPECIES_', 1, '①', 'identity', 'Identity'),
+('SPECIES_', 2, '②', 'biology', 'Biology'),
+('SPECIES_', 3, '③', 'culture', 'Culture'),
+('SPECIES_', 4, '④', 'variations', 'Variations'),
+('SPECIES_', 5, '⑤', 'history', 'History');
+
+-- Seed biome tabs
+INSERT INTO glyph_tabs (category_prefix, tab_number, tab_glyph, tab_name, tab_label) VALUES
+('BIOME_', 1, '①', 'identity', 'Identity'),
+('BIOME_', 2, '②', 'physical', 'Physical'),
+('BIOME_', 3, '③', 'ecosystem', 'Ecosystem'),
+('BIOME_', 4, '④', 'hazards', 'Hazards'),
+('BIOME_', 5, '⑤', 'resources', 'Resources');
+
+-- Seed celestial tabs
+INSERT INTO glyph_tabs (category_prefix, tab_number, tab_glyph, tab_name, tab_label) VALUES
+('CELESTIAL_', 1, '①', 'identity', 'Identity'),
+('CELESTIAL_', 2, '②', 'physical', 'Physical'),
+('CELESTIAL_', 3, '③', 'influence', 'Influence'),
+('CELESTIAL_', 4, '④', 'mythology', 'Mythology');
+
+-- Seed tech tabs
+INSERT INTO glyph_tabs (category_prefix, tab_number, tab_glyph, tab_name, tab_label) VALUES
+('TECH_', 1, '①', 'identity', 'Identity'),
+('TECH_', 2, '②', 'mechanics', 'Mechanics'),
+('TECH_', 3, '③', 'limitations', 'Limitations'),
+('TECH_', 4, '④', 'visuals', 'Visuals'),
+('TECH_', 5, '⑤', 'social', 'Social');
+
+-- Seed style tabs
+INSERT INTO glyph_tabs (category_prefix, tab_number, tab_glyph, tab_name, tab_label) VALUES
+('STYLE_', 1, '①', 'identity', 'Identity'),
+('STYLE_', 2, '②', 'visual_language', 'Visual Language'),
+('STYLE_', 3, '③', 'materials', 'Materials'),
+('STYLE_', 4, '④', 'examples', 'Examples');
+
+-- Seed culture tabs
+INSERT INTO glyph_tabs (category_prefix, tab_number, tab_glyph, tab_name, tab_label) VALUES
+('CULTURE_', 1, '①', 'identity', 'Identity'),
+('CULTURE_', 2, '②', 'values', 'Values'),
+('CULTURE_', 3, '③', 'practices', 'Practices'),
+('CULTURE_', 4, '④', 'expressions', 'Expressions'),
+('CULTURE_', 5, '⑤', 'beliefs', 'Beliefs');
+
+
+-- --------------------------------------
+-- FIELD DEFINITIONS (Schema for each field)
+-- --------------------------------------
+CREATE TABLE field_definitions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    category_prefix TEXT REFERENCES entity_categories(prefix) NOT NULL,
+    tab_number INT NOT NULL,
+
+    -- Field info
+    field_path TEXT NOT NULL,               -- "speech.vocabulary" or "visual_appearance"
+    field_label TEXT NOT NULL,              -- "Vocabulary Level"
+    field_description TEXT,                 -- Help text
+
+    -- Field type
+    field_type TEXT NOT NULL CHECK (field_type IN (
+        'text',         -- Single line text
+        'textarea',     -- Multi-line text
+        'array',        -- List of strings
+        'reference',    -- Reference to another entity tag
+        'reference_array', -- List of entity tag references
+        'select',       -- Dropdown selection
+        'number'        -- Numeric value
+    )),
+    field_options JSONB,                    -- For 'select' type: ["option1", "option2"]
+    reference_category TEXT,                -- For 'reference' type: which category
+
+    -- Dependency info (glyph notation)
+    glyph_type TEXT,                        -- ◉, ○, ◇, □, △, ▽
+    is_core BOOLEAN DEFAULT false,          -- True if ◉ (triggers cascade)
+    is_derived BOOLEAN DEFAULT false,       -- True if ◇ (needs inference)
+    is_reference BOOLEAN DEFAULT false,     -- True if □ (points to entity)
+    is_list BOOLEAN DEFAULT false,          -- True if △ (array)
+    is_inherited BOOLEAN DEFAULT false,     -- True if ▽ (from parent)
+
+    -- Display
+    display_order INT NOT NULL,
+    required BOOLEAN DEFAULT false,
+
+    UNIQUE(category_prefix, tab_number, field_path)
+);
+
+
+-- --------------------------------------
+-- DEPENDENCY RULES
+-- --------------------------------------
+CREATE TABLE dependency_rules (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    -- Source (what triggers the cascade)
+    source_category TEXT NOT NULL,          -- CHAR_, LOC_, etc. or * for any
+    source_tab INT,                         -- Tab number or null for any
+    source_field TEXT NOT NULL,             -- Field path or * for any in tab
+
+    -- Operator
+    operator TEXT NOT NULL CHECK (operator IN (
+        'triggers_strong',  -- ⇒
+        'triggers_weak',    -- →
+        'bidirectional',    -- ⇄
+        'derives_from',     -- ⊳
+        'contributes_to',   -- ⊲
+        'references',       -- ⟶
+        'referenced_by'     -- ⟵
+    )),
+
+    -- Target (what gets affected)
+    target_category TEXT NOT NULL,
+    target_tab INT,
+    target_field TEXT NOT NULL,
+
+    -- Weight
+    weight FLOAT NOT NULL CHECK (weight >= 0 AND weight <= 1),
+
+    -- Conditions
+    condition TEXT,                         -- e.g., 'membership' for ∈
+    cross_entity BOOLEAN DEFAULT false,     -- True if affects other entities
+
+    -- Metadata
+    notes TEXT,
+    created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- Index for fast lookups
+CREATE INDEX idx_dep_rules_source ON dependency_rules(source_category, source_tab, source_field);
+CREATE INDEX idx_dep_rules_target ON dependency_rules(target_category, target_tab, target_field);
+
+
+-- --------------------------------------
+-- DERIVATION RULES (Reverse lookup)
+-- --------------------------------------
+CREATE TABLE derivation_rules (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    -- Target field (what needs to be inferred)
+    category_prefix TEXT NOT NULL,
+    tab_number INT NOT NULL,
+    field_path TEXT NOT NULL,
+
+    -- Sources (what to pull for context)
+    sources JSONB NOT NULL,
+    /*
+    sources structure:
+    [
+        { "category": "CHAR_", "tab": 1, "field": "species", "weight": 0.9 },
+        { "category": "CHAR_", "tab": 1, "field": "age", "weight": 0.6 },
+        { "category": "SPECIES_", "tab": 2, "field": "*", "weight": 0.8, "via": "species" }
+    ]
+    */
+
+    UNIQUE(category_prefix, tab_number, field_path)
+);
+
+
+-- --------------------------------------
+-- CASCADE NOTIFICATIONS (Pending suggestions)
+-- --------------------------------------
+CREATE TABLE cascade_notifications (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID REFERENCES world_bible_projects(id) ON DELETE CASCADE NOT NULL,
+
+    -- Trigger
+    trigger_entity_id UUID REFERENCES entities(id) ON DELETE CASCADE NOT NULL,
+    trigger_field_path TEXT NOT NULL,
+    trigger_old_value TEXT,
+    trigger_new_value TEXT,
+
+    -- Affected
+    affected_entity_id UUID REFERENCES entities(id) ON DELETE CASCADE NOT NULL,
+    affected_field_path TEXT NOT NULL,
+    affected_current_value TEXT,
+    suggested_action TEXT,                  -- 'review', 're-infer', 'update'
+
+    -- Status
+    status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'applied', 'dismissed')),
+    weight FLOAT NOT NULL,
+
+    -- Timestamps
+    created_at TIMESTAMPTZ DEFAULT now(),
+    resolved_at TIMESTAMPTZ
+);
+
+
+-- ============================================================
+-- PART 5: EXTRACTION & DISCOVERY
+-- ============================================================
+
+-- --------------------------------------
+-- EXTRACTION RESULTS (From story analysis)
+-- --------------------------------------
+CREATE TABLE extraction_results (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID REFERENCES world_bible_projects(id) ON DELETE CASCADE NOT NULL,
+
+    -- Extraction run
+    extraction_run_id UUID NOT NULL,        -- Groups results from same run
+
+    -- Extracted entity
+    suggested_tag TEXT NOT NULL,
+    category_prefix TEXT NOT NULL,
+    suggested_name TEXT NOT NULL,
+
+    -- Confidence
+    confidence_tier TEXT NOT NULL CHECK (confidence_tier IN ('explicit', 'implied')),
+    confidence_score FLOAT,
+    source_quote TEXT,                      -- Quote from story that led to extraction
+
+    -- Status
+    status TEXT DEFAULT 'pending' CHECK (status IN (
+        'pending',      -- Awaiting user review
+        'accepted',     -- User accepted, entity created
+        'rejected',     -- User rejected
+        'merged'        -- Merged with another entity
+    )),
+    merged_into_tag TEXT,                   -- If merged, the target tag
+
+    -- Timestamps
+    created_at TIMESTAMPTZ DEFAULT now()
+);
+
+
+-- --------------------------------------
+-- SPECULATION REQUESTS (User asks for more entities)
+-- --------------------------------------
+CREATE TABLE speculation_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID REFERENCES world_bible_projects(id) ON DELETE CASCADE NOT NULL,
+
+    -- Request
+    categories_requested TEXT[] NOT NULL,   -- ['CHAR_', 'LOC_', 'POLITICAL_']
+
+    -- Results
+    suggestions JSONB,
+    /*
+    suggestions structure:
+    [
+        {
+            "tag": "[POLITICAL_IMPERIAL_COURT]",
+            "name": "Imperial Court",
+            "category": "POLITICAL_",
+            "reasoning": "The Emperor suggests a court structure...",
+            "accepted": null
+        }
+    ]
+    */
+
+    -- Status
+    status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'completed', 'cancelled')),
+
+    -- Timestamps
+    created_at TIMESTAMPTZ DEFAULT now(),
+    completed_at TIMESTAMPTZ
+);
+
+
+-- ============================================================
+-- PART 6: INFERENCE TRACKING
+-- ============================================================
+
+-- --------------------------------------
+-- INFERENCE REQUESTS (Track AI inference calls)
+-- --------------------------------------
+CREATE TABLE inference_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    entity_id UUID REFERENCES entities(id) ON DELETE CASCADE NOT NULL,
+
+    -- Scope
+    inference_type TEXT NOT NULL CHECK (inference_type IN (
+        'field',        -- Single field
+        'section',      -- Entire tab
+        'all'           -- All remaining fields
+    )),
+    tab_number INT,
+    field_path TEXT,
+
+    -- Context used
+    context_snapshot JSONB,                 -- The micro context compiled
+    rolling_context JSONB,                  -- Accumulated from prior sections
+
+    -- Result
+    result JSONB,                           -- The inferred values
+    status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'completed', 'failed')),
+    error_message TEXT,
+
+    -- Timestamps
+    created_at TIMESTAMPTZ DEFAULT now(),
+    completed_at TIMESTAMPTZ
+);
+
+
+-- ============================================================
+-- PART 7: INDEXES
+-- ============================================================
+
+-- Project lookups
+CREATE INDEX idx_projects_user ON world_bible_projects(user_id);
+CREATE INDEX idx_projects_status ON world_bible_projects(status);
+
+-- Entity lookups
+CREATE INDEX idx_entities_project ON entities(project_id);
+CREATE INDEX idx_entities_category ON entities(category_prefix);
+CREATE INDEX idx_entities_tag ON entities(tag);
+CREATE INDEX idx_entities_parent ON entities(parent_tag);
+CREATE INDEX idx_entities_status ON entities(status);
+CREATE INDEX idx_entities_completion ON entities(completion_percent);
+
+-- Field lookups
+CREATE INDEX idx_fields_entity ON entity_fields(entity_id);
+CREATE INDEX idx_fields_tab ON entity_fields(entity_id, tab_number);
+CREATE INDEX idx_fields_stale ON entity_fields(stale) WHERE stale = true;
+
+-- Version history
+CREATE INDEX idx_versions_entity ON field_versions(entity_id);
+CREATE INDEX idx_versions_created ON field_versions(created_at);
+
+-- Cascade notifications
+CREATE INDEX idx_cascade_project ON cascade_notifications(project_id);
+CREATE INDEX idx_cascade_status ON cascade_notifications(status) WHERE status = 'pending';
+
+-- Extraction
+CREATE INDEX idx_extraction_project ON extraction_results(project_id);
+CREATE INDEX idx_extraction_status ON extraction_results(status);
+
+
+-- ============================================================
+-- PART 8: ROW LEVEL SECURITY
+-- ============================================================
+
+-- Enable RLS on all user-data tables
+ALTER TABLE world_bible_projects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE entities ENABLE ROW LEVEL SECURITY;
+ALTER TABLE entity_fields ENABLE ROW LEVEL SECURITY;
+ALTER TABLE foundation_proposals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE foundation_synthesis ENABLE ROW LEVEL SECURITY;
+ALTER TABLE field_versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cascade_notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE extraction_results ENABLE ROW LEVEL SECURITY;
+ALTER TABLE speculation_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE inference_requests ENABLE ROW LEVEL SECURITY;
+
+-- Projects: User owns their projects
+CREATE POLICY "Users can CRUD their own projects"
+    ON world_bible_projects FOR ALL
+    USING (auth.uid() = user_id)
+    WITH CHECK (auth.uid() = user_id);
+
+-- Entities: User can access entities in their projects
+CREATE POLICY "Users can CRUD entities in their projects"
+    ON entities FOR ALL
+    USING (
+        project_id IN (
+            SELECT id FROM world_bible_projects WHERE user_id = auth.uid()
+        )
+    )
+    WITH CHECK (
+        project_id IN (
+            SELECT id FROM world_bible_projects WHERE user_id = auth.uid()
+        )
+    );
+
+-- Entity fields: Same as entities
+CREATE POLICY "Users can CRUD fields in their entities"
+    ON entity_fields FOR ALL
+    USING (
+        entity_id IN (
+            SELECT e.id FROM entities e
+            JOIN world_bible_projects p ON e.project_id = p.id
+            WHERE p.user_id = auth.uid()
+        )
+    )
+    WITH CHECK (
+        entity_id IN (
+            SELECT e.id FROM entities e
+            JOIN world_bible_projects p ON e.project_id = p.id
+            WHERE p.user_id = auth.uid()
+        )
+    );
+
+-- Foundation proposals
+CREATE POLICY "Users can CRUD proposals for their entities"
+    ON foundation_proposals FOR ALL
+    USING (
+        entity_id IN (
+            SELECT e.id FROM entities e
+            JOIN world_bible_projects p ON e.project_id = p.id
+            WHERE p.user_id = auth.uid()
+        )
+    )
+    WITH CHECK (
+        entity_id IN (
+            SELECT e.id FROM entities e
+            JOIN world_bible_projects p ON e.project_id = p.id
+            WHERE p.user_id = auth.uid()
+        )
+    );
+
+-- Foundation synthesis
+CREATE POLICY "Users can CRUD synthesis for their entities"
+    ON foundation_synthesis FOR ALL
+    USING (
+        entity_id IN (
+            SELECT e.id FROM entities e
+            JOIN world_bible_projects p ON e.project_id = p.id
+            WHERE p.user_id = auth.uid()
+        )
+    )
+    WITH CHECK (
+        entity_id IN (
+            SELECT e.id FROM entities e
+            JOIN world_bible_projects p ON e.project_id = p.id
+            WHERE p.user_id = auth.uid()
+        )
+    );
+
+-- Field versions
+CREATE POLICY "Users can read versions of their entities"
+    ON field_versions FOR SELECT
+    USING (
+        entity_id IN (
+            SELECT e.id FROM entities e
+            JOIN world_bible_projects p ON e.project_id = p.id
+            WHERE p.user_id = auth.uid()
+        )
+    );
+
+CREATE POLICY "Users can create versions for their entities"
+    ON field_versions FOR INSERT
+    WITH CHECK (
+        entity_id IN (
+            SELECT e.id FROM entities e
+            JOIN world_bible_projects p ON e.project_id = p.id
+            WHERE p.user_id = auth.uid()
+        )
+    );
+
+-- Cascade notifications
+CREATE POLICY "Users can manage cascades in their projects"
+    ON cascade_notifications FOR ALL
+    USING (
+        project_id IN (
+            SELECT id FROM world_bible_projects WHERE user_id = auth.uid()
+        )
+    )
+    WITH CHECK (
+        project_id IN (
+            SELECT id FROM world_bible_projects WHERE user_id = auth.uid()
+        )
+    );
+
+-- Extraction results
+CREATE POLICY "Users can manage extraction in their projects"
+    ON extraction_results FOR ALL
+    USING (
+        project_id IN (
+            SELECT id FROM world_bible_projects WHERE user_id = auth.uid()
+        )
+    )
+    WITH CHECK (
+        project_id IN (
+            SELECT id FROM world_bible_projects WHERE user_id = auth.uid()
+        )
+    );
+
+-- Speculation requests
+CREATE POLICY "Users can manage speculation in their projects"
+    ON speculation_requests FOR ALL
+    USING (
+        project_id IN (
+            SELECT id FROM world_bible_projects WHERE user_id = auth.uid()
+        )
+    )
+    WITH CHECK (
+        project_id IN (
+            SELECT id FROM world_bible_projects WHERE user_id = auth.uid()
+        )
+    );
+
+-- Inference requests
+CREATE POLICY "Users can manage inference for their entities"
+    ON inference_requests FOR ALL
+    USING (
+        entity_id IN (
+            SELECT e.id FROM entities e
+            JOIN world_bible_projects p ON e.project_id = p.id
+            WHERE p.user_id = auth.uid()
+        )
+    )
+    WITH CHECK (
+        entity_id IN (
+            SELECT e.id FROM entities e
+            JOIN world_bible_projects p ON e.project_id = p.id
+            WHERE p.user_id = auth.uid()
+        )
+    );
+
+
+-- ============================================================
+-- PART 9: HELPER FUNCTIONS
+-- ============================================================
+
+-- Calculate entity completion percentage
+CREATE OR REPLACE FUNCTION calculate_entity_completion(p_entity_id UUID)
+RETURNS FLOAT AS $$
+DECLARE
+    total_fields INT;
+    filled_fields INT;
+BEGIN
+    SELECT COUNT(*), COUNT(*) FILTER (WHERE field_value IS NOT NULL OR field_value_json IS NOT NULL)
+    INTO total_fields, filled_fields
+    FROM entity_fields
+    WHERE entity_id = p_entity_id;
+
+    IF total_fields = 0 THEN
+        RETURN 0.0;
+    END IF;
+
+    RETURN filled_fields::FLOAT / total_fields::FLOAT;
+END;
+$$ LANGUAGE plpgsql;
+
+
+-- Update project overall completion
+CREATE OR REPLACE FUNCTION update_project_completion(p_project_id UUID)
+RETURNS VOID AS $$
+DECLARE
+    avg_completion FLOAT;
+    entity_count INT;
+BEGIN
+    SELECT AVG(completion_percent), COUNT(*)
+    INTO avg_completion, entity_count
+    FROM entities
+    WHERE project_id = p_project_id;
+
+    UPDATE world_bible_projects
+    SET overall_completion = COALESCE(avg_completion, 0),
+        entity_count = COALESCE(entity_count, 0)
+    WHERE id = p_project_id;
+END;
+$$ LANGUAGE plpgsql;
+
+
+-- Parse tag to get parent tag (hierarchy)
+CREATE OR REPLACE FUNCTION get_parent_tag(p_tag TEXT)
+RETURNS TEXT AS $$
+DECLARE
+    parts TEXT[];
+    prefix TEXT;
+    name_parts TEXT[];
+BEGIN
+    -- Extract prefix and name from tag like [CHAR_MEI] or [LOC_PALACE_GARDENS]
+    prefix := substring(p_tag from '\[([A-Z]+_)');
+
+    -- Get the name part after prefix
+    name_parts := string_to_array(
+        substring(p_tag from '\[[A-Z]+_(.+)\]'),
+        '_'
+    );
+
+    -- If only one name part, no parent
+    IF array_length(name_parts, 1) <= 1 THEN
+        RETURN NULL;
+    END IF;
+
+    -- Remove last part to get parent
+    -- [LOC_PALACE_GARDENS] -> [LOC_PALACE]
+    RETURN '[' || prefix || array_to_string(name_parts[1:array_length(name_parts,1)-1], '_') || ']';
+END;
+$$ LANGUAGE plpgsql;
+
+
+-- Trigger to set parent_tag on entity insert/update
+CREATE OR REPLACE FUNCTION set_entity_parent_tag()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.parent_tag := get_parent_tag(NEW.tag);
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER entity_set_parent_tag
+    BEFORE INSERT OR UPDATE OF tag ON entities
+    FOR EACH ROW
+    EXECUTE FUNCTION set_entity_parent_tag();
+
+
+-- ============================================================
+-- END OF SCHEMA
+-- ============================================================
+```
+
+---
+
+## Database Schema Summary
+```
+TABLES CREATED
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+CORE (5 tables)
+├── world_bible_projects    Main project container
+├── entity_categories       Reference: category definitions
+├── entities                All world bible entities
+├── entity_fields           Individual field values + metadata
+└── glyph_tabs              Reference: tab definitions per category
+
+FOUNDATION SYSTEM (2 tables)
+├── foundation_proposals    3 proposals per entity
+└── foundation_synthesis    Lock-in synthesis results
+
+VERSION HISTORY (1 table)
+└── field_versions          Complete edit history
+
+CASCADE SYSTEM (4 tables)
+├── field_definitions       Schema for each field
+├── dependency_rules        What triggers what
+├── derivation_rules        What to pull for inference
+└── cascade_notifications   Pending suggestions
+
+EXTRACTION/DISCOVERY (2 tables)
+├── extraction_results      Entities found in story
+└── speculation_requests    User-requested suggestions
+
+INFERENCE (1 table)
+└── inference_requests      Track AI inference calls
+
+
+TOTAL: 15 tables + functions + triggers + indexes + RLS

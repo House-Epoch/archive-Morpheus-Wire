@@ -1,0 +1,174 @@
+# app/api/deps.py
+
+from typing import Annotated, AsyncGenerator
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+
+from app.db.supabase import get_supabase_client, SupabaseClient
+from app.db.repositories.project_repo import ProjectRepository
+from app.db.repositories.entity_repo import EntityRepository
+from app.db.repositories.field_repo import FieldRepository
+from app.db.repositories.proposal_repo import ProposalRepository
+from app.db.repositories.cascade_repo import CascadeRepository
+from app.db.repositories.extraction_repo import ExtractionRepository
+from app.db.repositories.version_repo import VersionRepository
+
+from app.core.extraction_engine import ExtractionEngine
+from app.core.proposal_engine import ProposalEngine
+from app.core.synthesis_engine import SynthesisEngine
+from app.core.inference_engine import InferenceEngine
+from app.core.cascade_engine import CascadeEngine
+from app.core.context_engine import ContextEngine
+
+from app.llm.grok_client import GrokClient
+from app.models.project import User
+
+
+security = HTTPBearer()
+
+
+# --------------------------------------
+# Authentication
+# --------------------------------------
+
+async def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)],
+    supabase: Annotated[SupabaseClient, Depends(get_supabase_client)]
+) -> User:
+    """Validate JWT and return current user."""
+    try:
+        # Verify token with Supabase
+        response = await supabase.auth.get_user(credentials.credentials)
+        if not response.user:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid authentication token"
+            )
+        return User(
+            id=response.user.id,
+            email=response.user.email
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(e)
+        )
+
+
+# --------------------------------------
+# Database Repositories
+# --------------------------------------
+
+async def get_project_repo(
+    supabase: Annotated[SupabaseClient, Depends(get_supabase_client)]
+) -> ProjectRepository:
+    return ProjectRepository(supabase)
+
+
+async def get_entity_repo(
+    supabase: Annotated[SupabaseClient, Depends(get_supabase_client)]
+) -> EntityRepository:
+    return EntityRepository(supabase)
+
+
+async def get_field_repo(
+    supabase: Annotated[SupabaseClient, Depends(get_supabase_client)]
+) -> FieldRepository:
+    return FieldRepository(supabase)
+
+
+async def get_proposal_repo(
+    supabase: Annotated[SupabaseClient, Depends(get_supabase_client)]
+) -> ProposalRepository:
+    return ProposalRepository(supabase)
+
+
+async def get_cascade_repo(
+    supabase: Annotated[SupabaseClient, Depends(get_supabase_client)]
+) -> CascadeRepository:
+    return CascadeRepository(supabase)
+
+
+async def get_extraction_repo(
+    supabase: Annotated[SupabaseClient, Depends(get_supabase_client)]
+) -> ExtractionRepository:
+    return ExtractionRepository(supabase)
+
+
+async def get_version_repo(
+    supabase: Annotated[SupabaseClient, Depends(get_supabase_client)]
+) -> VersionRepository:
+    return VersionRepository(supabase)
+
+
+# --------------------------------------
+# LLM Client
+# --------------------------------------
+
+async def get_grok_client() -> GrokClient:
+    return GrokClient()
+
+
+# --------------------------------------
+# Core Engines
+# --------------------------------------
+
+async def get_context_engine(
+    entity_repo: Annotated[EntityRepository, Depends(get_entity_repo)],
+    field_repo: Annotated[FieldRepository, Depends(get_field_repo)]
+) -> ContextEngine:
+    return ContextEngine(entity_repo, field_repo)
+
+
+async def get_cascade_engine(
+    cascade_repo: Annotated[CascadeRepository, Depends(get_cascade_repo)],
+    entity_repo: Annotated[EntityRepository, Depends(get_entity_repo)],
+    field_repo: Annotated[FieldRepository, Depends(get_field_repo)]
+) -> CascadeEngine:
+    return CascadeEngine(cascade_repo, entity_repo, field_repo)
+
+
+async def get_extraction_engine(
+    grok: Annotated[GrokClient, Depends(get_grok_client)]
+) -> ExtractionEngine:
+    return ExtractionEngine(grok)
+
+
+async def get_proposal_engine(
+    grok: Annotated[GrokClient, Depends(get_grok_client)],
+    context_engine: Annotated[ContextEngine, Depends(get_context_engine)]
+) -> ProposalEngine:
+    return ProposalEngine(grok, context_engine)
+
+
+async def get_synthesis_engine(
+    grok: Annotated[GrokClient, Depends(get_grok_client)],
+    context_engine: Annotated[ContextEngine, Depends(get_context_engine)]
+) -> SynthesisEngine:
+    return SynthesisEngine(grok, context_engine)
+
+
+async def get_inference_engine(
+    grok: Annotated[GrokClient, Depends(get_grok_client)],
+    context_engine: Annotated[ContextEngine, Depends(get_context_engine)],
+    cascade_engine: Annotated[CascadeEngine, Depends(get_cascade_engine)]
+) -> InferenceEngine:
+    return InferenceEngine(grok, context_engine, cascade_engine)
+
+
+# Type aliases for cleaner route signatures
+CurrentUser = Annotated[User, Depends(get_current_user)]
+ProjectRepo = Annotated[ProjectRepository, Depends(get_project_repo)]
+EntityRepo = Annotated[EntityRepository, Depends(get_entity_repo)]
+FieldRepo = Annotated[FieldRepository, Depends(get_field_repo)]
+ProposalRepo = Annotated[ProposalRepository, Depends(get_proposal_repo)]
+CascadeRepo = Annotated[CascadeRepository, Depends(get_cascade_repo)]
+ExtractionRepo = Annotated[ExtractionRepository, Depends(get_extraction_repo)]
+VersionRepo = Annotated[VersionRepository, Depends(get_version_repo)]
+Grok = Annotated[GrokClient, Depends(get_grok_client)]
+ContextEng = Annotated[ContextEngine, Depends(get_context_engine)]
+CascadeEng = Annotated[CascadeEngine, Depends(get_cascade_engine)]
+ExtractionEng = Annotated[ExtractionEngine, Depends(get_extraction_engine)]
+ProposalEng = Annotated[ProposalEngine, Depends(get_proposal_engine)]
+SynthesisEng = Annotated[SynthesisEngine, Depends(get_synthesis_engine)]
+InferenceEng = Annotated[InferenceEngine, Depends(get_inference_engine)]
