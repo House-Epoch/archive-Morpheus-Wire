@@ -12,15 +12,18 @@ import { composeGenerationPrompt, resolveMediaStylePrefix } from './media-style.
 // model is the Higgsfield MCP catalog id the provider call names (models_explore, checked 2026-10-16); desktop_model is the
 // Higgsfield CLI id the desktop passes where the two differ. tool is the provider tool, media_role the medias[] role of an
 // image input. Higgsfield video models default to 720p, so every video route names 480p standard bitrate explicitly.
-const SOUL2 = 'soul_2', Z_IMAGE = 'z_image', GPT = 'gpt_image_2_5', NANO = 'nano_banana_2_1';
+const SOUL2 = 'soul_2', Z_IMAGE = 'z_image', GPT = 'gpt_image_2_5', NANO = 'nano_banana_2_1', SEEDREAM_FLASH = 'seedream_5_0_flash';
 const IMAGE = { tool: 'generate_image', media_role: 'image_references' };
 const soul = (ratio, extra = {}) => ({ ...IMAGE, model: SOUL2, desktop_model: 'text2image_soul_v2', args: { aspect_ratio: ratio, quality: '2k' }, ...extra });
 // Nik 2026-10-18: Nano Banana 2.1 is the preferred model for every edit / multi-ingredient image, even at 1.5 vs GPT medium 0.5.
-const edit = ratio => ({ ...IMAGE, model: NANO, args: { aspect_ratio: ratio }, fallback: GPT, fallback_args: { variant: 'flare', aspect_ratio: ratio, quality: 'medium' } });
+const edit = (ratio, resolution) => ({ ...IMAGE, model: NANO, args: { aspect_ratio: ratio, ...(resolution ? { resolution } : {}) },
+  fallback: GPT, fallback_args: { variant: 'flare', aspect_ratio: ratio, quality: 'medium', ...(resolution ? { resolution } : {}) } });
 export const VIDEO_RESOLUTION = '480p';
 export const ROUTES = Object.freeze({
-  person_base: soul('3:4', { fallback: Z_IMAGE, fallback_args: { aspect_ratio: '3:4' } }),
-  person_age: edit('3:4'), wardrobe: edit('3:4'), condition: edit('3:4'),
+  // SAMO 04: text-only cast turnaround. Higgsfield models_search verified seedream_5_0_flash on 2026-10-19.
+  // 2k and 16:9 request the specified output tier/ratio; exact 2048 x 1152 still requires output verification.
+  person_base: { ...IMAGE, model: SEEDREAM_FLASH, args: { aspect_ratio: '16:9', resolution: '2k' } },
+  person_age: edit('16:9', '2k'), wardrobe: edit('16:9', '2k'), condition: edit('16:9', '2k'),
   prop_base: { ...IMAGE, model: Z_IMAGE, args: { aspect_ratio: '1:1' }, fallback: SOUL2, fallback_args: { aspect_ratio: '1:1', quality: '2k' } },
   prop_mode: edit('1:1'),
   place_base: soul('16:9', { fallback: Z_IMAGE, fallback_args: { aspect_ratio: '16:9' } }),
@@ -28,22 +31,19 @@ export const ROUTES = Object.freeze({
   moodboard_sample: soul('16:9', { fallback: Z_IMAGE, fallback_args: { aspect_ratio: '16:9' } }),
   // director_boards.py: --variant flare --quality high --resolution 4k; the fallback keeps 4k.
   director_board: { ...IMAGE, model: GPT, args: { variant: 'flare', quality: 'high', resolution: '4k', aspect_ratio: '16:9' }, fallback: NANO, fallback_args: { resolution: '4k', aspect_ratio: '16:9' } },
-  // Grok Video 1.5 runs 2–15 s with no native audio: a clip that falls back is silent and at most 15 s.
+  // SAMO 04 specifies Seedance with native audio and no alternate paid video route.
   clip: { tool: 'generate_video', media_role: 'image_references', model: 'seedance_2_5', api_path: 'bytedance/seedance-2.5/reference-to-video',
-    args: { mode: 'omni_reference', resolution: VIDEO_RESOLUTION, bitrate_mode: 'standard', generate_audio: true },
-    fallback: 'grok_video_v15', fallback_args: { resolution: VIDEO_RESOLUTION }, fallback_max_seconds: 15 },
-  // Seedance video_edit bills by the source segment and ignores duration and aspect_ratio. Kling's cheapest mode is std.
+    args: { mode: 'omni_reference', resolution: VIDEO_RESOLUTION, bitrate_mode: 'standard', generate_audio: true } },
+  // SAMO 03 dialogue recovery retains the source clip settings; no alternate paid edit route is specified.
   clip_edit: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', model: 'seedance_2_5', api_path: 'bytedance/seedance-2.5/video-edit',
-    args: { mode: 'video_edit', resolution: VIDEO_RESOLUTION, bitrate_mode: 'standard', generate_audio: true },
-    fallback: 'kling_video_edit', fallback_args: { mode: 'std' } },
-  comic_page: { ...IMAGE, model: GPT, args: { variant: 'flare', aspect_ratio: '2:3' }, fallback: NANO, fallback_args: { aspect_ratio: '2:3' } },
+    args: { mode: 'video_edit', resolution: VIDEO_RESOLUTION, bitrate_mode: 'standard', generate_audio: true } },
+  comic_page: { ...IMAGE, model: GPT, args: { variant: 'flare', quality: 'high', aspect_ratio: '2:3' }, fallback: NANO, fallback_args: { aspect_ratio: '2:3' } },
   // cover_art.py: the 2:3 one-sheet. An edit from the leads' plates with the moodboard last; without a style reference a
   // first image from text (Z Image has no 2:3, so its fallback is the nearest portrait).
-  cover_edit: { ...IMAGE, model: NANO, args: { aspect_ratio: '2:3', resolution: '2k' }, fallback: GPT, fallback_args: { variant: 'flare', aspect_ratio: '2:3', quality: 'high', resolution: '2k' } },
+  cover_edit: edit('2:3'),
   cover_base: soul('2:3', { fallback: Z_IMAGE, fallback_args: { aspect_ratio: '3:4' } }),
   // The desktop's ElevenLabs v4 is the elevenlabs engine of Higgsfield's text2speech_v2; voice_id comes from the reviewed voice.
-  voiceover: { tool: 'generate_audio', model: 'text2speech_v2', desktop_model: 'elevenlabs_v4', args: { variant: 'elevenlabs', voice_type: 'preset' },
-    fallback: 'seed_audio', fallback_args: { voice_type: 'preset' } },
+  voiceover: { tool: 'generate_audio', model: 'text2speech_v2', desktop_model: 'elevenlabs_v4', args: { variant: 'elevenlabs', voice_type: 'preset' } },
 });
 export const VIDEO_MODELS = new Set(['seedance_2_5', 'grok_video_v15', 'kling_video_edit']);
 
@@ -445,8 +445,7 @@ export function planClip(view, styleSentence, { block, board, direction, shots =
   const whole = Math.round(seconds);
   return { ...job({ kind: 'clip', stage: 'video', route: 'clip', preset: '', details: prompt.slice(styleSentence.length).trim(), prompt, itemKey: 'clip:' + block.board_id,
     inputs: [input('board', board), ...(ingredientAssets ? [...ingredientAssets, input('style', view.style)] : ing.flat)], association: { role: 'shot_render', targets: block.cids.map(cid => ({ cid, association_meta: { board_id: block.board_id } })) },
-    params: { duration: whole }, fallbackParams: { duration: Math.min(whole, ROUTES.clip.fallback_max_seconds) },
-    notes: whole > ROUTES.clip.fallback_max_seconds ? ['The Grok Video fallback runs at most ' + ROUTES.clip.fallback_max_seconds + ' s and has no audio; falling back shortens and silences this clip.'] : [] }),
+    params: { duration: whole } }),
     board_id: block.board_id, duration_seconds: Math.round(seconds), sheets: ing.sheets };
 }
 

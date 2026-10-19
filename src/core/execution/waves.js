@@ -23,10 +23,14 @@ export const UNIT = 'Higgsfield credits';
 export const PRICE_TABLE = Object.freeze({
   checked: '2026-10-16',
   entries: [
+    // SAMO 04 specifies a one-credit fallback estimate; a live provider quote may differ.
+    { model: 'seedream_5_0_flash', credits: 1 },
     { model: 'soul_2', credits: 1 },
     { model: 'z_image', credits: 0.15 },
     { model: 'gpt_image_2_5', match: { quality: 'high', resolution: '4k' }, credits: 4.25 },
     { model: 'gpt_image_2_5', match: { quality: 'high', resolution: '2k' }, credits: 2.75 },
+    // Read-only Higgsfield estimate_image_cost verified 2026-10-19 for the SAMO cast sheet fallback.
+    { model: 'gpt_image_2_5', match: { quality: 'medium', resolution: '2k' }, credits: 1 },
     { model: 'gpt_image_2_5', match: { quality: 'medium' }, credits: 0.5 },
     { model: 'gpt_image_2_5', credits: 0.25 },
     { model: 'nano_banana_2_1', match: { resolution: '4k' }, credits: 3 },

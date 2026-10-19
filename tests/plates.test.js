@@ -27,10 +27,10 @@ const vault = (withPlates = true) => ({
   ],
 });
 
-test('plates: the desktop routes, leads and inputs for every plate kind', () => {
+test('plates: migrated SAMO routes with existing planner leads and inputs', () => {
   const view = planningView(vault());
   const base = planPlate(view, style, { target: 'character_ren' });
-  assert.deepEqual([base.route.model, base.route.args, base.route.fallback, base.route.fallback_args], ['soul_2', { aspect_ratio: '3:4', quality: '2k' }, 'z_image', { aspect_ratio: '3:4' }]);
+  assert.deepEqual([base.route.model, base.route.args, base.route.fallback, base.route.fallback_args], ['seedream_5_0_flash', { aspect_ratio: '16:9', resolution: '2k' }, undefined, undefined]);
   assert.deepEqual(base.inputs, []);
   assert.ok(base.prompt.startsWith(style + '\n' + CAST_BASE_LEAD + '\n'));
   assert.match(base.prompt, /name: Ren\ndescription: Seventeen, quick\.\nhair: cropped black\ngender: female\nspc_name: Human\nspc_general: Wiry coast people\./);
@@ -38,7 +38,7 @@ test('plates: the desktop routes, leads and inputs for every plate kind', () => 
   assert.deepEqual(base.association, { role: 'reference', cid: 'character_ren', association_meta: { plate: 'base' } });
 
   const age = planPlate(view, style, { target: 'character_ren', plate: 'age', slug: 'twelve' });
-  assert.deepEqual([age.route.model, age.route.args, age.route.fallback], ['gpt_image_2_5', { variant: 'flare', aspect_ratio: '3:4', quality: 'medium' }, 'nano_banana_2_1']);
+  assert.deepEqual([age.route.model, age.route.args, age.route.fallback], ['nano_banana_2_1', { aspect_ratio: '16:9', resolution: '2k' }, 'gpt_image_2_5']);
   assert.deepEqual(age.inputs.map(i => [i.role, i.asset_id]), [['base', 'ren-base'], ['style', 'style-1']]);
   assert.ok(age.prompt.includes(ageChangePrompt('the exact age of life authored below')));
   assert.match(age.prompt, /age: 12\nbuild: slight The image stamped STYLE REFERENCE/);
@@ -59,7 +59,7 @@ test('plates: the desktop routes, leads and inputs for every plate kind', () => 
   assert.equal(prop.prompt, style + '\n' + PROP_LEAD + '\nname: Lantern. description: Brass, smoked glass. function: light. modes: Lit: glowing amber');
   const mode = planPlate(view, style, { target: 'prop_lantern', plate: 'mode', slug: 'lit' });
   assert.equal(mode.prompt, style + '\n' + PROP_MODE_LEAD + '\nglowing amber ' + STYLE_NOTE);
-  assert.deepEqual(mode.route.args, { variant: 'flare', aspect_ratio: '1:1', quality: 'medium' });
+  assert.deepEqual(mode.route.args, { aspect_ratio: '1:1' });
 
   const place = planPlate(view, style, { target: 'location_harbour' });
   assert.deepEqual([place.route.model, place.route.args], ['soul_2', { aspect_ratio: '16:9', quality: '2k' }]);
@@ -69,7 +69,7 @@ test('plates: the desktop routes, leads and inputs for every plate kind', () => 
   assert.match(loft.prompt, /Main location: Harbour — Stone quays\.\. name: Net loft/);
   assert.equal(loft.route.args.aspect_ratio, '16:9');
   const tour = planPlate(view, style, { target: 'location_harbour', plate: 'tour' });
-  assert.deepEqual(tour.route.args, { variant: 'flare', aspect_ratio: '21:9', quality: 'medium' });
+  assert.deepEqual(tour.route.args, { aspect_ratio: '21:9' });
   assert.match(tour.prompt, /\[top left cell: radial 000° \(from the centre looking out\) — the quay\], \[top middle cell: radial 060° \(from the centre looking out\) — the lighthouse\]/);
   assert.match(tour.prompt, /on a 21:9 2x3 grid/);
 });
@@ -112,6 +112,10 @@ test('moodboard samples, Director Board, clip and comic page follow the desktop 
   const direction = { start_condition: 'Ren at the quay edge', end_condition: 'The boat clears the mole', camera_motion: 'slow push', performance: 'determined' };
   const clip = planClip(view, style, { block, board: { asset_id: 'board-1', role: 'director_board' }, direction });
   assert.deepEqual([clip.route.model, clip.route.args], ['seedance_2_5', { mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true }]);
+  assert.equal(Object.hasOwn(clip.prepare, 'fallback_arguments'), false);
+  const longestClip = planClip(view, style, { block: { ...block, duration_ms: 30000 }, board: { asset_id: 'board_reference' }, direction });
+  assert.equal(longestClip.prepare.arguments.params.duration, 30);
+  assert.throws(() => planClip(view, style, { block: { ...block, duration_ms: 31000 }, board: { asset_id: 'board_reference' }, direction }), e => e.message === 'PLAN_REFUSED');
   assert.equal(clip.inputs[0].asset_id, 'board-1');
   assert.equal(clip.inputs.at(-1).asset_id, 'style-1');
   assert.match(clip.prompt, /One continuous 10-second clip in Harbour\.\nImage 1 \(board_01\.png\) is the DIRECTOR BOARD/);
@@ -130,7 +134,7 @@ test('clip edits keep 0.5 s handles and refuse the whole clip; audio blocks, mut
   const view = planningView(vault());
   assert.deepEqual(editSegment(10, 3, 4), { seg_start: 2.5, seg_end: 4.5, fix_start: 0.5, fix_end: 1.5, duration_sec: 2, whole: false });
   const plan = planClipEdit(view, { clip: 'clip-1', duration_sec: 10, start_sec: 3, end_sec: 4, instruction: 'Ren raises the lantern.', plates: ['lantern-base'] });
-  assert.deepEqual([plan.route.model, plan.route.args.mode, plan.route.args.resolution, plan.route.fallback], ['seedance_2_5', 'video_edit', '480p', 'kling_video_edit']);
+  assert.deepEqual([plan.route.model, plan.route.args.mode, plan.route.args.resolution, plan.route.fallback], ['seedance_2_5', 'video_edit', '480p', undefined]);
   assert.deepEqual(plan.inputs[0], { role: 'video', asset_id: 'clip-1', crop: { start_sec: 2.5, end_sec: 4.5 } });
   assert.equal(plan.prompt, 'Use reference image 1 (lantern-base) as the exact visual identity/appearance reference. Reference image 2 is the STYLE REFERENCE: match its colour, light, ' +
     'texture and rendering only; never copy its content or its stamp. From 0.5s to 1.5s in this 2.0s video segment: Ren raises the lantern. Preserve the original camera trajectory, ' +
