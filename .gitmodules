@@ -1,0 +1,12 @@
+[submodule "morpheus-cloud-mcp"]
+	path = morpheus-cloud-mcp
+	url = https://github.com/House-Epoch/morpheus-cloud-mcp
+[submodule "morpheuswire-cloud-sdk"]
+	path = morpheuswire-cloud-sdk
+	url = https://github.com/House-Epoch/morpheuswire-cloud-sdk
+[submodule "morpheuswire-homepage"]
+	path = morpheuswire-homepage
+	url = https://github.com/House-Epoch/morpheuswire-homepage
+[submodule "morpheuswire-local-electron"]
+	path = morpheuswire-local-electron
+	url = https://github.com/House-Epoch/morpheuswire-local-electron
