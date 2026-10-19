@@ -1,0 +1,6 @@
+[submodule "storyatom-cloud-mcp"]
+	path = storyatom-cloud-mcp
+	url = https://github.com/House-Epoch/storyatom-cloud-mcp
+[submodule "storyatom-research"]
+	path = storyatom-research
+	url = https://github.com/House-Epoch/storyatom-research

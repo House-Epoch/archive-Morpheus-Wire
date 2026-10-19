@@ -1,0 +1,9 @@
+﻿# Umbrella repo: only submodules + docs are tracked. Everything else here is local scratch.
+/*
+!/.gitignore
+!/.gitmodules
+!/README.md
+!/AGENTS.md
+!/story-atom-local
+!/storyatom-cloud-mcp
+!/storyatom-research
