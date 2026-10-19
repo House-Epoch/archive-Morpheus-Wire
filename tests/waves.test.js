@@ -170,6 +170,6 @@ test('waves: counted from the graph, approved once in a browser session, then jo
   assert.deepEqual(frames.data.items.map(i => [i.key, i.credits, i.fallback_credits]), [['board:board_01', 4.25, 3]]);
   const output = await call('estimate_wave', { project_id: id, wave: 'output', voiceover_lines: 2 });
   assert.deepEqual(output.data.items.map(i => [i.key, i.seconds ?? null, i.credits, i.fallback_credits]),
-    [['clip:board_01', 10, 30, 25], ['vo:1', null, 0.15, 0.3], ['vo:2', null, 0.15, 0.3]]);
+    [['clip_board_01', 10, 30, 25], ['vo:1', null, 0.15, 0.3], ['vo:2', null, 0.15, 0.3]]);
   assert.equal(output.data.items[0].params.resolution, '480p');
 });

@@ -34,7 +34,7 @@ export const executionTools = [
         schema_hash: toolContractHash(t), offset: p.offset, content: json.slice(p.offset, p.offset + p.length), total_characters: json.length,
         next_offset: p.offset + p.length < json.length ? p.offset + p.length : null }, render: 'document', summary: 'Read the live provider schema; no generation submitted.' }; } },
   { ...write, name: 'prepare_provider_job', title: 'Prepare a provider execution request', openWorld: true,
-    description: 'Freeze a schema-validated, source-revision-bound media request for review. Resolves the project style (not for speech tools), writes it at prompt_field (dotted for nested fields, params.prompt on Higgsfield) ' +
+    description: 'Freeze a schema-validated, source-revision-bound media request for review. Resolves the project style (not for speech or video tools), writes it at prompt_field (dotted for nested fields, params.prompt on Higgsfield) ' +
       'and sets video to 480p standard bitrate when no resolution is given; a higher resolution or high bitrate is refused unless allow_above_480p records that the person asked for it. ' +
       'inputs (a plan\'s prepare.medias: role and Morpheus asset_id, in order) fill the provider medias list; the service carries each asset to the provider at dispatch. ' +
       'association (the plan\'s association) is where the stored result is linked. With wave_id and item_key (the plan\'s prepare.item_key) a job inside an approved wave is admitted at once ' +

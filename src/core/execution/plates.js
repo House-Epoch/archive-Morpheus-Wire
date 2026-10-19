@@ -144,7 +144,7 @@ export const refused = (reason, missing = [], extra = {}) => Object.assign(Error
 const job = ({ kind, stage, route, preset, details, prompt, inputs = [], association = null, notes = [], params = {}, fallbackParams = {}, itemKey = null }) => ({
   kind: 'morpheus.media_plan/v1', job: kind, stage, provider: 'higgsfield', route: ROUTES[route] ? { name: route, ...ROUTES[route] } : route,
   prompt, inputs,
-  // What prepare_provider_job takes: the style sentence is added there from the project, so preset and details are the rest.
+  // prepare_provider_job adds the project style to image jobs; video details already contain the complete prompt.
   prepare: { provider: 'higgsfield', stage, preset, details, ...(itemKey ? { item_key: itemKey } : {}), ...(providerArguments(ROUTES[route], params, fallbackParams) || {}),
     ...(ROUTES[route] ? { medias: providerMedias(ROUTES[route], inputs) } : {}) },
   ...(association ? { association } : {}), ...(notes.length ? { notes } : {}),
@@ -307,7 +307,7 @@ export function boardScene(view, block) {
 // The board's ingredients, in provider order: the cast, props and places as sheets (one row each: base, then its states,
 // modes, sublocations and tour), and the STYLE REFERENCE last. Until the service composes sheets, flat lists the same plates
 // in the same order, capped at MAX_REFERENCES with the style always kept last.
-export function ingredients(view, scene) {
+export function ingredients(view, scene, { requireStyle = true } = {}) {
   const missing = [];
   const rows = (cids, kind) => cids.map(cid => {
     const n = view.nodes.get(cid);
@@ -342,7 +342,7 @@ export function ingredients(view, scene) {
   });
   const sheets = [{ kind: 'cast', rows: rows(scene.cast.map(c => c.cid), 'cast') }, { kind: 'props', rows: rows(scene.props.map(p => p.cid), 'props') },
     { kind: 'locations', rows: rows(scene.placeIds, 'locations') }].filter(s => s.rows.length);
-  if (!view.style) missing.push('a current style_guide (the moodboard)');
+  if (requireStyle && !view.style) missing.push('a current style_guide (the moodboard)');
   const flat = sheets.flatMap(s => s.rows.flatMap(r => r.plates)).slice(0, MAX_REFERENCES - 1);
   return { sheets, flat: [...flat, ...(view.style ? [input('style', view.style)] : [])], missing, over_budget: sheets.flatMap(s => s.rows.flatMap(r => r.plates)).length > MAX_REFERENCES - 1 };
 }
@@ -403,50 +403,69 @@ export function planBoard(view, styleSentence, { project_name, look = '', block,
       'sheets lists the stitched cast, prop and place sheets the board is meant to receive.'] }), board_id: block.board_id, shots: built, sheets: ing.sheets, scene: { cast: scene.cast, props: scene.props, place: scene.place?.cid || null } };
 }
 
-export function planClip(view, styleSentence, { block, board, direction, shots = [], ingredientAssets = null }) {
-  const seconds = block.duration_ms / 1000;
-  if (!Number.isFinite(seconds) || seconds < CLIP_MIN_SECONDS || seconds > CLIP_MAX_SECONDS || Math.abs(seconds - Math.round(seconds)) > 1e-6)
-    throw refused('The board duration must be an agreed whole number of seconds from 4 to 30', [block.board_id + ' is ' + seconds + ' s']);
+// SAMO 03 section 9 and 04 Video: four inputs, director board then location/cast/prop sheets; no style reference.
+// This requirement pass produces no provider request. Empty-sheet behavior is unspecified, so missing categories refuse.
+export function clipIngredients(view, block) {
   const scene = boardScene(view, block);
-  const ing = ingredients(view, scene);
-  if (ing.missing.length) throw refused('A clip needs approved tagged appearance plates and the style reference', ing.missing);
-  const refs = ['Image 1 (' + block.board_id + '.png) is the DIRECTOR BOARD (primary visual specification): follow its six anchoring-moment frames S01–S06 in chronological order, its ' +
-    'top-down floor plan\'s character paths and camera positions (Cam A–Cam F / C1–C6), and its continuity notes. Never show the board grid, its text or its labels on screen.'];
-  const what = { cast: 'the people, one row each in the state the clip calls for, matched by their name tags (a tag never appears)', props: 'the props, one row each: the prop, then its modes',
-    locations: 'the places, one row each: the place, its sublocations, then its six-view tour' };
-  ing.sheets.forEach((s, i) => refs.push('Image ' + (i + 2) + ' (' + s.kind + '_sheet.png) is the ' + s.kind.toUpperCase() + ' SHEET, ' + what[s.kind] + ' (' + s.rows.map((r, j) => 'row ' + (j + 1) + ': ' + r.label).join('; ') + ').'));
-  refs.push('Image ' + (ing.sheets.length + 2) + ' (moodboard.png) is STYLE REFERENCE: palette, light and texture only.');
-  const placeName = scene.place ? view.title(scene.place) : 'the scene';
-  const lines = [styleSentence + ' One continuous ' + Math.round(seconds) + '-second clip in ' + placeName + '.', refs.join(' '), '', 'TIMELINE (six anchoring moments across the clip):'];
-  const idx = anchorIndices(block.cids.length), span = seconds / Math.max(1, idx.length);
-  idx.forEach((m, i) => {
-    const s = shots[i] || {}, [size, angle, movement] = COVERAGE[i % 6], point = view.nodes.get(block.cids[m]);
-    const design = s.shot || {};
-    const detail = [['composition', 'composition'], ['focus', 'focus'], ['performance', 'performance'], ['motion phase', 'motion_phase']].filter(([, k]) => design[k]).map(([l, k]) => l + ': ' + design[k]).join('; ');
-    lines.push('[' + clock(i * span) + '–' + clock((i + 1) * span) + '] S0' + (i + 1) + ' (' + ANCHOR_LABELS[i] + '): ' + (s.size || size) + ', ' + (s.angle || angle) + ', ' + (s.movement || movement) + '. ' +
-      (s.action || view.title(point)) + '.' + (detail ? ' (' + detail + '.)' : ''));
-    for (const d of scene.dialogue.filter(x => x.moment === block.cids[m])) lines.push('    ' + d.speaker + ' (' + (d.on_screen === 'yes' ? 'on screen, lips synced' : 'voiceover, off screen') + (d.voice ? '; ' + d.voice : '') + ') says: "' + d.line + '"');
+  const ing = ingredients(view, scene, { requireStyle: false });
+  const sheets = ['locations', 'cast', 'props'].map(kind => {
+    const sheet = ing.sheets.find(s => s.kind === kind);
+    if (!sheet) ing.missing.push(kind + ' ingredient sheet');
+    return sheet;
   });
-  if (block.cids.length > SHOTS_PER_BOARD) {
-    lines.push('CHRONOLOGICAL STORY BEATS ACROSS THE CLIP:');
-    const per = seconds / block.cids.length;
-    block.cids.forEach((c, i) => { const p = view.nodes.get(c); lines.push('[' + clock(i * per) + '–' + clock((i + 1) * per) + '] ' + c + ': ' + String(p?.body || view.title(p)).replace(/\.$/, '') + '.'); });
-  }
-  const spoken = scene.dialogue.length > 0;
-  if (spoken) lines.push('Every quoted line is spoken in full, in this order, by the named speaker, in the voice described.');
-  lines.push('Keep the world alive behind the action: background movement, weather and light. NATIVE SOUND: generate the sound of what is on screen, in sync with it: the place\'s ' +
-    'ambience and weather, footsteps, breathing and the objects the characters handle' + (spoken ? ', and every quoted line spoken, lip-synced to its speaker' : '') +
-    '. No music, narration or sound the picture does not motivate. No on-screen text, captions, subtitles or watermarks.');
-  for (const [label, key] of [['START', 'start_condition'], ['END', 'end_condition'], ['CAMERA', 'camera_motion'], ['PERFORMANCE', 'performance']]) {
-    if (!text(direction?.[key])) throw refused('The video direction names ' + key, [key]);
-    lines.push(label + ': ' + direction[key]);
-  }
-  const prompt = lines.join('\n');
-  const whole = Math.round(seconds);
-  return { ...job({ kind: 'clip', stage: 'video', route: 'clip', preset: '', details: prompt.slice(styleSentence.length).trim(), prompt, itemKey: 'clip:' + block.board_id,
-    inputs: [input('board', board), ...(ingredientAssets ? [...ingredientAssets, input('style', view.style)] : ing.flat)], association: { role: 'shot_render', targets: block.cids.map(cid => ({ cid, association_meta: { board_id: block.board_id } })) },
-    params: { duration: whole } }),
-    board_id: block.board_id, duration_seconds: Math.round(seconds), sheets: ing.sheets };
+  if (ing.missing.length) throw refused('A clip needs approved tagged references for location, cast and prop sheets', ing.missing);
+  return { scene, sheets };
+}
+
+// SAMO 01 section 1: code owns the output key; no colon-separated legacy keys.
+export function clipKey(boardId) {
+  if (typeof boardId !== 'string' || !/^board_[0-9]+$/.test(boardId))
+    throw refused('A clip needs a canonical board identifier', ['board_id']);
+  return 'clip_' + boardId;
+}
+
+// Frozen SAMO 04 Video template. Source text is copied exactly from the trusted Story Atom DTO.
+// Partial boards await the explicitly logged template decision; no coverage or beat synthesis is permitted.
+export function compileVideoPrompt(mediaContext, timePointIds) {
+  if (!mediaContext || !Array.isArray(mediaContext.time_points))
+    throw refused('Story Atom workspace source is unavailable', ['time_points']);
+  if (!Array.isArray(timePointIds) || timePointIds.length !== 6 || new Set(timePointIds).size !== 6 ||
+    timePointIds.some(id => typeof id !== 'string' || !/^time_point_[0-9]+$/.test(id)))
+    throw refused('The frozen video template requires six distinct time points; partial-board behavior is unresolved', ['six time points']);
+  const genre = mediaContext.genre;
+  if (typeof genre?.name !== 'string' || !genre.name.trim() || typeof genre.description !== 'string' || !genre.description.trim())
+    throw refused('The video template needs the authoritative genre and its description', ['genre.name', 'genre.description']);
+  const workspacePoints = mediaContext.time_points;
+  if (new Set(workspacePoints.map(point => point?.id)).size !== workspacePoints.length)
+    throw refused('Story Atom returned duplicate workspace time points', ['time_points']);
+  const start = workspacePoints.findIndex(point => point?.id === timePointIds[0]);
+  const points = workspacePoints.slice(start, start + 6);
+  if (start < 0 || points.length !== 6 || points.some((point, index) => point?.id !== timePointIds[index]))
+    throw refused('The board must contain six consecutive time points in authoritative workspace order', timePointIds);
+  const missing = points.filter(point => typeof point.source_text !== 'string' || !point.source_text.trim()).map(point => point.id);
+  if (missing.length) throw refused('Verbatim Story Atom source is required; narrative and titles cannot replace it', missing);
+  return 'GENRE: ' + genre.name + ' \u2014 ' + genre.description + '. One continuous shot sequence following the director board, frames 1\u21926. ' +
+    points.map((point, index) => (index * 5) + '\u2013' + ((index + 1) * 5) + ' s: ' + point.source_text).join(' ');
+}
+
+export function planClip(view, _styleSentence, { block, board, mediaContext, ingredientAssets = null }) {
+  const prompt = compileVideoPrompt(mediaContext, block.cids);
+  if (block.duration_ms !== 30000)
+    throw refused('Six time points occupy six fixed five-second slots', [block.board_id + ' duration must be 30000 ms']);
+  const itemKey = clipKey(block.board_id);
+  const ing = clipIngredients(view, block);
+  if (!board?.asset_id || !Array.isArray(ingredientAssets) || ingredientAssets.length !== 3 ||
+    new Set([board.asset_id, ...ingredientAssets.map(asset => asset.asset_id)]).size !== 4)
+    throw refused('A clip needs its director board and three distinct verified ingredient sheets', ['locations', 'cast', 'props']);
+  const sheetInputs = ing.sheets.map(sheet => {
+    const asset = ingredientAssets.find(candidate => candidate.kind === sheet.kind);
+    if (!asset?.asset_id || asset.role !== 'sheet') throw refused('A clip needs each verified ingredient sheet', [sheet.kind]);
+    return asset;
+  });
+  return { ...job({ kind: 'clip', stage: 'video', route: 'clip', preset: '', details: prompt, prompt, itemKey,
+    inputs: [input('board', board), ...sheetInputs], association: { role: 'shot_render', targets: block.cids.map(cid => ({ cid, association_meta: { board_id: block.board_id } })) },
+    params: { duration: 30 } }),
+    board_id: block.board_id, duration_seconds: 30, sheets: ing.sheets };
 }
 
 export const RETAKE = (prompt, shots, observation, note = '') => prompt + '\nRETAKE: the previous take did not follow the board. It showed: ' + observation +

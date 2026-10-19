@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { CID } from '../graph.js';
 import { BOARD_CHECKS, CLIP_CHECKS, ROUTES, clipId, providerArguments, gate, masterBlocks, normalizeScript, planBoard, planClip, planClipEdit, planCover, planMoodboard, planPage, planPlate,
-  planningView, boardScene, ingredients, refused, styleOf } from '../execution/plates.js';
+  planningView, boardScene, clipIngredients, ingredients, refused, styleOf } from '../execution/plates.js';
 import { composeProjectSheet } from '../execution/reference-assets.js';
 import { readVault } from '../vault/write.js';
 
@@ -109,19 +109,26 @@ export const productionTools = [
   },
   {
     ...plan, name: 'plan_clip', title: 'Plan a clip',
-    description: 'One Seedance 2.5 clip (omni_reference, 480p, native audio) for a rendered board: the board is image 1, then the sheets, the STYLE REFERENCE last; the timeline, ' +
-      'spoken lines, and the host\'s START, END, CAMERA and PERFORMANCE (video_director emit). Inspect against the clip checks; one retake when it does not follow the board.',
-    input: z.object({ ...project, board_id: z.string().regex(/^board_\d{2,3}$/), direction: z.object({ start_condition: z.string().min(1).max(1200), end_condition: z.string().min(1).max(1200),
-      camera_motion: z.string().min(1).max(1200), performance: z.string().min(1).max(1200) }).strict(), shots: z.array(shot).max(6).default([]), prepared_sheets:z.array(sheetSpec).max(3).default([]) }).strict(),
+    description: 'Compile the frozen SAMO video template from the authoritative Story Atom genre and six consecutive verbatim time points. ' +
+      'Seedance 2.5 omni_reference, 30 seconds, 480p, native audio. Inputs: director board, location sheet, cast sheet, prop sheet; no style reference. ' +
+      'Source and genre come only from the trusted service bridge. Missing bridge, source or sheets refuse; partial boards await the specified template decision.',
+    input: z.object({ project_id: z.string().regex(/^[a-z]+(?:_[a-z0-9]+)*$/), workspace_id: z.string().regex(/^[a-z]+(?:_[a-z0-9]+)*$/),
+      board_id: z.string().regex(/^board_[0-9]+$/), prepared_sheets:z.array(sheetSpec).max(3).default([]) }).strict(),
     run: async (ctx, p) => {
+      if (typeof ctx.storyatom?.readWorkspaceMediaContext !== 'function')
+        throw refused('The trusted Story Atom workspace media bridge is unavailable', ['readWorkspaceMediaContext']);
+      const mediaContext = await ctx.storyatom.readWorkspaceMediaContext({ project_id: p.project_id, workspace_id: p.workspace_id });
+      if (mediaContext?.project_id !== p.project_id || mediaContext?.workspace_id !== p.workspace_id)
+        throw refused('Story Atom media context does not match the selected project and workspace', ['project_id', 'workspace_id']);
       const c = await context(ctx, p.project_id);
       const { block: b } = await block(ctx, p.project_id, p.board_id);
       const board = c.vault.nodes.flatMap(n => b.cids.includes(n.cid) ? (n.media || []).filter(m => m.role === 'director_board' && m.current !== false) : [])[0];
       if (!board) throw refused('Render and link ' + p.board_id + ' first: the clip follows its board', [p.board_id + ' director_board']);
-      const preliminary = planClip(c.view, c.style, { block: b, board, direction: p.direction, shots: p.shots });
-      const ingredientAssets=await verifiedSheetInputs(ctx,p.project_id,preliminary.sheets,p.prepared_sheets);
-      const data = planClip(c.view, c.style, { block: b, board, direction: p.direction, shots: p.shots,ingredientAssets });
-      return { data: { project_id: p.project_id, ...data, inspection: { checks: CLIP_CHECKS, retake_once_when: 'follows_board is false' } }, summary: 'Planned the ' + data.duration_seconds + '-second clip for ' + p.board_id + '.' };
+      const required = clipIngredients(c.view, b);
+      const ingredientAssets = (await verifiedSheetInputs(ctx, p.project_id, required.sheets, p.prepared_sheets))
+        .map((asset, index) => ({ ...asset, kind: required.sheets[index].kind }));
+      const data = planClip(c.view, c.style, { block: b, board, mediaContext, ingredientAssets });
+      return { data: { project_id: p.project_id, workspace_id: p.workspace_id, ...data, inspection: { checks: CLIP_CHECKS } }, summary: 'Planned the ' + data.duration_seconds + '-second clip for ' + p.board_id + '.' };
     },
   },
   {

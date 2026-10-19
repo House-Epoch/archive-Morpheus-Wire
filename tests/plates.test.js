@@ -109,20 +109,9 @@ test('moodboard samples, Director Board, clip and comic page follow the desktop 
   assert.equal(board.inputs.at(-1).asset_id, 'style-1');
   assert.deepEqual(board.association.targets.map(t => t.cid), ['point_0001', 'point_0002']);
 
-  const direction = { start_condition: 'Ren at the quay edge', end_condition: 'The boat clears the mole', camera_motion: 'slow push', performance: 'determined' };
-  const clip = planClip(view, style, { block, board: { asset_id: 'board-1', role: 'director_board' }, direction });
-  assert.deepEqual([clip.route.model, clip.route.args], ['seedance_2_5', { mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true }]);
-  assert.equal(Object.hasOwn(clip.prepare, 'fallback_arguments'), false);
-  const longestClip = planClip(view, style, { block: { ...block, duration_ms: 30000 }, board: { asset_id: 'board_reference' }, direction });
-  assert.equal(longestClip.prepare.arguments.params.duration, 30);
-  assert.throws(() => planClip(view, style, { block: { ...block, duration_ms: 31000 }, board: { asset_id: 'board_reference' }, direction }), e => e.message === 'PLAN_REFUSED');
-  assert.equal(clip.inputs[0].asset_id, 'board-1');
-  assert.equal(clip.inputs.at(-1).asset_id, 'style-1');
-  assert.match(clip.prompt, /One continuous 10-second clip in Harbour\.\nImage 1 \(board_01\.png\) is the DIRECTOR BOARD/);
-  assert.match(clip.prompt, /Ren \(on screen, lips synced\) says: "Hold the line!"/);
-  assert.match(clip.prompt, /\nSTART: Ren at the quay edge\nEND: The boat clears the mole\nCAMERA: slow push\nPERFORMANCE: determined$/);
-  assert.throws(() => planClip(view, style, { block: { ...block, duration_ms: 3500 }, board: { asset_id: 'b' }, direction }), e => e.message === 'PLAN_REFUSED');
-  assert.throws(() => planClip(view, style, { block, board: { asset_id: 'b' }, direction: { ...direction, performance: '' } }), e => e.message === 'PLAN_REFUSED');
+  // Legacy cut bodies are not authoritative source and may not produce a SAMO video prompt.
+  assert.throws(() => planClip(view, style, { block, board: { asset_id: 'director_board' } }),
+    error => error.message === 'PLAN_REFUSED' && error.details.missing.includes('time_points'));
 
   const page = planPage(view, style, { frames: ['f1', 'f2'], beats: ['point_0001', 'point_0002'], layout: 'two tiers', balloons: [{ panel: 2, speaker: 'Ren', line: 'Hold the line!' }] });
   assert.deepEqual([page.route.model, page.route.args.aspect_ratio], ['gpt_image_2_5', '2:3']);

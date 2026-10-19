@@ -34,8 +34,10 @@ export const jobResult = (job, extra = {}) => ({ data: { ...jobView(job), ...ext
 export async function providerTools(ctx, provider) {
   return ctx.providers.session(providerFor(provider), ctx.identity.owner, session => session.tools());
 }
-export async function compileProjectPrompt(ctx, p) {
+export async function compileProjectPrompt(ctx, p, { includeStyle = true } = {}) {
   const project = await ctx.ws.gateway('open_project', { project_id: p.project_id });
+  // SAMO 04 Video and 03 section 9: video inherits its rendered references, never a project media-style prefix.
+  if (!includeStyle) return { project, style: '', prompt: p.preset ? p.preset + '\n' + p.details : p.details };
   const doc = await ctx.ws.readAll(p.project_id, 'source_files/onboarding_config.json');
   const onboarding = JSON.parse(doc.content);
   // The manifest's mediaStyle is the live choice (a root-span media_style note sets it); the onboarding copy is the first one.
@@ -85,9 +87,12 @@ export function applyVideoDefaults(tool, args, field, { allowAbove = false } = {
 export async function prepareProviderJob(ctx, p) {
   const tool = (await providerTools(ctx, p.provider)).find(t => t.name === p.tool);
   if (!tool) throw fail('provider_tool_not_found', 404);
-  // Speech is not a picture: an audio tool's prompt is the authored line, without the project's media-style sentence.
+  // Speech keeps its authored line; video keeps its board-derived prompt. Neither receives a picture-style prefix.
   const audio = AUDIO_TOOL.test(tool.name);
-  const compiled = audio ? { ...(await compileProjectPrompt(ctx, p)), prompt: p.details.trim() } : await compileProjectPrompt(ctx, p);
+  const container = p.prompt_field.split('.').slice(0, -1).reduce((value, key) => value?.[key], p.arguments);
+  const video = VIDEO_TOOL.test(tool.name) || VIDEO_MODELS.has(container?.model);
+  const compiled = await compileProjectPrompt(ctx, p, { includeStyle: !video });
+  if (audio) compiled.prompt = p.details.trim();
   // There is no guessed mapping of generic prompts to provider-specific schemas: prompt_field names the exact string
   // property, top level (prompt) or nested (params.prompt for Higgsfield).
   if (promptSchema(tool.inputSchema, p.prompt_field)?.type !== 'string') throw fail('provider_prompt_field_invalid');

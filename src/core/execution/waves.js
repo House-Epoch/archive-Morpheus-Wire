@@ -1,4 +1,4 @@
-import { ROUTES, gate, planningView, plateKey, refused, CLIP_MAX_SECONDS, CLIP_MIN_SECONDS } from './plates.js';
+import { ROUTES, gate, planningView, plateKey, clipKey, refused, CLIP_MAX_SECONDS, CLIP_MIN_SECONDS } from './plates.js';
 import { atomClass } from '../vault/kinds.js';
 import { readVault } from '../vault/write.js';
 import { providerById } from '../providers.js';
@@ -115,7 +115,7 @@ export async function waveItems(ctx, project_id, wave, { tours = true, voiceover
       if (comic) { items.push(item('page:' + b.board_id, 'Comic page for ' + b.board_id, 'frames', 'comic_page')); continue; }
       if (blockHas(view, b, 'shot_render')) continue;
       const s = blockSeconds(b);
-      items.push(item('clip:' + b.board_id, 'Clip ' + b.board_id.replace('board_', '') + ': ' + s + ' s at 480p with sound', 'video', 'clip',
+      items.push(item(clipKey(b.board_id), 'Clip ' + b.board_id.replace('board_', '') + ': ' + s + ' s at 480p with sound', 'video', 'clip',
         { seconds: s, fallbackSeconds: Math.min(s, ROUTES.clip.fallback_max_seconds) }));
     }
     for (let i = 1; i <= voiceover_lines; i++) items.push(item('vo:' + i, 'Voiceover line ' + i, 'video', 'voiceover'));
