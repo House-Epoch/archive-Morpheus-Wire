@@ -1,3 +1,5 @@
+> DECIDED WITH NIK (tagged images): store BOTH copies, linked to the same node. The TAGGED copy (name label burned in) is the only one fed to generation. The CLEAN copy is the only one shown in the UI and offered for download.
+
 # 04 · MEDIA WIRING — schema → media, deterministic (no agent judgement)
 
 Each generation: READ schema fields → FILL template ([slots] by code) → ROUTE → OUTPUT + DISSECT → WRITE media fields.
