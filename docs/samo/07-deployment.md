@@ -1,3 +1,5 @@
+> DECIDED WITH NIK: nothing is in production; every service is in development and was only used for testing. No freeze or ordering is needed: migrate everything in parallel, drop old tables freely, replace it all. This build is the move to production.
+
 # 07 · DEPLOYMENT v0.2
 
 Railway project `morpheuse-wire` (20c05602-a62b-42ce-88a0-dddac63a07a2), env production, us-west2.
