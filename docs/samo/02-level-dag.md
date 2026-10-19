@@ -22,6 +22,9 @@ Progression is L6. Ambience is L6. Action is L6 and supersedes Movement (what ha
 - Examples: arcs ← characters + narratives · relationships ← characters + factions · progression ← plot + arcs + conflicts + relationships + perspective.
 - Full per-kind parent table: board section LEVEL DAG (node 231:3006) is the confirmed first dependency definition; encode it as one config file shared by validator and forms.
 
+## born_from timing (decided with Nik)
+born_from may be PENDING: Stage 1 writes nodes before their parents (e.g. Genre, Theme) exist, so missing parents are stored as pending, not as errors. Cleanup and the L5 pass fill what they can. The validator enforces complete born_from only after the LIVING STAGE has run; from then on (incl. REHYDRATE) a missing parent = flag.
+
 ## Validator (code)
 Rejects: DAG-disallowed edge · cycle · missing time point link (except Genre/Theme). Rejection = flag; never silent fix.
 
