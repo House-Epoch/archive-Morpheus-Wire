@@ -13,7 +13,7 @@ This repo ties together the Story Atom repos as git submodules.
 2. In the umbrella: `git add <subfolder>; git commit -m "bump <subfolder>"; git push`.
 
 ## Sub-repos
-- story-atom-local -> 
+- story-atom-local -> https://github.com/House-Epoch/story-atom-local.git
 - storyatom-cloud-mcp -> https://github.com/House-Epoch/storyatom-cloud-mcp
 - storyatom-research -> https://github.com/House-Epoch/storyatom-research
 
