@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0.0",
+  "decision_id": "direction_clip_0001",
+  "clip_id": "clip_0001",
+  "revision": {
+    "story_revision": "story_v1",
+    "coverage_revision": "coverage_v1",
+    "look_revision": "look_v1",
+    "catalog_revision": "catalog_v1",
+    "board_revision": "board_v1",
+    "capability_revision": "cap_fixture_v1",
+    "budget_revision": "budget_v1",
+    "branch_id": "branch_main"
+  },
+  "context_manifest_id": "context_clip_0001",
+  "chr_ids": [
+    "chr_0002"
+  ],
+  "selected_frame_ids": [
+    "frame_0002"
+  ],
+  "previous_clip_artifact_id": null,
+  "previous_observation_id": null,
+  "operation": "temporal_anchors",
+  "references": [
+    {
+      "binding_id": "opening",
+      "artifact_id": "asset_frame_0002",
+      "variant_id": null,
+      "role": "opening_anchor",
+      "reason": "Animate the accepted reaction frame."
+    }
+  ],
+  "target_duration_ms": 5000,
+  "start_condition": "Mara looks toward the key.",
+  "end_condition": "Recognition settles; no reaching yet.",
+  "camera_motion": "Hold with subtle motivated approach.",
+  "performance": "Restrained recognition.",
+  "dialogue_timing": [],
+  "preserve": [
+    {
+      "subject_id": "prop_key",
+      "property": "location",
+      "instruction": "Keep key on table."
+    }
+  ],
+  "change": [],
+  "look_snapshot_id": "look_scene_01_v1",
+  "transition": "cut",
+  "decision_summary": "Animate recognition without advancing to concealment."
+}

@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0.0",
+  "agent_role": "image_director",
+  "context_id": "context_frame_0002_v1",
+  "status": "needs_context",
+  "result": null,
+  "missing_ids": [
+    "asset_frame_0001"
+  ],
+  "errors": [
+    {
+      "code": "required_asset_missing",
+      "object_id": "asset_frame_0001",
+      "pointer": "/prior_accepted_artifact_ids",
+      "message": "Exact accepted prior image is unavailable.",
+      "owner": "catalog_service",
+      "severity": "blocking"
+    }
+  ],
+  "decision_summary": "Restore the exact dependency before direction."
+}

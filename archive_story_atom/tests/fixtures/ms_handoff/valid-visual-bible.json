@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0.0",
+  "bible_id": "visual_bible_v1",
+  "look_revision": "look_v1",
+  "values": {
+    "medium": "Restrained 2D animation",
+    "shape_material_grammar": [
+      "Crisp character silhouettes and simplified matte materials."
+    ],
+    "camera_grammar": [
+      "Eye-level observant staging."
+    ],
+    "lighting_grammar": [
+      "Soft environment shadows with readable faces."
+    ],
+    "palette_roles": [
+      {
+        "role_id": "palette_accent",
+        "name": "Clue accent",
+        "color_intent": "Small warm amber accent",
+        "swatch_hex": "#B88635",
+        "usage": "Key and motivated warm highlights only."
+      }
+    ],
+    "grade_intent": [
+      "Muted slate and paper-warm neutrals."
+    ],
+    "animation_grammar": [
+      "Stable held-pose proportions; no texture crawl."
+    ],
+    "forbidden_treatments": [
+      "Unmotivated neon rim lighting."
+    ],
+    "output_color_space": "sRGB for still fixtures; delivery video transform must be specified separately."
+  },
+  "overrides": [],
+  "locks": [],
+  "reference_artifact_ids": [],
+  "source_ids": [
+    "syn_fixture"
+  ],
+  "approval": "approved",
+  "unresolved_decisions": []
+}
