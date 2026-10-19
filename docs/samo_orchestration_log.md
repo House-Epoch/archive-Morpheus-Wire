@@ -133,3 +133,7 @@ Resolved by supplemental evidence: the dependency table was recovered (no longer
 ## Additional host-conformity issue exposed by independent validation
 
 - 08 DECIDED WITH NIK requires ONE shared token. Root reread authentication.exchange: each independent OAuth exchange creates a fresh access/refresh pair. Local tests establish one bearer accepted by both resources, not identical token reuse across two installed connector registrations. Literal shared-host-token conformity remains OPEN. Auth builder must establish a concrete technical proof/fix path; no silent reinterpretation or host-pass claim.
+
+## Root transport recheck after the audit snapshot
+
+Root read the actual response serializer, representative form fixture and HTTP/compiler test, then independently ran samo_form_http_tests.ps1:3 passed,0 failed,0 skipped. Actual cleanup response106445 bytes / filled submission90832; living response194820 / submission162989. No parser cap increase. Structured form is preserved, text contains exact stage instructions/reinforcement, and no private form context is exposed by these tests. Full compact-form implementation review and actual ChatGPT visibility remain pending; this closes the measured size failure for the benchmark, not full host acceptance.

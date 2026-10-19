@@ -76,3 +76,7 @@ No completion percentage or dollar-saving figure is justified by current evidenc
 - Already resolved five same-level DAG exceptions, singular prefixes and applicable-only parents stay resolved.
 
 No hosted mutation, paid generation or production-readiness claim is made by this audit.
+
+## Root transport recheck after the audit snapshot
+
+Root read the actual response serializer, representative form fixture and HTTP/compiler test, then independently ran samo_form_http_tests.ps1:3 passed,0 failed,0 skipped. Actual cleanup response106445 bytes / filled submission90832; living response194820 / submission162989. No parser cap increase. Structured form is preserved, text contains exact stage instructions/reinforcement, and no private form context is exposed by these tests. Full compact-form implementation review and actual ChatGPT visibility remain pending; this closes the measured size failure for the benchmark, not full host acceptance.
