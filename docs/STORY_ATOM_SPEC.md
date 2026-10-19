@@ -39,3 +39,9 @@ No credit ledger (rule 12).
 
 ## H. Build order
 1 appearance rename + migration · 2 forms for all kinds + validator · 3 wardrobe/faction/relationship + level kinds + born_from · 4 ingest prompts 2/3/3B/4/5 · 5 media fields + versions + downstream links · 6 workspaces + snap-back · 7 flags + forms UI · 8 stale/rebase + concurrency · 9 contract endpoints + service token · 10 acceptance test on Julie.
+
+## I. Deployment (see DEPLOYMENT_PLAN.md)
+[BUILD] storage adapter: replace fs JSON (core.mjs, living.mjs, SA_DATA_DIR) with Supabase sa_* tables keyed to mwcp_projects.id.
+[BUILD] accept SERVICE_TOKEN + user id; private service only (no public domain).
+[CHANGE] merge test/cloud-pregraph-loop into main; fix the failing storyatom-cloud-mcp deploy; delete storyatom-pregraph-test service.
+[BUILD] new repo storyatom-cloud-sdk: Story Atom widgets (graph navigator, source view, APPROVE, frame review, flag/rebase forms, download), Story Atom branding; deployed on the renamed SDK Railway service (was morpheus-cloud-sdk).
