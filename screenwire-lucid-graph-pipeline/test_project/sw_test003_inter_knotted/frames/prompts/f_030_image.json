@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_030",
+  "prompt": "同一场景，保持环境光线一致。，Elegant tailor shop nestled between a noodle bar and tea house in the old district. Large display window with mannequins in understated elegance. Interior: warm wood, cutting table scarred by generations of tailors, bolts of fabric standing sentinel along one wall — a rainbow from rough tweed to liquid charmeuse. Arched windows letting in afternoon light.。Warm, comforting — raw silk scent, crisp linen, aged wool, old paper and clean linen. Dust motes drifting in slanted golden light. Sanctuary of quiet order.。Lyra身穿rumpled stained black shorts，rumpled stained white crop t-shirt正在stands_in_doorway_golden_fur_drinking_sunlight_steps_inside，表情hope_and_weariness，目光at_petey。Petey正在looks_up_as_bell_chimes_breath_catches，表情startled_recognition，目光at_lyra。前景：Petey's hands on fabric，shears。中景：cutting table, fabric bolts。远景：arched windows with golden light streaming in。空气中dust_motes_in_golden_light在光线中漂浮。late_afternoon_through_arched_windows的柔和的warm_golden光从右侧照射，long_golden_slants_catching_dust。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Two-shot, relationship staging. 木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_030_gen.png",
+  "formula_tag": "F02",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

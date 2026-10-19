@@ -1,0 +1,13 @@
+{
+  "propId": "prop_007_turkey_sandwich",
+  "name": "Turkey Sandwich",
+  "description": "Turkey sandwich in a paper bag. Drew made it for Molly. Half-eaten in the tent.",
+  "narrativeSignificance": "Drew's caring gesture — he thinks of feeding her, a small domestic act of love",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_drew",
+    "cast_002_molly"
+  ]
+}

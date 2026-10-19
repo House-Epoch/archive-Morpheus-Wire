@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_027",
+  "prompt": "，Harsh fluorescent light. Bright sterile racks overflowing with garments in every style and color. Modern retail space.。Harsh, sterile, impersonal. The antithesis of Petey's warm shop. Where standard clothing fails Lyra's unique form.。Lyra身穿rumpled stained black shorts，rumpled stained white crop t-shirt正在tugs_at_garments_that_wont_fit_ears_droop_tail_curls，表情growing_frustration_and_shame。前景：garments being tried。中景：Lyra and assistant amid racks。远景：sterile bright mall store。overhead_fluorescent_tubes的强烈的cool_white_fluorescent光从头顶照射，flat_unflattering。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Character portrait, emotional lighting. 金属氧化痕迹，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_027_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

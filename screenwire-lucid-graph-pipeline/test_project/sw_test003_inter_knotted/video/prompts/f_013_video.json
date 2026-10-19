@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_013",
+  "scene_id": "scene_01",
+  "sequence_index": 13,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: ceiling projector playing novella. Camera: static. Lyra sprawls restlessly on her cushion, tail swishing, mouthing along to an Earth novella on the ceiling projector — wall panel beeps sharp, ears flicking in annoyance. Lyra sprawled_on_cushion_mouthing_novella_words_tail_swishing, expression showing restless_energy (0.5), lying, eyes at_ceiling_projector Held breath.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Lyra sprawls restlessly on her cushion, tail swishing, mouthing along to an Earth novella on the ceiling projector — wall panel beeps sharp, ears flicking in annoyance",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

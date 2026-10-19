@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_017_drew_kitchen",
+  "name": "Drew's House (Kitchen)",
+  "description": "Family kitchen. Counter with toaster, coffee maker, key rack by door. Morning routine energy.",
+  "atmosphere": "Mundane morning — coffee, Pop-Tarts, routine about to be shattered",
+  "narrativePurpose": "Tyler discovers his keys are missing — comedic dread",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "morning"
+  ],
+  "moodPerScene": {
+    "scene_03": "mundane routine to dawning horror"
+  }
+}

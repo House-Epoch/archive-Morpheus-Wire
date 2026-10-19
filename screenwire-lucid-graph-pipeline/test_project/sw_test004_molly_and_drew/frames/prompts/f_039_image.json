@@ -1,0 +1,15 @@
+{
+  "frame_id": "f_039",
+  "prompt": "午后斜阳，Young woman's bedroom with pink comforter, TV for rom-coms, second-story window overlooking backyard. Princess tent pitched beside bed — dome of pink and purple fabric.。Cozy, girlish, warm — popcorn and rom-com comfort turning to flashlight intimacy。Drew正在whispers_about_babies_counts_on_fingers_power_rangers，表情wonder_filled_planning，目光at_molly。Molly正在holds_up_two_fingers_beaming_discusses_babies，表情dreamy_excitement，目光at_drew。前景：Drew and Molly's faces lit from below。中景：flashlight between them, knees touching。远景：tent fabric walls glowing translucent pink-gold。flashlight_pointed_upward的柔和的warm_golden_flashlight光从下方照射，upward_shadows_on_faces_tent_walls_glowing。Camera: ARRI Alexa, Cooke S4 35mm T2.0, Kodak 5207 250D. Two-shot, relationship staging. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_008_molly_room.png",
+    "props/generated/prop_001_plastic_ring.png",
+    "props/generated/prop_012_princess_tent.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_039_gen.png",
+  "formula_tag": "F02",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

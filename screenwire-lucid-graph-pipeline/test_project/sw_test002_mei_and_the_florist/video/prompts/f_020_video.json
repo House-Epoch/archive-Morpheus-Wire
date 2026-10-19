@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_020",
+  "scene_id": "scene_01",
+  "sequence_index": 20,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition dust drifting in the air Background: Lin's shop, Lin standing from orchids. Camera: slow_push. Mei watching_lian_cross_street, expression showing anxious_hope, leaning. Lian crossing_street_toward_lin_shop, expression showing dutiful, walking. Lin looking_up_wiping_hands_on_apron, expression showing curious Building tension.",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

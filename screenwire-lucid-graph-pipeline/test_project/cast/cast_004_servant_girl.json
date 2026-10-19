@@ -1,0 +1,22 @@
+{
+  "castId": "cast_004_servant_girl",
+  "name": "Servant Girl",
+  "physicalDescription": "A slight figure, perhaps fifteen, with the practiced stillness of a shadow. Her bare feet are silent on wooden floors.",
+  "personality": "Loyal, quiet, swift",
+  "role": "supporting",
+  "arcSummary": "Messenger dispatched → mission complete. Takes Mei's letter to Lin with silent loyalty and understanding.",
+  "relationships": [
+    {
+      "target": "cast_001_mei",
+      "type": "alliance",
+      "detail": "Mei's trusted servant; silent understanding between them"
+    }
+  ],
+  "wardrobe": "Plain grey cotton dress — unadorned servant attire. No accessories, no adornment.",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "No dialogue lines. Silent presence."
+}

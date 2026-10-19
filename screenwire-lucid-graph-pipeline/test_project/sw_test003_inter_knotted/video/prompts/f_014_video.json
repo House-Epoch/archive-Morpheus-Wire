@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_014",
+  "scene_id": "scene_01",
+  "sequence_index": 14,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: cramped quarters. Camera: static. Lyra's ears perk with hope as Lyron delivers news, then flatten in devastation as he refuses — tail stilling mid-swish, body shifting from electric hope to crushed disappointment. Lyra ears_perk_with_hope_then_flatten_tail_stills, expression showing electric_hope_to_crushed (0.8), sitting, eyes at_comm_screen. Commander Lyron delivers_news_on_comm_screen, expression showing measured_command (0.5) Speaking: \"Hey Dad, how was the meeting?\" (casual, bright) Building tension. AUDIO: Speaking: \"Hey Dad, how was the meeting?\" (casual, bright)",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Hey Dad, how was the meeting?",
+  "action_summary": "Lyra's ears perk with hope as Lyron delivers news, then flatten in devastation as he refuses — tail stilling mid-swish, body shifting from electric hope to crushed disappointment",
+  "formula_tag": "F05",
+  "shot_type": "Over-shoulder",
+  "camera_motion": "static"
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_003",
+  "scene_id": "scene_01",
+  "sequence_index": 3,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, grease_popping_fryer_rattling. grill_smoke_blue_lazy_ropes drifting in the air Background: commercial kitchen, fryer baskets. Camera: static. Drew commands the flat-top grill amid blue smoke and popping grease — sweatband dark, apron streaked, dual spatulas working patties in tight rows. Drew works_flat_top_with_dual_spatulas_patties_sizzling, expression showing focused_exhilaration (0.8), eyes at_grill_surface Building tension. AUDIO: grease_popping_fryer_rattling",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Drew commands the flat-top grill amid blue smoke and popping grease — sweatband dark, apron streaked, dual spatulas working patties in tight rows",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

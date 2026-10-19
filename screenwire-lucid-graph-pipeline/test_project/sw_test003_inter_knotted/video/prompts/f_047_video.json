@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_047",
+  "scene_id": "scene_03",
+  "sequence_index": 47,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: diners smiling, elderly couple. Camera: drift. A culinary procession — Lyra's eyes close for toro, head tilts for uni, ears flutter for amaebi, hand presses to chest for unagi — other diners smiling, an elderly woman's eyes glistening at her unfiltered joy. Lyra eyes_close_for_toro_head_tilts_for_uni_ears_flutter_for_amaebi_hand_on_chest_for_unagi, expression showing ecstatic_food_rapture (0.9), sitting. Petey watches_her_food_rapture_warmth_spreading, expression showing warm_chest_watching_joy (0.7), sitting. Sushi Chef prepares_dish_after_dish_energized_by_enthusiasm, expression showing passionate_pride (0.6) Speaking: \"How do you live here and not eat this every single day?\" (between bites, amazed) Building tension. AUDIO: Speaking: \"How do you live here and not eat this every single day?\" (between bites, amazed)",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "How do you live here and not eat this every single day?",
+  "action_summary": "A culinary procession — Lyra's eyes close for toro, head tilts for uni, ears flutter for amaebi, hand presses to chest for unagi — other diners smiling, an elderly woman's eyes glistening at her unfiltered joy",
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "drift"
+}

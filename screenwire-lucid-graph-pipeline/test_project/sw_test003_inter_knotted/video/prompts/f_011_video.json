@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_011",
+  "scene_id": "scene_01",
+  "sequence_index": 11,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting leaves_rustling_in_breeze. clear_night falling Background: starfield — Orion, Cassiopeia, Milky Way. Camera: slow_tilt_up_to_stars. Petey leans back on the bench as stars emerge overhead, removes his glasses to polish them, then gazes up with a faint wondering smile as the cosmos feels closer than ever. Petey removes_glasses_polishes_gazes_at_stars_faint_smile, expression showing quiet_wonder (0.6), sitting, eyes upward_at_stars Building tension. AUDIO: clear_night, leaves_rustling_in_breeze",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Petey leans back on the bench as stars emerge overhead, removes his glasses to polish them, then gazes up with a faint wondering smile as the cosmos feels closer than ever",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_tilt_up_to_stars"
+}

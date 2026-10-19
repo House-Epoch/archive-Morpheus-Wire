@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_022",
+  "scene_id": "scene_01",
+  "sequence_index": 22,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: warm golden bokeh. Camera: static. Drew's trembling fingers fumble the fanny pack zipper, finally pulling out a small plastic capsule. Drew fumbles_fanny_pack_zipper_pulls_out_capsule, expression showing nervous_determination (0.8), eyes downward Building tension.",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Drew's trembling fingers fumble the fanny pack zipper, finally pulling out a small plastic capsule",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_049",
+  "scene_id": "scene_02",
+  "sequence_index": 49,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: dark room, single warm pool. Camera: slow_push_on_each_speaker. Julie holds Greg's gaze and calls out his fear — Greg stops pacing, cracks back about the window and pregnancy, the argument reaching its rawest point. Greg stops_pacing_fires_back_about_window_and_pregnancy, expression showing defensive_fury (0.95), eyes at_julie. Julie holds_gregs_gaze_calls_out_his_fear_argues_for_drew, expression showing unflinching_conviction (0.9), sitting, eyes at_greg Speaking: \"You're not talking like her father. You're talking like a man who's scared.\" (steady, unflinching, cutting through his anger) The moment everything changes. AUDIO: Speaking: \"You're not talking like her father. You're talking like a man who's scared.\" (steady, unflinching, cutting through his anger)",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "You're not talking like her father. You're talking like a man who's scared.",
+  "action_summary": "Julie holds Greg's gaze and calls out his fear — Greg stops pacing, cracks back about the window and pregnancy, the argument reaching its rawest point",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push_on_each_speaker"
+}

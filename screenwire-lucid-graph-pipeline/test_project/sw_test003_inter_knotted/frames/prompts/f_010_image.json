@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_010",
+  "prompt": "，Simple wooden bench beneath a sprawling cherry tree in a small manicured park. Blossoms past — lush green leaves rustling in evening breeze. Tended hedges and artful flowerbeds. View opens to starfield above soft town lights.。Contemplative, quiet night sounds — crickets, breeze. Stars emerging as pinpricks then brilliant diamonds. Cool smooth wood of bench.。Petey正在walks_evening_route_cardigan_tight，表情habitual_peace。前景：Petey walking in cardigan。中景：shrine, river path。远景：deepening sky, residential streets。crickets_chirping_river_murmuring。fading_sky_and_town_lights的柔和的cool_blue_dusk光环境光均匀照射，soft_diffused_evening。Camera: ARRI Alexa, Cooke S4 35mm T4.0, Kodak 5207 250D. Movement through space, doorway framing. 石面风化纹理，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_010_gen.png",
+  "formula_tag": "F09",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_032",
+  "scene_id": "scene_02",
+  "sequence_index": 32,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: slow_push. Mei lifting_chin_one_degree, expression showing quiet_dare, sitting. Min Zhu leaning_forward_jade_rings_clicking, expression showing testing_probing, sitting The moment everything changes. AUDIO: Speaking: \"What makes you think I would accept a losing proposition?\". ",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F05",
+  "shot_type": "Over-shoulder",
+  "camera_motion": "slow_push"
+}

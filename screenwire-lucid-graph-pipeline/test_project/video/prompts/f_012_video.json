@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_012",
+  "scene_id": "scene_01",
+  "sequence_index": 12,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, held_breath_stillness_then_CLICK Background: silk screen with cranes, lantern light. Camera: slow_push_to_ECU_on_stone. Mei lifts black stone, holds suspended, places at center — CLICK — the declaration, expression showing suspended commitment — the moment before irreversibility, kneeling The moment everything changes. AUDIO: held_breath_stillness_then_CLICK",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_012_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push_to_ECU_on_stone"
+}

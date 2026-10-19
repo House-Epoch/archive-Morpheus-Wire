@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_001",
+  "scene_id": "scene_01",
+  "sequence_index": 1,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting antenna_pulsing. rain_droplets_on_glass drifting in the air. storm falling Background: primeval mountain landscape in lightning flash. Camera: slow_pan. Lightning splits the sky over the rain-lashed observatory, antenna array pulsing rhythmically into the storm as rain hammers the reinforced windows. Dr. Watanabe implied_inside_observatory, expression showing obsessive_dedication (0.6) Building tension. AUDIO: storm, antenna_pulsing",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Lightning splits the sky over the rain-lashed observatory, antenna array pulsing rhythmically into the storm as rain hammers the reinforced windows",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

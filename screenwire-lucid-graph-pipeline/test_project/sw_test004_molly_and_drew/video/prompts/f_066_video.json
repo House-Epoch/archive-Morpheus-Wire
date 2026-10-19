@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_066",
+  "scene_id": "scene_03",
+  "sequence_index": 66,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: blue-gray bedroom, blinds, first light. Camera: quick_cuts. Drew stuffs a duffel, pulls on a yellow Hawaiian shirt, straps on fanny pack and aviators, studies himself in the mirror. Drew stuffs_duffel_puts_on_hawaiian_shirt_fanny_pack_aviators_checks_mirror, expression showing mission_mode_excitement (0.85) Building tension.",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Drew stuffs a duffel, pulls on a yellow Hawaiian shirt, straps on fanny pack and aviators, studies himself in the mirror",
+  "formula_tag": "F12",
+  "shot_type": "Variable",
+  "camera_motion": "quick_cuts"
+}

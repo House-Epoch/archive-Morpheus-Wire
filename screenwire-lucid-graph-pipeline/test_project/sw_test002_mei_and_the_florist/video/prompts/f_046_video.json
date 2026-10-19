@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_046",
+  "scene_id": "scene_02",
+  "sequence_index": 46,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei placing_decisive_white_stone, expression showing hawk_precision, sitting. Min Zhu, expression showing alarmed, sitting The moment everything changes.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

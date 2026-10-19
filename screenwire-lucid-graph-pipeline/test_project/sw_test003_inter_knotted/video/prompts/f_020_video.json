@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_020",
+  "scene_id": "scene_01",
+  "sequence_index": 20,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: communications room doorway, voices. Camera: slow_push. Lyra freezes in the corridor overhearing 'three more days' — chest tightening, walls crushing — then her wild eyes lock on the EMERGENCY ATMOSPHERE DIVER panel, tail swishing once with decisive intent. Lyra freezes_in_corridor_overhears_then_eyes_lock_on_escape_panel_tail_swishes_decisive, expression showing crushing_desperation_to_decisive_resolve (1.0), eyes at_escape_panel Speaking: \"Dr. Watanabe, the process will take approximately three days.\" (formal, warm, off-screen) The moment everything changes. AUDIO: Speaking: \"Dr. Watanabe, the process will take approximately three days.\" (formal, warm, off-screen)",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Dr. Watanabe, the process will take approximately three days.",
+  "action_summary": "Lyra freezes in the corridor overhearing 'three more days' — chest tightening, walls crushing — then her wild eyes lock on the EMERGENCY ATMOSPHERE DIVER panel, tail swishing once with decisive intent",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "slow_push"
+}

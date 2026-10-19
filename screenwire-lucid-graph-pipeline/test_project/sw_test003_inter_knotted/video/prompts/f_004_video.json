@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_004",
+  "scene_id": "scene_01",
+  "sequence_index": 4,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: dark control room. Camera: handheld_urgent. Watanabe's fingers fly across keys in desperate diagnostics — rebooting, checking cables, hands shaking — each time the pattern returns stronger, his palm pressing flat to steady himself. Dr. Watanabe fingers_flying_across_keys_rebooting_checking_cables, expression showing desperate_verification (0.9), hunched Building tension.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Watanabe's fingers fly across keys in desperate diagnostics — rebooting, checking cables, hands shaking — each time the pattern returns stronger, his palm pressing flat to steady himself",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "handheld_urgent"
+}

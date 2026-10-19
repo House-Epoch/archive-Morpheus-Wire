@@ -1,0 +1,15 @@
+{
+  "frame_id": "f_015",
+  "prompt": "同一场景，保持环境光线一致。午后斜阳，Dim arcade room with vintage cabinets painting walls in shifting color. Toy capsule claw machine hums in corner, glass case glowing. Pile of empty capsules at Drew's feet.。Dim, colorful shifting light from arcade cabinets, quiet intensity。Drew正在cracks_capsule_sees_ring_face_transforms_holds_ring_to_light_zips_into_fanny_pack_pats_twice，表情disbelief_to_explosive_joy，目光at_ring_in_palm。前景：plastic ring in palm catching light，Drew's transformed face。中景：claw machine interior glow。远景：dark arcade fading to background。arcade_hum。claw_machine_glow_catching_plastic_diamond的柔和的shifting_arcade_colors_with_ring_sparkle光从下方照射，ring_catching_multicolored_light。Camera: ARRI Alexa, Cooke S4 100mm T2.0 to 85mm T1.8, Kodak 5207 250D. Character-object interaction. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "locations/primary/loc_003_snow_white_arcade.png",
+    "props/generated/prop_001_plastic_ring.png",
+    "props/generated/prop_002_fanny_pack.png",
+    "props/generated/prop_008_plastic_capsule.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_015_gen.png",
+  "formula_tag": "F11",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

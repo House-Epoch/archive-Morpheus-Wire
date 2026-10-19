@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_021",
+  "scene_id": "scene_01",
+  "sequence_index": 21,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition dust drifting in the air Background: flower shop shelves, orchids. Camera: static. Lian bowing_extending_letter_to_lin, expression showing dutiful_bowing. Lin receiving_letter_turning_in_hands_thumb_tracing_fold, expression showing confused_curious Building tension.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_037",
+  "scene_id": "scene_02",
+  "sequence_index": 37,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, crickets. clear_night falling Background: house wall, moon overhead, ladder against siding. Camera: static. Drew holds up a foil-wrapped turkey sandwich like a sacred offering — Molly laughs and invites him up, Drew spots the ladder and celebrates Christmas. Drew holds_up_turkey_sandwich_spots_ladder_celebrates_christmas, expression showing tender_vulnerability (0.85), eyes at_molly_above. Molly laughs_beckons_drew_up_invites_him, expression showing playful_affection (0.85), leaning, eyes at_drew_below Speaking: \"I couldn't sleep. I can't stop thinking about you.\" (looking up at her window, vulnerable and tender) Building tension. AUDIO: Speaking: \"I couldn't sleep. I can't stop thinking about you.\" (looking up at her window, vulnerable and tender). clear_night, crickets",
+  "duration": 12,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "I couldn't sleep. I can't stop thinking about you.",
+  "action_summary": "Drew holds up a foil-wrapped turkey sandwich like a sacred offering — Molly laughs and invites him up, Drew spots the ladder and celebrates Christmas",
+  "formula_tag": "F05",
+  "shot_type": "Over-shoulder",
+  "camera_motion": "static"
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_051",
+  "scene_id": "scene_02",
+  "sequence_index": 51,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: stairway, living room below. Camera: handheld_reactive. Molly storms to the top of the stairs screaming — yanks the ring off her finger and hurls it at Greg, declares her love for Drew, then runs and SLAMS her door. Molly storms_to_stairs_screams_yanks_ring_off_hurls_at_greg_runs_slams_door, expression showing furious_heartbreak (1.0), eyes at_greg_below. Greg ring_bounces_off_chest_stands_frozen_as_molly_screams, expression showing stunned_impact (0.8), eyes at_molly_on_stairs. Julie watches_molly_and_greg_confrontation_from_couch, expression showing anguished_witness (0.8), sitting, eyes at_molly_on_stairs Speaking: \"You LIED, Papa!\" (screaming from top of stairs, tears streaming, accusing) The moment everything changes. AUDIO: Speaking: \"You LIED, Papa!\" (screaming from top of stairs, tears streaming, accusing)",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "You LIED, Papa!",
+  "action_summary": "Molly storms to the top of the stairs screaming — yanks the ring off her finger and hurls it at Greg, declares her love for Drew, then runs and SLAMS her door",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "handheld_reactive"
+}

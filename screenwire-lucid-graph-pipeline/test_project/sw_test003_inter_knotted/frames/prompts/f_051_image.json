@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_051",
+  "prompt": "同一场景，保持环境光线一致。，Modest room. Single bed, stark white walls, small lamp. Functional. Empty. No personal items, no warmth, no sense of home.。Sterile, cold, empty. A temporary cage for a stranger in a strange land.。Lyra身穿rumpled stained black shorts，rumpled stained white crop t-shirt站立，表情alone_but_warm。Petey身穿button-down shirt，vest，trousers，cardigan正在glimpses_barren_room_stares_at_closed_door_image_burning，表情heartbreak。前景：closing door gap revealing barren room。中景：single bed, small lamp。远景：stark white walls, emptiness。small_lamp_and_overhead的强烈的cool_white_sterile光从右侧照射，flat_clinical_shadows。Camera: ARRI Alexa, Cooke S4 100mm T2.0, Kodak 5207 250D. Detail shot, tight on texture. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_051_gen.png",
+  "formula_tag": "F08",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

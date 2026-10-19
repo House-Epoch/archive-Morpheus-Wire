@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_015",
+  "scene_id": "scene_02",
+  "sequence_index": 15,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, candle_flame_steady Background: silk screen behind. Camera: static. Mei kneels with exact posture, hands on thighs, chin lifted, expression showing composed intensity masking fear — heart pounding, kneeling Building tension. AUDIO: candle_flame_steady",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_015_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_005",
+  "scene_id": "scene_01",
+  "sequence_index": 5,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, light_shifting_gold_to_amber Background: street below, Lin carrying peonies inside. Camera: static. Mei exhales, watches Lin leave, expression hardens with resolve, expression showing exhale of finality, then jaw-set resolve, sitting. Lin carries bundle of peonies inside shop, expression showing content, walking The moment everything changes. AUDIO: light_shifting_gold_to_amber",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_005_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

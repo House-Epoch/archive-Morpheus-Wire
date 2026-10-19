@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_005",
+  "scene_id": "scene_01",
+  "sequence_index": 5,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting audio_output_vibrations Background: cavernous room resonating with alien sound. Camera: slow_pull_back. The alien symphony fills the room — Watanabe adjusts the audio dial with violently shaking hand as crystal bell trilling and deep thrums vibrate through the floorboards. Dr. Watanabe adjusting_audio_dial_with_shaking_hand, expression showing overwhelmed_awe (0.95) The moment everything changes. AUDIO: audio_output_vibrations",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "The alien symphony fills the room — Watanabe adjusts the audio dial with violently shaking hand as crystal bell trilling and deep thrums vibrate through the floorboards",
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "slow_pull_back"
+}

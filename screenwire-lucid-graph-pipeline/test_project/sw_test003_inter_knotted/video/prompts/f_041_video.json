@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_041",
+  "scene_id": "scene_03",
+  "sequence_index": 41,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting distant_market_murmur Background: evening market fading to quiet. Camera: subtle_drift. Lyra's ears droop as she looks at her hands, sharing her story of confinement and escape — tail twitching with the memory, voice cracking — then steadying as she describes the liberation of breaking atmosphere. Lyra ears_droop_looks_at_hands_shares_story_tail_twitches_with_memory, expression showing vulnerable_honesty (0.7), sitting, eyes downward_at_hands. Petey listens_intently_to_her_story, expression showing thoughtful_kind (0.6), sitting Speaking: \"I couldn't wait. My species, we're not built for confinement. Every instinct screaming to escape. To breathe.\" (vulnerable, measured) Held breath. AUDIO: Speaking: \"I couldn't wait. My species, we're not built for confinement. Every instinct screaming to escape. To breathe.\" (vulnerable, measured). distant_market_murmur",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "I couldn't wait. My species, we're not built for confinement. Every instinct screaming to escape. To breathe.",
+  "action_summary": "Lyra's ears droop as she looks at her hands, sharing her story of confinement and escape — tail twitching with the memory, voice cracking — then steadying as she describes the liberation of breaking atmosphere",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "subtle_drift"
+}

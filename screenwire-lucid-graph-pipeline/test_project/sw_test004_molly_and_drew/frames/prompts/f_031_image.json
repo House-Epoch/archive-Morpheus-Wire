@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_031",
+  "prompt": "午后斜阳，Casual family living room. Couch with throw pillows, TV flickering unwatched, half-eaten chips on coffee table. Warm lived-in mess.。Warm, casual, lived-in — TV glow, scattered snacks。Drew正在bursts_through_front_door_arms_wide，表情explosive_joy。Tyler正在mid_makeout_snaps_apart_at_door_bang，表情startled_mid_makeout。Katie正在mid_makeout_snaps_apart_at_door_bang，表情startled_amused。前景：Tyler and Katie startled on couch。中景：Drew in doorway arms wide。远景：dusk light pouring through open door。living_room_table_lamps的柔和的warm_lamp_orange光环境光均匀照射，warm_pool_on_couch_area。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_005_tyler_ref.png",
+    "cast/composites/cast_007_katie_ref.png",
+    "locations/primary/loc_007_drew_house_living.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_031_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

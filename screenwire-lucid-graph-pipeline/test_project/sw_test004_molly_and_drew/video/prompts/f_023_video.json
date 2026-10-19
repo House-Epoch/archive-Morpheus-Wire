@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_023",
+  "scene_id": "scene_01",
+  "sequence_index": 23,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: wedding dresses like cathedral pillars. Camera: slow_push_in. Drew drops to one knee — Molly gasps, hand flying to her mouth as realization dawns. Drew drops_to_one_knee, expression showing brave_vulnerability (0.9), kneeling, eyes at_other_character. Molly hand_to_mouth_gasps, expression showing shocked_realization (0.8), eyes at_other_character The moment everything changes.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Drew drops to one knee — Molly gasps, hand flying to her mouth as realization dawns",
+  "formula_tag": "F05",
+  "shot_type": "Over-shoulder",
+  "camera_motion": "slow_push_in"
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_043",
+  "scene_id": "scene_03",
+  "sequence_index": 43,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: serene restaurant interior. Camera: slow_pan. Petey settles onto his stool but Lyra freezes mid-step — four ears locked, body rigid, pupils dilated as a predator, tail swishing slowly at the live fish tank built into the wall. Lyra stops_mid_step_ears_locked_body_rigid_pupils_dilated_tail_slow_swish, expression showing predatory_focus (0.9). Petey slides_onto_stool_then_sees_lyra_frozen_stomach_drops, expression showing casual_then_alarm (0.5), sitting Building tension.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Petey settles onto his stool but Lyra freezes mid-step — four ears locked, body rigid, pupils dilated as a predator, tail swishing slowly at the live fish tank built into the wall",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

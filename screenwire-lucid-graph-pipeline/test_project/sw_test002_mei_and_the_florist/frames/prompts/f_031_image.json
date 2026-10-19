@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_031",
+  "prompt": "同一场景，保持环境光线一致。夜色深沉，Inner chamber of Lu Xian designed for private encounters. Bamboo mats on floor, low mahogany table at center with Go board. Tea set on wooden tray. Beyond carved partition: red silk bedding, embroidered pillows. Bronze incense holder near wall.。Warm lantern glow on lacquered surfaces, incense smoke curling, intimate and tense. A moth circles the lantern.。Mei端坐，表情faint_amusement。Min Zhu正在sitting_heavily_table_shuddering，表情amused_confident。前景：mei_shoulder_in_foreground。中景：Min Zhu sitting heavily, table shuddering。柔和的warm_amber光线。Camera: ARRI Alexa, Cooke S4 65mm T2.5, Fujifilm Eterna 500T. Over-shoulder dialogue. 竹节纹理与裂痕，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_mei_ref.png",
+    "cast/composites/cast_003_min_zhu_ref.png",
+    "locations/primary/loc_004_mei_private_room.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_031_gen.png",
+  "formula_tag": "F05",
+  "style_prefix_used": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition"
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_021",
+  "scene_id": "scene_01",
+  "sequence_index": 21,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting pod_shaking_violently. fire_and_plasma drifting in the air. atmospheric_reentry falling Background: Earth filling viewport — blue-green growing larger. Camera: violent_shake_to_stillness. Lyra folds into the pod, initiates launch as alarms blare — pod detaches violently, heat shields flaring orange, Earth rushing up through the viewport as she smiles for the first time in thirty days. Lyra folds_into_pod_initiates_launch_smiles_as_earth_rushes_up, expression showing defiant_exhilaration (1.0), sitting, eyes at_approaching_earth Speaking: \"Lyra! What are you doing?! Abort the launch immediately!\" (urgent, commanding, via comm) Resolution settling. AUDIO: Speaking: \"Lyra! What are you doing?! Abort the launch immediately!\" (urgent, commanding, via comm). atmospheric_reentry, pod_shaking_violently",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Lyra! What are you doing?! Abort the launch immediately!",
+  "action_summary": "Lyra folds into the pod, initiates launch as alarms blare — pod detaches violently, heat shields flaring orange, Earth rushing up through the viewport as she smiles for the first time in thirty days",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "violent_shake_to_stillness"
+}

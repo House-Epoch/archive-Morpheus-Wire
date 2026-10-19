@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_008_molly_room",
+  "name": "Molly's Room",
+  "description": "Young woman's bedroom with pink comforter, TV for rom-coms, second-story window overlooking backyard. Princess tent pitched beside bed — dome of pink and purple fabric.",
+  "atmosphere": "Cozy, girlish, warm — popcorn and rom-com comfort turning to flashlight intimacy",
+  "narrativePurpose": "Molly's sanctuary — invaded by Drew's Romeo act, then shattered by Greg's discovery",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "cozy romantic to shattered by discovery"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "propId": "prop_009_measuring_tape",
+  "name": "Petey's Measuring Tape",
+  "description": "Soft measuring tape, a tool as familiar as Petey's own hands. Whisper-light against skin during measurements.",
+  "narrativeSignificance": "The instrument of intimate connection — measuring is seeing, understanding, accepting",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_002_petey"
+  ]
+}

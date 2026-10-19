@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_025",
+  "prompt": "同一场景，保持环境光线一致。，Small clearing in towering verdant Hokkaidō forest. Emergency pod half-buried in shallow crater, heat shields glowing dull angry red, smoke curling from ruptured seams. Scorched earth in dark star pattern. Sunlight pouring through canopy in dappled green and gold.。Profound ringing silence after metallic shriek of impact. Thick with scent of rich soil, blooming flowers, clean living green. Cool humid air. Insect chirping, leaves rustling, distant water murmuring.。Lyra身穿rumpled stained black shorts，rumpled stained white crop t-shirt正在raises_hand_in_peace_gesture_greets_officers_and_watanabe，表情gracious_bright。Dr. Watanabe正在emerges_from_sedan_introduces_self_with_dry_humor，表情calm_amused_fascination。前景：Lyra and officers。中景：police cars, black sedan。远景：forest clearing with smoking pod。sirens_fading_insects。sunlight_through_canopy的斑驳的warm_golden光从头顶照射，dappled。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Two-shot, relationship staging. 金属氧化痕迹，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_025_gen.png",
+  "formula_tag": "F02",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}
