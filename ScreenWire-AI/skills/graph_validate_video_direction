@@ -1,0 +1,666 @@
+#!/usr/bin/env python3
+"""graph_validate_video_direction — Validate that all frames have video direction data.
+
+Checks every FrameNode for:
+  - suggested_duration is set (minimum 2)
+  - action_summary is non-empty
+  - Dialogue frames have dialogue_ids linked
+  - Duration is reasonable for the formula tag (dialogue frames may exceed formula range)
+  - Directorial intent fields are populated
+  - Repetitive shot coverage is flagged at scene level
+
+Prints a structured report. Exits 0 if all pass, 1 if any fail.
+
+Usage:
+    python3 graph_validate_video_direction --project-dir .
+    python3 graph_validate_video_direction --project-dir . --fix  # auto-fix missing durations with heuristics
+"""
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from graph.api import get_frame_cast_state_models, get_frame_context
+from graph.prompt_assembler import (
+    DURATION_BY_CINEMATIC_FAMILY,
+    _estimate_dialogue_timing,
+    MAX_VIDEO_DURATION_SECONDS,
+    MIN_VIDEO_DURATION_SECONDS,
+)
+from graph.store import GraphStore
+
+
+# Cinematic family → recommended duration range (min, max)
+DURATION_RANGES_BY_FAMILY = {
+    "D": (4, 8),   # Dialogue
+    "E": (5, 10),  # Establishment
+    "R": (4, 8),   # Revealer
+    "A": (3, 8),   # Action
+    "C": (3, 6),   # Cast/portrait
+    "T": (4, 10),  # Transitional
+    "S": (3, 8),   # Stylistic
+    "M": (3, 6),   # Music
+}
+
+REQUIRED_DIRECTING_FIELDS = ("dramatic_purpose", "beat_turn", "camera_motivation")
+REQUIRED_COMPOSITION_FIELDS = ("shot", "angle", "movement")
+HIGH_TENSION_MAX_POSE_RATIO = 0.40
+
+
+def _is_high_tension_scene(scene) -> bool:
+    title = (getattr(scene, "title", None) or "").lower()
+    arc = (getattr(scene, "emotional_arc", None) or "").lower()
+    pacing = (getattr(scene, "pacing", None) or "").lower()
+    mood = " ".join(getattr(scene, "mood_keywords", []) or []).lower()
+    tension_score = getattr(scene, "tension_score", None) or 0.0
+    if tension_score >= 0.65:
+        return True
+    combined = " ".join(part for part in (title, arc, pacing, mood) if part)
+    return any(
+        token in combined
+        for token in ("climax", "reveal", "ritual", "panic", "fight", "confront", "upgrade", "tense")
+    )
+
+
+def _primary_pose_signature(graph, frame) -> str:
+    visible_cast = [
+        cs for cs in get_frame_cast_state_models(graph, frame.frame_id)
+        if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
+    ]
+    subject_states = [
+        cs for cs in visible_cast
+        if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) == "subject"
+    ]
+    primary = subject_states[0] if subject_states else (visible_cast[0] if visible_cast else None)
+    if primary is None:
+        return "no_subject"
+    posture = getattr(getattr(primary, "posture", None), "value", getattr(primary, "posture", None)) or "unset_posture"
+    facing = getattr(primary, "facing_direction", None) or "unset_facing"
+    return f"{posture}|{facing}"
+
+
+def _display_cast_name(graph, cast_id: str) -> str:
+    node = graph.cast.get(cast_id)
+    if node and getattr(node, "name", None):
+        return str(node.name)
+    return cast_id.replace("cast_", "").replace("_", " ").title()
+
+
+def _frame_role_value(state) -> str:
+    return getattr(getattr(state, "frame_role", None), "value", getattr(state, "frame_role", None)) or ""
+
+
+def _primary_visible_cast_state(graph, frame_id: str):
+    visible_cast = [
+        cs for cs in get_frame_cast_state_models(graph, frame_id)
+        if _frame_role_value(cs) != "referenced"
+    ]
+    subject_states = [cs for cs in visible_cast if _frame_role_value(cs) == "subject"]
+    return subject_states[0] if subject_states else (visible_cast[0] if visible_cast else None)
+
+
+def _infer_power_dynamic(graph, visible_cast: list) -> str:
+    subject_states = []
+    non_subject_states = []
+    for cs in visible_cast:
+        role = getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None))
+        if role == "subject":
+            subject_states.append(cs)
+        else:
+            non_subject_states.append(cs)
+
+    subject_names = [_display_cast_name(graph, cs.cast_id) for cs in subject_states]
+    other_names = [_display_cast_name(graph, cs.cast_id) for cs in non_subject_states]
+
+    if len(subject_names) == 1 and other_names:
+        others = ", ".join(other_names)
+        return f"{subject_names[0]} holds the frame while {others} respond within the exchange."
+
+    if len(subject_names) >= 2:
+        if len(subject_names) == 2:
+            return f"{subject_names[0]} and {subject_names[1]} share a balanced exchange with no clear dominance."
+        leads = ", ".join(subject_names[:3])
+        return f"Power is distributed across the group as attention shifts among {leads}."
+
+    names = [_display_cast_name(graph, cs.cast_id) for cs in visible_cast]
+    if len(names) == 2:
+        return f"{names[0]} and {names[1]} occupy the frame as equals, holding a balanced dynamic."
+    leads = ", ".join(names[:3])
+    return f"The ensemble moment is shared across {leads}, with no single character dominating."
+
+
+def _ordered_unique(values: list[str]) -> list[str]:
+    seen = set()
+    result = []
+    for value in values:
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        result.append(value)
+    return result
+
+
+def _facing_alternatives(primary_state, occurrence_index: int) -> list[str]:
+    current = getattr(primary_state, "facing_direction", None) or "toward_camera"
+    screen_position = getattr(primary_state, "screen_position", None) or ""
+    position_hint: list[str]
+    if "left" in screen_position:
+        position_hint = ["profile_right", "three_quarter", "toward_camera", "away"]
+    elif "right" in screen_position:
+        position_hint = ["profile_left", "three_quarter", "toward_camera", "away"]
+    else:
+        position_hint = ["three_quarter", "profile_left", "profile_right", "toward_camera", "away"]
+
+    current_hint = {
+        "toward_camera": ["three_quarter", "profile_left", "profile_right", "away"],
+        "three_quarter": ["profile_left", "profile_right", "toward_camera", "away"],
+        "profile_left": ["three_quarter", "toward_camera", "away"],
+        "profile_right": ["three_quarter", "toward_camera", "away"],
+        "away": ["three_quarter", "profile_left", "profile_right", "toward_camera"],
+    }.get(current, ["three_quarter", "profile_left", "profile_right", "toward_camera", "away"])
+
+    ordered = _ordered_unique(position_hint + current_hint)
+    if not ordered:
+        return ["three_quarter"]
+    rotate = occurrence_index % len(ordered)
+    return ordered[rotate:] + ordered[:rotate]
+
+
+def _angle_alternative(current_angle: str | None, occurrence_index: int) -> str:
+    current = (current_angle or "eye_level").strip()
+    sequence = {
+        "eye_level": ["low", "high"],
+        "low": ["eye_level", "high"],
+        "high": ["eye_level", "low"],
+        "dutch": ["eye_level", "low"],
+    }.get(current, ["low", "high", "eye_level"])
+    return sequence[occurrence_index % len(sequence)]
+
+
+def _movement_alternative(frame, occurrence_index: int) -> str:
+    current = (frame.composition.movement or "static").strip().lower()
+    if current in {"tracking", "lateral_track"}:
+        return "tracking"
+    if current in {"subtle_drift", "slow_push"}:
+        return "slow_push" if current == "subtle_drift" else "subtle_drift"
+    if (frame.composition.shot or "").strip() in {"close_up", "medium_close_up"}:
+        return "slow_push" if occurrence_index % 2 else "subtle_drift"
+    return "subtle_drift"
+
+
+def _infer_reaction_target(graph, frame) -> str | None:
+    prev_id = getattr(frame, "previous_frame_id", None)
+    if not prev_id:
+        return None
+    prev = graph.frames.get(prev_id)
+    if not prev:
+        return None
+    for did in reversed(prev.dialogue_ids or []):
+        dnode = graph.dialogue.get(did)
+        if not dnode:
+            continue
+        line = (getattr(dnode, "raw_line", None) or getattr(dnode, "line", None) or "").strip()
+        if line:
+            speaker = (getattr(dnode, "speaker", None) or "").strip()
+            return f"{speaker}: {line}" if speaker else line
+    if prev.action_summary:
+        return prev.action_summary.strip()
+    return None
+
+
+def _infer_movement_path(graph, frame, primary_state) -> str | None:
+    movement = (frame.composition.movement or "").strip().lower()
+    actor = _display_cast_name(graph, primary_state.cast_id) if primary_state else "subject"
+    screen_position = (getattr(primary_state, "screen_position", None) or "frame_center").replace("_", " ")
+    if movement == "tracking":
+        return f"camera tracks {actor} as they carry momentum through {screen_position}"
+    if movement in {"subtle_drift", "slow_push"}:
+        return f"camera eases toward {actor} from the room into {screen_position}"
+    return None
+
+
+def _auto_diversify_high_tension_scene(graph, scene_id: str, frames: list) -> int:
+    pose_counts: dict[str, int] = {}
+    frame_signatures: list[tuple] = []
+    for frame in frames:
+        primary = _primary_visible_cast_state(graph, frame.frame_id)
+        pose_signature = _primary_pose_signature(graph, frame)
+        pose_counts[pose_signature] = pose_counts.get(pose_signature, 0) + 1
+        frame_signatures.append((frame, primary, pose_signature))
+
+    if not pose_counts:
+        return 0
+
+    dominant_pose, dominant_pose_count = max(pose_counts.items(), key=lambda item: item[1])
+    if dominant_pose in {"no_subject", "unset_posture|unset_facing"}:
+        return 0
+
+    total_frames = len(frames)
+    if total_frames <= 0:
+        return 0
+    if dominant_pose_count / total_frames <= HIGH_TENSION_MAX_POSE_RATIO:
+        return 0
+
+    allowed_occurrences = max(1, int(total_frames * HIGH_TENSION_MAX_POSE_RATIO))
+    dominant_occurrence = 0
+    fixes = 0
+
+    for frame, primary, pose_signature in frame_signatures:
+        if primary is None or pose_signature != dominant_pose:
+            continue
+        dominant_occurrence += 1
+        if dominant_occurrence <= allowed_occurrences:
+            continue
+
+        changed = False
+
+        for candidate in _facing_alternatives(primary, dominant_occurrence - allowed_occurrences - 1):
+            if candidate != getattr(primary, "facing_direction", None):
+                primary.facing_direction = candidate
+                changed = True
+                break
+
+        posture_value = getattr(getattr(primary, "posture", None), "value", getattr(primary, "posture", None))
+        if posture_value == "sitting":
+            if frame.visual_flow_element == "reaction":
+                primary.posture = "hunched" if dominant_occurrence % 2 else "leaning"
+                changed = True
+
+        if (frame.composition.angle or "").strip() == "eye_level":
+            frame.composition.angle = _angle_alternative(frame.composition.angle, dominant_occurrence)
+            changed = True
+
+        if (frame.composition.movement or "").strip().lower() in {"", "static"}:
+            frame.composition.movement = _movement_alternative(frame, dominant_occurrence)
+            changed = True
+
+        if frame.visual_flow_element == "reaction" and not getattr(frame.directing, "reaction_target", None):
+            inferred_target = _infer_reaction_target(graph, frame)
+            if inferred_target:
+                frame.directing.reaction_target = inferred_target
+                changed = True
+
+        if frame.composition.movement and (frame.composition.movement or "").strip().lower() not in {"", "static"}:
+            if not getattr(frame.directing, "movement_path", None):
+                inferred_path = _infer_movement_path(graph, frame, primary)
+                if inferred_path:
+                    frame.directing.movement_path = inferred_path
+                    changed = True
+
+        if changed:
+            fixes += 1
+
+    return fixes
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Validate video direction data on all frames.")
+    parser.add_argument("--project-dir", default=os.getcwd())
+    parser.add_argument("--fix", action="store_true",
+                        help="Auto-fix missing or undersized durations with formula/dialogue heuristics")
+    args = parser.parse_args()
+
+    store = GraphStore(args.project_dir)
+    graph = store.load()
+
+    errors = []
+    warnings = []
+    fixed = 0
+    duration_fixes = 0
+    power_dynamic_fixes = 0
+    splits = 0
+    scene_diversity_fixes = 0
+    total = len(graph.frame_order)
+    scene_sequences = {}
+    overlong_dialogue_ids = set()
+
+    for frame_id in graph.frame_order:
+        frame = graph.frames.get(frame_id)
+        if not frame:
+            errors.append(f"{frame_id}: FrameNode not found in graph")
+            continue
+
+        ct = frame.cinematic_tag
+        family = (ct.family if ct else "") or ""
+        scene_sequences.setdefault(frame.scene_id, []).append(frame)
+        ctx = get_frame_context(graph, frame_id)
+        dialogue_nodes = ctx.get("dialogue", [])
+        dialogue_lines = [d.get("raw_line", "").strip() for d in dialogue_nodes if d.get("raw_line", "").strip()]
+        dialogue_timing = None
+        minimum_dialogue_duration = None
+        if dialogue_lines:
+            dialogue_timing = _estimate_dialogue_timing(
+                dialogue_lines,
+                tempo=dialogue_nodes[0].get("performance_direction", ""),
+                env_intensity=dialogue_nodes[0].get("env_intensity", ""),
+            )
+            minimum_dialogue_duration = min(
+                int(dialogue_timing["recommended_duration"]),
+                MAX_VIDEO_DURATION_SECONDS,
+            )
+
+        # Check suggested_duration
+        if frame.suggested_duration is None:
+            if args.fix:
+                frame.suggested_duration = minimum_dialogue_duration or DURATION_BY_CINEMATIC_FAMILY.get(family, 5)
+                fixed += 1
+                duration_fixes += 1
+            else:
+                errors.append(f"{frame_id}: suggested_duration is missing")
+        elif frame.suggested_duration < MIN_VIDEO_DURATION_SECONDS:
+            errors.append(
+                f"{frame_id}: suggested_duration={frame.suggested_duration} below minimum {MIN_VIDEO_DURATION_SECONDS}"
+            )
+        elif minimum_dialogue_duration and frame.suggested_duration < minimum_dialogue_duration:
+            if args.fix:
+                frame.suggested_duration = minimum_dialogue_duration
+                fixed += 1
+                duration_fixes += 1
+            else:
+                errors.append(
+                    f"{frame_id}: suggested_duration={frame.suggested_duration} too short for dialogue "
+                    f"(needs at least {minimum_dialogue_duration}s)"
+                )
+        else:
+            # Check against cinematic family range — dialogue frames may legitimately exceed
+            # the family range to accommodate longer lines, so only warn
+            lo, hi = DURATION_RANGES_BY_FAMILY.get(family, (MIN_VIDEO_DURATION_SECONDS, 30))
+            is_dialogue = frame.is_dialogue or bool(frame.dialogue_ids)
+            if frame.suggested_duration < lo:
+                warnings.append(
+                    f"{frame_id}: suggested_duration={frame.suggested_duration} "
+                    f"below typical minimum {lo} for family '{family or 'unknown'}'"
+                )
+            elif frame.suggested_duration > hi and not is_dialogue:
+                warnings.append(
+                    f"{frame_id}: suggested_duration={frame.suggested_duration} "
+                    f"above typical maximum {hi} for family '{family or 'unknown'}'"
+                )
+
+        # Check each dialogue node individually for overlong duration.
+        # Use per-node timing (not a combined batch) so each line is evaluated
+        # against the 15s clip limit on its own. Skip continuation nodes
+        # (start_frame != frame_id) — those were already checked at their
+        # origin frame and are handled by the span mechanism.
+        for dnode_dict in dialogue_nodes:
+            dnode_start = dnode_dict.get("start_frame")
+            if dnode_start and dnode_start != frame_id:
+                continue  # continuation of an already-processed span
+
+            raw_line = (dnode_dict.get("raw_line") or "").strip()
+            if not raw_line:
+                continue
+
+            node_timing = _estimate_dialogue_timing(
+                [raw_line],
+                tempo=dnode_dict.get("performance_direction", ""),
+                env_intensity=dnode_dict.get("env_intensity", ""),
+            )
+            if not node_timing["exceeds_model_max"]:
+                continue
+
+            did = dnode_dict.get("dialogue_id", "")
+            if not did:
+                continue
+            if did in overlong_dialogue_ids:
+                continue
+            overlong_dialogue_ids.add(did)
+
+            rec_dur = int(node_timing["recommended_duration"])
+            overage = rec_dur - MAX_VIDEO_DURATION_SECONDS
+
+            if args.fix:
+                frames_needed = (rec_dur + MAX_VIDEO_DURATION_SECONDS - 1) // MAX_VIDEO_DURATION_SECONDS
+
+                # Walk next_frame_id chain within the same scene
+                chain = [frame_id]
+                cursor = frame
+                for _ in range(frames_needed - 1):
+                    nfid = cursor.next_frame_id
+                    if not nfid:
+                        break
+                    nframe = graph.frames.get(nfid)
+                    if not nframe or nframe.scene_id != frame.scene_id:
+                        break
+                    chain.append(nfid)
+                    cursor = nframe
+
+                if len(chain) >= frames_needed:
+                    span_end = chain[frames_needed - 1]
+                    dobj = graph.dialogue.get(did)
+                    if dobj:
+                        dobj.start_frame = frame_id
+                        dobj.end_frame = span_end
+                    for sfid in chain[:frames_needed]:
+                        sframe = graph.frames.get(sfid)
+                        if sframe:
+                            if did not in sframe.dialogue_ids:
+                                sframe.dialogue_ids.append(did)
+                            sframe.is_dialogue = True
+                    splits += 1
+                    warnings.append(
+                        f"[AUTO-SPLIT] {did} — {rec_dur}s dialogue "
+                        f"auto-spanned across {frames_needed} frames "
+                        f"({frame_id} → {span_end})"
+                    )
+                else:
+                    errors.append(
+                        "[PIPELINE HALT] "
+                        f"Node ID: {did} — Calculated duration "
+                        f"{rec_dur}s exceeds Grok model maximum of "
+                        f"{MAX_VIDEO_DURATION_SECONDS}s by {overage}s. Only {len(chain)} of "
+                        f"{frames_needed} required frames available in scene. "
+                        "Manual split or Phase 1 rewrite required before Phase 4 execution."
+                    )
+            else:
+                errors.append(
+                    "[PIPELINE HALT] "
+                    f"Node ID: {did} — Calculated duration "
+                    f"{rec_dur}s exceeds Grok model maximum of "
+                    f"{MAX_VIDEO_DURATION_SECONDS}s by {overage}s. Manual split or Phase 1 rewrite "
+                    "required before Phase 4 execution."
+                )
+
+        # Check action_summary
+        if not frame.action_summary or len(frame.action_summary.strip()) < 10:
+            if frame.action_summary:
+                errors.append(f"{frame_id}: action_summary too short ({len(frame.action_summary)} chars): '{frame.action_summary}'")
+            else:
+                errors.append(f"{frame_id}: action_summary is missing")
+
+        # Check dialogue linkage
+        if frame.is_dialogue and not frame.dialogue_ids:
+            errors.append(f"{frame_id}: is_dialogue=True but no dialogue_ids linked")
+
+        # Check directorial intent block
+        directing = frame.directing
+        for field_name in REQUIRED_DIRECTING_FIELDS:
+            value = getattr(directing, field_name, None)
+            if not value or len(str(value).strip()) < 4:
+                errors.append(f"{frame_id}: directing.{field_name} is missing")
+
+        visible_cast = [
+            cs for cs in get_frame_cast_state_models(graph, frame.frame_id)
+            if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
+        ]
+        if visible_cast and not getattr(directing, "pov_owner", None):
+            errors.append(f"{frame_id}: directing.pov_owner is missing for character-driven frame")
+        if len(visible_cast) >= 2 and not getattr(directing, "power_dynamic", None):
+            if args.fix:
+                directing.power_dynamic = _infer_power_dynamic(graph, visible_cast)
+                fixed += 1
+                power_dynamic_fixes += 1
+            else:
+                errors.append(f"{frame_id}: directing.power_dynamic is missing for multi-character frame")
+        if frame.visual_flow_element == "reaction" and not getattr(directing, "reaction_target", None):
+            if args.fix:
+                inferred_target = _infer_reaction_target(graph, frame)
+                if inferred_target:
+                    directing.reaction_target = inferred_target
+                    fixed += 1
+            else:
+                warnings.append(f"{frame_id}: reaction frame missing directing.reaction_target")
+
+        comp = frame.composition
+        for field_name in REQUIRED_COMPOSITION_FIELDS:
+            value = getattr(comp, field_name, None)
+            if not value or len(str(value).strip()) < 3:
+                errors.append(f"{frame_id}: composition.{field_name} is missing")
+        if comp.movement and comp.movement not in ("static", "Static"):
+            if not getattr(directing, "movement_path", None):
+                if args.fix:
+                    inferred_path = _infer_movement_path(graph, frame, _primary_visible_cast_state(graph, frame_id))
+                    if inferred_path:
+                        directing.movement_path = inferred_path
+                        fixed += 1
+                else:
+                    warnings.append(f"{frame_id}: moving shot missing directing.movement_path")
+
+        if family in ("E", "T"):
+            has_bg_life = bool(getattr(directing, "background_life", None))
+            has_bg_action = bool(frame.background.background_action)
+            has_ambient_motion = bool(frame.environment.atmosphere.ambient_motion)
+            if not (has_bg_life or has_bg_action or has_ambient_motion):
+                warnings.append(f"{frame_id}: environment/transition frame has no background life or ambient motion")
+
+    # Scene-level monotony checks
+    for scene_id, frames in scene_sequences.items():
+        scene = graph.scenes.get(scene_id)
+        high_tension = _is_high_tension_scene(scene) if scene else False
+        if args.fix and high_tension:
+            scene_diversity_fixes += _auto_diversify_high_tension_scene(graph, scene_id, frames)
+        movement_streak = 1
+        angle_streak = 1
+        facing_streak = 1
+        prev_movement = None
+        prev_angle = None
+        prev_facing = None
+        pose_counts = {}
+        facing_counts = {}
+        angle_counts = {}
+        location_counts = {}
+
+        for frame in frames:
+            movement = (frame.composition.movement or "unset").strip()
+            angle = (frame.composition.angle or "unset").strip()
+            facing = (frame.background.camera_facing or "unset").strip()
+            pose_signature = _primary_pose_signature(graph, frame)
+            location_id = (frame.location_id or "unset").strip()
+            pose_counts[pose_signature] = pose_counts.get(pose_signature, 0) + 1
+            facing_counts[facing] = facing_counts.get(facing, 0) + 1
+            angle_counts[angle] = angle_counts.get(angle, 0) + 1
+            location_counts[location_id] = location_counts.get(location_id, 0) + 1
+
+            if prev_movement == movement:
+                movement_streak += 1
+            else:
+                movement_streak = 1
+                prev_movement = movement
+
+            if prev_angle == angle:
+                angle_streak += 1
+            else:
+                angle_streak = 1
+                prev_angle = angle
+
+            if prev_facing == facing:
+                facing_streak += 1
+            else:
+                facing_streak = 1
+                prev_facing = facing
+
+            if movement_streak >= 4 and movement not in ("unset", ""):
+                warnings.append(
+                    f"{scene_id}: {movement_streak} consecutive frames share movement='{movement}' ending at {frame.frame_id}"
+                )
+            if angle_streak >= 4 and angle not in ("unset", ""):
+                warnings.append(
+                    f"{scene_id}: {angle_streak} consecutive frames share angle='{angle}' ending at {frame.frame_id}"
+                )
+            if facing_streak >= 4 and facing not in ("unset", ""):
+                warnings.append(
+                    f"{scene_id}: {facing_streak} consecutive frames share camera_facing='{facing}' ending at {frame.frame_id}"
+                )
+
+        if frames:
+            total_frames = len(frames)
+            dominant_pose, dominant_pose_count = max(pose_counts.items(), key=lambda item: item[1])
+            dominant_facing, dominant_facing_count = max(facing_counts.items(), key=lambda item: item[1])
+            dominant_angle, dominant_angle_count = max(angle_counts.items(), key=lambda item: item[1])
+            dominant_location, dominant_location_count = max(location_counts.items(), key=lambda item: item[1])
+
+            if high_tension and dominant_pose not in {"no_subject", "unset_posture|unset_facing"}:
+                pose_ratio = dominant_pose_count / total_frames
+                if pose_ratio > HIGH_TENSION_MAX_POSE_RATIO:
+                    errors.append(
+                        f"{scene_id}: primary pose signature '{dominant_pose}' reused in "
+                        f"{dominant_pose_count}/{total_frames} frames ({pose_ratio:.0%})"
+                    )
+
+            if high_tension and total_frames >= 10:
+                location_ratio = dominant_location_count / total_frames
+                if location_ratio > 0.85 and len(location_counts) < 2 and len(facing_counts) < 2:
+                    warnings.append(
+                        f"{scene_id}: {dominant_location_count}/{total_frames} frames stay in location "
+                        f"'{dominant_location}' with no variant location relief"
+                    )
+
+                if len(facing_counts) < 2 or len(angle_counts) < 2:
+                    warnings.append(
+                        f"{scene_id}: visual rhythm is thin across {total_frames} frames "
+                        f"(camera facings={len(facing_counts)}, angles={len(angle_counts)})"
+                    )
+
+                facing_ratio = dominant_facing_count / total_frames
+                angle_ratio = dominant_angle_count / total_frames
+                if facing_ratio > 0.70:
+                    warnings.append(
+                        f"{scene_id}: camera_facing '{dominant_facing}' dominates "
+                        f"{dominant_facing_count}/{total_frames} frames ({facing_ratio:.0%})"
+                    )
+                if angle_ratio > 0.70:
+                    warnings.append(
+                        f"{scene_id}: angle '{dominant_angle}' dominates "
+                        f"{dominant_angle_count}/{total_frames} frames ({angle_ratio:.0%})"
+                    )
+
+    # Save fixes if any
+    total_fix_count = fixed + scene_diversity_fixes
+    if args.fix and (total_fix_count > 0 or splits > 0):
+        store.save(graph)
+        if duration_fixes > 0:
+            print(f"FIXED: Auto-set suggested_duration on {duration_fixes} frames using formula heuristics")
+        if power_dynamic_fixes > 0:
+            print(f"FIXED: Auto-filled directing.power_dynamic on {power_dynamic_fixes} multi-character frames")
+        if scene_diversity_fixes > 0:
+            print(f"FIXED: Auto-diversified {scene_diversity_fixes} high-tension frame(s) to break pose repetition")
+        if splits > 0:
+            print(f"FIXED: Auto-spanned {splits} overlong dialogue node(s) across multiple frames")
+
+    # Report
+    print(f"VIDEO DIRECTION VALIDATION: {total} frames checked")
+    print(f"  errors: {len(errors)}")
+    print(f"  warnings: {len(warnings)}")
+
+    if errors:
+        print(f"\nERRORS:")
+        for e in errors:
+            print(f"  - {e}")
+
+    if warnings:
+        print(f"\nWARNINGS:")
+        for w in warnings:
+            print(f"  - {w}")
+
+    if not errors:
+        print(f"\nSUCCESS: All frames have valid video direction data")
+        sys.exit(0)
+    else:
+        print(f"\nFAILED: {len(errors)} frame(s) missing required video direction data")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
