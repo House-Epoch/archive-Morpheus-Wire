@@ -34,7 +34,7 @@ Generated from the FigJam **Story House → "Story Atom + Morpheus Master Plan" 
 | SA→MW | `rebase_choices` | `{"rebase":[{node, choice: rebase\|edit_only\|keep_old}]}` | MISSING |
 | MW→SA | `frame_flag` | `{time_point, value: regenerate\|edit\|keep}` | MISSING |
 | agent→SA | node writes | forms via `story_atom_start → story_atom_submit → story_atom_next`; living stage `story_atom_change` | EXISTS (form-based); extend to all kinds |
-- DELETE in MW: `graph_node, save_graph, run_graph_batch, read_graph, query_graph, get_chr_window_graph, vault_*` (MW reads via `story_atom_*`).
+- DELETE in MW: `graph_node, save_graph, run_graph_batch, read_graph, query_graph, get_chr_window_graph, vault_*, list_documents, read_document, write_document` (MW reads via `story_atom_*`).
 - `compose_ingredient_sheet / prepare_board_ingredients` become sheet-stitch code. KEEP `set_master_audio / set_clip_audio`.
 - **Service auth:** none exists; BUILD a shared service token (Railway env), with user scope passed through.
 
