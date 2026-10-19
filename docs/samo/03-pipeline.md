@@ -47,4 +47,4 @@ ASK → SCOPE (code resolver walks downstream) → PATH A local (timeline FFmpeg
 - Every time point whose dialogue is fully present in the transcript is struck out on the board = succeeded.
 - At the first time point whose dialogue is missing or cut off: code clips the last 2-3 seconds of the original clip and uses it as the input video for a Seedance edit/extend video job (same matching settings as the original clip). Prompt = the prefix "Finish scene dialogue." followed by the remaining (unstruck) dialogue and the same tag details used for the original clip. Then compare again with Whisper.
 - ONE automatic extension only. If dialogue is still missing after it, stop and raise a flag telling the person: one extension was tried, dialogue is still incomplete, no further extensions will run until they approve.
-- Each extension is a paid job and goes through APPROVE like any other; ceiling = hard stop + flag.
+- APPROVE on a clip also covers its one automatic dialogue extension (counted in that clip's estimate). Any further extension needs a new APPROVE. Ceiling = hard stop + flag.
