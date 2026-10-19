@@ -1,3 +1,5 @@
+> DECIDED WITH NIK: no credit tracking, no budget ceiling, no savings banner anywhere. Only a cost estimate at APPROVE. Any leftover mention of ceiling or savings in these docs is superseded.
+
 # SAMO MASTER SPECS — Story Atom + Morpheus Wire (Story House)
 
 Status: **LOCKED 2026-10-18** by Nik. Generated from the FigJam board "Story House" › page "Story Atom + Morpheus  Master Plan" (file BKy3xQMQcZ7bjM9f197yai), which stays the North Star.

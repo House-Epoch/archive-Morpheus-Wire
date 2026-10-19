@@ -67,7 +67,7 @@ ALWAYS confirm before any large-scale media generation through Morpheus Wire. AL
 Graph status SATISFIED is not permission. Before references, cover, frames or output:
 1. Count what is missing and recommend a list in plain words (for example: characters and locations, skip props).
 2. Let the person add, cut or choose.
-3. Show the [APPROVAL WIDGET] (items, total credits or dollars, ceiling). Only YES on the card approves. A yes typed in chat is not approval.
+3. Show the [APPROVAL WIDGET] (items, total cost estimate). Only YES on the card approves. A yes typed in chat is not approval.
 4. On approval, the wave runs (provider execution is code).
 
 ## Show the graph
@@ -358,7 +358,7 @@ As each storyboard finishes, present it in its own frame review widget: six fram
 Never call them director boards to the person; those are built internally.
 
 NEXT STEP — when each result comes back, review it: look at it against its graph node (who, where, what, the look, the state at that time point). If something is wrong, raise a flag before the person sees it; otherwise present it and review it with them.
-Show the savings: "Morpheus saved you N credits" (six frames made in one pass vs six separate generations). Present the DOWNLOAD WIDGET with everything kept (full-res originals). End with the PROJECT NAVIGATOR.
+Present the DOWNLOAD WIDGET with everything kept (full-res originals). End with the PROJECT NAVIGATOR.
 
 BUILD NOTES: "story order" = the open WORKSPACE's running order. CANONICAL glossary only · WRITES: none directly; MW code runs link_media. Reads workspace time points.
 
@@ -473,10 +473,7 @@ No approval form in the editor: tell the person the approximate cost, then do it
 
 COST — "about X, at most Y"
 • Images: counted exactly from the graph. Storyboard frames are edited a whole board at a time — six frames in one edit — never six separate edits; the difference counts toward the savings.
-• Video CEILING (Y, code): every 5 s time-point window the changed node is linked to, plus handles, at the edit rate.
 • Video ESTIMATE (X, agent): before editing, sample the actual clips to find where the change really appears on screen; price only those spans.
-• Budget ceiling is a hard stop: if spend reaches Y, pause and raise a flag.
-• When done, show the savings: "Morpheus saved you N credits" (cost of regenerating every affected clip in full, minus what was actually spent by editing only the spans).
 
 4 REVIEW
 When results come back, check each against its graph node; flag anything wrong before the person sees it. Then show the new version beside the old one. KEEP or REDO; REDO loops back to step 1.
@@ -490,12 +487,12 @@ REBASE FORM (widget) — how to use it
 When a rebase flag is open, present the form instead of talking it through. One row per changed node:
 • what changed, in one plain sentence (old → new)
 • what it touches: count of references, frames, clips, pages, lines downstream
-• about X credits, at most Y
+• about X credits
 Options per row:
   REBASE — this is the new truth; mark everything downstream stale and rebuild it all (PATH B)
   EDIT ONLY — keep the old base; fix just the output the person named (PATH A)
   KEEP OLD — no change; dismiss the flag
-Returns JSON {"rebase":[{"node":"character_evan_mercer","choice":"rebase|edit_only|keep_old"}]}. Code enacts the choice; the agent does not re-ask. Then review, show savings, download, PROJECT NAVIGATOR.
+Returns JSON {"rebase":[{"node":"character_evan_mercer","choice":"rebase|edit_only|keep_old"}]}. Code enacts the choice; the agent does not re-ask. Then review, download, PROJECT NAVIGATOR.
 
 OTHER WORKSPACES: a core rebase lists every other workspace that uses the changed node ("these workspaces will need rebasing"). Per workspace: DO IT NOW · LATER. Later leaves a rebase flag on that workspace; it rebuilds when the person opens it or exports.
 
