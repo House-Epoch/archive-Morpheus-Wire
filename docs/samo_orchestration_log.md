@@ -12,27 +12,38 @@ This is an execution record, not a spec amendment. Nik authorized supplemental F
 - Current user instructions and DECIDED WITH NIK override older prose.
 - Passing a bounded package does not establish full pipeline acceptance.
 
-## Approved and pushed
+## Current verified checkpoint — realignment review, 2026-10-19 UTC
 
-| Package | Repo / commit | Spec | Orchestrator validation |
-| --- | --- | --- | --- |
-| source_conversion | Story Atom / 8d3d6b6c559b0b0d0969e03cb4b6e7e6b42b7c45 | 03 upload/conversion override; 07 deploy entrypoint | Actual source, tests, upload/server diff and lockfile reviewed. PDF/TXT/MD/FDX preserved; DOCX text/tabs/breaks supported; npm start added. Full current suite: 21 pass, 0 fail. Remote samo equals commit. |
-| deterministic_media_geometry | Morpheus / e611ae780f6ff3f5903069660be5a5215c58aaed | 03 section8; 04 dissection; 11 board detail | Actual source/tests/staged diff reviewed. Original six-point batches split by top-level location; cast filtered to board then cap9; exact grid crop/trim/upscale. Synthetic-image tests: 10 pass, 0 fail. Remote verified. |
-| specified_media_routes | Morpheus / cc1a502f6af0775e4c27d73f3b5014537d876fc8 | 04 cast/edit/comic/video/voiceover wiring | Actual diff and new tests read. Seedream landscape cast; 2k cast edits; Nano/GPT fallbacks; unsupported video/voiceover fallbacks removed; deterministic quotes reject unknown costs. Orchestrator run: 12 pass, 0 fail. Remote samo equals commit. |
+This table supersedes the historical checkpoints below. Root reread the settled README, contract, pipeline and deployment requirements and reconciled actual code reviews, local test evidence, Git heads, builder boundaries and independent host observations. Full audit: samo_realignment_review.md.
 
-Limits: source storage still filesystem; geometry is not a complete compositor; route changes are not the full production pipeline. No end-to-end or live-host pass is claimed.
+| Package | Repo / approved commit | Root evidence and limit |
+| --- | --- | --- |
+| Source conversion / entrypoint | SA 8d3d6b6 | Source/diff/lockfile reviewed; 21 tests. Conversion is not a live-host ingestion pass. |
+| Media geometry | MW e611ae7 | Actual geometry/tests reviewed; 10 tests. Complete compositors remain missing. |
+| Media routes / estimates | MW cc1a502 | Actual diff reviewed; 12 tests. No live provider generation. |
+| Contract v0.3 / forty-kind registry / immediate source preparation | SA 00625d9, 3ebfa03; MW mirror cd33ebb | Full-word IDs and exact forty kinds reviewed; 35 tests at checkpoint. Current durable integration is below. |
+| Frozen four-input video compiler | MW acaedec | Actual prompt/diff/tests reviewed; 25 tests. Real reference assets/providers still unwired. |
+| Code-issued node forms / validator | SA 8bd2e56 | Actual implementation and tests reviewed; 36 tests. HOST-SIZE BOUNCE OPEN: original 16–64 MB forms unusable. |
+| Atomic authority storage | SA 75ebdc1 | Actual SQL/repository/tests reviewed; 21 real PostgreSQL tests. No hosted migration. |
+| Exact host-filled stage pipeline / owner-scoped tools | SA 2f30b98 | Actual code and six skill bodies reviewed; 49 combined forms/registry/pipeline tests. No backend inference added. |
+| Rehydration timeline placement foundation | SA b312939 | Actual SQL/helper/tests reviewed; 10 real PostgreSQL tests. Form wiring pending review. |
+| Shared OAuth authority / MW private verifier | SA 1dc8c15; MW b75424c | Actual source/SQL/tests reviewed; 20 focused checks. Both remote samo heads independently verified. Transport mounts remain uncommitted. |
 
-## Current packages
+Test counts overlap across checkpoints and must not be summed as a unique coverage total.
 
-| Package | Builder | Status | Checkable acceptance |
-| --- | --- | --- | --- |
-| source_preparation_background | storyatom_ingest | Building | Immediate existing run id before slow download/conversion; status persists terminal success/failure; existing host-driven submit/next continues. No backend model or new tool names. Restart recovery remains open. |
-| shared_forty_kind_registry | contract_audit | Naming audit before edits | One registry drives schema and living kind/level reads; exact40 kinds, Action/Ambience/Wardrobe L6; no invented DAG parents or stage sequencing. |
-| four_input_video_contract | morpheus_runtime | Building | plan_clip through job preparation uses only director board, location sheet, cast sheet, prop sheet, in that order; no media style image/text; missing sheets refuse. |
-| storage_migration_proposal | deployment_inventory | Preparing review | Exact storage/ownership migration plan from current persistence; no platform mutation; separate implementation plumbing from true missing design rules. |
-| complete_media_compositors | media_compositors | Blocked on layout definition | No additional complete compositor can satisfy exact-pixel review without the missing layout decisions below. No unused scaffolding added. |
-| deployment_inventory | deployment_inventory | Audit complete | Railway topology, failed SA deployment, preserved pregraph service, Supabase tables and FK dependencies inspected read-only. |
-| host_proof_readiness | host_proof_readiness | Audit complete; live proof pending | Existing connectors/tool inventory inspected. Opera extension now connects; no new connectors installed, OAuth completed or widgets verified. |
+## Current work and review queue
+
+| Packet | Owner | Status / next acceptance line |
+| --- | --- | --- |
+| Compact forms + placement wiring | contract_audit | Bounced size; shared catalogs correction authorized. Preserve text-only forms and code-owned identity/edges. Benchmark actual MCP response and submission at 100/200 nodes and 30 moments; no speculative pagination or cap increase. |
+| OAuth / two-MCP / web-home gateway mounts | host_proof_readiness | Root read initial mount code and bounced missing error reinforcement and SA host detection. Fixes reported 9/9 HTTP checks + homepage build; final root review pending. Only compact-response serialization thawed. |
+| Workspace lifecycle / captured-workspace source append | storyatom_ingest | 12 local tests reported; bounded lifecycle packet being frozen. Real media style-image integration explicitly incomplete. |
+| Canonical MW queue/history/outbox | morpheus_runtime | Local 18 tests reported; root actual-code review pending. Precise bounce: generated flag_id belongs in private envelope, not the exact five-field payload. Media asset families and request watermark integration missing. |
+| SA media identity/history/current pointers | deployment_inventory | Proposal only; held to reduce review backlog and pending request-boundary decision. No implementation/deployment claimed. |
+| Independent host verification | independent_host_validation | Active separate read-only lane. Old deployment/plugin baseline confirmed; first auth/source proof gate identified. No installation or live SAMO pass. |
+| Widgets / remaining compositors | root / future bounded packet | Editable Figma review drafts exist but are unapproved. Visual expansion paused until first host slice. Missing geometry/behavior decisions remain logged. |
+
+Immediate convergence target: compact forms + reviewed auth/source mounts -> deploy a bounded auth/source slice -> connect both services and prove shared auth, tool discovery, immediate run and source-to-graph behavior. This is partial proof only; widgets, full registry and media acceptance stay open.
 
 ## Bounces and corrections
 
@@ -73,9 +84,52 @@ Resolved by supplemental evidence: the dependency table was recovered (no longer
 - Proven behavior is start → issue form → host submit → next, with status/SSE; it is not an autonomous inference worker.
 - Pregraph service and volume remain until the required behavior is demonstrably ported and validated.
 
-## Latest review gate
+## Historical review gate — superseded by current checkpoint
 
 - Immediate-source preparation package bounced: new preparation function still generated T_ ids, violating01/02. Same builder is migrating the generator and direct callers to time_point_* with the shared-registry builder.
 - Video input package bounced: four-image order passed, but actual prompt retained superseded floor-plan/anchoring-moment directions and non-snake-case clip storage key. Same builder must implement04's frozen genre/verbatim-source template and canonical key.
 - Additional open question: how should a required cast or prop reference sheet be represented when a board contains none of that category? No blank-sheet rule was invented.
 - Registry builder is now implementing the confirmed v0.3 parent/prefix rules; storage builder is implementing the reviewed SA transaction foundation. Neither package has passed root review yet.
+
+## Confirmed checkpoint
+
+- Contractv0.3 and execution/evidence logs pushed: Story Atom00625d98a0667546d5fceca86f21b590dcf6a7c2; Morpheuscd33ebbeec0ebe8fd67f8c16af4a41d72c567d43. All12 doc pairs rehashed identical.
+- Accepted shared40kind registry + immediate source preparation after identifier bounce: Story Atom3ebfa0369bc8ca09fb4d33dcaa4a3a17ea6dbf73. Root reviewed actualcode/diffs/newtests and ran all35 existing/current tests:35pass0fail. Remote verified. New timepoints canonical; run lookups reject traversal/legacyids; parent map matches02v0.3. Source readiness/errors remainFS-backed until storage integration.
+- Next active packages: preloaded nodeforms/graphvalidator; exact stage pipeline; Supabase transaction repository; SAsharedtoken/private-service foundation; corrected frozenvideo prompt and trustedSA sourceDTO.
+- Partial-board layout, empty reference categories and interrupted-source recovery were presented to Nik; no answers returned. They remain open, with no new policy selected.
+
+## Root review checkpoint — video compiler and authentication foundation
+
+- APPROVED / PUSHED: MW `acaedec6b06c7eada96be53d20dc0feaf92c2b50`, SAMO04 video and03 section9 exact input contract. Root read actual diff and new tests, independently ran25 focused/execution tests:25passed0failed. Exact frozen six-slot prompt, immutable source whitespace, four ordered inputs, canonical `clip_board_001`; no paid calls. Real private bridge and canonical media persistence remain next-package work; partial boards and empty category sheets remain unanswered.
+- BOUNCE CLOSED: prior video compiler retained superseded floorplan/coverage/camera/performance prose and colon clip keys. Replaced with04 frozen template and01 canonical key.
+- IN PROGRESS: SA storage transaction foundation, forms/validator and durable ingest integration. Root flagged concurrent source allocation; builder implemented graph-revision CAS and reported real PostgreSQL concurrent-source test passing. Root review of final integration remains pending.
+- AUTH REVIEW: root read actual authority, repository, private handler, MW verifier, SQL migration and all new test code. Independent database/HTTP tests running. No hosted migration or connector proof yet.
+- INTEGRATION FINDING: MW server auth swap alone is insufficient: existing database RPCs still use legacy MW token hashes. Media package must replace these with authenticated canonical SA owner/project scope. Web-home consent also currently allowlists only old plugin origins; mounting package will correct it.
+- NEXT MW PACKAGE: canonical media/job persistence, widget approval gate, queued newest-request-wins, running-result history, SA outage holds and idempotent relinking; no hosted changes until root review.
+- ENGINEERING SEAMS: code-owned continue/done text control allows unlimited form batches; advance=false commits without moving stage cursor. Merge/remove storage will preserve immutable history while excluding scrubbed truth from active graph and rewriting affected edges atomically under node-version CAS. Semantic decisions remain in spec-bound form compiler.
+
+## Root review checkpoint — durable Story Atom foundations
+
+- APPROVED / PUSHED: forms and validator `8bd2e56ccfbb7f6eb90cf185aeb520b0f11f0ded`; storage `75ebdc1fb72644c321af89f98d1be4af6bc8dc78`; exact pipeline and owner-scoped tools `2f30b98eee45c4f9dec8edb5cb6def088fd4d6f1`. Root read all actual new implementation and tests plus changed tracked diff. Independent runs:49/49 forms/registry/pipeline;21/21 storage, zero skips. Remote samo verified. These are bounded foundations, not full acceptance.
+- BOUNCES CLOSED: living repairs lower-level parents; merge targets existing members; relationship and containing-location corrections replace old links; ordinary list edits replace wrong items; optional clearing keeps writes successful; audit outside active truth; reference-only dependent rewrites; multi-moment speaker/wardrobe scopes; on-screen empty speaker arrays; unchanged appearance/condition evidence cannot spread to other moments.
+- NEW HOST-SIZE BOUNCE: realistic30-point forms measured16,360,152 bytes for100-node cleanup and63,937,800 bytes for200-node living, against256KB HTTP cap. Functional foundation tests do not establish practical host readiness. Same forms builder must compact catalogs/selection transport and preserve text-only immutable forms; raising cap alone is rejected. No deployment until repaired.
+- AUTH FOUNDATION: independent20/20 database/HTTP tests passed. Gateway mounting review in progress; latest builder8/8 HTTP and homepage build reported. Root bounced missing role reinforcement in tool-error responses and absent Story Atom host detection. Provider credential-setup surface remains a cutover gate.
+- IN PROGRESS: atomic timeline placement; workspace lifecycle/style library and active-workspace source append; canonical MW media queue/history/outbox; real SA media receiver; widget design drafts. Auth/migration/queue tests are local disposable PostgreSQL17 and fake providers only.
+- NEW QUESTION FOR NIK:05 and10 build notes list cleanup RELATIONSHIP writes, but frozen10 cleanup explicitly says nothing fromL5. Development supports relationships; cleanup permission remains disabled pending resolution.
+- NEW QUESTION FOR NIK: does newest media request mean persisted preparation/approval-card request, or only the request after APPROVE? Current candidate orders at preparation; this is not yet approved.
+- SCOPE INTERPRETATION: sticky chat is exact host instruction. No trusted host chat ID is available; MCP/OAuth session is not treated as a chat or a user-global project lock. Explicit project selection is owner-checked each call. Expression agreement is host conversational judgment, not a newly invented backend confirmation widget; states and paid work retain their explicit widget gates.
+- No hosted migration, deploy, connector installation, paid provider call, reset or live host proof has occurred. Pregraph service/volume preserved.
+## Realignment actions and responsibility
+
+- Root accepts that review packets grew too large and host integration came too late. Functional tests did not catch impractical form size; no production-readiness claim is permitted from isolated tests.
+- Maximum target work in progress: two or three bounded builders, one independent host-validation lane, root reviewing each actual diff and retasking at each handoff. Avoid adding packages while completed work waits for review.
+- Stronger reasoning remains appropriate for cross-repository authority, OAuth, transaction races, form invariants and final spec acceptance. Lighter models are recommended for scoped inventories, exact-name comparisons, repeatable regression checks and mechanical edits after a contract is frozen. No model switch or monetary saving is claimed yet; billing telemetry is unavailable.
+- Root directly called the currently loaded Morpheus service_status: it identifies morpheus-cloud-sdk v0.4.0, role sdk. Registry shows76 legacy MW tools and5 test-loop tools; all five required new handoff names are absent. This is old-host evidence, not SAMO proof.
+- Independent validator confirmed Railway remains on main for SA/MW/web-home. SA latest deployment failed; current MW/web-home successes are old builds. Full new services must be deployed and connected before host claims.
+- First host slice may prove auth/source without workspace/media adapters. No ui:// widget resources or complete new media registry exist in the current mount; these remain later explicit gates.
+- Remaining final gates: complete media/style/workspace integration, required tools, actual widgets and APPROVE, all spec media/compositors/editor/stale flows, observability, end-to-end Julie acceptance, test-project reset, ChatGPT live acceptance; Claude testing/API-key fallback afterward.
+- No hosted migration, deployment, new connector installation, paid call, reset or live SAMO proof has occurred at this checkpoint.
+
+## Additional host-conformity issue exposed by independent validation
+
+- 08 DECIDED WITH NIK requires ONE shared token. Root reread authentication.exchange: each independent OAuth exchange creates a fresh access/refresh pair. Local tests establish one bearer accepted by both resources, not identical token reuse across two installed connector registrations. Literal shared-host-token conformity remains OPEN. Auth builder must establish a concrete technical proof/fix path; no silent reinterpretation or host-pass claim.
