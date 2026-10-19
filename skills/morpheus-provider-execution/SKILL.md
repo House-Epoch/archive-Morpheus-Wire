@@ -32,19 +32,19 @@ they contain. Model ids are Higgsfield MCP catalog ids.
 | Route | Tool | Model | Arguments | Fallback model | Fallback arguments |
 |---|---|---|---|---|---|
 | `person_base` | `generate_image` | `soul_2` | aspect_ratio=3:4, quality=2k | `z_image` | aspect_ratio=3:4 |
-| `person_age` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=3:4, quality=medium | `nano_banana_2_1` | aspect_ratio=3:4 |
-| `wardrobe` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=3:4, quality=medium | `nano_banana_2_1` | aspect_ratio=3:4 |
-| `condition` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=3:4, quality=medium | `nano_banana_2_1` | aspect_ratio=3:4 |
+| `person_age` | `generate_image` | `nano_banana_2_1` | aspect_ratio=3:4 | `gpt_image_2_5` | variant=flare, aspect_ratio=3:4, quality=medium |
+| `wardrobe` | `generate_image` | `nano_banana_2_1` | aspect_ratio=3:4 | `gpt_image_2_5` | variant=flare, aspect_ratio=3:4, quality=medium |
+| `condition` | `generate_image` | `nano_banana_2_1` | aspect_ratio=3:4 | `gpt_image_2_5` | variant=flare, aspect_ratio=3:4, quality=medium |
 | `prop_base` | `generate_image` | `z_image` | aspect_ratio=1:1 | `soul_2` | aspect_ratio=1:1, quality=2k |
-| `prop_mode` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=1:1, quality=medium | `nano_banana_2_1` | aspect_ratio=1:1 |
+| `prop_mode` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, aspect_ratio=1:1, quality=medium |
 | `place_base` | `generate_image` | `soul_2` | aspect_ratio=16:9, quality=2k | `z_image` | aspect_ratio=16:9 |
-| `place_landmark` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=16:9, quality=medium | `nano_banana_2_1` | aspect_ratio=16:9 |
-| `sublocation` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=16:9, quality=medium | `nano_banana_2_1` | aspect_ratio=16:9 |
-| `tour` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=21:9, quality=medium | `nano_banana_2_1` | aspect_ratio=21:9 |
+| `place_landmark` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, aspect_ratio=16:9, quality=medium |
+| `sublocation` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, aspect_ratio=16:9, quality=medium |
+| `tour` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, aspect_ratio=21:9, quality=medium |
 | `moodboard_sample` | `generate_image` | `soul_2` | aspect_ratio=16:9, quality=2k | `z_image` | aspect_ratio=16:9 |
 | `director_board` | `generate_image` | `gpt_image_2_5` | variant=flare, quality=high, resolution=4k, aspect_ratio=16:9 | `nano_banana_2_1` | resolution=4k, aspect_ratio=16:9 |
 | `comic_page` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=2:3 | `nano_banana_2_1` | aspect_ratio=2:3 |
-| `cover_edit` | `generate_image` | `gpt_image_2_5` | variant=flare, aspect_ratio=2:3, quality=high, resolution=2k | `nano_banana_2_1` | aspect_ratio=2:3, resolution=2k |
+| `cover_edit` | `generate_image` | `nano_banana_2_1` | aspect_ratio=2:3, resolution=2k | `gpt_image_2_5` | variant=flare, aspect_ratio=2:3, quality=high, resolution=2k |
 | `cover_base` | `generate_image` | `soul_2` | aspect_ratio=2:3, quality=2k | `z_image` | aspect_ratio=3:4 |
 | `clip` | `generate_video` | `seedance_2_5` | mode=omni_reference, resolution=480p, bitrate_mode=standard, generate_audio=true | `grok_video_v15` | resolution=480p |
 | `clip_edit` | `generate_video` | `seedance_2_5` | mode=video_edit, resolution=480p, bitrate_mode=standard, generate_audio=true | `kling_video_edit` | mode=std |
