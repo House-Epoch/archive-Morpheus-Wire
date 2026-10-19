@@ -49,6 +49,7 @@ Verified 2026-10-18: link_media EXISTS (`link_node_media`, `run_link_media` → 
 12. NO CREDIT TRACKING (decided with Nik): no ledger, no ceiling, no savings banner. Only the provider route-table cost estimate shown at APPROVE.
 13. CONCURRENCY: first write wins (node version); loser rejected + flag. Running generation finishes on old base → marked stale → offered for rebuild.
 14. USURPER: newest request for the same item becomes current; earlier results drop into version history in request order; nothing cancelled or flagged.
+    RESOLVED with Nik (13 vs 14): FIRST WRITE WINS applies to graph nodes (a second write against a stale version is rejected + flag). NEWEST REQUEST WINS applies to media jobs only: a newer request for the same output cancels the older one if still queued (a job already running finishes and is kept as a version).
 
 ## 5 Node forms
 - CAST: `character_<name>` · name · appearance · marks[] · identity_of(cast|null) — billing counted by code
