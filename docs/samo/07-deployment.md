@@ -1,0 +1,23 @@
+# 07 · DEPLOYMENT v0.2
+
+Railway project `morpheuse-wire` (20c05602-a62b-42ce-88a0-dddac63a07a2), env production, us-west2.
+
+## Target
+- **web-home** (morpheuswire-homepage) = STORY HOUSE WRAPPER at brand domain `/mcp`. ONE link for every host; combined tool list; host detection; routes to private services; OAuth proxied to Morpheus; widgets from Story Atom SDK. Volume /data stays (beta downloads).
+- **storyatom-cloud-mcp** (PRIVATE): graph, forms, validator, flags, workspaces, stale/rebase. Storage fs JSON → Supabase `sa_*`.
+- **morpheus-cloud-mcp** (PRIVATE behind wrapper): OAuth server, provider connectors (Higgsfield `https://mcp.higgsfield.ai/mcp`, Runway `https://mcp.runwayml.com/mcp`, tokens AES-256-GCM via PROVIDER_TOKEN_KEY), route table, jobs, compositors, assembly.
+- **Story Atom SDK** (was morpheus-cloud-sdk service): disconnect from morpheuswire-cloud-sdk repo (repo untouched), rename, connect new `storyatom-cloud-sdk` repo; serves widgets.
+
+## Supabase (one project)
+KEEP `mwcp_`: projects, clients, codes, tokens, connections, provider_*, media, node_media, execution_*, waves, receipts, requests, selections.
+DROP `mwcp_`: graph_nodes/edges, story_nodes/edges/node_versions, documents/document_versions, vault_queries, agent_tasks, level_pass.
+NEW `sa_`: sources, time_points, nodes, edges (born_from), node_versions, workspaces, flags, runs — keyed to `mwcp_projects.id`, multi-user.
+NEW `sh_observations` (see 08 §11).
+
+## Shared variables
+SUPABASE_URL · SUPABASE_SECRET_KEY · SERVICE_TOKEN · SA_INTERNAL_URL · SA_SDK_INTERNAL_URL · MW_INTERNAL_URL
+
+## Build order
+1 delete storyatom-pregraph-test + its volume, unattached web-volume, redis-volume · 1b repoint SDK service → storyatom-cloud-sdk, rename Story Atom SDK · 2 Story Atom `samo` (already holds test-branch runtime) → fix failing deploy · 3 shared variables · 4 drop Morpheus story tables · 5 create sa_* tables · 6 Story Atom storage adapter fs → Supabase · 7 service token, private networking only · 8 Morpheus deletes graph/vault/documents/agent tools; reads via handoffs; media link fields · 9 raise_flag / stale_set / required_media / rebase_choices / frame_flag · 10 web-home /mcp wrapper (OAuth pass-through, merged tool list, routing, widgets, observers) · 11 brand domain /mcp, point connectors there · 12 smoke test: connect → project → source → APPROVE → reference → link → forced-failure flag. THEN: agent serving through the wrapper (AGENT.md, skills, reinforcement).
+
+Note: morpheus `main` auto-deploys; test on `samo` by repointing services, merge only when green.
