@@ -1,6 +1,6 @@
 # 05 · SKILL REGISTRY (FROZEN)
 
-Full verbatim prompt text for each slot lives on the board, section SKILL REGISTRY (node 172:2371). Copy those texts into skill files exactly; do not paraphrase. This file records the registry, triggers, and what each slot WRITES.
+Full verbatim prompt text for every slot is in 10-skills-verbatim.md. Ship those texts exactly; do not paraphrase. This file records the registry, triggers, and what each slot WRITES.
 
 | Slot | Skill | Activates | Writes |
 |---|---|---|---|
