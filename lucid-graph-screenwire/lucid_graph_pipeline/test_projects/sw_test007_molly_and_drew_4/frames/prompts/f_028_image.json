@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_028",
+  "prompt": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. 同一场景，保持环境光线一致。清晨，Bright, soft-lit bridal shop. White everywhere — gowns on padded hangers, lace veils on mannequin heads, glass jewelry cases catching light. Bell over door. Three-panel mirror. Dense clothing racks of white satin, tulle, lace。Soft, dreamy, white light, gentle humming, bell chimes, fabric rustling。Sales Lady位于画面中央正在guiding customers，表情professional warm，目光望向远方。Molly位于画面左侧站立，表情content，目光朝向sales lady。背景：Gown racks ahead, jewelry desk behind。window的散射的soft white光从左侧照射。Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Wide group framing. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "frames\\composed\\f_027_gen.png",
+    "cast\\composites\\cast_009_sales_lady_ref.png",
+    "cast\\composites\\cast_002_molly_ref.png",
+    "locations\\primary\\loc_005_white_room.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_028_gen.png",
+  "formula_tag": "F03",
+  "style_prefix_used": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. "
+}

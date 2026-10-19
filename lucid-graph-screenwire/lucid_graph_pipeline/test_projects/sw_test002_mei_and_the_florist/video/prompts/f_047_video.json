@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_047",
+  "scene_id": "scene_02",
+  "sequence_index": 47,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Background: lantern behind, shadow reaching toward shop door. Camera: static. Lin hand_pressed_flat_on_shutter_forehead_on_wood, expression showing overwhelmed_reaching The moment everything changes. AUDIO: Speaking: \"I do not know what my future brings to me or if you will ever meet me. But I cannot wait to have my chance for you to see me.\". ",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

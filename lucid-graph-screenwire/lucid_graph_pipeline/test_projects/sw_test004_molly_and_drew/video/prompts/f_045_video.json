@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_045",
+  "scene_id": "scene_02",
+  "sequence_index": 45,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, engine_ticking. clear_night falling Background: house looming, one lit upstairs window. Camera: static. Serena's car pulls into the dark driveway and stops — headlights cut, engine ticks in heavy silence, one upstairs window lit. Serena drives_car_into_driveway_cuts_engine, expression showing weary_dread (0.7), sitting Release, exhale. AUDIO: clear_night, engine_ticking",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Serena's car pulls into the dark driveway and stops — headlights cut, engine ticks in heavy silence, one upstairs window lit",
+  "formula_tag": "F17",
+  "shot_type": "Medium",
+  "camera_motion": "static"
+}

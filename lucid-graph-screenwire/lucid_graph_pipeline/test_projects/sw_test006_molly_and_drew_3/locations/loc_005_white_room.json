@@ -1,0 +1,25 @@
+{
+  "locationId": "loc_005_white_room",
+  "name": "The White Room (Bridal Shop)",
+  "description": "Bright bridal shop. White gowns on padded hangers, lace veils on mannequin heads, glass jewelry cases catching window light. Three-panel mirror. Bell over the door. Soft music plays.",
+  "atmosphere": "Soft white light, gentle music, fabric rustling, bell chimes",
+  "narrativePurpose": "Where Drew and Molly's worlds converge â€” proposal site and later escape rendezvous",
+  "scenesUsed": [
+    "scene_01",
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "afternoon"
+  ],
+  "moodPerScene": {
+    "scene_01": "soft, dreamy, culminating in joy",
+    "scene_03": "secretive urgency beneath professional surface"
+  },
+  "directions": {
+    "north": "Entrance with door bell, front desk, jewelry counter",
+    "south": "Clothing racks, dense dress displays",
+    "east": "Three-panel mirror, posing area",
+    "west": "Side door to parking lot",
+    "exterior": null
+  }
+}

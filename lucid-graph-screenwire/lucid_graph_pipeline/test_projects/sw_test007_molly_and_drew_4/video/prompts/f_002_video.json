@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_002",
+  "scene_id": "scene_01",
+  "sequence_index": 2,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. Subtle atmospheric movement. Background: Picnic table foreground, drive-in entrance behind. Camera: tracking. Server finishes scribbling an order on her pad, tucks it into her apron, and turns purposefully for the screen door AUDIO: Pen on paper, distant family chatter",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_002_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Server finishes scribbling an order on her pad, tucks it into her apron, and turns purposefully for the screen door",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking"
+}

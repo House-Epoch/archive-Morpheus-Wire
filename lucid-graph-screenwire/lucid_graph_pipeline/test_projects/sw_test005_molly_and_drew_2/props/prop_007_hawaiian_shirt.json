@@ -1,0 +1,12 @@
+{
+  "propId": "prop_007_hawaiian_shirt",
+  "name": "Yellow Hawaiian Shirt",
+  "description": "A loud yellow Hawaiian shirt screaming with palm trees and sunsets. Drew's hero costume for the Vegas mission.",
+  "narrativeSignificance": "Drew's armor — his transformation into the hero of his own movie.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_017",
+  "scene_id": "scene_01",
+  "sequence_index": 17,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Neon glow of claw machine, dark arcade beyond. Camera: slow_push. Drew holds the tiny plastic ring up in the neon light, turning it slowly, his face transforming from concentration to jaw-dropping awe to an enormous smile. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) holds_ring_up_face_transforms_with_awe, expression showing awe_struck_wonder (1.0) The moment everything changes. AUDIO: Speaking: \"Whoohooo!!! I got it. I GOT IT!\". Voice delivery: whispered first, then erupting with joy, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, normal projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_017_gen.png",
+  "dialogue_line": "Whoohooo!!! I got it. I GOT IT!",
+  "voice_delivery": "whispered first, then erupting with joy, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, normal projection, close distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew holds the tiny plastic ring up in the neon light, turning it slowly, his face transforming from concentration to jaw-dropping awe to an enormous smile",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "slow_push"
+}

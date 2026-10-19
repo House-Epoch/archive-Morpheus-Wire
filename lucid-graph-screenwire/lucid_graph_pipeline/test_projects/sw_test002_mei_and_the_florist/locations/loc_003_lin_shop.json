@@ -1,0 +1,22 @@
+{
+  "locationId": "loc_003_lin_shop",
+  "name": "Lin's Flower Shop",
+  "description": "Corner flower shop at street level. Wooden shelves lined with ceramic pots of orchids, jasmine cuttings in water jars, bundles of dried lavender from ceiling hooks. Single oil lantern on work table. Shuttered window. Pressed-dirt street visible through open door.",
+  "atmosphere": "Warm, earthy, quiet. Oil lantern flame stretched tall in still air. The smell of soil and jasmine.",
+  "narrativePurpose": "Lin's world of quiet devotion — flowers as metaphor for love. The destination of Mei's journey.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "afternoon",
+    "evening",
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "content, absorbed",
+    "scene_02": "intimate, revelatory, emotionally awakening",
+    "scene_03": "warm beacon, sanctuary, arrival"
+  }
+}

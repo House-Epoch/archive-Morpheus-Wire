@@ -1,0 +1,39 @@
+{
+  "castId": "cast_003_lyra",
+  "name": "Lyra",
+  "physicalDescription": "Adolescent Lyran alien — tall, long-limbed with golden fur, four large pointed feline ears, long expressive tail, luminous amethyst eyes, dense calf musculature, elongated ankles creating natural high-heel stance, wider shoulders with avian clavicle curve",
+  "personality": "Impulsive, passionate, vulnerable",
+  "role": "protagonist",
+  "arcSummary": "Eager outsider yearning for Earth -> Found, seen, accepted by a kind stranger",
+  "relationships": [
+    {
+      "target": "cast_004_lyron",
+      "type": "kinship",
+      "description": "Father-daughter; loving but tension over her impulsiveness"
+    },
+    {
+      "target": "cast_002_petey",
+      "type": "alliance",
+      "description": "Growing from stranger to deep personal connection, offers otoro as sign of affection"
+    },
+    {
+      "target": "cast_005_masles",
+      "type": "alliance",
+      "description": "Pack bond, mentor in combat forms"
+    },
+    {
+      "target": "cast_006_ssiwo",
+      "type": "alliance",
+      "description": "Mentor-student, piloting lessons"
+    }
+  ],
+  "wardrobe": "Black shorts and white crop t-shirt, painstakingly replicated from an Earth fashion magazine — rumpled and stained from a month in space and atmospheric entry",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Melodic voice with alien resonance; rapid excited speech when enthused; cracks with vulnerability; translator renders Japanese"
+}

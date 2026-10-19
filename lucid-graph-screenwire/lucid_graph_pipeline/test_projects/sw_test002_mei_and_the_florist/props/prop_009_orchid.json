@@ -1,0 +1,14 @@
+{
+  "propId": "prop_009_orchid",
+  "name": "Lin's Orchid",
+  "description": "The specific orchid Lin nursed back from browning — bent stem staked and bound, now upright with white petals open.",
+  "narrativeSignificance": "Love as cultivation personified. Lin's tenderness with this plant is what Mei recognizes as love. Final petal on threshold resolves the motif.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_002_lin"
+  ]
+}

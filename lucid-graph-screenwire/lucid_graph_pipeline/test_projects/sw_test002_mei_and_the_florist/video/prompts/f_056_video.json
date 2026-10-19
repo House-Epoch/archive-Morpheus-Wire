@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_056",
+  "scene_id": "scene_03",
+  "sequence_index": 56,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition dust drifting in the air. clear falling Background: street stretching into blue darkness, dog in gutter. Camera: slow_pan. Mei stepping_onto_dirt_first_time, expression showing awe_first_step_on_street Building tension. AUDIO: clear",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

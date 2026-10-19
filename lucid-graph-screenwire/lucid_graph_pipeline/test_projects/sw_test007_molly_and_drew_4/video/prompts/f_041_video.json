@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_041",
+  "scene_id": "scene_01",
+  "sequence_index": 41,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. dust_motes drifting in the air Background: Customers and staff in a loose ring around the couple, gowns flanking them. Staff and customers applauding, whistling. Camera: slow_pull_back. Slow pull-back reveals shop staff and customers bursting into applause around the embracing couple, white dresses framing them. Molly (27, Caucasian, female, petite build, brown medium-long hair, light, fair skin, wearing Professional bridal shop attire — modest dress or blouse, practical flats) positioned at frame center, expression showing hiding_face (0.95). Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip) positioned at frame center, expression showing glowing (1.0). Sales Lady (30s, unspecified, female, average build, dark medium hair, medium skin, wearing Professional bridal shop attire — single appearance Scene 1.) positioned at frame left third, expression showing delighted (0.7) Blocking: Molly start: frame center, standing. Drew start: frame center, standing. Sales Lady start: frame left third, standing. AUDIO: Burst of applause, whistle, gasp",
+  "duration": 9,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_041_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Slow pull-back reveals shop staff and customers bursting into applause around the embracing couple, white dresses framing them",
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "slow_pull_back"
+}

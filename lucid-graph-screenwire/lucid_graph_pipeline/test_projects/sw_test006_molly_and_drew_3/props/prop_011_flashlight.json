@@ -1,0 +1,13 @@
+{
+  "propId": "prop_011_flashlight",
+  "name": "Flashlight",
+  "description": "Flashlight propped inside the princess tent, casting a warm circle of light.",
+  "narrativeSignificance": "The only sun in the tent world â€” creates the intimate glow",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_drew",
+    "cast_002_molly"
+  ]
+}

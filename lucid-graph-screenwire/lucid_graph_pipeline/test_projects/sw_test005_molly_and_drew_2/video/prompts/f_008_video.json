@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_008",
+  "scene_id": "scene_01",
+  "sequence_index": 8,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Blurred grill surface, steam. Camera: push_into_detail. Drew slams patties onto the flat-top one after another, then presses each flat with the spatula, leaning his whole body into it, roaring HULK SMASH. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) slams_patties_presses_spatula_hulk_smash, expression showing ecstatic_power (1.0), leaning Character blocking: Drew: moves from None to frame_center; shifts from leaning to standing. The moment everything changes. AUDIO: Speaking: \"HULK SMASH!!!\". Voice delivery: roaring, arms flexed, maximum energy, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, shouting projection, close distance",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_008_gen.png",
+  "dialogue_line": "HULK SMASH!!!",
+  "voice_delivery": "roaring, arms flexed, maximum energy, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, shouting projection, close distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew slams patties onto the flat-top one after another, then presses each flat with the spatula, leaning his whole body into it, roaring HULK SMASH",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_into_detail"
+}

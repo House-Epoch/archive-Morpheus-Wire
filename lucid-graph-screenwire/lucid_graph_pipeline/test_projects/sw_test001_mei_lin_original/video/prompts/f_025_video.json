@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_025",
+  "scene_id": "scene_02",
+  "sequence_index": 25,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, tea_pouring_thin_stream Background: Mei backlit by lamplight, blue kimono catching gold. Camera: static. Mei leans over Min Zhu's shoulder, pours tea in thin amber stream close to his ear, expression showing controlled seduction \u00e2\u20ac\u201d intimate precision. Min Zhu watches Mei approach from behind, stone still in fingers, expression showing arrested attention \u00e2\u20ac\u201d stone poised, brow furrowing, sitting Building tension. AUDIO: tea_pouring_thin_stream",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_025_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F05",
+  "shot_type": "Over-shoulder",
+  "camera_motion": "static"
+}

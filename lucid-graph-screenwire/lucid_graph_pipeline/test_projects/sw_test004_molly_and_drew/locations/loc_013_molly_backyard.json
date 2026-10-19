@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_013_molly_backyard",
+  "name": "Molly's House (Backyard)",
+  "description": "Backyard in blue moonlight wash. Grass, fence, shed with ladder leaning against it. Second-story window visible above.",
+  "atmosphere": "Blue moonlight, romantic, quiet — Romeo and Juliet staging",
+  "narrativePurpose": "Drew's romantic approach — Shakespeare in moonlight",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "romantic, moonlit, playful"
+  }
+}

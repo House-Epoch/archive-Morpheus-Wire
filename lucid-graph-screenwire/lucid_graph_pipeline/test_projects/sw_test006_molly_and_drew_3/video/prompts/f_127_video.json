@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_127",
+  "scene_id": "scene_03",
+  "sequence_index": 127,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, whispered_urgency Camera: static. Molly whisper-shouts at Drew, hands gripping his arms, hidden between the dress racks. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame left whisper_shouts_hands_on_his_arms, expression showing shocked_joy (0.8), looking at Drew. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame right holding_her_looking_urgent, expression showing urgent_love (0.8), crouching, looking at Molly Blocking: Molly start: frame left, facing profile_right, standing, looking at Drew. Drew start: frame right, facing profile_left, crouching, looking at Molly. Molly end: frame left, facing profile_right, standing, looking at Drew. Drew end: frame right, facing profile_left, crouching, looking at Molly. Building tension. AUDIO: Speaking: \"What are you doing here?!\". Voice delivery: whisper-shouting, hands on his arms, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, loud_whisper projection, intimate distance. Ambient audio: whispered_urgency",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_127_gen.png",
+  "dialogue_line": "What are you doing here?!",
+  "voice_delivery": "whisper-shouting, hands on his arms, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, loud_whisper projection, intimate distance",
+  "voice_tempo": "moderate, slows when emotional",
+  "action_summary": "Molly whisper-shouts at Drew, hands gripping his arms, hidden between the dress racks",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

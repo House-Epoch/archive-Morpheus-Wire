@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_006_lu_xian_corridor",
+  "name": "Lu Xian Corridor",
+  "description": "Long dim corridor lined with silk lanterns in amber and rose. Wooden floorboards. Sliding doors to private rooms. Distant pipa music, women's laughter.",
+  "atmosphere": "Amber and rose lantern light streaking past, sounds of the house",
+  "narrativePurpose": "Mei's escape route — the passage she runs through to reach the street",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "evening"
+  ],
+  "moodPerScene": {
+    "scene_03": "blurred motion, escape, freedom"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_041",
+  "scene_id": "scene_02",
+  "sequence_index": 41,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: dark bedroom, lamplight pooling. Camera: static. A sharper clink from above — Greg shuts the laptop, blue glow vanishing, and swings his bare feet to the floor with growing suspicion. Greg shuts_laptop_swings_legs_off_bed_bare_feet_on_floor, expression showing growing_suspicion (0.6), sitting, eyes toward_ceiling Building tension.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "A sharper clink from above — Greg shuts the laptop, blue glow vanishing, and swings his bare feet to the floor with growing suspicion",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

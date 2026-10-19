@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_079",
+  "scene_id": "scene_02",
+  "sequence_index": 79,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, greg_pacing_feet_slapping_hardwood Background: Staircase rising to balcony, family photos on wall. Dim room, staircase to balcony, family photos ascending wall. Greg's shadow swinging with each turn on hardwood. Camera: tracking. Dim living room — Greg paces on hardwood, Julie watches from sofa edge, staircase and balcony looming above. Greg (50s, Caucasian, male, average to stocky, dad build build, grey-brown short hair, medium skin, wearing pajama pants, t-shirt) positioned at frame center paces_bare_feet_slapping_hardwood, expression showing agitated_fury (0.8), walking, looking at nothing_pacing. Julie (50s, Caucasian, female, average build, brown medium hair, medium skin, wearing sleepwear, robe) positioned at frame right sits_on_sofa_edge_watching_him, expression showing calm_holding_heavy (0.6), sitting, looking at Greg Blocking: Greg start: frame center, facing profile, walking, looking at nothing_pacing. Julie start: frame right, facing toward_greg, sitting, looking at Greg. Greg end: frame center, facing at_julie_then_away, walking, looking at Julie. Building tension. AUDIO: greg_pacing_feet_slapping_hardwood, Bare feet slapping hardwood, lamp hum, distant muffled sobs from above",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_079_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Dim living room — Greg paces on hardwood, Julie watches from sofa edge, staircase and balcony looming above",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "tracking"
+}

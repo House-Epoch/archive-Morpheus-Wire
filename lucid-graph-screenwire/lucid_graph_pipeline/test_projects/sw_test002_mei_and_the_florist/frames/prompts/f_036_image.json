@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_036",
+  "prompt": "同一场景，保持环境光线一致。夜色深沉，Corner flower shop at street level. Wooden shelves lined with ceramic pots of orchids, jasmine cuttings in water jars, bundles of dried lavender from ceiling hooks. Single oil lantern on work table. Shuttered window. Pressed-dirt street visible through open door.。Warm, earthy, quiet. Oil lantern flame stretched tall in still air. The smell of soil and jasmine.。Lin正在reaching_for_letter_unfolding，表情curious_reaching。前景：folded_letter_at_edge_of_light。中景：Lin's hands reaching for the letter。oil_lantern的柔和的warm_amber光从左侧照射，edge_of_lantern_reach。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Fujifilm Eterna 500T. Character-object interaction. 纸张泛黄褶皱，木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_002_lin_ref.png",
+    "locations/primary/loc_003_lin_shop.png",
+    "props/generated/prop_002_letter.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_036_gen.png",
+  "formula_tag": "F11",
+  "style_prefix_used": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition"
+}

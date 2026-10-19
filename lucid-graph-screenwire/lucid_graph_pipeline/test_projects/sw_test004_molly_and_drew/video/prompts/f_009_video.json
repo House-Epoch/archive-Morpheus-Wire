@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_009",
+  "scene_id": "scene_01",
+  "sequence_index": 9,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, dust_motes_in_sunbeams drifting in the air Background: floor-to-ceiling windows flooding sunlight, mirrored wall. Camera: slow_dolly_right. Sunlit ballet studio — Molly moves through pliés at the barre alongside dancers, soft piano carrying the rhythm through gleaming hardwood and mirrored walls. Molly moves_through_plies_at_barre, expression showing focused_determination (0.6), eyes at_own_reflection Held breath.",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Sunlit ballet studio — Molly moves through pliés at the barre alongside dancers, soft piano carrying the rhythm through gleaming hardwood and mirrored walls",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_dolly_right"
+}

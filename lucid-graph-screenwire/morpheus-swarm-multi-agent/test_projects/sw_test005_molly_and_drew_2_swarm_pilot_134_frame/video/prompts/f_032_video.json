@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_032",
+  "scene_id": "scene_02",
+  "sequence_index": 2,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting door_swinging Background: Porch light behind Drew, night sky, front steps. Camera: whip_pan_to_door. Drew bursts through the front door with arms wide, electrified, announcing the engagement while Tyler and Katie jolt upright on the couch. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame center bursts_through_door_arms_wide, expression showing explosive_joy (1.0), looking at Tyler. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light, tanned from outdoor work skin, wearing Scene 2: shirtless on couch with Katie. Scene 3 driveway: shirtless, waxing car. Scene 3 kitchen: grease-stained mechanic's uniform.) positioned at frame left jolts_upright_on_couch, expression showing startled (0.6), sitting, looking at Drew. Katie (early 20s, female, blonde hair, wearing Casual loungewear — on the couch with Tyler) positioned at frame right jolts_upright_on_couch, expression showing startled (0.6), sitting, looking at Drew Blocking: Drew start: frame center, facing toward_camera, standing, looking at Tyler. Tyler start: frame left, sitting, looking at Drew. Katie start: frame right, sitting, looking at Drew. Drew end: frame right, standing, looking at Tyler. Tyler end: frame center, facing toward_drew, standing, looking at Drew. Building tension. AUDIO: Speaking: \"SHE SAID YES!!!\". Voice delivery: bursting in, electric, shouting, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, loud projection, far distance. Ambient audio: door_swinging, Door slamming open, crickets from outside",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_032_gen.png",
+  "dialogue_line": "SHE SAID YES!!!",
+  "voice_delivery": "bursting in, electric, shouting, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, loud projection, far distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew bursts through the front door with arms wide, electrified, announcing the engagement while Tyler and Katie jolt upright on the couch",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "whip_pan_to_door"
+}

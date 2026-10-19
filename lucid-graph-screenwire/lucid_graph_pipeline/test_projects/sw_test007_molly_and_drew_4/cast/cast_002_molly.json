@@ -1,0 +1,69 @@
+{
+  "castId": "cast_002_molly",
+  "name": "Molly",
+  "physicalDescription": "27-year-old woman with Down syndrome, petite build, medium-long brown hair, fair light skin, expressive warm face",
+  "personality": "Warm, dreamy, resilient",
+  "role": "protagonist",
+  "arcSummary": "Sheltered dancer to woman claiming her own life",
+  "relationships": [
+    {
+      "target": "cast_001_drew",
+      "type": "romantic",
+      "detail": "Fiance — accepts plastic ring proposal"
+    },
+    {
+      "target": "cast_003_greg",
+      "type": "kinship",
+      "detail": "Daughter"
+    },
+    {
+      "target": "cast_004_julie",
+      "type": "kinship",
+      "detail": "Daughter"
+    }
+  ],
+  "wardrobe": "Professional bridal shop attire — modest dress or blouse, practical flats",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01"
+  ],
+  "dialogueLineCount": 5,
+  "voiceNotes": "Warm, gentle, genuine. Giggles easily. Professional and welcoming at the bridal shop. Voice cracks with heartbreak and defiance in confrontation.",
+  "stateVariants": {
+    "ballet": {
+      "stateTag": "ballet",
+      "description": "Ballet leotard, leg warmers, hair in tight bun, ballet shoes, powder on skin",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_002_molly_ballet_ref.png",
+      "triggerFrame": null
+    },
+    "work": {
+      "stateTag": "work",
+      "description": "Professional bridal shop attire — modest dress or blouse, hair down or loosely styled, flats",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_002_molly_work_ref.png",
+      "triggerFrame": null
+    },
+    "home_evening": {
+      "stateTag": "home_evening",
+      "description": "Casual pajamas/loungewear, hair down, bare feet, plastic ring on finger",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_002_molly_home_evening_ref.png",
+      "triggerFrame": null
+    },
+    "confrontation": {
+      "stateTag": "confrontation",
+      "description": "Same casual pajamas, tear-streaked face, swollen red eyes, pale complexion, shaking, bare feet",
+      "derivedFrom": "home_evening",
+      "imagePath": "cast/composites/cast_002_molly_confrontation_ref.png",
+      "triggerFrame": null
+    },
+    "work_escape": {
+      "stateTag": "work_escape",
+      "description": "Professional bridal shop attire — modest dress or blouse, hair loosely styled, with backpack slung over shoulder and wedding dress draped over arm",
+      "derivedFrom": "work",
+      "imagePath": "cast/composites/cast_002_molly_work_escape_ref.png",
+      "triggerFrame": null
+    }
+  }
+}

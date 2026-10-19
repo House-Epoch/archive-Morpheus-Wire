@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_045",
+  "scene_id": "scene_03",
+  "sequence_index": 45,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: frozen diners beginning to smile. Camera: static. Petey bursts into deep uncontrollable laughter bending forward on his stool — Lyra sits primly with a whole fish in her mouth asking 'What?' as the absurdity of the moment overwhelms him. Lyra asks_what_muffled_by_fish_ears_flatten_in_mortification_removes_fish, expression showing confused_then_mortified (0.7), sitting. Petey bursts_laughing_deep_uncontrollable_bends_forward_shaking, expression showing uncontrollable_mirth (1.0), sitting Speaking: \"What?\" (confused, muffled by fish) Resolution settling. AUDIO: Speaking: \"What?\" (confused, muffled by fish)",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "What?",
+  "action_summary": "Petey bursts into deep uncontrollable laughter bending forward on his stool — Lyra sits primly with a whole fish in her mouth asking 'What?' as the absurdity of the moment overwhelms him",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

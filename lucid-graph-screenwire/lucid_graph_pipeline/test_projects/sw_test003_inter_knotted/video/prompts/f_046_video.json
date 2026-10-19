@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_046",
+  "scene_id": "scene_03",
+  "sequence_index": 46,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: sushi prep station. Camera: static. The stern sushi chef emerges, looks at Lyra and the fish — his stern face cracks into a delighted grin as he takes the fish gently and promises to prepare it properly. Lyra ears_perk_as_chef_embraces_enthusiasm, expression showing hope_returning (0.6), sitting. Petey still_grinning_watches_chef_embrace_lyra, expression showing relieved_amused (0.6), sitting. Sushi Chef emerges_stern_face_cracks_to_grin_takes_fish_prepares, expression showing stern_then_delighted (0.7) Speaking: \"You have passion. I like you. Let me prepare this properly.\" (stern then delighted) Building tension. AUDIO: Speaking: \"You have passion. I like you. Let me prepare this properly.\" (stern then delighted)",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "You have passion. I like you. Let me prepare this properly.",
+  "action_summary": "The stern sushi chef emerges, looks at Lyra and the fish — his stern face cracks into a delighted grin as he takes the fish gently and promises to prepare it properly",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_006_neighborhood_street",
+  "name": "Neighborhood Street",
+  "description": "Quiet suburban street. Trees lining both sides, lawns, garden hoses, dogs barking from yards. Late afternoon golden light.",
+  "atmosphere": "Golden late-afternoon suburban peace — warm, quiet, trees blurring past",
+  "narrativePurpose": "Drew's victory ride — pure joy in motion",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "late_afternoon"
+  ],
+  "moodPerScene": {
+    "scene_02": "euphoric, golden, kinetic"
+  }
+}

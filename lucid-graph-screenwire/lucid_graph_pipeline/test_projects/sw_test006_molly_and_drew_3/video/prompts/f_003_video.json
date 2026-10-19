@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_003",
+  "scene_id": "scene_01",
+  "sequence_index": 3,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, pans_clattering_fryers_hissing. smoke_grease_steam drifting in the air Background: Pickup window, counter beyond. Deep kitchen â€” fryer station, prep counter, pickup window glowing. Steam billowing from fryers, tickets fluttering on wheel. Camera: slow_pan. Smoke ribbons curl from sizzling flat-top as kitchen roars with activity â€” pans clatter, fryers hiss, tickets stream in Building tension. AUDIO: pans_clattering_fryers_hissing, Sizzling, clattering pans, overlapping voices, fryer hiss",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_003_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Smoke ribbons curl from sizzling flat-top as kitchen roars with activity â€” pans clatter, fryers hiss, tickets stream in",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

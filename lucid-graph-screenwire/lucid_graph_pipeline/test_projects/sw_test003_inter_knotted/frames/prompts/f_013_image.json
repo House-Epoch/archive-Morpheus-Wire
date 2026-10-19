@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_013",
+  "prompt": "，Small cramped quarters aboard the Starlight Weaver. False window displaying looping sakura-lined road. Half-moon cushion, ceiling projector playing Earth novella. Earth magazines scattered messily across floor. Cold metal floor, monotonous engine drone.。Cramped, restless energy. False comfort of holographic Earth imagery. Increasingly claustrophobic.。Lyra正在sprawled_on_cushion_mouthing_novella_words_tail_swishing，表情restless_energy，目光at_ceiling_projector。前景：Earth magazines scattered，Lyra on cushion。中景：false window with sakura。远景：ceiling projector playing novella。false_window_sakura_glow_and_ceiling_projector的柔和的warm_artificial光环境光均匀照射，soft_projected_light。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Character portrait, emotional lighting. 金属氧化痕迹，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_013_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

@@ -1,0 +1,13 @@
+{
+  "propId": "prop_003_wild_bouquet",
+  "name": "Wild Bouquet",
+  "description": "Slightly wild flowers, stems uneven, a few petals already falling. Assembled with more love than skill.",
+  "narrativeSignificance": "Drew's romantic offering — imperfect and beautiful, just like their love.",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "associatedCast": [
+    "cast_001_drew",
+    "cast_002_molly"
+  ]
+}

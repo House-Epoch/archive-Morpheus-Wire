@@ -1,0 +1,12 @@
+{
+  "propId": "prop_009_work_money",
+  "name": "Work Money Envelope",
+  "description": "Envelope labeled 'work money' in Drew's handwriting. Contains a stack of small bills — Drew's savings.",
+  "narrativeSignificance": "Their only financial resource for the Vegas escape",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

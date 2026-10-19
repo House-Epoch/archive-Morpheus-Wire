@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_001_observatory",
+  "name": "Mikasa Radio Observatory",
+  "description": "Remote radio observatory nestled at the base of primeval mountains in Hokkaidō. Cavernous control room with banks of equipment, green phosphorescent oscilloscope displays, recycled air thick with ozone and old paper scent.",
+  "atmosphere": "Isolated, dim, humming with electronics. Green glow from oscilloscopes casting the only light. Storm raging outside, rain hammering reinforced windows.",
+  "narrativePurpose": "Site of first contact — where humanity's solitude in the cosmos ends",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "isolated, reverential, cosmically significant"
+  }
+}

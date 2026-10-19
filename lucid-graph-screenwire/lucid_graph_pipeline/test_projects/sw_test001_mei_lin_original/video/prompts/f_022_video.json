@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_022",
+  "scene_id": "scene_02",
+  "sequence_index": 22,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, stones_clicking_rhythmic Background: table surface, bowls at edges. Camera: static_to_cycling. Mei plays defensive Go \u00e2\u20ac\u201d tight formations yielding ground, expression showing focused calculation, kneeling. Min Zhu plays aggressively, pushing into center, claiming territory, expression showing aggressive confidence \u00e2\u20ac\u201d deliberate occupation, sitting Held breath. AUDIO: stones_clicking_rhythmic",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_022_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F12",
+  "shot_type": "Variable",
+  "camera_motion": "static_to_cycling"
+}

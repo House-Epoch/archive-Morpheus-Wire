@@ -1,0 +1,13 @@
+{
+  "propId": "prop_004_princess_tent",
+  "name": "Princess Tent",
+  "description": "A princess tent made of pink fabric and fairy lights. The kind that belongs to a much younger girl, except it belongs to Molly. Flashlight inside throws warm amber on faces.",
+  "narrativeSignificance": "Molly's sanctuary — the most private, magical space. Violated when Greg bursts in.",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_002_molly",
+    "cast_001_drew"
+  ]
+}

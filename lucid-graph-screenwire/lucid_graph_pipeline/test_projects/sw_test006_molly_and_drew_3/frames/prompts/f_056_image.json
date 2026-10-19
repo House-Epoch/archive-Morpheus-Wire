@@ -1,0 +1,11 @@
+{
+  "frame_id": "f_056",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 夜色深沉，Pastel walls, stuffed animal collection on shelf, fairy lights along headboard. Princess tent in corner. Second-story window overlooking backyard. TV for movie watching.。Warm fairy lights, soft colors, intimate and personal。前景：stuffed animals on shelf。中景：Bed with fairy lights, Molly cross-legged。远景：Princess tent glowing faintly in corner。fairy_lights_twinkling_tent_glowing。背景：Pastel bedroom with fairy lights, stuffed animals, princess tent glowing。foreground: shelf with stuffed animals。midground: bed with fairy lights。fairy_lights_along_headboard_tv_glow的柔和的warm_fairy_light光环境光均匀照射，soft_warm_pools。Camera: ARRI Alexa, Cooke S4 24mm T2.8, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "locations/primary/loc_008_molly_room.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_056_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_034",
+  "scene_id": "scene_02",
+  "sequence_index": 34,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting dust_motes_between_them drifting in the air Background: fabric sanctuary, warm light. Camera: slow_push. Lyra's face falls hearing 'more work' — but Petey corrects: 'Not different. Unique. Beautiful.' Her head snaps up, amethyst eyes searching his face, finding truth — a radiant dawn-breaking smile spreads as ears rise and tail swishes slow and full. Lyra face_falls_ears_droop_then_head_snaps_up_radiant_smile_ears_rise_tail_swishes, expression showing devastation_to_radiant_dawn (1.0), eyes at_petey_searching. Petey holds_gaze_speaks_unique_beautiful_with_quiet_certainty, expression showing fierce_gentle_conviction (0.9), eyes holding_her_gaze Speaking: \"Your musculature is remarkable. It's incredible.\" (breathless, genuine wonder) The moment everything changes. AUDIO: Speaking: \"Your musculature is remarkable. It's incredible.\" (breathless, genuine wonder)",
+  "duration": 12,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Your musculature is remarkable. It's incredible.",
+  "action_summary": "Lyra's face falls hearing 'more work' — but Petey corrects: 'Not different. Unique. Beautiful.' Her head snaps up, amethyst eyes searching his face, finding truth — a radiant dawn-breaking smile spreads as ears rise and tail swishes slow and full",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

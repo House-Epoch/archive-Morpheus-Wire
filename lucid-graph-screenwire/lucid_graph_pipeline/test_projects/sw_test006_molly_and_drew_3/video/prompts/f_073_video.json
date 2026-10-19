@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_073",
+  "scene_id": "scene_02",
+  "sequence_index": 73,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, elvis_song_still_playing_tinny_from_floor Camera: static. Greg in doorway — shock, confusion, horror cycling on face. Molly and Drew offer meek 'Hi Papa' greetings. Greg whispers 'Oh my God.'. Greg (50s, Caucasian, male, average to stocky, dad build build, grey-brown short hair, medium skin, wearing pajama pants, t-shirt) positioned at frame center stands_in_doorway_face_cycling_shock_horror, expression showing shock_darkening_to_horror (0.9), looking at tent. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing Ballet: leotard, leg warmers, hair in bun, ballet shoes. Work: modest professional dress/blouse, hair down.) positioned at frame center speaking, expression showing neutral (0.5), gazing into the distance. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing Work outfit: sweatband, grease-streaked apron over work shirt, jeans, fanny pack on hip, sneakers) positioned at frame center speaking, expression showing neutral (0.5), gazing into the distance Blocking: Greg start: frame center, facing toward_tent, standing, looking at tent. Molly start: frame center, standing, looking into distance. Drew start: frame center, standing, looking into distance. Release, exhale. AUDIO: Speaking: \"Hi, Papa! Hi, Papa! Oh my God.\". Voice delivery: small, automatic, trying to smile, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, quiet projection, close distance. Ambient audio: elvis_song_still_playing_tinny_from_floor",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_073_gen.png",
+  "dialogue_line": "Hi, Papa! Hi, Papa! Oh my God.",
+  "voice_delivery": "small, automatic, trying to smile, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, quiet projection, close distance",
+  "voice_tempo": "moderate, slows when emotional",
+  "action_summary": "Greg in doorway — shock, confusion, horror cycling on face. Molly and Drew offer meek 'Hi Papa' greetings. Greg whispers 'Oh my God.'",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

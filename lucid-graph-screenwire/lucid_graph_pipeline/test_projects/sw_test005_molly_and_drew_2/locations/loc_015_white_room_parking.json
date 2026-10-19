@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_015_white_room_parking",
+  "name": "The White Room — Parking Lot",
+  "description": "Full sun. Asphalt parking lot in front of the bridal shop. Tyler's Dodge Charger gleaming like a showroom model. The kind of light that makes everything look like a movie.",
+  "atmosphere": "Triumphant, cinematic, sun-drenched. This is the movie moment — the hero picks up the girl.",
+  "narrativePurpose": "The escape — Drew picks up Molly, they drive into the unknown",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "midday"
+  ],
+  "moodPerScene": {
+    "scene_03": "Triumphant joy, cinematic escape, open road ahead"
+  },
+  "directions": {
+    "north": "The White Room storefront, glass door",
+    "south": "Street, open road, sky",
+    "east": "Other shops, trees",
+    "west": "More parking spaces, sidewalk",
+    "exterior": null
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_071",
+  "scene_id": "scene_03",
+  "sequence_index": 71,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: parking lot, White Room building, bright sky. Camera: static. Drew leans against the gleaming Charger in full regalia — Hawaiian shirt blazing, aviators reflecting sky, toothpick dangling like a car commercial. Drew leans_against_charger_aviators_toothpick_car_commercial_pose, expression showing pure_confidence (0.95), leaning, eyes behind_aviators The moment everything changes.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Drew leans against the gleaming Charger in full regalia — Hawaiian shirt blazing, aviators reflecting sky, toothpick dangling like a car commercial",
+  "formula_tag": "F03",
+  "shot_type": "Wide group shot",
+  "camera_motion": "static"
+}

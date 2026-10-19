@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_007_drew_house_living",
+  "name": "Drew's House â€” Living Room",
+  "description": "Lived-in living room. Mismatched pillows, blanket bunched on armrest. Light filtering through half-closed blinds. Couch, TV playing.",
+  "atmosphere": "Warm, casual, comfortable clutter",
+  "narrativePurpose": "Drew's celebration announcement â€” family hub",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "afternoon"
+  ],
+  "moodPerScene": {
+    "scene_02": "joyful chaos, then group hug with undercurrent"
+  },
+  "directions": {
+    "north": "Front door, small foyer",
+    "south": "Hallway to bedrooms and kitchen",
+    "east": "Windows with half-closed blinds",
+    "west": "TV on stand, couch facing it",
+    "exterior": null
+  }
+}

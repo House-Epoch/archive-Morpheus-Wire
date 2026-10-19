@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_040",
+  "scene_id": "scene_03",
+  "sequence_index": 40,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, hair_falling_slow_intercut. jasmine_scent_recalled drifting in the air Background: chamber lamplight \u00e2\u20ac\u201d memory. Camera: slow_drift. Mei INTERCUT flashback: ribbon sliding free, hair cascading, tea pouring, body pressing against Min Zhu, expression showing flashback \u00e2\u20ac\u201d calculated seduction replayed Building tension. AUDIO: Speaking: \"I have watched you love your flowers in every way, and I have come to know my love through you.\". AUDIO: hair_falling_slow_intercut",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_040_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F13",
+  "shot_type": "Close-up or medium",
+  "camera_motion": "slow_drift"
+}

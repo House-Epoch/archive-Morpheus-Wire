@@ -1,0 +1,12 @@
+{
+  "propId": "prop_012_plastic_capsule",
+  "name": "Plastic Capsule",
+  "description": "Clear plastic claw machine capsule. First holds a bouncy ball (wrong prize), then holds the ring (right prize).",
+  "narrativeSignificance": "The vessel for the ring — Drew treats it like a ring box at a jeweler's.",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

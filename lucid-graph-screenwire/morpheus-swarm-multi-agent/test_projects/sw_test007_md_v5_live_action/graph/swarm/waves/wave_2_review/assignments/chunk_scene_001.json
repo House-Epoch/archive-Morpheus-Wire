@@ -1,0 +1,34 @@
+{
+  "assignment_id": "wave_2_review__chunk_scene_001",
+  "wave": "wave_2_review",
+  "role": "reviewer",
+  "chunk": {
+    "chunk_id": "chunk_scene_001",
+    "label": "scene_01_draft",
+    "source_path": "creative_output\\scenes\\scene_01_draft.md",
+    "source_kind": "scene_draft",
+    "scene_id": null,
+    "scene_number": 1,
+    "location_id": null,
+    "cast_ids": [],
+    "prop_ids": [],
+    "frame_ids": [],
+    "dialogue_ids": [],
+    "excerpt": "SCENE 1 — THE MACHINE EXT. SNOW WHITE DRIVE-IN — LATE AFTERNOON The neon letters of SNOW WHITE DRIVE-IN buzz and flicker against a sky going amber. Below them, the lot is alive — families packed elbow-to-elbow along wooden picnic tables, paper trays of burgers wilting in the heat, kids chasing each other with ketchup-streaked fingers. A radio somewhere pumps oldies into the thick summer air. The parking lot shimmer rises off the asphalt in slow waves. A SERVER — early twentie"
+  },
+  "prompt_template": "agent_prompts/swarm/wave_2_reviewer.md",
+  "graph_slice_path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test007_md_v5_live_action\\graph\\swarm\\graph_slices\\chunk_scene_001.json",
+  "expected_output_path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test007_md_v5_live_action\\graph\\swarm\\waves\\wave_2_review\\findings\\chunk_scene_001.jsonl",
+  "compatibility_path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test007_md_v5_live_action\\graph\\swarm\\compatibility\\baseline_contract.json",
+  "notes": [
+    "Review chunk output against the graph slice and compatibility baseline.",
+    "Flag duplicates, contradictions, and noisy claims.",
+    "Do not enrich content in this wave."
+  ],
+  "payload": {
+    "project_dir": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test007_md_v5_live_action",
+    "graph_workspace": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test007_md_v5_live_action\\graph\\swarm",
+    "preserve_contracts": true,
+    "write_mode": "sidecar_only"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_042",
+  "scene_id": "scene_03",
+  "sequence_index": 42,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: stars emerging above lanterns and rooftops. Camera: slow_tilt_up. Lyra brightens explaining the Magla Coalition's cosmic family tree — Petey absorbs the vastness, his eyes drifting upward to the same stars he watched from his park bench, now filled with new meaning. Lyra brightens_explains_coalition_gestures_upward, expression showing bright_wonder (0.6), sitting. Petey absorbs_coalition_story_eyes_drift_to_stars_above, expression showing cosmic_awe (0.7), sitting, eyes upward_at_stars Speaking: \"Distant cousins. Separated by time and space, but family nonetheless.\" (quiet wonder, warmth) Building tension. AUDIO: Speaking: \"Distant cousins. Separated by time and space, but family nonetheless.\" (quiet wonder, warmth)",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Distant cousins. Separated by time and space, but family nonetheless.",
+  "action_summary": "Lyra brightens explaining the Magla Coalition's cosmic family tree — Petey absorbs the vastness, his eyes drifting upward to the same stars he watched from his park bench, now filled with new meaning",
+  "formula_tag": "F05",
+  "shot_type": "Over-shoulder",
+  "camera_motion": "slow_tilt_up"
+}

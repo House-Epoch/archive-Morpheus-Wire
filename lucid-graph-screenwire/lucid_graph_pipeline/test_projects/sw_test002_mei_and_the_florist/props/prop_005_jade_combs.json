@@ -1,0 +1,13 @@
+{
+  "propId": "prop_005_jade_combs",
+  "name": "Jade Combs",
+  "description": "Jade combs in Mei's hair, sitting in a porcelain dish on her vanity. Part of her courtesan regalia.",
+  "narrativeSignificance": "Status markers — the trappings of her captivity that also make her beautiful.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_mei"
+  ]
+}

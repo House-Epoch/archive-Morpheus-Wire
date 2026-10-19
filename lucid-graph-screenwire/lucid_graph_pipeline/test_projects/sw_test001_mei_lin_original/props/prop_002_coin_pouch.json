@@ -1,0 +1,14 @@
+{
+  "propId": "prop_002_coin_pouch",
+  "name": "Mei's Coin Pouch",
+  "description": "Small cloth pouch heavy with coins, size of two fists, drawstring pulled tight. Contains years of savings earned one dance, one evening at a time.",
+  "narrativeSignificance": "The physical weight of Mei's freedom — years of labor condensed into a wager. Changes hands to seal her liberation.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_mei",
+    "cast_002_min_zhu"
+  ]
+}

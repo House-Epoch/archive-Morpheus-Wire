@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_070",
+  "scene_id": "scene_03",
+  "sequence_index": 70,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: house exterior, bright morning sky. Camera: static. Tyler rounds the house and freezes at the empty driveway — cover crumpled, trash can tipped, Pop-Tart drops as he screams and bolts for the house. Tyler freezes_at_empty_driveway_pop_tart_drops_screams_nooo_bolts_for_house, expression showing escalating_horror (1.0), eyes scanning_driveway Speaking: \"No... NO! NOOOOO!\" (frozen in disbelief, escalating from whisper to full anguished scream) The moment everything changes. AUDIO: Speaking: \"No... NO! NOOOOO!\" (frozen in disbelief, escalating from whisper to full anguished scream)",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "No... NO! NOOOOO!",
+  "action_summary": "Tyler rounds the house and freezes at the empty driveway — cover crumpled, trash can tipped, Pop-Tart drops as he screams and bolts for the house",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

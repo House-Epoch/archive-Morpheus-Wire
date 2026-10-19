@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_048",
+  "prompt": "同一场景，保持环境光线一致。，Small traditional establishment. Low wooden counter, serene atmosphere. Live fish tank built into wall, scales catching ambient light. Cushioned stools. Polished wood surfaces.。Serene, intimate, polished. The quiet temple of culinary craft — a kindred spirit to Petey's shop.。Lyra身穿rumpled stained black shorts，rumpled stained white crop t-shirt正在picks_up_otoro_with_chopsticks_holds_across_gap_offers_to_petey，表情tender_vulnerable_affection，目光holding_petey_gaze。Petey身穿button-down shirt，vest，trousers，cardigan正在cheeks_warm_leans_forward_takes_otoro_from_her_chopsticks_with_intimate_precision，表情moved_tender，目光holding_lyra_gaze。Sushi Chef正在places_final_otoro_with_small_bow，表情warm_respect。前景：otoro on chopsticks bridging the gap，two pairs of chopsticks meeting。中景：Lyra and Petey's faces close。远景：paper lanterns reflected in counter, quiet restaurant。restaurant_low_light_lanterns_reflecting的柔和的warm_amber_intimate光环境光均匀照射，warm_reflections_on_polished_wood。Camera: ARRI Alexa, Cooke S4 85mm T1.4, Kodak 5207 250D. Dramatic emphasis. 木纹裂缝，釉面细裂纹，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_048_gen.png",
+  "formula_tag": "F18",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

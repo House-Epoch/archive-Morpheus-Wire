@@ -1,0 +1,11 @@
+{
+  "frame_id": "f_024",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 午后斜阳，Bright bridal shop. White gowns on padded hangers, lace veils on mannequin heads, glass jewelry cases catching window light. Three-panel mirror. Bell over the door. Soft music plays.。Soft white light, gentle music, fabric rustling, bell chimes。前景：jewelry case with ring boxes。中景：Gown racks, veils on mannequins。远景：Three-panel mirror, door with bell。fabric_swaying_slightly。window_light_diffused_through_white_fabric的柔和的warm_soft_white光环境光均匀照射，minimal_soft_fill。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "locations/primary/loc_005_white_room.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_024_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

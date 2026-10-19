@@ -1,0 +1,23 @@
+{
+  "chain_index": 4,
+  "scene_id": "scene_01",
+  "location_id": "loc_004_arcade_corner",
+  "prompt": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. Create a multiple frame storyboard depicting the events in this scene. There must be 7 frames.\nUse the reference images to keep characters, wardrobe, and location consistent across every panel.\nFrame 1: \"Neon Snow White sign powers down, parking lot empties, restaurant shuttered\". Frame 2: \"Dim diner. Claw machine glows electric blue and pink — only thing alive in shuttered diner. Pile of empty plastic capsules at Drew's feet\". Frame 3: \"Insert: Capsule drops into chute. Drew pops it open — bouncy ball — face falls\". Frame 4: \"Shift Manager appears in doorway, keys jingling\". Frame 5: \"Close on Drew's hands feeding quarters from fanny pack into the slot, coins clinking one by one\". Frame 6: \"ECU on plastic capsule containing the cheap diamond ring. Drew's whole face lights up — staring at it like the Hope Diamond\". Frame 7: \"Insert: Drew lifts ring reverently, places it in fanny pack and zips it shut, patting it twice\".\nCharacters: Drew, late 20s male, Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip; Shift Supervisor, 30s male, Diner uniform with apron, work clothes throughout Scene 1\nSetting: Snow White Arcade Corner: Dim corner of shuttered diner. Claw machine glowing electric blue and pink — the only light. Pile of empty plastic capsules on linoleum floor\nMood: energetic, lyrical, romantic, fairy-tale, joyful",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_008_shift_supervisor_ref.png",
+    "locations/primary/loc_004_arcade_corner.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/storyboards/chain_04_f_019_to_f_025_storyboard.png",
+  "frame_ids": [
+    "f_019",
+    "f_020",
+    "f_021",
+    "f_022",
+    "f_023",
+    "f_024",
+    "f_025"
+  ],
+  "frame_count": 7
+}

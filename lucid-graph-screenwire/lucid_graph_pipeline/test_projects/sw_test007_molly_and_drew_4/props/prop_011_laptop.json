@@ -1,0 +1,12 @@
+{
+  "propId": "prop_011_laptop",
+  "name": "Greg's Laptop",
+  "description": "Laptop glowing blue on Greg's lap in bed.",
+  "narrativeSignificance": "Greg's routine disturbed — normalcy that shatters.",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_003_greg"
+  ]
+}

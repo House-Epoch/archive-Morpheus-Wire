@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_044",
+  "prompt": "同一场景，保持环境光线一致。午后斜阳，Young woman's bedroom with pink comforter, TV for rom-coms, second-story window overlooking backyard. Princess tent pitched beside bed — dome of pink and purple fabric.。Cozy, girlish, warm — popcorn and rom-com comfort turning to flashlight intimacy。Drew正在freezes_mid_song_eyes_wide_caught，表情frozen_terror，目光at_greg_in_doorway。Molly正在freezes_eyes_wide_caught_by_father，表情frozen_terror，目光at_greg_in_doorway。Greg正在stands_in_doorway_hand_on_light_switch_says_oh_my_god，表情shock_to_anger，目光at_drew_and_molly_in_tent。前景：Drew and Molly frozen, eyes wide。中景：princess tent sagging under harsh light。远景：Greg silhouetted in doorway。bedroom_overhead_light_blazing的强烈的cool_white_overhead光从头顶照射，hard_overhead_obliterating_tent_warmth。Camera: ARRI Alexa, Cooke S4 24mm T2.8, Kodak 5207 250D. Dramatic emphasis. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_002_molly_ref.png",
+    "cast/composites/cast_003_greg_ref.png",
+    "locations/primary/loc_008_molly_room.png",
+    "props/generated/prop_006_karaoke_mic.png",
+    "props/generated/prop_012_princess_tent.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_044_gen.png",
+  "formula_tag": "F18",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_014_molly_living_room",
+  "name": "Molly's House (Living Room)",
+  "description": "Dim living room, single lamp. Staircase to second-floor balcony along back wall. Family photos on wall. Hardwood floor. Sofa. Dining chair.",
+  "atmosphere": "Lamp-lit tension, shadows, echoing voices. Balcony makes it a theater stage.",
+  "narrativePurpose": "Greg/Julie argument + Molly balcony confrontation — the climax",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "escalating tension to explosive confrontation to devastating silence"
+  },
+  "directions": {
+    "north": "Front windows, dark night",
+    "south": "Staircase to balcony with railing",
+    "east": "Sofa, single lamp",
+    "west": "Dining area, chair, hallway exit",
+    "exterior": null
+  }
+}

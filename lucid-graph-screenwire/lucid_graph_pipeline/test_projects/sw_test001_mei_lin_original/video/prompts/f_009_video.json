@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_009",
+  "scene_id": "scene_01",
+  "sequence_index": 9,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, stillness. dust_motes_in_corridor_light drifting in the air Background: dim corridor. Camera: static. Mei alone after Servant Girl departs, expression showing solitary weight of commitment Release, exhale. AUDIO: stillness",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_009_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

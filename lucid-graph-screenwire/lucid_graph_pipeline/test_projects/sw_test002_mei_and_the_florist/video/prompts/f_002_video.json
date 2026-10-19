@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_002",
+  "scene_id": "scene_01",
+  "sequence_index": 2,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition smoke_drift. incense_smoke drifting in the air Background: chamber walls, silk draping. Camera: static. Mei sitting_motionless_at_vanity, expression showing composed_stillness, sitting Held breath. AUDIO: smoke_drift",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

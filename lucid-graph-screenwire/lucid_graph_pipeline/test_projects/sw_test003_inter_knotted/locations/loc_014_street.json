@@ -1,0 +1,14 @@
+{
+  "locationId": "loc_014_street",
+  "name": "Mall Street / City Street",
+  "description": "Crowded street outside mall. Phone cameras, whispers, staring crowds. Lyra feels every gaze as a weight.",
+  "atmosphere": "Hostile, exposed, isolating despite the crowd. Each stare a small cut.",
+  "narrativePurpose": "The gauntlet of mockery — Lyra's humiliation before finding Petey's sanctuary",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [],
+  "moodPerScene": {
+    "scene_02": "cruel, isolating, painful"
+  }
+}

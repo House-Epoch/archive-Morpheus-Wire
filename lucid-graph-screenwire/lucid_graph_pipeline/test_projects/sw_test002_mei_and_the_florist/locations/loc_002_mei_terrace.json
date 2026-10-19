@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_002_mei_terrace",
+  "name": "Mei's Terrace",
+  "description": "Open balcony terrace on upper floor of Lu Xian, overlooking the merchant quarter. Weathered wooden railing. View directly down to Lin's flower shop on the corner. Rooftops stretch south in clay tile and curling eaves.",
+  "atmosphere": "Open sky, copper dusk light fading to blue-dark, dust motes in air, paper lanterns igniting behind",
+  "narrativePurpose": "Mei's observation point — where she watches Lin, where she makes her decision, where she watches Lian deliver the letter",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "dusk"
+  ],
+  "moodPerScene": {
+    "scene_01": "yearning, contemplative, building resolve"
+  }
+}

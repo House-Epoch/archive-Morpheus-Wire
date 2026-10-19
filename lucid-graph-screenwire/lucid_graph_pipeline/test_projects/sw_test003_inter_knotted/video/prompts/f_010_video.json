@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_010",
+  "scene_id": "scene_01",
+  "sequence_index": 10,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting crickets_chirping_river_murmuring. clear falling Background: deepening sky, residential streets. Camera: slow_tracking. Petey walks his evening route through the quiet town — past the moss-covered shrine, along the murmuring river, through the manicured park, cardigan pulled tight against the cool air. Petey walks_evening_route_cardigan_tight, expression showing habitual_peace (0.3), walking Held breath. AUDIO: clear, crickets_chirping_river_murmuring",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Petey walks his evening route through the quiet town — past the moss-covered shrine, along the murmuring river, through the manicured park, cardigan pulled tight against the cool air",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "slow_tracking"
+}

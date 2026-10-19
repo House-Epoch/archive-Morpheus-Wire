@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python skills/graph_assemble_prompts --project-dir test_project)",
+      "Bash(python run_pipeline.py --phase 4)",
+      "Bash(tasklist)",
+      "Bash(taskkill //PID 16692 //F)",
+      "Bash(taskkill //PID 22804 //F)",
+      "Bash(ls C:/Users/thriv/Documents/screenwire-backend/lucid_graph_pipeline/test_project/frames/composed/*.png)",
+      "Bash(taskkill //PID 43148 //F)",
+      "Bash(taskkill //PID 5888 //F)",
+      "Bash(taskkill //PID 35720 //F)",
+      "Bash(taskkill //PID 24060 //F)",
+      "Bash(python3:*)",
+      "Bash(python:*)",
+      "Bash(ls C:/Users/thriv/Documents/screenwire-backend/lucid_graph_pipeline/test_project/video/clips/*.mp4)",
+      "Bash(mkdir:*)",
+      "Bash(ls C:/Users/thriv/Documents/screenwire-backend/lucid_graph_pipeline/test_project/sw_test002_mei_and_the_florist/frames/composed/*.png)",
+      "Bash(ls C:/Users/thriv/Documents/screenwire-backend/lucid_graph_pipeline/test_project/sw_test003_inter_knotted/process_scene_*.py)",
+      "Bash(ls C:/Users/thriv/Documents/screenwire-backend/lucid_graph_pipeline/test_project/sw_test003_inter_knotted/frames/prompts/*.json)",
+      "Bash(taskkill //PID 37920 //F)",
+      "Bash(taskkill //PID 28104 //F)",
+      "Bash(taskkill //PID 40340 //F)",
+      "Bash(pip install:*)",
+      "Bash(ls C:/Users/thriv/Documents/screenwire-backend/lucid_graph_pipeline/test_project/sw_test004_molly_and_drew/frames/prompts/*.json)",
+      "Bash(ls C:/Users/thriv/Documents/screenwire-backend/lucid_graph_pipeline/test_project/sw_test004_molly_and_drew/cast/*.json)",
+      "Bash(taskkill //PID 30384 //F)",
+      "Bash(taskkill //PID 40348 //F)",
+      "Bash(ls C:/Users/thriv/Documents/screenwire-backend/lucid_graph_pipeline/test_project/sw_test004_molly_and_drew/cast/composites/*.png)",
+      "Bash(ls C:/Users/thriv/Documents/screenwire-backend/lucid_graph_pipeline/test_project/sw_test004_molly_and_drew/locations/primary/*.png)",
+      "Bash(ls C:/Users/thriv/Documents/screenwire-backend/lucid_graph_pipeline/test_project/sw_test004_molly_and_drew/props/generated/*.png)",
+      "Bash(taskkill //PID 42260 //F)",
+      "Bash(taskkill //PID 30692 //F)",
+      "Bash(ls C:/Users/thriv/Documents/screenwire-backend/lucid_graph_pipeline/test_project/sw_test004_molly_and_drew/frames/composed/*.png)",
+      "Bash(taskkill //PID 28832 //F)",
+      "Bash(taskkill //PID 23512 //F)"
+    ]
+  }
+}

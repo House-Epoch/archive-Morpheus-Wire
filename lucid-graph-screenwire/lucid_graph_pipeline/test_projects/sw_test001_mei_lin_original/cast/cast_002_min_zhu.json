@@ -1,0 +1,22 @@
+{
+  "castId": "cast_002_min_zhu",
+  "name": "Min Zhu",
+  "physicalDescription": "A broad-shouldered man in his fifties, thick through the middle, with a silver-streaked beard trimmed close. Sharp merchant's eyes trained to appraise everything. Smells faintly of rice wine and sandalwood.",
+  "personality": "Shrewd, indulgent, overconfident",
+  "role": "antagonist",
+  "arcSummary": "Confident buyer to outmaneuvered loser. Arrives expecting to purchase Mei, leaves having been outplayed at a game he did not know he was playing.",
+  "relationships": [
+    {
+      "target": "cast_001_mei",
+      "type": "adversary",
+      "description": "Intends to purchase Mei. Views her as entertainment and investment. Eventually respects her cunning."
+    }
+  ],
+  "wardrobe": "Dark plum silk robes embroidered with gold thread at cuffs and collar. Dressed with the weight and authority of a man who owns rooms.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02"
+  ],
+  "dialogueLineCount": 5,
+  "voiceNotes": "Amused and intrigued when he sees the Go board; broad smile when accepting the wager; dry with grudging admiration after losing; over his shoulder, almost to himself, at the door."
+}

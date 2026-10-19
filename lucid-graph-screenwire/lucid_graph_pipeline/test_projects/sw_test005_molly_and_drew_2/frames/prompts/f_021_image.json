@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_021",
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting同一场景，保持环境光线一致。午后斜阳，White everywhere. Wedding dresses hang from racks like sleeping ghosts — tulle, satin, lace — catching afternoon light from storefront windows. Air smells of gardenias and new fabric. Front desk with jewelry boxes. Large fitting mirror framed in white molding. Bell over the door.。Bright, airy, sacred. A place where dreams are tried on and taken home. White light suffusing everything.。Molly正在tiny_pirouettes_in_daydream，表情dreamy_joy。背景：White dresses like an audience, mirror reflecting her form。storefront_windows的柔和的warm_white光从右侧照射。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Dynamic action, motion energy. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_004_white_room.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_021_gen.png",
+  "formula_tag": "F10",
+  "style_prefix_used": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting"
+}

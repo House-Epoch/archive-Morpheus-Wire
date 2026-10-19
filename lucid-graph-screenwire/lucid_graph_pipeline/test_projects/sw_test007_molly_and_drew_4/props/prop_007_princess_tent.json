@@ -1,0 +1,13 @@
+{
+  "propId": "prop_007_princess_tent",
+  "name": "Princess Tent",
+  "description": "Small fabric tent in Molly's room corner. Filters darkness into soft pinks/purples. Flashlight glow inside.",
+  "narrativeSignificance": "Sacred space of intimacy. Sags after Greg intrusion — magic deflated.",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_drew",
+    "cast_002_molly"
+  ]
+}

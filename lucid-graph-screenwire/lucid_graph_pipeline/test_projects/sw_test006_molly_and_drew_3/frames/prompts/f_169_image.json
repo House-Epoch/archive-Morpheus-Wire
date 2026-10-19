@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_169",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 同一场景，保持环境光线一致。正午阳光，Bridal shop exterior and parking lot. Glass door, bright sunlight. Side door for staff. Parking spaces with a gleaming black Dodge Charger.。Full sun, heat shimmer on asphalt, chrome reflections。Drew位于画面中央正在struts_spins_arms_out_swagger，表情maximum_swagger，目光朝向Molly。Molly位于画面右侧正在nods_vigorously_hand_over_heart，表情adoring_delight，目光朝向Drew。full_sun的强烈的warm_golden光从头顶照射。Camera: ARRI Alexa, Cooke S4 24mm T4.0, Kodak 5207 250D. Tight MCU, shallow DOF. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_escape_ref.png",
+    "cast/composites/cast_002_molly_work_escape_ref.png",
+    "locations/primary/loc_005b_white_room_ext.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_169_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

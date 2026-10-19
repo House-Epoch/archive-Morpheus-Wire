@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_007",
+  "scene_id": "scene_01",
+  "sequence_index": 7,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, sizzle_crescendo_grill_screaming. cold_drawer_mist_then_grill_steam_explosion drifting in the air Background: kitchen in full chaos. Camera: slow_push_in. Drew salutes, yanks open meat drawer with visible cold air, slams five patties onto the screaming grill, smashes them flat with full body weight, and roars HULK SMASH with arms wide. Drew salutes_yanks_drawer_slams_patties_smashes_with_press_roars_hulk_smash_arms_wide, expression showing explosive_power_joy (1.0). Shift Supervisor working_kitchen_witnessing_drew_hulk_smash, expression showing amused_approval (0.6) Speaking: \"Ten-four, Captain! LET'S GO!!!\" (saluting) The moment everything changes. AUDIO: Speaking: \"Ten-four, Captain! LET'S GO!!!\" (saluting). sizzle_crescendo_grill_screaming",
+  "duration": 12,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Ten-four, Captain! LET'S GO!!!",
+  "action_summary": "Drew salutes, yanks open meat drawer with visible cold air, slams five patties onto the screaming grill, smashes them flat with full body weight, and roars HULK SMASH with arms wide",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push_in"
+}

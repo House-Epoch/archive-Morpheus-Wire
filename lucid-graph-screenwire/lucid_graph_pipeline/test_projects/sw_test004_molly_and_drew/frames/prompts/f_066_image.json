@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_066",
+  "prompt": "清晨，Spare room. Bench press in corner, dumbbells racked, posters of wrestlers and superheroes on walls. Gray morning light through blinds.。Spare, masculine, determined — gray pre-dawn pressing through blinds。Drew正在stuffs_duffel_puts_on_hawaiian_shirt_fanny_pack_aviators_checks_mirror，表情mission_mode_excitement。前景：Drew in Hawaiian shirt, aviators, mirror reflection。中景：duffel bag on bed, clothes scattered。远景：blue-gray bedroom, blinds, first light。first_light_through_blinds的柔和的blue_gray_predawn光从左侧照射，cool_blue_shadows_warm_shirt_contrast。Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Time passage, symbolic. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "locations/primary/loc_014_drew_bedroom.png",
+    "props/generated/prop_002_fanny_pack.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_066_gen.png",
+  "formula_tag": "F12",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

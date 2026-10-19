@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_043",
+  "scene_id": "scene_02",
+  "sequence_index": 43,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: tent fabric aglow. Camera: slow_drift. Drew sings Elvis into the toy karaoke mic with eyes closed and total sincerity — Molly mouths along, flashlight catching the plastic ring sparkling on her finger. Drew sings_elvis_into_karaoke_mic_eyes_closed, expression showing total_sincerity (1.0), sitting, eyes closed. Molly mouths_elvis_lyrics_alongside_drew_eyes_glistening, expression showing love_struck_bliss (0.95), sitting, eyes at_drew Speaking: \"Take my hand, take my whole life too... for I can't help falling in love with you.\" (singing into toy karaoke mic, eyes closed, off-key but totally sincere) The moment everything changes. AUDIO: Speaking: \"Take my hand, take my whole life too... for I can't help falling in love with you.\" (singing into toy karaoke mic, eyes closed, off-key but totally sincere)",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Take my hand, take my whole life too... for I can't help falling in love with you.",
+  "action_summary": "Drew sings Elvis into the toy karaoke mic with eyes closed and total sincerity — Molly mouths along, flashlight catching the plastic ring sparkling on her finger",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "slow_drift"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_024",
+  "scene_id": "scene_01",
+  "sequence_index": 24,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: White dresses behind, soft afternoon light. Camera: subtle_drift. Drew fidgets nervously, weight shifting between feet, hand reaching for the fanny pack then pulling back, building courage to reveal his surprise. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame center fidgets_hand_to_fanny_pack_nervous, expression showing nervous_excitement (0.7), looking at cast_002_molly Blocking: Drew start: frame center, facing toward_camera, standing, looking at cast_002_molly. Drew end: frame center, facing toward_camera, kneeling, looking at cast_002_molly. Building tension. AUDIO: Speaking: \"I... ah... won you something really special, Molly.\". Voice delivery: voice tightening, nervous, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, quiet projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_024_gen.png",
+  "dialogue_line": "I... ah... won you something really special, Molly.",
+  "voice_delivery": "voice tightening, nervous, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, quiet projection, close distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew fidgets nervously, weight shifting between feet, hand reaching for the fanny pack then pulling back, building courage to reveal his surprise",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "subtle_drift"
+}

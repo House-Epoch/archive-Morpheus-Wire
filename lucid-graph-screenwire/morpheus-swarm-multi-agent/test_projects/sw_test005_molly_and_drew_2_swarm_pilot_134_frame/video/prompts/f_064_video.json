@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_064",
+  "scene_id": "scene_02",
+  "sequence_index": 34,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Dark hallway behind, bright living room below. Camera: static. Molly screams down from the balcony, yanks the plastic ring off her finger and hurls it into the living room below, voice raw with betrayal. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) positioned at frame center screaming_yanks_ring_throws_it, expression showing raw_fury_heartbreak (1.0), looking at cast_003_greg Blocking: Molly start: frame center, facing down, standing, looking at cast_003_greg. Molly end: frame center, facing away_from_camera, running, looking at hallway_end. The moment everything changes. AUDIO: Speaking: \"You lied, Papa! I love him, Papa! You can't keep him from me!\". Voice delivery: screaming from balcony, raw, gentle with moments of fierce intensity, warm, sweet, medium-high, measured, sometimes breathless with excitement tempo, shouting projection, far distance. Ambient audio: Ring hitting floor, Molly's raw voice echoing",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_064_gen.png",
+  "dialogue_line": "You lied, Papa! I love him, Papa! You can't keep him from me!",
+  "voice_delivery": "screaming from balcony, raw, gentle with moments of fierce intensity, warm, sweet, medium-high, measured, sometimes breathless with excitement tempo, shouting projection, far distance",
+  "voice_tempo": "measured, sometimes breathless with excitement",
+  "action_summary": "Molly screams down from the balcony, yanks the plastic ring off her finger and hurls it into the living room below, voice raw with betrayal",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

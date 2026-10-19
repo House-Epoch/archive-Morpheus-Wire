@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_059",
+  "scene_id": "scene_02",
+  "sequence_index": 29,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Over-lit living room, staircase behind. Camera: static. Greg stops and turns to Julie, jabbing his finger as he declares Molly will never see Drew again, listing fears like an indictment. Greg (mid-50s, Caucasian, male, tall, broad-shouldered build, gray / salt-and-pepper short hair, weathered, middle-aged skin, wearing Pajama pants and a t-shirt — caught in nightclothes during the confrontation scenes.) positioned at frame left stops_pacing_finger_jabbing_air, expression showing furious_declarative (0.9), looking at Julie. Julie (early 50s, Caucasian, female, medium, composed posture build, brown with hints of gray medium hair, light, tired but gentle features skin, wearing Simple nightgown and robe — woken by the crisis, never had time to change.) positioned at frame right sitting_watching_steady, expression showing tense_controlled (0.6), sitting, looking at Greg Blocking: Greg start: frame left, facing toward_julie, standing, looking at Julie. Julie start: frame right, facing toward_greg, sitting, looking at Greg. Julie end: frame center, facing toward_greg, sitting, looking at Greg. Building tension. AUDIO: Speaking: \"She's never seeing that boy again.\". Voice delivery: finger jabbing, declarative, listing, controlled eruptions, measured then explosive, authoritative, strained, low-medium, deliberate tempo, loud projection, close distance. Ambient audio: Greg's voice echoing in bright room",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_059_gen.png",
+  "dialogue_line": "She's never seeing that boy again.",
+  "voice_delivery": "finger jabbing, declarative, listing, controlled eruptions, measured then explosive, authoritative, strained, low-medium, deliberate tempo, loud projection, close distance",
+  "voice_tempo": "deliberate",
+  "action_summary": "Greg stops and turns to Julie, jabbing his finger as he declares Molly will never see Drew again, listing fears like an indictment",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

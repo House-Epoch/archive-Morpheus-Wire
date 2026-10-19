@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_010",
+  "scene_id": "scene_01",
+  "sequence_index": 10,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. cold_air_meeting_heat. searing_steam drifting in the air Background: Kitchen line out of focus. Camera: push_into_detail. Drew slams five raw patties one after another onto the searing flat-top, each one detonating into sizzle and steam. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing sweatband, grease apron) positioned at frame center slamming_patties, expression showing explosive_focus (0.95), looking at prop_grill Blocking: Drew start: frame center, standing, looking at prop_grill. Drew end: frame center, facing three_quarter, hunched, looking at prop_grill. AUDIO: cold_air_meeting_heat, Cold drawer slam, instant searing hiss",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_010_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew slams five raw patties one after another onto the searing flat-top, each one detonating into sizzle and steam",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_into_detail"
+}

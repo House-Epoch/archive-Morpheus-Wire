@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_083",
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting正午阳光，Full sun. Asphalt parking lot in front of the bridal shop. Tyler's Dodge Charger gleaming like a showroom model. The kind of light that makes everything look like a movie.。Triumphant, cinematic, sun-drenched. This is the movie moment — the hero picks up the girl.。Drew位于画面中央身穿hawaiian_shirt，jeans，fanny_pack，aviator_sunglasses正在leans_against_charger_posing_movie_star，表情maximum_cool_swagger，目光朝向shop_entrance。前景：charger_front_quarter_gleaming。中景：Drew leaning against the car, posing。远景：White Room shop facade, other parked cars。空气中heat_shimmer_off_asphalt在光线中漂浮。heat_haze。背景：White Room bridal shop entrance, parked cars, blazing sky。midday_sun_direct的强烈的warm_golden光从头顶照射，sharp_short_shadows。Camera: ARRI Alexa, Cooke S4 35mm T4.0, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "locations/primary/loc_015_white_room_parking.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_083_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting"
+}

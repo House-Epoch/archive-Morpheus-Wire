@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_036",
+  "prompt": "同一场景，保持环境光线一致。夜色深沉，Mei's private chamber at Lu Xian. Polished mahogany surfaces catching lamplight. Silk screen painted with cranes divides sleeping area from receiving space. Low dark wood writing table, worn smooth. Carved vanity with hidden compartment. Mahogany Go table with lotus-stem leg carvings at room center.。Sandalwood and jasmine. Warm amber lantern light. Rich textures — silk, lacquered wood, bamboo mats. Intimate, refined, controlled.。Mei正在rises on unsteady legs, doesn't fix hair or find shoes, looks at board one last time, walks out barefoot，表情unsteady determination — free, barefoot, wild。前景：Go board — final constellation of stones。中景：Mei's unsteady legs, bare feet。远景：doorway to corridor。kimono_flowing_in_motion。chamber_lamps_behind的柔和的warm_amber光从身后照射，mei_silhouette_leaving。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Fujifilm Eterna 500T. Movement through space, doorway framing. 木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_mei_ref.png",
+    "locations/primary/loc_003_chamber.png",
+    "props/generated/prop_003_go_board.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_036_gen.png",
+  "formula_tag": "F09",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

@@ -1,0 +1,14 @@
+{
+  "locationId": "loc_007_docking_ramp",
+  "name": "Starlight Weaver Docking Ramp",
+  "description": "Industrial hangar with grated metal floor. Hydraulic ramp that hisses open/closed. Military hangar scale — dramatic low angles possible. The transition zone between ship and station.",
+  "atmosphere": "Industrial, tense, dramatic. The stage for Lyra's confrontation with her father.",
+  "narrativePurpose": "The dramatic confrontation — Lyra blocks the ship's departure to demand passage",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [],
+  "moodPerScene": {
+    "scene_01": "tense, dramatic, defiant"
+  }
+}

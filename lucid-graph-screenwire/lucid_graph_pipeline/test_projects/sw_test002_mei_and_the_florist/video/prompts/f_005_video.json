@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_005",
+  "scene_id": "scene_01",
+  "sequence_index": 5,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition silk_settling_on_stool Background: open sky through terrace opening. Camera: tracking_follow. Mei rising_crossing_to_terrace, expression showing resolve, walking Building tension. AUDIO: silk_settling_on_stool",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "tracking_follow"
+}

@@ -1,0 +1,12 @@
+{
+  "propId": "prop_009_work_money_envelope",
+  "name": "Work Money Envelope",
+  "description": "Envelope propped against dresser mirror, Drew's handwriting: WORK MONEY. Contains cash.",
+  "narrativeSignificance": "Financial preparation for escape. Cash transferred to fanny pack.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

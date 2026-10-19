@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_004_armada_space",
+  "name": "Magna Armada (Exterior)",
+  "description": "Fleet of massive U-Class cruisers drifting through void like luminous whales in synchronized formation. Gaping frontal hangars shielded by shimmering iridescent force fields. Stacked living quarters rising like stepped pyramids crowned by ring-shaped command decks. Smaller seed-like patrol ships darting between vessels.",
+  "atmosphere": "Epic scale, silent void, choreographed ballet of interstellar commerce. Bioluminescent quality to the ships.",
+  "narrativePurpose": "Establishing the alien civilization's scale and technological advancement",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "space (constant)"
+  ],
+  "moodPerScene": {
+    "scene_01": "epic, awe-inspiring, alien majesty"
+  }
+}

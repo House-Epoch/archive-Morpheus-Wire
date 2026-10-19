@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_029",
+  "scene_id": "scene_01",
+  "sequence_index": 29,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting gentle_swaying Background: White dresses standing guard like promises, afternoon light holding everything still. Dresses like promises, staff dabbing eyes, customers with hands on hearts, afternoon light streaming. Camera: slow_pull_back. Drew stands and Molly falls into his arms. They embrace -- her foot lifts off the ground like a fairy tale. Staff applaud as she hides in his chest and he sways, eyes closed, holding the whole world. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) embraces_molly_chin_on_head_eyes_closed_swaying, expression showing absolute_bliss (1.0). Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) embraces_drew_foot_raised_face_in_chest, expression showing overwhelming_love_tears (1.0) The moment everything changes. AUDIO: gentle_swaying, Applause, happy tears, soft music",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_029_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew stands and Molly falls into his arms. They embrace -- her foot lifts off the ground like a fairy tale. Staff applaud as she hides in his chest and he sways, eyes closed, holding the whole world",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "slow_pull_back"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_061",
+  "scene_id": "scene_02",
+  "sequence_index": 31,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Over-lit living room, shadows from multiple lamps. Camera: slow_orbit. Julie stands and closes the distance, voice rising with conviction about Drew's love for Molly, and Greg takes a half-step back as the truth hits. Julie (early 50s, Caucasian, female, medium, composed posture build, brown with hints of gray medium hair, light, tired but gentle features skin, wearing Simple nightgown and robe — woken by the crisis, never had time to change.) positioned at frame left standing_closing_distance_voice_rising, expression showing fierce_conviction (0.9), looking at Greg. Greg (mid-50s, Caucasian, male, tall, broad-shouldered build, gray / salt-and-pepper short hair, weathered, middle-aged skin, wearing Pajama pants and a t-shirt — caught in nightclothes during the confrontation scenes.) positioned at frame right half_step_back_truth_hitting, expression showing shaken_defensive (0.8), looking at Julie Blocking: Julie start: frame left, facing toward_greg, standing, looking at Greg. Greg start: frame right, facing toward_julie, standing, looking at Julie. Greg end: frame center, facing toward_camera, standing, looking at Julie. Building tension. AUDIO: Speaking: \"When was the last time you really looked at her? I think he's capable of loving her.\". Voice delivery: voice rising, closing distance, measured, deliberate — doesn't raise voice, sharpens it, steady, warm but cutting when needed, medium, slow, purposeful tempo, normal projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_061_gen.png",
+  "dialogue_line": "When was the last time you really looked at her? I think he's capable of loving her.",
+  "voice_delivery": "voice rising, closing distance, measured, deliberate — doesn't raise voice, sharpens it, steady, warm but cutting when needed, medium, slow, purposeful tempo, normal projection, close distance",
+  "voice_tempo": "slow, purposeful",
+  "action_summary": "Julie stands and closes the distance, voice rising with conviction about Drew's love for Molly, and Greg takes a half-step back as the truth hits",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_orbit"
+}

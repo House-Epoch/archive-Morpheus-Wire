@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_166",
+  "scene_id": "scene_03",
+  "sequence_index": 166,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Drew cycles through poses against the car — arms crossed, uncrossed, elbow on roof — completely believes he's nailing it. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing yellow Hawaiian shirt buttoned, undershirt) positioned at frame center tries_poses_elbow_on_roof_ankle_crossed, expression showing comic_confidence (0.7), leaning, looking at shop_door Blocking: Drew start: frame center, facing toward_camera, leaning, looking at shop_door. Held breath.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_166_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew cycles through poses against the car — arms crossed, uncrossed, elbow on roof — completely believes he's nailing it",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

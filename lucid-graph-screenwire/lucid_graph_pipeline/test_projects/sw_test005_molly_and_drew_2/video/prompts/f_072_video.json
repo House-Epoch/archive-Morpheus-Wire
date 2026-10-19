@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_072",
+  "scene_id": "scene_03",
+  "sequence_index": 12,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Dresses around them, light filtering through fabric. Camera: subtle_push. Drew presses fists to his temples thinking furiously -- eyes fly open with the plan -- they will run away and get married, and Molly lights up with the perfect destination: Las Vegas. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) fists_to_temples_eyes_fly_open_plan, expression showing furious_thinking_to_eureka (0.9). Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing soft_blouse, skirt) lights_up_suggests_vegas, expression showing excited_hope (0.8) Character blocking: Molly: turns from profile_left to face toward_drew. Building tension. AUDIO: Speaking: \"Think... Think... THINK! We run away together and get married just like in the movies! I just saw a movie about two lovers that got married in Las Vegas!\". Voice delivery: fists pressed to temples, squeezing, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, normal projection, intimate distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_072_gen.png",
+  "dialogue_line": "Think... Think... THINK! We run away together and get married just like in the movies! I just saw a movie about two lovers that got married in Las Vegas!",
+  "voice_delivery": "fists pressed to temples, squeezing, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, normal projection, intimate distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew presses fists to his temples thinking furiously -- eyes fly open with the plan -- they will run away and get married, and Molly lights up with the perfect destination: Las Vegas",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "subtle_push"
+}

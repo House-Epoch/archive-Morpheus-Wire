@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_033",
+  "scene_id": "scene_02",
+  "sequence_index": 3,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Living room behind, TV still flickering. Camera: static. Tyler leaps to his feet with hands up, bewildered grin, demanding Drew slow down while Drew bounces on his heels behind him. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light, tanned from outdoor work skin, wearing Scene 2: shirtless on couch with Katie. Scene 3 driveway: shirtless, waxing car. Scene 3 kitchen: grease-stained mechanic's uniform.) positioned at frame center standing_hands_up_bewildered, expression showing confused_amusement (0.7), looking at Drew. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame right bouncing_on_heels_ecstatic, expression showing explosive_joy (1.0), looking at Tyler Blocking: Tyler start: frame center, facing toward_drew, standing, looking at Drew. Drew start: frame right, standing, looking at Tyler. Drew end: frame center, facing toward_camera, standing, looking at Tyler. Building tension. AUDIO: Speaking: \"Whoa. Slow down! Say it slow. Yes to what?!\". Voice delivery: hands up, bewildered grin, casual, encouraging, laid-back, warm, medium, relaxed, speeds up with excitement or horror tempo, loud projection, close distance. Ambient audio: TV audio, Drew's energy",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_033_gen.png",
+  "dialogue_line": "Whoa. Slow down! Say it slow. Yes to what?!",
+  "voice_delivery": "hands up, bewildered grin, casual, encouraging, laid-back, warm, medium, relaxed, speeds up with excitement or horror tempo, loud projection, close distance",
+  "voice_tempo": "relaxed, speeds up with excitement or horror",
+  "action_summary": "Tyler leaps to his feet with hands up, bewildered grin, demanding Drew slow down while Drew bounces on his heels behind him",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

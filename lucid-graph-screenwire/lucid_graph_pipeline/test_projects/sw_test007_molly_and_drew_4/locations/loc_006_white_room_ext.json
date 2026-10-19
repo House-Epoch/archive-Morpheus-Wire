@@ -1,0 +1,19 @@
+{
+  "locationId": "loc_006_white_room_ext",
+  "name": "The White Room (EXT)",
+  "description": "Exterior of bridal shop. Glass door entrance. Bike rack. Sidewalk.",
+  "atmosphere": "Daylight, quiet commercial strip",
+  "narrativePurpose": "Drew arrives by bike with flowers",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [],
+  "moodPerScene": {},
+  "directions": {
+    "north": null,
+    "south": null,
+    "east": null,
+    "west": null,
+    "exterior": null
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_022",
+  "scene_id": "scene_01",
+  "sequence_index": 22,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. Subtle atmospheric movement. Background: Doorway behind manager, kitchen light beyond. Camera: static. Shift Manager appears in distant doorway, keys jingling, calling across the dim room. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip) positioned at frame right working_joystick, leaning, looking at prop. Shift Supervisor (30s, Caucasian, male, average build, dark short hair, medium skin, wearing Diner uniform with apron, work clothes throughout Scene 1.) positioned at frame left calling_across, looking at Drew Blocking: Drew start: frame right, facing profile_left, leaning, looking at prop. Shift Supervisor start: frame left, facing profile_right, standing, looking at Drew. Drew end: frame center, leaning, looking at prop_002_fanny_pack. AUDIO: Speaking: \"I'm locking up in five. See you next week. Ten-four, Captain!\". Voice delivery: calling across, Approving, matter-of-fact, measured tempo, normal projection",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_022_gen.png",
+  "dialogue_line": "I'm locking up in five. See you next week. Ten-four, Captain!",
+  "voice_delivery": "calling across, Approving, matter-of-fact, measured tempo, normal projection",
+  "voice_tempo": "measured",
+  "action_summary": "Shift Manager appears in distant doorway, keys jingling, calling across the dim room",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

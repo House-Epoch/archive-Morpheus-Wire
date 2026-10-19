@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_063",
+  "scene_id": "scene_03",
+  "sequence_index": 63,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: white fabric softening everything. Camera: subtle_drift. Drew grabs Molly's hands and declares his love with full intensity — Molly's eyes fill as she says it back. Drew grabs_mollys_hands_declares_love_with_everything_he_has, expression showing defiant_love (1.0), eyes at_molly. Molly eyes_fill_with_tears_declares_love_back, expression showing tearful_love (1.0), eyes at_drew Speaking: \"They also said we shouldn't have babies.\" (bitter, shaking his head at the injustice) The moment everything changes. AUDIO: Speaking: \"They also said we shouldn't have babies.\" (bitter, shaking his head at the injustice)",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "They also said we shouldn't have babies.",
+  "action_summary": "Drew grabs Molly's hands and declares his love with full intensity — Molly's eyes fill as she says it back",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "subtle_drift"
+}

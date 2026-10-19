@@ -1,0 +1,246 @@
+{
+  "dialogue": [
+    {
+      "dialogueId": "d_001",
+      "sceneId": "scene_01",
+      "frameId": "f_005",
+      "speaker": "Drew",
+      "castId": "cast_001_drew",
+      "line": "[shouting over the chaos, triumphant | ENV: indoor|loud] Seven smash burgers! Coming in hot!",
+      "rawLine": "Seven smash burgers! Coming in hot!",
+      "envTags": "indoor|loud",
+      "order": 1
+    },
+    {
+      "dialogueId": "d_002",
+      "sceneId": "scene_01",
+      "frameId": "f_007",
+      "speaker": "Drew",
+      "castId": "cast_001_drew",
+      "line": "[chest puffed, grinning | ENV: indoor|loud] Order up! Boom! I'm killing it, bro!",
+      "rawLine": "Order up! Boom! I'm killing it, bro!",
+      "envTags": "indoor|loud",
+      "order": 2
+    },
+    {
+      "dialogueId": "d_003",
+      "sceneId": "scene_01",
+      "frameId": "f_007",
+      "speaker": "Shift Supervisor",
+      "castId": "cast_008_shift_supervisor",
+      "line": "[approving, matter-of-fact | ENV: indoor|normal] I can see that. Nice pace, Drew. Keep it moving.",
+      "rawLine": "I can see that. Nice pace, Drew. Keep it moving.",
+      "envTags": "indoor|normal",
+      "order": 3
+    },
+    {
+      "dialogueId": "d_004",
+      "sceneId": "scene_01",
+      "frameId": "f_008",
+      "speaker": "Shift Supervisor",
+      "castId": "cast_008_shift_supervisor",
+      "line": "[reading a fresh ticket | ENV: indoor|normal] Fries coming in hot. Give me five more cheesed-up smashers. Let's roll.",
+      "rawLine": "Fries coming in hot. Give me five more cheesed-up smashers. Let's roll.",
+      "envTags": "indoor|normal",
+      "order": 4
+    },
+    {
+      "dialogueId": "d_005",
+      "sceneId": "scene_01",
+      "frameId": "f_009",
+      "speaker": "Drew",
+      "castId": "cast_001_drew",
+      "line": "[snapping to attention, military salute | ENV: indoor|shouting] Ten-four, Captain! LET'S GO!!!",
+      "rawLine": "Ten-four, Captain! LET'S GO!!!",
+      "envTags": "indoor|shouting",
+      "order": 5
+    },
+    {
+      "dialogueId": "d_006",
+      "sceneId": "scene_01",
+      "frameId": "f_011",
+      "speaker": "Drew",
+      "castId": "cast_001_drew",
+      "line": "[roaring, delighted | ENV: indoor|shouting] HULK SMASH!!!",
+      "rawLine": "HULK SMASH!!!",
+      "envTags": "indoor|shouting",
+      "order": 6
+    },
+    {
+      "dialogueId": "d_007",
+      "sceneId": "scene_01",
+      "frameId": "f_012",
+      "speaker": "Shift Supervisor",
+      "castId": "cast_008_shift_supervisor",
+      "line": "[amused | ENV: indoor|normal] Man's on a mission tonight!",
+      "rawLine": "Man's on a mission tonight!",
+      "envTags": "indoor|normal",
+      "order": 7
+    },
+    {
+      "dialogueId": "d_008",
+      "sceneId": "scene_01",
+      "frameId": "f_021",
+      "speaker": "Drew",
+      "castId": "cast_001_drew",
+      "line": "[disappointed, tossing ball | ENV: indoor|quiet] Still not it.",
+      "rawLine": "Still not it.",
+      "envTags": "indoor|quiet",
+      "order": 8
+    },
+    {
+      "dialogueId": "d_009",
+      "sceneId": "scene_01",
+      "frameId": "f_022",
+      "speaker": "Shift Manager",
+      "castId": "cast_008_shift_supervisor",
+      "line": "[calling across | ENV: indoor|normal] I'm locking up in five. See you next week.",
+      "rawLine": "I'm locking up in five. See you next week.",
+      "envTags": "indoor|normal",
+      "order": 9
+    },
+    {
+      "dialogueId": "d_010",
+      "sceneId": "scene_01",
+      "frameId": "f_022",
+      "speaker": "Drew",
+      "castId": "cast_001_drew",
+      "line": "[not looking away | ENV: indoor|normal] Ten-four, Captain!",
+      "rawLine": "Ten-four, Captain!",
+      "envTags": "indoor|normal",
+      "order": 10
+    },
+    {
+      "dialogueId": "d_011",
+      "sceneId": "scene_01",
+      "frameId": "f_024",
+      "speaker": "Drew",
+      "castId": "cast_001_drew",
+      "line": "[barely breathing then exploding | ENV: indoor|loud] Whoohooo!!! I got it. I GOT IT!",
+      "rawLine": "Whoohooo! I got it. I GOT IT!",
+      "envTags": "indoor|loud",
+      "order": 11
+    },
+    {
+      "dialogueId": "d_012",
+      "sceneId": "scene_01",
+      "frameId": "f_027",
+      "speaker": "Molly",
+      "castId": "cast_002_molly",
+      "line": "[warmly rising | ENV: indoor|normal] Hi, ladies! Welcome to The White Room! Feel free to look around, and let me know if I can help you with anything.",
+      "rawLine": "Hi, ladies! Welcome to The White Room!",
+      "envTags": "indoor|normal",
+      "order": 12
+    },
+    {
+      "dialogueId": "d_013",
+      "sceneId": "scene_01",
+      "frameId": "f_028",
+      "speaker": "Sales Lady",
+      "castId": "cast_009_sales_lady",
+      "line": "[professional warmth | ENV: indoor|normal] Are we shopping for the big day?",
+      "rawLine": "Are we shopping for the big day?",
+      "envTags": "indoor|normal",
+      "order": 13
+    },
+    {
+      "dialogueId": "d_014",
+      "sceneId": "scene_01",
+      "frameId": "f_032",
+      "speaker": "Molly",
+      "castId": "cast_002_molly",
+      "line": "[gasping spinning around | ENV: indoor|normal] Drew! You scared me!",
+      "rawLine": "Drew! You scared me!",
+      "envTags": "indoor|normal",
+      "order": 14
+    },
+    {
+      "dialogueId": "d_015",
+      "sceneId": "scene_01",
+      "frameId": "f_033",
+      "speaker": "Drew",
+      "castId": "cast_001_drew",
+      "line": "[soft awed not moving | ENV: indoor|quiet] Sorry. I couldn't help it. You look like an Angel.",
+      "rawLine": "Sorry. I couldn't help it. You look like an Angel.",
+      "envTags": "indoor|quiet",
+      "order": 15
+    },
+    {
+      "dialogueId": "d_016",
+      "sceneId": "scene_01",
+      "frameId": "f_034",
+      "speaker": "Drew",
+      "castId": "cast_001_drew",
+      "line": "[tiny bow presenting | ENV: indoor|normal] For you, my lady.",
+      "rawLine": "For you, my lady.",
+      "envTags": "indoor|normal",
+      "order": 16
+    },
+    {
+      "dialogueId": "d_017",
+      "sceneId": "scene_01",
+      "frameId": "f_034",
+      "speaker": "Molly",
+      "castId": "cast_002_molly",
+      "line": "[lifting face beaming | ENV: indoor|normal] Oh, Drew... they're perfect!",
+      "rawLine": "Oh, Drew... they're perfect!",
+      "envTags": "indoor|normal",
+      "order": 17
+    },
+    {
+      "dialogueId": "d_018",
+      "sceneId": "scene_01",
+      "frameId": "f_035",
+      "speaker": "Drew",
+      "castId": "cast_001_drew",
+      "line": "[stepping closer dead serious | ENV: indoor|normal] Just like you, Molly. The most perfect girl in the whole wide world.",
+      "rawLine": "The most perfect girl in the whole wide world.",
+      "envTags": "indoor|normal",
+      "order": 18
+    },
+    {
+      "dialogueId": "d_019",
+      "sceneId": "scene_01",
+      "frameId": "f_035",
+      "speaker": "Molly",
+      "castId": "cast_002_molly",
+      "line": "[teasing | ENV: indoor|quiet] You're not too bad lookin' yourself, you know.",
+      "rawLine": "You're not too bad lookin' yourself.",
+      "envTags": "indoor|quiet",
+      "order": 19
+    },
+    {
+      "dialogueId": "d_020",
+      "sceneId": "scene_01",
+      "frameId": "f_036",
+      "speaker": "Drew",
+      "castId": "cast_001_drew",
+      "line": "[nervous voice dropping | ENV: indoor|quiet] I... ah... won you something really special, Molly.",
+      "rawLine": "I won you something really special, Molly.",
+      "envTags": "indoor|quiet",
+      "order": 20
+    },
+    {
+      "dialogueId": "d_021",
+      "sceneId": "scene_01",
+      "frameId": "f_037",
+      "speaker": "Drew",
+      "castId": "cast_001_drew",
+      "line": "[trembling earnest eyes locked | ENV: indoor|normal] Molly, I love you, and I wanna have babies with you and live happily ever after. Will you... marry me forever?",
+      "rawLine": "Will you marry me forever?",
+      "envTags": "indoor|normal",
+      "order": 21
+    },
+    {
+      "dialogueId": "d_022",
+      "sceneId": "scene_01",
+      "frameId": "f_038",
+      "speaker": "Molly",
+      "castId": "cast_002_molly",
+      "line": "[voice cracking laughing crying | ENV: indoor|normal] Of course, you dummy!",
+      "rawLine": "Of course, you dummy!",
+      "envTags": "indoor|normal",
+      "order": 22
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "frame_id": "f_019",
+  "prompt": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. 黄昏暮色，Dim corner of shuttered diner. Claw machine glowing electric blue and pink — the only light. Pile of empty plastic capsules on linoleum floor。Dim, focused, electric neon glow, quiet determination punctuated by machine sounds。空气中dust在光线中漂浮。背景：Empty parking lot, sign tower against dusk sky。neon的摇曳的cool dusk光环境光均匀照射。Camera: ARRI Alexa, Cooke S4 100mm T2.8, Kodak 5207 250D. Detail shot, tight on texture. 金属氧化痕迹，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "locations\\primary\\loc_004_arcade_corner.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_019_gen.png",
+  "formula_tag": "F08",
+  "style_prefix_used": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. "
+}

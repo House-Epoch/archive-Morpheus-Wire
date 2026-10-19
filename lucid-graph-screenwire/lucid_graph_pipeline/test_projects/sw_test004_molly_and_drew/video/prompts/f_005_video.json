@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_005",
+  "scene_id": "scene_01",
+  "sequence_index": 5,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, residual_grill_smoke drifting in the air Background: kitchen ticket rail. Camera: static. Drew raises his fist in triumph shouting 'Order up!' and connects with the Shift Supervisor's waiting knuckles in a precise, practiced fist bump. Drew raises_fist_connects_bump_with_supervisor, expression showing triumphant_pride (0.9), eyes at_supervisor. Shift Supervisor meets_drew_fist_bump_knuckles_waiting, expression showing approving_camaraderie (0.7) Speaking: \"Order up! Boom! I'm killing it bro!\" (triumphant, fist raised) The moment everything changes. AUDIO: Speaking: \"Order up! Boom! I'm killing it bro!\" (triumphant, fist raised)",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Order up! Boom! I'm killing it bro!",
+  "action_summary": "Drew raises his fist in triumph shouting 'Order up!' and connects with the Shift Supervisor's waiting knuckles in a precise, practiced fist bump",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_017_drew_kitchen",
+  "name": "Drew's House Kitchen",
+  "description": "Small clean kitchen. Magnets on fridge, chore chart. Toaster. Coffee pot. Key rack by door — empty hook.",
+  "atmosphere": "Bright morning routine, normalcy about to shatter",
+  "narrativePurpose": "Tyler discovers keys missing",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "morning"
+  ],
+  "moodPerScene": {
+    "scene_03": "routine normalcy to dawning horror"
+  },
+  "directions": {
+    "north": null,
+    "south": null,
+    "east": null,
+    "west": null,
+    "exterior": null
+  }
+}
