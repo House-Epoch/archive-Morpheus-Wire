@@ -9,6 +9,9 @@ import { EventEmitter } from 'node:events';
 import * as SM from './schema_mode.mjs';
 import { readableUploadError } from './upload.mjs';
 import { buildTimePointId } from './level_contract.mjs';
+// New authenticated mount uses this storage-only runtime. Synchronous filesystem
+// exports below remain solely until the coordinated server/read-tool cutover.
+export { createPipelineRuntime } from './pipeline.mjs';
 export const PKG = resolve(dirname(fileURLToPath(import.meta.url)), '..');            // the story-atom folder
 export const BASE = process.env.SA_BASE_DIR ? resolve(process.env.SA_BASE_DIR) : process.cwd();   // host app root; source_path resolves here
 export const REPO = BASE;
