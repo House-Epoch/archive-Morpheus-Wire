@@ -1,10 +1,11 @@
 # 01 · SHARED CONTRACT v0.2 — Story Atom ⇄ Morpheus Wire
 
 ## 1 Glossary (never rename one side alone)
+- **ids** - every id, title, node and storage key is full-word lowercase snake_case (character_evan_mercer, time_point_0001). Canonical. No short ids anywhere.
 - **project** — container: one core, many workspaces. Has a 2:3 project cover.
 - **core** — graph + all references + all media; the only place truth lives.
 - **workspace** — ordered time point IDs + output type + media style + style ref + media pointers; scopes generate, cost, stale. Deleting it removes nothing from core.
-- **time point** (`chr_NNNN`) — one 25-word moment = one frame = 5 s.
+- **time point** (`time_point_0001`) — one 25-word moment = one frame = 5 s.
 - **board** — 6 consecutive time points (workspace order). User word: "storyboard". Code word: director board (internal only).
 - **identity** — base look of a cast member; age variant = new identity edited from base.
 - **state** — differences only, pinned to time point IDs; edited from its own identity/base, never state-from-state.
@@ -15,8 +16,8 @@
 - **stale** — base changed, must rebuild. **rebase** — `rebase=true` link = new base.
 - **flag** — `open | resolved | dismissed` (NO = dismissed, never returns).
 - **approval** — APPROVE widget only; chat yes ≠ approval; regenerate button press = approval.
-- **wardrobe** (`ward_`) — own node kind, emitted in first pass, `worn_by` linked in cleanup.
-- **faction** (`fac_`) — own node kind.
+- **wardrobe** (`wardrobe_<name>`) — own node kind, emitted in first pass, `worn_by` linked in cleanup.
+- **faction** (`faction_<name>`) — own node kind.
 
 ## 2 Ownership
 **Story Atom:** graph · core · workspaces · node forms · validator · flags + flag bucket · stale/rebase logic · flag form · rebase form · download widget · project navigator · Supabase `sa_*` schema · widget SDK service.
@@ -50,16 +51,16 @@ Verified 2026-10-18: link_media EXISTS (`link_node_media`, `run_link_media` → 
 14. USURPER: newest request for the same item becomes current; earlier results drop into version history in request order; nothing cancelled or flagged.
 
 ## 5 Node forms
-- CAST: `cast_NNNN` · name · appearance · marks[] · identity_of(cast|null) — billing counted by code
-- WARDROBE: `ward_NNNN` · name · appearance · worn_by(cast) · time_points[]
+- CAST: `character_<name>` · name · appearance · marks[] · identity_of(cast|null) — billing counted by code
+- WARDROBE: `wardrobe_<name>` · name · appearance · worn_by(cast) · time_points[]
 - STATE: id · of_node · differences · time_points[] · confidence(0–1)
-- LOCATION: `loc_NNNN` · name · interior|exterior · appearance · contents[] · parent(loc|null)
-- PROP: `prop_NNNN` · name · appearance · owner(cast|null)
-- TIME POINT: `chr_NNNN` · order · location · cast[] · props[] · action · dialogue[] · time_of_day(enum) · source_span
-- WORKSPACE: `ws_NNNN` · name · output(film|trailer|social|comic|music_video) · time_points[] · media_style · style_ref
+- LOCATION: `location_<name>` · name · interior|exterior · appearance · contents[] · parent(location|null)
+- PROP: `prop_<name>` · name · appearance · owner(cast|null)
+- TIME POINT: `time_point_0001` · order · location · cast[] · props[] · action · dialogue[] · time_of_day(enum) · source_span
+- WORKSPACE: `workspace_<name>` · name · output(film|trailer|social|comic|music_video) · time_points[] · media_style · style_ref
 - FLAG: id · source(system|user) · kind(enum) · target · message · created · status(open|resolved|dismissed)
-- LEVEL (39 kinds): id · kind(enum) · name · description · born_from[] · time_points[] · confidence(0–1)
-- FACTION: `fac_NNNN` · name · members[cast] · basis(workplace|uniform|allegiance|family|other)
+- LEVEL (40 kinds — canonical list in 02-level-dag.md): id · kind(enum) · name · description · born_from[] · time_points[] · confidence(0–1)
+- FACTION: `faction_<name>` · name · members[cast] · basis(workplace|uniform|allegiance|family|other)
 - RELATIONSHIP: id · from(cast) · to(cast) · type · time_points[]
 
 Story Atom writes are ALREADY form-based (`story_atom_start → submit → next`, `story_atom_skill`); extend with every level kind + born_from; route `story_atom_change` through the same forms. Raw document tools are dropped; source lives in Story Atom (`story_atom_source`, `story_atom_add_source`).

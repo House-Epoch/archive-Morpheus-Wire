@@ -14,7 +14,7 @@ LEVEL NODE KINDS — every kind is a node with a form · born_from[] + time poin
 Every image branches from an IDENTITY, never from another state (stops drift).
 • Every cast gets one base IDENTITY REFERENCE (16:9 turnaround sheet, text-only).
 • Age variants = new IDENTITIES, edited from the base identity, each with its own sheet.
-• STATES are differences only, always edited from their own identity — never state-from-state. Example: Evan @32 base → state "suit for wedding" T_0012→T_0019, state "black eye" T_0020→T_0024; Evan @14 (age variant) → state "school uniform" T_0003→T_0005.
+• STATES are differences only, always edited from their own identity — never state-from-state. Example: Evan @32 base → state "suit for wedding" time_point_0012→time_point_0019, state "black eye" time_point_0020→time_point_0024; Evan @14 (age variant) → state "school uniform" time_point_0003→time_point_0005.
 • Board / video at time T: state covering T → else its identity. Never generate a cast without a reference.
 • Graph: cast node holds identities[ ], each identity holds states[ ] (lists, not separate nodes). Edges: state → identity → cast.
 • Icon on graph node = base icon (never a state).
