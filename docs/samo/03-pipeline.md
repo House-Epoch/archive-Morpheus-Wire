@@ -40,3 +40,10 @@ Video: per approved board, Seedance omni_reference, ≤30 s, native audio; input
 
 ## 10 EDITOR [24] (never final)
 ASK → SCOPE (code resolver walks downstream) → PATH A local (timeline FFmpeg/Whisper, image edit, clip window rerun; approx cost, paid as run, no form) or PATH B slice (write base → STALE along born_from → rebuild ALL stale in order refs → storyboards → video/comic → audio). Cost "about X (agent scans clips), at most Y (linked 5 s windows + handles)"; Y = hard stop + flag. REBASE FORM per changed node: REBASE · EDIT ONLY · KEEP OLD; other workspaces: DO IT NOW · LATER. Review → KEEP/REDO → version history (never delete) → savings → DOWNLOAD.
+
+## Dialogue overrun recovery (decided with Nik)
+- 25 source words = 1 time point = 5 s is a HARD rule. Dialogue is not pre-split or pre-stretched.
+- After each clip renders, code (no agent) transcribes the clip audio with Whisper (Morpheus Wire already had automatic Whisper transcription) and compares it word for word to the dialogue nodes of the clip's time points.
+- Every time point whose dialogue is fully present in the transcript is struck out on the board = succeeded.
+- At the first time point whose dialogue is missing or cut off: run Seedance extend video on that clip with the same matching settings and the same inputs that made the clip, prompting only the remaining (unstruck) dialogue. Then compare again. Repeat from the next unstruck time point until all dialogue is present.
+- Each extension is a paid job and goes through APPROVE like any other; ceiling = hard stop + flag.
