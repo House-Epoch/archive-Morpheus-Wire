@@ -1,0 +1,110 @@
+[
+  {
+    "name": "Elena Voss",
+    "entityType": "character",
+    "mentions": [
+      {
+        "text": "Elena Voss, a tall woman in a leather jacket",
+        "sceneNumber": 0,
+        "offset": 0
+      }
+    ],
+    "relations": {},
+    "sceneIds": [
+      0
+    ],
+    "actorHint": "athletic, long dark brown, braided, determined",
+    "ageVariants": [],
+    "lowConfidence": false
+  },
+  {
+    "name": "Character 2",
+    "entityType": "character",
+    "mentions": [
+      {
+        "text": "An elderly man in robes",
+        "sceneNumber": 0,
+        "offset": 0
+      }
+    ],
+    "relations": {},
+    "sceneIds": [
+      0
+    ],
+    "actorHint": "thin, frail, white, short, serene",
+    "ageVariants": [],
+    "lowConfidence": false
+  },
+  {
+    "name": "Gothic cathedral interior",
+    "entityType": "location",
+    "mentions": [
+      {
+        "text": "Gothic cathedral interior — Gothic Revival, flying buttresses — Indoor, stone walls with stained glass — Dim ambient with colored light through windows",
+        "sceneNumber": 0,
+        "offset": 0
+      }
+    ],
+    "relations": {},
+    "sceneIds": [
+      0
+    ],
+    "actorHint": "",
+    "ageVariants": [],
+    "lowConfidence": false
+  },
+  {
+    "name": "ornate dagger",
+    "entityType": "prop",
+    "mentions": [
+      {
+        "text": "ornate dagger",
+        "sceneNumber": 0,
+        "offset": 0
+      }
+    ],
+    "relations": {},
+    "sceneIds": [
+      0
+    ],
+    "actorHint": "",
+    "ageVariants": [],
+    "lowConfidence": true
+  },
+  {
+    "name": "leather satchel",
+    "entityType": "prop",
+    "mentions": [
+      {
+        "text": "leather satchel",
+        "sceneNumber": 0,
+        "offset": 0
+      }
+    ],
+    "relations": {},
+    "sceneIds": [
+      0
+    ],
+    "actorHint": "",
+    "ageVariants": [],
+    "lowConfidence": true
+  },
+  {
+    "name": "candelabra",
+    "entityType": "prop",
+    "mentions": [
+      {
+        "text": "candelabra",
+        "sceneNumber": 0,
+        "offset": 0
+      }
+    ],
+    "relations": {},
+    "sceneIds": [
+      0
+    ],
+    "actorHint": "",
+    "ageVariants": [],
+    "lowConfidence": true
+  }
+]

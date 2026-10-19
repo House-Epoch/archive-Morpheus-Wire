@@ -1,0 +1,5501 @@
+{
+  "generatedAt": "2026-07-09T23:01:23.131Z",
+  "stamp": "2026-07-09T23-01-17",
+  "summary": {
+    "active": 13,
+    "skipped": 0,
+    "avgScore": 79.3076923076923,
+    "avgF1": 0.6003801006501965,
+    "highIssues": 0,
+    "totalIssues": 12,
+    "byKind": {
+      "fountain": {
+        "n": 2,
+        "avgF1": 0.8825910931174089,
+        "avgScore": 94.5,
+        "highIssues": 0
+      },
+      "pitch_md": {
+        "n": 1,
+        "avgF1": 0.7777777777777778,
+        "avgScore": 92,
+        "highIssues": 0
+      },
+      "prose_chapter": {
+        "n": 3,
+        "avgF1": 0.6124661246612465,
+        "avgScore": 78,
+        "highIssues": 0
+      },
+      "lore_bible": {
+        "n": 2,
+        "avgF1": 0.5909090909090908,
+        "avgScore": 77,
+        "highIssues": 0
+      },
+      "character_bible": {
+        "n": 2,
+        "avgF1": 0.5227272727272727,
+        "avgScore": 69.5,
+        "highIssues": 0
+      },
+      "season_outline": {
+        "n": 1,
+        "avgF1": 0.7499999999999999,
+        "avgScore": 91,
+        "highIssues": 0
+      },
+      "screenplay_clean": {
+        "n": 1,
+        "avgF1": 0.1864406779661017,
+        "avgScore": 72,
+        "highIssues": 0
+      },
+      "rough_notes": {
+        "n": 1,
+        "avgF1": 0.2608695652173913,
+        "avgScore": 60,
+        "highIssues": 0
+      }
+    },
+    "issueTally": {
+      "TRUNCATED_NAME": 2,
+      "TYPE_MISMATCH": 2,
+      "GATE_DROP_HIGH": 8
+    }
+  },
+  "results": [
+    {
+      "id": "meridian-fountain",
+      "kind": "fountain",
+      "skipped": false,
+      "file": "master-seed-test.fountain",
+      "path": "C:\\Users\\Nikoles\\Documents\\0.Blackbox\\lucidlines\\lucid-lines\\test-scripts\\master-seed-test.fountain",
+      "notes": "Structured sci-fi fountain; ALL-CAPS props common",
+      "format": "screenplay",
+      "sceneCount": 7,
+      "chars": 9035,
+      "elapsedMs": 35,
+      "pipeline": {
+        "fast": 16,
+        "resolveConfirmed": 12,
+        "gated": 11,
+        "rawGraphNodes": 20,
+        "rawGraphEdges": 88,
+        "projectedEdges": 40,
+        "storyThreads": 6,
+        "charArcs": 6
+      },
+      "quality": {
+        "precision": 0.7272727272727273,
+        "recall": 1,
+        "f1": 0.8421052631578948,
+        "charFound": [
+          "Vasquez",
+          "Kessler",
+          "Rook",
+          "Tanaka",
+          "Osei"
+        ],
+        "charMissed": [],
+        "locFound": [
+          "Meridian Station",
+          "Underdeck",
+          "Southern Reach"
+        ],
+        "locMissed": [],
+        "facFound": [],
+        "facMissed": [],
+        "softCharMissed": [],
+        "softLocMissed": [],
+        "edgeRecall": 1,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "typeMismatches": [],
+        "falsePositives": [
+          "THE LATTICE (character, m=3)",
+          "THE RESONANCE KEY (prop, m=3)",
+          "PLASMA WRENCH (prop, m=2)"
+        ],
+        "overall": 94
+      },
+      "entities": [
+        {
+          "name": "NANA OSEI",
+          "type": "character",
+          "mentions": 19,
+          "aliases": [
+            "OSEI"
+          ]
+        },
+        {
+          "name": "ELENA VASQUEZ",
+          "type": "character",
+          "mentions": 17,
+          "aliases": [
+            "VASQUEZ"
+          ]
+        },
+        {
+          "name": "MERIDIAN STATION",
+          "type": "location",
+          "mentions": 16,
+          "aliases": []
+        },
+        {
+          "name": "ROOK",
+          "type": "character",
+          "mentions": 15,
+          "aliases": []
+        },
+        {
+          "name": "DR. AUGUST KESSLER",
+          "type": "character",
+          "mentions": 12,
+          "aliases": [
+            "AUGUST KESSLER",
+            "KESSLER"
+          ]
+        },
+        {
+          "name": "YUKI TANAKA",
+          "type": "character",
+          "mentions": 10,
+          "aliases": [
+            "TANAKA"
+          ]
+        },
+        {
+          "name": "THE UNDERDECK",
+          "type": "location",
+          "mentions": 6,
+          "aliases": []
+        },
+        {
+          "name": "Southern Reach",
+          "type": "location",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "THE LATTICE",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "THE RESONANCE KEY",
+          "type": "prop",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "PLASMA WRENCH",
+          "type": "prop",
+          "mentions": 2,
+          "aliases": []
+        }
+      ],
+      "topEdges": [
+        {
+          "a": "MERIDIAN STATION",
+          "b": "ROOK",
+          "w": 4
+        },
+        {
+          "a": "NANA OSEI",
+          "b": "MERIDIAN STATION",
+          "w": 4
+        },
+        {
+          "a": "ELENA VASQUEZ",
+          "b": "MERIDIAN STATION",
+          "w": 3
+        },
+        {
+          "a": "MERIDIAN STATION",
+          "b": "YUKI TANAKA",
+          "w": 3
+        },
+        {
+          "a": "NANA OSEI",
+          "b": "ROOK",
+          "w": 3
+        },
+        {
+          "a": "NANA OSEI",
+          "b": "THE RESONANCE KEY",
+          "w": 3
+        },
+        {
+          "a": "MERIDIAN STATION",
+          "b": "THE RESONANCE KEY",
+          "w": 3
+        },
+        {
+          "a": "ROOK",
+          "b": "THE RESONANCE KEY",
+          "w": 3
+        },
+        {
+          "a": "ELENA VASQUEZ",
+          "b": "DR. AUGUST KESSLER",
+          "w": 2
+        },
+        {
+          "a": "ELENA VASQUEZ",
+          "b": "Southern Reach",
+          "w": 2
+        },
+        {
+          "a": "ELENA VASQUEZ",
+          "b": "THE LATTICE",
+          "w": 2
+        },
+        {
+          "a": "MERIDIAN STATION",
+          "b": "DR. AUGUST KESSLER",
+          "w": 2
+        }
+      ],
+      "storyThreads": [
+        "THE RESONANCE KEY",
+        "NANA OSEI / ROOK",
+        "PLASMA WRENCH",
+        "DR. AUGUST KESSLER / ELENA VASQUEZ",
+        "ELENA VASQUEZ / THE LATTICE",
+        "ROOK / YUKI TANAKA"
+      ],
+      "sceneSample": [
+        {
+          "n": 1,
+          "location": "MERIDIAN STATION",
+          "heading": "INT. MERIDIAN STATION - COMMAND DECK - NIGHT",
+          "chars": [
+            "COMMANDER ELENA VASQUEZ",
+            "VASQUEZ",
+            "AUGUST KESSLER",
+            "DR. AUGUST KESSLER",
+            "KESSLER",
+            "THE LATTICE"
+          ]
+        },
+        {
+          "n": 2,
+          "location": "MERIDIAN STATION",
+          "heading": "INT. MERIDIAN STATION - CREW QUARTERS - CORRIDOR - NIGHT",
+          "chars": [
+            "DELGADO",
+            "SERGEANT TOM",
+            "ROOK",
+            "CORPORAL YUKI TANAKA",
+            "TANAKA"
+          ]
+        },
+        {
+          "n": 3,
+          "location": "MERIDIAN STATION",
+          "heading": "INT. MERIDIAN STATION - MACHINE SHOP - NIGHT",
+          "chars": [
+            "NANA OSEI",
+            "OSEI",
+            "TANAKA",
+            "PLASMA WRENCH"
+          ]
+        },
+        {
+          "n": 4,
+          "location": "MERIDIAN STATION",
+          "heading": "INT. MERIDIAN STATION - COMMAND DECK - LATER",
+          "chars": [
+            "THE UNDERDECK",
+            "VASQUEZ",
+            "ROOK",
+            "KESSLER",
+            "TANAKA",
+            "THE RESONANCE KEY",
+            "OSEI"
+          ]
+        },
+        {
+          "n": 5,
+          "location": "MERIDIAN STATION",
+          "heading": "INT. MERIDIAN STATION - ARMORY - NIGHT",
+          "chars": [
+            "PULSE CARBINE",
+            "FIELD KIT",
+            "ROOK",
+            "OSEI",
+            "THE RESONANCE KEY"
+          ]
+        },
+        {
+          "n": 6,
+          "location": "MERIDIAN STATION",
+          "heading": "EXT. MERIDIAN STATION - OBSERVATION TERRACE - NIGHT",
+          "chars": [
+            "SOUTHERN REACH",
+            "VASQUEZ"
+          ]
+        }
+      ],
+      "issues": []
+    },
+    {
+      "id": "night-bus-fountain",
+      "kind": "fountain",
+      "skipped": false,
+      "file": "short-night-bus.fountain",
+      "path": "C:\\Users\\Nikoles\\Documents\\0.Blackbox\\lucidlines\\lucid-lines\\test-scripts\\short-night-bus.fountain",
+      "notes": "Short film fountain; dialogue-only locations",
+      "format": "screenplay",
+      "sceneCount": 2,
+      "chars": 1641,
+      "elapsedMs": 7,
+      "pipeline": {
+        "fast": 7,
+        "resolveConfirmed": 7,
+        "gated": 7,
+        "rawGraphNodes": 10,
+        "rawGraphEdges": 32,
+        "projectedEdges": 11,
+        "storyThreads": 1,
+        "charArcs": 4
+      },
+      "quality": {
+        "precision": 0.8571428571428571,
+        "recall": 1,
+        "f1": 0.923076923076923,
+        "charFound": [
+          "Maya",
+          "Jordan",
+          "Alvarez",
+          "Holt"
+        ],
+        "charMissed": [],
+        "locFound": [
+          "Harbor Station",
+          "Pike"
+        ],
+        "locMissed": [],
+        "facFound": [],
+        "facMissed": [],
+        "softCharMissed": [],
+        "softLocMissed": [],
+        "edgeRecall": 1,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "typeMismatches": [],
+        "falsePositives": [
+          "CITY BUS (location, m=2)"
+        ],
+        "overall": 95
+      },
+      "entities": [
+        {
+          "name": "MAYA CHEN",
+          "type": "character",
+          "mentions": 11,
+          "aliases": [
+            "MAYA"
+          ]
+        },
+        {
+          "name": "JORDAN REEVES",
+          "type": "character",
+          "mentions": 8,
+          "aliases": [
+            "JORDAN"
+          ]
+        },
+        {
+          "name": "SAMIRA HOLT",
+          "type": "character",
+          "mentions": 5,
+          "aliases": [
+            "HOLT"
+          ]
+        },
+        {
+          "name": "ALVAREZ",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "CITY BUS",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "Harbor Station",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "PIKE STREET",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        }
+      ],
+      "topEdges": [
+        {
+          "a": "MAYA CHEN",
+          "b": "JORDAN REEVES",
+          "w": 2
+        },
+        {
+          "a": "MAYA CHEN",
+          "b": "ALVAREZ",
+          "w": 1
+        },
+        {
+          "a": "MAYA CHEN",
+          "b": "CITY BUS",
+          "w": 1
+        },
+        {
+          "a": "JORDAN REEVES",
+          "b": "ALVAREZ",
+          "w": 1
+        },
+        {
+          "a": "JORDAN REEVES",
+          "b": "CITY BUS",
+          "w": 1
+        },
+        {
+          "a": "ALVAREZ",
+          "b": "CITY BUS",
+          "w": 1
+        },
+        {
+          "a": "MAYA CHEN",
+          "b": "SAMIRA HOLT",
+          "w": 1
+        },
+        {
+          "a": "MAYA CHEN",
+          "b": "PIKE STREET",
+          "w": 1
+        },
+        {
+          "a": "JORDAN REEVES",
+          "b": "SAMIRA HOLT",
+          "w": 1
+        },
+        {
+          "a": "JORDAN REEVES",
+          "b": "PIKE STREET",
+          "w": 1
+        },
+        {
+          "a": "SAMIRA HOLT",
+          "b": "PIKE STREET",
+          "w": 1
+        }
+      ],
+      "storyThreads": [
+        "JORDAN REEVES / MAYA CHEN"
+      ],
+      "sceneSample": [
+        {
+          "n": 1,
+          "location": "CITY BUS",
+          "heading": "INT. CITY BUS - NIGHT",
+          "chars": [
+            "MAYA CHEN",
+            "JORDAN REEVES",
+            "JORDAN",
+            "MAYA",
+            "ALVAREZ",
+            "MRS. ALVAREZ"
+          ]
+        },
+        {
+          "n": 2,
+          "location": "PIKE STREET",
+          "heading": "EXT. PIKE STREET - NIGHT",
+          "chars": [
+            "JORDAN",
+            "MAYA",
+            "DETECTIVE SAMIRA HOLT",
+            "HOLT"
+          ]
+        }
+      ],
+      "issues": []
+    },
+    {
+      "id": "flower-courtesan-pitch",
+      "kind": "pitch_md",
+      "skipped": false,
+      "file": "pitch-flower-courtesan.md",
+      "path": "C:\\Users\\Nikoles\\Documents\\0.Blackbox\\lucidlines\\lucid-lines\\archived\\poc\\scripts\\pitch-flower-courtesan.md",
+      "notes": "Markdown pitch with character/location lists",
+      "format": "document",
+      "sceneCount": 6,
+      "chars": 4471,
+      "elapsedMs": 15,
+      "pipeline": {
+        "fast": 11,
+        "resolveConfirmed": 11,
+        "gated": 11,
+        "rawGraphNodes": 30,
+        "rawGraphEdges": 228,
+        "projectedEdges": 48,
+        "storyThreads": 6,
+        "charArcs": 5
+      },
+      "quality": {
+        "precision": 0.6363636363636364,
+        "recall": 1,
+        "f1": 0.7777777777777778,
+        "charFound": [
+          "Mei",
+          "Lin",
+          "Chou",
+          "Zhao",
+          "Min Zhu"
+        ],
+        "charMissed": [],
+        "locFound": [
+          "Lu Xian",
+          "Flower Shop"
+        ],
+        "locMissed": [],
+        "facFound": [],
+        "facMissed": [],
+        "softCharMissed": [],
+        "softLocMissed": [],
+        "edgeRecall": 1,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "typeMismatches": [],
+        "falsePositives": [
+          "Board (prop, m=2)",
+          "Kimono (prop, m=2)",
+          "Mats (prop, m=2)",
+          "Ribbon (prop, m=2)"
+        ],
+        "overall": 92
+      },
+      "entities": [
+        {
+          "name": "Mei",
+          "type": "character",
+          "mentions": 15,
+          "aliases": []
+        },
+        {
+          "name": "Lu Xian Brothel",
+          "type": "location",
+          "mentions": 11,
+          "aliases": [
+            "Lu Xian",
+            "Xian"
+          ]
+        },
+        {
+          "name": "Lin",
+          "type": "character",
+          "mentions": 8,
+          "aliases": []
+        },
+        {
+          "name": "Min Zhu",
+          "type": "character",
+          "mentions": 6,
+          "aliases": [
+            "Zhu",
+            "Min"
+          ]
+        },
+        {
+          "name": "Madame Chou",
+          "type": "character",
+          "mentions": 4,
+          "aliases": [
+            "Chou"
+          ]
+        },
+        {
+          "name": "Board",
+          "type": "prop",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "Kimono",
+          "type": "prop",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "Lin's Flower Shop",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "Mats",
+          "type": "prop",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "Ribbon",
+          "type": "prop",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "Zhao",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        }
+      ],
+      "topEdges": [
+        {
+          "a": "Mei",
+          "b": "Lin",
+          "w": 4
+        },
+        {
+          "a": "Mei",
+          "b": "Lu Xian Brothel",
+          "w": 3
+        },
+        {
+          "a": "Lu Xian Brothel",
+          "b": "Lin",
+          "w": 3
+        },
+        {
+          "a": "Mei",
+          "b": "Min Zhu",
+          "w": 2
+        },
+        {
+          "a": "Mei",
+          "b": "Madame Chou",
+          "w": 2
+        },
+        {
+          "a": "Mei",
+          "b": "Board",
+          "w": 2
+        },
+        {
+          "a": "Mei",
+          "b": "Kimono",
+          "w": 2
+        },
+        {
+          "a": "Mei",
+          "b": "Mats",
+          "w": 2
+        },
+        {
+          "a": "Mei",
+          "b": "Ribbon",
+          "w": 2
+        },
+        {
+          "a": "Mei",
+          "b": "Zhao",
+          "w": 2
+        },
+        {
+          "a": "Lu Xian Brothel",
+          "b": "Min Zhu",
+          "w": 2
+        },
+        {
+          "a": "Lu Xian Brothel",
+          "b": "Madame Chou",
+          "w": 2
+        }
+      ],
+      "storyThreads": [
+        "Lu Xian Brothel",
+        "Lin / Mei",
+        "Board",
+        "Kimono",
+        "Mats",
+        "Ribbon"
+      ],
+      "sceneSample": [
+        {
+          "n": 1,
+          "location": "The Flower and the Courtesan",
+          "heading": "The Flower and the Courtesan",
+          "chars": [
+            "The Flower and the Courtesan",
+            "Flower"
+          ]
+        },
+        {
+          "n": 2,
+          "location": "Pitch",
+          "heading": "Pitch",
+          "chars": [
+            "Pitch",
+            "Mei",
+            "Merchant",
+            "Lin",
+            "Xian",
+            "Chou",
+            "Zhu",
+            "Grand"
+          ]
+        },
+        {
+          "n": 3,
+          "location": "Characters",
+          "heading": "Characters",
+          "chars": [
+            "Xian",
+            "Mei",
+            "Chou",
+            "Zhao",
+            "Zhu",
+            "Merchant",
+            "Girl",
+            "Lu Xian"
+          ]
+        },
+        {
+          "n": 4,
+          "location": "Locations",
+          "heading": "Locations",
+          "chars": [
+            "Brothel",
+            "Mei",
+            "Lin",
+            "Shop",
+            "Room",
+            "Xian",
+            "Flower",
+            "Game"
+          ]
+        },
+        {
+          "n": 5,
+          "location": "Props",
+          "heading": "Props",
+          "chars": [
+            "Props",
+            "Mei",
+            "Board",
+            "Kimono",
+            "Lin",
+            "Ribbon",
+            "Mats",
+            "Game"
+          ]
+        },
+        {
+          "n": 6,
+          "location": "Themes",
+          "heading": "Themes",
+          "chars": [
+            "Themes"
+          ]
+        }
+      ],
+      "issues": []
+    },
+    {
+      "id": "inter-knotted-ep1",
+      "kind": "prose_chapter",
+      "skipped": false,
+      "file": "ep1.txt",
+      "path": "C:/Users/Nikoles/Dropbox/Inter_Knotted/ep1.txt",
+      "notes": "Long prose chapter; primary quality fixture",
+      "format": "prose",
+      "sceneCount": 7,
+      "chars": 93875,
+      "elapsedMs": 75,
+      "pipeline": {
+        "fast": 24,
+        "resolveConfirmed": 20,
+        "gated": 14,
+        "rawGraphNodes": 43,
+        "rawGraphEdges": 409,
+        "projectedEdges": 69,
+        "storyThreads": 6,
+        "charArcs": 8
+      },
+      "quality": {
+        "precision": 0.7142857142857143,
+        "recall": 1,
+        "f1": 0.8333333333333333,
+        "charFound": [
+          "Lyra",
+          "Petey",
+          "Lyron",
+          "Masles",
+          "Ssiwo",
+          "Watanabe"
+        ],
+        "charMissed": [],
+        "locFound": [
+          "Earth",
+          "Japan",
+          "Tokyo"
+        ],
+        "locMissed": [],
+        "facFound": [
+          "Magla Coalition"
+        ],
+        "facMissed": [],
+        "softCharMissed": [],
+        "softLocMissed": [],
+        "edgeRecall": 1,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "typeMismatches": [],
+        "falsePositives": [
+          "Starlight Weaver (location, m=10)",
+          "Hokkaid (character, m=3)",
+          "Nmeemba (character, m=2)",
+          "Observatory (location, m=2)"
+        ],
+        "overall": 94
+      },
+      "entities": [
+        {
+          "name": "Lyra",
+          "type": "character",
+          "mentions": 139,
+          "aliases": []
+        },
+        {
+          "name": "Petey",
+          "type": "character",
+          "mentions": 68,
+          "aliases": []
+        },
+        {
+          "name": "Earth",
+          "type": "location",
+          "mentions": 45,
+          "aliases": []
+        },
+        {
+          "name": "Dr. Watanabe",
+          "type": "character",
+          "mentions": 38,
+          "aliases": [
+            "Watanabe",
+            "Watanabe Watanabe",
+            "Dr. Watanabe Watanabe"
+          ]
+        },
+        {
+          "name": "Commander Lyron Alsire",
+          "type": "character",
+          "mentions": 30,
+          "aliases": [
+            "Lyron",
+            "Alsire",
+            "Commander Alsire"
+          ]
+        },
+        {
+          "name": "Masles",
+          "type": "character",
+          "mentions": 12,
+          "aliases": []
+        },
+        {
+          "name": "Ssiwo",
+          "type": "character",
+          "mentions": 11,
+          "aliases": []
+        },
+        {
+          "name": "Starlight Weaver",
+          "type": "location",
+          "mentions": 10,
+          "aliases": [
+            "Weaver",
+            "Starlight"
+          ]
+        },
+        {
+          "name": "The Magla Coalition",
+          "type": "faction",
+          "mentions": 6,
+          "aliases": [
+            "Magla"
+          ]
+        },
+        {
+          "name": "Hokkaid",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "Tokyo",
+          "type": "location",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "Japan",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "Nmeemba",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "Observatory",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        }
+      ],
+      "topEdges": [
+        {
+          "a": "Earth",
+          "b": "Dr. Watanabe",
+          "w": 4
+        },
+        {
+          "a": "Earth",
+          "b": "Japan",
+          "w": 4
+        },
+        {
+          "a": "Dr. Watanabe",
+          "b": "Japan",
+          "w": 4
+        },
+        {
+          "a": "Lyra",
+          "b": "Earth",
+          "w": 4
+        },
+        {
+          "a": "Petey",
+          "b": "Earth",
+          "w": 3
+        },
+        {
+          "a": "Petey",
+          "b": "Dr. Watanabe",
+          "w": 3
+        },
+        {
+          "a": "Petey",
+          "b": "Japan",
+          "w": 3
+        },
+        {
+          "a": "Earth",
+          "b": "Tokyo",
+          "w": 3
+        },
+        {
+          "a": "Dr. Watanabe",
+          "b": "Tokyo",
+          "w": 3
+        },
+        {
+          "a": "Tokyo",
+          "b": "Japan",
+          "w": 3
+        },
+        {
+          "a": "Lyra",
+          "b": "Commander Lyron Alsire",
+          "w": 3
+        },
+        {
+          "a": "Earth",
+          "b": "Commander Lyron Alsire",
+          "w": 3
+        }
+      ],
+      "storyThreads": [
+        "Earth",
+        "Japan",
+        "Tokyo",
+        "Commander Lyron Alsire / Lyra",
+        "Dr. Watanabe / Petey",
+        "The Magla Coalition"
+      ],
+      "sceneSample": [
+        {
+          "n": 1,
+          "location": "sheets against the reinforced observatory",
+          "heading": "Chapter 1: The Signal",
+          "chars": [
+            "Watanabe",
+            "Dr. Watanabe",
+            "Observatory",
+            "Nations",
+            "COALITION",
+            "LOOK",
+            "Dr. Watanabe Watanabe",
+            "Watanabe Watanabe"
+          ]
+        },
+        {
+          "n": 2,
+          "location": "arched windows of his tailor shop",
+          "heading": "Chapter 2: Petey's World",
+          "chars": [
+            "Petey",
+            "Tanaka",
+            "Watanabe",
+            "Earth",
+            "Japan",
+            "Tokyo",
+            "Dr. Watanabe"
+          ]
+        },
+        {
+          "n": 3,
+          "location": "rough the void of space like a school",
+          "heading": "Chapter 3: Among the Stars",
+          "chars": [
+            "Lyra",
+            "Earth",
+            "Lyron",
+            "Alsire",
+            "Armada",
+            "Lyran",
+            "Commander Lyron Alsire",
+            "Commander"
+          ]
+        },
+        {
+          "n": 4,
+          "location": "flight deck",
+          "heading": "Chapter 4: The Stowaway",
+          "chars": [
+            "Lyra",
+            "Lyron",
+            "Earth",
+            "Weaver",
+            "Ssiwo",
+            "Lyran",
+            "Masles",
+            "Alsire"
+          ]
+        },
+        {
+          "n": 5,
+          "location": "t the monotonous drone of the ship",
+          "heading": "Chapter 5: The Long Journey",
+          "chars": [
+            "Lyra",
+            "Earth",
+            "Lyron",
+            "Masles",
+            "Watanabe",
+            "Ssiwo",
+            "Dr. Watanabe",
+            "Alsire"
+          ]
+        },
+        {
+          "n": 6,
+          "location": "artificial light of the ship",
+          "heading": "Chapter 6: Landing in Japan",
+          "chars": [
+            "Lyra",
+            "Petey",
+            "Earth",
+            "Watanabe",
+            "Magla",
+            "Dr. Watanabe",
+            "Hokkaid",
+            "Pants"
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "severity": "low",
+          "code": "TRUNCATED_NAME",
+          "message": "Possible truncation: Japan → Japanese"
+        }
+      ]
+    },
+    {
+      "id": "inter-knotted-ep3",
+      "kind": "prose_chapter",
+      "skipped": false,
+      "file": "Ep3.txt",
+      "path": "C:/Users/Nikoles/Dropbox/Inter_Knotted/Ep3.txt",
+      "notes": "Short prose episode fragment",
+      "format": "prose",
+      "sceneCount": 1,
+      "chars": 5496,
+      "elapsedMs": 6,
+      "pipeline": {
+        "fast": 8,
+        "resolveConfirmed": 7,
+        "gated": 7,
+        "rawGraphNodes": 8,
+        "rawGraphEdges": 31,
+        "projectedEdges": 21,
+        "storyThreads": 0,
+        "charArcs": 6
+      },
+      "quality": {
+        "precision": 0.7142857142857143,
+        "recall": 1,
+        "f1": 0.8333333333333333,
+        "charFound": [
+          "Lyra",
+          "Petey",
+          "Lucy",
+          "Saber",
+          "Himawri"
+        ],
+        "charMissed": [],
+        "locFound": [],
+        "locMissed": [],
+        "facFound": [],
+        "facMissed": [],
+        "softCharMissed": [
+          "Wanatabe",
+          "Watanabe"
+        ],
+        "softLocMissed": [],
+        "edgeRecall": 1,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "typeMismatches": [
+          "Saber expected character, got location"
+        ],
+        "falsePositives": [
+          "Sabre (character, m=6)",
+          "Suzu (character, m=3)"
+        ],
+        "overall": 83
+      },
+      "entities": [
+        {
+          "name": "Lyra",
+          "type": "character",
+          "mentions": 25,
+          "aliases": []
+        },
+        {
+          "name": "Petey",
+          "type": "character",
+          "mentions": 15,
+          "aliases": []
+        },
+        {
+          "name": "Lucy",
+          "type": "character",
+          "mentions": 12,
+          "aliases": []
+        },
+        {
+          "name": "Himawri",
+          "type": "character",
+          "mentions": 6,
+          "aliases": []
+        },
+        {
+          "name": "Sabre",
+          "type": "character",
+          "mentions": 6,
+          "aliases": []
+        },
+        {
+          "name": "Saber",
+          "type": "location",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "Suzu",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        }
+      ],
+      "topEdges": [
+        {
+          "a": "Lyra",
+          "b": "Petey",
+          "w": 1
+        },
+        {
+          "a": "Lyra",
+          "b": "Lucy",
+          "w": 1
+        },
+        {
+          "a": "Lyra",
+          "b": "Himawri",
+          "w": 1
+        },
+        {
+          "a": "Lyra",
+          "b": "Sabre",
+          "w": 1
+        },
+        {
+          "a": "Lyra",
+          "b": "Saber",
+          "w": 1
+        },
+        {
+          "a": "Lyra",
+          "b": "Suzu",
+          "w": 1
+        },
+        {
+          "a": "Petey",
+          "b": "Lucy",
+          "w": 1
+        },
+        {
+          "a": "Petey",
+          "b": "Himawri",
+          "w": 1
+        },
+        {
+          "a": "Petey",
+          "b": "Sabre",
+          "w": 1
+        },
+        {
+          "a": "Petey",
+          "b": "Saber",
+          "w": 1
+        },
+        {
+          "a": "Petey",
+          "b": "Suzu",
+          "w": 1
+        },
+        {
+          "a": "Lucy",
+          "b": "Himawri",
+          "w": 1
+        }
+      ],
+      "storyThreads": [],
+      "sceneSample": [
+        {
+          "n": 1,
+          "location": "a after breakfast leaves to go home",
+          "heading": "Scene 1",
+          "chars": [
+            "Lyra",
+            "Petey",
+            "Lucy",
+            "Himawri",
+            "Sabre",
+            "Suzu",
+            "Saber"
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "severity": "med",
+          "code": "TYPE_MISMATCH",
+          "message": "Saber expected character, got location"
+        }
+      ]
+    },
+    {
+      "id": "inter-knotted-lore",
+      "kind": "lore_bible",
+      "skipped": false,
+      "file": "lore.txt",
+      "path": "C:/Users/Nikoles/Dropbox/Inter_Knotted/lore.txt",
+      "notes": "World bible — expect many true extras vs sparse GT",
+      "format": "document",
+      "sceneCount": 6,
+      "chars": 6192,
+      "elapsedMs": 17,
+      "pipeline": {
+        "fast": 19,
+        "resolveConfirmed": 17,
+        "gated": 13,
+        "rawGraphNodes": 34,
+        "rawGraphEdges": 282,
+        "projectedEdges": 61,
+        "storyThreads": 5,
+        "charArcs": 8
+      },
+      "quality": {
+        "precision": 0.6923076923076923,
+        "recall": 1,
+        "f1": 0.8181818181818181,
+        "charFound": [
+          "Lyra",
+          "Petey"
+        ],
+        "charMissed": [],
+        "locFound": [
+          "Earth"
+        ],
+        "locMissed": [],
+        "facFound": [
+          "Magla"
+        ],
+        "facMissed": [],
+        "softCharMissed": [],
+        "softLocMissed": [],
+        "edgeRecall": null,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "typeMismatches": [
+          "Lyra expected character, got location"
+        ],
+        "falsePositives": [
+          "Saber Industries (faction, m=5)",
+          "Dr. Wanatabe (character, m=4)",
+          "Guillian (character, m=2)",
+          "Hitoshi (character, m=2)"
+        ],
+        "overall": 90
+      },
+      "entities": [
+        {
+          "name": "Lyra",
+          "type": "location",
+          "mentions": 11,
+          "aliases": []
+        },
+        {
+          "name": "Lyron Alsire",
+          "type": "character",
+          "mentions": 10,
+          "aliases": [
+            "Alsire",
+            "Lyron",
+            "Captain Lyron"
+          ]
+        },
+        {
+          "name": "Earth",
+          "type": "location",
+          "mentions": 8,
+          "aliases": []
+        },
+        {
+          "name": "Magla Coalition",
+          "type": "faction",
+          "mentions": 7,
+          "aliases": [
+            "The Coalition"
+          ]
+        },
+        {
+          "name": "Niagara Falls",
+          "type": "character",
+          "mentions": 6,
+          "aliases": [
+            "Niagara"
+          ]
+        },
+        {
+          "name": "Suzu Li Huan",
+          "type": "character",
+          "mentions": 6,
+          "aliases": [
+            "Huan",
+            "Suzu"
+          ]
+        },
+        {
+          "name": "Lucy",
+          "type": "character",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "Saber Industries",
+          "type": "faction",
+          "mentions": 5,
+          "aliases": [
+            "Saber"
+          ]
+        },
+        {
+          "name": "Dr. Wanatabe",
+          "type": "character",
+          "mentions": 4,
+          "aliases": [
+            "Wanatabe"
+          ]
+        },
+        {
+          "name": "Petey",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "Guillian",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "Hitoshi",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "Japan",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        }
+      ],
+      "topEdges": [
+        {
+          "a": "Lyra",
+          "b": "Earth",
+          "w": 3
+        },
+        {
+          "a": "Earth",
+          "b": "Niagara Falls",
+          "w": 3
+        },
+        {
+          "a": "Earth",
+          "b": "Saber Industries",
+          "w": 3
+        },
+        {
+          "a": "Lyra",
+          "b": "Magla Coalition",
+          "w": 2
+        },
+        {
+          "a": "Earth",
+          "b": "Magla Coalition",
+          "w": 2
+        },
+        {
+          "a": "Lyra",
+          "b": "Lyron Alsire",
+          "w": 2
+        },
+        {
+          "a": "Lyron Alsire",
+          "b": "Magla Coalition",
+          "w": 2
+        },
+        {
+          "a": "Lyron Alsire",
+          "b": "Earth",
+          "w": 2
+        },
+        {
+          "a": "Lyron Alsire",
+          "b": "Saber Industries",
+          "w": 2
+        },
+        {
+          "a": "Earth",
+          "b": "Dr. Wanatabe",
+          "w": 2
+        },
+        {
+          "a": "Earth",
+          "b": "Japan",
+          "w": 2
+        },
+        {
+          "a": "Niagara Falls",
+          "b": "Saber Industries",
+          "w": 2
+        }
+      ],
+      "storyThreads": [
+        "Earth",
+        "Lyra",
+        "Saber Industries",
+        "Magla Coalition",
+        "Dr. Wanatabe / Niagara Falls"
+      ],
+      "sceneSample": [
+        {
+          "n": 1,
+          "location": "1. Major Factions & Political Entities",
+          "heading": "1. Major Factions & Political Entities",
+          "chars": [
+            "Magla",
+            "Lyrans",
+            "Earth"
+          ]
+        },
+        {
+          "n": 2,
+          "location": "2. Species & Physiology",
+          "heading": "2. Species & Physiology",
+          "chars": [
+            "Magla",
+            "Lyrans",
+            "Alsire",
+            "Birth",
+            "Lyron",
+            "Lyron Alsire"
+          ]
+        },
+        {
+          "n": 3,
+          "location": "3. Earth and Human Society",
+          "heading": "3. Earth and Human Society",
+          "chars": [
+            "Earth",
+            "Lyron",
+            "Wanatabe",
+            "Captain Lyron",
+            "Saber",
+            "Japan",
+            "Magla",
+            "Relay"
+          ]
+        },
+        {
+          "n": 4,
+          "location": "4. Advanced Technology & Key Constructs",
+          "heading": "4. Advanced Technology & Key Constructs",
+          "chars": [
+            "Earth",
+            "Relay",
+            "Niagara",
+            "Saber",
+            "Niagara Falls"
+          ]
+        },
+        {
+          "n": 5,
+          "location": "5. Major Locations",
+          "heading": "5. Major Locations",
+          "chars": [
+            "Wanatabe",
+            "Topia",
+            "Japan",
+            "Lyra",
+            "Earth",
+            "Niagara",
+            "Relay",
+            "Guillian"
+          ]
+        },
+        {
+          "n": 6,
+          "location": "6. Main Characters & Arcs",
+          "heading": "6. Main Characters & Arcs",
+          "chars": [
+            "Lyra",
+            "Lyran",
+            "Saber",
+            "Lucy",
+            "Petey",
+            "Huan",
+            "Alsire",
+            "Lyron"
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "severity": "med",
+          "code": "TYPE_MISMATCH",
+          "message": "Lyra expected character, got location"
+        },
+        {
+          "severity": "low",
+          "code": "GATE_DROP_HIGH",
+          "message": "Gate dropped high-mention seed: Magla (m≈8) — Species/adjective label without personal agency"
+        }
+      ]
+    },
+    {
+      "id": "lyra-bible",
+      "kind": "character_bible",
+      "skipped": false,
+      "file": "Lyra_bible.txt",
+      "path": "C:/Users/Nikoles/Dropbox/Inter_Knotted/Lyra_bible.txt",
+      "notes": "Single-character deep bible",
+      "format": "document",
+      "sceneCount": 77,
+      "chars": 11720,
+      "elapsedMs": 52,
+      "pipeline": {
+        "fast": 29,
+        "resolveConfirmed": 10,
+        "gated": 9,
+        "rawGraphNodes": 139,
+        "rawGraphEdges": 298,
+        "projectedEdges": 16,
+        "storyThreads": 4,
+        "charArcs": 9
+      },
+      "quality": {
+        "precision": 0.3333333333333333,
+        "recall": 1,
+        "f1": 0.5,
+        "charFound": [
+          "Lyra"
+        ],
+        "charMissed": [],
+        "locFound": [],
+        "locMissed": [],
+        "facFound": [],
+        "facMissed": [],
+        "softCharMissed": [],
+        "softLocMissed": [
+          "Earth"
+        ],
+        "edgeRecall": null,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "typeMismatches": [],
+        "falsePositives": [
+          "Guillian (character, m=5)",
+          "Lucy (character, m=4)",
+          "Hitoshi (character, m=3)",
+          "Masles (character, m=3)",
+          "Suzu (character, m=3)",
+          "Ssiwo (character, m=2)"
+        ],
+        "overall": 69
+      },
+      "entities": [
+        {
+          "name": "Lyra",
+          "type": "character",
+          "mentions": 14,
+          "aliases": []
+        },
+        {
+          "name": "Petey",
+          "type": "character",
+          "mentions": 7,
+          "aliases": []
+        },
+        {
+          "name": "Guillian",
+          "type": "character",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "Lucy",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "Hitoshi",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "Masles",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "Suzu",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "Lyron",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "Ssiwo",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        }
+      ],
+      "topEdges": [
+        {
+          "a": "Petey",
+          "b": "Guillian",
+          "w": 3
+        },
+        {
+          "a": "Lucy",
+          "b": "Hitoshi",
+          "w": 2
+        },
+        {
+          "a": "Petey",
+          "b": "Suzu",
+          "w": 2
+        },
+        {
+          "a": "Guillian",
+          "b": "Suzu",
+          "w": 2
+        },
+        {
+          "a": "Lyra",
+          "b": "Lucy",
+          "w": 1
+        },
+        {
+          "a": "Guillian",
+          "b": "Hitoshi",
+          "w": 1
+        },
+        {
+          "a": "Lyra",
+          "b": "Masles",
+          "w": 1
+        },
+        {
+          "a": "Petey",
+          "b": "Lucy",
+          "w": 1
+        },
+        {
+          "a": "Guillian",
+          "b": "Lucy",
+          "w": 1
+        },
+        {
+          "a": "Lucy",
+          "b": "Suzu",
+          "w": 1
+        },
+        {
+          "a": "Petey",
+          "b": "Masles",
+          "w": 1
+        },
+        {
+          "a": "Petey",
+          "b": "Ssiwo",
+          "w": 1
+        }
+      ],
+      "storyThreads": [
+        "Guillian / Petey",
+        "Guillian / Suzu",
+        "Hitoshi / Lucy",
+        "Petey / Suzu"
+      ],
+      "sceneSample": [
+        {
+          "n": 1,
+          "location": "Section 1",
+          "heading": "Section 1",
+          "chars": [
+            "One",
+            "Lyra"
+          ]
+        },
+        {
+          "n": 2,
+          "location": "Section 2",
+          "heading": "Section 2",
+          "chars": [
+            "Inter",
+            "Knotted"
+          ]
+        },
+        {
+          "n": 3,
+          "location": "Section 3",
+          "heading": "Section 3",
+          "chars": [
+            "Petey",
+            "Inter",
+            "Knotted"
+          ]
+        },
+        {
+          "n": 4,
+          "location": "Section 4",
+          "heading": "Section 4",
+          "chars": [
+            "Fear",
+            "Lucy",
+            "Hitoshi",
+            "Outline"
+          ]
+        },
+        {
+          "n": 5,
+          "location": "Section 5",
+          "heading": "Section 5",
+          "chars": [
+            "Reads",
+            "Inter",
+            "Knotted"
+          ]
+        },
+        {
+          "n": 6,
+          "location": "Section 6",
+          "heading": "Section 6",
+          "chars": [
+            "Public",
+            "Inter",
+            "Knotted"
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "severity": "low",
+          "code": "GATE_DROP_HIGH",
+          "message": "Gate dropped high-mention seed: Section 10 (m≈154) — Sanitized name is prose noise or garbage multi-word fragment"
+        }
+      ]
+    },
+    {
+      "id": "petey-bible",
+      "kind": "character_bible",
+      "skipped": false,
+      "file": "Peteybible.txt",
+      "path": "C:/Users/Nikoles/Dropbox/Inter_Knotted/Peteybible.txt",
+      "notes": "Single-character deep bible",
+      "format": "document",
+      "sceneCount": 60,
+      "chars": 8989,
+      "elapsedMs": 25,
+      "pipeline": {
+        "fast": 17,
+        "resolveConfirmed": 9,
+        "gated": 8,
+        "rawGraphNodes": 100,
+        "rawGraphEdges": 216,
+        "projectedEdges": 16,
+        "storyThreads": 5,
+        "charArcs": 7
+      },
+      "quality": {
+        "precision": 0.375,
+        "recall": 1,
+        "f1": 0.5454545454545454,
+        "charFound": [
+          "Petey"
+        ],
+        "charMissed": [],
+        "locFound": [],
+        "locMissed": [],
+        "facFound": [],
+        "facMissed": [],
+        "softCharMissed": [
+          "Watanabe",
+          "Wanatabe"
+        ],
+        "softLocMissed": [
+          "Japan"
+        ],
+        "edgeRecall": null,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "typeMismatches": [],
+        "falsePositives": [
+          "Hitoshi (character, m=4)",
+          "Lucy (character, m=4)",
+          "Masles (character, m=4)",
+          "Sabers (character, m=3)",
+          "Suzu (character, m=2)"
+        ],
+        "overall": 70
+      },
+      "entities": [
+        {
+          "name": "Lyra",
+          "type": "character",
+          "mentions": 10,
+          "aliases": []
+        },
+        {
+          "name": "PETEY",
+          "type": "character",
+          "mentions": 6,
+          "aliases": []
+        },
+        {
+          "name": "Hitoshi",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "Lucy",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "Masles",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "Sabers",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "Earth",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "Suzu",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        }
+      ],
+      "topEdges": [
+        {
+          "a": "Hitoshi",
+          "b": "Lucy",
+          "w": 4
+        },
+        {
+          "a": "Masles",
+          "b": "Sabers",
+          "w": 3
+        },
+        {
+          "a": "Lyra",
+          "b": "Hitoshi",
+          "w": 2
+        },
+        {
+          "a": "Lyra",
+          "b": "Lucy",
+          "w": 2
+        },
+        {
+          "a": "Lyra",
+          "b": "Suzu",
+          "w": 2
+        },
+        {
+          "a": "Lyra",
+          "b": "Masles",
+          "w": 1
+        },
+        {
+          "a": "Lyra",
+          "b": "Sabers",
+          "w": 1
+        },
+        {
+          "a": "Hitoshi",
+          "b": "Masles",
+          "w": 1
+        },
+        {
+          "a": "Hitoshi",
+          "b": "Sabers",
+          "w": 1
+        },
+        {
+          "a": "Hitoshi",
+          "b": "Suzu",
+          "w": 1
+        },
+        {
+          "a": "Lucy",
+          "b": "Masles",
+          "w": 1
+        },
+        {
+          "a": "Lucy",
+          "b": "Sabers",
+          "w": 1
+        }
+      ],
+      "storyThreads": [
+        "Hitoshi / Lucy",
+        "Masles / Sabers",
+        "Hitoshi / Lyra",
+        "Lucy / Lyra",
+        "Lyra / Suzu"
+      ],
+      "sceneSample": [
+        {
+          "n": 1,
+          "location": "Section 1",
+          "heading": "Section 1",
+          "chars": [
+            "Character",
+            "Profile",
+            "Tone",
+            "Petey",
+            "Inter",
+            "Knotted",
+            "Outline"
+          ]
+        },
+        {
+          "n": 2,
+          "location": "Section 2",
+          "heading": "Section 2",
+          "chars": [
+            "Lyra",
+            "Inter",
+            "Knotted"
+          ]
+        },
+        {
+          "n": 3,
+          "location": "Section 3",
+          "heading": "Section 3",
+          "chars": [
+            "Outline"
+          ]
+        },
+        {
+          "n": 4,
+          "location": "Section 4",
+          "heading": "Section 4",
+          "chars": [
+            "Lyra",
+            "Lucy",
+            "Hitoshi",
+            "Suzu",
+            "Masles",
+            "Sabers",
+            "Outline"
+          ]
+        },
+        {
+          "n": 5,
+          "location": "Section 5",
+          "heading": "Section 5",
+          "chars": []
+        },
+        {
+          "n": 6,
+          "location": "Section 6",
+          "heading": "Section 6",
+          "chars": [
+            "Lyra",
+            "Inter",
+            "Knotted"
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "severity": "low",
+          "code": "GATE_DROP_HIGH",
+          "message": "Gate dropped high-mention seed: Section 10 (m≈120) — Sanitized name is prose noise or garbage multi-word fragment"
+        }
+      ]
+    },
+    {
+      "id": "inter-knotted-s1-outline",
+      "kind": "season_outline",
+      "skipped": false,
+      "file": "inter-knotted-s1.linted.txt",
+      "path": "C:\\Users\\Nikoles\\Documents\\0.Blackbox\\lucidlines\\lucid-lines\\archived\\poc\\scripts\\inter-knotted-s1.linted.txt",
+      "notes": "Full season outline (document format)",
+      "format": "document",
+      "sceneCount": 6,
+      "chars": 156910,
+      "elapsedMs": 103,
+      "pipeline": {
+        "fast": 24,
+        "resolveConfirmed": 24,
+        "gated": 20,
+        "rawGraphNodes": 46,
+        "rawGraphEdges": 437,
+        "projectedEdges": 113,
+        "storyThreads": 6,
+        "charArcs": 13
+      },
+      "quality": {
+        "precision": 0.6,
+        "recall": 1,
+        "f1": 0.7499999999999999,
+        "charFound": [
+          "Lyra",
+          "Petey",
+          "Lucy",
+          "Suzu",
+          "Hitoshi",
+          "Guillian",
+          "Masles",
+          "Lyron"
+        ],
+        "charMissed": [],
+        "locFound": [
+          "Earth",
+          "Japan"
+        ],
+        "locMissed": [],
+        "facFound": [
+          "Magla Coalition",
+          "Saber Industries"
+        ],
+        "facMissed": [],
+        "softCharMissed": [
+          "Watanabe"
+        ],
+        "softLocMissed": [],
+        "edgeRecall": 1,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "typeMismatches": [],
+        "falsePositives": [
+          "Dr. Wanatabe (character, m=20)",
+          "Aqua Topia (character, m=15)",
+          "Niagara Falls (location, m=8)",
+          "Sabers (character, m=7)",
+          "Huan (character, m=3)",
+          "Lyre (character, m=3)",
+          "Starlight Weaver (location, m=3)",
+          "Great Birth (character, m=2)"
+        ],
+        "overall": 91
+      },
+      "entities": [
+        {
+          "name": "Lyra",
+          "type": "character",
+          "mentions": 302,
+          "aliases": []
+        },
+        {
+          "name": "Petey",
+          "type": "character",
+          "mentions": 167,
+          "aliases": []
+        },
+        {
+          "name": "Earth",
+          "type": "location",
+          "mentions": 88,
+          "aliases": []
+        },
+        {
+          "name": "Lucy",
+          "type": "character",
+          "mentions": 68,
+          "aliases": []
+        },
+        {
+          "name": "Lyron Alsire",
+          "type": "character",
+          "mentions": 56,
+          "aliases": [
+            "Alsire",
+            "Lyron",
+            "Captain Lyron"
+          ]
+        },
+        {
+          "name": "Saber Industries",
+          "type": "faction",
+          "mentions": 34,
+          "aliases": [
+            "Saber"
+          ]
+        },
+        {
+          "name": "Masles",
+          "type": "character",
+          "mentions": 31,
+          "aliases": []
+        },
+        {
+          "name": "Suzu",
+          "type": "character",
+          "mentions": 29,
+          "aliases": []
+        },
+        {
+          "name": "Magla Coalition",
+          "type": "faction",
+          "mentions": 25,
+          "aliases": [
+            "The Coalition"
+          ]
+        },
+        {
+          "name": "Hitoshi Industries",
+          "type": "faction",
+          "mentions": 23,
+          "aliases": [
+            "Hitoshi"
+          ]
+        },
+        {
+          "name": "Dr. Wanatabe",
+          "type": "character",
+          "mentions": 20,
+          "aliases": [
+            "Wanatabe"
+          ]
+        },
+        {
+          "name": "Guillian",
+          "type": "character",
+          "mentions": 18,
+          "aliases": []
+        },
+        {
+          "name": "Aqua Topia",
+          "type": "character",
+          "mentions": 15,
+          "aliases": [
+            "Topia",
+            "Aqua"
+          ]
+        },
+        {
+          "name": "Niagara Falls",
+          "type": "location",
+          "mentions": 8,
+          "aliases": [
+            "Niagara"
+          ]
+        },
+        {
+          "name": "Sabers",
+          "type": "character",
+          "mentions": 7,
+          "aliases": []
+        },
+        {
+          "name": "Japan",
+          "type": "location",
+          "mentions": 6,
+          "aliases": []
+        },
+        {
+          "name": "Huan",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "Lyre",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "Starlight Weaver",
+          "type": "location",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "Great Birth",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        }
+      ],
+      "topEdges": [
+        {
+          "a": "Lyra",
+          "b": "Earth",
+          "w": 3
+        },
+        {
+          "a": "Earth",
+          "b": "Saber Industries",
+          "w": 3
+        },
+        {
+          "a": "Earth",
+          "b": "Niagara Falls",
+          "w": 3
+        },
+        {
+          "a": "Lyra",
+          "b": "Magla Coalition",
+          "w": 2
+        },
+        {
+          "a": "Earth",
+          "b": "Magla Coalition",
+          "w": 2
+        },
+        {
+          "a": "Lyra",
+          "b": "Lyron Alsire",
+          "w": 2
+        },
+        {
+          "a": "Lyron Alsire",
+          "b": "Magla Coalition",
+          "w": 2
+        },
+        {
+          "a": "Earth",
+          "b": "Lyron Alsire",
+          "w": 2
+        },
+        {
+          "a": "Earth",
+          "b": "Dr. Wanatabe",
+          "w": 2
+        },
+        {
+          "a": "Earth",
+          "b": "Japan",
+          "w": 2
+        },
+        {
+          "a": "Lyron Alsire",
+          "b": "Saber Industries",
+          "w": 2
+        },
+        {
+          "a": "Saber Industries",
+          "b": "Niagara Falls",
+          "w": 2
+        }
+      ],
+      "storyThreads": [
+        "Earth",
+        "Saber Industries",
+        "Magla Coalition",
+        "Niagara Falls",
+        "Aqua Topia / Guillian",
+        "Aqua Topia / Lyra"
+      ],
+      "sceneSample": [
+        {
+          "n": 1,
+          "location": "1. Major Factions & Political Entities",
+          "heading": "1. Major Factions & Political Entities",
+          "chars": [
+            "Magla",
+            "Lyrans",
+            "Earth"
+          ]
+        },
+        {
+          "n": 2,
+          "location": "2. Species & Physiology",
+          "heading": "2. Species & Physiology",
+          "chars": [
+            "Magla",
+            "Lyrans",
+            "Alsire",
+            "Birth",
+            "Lyre",
+            "Lyron",
+            "Lyron Alsire",
+            "The Magla"
+          ]
+        },
+        {
+          "n": 3,
+          "location": "3. Earth and Human Society",
+          "heading": "3. Earth and Human Society",
+          "chars": [
+            "Earth",
+            "Lyron",
+            "Wanatabe",
+            "Captain Lyron",
+            "Saber",
+            "Japan",
+            "Magla",
+            "Relay"
+          ]
+        },
+        {
+          "n": 4,
+          "location": "4. Advanced Technology & Key Constructs",
+          "heading": "4. Advanced Technology & Key Constructs",
+          "chars": [
+            "Earth",
+            "Relay",
+            "Niagara",
+            "Saber",
+            "Niagara Falls"
+          ]
+        },
+        {
+          "n": 5,
+          "location": "5. Major Locations",
+          "heading": "5. Major Locations",
+          "chars": [
+            "Wanatabe",
+            "Topia",
+            "Japan",
+            "Lyra",
+            "Earth",
+            "Niagara",
+            "Relay",
+            "Aqua"
+          ]
+        },
+        {
+          "n": 6,
+          "location": "6. Main Characters & Arcs",
+          "heading": "6. Main Characters & Arcs",
+          "chars": [
+            "Inter",
+            "Knotted",
+            "Outline",
+            "Lyra",
+            "Petey",
+            "Lucy",
+            "Lyran",
+            "Masles"
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "severity": "low",
+          "code": "TRUNCATED_NAME",
+          "message": "Possible truncation: Japan → Japanese"
+        },
+        {
+          "severity": "low",
+          "code": "GATE_DROP_HIGH",
+          "message": "Gate dropped high-mention seed: Magla (m≈18) — Species/adjective label without personal agency"
+        }
+      ]
+    },
+    {
+      "id": "batman-begins-clean",
+      "kind": "screenplay_clean",
+      "skipped": false,
+      "file": "batman-begins.clean.txt",
+      "path": "C:\\Users\\Nikoles\\Documents\\0.Blackbox\\lucidlines\\lucid-lines\\archived\\poc\\output\\batman-begins\\batman-begins.clean.txt",
+      "notes": "Feature screenplay clean text — large",
+      "format": "screenplay",
+      "sceneCount": 325,
+      "chars": 166523,
+      "elapsedMs": 4196,
+      "pipeline": {
+        "fast": 431,
+        "resolveConfirmed": 220,
+        "gated": 214,
+        "rawGraphNodes": 576,
+        "rawGraphEdges": 1792,
+        "projectedEdges": 1888,
+        "storyThreads": 6,
+        "charArcs": 140
+      },
+      "quality": {
+        "precision": 0.102803738317757,
+        "recall": 1,
+        "f1": 0.1864406779661017,
+        "charFound": [
+          "Bruce",
+          "Wayne",
+          "Alfred",
+          "Gordon",
+          "Rachel",
+          "Ducard",
+          "Falcone"
+        ],
+        "charMissed": [],
+        "locFound": [
+          "Gotham"
+        ],
+        "locMissed": [],
+        "facFound": [],
+        "facMissed": [],
+        "softCharMissed": [],
+        "softLocMissed": [],
+        "edgeRecall": 1,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "typeMismatches": [],
+        "falsePositives": [
+          "MOUNTED POLICEMAN. CRANE TURNS (character, m=137)",
+          "OLD ASIAN MAN (character, m=107)",
+          "LUCIUS FOX (character, m=92)",
+          "FOGBOUND ARKHAM ASYLUM (location, m=78)",
+          "EARLE (character, m=73)",
+          "BATMOBILE (character, m=67)",
+          "TRAIN DRIVER (character, m=65)",
+          "FLASS (character, m=60)",
+          "RA'S AL GHUL (character, m=58)",
+          "UNIFORMED COP (character, m=55)",
+          "FLAT ROOF (character, m=33)",
+          "JUDGE PHELAN (character, m=32)",
+          "SECOND TECHNICIAN (character, m=28)",
+          "MONORAIL TRACK ABOVE FOGBOUND NARROWS (character, m=26)",
+          "TRUCK OUTSIDE THE STACKS (location, m=23)",
+          "CORRIDOR OUTSIDE INTERVIEW ROOM (location, m=22)",
+          "SIDE ALLEY (location, m=21)",
+          "WALL (location, m=21)",
+          "FACING DOCKS (location, m=18)",
+          "FINCH (character, m=18)"
+        ],
+        "overall": 72
+      },
+      "entities": [
+        {
+          "name": "BRUCE WAYNE",
+          "type": "character",
+          "mentions": 632,
+          "aliases": [
+            "WAYNE"
+          ]
+        },
+        {
+          "name": "YOUNG BRUCE",
+          "type": "character",
+          "mentions": 336,
+          "aliases": [
+            "BRUCE",
+            "IT IS BRUCE"
+          ]
+        },
+        {
+          "name": "RACHEL GRABS HIS ARM-",
+          "type": "character",
+          "mentions": 276,
+          "aliases": [
+            "RACHEL",
+            "TO RACHEL"
+          ]
+        },
+        {
+          "name": "STAMP RACHEL AND GORDON",
+          "type": "character",
+          "mentions": 185,
+          "aliases": [
+            "GORDON"
+          ]
+        },
+        {
+          "name": "ALFRED",
+          "type": "character",
+          "mentions": 169,
+          "aliases": [
+            "ALARMED"
+          ]
+        },
+        {
+          "name": "DUCARD",
+          "type": "character",
+          "mentions": 154,
+          "aliases": []
+        },
+        {
+          "name": "MOUNTED POLICEMAN. CRANE TURNS",
+          "type": "character",
+          "mentions": 137,
+          "aliases": [
+            "CRANE"
+          ]
+        },
+        {
+          "name": "OLD ASIAN MAN",
+          "type": "character",
+          "mentions": 107,
+          "aliases": [
+            "OLD MAN",
+            "MAN"
+          ]
+        },
+        {
+          "name": "FALCONE",
+          "type": "character",
+          "mentions": 93,
+          "aliases": []
+        },
+        {
+          "name": "LUCIUS FOX",
+          "type": "character",
+          "mentions": 92,
+          "aliases": [
+            "FOX"
+          ]
+        },
+        {
+          "name": "WAYNE MANOR DIES",
+          "type": "character",
+          "mentions": 83,
+          "aliases": [
+            "WAYNE MANOR"
+          ]
+        },
+        {
+          "name": "FOGBOUND ARKHAM ASYLUM",
+          "type": "location",
+          "mentions": 78,
+          "aliases": [
+            "ARKHAM ASYLUM"
+          ]
+        },
+        {
+          "name": "EARLE",
+          "type": "character",
+          "mentions": 73,
+          "aliases": []
+        },
+        {
+          "name": "GOTHAM OPERA HOUSE",
+          "type": "faction",
+          "mentions": 69,
+          "aliases": [
+            "AN ISLAND IN GOTHAM",
+            "GOTHAM"
+          ]
+        },
+        {
+          "name": "BATMOBILE",
+          "type": "character",
+          "mentions": 67,
+          "aliases": []
+        },
+        {
+          "name": "THOMAS WAYNE",
+          "type": "character",
+          "mentions": 67,
+          "aliases": [
+            "THOMAS",
+            "WAYNE TOWER"
+          ]
+        },
+        {
+          "name": "TRAIN DRIVER",
+          "type": "character",
+          "mentions": 65,
+          "aliases": [
+            "DRIVER",
+            "TRAIN"
+          ]
+        },
+        {
+          "name": "FLASS",
+          "type": "character",
+          "mentions": 60,
+          "aliases": []
+        },
+        {
+          "name": "RA'S AL GHUL",
+          "type": "character",
+          "mentions": 58,
+          "aliases": []
+        },
+        {
+          "name": "UNIFORMED COP",
+          "type": "character",
+          "mentions": 55,
+          "aliases": [
+            "COP"
+          ]
+        },
+        {
+          "name": "FLAT ROOF",
+          "type": "character",
+          "mentions": 33,
+          "aliases": [
+            "ROOF"
+          ]
+        },
+        {
+          "name": "JUDGE PHELAN",
+          "type": "character",
+          "mentions": 32,
+          "aliases": [
+            "PHELAN"
+          ]
+        },
+        {
+          "name": "SECOND TECHNICIAN",
+          "type": "character",
+          "mentions": 28,
+          "aliases": [
+            "TECHNICIAN"
+          ]
+        },
+        {
+          "name": "MONORAIL TRACK ABOVE FOGBOUND NARROWS",
+          "type": "character",
+          "mentions": 26,
+          "aliases": [
+            "THE NARROWS",
+            "THE FOGBOUND NARROWS",
+            "HELICOPTER ABOVE FOGBOUND NARROWS"
+          ]
+        },
+        {
+          "name": "TRUCK OUTSIDE THE STACKS",
+          "type": "location",
+          "mentions": 23,
+          "aliases": [
+            "THE STACKS",
+            "OUTSIDE THE STACKS"
+          ]
+        },
+        {
+          "name": "CORRIDOR OUTSIDE INTERVIEW ROOM",
+          "type": "location",
+          "mentions": 22,
+          "aliases": [
+            "INTERVIEW ROOM",
+            "CORRIDOR"
+          ]
+        },
+        {
+          "name": "SIDE ALLEY",
+          "type": "location",
+          "mentions": 21,
+          "aliases": [
+            "ALLEY"
+          ]
+        },
+        {
+          "name": "WALL",
+          "type": "location",
+          "mentions": 21,
+          "aliases": []
+        },
+        {
+          "name": "Wayne Industries",
+          "type": "faction",
+          "mentions": 21,
+          "aliases": [
+            "WAYNE STATION"
+          ]
+        },
+        {
+          "name": "FACING DOCKS",
+          "type": "location",
+          "mentions": 18,
+          "aliases": [
+            "DOCKS"
+          ]
+        },
+        {
+          "name": "FINCH",
+          "type": "character",
+          "mentions": 18,
+          "aliases": []
+        },
+        {
+          "name": "HIMALAYAS",
+          "type": "character",
+          "mentions": 18,
+          "aliases": [
+            "HIMALAYAN FOOTHILLS",
+            "HIMALAYAN FORTIFIED MONASTERY",
+            "MONASTERY",
+            "HIMALAYAN MONASTERY"
+          ]
+        },
+        {
+          "name": "BRUCE'S BEDROOM",
+          "type": "location",
+          "mentions": 17,
+          "aliases": [
+            "BEDROOM"
+          ]
+        },
+        {
+          "name": "WATER BOARD CONTROL ROOM",
+          "type": "prop",
+          "mentions": 17,
+          "aliases": [
+            "CONTROL ROOM",
+            "WATER BOARD"
+          ]
+        },
+        {
+          "name": "ELEVATED FREEWAY",
+          "type": "character",
+          "mentions": 16,
+          "aliases": [
+            "FREEWAY"
+          ]
+        },
+        {
+          "name": "GREAT HALL",
+          "type": "location",
+          "mentions": 16,
+          "aliases": [
+            "HALL"
+          ]
+        },
+        {
+          "name": "HOMELESS MAN",
+          "type": "character",
+          "mentions": 16,
+          "aliases": []
+        },
+        {
+          "name": "ENVELOPING THE SECOND THUG",
+          "type": "character",
+          "mentions": 15,
+          "aliases": [
+            "SECOND THUG"
+          ]
+        },
+        {
+          "name": "LOEB",
+          "type": "character",
+          "mentions": 15,
+          "aliases": []
+        },
+        {
+          "name": "Assistant District",
+          "type": "character",
+          "mentions": 13,
+          "aliases": [
+            "ASSISTANT"
+          ]
+        },
+        {
+          "name": "BREATHING FAST",
+          "type": "character",
+          "mentions": 13,
+          "aliases": [
+            "BREATHING"
+          ]
+        },
+        {
+          "name": "INSERT CUT",
+          "type": "character",
+          "mentions": 13,
+          "aliases": [
+            "CUT TO"
+          ]
+        },
+        {
+          "name": "LIMO",
+          "type": "character",
+          "mentions": 13,
+          "aliases": []
+        },
+        {
+          "name": "SAME",
+          "type": "character",
+          "mentions": 13,
+          "aliases": []
+        },
+        {
+          "name": "CELL",
+          "type": "character",
+          "mentions": 12,
+          "aliases": []
+        },
+        {
+          "name": "CRUSHED COP CAR",
+          "type": "location",
+          "mentions": 12,
+          "aliases": [
+            "COP CAR"
+          ]
+        },
+        {
+          "name": "WROUGHT IRON SPIRAL STAIRCASE",
+          "type": "location",
+          "mentions": 12,
+          "aliases": [
+            "SPIRAL STAIRCASE",
+            "STAIRCASE"
+          ]
+        },
+        {
+          "name": "DISUSED KITCHEN GARDEN",
+          "type": "location",
+          "mentions": 11,
+          "aliases": [
+            "KITCHEN GARDEN",
+            "KITCHEN"
+          ]
+        },
+        {
+          "name": "ELEVATED TRAIN (MONORAIL)",
+          "type": "location",
+          "mentions": 11,
+          "aliases": [
+            "MONORAIL TRAIN",
+            "MONORAIL STATION"
+          ]
+        },
+        {
+          "name": "FLAMES ARE RISING. SMOKE",
+          "type": "character",
+          "mentions": 11,
+          "aliases": [
+            "FLAMES RISING",
+            "SMOKE"
+          ]
+        },
+        {
+          "name": "MARTHA",
+          "type": "character",
+          "mentions": 11,
+          "aliases": []
+        },
+        {
+          "name": "STAIRWELL",
+          "type": "character",
+          "mentions": 11,
+          "aliases": []
+        },
+        {
+          "name": "BATS EXPLODE FROM",
+          "type": "character",
+          "mentions": 10,
+          "aliases": [
+            "BATS EXPLODE"
+          ]
+        },
+        {
+          "name": "CHINESE BOSS",
+          "type": "character",
+          "mentions": 10,
+          "aliases": [
+            "BOSS"
+          ]
+        },
+        {
+          "name": "COAST GUARD HELICOPTER",
+          "type": "character",
+          "mentions": 10,
+          "aliases": [
+            "GUARD"
+          ]
+        },
+        {
+          "name": "DERELICT BATH HOUSE",
+          "type": "location",
+          "mentions": 10,
+          "aliases": [
+            "BATH HOUSE"
+          ]
+        },
+        {
+          "name": "ELEVATOR",
+          "type": "character",
+          "mentions": 10,
+          "aliases": []
+        },
+        {
+          "name": "TWO BLONDES",
+          "type": "character",
+          "mentions": 10,
+          "aliases": [
+            "BLONDES"
+          ]
+        },
+        {
+          "name": "UNDER THE ARCHES",
+          "type": "location",
+          "mentions": 10,
+          "aliases": [
+            "UNDER THE"
+          ]
+        },
+        {
+          "name": "BOUNCER",
+          "type": "character",
+          "mentions": 9,
+          "aliases": []
+        },
+        {
+          "name": "CAVERNS BENEATH WAYNE MANOR",
+          "type": "location",
+          "mentions": 9,
+          "aliases": [
+            "CAVERNS",
+            "SMOKING RUINS OF WAYNE MANOR"
+          ]
+        },
+        {
+          "name": "EXECUTIVE",
+          "type": "character",
+          "mentions": 9,
+          "aliases": []
+        },
+        {
+          "name": "FIRST THUG",
+          "type": "character",
+          "mentions": 9,
+          "aliases": []
+        },
+        {
+          "name": "LIBRARY",
+          "type": "location",
+          "mentions": 9,
+          "aliases": []
+        },
+        {
+          "name": "TUMBLER ON TEST TRACK",
+          "type": "location",
+          "mentions": 9,
+          "aliases": [
+            "TEST TRACK",
+            "TUMBLER"
+          ]
+        },
+        {
+          "name": "BATCAVE",
+          "type": "character",
+          "mentions": 8,
+          "aliases": []
+        },
+        {
+          "name": "FALCONE'S BASEMENT CLUB",
+          "type": "location",
+          "mentions": 8,
+          "aliases": [
+            "BASEMENT CLUB",
+            "FALCONE'S CLUB"
+          ]
+        },
+        {
+          "name": "RIPPLES FROM THE MACHINE",
+          "type": "character",
+          "mentions": 8,
+          "aliases": [
+            "MERE FEET FROM THE",
+            "SHOOT UP FROM THE",
+            "SHADOW FALL FROM THE",
+            "SHADOW TO SHADOW",
+            "HANGING FROM THE TRAIN",
+            "TRAIN STATION"
+          ]
+        },
+        {
+          "name": "UNMARKED POLICE SEDAN",
+          "type": "character",
+          "mentions": 8,
+          "aliases": [
+            "POLICE OFFICER",
+            "POLICE STATION"
+          ]
+        },
+        {
+          "name": "WHITE FOG",
+          "type": "character",
+          "mentions": 8,
+          "aliases": [
+            "THE FOG"
+          ]
+        },
+        {
+          "name": "BOARD MEMBER",
+          "type": "character",
+          "mentions": 7,
+          "aliases": [
+            "BOARD ROOM"
+          ]
+        },
+        {
+          "name": "DOUBLE-BLOOMED BLUE POPPY",
+          "type": "character",
+          "mentions": 7,
+          "aliases": [
+            "BLUE POPPY"
+          ]
+        },
+        {
+          "name": "HOTEL ROBES",
+          "type": "character",
+          "mentions": 7,
+          "aliases": [
+            "HOTEL"
+          ]
+        },
+        {
+          "name": "PARKING GARAGE",
+          "type": "character",
+          "mentions": 7,
+          "aliases": []
+        },
+        {
+          "name": "PICKS UP",
+          "type": "character",
+          "mentions": 7,
+          "aliases": []
+        },
+        {
+          "name": "REPORTERS",
+          "type": "character",
+          "mentions": 7,
+          "aliases": [
+            "BLONDE FEMALE REPORTER"
+          ]
+        },
+        {
+          "name": "ROOFTOP",
+          "type": "character",
+          "mentions": 7,
+          "aliases": []
+        },
+        {
+          "name": "SURFACE STREETS BELOW THE MONORAIL",
+          "type": "location",
+          "mentions": 7,
+          "aliases": [
+            "STREETS BELOW",
+            "STREET BELOW THE MONORAIL"
+          ]
+        },
+        {
+          "name": "WAREHOUSE",
+          "type": "character",
+          "mentions": 7,
+          "aliases": []
+        },
+        {
+          "name": "CLOSE ON",
+          "type": "location",
+          "mentions": 6,
+          "aliases": []
+        },
+        {
+          "name": "ELDERLY SOCIETY DAME",
+          "type": "character",
+          "mentions": 6,
+          "aliases": [
+            "SOCIETY DAME"
+          ]
+        },
+        {
+          "name": "JUMPY THUG",
+          "type": "character",
+          "mentions": 6,
+          "aliases": []
+        },
+        {
+          "name": "THIRD THUG",
+          "type": "character",
+          "mentions": 6,
+          "aliases": []
+        },
+        {
+          "name": "BEHIND THE FACE OF",
+          "type": "character",
+          "mentions": 5,
+          "aliases": [
+            "FACE OF",
+            "SPLASH INTO THE FACE"
+          ]
+        },
+        {
+          "name": "COURTHOUSE",
+          "type": "character",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "CUSTOMS AGENT",
+          "type": "character",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "DISUSED WELL SHAFT",
+          "type": "location",
+          "mentions": 5,
+          "aliases": [
+            "DISUSED WELL"
+          ]
+        },
+        {
+          "name": "DOCK AREA",
+          "type": "location",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "ENORMOUS MAN",
+          "type": "character",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "JESSICA",
+          "type": "character",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "MICROWAVE EMITTER",
+          "type": "character",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "OF THE WATERFALL",
+          "type": "character",
+          "mentions": 5,
+          "aliases": [
+            "WATERFALL"
+          ]
+        },
+        {
+          "name": "PRISON OFFICIAL",
+          "type": "location",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "SOLITARY",
+          "type": "character",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "TURNS BACK",
+          "type": "character",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "ABANDONED REFECTORY",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "APPLIED SCIENCES DIVISION",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "BASEBALL BAT SMASHES",
+          "type": "character",
+          "mentions": 4,
+          "aliases": [
+            "BAT CAVE"
+          ]
+        },
+        {
+          "name": "BRIDGE TO ARKHAM/NARROWS",
+          "type": "location",
+          "mentions": 4,
+          "aliases": [
+            "BRIDE TO ARKHAM/NARROWS"
+          ]
+        },
+        {
+          "name": "CURTAIN OF WATER",
+          "type": "character",
+          "mentions": 4,
+          "aliases": [
+            "WATER TOWER"
+          ]
+        },
+        {
+          "name": "DARKNESS ADVANCING TOWARDS",
+          "type": "character",
+          "mentions": 4,
+          "aliases": [
+            "IN DARKNESS"
+          ]
+        },
+        {
+          "name": "DOCK EMPLOYEE",
+          "type": "location",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "GORDON'S APARTMENT",
+          "type": "location",
+          "mentions": 4,
+          "aliases": [
+            "GORDON'S OFFICE"
+          ]
+        },
+        {
+          "name": "GREENHOUSE",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "GROUNDS",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "IN THE BACK",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "INMATE",
+          "type": "character",
+          "mentions": 4,
+          "aliases": [
+            "DOZENS OF INMATES"
+          ]
+        },
+        {
+          "name": "MOUNTAIN",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "OLD WELL",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "PARKING LOT",
+          "type": "location",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "PRISON COURTYARD",
+          "type": "location",
+          "mentions": 4,
+          "aliases": [
+            "COURTYARD"
+          ]
+        },
+        {
+          "name": "SIDE ENTRANCE",
+          "type": "location",
+          "mentions": 4,
+          "aliases": [
+            "SIDE STREET"
+          ]
+        },
+        {
+          "name": "STEAM. FIRE",
+          "type": "character",
+          "mentions": 4,
+          "aliases": [
+            "OF STEAM"
+          ]
+        },
+        {
+          "name": "STUDY",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "THE HOOD",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "WAYNE PLAZA",
+          "type": "location",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "ALUMINUM BARRELS",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "BLACK SHAPE LANDS ON",
+          "type": "character",
+          "mentions": 3,
+          "aliases": [
+            "BLACK SHAPE"
+          ]
+        },
+        {
+          "name": "BULLPEN",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "CHAIRMAN",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "CLOSES HIS EYES",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "CLOSING IN",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "CRANE'S OFFICE",
+          "type": "location",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "DARK CLOAKED FIGURE",
+          "type": "character",
+          "mentions": 3,
+          "aliases": [
+            "DARK FIGURE"
+          ]
+        },
+        {
+          "name": "DARK CREVICE",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "DERELICT CORRIDOR",
+          "type": "location",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "DESERTED CARGO SHIP",
+          "type": "character",
+          "mentions": 3,
+          "aliases": [
+            "CARGO SHIP"
+          ]
+        },
+        {
+          "name": "DRAGGING HIM OFF INTO",
+          "type": "character",
+          "mentions": 3,
+          "aliases": [
+            "SPINNING HIM OFF HIS",
+            "WHIPPING HIM INTO DARKNESS"
+          ]
+        },
+        {
+          "name": "EARLE'S OFFICE",
+          "type": "location",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "ELDERLY MAN",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "ENGINE ROARS",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "FINISHES LOADING HIS GUN",
+          "type": "character",
+          "mentions": 3,
+          "aliases": [
+            "LOADING DOCK"
+          ]
+        },
+        {
+          "name": "FIRST TECHNICIAN",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "GARDENS",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "GATES",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "MASTER BEDROOM",
+          "type": "location",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "MOVING IN",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "ROCKETS FORWARD",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "SCREAMS ECHO",
+          "type": "character",
+          "mentions": 3,
+          "aliases": [
+            "HE SCREAMS"
+          ]
+        },
+        {
+          "name": "SHANGHAI",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "SHOOT OUT- RIGID FINGER",
+          "type": "character",
+          "mentions": 3,
+          "aliases": [
+            "SHOOT UP"
+          ]
+        },
+        {
+          "name": "STREET PERSON",
+          "type": "location",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "THREE MEN",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "TIGHTLY-CURVING EXIT RAMP",
+          "type": "character",
+          "mentions": 3,
+          "aliases": [
+            "EXIT RAMP"
+          ]
+        },
+        {
+          "name": "AFRICAN PORT TOWN",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "AND CLOSER",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "ARCTIC OCEAN",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "BACK ALLEY",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "BAT SYMBOL",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "BAT'S WING",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "BHUTAN",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "BHUTANESE JAIL",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "BLINKING LIGHTS",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "CLIMBER'S BAR",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "COMING TO",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "CONCOURSE",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "COUNTY JAIL",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "COWERING SWATS",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "CROWDED MARKET",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "D.A.'S OFFICE",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "DESERTED WING",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "DISPATCHER",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "DISSOLVE TO",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "DISTRICT ATTORNEY'S OFFICE",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "DISUSED WING",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "DOOR SMASHES",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "DOWNTOWN GOTHAM",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "EASTERN EUROPE",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "FABRIC GLOVE",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "FALAFEL STAND",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "FINCH'S OFFICE",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "FREEWAY HEADING OUT OF GOTHAM",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "FRONT DOOR",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "FROZEN LAKE",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "GIANT BAT",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "Gotham City District",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "GRAPPLING HOOK",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "HOTEL RESTAURANT",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "INTO THE AIR",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "LOBBY",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "MAITRE' D",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "MASSIVE HOLE",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "MIST",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "OPENS FIRE",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "OUTER OFFICE",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "OVER GOTHAM",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "PANIC ATTACK GULPS AIR",
+          "type": "character",
+          "mentions": 2,
+          "aliases": [
+            "GULPS PANIC BREATHS"
+          ]
+        },
+        {
+          "name": "PARKING GARAGE- TAKING OUT",
+          "type": "character",
+          "mentions": 2,
+          "aliases": [
+            "TAKING OUT PILLARS"
+          ]
+        },
+        {
+          "name": "PITCHED CHATEAU-STYLE TILE ROOF",
+          "type": "character",
+          "mentions": 2,
+          "aliases": [
+            "PITCHED ROOF"
+          ]
+        },
+        {
+          "name": "PLAZA- DIGGING THROUGH THE",
+          "type": "location",
+          "mentions": 2,
+          "aliases": [
+            "FLIES THROUGH THE FLAMES"
+          ]
+        },
+        {
+          "name": "POLICE CARS",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "POLICE HEADQUARTERS",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "PRIVATE JET",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "PULLED UP",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "RACHEL'S APARTMENT",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "RACING ALONG",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "RAMPLESS JUMP",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "ROUNDHOUSE KICK",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "SHADOW DROPS",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "SHERPA'S HUT",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "SHIPPING CRATE",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "SIDE DOOR",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "SMALL TURNOFF",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "SMASHING ALONG THROUGH",
+          "type": "character",
+          "mentions": 2,
+          "aliases": [
+            "SMASHING THROUGH"
+          ]
+        },
+        {
+          "name": "STONE STAIRCASE",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "STRIKES DOWN",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "THERE HE IS",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "THIRD SWAT",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "THRONE ROOM",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "TINY HAMLET",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "UPSIDE DOWN",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "UPWARDS",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "WAYNE STATION PLATFORM",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "WOODED PATH",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        }
+      ],
+      "topEdges": [
+        {
+          "a": "BRUCE WAYNE",
+          "b": "OLD ASIAN MAN",
+          "w": 61
+        },
+        {
+          "a": "BRUCE WAYNE",
+          "b": "WAYNE MANOR DIES",
+          "w": 39
+        },
+        {
+          "a": "OLD ASIAN MAN",
+          "b": "WAYNE MANOR DIES",
+          "w": 39
+        },
+        {
+          "a": "RACHEL GRABS HIS ARM-",
+          "b": "OLD ASIAN MAN",
+          "w": 34
+        },
+        {
+          "a": "BRUCE WAYNE",
+          "b": "YOUNG BRUCE",
+          "w": 32
+        },
+        {
+          "a": "BRUCE WAYNE",
+          "b": "ALFRED",
+          "w": 31
+        },
+        {
+          "a": "YOUNG BRUCE",
+          "b": "OLD ASIAN MAN",
+          "w": 26
+        },
+        {
+          "a": "ALFRED",
+          "b": "OLD ASIAN MAN",
+          "w": 24
+        },
+        {
+          "a": "BATMOBILE",
+          "b": "UNIFORMED COP",
+          "w": 23
+        },
+        {
+          "a": "BRUCE WAYNE",
+          "b": "THOMAS WAYNE",
+          "w": 20
+        },
+        {
+          "a": "OLD ASIAN MAN",
+          "b": "BATMOBILE",
+          "w": 20
+        },
+        {
+          "a": "ALFRED",
+          "b": "WAYNE MANOR DIES",
+          "w": 19
+        }
+      ],
+      "storyThreads": [
+        "WALL",
+        "BRUCE WAYNE / OLD ASIAN MAN",
+        "OLD ASIAN MAN / RACHEL GRABS HIS ARM-",
+        "CRUSHED COP CAR",
+        "BATMOBILE / UNIFORMED COP",
+        "GOTHAM OPERA HOUSE"
+      ],
+      "sceneSample": [
+        {
+          "n": 1,
+          "location": "B   A   T   M   A   N      B   E   G   I   N   S",
+          "heading": "B   A   T   M   A   N      B   E   G   I   N   S",
+          "chars": [
+            "REELING BATS",
+            "BAT-LIKE SYMBOL",
+            "SUMMER GARDEN"
+          ]
+        },
+        {
+          "n": 2,
+          "location": "GARDENS, WAYNE MANOR",
+          "heading": "EXT. GARDENS, WAYNE MANOR - DAY",
+          "chars": [
+            "YOUNG BRUCE",
+            "FEMALE VOICE",
+            "RACHEL"
+          ]
+        },
+        {
+          "n": 3,
+          "location": "DISUSED KITCHEN GARDEN, WAYNE MANOR",
+          "heading": "EXT. DISUSED KITCHEN GARDEN, WAYNE MANOR - CONTINUOUS",
+          "chars": [
+            "DISUSED WELL",
+            "RACHEL"
+          ]
+        },
+        {
+          "n": 4,
+          "location": "OLD WELL",
+          "heading": "INT. OLD WELL - CONTINUOUS",
+          "chars": []
+        },
+        {
+          "n": 5,
+          "location": "KITCHEN GARDEN, WAYNE MANOR",
+          "heading": "EXT. KITCHEN GARDEN, WAYNE MANOR - CONTINUOUS",
+          "chars": [
+            "RACHEL"
+          ]
+        },
+        {
+          "n": 6,
+          "location": "OLD WELL",
+          "heading": "INT. OLD WELL - CONTINUOUS",
+          "chars": []
+        }
+      ],
+      "issues": [
+        {
+          "severity": "low",
+          "code": "GATE_DROP_HIGH",
+          "message": "Gate dropped high-mention seed: /EXT. RACHEL'S CAR ON SURFACE STREETS (m≈42) — Sanitized name is prose noise or garbage multi-word fragment"
+        },
+        {
+          "severity": "low",
+          "code": "GATE_DROP_HIGH",
+          "message": "Gate dropped high-mention seed: /EXT. ROLLS ROYCE ON GOTHAM STREETS (m≈24) — Sanitized name is prose noise or garbage multi-word fragment"
+        }
+      ]
+    },
+    {
+      "id": "power-rangers-rough",
+      "kind": "rough_notes",
+      "skipped": false,
+      "file": "rough draft.txt",
+      "path": "C:/Users/Nikoles/Dropbox/01.Nik/Power Rangers/rough draft.txt",
+      "notes": "Conversational brainstorm notes — stress test for noise",
+      "format": "prose",
+      "sceneCount": 6,
+      "chars": 64703,
+      "elapsedMs": 81,
+      "pipeline": {
+        "fast": 22,
+        "resolveConfirmed": 21,
+        "gated": 20,
+        "rawGraphNodes": 46,
+        "rawGraphEdges": 615,
+        "projectedEdges": 172,
+        "storyThreads": 6,
+        "charArcs": 19
+      },
+      "quality": {
+        "precision": 0.15,
+        "recall": 1,
+        "f1": 0.2608695652173913,
+        "charFound": [
+          "Rita",
+          "Tommy"
+        ],
+        "charMissed": [],
+        "locFound": [],
+        "locMissed": [],
+        "facFound": [],
+        "facMissed": [],
+        "softCharMissed": [
+          "Zane",
+          "Alex"
+        ],
+        "softLocMissed": [],
+        "edgeRecall": null,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "typeMismatches": [],
+        "falsePositives": [
+          "Yellow Ranger (character, m=256)",
+          "Red Ranger (character, m=146)",
+          "Pink Ranger (character, m=69)",
+          "Blue Ranger (character, m=66)",
+          "Black Ranger (character, m=63)",
+          "Power Rangers (character, m=57)",
+          "White Ranger (character, m=50)",
+          "Mighty Morphin (character, m=15)",
+          "Green Ranger (character, m=6)",
+          "Gregory (character, m=6)",
+          "Koa (character, m=6)",
+          "Greg (character, m=5)",
+          "Kylo (character, m=5)",
+          "Rocky (character, m=5)",
+          "Earl (character, m=4)",
+          "NASA (location, m=4)",
+          "Rex (character, m=3)"
+        ],
+        "overall": 60
+      },
+      "entities": [
+        {
+          "name": "Yellow Ranger",
+          "type": "character",
+          "mentions": 256,
+          "aliases": [
+            "Ranger",
+            "Yellow"
+          ]
+        },
+        {
+          "name": "Red Ranger",
+          "type": "character",
+          "mentions": 146,
+          "aliases": [
+            "Red"
+          ]
+        },
+        {
+          "name": "Rita",
+          "type": "character",
+          "mentions": 77,
+          "aliases": []
+        },
+        {
+          "name": "Pink Ranger",
+          "type": "character",
+          "mentions": 69,
+          "aliases": [
+            "Pink"
+          ]
+        },
+        {
+          "name": "Blue Ranger",
+          "type": "character",
+          "mentions": 66,
+          "aliases": [
+            "Blue"
+          ]
+        },
+        {
+          "name": "Black Ranger",
+          "type": "character",
+          "mentions": 63,
+          "aliases": [
+            "Black"
+          ]
+        },
+        {
+          "name": "Power Rangers",
+          "type": "character",
+          "mentions": 57,
+          "aliases": [
+            "Power Ranger Program",
+            "Program",
+            "Power Ranger"
+          ]
+        },
+        {
+          "name": "White Ranger",
+          "type": "character",
+          "mentions": 50,
+          "aliases": [
+            "White"
+          ]
+        },
+        {
+          "name": "Tommy",
+          "type": "character",
+          "mentions": 32,
+          "aliases": []
+        },
+        {
+          "name": "Mighty Morphin",
+          "type": "character",
+          "mentions": 15,
+          "aliases": [
+            "Morphin",
+            "Mighty"
+          ]
+        },
+        {
+          "name": "Zord",
+          "type": "character",
+          "mentions": 7,
+          "aliases": []
+        },
+        {
+          "name": "Green Ranger",
+          "type": "character",
+          "mentions": 6,
+          "aliases": []
+        },
+        {
+          "name": "Gregory",
+          "type": "character",
+          "mentions": 6,
+          "aliases": []
+        },
+        {
+          "name": "Koa",
+          "type": "character",
+          "mentions": 6,
+          "aliases": []
+        },
+        {
+          "name": "Greg",
+          "type": "character",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "Kylo",
+          "type": "character",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "Rocky",
+          "type": "character",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "Earl",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "NASA",
+          "type": "location",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "Rex",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        }
+      ],
+      "topEdges": [
+        {
+          "a": "Yellow Ranger",
+          "b": "Power Rangers",
+          "w": 6
+        },
+        {
+          "a": "Yellow Ranger",
+          "b": "Red Ranger",
+          "w": 4
+        },
+        {
+          "a": "Yellow Ranger",
+          "b": "Rita",
+          "w": 4
+        },
+        {
+          "a": "Yellow Ranger",
+          "b": "Pink Ranger",
+          "w": 4
+        },
+        {
+          "a": "Yellow Ranger",
+          "b": "Blue Ranger",
+          "w": 4
+        },
+        {
+          "a": "Yellow Ranger",
+          "b": "Black Ranger",
+          "w": 4
+        },
+        {
+          "a": "Yellow Ranger",
+          "b": "Tommy",
+          "w": 4
+        },
+        {
+          "a": "Red Ranger",
+          "b": "Rita",
+          "w": 4
+        },
+        {
+          "a": "Red Ranger",
+          "b": "Pink Ranger",
+          "w": 4
+        },
+        {
+          "a": "Red Ranger",
+          "b": "Blue Ranger",
+          "w": 4
+        },
+        {
+          "a": "Red Ranger",
+          "b": "Black Ranger",
+          "w": 4
+        },
+        {
+          "a": "Red Ranger",
+          "b": "Power Rangers",
+          "w": 4
+        }
+      ],
+      "storyThreads": [
+        "Power Rangers / Yellow Ranger",
+        "Black Ranger / Blue Ranger",
+        "Black Ranger / Pink Ranger",
+        "Black Ranger / Power Rangers",
+        "Black Ranger / Red Ranger",
+        "Black Ranger / Rita"
+      ],
+      "sceneSample": [
+        {
+          "n": 1,
+          "location": "Scene 1",
+          "heading": "Scene 1",
+          "chars": [
+            "Rangers"
+          ]
+        },
+        {
+          "n": 2,
+          "location": "ing to control things from the tower",
+          "heading": "Scene 2",
+          "chars": [
+            "Ranger",
+            "Rangers",
+            "Rita",
+            "Power Rangers",
+            "Tommy",
+            "Black",
+            "Pink",
+            "Yellow"
+          ]
+        },
+        {
+          "n": 3,
+          "location": "Tommy was his high school",
+          "heading": "Scene 3",
+          "chars": [
+            "Ranger",
+            "Rangers",
+            "Rita",
+            "Tommy",
+            "Power Rangers",
+            "White",
+            "Program",
+            "Morphin"
+          ]
+        },
+        {
+          "n": 4,
+          "location": "It was miraculous bar",
+          "heading": "Scene 4",
+          "chars": [
+            "Ranger",
+            "Red",
+            "Red Ranger",
+            "Rita",
+            "Blue",
+            "Blue Ranger",
+            "Rangers",
+            "Pink"
+          ]
+        },
+        {
+          "n": 5,
+          "location": "cloudy fog that sits over the base",
+          "heading": "Scene 5",
+          "chars": [
+            "Ranger",
+            "Rita",
+            "Rangers",
+            "White",
+            "Green",
+            "Red",
+            "Zord",
+            "White Ranger"
+          ]
+        },
+        {
+          "n": 6,
+          "location": "Scene 6",
+          "heading": "Scene 6",
+          "chars": []
+        }
+      ],
+      "issues": [
+        {
+          "severity": "low",
+          "code": "GATE_DROP_HIGH",
+          "message": "Gate dropped high-mention seed: GPT (m≈9) — Sanitized name is prose noise or garbage multi-word fragment"
+        }
+      ]
+    },
+    {
+      "id": "power-rangers-formatted",
+      "kind": "prose_chapter",
+      "skipped": false,
+      "file": "POWER_RANGERS_RISE_OF_SOLSTICE_FORMATTED.txt",
+      "path": "C:/Users/Nikoles/Dropbox/01.Nik/Power Rangers/POWER_RANGERS_RISE_OF_SOLSTICE_FORMATTED.txt",
+      "notes": "Formatted treatment — better structure than rough draft",
+      "format": "screenplay",
+      "sceneCount": 94,
+      "chars": 113414,
+      "elapsedMs": 696,
+      "pipeline": {
+        "fast": 103,
+        "resolveConfirmed": 74,
+        "gated": 75,
+        "rawGraphNodes": 157,
+        "rawGraphEdges": 862,
+        "projectedEdges": 615,
+        "storyThreads": 6,
+        "charArcs": 48
+      },
+      "quality": {
+        "precision": 0.09333333333333334,
+        "recall": 1,
+        "f1": 0.17073170731707318,
+        "charFound": [
+          "Zane",
+          "Rita",
+          "Tommy"
+        ],
+        "charMissed": [],
+        "locFound": [],
+        "locMissed": [],
+        "facFound": [],
+        "facMissed": [],
+        "softCharMissed": [
+          "Alex",
+          "Zordon",
+          "Jason"
+        ],
+        "softLocMissed": [],
+        "edgeRecall": null,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "typeMismatches": [],
+        "falsePositives": [
+          "ZOE IN WAREHOUSE (character, m=308)",
+          "GREGORY ON BIKE (character, m=266)",
+          "MARVIN CRANE (character, m=135)",
+          "KOA VILLET (character, m=111)",
+          "AVA TAYLOR (character, m=104)",
+          "ANDROS (character, m=63)",
+          "TIME FORCE COMMAND CENTER (location, m=50)",
+          "Command Center (location, m=34)",
+          "RED POWER RANGER (character, m=30)",
+          "SOLSTICE RANGER (character, m=24)",
+          "CRYSTALLINE PYRAMID STRUCTURE (character, m=23)",
+          "EARTH (location, m=21)",
+          "TRINI TAYLOR (character, m=13)",
+          "ZAK TAYLOR (character, m=13)",
+          "POWER COINS (character, m=11)",
+          "WHITE RANGER (character, m=11)",
+          "DAYS BEFORE CELESTIAL ALIGNMENT (character, m=10)",
+          "ALPHA INTELLIGENCE (character, m=9)",
+          "ABANDONED WAREHOUSE DISTRICT (location, m=8)",
+          "BLACK POWER COIN (character, m=8)"
+        ],
+        "overall": 57
+      },
+      "entities": [
+        {
+          "name": "ZOE IN WAREHOUSE",
+          "type": "character",
+          "mentions": 308,
+          "aliases": [
+            "IN",
+            "ZOE",
+            "WAREHOUSE",
+            "ONE-HITS ZOE"
+          ]
+        },
+        {
+          "name": "CUT TO BLACK",
+          "type": "character",
+          "mentions": 292,
+          "aliases": [
+            "TO"
+          ]
+        },
+        {
+          "name": "GREGORY ON BIKE",
+          "type": "character",
+          "mentions": 266,
+          "aliases": [
+            "GREGORY"
+          ]
+        },
+        {
+          "name": "MARVIN CRANE",
+          "type": "character",
+          "mentions": 135,
+          "aliases": [
+            "MARVIN"
+          ]
+        },
+        {
+          "name": "RITA REPULSA",
+          "type": "character",
+          "mentions": 113,
+          "aliases": [
+            "RITA"
+          ]
+        },
+        {
+          "name": "KOA VILLET",
+          "type": "character",
+          "mentions": 111,
+          "aliases": [
+            "KOA"
+          ]
+        },
+        {
+          "name": "TV. TOMMY OLIVER",
+          "type": "character",
+          "mentions": 107,
+          "aliases": [
+            "TOMMY"
+          ]
+        },
+        {
+          "name": "AVA TAYLOR",
+          "type": "character",
+          "mentions": 104,
+          "aliases": [
+            "AVA"
+          ]
+        },
+        {
+          "name": "ANDROS",
+          "type": "character",
+          "mentions": 63,
+          "aliases": []
+        },
+        {
+          "name": "TIME FORCE COMMAND CENTER",
+          "type": "location",
+          "mentions": 50,
+          "aliases": [
+            "COMMAND CENTER",
+            "TIME FORCE TRAINING FACILITY",
+            "TRAINING FACILITY",
+            "COMMAND CENTER SHIP",
+            "PYRAMID COMMAND CENTER"
+          ]
+        },
+        {
+          "name": "Command Center",
+          "type": "location",
+          "mentions": 34,
+          "aliases": []
+        },
+        {
+          "name": "RED POWER RANGER",
+          "type": "character",
+          "mentions": 30,
+          "aliases": [
+            "RED RANGER",
+            "TIME FORCE RED RANGER",
+            "MIGHTY MORPHIN POWER RANGERS",
+            "RED POWER COIN"
+          ]
+        },
+        {
+          "name": "SOLSTICE RANGER",
+          "type": "character",
+          "mentions": 24,
+          "aliases": []
+        },
+        {
+          "name": "CRYSTALLINE PYRAMID STRUCTURE",
+          "type": "character",
+          "mentions": 23,
+          "aliases": [
+            "PYRAMID"
+          ]
+        },
+        {
+          "name": "ZANE",
+          "type": "character",
+          "mentions": 22,
+          "aliases": []
+        },
+        {
+          "name": "EARTH",
+          "type": "location",
+          "mentions": 21,
+          "aliases": []
+        },
+        {
+          "name": "TRINI TAYLOR",
+          "type": "character",
+          "mentions": 13,
+          "aliases": [
+            "TRINI"
+          ]
+        },
+        {
+          "name": "ZAK TAYLOR",
+          "type": "character",
+          "mentions": 13,
+          "aliases": [
+            "ZAK"
+          ]
+        },
+        {
+          "name": "POWER COINS",
+          "type": "character",
+          "mentions": 11,
+          "aliases": []
+        },
+        {
+          "name": "WHITE RANGER",
+          "type": "character",
+          "mentions": 11,
+          "aliases": [
+            "ELITE RANGER",
+            "ELITE TIME FORCE RANGERS"
+          ]
+        },
+        {
+          "name": "DAYS BEFORE CELESTIAL ALIGNMENT",
+          "type": "character",
+          "mentions": 10,
+          "aliases": [
+            "CELESTIAL ALIGNMENT",
+            "DAY BEFORE CELESTIAL CONVERGENCE"
+          ]
+        },
+        {
+          "name": "ALPHA INTELLIGENCE",
+          "type": "character",
+          "mentions": 9,
+          "aliases": []
+        },
+        {
+          "name": "ABANDONED WAREHOUSE DISTRICT",
+          "type": "location",
+          "mentions": 8,
+          "aliases": [
+            "WAREHOUSE DISTRICT"
+          ]
+        },
+        {
+          "name": "BLACK POWER COIN",
+          "type": "character",
+          "mentions": 8,
+          "aliases": [
+            "TO BLACK",
+            "YELLOW POWER COIN",
+            "BLUE POWER COIN"
+          ]
+        },
+        {
+          "name": "QUANTUM RESEARCH FACILITY",
+          "type": "location",
+          "mentions": 7,
+          "aliases": [
+            "RESEARCH STATION",
+            "RESEARCH FACILITY"
+          ]
+        },
+        {
+          "name": "ALL SPACE RANGERS",
+          "type": "character",
+          "mentions": 6,
+          "aliases": [
+            "ALL RANGERS",
+            "OTHER SPACE RANGERS"
+          ]
+        },
+        {
+          "name": "BLACK RANGER",
+          "type": "character",
+          "mentions": 6,
+          "aliases": []
+        },
+        {
+          "name": "GREEN RANGER",
+          "type": "character",
+          "mentions": 6,
+          "aliases": []
+        },
+        {
+          "name": "TOMMY'S HIDDEN OFFICE",
+          "type": "location",
+          "mentions": 6,
+          "aliases": [
+            "TOMMY'S HOUSE"
+          ]
+        },
+        {
+          "name": "WHITE DRAGON ZORD",
+          "type": "character",
+          "mentions": 6,
+          "aliases": []
+        },
+        {
+          "name": "ANGEL GROVE HIGH SCHOOL",
+          "type": "location",
+          "mentions": 5,
+          "aliases": [
+            "ANGEL GROVE"
+          ]
+        },
+        {
+          "name": "BRUTAL FIGHT SEQUENCE",
+          "type": "character",
+          "mentions": 5,
+          "aliases": [
+            "FIGHT SEQUENCE",
+            "EPIC FIGHT SEQUENCE"
+          ]
+        },
+        {
+          "name": "CLIFF FACE",
+          "type": "location",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "YELLOW RANGER",
+          "type": "character",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "ARENA",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "BEHIND GAS STATION",
+          "type": "location",
+          "mentions": 4,
+          "aliases": [
+            "GAS STATION"
+          ]
+        },
+        {
+          "name": "BLUE RANGER",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "PRICE",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "ENERGY WALLS",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "INTENSE BATTLE SEQUENCE",
+          "type": "character",
+          "mentions": 3,
+          "aliases": [
+            "SPECTACULAR BATTLE SEQUENCE"
+          ]
+        },
+        {
+          "name": "PYRAMID CHAMBER",
+          "type": "location",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "RED DAGGER",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "RITA'S VOICE",
+          "type": "character",
+          "mentions": 3,
+          "aliases": [
+            "RITA'S CAVE"
+          ]
+        },
+        {
+          "name": "SABER-TOOTH TIGER",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "TAYLOR FAMILY HOME",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "TIME FORCE ATTENDANT",
+          "type": "character",
+          "mentions": 3,
+          "aliases": [
+            "ATTENDANT"
+          ]
+        },
+        {
+          "name": "ALIGNMENT SITE",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "BRIEF FLASHES:",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "CLASSIC MORPHING SEQUENCE",
+          "type": "character",
+          "mentions": 2,
+          "aliases": [
+            "GROUP MORPHING SEQUENCE"
+          ]
+        },
+        {
+          "name": "CLIFF OVERLOOKING WATERFALL",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "COMBAT TRAINING AREA",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "CONDITIONING ROOM",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "DATACENTER TOWERS",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "FOREST APPROACH",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "FOREST CLEARING",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "FOREST EDGE",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "FOREST MAZE",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "FOREST PATH",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "INDUSTRIAL ROAD",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "LOCKER ROOM",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "MODEST SUBURBAN HOME",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "MOON BASE RUINS",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "MOUNTAIN SUMMIT",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "POWER RANGERS: RISE OF SOLSTICE",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "PYRAMID BASE",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "RAGING RIVER",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "RITA'S HIDDEN CAVE",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "SPARRING CHAMBER",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "SPORTS BAR",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "STORM SHADOW MINIONS",
+          "type": "character",
+          "mentions": 2,
+          "aliases": [
+            "STORM SHADOW ARMY"
+          ]
+        },
+        {
+          "name": "TECH LAB",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "TITLE CARD",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "TRAINING MONTAGE",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "TWO YEARS EARLIER",
+          "type": "character",
+          "mentions": 2,
+          "aliases": [
+            "TWO YEARS LATER"
+          ]
+        },
+        {
+          "name": "WEAPONS LAB",
+          "type": "location",
+          "mentions": 2,
+          "aliases": []
+        }
+      ],
+      "topEdges": [
+        {
+          "a": "ZOE IN WAREHOUSE",
+          "b": "CUT TO BLACK",
+          "w": 70
+        },
+        {
+          "a": "ZOE IN WAREHOUSE",
+          "b": "GREGORY ON BIKE",
+          "w": 42
+        },
+        {
+          "a": "ZOE IN WAREHOUSE",
+          "b": "MARVIN CRANE",
+          "w": 40
+        },
+        {
+          "a": "CUT TO BLACK",
+          "b": "GREGORY ON BIKE",
+          "w": 38
+        },
+        {
+          "a": "ZOE IN WAREHOUSE",
+          "b": "AVA TAYLOR",
+          "w": 35
+        },
+        {
+          "a": "CUT TO BLACK",
+          "b": "MARVIN CRANE",
+          "w": 32
+        },
+        {
+          "a": "ZOE IN WAREHOUSE",
+          "b": "TIME FORCE COMMAND CENTER",
+          "w": 32
+        },
+        {
+          "a": "CUT TO BLACK",
+          "b": "AVA TAYLOR",
+          "w": 31
+        },
+        {
+          "a": "ZOE IN WAREHOUSE",
+          "b": "KOA VILLET",
+          "w": 29
+        },
+        {
+          "a": "TIME FORCE COMMAND CENTER",
+          "b": "Command Center",
+          "w": 29
+        },
+        {
+          "a": "ZOE IN WAREHOUSE",
+          "b": "Command Center",
+          "w": 28
+        },
+        {
+          "a": "MARVIN CRANE",
+          "b": "AVA TAYLOR",
+          "w": 27
+        }
+      ],
+      "storyThreads": [
+        "CUT TO BLACK / ZOE IN WAREHOUSE",
+        "GREGORY ON BIKE / ZOE IN WAREHOUSE",
+        "CUT TO BLACK / GREGORY ON BIKE",
+        "MARVIN CRANE / ZOE IN WAREHOUSE",
+        "AVA TAYLOR / ZOE IN WAREHOUSE",
+        "KOA VILLET / ZOE IN WAREHOUSE"
+      ],
+      "sceneSample": [
+        {
+          "n": 1,
+          "location": "POWER RANGERS: RISE OF SOLSTICE",
+          "heading": "POWER RANGERS: RISE OF SOLSTICE",
+          "chars": [
+            "FADE IN"
+          ]
+        },
+        {
+          "n": 2,
+          "location": "ANGEL GROVE",
+          "heading": "EXT. ANGEL GROVE - DAY",
+          "chars": [
+            "PRESENT DAY"
+          ]
+        },
+        {
+          "n": 3,
+          "location": "SPORTS BAR",
+          "heading": "INT. SPORTS BAR - CONTINUOUS",
+          "chars": [
+            "MARVIN CRANE"
+          ]
+        },
+        {
+          "n": 4,
+          "location": "MMA OCTAGON: Marvin pins an opponent, referee stopping the fight.",
+          "heading": "FLASH - MMA OCTAGON: Marvin pins an opponent, referee stopping the fight.",
+          "chars": []
+        },
+        {
+          "n": 5,
+          "location": "FOOTBALL FIELD: Marvin breaks through tackles, pure athleticism on display.",
+          "heading": "FLASH - FOOTBALL FIELD: Marvin breaks through tackles, pure athleticism on displ",
+          "chars": []
+        },
+        {
+          "n": 6,
+          "location": "TEENAGE MARVIN executes a perfect bicycle kick, his opponent hitting the mat.",
+          "heading": "FLASH - TEENAGE MARVIN executes a perfect bicycle kick, his opponent hitting the",
+          "chars": []
+        }
+      ],
+      "issues": []
+    },
+    {
+      "id": "inter-knotted-short-lore",
+      "kind": "lore_bible",
+      "skipped": false,
+      "file": "Inter_Knotted (6).txt",
+      "path": "C:/Users/Nikoles/Dropbox/Inter_Knotted/Inter_Knotted (6).txt",
+      "notes": "Short collab / lore fragment",
+      "format": "document",
+      "sceneCount": 77,
+      "chars": 11726,
+      "elapsedMs": 60,
+      "pipeline": {
+        "fast": 29,
+        "resolveConfirmed": 10,
+        "gated": 9,
+        "rawGraphNodes": 140,
+        "rawGraphEdges": 301,
+        "projectedEdges": 16,
+        "storyThreads": 4,
+        "charArcs": 9
+      },
+      "quality": {
+        "precision": 0.2222222222222222,
+        "recall": 1,
+        "f1": 0.3636363636363636,
+        "charFound": [
+          "Lyra",
+          "Petey"
+        ],
+        "charMissed": [],
+        "locFound": [],
+        "locMissed": [],
+        "facFound": [],
+        "facMissed": [],
+        "softCharMissed": [],
+        "softLocMissed": [
+          "Earth"
+        ],
+        "edgeRecall": null,
+        "edgeMisses": [],
+        "noiseLeaked": [],
+        "typeMismatches": [],
+        "falsePositives": [
+          "Guillian (character, m=5)",
+          "Lucy (character, m=4)",
+          "Hitoshi (character, m=3)",
+          "Masles (character, m=3)",
+          "Suzu (character, m=3)",
+          "Lyron (character, m=2)",
+          "Ssiwo (character, m=2)"
+        ],
+        "overall": 64
+      },
+      "entities": [
+        {
+          "name": "Lyra",
+          "type": "character",
+          "mentions": 17,
+          "aliases": [
+            "Lyra LYRA"
+          ]
+        },
+        {
+          "name": "Petey",
+          "type": "character",
+          "mentions": 7,
+          "aliases": []
+        },
+        {
+          "name": "Guillian",
+          "type": "character",
+          "mentions": 5,
+          "aliases": []
+        },
+        {
+          "name": "Lucy",
+          "type": "character",
+          "mentions": 4,
+          "aliases": []
+        },
+        {
+          "name": "Hitoshi",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "Masles",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "Suzu",
+          "type": "character",
+          "mentions": 3,
+          "aliases": []
+        },
+        {
+          "name": "Lyron",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        },
+        {
+          "name": "Ssiwo",
+          "type": "character",
+          "mentions": 2,
+          "aliases": []
+        }
+      ],
+      "topEdges": [
+        {
+          "a": "Petey",
+          "b": "Guillian",
+          "w": 3
+        },
+        {
+          "a": "Lucy",
+          "b": "Hitoshi",
+          "w": 2
+        },
+        {
+          "a": "Petey",
+          "b": "Suzu",
+          "w": 2
+        },
+        {
+          "a": "Guillian",
+          "b": "Suzu",
+          "w": 2
+        },
+        {
+          "a": "Lyra",
+          "b": "Lucy",
+          "w": 1
+        },
+        {
+          "a": "Guillian",
+          "b": "Hitoshi",
+          "w": 1
+        },
+        {
+          "a": "Lyra",
+          "b": "Masles",
+          "w": 1
+        },
+        {
+          "a": "Petey",
+          "b": "Lucy",
+          "w": 1
+        },
+        {
+          "a": "Guillian",
+          "b": "Lucy",
+          "w": 1
+        },
+        {
+          "a": "Lucy",
+          "b": "Suzu",
+          "w": 1
+        },
+        {
+          "a": "Petey",
+          "b": "Masles",
+          "w": 1
+        },
+        {
+          "a": "Petey",
+          "b": "Ssiwo",
+          "w": 1
+        }
+      ],
+      "storyThreads": [
+        "Guillian / Petey",
+        "Guillian / Suzu",
+        "Hitoshi / Lucy",
+        "Petey / Suzu"
+      ],
+      "sceneSample": [
+        {
+          "n": 1,
+          "location": "Section 1",
+          "heading": "Section 1",
+          "chars": [
+            "Lyra",
+            "LYRA",
+            "One"
+          ]
+        },
+        {
+          "n": 2,
+          "location": "Section 2",
+          "heading": "Section 2",
+          "chars": [
+            "Inter",
+            "Knotted"
+          ]
+        },
+        {
+          "n": 3,
+          "location": "Section 3",
+          "heading": "Section 3",
+          "chars": [
+            "Petey",
+            "Inter",
+            "Knotted"
+          ]
+        },
+        {
+          "n": 4,
+          "location": "Section 4",
+          "heading": "Section 4",
+          "chars": [
+            "Fear",
+            "Lucy",
+            "Hitoshi",
+            "Outline"
+          ]
+        },
+        {
+          "n": 5,
+          "location": "Section 5",
+          "heading": "Section 5",
+          "chars": [
+            "Reads",
+            "Inter",
+            "Knotted"
+          ]
+        },
+        {
+          "n": 6,
+          "location": "Section 6",
+          "heading": "Section 6",
+          "chars": [
+            "Public",
+            "Inter",
+            "Knotted"
+          ]
+        }
+      ],
+      "issues": [
+        {
+          "severity": "low",
+          "code": "GATE_DROP_HIGH",
+          "message": "Gate dropped high-mention seed: Section 10 (m≈154) — Sanitized name is prose noise or garbage multi-word fragment"
+        }
+      ]
+    }
+  ],
+  "priorityFixes": []
+}

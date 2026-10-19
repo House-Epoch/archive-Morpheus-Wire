@@ -1,0 +1,11 @@
+{
+  "entitiesProcessed": 4,
+  "fieldsGenerated": 44,
+  "fieldsSkipped": 0,
+  "totalTokens": 56012,
+  "promptTokens": 34604,
+  "completionTokens": 1145,
+  "totalDurationMs": 17382,
+  "errors": [],
+  "model": "grok-4-1-fast"
+}

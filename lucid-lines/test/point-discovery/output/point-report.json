@@ -1,0 +1,469 @@
+{
+  "source": "inter-knotted-s1.linted.txt",
+  "fixture": "/home/nikoles16/Documents/Lucid Lines AI/Test Scripts/scripts/inter-knotted-s1.linted.txt",
+  "generated": "2026-03-15T03:47:27.757Z",
+  "format": "document",
+  "sceneCount": 6,
+  "groundTruth": {
+    "total": 9,
+    "found": 9,
+    "coveragePct": 100,
+    "details": [
+      {
+        "id": "GT1",
+        "label": "Earth's first off-world communication",
+        "found": true,
+        "sceneNumbers": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      {
+        "id": "GT2",
+        "label": "Lyra launches pod, lands in Japan",
+        "found": true,
+        "sceneNumbers": [
+          3,
+          5,
+          6
+        ]
+      },
+      {
+        "id": "GT3",
+        "label": "Petey hired as personal tailor",
+        "found": true,
+        "sceneNumbers": [
+          6
+        ]
+      },
+      {
+        "id": "GT4",
+        "label": "Lyra meets Guillian at charity auction",
+        "found": true,
+        "sceneNumbers": [
+          5,
+          6
+        ]
+      },
+      {
+        "id": "GT5",
+        "label": "Lucy's obsession with Lyra",
+        "found": true,
+        "sceneNumbers": [
+          6
+        ]
+      },
+      {
+        "id": "GT6",
+        "label": "Suzu's freedom from Lucy",
+        "found": true,
+        "sceneNumbers": [
+          6
+        ]
+      },
+      {
+        "id": "GT7",
+        "label": "Concert appearance",
+        "found": true,
+        "sceneNumbers": [
+          2,
+          6
+        ]
+      },
+      {
+        "id": "GT8",
+        "label": "Choker/tracker scene",
+        "found": true,
+        "sceneNumbers": [
+          6
+        ]
+      },
+      {
+        "id": "GT9",
+        "label": "Masles deployed as bodyguard",
+        "found": true,
+        "sceneNumbers": [
+          6
+        ]
+      }
+    ]
+  },
+  "hierarchy": {
+    "totalPoints": 8,
+    "tierPoints": 2,
+    "grainPoints": 6,
+    "scenePoints": 6,
+    "beatPoints": 0,
+    "framePoints": 0,
+    "ingestCounts": {
+      "point": 0,
+      "scene": 6,
+      "frame": 0
+    }
+  },
+  "samplingPoints": {
+    "SP2": {
+      "totalLines": 997,
+      "nonEmptyLines": 739,
+      "episodeHeaderLines": 3,
+      "episodeRefsUnique": [
+        "episode 1",
+        "episode 2",
+        "ep1"
+      ],
+      "numberedSections": 21,
+      "allCapsLines": 0,
+      "allCapsExamples": [],
+      "transitionPhrases": 5,
+      "paragraphBlocks": 171,
+      "tripleNewlineBlocks": 59,
+      "parserSceneCount": 6
+    },
+    "SP3": {
+      "totalPoints": 8,
+      "tierPoints": 2,
+      "grainPoints": 6,
+      "scenePoints": 6,
+      "beatPoints": 0,
+      "framePoints": 0,
+      "ingestCounts": {
+        "point": 0,
+        "scene": 6,
+        "frame": 0
+      }
+    },
+    "SP4": {
+      "hasSceneMarkers": false,
+      "hasBeatMarkers": false,
+      "hasFrameMarkers": false,
+      "sceneMarkerCount": 0,
+      "beatMarkerCount": 0,
+      "frameMarkerCount": 0,
+      "assessment": "markers-absent-transform-required"
+    },
+    "SP5": {
+      "totalLinks": 43,
+      "uniqueCharacters": 27,
+      "characterFrequency": {
+        "Earth": 4,
+        "Magla": 3,
+        "Relay": 3,
+        "Niagara": 3,
+        "Lyrans": 2,
+        "Lyron": 2,
+        "Wanatabe": 2,
+        "Saber": 2,
+        "Japan": 2,
+        "Dr. Wanatabe": 2,
+        "Lyra": 2,
+        "Lyre": 1,
+        "Alsire": 1,
+        "Birth": 1,
+        "Captain": 1,
+        "Aqua": 1,
+        "Topia": 1,
+        "Guillian": 1,
+        "Inter": 1,
+        "Knotted": 1,
+        "Outline": 1,
+        "Petey": 1,
+        "Lucy": 1,
+        "Hitoshi": 1,
+        "Masles": 1,
+        "Suzu": 1,
+        "Lyran": 1
+      }
+    },
+    "SP6": {
+      "totalPoints": 8,
+      "withBreadcrumb": 8,
+      "withoutBreadcrumb": 0,
+      "sampleBreadcrumbs": [
+        "Inter Knotted",
+        "Inter Knotted > Season 1",
+        "Inter Knotted > Season 1 > 1. Major Factions & Political Entities",
+        "Inter Knotted > Season 1 > 2. Species & Physiology",
+        "Inter Knotted > Season 1 > 3. Earth and Human Society"
+      ]
+    },
+    "SP7": {
+      "systemPromptLength": 178,
+      "estimatedPromptLength": 157521,
+      "fixtureLengthChars": 156910,
+      "exampleEventCount": 3,
+      "priorGrokOutputFound": false,
+      "priorGrokEventCount": null
+    }
+  },
+  "sceneInventory": [
+    {
+      "number": 1,
+      "heading": "1. Major Factions & Political Entities",
+      "location": "1. Major Factions & Political Entities",
+      "time": "day",
+      "characters": [
+        "Magla",
+        "Lyrans",
+        "Earth"
+      ],
+      "mood": [
+        "dramatic"
+      ],
+      "actionSummary": "The Magla Coalition\r\n* An ancient, widespread coalition of species—a major superpower in the galaxy."
+    },
+    {
+      "number": 2,
+      "heading": "2. Species & Physiology",
+      "location": "2. Species & Physiology",
+      "time": "day",
+      "characters": [
+        "Magla",
+        "Lyrans",
+        "Lyre",
+        "Lyron",
+        "Alsire",
+        "Birth"
+      ],
+      "mood": [
+        "dramatic"
+      ],
+      "actionSummary": "Lyrans\r\n* Hybrid descendants of the Magla and a massive, lion-like ancestral being (Lyre).\r\n* Physic"
+    },
+    {
+      "number": 3,
+      "heading": "3. Earth and Human Society",
+      "location": "3. Earth and Human Society",
+      "time": "day",
+      "characters": [
+        "Earth",
+        "Wanatabe",
+        "Lyron",
+        "Saber",
+        "Japan",
+        "Magla",
+        "Relay",
+        "Captain",
+        "Niagara",
+        "Dr. Wanatabe",
+        "Captain Lyron"
+      ],
+      "mood": [
+        "dramatic"
+      ],
+      "actionSummary": "* Season 1: Earth's first contact brokered by Dr. Wanatabe of Saber Industries in Japan.\r\n* Joined M"
+    },
+    {
+      "number": 4,
+      "heading": "4. Advanced Technology & Key Constructs",
+      "location": "4. Advanced Technology & Key Constructs",
+      "time": "day",
+      "characters": [
+        "Earth",
+        "Relay",
+        "Niagara",
+        "Saber"
+      ],
+      "mood": [
+        "dramatic"
+      ],
+      "actionSummary": "* Jump Network: Interplanetary travel/communication lattice. Relay points allow instant transfer and"
+    },
+    {
+      "number": 5,
+      "heading": "5. Major Locations",
+      "location": "5. Major Locations",
+      "time": "day",
+      "characters": [
+        "Wanatabe",
+        "Japan",
+        "Lyra",
+        "Earth",
+        "Niagara",
+        "Relay",
+        "Aqua",
+        "Topia",
+        "Guillian",
+        "Dr. Wanatabe"
+      ],
+      "mood": [
+        "dramatic"
+      ],
+      "actionSummary": "* Japan: Entry point for Lyra; center for first contact. Chosen for its hosting of Dr. Wanatabe, the"
+    },
+    {
+      "number": 6,
+      "heading": "6. Main Characters & Arcs",
+      "location": "6. Main Characters & Arcs",
+      "time": "day",
+      "characters": [
+        "Inter",
+        "Knotted",
+        "Outline",
+        "Lyra",
+        "Petey",
+        "Lucy",
+        "Hitoshi",
+        "Masles",
+        "Suzu",
+        "Lyran",
+        "Guillian",
+        "Don",
+        "Grammar",
+        "Lyron",
+        "Sabers",
+        "Earth",
+        "Saber",
+        "Repair",
+        "Alsire",
+        "May"
+      ],
+      "mood": [
+        "calm"
+      ],
+      "actionSummary": "Lyra\r\n* Female Lyran, daughter of Lyron (the leading Lyran). Approx. 33 years old (appears 22 by hum"
+    }
+  ],
+  "pointTree": [
+    {
+      "id": 1,
+      "parentId": null,
+      "class": "tier",
+      "type": "series",
+      "tier": 3,
+      "title": "Inter Knotted",
+      "breadcrumb": "Inter Knotted",
+      "characters": [],
+      "glyphs": []
+    },
+    {
+      "id": 2,
+      "parentId": 1,
+      "class": "tier",
+      "type": "season",
+      "tier": 2,
+      "title": "Season 1",
+      "breadcrumb": "Inter Knotted > Season 1",
+      "characters": [],
+      "glyphs": []
+    },
+    {
+      "id": 3,
+      "parentId": 2,
+      "class": "grain",
+      "type": "scene",
+      "grain": 1,
+      "title": "1. Major Factions & Political Entities",
+      "breadcrumb": "Inter Knotted > Season 1 > 1. Major Factions & Political Entities",
+      "characters": [
+        "Magla",
+        "Lyrans",
+        "Earth"
+      ],
+      "glyphs": []
+    },
+    {
+      "id": 4,
+      "parentId": 2,
+      "class": "grain",
+      "type": "scene",
+      "grain": 1,
+      "title": "2. Species & Physiology",
+      "breadcrumb": "Inter Knotted > Season 1 > 2. Species & Physiology",
+      "characters": [
+        "Magla",
+        "Lyrans",
+        "Lyre",
+        "Lyron",
+        "Alsire",
+        "Birth"
+      ],
+      "glyphs": []
+    },
+    {
+      "id": 5,
+      "parentId": 2,
+      "class": "grain",
+      "type": "scene",
+      "grain": 1,
+      "title": "3. Earth and Human Society",
+      "breadcrumb": "Inter Knotted > Season 1 > 3. Earth and Human Society",
+      "characters": [
+        "Earth",
+        "Wanatabe",
+        "Lyron",
+        "Saber",
+        "Japan",
+        "Magla",
+        "Relay",
+        "Captain",
+        "Niagara",
+        "Dr. Wanatabe"
+      ],
+      "glyphs": []
+    },
+    {
+      "id": 6,
+      "parentId": 2,
+      "class": "grain",
+      "type": "scene",
+      "grain": 1,
+      "title": "4. Advanced Technology & Key Constructs",
+      "breadcrumb": "Inter Knotted > Season 1 > 4. Advanced Technology & Key Constructs",
+      "characters": [
+        "Earth",
+        "Relay",
+        "Niagara",
+        "Saber"
+      ],
+      "glyphs": []
+    },
+    {
+      "id": 7,
+      "parentId": 2,
+      "class": "grain",
+      "type": "scene",
+      "grain": 1,
+      "title": "5. Major Locations",
+      "breadcrumb": "Inter Knotted > Season 1 > 5. Major Locations",
+      "characters": [
+        "Wanatabe",
+        "Japan",
+        "Lyra",
+        "Earth",
+        "Niagara",
+        "Relay",
+        "Aqua",
+        "Topia",
+        "Guillian",
+        "Dr. Wanatabe"
+      ],
+      "glyphs": []
+    },
+    {
+      "id": 8,
+      "parentId": 2,
+      "class": "grain",
+      "type": "scene",
+      "grain": 1,
+      "title": "6. Main Characters & Arcs",
+      "breadcrumb": "Inter Knotted > Season 1 > 6. Main Characters & Arcs",
+      "characters": [
+        "Inter",
+        "Knotted",
+        "Outline",
+        "Lyra",
+        "Petey",
+        "Lucy",
+        "Hitoshi",
+        "Masles",
+        "Suzu",
+        "Lyran"
+      ],
+      "glyphs": []
+    }
+  ]
+}

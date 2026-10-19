@@ -1,0 +1,11 @@
+{
+  "phaseId": "brand",
+  "status": "pending",
+  "agent": null,
+  "supportingAgents": [],
+  "brandForm": null,
+  "fieldEvaluations": [],
+  "consistencyScore": 0,
+  "userDecisions": [],
+  "gate": null
+}

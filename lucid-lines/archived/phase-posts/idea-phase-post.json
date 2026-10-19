@@ -1,0 +1,191 @@
+{
+  "phaseId": "idea",
+  "status": "completed",
+  "agent": "muse",
+  "ideas": [
+    {
+      "id": "idea-001",
+      "title": "Lucid Lines — AI-Powered Story Management Platform",
+      "problemStatement": "Writers working on complex, multi-layered narratives (series, films, comics) have no tool that manages story context at a granular level while also providing visual scheduling and AI-assisted writing in a single unified environment. Continuity breaks, pacing issues, and context loss across large projects are unsolved. Previous attempts at building this broke on two fronts: the UI complexity of managing deeply nested point hierarchies, and the Chronograph — the real-time visual timeline that renders narrative threads across all story points.",
+      "targetUsers": [
+        "Screenwriters and showrunners working on multi-season series",
+        "Comic book and graphic novel creators managing panel-level storytelling",
+        "Novelists and authors who need fine-grained story structure tools",
+        "Indie filmmakers building storyboard-to-production pipelines"
+      ],
+      "coreValueProp": "Lucid Lines digests any story into a living system of hierarchical 'Points' — from high-level series summaries down to individual frames and beats. Writers can zoom in or out, rearrange story events on a visual timeline, get AI-assisted prose at any tier, and export directly to production media (images, video, dialogue, comic pages). The story is alive, context-aware, and always consistent.",
+      "keyFeatures": [
+        {
+          "feature": "Points System",
+          "description": "Tiered information capture of a story. Tier 3 (Series/Feature/Book) → Tier 2 (Season/Act/Chapter) → Tier 1 (Episode/Sequence/Panel) → Grain Points (Panel > Beat > Frame). Each tier shows summaries of the tier below. Grain points hold full prose with inline notation (/f/ for frame, /b/ for beat break, /s/ for scene)."
+        },
+        {
+          "feature": "Chronograph",
+          "description": "The visual nerve center — a real-time timeline where all narrative threads run through rearrangeable 'sockets'. Users see story pacing, stagnation, and narrative thread progression at a glance. Points can be moved, rescheduled, and reordered visually. KNOWN RISK: This is the hardest UI component to build and has blocked previous attempts."
+        },
+        {
+          "feature": "Multi-Graph Cascade Pipeline",
+          "description": "A 4-layer cascade of specialized graphs, each feeding the next: (1) Entity Graph — extracts characters, locations, factions, props and their relationships from raw script; (2) Point Graph — built on top of entity outputs, extracts story points, scenes, beats and their sequence; (3) Narrative Graph — constructed from both entity and point graphs, extracts story threads, arcs, conflict pairs, and thematic connections; (4) Full Project Graph — a unified integration layer that aggregates all three graphs into the complete world model, which seeds the Chronograph and entity system. Each graph produces clean, auditable output before the next layer runs. This cascade design is intentional: it makes extraction modular, debuggable, and recoverable. One graph failing does not corrupt the whole pipeline. USER-CONFIRMED architecture direction."
+        },
+        {
+          "feature": "Entity System",
+          "description": "World-level entity (principles, eras, advancements, lore, cultures) parents Character entities (appearance, clothing, physiology), Location entities, and Object entities. Context chains through entity relationships and pulls relevant information into each point automatically."
+        },
+        {
+          "feature": "AI Copilot",
+          "description": "LLM-assisted writing at any tier. Can generate prose from context chains, suggest continuity fixes, and help fill grain points from higher-tier context. Bidirectional: top-down (summaries → prose) and bottom-up (prose → summaries)."
+        },
+        {
+          "feature": "Lucid Board — Production Suite",
+          "description": "Turns story points into AI-generation prompts for images, video, dialogue, SFX, and music. Outputs: comic books, storyboards, video, screenplay-formatted scripts. Socket system connects points to board media slots."
+        },
+        {
+          "feature": "Story View + Script View",
+          "description": "Two primary workspace modes: Story View (point hierarchy navigation, scope drilling) and Script View (prose editing with inline notation). Chronograph overlays both."
+        }
+      ],
+      "knownRisks": [
+        {
+          "risk": "Chronograph UI Complexity",
+          "severity": "HIGH",
+          "detail": "The timeline visualization with multi-track narrative threads, draggable sockets, and real-time point movement has failed to ship in previous builds. Core challenge: rendering deeply nested point data as a readable, interactive timeline without performance collapse or visual chaos."
+        },
+        {
+          "risk": "UI Feature Depth",
+          "severity": "HIGH",
+          "detail": "The layered UI (scope zoom, tier switching, entity panels, copilot sidebar, board integration) has proven too complex to build in one shot. Previous attempts tried to do everything at once and stalled."
+        },
+        {
+          "risk": "Graph Extraction Accuracy",
+          "severity": "MEDIUM",
+          "detail": "Automatic extraction of points, entities, and narratives from raw prose requires reliable LLM + graph pipeline. Errors here corrupt the entire context system."
+        }
+      ],
+      "pros": [
+        "Fills a genuine gap — no tool exists that combines granular story structure, visual scheduling, context management, and AI production in one platform",
+        "Points system is conceptually elegant and maps to how writers actually think (zoom out for structure, zoom in for prose)",
+        "Entity context chaining solves the continuity problem automatically",
+        "Lucid Board pipeline creates a direct path from writing to production media — huge value for indie creators",
+        "The concept has been iterated and refined — the drawio shows a mature, well-thought-out system"
+      ],
+      "cons": [
+        "Extremely high implementation complexity — this is 3-4 tools in one (story manager + timeline + AI editor + media production)",
+        "Chronograph is a known failure point and remains unsolved",
+        "UI surface area is large — real risk of shipping something half-baked if not scoped carefully",
+        "Graph extraction pipeline requires significant backend infrastructure",
+        "Lucid Board AI generation integrations add external API dependencies and cost unpredictability"
+      ],
+      "userConfirmedRisks": [
+        "UI features complexity",
+        "Chronograph visualization"
+      ],
+      "status": "confirmed"
+    },
+    {
+      "id": "idea-002",
+      "title": "v1 Build Concept — Three Approaches",
+      "context": "User confirmed two anchors: (1) full init pipeline as the flow, (2) script writer + Chronograph as the pair. Three v1 build strategies emerge from these decisions.",
+      "options": [
+        {
+          "id": "option-a",
+          "name": "The Pipeline Hero",
+          "description": "v1 centers on the upload → extract → Chronograph population moment as the primary experience. Script writer is included but the hero interaction is watching your world materialize from raw script. Chronograph is read/navigate in v1, write-enabled in v1.1.",
+          "pros": [
+            "POC does 80% of the hard work already — wrapping it in a UI is the main task",
+            "Delivers the unique 'aha' moment immediately on first use",
+            "Decouples the Chronograph interactivity problem — it starts read-only, reducing v1 risk"
+          ],
+          "cons": [
+            "If Chronograph is read-only, the product feels like a dashboard, not a writing tool",
+            "Writer experience may feel secondary or bolted-on in this framing",
+            "Users may churn if they can't actually write after the initial import"
+          ]
+        },
+        {
+          "id": "option-b",
+          "name": "The Writer Pair",
+          "description": "v1 is a creative writing environment from day one. Script writer + fully interactive Chronograph are the primary workspace. Upload/extraction pipeline is the import/bootstrap mechanism — it seeds the world, then the user writes. Chronograph updates as the user writes.",
+          "pros": [
+            "Writer-centric product — this is the daily-use experience, not a one-time import tool",
+            "Chronograph earns its complexity because users live in it constantly",
+            "Closer to what the user described as the v1 anchor"
+          ],
+          "cons": [
+            "Chronograph must be fully interactive from day 1 — this is the known failure point",
+            "Real-time extraction as you write adds LLM latency to the writing experience",
+            "Harder to de-risk: both the pipeline and the Chronograph must ship together"
+          ]
+        },
+        {
+          "id": "option-c",
+          "name": "The Hybrid Boot",
+          "description": "Upload seeds the world once (extraction pipeline runs as a bootstrap), then the script writer + Chronograph pair is the primary workspace. Extraction is a setup mechanism, not a continuous process. Reconciles both user decisions by making each decision apply to a different phase of the UX.",
+          "pros": [
+            "Cleanest UX — one moment of magic setup, then a focused creative environment",
+            "Decouples the two hard problems: extraction and Chronograph interactivity are solved sequentially not simultaneously",
+            "Directly maps to both user decisions without contradiction"
+          ],
+          "cons": [
+            "Requires both the pipeline and the interactive Chronograph to work well for the product to feel complete",
+            "More total scope than either option alone",
+            "Bootstrap extraction must produce good enough output to seed the Chronograph usefully"
+          ]
+        }
+      ],
+      "recommendation": "Option C is the most coherent interpretation of both user decisions and carries the best risk/reward profile for a Railway v1 deployment.",
+      "status": "selected: option-c — Hybrid Boot"
+    }
+  ],
+  "userDecisions": [
+    {
+      "question": "Which area matters most for the first Railway deployment?",
+      "answer": "Full project initialization flow — upload/pitch → graph extract → world/entities → Chronograph population working as a complete pipeline",
+      "timestamp": "2026-03-12T00:10:00.000Z"
+    },
+    {
+      "question": "Which piece should we anchor the entire first build around?",
+      "answer": "Script writer + Chronograph as a pair — the core writer experience with the narrative timeline, treating Lucid Board and advanced AI generation as v2",
+      "timestamp": "2026-03-12T00:11:00.000Z"
+    },
+    {
+      "question": "Does the graph pipeline architecture need clarification?",
+      "answer": "Yes — the pipeline should be a cascade of specialized graphs: Entity Graph → Point Graph → Narrative Graph → Full Project Graph. Not a single monolithic extraction.",
+      "timestamp": "2026-03-12T00:20:00.000Z"
+    },
+    {
+      "question": "Which v1 build approach matches how you want writers to experience Lucid Lines from day one?",
+      "answer": "Hybrid Boot — pipeline bootstraps the world once, then writer + Chronograph is the permanent workspace",
+      "timestamp": "2026-03-12T19:15:00.000Z"
+    }
+  ],
+  "gate": {
+    "approvals": [
+      {
+        "agentId": "muse",
+        "agentName": "Muse",
+        "decision": "approve",
+        "reason": "idea-001 confirmed by user decisions. idea-002 added with 3 v1 build options (A: Pipeline Hero, B: Writer Pair, C: Hybrid Boot) each with 3 pros/3 cons. User decisions logged in userDecisions[]. Both entries populated with structured data. Awaiting user selection of v1 approach before Concept phase.",
+        "timestamp": "2026-03-12T00:15:00.000Z"
+      },
+      {
+        "agentId": "maestro",
+        "agentName": "Maestro",
+        "decision": "approve",
+        "reason": "ideas[] has idea-001 with complete formalization (problem statement, 4 target user segments, value prop, 7 features, 3 risks with severity ratings, pros/cons). userDecisions[] has 2 confirmed entries (v1 scope: Script writer + Chronograph; build priority: full initialization pipeline). idea-001 status is 'confirmed'. POC review artifact at docs/poc-review-muse.md. Muse signed approve. All Idea-phase tasks (task-001, task-002) completed. Continuity to Concept phase is clear: idea-002 provides 3 structured v1 build approaches for user selection in Concept. Note: idea-002 is concept-phase material placed early by Muse — acceptable as forward-walking context, not scope creep.",
+        "timestamp": "2026-03-12T19:10:00.000Z"
+      },
+      {
+        "agentId": "quora",
+        "agentName": "Quora",
+        "decision": "approve",
+        "reason": "User is fully informed and all Idea-phase decisions are confirmed. idea-001 status is 'confirmed' with problem statement, 4 target users, core value prop, 7 features (including user-confirmed multi-graph cascade pipeline), 3 risk flags. idea-002 option-c (Hybrid Boot) selected by user. 4 userDecisions[] logged covering: build priority (full pipeline), v1 scope (script writer + Chronograph pair), graph cascade architecture (Entity → Point → Narrative → Project Graph), and v1 approach (Hybrid Boot). Muse and Maestro have approved. The user's vision is clear, well-documented, and ready to hand to Concept phase.",
+        "timestamp": "2026-03-12T19:16:00.000Z"
+      }
+    ],
+    "status": "approved",
+    "evaluatedBy": "user",
+    "evaluatedAt": "2026-03-12T19:09:09.277Z",
+    "notes": "User confirmed phase advancement"
+  },
+  "lastUpdated": "2026-03-12T19:09:09.277Z"
+}

@@ -1,0 +1,2980 @@
+openapi: 3.1.0
+info:
+  title: Lucid Lines AI API
+  version: 1.0.0
+  description: |
+    REST API for Lucid Lines AI — a narrative intelligence platform that ingests scripts,
+    documents, and prose then extracts entities, story structure, world context, and generates
+    AI imagery. Async pipeline jobs are tracked via polling or WebSocket streaming.
+  contact:
+    name: Lucid Lines AI
+  license:
+    name: Proprietary
+
+servers:
+  - url: http://localhost:3000
+    description: Local development
+  - url: https://api.lucidlines.ai
+    description: Production
+
+# ---------------------------------------------------------------------------
+# Security
+# ---------------------------------------------------------------------------
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT signed with HS256. Expires in 7 days. Obtain via POST /auth/login.
+
+    systemKey:
+      type: apiKey
+      in: header
+      name: X-System-Key
+      description: Internal system secret for privileged endpoints (news creation).
+
+security:
+  - bearerAuth: []
+
+# ---------------------------------------------------------------------------
+# Reusable schemas
+# ---------------------------------------------------------------------------
+  schemas:
+
+    # ── Primitives ──────────────────────────────────────────────────────────
+    UUID:
+      type: string
+      format: uuid
+      example: 550e8400-e29b-41d4-a716-446655440000
+
+    ISOTimestamp:
+      type: string
+      format: date-time
+      example: "2026-03-16T12:00:00.000Z"
+
+    # ── Envelope ────────────────────────────────────────────────────────────
+    SuccessEnvelope:
+      type: object
+      required: [success]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          description: Typed payload; shape depends on endpoint.
+
+    ErrorEnvelope:
+      type: object
+      required: [success, error]
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: string
+          example: "Resource not found"
+
+    # ── Auth ────────────────────────────────────────────────────────────────
+    User:
+      type: object
+      required: [id, email, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        email:
+          type: string
+          format: email
+          example: "writer@lucidlines.ai"
+        name:
+          type: string
+          nullable: true
+          example: "Nik"
+        createdAt:
+          $ref: '#/components/schemas/ISOTimestamp'
+
+    RegisterRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          example: "securePass1!"
+        name:
+          type: string
+          example: "Nik"
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    AuthResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        token:
+          type: string
+          description: JWT bearer token
+          example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+
+    # ── Projects ─────────────────────────────────────────────────────────────
+    ProjectType:
+      type: string
+      enum: [series, feature, short_film, comic, comic_book, novel]
+
+    ProjectStatus:
+      type: string
+      enum: [bootstrap, active, archived]
+
+    Project:
+      type: object
+      required: [id, userId, name, projectType, status, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        userId:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+          example: "Inter Knotted"
+        description:
+          type: string
+          nullable: true
+        projectType:
+          $ref: '#/components/schemas/ProjectType'
+        status:
+          $ref: '#/components/schemas/ProjectStatus'
+        mediaStyle:
+          type: string
+          nullable: true
+          example: "cinematic noir"
+        coverImageUrl:
+          type: string
+          format: uri
+          nullable: true
+        createdAt:
+          $ref: '#/components/schemas/ISOTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/ISOTimestamp'
+
+    CreateProjectRequest:
+      type: object
+      required: [name, projectType]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        projectType:
+          $ref: '#/components/schemas/ProjectType'
+        mediaStyle:
+          type: string
+        content:
+          type: string
+          description: Optional raw script/prose. When provided, triggers bootstrap pipeline automatically.
+
+    UpdateProjectRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        status:
+          $ref: '#/components/schemas/ProjectStatus'
+        projectType:
+          $ref: '#/components/schemas/ProjectType'
+        mediaStyle:
+          type: string
+
+    PatchProjectRequest:
+      type: object
+      properties:
+        projectType:
+          $ref: '#/components/schemas/ProjectType'
+        mediaStyle:
+          type: string
+
+    # ── Sources ──────────────────────────────────────────────────────────────
+    SourceFormat:
+      type: string
+      enum: [screenplay, markdown_script, prose, document, lore]
+
+    Source:
+      type: object
+      required: [id, projectId, name, format, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        projectId:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+          example: "inter-knotted-v3.fountain"
+        format:
+          $ref: '#/components/schemas/SourceFormat'
+        rawText:
+          type: string
+          nullable: true
+        tokenCount:
+          type: integer
+          nullable: true
+          example: 14200
+        filePath:
+          type: string
+          nullable: true
+        createdAt:
+          $ref: '#/components/schemas/ISOTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/ISOTimestamp'
+
+    SourceVersion:
+      type: object
+      required: [id, sourceId, versionNumber, content, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        sourceId:
+          $ref: '#/components/schemas/UUID'
+        versionNumber:
+          type: integer
+          example: 4
+        content:
+          type: string
+        diff:
+          type: string
+          nullable: true
+        createdAt:
+          $ref: '#/components/schemas/ISOTimestamp'
+
+    CreateSourceRequest:
+      type: object
+      required: [name, format]
+      properties:
+        name:
+          type: string
+        format:
+          $ref: '#/components/schemas/SourceFormat'
+        content:
+          type: string
+          description: Raw text content (JSON body upload).
+
+    UpdateSourceRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          description: Full updated source text. Creates a version snapshot automatically.
+
+    # ── Entities ─────────────────────────────────────────────────────────────
+    EntityType:
+      type: string
+      enum: [character, location, faction, prop, world]
+
+    EntityField:
+      type: object
+      required: [fieldName, fieldValue]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        fieldName:
+          type: string
+          example: "appearance"
+        fieldValue:
+          type: string
+
+    EntityEvidence:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        sceneNumber:
+          type: integer
+          nullable: true
+        mentionText:
+          type: string
+        contextWindow:
+          type: string
+
+    EntityAlias:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        aliasName:
+          type: string
+
+    EntityGlyph:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        glyphId:
+          type: string
+        glyphDomain:
+          type: string
+        sourceField:
+          type: string
+
+    EntityRelationship:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        sourceEntityId:
+          $ref: '#/components/schemas/UUID'
+        targetEntityId:
+          $ref: '#/components/schemas/UUID'
+        relationshipType:
+          type: string
+          example: "ally"
+        weight:
+          type: number
+          example: 0.85
+
+    EntityImage:
+      type: object
+      required: [id, entityId, imageUrl, imageType, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entityId:
+          $ref: '#/components/schemas/UUID'
+        imageUrl:
+          type: string
+          format: uri
+        imageType:
+          type: string
+          enum: [profile, reference]
+        createdAt:
+          $ref: '#/components/schemas/ISOTimestamp'
+
+    Entity:
+      type: object
+      required: [id, sourceId, name, entityType, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        sourceId:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+          example: "Marcus Reyes"
+        entityType:
+          $ref: '#/components/schemas/EntityType'
+        mentionCount:
+          type: integer
+          example: 42
+        confidence:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          example: 0.92
+        isNoise:
+          type: boolean
+          example: false
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/EntityField'
+        aliases:
+          type: array
+          items:
+            $ref: '#/components/schemas/EntityAlias'
+        evidence:
+          type: array
+          items:
+            $ref: '#/components/schemas/EntityEvidence'
+        glyphs:
+          type: array
+          items:
+            $ref: '#/components/schemas/EntityGlyph'
+        relationships:
+          type: array
+          items:
+            $ref: '#/components/schemas/EntityRelationship'
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/EntityImage'
+        createdAt:
+          $ref: '#/components/schemas/ISOTimestamp'
+
+    CreateEntityRequest:
+      type: object
+      required: [name, entityType]
+      properties:
+        name:
+          type: string
+        entityType:
+          $ref: '#/components/schemas/EntityType'
+
+    UpdateEntityRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        entityType:
+          $ref: '#/components/schemas/EntityType'
+        mentionCount:
+          type: integer
+        confidence:
+          type: number
+        isNoise:
+          type: boolean
+
+    # ── Points ───────────────────────────────────────────────────────────────
+    PointClass:
+      type: string
+      enum: [coarse, grain]
+
+    CoarseLevel:
+      type: string
+      enum: [CP3, CP2, CP1]
+      description: |
+        CP3 = series / feature / book,
+        CP2 = season / act / chapter,
+        CP1 = episode / sequence / panel
+
+    GrainLevel:
+      type: string
+      enum: [GP3, GP2, GP1]
+      description: |
+        GP3 = frame,
+        GP2 = beat,
+        GP1 = scene
+
+    FrameComponent:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        componentType:
+          type: string
+          enum: [dialogue, action, signals]
+        content:
+          type: string
+        speaker:
+          type: string
+          nullable: true
+        ordinal:
+          type: integer
+
+    Point:
+      type: object
+      required: [id, sourceId, pointClass, ordinal, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        sourceId:
+          $ref: '#/components/schemas/UUID'
+        parentId:
+          $ref: '#/components/schemas/UUID'
+          nullable: true
+        pointClass:
+          $ref: '#/components/schemas/PointClass'
+        pointType:
+          type: string
+          nullable: true
+          example: "scene"
+        coarseLevel:
+          $ref: '#/components/schemas/CoarseLevel'
+          nullable: true
+        grainLevel:
+          $ref: '#/components/schemas/GrainLevel'
+          nullable: true
+        title:
+          type: string
+          nullable: true
+        summary:
+          type: string
+          nullable: true
+        prose:
+          type: string
+          nullable: true
+        ordinal:
+          type: integer
+        breadcrumb:
+          type: string
+          nullable: true
+          example: "Act 1 > Scene 3"
+        characters:
+          type: array
+          items:
+            type: object
+            properties:
+              entityId:
+                $ref: '#/components/schemas/UUID'
+              characterName:
+                type: string
+              role:
+                type: string
+        glyphs:
+          type: array
+          items:
+            $ref: '#/components/schemas/EntityGlyph'
+        frameComponents:
+          type: array
+          items:
+            $ref: '#/components/schemas/FrameComponent'
+        createdAt:
+          $ref: '#/components/schemas/ISOTimestamp'
+
+    PointNode:
+      description: A point with nested children for the hierarchy tree response.
+      allOf:
+        - $ref: '#/components/schemas/Point'
+        - type: object
+          properties:
+            children:
+              type: array
+              items:
+                $ref: '#/components/schemas/PointNode'
+
+    CreatePointRequest:
+      type: object
+      required: [pointClass]
+      properties:
+        parentId:
+          $ref: '#/components/schemas/UUID'
+        pointClass:
+          $ref: '#/components/schemas/PointClass'
+        pointType:
+          type: string
+        coarseLevel:
+          $ref: '#/components/schemas/CoarseLevel'
+        grainLevel:
+          $ref: '#/components/schemas/GrainLevel'
+        title:
+          type: string
+        summary:
+          type: string
+        prose:
+          type: string
+        ordinal:
+          type: integer
+
+    UpdatePointRequest:
+      type: object
+      properties:
+        parentId:
+          $ref: '#/components/schemas/UUID'
+        title:
+          type: string
+        summary:
+          type: string
+        prose:
+          type: string
+        ordinal:
+          type: integer
+
+    ReorderPointsRequest:
+      type: object
+      required: [orderedIds]
+      properties:
+        orderedIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/UUID'
+          description: Full ordered list of point IDs in desired sequence.
+
+    # ── Jobs ─────────────────────────────────────────────────────────────────
+    JobStatus:
+      type: string
+      enum: [pending, running, completed, failed, awaiting_confirmation]
+
+    BootstrapStage:
+      type: string
+      enum:
+        - ingest
+        - extract_entities
+        - awaiting_confirmation
+        - extract_points
+        - world_context
+        - threading
+        - glyphing
+        - image_generation
+        - complete
+
+    Job:
+      type: object
+      required: [id, projectId, jobType, status, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        projectId:
+          $ref: '#/components/schemas/UUID'
+        jobType:
+          type: string
+          example: "bootstrap"
+        status:
+          $ref: '#/components/schemas/JobStatus'
+        stage:
+          $ref: '#/components/schemas/BootstrapStage'
+          nullable: true
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+          example: 65
+        result:
+          type: object
+          nullable: true
+          additionalProperties: true
+        error:
+          type: string
+          nullable: true
+        createdAt:
+          $ref: '#/components/schemas/ISOTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/ISOTimestamp'
+
+    RerunRequest:
+      type: object
+      required: [stages]
+      properties:
+        stages:
+          type: array
+          items:
+            type: string
+            enum: [extract, enrich, points, world, threads, glyphs, images, all]
+        force:
+          type: boolean
+          default: false
+          description: Force re-run even if stage output already exists.
+
+    EntityConfirmation:
+      type: object
+      required: [name, entityType, action]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+          description: Required for keep/remove/merge actions.
+        name:
+          type: string
+        entityType:
+          $ref: '#/components/schemas/EntityType'
+        action:
+          type: string
+          enum: [keep, remove, add, merge]
+        mergeIntoId:
+          $ref: '#/components/schemas/UUID'
+          description: Target entity ID when action = merge.
+
+    ConfirmEntitiesRequest:
+      type: object
+      required: [confirmed]
+      properties:
+        confirmed:
+          type: array
+          items:
+            $ref: '#/components/schemas/EntityConfirmation'
+
+    JobLogEntry:
+      type: object
+      properties:
+        timestamp:
+          $ref: '#/components/schemas/ISOTimestamp'
+        level:
+          type: string
+          enum: [info, warn, error]
+        message:
+          type: string
+
+    # ── World Context ─────────────────────────────────────────────────────────
+    WorldContext:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        sourceId:
+          $ref: '#/components/schemas/UUID'
+        era:
+          type: string
+          nullable: true
+          example: "near-future 2047"
+        culture:
+          type: string
+          nullable: true
+        clothingNorms:
+          type: string
+          nullable: true
+        architectureStyle:
+          type: string
+          nullable: true
+        colorPalette:
+          type: string
+          nullable: true
+        lightingStyle:
+          type: string
+          nullable: true
+        mood:
+          type: string
+          nullable: true
+        technologyLevel:
+          type: string
+          nullable: true
+        technologyItems:
+          type: string
+          nullable: true
+        infrastructure:
+          type: string
+          nullable: true
+        biome:
+          type: string
+          nullable: true
+        climate:
+          type: string
+          nullable: true
+        floraDesc:
+          type: string
+          nullable: true
+        naturalMood:
+          type: string
+          nullable: true
+        timeDistribution:
+          type: object
+          nullable: true
+          additionalProperties: true
+        rawJson:
+          type: object
+          nullable: true
+          additionalProperties: true
+
+    # ── Chronograph ───────────────────────────────────────────────────────────
+    ChronographDataPoint:
+      type: object
+      properties:
+        pointId:
+          $ref: '#/components/schemas/UUID'
+        position:
+          type: number
+          description: Normalized position in narrative (0–1).
+          example: 0.42
+        intensity:
+          type: number
+          example: 0.78
+        title:
+          type: string
+          nullable: true
+
+    ThreadTrack:
+      type: object
+      properties:
+        threadId:
+          $ref: '#/components/schemas/UUID'
+        threadName:
+          type: string
+          example: "Marcus' Redemption Arc"
+        color:
+          type: string
+          example: "#e45c3a"
+        dataPoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChronographDataPoint'
+
+    ChronographResponse:
+      type: object
+      properties:
+        threadTracks:
+          type: array
+          items:
+            $ref: '#/components/schemas/ThreadTrack'
+        pointCount:
+          type: integer
+          example: 48
+
+    # ── Coverage Stats ────────────────────────────────────────────────────────
+    CoverageStats:
+      type: object
+      description: Coverage metrics describing how well the source has been analyzed.
+      additionalProperties: true
+
+    # ── Image Generation ──────────────────────────────────────────────────────
+    ImageGenResponse:
+      type: object
+      properties:
+        imageUrl:
+          type: string
+          format: uri
+        prompt:
+          type: string
+        glyphCount:
+          type: integer
+
+    ReferenceModel:
+      type: object
+      properties:
+        model:
+          type: string
+          example: "flux-schnell"
+        promptStyle:
+          type: string
+          nullable: true
+        defaults:
+          type: object
+          additionalProperties: true
+
+    UpdateReferenceModelRequest:
+      type: object
+      required: [model]
+      properties:
+        model:
+          type: string
+
+    ImageAnalysisResponse:
+      type: object
+      properties:
+        analysis:
+          type: object
+          additionalProperties: true
+        entities:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                $ref: '#/components/schemas/UUID'
+              name:
+                type: string
+              entityType:
+                $ref: '#/components/schemas/EntityType'
+        fileName:
+          type: string
+
+    # ── News ─────────────────────────────────────────────────────────────────
+    NewsCategory:
+      type: string
+      enum: [update, feature, fix, known_issue, note]
+
+    NewsPost:
+      type: object
+      required: [id, title, category, body, createdAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        title:
+          type: string
+        version:
+          type: string
+          nullable: true
+          example: "1.4.2"
+        category:
+          $ref: '#/components/schemas/NewsCategory'
+        body:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        pinned:
+          type: boolean
+          default: false
+        isRead:
+          type: boolean
+          description: Present when fetched by an authenticated user.
+        createdAt:
+          $ref: '#/components/schemas/ISOTimestamp'
+
+    CreateNewsPostRequest:
+      type: object
+      required: [title, category, body]
+      properties:
+        title:
+          type: string
+        version:
+          type: string
+        category:
+          $ref: '#/components/schemas/NewsCategory'
+        body:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        pinned:
+          type: boolean
+
+  # ---------------------------------------------------------------------------
+  # Reusable responses
+  # ---------------------------------------------------------------------------
+  responses:
+    Unauthorized:
+      description: Missing or invalid bearer token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            success: false
+            error: "Unauthorized"
+
+    Forbidden:
+      description: Authenticated user does not own the requested resource.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            success: false
+            error: "Forbidden"
+
+    NotFound:
+      description: Resource not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            success: false
+            error: "Not found"
+
+    BadRequest:
+      description: Validation error or malformed request body.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            success: false
+            error: "password must be at least 8 characters"
+
+    InternalError:
+      description: Unexpected server error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            success: false
+            error: "Internal server error"
+
+  # ---------------------------------------------------------------------------
+  # Rate limit headers (applied globally)
+  # ---------------------------------------------------------------------------
+  headers:
+    X-RateLimit-Limit:
+      description: Maximum requests allowed in the current window.
+      schema:
+        type: integer
+        example: 100
+    X-RateLimit-Remaining:
+      description: Requests remaining in the current window.
+      schema:
+        type: integer
+        example: 87
+    X-RateLimit-Reset:
+      description: Unix timestamp when the rate limit window resets.
+      schema:
+        type: integer
+        example: 1710590400
+
+# ---------------------------------------------------------------------------
+# Paths
+# ---------------------------------------------------------------------------
+paths:
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Health
+  # ──────────────────────────────────────────────────────────────────────────
+  /health:
+    get:
+      operationId: getHealth
+      summary: Server health check
+      tags: [Health]
+      security: []
+      responses:
+        '200':
+          description: Server is healthy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "ok"
+                  timestamp:
+                    $ref: '#/components/schemas/ISOTimestamp'
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Auth
+  # ──────────────────────────────────────────────────────────────────────────
+  /auth/register:
+    post:
+      operationId: registerUser
+      summary: Register a new user account
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created. Returns user and JWT.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Email address already registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                success: false
+                error: "Email already in use"
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/login:
+    post:
+      operationId: loginUser
+      summary: Authenticate and receive a JWT
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful. Token valid for 7 days.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Invalid credentials.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                success: false
+                error: "Invalid email or password"
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/me:
+    get:
+      operationId: getCurrentUser
+      summary: Get the authenticated user's profile
+      tags: [Auth]
+      responses:
+        '200':
+          description: Current user profile.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          user:
+                            $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Projects
+  # ──────────────────────────────────────────────────────────────────────────
+  /projects:
+    get:
+      operationId: listProjects
+      summary: List all projects for the authenticated user
+      tags: [Projects]
+      responses:
+        '200':
+          description: Ordered list of projects (newest first).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Project'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      operationId: createProject
+      summary: Create a new project
+      description: |
+        Creates a project and an initial source. If `content` is provided in the
+        request body, the bootstrap pipeline is triggered automatically and a 202
+        job response is included in the reply.
+      tags: [Projects]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectRequest'
+      responses:
+        '201':
+          description: Project created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          project:
+                            $ref: '#/components/schemas/Project'
+                          job:
+                            $ref: '#/components/schemas/Job'
+                            nullable: true
+                            description: Present when content was supplied and bootstrap was triggered.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /projects/{projectId}:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: getProject
+      summary: Get a single project
+      tags: [Projects]
+      responses:
+        '200':
+          description: Project detail.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Project'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    put:
+      operationId: updateProject
+      summary: Full update of a project
+      tags: [Projects]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectRequest'
+      responses:
+        '200':
+          description: Updated project.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Project'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      operationId: patchProject
+      summary: Partial update of a project (projectType or mediaStyle only)
+      tags: [Projects]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchProjectRequest'
+      responses:
+        '200':
+          description: Updated project.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Project'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      operationId: deleteProject
+      summary: Delete a project and all associated data
+      description: Cascades to sources, entities, jobs, and all child records.
+      tags: [Projects]
+      responses:
+        '200':
+          description: Project deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /projects/{projectId}/cover:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    post:
+      operationId: uploadProjectCover
+      summary: Upload a project cover image
+      tags: [Projects, Images]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Cover image uploaded.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          coverImageUrl:
+                            type: string
+                            format: uri
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    get:
+      operationId: getProjectCover
+      summary: Get the project cover image URL
+      tags: [Projects, Images]
+      responses:
+        '200':
+          description: Cover URL.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          coverImageUrl:
+                            type: string
+                            format: uri
+                            nullable: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /projects/{projectId}/generate-cover:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    post:
+      operationId: generateProjectCover
+      summary: Generate an AI cover image for a project
+      tags: [Projects, Image Generation]
+      responses:
+        '200':
+          description: Generated cover image.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ImageGenResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Sources
+  # ──────────────────────────────────────────────────────────────────────────
+  /projects/{projectId}/sources:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: listSources
+      summary: List all sources for a project
+      tags: [Sources]
+      responses:
+        '200':
+          description: List of sources.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Source'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      operationId: createSource
+      summary: Create a source (JSON body or multipart file upload)
+      description: |
+        Accepts either `application/json` with a `content` field, or a
+        `multipart/form-data` file upload. Token count is estimated automatically.
+      tags: [Sources]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSourceRequest'
+          multipart/form-data:
+            schema:
+              type: object
+              required: [name, format, file]
+              properties:
+                name:
+                  type: string
+                format:
+                  $ref: '#/components/schemas/SourceFormat'
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Source created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Source'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /sources/{sourceId}:
+    parameters:
+      - name: sourceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: getSource
+      summary: Get a single source
+      tags: [Sources]
+      responses:
+        '200':
+          description: Source detail.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Source'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    put:
+      operationId: updateSource
+      summary: Auto-save source content and trigger a lightweight parse
+      description: |
+        Saves updated content, creates a version snapshot, and runs a lightweight
+        scene parse. Returns updated source plus version metadata.
+      tags: [Sources]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSourceRequest'
+      responses:
+        '200':
+          description: Source updated.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          source:
+                            $ref: '#/components/schemas/Source'
+                          version:
+                            $ref: '#/components/schemas/SourceVersion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /sources/{sourceId}/versions:
+    parameters:
+      - name: sourceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: listSourceVersions
+      summary: List version history for a source
+      tags: [Sources]
+      responses:
+        '200':
+          description: Version list, newest first.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/SourceVersion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /sources/{sourceId}/revert/{versionId}:
+    parameters:
+      - name: sourceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+      - name: versionId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    post:
+      operationId: revertSourceVersion
+      summary: Revert a source to a previous version
+      description: Creates a new version snapshot with the reverted content.
+      tags: [Sources]
+      responses:
+        '200':
+          description: Source reverted. New version created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          source:
+                            $ref: '#/components/schemas/Source'
+                          version:
+                            $ref: '#/components/schemas/SourceVersion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /sources/{sourceId}/bootstrap:
+    parameters:
+      - name: sourceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    post:
+      operationId: bootstrapSource
+      summary: Trigger the full bootstrap pipeline for a source
+      description: |
+        Starts the multi-stage AI pipeline:
+        ingest → extract_entities → awaiting_confirmation → extract_points →
+        world_context → threading → glyphing → image_generation → complete.
+        Returns 202 immediately. Poll /jobs/{id} or connect to /jobs/{id}/stream.
+      tags: [Sources, Pipeline]
+      responses:
+        '202':
+          description: Pipeline job accepted and queued.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          jobId:
+                            $ref: '#/components/schemas/UUID'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: A pipeline job is already running for this source.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /sources/{sourceId}/rerun:
+    parameters:
+      - name: sourceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    post:
+      operationId: rerunSourceStages
+      summary: Re-run selected pipeline stages for a source
+      tags: [Sources, Pipeline]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RerunRequest'
+      responses:
+        '202':
+          description: Rerun job accepted.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          jobId:
+                            $ref: '#/components/schemas/UUID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /sources/{sourceId}/analyze-image:
+    parameters:
+      - name: sourceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    post:
+      operationId: analyzeImage
+      summary: Upload and analyze an image, auto-creating entities
+      description: |
+        Accepts image upload (PNG/JPG/WEBP/GIF/BMP). Runs LLM vision analysis and
+        automatically creates entities found in the image.
+      tags: [Sources, Images]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Supported formats — PNG, JPG, JPEG, WEBP, GIF, BMP.
+      responses:
+        '200':
+          description: Analysis complete.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ImageAnalysisResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Points (Story Structure)
+  # ──────────────────────────────────────────────────────────────────────────
+  /sources/{sourceId}/points:
+    parameters:
+      - name: sourceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: listPoints
+      summary: List story points (flat)
+      tags: [Points]
+      parameters:
+        - name: pointClass
+          in: query
+          schema:
+            $ref: '#/components/schemas/PointClass'
+        - name: coarseLevel
+          in: query
+          schema:
+            $ref: '#/components/schemas/CoarseLevel'
+        - name: grainLevel
+          in: query
+          schema:
+            $ref: '#/components/schemas/GrainLevel'
+        - name: parentId
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Flat list of matching points.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Point'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      operationId: createPoint
+      summary: Create a story point
+      tags: [Points]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePointRequest'
+      responses:
+        '201':
+          description: Point created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Point'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /sources/{sourceId}/points/hierarchy:
+    parameters:
+      - name: sourceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: getPointsHierarchy
+      summary: Get story points as a nested tree
+      tags: [Points]
+      responses:
+        '200':
+          description: Hierarchical tree of all points.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/PointNode'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /sources/{sourceId}/points/reorder:
+    parameters:
+      - name: sourceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    put:
+      operationId: reorderPoints
+      summary: Batch reorder points
+      tags: [Points]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReorderPointsRequest'
+      responses:
+        '200':
+          description: Points reordered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /points/{pointId}:
+    parameters:
+      - name: pointId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: getPoint
+      summary: Get full point detail (characters, glyphs, frame components)
+      tags: [Points]
+      responses:
+        '200':
+          description: Point detail.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Point'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    put:
+      operationId: updatePoint
+      summary: Update a story point
+      tags: [Points]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePointRequest'
+      responses:
+        '200':
+          description: Updated point.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Point'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      operationId: deletePoint
+      summary: Delete a story point
+      tags: [Points]
+      responses:
+        '200':
+          description: Point deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /points/{pointId}/generate-frame:
+    parameters:
+      - name: pointId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    post:
+      operationId: generateFrame
+      summary: Generate an AI scene frame image for a point
+      tags: [Points, Image Generation]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sceneIndex:
+                  type: integer
+                  description: Optional index of the specific scene within the point.
+      responses:
+        '200':
+          description: Frame generated.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ImageGenResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Chronograph
+  # ──────────────────────────────────────────────────────────────────────────
+  /sources/{sourceId}/chronograph:
+    parameters:
+      - name: sourceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: getChronograph
+      summary: Get narrative thread tracks and timeline data for a source
+      tags: [Chronograph]
+      responses:
+        '200':
+          description: Thread tracks with per-point intensity and position data.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ChronographResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Entities
+  # ──────────────────────────────────────────────────────────────────────────
+  /sources/{sourceId}/entities:
+    parameters:
+      - name: sourceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: listEntities
+      summary: List all entities for a source
+      description: Excludes noise entities. Ordered by name.
+      tags: [Entities]
+      parameters:
+        - name: type
+          in: query
+          schema:
+            $ref: '#/components/schemas/EntityType'
+          description: Filter by entity type.
+        - name: search
+          in: query
+          schema:
+            type: string
+          description: Full-text search on entity name and aliases.
+      responses:
+        '200':
+          description: Entity list.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Entity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      operationId: createEntity
+      summary: Manually create an entity
+      tags: [Entities]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEntityRequest'
+      responses:
+        '201':
+          description: Entity created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Entity'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /entities/{entityId}:
+    parameters:
+      - name: entityId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: getEntity
+      summary: Get full entity profile
+      description: Includes fields, aliases, evidence, glyphs, relationships, and images.
+      tags: [Entities]
+      responses:
+        '200':
+          description: Full entity profile.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Entity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    put:
+      operationId: updateEntity
+      summary: Update an entity
+      tags: [Entities]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEntityRequest'
+      responses:
+        '200':
+          description: Updated entity.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Entity'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      operationId: deleteEntity
+      summary: Delete an entity
+      tags: [Entities]
+      responses:
+        '200':
+          description: Entity deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /entities/{entityId}/generate-portrait:
+    parameters:
+      - name: entityId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    post:
+      operationId: generatePortrait
+      summary: Generate an AI portrait for an entity
+      tags: [Entities, Image Generation]
+      responses:
+        '200':
+          description: Portrait generated.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ImageGenResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /entities/{entityId}/images:
+    parameters:
+      - name: entityId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: listEntityImages
+      summary: List images for an entity
+      tags: [Entities, Images]
+      responses:
+        '200':
+          description: Image list.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/EntityImage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      operationId: uploadEntityImage
+      summary: Upload a reference or profile image for an entity
+      tags: [Entities, Images]
+      parameters:
+        - name: imageType
+          in: query
+          schema:
+            type: string
+            enum: [profile, reference]
+            default: reference
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Accepted — image/png, image/jpeg, image/webp, image/gif.
+      responses:
+        '201':
+          description: Image uploaded.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/EntityImage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /entities/{entityId}/images/{imageId}/extract:
+    parameters:
+      - name: entityId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+      - name: imageId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    post:
+      operationId: extractAppearance
+      summary: Extract appearance data from an entity image via LLM analysis
+      tags: [Entities, Images]
+      responses:
+        '200':
+          description: Appearance extracted and entity fields updated.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          extractedFields:
+                            type: array
+                            items:
+                              $ref: '#/components/schemas/EntityField'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /images/{imageId}:
+    parameters:
+      - name: imageId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    delete:
+      operationId: deleteImage
+      summary: Delete an entity image (removes from storage and database)
+      tags: [Images]
+      responses:
+        '200':
+          description: Image deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Jobs
+  # ──────────────────────────────────────────────────────────────────────────
+  /jobs/{jobId}:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: getJob
+      summary: Poll job status and progress
+      tags: [Jobs]
+      responses:
+        '200':
+          description: Current job state.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Job'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /jobs/{jobId}/entities:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: getJobEntities
+      summary: Get entities extracted during pipeline phase 1
+      description: Available only when job is in `awaiting_confirmation` stage.
+      tags: [Jobs]
+      responses:
+        '200':
+          description: Extracted entities awaiting user review.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Entity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /jobs/{jobId}/confirm-entities:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    post:
+      operationId: confirmEntities
+      summary: Apply user entity edits and advance pipeline to phase 2
+      description: |
+        Confirmation gate — the user reviews extracted entities and submits
+        keep/remove/add/merge decisions. Pipeline resumes from extract_points.
+      tags: [Jobs]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmEntitiesRequest'
+      responses:
+        '202':
+          description: Confirmation accepted, phase 2 started.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          jobId:
+                            $ref: '#/components/schemas/UUID'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Job is not in awaiting_confirmation state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /jobs/{jobId}/logs:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: getJobLogs
+      summary: Get in-memory pipeline log entries for a job
+      tags: [Jobs]
+      responses:
+        '200':
+          description: Log entries in chronological order.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/JobLogEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /jobs/{jobId}/stream:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: streamJobProgress
+      summary: WebSocket endpoint for real-time job progress
+      description: |
+        Upgrade to WebSocket. Receives JSON messages with the following shapes:
+
+        ```json
+        { "type": "status",   "data": { "status": "running", "stage": "extract_entities" } }
+        { "type": "progress", "data": { "percent": 45, "message": "Extracting entities..." } }
+        { "type": "done",     "data": { "jobId": "..." } }
+        { "type": "error",    "data": { "message": "Pipeline failed at stage X" } }
+        ```
+      tags: [Jobs]
+      security: []
+      responses:
+        '101':
+          description: Switching Protocols — WebSocket connection established.
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # World Context
+  # ──────────────────────────────────────────────────────────────────────────
+  /sources/{sourceId}/world:
+    parameters:
+      - name: sourceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: getWorldContext
+      summary: Get world-building context for a source
+      tags: [World]
+      responses:
+        '200':
+          description: World context data.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/WorldContext'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Coverage Stats
+  # ──────────────────────────────────────────────────────────────────────────
+  /api/coverage-stats:
+    get:
+      operationId: getCoverageStats
+      summary: Get analysis coverage metrics for a source
+      tags: [Debug]
+      parameters:
+        - name: sourceId
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Coverage statistics.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/CoverageStats'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Image Generation — Reference Model
+  # ──────────────────────────────────────────────────────────────────────────
+  /reference-model:
+    get:
+      operationId: getReferenceModel
+      summary: Get the currently active image generation model
+      tags: [Image Generation]
+      security: []
+      responses:
+        '200':
+          description: Active model config.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ReferenceModel'
+
+    put:
+      operationId: updateReferenceModel
+      summary: Switch the active image generation model
+      tags: [Image Generation]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateReferenceModelRequest'
+      responses:
+        '200':
+          description: Model updated.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ReferenceModel'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # News
+  # ──────────────────────────────────────────────────────────────────────────
+  /news:
+    get:
+      operationId: listNews
+      summary: List all news posts with per-user read status
+      tags: [News]
+      responses:
+        '200':
+          description: News posts, pinned first then newest first.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/NewsPost'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      operationId: createNewsPost
+      summary: Create a news post (system endpoint)
+      description: Protected by `X-System-Key` header. Does not require a user JWT.
+      tags: [News]
+      security:
+        - systemKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNewsPostRequest'
+      responses:
+        '201':
+          description: News post created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/NewsPost'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: Invalid system key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /news/unread-count:
+    get:
+      operationId: getUnreadNewsCount
+      summary: Get count of unread news posts for the authenticated user
+      tags: [News]
+      responses:
+        '200':
+          description: Unread count.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          count:
+                            type: integer
+                            example: 3
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /news/mark-all-read:
+    post:
+      operationId: markAllNewsRead
+      summary: Mark all news posts as read for the authenticated user
+      tags: [News]
+      responses:
+        '200':
+          description: All posts marked as read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /news/{postId}/read:
+    parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    post:
+      operationId: markNewsRead
+      summary: Mark a single news post as read (idempotent)
+      tags: [News]
+      responses:
+        '200':
+          description: Post marked as read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ──────────────────────────────────────────────────────────────────────────
+  # Debug / Agent-Test (development only — no auth required)
+  # ──────────────────────────────────────────────────────────────────────────
+  /agent-test/login:
+    post:
+      operationId: agentTestLogin
+      summary: Auto-create or login the test user, return token
+      tags: [Debug]
+      security: []
+      responses:
+        '200':
+          description: Test user token.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AuthResponse'
+
+  /agent-test/create-project:
+    post:
+      operationId: agentTestCreateProject
+      summary: Create a test project with the Inter Knotted script and trigger bootstrap
+      tags: [Debug]
+      security: []
+      responses:
+        '201':
+          description: Test project created and pipeline started.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          project:
+                            $ref: '#/components/schemas/Project'
+                          jobId:
+                            $ref: '#/components/schemas/UUID'
+
+  /agent-test/job/{jobId}/status:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: agentTestJobStatus
+      summary: Get job status (no auth)
+      tags: [Debug]
+      security: []
+      responses:
+        '200':
+          description: Job status.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Job'
+
+  /agent-test/job/{jobId}/confirm:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    post:
+      operationId: agentTestConfirmEntities
+      summary: Auto-confirm all extracted entities and trigger phase 2
+      tags: [Debug]
+      security: []
+      responses:
+        '202':
+          description: Entities auto-confirmed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessEnvelope'
+
+  /agent-test/project/{projectId}/state:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+
+    get:
+      operationId: agentTestProjectState
+      summary: Get full project state (entities, points, threads, glyphs)
+      tags: [Debug]
+      security: []
+      responses:
+        '200':
+          description: Full project state snapshot.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        additionalProperties: true
+
+  /agent-test/reset:
+    post:
+      operationId: agentTestReset
+      summary: Delete all test user data
+      tags: [Debug]
+      security: []
+      responses:
+        '200':
+          description: Test data deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessEnvelope'
+
+  /agent-test/script:
+    get:
+      operationId: agentTestGetScript
+      summary: Get the test script content
+      tags: [Debug]
+      security: []
+      responses:
+        '200':
+          description: Raw script text.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          content:
+                            type: string
+
+# ---------------------------------------------------------------------------
+# Tags
+# ---------------------------------------------------------------------------
+tags:
+  - name: Health
+    description: Server health check.
+  - name: Auth
+    description: User registration, login, and profile.
+  - name: Projects
+    description: Project CRUD and cover image management.
+  - name: Sources
+    description: Script/document upload, versioning, and auto-save.
+  - name: Pipeline
+    description: Bootstrap and rerun pipeline triggers.
+  - name: Points
+    description: Story structure hierarchy (coarse and grain levels).
+  - name: Chronograph
+    description: Narrative thread timeline data.
+  - name: Entities
+    description: Story entity CRUD, search, and relationship data.
+  - name: Images
+    description: Entity and project image upload and storage.
+  - name: Image Generation
+    description: AI portrait, frame, and cover generation via diffusion models.
+  - name: Jobs
+    description: Async pipeline job lifecycle, confirmation gate, logs, and WebSocket stream.
+  - name: World
+    description: AI-extracted world context (era, culture, visual style, etc.).
+  - name: News
+    description: In-app changelog and update notifications.
+  - name: Debug
+    description: |
+      Development-only endpoints. No authentication required.
+      **Not available in production.**
+
+# ---------------------------------------------------------------------------
+# Global rate limit note
+# ---------------------------------------------------------------------------
+# All authenticated endpoints share a default rate limit of 100 req/min per user.
+# Image generation endpoints are limited to 20 req/min per user.
+# Rate limit headers (X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset)
+# are present on all responses.

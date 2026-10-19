@@ -1,0 +1,2234 @@
+<glyph_graph name="glyph_preset_library">
+  <nodes>
+    <node glyph="◈C" type="domain">
+      <label>Color</label>
+      <content>color domain</content>
+    </node>
+    <node glyph="◈Crd" type="value">
+      <label>red</label>
+      <content>pure red, crimson</content>
+    </node>
+    <node glyph="◈Cor" type="value">
+      <label>orange</label>
+      <content>warm orange, amber tones</content>
+    </node>
+    <node glyph="◈Cyl" type="value">
+      <label>yellow</label>
+      <content>bright yellow, gold</content>
+    </node>
+    <node glyph="◈Cgn" type="value">
+      <label>green</label>
+      <content>natural green, emerald</content>
+    </node>
+    <node glyph="◈Cbl" type="value">
+      <label>blue</label>
+      <content>sky blue, cobalt</content>
+    </node>
+    <node glyph="◈Cpr" type="value">
+      <label>purple</label>
+      <content>deep purple, violet</content>
+    </node>
+    <node glyph="◈Cpk" type="value">
+      <label>pink</label>
+      <content>soft pink, rose</content>
+    </node>
+    <node glyph="◈Cwh" type="value">
+      <label>white</label>
+      <content>pure white, ivory, silver</content>
+    </node>
+    <node glyph="◈Cbk" type="value">
+      <label>black</label>
+      <content>jet black, onyx, obsidian</content>
+    </node>
+    <node glyph="◈Cbr" type="value">
+      <label>brown</label>
+      <content>earth brown, chestnut</content>
+    </node>
+    <node glyph="◈Cgy" type="value">
+      <label>grey</label>
+      <content>neutral grey, ash, slate</content>
+    </node>
+    <node glyph="◈Cau" type="value">
+      <label>auburn</label>
+      <content>reddish brown, copper</content>
+    </node>
+    <node glyph="◈Ctn" type="value">
+      <label>tan</label>
+      <content>warm beige, sand, wheat</content>
+    </node>
+    <node glyph="◈Ccr" type="value">
+      <label>cream</label>
+      <content>off-white, ivory, pearl</content>
+    </node>
+    <node glyph="◈M" type="domain">
+      <label>Material</label>
+      <content>material and texture domain</content>
+    </node>
+    <node glyph="◈Mlt" type="value">
+      <label>leather</label>
+      <content>tanned animal hide, supple or worn</content>
+    </node>
+    <node glyph="◈Msk" type="value">
+      <label>silk</label>
+      <content>smooth woven fabric, luminous sheen</content>
+    </node>
+    <node glyph="◈Mln" type="value">
+      <label>linen</label>
+      <content>woven plant fiber, breathable, natural drape</content>
+    </node>
+    <node glyph="◈Mwl" type="value">
+      <label>wool</label>
+      <content>dense knit fiber, warm, textured</content>
+    </node>
+    <node glyph="◈Mct" type="value">
+      <label>cotton</label>
+      <content>soft woven fabric, matte finish</content>
+    </node>
+    <node glyph="◈Mmt" type="value">
+      <label>metal</label>
+      <content>forged metal, polished or weathered</content>
+    </node>
+    <node glyph="◈Mst" type="value">
+      <label>stone</label>
+      <content>carved or natural rock, rough or smooth</content>
+    </node>
+    <node glyph="◈Mwd" type="value">
+      <label>wood</label>
+      <content>grain visible, carved or raw timber</content>
+    </node>
+    <node glyph="◈Mgl" type="value">
+      <label>glass</label>
+      <content>transparent or frosted, reflective</content>
+    </node>
+    <node glyph="◈Mfr" type="value">
+      <label>fur</label>
+      <content>animal pelt, dense soft texture</content>
+    </node>
+    <node glyph="◈Mcl" type="value">
+      <label>clay</label>
+      <content>molded earth, terracotta, ceramic</content>
+    </node>
+    <node glyph="◈Mvl" type="value">
+      <label>velvet</label>
+      <content>dense pile fabric, rich luster</content>
+    </node>
+    <node glyph="◈K" type="domain">
+      <label>Composition</label>
+      <content>framing, camera, spatial arrangement</content>
+    </node>
+    <node glyph="◈Ks" type="category">
+      <label>Shot Type</label>
+      <content>Shot Type</content>
+    </node>
+    <node glyph="◈KsWS" type="value">
+      <label>wide shot</label>
+      <content>full environment, subject small in frame</content>
+    </node>
+    <node glyph="◈KsFS" type="value">
+      <label>full shot</label>
+      <content>subject head to toe, environment visible</content>
+    </node>
+    <node glyph="◈KsMS" type="value">
+      <label>medium shot</label>
+      <content>waist up, conversational framing</content>
+    </node>
+    <node glyph="◈KsMC" type="value">
+      <label>medium close-up</label>
+      <content>chest up, detail + context</content>
+    </node>
+    <node glyph="◈KsCU" type="value">
+      <label>close-up</label>
+      <content>face fills frame, detailed</content>
+    </node>
+    <node glyph="◈KsEC" type="value">
+      <label>extreme close-up</label>
+      <content>single feature, eye or hand</content>
+    </node>
+    <node glyph="◈KsOS" type="value">
+      <label>over-the-shoulder</label>
+      <content>framed past another subject</content>
+    </node>
+    <node glyph="◈KsPV" type="value">
+      <label>POV</label>
+      <content>first person perspective</content>
+    </node>
+    <node glyph="◈Ka" type="category">
+      <label>Camera Angle</label>
+      <content>Camera Angle</content>
+    </node>
+    <node glyph="◈KaEL" type="value">
+      <label>eye level</label>
+      <content>neutral, straight on</content>
+    </node>
+    <node glyph="◈KaLA" type="value">
+      <label>low angle</label>
+      <content>looking up, power, authority</content>
+    </node>
+    <node glyph="◈KaHA" type="value">
+      <label>high angle</label>
+      <content>looking down, vulnerability</content>
+    </node>
+    <node glyph="◈KaDA" type="value">
+      <label>dutch angle</label>
+      <content>tilted frame, tension, unease</content>
+    </node>
+    <node glyph="◈KaBE" type="value">
+      <label>bird's eye</label>
+      <content>directly overhead, god view</content>
+    </node>
+    <node glyph="◈KaWM" type="value">
+      <label>worm's eye</label>
+      <content>ground level looking up</content>
+    </node>
+    <node glyph="◈Kd" type="category">
+      <label>Depth Layer</label>
+      <content>Depth Layer</content>
+    </node>
+    <node glyph="◈KdFG" type="value">
+      <label>foreground</label>
+      <content>nearest plane, often soft focus</content>
+    </node>
+    <node glyph="◈KdMG" type="value">
+      <label>midground</label>
+      <content>primary action, sharpest focus</content>
+    </node>
+    <node glyph="◈KdBG" type="value">
+      <label>background</label>
+      <content>environment, soft focus, context</content>
+    </node>
+    <node glyph="◈Kp" type="category">
+      <label>Placement</label>
+      <content>Placement</content>
+    </node>
+    <node glyph="◈KpCn" type="value">
+      <label>center</label>
+      <content>subject dead center, symmetrical frame</content>
+    </node>
+    <node glyph="◈KpLt" type="value">
+      <label>left third</label>
+      <content>subject on left vertical third</content>
+    </node>
+    <node glyph="◈KpRt" type="value">
+      <label>right third</label>
+      <content>subject on right vertical third</content>
+    </node>
+    <node glyph="◈KpTp" type="value">
+      <label>top frame</label>
+      <content>subject high in frame, ground below</content>
+    </node>
+    <node glyph="◈KpBt" type="value">
+      <label>bottom frame</label>
+      <content>subject low, sky or space above</content>
+    </node>
+    <node glyph="◈KpFl" type="value">
+      <label>frame left edge</label>
+      <content>subject cropped at left edge</content>
+    </node>
+    <node glyph="◈KpFr" type="value">
+      <label>frame right edge</label>
+      <content>subject cropped at right edge</content>
+    </node>
+    <node glyph="◈KpOc" type="value">
+      <label>off-center</label>
+      <content>deliberately asymmetric, weighted frame</content>
+    </node>
+    <node glyph="◈KpNs" type="value">
+      <label>negative space</label>
+      <content>subject small, vast empty surrounds</content>
+    </node>
+    <node glyph="◈KpFf" type="value">
+      <label>frame fill</label>
+      <content>subject fills entire frame edge to edge</content>
+    </node>
+    <node glyph="◈Kg" type="category">
+      <label>Grouping</label>
+      <content>Grouping</content>
+    </node>
+    <node glyph="◈KgSd" type="value">
+      <label>side by side</label>
+      <content>subjects shoulder to shoulder, equal</content>
+    </node>
+    <node glyph="◈KgSt" type="value">
+      <label>staggered</label>
+      <content>subjects offset diagonally in depth</content>
+    </node>
+    <node glyph="◈KgTr" type="value">
+      <label>triangle</label>
+      <content>three subjects in triangular arrangement</content>
+    </node>
+    <node glyph="◈KgLn" type="value">
+      <label>line</label>
+      <content>subjects in a row, lateral spread</content>
+    </node>
+    <node glyph="◈KgCr" type="value">
+      <label>circle</label>
+      <content>subjects arranged in ring formation</content>
+    </node>
+    <node glyph="◈KgSc" type="value">
+      <label>scattered</label>
+      <content>subjects placed irregularly through frame</content>
+    </node>
+    <node glyph="◈KgLy" type="value">
+      <label>layered</label>
+      <content>subjects stacked in depth, near to far</content>
+    </node>
+    <node glyph="◈KgFb" type="value">
+      <label>foreground-background split</label>
+      <content>one near, one far, depth gap</content>
+    </node>
+    <node glyph="◈KgMr" type="value">
+      <label>mirrored</label>
+      <content>subjects in symmetrical opposing positions</content>
+    </node>
+    <node glyph="◈KgCv" type="value">
+      <label>converging</label>
+      <content>subjects angled inward toward each other</content>
+    </node>
+    <node glyph="◈Kf" type="category">
+      <label>Focus</label>
+      <content>Focus</content>
+    </node>
+    <node glyph="◈KfDp" type="value">
+      <label>deep focus</label>
+      <content>everything sharp, near to far</content>
+    </node>
+    <node glyph="◈KfSh" type="value">
+      <label>shallow focus</label>
+      <content>razor-thin focal plane, heavy bokeh</content>
+    </node>
+    <node glyph="◈KfRk" type="value">
+      <label>rack focus</label>
+      <content>shifting focus from one subject to another</content>
+    </node>
+    <node glyph="◈KfSf" type="value">
+      <label>soft focus</label>
+      <content>gentle diffusion, dreamy overall haze</content>
+    </node>
+    <node glyph="◈KfSp" type="value">
+      <label>split diopter</label>
+      <content>two depth planes sharp simultaneously</content>
+    </node>
+    <node glyph="◈KfTl" type="value">
+      <label>tilt-shift</label>
+      <content>selective focus band, miniature effect</content>
+    </node>
+    <node glyph="◈KfBk" type="value">
+      <label>bokeh</label>
+      <content>out-of-focus highlights, circular light orbs</content>
+    </node>
+    <node glyph="◈KfPf" type="value">
+      <label>pull focus</label>
+      <content>focus drifts forward toward camera</content>
+    </node>
+    <node glyph="◈Km" type="category">
+      <label>Movement</label>
+      <content>Movement</content>
+    </node>
+    <node glyph="◈KmSt" type="value">
+      <label>static</label>
+      <content>locked camera, no motion, tableau</content>
+    </node>
+    <node glyph="◈KmPn" type="value">
+      <label>pan</label>
+      <content>horizontal sweep left or right</content>
+    </node>
+    <node glyph="◈KmTt" type="value">
+      <label>tilt</label>
+      <content>vertical sweep up or down</content>
+    </node>
+    <node glyph="◈KmDl" type="value">
+      <label>dolly in</label>
+      <content>camera glides toward subject</content>
+    </node>
+    <node glyph="◈KmDo" type="value">
+      <label>dolly out</label>
+      <content>camera pulls away from subject</content>
+    </node>
+    <node glyph="◈KmTk" type="value">
+      <label>tracking</label>
+      <content>camera moves parallel with subject</content>
+    </node>
+    <node glyph="◈KmCr" type="value">
+      <label>crane</label>
+      <content>sweeping vertical arc, rising or falling</content>
+    </node>
+    <node glyph="◈KmSd" type="value">
+      <label>steadicam</label>
+      <content>fluid floating follow, smooth glide</content>
+    </node>
+    <node glyph="◈KmHh" type="value">
+      <label>handheld</label>
+      <content>raw shake, documentary energy</content>
+    </node>
+    <node glyph="◈KmOr" type="value">
+      <label>orbit</label>
+      <content>camera circles around subject</content>
+    </node>
+    <node glyph="◈KmZi" type="value">
+      <label>zoom in</label>
+      <content>lens zoom compresses toward subject</content>
+    </node>
+    <node glyph="◈KmZo" type="value">
+      <label>zoom out</label>
+      <content>lens zoom reveals wider context</content>
+    </node>
+    <node glyph="◈Kr" type="category">
+      <label>Comp Rule</label>
+      <content>Comp Rule</content>
+    </node>
+    <node glyph="◈KrTo" type="value">
+      <label>rule of thirds</label>
+      <content>key elements on third-line intersections</content>
+    </node>
+    <node glyph="◈KrSm" type="value">
+      <label>symmetry</label>
+      <content>mirror balance, centered axis</content>
+    </node>
+    <node glyph="◈KrLd" type="value">
+      <label>leading lines</label>
+      <content>converging lines pull eye to subject</content>
+    </node>
+    <node glyph="◈KrFm" type="value">
+      <label>frame within frame</label>
+      <content>doorway, window, arch as inner frame</content>
+    </node>
+    <node glyph="◈KrGr" type="value">
+      <label>golden ratio</label>
+      <content>spiral placement, natural proportion</content>
+    </node>
+    <node glyph="◈KrDg" type="value">
+      <label>diagonal</label>
+      <content>dynamic tension along diagonal axis</content>
+    </node>
+    <node glyph="◈KrFp" type="value">
+      <label>fill pattern</label>
+      <content>repeating elements, texture density</content>
+    </node>
+    <node glyph="◈KrNg" type="value">
+      <label>negative space rule</label>
+      <content>emptiness as compositional weight</content>
+    </node>
+    <node glyph="◈KrCt" type="value">
+      <label>contrast</label>
+      <content>opposing elements create visual tension</content>
+    </node>
+    <node glyph="◈KrOl" type="value">
+      <label>overlap</label>
+      <content>layered elements imply depth, connection</content>
+    </node>
+    <node glyph="◈Kb" type="category">
+      <label>Blocking</label>
+      <content>Blocking</content>
+    </node>
+    <node glyph="◈KbFc" type="value">
+      <label>facing</label>
+      <content>subjects face each other, confrontation</content>
+    </node>
+    <node glyph="◈KbAw" type="value">
+      <label>away</label>
+      <content>subjects face away, separation, departure</content>
+    </node>
+    <node glyph="◈KbPl" type="value">
+      <label>parallel</label>
+      <content>subjects face same direction, aligned</content>
+    </node>
+    <node glyph="◈KbVs" type="value">
+      <label>v-staging</label>
+      <content>two subjects angle toward camera, open V</content>
+    </node>
+    <node glyph="◈KbDm" type="value">
+      <label>dominant</label>
+      <content>one subject elevated or forward, leads scene</content>
+    </node>
+    <node glyph="◈KbSb" type="value">
+      <label>subordinate</label>
+      <content>one subject smaller, behind, diminished</content>
+    </node>
+    <node glyph="◈KbCd" type="value">
+      <label>crowd</label>
+      <content>dense mass of figures, collective presence</content>
+    </node>
+    <node glyph="◈KbIs" type="value">
+      <label>isolated</label>
+      <content>single subject alone, separated from group</content>
+    </node>
+    <node glyph="◈KbPx" type="value">
+      <label>proxemic close</label>
+      <content>intimate distance, within arm's reach</content>
+    </node>
+    <node glyph="◈KbPd" type="value">
+      <label>proxemic distant</label>
+      <content>social distance, formal separation</content>
+    </node>
+    <node glyph="◈Kt" type="category">
+      <label>Transition</label>
+      <content>Transition</content>
+    </node>
+    <node glyph="◈KtCt" type="value">
+      <label>cut</label>
+      <content>hard immediate switch between shots</content>
+    </node>
+    <node glyph="◈KtDs" type="value">
+      <label>dissolve</label>
+      <content>gradual blend from one image to next</content>
+    </node>
+    <node glyph="◈KtFi" type="value">
+      <label>fade in</label>
+      <content>emerging from solid color into scene</content>
+    </node>
+    <node glyph="◈KtFo" type="value">
+      <label>fade out</label>
+      <content>scene dissolves into solid color</content>
+    </node>
+    <node glyph="◈KtWp" type="value">
+      <label>wipe</label>
+      <content>new image sweeps across replacing old</content>
+    </node>
+    <node glyph="◈KtMs" type="value">
+      <label>match cut</label>
+      <content>shape or motion carries across edit</content>
+    </node>
+    <node glyph="◈KtJc" type="value">
+      <label>jump cut</label>
+      <content>jarring skip forward in same angle</content>
+    </node>
+    <node glyph="◈KtSm" type="value">
+      <label>smash cut</label>
+      <content>abrupt tonal shift between scenes</content>
+    </node>
+    <node glyph="◈KtLc" type="value">
+      <label>L-cut</label>
+      <content>audio leads before visual transition</content>
+    </node>
+    <node glyph="◈KtIc" type="value">
+      <label>iris close</label>
+      <content>circular vignette closes to point</content>
+    </node>
+    <node glyph="◈Kl" type="category">
+      <label>Lens</label>
+      <content>Lens</content>
+    </node>
+    <node glyph="◈KlWa" type="value">
+      <label>wide angle</label>
+      <content>broad field, barrel distortion at edges</content>
+    </node>
+    <node glyph="◈KlUw" type="value">
+      <label>ultra wide</label>
+      <content>extreme breadth, heavy perspective warp</content>
+    </node>
+    <node glyph="◈KlNm" type="value">
+      <label>normal</label>
+      <content>50mm equivalent, natural human perspective</content>
+    </node>
+    <node glyph="◈KlTp" type="value">
+      <label>telephoto</label>
+      <content>compressed depth, flattened planes</content>
+    </node>
+    <node glyph="◈KlMc" type="value">
+      <label>macro</label>
+      <content>extreme close, tiny details fill frame</content>
+    </node>
+    <node glyph="◈KlFe" type="value">
+      <label>fisheye</label>
+      <content>180-degree spherical distortion, curved</content>
+    </node>
+    <node glyph="◈KlAn" type="value">
+      <label>anamorphic</label>
+      <content>oval bokeh, horizontal flare streaks</content>
+    </node>
+    <node glyph="◈KlVt" type="value">
+      <label>vintage</label>
+      <content>soft edges, warm aberration, old glass feel</content>
+    </node>
+    <node glyph="◈KlPh" type="value">
+      <label>pinhole</label>
+      <content>infinite depth, soft overall, no lens blur</content>
+    </node>
+    <node glyph="◈KlFr" type="value">
+      <label>freeform</label>
+      <content>lensbaby effect, selective sweet spot</content>
+    </node>
+    <node glyph="◈L" type="domain">
+      <label>Lighting</label>
+      <content>light source, direction, quality</content>
+    </node>
+    <node glyph="◈Ld" type="category">
+      <label>direction</label>
+      <content>direction</content>
+    </node>
+    <node glyph="◈LdF" type="value">
+      <label>front</label>
+      <content>flat, even illumination</content>
+    </node>
+    <node glyph="◈LdS" type="value">
+      <label>side</label>
+      <content>sculpting, half-shadow</content>
+    </node>
+    <node glyph="◈LdB" type="value">
+      <label>back</label>
+      <content>silhouette, rim light, halo</content>
+    </node>
+    <node glyph="◈LdT" type="value">
+      <label>top</label>
+      <content>overhead, dramatic shadows below features</content>
+    </node>
+    <node glyph="◈LdU" type="value">
+      <label>under</label>
+      <content>uplight, eerie, unnatural</content>
+    </node>
+    <node glyph="◈Lq" type="category">
+      <label>quality</label>
+      <content>quality</content>
+    </node>
+    <node glyph="◈LqH" type="value">
+      <label>hard</label>
+      <content>sharp shadows, high contrast, direct source</content>
+    </node>
+    <node glyph="◈LqS" type="value">
+      <label>soft</label>
+      <content>diffused, gentle gradients, overcast</content>
+    </node>
+    <node glyph="◈LqAm" type="value">
+      <label>ambient</label>
+      <content>no visible source, even fill</content>
+    </node>
+    <node glyph="◈Lt" type="category">
+      <label>temperature</label>
+      <content>temperature</content>
+    </node>
+    <node glyph="◈LtW" type="value">
+      <label>warm</label>
+      <content>golden, amber, candlelight 2700-3500K</content>
+    </node>
+    <node glyph="◈LtN" type="value">
+      <label>neutral</label>
+      <content>balanced daylight 5000-5500K</content>
+    </node>
+    <node glyph="◈LtC" type="value">
+      <label>cool</label>
+      <content>blue, overcast, moonlight 6500K+</content>
+    </node>
+    <node glyph="◈B" type="domain">
+      <label>Body</label>
+      <content>physical form, build, features</content>
+    </node>
+    <node glyph="◈Bb" type="category">
+      <label>build</label>
+      <content>build</content>
+    </node>
+    <node glyph="◈BbSl" type="value">
+      <label>slender</label>
+      <content>lean, narrow frame</content>
+    </node>
+    <node glyph="◈BbAt" type="value">
+      <label>athletic</label>
+      <content>toned, muscular definition</content>
+    </node>
+    <node glyph="◈BbAv" type="value">
+      <label>average</label>
+      <content>moderate build, unremarkable</content>
+    </node>
+    <node glyph="◈BbHv" type="value">
+      <label>heavy</label>
+      <content>broad, stocky, imposing mass</content>
+    </node>
+    <node glyph="◈BbPt" type="value">
+      <label>petite</label>
+      <content>small frame, delicate</content>
+    </node>
+    <node glyph="◈BbTl" type="value">
+      <label>tall</label>
+      <content>elongated, towering</content>
+    </node>
+    <node glyph="◈Bs" type="category">
+      <label>skin</label>
+      <content>skin</content>
+    </node>
+    <node glyph="◈BsPl" type="value">
+      <label>pale</label>
+      <content>porcelain, fair, translucent</content>
+    </node>
+    <node glyph="◈BsLt" type="value">
+      <label>light</label>
+      <content>light complexion, warm undertone</content>
+    </node>
+    <node glyph="◈BsMd" type="value">
+      <label>medium</label>
+      <content>olive, tan, golden</content>
+    </node>
+    <node glyph="◈BsDk" type="value">
+      <label>dark</label>
+      <content>deep brown, rich melanin</content>
+    </node>
+    <node glyph="◈BsWt" type="value">
+      <label>weathered</label>
+      <content>sun-worn, rough, lined</content>
+    </node>
+    <node glyph="◈Bp" type="category">
+      <label>posture</label>
+      <content>posture</content>
+    </node>
+    <node glyph="◈BpUp" type="value">
+      <label>upright</label>
+      <content>straight, confident, tall</content>
+    </node>
+    <node glyph="◈BpRx" type="value">
+      <label>relaxed</label>
+      <content>casual, loose, at ease</content>
+    </node>
+    <node glyph="◈BpTn" type="value">
+      <label>tense</label>
+      <content>rigid, coiled, alert</content>
+    </node>
+    <node glyph="◈BpHn" type="value">
+      <label>hunched</label>
+      <content>shoulders forward, guarded</content>
+    </node>
+    <node glyph="◈BpLn" type="value">
+      <label>leaning</label>
+      <content>tilted, weighted to one side</content>
+    </node>
+    <node glyph="◈H" type="domain">
+      <label>Hair</label>
+      <content>head hair properties</content>
+    </node>
+    <node glyph="◈Hl" type="category">
+      <label>length</label>
+      <content>length</content>
+    </node>
+    <node glyph="◈HlBz" type="value">
+      <label>buzz</label>
+      <content>shaved or near-shaved</content>
+    </node>
+    <node glyph="◈HlSh" type="value">
+      <label>short</label>
+      <content>above ears, cropped</content>
+    </node>
+    <node glyph="◈HlMd" type="value">
+      <label>medium</label>
+      <content>shoulder length</content>
+    </node>
+    <node glyph="◈HlLg" type="value">
+      <label>long</label>
+      <content>past shoulders, flowing</content>
+    </node>
+    <node glyph="◈HlXL" type="value">
+      <label>very long</label>
+      <content>waist length or beyond</content>
+    </node>
+    <node glyph="◈Hs" type="category">
+      <label>style</label>
+      <content>style</content>
+    </node>
+    <node glyph="◈HsSt" type="value">
+      <label>straight</label>
+      <content>flat, no curl, sleek</content>
+    </node>
+    <node glyph="◈HsWv" type="value">
+      <label>wavy</label>
+      <content>loose S-curves, tousled</content>
+    </node>
+    <node glyph="◈HsCr" type="value">
+      <label>curly</label>
+      <content>tight curls, springy volume</content>
+    </node>
+    <node glyph="◈HsBr" type="value">
+      <label>braided</label>
+      <content>woven strands, plaited</content>
+    </node>
+    <node glyph="◈HsBn" type="value">
+      <label>bun</label>
+      <content>pulled up, knotted</content>
+    </node>
+    <node glyph="◈HsFl" type="value">
+      <label>flowing</label>
+      <content>loose, windswept, natural fall</content>
+    </node>
+    <node glyph="◈CL" type="domain">
+      <label>Clothing</label>
+      <content>garment types, fit, layers</content>
+    </node>
+    <node glyph="◈CLu" type="category">
+      <label>upper</label>
+      <content>upper</content>
+    </node>
+    <node glyph="◈CLuSh" type="value">
+      <label>shirt</label>
+      <content>collared or collarless top</content>
+    </node>
+    <node glyph="◈CLuBl" type="value">
+      <label>blouse</label>
+      <content>loose draped top</content>
+    </node>
+    <node glyph="◈CLuVs" type="value">
+      <label>vest</label>
+      <content>sleeveless layering piece</content>
+    </node>
+    <node glyph="◈CLuJk" type="value">
+      <label>jacket</label>
+      <content>structured outer layer</content>
+    </node>
+    <node glyph="◈CLuCk" type="value">
+      <label>cloak</label>
+      <content>full drape, hooded or open</content>
+    </node>
+    <node glyph="◈CLuAr" type="value">
+      <label>armor</label>
+      <content>protective plating or chainmail</content>
+    </node>
+    <node glyph="◈CLuRb" type="value">
+      <label>robe</label>
+      <content>full length draped garment</content>
+    </node>
+    <node glyph="◈CLuTn" type="value">
+      <label>tunic</label>
+      <content>knee-length loose top</content>
+    </node>
+    <node glyph="◈CLl" type="category">
+      <label>lower</label>
+      <content>lower</content>
+    </node>
+    <node glyph="◈CLlPn" type="value">
+      <label>pants</label>
+      <content>full leg covering</content>
+    </node>
+    <node glyph="◈CLlSk" type="value">
+      <label>skirt</label>
+      <content>waist-down drape</content>
+    </node>
+    <node glyph="◈CLlSr" type="value">
+      <label>shorts</label>
+      <content>above knee leg covering</content>
+    </node>
+    <node glyph="◈CLlLg" type="value">
+      <label>leggings</label>
+      <content>fitted leg covering</content>
+    </node>
+    <node glyph="◈CLf" type="category">
+      <label>feet</label>
+      <content>feet</content>
+    </node>
+    <node glyph="◈CLfBt" type="value">
+      <label>boots</label>
+      <content>ankle or knee-high, sturdy</content>
+    </node>
+    <node glyph="◈CLfSh" type="value">
+      <label>shoes</label>
+      <content>standard footwear</content>
+    </node>
+    <node glyph="◈CLfSn" type="value">
+      <label>sandals</label>
+      <content>open, strapped</content>
+    </node>
+    <node glyph="◈CLfBr" type="value">
+      <label>barefoot</label>
+      <content>no footwear</content>
+    </node>
+    <node glyph="◈CLi" type="category">
+      <label>interior_garment</label>
+      <content>interior_garment</content>
+    </node>
+    <node glyph="◈CLiUs" type="value">
+      <label>undershirt</label>
+      <content>base layer top, fitted or loose</content>
+    </node>
+    <node glyph="◈CLiCm" type="value">
+      <label>camisole</label>
+      <content>lightweight layering piece, thin straps</content>
+    </node>
+    <node glyph="◈CLiSl" type="value">
+      <label>slip</label>
+      <content>smooth interior lining garment</content>
+    </node>
+    <node glyph="◈CLiTh" type="value">
+      <label>thermal</label>
+      <content>insulating base layer, full coverage</content>
+    </node>
+    <node glyph="◈CLiWr" type="value">
+      <label>wrap</label>
+      <content>tied interior garment, structured or flowing</content>
+    </node>
+    <node glyph="◈CLs" type="category">
+      <label>Style</label>
+      <content>Style</content>
+    </node>
+    <node glyph="◈CLsFm" type="value">
+      <label>formal</label>
+      <content>tailored, pressed, occasion-ready</content>
+    </node>
+    <node glyph="◈CLsCa" type="value">
+      <label>casual</label>
+      <content>relaxed everyday wear, comfortable</content>
+    </node>
+    <node glyph="◈CLsSw" type="value">
+      <label>streetwear</label>
+      <content>urban, graphic, sneaker culture</content>
+    </node>
+    <node glyph="◈CLsVn" type="value">
+      <label>vintage</label>
+      <content>retro era styling, period-accurate</content>
+    </node>
+    <node glyph="◈CLsMl" type="value">
+      <label>military</label>
+      <content>structured, olive drab, epaulettes, utility</content>
+    </node>
+    <node glyph="◈CLsBo" type="value">
+      <label>bohemian</label>
+      <content>layered, flowing, earthy, eclectic</content>
+    </node>
+    <node glyph="◈CLsPk" type="value">
+      <label>punk</label>
+      <content>ripped, patched, studded, rebellious</content>
+    </node>
+    <node glyph="◈CLsHc" type="value">
+      <label>haute_couture</label>
+      <content>avant-garde, editorial, runway-level</content>
+    </node>
+    <node glyph="◈CLsTr" type="value">
+      <label>tribal</label>
+      <content>indigenous patterns, natural dyes, handcrafted</content>
+    </node>
+    <node glyph="◈CLsMn" type="value">
+      <label>minimalist</label>
+      <content>clean lines, neutral tones, understated</content>
+    </node>
+    <node glyph="◈CLsGo" type="value">
+      <label>gothic</label>
+      <content>dark, ornate, Victorian-inspired, dramatic</content>
+    </node>
+    <node glyph="◈CLsRo" type="value">
+      <label>romantic</label>
+      <content>soft, ruffled, lace-trimmed, feminine</content>
+    </node>
+    <node glyph="◈CLsPr" type="value">
+      <label>preppy</label>
+      <content>collared, clean-cut, ivy league aesthetic</content>
+    </node>
+    <node glyph="◈CLsAt" type="value">
+      <label>athletic</label>
+      <content>performance wear, moisture-wicking, sporty</content>
+    </node>
+    <node glyph="◈CLsWs" type="value">
+      <label>western</label>
+      <content>denim, fringe, cowboy influence, rugged</content>
+    </node>
+    <node glyph="◈CLx" type="category">
+      <label>Fit</label>
+      <content>Fit</content>
+    </node>
+    <node glyph="◈CLxTl" type="value">
+      <label>tailored</label>
+      <content>precision cut, body-conforming seams</content>
+    </node>
+    <node glyph="◈CLxOs" type="value">
+      <label>oversized</label>
+      <content>deliberately loose, volume-forward</content>
+    </node>
+    <node glyph="◈CLxFt" type="value">
+      <label>fitted</label>
+      <content>close to body, defining silhouette</content>
+    </node>
+    <node glyph="◈CLxDr" type="value">
+      <label>draped</label>
+      <content>fabric falling in natural folds, gravity-led</content>
+    </node>
+    <node glyph="◈CLxLy" type="value">
+      <label>layered</label>
+      <content>multiple visible garments stacked</content>
+    </node>
+    <node glyph="◈CLxDs" type="value">
+      <label>distressed</label>
+      <content>worn, faded, torn, lived-in texture</content>
+    </node>
+    <node glyph="◈CLxFl" type="value">
+      <label>flowing</label>
+      <content>lightweight, movement-catching, billowing</content>
+    </node>
+    <node glyph="◈CLxSt" type="value">
+      <label>structured</label>
+      <content>rigid shape, architectural, holds form</content>
+    </node>
+    <node glyph="◈CLxCr" type="value">
+      <label>cropped</label>
+      <content>shortened hemline, midriff or ankle visible</content>
+    </node>
+    <node glyph="◈CLxAs" type="value">
+      <label>asymmetric</label>
+      <content>uneven hem or neckline, avant-garde cut</content>
+    </node>
+    <node glyph="◈CLo" type="category">
+      <label>Outfit</label>
+      <content>Outfit</content>
+    </node>
+    <node glyph="◈CLoSu" type="value">
+      <label>suit</label>
+      <content>matching jacket and trousers, professional</content>
+    </node>
+    <node glyph="◈CLoGw" type="value">
+      <label>gown</label>
+      <content>full-length formal dress, floor-sweeping</content>
+    </node>
+    <node glyph="◈CLoTc" type="value">
+      <label>tactical</label>
+      <content>utility pockets, reinforced, field-ready</content>
+    </node>
+    <node glyph="◈CLoUn" type="value">
+      <label>uniform</label>
+      <content>standardized institutional attire</content>
+    </node>
+    <node glyph="◈CLoWd" type="value">
+      <label>wedding</label>
+      <content>ceremonial bridal or groom attire</content>
+    </node>
+    <node glyph="◈CLoFv" type="value">
+      <label>festival</label>
+      <content>colorful, expressive, celebratory layers</content>
+    </node>
+    <node glyph="◈CLoRt" type="value">
+      <label>ritual</label>
+      <content>ceremonial robes, symbolic garments</content>
+    </node>
+    <node glyph="◈CLoSp" type="value">
+      <label>sportswear</label>
+      <content>jersey, tracksuit, performance gear</content>
+    </node>
+    <node glyph="◈CLoWk" type="value">
+      <label>workwear</label>
+      <content>durable, functional, trade-specific</content>
+    </node>
+    <node glyph="◈CLoSl" type="value">
+      <label>sleepwear</label>
+      <content>soft, loose, nighttime comfort</content>
+    </node>
+    <node glyph="◈CLoSm" type="value">
+      <label>swimwear</label>
+      <content>water-appropriate, streamlined</content>
+    </node>
+    <node glyph="◈CLoAp" type="value">
+      <label>apron</label>
+      <content>front-covering work garment, pocketed</content>
+    </node>
+    <node glyph="◈CLoCt" type="value">
+      <label>costume</label>
+      <content>theatrical, character-specific, fantastical</content>
+    </node>
+    <node glyph="◈CLoRg" type="value">
+      <label>regalia</label>
+      <content>royal or official ceremonial dress</content>
+    </node>
+    <node glyph="◈CLa" type="category">
+      <label>Accessory</label>
+      <content>Accessory</content>
+    </node>
+    <node glyph="◈CLaHt" type="value">
+      <label>hat</label>
+      <content>head covering, brimmed or fitted</content>
+    </node>
+    <node glyph="◈CLaSc" type="value">
+      <label>scarf</label>
+      <content>neck or head wrap, draped fabric</content>
+    </node>
+    <node glyph="◈CLaGl" type="value">
+      <label>gloves</label>
+      <content>hand covering, leather or fabric</content>
+    </node>
+    <node glyph="◈CLaBt" type="value">
+      <label>belt</label>
+      <content>waist cinch, buckled or tied</content>
+    </node>
+    <node glyph="◈CLaGs" type="value">
+      <label>glasses</label>
+      <content>eyewear, corrective or decorative</content>
+    </node>
+    <node glyph="◈CLaMk" type="value">
+      <label>mask</label>
+      <content>face covering, partial or full</content>
+    </node>
+    <node glyph="◈CLaJw" type="value">
+      <label>jewelry</label>
+      <content>rings, necklace, bracelet, earrings</content>
+    </node>
+    <node glyph="◈CLaWt" type="value">
+      <label>watch</label>
+      <content>wrist timepiece, analog or digital</content>
+    </node>
+    <node glyph="◈CLaBg" type="value">
+      <label>bag</label>
+      <content>carried container, satchel, purse, backpack</content>
+    </node>
+    <node glyph="◈CLaCp" type="value">
+      <label>cape</label>
+      <content>shoulder-draped flowing back piece</content>
+    </node>
+    <node glyph="◈CLaCn" type="value">
+      <label>crown</label>
+      <content>headpiece, tiara, circlet, ornamental</content>
+    </node>
+    <node glyph="◈CLaVl" type="value">
+      <label>veil</label>
+      <content>sheer face or head drape</content>
+    </node>
+    <node glyph="◈CLaBd" type="value">
+      <label>bandana</label>
+      <content>folded cloth, head or neck tied</content>
+    </node>
+    <node glyph="◈CLaSs" type="value">
+      <label>sash</label>
+      <content>diagonal or waist-tied ribbon, ceremonial</content>
+    </node>
+    <node glyph="◈CLm" type="category">
+      <label>Fabric</label>
+      <content>Fabric</content>
+    </node>
+    <node glyph="◈CLmSk" type="value">
+      <label>silk</label>
+      <content>smooth, lustrous, lightweight sheen</content>
+    </node>
+    <node glyph="◈CLmDn" type="value">
+      <label>denim</label>
+      <content>sturdy cotton twill, indigo or washed</content>
+    </node>
+    <node glyph="◈CLmLt" type="value">
+      <label>leather</label>
+      <content>tanned hide, supple or stiff</content>
+    </node>
+    <node glyph="◈CLmLn" type="value">
+      <label>linen</label>
+      <content>light, breathable, natural crease</content>
+    </node>
+    <node glyph="◈CLmLc" type="value">
+      <label>lace</label>
+      <content>openwork fabric, delicate patterning</content>
+    </node>
+    <node glyph="◈CLmWl" type="value">
+      <label>wool</label>
+      <content>thick, warm, woven or knitted</content>
+    </node>
+    <node glyph="◈CLmSt" type="value">
+      <label>satin</label>
+      <content>glossy smooth surface, formal sheen</content>
+    </node>
+    <node glyph="◈CLmMs" type="value">
+      <label>mesh</label>
+      <content>open-weave, semi-transparent, layering</content>
+    </node>
+    <node glyph="◈CLmFr" type="value">
+      <label>fur_trim</label>
+      <content>soft edge lining, natural or faux</content>
+    </node>
+    <node glyph="◈CLmSq" type="value">
+      <label>sequined</label>
+      <content>reflective discs, sparkle, festive</content>
+    </node>
+    <node glyph="◈CLmTw" type="value">
+      <label>tweed</label>
+      <content>rough textured weave, heritage feel</content>
+    </node>
+    <node glyph="◈CLmVl" type="value">
+      <label>velvet</label>
+      <content>dense soft pile, rich depth</content>
+    </node>
+    <node glyph="◈CLmCt" type="value">
+      <label>cotton</label>
+      <content>soft, breathable, everyday comfort</content>
+    </node>
+    <node glyph="◈CLmCf" type="value">
+      <label>chiffon</label>
+      <content>sheer, lightweight, floating layers</content>
+    </node>
+    <node glyph="◈A" type="domain">
+      <label>Action</label>
+      <content>what the subject is doing</content>
+    </node>
+    <node glyph="◈Ast" type="value">
+      <label>standing</label>
+      <content>upright, stationary, weight balanced</content>
+    </node>
+    <node glyph="◈Awk" type="value">
+      <label>walking</label>
+      <content>mid-stride, one foot forward</content>
+    </node>
+    <node glyph="◈Arn" type="value">
+      <label>running</label>
+      <content>full stride, dynamic motion</content>
+    </node>
+    <node glyph="◈Asn" type="value">
+      <label>sitting</label>
+      <content>seated, weight on surface</content>
+    </node>
+    <node glyph="◈Akn" type="value">
+      <label>kneeling</label>
+      <content>one or both knees down</content>
+    </node>
+    <node glyph="◈Alr" type="value">
+      <label>looking right</label>
+      <content>head turned, gaze directed right</content>
+    </node>
+    <node glyph="◈All" type="value">
+      <label>looking left</label>
+      <content>head turned, gaze directed left</content>
+    </node>
+    <node glyph="◈Ala" type="value">
+      <label>looking away</label>
+      <content>turned from camera, back visible</content>
+    </node>
+    <node glyph="◈Alc" type="value">
+      <label>looking at camera</label>
+      <content>direct gaze, eye contact</content>
+    </node>
+    <node glyph="◈Ahr" type="value">
+      <label>holding right</label>
+      <content>object in right hand</content>
+    </node>
+    <node glyph="◈Ahl" type="value">
+      <label>holding left</label>
+      <content>object in left hand</content>
+    </node>
+    <node glyph="◈Ars" type="value">
+      <label>arms crossed</label>
+      <content>defensive, contemplative</content>
+    </node>
+    <node glyph="◈Arg" type="value">
+      <label>reaching</label>
+      <content>arm extended, grasping</content>
+    </node>
+    <node glyph="◈MO" type="domain">
+      <label>Mood</label>
+      <content>emotional atmosphere of the scene</content>
+    </node>
+    <node glyph="◈MOcm" type="value">
+      <label>calm</label>
+      <content>serene, peaceful, still</content>
+    </node>
+    <node glyph="◈MOtn" type="value">
+      <label>tense</label>
+      <content>uneasy, suspenseful, charged</content>
+    </node>
+    <node glyph="◈MOml" type="value">
+      <label>melancholic</label>
+      <content>sad, wistful, heavy</content>
+    </node>
+    <node glyph="◈MOjy" type="value">
+      <label>joyful</label>
+      <content>bright, warm, uplifting</content>
+    </node>
+    <node glyph="◈MOdr" type="value">
+      <label>dramatic</label>
+      <content>high stakes, intense, pivotal</content>
+    </node>
+    <node glyph="◈MOms" type="value">
+      <label>mysterious</label>
+      <content>enigmatic, foggy, uncertain</content>
+    </node>
+    <node glyph="◈MOgm" type="value">
+      <label>grim</label>
+      <content>dark, foreboding, oppressive</content>
+    </node>
+    <node glyph="◈MOep" type="value">
+      <label>epic</label>
+      <content>grand, vast, awe-inspiring</content>
+    </node>
+    <node glyph="◈E" type="domain">
+      <label>Environment</label>
+      <content>setting and surroundings</content>
+    </node>
+    <node glyph="◈Efr" type="value">
+      <label>forest</label>
+      <content>trees, canopy, undergrowth</content>
+    </node>
+    <node glyph="◈Emt" type="value">
+      <label>mountain</label>
+      <content>peaks, cliffs, altitude</content>
+    </node>
+    <node glyph="◈Eoc" type="value">
+      <label>ocean</label>
+      <content>open water, waves, horizon</content>
+    </node>
+    <node glyph="◈Ect" type="value">
+      <label>city</label>
+      <content>buildings, streets, urban</content>
+    </node>
+    <node glyph="◈Eds" type="value">
+      <label>desert</label>
+      <content>sand, arid, heat haze</content>
+    </node>
+    <node glyph="◈Ein" type="value">
+      <label>interior</label>
+      <content>inside a structure, walls, ceiling</content>
+    </node>
+    <node glyph="◈Ecv" type="value">
+      <label>cave</label>
+      <content>underground, rock walls, dim</content>
+    </node>
+    <node glyph="◈Efd" type="value">
+      <label>field</label>
+      <content>open grassland, rolling terrain</content>
+    </node>
+    <node glyph="◈Esw" type="value">
+      <label>swamp</label>
+      <content>murky water, moss, dense fog</content>
+    </node>
+    <node glyph="◈Ern" type="value">
+      <label>ruins</label>
+      <content>crumbling structures, overgrown stone</content>
+    </node>
+    <node glyph="◈SE" type="domain">
+      <label>Scene Event</label>
+      <content>narrative action anchoring what the viewer sees</content>
+    </node>
+    <node glyph="◈SEt" type="category">
+      <label>Event Type</label>
+      <content>Event Type</content>
+    </node>
+    <node glyph="◈SEtCn" type="value">
+      <label>confrontation</label>
+      <content>two parties face off, hostile stance, tension</content>
+    </node>
+    <node glyph="◈SEtDs" type="value">
+      <label>discovery</label>
+      <content>character finds or reveals something hidden</content>
+    </node>
+    <node glyph="◈SEtEs" type="value">
+      <label>escape</label>
+      <content>fleeing danger, urgent motion away from threat</content>
+    </node>
+    <node glyph="◈SEtPr" type="value">
+      <label>pursuit</label>
+      <content>chasing, hunter and prey dynamic</content>
+    </node>
+    <node glyph="◈SEtBt" type="value">
+      <label>betrayal</label>
+      <content>ally turns hostile, shock and deception</content>
+    </node>
+    <node glyph="◈SEtRn" type="value">
+      <label>reunion</label>
+      <content>reuniting after separation, recognition</content>
+    </node>
+    <node glyph="◈SEtLs" type="value">
+      <label>loss</label>
+      <content>grieving, something taken or absent</content>
+    </node>
+    <node glyph="◈SEtVc" type="value">
+      <label>victory</label>
+      <content>triumph, celebration, conquest achieved</content>
+    </node>
+    <node glyph="◈SEtSc" type="value">
+      <label>sacrifice</label>
+      <content>giving up something precious, selfless act</content>
+    </node>
+    <node glyph="◈SEtRv" type="value">
+      <label>revelation</label>
+      <content>truth unveiled, dramatic realization</content>
+    </node>
+    <node glyph="◈SEtAr" type="value">
+      <label>arrival</label>
+      <content>entering a new place, first impression</content>
+    </node>
+    <node glyph="◈SEtDp" type="value">
+      <label>departure</label>
+      <content>leaving, farewell, turning away</content>
+    </node>
+    <node glyph="◈SEtBd" type="value">
+      <label>bonding</label>
+      <content>forming connection, shared moment</content>
+    </node>
+    <node glyph="◈SEtDl" type="value">
+      <label>standoff</label>
+      <content>one-on-one face-off, dramatic tension</content>
+    </node>
+    <node glyph="◈SEi" type="category">
+      <label>Intensity</label>
+      <content>Intensity</content>
+    </node>
+    <node glyph="◈SEiQu" type="value">
+      <label>quiet</label>
+      <content>subtle, understated, stillness carries weight</content>
+    </node>
+    <node glyph="◈SEiSm" type="value">
+      <label>simmering</label>
+      <content>building tension, not yet erupted</content>
+    </node>
+    <node glyph="◈SEiHt" type="value">
+      <label>heated</label>
+      <content>active conflict, raised voices or motion</content>
+    </node>
+    <node glyph="◈SEiEx" type="value">
+      <label>peak</label>
+      <content>peak intensity, dramatic crescendo, maximum energy</content>
+    </node>
+    <node glyph="◈SEiAf" type="value">
+      <label>aftermath</label>
+      <content>calm after storm, settling dust, exhaustion</content>
+    </node>
+    <node glyph="◈SP" type="domain">
+      <label>Spatial</label>
+      <content>subject arrangement and focal anchors</content>
+    </node>
+    <node glyph="◈SPp" type="category">
+      <label>Position</label>
+      <content>Position</content>
+    </node>
+    <node glyph="◈SPpFc" type="value">
+      <label>facing</label>
+      <content>subjects face each other, eye line connected</content>
+    </node>
+    <node glyph="◈SPpBb" type="value">
+      <label>back_to_back</label>
+      <content>turned away from each other, spines close</content>
+    </node>
+    <node glyph="◈SPpSr" type="value">
+      <label>surrounded</label>
+      <content>one enclosed by many, ring formation</content>
+    </node>
+    <node glyph="◈SPpIs" type="value">
+      <label>isolated</label>
+      <content>alone in open space, no one nearby</content>
+    </node>
+    <node glyph="◈SPpEl" type="value">
+      <label>elevated</label>
+      <content>subject raised above others, stairs or ledge</content>
+    </node>
+    <node glyph="◈SPpBl" type="value">
+      <label>below</label>
+      <content>subject lower than others, looking up</content>
+    </node>
+    <node glyph="◈SPpLd" type="value">
+      <label>leading</label>
+      <content>walking ahead, others follow behind</content>
+    </node>
+    <node glyph="◈SPpCr" type="value">
+      <label>cornered</label>
+      <content>backed against wall or edge, no retreat</content>
+    </node>
+    <node glyph="◈SPf" type="category">
+      <label>Focal Anchor</label>
+      <content>Focal Anchor</content>
+    </node>
+    <node glyph="◈SPfWp" type="value">
+      <label>tool_drawn</label>
+      <content>implement, staff, or tool held prominently</content>
+    </node>
+    <node glyph="◈SPfDr" type="value">
+      <label>door_open</label>
+      <content>threshold visible, passage between spaces</content>
+    </node>
+    <node glyph="◈SPfFr" type="value">
+      <label>fire</label>
+      <content>flames, torch, campfire as light source and focus</content>
+    </node>
+    <node glyph="◈SPfOb" type="value">
+      <label>object_held</label>
+      <content>character gripping something significant</content>
+    </node>
+    <node glyph="◈SPfMr" type="value">
+      <label>mirror</label>
+      <content>reflection visible, doubling or self-regard</content>
+    </node>
+    <node glyph="◈SPfLt" type="value">
+      <label>letter</label>
+      <content>document, scroll, or paper as plot device</content>
+    </node>
+    <node glyph="◈SPfBd" type="value">
+      <label>impact_mark</label>
+      <content>visible mark, scuff, weathered surface detail</content>
+    </node>
+    <node glyph="◈SPfSh" type="value">
+      <label>shadow</label>
+      <content>dramatic shadow cast, ominous silhouette</content>
+    </node>
+    <node glyph="◈SPfLk" type="value">
+      <label>lock</label>
+      <content>door locked, chains, barrier, imprisonment implied</content>
+    </node>
+    <node glyph="◈SPfCr" type="value">
+      <label>crown</label>
+      <content>symbol of authority, throne, scepter, regalia</content>
+    </node>
+    <node glyph="◈DY" type="domain">
+      <label>Dynamics</label>
+      <content>interpersonal forces and emotional states visible in body language</content>
+    </node>
+    <node glyph="◈DYr" type="category">
+      <label>Relationship</label>
+      <content>Relationship</content>
+    </node>
+    <node glyph="◈DYrTn" type="value">
+      <label>tension</label>
+      <content>opposing forces, rigid postures, guarded eyes</content>
+    </node>
+    <node glyph="◈DYrIn" type="value">
+      <label>intimacy</label>
+      <content>closeness, soft touch, shared breath</content>
+    </node>
+    <node glyph="◈DYrDm" type="value">
+      <label>dominance</label>
+      <content>one towers or looms, power imbalance visible</content>
+    </node>
+    <node glyph="◈DYrSb" type="value">
+      <label>submission</label>
+      <content>yielding, lowered gaze, smaller posture</content>
+    </node>
+    <node glyph="◈DYrAl" type="value">
+      <label>alliance</label>
+      <content>side by side, matching stance, unified</content>
+    </node>
+    <node glyph="◈DYrRv" type="value">
+      <label>rivalry</label>
+      <content>mirrored stance, competitive sizing up</content>
+    </node>
+    <node glyph="◈DYrPr" type="value">
+      <label>protection</label>
+      <content>shielding another, body between threat and ward</content>
+    </node>
+    <node glyph="◈DYrIg" type="value">
+      <label>ignoring</label>
+      <content>turned away, dismissive posture, no eye contact</content>
+    </node>
+    <node glyph="◈DYe" type="category">
+      <label>Emotion</label>
+      <content>Emotion</content>
+    </node>
+    <node glyph="◈DYeFr" type="value">
+      <label>fear</label>
+      <content>wide eyes, drawn back, defensive shrink</content>
+    </node>
+    <node glyph="◈DYeAn" type="value">
+      <label>anger</label>
+      <content>clenched jaw, forward lean, narrowed eyes</content>
+    </node>
+    <node glyph="◈DYeSr" type="value">
+      <label>sorrow</label>
+      <content>downcast eyes, slumped shoulders, tear tracks</content>
+    </node>
+    <node glyph="◈DYeJy" type="value">
+      <label>joy</label>
+      <content>bright eyes, open posture, genuine smile</content>
+    </node>
+    <node glyph="◈DYeSk" type="value">
+      <label>shock</label>
+      <content>frozen, mouth open, hands raised</content>
+    </node>
+    <node glyph="◈DYeDt" type="value">
+      <label>determination</label>
+      <content>set jaw, steady gaze, squared shoulders</content>
+    </node>
+    <node glyph="◈DYeDp" type="value">
+      <label>despair</label>
+      <content>collapsed posture, face in hands, hollow stare</content>
+    </node>
+    <node glyph="◈DYeHp" type="value">
+      <label>hope</label>
+      <content>eyes lifted upward, slight lean forward, softening</content>
+    </node>
+    <node glyph="◈DYeCn" type="value">
+      <label>contempt</label>
+      <content>one-sided smirk, chin raised, looking down</content>
+    </node>
+    <node glyph="◈DYeEx" type="value">
+      <label>exhaustion</label>
+      <content>heavy lids, loose limbs, labored breath visible</content>
+    </node>
+    <node glyph="◈NR" type="domain">
+      <label>Narrative</label>
+      <content>story structure anchors — era, beat type, scope</content>
+    </node>
+    <node glyph="◈NRe" type="category">
+      <label>Era</label>
+      <content>Era</content>
+    </node>
+    <node glyph="◈NReAn" type="value">
+      <label>ancient</label>
+      <content>pre-medieval, stone temples, bronze age craftsmanship</content>
+    </node>
+    <node glyph="◈NReMd" type="value">
+      <label>medieval</label>
+      <content>castles, swords, feudal, torchlit</content>
+    </node>
+    <node glyph="◈NReRn" type="value">
+      <label>renaissance</label>
+      <content>ornate architecture, classical art, cultural flourishing</content>
+    </node>
+    <node glyph="◈NReIn" type="value">
+      <label>industrial</label>
+      <content>smokestacks, gears, coal, steam, iron</content>
+    </node>
+    <node glyph="◈NReMo" type="value">
+      <label>modern</label>
+      <content>contemporary urban, cars, glass buildings</content>
+    </node>
+    <node glyph="◈NReFu" type="value">
+      <label>future</label>
+      <content>sci-fi, holographic, sleek, advanced tech</content>
+    </node>
+    <node glyph="◈NRePo" type="value">
+      <label>post_apocalyptic</label>
+      <content>ruins of civilization, overgrown, scavenged</content>
+    </node>
+    <node glyph="◈NRb" type="category">
+      <label>Beat Type</label>
+      <content>Beat Type</content>
+    </node>
+    <node glyph="◈NRbSt" type="value">
+      <label>setup</label>
+      <content>establishing normal, before disruption</content>
+    </node>
+    <node glyph="◈NRbIn" type="value">
+      <label>inciting</label>
+      <content>the event that changes everything</content>
+    </node>
+    <node glyph="◈NRbRs" type="value">
+      <label>rising</label>
+      <content>escalating stakes, complications mount</content>
+    </node>
+    <node glyph="◈NRbCx" type="value">
+      <label>climax</label>
+      <content>peak confrontation, maximum stakes</content>
+    </node>
+    <node glyph="◈NRbFl" type="value">
+      <label>falling</label>
+      <content>consequences settling, tension releasing</content>
+    </node>
+    <node glyph="◈NRbRe" type="value">
+      <label>resolution</label>
+      <content>new normal established, closure</content>
+    </node>
+    <node glyph="◈NRbTw" type="value">
+      <label>twist</label>
+      <content>unexpected reversal, subverted expectation</content>
+    </node>
+    <node glyph="◈NRs" type="category">
+      <label>Scope</label>
+      <content>Scope</content>
+    </node>
+    <node glyph="◈NRsIt" type="value">
+      <label>close_quarters</label>
+      <content>personal space, nearby, hushed</content>
+    </node>
+    <node glyph="◈NRsRm" type="value">
+      <label>room</label>
+      <content>single interior space, contained</content>
+    </node>
+    <node glyph="◈NRsBd" type="value">
+      <label>building</label>
+      <content>structure and immediate surroundings</content>
+    </node>
+    <node glyph="◈NRsSt" type="value">
+      <label>street</label>
+      <content>urban block, neighborhood scale</content>
+    </node>
+    <node glyph="◈NRsVs" type="value">
+      <label>vista</label>
+      <content>landscape, horizon visible, vast scale</content>
+    </node>
+    <node glyph="◈NRsAr" type="value">
+      <label>aerial</label>
+      <content>gods eye, map-like overview of terrain</content>
+    </node>
+    <node glyph="◈VC" type="domain">
+      <label>Vocal</label>
+      <content>voice qualities visible in performance</content>
+    </node>
+    <node glyph="◈VCt" type="category">
+      <label>Tone</label>
+      <content>Tone</content>
+    </node>
+    <node glyph="◈VCtWm" type="value">
+      <label>warm</label>
+      <content>gentle, comforting, low resonance</content>
+    </node>
+    <node glyph="◈VCtCd" type="value">
+      <label>cold</label>
+      <content>clipped, detached, sharp precision</content>
+    </node>
+    <node glyph="◈VCtGr" type="value">
+      <label>gravelly</label>
+      <content>rough, worn, deep texture</content>
+    </node>
+    <node glyph="◈VCtSl" type="value">
+      <label>silky</label>
+      <content>smooth, measured, persuasive flow</content>
+    </node>
+    <node glyph="◈VCtBk" type="value">
+      <label>broken</label>
+      <content>cracking, emotional strain audible</content>
+    </node>
+    <node glyph="◈VCtBm" type="value">
+      <label>booming</label>
+      <content>loud, commanding, fills the room</content>
+    </node>
+    <node glyph="◈VCp" type="category">
+      <label>Pattern</label>
+      <content>Pattern</content>
+    </node>
+    <node glyph="◈VCpWh" type="value">
+      <label>whisper</label>
+      <content>barely audible, hushed, secretive</content>
+    </node>
+    <node glyph="◈VCpSh" type="value">
+      <label>shout</label>
+      <content>raised volume, urgency or anger</content>
+    </node>
+    <node glyph="◈VCpMn" type="value">
+      <label>monotone</label>
+      <content>flat delivery, suppressed emotion</content>
+    </node>
+    <node glyph="◈VCpSg" type="value">
+      <label>singing</label>
+      <content>melodic, rhythmic speech pattern</content>
+    </node>
+    <node glyph="◈VCpSt" type="value">
+      <label>stutter</label>
+      <content>halting, nervous, words catching</content>
+    </node>
+    <node glyph="◈VCpDw" type="value">
+      <label>drawl</label>
+      <content>slow, elongated vowels, unhurried</content>
+    </node>
+    <node glyph="◈PR" type="domain">
+      <label>Props</label>
+      <content>physical objects that anchor scenes</content>
+    </node>
+    <node glyph="◈PRw" type="category">
+      <label>Implement</label>
+      <content>Implement</content>
+    </node>
+    <node glyph="◈PRwSd" type="value">
+      <label>long_blade</label>
+      <content>ornamental steel, hilt and guard visible</content>
+    </node>
+    <node glyph="◈PRwDg" type="value">
+      <label>utility_knife</label>
+      <content>short implement, pocketable, detailed</content>
+    </node>
+    <node glyph="◈PRwBw" type="value">
+      <label>bow</label>
+      <content>curved wood, string drawn or at rest</content>
+    </node>
+    <node glyph="◈PRwGn" type="value">
+      <label>device</label>
+      <content>handheld mechanism, modern or period appropriate</content>
+    </node>
+    <node glyph="◈PRwSf" type="value">
+      <label>staff</label>
+      <content>long wooden pole, walking or ceremonial</content>
+    </node>
+    <node glyph="◈PRt" type="category">
+      <label>Tool</label>
+      <content>Tool</content>
+    </node>
+    <node glyph="◈PRtLn" type="value">
+      <label>lantern</label>
+      <content>portable light source, warm glow</content>
+    </node>
+    <node glyph="◈PRtKy" type="value">
+      <label>key</label>
+      <content>metal key, ornate or simple, access implied</content>
+    </node>
+    <node glyph="◈PRtMp" type="value">
+      <label>map</label>
+      <content>unfolded document showing terrain or routes</content>
+    </node>
+    <node glyph="◈PRtCp" type="value">
+      <label>compass</label>
+      <content>navigation device, direction finding</content>
+    </node>
+    <node glyph="◈PRtRp" type="value">
+      <label>rope</label>
+      <content>coiled or taut, binding or climbing</content>
+    </node>
+    <node glyph="◈PRa" type="category">
+      <label>Artifact</label>
+      <content>Artifact</content>
+    </node>
+    <node glyph="◈PRaRg" type="value">
+      <label>ring</label>
+      <content>finger ring, possibly enchanted or significant</content>
+    </node>
+    <node glyph="◈PRaAm" type="value">
+      <label>amulet</label>
+      <content>necklace pendant, protective or magical</content>
+    </node>
+    <node glyph="◈PRaBk" type="value">
+      <label>book</label>
+      <content>tome, journal, ancient text</content>
+    </node>
+    <node glyph="◈PRaCn" type="value">
+      <label>coin</label>
+      <content>currency piece, trade or token</content>
+    </node>
+    <node glyph="◈PRaOr" type="value">
+      <label>orb</label>
+      <content>sphere, crystal ball, glowing or dark</content>
+    </node>
+    <node glyph="◈T" type="domain">
+      <label>Time</label>
+      <content>time of day, season</content>
+    </node>
+    <node glyph="◈Tdn" type="value">
+      <label>dawn</label>
+      <content>first light, pink horizon, cool air</content>
+    </node>
+    <node glyph="◈Tmr" type="value">
+      <label>morning</label>
+      <content>bright, fresh, long shadows</content>
+    </node>
+    <node glyph="◈Tmd" type="value">
+      <label>midday</label>
+      <content>overhead sun, minimal shadow</content>
+    </node>
+    <node glyph="◈Taf" type="value">
+      <label>afternoon</label>
+      <content>warm golden angle, lengthening shadows</content>
+    </node>
+    <node glyph="◈Tsk" type="value">
+      <label>sunset</label>
+      <content>golden hour, orange sky, long light</content>
+    </node>
+    <node glyph="◈Tdk" type="value">
+      <label>dusk</label>
+      <content>twilight blue, fading light</content>
+    </node>
+    <node glyph="◈Tnt" type="value">
+      <label>night</label>
+      <content>dark, moonlit or starlit</content>
+    </node>
+    <node glyph="◈Tst" type="value">
+      <label>storm</label>
+      <content>overcast, dramatic clouds, rain</content>
+    </node>
+  </nodes>
+  <edges>
+    <edge src="◈C" tgt="◈Crd" rel="has" />
+    <edge src="◈C" tgt="◈Cor" rel="has" />
+    <edge src="◈C" tgt="◈Cyl" rel="has" />
+    <edge src="◈C" tgt="◈Cgn" rel="has" />
+    <edge src="◈C" tgt="◈Cbl" rel="has" />
+    <edge src="◈C" tgt="◈Cpr" rel="has" />
+    <edge src="◈C" tgt="◈Cpk" rel="has" />
+    <edge src="◈C" tgt="◈Cwh" rel="has" />
+    <edge src="◈C" tgt="◈Cbk" rel="has" />
+    <edge src="◈C" tgt="◈Cbr" rel="has" />
+    <edge src="◈C" tgt="◈Cgy" rel="has" />
+    <edge src="◈C" tgt="◈Cau" rel="has" />
+    <edge src="◈C" tgt="◈Ctn" rel="has" />
+    <edge src="◈C" tgt="◈Ccr" rel="has" />
+    <edge src="◈M" tgt="◈Mlt" rel="has" />
+    <edge src="◈M" tgt="◈Msk" rel="has" />
+    <edge src="◈M" tgt="◈Mln" rel="has" />
+    <edge src="◈M" tgt="◈Mwl" rel="has" />
+    <edge src="◈M" tgt="◈Mct" rel="has" />
+    <edge src="◈M" tgt="◈Mmt" rel="has" />
+    <edge src="◈M" tgt="◈Mst" rel="has" />
+    <edge src="◈M" tgt="◈Mwd" rel="has" />
+    <edge src="◈M" tgt="◈Mgl" rel="has" />
+    <edge src="◈M" tgt="◈Mfr" rel="has" />
+    <edge src="◈M" tgt="◈Mcl" rel="has" />
+    <edge src="◈M" tgt="◈Mvl" rel="has" />
+    <edge src="◈K" tgt="◈Ks" rel="has" />
+    <edge src="◈Ks" tgt="◈KsWS" rel="has" />
+    <edge src="◈Ks" tgt="◈KsFS" rel="has" />
+    <edge src="◈Ks" tgt="◈KsMS" rel="has" />
+    <edge src="◈Ks" tgt="◈KsMC" rel="has" />
+    <edge src="◈Ks" tgt="◈KsCU" rel="has" />
+    <edge src="◈Ks" tgt="◈KsEC" rel="has" />
+    <edge src="◈Ks" tgt="◈KsOS" rel="has" />
+    <edge src="◈Ks" tgt="◈KsPV" rel="has" />
+    <edge src="◈K" tgt="◈Ka" rel="has" />
+    <edge src="◈Ka" tgt="◈KaEL" rel="has" />
+    <edge src="◈Ka" tgt="◈KaLA" rel="has" />
+    <edge src="◈Ka" tgt="◈KaHA" rel="has" />
+    <edge src="◈Ka" tgt="◈KaDA" rel="has" />
+    <edge src="◈Ka" tgt="◈KaBE" rel="has" />
+    <edge src="◈Ka" tgt="◈KaWM" rel="has" />
+    <edge src="◈K" tgt="◈Kd" rel="has" />
+    <edge src="◈Kd" tgt="◈KdFG" rel="has" />
+    <edge src="◈Kd" tgt="◈KdMG" rel="has" />
+    <edge src="◈Kd" tgt="◈KdBG" rel="has" />
+    <edge src="◈K" tgt="◈Kp" rel="has" />
+    <edge src="◈Kp" tgt="◈KpCn" rel="has" />
+    <edge src="◈Kp" tgt="◈KpLt" rel="has" />
+    <edge src="◈Kp" tgt="◈KpRt" rel="has" />
+    <edge src="◈Kp" tgt="◈KpTp" rel="has" />
+    <edge src="◈Kp" tgt="◈KpBt" rel="has" />
+    <edge src="◈Kp" tgt="◈KpFl" rel="has" />
+    <edge src="◈Kp" tgt="◈KpFr" rel="has" />
+    <edge src="◈Kp" tgt="◈KpOc" rel="has" />
+    <edge src="◈Kp" tgt="◈KpNs" rel="has" />
+    <edge src="◈Kp" tgt="◈KpFf" rel="has" />
+    <edge src="◈K" tgt="◈Kg" rel="has" />
+    <edge src="◈Kg" tgt="◈KgSd" rel="has" />
+    <edge src="◈Kg" tgt="◈KgSt" rel="has" />
+    <edge src="◈Kg" tgt="◈KgTr" rel="has" />
+    <edge src="◈Kg" tgt="◈KgLn" rel="has" />
+    <edge src="◈Kg" tgt="◈KgCr" rel="has" />
+    <edge src="◈Kg" tgt="◈KgSc" rel="has" />
+    <edge src="◈Kg" tgt="◈KgLy" rel="has" />
+    <edge src="◈Kg" tgt="◈KgFb" rel="has" />
+    <edge src="◈Kg" tgt="◈KgMr" rel="has" />
+    <edge src="◈Kg" tgt="◈KgCv" rel="has" />
+    <edge src="◈K" tgt="◈Kf" rel="has" />
+    <edge src="◈Kf" tgt="◈KfDp" rel="has" />
+    <edge src="◈Kf" tgt="◈KfSh" rel="has" />
+    <edge src="◈Kf" tgt="◈KfRk" rel="has" />
+    <edge src="◈Kf" tgt="◈KfSf" rel="has" />
+    <edge src="◈Kf" tgt="◈KfSp" rel="has" />
+    <edge src="◈Kf" tgt="◈KfTl" rel="has" />
+    <edge src="◈Kf" tgt="◈KfBk" rel="has" />
+    <edge src="◈Kf" tgt="◈KfPf" rel="has" />
+    <edge src="◈K" tgt="◈Km" rel="has" />
+    <edge src="◈Km" tgt="◈KmSt" rel="has" />
+    <edge src="◈Km" tgt="◈KmPn" rel="has" />
+    <edge src="◈Km" tgt="◈KmTt" rel="has" />
+    <edge src="◈Km" tgt="◈KmDl" rel="has" />
+    <edge src="◈Km" tgt="◈KmDo" rel="has" />
+    <edge src="◈Km" tgt="◈KmTk" rel="has" />
+    <edge src="◈Km" tgt="◈KmCr" rel="has" />
+    <edge src="◈Km" tgt="◈KmSd" rel="has" />
+    <edge src="◈Km" tgt="◈KmHh" rel="has" />
+    <edge src="◈Km" tgt="◈KmOr" rel="has" />
+    <edge src="◈Km" tgt="◈KmZi" rel="has" />
+    <edge src="◈Km" tgt="◈KmZo" rel="has" />
+    <edge src="◈K" tgt="◈Kr" rel="has" />
+    <edge src="◈Kr" tgt="◈KrTo" rel="has" />
+    <edge src="◈Kr" tgt="◈KrSm" rel="has" />
+    <edge src="◈Kr" tgt="◈KrLd" rel="has" />
+    <edge src="◈Kr" tgt="◈KrFm" rel="has" />
+    <edge src="◈Kr" tgt="◈KrGr" rel="has" />
+    <edge src="◈Kr" tgt="◈KrDg" rel="has" />
+    <edge src="◈Kr" tgt="◈KrFp" rel="has" />
+    <edge src="◈Kr" tgt="◈KrNg" rel="has" />
+    <edge src="◈Kr" tgt="◈KrCt" rel="has" />
+    <edge src="◈Kr" tgt="◈KrOl" rel="has" />
+    <edge src="◈K" tgt="◈Kb" rel="has" />
+    <edge src="◈Kb" tgt="◈KbFc" rel="has" />
+    <edge src="◈Kb" tgt="◈KbAw" rel="has" />
+    <edge src="◈Kb" tgt="◈KbPl" rel="has" />
+    <edge src="◈Kb" tgt="◈KbVs" rel="has" />
+    <edge src="◈Kb" tgt="◈KbDm" rel="has" />
+    <edge src="◈Kb" tgt="◈KbSb" rel="has" />
+    <edge src="◈Kb" tgt="◈KbCd" rel="has" />
+    <edge src="◈Kb" tgt="◈KbIs" rel="has" />
+    <edge src="◈Kb" tgt="◈KbPx" rel="has" />
+    <edge src="◈Kb" tgt="◈KbPd" rel="has" />
+    <edge src="◈K" tgt="◈Kt" rel="has" />
+    <edge src="◈Kt" tgt="◈KtCt" rel="has" />
+    <edge src="◈Kt" tgt="◈KtDs" rel="has" />
+    <edge src="◈Kt" tgt="◈KtFi" rel="has" />
+    <edge src="◈Kt" tgt="◈KtFo" rel="has" />
+    <edge src="◈Kt" tgt="◈KtWp" rel="has" />
+    <edge src="◈Kt" tgt="◈KtMs" rel="has" />
+    <edge src="◈Kt" tgt="◈KtJc" rel="has" />
+    <edge src="◈Kt" tgt="◈KtSm" rel="has" />
+    <edge src="◈Kt" tgt="◈KtLc" rel="has" />
+    <edge src="◈Kt" tgt="◈KtIc" rel="has" />
+    <edge src="◈K" tgt="◈Kl" rel="has" />
+    <edge src="◈Kl" tgt="◈KlWa" rel="has" />
+    <edge src="◈Kl" tgt="◈KlUw" rel="has" />
+    <edge src="◈Kl" tgt="◈KlNm" rel="has" />
+    <edge src="◈Kl" tgt="◈KlTp" rel="has" />
+    <edge src="◈Kl" tgt="◈KlMc" rel="has" />
+    <edge src="◈Kl" tgt="◈KlFe" rel="has" />
+    <edge src="◈Kl" tgt="◈KlAn" rel="has" />
+    <edge src="◈Kl" tgt="◈KlVt" rel="has" />
+    <edge src="◈Kl" tgt="◈KlPh" rel="has" />
+    <edge src="◈Kl" tgt="◈KlFr" rel="has" />
+    <edge src="◈L" tgt="◈Ld" rel="has" />
+    <edge src="◈Ld" tgt="◈LdF" rel="has" />
+    <edge src="◈Ld" tgt="◈LdS" rel="has" />
+    <edge src="◈Ld" tgt="◈LdB" rel="has" />
+    <edge src="◈Ld" tgt="◈LdT" rel="has" />
+    <edge src="◈Ld" tgt="◈LdU" rel="has" />
+    <edge src="◈L" tgt="◈Lq" rel="has" />
+    <edge src="◈Lq" tgt="◈LqH" rel="has" />
+    <edge src="◈Lq" tgt="◈LqS" rel="has" />
+    <edge src="◈Lq" tgt="◈LqAm" rel="has" />
+    <edge src="◈L" tgt="◈Lt" rel="has" />
+    <edge src="◈Lt" tgt="◈LtW" rel="has" />
+    <edge src="◈Lt" tgt="◈LtN" rel="has" />
+    <edge src="◈Lt" tgt="◈LtC" rel="has" />
+    <edge src="◈B" tgt="◈Bb" rel="has" />
+    <edge src="◈Bb" tgt="◈BbSl" rel="has" />
+    <edge src="◈Bb" tgt="◈BbAt" rel="has" />
+    <edge src="◈Bb" tgt="◈BbAv" rel="has" />
+    <edge src="◈Bb" tgt="◈BbHv" rel="has" />
+    <edge src="◈Bb" tgt="◈BbPt" rel="has" />
+    <edge src="◈Bb" tgt="◈BbTl" rel="has" />
+    <edge src="◈B" tgt="◈Bs" rel="has" />
+    <edge src="◈Bs" tgt="◈BsPl" rel="has" />
+    <edge src="◈Bs" tgt="◈BsLt" rel="has" />
+    <edge src="◈Bs" tgt="◈BsMd" rel="has" />
+    <edge src="◈Bs" tgt="◈BsDk" rel="has" />
+    <edge src="◈Bs" tgt="◈BsWt" rel="has" />
+    <edge src="◈B" tgt="◈Bp" rel="has" />
+    <edge src="◈Bp" tgt="◈BpUp" rel="has" />
+    <edge src="◈Bp" tgt="◈BpRx" rel="has" />
+    <edge src="◈Bp" tgt="◈BpTn" rel="has" />
+    <edge src="◈Bp" tgt="◈BpHn" rel="has" />
+    <edge src="◈Bp" tgt="◈BpLn" rel="has" />
+    <edge src="◈H" tgt="◈Hl" rel="has" />
+    <edge src="◈Hl" tgt="◈HlBz" rel="has" />
+    <edge src="◈Hl" tgt="◈HlSh" rel="has" />
+    <edge src="◈Hl" tgt="◈HlMd" rel="has" />
+    <edge src="◈Hl" tgt="◈HlLg" rel="has" />
+    <edge src="◈Hl" tgt="◈HlXL" rel="has" />
+    <edge src="◈H" tgt="◈Hs" rel="has" />
+    <edge src="◈Hs" tgt="◈HsSt" rel="has" />
+    <edge src="◈Hs" tgt="◈HsWv" rel="has" />
+    <edge src="◈Hs" tgt="◈HsCr" rel="has" />
+    <edge src="◈Hs" tgt="◈HsBr" rel="has" />
+    <edge src="◈Hs" tgt="◈HsBn" rel="has" />
+    <edge src="◈Hs" tgt="◈HsFl" rel="has" />
+    <edge src="◈CL" tgt="◈CLu" rel="has" />
+    <edge src="◈CLu" tgt="◈CLuSh" rel="has" />
+    <edge src="◈CLu" tgt="◈CLuBl" rel="has" />
+    <edge src="◈CLu" tgt="◈CLuVs" rel="has" />
+    <edge src="◈CLu" tgt="◈CLuJk" rel="has" />
+    <edge src="◈CLu" tgt="◈CLuCk" rel="has" />
+    <edge src="◈CLu" tgt="◈CLuAr" rel="has" />
+    <edge src="◈CLu" tgt="◈CLuRb" rel="has" />
+    <edge src="◈CLu" tgt="◈CLuTn" rel="has" />
+    <edge src="◈CL" tgt="◈CLl" rel="has" />
+    <edge src="◈CLl" tgt="◈CLlPn" rel="has" />
+    <edge src="◈CLl" tgt="◈CLlSk" rel="has" />
+    <edge src="◈CLl" tgt="◈CLlSr" rel="has" />
+    <edge src="◈CLl" tgt="◈CLlLg" rel="has" />
+    <edge src="◈CL" tgt="◈CLf" rel="has" />
+    <edge src="◈CLf" tgt="◈CLfBt" rel="has" />
+    <edge src="◈CLf" tgt="◈CLfSh" rel="has" />
+    <edge src="◈CLf" tgt="◈CLfSn" rel="has" />
+    <edge src="◈CLf" tgt="◈CLfBr" rel="has" />
+    <edge src="◈CL" tgt="◈CLi" rel="has" />
+    <edge src="◈CLi" tgt="◈CLiUs" rel="has" />
+    <edge src="◈CLi" tgt="◈CLiCm" rel="has" />
+    <edge src="◈CLi" tgt="◈CLiSl" rel="has" />
+    <edge src="◈CLi" tgt="◈CLiTh" rel="has" />
+    <edge src="◈CLi" tgt="◈CLiWr" rel="has" />
+    <edge src="◈CL" tgt="◈CLs" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsFm" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsCa" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsSw" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsVn" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsMl" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsBo" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsPk" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsHc" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsTr" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsMn" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsGo" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsRo" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsPr" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsAt" rel="has" />
+    <edge src="◈CLs" tgt="◈CLsWs" rel="has" />
+    <edge src="◈CL" tgt="◈CLx" rel="has" />
+    <edge src="◈CLx" tgt="◈CLxTl" rel="has" />
+    <edge src="◈CLx" tgt="◈CLxOs" rel="has" />
+    <edge src="◈CLx" tgt="◈CLxFt" rel="has" />
+    <edge src="◈CLx" tgt="◈CLxDr" rel="has" />
+    <edge src="◈CLx" tgt="◈CLxLy" rel="has" />
+    <edge src="◈CLx" tgt="◈CLxDs" rel="has" />
+    <edge src="◈CLx" tgt="◈CLxFl" rel="has" />
+    <edge src="◈CLx" tgt="◈CLxSt" rel="has" />
+    <edge src="◈CLx" tgt="◈CLxCr" rel="has" />
+    <edge src="◈CLx" tgt="◈CLxAs" rel="has" />
+    <edge src="◈CL" tgt="◈CLo" rel="has" />
+    <edge src="◈CLo" tgt="◈CLoSu" rel="has" />
+    <edge src="◈CLo" tgt="◈CLoGw" rel="has" />
+    <edge src="◈CLo" tgt="◈CLoTc" rel="has" />
+    <edge src="◈CLo" tgt="◈CLoUn" rel="has" />
+    <edge src="◈CLo" tgt="◈CLoWd" rel="has" />
+    <edge src="◈CLo" tgt="◈CLoFv" rel="has" />
+    <edge src="◈CLo" tgt="◈CLoRt" rel="has" />
+    <edge src="◈CLo" tgt="◈CLoSp" rel="has" />
+    <edge src="◈CLo" tgt="◈CLoWk" rel="has" />
+    <edge src="◈CLo" tgt="◈CLoSl" rel="has" />
+    <edge src="◈CLo" tgt="◈CLoSm" rel="has" />
+    <edge src="◈CLo" tgt="◈CLoAp" rel="has" />
+    <edge src="◈CLo" tgt="◈CLoCt" rel="has" />
+    <edge src="◈CLo" tgt="◈CLoRg" rel="has" />
+    <edge src="◈CL" tgt="◈CLa" rel="has" />
+    <edge src="◈CLa" tgt="◈CLaHt" rel="has" />
+    <edge src="◈CLa" tgt="◈CLaSc" rel="has" />
+    <edge src="◈CLa" tgt="◈CLaGl" rel="has" />
+    <edge src="◈CLa" tgt="◈CLaBt" rel="has" />
+    <edge src="◈CLa" tgt="◈CLaGs" rel="has" />
+    <edge src="◈CLa" tgt="◈CLaMk" rel="has" />
+    <edge src="◈CLa" tgt="◈CLaJw" rel="has" />
+    <edge src="◈CLa" tgt="◈CLaWt" rel="has" />
+    <edge src="◈CLa" tgt="◈CLaBg" rel="has" />
+    <edge src="◈CLa" tgt="◈CLaCp" rel="has" />
+    <edge src="◈CLa" tgt="◈CLaCn" rel="has" />
+    <edge src="◈CLa" tgt="◈CLaVl" rel="has" />
+    <edge src="◈CLa" tgt="◈CLaBd" rel="has" />
+    <edge src="◈CLa" tgt="◈CLaSs" rel="has" />
+    <edge src="◈CL" tgt="◈CLm" rel="has" />
+    <edge src="◈CLm" tgt="◈CLmSk" rel="has" />
+    <edge src="◈CLm" tgt="◈CLmDn" rel="has" />
+    <edge src="◈CLm" tgt="◈CLmLt" rel="has" />
+    <edge src="◈CLm" tgt="◈CLmLn" rel="has" />
+    <edge src="◈CLm" tgt="◈CLmLc" rel="has" />
+    <edge src="◈CLm" tgt="◈CLmWl" rel="has" />
+    <edge src="◈CLm" tgt="◈CLmSt" rel="has" />
+    <edge src="◈CLm" tgt="◈CLmMs" rel="has" />
+    <edge src="◈CLm" tgt="◈CLmFr" rel="has" />
+    <edge src="◈CLm" tgt="◈CLmSq" rel="has" />
+    <edge src="◈CLm" tgt="◈CLmTw" rel="has" />
+    <edge src="◈CLm" tgt="◈CLmVl" rel="has" />
+    <edge src="◈CLm" tgt="◈CLmCt" rel="has" />
+    <edge src="◈CLm" tgt="◈CLmCf" rel="has" />
+    <edge src="◈A" tgt="◈Ast" rel="has" />
+    <edge src="◈A" tgt="◈Awk" rel="has" />
+    <edge src="◈A" tgt="◈Arn" rel="has" />
+    <edge src="◈A" tgt="◈Asn" rel="has" />
+    <edge src="◈A" tgt="◈Akn" rel="has" />
+    <edge src="◈A" tgt="◈Alr" rel="has" />
+    <edge src="◈A" tgt="◈All" rel="has" />
+    <edge src="◈A" tgt="◈Ala" rel="has" />
+    <edge src="◈A" tgt="◈Alc" rel="has" />
+    <edge src="◈A" tgt="◈Ahr" rel="has" />
+    <edge src="◈A" tgt="◈Ahl" rel="has" />
+    <edge src="◈A" tgt="◈Ars" rel="has" />
+    <edge src="◈A" tgt="◈Arg" rel="has" />
+    <edge src="◈MO" tgt="◈MOcm" rel="has" />
+    <edge src="◈MO" tgt="◈MOtn" rel="has" />
+    <edge src="◈MO" tgt="◈MOml" rel="has" />
+    <edge src="◈MO" tgt="◈MOjy" rel="has" />
+    <edge src="◈MO" tgt="◈MOdr" rel="has" />
+    <edge src="◈MO" tgt="◈MOms" rel="has" />
+    <edge src="◈MO" tgt="◈MOgm" rel="has" />
+    <edge src="◈MO" tgt="◈MOep" rel="has" />
+    <edge src="◈E" tgt="◈Efr" rel="has" />
+    <edge src="◈E" tgt="◈Emt" rel="has" />
+    <edge src="◈E" tgt="◈Eoc" rel="has" />
+    <edge src="◈E" tgt="◈Ect" rel="has" />
+    <edge src="◈E" tgt="◈Eds" rel="has" />
+    <edge src="◈E" tgt="◈Ein" rel="has" />
+    <edge src="◈E" tgt="◈Ecv" rel="has" />
+    <edge src="◈E" tgt="◈Efd" rel="has" />
+    <edge src="◈E" tgt="◈Esw" rel="has" />
+    <edge src="◈E" tgt="◈Ern" rel="has" />
+    <edge src="◈SE" tgt="◈SEt" rel="has" />
+    <edge src="◈SEt" tgt="◈SEtCn" rel="has" />
+    <edge src="◈SEt" tgt="◈SEtDs" rel="has" />
+    <edge src="◈SEt" tgt="◈SEtEs" rel="has" />
+    <edge src="◈SEt" tgt="◈SEtPr" rel="has" />
+    <edge src="◈SEt" tgt="◈SEtBt" rel="has" />
+    <edge src="◈SEt" tgt="◈SEtRn" rel="has" />
+    <edge src="◈SEt" tgt="◈SEtLs" rel="has" />
+    <edge src="◈SEt" tgt="◈SEtVc" rel="has" />
+    <edge src="◈SEt" tgt="◈SEtSc" rel="has" />
+    <edge src="◈SEt" tgt="◈SEtRv" rel="has" />
+    <edge src="◈SEt" tgt="◈SEtAr" rel="has" />
+    <edge src="◈SEt" tgt="◈SEtDp" rel="has" />
+    <edge src="◈SEt" tgt="◈SEtBd" rel="has" />
+    <edge src="◈SEt" tgt="◈SEtDl" rel="has" />
+    <edge src="◈SE" tgt="◈SEi" rel="has" />
+    <edge src="◈SEi" tgt="◈SEiQu" rel="has" />
+    <edge src="◈SEi" tgt="◈SEiSm" rel="has" />
+    <edge src="◈SEi" tgt="◈SEiHt" rel="has" />
+    <edge src="◈SEi" tgt="◈SEiEx" rel="has" />
+    <edge src="◈SEi" tgt="◈SEiAf" rel="has" />
+    <edge src="◈SP" tgt="◈SPp" rel="has" />
+    <edge src="◈SPp" tgt="◈SPpFc" rel="has" />
+    <edge src="◈SPp" tgt="◈SPpBb" rel="has" />
+    <edge src="◈SPp" tgt="◈SPpSr" rel="has" />
+    <edge src="◈SPp" tgt="◈SPpIs" rel="has" />
+    <edge src="◈SPp" tgt="◈SPpEl" rel="has" />
+    <edge src="◈SPp" tgt="◈SPpBl" rel="has" />
+    <edge src="◈SPp" tgt="◈SPpLd" rel="has" />
+    <edge src="◈SPp" tgt="◈SPpCr" rel="has" />
+    <edge src="◈SP" tgt="◈SPf" rel="has" />
+    <edge src="◈SPf" tgt="◈SPfWp" rel="has" />
+    <edge src="◈SPf" tgt="◈SPfDr" rel="has" />
+    <edge src="◈SPf" tgt="◈SPfFr" rel="has" />
+    <edge src="◈SPf" tgt="◈SPfOb" rel="has" />
+    <edge src="◈SPf" tgt="◈SPfMr" rel="has" />
+    <edge src="◈SPf" tgt="◈SPfLt" rel="has" />
+    <edge src="◈SPf" tgt="◈SPfBd" rel="has" />
+    <edge src="◈SPf" tgt="◈SPfSh" rel="has" />
+    <edge src="◈SPf" tgt="◈SPfLk" rel="has" />
+    <edge src="◈SPf" tgt="◈SPfCr" rel="has" />
+    <edge src="◈DY" tgt="◈DYr" rel="has" />
+    <edge src="◈DYr" tgt="◈DYrTn" rel="has" />
+    <edge src="◈DYr" tgt="◈DYrIn" rel="has" />
+    <edge src="◈DYr" tgt="◈DYrDm" rel="has" />
+    <edge src="◈DYr" tgt="◈DYrSb" rel="has" />
+    <edge src="◈DYr" tgt="◈DYrAl" rel="has" />
+    <edge src="◈DYr" tgt="◈DYrRv" rel="has" />
+    <edge src="◈DYr" tgt="◈DYrPr" rel="has" />
+    <edge src="◈DYr" tgt="◈DYrIg" rel="has" />
+    <edge src="◈DY" tgt="◈DYe" rel="has" />
+    <edge src="◈DYe" tgt="◈DYeFr" rel="has" />
+    <edge src="◈DYe" tgt="◈DYeAn" rel="has" />
+    <edge src="◈DYe" tgt="◈DYeSr" rel="has" />
+    <edge src="◈DYe" tgt="◈DYeJy" rel="has" />
+    <edge src="◈DYe" tgt="◈DYeSk" rel="has" />
+    <edge src="◈DYe" tgt="◈DYeDt" rel="has" />
+    <edge src="◈DYe" tgt="◈DYeDp" rel="has" />
+    <edge src="◈DYe" tgt="◈DYeHp" rel="has" />
+    <edge src="◈DYe" tgt="◈DYeCn" rel="has" />
+    <edge src="◈DYe" tgt="◈DYeEx" rel="has" />
+    <edge src="◈NR" tgt="◈NRe" rel="has" />
+    <edge src="◈NRe" tgt="◈NReAn" rel="has" />
+    <edge src="◈NRe" tgt="◈NReMd" rel="has" />
+    <edge src="◈NRe" tgt="◈NReRn" rel="has" />
+    <edge src="◈NRe" tgt="◈NReIn" rel="has" />
+    <edge src="◈NRe" tgt="◈NReMo" rel="has" />
+    <edge src="◈NRe" tgt="◈NReFu" rel="has" />
+    <edge src="◈NRe" tgt="◈NRePo" rel="has" />
+    <edge src="◈NR" tgt="◈NRb" rel="has" />
+    <edge src="◈NRb" tgt="◈NRbSt" rel="has" />
+    <edge src="◈NRb" tgt="◈NRbIn" rel="has" />
+    <edge src="◈NRb" tgt="◈NRbRs" rel="has" />
+    <edge src="◈NRb" tgt="◈NRbCx" rel="has" />
+    <edge src="◈NRb" tgt="◈NRbFl" rel="has" />
+    <edge src="◈NRb" tgt="◈NRbRe" rel="has" />
+    <edge src="◈NRb" tgt="◈NRbTw" rel="has" />
+    <edge src="◈NR" tgt="◈NRs" rel="has" />
+    <edge src="◈NRs" tgt="◈NRsIt" rel="has" />
+    <edge src="◈NRs" tgt="◈NRsRm" rel="has" />
+    <edge src="◈NRs" tgt="◈NRsBd" rel="has" />
+    <edge src="◈NRs" tgt="◈NRsSt" rel="has" />
+    <edge src="◈NRs" tgt="◈NRsVs" rel="has" />
+    <edge src="◈NRs" tgt="◈NRsAr" rel="has" />
+    <edge src="◈VC" tgt="◈VCt" rel="has" />
+    <edge src="◈VCt" tgt="◈VCtWm" rel="has" />
+    <edge src="◈VCt" tgt="◈VCtCd" rel="has" />
+    <edge src="◈VCt" tgt="◈VCtGr" rel="has" />
+    <edge src="◈VCt" tgt="◈VCtSl" rel="has" />
+    <edge src="◈VCt" tgt="◈VCtBk" rel="has" />
+    <edge src="◈VCt" tgt="◈VCtBm" rel="has" />
+    <edge src="◈VC" tgt="◈VCp" rel="has" />
+    <edge src="◈VCp" tgt="◈VCpWh" rel="has" />
+    <edge src="◈VCp" tgt="◈VCpSh" rel="has" />
+    <edge src="◈VCp" tgt="◈VCpMn" rel="has" />
+    <edge src="◈VCp" tgt="◈VCpSg" rel="has" />
+    <edge src="◈VCp" tgt="◈VCpSt" rel="has" />
+    <edge src="◈VCp" tgt="◈VCpDw" rel="has" />
+    <edge src="◈PR" tgt="◈PRw" rel="has" />
+    <edge src="◈PRw" tgt="◈PRwSd" rel="has" />
+    <edge src="◈PRw" tgt="◈PRwDg" rel="has" />
+    <edge src="◈PRw" tgt="◈PRwBw" rel="has" />
+    <edge src="◈PRw" tgt="◈PRwGn" rel="has" />
+    <edge src="◈PRw" tgt="◈PRwSf" rel="has" />
+    <edge src="◈PR" tgt="◈PRt" rel="has" />
+    <edge src="◈PRt" tgt="◈PRtLn" rel="has" />
+    <edge src="◈PRt" tgt="◈PRtKy" rel="has" />
+    <edge src="◈PRt" tgt="◈PRtMp" rel="has" />
+    <edge src="◈PRt" tgt="◈PRtCp" rel="has" />
+    <edge src="◈PRt" tgt="◈PRtRp" rel="has" />
+    <edge src="◈PR" tgt="◈PRa" rel="has" />
+    <edge src="◈PRa" tgt="◈PRaRg" rel="has" />
+    <edge src="◈PRa" tgt="◈PRaAm" rel="has" />
+    <edge src="◈PRa" tgt="◈PRaBk" rel="has" />
+    <edge src="◈PRa" tgt="◈PRaCn" rel="has" />
+    <edge src="◈PRa" tgt="◈PRaOr" rel="has" />
+    <edge src="◈T" tgt="◈Tdn" rel="has" />
+    <edge src="◈T" tgt="◈Tmr" rel="has" />
+    <edge src="◈T" tgt="◈Tmd" rel="has" />
+    <edge src="◈T" tgt="◈Taf" rel="has" />
+    <edge src="◈T" tgt="◈Tsk" rel="has" />
+    <edge src="◈T" tgt="◈Tdk" rel="has" />
+    <edge src="◈T" tgt="◈Tnt" rel="has" />
+    <edge src="◈T" tgt="◈Tst" rel="has" />
+  </edges>
+</glyph_graph>

@@ -1,0 +1,1071 @@
+{
+  "entities": [
+    {
+      "name": "Bruce",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 130,
+      "fields": {
+        "role": "protagonist, Wayne heir and traveler",
+        "key_trait": "guilt-ridden",
+        "motivation": "understand criminals to fight injustice",
+        "arc_hint": "from traumatized child to returning adult",
+        "speech_style": "emotional, direct",
+        "appearance_hint": "unknown",
+        "species": "human",
+        "faction_affiliation": "unknown",
+        "first_impression": "young boy chasing girl in garden",
+        "fears": "unknown",
+        "relationship_style": "distant yet loyal",
+        "conflict_role": "seeks justice against corruption"
+      },
+      "aliases": [
+        "Young Bruce",
+        "Master Bruce"
+      ],
+      "relationships": [
+        {
+          "target": "Thomas",
+          "type": "family",
+          "description": "son of murdered father"
+        },
+        {
+          "target": "Fox",
+          "type": "ally",
+          "description": "seeks gadgets from applied sciences head"
+        },
+        {
+          "target": "Al Ghul",
+          "type": "former mentor",
+          "description": "trained by, later opposes Ra's"
+        },
+        {
+          "target": "Judge Phelan",
+          "type": "enemy",
+          "description": "targeted for corruption in board meeting"
+        }
+      ]
+    },
+    {
+      "name": "Fox",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 41,
+      "fields": {
+        "role": "mentor/ally, Wayne Enterprises applied sciences head",
+        "key_trait": "sardonic",
+        "motivation": "supply Wayne with prototype tech",
+        "arc_hint": "static",
+        "speech_style": "sardonic, technical",
+        "appearance_hint": "unknown",
+        "species": "human",
+        "faction_affiliation": "Wayne Enterprises",
+        "first_impression": "at desk watching Wayne approach"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Bruce",
+          "type": "ally",
+          "description": "provides nomex suit, Tumbler, antidote vial"
+        }
+      ]
+    },
+    {
+      "name": "Al Ghul",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 29,
+      "fields": {
+        "role": "antagonist, League of Shadows leader",
+        "key_trait": "ideological",
+        "motivation": "destroy corrupt Gotham",
+        "arc_hint": "exposed as villain, fights to death",
+        "speech_style": "formal, philosophical",
+        "appearance_hint": "unknown",
+        "species": "human",
+        "faction_affiliation": "League of Shadows",
+        "first_impression": "seated figure on platform"
+      },
+      "aliases": [
+        "Ra's Al Ghul"
+      ],
+      "relationships": [
+        {
+          "target": "Bruce",
+          "type": "enemy",
+          "description": "trains then betrays Wayne"
+        },
+        {
+          "target": "Ninja",
+          "type": "leader",
+          "description": "commands ninjas"
+        }
+      ]
+    },
+    {
+      "name": "Thomas",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 26,
+      "fields": {
+        "role": "supporting, Bruce's father and philanthropist",
+        "key_trait": "gentle",
+        "motivation": "build Gotham infrastructure",
+        "arc_hint": "static, murdered",
+        "speech_style": "gentle, reassuring",
+        "appearance_hint": "unknown",
+        "species": "human"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Bruce",
+          "type": "family",
+          "description": "father comforting son after bat trauma"
+        }
+      ]
+    },
+    {
+      "name": "Ninja",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 0.8,
+      "mentionCount": 18,
+      "fields": {
+        "role": "antagonist henchmen, League warriors",
+        "key_trait": "disciplined",
+        "motivation": "serve Ra's Al Ghul",
+        "arc_hint": "static",
+        "species": "human",
+        "faction_affiliation": "League of Shadows"
+      },
+      "aliases": [
+        "The Ninja"
+      ],
+      "relationships": [
+        {
+          "target": "Al Ghul",
+          "type": "subordinate",
+          "description": "armed warriors obeying Ra's"
+        },
+        {
+          "target": "Bruce",
+          "type": "enemy",
+          "description": "fight Wayne in trials"
+        }
+      ]
+    },
+    {
+      "name": "Judge Phelan",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 10,
+      "fields": {
+        "role": "minor antagonist, corrupt judge",
+        "key_trait": "corrupt",
+        "motivation": "personal gain via Falcone",
+        "arc_hint": "static",
+        "appearance_hint": "portly, distinguished",
+        "species": "human"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Bruce",
+          "type": "enemy",
+          "description": "in board meeting to declare him dead"
+        }
+      ]
+    },
+    {
+      "name": "Commissioner Loeb",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 2,
+      "fields": {
+        "role": "Gotham Police Commissioner",
+        "key_trait": "unknown",
+        "motivation": "unknown",
+        "arc_hint": "static"
+      },
+      "aliases": [],
+      "relationships": []
+    },
+    {
+      "name": "League of Shadows",
+      "confirmedType": "faction",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 4,
+      "fields": {
+        "faction_type": "criminal",
+        "goal": "uphold code, conquer fear, renounce cities of man",
+        "leader": "Ra's Al Ghul",
+        "structure": "hierarchical"
+      },
+      "aliases": [],
+      "relationships": []
+    },
+    {
+      "name": "Jessica",
+      "confirmedType": "character",
+      "typeCorrection": {
+        "from": "location",
+        "to": "character",
+        "reason": "Person addressed via intercom, speaks dialogue ('Sorry, Mr. Earle'), acts (plays golf, adjusts grip). Prepositions refer to calling her, not place."
+      },
+      "confidence": 1,
+      "mentionCount": 4,
+      "fields": {
+        "role": "Earle's assistant, junior executive",
+        "key_trait": "polite",
+        "motivation": "unknown",
+        "arc_hint": "static"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Earle",
+          "type": "subordinate",
+          "description": "answers to via intercom"
+        },
+        {
+          "target": "Wayne",
+          "type": "interacts with",
+          "description": "takes golf lessons from"
+        }
+      ]
+    },
+    {
+      "name": "Scarecrow",
+      "confirmedType": "character",
+      "typeCorrection": {
+        "from": "location",
+        "to": "character",
+        "reason": "Alias/mask identity for Crane ('Crane in Scarecrow mask', called 'Scarecrow'), acts (laughs, releases inmates, rides horse). Falcone mumbles it as tormentor."
+      },
+      "confidence": 0.95,
+      "mentionCount": 4,
+      "fields": {
+        "role": "villain, masked doctor",
+        "key_trait": "maniacal",
+        "motivation": "terrorize, release inmates",
+        "arc_hint": "static"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Crane",
+          "type": "alter_ego",
+          "description": "Crane wears Scarecrow mask"
+        },
+        {
+          "target": "Falcone",
+          "type": "tormentor",
+          "description": "Falcone mumbles fearfully"
+        },
+        {
+          "target": "Rachel",
+          "type": "confronts",
+          "description": "appears to on horse"
+        }
+      ]
+    },
+    {
+      "name": "Applied Sciences",
+      "confirmedType": "location",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 3,
+      "fields": {
+        "location_type": "division warehouse",
+        "atmosphere": "cluttered, industrial",
+        "significance": "source of Batman gadgets",
+        "visual_summary": "crates, dust covers, lab equipment"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Fox",
+          "type": "works in",
+          "description": "Fox leads tours"
+        },
+        {
+          "target": "Wayne",
+          "type": "visits",
+          "description": "gets equipment"
+        },
+        {
+          "target": "Earle",
+          "type": "oversees",
+          "description": "discusses department"
+        }
+      ]
+    },
+    {
+      "name": "The Train",
+      "confirmedType": "location",
+      "typeCorrection": null,
+      "confidence": 0.9,
+      "mentionCount": 2,
+      "fields": {
+        "location_type": "monorail vehicle",
+        "atmosphere": "fast-moving, chaotic",
+        "significance": "transports fear toxin emitter",
+        "visual_summary": "streaks through city canyons"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Ra's Al Ghul",
+          "type": "travels on",
+          "description": "climbs aboard with ninjas"
+        },
+        {
+          "target": "Batman",
+          "type": "pursues",
+          "description": "lands on roof to fight"
+        }
+      ]
+    },
+    {
+      "name": "Batman",
+      "confirmedType": "character",
+      "typeCorrection": {
+        "from": "location",
+        "to": "character",
+        "reason": "Speaks dialogue (e.g., 'Trouble?', 'Shortcut.'), performs actions (crouched on fire escape, drives Batmobile, injects Rachel, fights Ra's), appears in scenes as active figure."
+      },
+      "confidence": 1,
+      "mentionCount": 158,
+      "fields": {},
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Rachel",
+          "type": "ally",
+          "description": "rescues and injects antidote"
+        },
+        {
+          "target": "Flass",
+          "type": "interrogator-interrogatee",
+          "description": "drops Flass from building to extract info"
+        }
+      ]
+    },
+    {
+      "name": "Rachel",
+      "confirmedType": "character",
+      "typeCorrection": {
+        "from": "location",
+        "to": "character",
+        "reason": "Speaks dialogue (e.g., 'What do you want, Bruce?', 'Gotham needs you.'), performs actions (drags Gordon, hurries down stairs, interacts with Bruce/Batman)."
+      },
+      "confidence": 1,
+      "mentionCount": 151,
+      "fields": {},
+      "aliases": [
+        "Rachel\nand Gordon"
+      ],
+      "relationships": [
+        {
+          "target": "Batman",
+          "type": "ally",
+          "description": "saved by Batman, converses with him"
+        },
+        {
+          "target": "Finch",
+          "type": "subordinate-boss",
+          "description": "discusses Falcone case with boss Finch"
+        },
+        {
+          "target": "Chill",
+          "type": "prosecutor-defendant",
+          "description": "involved in Chill's parole hearing"
+        }
+      ]
+    },
+    {
+      "name": "Flass",
+      "confirmedType": "character",
+      "typeCorrection": {
+        "from": "location",
+        "to": "character",
+        "reason": "Speaks dialogue (e.g., 'Don't s'pose you want a taste?', 'I don't know'), performs actions (extorts store, jumps up at scream, interrogated by Batman)."
+      },
+      "confidence": 1,
+      "mentionCount": 34,
+      "fields": {},
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Batman",
+          "type": "interrogatee-interrogator",
+          "description": "interrogated by Batman about Falcone"
+        }
+      ]
+    },
+    {
+      "name": "Chill",
+      "confirmedType": "character",
+      "typeCorrection": {
+        "from": "location",
+        "to": "character",
+        "reason": "Referred to as person (Mr. Chill, prisoner testifying against Falcone, killed outside courthouse, killer of Waynes)."
+      },
+      "confidence": 1,
+      "mentionCount": 19,
+      "fields": {},
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Rachel",
+          "type": "defendant-prosecutor",
+          "description": "parole hearing handled by Rachel's office"
+        }
+      ]
+    },
+    {
+      "name": "Finch",
+      "confirmedType": "character",
+      "typeCorrection": {
+        "from": "location",
+        "to": "character",
+        "reason": "Speaks dialogue (e.g., 'The case against Falcone died with Chill'), Rachel's boss at DA office, addresses parole panel."
+      },
+      "confidence": 1,
+      "mentionCount": 6,
+      "fields": {},
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Rachel",
+          "type": "boss-subordinate",
+          "description": "Rachel's superior, discusses cases"
+        }
+      ]
+    },
+    {
+      "name": "Great",
+      "confirmedType": "location",
+      "typeCorrection": null,
+      "confidence": 0.8,
+      "mentionCount": 2,
+      "fields": {
+        "location_type": "hall",
+        "atmosphere": "dim, flickering lamps",
+        "significance": "Wayne enters monastery here",
+        "visual_summary": "low-ceilinged wooden hall"
+      },
+      "aliases": [],
+      "relationships": []
+    },
+    {
+      "name": "Wayne",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 332,
+      "fields": {
+        "role": "protagonist, billionaire returning to Gotham as vigilante",
+        "key_trait": "purposeful",
+        "motivation": "Gotham needs a symbol to rally good people",
+        "arc_hint": "from lost boy to determined protector",
+        "speech_style": "direct, resolute",
+        "appearance_hint": "bruised torso and arms, bare-chested",
+        "species": "human",
+        "faction_affiliation": "Wayne Enterprises",
+        "first_impression": "8-year-old boy chasing girl in garden",
+        "fears": "unknown",
+        "relationship_style": "authoritative with Alfred",
+        "conflict_role": "fights corruption, saves city from toxin"
+      },
+      "aliases": [
+        "Wayne Tower",
+        "Master Wayne",
+        "Wayne Industries",
+        "Bruce Wayne",
+        "Wayne Manor",
+        "Wayne Station"
+      ],
+      "relationships": [
+        {
+          "target": "Alfred",
+          "type": "guardian",
+          "description": "butler and confidant"
+        },
+        {
+          "target": "Gordon",
+          "type": "ally",
+          "description": "watches police, interacts as Batman"
+        },
+        {
+          "target": "Ducard",
+          "type": "mentor-turned-enemy",
+          "description": "trained by, fights later"
+        },
+        {
+          "target": "Crane",
+          "type": "enemy",
+          "description": "confronts at docks"
+        },
+        {
+          "target": "Falcone",
+          "type": "enemy",
+          "description": "infiltrates club"
+        },
+        {
+          "target": "Gotham",
+          "type": "protector",
+          "description": "seeks to save city"
+        },
+        {
+          "target": "Earle",
+          "type": "subordinate",
+          "description": "interacts at Wayne Tower"
+        },
+        {
+          "target": "Narrows",
+          "type": "location_visited",
+          "description": "fights in fogbound area"
+        },
+        {
+          "target": "Ninjas",
+          "type": "enemy",
+          "description": "fights during invasion"
+        }
+      ]
+    },
+    {
+      "name": "Gordon",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 104,
+      "fields": {
+        "role": "supporting protagonist, honest cop promoted to lieutenant",
+        "key_trait": "principled",
+        "motivation": "clean up Gotham corruption",
+        "arc_hint": "from beat cop to promoted honest leader",
+        "speech_style": "calm, reassuring",
+        "appearance_hint": "unknown",
+        "species": "human",
+        "faction_affiliation": "Gotham PD",
+        "first_impression": "young beat cop comforting young Bruce",
+        "fears": "corruption overwhelming family life",
+        "relationship_style": "trustworthy ally",
+        "conflict_role": "investigates Falcone, allies with Batman"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Wayne",
+          "type": "ally",
+          "description": "chases Batman/Wayne, later collaborates"
+        },
+        {
+          "target": "Falcone",
+          "type": "enemy",
+          "description": "investigates shipments"
+        },
+        {
+          "target": "Flass",
+          "type": "corrupt colleague",
+          "description": "threatened by"
+        },
+        {
+          "target": "Crane",
+          "type": "victim",
+          "description": "poisoned by toxin"
+        },
+        {
+          "target": "Narrows",
+          "type": "location_responds",
+          "description": "injected during fog crisis"
+        }
+      ]
+    },
+    {
+      "name": "Ducard",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 89,
+      "fields": {
+        "role": "mentor turned antagonist, League recruiter",
+        "key_trait": "skilled warrior",
+        "motivation": "destroy corrupt cities like Gotham",
+        "arc_hint": "static",
+        "speech_style": "philosophical, commanding",
+        "appearance_hint": "powerfully-built, distinguished suit",
+        "species": "human",
+        "faction_affiliation": "League of Shadows",
+        "first_impression": "mysterious man speaking for Ra's Al Ghul",
+        "fears": "unknown",
+        "relationship_style": "manipulative mentor",
+        "conflict_role": "trains Wayne, reveals destructive plan"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Wayne",
+          "type": "mentor",
+          "description": "leads training, fights in disguise"
+        }
+      ]
+    },
+    {
+      "name": "Alfred",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 87,
+      "fields": {
+        "role": "mentor/guardian, Wayne family butler",
+        "key_trait": "loyal",
+        "motivation": "support Master Wayne",
+        "arc_hint": "static",
+        "speech_style": "formal, witty, stern",
+        "appearance_hint": "unknown",
+        "species": "human",
+        "faction_affiliation": "Wayne household",
+        "first_impression": "comforts young Bruce after fall",
+        "fears": "Wayne's injuries and double life",
+        "relationship_style": "warm, protective",
+        "conflict_role": "aids Wayne against ninjas"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Wayne",
+          "type": "butler",
+          "description": "serves, advises on purpose"
+        }
+      ]
+    },
+    {
+      "name": "Crane",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 76,
+      "fields": {
+        "role": "antagonist, corrupt psychiatrist at Arkham",
+        "key_trait": "manipulative",
+        "motivation": "deploy fear toxin for employer",
+        "arc_hint": "static",
+        "speech_style": "calm, clinical",
+        "appearance_hint": "wears burlap mask",
+        "species": "human",
+        "faction_affiliation": "League of Shadows",
+        "first_impression": "with Falcone at docks",
+        "fears": "unknown",
+        "relationship_style": "detached",
+        "conflict_role": "poisons victims, fights Batman"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Wayne",
+          "type": "enemy",
+          "description": "Batman interrogates"
+        },
+        {
+          "target": "Falcone",
+          "type": "employer",
+          "description": "supplies drugs"
+        },
+        {
+          "target": "Gordon",
+          "type": "victim",
+          "description": "poisons with toxin"
+        }
+      ]
+    },
+    {
+      "name": "Falcone",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 60,
+      "fields": {
+        "role": "antagonist, mob boss",
+        "key_trait": "arrogant",
+        "motivation": "maintain control through fear",
+        "arc_hint": "static",
+        "speech_style": "threatening, dismissive",
+        "appearance_hint": "unknown",
+        "species": "human",
+        "faction_affiliation": "Gotham mob",
+        "first_impression": "mentioned as Chill's cellmate",
+        "fears": "losing power",
+        "relationship_style": "controlling",
+        "conflict_role": "corrupts police, smuggles drugs"
+      },
+      "aliases": [
+        "Carmine Falcone"
+      ],
+      "relationships": [
+        {
+          "target": "Gordon",
+          "type": "enemy",
+          "description": "target of investigation"
+        },
+        {
+          "target": "Crane",
+          "type": "business partner",
+          "description": "smuggles toxin in drugs"
+        }
+      ]
+    },
+    {
+      "name": "Gotham",
+      "confirmedType": "location",
+      "typeCorrection": {
+        "from": "character",
+        "to": "location",
+        "reason": "City setting with towers, monorail, corruption"
+      },
+      "confidence": 1,
+      "mentionCount": 37,
+      "fields": {
+        "description": "corrupt city with skyscrapers, monorail, Narrows district"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Wayne",
+          "type": "setting",
+          "description": "object of protection"
+        },
+        {
+          "target": "Wayne Tower",
+          "type": "landmark",
+          "description": "central skyscraper"
+        }
+      ]
+    },
+    {
+      "name": "Earle",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 1,
+      "mentionCount": 35,
+      "fields": {
+        "role": "antagonist, Wayne Enterprises executive",
+        "key_trait": "ambitious",
+        "motivation": "take company public, sideline Wayne",
+        "arc_hint": "static",
+        "speech_style": "corporate, condescending",
+        "appearance_hint": "unknown",
+        "species": "human",
+        "faction_affiliation": "Wayne Enterprises",
+        "first_impression": "comforts young Bruce at funeral",
+        "fears": "unknown",
+        "relationship_style": "manipulative",
+        "conflict_role": "undermines Wayne's control"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Wayne",
+          "type": "employee",
+          "description": "presides over board, challenges authority"
+        }
+      ]
+    },
+    {
+      "name": "The Batmobile",
+      "confirmedType": "prop",
+      "typeCorrection": {
+        "from": "character",
+        "to": "prop",
+        "reason": "Stealth vehicle used by Batman"
+      },
+      "confidence": 1,
+      "mentionCount": 29,
+      "fields": {
+        "description": "matte-black stealth car with jet engine, cannons"
+      },
+      "aliases": [
+        "Batmobile"
+      ],
+      "relationships": [
+        {
+          "target": "Wayne",
+          "type": "vehicle",
+          "description": "driven by Batman/Wayne"
+        },
+        {
+          "target": "Gordon",
+          "type": "witnessed",
+          "description": "Gordon sees it first"
+        }
+      ]
+    },
+    {
+      "name": "Ninjas",
+      "confirmedType": "faction",
+      "typeCorrection": {
+        "from": "character",
+        "to": "faction",
+        "reason": "Group of League of Shadows warriors"
+      },
+      "confidence": 0.9,
+      "mentionCount": 10,
+      "fields": {
+        "description": "masked warriors using ninjitsu, gas masks"
+      },
+      "aliases": [
+        "The Ninjas"
+      ],
+      "relationships": [
+        {
+          "target": "Wayne",
+          "type": "enemy",
+          "description": "fight Wayne, invade manor"
+        },
+        {
+          "target": "Ducard",
+          "type": "members",
+          "description": "led by Ducard"
+        },
+        {
+          "target": "Narrows",
+          "type": "invaders",
+          "description": "deploy emitter"
+        }
+      ]
+    },
+    {
+      "name": "Narrows",
+      "confirmedType": "location",
+      "typeCorrection": {
+        "from": "character",
+        "to": "location",
+        "reason": "District with Arkham, fogbound during crisis"
+      },
+      "confidence": 1,
+      "mentionCount": 10,
+      "fields": {
+        "description": "fogbound slum district, site of toxin release"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Crane",
+          "type": "based",
+          "description": "Arkham Asylum location"
+        },
+        {
+          "target": "Gordon",
+          "type": "responds",
+          "description": "rescued there"
+        },
+        {
+          "target": "Ninjas",
+          "type": "invaded",
+          "description": "deploy emitter"
+        }
+      ]
+    },
+    {
+      "name": "Martha",
+      "confirmedType": "character",
+      "typeCorrection": null,
+      "confidence": 0.9,
+      "mentionCount": 7,
+      "fields": {
+        "role": "minor, Bruce's mother",
+        "key_trait": "unknown",
+        "motivation": "family safety",
+        "arc_hint": "static (killed early)",
+        "speech_style": "unknown",
+        "appearance_hint": "wears pearls",
+        "species": "human"
+      },
+      "aliases": [],
+      "relationships": [
+        {
+          "target": "Wayne",
+          "type": "mother",
+          "description": "killed with Thomas"
+        }
+      ]
+    },
+    {
+      "name": "Arkham",
+      "confirmedType": "location",
+      "typeCorrection": {
+        "from": "character",
+        "to": "location",
+        "reason": "Consistently described as 'Arkham Asylum' with exteriors, interiors (offices, wings, corridors, bath house), bridge access, and events like patient transfers, raids, explosions."
+      },
+      "confidence": 1,
+      "mentionCount": 4,
+      "fields": {},
+      "aliases": [],
+      "relationships": []
+    },
+    {
+      "name": "Singapore",
+      "confirmedType": "location",
+      "typeCorrection": {
+        "from": "character",
+        "to": "location",
+        "reason": "Real-world city referenced as origin port for a cargo ship ('ship left Singapore')."
+      },
+      "confidence": 1,
+      "mentionCount": 2,
+      "fields": {},
+      "aliases": [],
+      "relationships": []
+    }
+  ],
+  "aliasVerdicts": [
+    {
+      "canonical": "Looks",
+      "alias": "Look",
+      "confirmed": false,
+      "reason": "Both are verb fragments; neither entities."
+    },
+    {
+      "canonical": "Cop Cars",
+      "alias": "The Cop",
+      "confirmed": false,
+      "reason": "Both generic common nouns; neither specific entities."
+    },
+    {
+      "canonical": "Opens",
+      "alias": "Open",
+      "confirmed": false,
+      "reason": "Both are verb fragments from script actions; unrelated as entities, both discards."
+    },
+    {
+      "canonical": "The Train",
+      "alias": "Rain",
+      "confirmed": false,
+      "reason": "Rain is discard (fragments); no evidence they are same entity."
+    },
+    {
+      "canonical": "Rachel",
+      "alias": "Ra",
+      "confirmed": false,
+      "reason": "No evidence linking 'Ra' to Rachel; likely fragment of 'Ra's Al Ghul', separate character."
+    },
+    {
+      "canonical": "The Batmobile",
+      "alias": "Batmobile",
+      "confirmed": true,
+      "reason": "Same vehicle referenced interchangeably in excerpts"
+    },
+    {
+      "canonical": "Rachel",
+      "alias": "Ra",
+      "confirmed": false,
+      "reason": "Ra is parsing artifact, insufficient evidence"
+    },
+    {
+      "canonical": "Crane",
+      "alias": "Ra",
+      "confirmed": false,
+      "reason": "Ra is parsing artifact, no connection"
+    }
+  ],
+  "typeCorrections": [
+    {
+      "name": "Jessica",
+      "from": "location",
+      "to": "character",
+      "reason": "Person addressed via intercom, speaks dialogue ('Sorry, Mr. Earle'), acts (plays golf, adjusts grip). Prepositions refer to calling her, not place."
+    },
+    {
+      "name": "Scarecrow",
+      "from": "location",
+      "to": "character",
+      "reason": "Alias/mask identity for Crane ('Crane in Scarecrow mask', called 'Scarecrow'), acts (laughs, releases inmates, rides horse). Falcone mumbles it as tormentor."
+    },
+    {
+      "name": "Batman",
+      "from": "location",
+      "to": "character",
+      "reason": "Speaks dialogue (e.g., 'Trouble?', 'Shortcut.'), performs actions (crouched on fire escape, drives Batmobile, injects Rachel, fights Ra's), appears in scenes as active figure."
+    },
+    {
+      "name": "Rachel",
+      "from": "location",
+      "to": "character",
+      "reason": "Speaks dialogue (e.g., 'What do you want, Bruce?', 'Gotham needs you.'), performs actions (drags Gordon, hurries down stairs, interacts with Bruce/Batman)."
+    },
+    {
+      "name": "Flass",
+      "from": "location",
+      "to": "character",
+      "reason": "Speaks dialogue (e.g., 'Don't s'pose you want a taste?', 'I don't know'), performs actions (extorts store, jumps up at scream, interrogated by Batman)."
+    },
+    {
+      "name": "Chill",
+      "from": "location",
+      "to": "character",
+      "reason": "Referred to as person (Mr. Chill, prisoner testifying against Falcone, killed outside courthouse, killer of Waynes)."
+    },
+    {
+      "name": "Finch",
+      "from": "location",
+      "to": "character",
+      "reason": "Speaks dialogue (e.g., 'The case against Falcone died with Chill'), Rachel's boss at DA office, addresses parole panel."
+    },
+    {
+      "name": "Gotham",
+      "from": "character",
+      "to": "location",
+      "reason": "City setting with towers, monorail, corruption"
+    },
+    {
+      "name": "The Batmobile",
+      "from": "character",
+      "to": "prop",
+      "reason": "Stealth vehicle used by Batman"
+    },
+    {
+      "name": "Ninjas",
+      "from": "character",
+      "to": "faction",
+      "reason": "Group of League of Shadows warriors"
+    },
+    {
+      "name": "Narrows",
+      "from": "character",
+      "to": "location",
+      "reason": "District with Arkham, fogbound during crisis"
+    },
+    {
+      "name": "Arkham",
+      "from": "character",
+      "to": "location",
+      "reason": "Consistently described as 'Arkham Asylum' with exteriors, interiors (offices, wings, corridors, bath house), bridge access, and events like patient transfers, raids, explosions."
+    },
+    {
+      "name": "Singapore",
+      "from": "character",
+      "to": "location",
+      "reason": "Real-world city referenced as origin port for a cargo ship ('ship left Singapore')."
+    }
+  ],
+  "stats": {
+    "batchesProcessed": 9,
+    "entitiesPolished": 32,
+    "aliasesMerged": 1,
+    "aliasesRejected": 7,
+    "typeCorrections": 13,
+    "totalTokens": 135238,
+    "estimatedCost": 1.3523800000000001
+  }
+}

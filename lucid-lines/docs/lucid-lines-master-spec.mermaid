@@ -1,0 +1,3643 @@
+flowchart TB
+    %% ============================================================
+    %% LUCID LINES — MASTER ARCHITECTURE SPEC
+    %% Single source of truth. All decisions consolidated.
+    %% Last updated: 2026-03-23 (Section 26 added)
+    %%
+    %% KEY DECISIONS (organized by category):
+    %%
+    %% === CORE ARCHITECTURE ===
+    %% - One-way flow: Prose -> Shorthand -> Graph (NEVER bidirectional)
+    %% - Two paths to shorthand: Live (tagger→compiler) and Import (Opus batch)
+    %% - Telescopic hierarchy: CP3→CP2→CP1→GP1→GP2, summaries bubble UP, context flows DOWN
+    %% - GP3 = attachments on beats, not a hierarchy level
+    %% - Scenes (GP1) are portable self-contained blocks (location+time+beats)
+    %% - Beat = ITEM + ACTION (exactly two parts, never three)
+    %% - Dialogue = Speaker + Content (no target)
+    %% - Shorthand block = container holding beat line + original prose chunk
+    %% - Beat IDs: b_{scene_id}_{sequence} links prose to shorthand
+    %% - Hybrid storage: PostgreSQL (Drizzle) for hierarchy/ordering/versioning
+    %%   + graph layer for entity relationships/tension/threads
+    %%   (graph can start as computed view over PG before committing to Neo4j)
+    %% - Editor framework: ProseMirror (AST-based, beat IDs as Decorations)
+    %% - 12 pluggable modules with error boundaries and debug siloing
+    %%
+    %% === SYMBOLIC LANGUAGE (ZONE A — DEFINED) ===
+    %% - Current glyph library scrapped entirely
+    %% - 5 operators: → ACTION, ◈ DIALOGUE, ◆ SETTING, ⊕ RELATION, ∅ STATE
+    %% - ALL 5 operators ship from day one (RELATION and STATE are structural
+    %%   requirements for tension scoring and character arc tracking)
+    %% - 56 controlled verbs across 5 beat types (55 unique — REVEAL shared)
+    %%   Vocabulary can grow. Beat modifier: attempted (boolean) for failed actions.
+    %% - Entity refs: ID-backed names ([chr:42]Marcus)
+    %% - Beat line format: OPERATOR ITEM VERB [OBJECT]
+    %% - Grammar fully specified in BNF (Section 19)
+    %%
+    %% === TAGGER + COMPILER (ANTI-MISREAD: READ CAREFULLY) ===
+    %% - Auto-tagger is RULE-BASED NLP, NOT an LLM. Zero cost per keystroke.
+    %%   It is a deterministic pattern-matching engine using fuzzy entity matching,
+    %%   subject-verb clause detection, and heuristic scene boundary detection.
+    %%   Recommended NLP library: compromise (POS tagging + sentence parsing).
+    %%   ~300ms debounce is viable and cost-free because NO model is called.
+    %% - Confidence-gated display: only highlight in editor above 0.7 confidence.
+    %%   Below threshold, IR record still emitted but NO visual interruption.
+    %%   Low-confidence beats go to "pending review" queue, not inline.
+    %% - Debounce strategy: trigger after 200 chars typed OR 2s idle OR explicit
+    %%   save (Ctrl+S) OR newline (paragraph break = strong scene boundary signal).
+    %% - Auto-tagger is LIVE WRITING ONLY — runs behind Script View for prose
+    %%   written directly in the app. NOT used for imports. NOT on-save batch.
+    %% - Tagger = detection + suggestion. Compiler = validation + emission.
+    %% - IR (Intermediate Representation) = structured JSON per beat, the handoff
+    %%   from tagger to compiler. Format DEFINED (see Section 4/19).
+    %% - Compiler is deterministic, no LLM, real-time, beat-by-beat
+    %% - Beat detection is semantic (subject+verb clause), not structural
+    %% - Scene detection: semantic paragraph completion + location/temporal change
+    %%   (NOT just INT./EXT. headings — user can always override)
+    %% - Scene boundary reason tracked in IR: LOCATION_CHANGE | TIME_JUMP |
+    %%   CHARACTER_FOCUS | PARAGRAPH_COMPLETION
+    %%
+    %% === OPUS EXTRACTION (IMPORTS ONLY) ===
+    %% - Opus 4.6 = entity extraction (delta) AND story event extraction (shorthand)
+    %% - Opus is the ONLY path for imports. Tagger is NOT used for imports.
+    %% - Opus should use STRUCTURED JSON OUTPUT mode for reliable parsing
+    %% - Additive only: Opus adds sub-entries, never overwrites existing ones
+    %%
+    %% === SHORTHAND VISIBILITY (ANTI-MISREAD: READ CAREFULLY) ===
+    %% - Shorthand is INVISIBLE to users — backend system format ONLY
+    %% - User NEVER sees beat lines, operators, or symbolic notation
+    %% - NOT in tooltips, NOT in power-user mode, NOT anywhere in the UI
+    %% - User only sees prose with visual highlights/colors from auto-tagger
+    %% - Corrections happen through PROSE EDITING and VISUAL BEAT-TYPE CONTROLS
+    %%   (e.g., dropdown to change beat type, click to reassign entity)
+    %% - Writer just writes, system auto-tags behind the scenes
+    %%
+    %% === COMPILER ERROR HANDLING ===
+    %% - Three tiers: HIGH (>0.7 → compile), LOW (>0.5 → suggest to user),
+    %%   UNKNOWN (<0.5 → skip, queue for review). Never guess.
+    %% - Canonical verbs in emitted beat lines; original verbs preserved in IR
+    %%
+    %% === DATA MODEL ===
+    %% - Entities are containers of discrete sub-entries (add/edit/remove individually)
+    %% - All entity types use container model (world, characters, locations, props, details)
+    %% - Entity-graph sync: real-time mirroring, GitHub-style conflict resolution
+    %% - Character profiles: 3 pages (Profile sub-entries, Arc chronograph, State timeline)
+    %% - Character State: highlightable point ranges for outfit/mood/injury modifiers
+    %%   ANCHORED TO BEAT IDs (trigger_beat + resolution_beat), NOT sequence integers.
+    %%   Resilient to Chronograph drag-and-drop reordering.
+    %% - Dialogue ownership: speaker entity mapped to beat, user-switchable
+    %% - Entity merge supported, no entity split (manual workaround)
+    %%
+    %% === GRAPH REFINEMENTS ===
+    %% - CO_OCCUR replaced by APPEARS_IN (entity→scene). Co-occurrence derived
+    %%   via traversal, avoids array-bloat anti-pattern on hot edges.
+    %% - POSSESSION is TEMPORAL (start_scene + end_scene), not a static edge.
+    %% - Tension scoring: composite model with 5 weighted signals, NORMALIZED
+    %%   against total beat count (prevents long-scene bias).
+    %% - Entity location conflict detection: soft yellow flags, check on auto-save
+    %%   and scene drop, suppress on valid time jump. Characters + active props.
+    %%
+    %% === THREADS (ANTI-MISREAD: READ CAREFULLY) ===
+    %% - Threads are USER-CREATED first. Path B (outline-first) depends on
+    %%   manually created threads. This is the primary flow.
+    %% - Auto-threading is EXPERIMENTAL/FUTURE, not the primary flow.
+    %%   It becomes useful once enough content exists to detect patterns.
+    %% - Thread cards: INCOMPLETE (red) until spawned as actual scene with
+    %%   written beats. COMPLETE (green) when prose exists.
+    %% - Claude seeds thread suggestions from imports — user confirms.
+    %% - Chronograph thread vectors: each thread is a colored line on the tension graph
+    %% - SceneTag schema: join table (scene_id, thread_id, added_by, added_at)
+    %% - Tags travel with scenes when moved (part of the portable block)
+    %%
+    %% === SCENES + CHRONOGRAPH (TENSION GRAPH) ===
+    %% - Chronograph = Tension Graph: Y-axis tension gradient, X-axis temporal columns
+    %% - Thread Vectors: colored lines overlaid on shared graph space, connecting nodes
+    %% - Nodes = Outline Blocks sitting on thread lines. Draggable in both axes.
+    %%   Vertical drag = set tension target. Horizontal drag = reschedule episode.
+    %% - Node states: OUTLINE (solid dot) → COMMITTED (green ring) → STALE (yellow ring)
+    %%   + SUGGESTED (dashed, from projection engine Section 26)
+    %% - Filter sidebars: Narratives (thread pill toggles) + Characters (entity filter)
+    %% - Bottom panels: Details (blockText + execute actions) + Board Image (frame ref)
+    %% - Prose execution: Lite LLM (Grok) by default — anchor provides context.
+    %%   "Execute with Opus" for Heavy LLM. Manual writing shows outline as ghost text.
+    %% - Clarification Queue: pre-written drop-ins go through Opus extraction →
+    %%   provisional nodes at Y=0.5 → writer drags tension + assigns threads → lock in
+    %% - Stale/drift detection: Grok compares outline vs prose summary on save
+    %% - State change tracking: filter to single thread to see state markers on graph
+    %% - Scenes are where threads progress — the narrative driver
+    %% - Moving a scene moves all its beats, prose, and GP3 attachments
+    %% - Scene splitting: GP3 attachments follow their specific beats, NEVER duplicated
+    %% - Scene drop ordering: temporally sensitive, flags if uncertain
+    %% - Graph re-indexing on scene move is incremental, not full recalc
+    %%
+    %% === TYPOGRAPHY & READABILITY (global design principle) ===
+    %% - ALL text-editing surfaces use LARGE, READABLE type — minimum 16px body,
+    %%   18–20px preferred for prose editing. Line-height 1.6–1.8 for comfort.
+    %% - Text fields are OPEN and DIRECTLY EDITABLE — no click-to-edit modals,
+    %%   no tiny input boxes. If the user can see text, they can click and type.
+    %% - Outline blockText in the Chronograph Details Panel: large textarea that
+    %%   fills the panel width, minimum 4 visible lines, font-size 16–18px,
+    %%   generous padding (16–24px). The writer types freely — no character limits.
+    %% - Script View prose editor: 18–20px body text, max-width 720px centered
+    %%   column (optimal reading width ~65–75 characters), padding 32–48px sides.
+    %% - Point Summary fields, entity profile text, scene headers: all editable
+    %%   inline at legible sizes. No tiny metadata fields masquerading as labels.
+    %% - Dark theme: light text on dark background, high contrast ratio (≥7:1
+    %%   for body text per WCAG AAA). Monochrome base, color reserved for
+    %%   semantic meaning (beat tints, thread colors, entity pills).
+    %% - Zen Mode maximizes this: full-screen, single column, no chrome, just
+    %%   large prose and cursor.
+    %%
+    %% === UI/UX (see Section 25 for full Writer Stage UX spec) ===
+    %% - Writer Stage = three-pane layout (Navigator / Main Stage / Context)
+    %% - Script View = NATURAL PROSE DOCUMENT editor (ProseMirror). No segment
+    %%   blocks, no "add section" buttons — pure writing surface. Visual feedback
+    %%   is layered ON the prose via background tints (beats), pill tags (entities),
+    %%   and +2pt italic styling (dialogue). Scene boundaries are subtle dividers.
+    %% - Zen Mode: toggle to strip ALL annotations for distraction-free writing
+    %% - Two workflows: write-first (Path A) OR outline-first (Path B)
+    %% - Workflow cycle: iterative back to views, not project creation
+    %% - Ask Actor: TWO MODES — Sidebar Chat + Inline Opinion (margin track).
+    %%   Stacked margin track cards in right column, never overlapping.
+    %%   3 actions: Insert to Draft (Enter), Move to Sidebar (Tab), Dismiss (Esc).
+    %% - Prose generation: Staging Area UX — generated text appears with distinct
+    %%   background, user accepts/rejects/edits before committing to document.
+    %% - Style anchoring: last 3-5 user-written beats auto-included as tone match.
+    %% - Unknown entity resolution: gray pill with "?" → inline popover → sweep panel
+    %% - Entity merge: side-by-side modal, auto-alias on merge
+    %% - Chronograph: Tension graph with thread vectors, draggable nodes, semantic zoom,
+    %%   filter sidebars, bottom detail+board panels, and Clarification Queue for drop-ins
+    %% - Board View: provider badges per pipeline, continuity flags on frames
+    %%
+    %% === ZONE B: TAGGER DECOMPOSITION (DEFINED) ===
+    %% - Multi-pass lexical pipeline: tokenize → POS chunk → clause split
+    %% - Verb Dictionary Mapper: synonym Sets with O(1) lookup per verb
+    %% - Contextual fallbacks: quotes→DIALOGUE, location→SETTING, passive→STATE
+    %% - Pronoun resolution: track Active Subject in local memory per scene
+    %% - Dialogue attribution: isolate quotes first, then process remaining clauses
+    %%
+    %% === BOARDS + MEDIA ===
+    %% - Boards: TWO per CP1 — Draft Board (storyboard) + Production Board (rendered)
+    %% - Draft Board = rough visual planning, no generation cost
+    %% - Production Board = full media suite (frame/dialogue/video/audio pipelines)
+    %% - Image pipeline: 4 steps (prompt → entity manager → regen/inpaint → continuity)
+    %% - All media generation is USER-TRIGGERED ONLY, never auto
+    %% - All providers (image/video/audio) are SWAPPABLE via plug interface
+    %% - Continuity system: Grok-powered visual consistency across frames
+    %% - Board has playback: full timeline, selected media, volume, download
+    %%
+    %% === WORLD PROJECTION LOOP (Section 26) ===
+    %% - World context is LIVING, not a static import snapshot
+    %% - Re-synthesis triggers: CP2/CP3 stale clear, manual, or 5+ CP1 regen threshold
+    %% - Diff-aware: Lite LLM compares existing world fields vs new CP2/CP1 summaries
+    %% - Entity arc inference: synthesizes narrative trajectories from CP1 presence
+    %% - Story projection: thread continuity gaps, unfulfilled promises, pacing analysis
+    %% - Outline block seeding: suggested dashed cards in Chronograph tension graph for detected gaps
+    %% - Closed loop: prose → summaries up → world/arcs update → projection → seeds → context down
+    %%
+    %% === SYSTEM POLICIES ===
+    %% - Versioning: all content versioned, summaries editable/LLM-regenerable
+    %% - Auto-save: ~30s interval, graph updates async non-disruptive
+    %% - Single user + export two states + GitHub merge on import
+    %% - Context chain: pre-computed cached summaries at each hierarchy level.
+    %%   Tiered invalidation: GP1+CP1 regen immediately, CP2+CP3 flagged stale
+    %%   and only regen on next LLM call that needs them.
+    %% - Entity profile scoping: immediate entities get personality + CP1 context,
+    %%   scene entities get name + 1-line summary, mentioned entities get name only.
+    %%   Model reads from store via targeted lookup, NOT full profile dump.
+    %% - LLM context chain: series > season > episode > scene > beat + entities
+    %%
+    %% === TEMPORAL MODEL ===
+    %% - Simple start: timeOfDay enum (DAWN/MORNING/MIDDAY/AFTERNOON/DUSK/NIGHT)
+    %%   + sequence integer (ordering within episode)
+    %%   + optional explicitTime string (e.g., "3:42 AM")
+    %% - Flag conflicts on contradicting time markers within same scene
+    %%
+    %% === MODEL ROSTER ===
+    %% - Heavy LLM: Claude Opus 4.6 (extraction, prose gen, Ask Actor, CP2/CP3 summaries)
+    %% - Lite LLM: Grok 4-1 Fast (GP1/CP1 summaries, enrichment, continuity, threads)
+    %% - Image: Replicate Nano Banana 2 (frames, portraits)
+    %% - Video: Grok Video / P-Video via Replicate (dialogue shots with audio)
+    %% - Audio: TBD (ElevenLabs, PlayHT, Bark, XTTS) — speaker-matched via entity
+    %%
+    %% === BUILD ORDER (RECOMMENDED) ===
+    %% - Phase 0: Data contracts + IR format + entity schema (Week 1-2)
+    %% - Phase 1: Compiler + Tagger + Script View (Week 3-6) — BUILD COMPILER FIRST
+    %% - Phase 2: Chronograph + Thread engine (Week 5-8)
+    %% - Phase 3: Graph + Opus import + Context chain + Ask Actor (Week 9-12)
+    %% - Phase 4: Boards + Media pipelines (Week 13+)
+    %%
+    %% ============================================================
+
+    %% ========================
+    %% SECTION 1: INPUT LAYER
+    %% ========================
+    %%
+    %% Two entry points to the system. Both converge on the same pipeline
+    %% but through DIFFERENT paths.
+    %%
+    %% DIRECT WRITING:
+    %% User opens Script View and writes. Auto-tagger runs real-time behind
+    %% the editor giving instant feedback. This is the live writing path.
+    %% Tagger → Compiler → Shorthand.
+    %%
+    %% UNSTRUCTURED IMPORT:
+    %% User drops in a script/PDF/prose. Goes through Opus ONLY. Not tagger.
+    %% Opus extracts entities AND story events in one batch pass.
+    %% Outputs entities to stores AND shorthand to graph.
+    %% Claude seeds threads, structure, and helps settle imported content
+    %% into the project.
+    %%
+    %% TWO PATHS TO SHORTHAND:
+    %% 1. Live: prose → tagger → compiler
+    %% 2. Import: prose → Opus (batch)
+    %% Both produce shorthand for graph. Tagger is NEVER used for imports.
+    %%
+    %% WRITER STAGE = the entire authoring environment. It contains Script View,
+    %% Chronograph, Point Summary View, and all other views. Writer Stage
+    %% is the whole outline-to-prose process. Script View is one view inside it.
+
+    subgraph SEC1["SEC 1: INPUT LAYER"]
+        direction LR
+        WS["Direct Writing\nScript View + live tagger"]
+        UI["Unstructured Import\nOpus ONLY path"]
+    end
+
+    %% ========================
+    %% SECTION 2: OPUS EXTRACTION
+    %% ========================
+    %%
+    %% Opus 4.6 is the extraction engine.
+    %% It receives unstructured documents plus the full known entity lists from stores.
+    %%
+    %% TWO ROLES FOR IMPORTS:
+    %% 1. ENTITY EXTRACTION: Output is entity DELTA — new entities plus new sub-entries
+    %%    on existing ones. Additive only. Never overwrites.
+    %% 2. STORY EVENT EXTRACTION: Opus also extracts beats and events from imported
+    %%    content, converting them to shorthand for the graph. Claude seeds threads
+    %%    and structure. This is a BATCH operation, not real-time like the auto-tagger.
+    %%
+    %% Opus is the ONLY path for imports. The auto-tagger is NOT used for imports.
+    %%
+    %% STRUCTURED OUTPUT:
+    %% Opus MUST use STRUCTURED JSON OUTPUT mode for reliable, parseable extraction.
+    %% No free-form text responses. JSON schema defines entity delta and beat arrays.
+    %% This ensures consistent parsing and eliminates post-processing ambiguity.
+    %%
+    %% ADDITIVE POLICY:
+    %% New entities: creates new store record.
+    %% Existing entities: Opus adds new sub-entries to the entity container.
+    %% Never overwrites existing sub-entries. User manages sub-entries directly.
+    %% See Section 3 for container model.
+    %%
+    %% CHUNKING PROTOCOL (large imports):
+    %% A full screenplay is 90-120 pages (~50-80K tokens). A single Opus call
+    %% cannot process this. The import pipeline chunks and runs multi-pass:
+    %%
+    %% PASS 1 — ENTITY SCAN (all chunks, entities only):
+    %%   Split document into overlapping chunks (~8K tokens, 500-token overlap).
+    %%   Each chunk gets an Opus call requesting entities_delta ONLY (no story_events).
+    %%   Entity deltas merged via additive policy: duplicates resolved by name+type match.
+    %%   Output: consolidated entity list with IDs assigned.
+    %%
+    %% PASS 2 — BEAT EXTRACTION (all chunks, with full entity context):
+    %%   Same chunk boundaries. Each Opus call now receives the FULL entity list
+    %%   from Pass 1 as context, plus the raw chunk text.
+    %%   Opus extracts story_events with entity refs pointing to known IDs.
+    %%   Scene boundaries at chunk edges: if a chunk starts mid-scene (no heading,
+    %%   no location change), Opus omits scene_boundary_reason on the first beat.
+    %%   The backend stitches these beats onto the last open scene from the
+    %%   previous chunk.
+    %%
+    %% CHUNK EDGE RULES:
+    %%   - Overlap zone (500 tokens) handles entities/beats that straddle boundaries
+    %%   - Beats with prose_span falling entirely in the overlap zone are deduplicated
+    %%     by exact raw_prose_chunk string match — keep the first occurrence only
+    %%   - Scene boundaries in the overlap zone are attributed to the first chunk
+    %%   - If Opus detects a scene boundary in the overlap, it still emits it —
+    %%     the backend deduplicates by location+time match within 500-token window
+    %%
+    %% CHUNK SIZE: Configurable per model. Default 8K tokens for Opus 4.6.
+    %% CONCURRENCY: Pass 1 chunks can run in parallel (entity merge is idempotent).
+    %%   Pass 2 chunks run SEQUENTIALLY to preserve scene ordering.
+    %%   (Future optimization: parallel Pass 2 with post-hoc scene stitching.)
+    %%
+    %% BullMQ JOB: Import creates one parent job with child jobs per chunk.
+    %%   Parent tracks overall progress. Children report per-chunk status.
+
+    subgraph SEC2["SEC 2: OPUS EXTRACTION"]
+        direction TB
+        FEED["Opus 4.6\nEntities + story events\nStructured JSON output"]
+    end
+
+    %% ========================
+    %% SECTION 3: ENTITY STORES
+    %% ========================
+    %%
+    %% Single source of truth for all known entities. Fed by Opus delta.
+    %% Read by auto-tagger for matching. Syncs to graph nodes in real-time.
+    %%
+    %% CONTAINER MODEL:
+    %% ALL entity types are CONTAINERS of discrete sub-entries, not flat records.
+    %% Every fact is a separate entry that can be individually added, edited, or removed.
+    %% Opus ADDS sub-entries, never overwrites existing ones.
+    %% User has full control to manage, edit, or delete any sub-entry.
+    %%
+    %% ═══════════════════════════════════════════
+    %% COMPLETE ENTITY FIELD SCHEMAS
+    %% ═══════════════════════════════════════════
+    %%
+    %% All fields are stored as discrete sub-entries in the container model.
+    %% Each sub-entry is individually addable, editable, removable.
+    %% Fields marked (required) are populated on entity creation.
+    %% Fields marked (optional) are populated via enrichment or user input.
+    %% The container is extensible — new field categories can be added.
+    %%
+    %% --- CHARACTER ENTITY [chr] ---
+    %%
+    %% Identity:
+    %%   name (required) — primary display name
+    %%   aliases (optional) — alternative names, nicknames, titles
+    %%   role (required) — narrative role: protagonist, antagonist, mentor, etc.
+    %%   age (optional) — age or life stage
+    %%   gender (optional) — gender identity
+    %%   race (optional) — race or ethnicity (inferred from context/setting)
+    %%   faction_affiliation (optional) — group, organization, or faction
+    %%
+    %% Appearance (visual generation + continuity):
+    %%   appearance (required) — key visual description summary
+    %%   body (optional) — build, height, physical traits, physiology
+    %%   head_face (optional) — facial features, scars, markings
+    %%   hairLength (optional) — long, short, medium, buzz, very_long
+    %%   hairStyle (optional) — curly, straight, wavy, braided, bun, flowing
+    %%   hairColor (optional) — black, brown, yellow, red, auburn, grey, white
+    %%   skin (optional) — pale, light, medium, dark, weathered
+    %%   clothing (optional) — current typical attire (overridden by State Page 3)
+    %%   clothingStyle (optional) — formal, casual, military, vintage, punk, gothic
+    %%   posture (optional) — how they carry themselves physically
+    %%
+    %% Personality + Behavior:
+    %%   personality (required) — core traits from dialogue, actions, relationships
+    %%   motivation (required) — what drives the character
+    %%   behavior (optional) — behavioral patterns, habits, tendencies
+    %%   psychology (optional) — inner workings, thought patterns
+    %%   fears (optional) — what they fear or avoid
+    %%   flaws (optional) — character flaws surfaced from conflicts
+    %%
+    %% Voice + Speech:
+    %%   vocal (required) — vocal style and vocabulary description
+    %%   speech_pattern (optional) — formal, slang, accent, tics, mannerisms
+    %%   vocalStyle (optional) — enum: Formal, Casual, Accented, Whispered, etc.
+    %%   voiceDescription (optional) — free text for audio generation guidance
+    %%   elevenLabsVoiceId (optional) — mapped voice for audio pipeline
+    %%
+    %% Narrative:
+    %%   skills (optional) — demonstrated or implied abilities
+    %%   arc_hint (optional) — character development direction
+    %%   arc_start (optional) — character state at story beginning
+    %%   arc_end (optional) — character state at story end
+    %%   dynamics (optional) — core relational dynamics with other entities
+    %%   relationships (optional) — explicit named relationships
+    %%
+    %% Importance Tier (system-computed, affects context budget):
+    %%   Protagonist: 50+ mentions, full field depth, 12 max fields
+    %%   Major: 20+ mentions, 10 max fields
+    %%   Supporting: 10+ mentions, 8 max fields
+    %%   Minor: 5+ mentions, 6 max fields
+    %%   Background: <5 mentions, 4 max fields
+    %%
+    %% --- WORLD ENTITY [wld] ---
+    %%
+    %% Core:
+    %%   name (required) — world/setting name
+    %%   era (required) — time period: Medieval, Victorian, Contemporary, Sci-fi, etc.
+    %%   genre (required) — genre classification
+    %%
+    %% Technology:
+    %%   technologyLevel (optional) — e.g., "medieval", "near-future", "post-apocalyptic"
+    %%   technologyItems (optional) — notable technologies, inventions, devices
+    %%
+    %% Society:
+    %%   governance (optional) — political/governance system
+    %%   laws (optional) — notable laws, rules, restrictions
+    %%   socialStructure (optional) — social hierarchy, class system
+    %%   socialNorms (optional) — behavioral expectations, taboos
+    %%   clothingNorms (optional) — cultural clothing styles
+    %%   traditions (optional) — cultural customs, ceremonies, rituals
+    %%
+    %% Geography:
+    %%   biome (optional) — geographic context: desert, forest, urban, ocean
+    %%   regions (optional) — named regions, territories, domains
+    %%   climate (optional) — climate and weather patterns
+    %%
+    %% Time:
+    %%   calendarSystem (optional) — how time is measured in this world
+    %%
+    %% Conflict:
+    %%   centralConflict (optional) — the core story conflict
+    %%   conflictFactions (optional) — major sides in the conflict
+    %%   conflictStakes (optional) — what's at stake
+    %%
+    %% Tone:
+    %%   mood (optional) — overall tone and atmosphere
+    %%   themes (optional) — major thematic threads
+    %%
+    %% Species/Biology:
+    %%   species (optional) — species or races present
+    %%   speciesTraits (optional) — distinctive biological traits
+    %%   agingRules (optional) — how aging works in this world
+    %%   lifespans (optional) — typical lifespans
+    %%
+    %% History:
+    %%   historicalEvents (optional) — key events that shaped the world
+    %%
+    %% Visual Style (for media generation):
+    %%   colorPalette (optional) — dominant color themes
+    %%   lightingStyle (optional) — lighting aesthetic
+    %%   architectureStyle (optional) — building and structural style
+    %%
+    %% --- LOCATION ENTITY [loc] ---
+    %%
+    %% Core:
+    %%   name (required) — location name
+    %%   location_type (required) — city, building, room, planet, region, cave, etc.
+    %%   locationType (optional) — enum: interior, city, forest, underground, water, vehicle
+    %%
+    %% Description:
+    %%   visual_summary (optional) — brief visual description
+    %%   atmosphere (required) — mood and feel of the place
+    %%   architecture (optional) — building style, construction, materials
+    %%   lighting (optional) — how the space is lit (natural, torchlit, neon, etc.)
+    %%   significance (required) — narrative function: why this place matters
+    %%
+    %% Connections:
+    %%   connections (optional) — other locations this connects to
+    %%   inhabitants (optional) — who frequents or lives here
+    %%
+    %% Temporal:
+    %%   state_changes (optional) — how this location changes during the story
+    %%   time_context (optional) — when scenes typically occur here
+    %%
+    %% --- PROP ENTITY [prp] ---
+    %%
+    %% Core:
+    %%   name (required) — prop name
+    %%   prop_type (required) — weapon, artifact, vehicle, document, tool, clothing
+    %%   category (optional) — finer classification: long_blade, device, key, etc.
+    %%
+    %% Description:
+    %%   description (required) — brief physical description
+    %%   visual (optional) — detailed visual for image generation
+    %%   significance (required) — why it matters: plot device, symbol, MacGuffin
+    %%
+    %% Ownership:
+    %%   owner (optional) — current possessor (maps to POSSESSION edge in graph)
+    %%   ownership_history (optional) — chain of possession if narratively relevant
+    %%
+    %% Properties:
+    %%   powers (optional) — special abilities, magical properties, capabilities
+    %%   state_changes (optional) — how the prop changes during the story
+    %%   narrative_role (optional) — Chekhov's gun, totem, key to puzzle, etc.
+    %%
+    %% --- WORLD DETAIL ENTITY [det] ---
+    %%
+    %% World Details are a CATCH-ALL for world-level entities that don't fit
+    %% the other four types. They include factions, cultures, technology systems,
+    %% organizations, religions, magic systems, and any other world-building element.
+    %% Each World Detail has a detail_type that determines its sub-entry structure.
+    %%
+    %% Common Fields (all detail types):
+    %%   name (required) — detail name
+    %%   detail_type (required) — FACTION | CULTURE | TECHNOLOGY | RELIGION |
+    %%     MAGIC_SYSTEM | ORGANIZATION | ECONOMY | CUSTOM
+    %%   description (required) — brief summary
+    %%   significance (optional) — narrative function
+    %%
+    %% FACTION sub-entries:
+    %%   faction_type (required) — military, criminal, political, religious, guild, family
+    %%   goal (required) — primary objective
+    %%   leader (optional) — who leads this group
+    %%   structure (optional) — hierarchy, democracy, cell-based
+    %%   key_members (optional) — named members from text
+    %%   territory (optional) — areas or resources controlled
+    %%   goals_hidden (optional) — hidden agenda or true motive
+    %%   theme (optional) — what the faction represents thematically
+    %%   conflict_stance (optional) — position in central conflict
+    %%   rivals (optional) — opposing factions or entities
+    %%
+    %% CULTURE sub-entries:
+    %%   customs (optional) — ceremonies, greetings, daily rituals
+    %%   language (optional) — languages, dialects, slang
+    %%   beliefs (optional) — religious or philosophical beliefs
+    %%   taboos (optional) — forbidden actions or topics
+    %%   values (optional) — what this culture prizes
+    %%   art_forms (optional) — music, literature, visual arts
+    %%
+    %% TECHNOLOGY sub-entries:
+    %%   capabilities (optional) — what it can do
+    %%   limitations (optional) — what it cannot do
+    %%   availability (optional) — who has access
+    %%   origin (optional) — how it was created or discovered
+    %%   impact (optional) — how it affects society
+    %%
+    %% MAGIC_SYSTEM sub-entries:
+    %%   rules (optional) — how magic works, its laws
+    %%   cost (optional) — what magic costs the user
+    %%   source (optional) — where magical power comes from
+    %%   practitioners (optional) — who can use it
+    %%   limitations (optional) — what magic cannot do
+    %%
+    %% RELIGION sub-entries:
+    %%   deities (optional) — gods, spirits, higher powers
+    %%   practices (optional) — worship, prayer, rituals
+    %%   hierarchy (optional) — priests, prophets, orders
+    %%   tenets (optional) — core beliefs and commandments
+    %%
+    %% ECONOMY sub-entries:
+    %%   currency (required) — monetary unit(s) in use
+    %%   primary_exports (optional) — key goods, services, or resources produced
+    %%   scarcity (optional) — what is rare or fought over
+    %%   wealth_distribution (optional) — egalitarian, feudal, oligarchic, etc.
+    %%   trade_routes (optional) — key trade relationships or routes
+    %%   black_market (optional) — underground economy elements
+    %%
+    %% ORGANIZATION sub-entries:
+    %%   org_type (required) — guild, corporation, government, NGO, secret society, etc.
+    %%   monopoly (optional) — what resource or domain they control
+    %%   public_face (optional) — how the organization presents itself externally
+    %%   internal_structure (optional) — hierarchy, ranks, departments
+    %%   membership (optional) — who joins and how (recruitment, inheritance, initiation)
+    %%   resources (optional) — assets, funding, infrastructure at their disposal
+    %%
+    %% CUSTOM (user-defined):
+    %%   Any user-defined field names. The container is fully extensible.
+    %%   This allows writers to create world-building categories we haven't
+    %%   anticipated (e.g., CUISINE, SPORT, CALENDAR, LANGUAGE_FAMILY).
+    %%
+    %% Any entity type can gain new field categories over time. Container is extensible.
+    %%
+    %% UNIVERSAL METADATA FIELDS (applied to ALL entity containers):
+    %%   created_at (auto) — timestamp of initial creation
+    %%   updated_at (auto) — timestamp of last modification (any sub-entry change)
+    %%   version_hash (auto) — content hash for optimistic concurrency and sync
+    %%     diffing. Recalculated on every write. Used by entity-graph sync to
+    %%     detect drift and by context chain caching to detect staleness.
+    %%   user_tags (optional) — array of user-defined strings for filtering and
+    %%     organization (e.g., "villain", "act-2", "comic-relief"). Not used by
+    %%     the system — purely for writer workflow and entity search/filter UI.
+    %%
+    %% ENTITY-GRAPH SYNC:
+    %% Real-time mirroring between entity stores and graph nodes.
+    %% When a sub-entry changes in the store, the graph node updates.
+    %% When graph edges reveal new data, it surfaces on the entity profile.
+    %% CONFLICT RESOLUTION: If a change conflicts (e.g. edit on both sides),
+    %% GitHub-style resolution: show both versions, user picks or merges.
+    %%
+    %% CHARACTER PROFILES — 3 PAGES:
+    %%
+    %% PAGE 1: PROFILE
+    %% The entity data. Sub-entry containers for appearance, behavior, vocal,
+    %% dynamics, relationships. What exists now. Editable sub-entries.
+    %%
+    %% PAGE 2: ARC
+    %% A character-specific Chronograph. Shows this character's personal narrative
+    %% thread across the story. Same Chronograph mechanics but scoped to one character.
+    %% Shows which scenes progress this character's arcs, relationships, and development.
+    %%
+    %% PAGE 3: STATE
+    %% A timeline with highlightable point ranges. User defines state modifiers that
+    %% apply to a SELECTION of points, not a single beat:
+    %%   - Outfit changes (wears armor from scene 5 to scene 12)
+    %%   - Mood modifiers (depressed from episode 2 to episode 4)
+    %%   - Injuries (wounded arm from scene 8 onwards)
+    %%   - Transformations (powered up from midseason finale)
+    %% These states affect Ask Actor responses and Frame generation.
+    %%
+    %% ⚠️ STATE ANCHORING — CRITICAL:
+    %% States are anchored to BEAT IDs, NOT sequence integers.
+    %% Schema: { trigger_beat_id: string, resolution_beat_id: string | null }
+    %% Example: "Broken Arm" → trigger: b_sc005_012, resolution: b_sc010_003
+    %% If resolution_beat_id is null, the state is ONGOING (no end yet).
+    %%
+    %% WHY NOT SEQUENCE INTEGERS:
+    %% If state was defined as [seq_start: 5, seq_end: 10] and the writer
+    %% drags Scene 8 to position 15 via Chronograph, the state would break.
+    %% By anchoring to beat IDs, the graph traversal computes whether any
+    %% given scene falls BETWEEN the trigger beat and resolution beat in
+    %% the current narrative order — regardless of drag-and-drop reordering.
+    %% Ask Actor reads the computed path, not the raw sequence numbers.
+    %%
+    %% On scene move: the system does NOT update state boundaries.
+    %% It recomputes which scenes fall within the trigger→resolution range
+    %% based on the new graph traversal order. States are resilient to reordering.
+    %%
+    %% STATE DELETION CASCADING POLICY:
+    %% When beats are deleted (e.g., writer deletes a scene), state anchors handle
+    %% it gracefully via FK constraints:
+    %%
+    %%   trigger_beat_id  → ON DELETE CASCADE (whole state entry removed)
+    %%     If the triggering beat is gone, the state never happened. Clean removal.
+    %%
+    %%   resolution_beat_id → ON DELETE SET NULL (state becomes ongoing)
+    %%     If the resolution beat is deleted, the state reverts to "active/ongoing"
+    %%     (null resolution). This is semantically correct as a default.
+    %%
+    %% UI: Character Profile Page 3 shows a yellow indicator on states where
+    %% resolution was deleted: "Resolution removed — still active?"
+    %% Writer can reassign a new resolution beat or confirm it's ongoing.
+    %%
+    %% Orphan cleanup: If both trigger and resolution point to deleted beats,
+    %% CASCADE on trigger handles it — no orphaned state rows survive.
+    %%
+    %% WORLD ENTITY shows: Main story plot lines (threads tagged as world-level),
+    %% global narrative arcs, story-wide progression.
+    %%
+    %% All profile data is the SAME thread data as the Chronograph — just viewed
+    %% from the entity perspective instead of the timeline perspective.
+
+    subgraph SEC3["SEC 3: ENTITY STORES — Container Model"]
+        direction LR
+        WORLD["World [wld]\n25+ fields"]
+        CHAR["Characters [chr]\n30+ fields\n3-page profile"]
+        LOC["Locations [loc]\n10+ fields"]
+        PROPS["Props [prp]\n10+ fields"]
+        WD["World Details [det]\nFaction, Culture,\nTech, Magic, Religion"]
+    end
+
+    %% ========================
+    %% SECTION 4: AUTO-TAGGER
+    %% ========================
+    %%
+    %% ⚠️ ANTI-MISREAD: The auto-tagger is a RULE-BASED NLP ENGINE, NOT an LLM.
+    %% It uses fuzzy string matching, regex patterns, subject-verb clause detection,
+    %% and heuristic scoring. Zero cost per keystroke. ~300ms debounce is viable
+    %% and cost-free because NO model is called. Do NOT confuse this with an LLM call.
+    %%
+    %% LIVE WRITING ONLY.
+    %% Runs real-time behind Script View for prose written directly in the app.
+    %% NOT used for unstructured imports. Imports go through Opus (Section 2).
+    %% NOT a batch process. NOT on-save. Runs continuously as the user types.
+    %%
+    %% TAGGER-IMPORT HANDOFF PROTOCOL:
+    %% When imported content (processed by Opus) is opened in Script View,
+    %% the tagger must coexist with existing Opus-generated beats.
+    %%
+    %% RULE: Opus beats land as isConfirmed: true. The tagger SKIPS confirmed beats.
+    %% Only when the writer EDITS prose within a confirmed beat's span does that
+    %% beat get flagged dirty. The tagger then re-processes ONLY the dirty region
+    %% and emits fresh IR. The old Opus beat is superseded (marked stale, then
+    %% replaced when the new beat is compiled and confirmed).
+    %%
+    %% Flow:
+    %%   1. Opus import → beats created with isConfirmed=true, origin='import'
+    %%   2. Writer opens imported scene in Script View
+    %%   3. ProseMirror loads prose with beat decorations from confirmed beats
+    %%   4. Tagger runs on debounce → checks each dirty region against decoration map
+    %%   5. If dirty region overlaps ONLY confirmed beats with unchanged prose → SKIP
+    %%   6. If prose within a confirmed beat's span has been mutated:
+    %%      a. Mark the old beat as stale (isConfirmed=false, confidence=0)
+    %%      b. Tagger re-processes the modified text region
+    %%      c. Fresh IR records emitted for the changed prose
+    %%      d. Compiler creates new beats → old stale beats garbage collected
+    %%   7. Confirmed beats outside the dirty region remain untouched
+    %%
+    %% This prevents: duplicate beats for unchanged imported content, orphaned
+    %% Opus beats after edits, and the tagger fighting Opus over the same prose.
+    %%
+    %% Detects and tags entities, scenes, beats, dialogue, actions, states, relations.
+    %% The writer never sees or types tags. Visual feedback only: highlights, colors.
+    %%
+    %% SCENE DETECTION — GP1:
+    %% Auto-detects scene boundaries via:
+    %% 1. Location change (new place)
+    %% 2. Temporal change (time jump)
+    %% 3. Semantic paragraph completion: when a full thought/action sequence in
+    %%    shorthand is complete, it may signal a natural scene boundary.
+    %% NOT based on INT./EXT. headings or formatting conventions. Semantic, not structural.
+    %% User has full inline power to override: manually split or merge scenes.
+    %%
+    %% BEAT DETECTION — GP2:
+    %% Semantic, not structural. Every subject+verb clause = beat.
+    %% Not paragraph breaks. Not formatting. See Section 6 for beat rules.
+    %%
+    %% OUTPUT: TAGGED PROSE IR
+    %% The IR (Intermediate Representation) is a structured JSON record per detected beat.
+    %% This is the handoff format from tagger to compiler. Format DEFINED:
+    %%
+    %% IR RECORD (TypeScript interface):
+    %% interface TaggedProseIR {
+    %%   beat_id: string       // b_{scene}_{seq}
+    %%   scene_id: string      // parent scene
+    %%   sequence: number      // order in scene
+    %%   type: BeatType        // ACTION|DIALOGUE|SETTING|RELATION|STATE
+    %%   prose_span: {
+    %%     start: number
+    %%     end: number
+    %%   }
+    %%   item: {
+    %%     entity_id: string
+    %%     name: string
+    %%     confidence: number  // 0-1
+    %%   }
+    %%   verb_hint: string     // canonical verb from vocabulary
+    %%   verb_original: string // original verb from prose (e.g., "draws" → hint "USE")
+    %%   object: {
+    %%     entity_id?: string  // if resolved to known entity
+    %%     entity_name?: string // canonical name from store
+    %%     text: string        // raw text from prose (e.g., "his sword")
+    %%     start?: number      // char offset in prose
+    %%     end?: number        // char offset in prose
+    %%     confidence: number
+    %%   } | null
+    %%   attempted?: boolean    // true = intent without execution. Compiler
+    %%                          // suppresses state changes on target entity.
+    %%                          // Default false. Detected via "tried to", "failed to",
+    %%                          // "attempted to" patterns in tagger.
+    %%   scene_boundary_reason?: // only on first beat of a new scene
+    %%     "LOCATION_CHANGE" | "TIME_JUMP" |
+    %%     "CHARACTER_FOCUS" | "PARAGRAPH_COMPLETION"
+    %%   raw_text: string      // original prose substring
+    %% }
+    %%
+    %% Tagger DETECTS and SUGGESTS. Compiler VALIDATES and EMITS.
+    %% This is the clean boundary.
+    %%
+    %% IMPLEMENTATION NOTES:
+    %% Recommended: compromise (NLP library) for POS tagging and sentence parsing.
+    %% Fuzzy entity matching: Levenshtein distance + alias table from entity store.
+    %% If rule-based proves insufficient for entity resolution, a small local model
+    %% (e.g., llama-3.2-3B) is a Phase 3 ESCAPE HATCH — not the default.
+    %% Default behavior for uncertain entities: surface as "unknown" suggestion
+    %% rather than guessing. Let user confirm.
+    %%
+    %% CONFIDENCE-GATED DISPLAY:
+    %% The tagger assigns confidence scores (0-1) to every detection.
+    %% ABOVE 0.7: Show visual highlight in editor (color, underline).
+    %% BELOW 0.7: IR record still emitted, but NO visual feedback shown.
+    %%   Low-confidence beats enter a "pending review" queue that the writer
+    %%   can check on their own time. Never interrupt flow with bad guesses.
+    %% This prevents the "constant correction fatigue" UX problem.
+    %%
+    %% DEBOUNCE STRATEGY (resolved):
+    %% Tagger fires when ANY of these conditions are met:
+    %%   - 200+ characters typed since last run
+    %%   - 2 seconds of idle (no keystrokes)
+    %%   - Explicit save (Ctrl+S)
+    %%   - Newline entered (strong scene boundary signal)
+    %% This balances real-time feel with performance.
+    %%
+    %% ═══════════════════════════════════════════
+    %% ZONE B: DECOMPOSITION RULES — TAGGER IMPLEMENTATION BLUEPRINT
+    %% ═══════════════════════════════════════════
+    %%
+    %% The tagger uses a MULTI-PASS LEXICAL PIPELINE to stay within ~300ms.
+    %% No server round-trips. Client-side only. Uses compromise.js for POS tagging.
+    %%
+    %% PASS 1 — FAST TOKENIZATION + ENTITY TAGGING:
+    %%   Scan raw prose chunk. Match nouns against pre-loaded Entity Stores.
+    %%   Fuzzy string matching (Levenshtein distance) to catch typos
+    %%   (e.g., "Elana" matches to "Elena" entity).
+    %%   Output: tokens with entity_id annotations.
+    %%
+    %% PASS 2 — POS CHUNKING:
+    %%   Use compromise.js to identify verbs and subjects.
+    %%   Tag each verb with its POS type (transitive, intransitive, copular).
+    %%   Output: subject-verb pairs with POS metadata.
+    %%
+    %% PASS 3 — CLAUSE SPLITTING:
+    %%   Split compound sentences at conjunctions ("and", "but", "then")
+    %%   ONLY when a new subject or independent action is introduced.
+    %%   "Marcus drew his sword and yelled at Elena" → two clauses.
+    %%   "Marcus drew his sword and shield" → one clause (same action).
+    %%   Output: individual clauses ready for beat mapping.
+    %%
+    %% VERB DICTIONARY MAPPER:
+    %% Writers use thousands of verbs. The mapper funnels them to the 56 canonical.
+    %% Structure: Record<ControlledVerb, { synonyms: Set<string> }>
+    %% Set<string> gives O(1) lookup time per verb.
+    %% Examples:
+    %%   MOVE ← walk, run, sprint, dash, crawl, jump, step, stumble, creep
+    %%   WHISPER ← mutter, murmur, breathe, hiss
+    %%   OBSERVE ← watch, see, notice, hear, smell, sense, glimpse, spot, perceive
+    %%     (broadened to include PASSIVE sensory input — "heard a twig snap" →
+    %%      OBSERVE. Active vs. passive distinction lives in verb_original.)
+    %%   ATTACK ← hit, strike, slash, punch, stab, kick, shove
+    %%   EXPRESS ← glare, nod, sigh, smirk, gesture, shrug, wince, flinch, grin, scoff
+    %%   LOSE ← drop, discard, misplace, shed, release (object sense), dump
+    %%   ENDURE ← fall, collapse, bleed, faint, tremble, stagger, writhe, choke
+    %%   FEEL ← sense (emotion), experience (emotion), ache (emotional)
+    %%     (Note: physical "suffer"/"endure" → ENDURE. Emotional → FEEL.
+    %%      Disambiguation: if object is a body part or physical condition → ENDURE.
+    %%      If object is an emotion or abstract concept → FEEL.)
+    %%
+    %% CONTEXTUAL FALLBACKS (when verb not in dictionary):
+    %%   1. Has quotes? → default ◈ DIALOGUE SAY
+    %%   2. Object is Location entity? → default ◆ SETTING DESCRIBE
+    %%   3. Passive/internal phrasing (-ed, no physical object)? → default ∅ STATE FEEL
+    %%   4. Entity acts on entity, unknown verb? → default → ACTION USE (low confidence)
+    %%   All fallbacks emit with LOW confidence score to flag for review.
+    %%
+    %% PRONOUN RESOLUTION ("The Pronoun Problem"):
+    %%   "Marcus hit the guard. He fell."
+    %%   Track "Active Subject" in local memory during scene span.
+    %%   If pronoun ("he", "she", "it", "they") encountered:
+    %%     → Assign to most recently acting Character entity in current paragraph.
+    %%   If ambiguous (multiple candidates): emit with low confidence.
+    %%   This is heuristic, not LLM. Will sometimes be wrong — that's OK,
+    %%   the confidence gate handles it.
+    %%
+    %% DIALOGUE ATTRIBUTION (Rule R4):
+    %%   "I'm leaving," Elena whispered, grabbing her coat.
+    %%   1. Isolate quotes first.
+    %%   2. Assign to nearest Character entity (Elena).
+    %%   3. Tag as ◈ DIALOGUE beat.
+    %%   4. Process remaining clause ("grabbing her coat") as → ACTION beat.
+    %%
+    %% THE "STATE" TRAP:
+    %%   Passive voice and internal monologues ("felt", "seemed", "wondered")
+    %%   aggressively trigger ∅ STATE operator. This captures character arc data
+    %%   that would otherwise be lost if parsed as a failed physical action.
+
+    subgraph SEC4["SEC 4: AUTO-TAGGER — Rule-based NLP, NOT LLM"]
+        direction TB
+        ENT_DET["Entity Detection"]
+        SCENE_DET["Scene Detection\nSemantic, not structural"]
+        BEAT_DET["Beat Detection\nSubject + Verb clause"]
+        DIA_DET["Dialogue Detection"]
+        ACT_DET["Action Detection"]
+        STATE_DET["State Detection"]
+        REL_DET["Relation Detection"]
+        IR["Tagged Prose IR\nStructured JSON per beat"]
+        ENT_DET --> IR
+        SCENE_DET --> IR
+        BEAT_DET --> IR
+        DIA_DET --> IR
+        ACT_DET --> IR
+        STATE_DET --> IR
+        REL_DET --> IR
+    end
+
+    %% ========================
+    %% SECTION 5: COMPILER
+    %% ========================
+    %%
+    %% Deterministic. No LLM. Real-time with ~300ms debounce.
+    %% Processes one GP2 beat at a time.
+    %%
+    %% INPUT: Tagged Prose IR from Section 4.
+    %% Each IR record has entity IDs, type, verb hint, and confidence scores.
+    %%
+    %% Lexer: Validates entity IDs exist in stores. Confirms beat type.
+    %%   Checks verb hint is in controlled vocabulary.
+    %% Parser: Builds AST per beat. Ensures ITEM + VERB + optional OBJECT.
+    %%   Rejects malformed beats.
+    %% Mapper: Emits final beat line: OPERATOR ITEM VERB OBJECT
+    %%   One beat line per GP2 beat.
+    %%
+    %% OUTPUT FORMAT (beat line):
+    %% Op [type:id]Name VERB [type:id]Obj
+    %% See Section 19 for full grammar.
+    %%
+    %% Ambiguous tokens surface to user for manual resolution.
+    %% Optionally escalate to Opus if user requests.
+    %%
+    %% ERROR HANDLING TIERS:
+    %% The compiler receives IR records with varying confidence levels.
+    %% Three-tier resolution:
+    %%
+    %% TIER 1 — HIGH CONFIDENCE (entity_id present, confidence > 0.7):
+    %%   Compile normally. Emit beat line. Show visual feedback.
+    %%
+    %% TIER 2 — LOW CONFIDENCE (entity_id null, confidence > 0.5):
+    %%   Surface to user: "Is 'Marcus' → [chr:42]Marcus Aurelius?"
+    %%   Beat enters PENDING state. User confirms or rejects.
+    %%   If confirmed, compile. If rejected, discard or re-tag.
+    %%
+    %% TIER 3 — UNKNOWN (entity_id null, confidence < 0.5):
+    %%   Mark beat as UNRESOLVED. Do NOT emit shorthand.
+    %%   Beat goes to "pending review" queue.
+    %%   User can: create new entity, assign existing, or skip.
+    %%   Never guess — better to skip than to pollute the graph.
+    %%
+    %% IMPOSSIBLE STATE (entity_id present but not in store):
+    %%   Should never happen (tagger reads from store).
+    %%   If it does: error boundary catches, log error, skip beat.
+    %%   Module health report surfaces the issue.
+    %%
+    %% PENDING REVIEW QUEUE INVALIDATION:
+    %% The "pending review" queue is NOT a static list of IR records.
+    %% Problem: Writer types messy sentence → low-confidence beat → goes to queue.
+    %% An hour later, writer deletes or rewrites that sentence. The queue now
+    %% holds an IR record pointing to a DOM span that no longer exists.
+    %%
+    %% Fix: The queue listens to Script View mutations via DOM MutationObserver.
+    %% When the raw_text string tied to a pending beat_id is mutated or deleted:
+    %%   1. System silently drops that record from the pending queue
+    %%   2. No notification to user — it's invisible cleanup
+    %%   3. The auto-tagger will catch the rewritten text on the next debounce
+    %%      cycle and generate a fresh IR record if appropriate
+    %% This prevents stale phantom beats from accumulating in the queue.
+
+    subgraph SEC5["SEC 5: COMPILER — Deterministic, no LLM"]
+        direction TB
+        LEX["Lexer\nValidate against stores"]
+        PARSE["Parser\nBuild AST per beat"]
+        MAP["Mapper\nEmit shorthand block"]
+        LEX --> PARSE --> MAP
+    end
+
+    %% ========================
+    %% SECTION 6: BEAT SPEC
+    %% ========================
+    %%
+    %% CORE RULE: A beat is exactly two parts.
+    %% 1. ITEM — the subject entity
+    %% 2. ACTION — what happens
+    %% No third element. Never.
+    %%
+    %% TYPE 1 ACTION: Entity + Action (Marcus + draws sword)
+    %%   Object embedded in action, not separate.
+    %% TYPE 2 DIALOGUE: Speaker + Content (Marcus + "I need your help")
+    %%   No target. Frames focus on speaker only.
+    %% TYPE 3 SETTING: Location + Description (Tavern + dimly lit with smoke)
+    %%   May trigger new GP1 scene.
+    %% TYPE 4 RELATION: Entity + Relation Shift (Marcus + realizes Elena is sister)
+    %%   Second entity inside action content.
+    %% TYPE 5 STATE: Entity + State Change (Elena + fear in expression)
+    %%   Internal shift, no external action.
+    %%
+    %% DETECTION RULES:
+    %% R1: Subject + Verb = one beat candidate
+    %% R2: Different subjects at conjunction = split
+    %% R3: Same subject two actions = two beats
+    %% R4: Dialogue attribution = dialogue beat
+    %% R5: No character = setting beat
+    %% R6: Internal state = state beat
+    %% R7: Relationship shift = relation beat
+    %%
+    %% STATE BEAT GRANULARITY (resolved):
+    %% One STATE beat per subject + state-verb clause.
+    %% "Elena felt a pang of fear" = ONE state beat:
+    %%   Item: Elena, Verb: FEEL, Content: "a pang of fear" (free text)
+    %% State verbs (FEEL, REALIZE, DECIDE, REMEMBER, etc.) trigger STATE type.
+    %% The content after the verb is free text, NOT further decomposed.
+    %% This keeps state detection simple and avoids over-parsing emotions.
+
+    subgraph SEC6["SEC 6: BEAT SPECIFICATION"]
+        direction LR
+        BTA["Action\nEntity + Action"]
+        BTD["Dialogue\nSpeaker + Content"]
+        BTS["Setting\nLocation + Desc"]
+        BTR["Relation\nEntity + Shift"]
+        BTST["State\nEntity + Change"]
+    end
+
+    %% ========================
+    %% SECTION 7: STORY STORAGE
+    %% ========================
+    %%
+    %% One-way flow. Not bidirectional.
+    %% Prose decomposes to shorthand. Shorthand feeds the graph.
+    %% When prose is needed from the graph, it is GENERATED by LLM (Section 11),
+    %% not retrieved from storage.
+    %%
+    %% SHORTHAND AS CONTAINER:
+    %% The shorthand block is a CONTAINER. It holds TWO things:
+    %% 1. The beat line (symbolic shorthand) — how the system understands it
+    %% 2. The raw prose chunk that produced it — the original human-written text
+    %% Both are stored together. The shorthand IS the record.
+    %% The prose is always accessible through the container.
+    %%
+    %% ⚠️ ANTI-MISREAD — INVISIBLE TO USER:
+    %% Shorthand is a BACKEND construct. The user NEVER sees beat lines,
+    %% operators, or symbolic notation. Not in the editor. Not in tooltips.
+    %% Not in a power-user mode. NOWHERE. It does not appear in the UI at all.
+    %% The user only sees their prose with visual highlights and colors from auto-tagger.
+    %% Shorthand exists purely for the system to understand the story.
+    %% When the user wants to correct a misdetection, they do so through:
+    %%   - PROSE EDITING (rewrite the text)
+    %%   - VISUAL CONTROLS (dropdown to change beat type, click to reassign entity,
+    %%     toggle to accept/reject detection)
+    %% Never by editing shorthand directly.
+    %%
+    %% The system reads the beat line for graph operations.
+    %% The prose chunk is preserved for display, editing, and reference.
+    %% One container per GP2 beat.
+    %%
+    %% Beat ID keys the container: b_{scene_id}_{sequence_number}
+    %% Example: b_sc003_007
+    %% One beat ID = one container = one beat line + one prose chunk.
+    %%
+    %% EDITOR FRAMEWORK — ProseMirror:
+    %% Script View MUST use ProseMirror (NOT raw contenteditable).
+    %% ProseMirror separates the document model (JSON state) from DOM rendering.
+    %% This is critical because:
+    %%   1. Beat spans are DECORATIONS in ProseMirror's decoration system —
+    %%      they live in editor state, not the DOM. Cross-boundary formatting
+    %%      (bold, paste from Word, backspace merges) cannot shred them.
+    %%   2. Ask Actor Inline Opinion queries the document model directly
+    %%      (not DOM traversal), making selection → beat ID lookup reliable
+    %%      even between tagger passes.
+    %%   3. The auto-tagger's dirty-region targeting reads ProseMirror's
+    %%      transaction diff (which characters changed), not DOM mutations.
+    %%   4. Beat spans are EPHEMERAL — the tagger re-emits them on every
+    %%      dirty-region pass. If any decoration gets lost, next pass rebuilds it.
+    %% ProseMirror plugin: custom DecorationSet that maps beat IDs to text ranges.
+    %% Updated on every tagger cycle. Decorations are additive overlays —
+    %% they never modify the underlying document structure.
+    %%
+    %% DOM RENDERING: In Script View, each prose chunk is rendered inside
+    %% a <span data-beat-id="b_sc003_007"> element. This invisible attribute
+    %% bridges the visible prose to the backend shorthand. Used by Ask Actor
+    %% Inline Opinion (Section 21) and by the auto-tagger for dirty-region
+    %% targeting. The user never sees these attributes.
+
+    subgraph SEC7["SEC 7: STORY STORAGE — Shorthand invisible to user"]
+        direction LR
+        PROSE["Raw Prose Chunk"]
+        SHORT["Shorthand Container\nBeat line + prose chunk"]
+        PROSE -->|"One-way"| SHORT
+    end
+
+    %% ========================
+    %% SECTION 8: GRAPH
+    %% ========================
+    %%
+    %% Central hub. Single source of truth for story structure and relationships.
+    %% Fed by shorthand blocks and entity stores. Drives point hierarchy and threads.
+    %%
+    %% HYBRID STORAGE STRATEGY:
+    %% PostgreSQL (Drizzle ORM) handles:
+    %%   - Hierarchy tree (CP3→CP2→CP1→GP1→GP2)
+    %%   - Ordering and sequencing
+    %%   - Versioning and history
+    %%   - Entity store containers
+    %%   - Beat/shorthand storage
+    %% Graph layer handles:
+    %%   - Entity relationships and edges
+    %%   - Tension scoring computations
+    %%   - Thread mapping and progression
+    %%   - Co-occurrence and conflict tracking
+    %%   - Path queries (character through scenes)
+    %%
+    %% PHASING: Start graph layer as a COMPUTED VIEW over PostgreSQL.
+    %% Use PG adjacency lists and recursive CTEs for relationship queries.
+    %% Only migrate to Neo4j/dedicated graph DB when query complexity demands it.
+    %% This avoids premature infrastructure.
+    %%
+    %% GRAPH NODES:
+    %%   - Entity anchors (characters, locations, props, world details, factions)
+    %%   - Each node mirrors entity store record
+    %%   - Fields: entity_id, type, name, metadata
+    %%
+    %% GRAPH EDGES:
+    %%   - APPEARS_IN: entity → scene. Replaces CO_OCCUR as a direct edge.
+    %%     Co-occurrence is DERIVED via traversal:
+    %%       (Marcus)-[:APPEARS_IN]->(Scene)<-[:APPEARS_IN]-(Elena)
+    %%     This avoids storing ever-growing beat_id arrays on a single
+    %%     CO_OCCUR edge between characters — a graph anti-pattern that causes
+    %%     write bottlenecks in PG CTEs and Neo4j property updates.
+    %%   - RELATION: relationship between entities
+    %%   - CONFLICT: entities in opposition
+    %%   - KINSHIP: family/group bonds
+    %%   - DIALOGUE: who speaks to whom (per scene, not accumulated)
+    %%   - POSSESSION: entity owns/holds entity — TEMPORAL, not permanent.
+    %%     Treated like Character State (Page 3): a modifier applied to a
+    %%     specific range of scenes, not a static edge.
+    %%     Schema: { holder_id, item_id, start_scene_id, end_scene_id }
+    %%     end_scene_id = null means "still holding".
+    %%     If Marcus picks up sword in Ep1, loses it in Ep2, regains in Ep5,
+    %%     that's three POSSESSION ranges, not one persistent edge.
+    %%     Enables location conflict detection for tracked props.
+    %%   - THREAD: scene progresses thread arc
+    %%
+    %% EDGE METADATA:
+    %%   - sceneIndex: where this edge occurs
+    %%   - intensity: strength of connection (0-1)
+    %%   - sentiment: positive/negative/neutral
+    %%   - source_beat_id: the beat that created this edge (single ref, not array)
+    %%
+    %% TENSION SCORING (COMPOSITE MODEL):
+    %% Tension is NOT derived solely from explicit RELATION/CONFLICT edges.
+    %% A scene with subtle dialogue tension (no overt conflict) should still
+    %% score as tense. The scoring model uses WEIGHTED SIGNALS:
+    %%
+    %% 1. EXPLICIT CONFLICT: RELATION edges with negative sentiment (BETRAY,
+    %%    FEAR, DISTRUST, DOMINATE, ABANDON) — highest weight.
+    %% 2. DIALOGUE DENSITY: High frequency of ◈ DIALOGUE beats between two
+    %%    entities = high engagement. Weight increases when dialogue is between
+    %%    entities that have existing CONFLICT or DISTRUST edges.
+    %% 3. CO-OCCURRENCE DENSITY: Entities that keep appearing in the same
+    %%    scenes = narrative gravity. Weight contextual on relationship type.
+    %% 4. STATE ACCUMULATION: ∅ STATE beats (DOUBT, FEAR, DECIDE, RESOLVE)
+    %%    signal internal tension even without external conflict.
+    %% 5. CONTRAST: A scene with both positive (ALLY, TRUST, LOVE) and
+    %%    negative edges simultaneously = conflicted tension.
+    %%
+    %% This ensures subtext-heavy scenes aren't scored as "flat".
+    %%
+    %% NORMALIZATION (prevents long-scene bias):
+    %% A 5,000-word scene naturally generates more dialogue/state beats than
+    %% a tense 500-word standoff. If tension is an absolute sum, long scenes
+    %% always register as highest tension — which is wrong.
+    %% FIX: Tension = ratio of high-tension signals AGAINST total beats in
+    %% the GP1 scene. tension_score = weighted_signal_sum / total_beat_count.
+    %% This means a short, dense confrontation scores higher than a long
+    %% scene with scattered tension moments.
+    %% Computed per scene, aggregated per episode and season for pacing analysis.
+    %%
+    %% OPERATIONS:
+    %%   - Add node (from entity store)
+    %%   - Add/update edge (from shorthand)
+    %%   - Query paths (character arc through scenes)
+    %%   - Compute tension (per scene/episode)
+    %%   - Re-index (incremental on scene move)
+    %%   - Thread progression query
+    %%   - Location conflict detection (see below)
+    %%
+    %% ═══════════════════════════════════════════
+    %% ENTITY LOCATION CONFLICT DETECTION (resolved)
+    %% ═══════════════════════════════════════════
+    %%
+    %% WHAT COUNTS AS A LOCATION STATE:
+    %% Implicit Scene Bounds — do NOT require explicit ENTER/EXIT beats.
+    %% Rule: If a character has ANY beat (Action, Dialogue, State) within a
+    %% GP1 Scene, their location state is pinned to that Scene's Location entity.
+    %% If they use an explicit EXIT verb, location changes to "In Transit"
+    %% until their next beat in a new scene.
+    %%
+    %% WHEN TO CHECK:
+    %% On Chronograph Scene Drop AND on async Auto-Save.
+    %% Do NOT check on live beat emission — graph queries would blow the
+    %% ~300ms debounce budget. Location checks run AFTER writing, not during.
+    %% When a scene completes (auto-save triggers background re-index) or
+    %% a scene card is dragged to a new episode, the graph runs a lightweight
+    %% chronological delta check on involved entities.
+    %%
+    %% THE DETECTION LOGIC:
+    %% When Scene N completes or moves, compare against Scene N-1:
+    %%   FLAG CONTRADICTION IF:
+    %%     Marcus is at [loc:7]Tavern in Scene 4,
+    %%     AND was at [loc:12]Castle in Scene 3,
+    %%     AND no EXIT beat in Scene 3,
+    %%     AND no valid time jump detected.
+    %%   SUPPRESS WARNING IF:
+    %%     The temporal model detects a valid time gap.
+    %%     If Scene 3 = MORNING and Scene 4 = NIGHT (or explicitTime shows
+    %%     a multi-hour gap), the system assumes off-screen travel.
+    %%     No flag raised. Reasonable teleportation allowed.
+    %%
+    %% HOW STRICT — SOFT FLAG (Yellow Warning):
+    %% Writers write out of order. A hard block destroys the "Write First"
+    %% (Path A) workflow. Let them teleport, but make it visible.
+    %% The flag is a suggestion, not a gate. Writer can ignore it.
+    %%
+    %% ENTITY SCOPE:
+    %% 1. CHARACTERS: Always tracked. Any character with beats in a scene
+    %%    is pinned to that scene's location.
+    %% 2. ACTIVE PROPS: Only tracked if currently in a POSSESSION state.
+    %%    If Marcus leaves [prp:15]Sword at the Tavern (POSSESSION.end_scene_id
+    %%    set), and the next scene at the Castle has a beat involving
+    %%    [prp:15]Sword, flag: "Sword was left at Tavern (Scene 3)."
+    %%    Props without active POSSESSION are not location-tracked.
+    %%
+    %% HOW TO SURFACE:
+    %% 1. INLINE (Script View): Yellow warning icon on the GP1 scene header.
+    %%    Clicking reveals the specific error:
+    %%    "Marcus is here, but was last seen at Castle. No time jump detected."
+    %%    Writer can: dismiss, add a time jump marker, or edit the scene.
+    %% 2. CHRONOGRAPH: Yellow flag on the specific scene card.
+    %%    Visible at zoom levels 2 and 3.
+    %% 3. PRODUCTION BOARD: When generating media for that CP1, the
+    %%    Continuity System (Module 10) surfaces location conflicts as
+    %%    unresolved blocking warnings before image/video generation.
+    %%    Ensures visual continuity isn't compromised by story contradictions.
+
+    subgraph SEC8["SEC 8: NARRATIVE GRAPH — Hybrid PG + Graph Layer"]
+        direction TB
+        GN["Graph Nodes\nEntity anchors"]
+        GE["Graph Edges\nAPPEARS_IN, RELATION,\nCONFLICT, KINSHIP,\nDIALOGUE, POSSESSION,\nTHREAD"]
+        TEN["Tension Scoring"]
+        GOPS["Graph Ops\nPaths, re-index"]
+        GN --- GE
+        GE --> TEN
+        GE --> GOPS
+    end
+
+    %% ========================
+    %% SECTION 9: POINT HIERARCHY
+    %% ========================
+    %%
+    %% The hierarchy is telescopic.
+    %% Content flows UP as summaries. Context flows DOWN as chain.
+    %%
+    %% BOTTOM-UP — Summaries bubble:
+    %% Beats shorthand summarizes into Scene. Scenes summarize into CP1 Episode.
+    %% Episodes summarize into CP2 Season. Seasons summarize into CP3 Series.
+    %% Each level stores its OWN shorthand summary derived from its children.
+    %% Summaries can be auto-generated, manually edited, or LLM-simplified.
+    %%
+    %% TOP-DOWN — Context chain:
+    %% When LLM works on any beat it receives the full ancestor chain.
+    %% Series summary > Season summary > Episode outline > Scene context >
+    %% This beat + entity profiles. The LLM is never blind to where it is.
+    %%
+    %% SCENES ARE THE NARRATIVE DRIVER:
+    %% A thread progresses at the SCENE level. Scenes are where things happen.
+    %% A scene is a self-contained prose block: location + time + all its beats.
+    %% Scenes are PORTABLE — can be picked up and inserted elsewhere with minimal
+    %% friction because they carry their own context.
+    %% When a scene moves between episodes, all its beats travel with it.
+    %%
+    %% STORAGE: PostgreSQL (Drizzle ORM) for the hierarchy tree.
+    %% This is relational data: parent-child, ordering, versioning.
+    %% See Section 8 for hybrid storage strategy.
+    %%
+    %% CP3: Series / Feature / Book — Stores: series-level summary
+    %% CP2: Season / Act / Chapter — Stores: season-level summary
+    %% CP1: Episode / Sequence — Stores: episode outline summary, Script View = full prose
+    %% GP1: Scene — Self-contained: location + time + beats, movable between CP1s
+    %% GP2: Beat — ITEM + ACTION, the atomic source of detail
+    %% GP3: NOT a hierarchy level. GP3 = Attachments ON a beat. See Section 10.
+    %%
+    %% SUMMARY COMPUTATION:
+    %% Summaries at each level are pre-computed and CACHED.
+    %% When children change, parent summary is invalidated and regenerated ASYNC.
+    %% User can manually edit or request LLM regeneration.
+    %% Cache invalidation is incremental: only affected ancestors recalculate.
+
+    subgraph SEC9["SEC 9: POINT HIERARCHY — Telescopic"]
+        direction TB
+        CP3["CP3 — Series"]
+        CP2["CP2 — Season"]
+        CP1["CP1 — Episode\nScript View here"]
+        GP1["GP1 — Scene\nPortable block"]
+        GP2["GP2 — Beat\nITEM + ACTION"]
+        CP3 --> CP2 --> CP1
+        CP1 -->|"Contains"| GP1
+        GP1 -->|"Contains"| GP2
+    end
+
+    %% ========================
+    %% SECTION 10: GP3 ATTACHMENTS
+    %% ========================
+    %%
+    %% GP3 items BELONG to a GP2 beat. They are downstream outputs or user
+    %% annotations. They do not affect shorthand or graph.
+    %%
+    %% 1. DIALOGUE: Extracted speech from dialogue beats. Used for audio
+    %%    generation, voice casting.
+    %%    OWNERSHIP: Every dialogue beat has an OWNER = the speaker entity.
+    %%    System auto-detects the speaker. User can manually SWITCH the owner
+    %%    if the system miscalculated. Owner drives voice casting, Ask Actor
+    %%    context, and frame focus. Dialogue is mapped by owner to the beat
+    %%    throughout the program.
+    %%
+    %% 2. FRAME: Generated image/visual of the beat. Single-focus on the ITEM.
+    %%    User-triggered ONLY. NOT auto-generated. Frames come from the CP1 Board
+    %%    (see Section 22). User generates media on the Board, then maps it to
+    %%    specific beats.
+    %%
+    %% 3. SIGNAL: User inline commands. FUTURE — needs its own spec.
+    %%    What syntax? What controls? Image style? Pacing? Camera?
+
+    subgraph SEC10["SEC 10: GP3 BEAT ATTACHMENTS"]
+        direction TB
+        GP2_ATT["GP2 Beat"]
+        DIA["Dialogue\nSpeaker-owned"]
+        FRM["Frame\nUser-triggered"]
+        SIG["Signal\nFUTURE"]
+        GP2_ATT --- DIA
+        GP2_ATT --- FRM
+        GP2_ATT --- SIG
+    end
+
+    %% ========================
+    %% SECTION 11: PROSE GENERATION
+    %% ========================
+    %%
+    %% User-prompted only. Haiku / Grok receives the FULL context chain
+    %% from Section 15:
+    %% 1. CP3 Series summary
+    %% 2. CP2 Season summary
+    %% 3. CP1 Episode outline
+    %% 4. GP1 Scene context
+    %% 5. GP2 Target beat shorthand
+    %% 6. Related entity profiles
+    %%
+    %% This is the ONLY role for Haiku/Grok. Not extraction.
+    %% Not decomposition. Only expression.
+    %% The context chain ensures the LLM knows exactly where it is in the story.
+    %%
+    %% STYLE ANCHORING (The "Author's Voice" Problem):
+    %% If the LLM only receives structural summaries and a beat like
+    %% "→ Marcus USE sword", it outputs generic AI prose.
+    %% Solution: When triggering prose generation, the Context Chain
+    %% automatically pulls the LAST 3-5 USER-WRITTEN beats from the
+    %% current GP1 Scene as a "tone match" directive.
+    %% This gives the LLM a stylistic anchor — it matches the writer's
+    %% actual voice, not a generic style. The writer's own prose teaches
+    %% the model how to write for this project.
+    %%
+    %% GENERATION TARGETS (how prose enters Script View):
+    %% Two modes of triggering generation:
+    %%
+    %% 1. OUTLINE EXECUTION: Writer clicks "Execute" on a RED outline block
+    %%    in the Chronograph Chronograph tension graph. Lite LLM (Grok) generates prose
+    %%    by default — anchor provides context. Shift+Click for Heavy (Opus).
+    %%    See Section 13 for full execution flow.
+    %%
+    %% 2. INLINE CONTINUATION: Writer hits Tab (or designated key)
+    %%    at end of a sentence. LLM generates the next paragraph
+    %%    as ghost text (faded, non-committed).
+    %%
+    %% STAGING AREA UX:
+    %% Generated prose does NOT commit directly to the document.
+    %% It appears with a DISTINCT BACKGROUND COLOR (staging highlight).
+    %% The writer can:
+    %%   - Edit the staged text freely (it's live-editable)
+    %%   - Accept: commits to document, auto-tagger parses immediately
+    %%   - Reject: removes the staged text entirely
+    %%   - Regenerate: request a new version
+    %% This prevents unwanted LLM output from polluting the document.
+    %% On Accept, the auto-tagger runs on the accepted text to ensure
+    %% the resulting shorthand matches the newly committed prose.
+
+    subgraph SEC11["SEC 11: PROSE GENERATION"]
+        direction TB
+        UPROMPT["User Prompt"]
+        CONTEXT["Shorthand Context"]
+        HGEN["Haiku / Grok"]
+        OUTPUT["Prose Output"]
+        UPROMPT --> CONTEXT --> HGEN --> OUTPUT
+    end
+
+    %% ========================
+    %% SECTION 12: THREADS
+    %% ========================
+    %%
+    %% ⚠️ ANTI-MISREAD: Threads are primarily USER-CREATED. Path B (outline-first)
+    %% depends on manually created threads. Auto-threading is experimental/future
+    %% and NOT the primary flow.
+    %%
+    %% A THREAD is a named narrative arc. Examples: Main Plot, Romance Subplot,
+    %% Villain Arc, Redemption Arc. Threads span the full hierarchy.
+    %%
+    %% NARRATIVE TAGS ON SCENES:
+    %% Every scene has visible narrative tags next to the scene break showing which
+    %% threads this scene progresses. A scene can have multiple tags.
+    %% Tags are the link between scenes and threads.
+    %%
+    %% TAG STORAGE (SceneTag schema):
+    %% interface SceneTag {
+    %%   scene_id: string        // GP1 scene
+    %%   thread_id: string       // Thread entity
+    %%   added_by: "USER" | "AUTO" | "IMPORT"
+    %%   added_at: timestamp
+    %% }
+    %% Stored as a join table in PostgreSQL.
+    %% Tags TRAVEL with the scene when it moves between CP1s (portable).
+    %% Tags are part of the scene's portable block.
+    %%
+    %% MANUAL CONTROL:
+    %% User can LINK a narrative tag to a scene — adding a thread connection.
+    %% User can DELINK a narrative tag — removing a thread connection.
+    %% This overrides any auto-grouping. Full manual control.
+    %%
+    %% SCENE SPLITTING:
+    %% When a scene progresses multiple threads and user wants to separate:
+    %% 1. Copy relevant section into a new scene chunk
+    %% 2. Remove the narrative tag for the separated thread from original
+    %% 3. Add that tag to the new scene chunk
+    %% 4. New chunk can be prosed out with LLM help or written manually
+    %% 5. New scene is independently movable in the Chronograph
+    %%
+    %% GP3 ATTACHMENT INHERITANCE ON SPLIT:
+    %% When a scene is split, GP3 attachments (Frames, Dialogue audio, video)
+    %% follow their SPECIFIC GP2 beats — they are NEVER duplicated.
+    %% If Scene A is split into Scene A + Scene B:
+    %%   - Frames generated for beats 1-4 stay with Scene A
+    %%   - Frames generated for beats 5-8 travel with Scene B
+    %%   - Dialogue audio follows the same beat-level binding
+    %% No GP3 media is ever cloned across a split. Each attachment is
+    %% bound to exactly one beat ID. The beat determines which scene it lives in.
+    %%
+    %% AUTO-THREADING: TBD — needs experimentation.
+    %% Options: graph pattern analysis or LLM call to identify arcs.
+    %% Not necessary when starting from nothing. User creates and tags first.
+    %% Auto-threading becomes useful once enough content exists to detect patterns.
+    %%
+    %% THREAD CREATION — Two sources:
+    %% 1. INGESTION SEEDING: Claude suggests and seeds threads from imports. User confirms.
+    %% 2. MANUAL CREATION: User creates threads in the Chronograph tension graph (adds a vector line).
+    %%
+    %% CHRONOGRAPH INTEGRATION:
+    %% Each thread maps to a colored vector line on the Chronograph tension graph.
+    %% Creating a thread here automatically adds a line to the graph.
+    %% Outline Block nodes sit on their thread's line. Thread color syncs
+    %% between the Thread Engine and the Chronograph Narratives filter panel.
+    %% See Section 13 for full Chronograph spec.
+
+    subgraph SEC12["SEC 12: THREAD ENGINE — User-created first"]
+        direction TB
+        TAGS["Narrative Tags\non scenes"]
+        TMAP["Thread Mapping"]
+        TPTS["Thread Points"]
+        SEED["Ingestion Seeding"]
+        CHRONO_VEC["Chronograph Vectors"]
+        AUTO["Auto-Threading\nExperimental/Future"]
+        TAGS --> TMAP --> TPTS
+        SEED -.->|"Suggests"| TMAP
+        CHRONO_VEC -->|"Manual"| TMAP
+        AUTO -.->|"Future"| TMAP
+    end
+
+    %% ========================
+    %% SECTION 13: CHRONOGRAPH (TENSION GRAPH)
+    %% ========================
+    %%
+    %% The Chronograph is a MANIPULATABLE SKELETAL ANCHOR for narrative planning,
+    %% tracking, and prose execution. It is NOT just a visualization — it is the
+    %% primary structural tool where writers plan how episodes bounce plot
+    %% progressions between each other.
+    %%
+    %% CORE CONCEPT: The Chronograph is a Tension Graph with overlaid Thread Vectors.
+    %%   Y-axis = Tension/Importance gradient (low/cool at bottom → high/hot at top)
+    %%   X-axis = Temporal columns (episodes at default zoom, with semantic drill-down)
+    %%   Thread Lines = Colored vector paths connecting nodes across the graph
+    %%   Nodes = Story events (outline blocks) sitting ON their thread line
+    %%
+    %% This is NOT a matrix of swimlanes. All threads share the SAME coordinate
+    %% space. The vertical position of a node indicates its tension/importance,
+    %% NOT which thread it belongs to. Thread membership is conveyed by the
+    %% colored line connecting the node to its siblings.
+    %%
+    %% WHY THIS MATTERS:
+    %% When a writer places nodes across the graph, they create a structural
+    %% anchor strong enough that the LITE LLM (Grok) can handle prose expansion.
+    %% The anchor provides the context that would otherwise require the Heavy
+    %% LLM's reasoning. Good structure makes cheap execution viable.
+    %%
+    %% ═══════════════════════════════════════════
+    %% THE CORE GRAPH (Tension × Time)
+    %% ═══════════════════════════════════════════
+    %%
+    %% Y-AXIS — TENSION GRADIENT:
+    %%   A vertical gradient bar on the left edge: cyan (bottom) → red (top).
+    %%   Bottom = setup, cooldown, low-stakes moments.
+    %%   Top = climax, high-stakes, turning points.
+    %%   NUMERIC SCALE: 0.0 (bottom) to 1.0 (top). Stored as `tensionTarget`
+    %%   float on the outline block record. Purely a PLANNING tool — the writer
+    %%   sets the INTENDED tension of each event by dragging vertically.
+    %%   This is NOT computed from beat analysis. It is the writer's own
+    %%   assessment of where they want each moment to land dramatically.
+    %%
+    %% X-AXIS — SEMANTIC ZOOM (breadcrumb navigation):
+    %%   The horizontal axis changes dynamically based on zoom level.
+    %%   Navigated via breadcrumb bar at top: Series > Season > Episode.
+    %%
+    %%   ZOOM 1 — SERIES (CP3): Columns = CP2 seasons (e.g., Season 1-5).
+    %%     Each node represents a season-level anchor point per thread.
+    %%     Widest view for multi-season arc planning.
+    %%
+    %%   ZOOM 2 — SEASON (CP2): Columns = CP1 episodes (e.g., Episode 1-10).
+    %%     DEFAULT WORKING VIEW. Each node is an episode-level anchor.
+    %%     Click a season in Zoom 1 to drill down here.
+    %%
+    %%   ZOOM 3 — EPISODE (CP1): Columns = GP1 scenes or beat positions.
+    %%     Finest granularity. Shows a RED PLAYHEAD/SCRUBBER for linear
+    %%     position within the episode. Each node is a scene-level event.
+    %%     Click an episode in Zoom 2 to drill down here.
+    %%
+    %%   Zoom transitions are smooth (not snapping). Column count adapts
+    %%   to the zoom level dynamically.
+    %%
+    %% THREAD VECTORS (colored lines):
+    %%   Each narrative thread (Section 12) is a distinct colored line
+    %%   spanning the graph from left to right, connecting its nodes.
+    %%   - Line color matches the thread's assigned color.
+    %%   - Lines curve smoothly between nodes (bezier interpolation).
+    %%   - Where a thread has no node at a column, the line interpolates
+    %%     through the gap (dashed segment to indicate absence).
+    %%   - Multiple threads share the same Y-axis space — their lines
+    %%     can cross, converge, and diverge, showing narrative tension
+    %%     relationships at a glance.
+    %%
+    %% NODES (story events / outline blocks):
+    %%   Colored dots sitting ON their thread line. The node's position:
+    %%     - Horizontal (X): which episode/season/scene it belongs to.
+    %%     - Vertical (Y): its target tension (writer-set).
+    %%   DRAGGING:
+    %%     - Drag UP/DOWN: changes the tension target (Y-axis).
+    %%     - Drag LEFT/RIGHT: reschedules the event to a different column.
+    %%       This MOVES the underlying scene with all beats, prose, GP3.
+    %%   SELECTION:
+    %%     - Click a node → large highlight glow (yellow in mockup).
+    %%     - Selected node populates the Details Panel (bottom half).
+    %%     - Multi-select: Shift+Click for range, Cmd+Click for individual.
+    %%
+    %% ═══════════════════════════════════════════
+    %% OUTLINE BLOCKS (Node Data)
+    %% ═══════════════════════════════════════════
+    %%
+    %% Each node on the graph IS an outline block. The block is the data
+    %% record; the node is its visual representation on the tension graph.
+    %%
+    %% WHAT AN OUTLINE BLOCK CONTAINS:
+    %%   - blockText: free-form text describing what happens for this thread
+    %%     at this point in the timeline. No format restrictions.
+    %%   - threadId: FK to the thread (determines line color).
+    %%   - targetPointId: FK to the CP1/CP2/GP1 (determines X position).
+    %%   - tensionTarget: float 0.0–1.0 (determines Y position on graph).
+    %%   - sortOrder: integer for ordering when multiple nodes from the
+    %%     same thread exist at the same column.
+    %%   - status: OUTLINE | COMMITTED | STALE | SUGGESTED
+    %%     OUTLINE = text exists, no prose yet.
+    %%     COMMITTED = prose written/generated and accepted.
+    %%     STALE = committed prose has drifted from outline block.
+    %%     SUGGESTED = seeded by projection engine (Section 26).
+    %%
+    %% NODE VISUAL LANGUAGE:
+    %%   OUTLINE nodes: solid colored dot, pulsing slightly. No prose yet.
+    %%     Selected → Details Panel shows blockText and "Execute"/"Write" actions.
+    %%   COMMITTED nodes: solid colored dot with green ring. Prose exists.
+    %%     Selected → Details Panel shows scene summary, beat count, word count.
+    %%     Click → opens scene in Script View.
+    %%   STALE nodes: solid colored dot with yellow ring + warning icon.
+    %%     Selected → Details Panel shows drift indicator and resolution actions.
+    %%   SUGGESTED nodes: dashed outline dot at 40% opacity. Translucent.
+    %%     Seeded by projection engine. Writer Accepts (solid) or Dismisses.
+    %%
+    %% CREATING NODES:
+    %%   - Double-click empty graph space → node appears at click position.
+    %%     Thread assignment dropdown appears. Writer selects thread.
+    %%   - Or: right-click → "Add Node to [Thread Name]" from context menu.
+    %%   - Details Panel opens with empty blockText for inline editing.
+    %%   - Tension target set by Y-position of click. Refine by dragging.
+    %%
+    %% ═══════════════════════════════════════════
+    %% CONTEXT & EXECUTION PANELS (Bottom Half)
+    %% ═══════════════════════════════════════════
+    %%
+    %% The bottom half of the Chronograph view contains two panels that
+    %% appear when a node is selected.
+    %%
+    %% DETAILS PANEL (left of bottom half):
+    %%   The primary outline editing surface. Shows the selected node's
+    %%   outline text (blockText) in a LARGE, OPEN, DIRECTLY EDITABLE
+    %%   text area — not a tiny input field. Design requirements:
+    %%
+    %%   TEXT FIELD SPEC:
+    %%     - Font: 16–18px, same typeface family as Script View prose.
+    %%     - Width: fills the entire Details Panel minus padding (16–24px each side).
+    %%     - Height: minimum 4 visible lines, auto-grows with content (no scroll
+    %%       until content exceeds panel height). Writer should see their full
+    %%       outline without scrolling for typical 1–3 paragraph blocks.
+    %%     - Line-height: 1.6 for comfortable reading and editing.
+    %%     - Editing: ALWAYS live — click anywhere in the text and type.
+    %%       No "Edit" button needed to enter edit mode. The field IS the mode.
+    %%     - Placeholder: subtle gray text "Describe what happens in this beat..."
+    %%     - No character limit. The blockText is free-form prose direction.
+    %%
+    %%   This is the exact payload sent to the Lite LLM when
+    %%   the writer clicks "Execute/Draft."
+    %%   For COMMITTED nodes: shows scene summary in the same large text style,
+    %%   read-only with a subtle lock icon. Click link to open in Script View.
+    %%   For STALE nodes: shows outline vs prose diff with resolution buttons.
+    %%   Actions bar (below the text field, always visible):
+    %%     - "Execute" (Lite LLM / Grok) — default prose expansion.
+    %%     - "Execute with Opus" (Heavy LLM) — for quality-critical scenes.
+    %%     - "Write Manually" — opens Script View with ghost text.
+    %%     - "Edit Outline" — focus cursor in the text area.
+    %%
+    %% BOARD IMAGE PANEL (right of bottom half):
+    %%   Shows a visual reference generated by the image pipeline (Nano
+    %%   Banana 2) for the selected node's scene. This anchors visual
+    %%   continuity at each point in time.
+    %%   If no image exists: shows "Generate Frame" button.
+    %%   If image exists: shows the frame with "Regenerate" option.
+    %%
+    %% ═══════════════════════════════════════════
+    %% FILTER SIDEBARS (Right Side)
+    %% ═══════════════════════════════════════════
+    %%
+    %% NARRATIVES PANEL:
+    %%   Colored pill toggles, one per thread. Each pill matches the thread's
+    %%   graph line color. Clicking a pill toggles that thread's visibility:
+    %%   - ON (default): thread line and nodes fully visible.
+    %%   - OFF: thread line and nodes dim to 15% opacity (ghosted).
+    %%   This isolates specific threads so the writer can audit pacing of
+    %%   just one storyline (e.g., "Mei and Lin Romance") across the season.
+    %%   When only ONE thread is visible, the state overlay activates
+    %%   (Section 13 State Change Tracking below).
+    %%
+    %% CHARACTERS PANEL:
+    %%   Lists characters with presence counts. Clicking a character filters
+    %%   the graph to show only nodes from episodes where that character
+    %%   appears (via sceneEntityPresence). Non-matching nodes dim to 15%.
+    %%   Useful for auditing a character's journey across the story.
+    %%
+    %% ═══════════════════════════════════════════
+    %% OUTLINE-TO-PROSE EXECUTION
+    %% ═══════════════════════════════════════════
+    %%
+    %% PATH A — LITE LLM EXECUTION (default):
+    %%   The Chronograph anchor provides enough structural context that the
+    %%   Lite LLM (Grok) can expand an outline block into prose.
+    %%   Flow:
+    %%     1. Writer selects a node and clicks "Execute" in the Details Panel.
+    %%     2. System assembles context payload:
+    %%        a. The node's blockText (the anchor).
+    %%        b. Adjacent nodes from the SAME thread (before/after on the line)
+    %%           — provides narrative momentum context.
+    %%        c. Other thread nodes at the SAME column (same episode)
+    %%           — provides parallel storyline awareness.
+    %%        d. Context chain (Section 15): CP3→CP2→CP1 summaries.
+    %%        e. Style anchor: last 3-5 user-written beats from this thread.
+    %%     3. Grok expands the outline into provisional prose.
+    %%     4. Center pane switches to Script View.
+    %%     5. Generated prose appears in Staging Area (distinct background).
+    %%     6. Writer accepts/edits/rejects.
+    %%     7. On accept: tagger processes committed prose, node gets green
+    %%        ring, block status becomes COMMITTED.
+    %%
+    %% PATH B — HEAVY LLM EXECUTION (on demand):
+    %%   Writer clicks "Execute with Opus" in the Details Panel.
+    %%   Same flow but uses Heavy LLM (Claude Opus 4.6). For when the writer
+    %%   needs higher narrative quality or complex character voice.
+    %%   Details Panel shows: "Expanding with Claude Opus..."
+    %%
+    %% PATH C — MANUAL WRITING:
+    %%   Writer clicks "Write Manually" → Script View opens with empty scene.
+    %%   The outline block text appears as faded ghost text in the editor
+    %%   for reference (not editable inline, just visual context).
+    %%
+    %% ═══════════════════════════════════════════
+    %% CLARIFICATION QUEUE (PRE-WRITTEN DROP-INS)
+    %% ═══════════════════════════════════════════
+    %%
+    %% When a writer has ALREADY-WRITTEN prose and wants to drop it into
+    %% the Chronograph, it must go through the Clarification Queue because
+    %% the system can't auto-determine thread assignments or tension levels.
+    %%
+    %% TRIGGER: Writer drags a text file onto the Chronograph, or pastes
+    %% prose into the "Import Prose" dialog from the Chronograph toolbar.
+    %%
+    %% FLOW:
+    %%   1. OPUS EXTRACTION: Dropped prose runs through Opus extraction
+    %%      (Section 2) to identify entities, beats, and scene boundaries.
+    %%   2. PROVISIONAL NODES: Opus plots provisional nodes on the graph.
+    %%      Nodes appear as translucent (unconfirmed) at default Y=0.5.
+    %%      The extracted blockText populates the Details Panel.
+    %%   3. SPLIT-SCREEN REVIEW: A modal opens with two panes:
+    %%      LEFT: The original prose with Opus-detected entities highlighted.
+    %%      RIGHT: A checklist of decisions:
+    %%        a. THREAD ASSIGNMENT: Writer assigns each node to a thread line
+    %%           (or creates new threads). System suggests based on entity overlap.
+    %%        b. TENSION PLACEMENT: Writer drags each provisional node up/down
+    %%           the Y-axis to set intended tension.
+    %%        c. EPISODE PLACEMENT: Writer confirms or adjusts X-axis position.
+    %%        d. ENTITY DISAMBIGUATION: Confirms entity matches.
+    %%   4. LOCK IN: Writer clicks "Lock In" → nodes become solid, blocks
+    %%      created with status=COMMITTED, GP1 scenes created with beats.
+    %%
+    %% ═══════════════════════════════════════════
+    %% STALE/DRIFT DETECTION
+    %% ═══════════════════════════════════════════
+    %%
+    %% After prose is committed, the outline block is a structural anchor.
+    %% If the writer edits committed prose significantly, it may DRIFT.
+    %%
+    %% DETECTION:
+    %%   On each save of a scene with a linked outline block:
+    %%   1. Lite LLM compares blockText against a fresh prose summary.
+    %%   2. If similarity drops below threshold (default 0.6), status → STALE.
+    %%   3. Node gets yellow ring + warning icon on the graph.
+    %%
+    %% RESOLUTION (via Details Panel when stale node selected):
+    %%   - "Review Drift": Side-by-side outline vs current prose summary.
+    %%   - "Re-sync Outline": Grok generates updated blockText from prose.
+    %%   - "Accept Drift": Outline updates to match. Node turns green.
+    %%   - "Revert Prose": Roll back to last committed version.
+    %%
+    %% ═══════════════════════════════════════════
+    %% STATE CHANGE TRACKING THROUGH TIME
+    %% ═══════════════════════════════════════════
+    %%
+    %% When thread filtering isolates a single character thread (one pill
+    %% active in the Narratives panel), the Chronograph overlays STATE
+    %% MARKERS on the graph using the existing state system (Section 3).
+    %%
+    %% MARKERS:
+    %%   - State triggers (trigger_beat_id): colored diamonds on the graph
+    %%     at the column where they occur, at the Y-position of the node.
+    %%   - State resolutions (resolution_beat_id): hollow diamonds.
+    %%   - Active states (triggered, not resolved): colored horizontal bars
+    %%     spanning from trigger column to current rightmost content.
+    %%   - State types: injury=red, mood=blue, outfit=green,
+    %%     relationship=purple, status=gold.
+    %%
+    %% INTERACTIVE:
+    %%   - Hover a marker → tooltip with state detail.
+    %%   - Click a bar → jump to trigger scene in Script View.
+    %%   - Right-click → "Resolve State Here" on current column.
+    %%
+    %% ═══════════════════════════════════════════
+    %% NODE/SCENE MANAGEMENT
+    %% ═══════════════════════════════════════════
+    %%
+    %% DRAG AND DROP: Nodes can be dragged in both axes.
+    %%   - Vertical drag = change tension target (Y-axis only, no data move).
+    %%   - Horizontal drag = reschedule to different column. This MOVES
+    %%     the underlying scene with all beats, prose, and GP3 attachments.
+    %%
+    %% WHEN A NODE MOVES HORIZONTALLY:
+    %%   - All beats travel with it.
+    %%   - All GP3 attachments travel with it.
+    %%   - GRAPH RE-INDEX (incremental): Only affected edges updated.
+    %%   - Summaries regenerate at source and destination episodes.
+    %%   - Thread line redraws through new position.
+    %%   - Adjacent nodes' context is now different — stale check runs.
+    %%
+    %% SCENE SPLITTING:
+    %%   Right-click a node → "Split Scene Here." Or from Script View
+    %%   context menu. Same split mechanics as before (Section 25).
+    %%
+    %% TEMPORAL MODEL:
+    %%   Scenes carry: timeOfDay enum, sequence integer, explicitTime string.
+    %%   System flags conflicts. Writer resolves.
+
+    subgraph SEC13_CHRONO["SEC 13: CHRONOGRAPH (TENSION GRAPH)"]
+        direction TB
+
+        subgraph TENSION_GRAPH["TENSION × TIME GRAPH"]
+            direction LR
+            TG_YAXIS["Y-axis: Tension Gradient\nCyan (low) → Red (high)"]
+            TG_XAXIS["X-axis: Temporal Columns\nSemantic zoom via breadcrumb"]
+            TG_THREADS["Thread Vectors\nColored lines connecting nodes"]
+            TG_NODES["Nodes: Outline Blocks\nDraggable in both axes"]
+        end
+
+        subgraph ZOOM_LEVELS["SEMANTIC ZOOM (Breadcrumb)"]
+            direction LR
+            Z1_SERIES["ZOOM 1: Series\nCols = Seasons"]
+            Z2_SEASON["ZOOM 2: Season\nCols = Episodes (DEFAULT)"]
+            Z3_EPISODE["ZOOM 3: Episode\nCols = Scenes + Playhead"]
+        end
+
+        subgraph NODE_STATES["NODE STATES"]
+            direction LR
+            NS_OUTLINE["OUTLINE\nSolid dot, pulsing"]
+            NS_COMMITTED["COMMITTED\nGreen ring"]
+            NS_STALE["STALE\nYellow ring + warning"]
+            NS_SUGGESTED["SUGGESTED\nDashed, translucent"]
+        end
+
+        subgraph PANELS["BOTTOM PANELS"]
+            direction LR
+            PNL_DETAILS["Details Panel\nBlockText + Execute actions"]
+            PNL_BOARD["Board Image\nVisual reference frame"]
+        end
+
+        TENSION_GRAPH --> ZOOM_LEVELS
+        ZOOM_LEVELS --> NODE_STATES
+        NODE_STATES --> PANELS
+    end
+
+    %% ========================
+    %% SECTION 14: VIEWS
+    %% ========================
+    %%
+    %% Writer Stage is the entire authoring environment. It contains ALL views:
+    %%
+    %% SCRIPT VIEW: Full prose document of an entire CP1. All scenes and beats.
+    %%   This is where the writer works. Auto-tagger runs behind this view.
+    %%   Beats fulfill thread points here.
+    %%
+    %% POINT SUMMARY VIEW: When viewing CP1+, only shorthand summaries shown.
+    %%   Click any summary to regenerate via LLM or manually edit.
+    %%   Summary fields are LARGE, OPEN TEXT — 16–18px font, full-width,
+    %%   directly editable on click (no modal, no separate edit screen).
+    %%   Each summary block auto-grows with content. Padding 16px.
+    %%
+    %% CHRONOGRAPH: Planning and pacing tool. See Section 13.
+    %%
+    %% ENTITY PROFILE VIEW: 3-page character profiles. See Section 3.
+    %%   All text fields (bio, motivations, backstory, relationships, notes)
+    %%   are LARGE, OPEN TEXT — 16–18px font, full-width of the profile
+    %%   column, directly editable inline. No tiny metadata boxes. Each field
+    %%   auto-grows. The profile reads like a document, not a form.
+    %%
+    %% BOARD VIEW: Draft + Production boards. See Section 22.
+    %% ASK ACTOR: Morpheus chat box. See Section 21.
+    %%
+    %% DESIGN PRINCIPLE (applies to ALL views):
+    %%   Every text surface the writer interacts with should feel like writing
+    %%   in a document — large type, generous spacing, click-and-type editing.
+    %%   No field should ever feel like a metadata input or a cramped form.
+    %%   If text is visible, it is editable at a readable size.
+    %%
+    %% All views share the same data model. Changes in one view reflect in all.
+
+    subgraph SEC14_VIEWS["SEC 14: WRITER STAGE VIEWS"]
+        direction TB
+        SV["Script View\nFull prose of CP1"]
+        PSV["Point Summary View"]
+        EPV["Entity Profile View"]
+    end
+
+    %% ========================
+    %% SECTION 15: CONTEXT CHAIN
+    %% ========================
+    %%
+    %% When the LLM works on ANY target it receives the full ancestor chain.
+    %% This ensures the LLM is conscious of the high-level view.
+    %%
+    %% CONTEXT PAYLOAD:
+    %% 1. CP3 Series summary
+    %% 2. CP2 Season summary
+    %% 3. CP1 Episode outline
+    %% 4. GP1 Scene context
+    %% 5. GP2 Target beat
+    %% 6. Related entity profiles from entity stores
+    %%
+    %% The LLM knows: what the series is about, what this season is doing,
+    %% what this episode covers, what this scene sets up, what this beat IS,
+    %% who is involved and their details.
+    %%
+    %% Used for: Prose generation, LLM write assist, summary generation,
+    %% entity enrichment requests, Ask Actor character context.
+    %%
+    %% CACHING STRATEGY:
+    %% Summaries at each hierarchy level are PRE-COMPUTED and cached.
+    %% Cache key: node_id + version.
+    %% On LLM call, the chain assembles from cached summaries. Fast lookup.
+    %% If a summary is stale (invalidated), uses last-known summary until new is ready.
+    %%
+    %% TIERED INVALIDATION (prevents cascade):
+    %% GP2 beat changes →
+    %%   IMMEDIATE: Invalidate GP1 scene summary (regen async)
+    %%   IMMEDIATE: Invalidate CP1 episode outline (regen async)
+    %%   DEFERRED: Flag CP2 season as "stale" (do NOT regen immediately)
+    %%   DEFERRED: Flag CP3 series as "stale" (do NOT regen immediately)
+    %%   CP2/CP3 only regen on next LLM call that actually needs them.
+    %% This prevents a single beat edit from triggering 4 LLM calls.
+    %%
+    %% ENTITY PROFILE SCOPING IN CONTEXT CHAIN:
+    %% Entity profiles grow over time. Sending full profiles for every LLM call
+    %% risks context window bloat. Scoping rules:
+    %%
+    %% IMMEDIATE ENTITIES (subject + object of this beat):
+    %%   Include: personality traits, vocal style, and CP1-scoped context only.
+    %%   The model reads from entity store via grep-like lookup, not full dump.
+    %%   Limit to personality + events/state relevant to THIS CP1.
+    %%   Full historical profile is NOT sent — just what matters here and now.
+    %%
+    %% SCENE ENTITIES (others appearing in this scene):
+    %%   Include: name + 1-line summary + relationship to immediate entities.
+    %%
+    %% MENTIONED ENTITIES (referenced but not present):
+    %%   Include: name only.
+    %%
+    %% This keeps the context window focused on what the LLM actually needs.
+    %%
+    %% STALE SUMMARY UI TREATMENT:
+    %% When CP2/CP3 summaries are flagged stale (deferred invalidation), the
+    %% Point Summary View MUST surface this visually. Never lie about freshness.
+    %%
+    %% Visual treatment for stale summaries:
+    %%   1. Slight desaturation of the summary card
+    %%   2. Timestamp badge: "Last updated [relative time]" (from isStaleSince)
+    %%   3. "Regenerate Summary" button — triggers LLM call on demand
+    %%   4. If writer navigates to a stale CP2/CP3 view, show a subtle banner:
+    %%      "Recent scene edits not yet reflected. Regenerate?"
+    %%
+    %% isStaleSince column on context_chain_cache tracks WHEN invalidation
+    %% happened (not just a boolean). This lets the UI show how old the data is.
+    %% A null isStaleSince = fresh. Non-null = stale since that timestamp.
+    %%
+    %% The Chronograph also respects stale flags: CP2/CP3 column headers
+    %% show a subtle stale indicator when their summaries are outdated.
+
+    subgraph SEC15_CTX["SEC 15: LLM CONTEXT CHAIN"]
+        direction TB
+        CTX_SER["CP3 Series Summary"]
+        CTX_SEA["CP2 Season Summary"]
+        CTX_EP["CP1 Episode Outline"]
+        CTX_SC["GP1 Scene Context"]
+        CTX_BEAT["GP2 Target Beat"]
+        CTX_ENT["Entity Profiles"]
+        CTX_SER --> CTX_SEA --> CTX_EP --> CTX_SC --> CTX_BEAT
+        CTX_ENT --> CTX_BEAT
+    end
+
+    %% ========================
+    %% SECTION 16: WORKFLOW
+    %% ========================
+    %%
+    %% TWO STARTING PATHS. Both paths converge on the same system.
+    %%
+    %% PATH A — WRITE FIRST:
+    %% Jump straight into prose. Start writing in Script View.
+    %% System detects beats, entities, scenes. Threads emerge from content.
+    %% Summaries bubble up. Good for writers who think by writing.
+    %% Steps: 1. Create project shells → 2. Open Script View → 3. Auto-tagger detects
+    %% → 4. Compiler emits → 5. Graph builds → 6. Summaries bubble → 7. Add tags → 8. Threads form.
+    %%
+    %% PATH B — OUTLINE FIRST:
+    %% Start in the Chronograph tension graph. Create named threads → they become
+    %% colored vector lines on the graph. Place nodes (outline blocks) along the lines
+    %% and drag them vertically to set tension targets. The visual pacing of overlapping
+    %% thread lines shows narrative rhythm at a glance. Then execute nodes into prose.
+    %% Good for plotters and showrunners.
+    %% Steps: 1. Create shells → 2. Open Chronograph → 3. Create threads (→ vectors)
+    %% → 4. Place nodes on graph → 5. Drag tension + balance pacing → 6. Execute nodes
+    %% → 7. Accept/edit staged prose → 8. Beats auto-detect → 9. Nodes get green ring
+    %%
+    %% BOTH PATHS CONVERGE: Same data regardless of starting point.
+    %%
+    %% THE OUTLINE-TO-PROSE TRANSLATION (Path B → Prose Gen):
+    %% When a writer selects a node and clicks "Execute" in the Details Panel,
+    %% the system needs to expand raw outline text into prose. Two execution tiers:
+    %%
+    %% LITE EXECUTION (default — Grok):
+    %% 1. Writer selects an OUTLINE node and clicks "Execute" in Details Panel
+    %% 2. System assembles context: outline text + adjacent same-thread nodes
+    %%    + nodes from other threads at same column + context chain + style anchor
+    %% 3. Grok expands the outline into provisional prose directly
+    %%    (no pre-compiler step — Grok works from the raw outline
+    %%    plus the structural anchor the tension graph provides)
+    %% 4. Generated prose appears in the Staging Area (Section 11)
+    %% 5. Writer accepts/edits/rejects
+    %% 6. On accept: auto-tagger parses committed prose and generates IR records
+    %% 7. Node gets green ring — block status = COMMITTED
+    %%
+    %% HEAVY EXECUTION ("Execute with Opus" button — Claude Opus):
+    %% Same flow but outline text first passes through Opus Extraction (Section 2)
+    %% to generate provisional GP2 Beats. Those beats + full context chain feed
+    %% the Heavy LLM prose generator. Higher quality, higher cost.
+    %%
+    %% WHY LITE WORKS FOR PROSE:
+    %% The Chronograph anchor provides structural context that compensates for
+    %% Grok's lower reasoning vs Opus. Adjacent thread nodes give narrative
+    %% momentum. Parallel nodes give episode awareness. The tension target
+    %% tells the LLM the intended dramatic weight. Style anchor gives voice.
+    %% The anchor IS the reasoning — the LLM just executes.
+
+    subgraph SEC16["SEC 16: PROJECT WORKFLOWS"]
+        direction TB
+        W_START["Create project shells"]
+
+        subgraph PATH_A["PATH A: Write First"]
+            direction TB
+            WA1["Script View\nStart writing"]
+            WA2["Auto-tagger\ndetects"]
+            WA3["Add narrative\ntags"]
+            WA1 --> WA2 --> WA3
+        end
+
+        subgraph PATH_B["PATH B: Outline First (Tension Graph)"]
+            direction TB
+            WB1["Create threads\n(→ graph vectors)"]
+            WB2["Place nodes on\ntension graph"]
+            WB3["Drag tension +\nbalance pacing"]
+            WB4["Execute nodes\n(Grok / Opus)"]
+            WB1 --> WB2 --> WB3 --> WB4
+        end
+
+        CONVERGE["Both paths converge"]
+
+        W_START --> PATH_A
+        W_START --> PATH_B
+        PATH_A --> CONVERGE
+        PATH_B --> CONVERGE
+        CONVERGE -->|"Iterative cycle"| SV
+    end
+
+    %% ========================
+    %% SECTION 17: PLANNING ZONES
+    %% ========================
+    %%
+    %% ZONE A — DEFINED. See Section 19. Symbolic language fully specified.
+    %%   5 operators, 56 verbs, beat line format, entity refs,
+    %%   IR format (TypeScript interface DEFINED), beat ID linking. Ready for B+C.
+    %% ZONE B — Decomposition rules. How prose maps to shorthand. Depends on A. NEXT.
+    %% ZONE C — Graph schema. Node types, edge types. Depends on A. NEXT.
+    %% ZONE D — Lossy boundary. What detail lives only in raw prose. Depends on A + B.
+    %% ZONE E — Generation templates. How shorthand becomes prose context. Depends on A + C.
+
+    subgraph SEC17["SEC 17: PLANNING ZONES"]
+        direction TB
+        ZA["ZONE A: Symbolic Language\nDEFINED"]
+        ZB["ZONE B: Decomposition\nNEXT"]
+        ZC["ZONE C: Graph Schema\nNEXT"]
+        ZD["ZONE D: Lossy Boundary"]
+        ZE["ZONE E: Generation"]
+        ZA --> ZB
+        ZA --> ZC
+        ZB --> ZD
+        ZC --> ZE
+    end
+
+    %% ========================
+    %% SECTION 18: OPEN QUESTIONS
+    %% ========================
+    %%
+    %% RESOLVED BY ZONE A: 1. 5 operators. 2. Beat ID linking. 4. 56 verbs. 5. Props = entity refs.
+    %% RESOLVED BY USER: 9. Opus for imports only. Tagger is live-writing only.
+    %%
+    %% PREVIOUSLY FLAGGED — NOW RESOLVED:
+    %% F1. RESOLVED — IR format defined. TypeScript interface in Section 4. Structured JSON.
+    %% F2. RESOLVED — Graph schema defined. Node types, edge types, operations in Section 8.
+    %% F3. RESOLVED — Hybrid storage decided. PG for hierarchy, graph layer for relationships.
+    %% F4. RESOLVED — Temporal model defined. timeOfDay enum + sequence int + explicitTime.
+    %%
+    %% RESOLVED BY SYSTEM POLICIES: 12. Versioning. 13. Entity merge. 14. Single user. 15. Auto-save.
+    %%
+    %% NEWLY RESOLVED (from Kimi/Gemini audit):
+    %% 3. RESOLVED — State beat granularity: one STATE beat per subject + state-verb clause.
+    %%    Content is free text, not further decomposed. See Section 6.
+    %% 10. RESOLVED — Tagger debounce strategy: 200 chars OR 2s idle OR save OR newline.
+    %%    See Section 4.
+    %%
+    %% NEWLY RESOLVED (from Gemini graph audit):
+    %% 11. RESOLVED — Entity location conflict detection. Soft yellow flags.
+    %%     Check on auto-save and scene drop, not live typing.
+    %%     Suppress when valid time jump detected. Track characters + active props.
+    %%     Surface in Script View, Chronograph, and Production Board continuity.
+    %%     See Section 8 for full detection logic.
+    %%
+    %% ALL OPEN QUESTIONS ARE NOW RESOLVED. 0 remaining.
+    %%
+    %% FUTURE (not open questions — deferred features):
+    %% 6. Signal syntax and commands
+    %% 7. Do signals affect graph?
+    %% 8. Frame generation strategy
+
+    subgraph SEC18["SEC 18: OPEN QUESTIONS"]
+        OQ["16 resolved, 0 open\n3 future features"]
+    end
+
+    %% ========================
+    %% SECTION 19: ZONE A — SYMBOLIC LANGUAGE
+    %% ========================
+    %%
+    %% The complete symbolic operational language replacing the old glyph library.
+    %% This is a BACKEND SYSTEM FORMAT. The user never sees any of this.
+    %% No operators, beat lines, or symbolic notation appears in the UI.
+    %%
+    %% BEAT LINE FORMAT: OPERATOR ITEM VERB [OBJECT]
+    %% Exactly one line per GP2 beat. The atomic unit of shorthand.
+    %%
+    %% 5 OPERATORS (ALL SHIP DAY ONE):
+    %% → ACTION — entity does something
+    %% ◈ DIALOGUE — entity speaks
+    %% ◆ SETTING — location described
+    %% ⊕ RELATION — relationship shifts
+    %% ∅ STATE — internal state changes
+    %% ⚠️ ANTI-MISREAD: All 5 are required from launch. RELATION drives tension scoring
+    %% and graph edges. STATE drives character arc tracking and Ask Actor context.
+    %% Without them, the graph is incomplete and downstream features break.
+    %%
+    %% CONTROLLED VERB VOCABULARY:
+    %% ACTION → (22): MOVE, TAKE, GIVE, USE, ATTACK, DEFEND, CREATE, DESTROY, OBSERVE,
+    %%   ENTER, EXIT, REVEAL, CONCEAL, PURSUE, FLEE, TOUCH, BREAK, BUILD, SEARCH, WAIT,
+    %%   EXPRESS, LOSE
+    %% DIALOGUE ◈ (10): SAY, ASK, COMMAND, WHISPER, SHOUT, PLEAD, THREATEN, CONFESS, LIE, NARRATE
+    %% SETTING ◆ (5): DESCRIBE, SHIFT, REVEAL, WEATHER, TIME
+    %% RELATION ⊕ (10): ALLY, BETRAY, LOVE, FEAR, TRUST, DISTRUST, SUBMIT, DOMINATE, FORGIVE, ABANDON
+    %% STATE ∅ (9): FEEL, REALIZE, DECIDE, REMEMBER, FORGET, TRANSFORM, DOUBT, RESOLVE, ENDURE
+    %% Total: 56 canonical verbs (55 unique — REVEAL shared ACTION+SETTING).
+    %% Vocabulary can grow. Each new verb → exactly one operator.
+    %%
+    %% NEW VERB RATIONALE (v2 expansion):
+    %%
+    %% EXPRESS (→ ACTION): Non-verbal communication. Covers glares, nods, sighs,
+    %%   gestures, smirks — externally visible social signals that are NOT dialogue
+    %%   and NOT internal state. Example: → Elena EXPRESS contempt
+    %%   Mapper routes: "glared", "nodded", "sighed", "smirked", "gestured", "shrugged"
+    %%
+    %% LOSE (→ ACTION): Closes temporal POSSESSION edge without a recipient entity.
+    %%   Handles drops, losses, discards where no second entity receives the object.
+    %%   Without this, "Marcus dropped the sword into the ravine" leaves the
+    %%   POSSESSION edge open forever. Example: → Marcus LOSE sword
+    %%   Mapper routes: "dropped", "lost", "discarded", "misplaced", "shed"
+    %%
+    %% ENDURE (∅ STATE): Involuntary physical conditions. Falls, injuries, collapses,
+    %%   exhaustion, illness — things that HAPPEN TO a character, not things they DO.
+    %%   ACTION implies agency; ENDURE captures the lack of it. Feeds directly into
+    %%   character state tracking (Page 3) and Ask Actor context.
+    %%   Example: ∅ Marcus ENDURE wound
+    %%   Mapper routes: "fell", "collapsed", "bled", "fainted", "trembled", "staggered"
+    %%
+    %% BEAT MODIFIER — ATTEMPTED:
+    %% Beats carry an optional `attempted: boolean` flag (default false).
+    %% When true, the beat records the INTENT without triggering state changes
+    %% on the target entity. "Marcus tried to break the lock" →
+    %%   → Marcus BREAK lock [attempted=true]
+    %% The lock's state does NOT change. The graph records the attempt for
+    %% tension scoring (effort without payoff = tension). The compiler checks
+    %% this flag and suppresses downstream state mutations.
+    %% This avoids needing an ATTEMPT verb (which would lose the real verb).
+    %%
+    %% ENTITY REFERENCE FORMAT:
+    %% Display: → Marcus USE sword
+    %% Stored:  → [chr:42]Marcus USE [prp:15]sword
+    %% Bracket-ID invisible in rendered views. Entity store ID is source of truth.
+    %%
+    %% Entity type prefixes: chr=character, loc=location, prp=prop, wld=world/faction, det=world detail
+    %% Note: wld is a catch-all for world-level entities including factions, cultures,
+    %% technology systems, organizations. Start with these 5 prefixes. Extensible if needed.
+    %%
+    %% BEAT ID FORMAT: b_{scene_id}_{sequence_number}
+    %% Example: b_sc003_007 = 7th beat in scene sc003.
+    %%
+    %% GRAMMAR (BNF):
+    %% beat_line := op SP item SP verb (SP obj)?
+    %% op := → | ◈ | ◆ | ⊕ | ∅
+    %% item := entity_ref
+    %% obj := entity_ref | quoted | free_text
+    %% entity_ref := [ type : id ] name
+    %% type := chr | loc | prp | wld | det
+    %% verb := CONTROLLED_VOCAB_WORD
+    %%
+    %% VERB CLARIFICATION:
+    %% The STORED beat line always uses the CANONICAL verb from the vocabulary.
+    %% The IR carries the ORIGINAL verb from prose (e.g., "draws" → canonical "USE").
+    %% The compiler maps original → canonical during emission.
+    %% This means: prose says "draws his sword", IR has verb_original: "draws",
+    %% verb_hint: "USE", and the emitted beat line says "→ Marcus USE sword".
+    %%
+    %% EXAMPLES:
+    %% → [chr:42]Marcus USE [prp:15]sword
+    %% → [chr:55]Elena EXPRESS contempt                    (non-verbal, new)
+    %% → [chr:42]Marcus LOSE [prp:15]sword                 (possession close, new)
+    %% → [chr:42]Marcus BREAK [prp:22]lock [attempted]     (attempt modifier, new)
+    %% ◈ [chr:42]Marcus SAY I need your help
+    %% ◆ [loc:7]Tavern DESCRIBE dim_smoke
+    %% ⊕ [chr:42]Marcus TRUST [chr:88]Guard
+    %% ∅ [chr:55]Elena FEEL fear
+    %% ∅ [chr:42]Marcus ENDURE wound                       (involuntary, new)
+    %%
+    %% TAGGED PROSE IR FORMAT:
+    %% Output of auto-tagger, input to compiler. One JSON record per detected beat.
+    %% See Section 4 for full TypeScript interface.
+    %%
+    %% Tagger DETECTS and SUGGESTS. Compiler VALIDATES and EMITS.
+
+    subgraph SEC19["SEC 19: ZONE A — Symbolic Language"]
+        direction TB
+
+        subgraph ZONE_A_OPS["5 OPERATORS — All ship day one"]
+            direction LR
+            OP_ACT["→ ACTION\n20 verbs"]
+            OP_DIA["◈ DIALOGUE\n10 verbs"]
+            OP_SET["◆ SETTING\n5 verbs"]
+            OP_REL["⊕ RELATION\n10 verbs"]
+            OP_STA["∅ STATE\n8 verbs"]
+        end
+
+        subgraph ZONE_A_FLOW["BEAT LINE PIPELINE"]
+            direction TB
+            ZA_PROSE["Raw Prose Span"]
+            ZA_IR["Tagged Prose IR\nStructured JSON"]
+            ZA_COMP["Compiler validates"]
+            ZA_LINE["Beat Line Output"]
+            ZA_PROSE --> ZA_IR --> ZA_COMP --> ZA_LINE
+        end
+
+        subgraph ZONE_A_REF["ENTITY REFERENCE"]
+            direction LR
+            ZA_DISPLAY["Display: Marcus USE sword"]
+            ZA_STORED["Storage: [chr:42]Marcus USE [prp:15]sword"]
+        end
+    end
+
+    %% ========================
+    %% SECTION 20: SYSTEM POLICIES
+    %% ========================
+    %%
+    %% VERSIONING: All content is versioned. Prose edits, shorthand changes,
+    %% entity sub-entry modifications, scene moves — all create versions.
+    %% Summaries at each level can be manually edited or LLM-regenerated.
+    %% User can view version history and revert.
+    %%
+    %% AUTO-SAVE STRATEGY: ~30 second interval. Graph updates in background.
+    %% Writer is never interrupted. Triggers: periodic, explicit save, view switch.
+    %% Graph re-index runs async after save completes.
+    %%
+    %% COLLABORATION MODEL: Single user per project. No real-time multi-user.
+    %% EXPORT supports two states: full project or selective (chosen scenes/threads).
+    %% IMPORT uses GitHub-style merge resolution: show conflicts side by side.
+    %% Allows async collaboration: writer A exports → writer B imports and merges.
+    %%
+    %% ENTITY MERGE: When duplicates discovered, user can merge:
+    %% 1. Pick primary (keeps ID) → 2. Secondary sub-entries merge in
+    %% → 3. Graph edges re-point → 4. Beat FK refs updated → 5. Secondary removed.
+    %% No entity SPLIT — manual workaround: create new entity, re-tag beats.
+    %%
+    %% MERGE CASCADE — BEAT REFERENCE HANDLING:
+    %% Beats store entity refs in two places: FK columns (itemEntityId, objectEntityId)
+    %% and the shorthandLine text string. On merge:
+    %%   Step 4a: UPDATE beats SET itemEntityId = primary WHERE itemEntityId = secondary
+    %%   Step 4b: UPDATE beats SET objectEntityId = primary WHERE objectEntityId = secondary
+    %%   Step 4c: Shorthand lines are NOT rewritten. The shorthandLine column is treated
+    %%     as a DISPLAY CACHE reconstructed from FK columns at render time.
+    %%     After merge, a background job re-renders shorthandLine for affected beats.
+    %%     This avoids brittle regex find-replace on stored text.
+    %% Step 5: Secondary entity row deleted. Cascade handles all FK refs via ON DELETE.
+    %%
+    %% ALIAS + ALTER-EGO SYSTEM:
+    %% Entities support multiple aliases via the entity_aliases table.
+    %% Use cases: nicknames, alter egos, titles, code names, married names.
+    %%   - "Batman" and "Bruce Wayne" = same entity, two aliases
+    %%   - "The Commander" and "Elena Torres" = same entity
+    %%   - One alias is marked isPrimary (the display name)
+    %%
+    %% Alias handling in the pipeline:
+    %%   AUTO-TAGGER: Fuzzy entity matching checks all aliases (Levenshtein).
+    %%     If "Bruce" appears in prose, matches [chr:42] whose alias "Bruce Wayne"
+    %%     has the shortest edit distance.
+    %%   OPUS EXTRACTION: entity_delta includes aliases[] array. matchEntitiesToExisting()
+    %%     does case-insensitive lookup against alias table as fallback after name match.
+    %%     New aliases from Opus are ADDITIVE — existing aliases never removed.
+    %%   ASK ACTOR: Character responds to all known aliases. Universal prompt includes
+    %%     alias list so the actor recognizes alternate names in highlighted prose.
+    %%   UI: Entity Profile Page 1 shows all aliases. Writer can add/remove/reorder.
+    %%     Primary alias = display name across all views.
+
+    subgraph SEC20["SEC 20: SYSTEM POLICIES"]
+        direction TB
+        VER["Versioning"]
+        SAVE["Auto-Save ~30s"]
+        COLLAB["Single user\nExport + Merge"]
+        EMERGE["Entity Merge"]
+    end
+
+    %% ========================
+    %% SECTION 21: ASK ACTOR
+    %% ========================
+    %%
+    %% LLM trained to BE a character. Lives in the Morpheus chat box.
+    %%
+    %% HOW IT WORKS: User selects a character entity. The LLM is fed:
+    %% 1. Character profile (Page 1) — appearance, behavior, vocal
+    %% 2. Character arc (Page 2) — where they are in their story
+    %% 3. Character state (Page 3) — current outfit, mood, injuries
+    %% 4. All related events from graph — scenes, dialogue, relationships, tensions
+    %% 5. Context chain scoped to a specific story point if chosen
+    %%    (the actor knows what the character knows AT THAT MOMENT)
+    %%
+    %% CAPABILITIES: Answer questions in character, generate dialogue in character
+    %% voice/vocabulary/mannerisms, react to hypothetical scenarios, help writer
+    %% understand how a character would behave in a planned scene.
+    %%
+    %% The actor is READ-ONLY from the graph — it does not write back.
+    %% Dialogue generated by Ask Actor can be copied into Script View by the user.
+    %%
+    %% MORPHEUS CHAT BOX: Dedicated chat interface. User picks which character.
+    %% Can switch characters. Conversation stays in context of selected story point.
+    %%
+    %% TWO INTERACTION MODES:
+    %%
+    %% MODE 1 — SIDEBAR CHAT (Conversational Roleplay):
+    %%   Open-ended dialogue in Morpheus chat box.
+    %%   Writer brainstorms, tests character chemistry, asks how the character
+    %%   feels about plot points. Free-flowing conversation with chat history.
+    %%   Context: full ancestor chain + current scene + chat history.
+    %%
+    %% MODE 2 — INLINE OPINION (Text Critique):
+    %%   Writer highlights a section of prose in Script View, right-clicks,
+    %%   selects "Ask [Character Name]".
+    %%   The LLM provides the character's unfiltered internal reaction to
+    %%   the highlighted events/dialogue. No chat history — one-shot reaction.
+    %%   Context: highlighted prose + parsed shorthand for that span +
+    %%   previous 5 beats for continuity.
+    %%
+    %% PROMPT TEMPLATE ARCHITECTURE:
+    %%
+    %% UNIVERSAL SYSTEM PROMPT (shared by both modes):
+    %%   "You are now fully roleplaying as [Character Name].
+    %%    Never break character. Never refer to yourself as an AI.
+    %%    Never offer generic helpfulness unless it aligns with character motivations."
+    %%   Injects: Page 1 (vocal style, behavior, dynamics),
+    %%            Page 3 (current state modifiers at this scene index),
+    %%            TIMELINE RESTRICTION: character only knows events up to
+    %%            current_scene.sequence in current_scene.episode_id.
+    %%            If asked about unknown events, react in character.
+    %%
+    %% SIDEBAR CHAT PAYLOAD:
+    %%   system: Universal System Prompt
+    %%   context: series_summary + season_summary + episode_outline +
+    %%            current_scene (location, timeOfDay, shorthand summaries)
+    %%   messages: chat_history[] + user_input
+    %%
+    %% INLINE OPINION PAYLOAD:
+    %%   system: Universal System Prompt
+    %%   context: current_scene (location, timeOfDay) + previous_5_beats
+    %%   highlighted: raw_prose + parsed shorthand beats for that span
+    %%   instruction: "Provide your raw, unfiltered internal reaction.
+    %%     If action: How do you feel? Did it surprise you?
+    %%     If dialogue at you: Emotional response before you speak? Believe them?
+    %%     If setting: How does this environment make you feel right now?
+    %%     Stay entirely in character. Concise paragraph."
+    %%
+    %% ENTITY PROFILE SCOPING FOR ASK ACTOR:
+    %%   Since Ask Actor needs deeper character knowledge than prose generation:
+    %%   Include: Full Page 1 personality + vocal, active Page 3 states,
+    %%   CP1-scoped events from graph (scenes this character appears in this episode).
+    %%   Do NOT send: Full historical arc unless explicitly asking about past events.
+    %%   The timeline restriction ensures the character can't reference the future.
+    %%
+    %% ═══════════════════════════════════════════
+    %% INLINE OPINION — POPOVER UX FLOW
+    %% ═══════════════════════════════════════════
+    %%
+    %% DOM-TO-SHORTHAND BRIDGE:
+    %% Script View uses ProseMirror (Section 7). Beat IDs live as Decorations
+    %% in the editor state, rendered as <span data-beat-id> in the DOM.
+    %% Example rendered output:
+    %%   <span data-beat-id="b_sc003_007">Marcus drew his sword.</span>
+    %%   <span data-beat-id="b_sc003_008">"I'm not leaving," he growled.</span>
+    %% The user never sees these attributes. They are the invisible bridge
+    %% from visible prose to backend shorthand.
+    %%
+    %% When user highlights text:
+    %%   1. ProseMirror selection change handler fires (NOT raw DOM getSelection)
+    %%   2. Read selection range from editor state (from, to positions)
+    %%   3. Query DecorationSet for all beat decorations overlapping that range
+    %%   4. Collect beat IDs directly from decoration spec (no DOM traversal)
+    %%   5. Lookup shorthand blocks from local cache by beat IDs
+    %%   6. JSON payload for Ask Actor is now assembled
+    %% This approach is stable even when the DOM is between tagger passes
+    %% or when formatting operations have re-rendered parts of the document.
+    %%
+    %% TRIGGER — FLOATING ACTION BAR:
+    %% Do NOT use right-click / browser context menu. Instead:
+    %%   1. User highlights a passage of text
+    %%   2. On mouseUp, a small floating toolbar appears above the selection
+    %%   3. Toolbar contains formatting actions (Bold, Italic, etc.)
+    %%      plus the Ask Actor (Morpheus) icon in the center
+    %%   4. Use Floating UI (Popper.js successor) to anchor the bar
+    %%      to the DOM selection range — tracks on scroll
+    %%
+    %% POPOVER STATES:
+    %%
+    %% STATE 1 — CHARACTER SELECTION (if ambiguous):
+    %%   If highlighted beats involve only one character → skip this state.
+    %%   If multiple characters: brief "Who's reacting?" with quick-select
+    %%   avatars for entities in those specific beats.
+    %%
+    %% STATE 2 — LOADING (flow-preserver):
+    %%   Reaction card appears in the RIGHT MARGIN TRACK (a dedicated vertical
+    %%   column on the right edge of Script View — NOT a floating popover).
+    %%   Card shows pulsing skeleton: "[Character] is thinking..."
+    %%   CRITICAL: NON-MODAL. Writer keeps typing. Cursor stays in document.
+    %%   Card is anchored to the highlighted text via a thin connector line.
+    %%   Multiple Ask Actor calls STACK vertically in the margin track
+    %%   (ordered top-to-bottom matching document order of source highlights).
+    %%   See Section 25 for full margin track layout.
+    %%
+    %% STATE 3 — RESOLUTION (the readout):
+    %%   LLM streams the character's reaction into the margin card.
+    %%   Header: [Avatar] Character Name (State modifiers from Page 3)
+    %%     e.g., "Marcus (Wounded, Exhausted)"
+    %%   Body: Streamed text. Styled distinctly from editor
+    %%     (smaller font, different weight, tinted background matching
+    %%     character's color code).
+    %%
+    %% STATE 4 — ACTION FOOTER (three lightning-fast actions):
+    %%   1. "Insert to Draft" (Enter): Drops the reaction text into
+    %%      Script View at the cursor position. Useful if Ask Actor
+    %%      generated dialogue the writer wants to keep.
+    %%   2. "Move to Sidebar" (Tab): Converts this inline reaction into
+    %%      the first message of a new Sidebar Chat (Template A).
+    %%      Context slides over so writer can continue the conversation
+    %%      with the character without cluttering the document.
+    %%   3. "Dismiss" (Esc): Closes the popover instantly.
+    %%
+    %% WHY THIS FLOW WORKS:
+    %%   - Zero syntax exposed: user highlights English, ProseMirror decorations
+    %%     handle data mapping invisibly.
+    %%   - Non-modal: heavy LLM generation happens async in margin track,
+    %%     writer keeps typing. Cards persist until explicitly dismissed.
+    %%   - Stackable: multiple character reactions coexist in the margin track
+    %%     without overlapping or blocking each other.
+    %%   - Bridge to chat: "Move to Sidebar" connects inline reaction to
+    %%     full conversational mode, only when the writer wants it.
+
+    subgraph SEC21["SEC 21: ASK ACTOR"]
+        direction TB
+        AA_SELECT["Select Character"]
+        AA_CONTEXT["Graph Context"]
+        AA_LLM["LLM as Actor"]
+        AA_CHAT["Morpheus Chat Box"]
+        AA_SELECT --> AA_CONTEXT --> AA_LLM --> AA_CHAT
+    end
+
+    %% ========================
+    %% SECTION 22: BOARDS
+    %% ========================
+    %%
+    %% Each CP1 point (episode, sequence, issue) OWNS two boards:
+    %%
+    %% DRAFT BOARD — Storyboard / Layout:
+    %% Rough visual planning workspace. Sketches, layouts, composition.
+    %% Plan what things look like before committing to rendered generation.
+    %% No generation cost. Planning only.
+    %%
+    %% PRODUCTION BOARD — Full Media Suite:
+    %% A complete production workspace. Not just a gallery — an editor.
+    %%
+    %% BOARD UI LAYOUT: Viewport (main canvas), Detail panel (sidebar),
+    %% Page toolbar + Timeline toolbar, Nav bar with project snap navigator,
+    %% Time bar with pointer/scrubber.
+    %%
+    %% TWO TIMELINES:
+    %% 1. FRAME TIMELINE: Visual frames mapped to beats. Insert frame, new angle.
+    %%    Frame history view for iterations.
+    %% 2. DIALOGUE TIMELINE: Dialogue cards mapped to beats. Edit dialogue/speaker.
+    %%    On-screen / offscreen / VO class.
+    %%
+    %% IMAGE PIPELINE (4-step):
+    %% 1. Image Prompt editor → 2. Entity manager (consistency)
+    %% → 3. Regenerate / Inpaint / Upload → 4. Continuity report (Grok)
+    %% Image provider is SWAPPABLE.
+    %%
+    %% VIDEO PIPELINE: Generation provider (swappable), V2V editing with model select,
+    %% Video prompt editing, generate/regen, trim in/out + extend.
+    %%
+    %% AUDIO PIPELINE: Audio generation with speaker matching, driving dialogue files,
+    %% mapped to dialogue beats by owner. Speaker entity drives voice casting.
+    %%
+    %% EDITING TOOLS: Move tool, multi-select, select all, new angle selection,
+    %% frame history, in/out points, loop.
+    %%
+    %% PLAYBACK: Play full timeline, play selected media, full view, start/stop,
+    %% volume controls, download.
+    %%
+    %% CONTINUITY SYSTEM: Continuity report generation, Grok conversation for
+    %% scene visual consistency feedback, flags entity appearance conflicts.
+    %%
+    %% WORKFLOW: Draft Board → refine → trigger generation → Production Board → map to beats.
+    %% User can skip Draft Board and generate directly.
+    %%
+    %% USER-TRIGGERED ONLY: All media generation is explicitly triggered. Never auto.
+    %%
+    %% MAPPING: Production media → GP3 attachments on GP2 beats.
+    %% Frames → GP3 Frame. Dialogue audio → GP3 Dialogue. Video → GP3 Frame (video).
+    %% All travel with the beat if scene is moved (portable).
+    %%
+    %% ALL PROVIDERS ARE SWAPPABLE via plug interface (Section 23).
+
+    subgraph SEC22["SEC 22: BOARDS — Media Suite"]
+        direction TB
+        BRD_CP1["CP1 Owns Boards"]
+
+        subgraph BRD_DRAFT_SUB["DRAFT BOARD"]
+            direction TB
+            BRD_DRAFT["Storyboard / Layout\nNo generation cost"]
+        end
+
+        subgraph BRD_PROD_SUB["PRODUCTION BOARD"]
+            direction TB
+            BRD_FRAME["Frame Timeline\nImage pipeline"]
+            BRD_DIALOG["Dialogue Timeline\nAudio pipeline"]
+            BRD_VIDEO["Video Pipeline"]
+            BRD_CONT["Continuity System"]
+        end
+
+        BRD_MAP["Map to GP3\nAttachments"]
+        BRD_PLAY["Playback"]
+
+        BRD_CP1 --> BRD_DRAFT_SUB
+        BRD_CP1 --> BRD_PROD_SUB
+        BRD_DRAFT -->|"Generate"| BRD_FRAME
+        BRD_FRAME --> BRD_MAP
+        BRD_DIALOG --> BRD_MAP
+        BRD_VIDEO --> BRD_MAP
+    end
+
+    %% ========================
+    %% SECTION 23: MODULE ARCHITECTURE
+    %% ========================
+    %%
+    %% ARCHITECTURAL PRINCIPLE: Every major subsystem is an independent pluggable
+    %% module. Each has its own error boundary. If one fails, others keep running.
+    %% Modules can be swapped, disabled, or debugged independently.
+    %%
+    %% CORE MODULES:
+    %% 1. AUTO-TAGGER — Live writing detection. Can be disabled.
+    %% 2. COMPILER — Shorthand emission. Standalone. Input: IR. Output: beat lines.
+    %% 3. GRAPH — Narrative graph ops. Failure doesn't block writing.
+    %% 4. OPUS EXTRACTION — Import processing. Independent of tagger.
+    %% 5. PROSE GENERATION — LLM prose output. Provider-agnostic.
+    %% 6. ASK ACTOR — Character role-play. Independent chat context.
+    %% 7. IMAGE GENERATION — SWAPPABLE PROVIDER (Midjourney, DALL-E, Flux, SD, etc.)
+    %% 8. VIDEO GENERATION — SWAPPABLE PROVIDER (Runway, Pika, Kling, Sora, etc.)
+    %% 9. AUDIO GENERATION — SWAPPABLE PROVIDER (ElevenLabs, PlayHT, Bark, XTTS, etc.)
+    %% 10. CONTINUITY — Grok-powered visual analysis across frames.
+    %% 11. BOARD — Draft + Production board logic. Calls media plugs.
+    %% 12. CONTEXT CHAIN — Assembles LLM context payloads. Shared by prose gen + ask actor.
+    %%
+    %% PLUG INTERFACE PATTERN:
+    %% Each swappable module exposes: input (standardized request), output (standardized
+    %% response), config (provider-specific), health (status + error reporting).
+    %% Core app never calls a provider directly. It calls the plug interface.
+    %%
+    %% PROVIDER INTERFACE (TypeScript):
+    %% interface PlugProvider<TIn, TOut> {
+    %%   name: string
+    %%   init(config: ProviderConfig): Promise<void>
+    %%   execute(input: TIn): Promise<TOut>
+    %%   health(): ProviderHealth
+    %%   dispose(): Promise<void>
+    %% }
+    %% Swapping a provider = registering a new implementation. Zero board logic changes.
+    %%
+    %% ERROR BOUNDARIES: Each module catches its own errors. Image failure doesn't crash
+    %% editor. Tagger failure doesn't block manual creation. Graph failure doesn't prevent saving.
+    %%
+    %% DEBUG SILOING: Each module has isolated logs. Errors traceable to specific module.
+
+    subgraph SEC23["SEC 23: MODULE ARCHITECTURE — 12 Modules"]
+        direction TB
+
+        subgraph CORE_MODS["CORE MODULES"]
+            direction LR
+            MOD_TAG["Auto-Tagger"]
+            MOD_COMP["Compiler"]
+            MOD_GRAPH["Graph"]
+            MOD_OPUS["Opus Extraction"]
+            MOD_CTX["Context Chain"]
+        end
+
+        subgraph LLM_MODS["LLM MODULES"]
+            direction LR
+            MOD_PROSE["Prose Generation"]
+            MOD_ACTOR["Ask Actor"]
+        end
+
+        subgraph MEDIA_MODS["MEDIA — SWAPPABLE"]
+            direction LR
+            MOD_IMG["Image Gen"]
+            MOD_VID["Video Gen"]
+            MOD_AUD["Audio Gen"]
+            MOD_CONT["Continuity"]
+        end
+
+        subgraph BOARD_MOD["BOARD MODULE"]
+            direction TB
+            MOD_BRD["Board Logic\nProvider-agnostic"]
+        end
+
+        MOD_BRD -->|"Plug"| MOD_IMG
+        MOD_BRD -->|"Plug"| MOD_VID
+        MOD_BRD -->|"Plug"| MOD_AUD
+        MOD_BRD -->|"Check"| MOD_CONT
+    end
+
+    %% ========================
+    %% SECTION 24: MODEL ROSTER
+    %% ========================
+    %%
+    %% Defines the specific AI models used across the platform.
+    %% All models are accessed via the plug interface (Section 23) and
+    %% are individually swappable without changing application logic.
+    %%
+    %% ═══════════════════════════════════════════
+    %% LLM MODELS
+    %% ═══════════════════════════════════════════
+    %%
+    %% HEAVY LLM — Claude Opus 4.6 (claude-opus-4-6):
+    %%   Used for: Opus extraction (imports), prose generation, Ask Actor,
+    %%   summary generation (CP2/CP3), entity enrichment.
+    %%   Why: Highest reasoning quality for complex narrative understanding,
+    %%   structured JSON output mode compliance, nuanced character voice.
+    %%   Structured output: tool_choice with OPUS_EXTRACTION_TOOL_SCHEMA.
+    %%
+    %% LITE LLM — Grok 4-1 Fast (grok-4-1-fast):
+    %%   Used for: Context chain summary regeneration (GP1/CP1 immediate tier),
+    %%   quick entity enrichment, thread suggestion seeding, outline expansion,
+    %%   PROSE GENERATION from Chronograph outline blocks (default path),
+    %%   stale/drift detection (outline vs prose comparison),
+    %%   continuity report generation for Production Board.
+    %%   Why: Low latency + low cost. The Chronograph anchor (outline blocks +
+    %%   adjacent thread context + context chain) provides sufficient structural
+    %%   context that Grok can produce quality prose without Heavy LLM reasoning.
+    %%   The ~8K token input budget is manageable for Grok's context window.
+    %%   Tradeoff: Less nuanced than Opus for character voice, but the anchor
+    %%   compensates. Writer can Shift+Click to force Heavy when needed.
+    %%
+    %% MODEL ROUTING RULES:
+    %%   - Opus extraction → always Heavy (Claude Opus 4.6)
+    %%   - Ask Actor → always Heavy (character nuance requires it)
+    %%   - Prose generation (from Chronograph outline block) → Lite (Grok) by
+    %%     default. The Chronograph anchor provides structural context that makes
+    %%     Lite sufficient. Writer can Shift+Click "Execute" to force Heavy.
+    %%   - Prose generation (no outline anchor, e.g. Path A freeform) → Heavy
+    %%   - Stale/drift detection → Lite (semantic comparison is straightforward)
+    %%   - GP1/CP1 summary regen → Lite (Grok) by default, Heavy on demand
+    %%   - CP2/CP3 summary regen → Heavy (narrative arc comprehension)
+    %%   - Continuity report → Lite (visual comparison is straightforward)
+    %%   - Thread suggestions → Lite
+    %%   - Entity enrichment → Lite for batch, Heavy for single deep enrichment
+    %%   - World re-synthesis (Section 26) → Lite (25 concurrent diff-aware calls)
+    %%   - Entity arc inference (Section 26) → Lite (1 call per qualifying character)
+    %%   - Unfulfilled promise extraction (Section 26) → Lite (1 call per CP2)
+    %%   - Outline block seed generation (Section 26) → Lite (1 call per gap)
+    %%   - Gap/pacing analysis (Section 26) → NO LLM (pure SQL + thresholds)
+    %%
+    %% ═══════════════════════════════════════════
+    %% IMAGE GENERATION
+    %% ═══════════════════════════════════════════
+    %%
+    %% PRIMARY — Replicate Nano Banana 2:
+    %%   Used for: Frame generation in Production Board, entity portrait generation,
+    %%   scene visualization.
+    %%   Access: via Replicate API.
+    %%   Entity consistency: Entity Manager injects character appearance sub-entries
+    %%   into prompt. Continuity system (Grok) reviews output for visual drift.
+    %%
+    %% ═══════════════════════════════════════════
+    %% VIDEO GENERATION
+    %% ═══════════════════════════════════════════
+    %%
+    %% PRIMARY — Grok Video / P-Video (Replicate):
+    %%   Used for: Dialogue shots with audio in Production Board.
+    %%   Workflow: Beat shot (image) → video generation → audio overlay.
+    %%   For dialogue beats: video generates lip-sync from audio track.
+    %%   Swappable: Runway, Kling, Sora, Pika all fit the plug interface.
+    %%
+    %% ═══════════════════════════════════════════
+    %% AUDIO GENERATION
+    %% ═══════════════════════════════════════════
+    %%
+    %% Dialogue audio: Provider TBD (ElevenLabs, PlayHT, Bark, XTTS).
+    %%   Speaker matching: entity.voice_description + entity.eleven_labs_voice_id
+    %%   drives voice selection. Each character entity can have a unique voice.
+    %%   Audio mapped to dialogue beats by speaker entity.
+    %%
+    %% ═══════════════════════════════════════════
+    %% COST MANAGEMENT
+    %% ═══════════════════════════════════════════
+    %%
+    %% Lite/Heavy split is the primary cost control lever:
+    %%   - Most frequent calls (summary regen, enrichment) route to Lite
+    %%   - Expensive calls (extraction, prose gen, Ask Actor) route to Heavy
+    %%   - Media generation is user-triggered only (zero background cost)
+    %%   - Deferred invalidation prevents cascade of Heavy calls on single edit
+
+    subgraph SEC24["SEC 24: MODEL ROSTER"]
+        direction TB
+        MR_HEAVY["Heavy LLM\nClaude Opus 4.6\nExtraction, Ask Actor, Prose (on demand)"]
+        MR_LITE["Lite LLM\nGrok 4-1 Fast\nProse (anchored), Summaries, Drift, Continuity"]
+        MR_IMG["Image Gen\nReplicate Nano Banana 2\nFrames, Portraits"]
+        MR_VID["Video Gen\nGrok Video / P-Video\nDialogue shots + audio"]
+    end
+
+    %% Model roster connects to module architecture
+    SEC24 -.->|"Provider config"| SEC23
+
+    %% ========================
+    %% SECTION 25: WRITER STAGE UX
+    %% ========================
+    %%
+    %% The complete UI/UX specification for the Writer Stage — the entire
+    %% authoring environment. Every view, interaction, and visual feedback
+    %% system is defined here. The backend architecture (Sections 1-24)
+    %% determines WHAT happens. This section determines HOW the writer
+    %% sees, triggers, and interacts with it.
+    %%
+    %% ═══════════════════════════════════════════
+    %% THREE-PANE LAYOUT ARCHITECTURE
+    %% ═══════════════════════════════════════════
+    %%
+    %% The Writer Stage uses a three-pane layout. All panes are collapsible.
+    %% The center pane is the only required pane — the others can be hidden.
+    %%
+    %% LEFT PANE — THE NAVIGATOR (collapsible, default open):
+    %%   Project Tree: Telescopic hierarchy (CP3 > CP2 > CP1 > GP1).
+    %%     Clicking any node loads it in the center pane.
+    %%     CP1 click → Script View. GP1 click → scrolls to that scene.
+    %%     CP3/CP2 click → Point Summary View for that level.
+    %%   Entity Lists: Collapsible sections for Characters, Locations, Props,
+    %%     World Details. Each entity shows name + color badge.
+    %%     Click → opens Entity Profile View in center pane.
+    %%   Thread List: All narrative threads with color swatches.
+    %%     Click → filters Chronograph to that thread.
+    %%     Drag → attach thread tag to a scene in center pane.
+    %%
+    %% CENTER PANE — THE MAIN STAGE (always visible):
+    %%   The active workspace. User toggles between views via tabs or shortcuts:
+    %%     - Script View (ProseMirror editor, CP1 scoped)
+    %%     - Chronograph (Chronograph tension graph — outline blocks + bounce lines)
+    %%     - Point Summary View (hierarchy overview)
+    %%     - Entity Profile View (3-page character profiles)
+    %%     - Draft Board / Production Board (media suite)
+    %%   Only one view active at a time. View state persists when switching.
+    %%   Keyboard shortcut: Cmd+1 through Cmd+5 to switch views.
+    %%
+    %% RIGHT PANE — CONTEXT + ASSISTANT (collapsible, default closed):
+    %%   Context-aware sidebar that shows different content based on the
+    %%   active center pane view:
+    %%     When Script View active:
+    %%       - Morpheus Chat (Ask Actor Mode 1 — sidebar conversation)
+    %%       - Scene Inspector: narrative tags, temporal data, tension score,
+    %%         entity presence list for the current scene
+    %%       - Pending Review Queue (scene-scoped, see below)
+    %%     When Chronograph active:
+    %%       - Thread staging area for unplaced cards
+    %%       - Episode/Season inspector with summary + stale indicator
+    %%     When Board active:
+    %%       - Detail Panel: Image/Video/Audio pipeline controls
+    %%       - Continuity report thread
+    %%     When Entity Profile active:
+    %%       - Related entities list
+    %%       - Scene appearances for this entity
+    %%
+    %% RESPONSIVE BEHAVIOR:
+    %%   < 1200px width: left pane auto-collapses to icon rail
+    %%   < 900px width: right pane hidden, accessible via overlay
+    %%   Full-screen mode: center pane only (Zen Mode, see below)
+    %%
+    %% ═══════════════════════════════════════════
+    %% SCRIPT VIEW — VISUAL ANNOTATION SYSTEM
+    %% ═══════════════════════════════════════════
+    %%
+    %% SCRIPT VIEW — DESIGN PHILOSOPHY:
+    %%
+    %% The Script View is a NATURAL PROSE DOCUMENT EDITOR. It looks and feels
+    %% like writing in a book manuscript — not a block editor, not a CMS,
+    %% not a code IDE. There are NO "add segment" buttons, NO block handles,
+    %% NO floating insertion points, NO structural scaffolding visible to
+    %% the writer. Just a clean page of prose with a blinking cursor.
+    %%
+    %% The writer types freely. The system recognizes structure IN the prose
+    %% and surfaces it through subtle visual treatments layered on top of
+    %% the text — never interrupting the flow of writing.
+    %%
+    %% PROSE COLUMN:
+    %%   - Font-size: 18–20px body text. This is a writing tool, not a code editor.
+    %%   - Line-height: 1.7–1.8 (generous, for reading long-form prose).
+    %%   - Max-width: 720px centered column (~65–75 characters per line).
+    %%     Wider screens show more margin, NOT wider text.
+    %%   - Padding: 32–48px on each side of the prose column.
+    %%   - Font: Variable-weight serif or humanist sans (writer's choice in
+    %%     Settings — default serif for prose projects, sans for screenplays).
+    %%   - The entire column is LIVE EDITABLE — click anywhere and type.
+    %%     No mode switching. ProseMirror handles contenteditable under the hood,
+    %%     but the user experience is "click and write."
+    %%
+    %% STAGING AREA (generated prose):
+    %%   - Same font-size as the prose column (18–20px).
+    %%   - Tinted background to distinguish from user-written text.
+    %%   - Editable in-place: writer can revise generated text before accepting.
+    %%
+    %% ─────────────────────────────────────────────────────────────
+    %% VISUAL ANNOTATION LAYER — ON-PROSE RECOGNITION FEEDBACK
+    %% ─────────────────────────────────────────────────────────────
+    %%
+    %% All annotations are ProseMirror Decorations — overlays on the prose
+    %% that never alter the underlying document structure. The writer sees
+    %% their text with subtle visual hints, not a decorated AST.
+    %%
+    %% CHANNEL 1 — BEAT BACKGROUND TINTS (behind prose text):
+    %%   When the auto-tagger recognizes a beat, the prose span gets a subtle
+    %%   background tint matching the beat type. The text itself is unchanged —
+    %%   the color lives BEHIND the words as a translucent wash.
+    %%   Color coding (all at ~8–12% opacity so text remains dominant):
+    %%     ACTION  — blue tint
+    %%     DIALOGUE — green tint (ALSO gets +2pt italic styling, see Channel 2)
+    %%     SETTING — amber tint
+    %%     RELATION — pink tint
+    %%     STATE   — purple tint
+    %%   Clicking a tinted region opens a micro-menu to change beat type.
+    %%   Tints only visible for beats above 0.7 confidence threshold.
+    %%   The effect is like a highlighter pen was drawn behind the prose —
+    %%   the writer glances at the page and sees structural rhythm in color
+    %%   without any UI widgets breaking the text flow.
+    %%
+    %% CHANNEL 2 — DIALOGUE STYLING (+2pt italic):
+    %%   Recognized dialogue beats get a DISTINCT typographic treatment:
+    %%     - Font-size: +2pt above body (so 20–22px if body is 18–20px).
+    %%     - Style: italic.
+    %%     - Combined with the green background tint from Channel 1.
+    %%   This makes dialogue visually pop on the page — the way a screenplay
+    %%   naturally separates action from speech. The writer sees dialogue
+    %%   "lift" slightly from the surrounding prose without any structural
+    %%   markup or block separation. Still inline, still part of the flow.
+    %%   The italic + size shift is applied via ProseMirror Decoration,
+    %%   NOT by modifying the document model — the underlying text stays
+    %%   unstyled. Writer can override with manual formatting if desired.
+    %%
+    %% CHANNEL 3 — ENTITY PILL TAGS (inline, after entity name):
+    %%   Recognized entities get a small pill-shaped tag rendered inline
+    %%   immediately after (or around) the entity name. The pill:
+    %%     - Background: entity's assigned color at 20% opacity.
+    %%     - Text: entity name in the pill at slightly smaller font (12–13px).
+    %%     - Border-radius: fully rounded (pill shape).
+    %%     - Positioned as an inline ProseMirror widget Decoration — it flows
+    %%       with the text, not floating above it.
+    %%   Clicking a pill opens a micro-menu:
+    %%     - Reassign to different entity
+    %%     - View entity profile (opens in center pane)
+    %%     - Remove entity assignment
+    %%   Only entities above 0.7 confidence get pills.
+    %%   For low-confidence / unknown entities: pill is gray with dotted border
+    %%   and "?" icon — clicking opens the Entity Resolution Popover.
+    %%   This replaces both the old "entity underlines" and "confidence
+    %%   squiggles" channels — one unified inline widget for all entity states.
+    %%
+    %% CHANNEL 4 — THREAD GUTTER LINES (left margin):
+    %%   Thin vertical color bars in the gutter showing which narrative
+    %%   threads are active in this scene. Each thread gets its own color bar.
+    %%   A scene tagged with 3 threads shows 3 stacked vertical lines.
+    %%   These are scene-level (GP1), not beat-level — they span the full scene.
+    %%   This is the ONLY gutter element — no beat dots in the gutter.
+    %%
+    %% CHANNEL 5 — SCENE BOUNDARY DIVIDERS (inline, between scenes):
+    %%   Minimal horizontal rule between GP1 scenes showing:
+    %%     Location name + Time of Day + Scene title (if any)
+    %%   Styled as a thin rule with small-caps text (14–16px, muted color).
+    %%   Feels like a section break in a novel, not a UI component.
+    %%   Directly editable: click the location name to reassign. Click the
+    %%   time-of-day to change. These are NOT read-only labels.
+    %%   Yellow soft flag icon appears here for entity location conflicts.
+    %%   Stale summary badge appears here when GP1 cache is invalidated.
+    %%
+    %% WHAT IS EXPLICITLY NOT IN SCRIPT VIEW:
+    %%   - No "Add Scene" or "Add Segment" buttons anywhere in the prose flow.
+    %%   - No block handles, drag handles, or reorder grips on paragraphs.
+    %%   - No floating "+" insertion menus between paragraphs.
+    %%   - No beat-type selectors or dropdowns inline with text.
+    %%   - No structural chrome whatsoever. The page is PROSE.
+    %%   - Scene splitting happens via right-click context menu or keyboard
+    %%     shortcut (Cmd+Shift+S at cursor), not via visible UI affordance.
+    %%   - New scenes are created by simply writing past a scene boundary
+    %%     divider, or via the Chronograph (outline-first workflow).
+    %%
+    %% ZEN MODE (toggle: Cmd+Shift+Z):
+    %%   Strips ALL visual annotations. No beat tints, no entity pills,
+    %%   no dialogue styling, no thread lines, no scene dividers.
+    %%   Full-screen center pane. Just the prose and a blinking cursor.
+    %%   Tagger still runs in background — annotations return when Zen exits.
+    %%   For writers who need zero visual noise while drafting.
+    %%
+    %% ═══════════════════════════════════════════
+    %% UNKNOWN ENTITY RESOLUTION FLOW
+    %% ═══════════════════════════════════════════
+    %%
+    %% When the auto-tagger detects a proper noun that doesn't match any
+    %% known entity (confidence < 0.5), it renders a GRAY PILL with dotted
+    %% border and "?" icon (Channel 3) and queues an IR record to the
+    %% Pending Review Queue.
+    %%
+    %% INLINE RESOLUTION (immediate, optional):
+    %% Writer clicks the gray "?" pill. A contextual popover appears:
+    %%
+    %%   ┌─────────────────────────────────────────┐
+    %%   │ 🔍 "Kaelen"                              │
+    %%   │ ─────────────────────────────────────── │
+    %%   │ Did you mean:                            │
+    %%   │   [chr:12] Kael (92% match)              │
+    %%   │   [chr:55] Elena (67% match)             │
+    %%   │ ─────────────────────────────────────── │
+    %%   │ [ + Character ] [ + Location ] [ + Prop ]│
+    %%   │ ─────────────────────────────────────── │
+    %%   │ [ Ignore — not an entity ]               │
+    %%   └─────────────────────────────────────────┘
+    %%
+    %% PATH A — ASSIGN TO EXISTING:
+    %%   Click a fuzzy match suggestion. Entity ID assigned immediately.
+    %%   Gray "?" pill transitions to colored entity pill (Channel 3).
+    %%   Beat compiled and emitted. Popover closes.
+    %%
+    %% PATH B — QUICK CREATE:
+    %%   Click [ + Character ], [ + Location ], or [ + Prop ].
+    %%   System stubs a new entity with JUST the name + type. No form.
+    %%   Entity ID assigned. Gray pill → colored entity pill. Popover closes.
+    %%   Writer fills in profile sub-entries later at their own pace.
+    %%   Also available: [ + World Detail ] for factions/cultures/etc.
+    %%
+    %% PATH C — IGNORE:
+    %%   Click [ Ignore ]. Word added to scene-level ignore list.
+    %%   Tagger stops flagging this word in this scene.
+    %%   Gray pill removed. IR record dropped from pending queue.
+    %%
+    %% DEFERRED SWEEP (batch resolution):
+    %% Writers who ignore gray pills during drafting resolve them later.
+    %% A pill-shaped badge at the top of Script View shows: "⚡ N Unresolved"
+    %% (scoped to the current CP1 — not the whole project).
+    %%
+    %% Clicking the badge opens the SWEEP PANEL in the right pane:
+    %%   1. Script View auto-scrolls to the first unresolved entity
+    %%   2. Surrounding sentence highlighted for context
+    %%   3. Right pane shows the same popover logic (Search/Create/Ignore)
+    %%   4. On resolution, auto-advances to next unresolved entity
+    %%   5. Keyboard shortcuts for rapid fire:
+    %%      Cmd+1 = Quick Create Character
+    %%      Cmd+2 = Quick Create Location
+    %%      Cmd+3 = Quick Create Prop
+    %%      Enter = Accept top fuzzy match
+    %%      Backspace = Ignore
+    %%   6. Document highlights update in real-time as items resolve
+    %%   7. When queue is empty: badge disappears, panel shows "All resolved ✓"
+    %%
+    %% ═══════════════════════════════════════════
+    %% PROSE STAGING AREA
+    %% ═══════════════════════════════════════════
+    %%
+    %% When the LLM generates prose (inline continuation, "Execute" from
+    %% Chronograph outline block, or any prose generation trigger), the text does NOT land
+    %% directly in the document. It appears in a STAGING AREA:
+    %%
+    %% Visual treatment:
+    %%   - Generated text block gets a distinct tinted background
+    %%     (subtle blue/purple, clearly different from user-written text)
+    %%   - A floating pill above the block: [Accept (Enter)] [Edit] [Reject (Esc)]
+    %%   - If the writer starts editing inline within the staged text,
+    %%     the block automatically transitions to "Edit" mode
+    %%   - On Accept: text commits to document, tagger processes it,
+    %%     beat decorations appear normally
+    %%   - On Reject: text removed, cursor returns to pre-generation position
+    %%   - Style anchoring: last 3-5 user-written beats auto-included as tone
+    %%     reference so generated prose matches the writer's voice
+    %%
+    %% ═══════════════════════════════════════════
+    %% CHRONOGRAPH UX (TENSION GRAPH)
+    %% ═══════════════════════════════════════════
+    %%
+    %% The Chronograph is a tension graph with overlaid thread vectors.
+    %% It lives in the center pane. Full spec in Section 13.
+    %% This section covers the INTERACTION DESIGN.
+    %%
+    %% GRAPH LAYOUT (top half of Chronograph view):
+    %%   ┌─ Tension ──────────────────────────────────┐
+    %%   │ RED (1.0)  ·  ·  ·○──────────○·  ·  ·  ·  │ ← Thread A (climax)
+    %%   │            ·  ·  /  ·  ·  ·  · \  ·  ·  ·  │
+    %%   │            ·  ○─·  ·  ·  ·  ·  ·──○·  ·  · │ ← Thread B
+    %%   │            · /·  ·  ·  ○───○·  ·  ·  ·  ·  │ ← Thread C
+    %%   │ CYAN (0.0) ○  ·  ·  ·  ·  ·  ·  ·  ·  ○·  │
+    %%   └────────────Ep1──Ep2──Ep3──Ep4──Ep5──Ep6────┘
+    %%   Colored lines = thread vectors. Dots = nodes (outline blocks).
+    %%   Y = tension target. X = temporal position. All threads share space.
+    %%
+    %% NODE INTERACTIONS:
+    %%   - Click node → yellow highlight glow, Details Panel populates below.
+    %%   - Drag node UP/DOWN → changes tensionTarget (0.0–1.0). No data move.
+    %%   - Drag node LEFT/RIGHT → reschedules to different column. MOVES the
+    %%     underlying scene with all beats, prose, GP3 attachments.
+    %%   - Double-click empty space → create new node (thread picker appears).
+    %%   - Right-click node → context menu (Execute, Write, Split, Delete).
+    %%   - Shift+Click → multi-select range. Cmd+Click → toggle individual.
+    %%
+    %% NODE VISUALS:
+    %%   OUTLINE: solid colored dot, subtle pulse. No prose yet.
+    %%   COMMITTED: solid dot + green ring. Prose exists.
+    %%   STALE: solid dot + yellow ring + tiny warning icon.
+    %%   SUGGESTED: dashed outline at 40% opacity (from projection engine).
+    %%
+    %% FILTER SIDEBARS (right edge):
+    %%   NARRATIVES: colored pill toggles per thread.
+    %%     Click pill → toggle thread visibility (on/off dims to 15%).
+    %%     Single thread active → state overlay appears (diamonds + bars).
+    %%   CHARACTERS: entity list with presence counts.
+    %%     Click character → dims nodes from episodes without that character.
+    %%
+    %% BOTTOM PANELS (appear on node selection):
+    %%   LEFT — DETAILS: editable blockText, action buttons (Execute, Write,
+    %%     Execute with Opus). For committed nodes: scene summary + link.
+    %%   RIGHT — BOARD IMAGE: visual reference frame from image pipeline.
+    %%     "Generate Frame" if none exists.
+    %%
+    %% EXECUTION FLOW:
+    %%   Select node → click "Execute" in Details Panel:
+    %%   1. Status text: "Expanding with Grok..." (or "...Opus" for heavy)
+    %%   2. Context assembled: anchor + adjacent thread nodes + parallel nodes
+    %%      at same column + context chain + style anchor
+    %%   3. LLM expands outline → Staging Area in Script View
+    %%   4. Writer accepts/edits/rejects
+    %%   5. On accept: node gets green ring, status=COMMITTED
+    %%
+    %% CLARIFICATION QUEUE (drop-in prose):
+    %%   Drag file or paste → Opus extracts → provisional nodes plotted at
+    %%   Y=0.5 → writer drags nodes to set tension, assigns to threads,
+    %%   confirms entity matches → "Lock In" → nodes solidify.
+    %%   See Section 13 for full spec.
+    %%
+    %% STALE INDICATOR:
+    %%   Yellow-ringed nodes. Select → Details Panel shows drift diff and
+    %%   resolution actions (Re-sync, Accept, Revert).
+    %%
+    %% ═══════════════════════════════════════════
+    %% ASK ACTOR — MARGIN TRACK (STACKED POPOVERS)
+    %% ═══════════════════════════════════════════
+    %%
+    %% When the writer triggers Ask Actor Inline Opinion (highlight → floating
+    %% bar → Morpheus icon), the character's reaction renders in a RIGHT
+    %% MARGIN TRACK — not a floating popover that can collide with text.
+    %%
+    %% MARGIN TRACK LAYOUT:
+    %%   A dedicated vertical column on the right edge of the Script View
+    %%   (inside the center pane, not in the right sidebar pane).
+    %%   Similar to Google Docs comment anchors.
+    %%   Each reaction card is visually connected to its source text via
+    %%   a thin anchor line from the highlighted prose to the margin card.
+    %%
+    %% STACKING (collision handling):
+    %%   If the writer highlights multiple passages and triggers multiple
+    %%   Ask Actor reactions, they STACK vertically in the margin track.
+    %%   Each card shows: [Avatar] Character Name (State modifiers)
+    %%   followed by the streamed reaction text.
+    %%   Cards are ordered top-to-bottom matching the document order
+    %%   of their source highlights.
+    %%
+    %% CARD LIFECYCLE:
+    %%   - While generating: pulsing skeleton with "[Character] thinking..."
+    %%   - Streamed result: styled distinctly (smaller font, tinted background)
+    %%   - Footer actions: [Insert (Enter)] [To Sidebar (Tab)] [Dismiss (Esc)]
+    %%   - "To Sidebar" moves the reaction to the Morpheus Chat in the right
+    %%     pane as the first message of a new conversation
+    %%   - Dismissed cards fade out. Remaining cards reflow to fill gaps.
+    %%   - Cards persist until dismissed — writer can reference them while typing
+    %%
+    %% NON-MODAL GUARANTEE:
+    %%   The margin track never blocks typing. The cursor stays in the document.
+    %%   LLM streaming happens asynchronously. If the writer keeps typing
+    %%   after triggering Ask Actor, the margin card appears silently when ready.
+    %%
+    %% ═══════════════════════════════════════════
+    %% BOARD VIEW UX
+    %% ═══════════════════════════════════════════
+    %%
+    %% The Board View takes over the center pane when activated.
+    %% Two sub-views: Draft Board and Production Board (per CP1).
+    %%
+    %% LAYOUT:
+    %%   Viewport (top center): Main canvas / media playback window.
+    %%   Detail Panel (right pane): Context-aware pipeline controls.
+    %%   Nav Bar (top): Project snap navigator between CP1 boards.
+    %%   Page Toolbar (top): Move, multi-select, select-all, new angle, history.
+    %%   Dual Timeline (bottom):
+    %%     Track 1 — Frame Timeline: Visual frames mapped to GP2 beats.
+    %%     Track 2 — Dialogue Timeline: Dialogue cards mapped to beats.
+    %%     Time bar with scrubber sits above both tracks.
+    %%
+    %% PROVIDER SURFACE:
+    %%   Each pipeline shows the active model in a subtle badge:
+    %%     Frame Timeline header: "Nano Banana 2" (or current image provider)
+    %%     Video controls: "Grok Video" (or current video provider)
+    %%     Dialogue Timeline header: "ElevenLabs" (or current audio provider)
+    %%   Clicking the badge opens provider settings for that pipeline.
+    %%   Swapping a provider only requires selecting from a dropdown —
+    %%   the plug interface (Section 23) handles the rest.
+    %%
+    %% GENERATION TRIGGERS:
+    %%   Select beat on timeline → Detail Panel shows pipeline controls:
+    %%     [Generate Frame] → sends to image provider (Nano Banana 2)
+    %%     [Generate Dialogue] → sends to audio provider
+    %%     [Generate Video] → sends to video provider (Grok Video / P-Video)
+    %%   All generation is USER-TRIGGERED ONLY. Never background auto-gen.
+    %%   Entity Manager toggle: injects character appearance sub-entries into
+    %%   the generation prompt for visual consistency.
+    %%
+    %% CONTINUITY FLAGS:
+    %%   Grok-powered continuity system (Section 24 Lite LLM) reviews frames.
+    %%   If visual drift detected (e.g., sword missing in frame 4):
+    %%     - Yellow warning icon appears on the frame in the Timeline
+    %%     - Clicking opens a Grok continuity thread in the Detail Panel
+    %%     - Thread explains the discrepancy with frame comparison
+    %%     - One-click "Send to Inpaint" button to fix the specific region
+    %%   Continuity check runs automatically after frame generation completes.
+    %%
+    %% MEDIA BINDING:
+    %%   Accepted media → GP3 attachment on the source GP2 beat.
+    %%   A link icon in the Timeline shows the binding visually.
+    %%   If the scene moves (Chronograph drag), media travels with the beat.
+    %%   Detail Panel shows: "Bound to: b_sc003_007 → Marcus ATTACK guard"
+    %%
+    %% ═══════════════════════════════════════════
+    %% ENTITY MERGE UX
+    %% ═══════════════════════════════════════════
+    %%
+    %% Triggered from Entity Profile View when duplicates are discovered.
+    %% User selects two entities → clicks "Merge Entities" → modal opens.
+    %%
+    %% SIDE-BY-SIDE COMPARISON MODAL (full-screen overlay):
+    %%
+    %%   ┌─────────────────┬─────────────────────┐
+    %%   │  ENTITY A        │  ENTITY B           │
+    %%   │  "The King"      │  "King Arthur"      │
+    %%   │  [chr:99]        │  [chr:42]           │
+    %%   │                  │                     │
+    %%   │  [MAKE PRIMARY]  │  [MAKE PRIMARY]     │
+    %%   ├─────────────────┴─────────────────────┤
+    %%   │  Sub-entries to merge:                  │
+    %%   │  ☑ appearance: "tall, silver crown"    │
+    %%   │  ☑ personality: "just but stern"       │
+    %%   │  ☐ backstory: (conflicts — review)     │
+    %%   ├────────────────────────────────────────┤
+    %%   │  ⚠ Merges cannot be automatically      │
+    %%   │    undone. 42 beats will be repointed. │
+    %%   │                                        │
+    %%   │  [Cancel]              [Confirm Merge] │
+    %%   └────────────────────────────────────────┘
+    %%
+    %% STEP 1 — PICK PRIMARY:
+    %%   User clicks "Make Primary" on one entity. That column gets a green
+    %%   outline. Its ID survives. The other entity will be absorbed.
+    %%
+    %% STEP 2 — SUB-ENTRY REVIEW:
+    %%   All sub-entries from the secondary entity are listed.
+    %%   Checkboxes default to ON (merge everything).
+    %%   Conflicting sub-entries (same category+fieldName, different values)
+    %%   are highlighted in yellow — user picks which value to keep.
+    %%
+    %% STEP 3 — AUTO-ALIAS:
+    %%   The secondary entity's name AUTOMATICALLY becomes an alias on the
+    %%   primary entity with aliasType='alter_ego'. This ensures the tagger
+    %%   continues to recognize both names without manual alias setup.
+    %%   Example: "The King" merges into "King Arthur" →
+    %%   "The King" added as alter_ego alias on [chr:42].
+    %%
+    %% STEP 4 — CONFIRM:
+    %%   Warning shows the impact: "42 beats will be repointed."
+    %%   On confirm: backend runs merge cascade (Section 20).
+    %%   UI shows progress: "Merging identities... Repointing beats..."
+    %%   Not a blocking spinner — writer can navigate away.
+    %%   shorthandLine display cache re-renders asynchronously.
+    %%
+    %% ═══════════════════════════════════════════
+    %% KEYBOARD SHORTCUT MAP
+    %% ═══════════════════════════════════════════
+    %%
+    %% GLOBAL (all views):
+    %%   Cmd+1 through Cmd+5 — Switch center pane views
+    %%     Cmd+1 = Script View
+    %%     Cmd+2 = Chronograph
+    %%     Cmd+3 = Point Summary View
+    %%     Cmd+4 = Entity Profile View
+    %%     Cmd+5 = Board View
+    %%   Cmd+S — Explicit save (triggers tagger + graph update)
+    %%   Cmd+\ — Toggle left pane
+    %%   Cmd+Shift+\ — Toggle right pane
+    %%   Cmd+Shift+Z — Toggle Zen Mode (Script View only)
+    %%   Cmd+K — Quick entity search (global command palette)
+    %%
+    %% SCRIPT VIEW:
+    %%   Enter (in staging area) — Accept generated prose
+    %%   Esc (in staging area) — Reject generated prose
+    %%   Cmd+Shift+A — Open Ask Actor sidebar for current scene's protagonist
+    %%   Cmd+Shift+R — Open Pending Review sweep panel
+    %%
+    %% ENTITY RESOLUTION POPOVER:
+    %%   Cmd+1 — Quick Create Character
+    %%   Cmd+2 — Quick Create Location
+    %%   Cmd+3 — Quick Create Prop
+    %%   Enter — Accept top fuzzy match
+    %%   Backspace — Ignore (not an entity)
+    %%   Esc — Close popover without action
+    %%
+    %% ASK ACTOR MARGIN CARD:
+    %%   Enter — Insert reaction to draft at cursor
+    %%   Tab — Move reaction to Morpheus sidebar chat
+    %%   Esc — Dismiss card
+    %%
+    %% CHRONOGRAPH (TENSION GRAPH):
+    %%   +/- or scroll wheel — Semantic zoom in/out
+    %%   Arrow keys — Navigate between nodes on selected thread
+    %%   Enter — Open selected node in Script View (COMMITTED) or edit outline
+    %%   E — Execute selected node with Lite LLM
+    %%   Shift+E — Execute with Heavy LLM (Claude Opus)
+    %%   W — Write Manually (open Script View with ghost text)
+    %%   N — New node (double-click equivalent, thread picker appears)
+    %%   Delete — Remove selected node (with confirmation)
+    %%   1-9 — Quick-toggle thread visibility (pill shortcuts)
+    %%   Breadcrumb click — Zoom level navigation (Series/Season/Episode)
+    %%
+    %% BOARD VIEW:
+    %%   Space — Play/Pause timeline
+    %%   G — Generate (frame/dialogue/video based on selected beat)
+    %%   Left/Right — Scrub timeline
+    %%   Cmd+Shift+C — Run continuity check on current frame
+
+    subgraph SEC25["SEC 25: WRITER STAGE UX"]
+        direction TB
+
+        subgraph UX_LAYOUT["THREE-PANE LAYOUT"]
+            direction LR
+            UX_NAV["Left: Navigator\nProject tree, entities, threads"]
+            UX_STAGE["Center: Main Stage\nScript, Chrono, Board, Profile"]
+            UX_CTX["Right: Context\nMorpheus, Inspector, Detail"]
+        end
+
+        subgraph UX_SCRIPT["SCRIPT VIEW — NATURAL PROSE DOCUMENT"]
+            direction LR
+            UX_BEATS["Ch1: Beat background tints\nTranslucent color behind prose"]
+            UX_DIALOG["Ch2: Dialogue styling\n+2pt italic + green tint"]
+            UX_ENTITY["Ch3: Entity pill tags\nInline colored pills"]
+            UX_THREAD["Ch4: Thread gutter lines\nVertical color bars"]
+            UX_SCENE["Ch5: Scene dividers\nMinimal rule + location"]
+        end
+
+        subgraph UX_FLOWS["KEY INTERACTION FLOWS"]
+            direction TB
+            UX_RESOLVE["Entity Resolution\nGray pill → Popover → Sweep"]
+            UX_STAGING["Prose Staging Area\nAccept / Edit / Reject"]
+            UX_MERGE["Entity Merge\nSide-by-side + auto-alias"]
+            UX_ZEN["Zen Mode\nStrip all annotations"]
+        end
+    end
+
+    %% UX section connects to views and Ask Actor
+    SEC25 -.->|"Layout governs"| SEC14_VIEWS
+    SEC25 -.->|"Interaction patterns"| SEC21
+
+    %% ========================
+    %% SECTION 26: WORLD PROJECTION LOOP
+    %% ========================
+    %%
+    %% The critical bridge between bottom-up summaries (Section 9/15) and
+    %% top-down context (Section 15/11). Without this loop, the system
+    %% passively records history instead of actively participating in the
+    %% story's future. The world remains a static import snapshot, and the
+    %% Chronograph tension graph relies entirely on the writer's manual foresight.
+    %%
+    %% THE CLOSED LOOP:
+    %%   Writer Drafts Prose → Summaries Bubble Up (GP1→CP1→CP2→CP3) →
+    %%   World Re-Synthesis (worldContext 25 fields update) →
+    %%   Entity Arc Inference (ArcPage trajectories synthesize) →
+    %%   Story Projection (Chronograph tension graph gap/pacing analysis) →
+    %%   Outline Block Seeding (suggested blocks appear in Matrix) →
+    %%   Enriched Context Chain feeds BACK DOWN into Prose Gen & Ask Actor
+    %%
+    %% ═══════════════════════════════════════════
+    %% 1. WORLD RE-SYNTHESIS (The Living World)
+    %% ═══════════════════════════════════════════
+    %%
+    %% The worldContext table (25 fields — era, culture, technology, conflict,
+    %% governance, etc.) is currently populated ONCE at import by
+    %% world-synthesis.ts firing 24 concurrent Grok calls. After import,
+    %% it never updates. This section makes it a LIVING DOCUMENT.
+    %%
+    %% TRIGGERS (when to re-synthesize):
+    %%   a. CP2/CP3 STALE CLEAR: When a deferred CP2 or CP3 summary
+    %%      successfully regenerates (Heavy LLM clears the isStaleSince
+    %%      flag), emit a WORLD_SHIFT event to the BullMQ queue.
+    %%   b. MANUAL: User clicks "Rebuild World" in the right pane Context
+    %%      panel. Fires immediately.
+    %%   c. THRESHOLD: If 5+ CP1 summaries have regenerated since the last
+    %%      world re-synthesis, auto-trigger. Tracked via a counter on the
+    %%      worldContext row (cp1RegensSinceLastSync integer, reset to 0
+    %%      after each re-synthesis).
+    %%
+    %% WORLD_SHIFT JOB:
+    %%   Queue: worldProjection (BullMQ)
+    %%   Payload: { sourceId, triggerType: 'cp2_clear'|'cp3_clear'|'manual'|'threshold' }
+    %%   Processing:
+    %%     1. Gather evidence (SAME as import-time world-synthesis, but with
+    %%        NEW primary evidence source: current CP2 + CP1 summaries).
+    %%        - Read ALL CP2 summaries for the source.
+    %%        - Read ALL CP1 summaries for the source.
+    %%        - Read current entity roster (names, types, sub-entries).
+    %%        - Read current worldContext row (existing 25 fields).
+    %%     2. DIFF-AWARE synthesis: For each of the 25 fields, Lite LLM
+    %%        receives the EXISTING field value + new CP2/CP1 evidence.
+    %%        Prompt: "Given the story has progressed, does this world
+    %%        attribute need updating? If yes, provide the updated value.
+    %%        If no change, return UNCHANGED."
+    %%        This avoids rewriting stable fields and reduces hallucination.
+    %%     3. Only fields that changed are written back to worldContext.
+    %%     4. Counter cp1RegensSinceLastSync resets to 0.
+    %%     5. Entity sub-entries of type 'world' and 'world_detail' are
+    %%        checked for consistency against updated world fields. If a
+    %%        faction's alignment changed in the world, the entity's
+    %%        sub-entries get flagged for review (NOT auto-overwritten).
+    %%   Model: Lite LLM (Grok) — 25 concurrent calls, same as import.
+    %%     Why Lite: diff-aware synthesis is factual comparison, not
+    %%     creative reasoning. Cost: ~25 × 2K tokens = ~50K tokens total.
+    %%
+    %% ═══════════════════════════════════════════
+    %% 2. ENTITY ARC INFERENCE (Page 2 Synthesis)
+    %% ═══════════════════════════════════════════
+    %%
+    %% Currently ArcPage.tsx shows a flat chronological list of a character's
+    %% beats. This section synthesizes an actual NARRATIVE TRAJECTORY from
+    %% the coarse point summaries — "reluctant leader → confident strategist
+    %% → morally compromised" — and makes it available to Ask Actor.
+    %%
+    %% TRIGGER: Same as world re-synthesis (CP2/CP3 stale clear, manual,
+    %%   or threshold). Runs as a SECOND step in the same WORLD_SHIFT job
+    %%   (after world re-synthesis completes, to use updated world context).
+    %%
+    %% PROCESSING:
+    %%   For each entity with entityType='character' that appears in 3+ CP1s:
+    %%     1. Collect all CP1 summaries where this entity has scene presence
+    %%        (via sceneEntityPresence → points hierarchy).
+    %%     2. Order CP1s chronologically (by coarse point ordinal).
+    %%     3. Lite LLM synthesizes an arc trajectory:
+    %%        Input: "[Entity Name] appears in these episodes in order:
+    %%          EP1: [CP1 summary]. EP3: [CP1 summary]. EP5: [CP1 summary]."
+    %%        Output: A structured arc object:
+    %%          { arcLabel: string (e.g., "Reluctant Hero to Tyrant"),
+    %%            phases: [{ episodeRange: "EP1-EP3", description: string,
+    %%                        dominantEmotion: string }],
+    %%            currentTrajectory: string (where the arc is heading),
+    %%            tensionPeak: string (which episode is the turning point) }
+    %%     4. Result stored in a new entityArcTrajectory table (or as a
+    %%        JSON column on entities: arcTrajectoryJson).
+    %%     5. ArcPage.tsx reads this trajectory and renders it as a visual
+    %%        arc diagram (phases as colored segments, tension peak marked).
+    %%     6. Ask Actor system prompt includes currentTrajectory so the
+    %%        character's responses reflect their arc position.
+    %%   Model: Lite LLM (Grok) — one call per qualifying character.
+    %%     Typically 5-15 characters per project = 5-15 calls.
+    %%
+    %% ═══════════════════════════════════════════
+    %% 3. STORY PROJECTION (The Chronograph Analyst)
+    %% ═══════════════════════════════════════════
+    %%
+    %% The system actively analyzes the Chronograph tension graph for narrative gaps
+    %% and pacing issues. This is NOT a passive visualization — it's an
+    %% analysis engine that identifies structural problems.
+    %%
+    %% TRIGGER: Runs after BOTH world re-synthesis AND arc inference
+    %%   complete (third step in the WORLD_SHIFT job). Also runs on:
+    %%   - Outline block create/move/delete (debounced 30s)
+    %%   - Scene commit (block status OUTLINE → COMMITTED)
+    %%
+    %% ANALYSIS TYPES:
+    %%
+    %% a. THREAD CONTINUITY GAPS:
+    %%   Query: For each thread, load all outline blocks ordered by
+    %%     targetPointId ordinal. If thread has blocks in EP1, EP2, EP3
+    %%     then skips EP4, EP5, and returns in EP6, flag the gap.
+    %%   Rule: A gap of 2+ episodes triggers a suggestion.
+    %%   Output: { threadId, gapStartEpisode, gapEndEpisode, severity }
+    %%   Severity: 2 episodes = MILD, 3+ = MODERATE, 4+ = SEVERE.
+    %%
+    %% b. UNFULFILLED PROMISES:
+    %%   Query: For each CP2 summary, extract key narrative promises
+    %%     (Lite LLM: "List the major plot developments this season summary
+    %%     promises will happen"). Then check if any CP1 outline block
+    %%     or committed scene addresses each promise.
+    %%   Rule: A promise in the CP2 summary with no matching CP1 content
+    %%     is flagged as unfulfilled.
+    %%   Output: { cp2PointId, promise: string, fulfilled: boolean }
+    %%
+    %% c. PACING ANALYSIS:
+    %%   Query: Count outline blocks per thread per episode column.
+    %%   Rule: If one thread has 3+ blocks in a single episode while
+    %%     other threads have 0, flag as "thread domination."
+    %%   Rule: If total block density across all threads drops below
+    %%     1 block per episode for 2+ consecutive episodes, flag as
+    %%     "narrative dead zone."
+    %%   Output: { type: 'domination'|'dead_zone', episodeRange, details }
+    %%
+    %% d. THREAD CONVERGENCE DETECTION:
+    %%   Query: If two threads have blocks in the same episode that
+    %%     reference overlapping entities (via entity presence in
+    %%     committed scenes or entity mentions in outline block text),
+    %%     flag as a potential convergence point.
+    %%   Output: { threadA, threadB, episodePointId, sharedEntities }
+    %%   This helps writers identify natural crossover moments.
+    %%
+    %% PROJECTION RESULTS:
+    %%   Stored in a projectionResults table (or JSONB on source):
+    %%     sourceId, analysisType, payload (JSON), createdAt, isDismissed.
+    %%   Results that the writer has dismissed (isDismissed=true) are
+    %%   excluded from future suggestions until the underlying data changes.
+    %%
+    %% ═══════════════════════════════════════════
+    %% 4. OUTLINE BLOCK SEEDING (Suggested Blocks)
+    %% ═══════════════════════════════════════════
+    %%
+    %% When the Projection Engine finds actionable gaps, it SEEDS suggested
+    %% outline blocks into the Chronograph tension graph.
+    %%
+    %% SEEDED BLOCK VISUAL:
+    %%   Appears in the Chronograph tension graph as a DASHED-BORDER, TRANSLUCENT card
+    %%   (distinct from solid RED/GREEN/YELLOW cards). Color matches the
+    %%   thread vector color but at 40% opacity.
+    %%   Label: "Suggested: [brief description]"
+    %%   Source tag: "Gap detected: Thread B absent EP4-EP6"
+    %%
+    %% SEEDED BLOCK DATA:
+    %%   Uses the existing outlineBlocks table with a 4th status value:
+    %%   status = 'suggested' (added to the enum).
+    %%   blockText is generated by Lite LLM from the gap context:
+    %%     Input: "Thread [name] has blocks in EP3 and EP7 but nothing
+    %%       between. EP3 block says: '[text]'. EP7 block says: '[text]'.
+    %%       Write a 1-2 sentence outline for what could happen in EP5
+    %%       to bridge this gap."
+    %%   projectionResultId: FK linking back to the analysis that spawned it.
+    %%
+    %% WRITER INTERACTION:
+    %%   - Click "Accept" → status flips to 'outline' (standard RED card).
+    %%     Writer can then edit the block text before executing.
+    %%   - Click "Dismiss" → block deleted, projectionResult marked
+    %%     isDismissed=true. System won't re-suggest for same gap until
+    %%     underlying data changes.
+    %%   - Click "Edit & Accept" → inline edit first, then accept.
+    %%   - Seeded blocks are NEVER auto-executed. Writer must explicitly
+    %%     accept before any prose generation can happen.
+    %%
+    %% ═══════════════════════════════════════════
+    %% 5. FEEDBACK INTO CONTEXT CHAIN
+    %% ═══════════════════════════════════════════
+    %%
+    %% The enriched data from steps 1-4 feeds BACK into the context chain
+    %% (Section 15) so that prose generation and Ask Actor benefit:
+    %%
+    %% WORLD CONTEXT IN CHAIN:
+    %%   buildMorpheusContext() already reads worldContext. After re-synthesis,
+    %%   the next prose generation automatically gets updated world data.
+    %%   No additional wiring needed — the existing context chain picks it up.
+    %%
+    %% ARC TRAJECTORY IN ASK ACTOR:
+    %%   Ask Actor system prompt assembly (Section 21) adds a new section:
+    %%   "ARC POSITION: [arcLabel]. Currently in phase: [current phase
+    %%   description]. Trajectory: [currentTrajectory]."
+    %%   This makes character responses arc-aware — a character mid-fall
+    %%   responds differently than one ascending.
+    %%
+    %% PROJECTION RESULTS IN CHRONOGRAPH:
+    %%   The Chronograph tension graph UI reads projectionResults and renders:
+    %%   - Gap indicators: dashed lines between blocks turn ORANGE when
+    %%     a continuity gap is flagged (normally they're the thread color).
+    %%   - Unfulfilled promise badges: CP2 column headers show a warning
+    %%     icon with tooltip listing unfulfilled promises.
+    %%   - Pacing heatmap: episode columns can optionally show background
+    %%     intensity based on total block density (darker = more active,
+    %%     lighter = sparse). Toggle in Chronograph settings.
+    %%
+    %% MODEL ROUTING (all projection operations):
+    %%   - World re-synthesis → Lite (25 concurrent diff-aware calls)
+    %%   - Arc inference → Lite (1 call per qualifying character)
+    %%   - Gap/pacing analysis → Pure computation (no LLM needed for
+    %%     thread continuity and pacing rules; SQL queries + thresholds)
+    %%   - Unfulfilled promise extraction → Lite (1 call per CP2 summary)
+    %%   - Outline block seed generation → Lite (1 call per gap)
+    %%   Total cost per projection cycle: ~50-80K tokens (Grok), negligible.
+
+    subgraph SEC26["SEC 26: WORLD PROJECTION LOOP"]
+        direction TB
+        W_BUBBLE["Bottom-Up Summaries\n(CP1/CP2/CP3 regen)"]
+        W_RESYNC["World Re-Synthesis\nDiff-aware 25-field update"]
+        W_ARC["Entity Arc Inference\nSynthesize arc trajectories"]
+        W_PROJECT["Story Projection Engine\nGaps, promises, pacing"]
+        W_SEED["Outline Block Seeding\nSuggested blocks in Matrix"]
+        W_DOWN["Enriched Context Chain\nFeeds Prose Gen & Ask Actor"]
+
+        W_BUBBLE --> W_RESYNC
+        W_RESYNC --> W_ARC
+        W_ARC --> W_PROJECT
+        W_PROJECT --> W_SEED
+        W_RESYNC --> W_DOWN
+        W_ARC --> W_DOWN
+        W_SEED -->|"Writer Accepts"| W_DOWN
+    end
+
+    %% Projection loop connections
+    SEC15_CTX -->|"Stale clear event"| SEC26
+    SEC26 -->|"Updated world + arcs"| SEC15_CTX
+    SEC26 -->|"Seeded blocks"| SEC13_CHRONO
+    SEC3 -->|"Entity presence"| SEC26
+
+    %% ========================
+    %% FLOW CONNECTIONS
+    %% ========================
+
+    %% Input paths — TWO DISTINCT ROUTES
+    WS -->|"Live writing"| SEC4
+    UI -->|"Imports → Opus ONLY"| SEC2
+    %% NO arrow from UI to SEC4 — tagger is live-writing only
+
+    %% Opus flow
+    SEC3 -->|"Known lists"| SEC2
+    FEED -->|"Entity delta"| SEC3
+    FEED -->|"Story event shorthand"| SEC7
+
+    %% Auto-tagger reads stores
+    SEC3 -->|"Known entities"| SEC4
+
+    %% Tagger to compiler
+    IR -->|"Tagged IR"| SEC5
+
+    %% Compiler to story storage
+    MAP -->|"Shorthand blocks"| SEC7
+
+    %% Shorthand to graph
+    SHORT -->|"Symbolic input"| SEC8
+
+    %% Stores sync with graph — real-time mirroring
+    SEC3 <-->|"Real-time sync\nGitHub-style"| SEC8
+
+    %% Graph drives structure
+    SEC8 --> SEC9
+    SEC8 --> SEC12
+
+    %% Beats get attachments
+    GP2 --> SEC10
+
+    %% Graph feeds prose gen
+    SEC8 -->|"Shorthand context"| SEC11
+
+    %% Threads feed graph
+    TMAP -->|"Arc intensity"| SEC8
+
+    %% Chronograph connects to hierarchy and threads
+    SEC9 -->|"Columns"| SEC13_CHRONO
+    SEC12 -->|"Cards"| SEC13_CHRONO
+
+    %% Views connect to hierarchy
+    SEC9 -->|"CP1 scope"| SEC14_VIEWS
+
+    %% Chronograph cards link to Script View
+    SEC13_CHRONO -->|"Fulfill by writing"| SV
+
+    %% Context chain reads hierarchy summaries
+    SEC9 -->|"Cached summaries"| SEC15_CTX
+
+    %% Context chain feeds prose gen and write assist
+    SEC15_CTX -->|"Full chain"| SEC11
+
+    %% Workflow connects to views
+    WA1 -->|"Write first"| SV
+    WB1 -->|"Outline first"| SEC13_CHRONO
+
+    %% Ask Actor reads from entity stores and graph
+    SEC3 -->|"Profile + arc + state"| SEC21
+    SEC8 -->|"Events + dialogue"| SEC21
+    SEC15_CTX -->|"Context chain"| SEC21
+
+    %% Boards owned by CP1, output to GP3 frames
+    CP1 -->|"Owns boards"| SEC22
+    BRD_MAP -->|"Frame → beat"| SEC10
+
+    %% Board media modules read entity stores for consistency
+    MOD_IMG -->|"Entity refs"| SEC3
+    MOD_CONT -->|"Entity appearance"| SEC3
+
+    %% Module architecture governs all subsystems
+    SEC23 -.->|"Plug interface"| SEC22
+    SEC23 -.->|"Module boundary"| SEC11
+    SEC23 -.->|"Module boundary"| SEC21
+
+    %% Zone A defines the language for compiler and storage
+    SEC19 -->|"Compiler rules"| SEC5
+    SEC19 -->|"Shorthand format"| SEC7
+    SEC19 -->|"IR format"| SEC4
+
+    %% Summaries bubble up
+    GP2 -->|"Bubbles up"| GP1
+    GP1 -.->|"Summary"| CP1
+    CP1 -.->|"Summary"| CP2
+    CP2 -.->|"Summary"| CP3
+
+    %% ========================
+    %% STYLING
+    %% ========================
+    style SEC1 fill:#1e293b,stroke:#8b5cf6,color:#f8fafc
+    style SEC2 fill:#1e293b,stroke:#eab308,color:#f8fafc
+    style SEC3 fill:#1e293b,stroke:#22c55e,color:#f8fafc
+    style SEC4 fill:#1e293b,stroke:#f97316,color:#f8fafc
+    style SEC5 fill:#1e293b,stroke:#3b82f6,color:#f8fafc
+    style SEC6 fill:#1e293b,stroke:#ef4444,color:#f8fafc
+    style SEC7 fill:#1e293b,stroke:#3b82f6,color:#f8fafc
+    style SEC8 fill:#1e293b,stroke:#ef4444,color:#f8fafc
+    style SEC9 fill:#1e293b,stroke:#06b6d4,color:#f8fafc
+    style SEC10 fill:#1e293b,stroke:#a855f7,color:#f8fafc
+    style SEC11 fill:#1e293b,stroke:#a855f7,color:#f8fafc
+    style SEC12 fill:#1e293b,stroke:#ec4899,color:#f8fafc
+    style SEC13_CHRONO fill:#1e293b,stroke:#14b8a6,color:#f8fafc
+    style ZOOM1 fill:#0f172a,stroke:#14b8a6,color:#f8fafc
+    style ZOOM2 fill:#0f172a,stroke:#14b8a6,color:#f8fafc
+    style ZOOM3 fill:#0f172a,stroke:#14b8a6,color:#f8fafc
+    style SEC14_VIEWS fill:#1e293b,stroke:#06b6d4,color:#f8fafc
+    style SEC15_CTX fill:#1e293b,stroke:#f43f5e,color:#f8fafc
+    style SEC16 fill:#1e293b,stroke:#84cc16,color:#f8fafc
+    style PATH_A fill:#0f172a,stroke:#84cc16,color:#f8fafc
+    style PATH_B fill:#0f172a,stroke:#84cc16,color:#f8fafc
+    style SEC17 fill:#fef3c7,stroke:#d97706,color:#1e293b
+    style SEC18 fill:#1e293b,stroke:#ec4899,color:#f8fafc
+    style SEC19 fill:#064e3b,stroke:#10b981,color:#f8fafc
+    style ZONE_A_OPS fill:#022c22,stroke:#10b981,color:#f8fafc
+    style ZONE_A_FLOW fill:#022c22,stroke:#10b981,color:#f8fafc
+    style ZONE_A_REF fill:#022c22,stroke:#10b981,color:#f8fafc
+    style SEC20 fill:#1e293b,stroke:#0ea5e9,color:#f8fafc
+    style SEC21 fill:#1e293b,stroke:#f59e0b,color:#f8fafc
+    style SEC22 fill:#1e293b,stroke:#8b5cf6,color:#f8fafc
+    style SEC23 fill:#1e293b,stroke:#06b6d4,color:#f8fafc
+    style CORE_MODS fill:#0f172a,stroke:#06b6d4,color:#f8fafc
+    style LLM_MODS fill:#0f172a,stroke:#06b6d4,color:#f8fafc
+    style MEDIA_MODS fill:#0f172a,stroke:#06b6d4,color:#f8fafc
+    style BOARD_MOD fill:#0f172a,stroke:#06b6d4,color:#f8fafc
+    style SEC24 fill:#1e293b,stroke:#d946ef,color:#f8fafc
+    style SEC25 fill:#1e293b,stroke:#fb923c,color:#f8fafc
+    style UX_LAYOUT fill:#0f172a,stroke:#fb923c,color:#f8fafc
+    style UX_SCRIPT fill:#0f172a,stroke:#fb923c,color:#f8fafc
+    style UX_FLOWS fill:#0f172a,stroke:#fb923c,color:#f8fafc
+    style BRD_DRAFT_SUB fill:#0f172a,stroke:#8b5cf6,color:#f8fafc
+    style BRD_PROD_SUB fill:#0f172a,stroke:#8b5cf6,color:#f8fafc
+    style SEC26 fill:#1e293b,stroke:#f59e0b,color:#f8fafc

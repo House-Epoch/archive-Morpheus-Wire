@@ -1,0 +1,38 @@
+[
+  {
+    "name": "Character 1",
+    "entityType": "character",
+    "mentions": [
+      {
+        "text": "A shadowy figure",
+        "sceneNumber": 0,
+        "offset": 0
+      }
+    ],
+    "relations": {},
+    "sceneIds": [
+      0
+    ],
+    "actorHint": "",
+    "ageVariants": [],
+    "lowConfidence": true
+  },
+  {
+    "name": "Dark alley",
+    "entityType": "location",
+    "mentions": [
+      {
+        "text": "Dark alley — Very dim, single streetlight",
+        "sceneNumber": 0,
+        "offset": 0
+      }
+    ],
+    "relations": {},
+    "sceneIds": [
+      0
+    ],
+    "actorHint": "",
+    "ageVariants": [],
+    "lowConfidence": false
+  }
+]
