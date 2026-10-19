@@ -4,3 +4,6 @@
 [submodule "storyatom-research"]
 	path = storyatom-research
 	url = https://github.com/House-Epoch/storyatom-research
+[submodule "story-atom-local"]
+	path = story-atom-local
+	url = https://github.com/House-Epoch/story-atom-local.git
