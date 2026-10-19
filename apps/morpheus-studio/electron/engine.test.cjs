@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { findPython } = require('./engine.cjs');
+const { findPython, defaultProjectsDir } = require('./engine.cjs');
 
 const exeName = process.platform === 'win32' ? 'python.exe' : 'bin/python3';
 
@@ -36,4 +36,20 @@ test('a Python chosen in settings still wins over the bundled one', () => {
   } finally {
     fs.rmSync(resources, { recursive: true, force: true });
   }
+});
+
+test('Windows projects go to the local profile Documents, not a OneDrive-redirected one', () => {
+  const dir = defaultProjectsDir({
+    packaged: true,
+    documentsPath: String.raw`C:\Users\ana\OneDrive\Documents`,
+    platform: 'win32',
+    homeDir: String.raw`C:\Users\ana`,
+  });
+  assert.equal(dir, String.raw`C:\Users\ana\Documents\Morpheus Projects`);
+});
+
+test('other systems keep their own Documents folder; development builds use the repo', () => {
+  assert.equal(defaultProjectsDir({ packaged: true, documentsPath: '/home/ana/Documents', platform: 'linux', homeDir: '/home/ana' }),
+    '/home/ana/Documents/Morpheus Projects');
+  assert.equal(defaultProjectsDir({ packaged: false, documentsPath: String.raw`C:\x`, platform: 'win32', homeDir: String.raw`C:\Users\ana` }), null);
 });

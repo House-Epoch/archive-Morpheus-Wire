@@ -13,7 +13,7 @@ const { engineStatus, runEngineSetup } = require('./engine.cjs');
 // The demo's identity (pipeline/demo_project.py DEMO_ID).
 const DEMO_PROJECT_ID = 'proj_d3e0a11ce5a1';
 
-function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, projectsRoot, scanRepoProjects, packaged = false, chatTimeout }) {
+function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, projectsRoot, earlierProjectsRoots = () => [], scanRepoProjects, packaged = false, chatTimeout }) {
   const activeProjectDirs = new Map();
   const engine = (args, options = {}) => runJsonProcess(python(), ['-B', ...args], {
     cwd: repoRoot,
@@ -64,7 +64,8 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
     const catalog = await registry(['list']).catch(() => []);
     for (const item of Array.isArray(catalog) ? catalog : []) add(item?.projectPath);
     for (const dir of activeProjectDirs.values()) add(dir);
-    for (const base of [projectsRoot(), scanRepoProjects ? path.join(repoRoot, 'projects') : null]) {
+    // Folders new projects used to go to stay on the shelf; nothing is moved out of them.
+    for (const base of [projectsRoot(), ...earlierProjectsRoots(), scanRepoProjects ? path.join(repoRoot, 'projects') : null]) {
       if (!base || !fs.existsSync(base)) continue;
       for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
         const candidate = path.join(base, entry.name);
