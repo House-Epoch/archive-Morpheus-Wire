@@ -1,3 +1,5 @@
+> DECIDED WITH NIK (connectors, supersedes routing in this doc and 07): TWO connectors in the MCP directory - Story Atom (storyatom-cloud-mcp) and Morpheus Wire (morpheus-cloud-mcp), each served from its own repo/service. web-home is the gateway + OAuth surface only (sign-in, user setup, hub), not an MCP router. Both connectors sign in through web-home with ONE shared token: Story Atom issues it (Story Atom owns users); Morpheus Wire verifies it with Story Atom. Claude fallback when OAuth fails: a plain API key the user pastes into the connector.
+
 # 08 · HOST CONTRACT v0.1 — brand /mcp ↔ ChatGPT + Claude
 
 1. **Endpoint** — ONE URL: brand domain `/mcp` on web-home. Streamable HTTP; NO redirects (www↔apex strips auth headers); same URL for ChatGPT, Claude, Gemini, Grok, Kimi, CLI. Routes privately over *.railway.internal with SERVICE_TOKEN.
