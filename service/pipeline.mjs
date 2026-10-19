@@ -35,7 +35,7 @@ export function buildPipeline({ kind, time_points }) {
 // All lifecycle, source, graph and issued-template truth lives in the supplied storage.
 // There is deliberately no filesystem fallback or in-flight restart recovery here.
 export function createPipelineRuntime({ storage, forms, schedule = setImmediate, onBackgroundFailure = () => {} }) {
-  if (!storage || !forms?.issueNodeForm || !forms?.compileNodeForm || !forms?.defaultEntryDescriptors) invalid('PIPELINE_NOT_CONFIGURED');
+  if (!storage || !forms?.issueNodeForm || !forms?.compileNodeForm || !forms?.defaultEntryDescriptors || !forms?.publicNodeForm) invalid('PIPELINE_NOT_CONFIGURED');
   const events = new EventEmitter();
   const currentJob = run => run.pipeline?.jobs?.[run.cursor] || null;
   const complete = run => run.source_status === 'ready' && Array.isArray(run.pipeline?.jobs) && run.cursor >= run.pipeline.jobs.length;
@@ -68,7 +68,7 @@ export function createPipelineRuntime({ storage, forms, schedule = setImmediate,
 
   const runtime = {
     events,
-    async start(scope, { text, name, pipeline_kind = 'initial_source' } = {}, { loadSource } = {}) {
+    async start(scope, { text, name, pipeline_kind = 'initial_source', workspace_id } = {}, { loadSource } = {}) {
       if (!pipelineKinds.has(pipeline_kind)) invalid('INVALID_PIPELINE_KIND');
       if (!loadSource) {
         if (typeof text !== 'string') invalid('MISSING_SOURCE');
@@ -81,7 +81,7 @@ export function createPipelineRuntime({ storage, forms, schedule = setImmediate,
       let run, runScope;
       for (let sequence = 1; ; sequence++) {
         runScope = { ...scope, run_id: 'run_' + epoch + '_' + String(sequence).padStart(4, '0') };
-        try { run = await storage.openRun({ ...runScope, name: title, pipeline_kind }); break; }
+        try { run = await storage.openRun({ ...runScope, name: title, pipeline_kind, ...(workspace_id ? { workspace_id } : {}) }); break; }
         catch (error) { if ((error.code || error.message) !== 'RUN_ALREADY_EXISTS') throw error; }
       }
       schedule(() => {
@@ -128,12 +128,12 @@ export function createPipelineRuntime({ storage, forms, schedule = setImmediate,
       const graph = await storage.readGraph(scope);
       if (!run.issued_form) {
         const template = forms.issueNodeForm({ form_id: 'form_' + run.id + '_' + run.version, stage: job.stage,
-          time_points: job.time_points, graph, entries: forms.defaultEntryDescriptors({ stage: job.stage, graph, time_points: job.time_points }) });
+          time_points: job.time_points, graph, source_id: run.source_id, entries: forms.defaultEntryDescriptors({ stage: job.stage, graph, time_points: job.time_points }) });
         run = await storage.issueForm({ ...scope, expected_run_version: run.version, job_index: run.cursor, form: template });
       }
       const selected = new Set(job.time_points);
-      return respond({ ...summary(run), instructions: instructionsForStage(job.stage), form: run.issued_form,
-        source: graph.time_points.filter(point => selected.has(point.id)).map(point => ({ id: point.id, text: point.text })), graph });
+      return respond({ ...summary(run), instructions: instructionsForStage(job.stage), form: forms.publicNodeForm(run.issued_form),
+        source: graph.time_points.filter(point => selected.has(point.id)).map(point => ({ id: point.id, text: point.text })) });
     },
     async submit(scope, filled) {
       const run = await storage.readRun(scope);
@@ -157,6 +157,7 @@ export function createPipelineRuntime({ storage, forms, schedule = setImmediate,
       try {
         await storage.commitForm({ ...scope, job_index: run.cursor, expected_run_version: run.version,
           nodes: result.nodes, flags: result.flags, audit: result.audit || [], ...(result.removals ? { removals: result.removals } : {}),
+          ...(result.placements ? { placements: result.placements, expected_time_point_order: result.expected_time_point_order } : {}),
           advance: result.done, validation_context: result.validation_context, submitted_form: filled });
       } catch (error) {
         return respond({ ...summary(await storage.readRun(scope)), rejected: error.code || 'FORM_COMMIT_FAILED', ...(error.details?.flags ? { flags: error.details.flags } : {}) });

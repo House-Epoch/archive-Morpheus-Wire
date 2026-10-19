@@ -2,6 +2,7 @@
 // Authority: 01 §§4-5, 02 v0.3, 03 §2, and 10 slots 2-5.
 import { buildNodeId, kindOf, isTimePointId } from './level_contract.mjs';
 import { allowedKindsForStage, RELATION_RULES, validateGraphChanges, validationFlag } from './graph_validator.mjs';
+import { issueTimelinePlacement, compileTimelinePlacement } from './timeline_placement.mjs';
 
 const clone = value => structuredClone(value);
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -18,6 +19,7 @@ const baseFields = {
   basis: textField('Whether source words or interpreted knowledge support this entry.', false, ['source', 'knowledge'])
 };
 const specialised = {
+  media_style: { preset_words: textField('The confirmed preset words that define this media style.') },
   character: {
     cast_kind: textField('A named cast member, one unnamed extra, or a group appearing together.', true, ['cast', 'extra', 'group']),
     appearance_age: textField('The stated age, verbatim; age is identity evidence, not a state.'),
@@ -119,21 +121,6 @@ function choiceLabel(node) {
   return kindOf(node.kind).label + ': ' + (node.fields?.name || node.fields?.text || node.id);
 }
 
-function choicesFor(definition, nodes, entries, currentEntry) {
-  const result = [];
-  for (const node of nodes) if (definition.kinds.includes(node.kind) && node.id !== currentEntry.target_id) {
-    result.push({ label: choiceLabel(node), node_id: node.id });
-  }
-  for (const entry of entries) if (definition.kinds.includes(entry.kind) && entry.entry_id !== currentEntry.entry_id && !entry.target_id) {
-    result.push({ label: kindOf(entry.kind).label + ' entry ' + entry.entry_id.slice('form_entry_'.length), entry_id: entry.entry_id });
-  }
-  const duplicates = new Map();
-  for (const option of result) duplicates.set(option.label, (duplicates.get(option.label) || 0) + 1);
-  for (let index = 0; index < result.length; index++) if (duplicates.get(result[index].label) > 1) result[index].label += ' choice ' + String(index + 1).padStart(4, '0');
-  if (definition.nullable) result.unshift({ label: 'none', node_id: null });
-  return result;
-}
-
 function initialContent(node, key) {
   if (!node) return '';
   if (key === 'name') return node.fields?.name || '';
@@ -142,8 +129,44 @@ function initialContent(node, key) {
   return Array.isArray(value) ? value.join('\n') : value == null ? '' : String(value);
 }
 
+
+function buildCatalog(graph, descriptors, pointIds) {
+  const nodes = graph.nodes.map(node => ({ label: choiceLabel(node), kind: node.kind, node_id: node.id }));
+  const counts = new Map();
+  for (const option of nodes) counts.set(option.label, (counts.get(option.label) || 0) + 1);
+  for (let index = 0; index < nodes.length; index++) if (counts.get(nodes[index].label) > 1) nodes[index].label += ' choice ' + String(index + 1).padStart(4, '0');
+  return {
+    nodes,
+    entries: descriptors.filter(entry => !entry.target_id && ['write', 'split'].includes(entry.operation)).map(entry => ({
+      label: kindOf(entry.kind).label + ' entry ' + entry.entry_id.slice('form_entry_'.length), kind: entry.kind, entry_id: entry.entry_id
+    })),
+    moments: pointIds.map((time_point_id, index) => ({
+      label: 'Moment ' + String(index + 1).padStart(4, '0'), time_point_id
+    }))
+  };
+}
+
+function schemaFor(kind, operation, stage, pointCount) {
+  const fields = clone(operationDefinitions(operation, kind) || definitions(kind, stage));
+  for (const [key, definition] of Object.entries(fields)) {
+    if (definition.format !== 'reference') continue;
+    const relation = key === 'parent' ? 'inside' : Object.hasOwn(RELATION_RULES, key) ? key : null;
+    if (relation && relation !== 'inside') {
+      definition.at_moment = true;
+      if (pointCount > 1 && !definition.multiple) { definition.multiple = true; definition.per_time_point_single = true; }
+    }
+  }
+  return { fields, selectors: {
+    existing: referenceField('Select an already-known node instead of creating another one.', [kind]),
+    born_from: referenceField('Applicable specific parents allowed by the level DAG; pending until living completes.', stage === 'extract' ? [] : kindOf(kind).parents, true),
+    time_points: referenceField('The preloaded source moments where this node appears.', ['time_point'], true),
+    ...(['merge', 'split'].includes(operation) ? { evidence: referenceField('Source time points that support this merge or split.', ['time_point'], true) } : {})
+  } };
+}
+
 // entries is code-owned capacity, not a product limit. Every stage may continue with another form.
-export function issueNodeForm({ form_id, stage, time_points, graph, entries, confirmed_kinds = [] }) {
+// Only public_form is sent to the host. Baselines, versions and label-to-ID maps remain in storage.
+export function issueNodeForm({ form_id, stage, time_points, graph, entries, source_id, confirmed_kinds = [] }) {
   if (!canonicalKey(form_id) || !form_id.startsWith('form_')) throw new TypeError('A code-issued canonical form ID is required.');
   if (!plain(graph) || !Array.isArray(graph.nodes) || !Array.isArray(graph.time_points)) throw new TypeError('A graph snapshot is required.');
   const kinds = allowedKindsForStage(stage, confirmed_kinds);
@@ -151,10 +174,11 @@ export function issueNodeForm({ form_id, stage, time_points, graph, entries, con
   if (!kinds.length || !Array.isArray(entries)) throw new TypeError('A host-filled stage and code-owned entry descriptors are required.');
   const pointIds = time_points.map(point => typeof point === 'string' ? point : point.id);
   if (pointIds.some(id => !isTimePointId(id) || !graph.time_points.some(point => point.id === id))) throw new TypeError('All issued time points must belong to the graph.');
+  const baselines = new Map(graph.nodes.map(node => [node.id, node]));
   const descriptors = entries.map((entry, index) => {
     if (!kinds.includes(entry.kind)) throw new TypeError('This stage cannot issue the requested node kind.');
-    const node = entry.target_id ? graph.nodes.find(node => node.id === entry.target_id && node.kind === entry.kind) : null;
-    if (entry.target_id && !node) throw new TypeError('The issued edit target must exist with the requested kind.');
+    const node = entry.target_id ? baselines.get(entry.target_id) : null;
+    if (entry.target_id && (!node || node.kind !== entry.kind)) throw new TypeError('The issued edit target must exist with the requested kind.');
     const operation = entry.operation || 'write';
     const mergeAllowed = stage === 'cleanup' ? ['character', 'location', 'prop'].includes(entry.kind) : ['living', 'rehydrate', 'graph_change'].includes(stage);
     if (!['write', 'merge', 'split', 'remove'].includes(operation) ||
@@ -165,73 +189,106 @@ export function issueNodeForm({ form_id, stage, time_points, graph, entries, con
     }
     return { entry_id: 'form_entry_' + String(index + 1).padStart(4, '0'), operation, kind: entry.kind, target_id: node?.id || null };
   });
+  const catalog = buildCatalog(graph, descriptors, pointIds);
+  const nodeLabels = new Map(catalog.nodes.map(option => [option.node_id, option.label]));
+  const momentLabels = new Map(catalog.moments.map(option => [option.time_point_id, option.label]));
   const form = {
-    form_id, stage, time_points: pointIds, kind_enum: kinds,
-    context: { confirmed_kinds: clone(confirmed_kinds), nodes: clone(graph.nodes) },
+    form_id, stage, time_points: pointIds, kind_enum: kinds, schema_catalog: {},
+    node_catalog: catalog.nodes.map(({ label, kind }) => ({ label, kind })),
+    entry_catalog: clone(catalog.entries),
+    moment_catalog: catalog.moments.map(({ label }) => ({ label })),
+    selection_glossary: {
+      references: 'Select exact labels from the catalogs, restricted to the field kinds. For a multiple field, put one selection per line; leave unused fields blank.',
+      at_moment: 'For a relation at more than one issued moment, select a node or entry label followed by " at " and its Moment label.',
+      none: 'Select none only when the field allows null.',
+      position: 'Fixed position text slots follow the issued moment order.'
+    },
     entries: [], control: { completion: '' },
     control_glossary: { completion: 'Continue with another batch or mark this stage done.' },
     control_enum: { completion: ['', 'continue', 'done'] }
   };
   for (const descriptor of descriptors) {
-    const baseline = graph.nodes.find(node => node.id === descriptor.target_id);
-    const defs = clone(operationDefinitions(descriptor.operation, descriptor.kind) || definitions(descriptor.kind, stage)), fields = {}, glossary = {}, choices = {};
-    const entry = { ...descriptor, expected_version: baseline?.version || 0, fields, glossary, choices };
-    const existingChoices = graph.nodes.filter(node => node.kind === descriptor.kind).map(node => ({ label: choiceLabel(node), node_id: node.id }));
-    if (!descriptor.target_id) {
-      fields.existing = '';
-      glossary.existing = 'Select an already-known node instead of creating another one.';
-      choices.existing = existingChoices;
-    }
-    for (const [key, definition] of Object.entries(defs)) {
-      glossary[key] = definition.glossary;
+    const baseline = baselines.get(descriptor.target_id), key = descriptor.kind + '_' + descriptor.operation;
+    const schema = form.schema_catalog[key] ||= schemaFor(descriptor.kind, descriptor.operation, stage, pointIds.length);
+    const fields = {};
+    if (!descriptor.target_id) fields.existing = '';
+    for (const [field, definition] of Object.entries(schema.fields)) {
       if (definition.format === 'reference') {
-        choices[key] = choicesFor(definition, graph.nodes, descriptors.filter(item => item.operation === 'write' || item.operation === 'split'), descriptor);
-        if (descriptor.operation !== 'write') choices[key] = choices[key].filter(option => Object.hasOwn(option, 'node_id'));
-        if (descriptor.operation === 'split' && key === 'group') choices[key] = choices[key].filter(option => graph.nodes.find(node => node.id === option.node_id)?.fields?.cast_kind === 'group');
-        const relationName = key === 'parent' ? 'inside' : Object.hasOwn(RELATION_RULES, key) ? key : null;
-        if (relationName && relationName !== 'inside') {
-          choices[key] = choices[key].flatMap(option => pointIds.map((time_point_id, index) => ({
-            ...option, time_point_id, label: option.label + (pointIds.length > 1 ? ' at Moment ' + String(index + 1).padStart(4, '0') : '')
-          })));
-          if (pointIds.length > 1 && !definition.multiple) { definition.multiple = true; definition.per_time_point_single = true; }
+        const relation = field === 'parent' ? 'inside' : Object.hasOwn(RELATION_RULES, field) ? field : null;
+        let selected = [];
+        if (relation) {
+          for (const edge of baseline?.relations || []) if (edge.relation === relation && nodeLabels.has(edge.target_id)) {
+            if (relation === 'inside') {
+              if (edge.time_points.some(point => pointIds.includes(point))) selected.push(nodeLabels.get(edge.target_id));
+            } else for (const point of edge.time_points) if (momentLabels.has(point)) {
+              selected.push(nodeLabels.get(edge.target_id) + (pointIds.length > 1 ? ' at ' + momentLabels.get(point) : ''));
+            }
+          }
+        } else {
+          const value = baseline?.fields?.[field];
+          const identifiers = Array.isArray(value) ? value : value === undefined ? [] : [value];
+          selected = identifiers.map(id => id === null && definition.nullable ? 'none' : nodeLabels.get(id)).filter(Boolean);
         }
-        const selectedIds = relationName
-          ? (baseline?.relations || []).filter(relation => relation.relation === relationName && relation.time_points.some(point => pointIds.includes(point))).map(relation => relation.target_id)
-          : Array.isArray(baseline?.fields?.[key]) ? baseline.fields[key] : baseline?.fields?.[key] === undefined ? [] : [baseline.fields[key]];
-        const selectedOption = option => selectedIds.includes(option.node_id) && (!option.time_point_id ||
-          (baseline?.relations || []).some(relation => relation.relation === relationName && relation.target_id === option.node_id && relation.time_points.includes(option.time_point_id)));
-        fields[key] = definition.multiple
-          ? choices[key].map(option => selectedOption(option) ? option.label : '')
-          : choices[key].find(selectedOption)?.label || '';
-      } else {
-        fields[key] = key === 'position' && pointIds.length > 1
-          ? pointIds.map(point => (baseline?.relations || []).find(relation => relation.relation === 'positioned_at' && relation.time_points.includes(point))?.position || '')
-          : initialContent(baseline, key);
-        if (definition.values) choices[key] = definition.values.map(label => ({ label }));
-      }
+        fields[field] = definition.multiple ? unique(selected).join('\n') : selected[0] || '';
+      } else fields[field] = field === 'position' && pointIds.length > 1
+        ? pointIds.map(point => (baseline?.relations || []).find(edge => edge.relation === 'positioned_at' && edge.time_points.includes(point))?.position || '')
+        : initialContent(baseline, field);
     }
     if ('basis' in fields && descriptor.kind !== 'faction' && !fields.basis) fields.basis = 'source';
     if ('evidence_basis' in fields && !fields.evidence_basis) fields.evidence_basis = 'source';
-    if (['merge', 'split'].includes(descriptor.operation)) {
-      choices.evidence = pointIds.map((node_id, index) => ({ label: 'Moment ' + String(index + 1).padStart(4, '0'), node_id }));
-      fields.evidence = choices.evidence.map(() => '');
-      glossary.evidence = 'Source time points that support this merge or split.';
-    }
-    const parentKinds = kindOf(descriptor.kind).parents;
-    choices.born_from = stage === 'extract' ? [] : [
-      ...choicesFor({ kinds: parentKinds }, graph.nodes, descriptors.filter(item => ['write', 'split'].includes(item.operation)), descriptor),
-      ...(parentKinds.includes('time_point') ? pointIds.map((node_id, index) => ({ label: 'Moment ' + String(index + 1).padStart(4, '0'), node_id })) : [])
-    ];
-    fields.born_from = choices.born_from.map(option => baseline?.born_from?.includes(option.node_id) ? option.label : '');
-    glossary.born_from = 'Applicable specific parents allowed by the level DAG; pending until living completes.';
-    choices.time_points = pointIds.map((node_id, index) => ({ label: 'Moment ' + String(index + 1).padStart(4, '0'), node_id }));
-    fields.time_points = choices.time_points.map(option => stage === 'extract' || baseline?.time_points?.includes(option.node_id) ? option.label : '');
-    glossary.time_points = 'The preloaded source moments where this node appears.';
-    entry.initial_fields = clone(fields);
-    entry.definitions = defs;
-    form.entries.push(entry);
+    if (['merge', 'split'].includes(descriptor.operation)) fields.evidence = '';
+    fields.born_from = stage === 'extract' ? '' : (baseline?.born_from || []).map(id => nodeLabels.get(id) || momentLabels.get(id)).filter(Boolean).join('\n');
+    fields.time_points = catalog.moments.filter(option => stage === 'extract' || baseline?.time_points?.includes(option.time_point_id)).map(option => option.label).join('\n');
+    form.entries.push({ ...descriptor, fields });
   }
-  return form;
+  if (stage === 'rehydrate') form.timeline_placement = issueTimelinePlacement({ time_points: graph.time_points, source_id });
+  return { form_id, stage, public_form: form, private_context: { confirmed_kinds: clone(confirmed_kinds), nodes: clone(graph.nodes), catalog } };
+}
+
+export function publicNodeForm(issued) {
+  if (!plain(issued?.public_form) || !plain(issued?.private_context)) throw new TypeError('A retained issued form is required.');
+  return clone(issued.public_form);
+}
+
+function selectorDefinition(form, entry, field) {
+  const schema = form.schema_catalog[entry.kind + '_' + entry.operation];
+  return schema.fields[field] || schema.selectors[field];
+}
+
+// Resolve a single exact text selection. Never materialize the node × moment × entry cross product.
+function catalogChoice(issued, entry, field, value) {
+  const form = issued.public_form, catalog = issued.private_context.catalog, definition = selectorDefinition(form, entry, field);
+  if (!definition || definition.format !== 'reference') return null;
+  let label = value, moment;
+  if (definition.at_moment) {
+    if (catalog.moments.length === 1) moment = catalog.moments[0];
+    else {
+      const split = value.lastIndexOf(' at Moment ');
+      if (split < 0) return null;
+      label = value.slice(0, split);
+      moment = catalog.moments.find(option => option.label === value.slice(split + 4));
+    }
+    if (!moment) return null;
+  }
+  if (label === 'none') return definition.nullable ? { label: value, node_id: null } : null;
+  if (definition.kinds.includes('time_point')) {
+    const point = catalog.moments.find(option => option.label === label);
+    if (point) return { label: value, node_id: point.time_point_id };
+  }
+  const node = catalog.nodes.find(option => option.label === label && definition.kinds.includes(option.kind));
+  if (node && (field === 'existing' || node.node_id !== entry.target_id)) {
+    if (field === 'group' && issued.private_context.nodes.find(item => item.id === node.node_id)?.fields?.cast_kind !== 'group') return null;
+    return { label: value, node_id: node.node_id, ...(moment ? { time_point_id: moment.time_point_id } : {}) };
+  }
+  if (field === 'existing' || !['write', 'split'].includes(entry.operation)) return null;
+  const target = catalog.entries.find(option => option.label === label && definition.kinds.includes(option.kind) && option.entry_id !== entry.entry_id);
+  return target ? { label: value, entry_id: target.entry_id, ...(moment ? { time_point_id: moment.time_point_id } : {}) } : null;
+}
+
+function internalFields(form, entry, fields) {
+  return Object.fromEntries(Object.entries(fields).map(([field, value]) => [
+    field, selectorDefinition(form, entry, field)?.multiple ? list(value) : clone(value)
+  ]));
 }
 
 function unchangedStructure(issued, filled, mutable, path = '') {
@@ -245,10 +302,11 @@ function unchangedStructure(issued, filled, mutable, path = '') {
   return issued === filled;
 }
 
-export function compileNodeForm(issued, filled, graph, context = {}) {
+export function compileNodeForm(retained, answer, graph, context = {}) {
+  let issued = retained?.public_form, filled = answer;
   const mutable = new Set(['/control/completion']), flags = [], rejectionFlags = [];
   const reject = (code, target, message) => rejectionFlags.push(validationFlag(code, target, message));
-  if (!plain(issued) || !Array.isArray(issued.entries)) {
+  if (!plain(issued) || !Array.isArray(issued.entries) || !plain(retained?.private_context)) {
     return { accepted: false, nodes: [], flags: [validationFlag('unknown_form', 'graph', 'The form must be issued and retained by code.')], done: false };
   }
   issued.entries.forEach((entry, index) => {
@@ -257,17 +315,35 @@ export function compileNodeForm(issued, filled, graph, context = {}) {
       else mutable.add('/entries/' + index + '/fields/' + key);
     }
   });
+  issued.timeline_placement?.rows.forEach((_, index) => {
+    mutable.add('/timeline_placement/rows/' + index + '/fields/position');
+    mutable.add('/timeline_placement/rows/' + index + '/fields/anchor');
+  });
   if (!unchangedStructure(issued, filled, mutable)) {
     return { accepted: false, nodes: [], flags: [validationFlag('form_shape_mismatch', issued.form_id, 'Only the issued text fields may change; IDs, choices, entries and JSON shape are owned by code.')], done: false };
+  }
+  let timeline = {};
+  if (issued.timeline_placement) {
+    try { timeline = compileTimelinePlacement({ issued: issued.timeline_placement, filled: filled.timeline_placement }); }
+    catch (error) {
+      return { accepted: false, nodes: [], flags: [validationFlag(error.code.toLowerCase(), issued.form_id, 'Choose a preloaded before, after, or end placement and its applicable existing moment.')], done: false };
+    }
   }
   const completion = filled.control.completion;
   if (!issued.control_enum.completion.includes(completion)) reject('invalid_completion', issued.form_id, 'Choose continue or done from the issued control.');
   const done = completion === 'done';
+  const publicForm = issued;
+  issued = { ...publicForm, context: retained.private_context, entries: publicForm.entries.map(entry => ({
+    ...entry, definitions: publicForm.schema_catalog[entry.kind + '_' + entry.operation].fields,
+    initial_fields: internalFields(publicForm, entry, entry.fields),
+    expected_version: retained.private_context.nodes.find(node => node.id === entry.target_id)?.version || 0
+  })) };
+  filled = { ...answer, entries: answer.entries.map(entry => ({ ...entry, fields: internalFields(publicForm, entry, entry.fields) })) };
   const baselines = new Map(issued.context.nodes.map(node => [node.id, node]));
   const candidates = new Map();
   const optionFor = (entry, field, value) => {
     if (!value) return null;
-    const option = entry.choices[field]?.find(option => option.label === value);
+    const option = catalogChoice(retained, entry, field, value);
     if (!option) reject('unissued_choice', entry.entry_id, 'Choose only an option preloaded for ' + field + '.');
     return option || null;
   };
@@ -406,7 +482,7 @@ export function compileNodeForm(issued, filled, graph, context = {}) {
   const validation = validateGraphChanges(graph, mutation.nodes, validationContext);
   return { accepted: validation.accepted, nodes: validation.accepted ? mutation.nodes : [],
     removals: validation.accepted ? mutation.removals : [], audit: validation.accepted ? audit : [], flags: [...flags, ...validation.flags],
-    validation_context: validationContext, done: validation.accepted && done };
+    ...(validation.accepted ? timeline : {}), validation_context: validationContext, done: validation.accepted && done };
 }
 
 const referenceFields = ['identity_of', 'owner', 'members', 'from', 'to', 'split_from', 'contents'];

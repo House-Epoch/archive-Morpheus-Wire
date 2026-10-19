@@ -8,6 +8,7 @@ import { createStorage } from '../service/storage.mjs';
 import { createPipelineRuntime } from '../service/pipeline.mjs';
 import { createStoryToolService } from '../service/story_tools.mjs';
 import * as forms from '../service/node_forms.mjs';
+import { buildNodeId } from '../service/level_contract.mjs';
 
 const execute = (command, args, input = '') => new Promise((resolve, reject) => {
   const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -26,6 +27,9 @@ const literal = value => value === null ? 'null' : typeof value === 'number' || 
 const scope = { owner_user_id: 'user_pipeline_owner', project_id: 'project_pipeline_trial' };
 const deferred = () => { let resolve; const promise = new Promise(done => resolve = done); return { promise, resolve }; };
 const filled = result => structuredClone(result.form);
+const nodeChoice = (form, id) => form.node_catalog.find(choice => buildNodeId(choice.kind, choice.label.split(': ').slice(1).join(': ')) === id)?.label;
+const entryChoice = (form, entry) => form.entry_catalog.find(choice => choice.entry_id === entry.entry_id)?.label;
+const momentChoice = (form, id) => form.moment_catalog[form.time_points.indexOf(id)]?.label;
 
 test('host pipeline operates on durable PostgreSQL forms and source state', { timeout: 180000 }, async context => {
   const container = 'samo_pipeline_runtime_' + Date.now();
@@ -122,17 +126,18 @@ test('host pipeline operates on durable PostgreSQL forms and source state', { ti
       const row = (form, kind, target = null) => form.entries.find(entry => entry.kind === kind && entry.operation === 'write' && entry.target_id === target);
       const nameNode = (entry, name) => {
         assert.ok(entry); entry.fields.name = name; entry.fields.description = name;
-        entry.fields.time_points = entry.choices.time_points.map(choice => choice.label);
+        entry.fields.time_points = answer.moment_catalog.map(choice => choice.label).join('\n');
       };
       const parents = (entry, targets) => {
-        entry.fields.born_from = entry.choices.born_from.map(choice => targets.some(target =>
-          typeof target === 'string' ? choice.node_id === target : choice.entry_id === target.entry_id) ? choice.label : '');
+        entry.fields.born_from = targets.map(target => typeof target === 'string'
+          ? target.startsWith('time_point_') ? momentChoice(answer, target) : nodeChoice(answer, target)
+          : entryChoice(answer, target)).join('\n');
       };
       let response = await runtime.next(runScope), answer = filled(response);
       const character = row(answer, 'character'), location = row(answer, 'location'), action = row(answer, 'action');
       nameNode(character, 'Julie'); nameNode(location, 'Station'); nameNode(action, 'Julie waits');
       character.fields.cast_kind = 'cast';
-      action.fields.done_by = action.choices.done_by.find(choice => choice.entry_id === character.entry_id).label;
+      action.fields.done_by = entryChoice(answer, character);
       answer.control.completion = 'done';
       response = await runtime.submit(runScope, answer);
       assert.equal(response.stage, 'cleanup', JSON.stringify(response.flags));
@@ -227,19 +232,19 @@ test('host pipeline operates on durable PostgreSQL forms and source state', { ti
       const newRow = kind => answer.entries.find(entry => entry.kind === kind && entry.operation === 'write' && !entry.target_id);
       for (const [kind, id] of [['character', 'character_julie'], ['location', 'location_station']]) {
         const entry = newRow(kind);
-        entry.fields.existing = entry.choices.existing.find(choice => choice.node_id === id).label;
-        entry.fields.time_points = entry.choices.time_points.map(choice => choice.label);
+        entry.fields.existing = nodeChoice(answer, id);
+        entry.fields.time_points = answer.moment_catalog.map(choice => choice.label).join('\n');
       }
       const action = newRow('action');
       action.fields.name = 'Julie leaves'; action.fields.description = source;
-      action.fields.time_points = action.choices.time_points.map(choice => choice.label);
-      action.fields.done_by = action.choices.done_by.find(choice => choice.node_id === 'character_julie').label;
+      action.fields.time_points = answer.moment_catalog.map(choice => choice.label).join('\n');
+      action.fields.done_by = nodeChoice(answer, 'character_julie');
       answer.control.completion = 'done';
       response = await runtime.submit(additionalScope, answer);
       assert.equal(response.stage, 'cleanup', JSON.stringify(response.flags));
       answer = filled(response);
       const actionEdit = answer.entries.find(entry => entry.target_id === 'action_julie_leaves');
-      actionEdit.fields.born_from = actionEdit.choices.born_from.map(choice => ['character_julie', 'location_station'].includes(choice.node_id) ? choice.label : '');
+      actionEdit.fields.born_from = ['character_julie', 'location_station'].map(id => nodeChoice(answer, id)).join('\n');
       answer.control.completion = 'done';
       response = await runtime.submit(additionalScope, answer);
       assert.equal(response.stage, 'development', JSON.stringify(response.flags));

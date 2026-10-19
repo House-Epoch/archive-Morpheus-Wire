@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { issueNodeForm, compileNodeForm, defaultEntryDescriptors, stageKinds } from '../service/node_forms.mjs';
+import { issueNodeForm as issueRetained, publicNodeForm, compileNodeForm as compileRetained, defaultEntryDescriptors, stageKinds } from '../service/node_forms.mjs';
 import { LEVEL_KINDS } from '../service/level_contract.mjs';
 
 const point = 'time_point_0001';
@@ -8,8 +8,24 @@ const graph = nodes => ({ revision: 1, nodes, time_points: [{ id: point, text: '
 const node = (id, fields = {}, extra = {}) => ({ id, kind: id.split('_')[0], version: 1, fields: { name: id.slice(id.indexOf('_') + 1), ...fields },
   born_from: [], born_from_pending: true, time_points: [point], relations: [], ...extra });
 const issue = (stage, snapshot, entries, extra = {}) => issueNodeForm({ form_id: 'form_test', stage, graph: snapshot, time_points: [point], entries, ...extra });
-const choose = (form, entry, field, nodeId) => form.entries[entry].choices[field].find(option => option.node_id === nodeId)?.label;
-const edit = issued => structuredClone(issued);
+const retainedForms = new WeakMap();
+const issueNodeForm = args => { const retained = issueRetained(args), form = publicNodeForm(retained); retainedForms.set(form, retained); return form; };
+const compileNodeForm = (issued, filled, ...args) => compileRetained(retainedForms.get(issued), filled, ...args);
+const edit = issued => { const copy = structuredClone(issued); retainedForms.set(copy, retainedForms.get(issued)); return copy; };
+// The host chooses labels from shared catalogs. This test helper exposes their fixture IDs for assertions only.
+const choices = (form, entryOrIndex, field) => {
+  const entry = typeof entryOrIndex === 'number' ? form.entries[entryOrIndex] : entryOrIndex;
+  const retained = retainedForms.get(form), catalog = retained.private_context.catalog;
+  const schema = form.schema_catalog[entry.kind + '_' + entry.operation], definition = schema.fields[field] || schema.selectors[field];
+  if (definition.values) return definition.values.map(label => ({ label }));
+  let options = catalog.nodes.filter(option => definition.kinds.includes(option.kind) && (field === 'existing' || option.node_id !== entry.target_id));
+  if (field === 'group') options = options.filter(option => retained.private_context.nodes.find(node => node.id === option.node_id).fields.cast_kind === 'group');
+  if (definition.kinds.includes('time_point')) options = [...options, ...catalog.moments.map(option => ({ label: option.label, node_id: option.time_point_id }))];
+  if (field !== 'existing' && ['write', 'split'].includes(entry.operation)) options = [...options, ...catalog.entries.filter(option => definition.kinds.includes(option.kind) && option.entry_id !== entry.entry_id)];
+  if (definition.nullable) options = [{ label: 'none', node_id: null }, ...options];
+  return definition.at_moment ? options.flatMap(option => catalog.moments.map(moment => ({ ...option, time_point_id: moment.time_point_id, label: option.label + (catalog.moments.length > 1 ? ' at ' + moment.label : '') }))) : options;
+};
+const choose = (form, entry, field, nodeId) => choices(form, entry, field).find(option => option.node_id === nodeId)?.label;
 const errors = result => result.flags.map(flag => flag.code);
 function extraction() {
   const snapshot = graph([]), issued = issue('extract', snapshot, [{ kind: 'location' }, { kind: 'action' }, { kind: 'character' }]);
@@ -69,7 +85,7 @@ test('metadata, entry counts, structural IDs and nontext values cannot be suppli
     form => { form.entries[0].fields.id = 'location_intruder'; },
     form => { form.entries[0].fields.name = { id: 'location_intruder' }; },
     form => { form.entries[0].expected_version = 77; },
-    form => { form.entries[0].fields.time_points.push('Moment 0001'); }
+    form => { form.entries[0].fields.time_points = ['Moment 0001']; }
   ];
   for (const attack of attacks) {
     const malicious = edit(filled); attack(malicious);
@@ -78,7 +94,7 @@ test('metadata, entry counts, structural IDs and nontext values cannot be suppli
     assert.ok(errors(result).includes('form_shape_mismatch'));
   }
   const malicious = edit(filled);
-  malicious.entries[0].fields.time_points[0] = point;
+  malicious.entries[0].fields.time_points = point;
   const result = compileNodeForm(issued, malicious, snapshot);
   assert.equal(result.accepted, false);
   assert.ok(errors(result).includes('unissued_choice'), 'raw IDs are not choice labels');
@@ -90,7 +106,7 @@ test('code resolves new-entry selections and preserves exact dialogue text', () 
   filled.entries[1].fields.name = 'Evan says wait';
   filled.entries[1].fields.text = '  Wait—what? “I said no!”  ';
   filled.entries[1].fields.dialogue_kind = 'speech';
-  filled.entries[1].fields.spoken_by = issued.entries[1].choices.spoken_by.find(option => option.entry_id === 'form_entry_0001').label;
+  filled.entries[1].fields.spoken_by = choices(issued, 1, 'spoken_by').find(option => option.entry_id === 'form_entry_0001').label;
   filled.control.completion = 'continue';
   const result = compileNodeForm(issued, filled, snapshot);
   assert.equal(result.accepted, true, JSON.stringify(result.flags));
@@ -117,8 +133,8 @@ test('parent selectors are exact allowed kinds and complete validation checks th
   const character = node('character_evan_mercer');
   const snapshot = graph([character]), issued = issue('living', snapshot, [{ kind: 'goal' }]), filled = edit(issued);
   filled.entries[0].fields.name = 'Evan escapes';
-  filled.entries[0].fields.time_points[0] = 'Moment 0001';
-  filled.entries[0].fields.born_from[0] = choose(issued, 0, 'born_from', character.id);
+  filled.entries[0].fields.time_points = 'Moment 0001';
+  filled.entries[0].fields.born_from = choose(issued, 0, 'born_from', character.id);
   filled.control.completion = 'done';
   const result = compileNodeForm(issued, filled, snapshot, { living_complete: true });
   assert.equal(result.accepted, false);
@@ -144,9 +160,9 @@ test('merge unions stated fields, tombstones members and rewrites every canonica
   const other = node('character_other');
   const snapshot = graph([full, short, relationship, other]), issued = issue('cleanup', snapshot, [{ kind: 'character', operation: 'merge' }]), filled = edit(issued);
   filled.entries[0].fields.existing = choose(issued, 0, 'existing', full.id);
-  filled.entries[0].fields.merge_members[0] = choose(issued, 0, 'merge_members', short.id);
+  filled.entries[0].fields.merge_members = choose(issued, 0, 'merge_members', short.id);
   filled.entries[0].fields.reason = 'The source calls the same officer Reed.';
-  filled.entries[0].fields.evidence[0] = 'Moment 0001';
+  filled.entries[0].fields.evidence = 'Moment 0001';
   const result = compileNodeForm(issued, filled, snapshot);
   assert.equal(result.accepted, true, JSON.stringify(result.flags));
   assert.deepEqual(result.removals, [{ id: short.id, expected_version: 1 }]);
@@ -164,15 +180,15 @@ test('protected locations cannot be merged and splits require a known group plus
   const black = node('location_black'), room = node('location_room');
   const snapshot = graph([black, room]), issued = issue('cleanup', snapshot, [{ kind: 'location', operation: 'merge' }]), filled = edit(issued);
   filled.entries[0].fields.existing = choose(issued, 0, 'existing', room.id);
-  filled.entries[0].fields.merge_members[0] = choose(issued, 0, 'merge_members', black.id);
+  filled.entries[0].fields.merge_members = choose(issued, 0, 'merge_members', black.id);
   filled.entries[0].fields.reason = 'They look similar.';
-  filled.entries[0].fields.evidence[0] = 'Moment 0001';
+  filled.entries[0].fields.evidence = 'Moment 0001';
   assert.ok(errors(compileNodeForm(issued, filled, snapshot)).includes('protected_location_merge'));
   const group = node('character_friends', { cast_kind: 'group', members: ['Evan'] });
   const groupGraph = graph([group]), split = issue('cleanup', groupGraph, [{ kind: 'character', operation: 'split' }]), answer = edit(split);
   answer.entries[0].fields.name = 'Evan Mercer';
   answer.entries[0].fields.group = choose(split, 0, 'group', group.id);
-  answer.entries[0].fields.evidence[0] = 'Moment 0001';
+  answer.entries[0].fields.evidence = 'Moment 0001';
   const result = compileNodeForm(split, answer, groupGraph);
   assert.equal(result.accepted, true, JSON.stringify(result.flags));
   assert.equal(result.nodes[0].fields.split_from, undefined);
@@ -229,10 +245,10 @@ test('correcting a speaker replaces the prior scoped spoken_by link', () => {
 test('merge refuses a newly invented target even when its name looks fuller', () => {
   const snapshot = graph([node('character_reed'), node('character_officer')]);
   const issued = issue('cleanup', snapshot, [{ kind: 'character', operation: 'merge' }]), filled = edit(issued);
-  filled.entries[0].fields.merge_members[0] = choose(issued, 0, 'merge_members', 'character_reed');
-  filled.entries[0].fields.merge_members[1] = choose(issued, 0, 'merge_members', 'character_officer');
+  filled.entries[0].fields.merge_members = choose(issued, 0, 'merge_members', 'character_reed');
+  filled.entries[0].fields.merge_members += '\n' + choose(issued, 0, 'merge_members', 'character_officer');
   filled.entries[0].fields.reason = 'The officer is called Reed.';
-  filled.entries[0].fields.evidence[0] = 'Moment 0001';
+  filled.entries[0].fields.evidence = 'Moment 0001';
   const result = compileNodeForm(issued, filled, snapshot);
   assert.equal(result.accepted, false);
   assert.ok(errors(result).includes('merge_target_required'));
@@ -256,22 +272,22 @@ test('living forms complete pending extraction parents through L1-L4 foundations
   for (let index = 0; index < additions.length; index++) {
     const [kind, name, parents] = additions[index];
     filled.entries[index].fields.name = name;
-    filled.entries[index].fields.time_points[0] = 'Moment 0001';
+    filled.entries[index].fields.time_points = 'Moment 0001';
     parents.forEach((parent, slot) => {
       const option = parent === 'time_point'
-        ? issued.entries[index].choices.born_from.find(option => option.node_id === point)
-        : issued.entries[index].choices.born_from.find(option => option.entry_id &&
+        ? choices(issued, index, 'born_from').find(option => option.node_id === point)
+        : choices(issued, index, 'born_from').find(option => option.entry_id &&
             issued.entries.find(entry => entry.entry_id === option.entry_id)?.kind === parent);
-      filled.entries[index].fields.born_from[slot] = option.label;
+      filled.entries[index].fields.born_from += (slot ? '\n' : '') + option.label;
     });
   }
   const parentKinds = { character: 'culture', location: 'setting', action: 'character', wardrobe: 'character', prop: 'culture' };
   for (let offset = 0; offset < initial.length; offset++) {
     const index = additions.length + offset, parent = parentKinds[initial[offset].kind];
-    const option = issued.entries[index].choices.born_from.find(option => option.node_id
+    const option = choices(issued, index, 'born_from').find(option => option.node_id
       ? initial.find(node => node.id === option.node_id)?.kind === parent
       : issued.entries.find(entry => entry.entry_id === option.entry_id)?.kind === parent);
-    filled.entries[index].fields.born_from[0] = option.label;
+    filled.entries[index].fields.born_from = option.label;
   }
   filled.control.completion = 'done';
   const result = compileNodeForm(issued, filled, snapshot, { living_complete: true });
@@ -299,11 +315,10 @@ test('multi-moment speaker corrections stay on their selected source moment', ()
   const issued = issueNodeForm({ form_id: 'form_multi', stage: 'cleanup', graph: snapshot, time_points: [point, secondPoint],
     entries: [{ kind: 'dialogue', target_id: line.id }] });
   const filled = edit(issued), entry = filled.entries[0];
-  entry.fields.spoken_by = entry.fields.spoken_by.map(() => '');
-  const firstChoice = entry.choices.spoken_by.find(option => option.node_id === first.id && option.time_point_id === point);
-  const secondChoice = entry.choices.spoken_by.find(option => option.node_id === second.id && option.time_point_id === secondPoint);
-  entry.fields.spoken_by[0] = firstChoice.label;
-  entry.fields.spoken_by[1] = secondChoice.label;
+  entry.fields.spoken_by = '';
+  const firstChoice = choices(filled, entry, 'spoken_by').find(option => option.node_id === first.id && option.time_point_id === point);
+  const secondChoice = choices(filled, entry, 'spoken_by').find(option => option.node_id === second.id && option.time_point_id === secondPoint);
+  entry.fields.spoken_by = firstChoice.label + '\n' + secondChoice.label;
   const result = compileNodeForm(issued, filled, snapshot);
   assert.equal(result.accepted, true, JSON.stringify(result.flags));
   const relations = result.nodes.find(node => node.id === line.id).relations;
@@ -312,7 +327,7 @@ test('multi-moment speaker corrections stay on their selected source moment', ()
     { relation: 'spoken_by', target_id: second.id, time_points: [secondPoint] }
   ]);
   const duplicate = edit(filled);
-  duplicate.entries[0].fields.spoken_by[2] = entry.choices.spoken_by.find(option => option.node_id === first.id && option.time_point_id === secondPoint).label;
+  duplicate.entries[0].fields.spoken_by += '\n' + choices(filled, entry, 'spoken_by').find(option => option.node_id === first.id && option.time_point_id === secondPoint).label;
   assert.ok(errors(compileNodeForm(issued, duplicate, snapshot)).includes('multiple_relation_targets'));
 });
 
@@ -340,14 +355,14 @@ test('multi-moment on-screen text accepts empty speaker slots and rejects select
   const issued = issueNodeForm({ form_id: 'form_screen_text', stage: 'cleanup', graph: snapshot,
     time_points: [point, secondPoint], entries: [{ kind: 'dialogue', target_id: title.id }] });
   const filled = edit(issued);
-  assert.ok(Array.isArray(filled.entries[0].fields.spoken_by));
-  assert.ok(filled.entries[0].fields.spoken_by.every(value => value === ''));
+  assert.equal(typeof filled.entries[0].fields.spoken_by, 'string');
+  assert.equal(filled.entries[0].fields.spoken_by, '');
   filled.entries[0].fields.description = 'Closing title.';
   const result = compileNodeForm(issued, filled, snapshot);
   assert.equal(result.accepted, true, JSON.stringify(result.flags));
   assert.deepEqual(result.nodes.find(node => node.id === title.id).relations, []);
   const invalid = edit(filled);
-  invalid.entries[0].fields.spoken_by[0] = issued.entries[0].choices.spoken_by[0].label;
+  invalid.entries[0].fields.spoken_by = choices(issued, 0, 'spoken_by')[0].label;
   const rejected = compileNodeForm(issued, invalid, snapshot);
   assert.equal(rejected.accepted, false);
   assert.ok(errors(rejected).includes('on_screen_text_speaker'));
@@ -413,4 +428,42 @@ test('description-only edits do not refile unchanged appearance or condition evi
   assert.deepEqual(result.nodes.find(node => node.id === cast.id).fields.appearance_evidence, cast.fields.appearance_evidence);
   assert.deepEqual(result.nodes.find(node => node.id === prop.id).fields.condition_evidence, prop.fields.condition_evidence);
   assert.deepEqual(snapshot, before, 'compilation must not mutate the source evidence snapshot');
+});
+test('compact public forms keep baseline versions private and survive retained JSON round trips', () => {
+  const snapshot = graph([node('character_evan', { description: 'Original description.' })]);
+  const retained = issueRetained({ form_id: 'form_retained', stage: 'living', graph: snapshot, time_points: [point],
+    entries: [{ kind: 'character', target_id: 'character_evan' }] });
+  const publicForm = publicNodeForm(retained), filled = structuredClone(publicForm);
+  assert.equal(Object.hasOwn(publicForm, 'private_context'), false);
+  assert.equal(Object.hasOwn(publicForm, 'context'), false);
+  assert.ok(publicForm.entries.every(entry => !('choices' in entry) && !('initial_fields' in entry) && !('expected_version' in entry)));
+  assert.deepEqual(publicForm.node_catalog, [{ label: 'Characters: evan', kind: 'character' }]);
+  filled.entries[0].fields.description = 'Corrected description.';
+  const fresh = structuredClone(snapshot); fresh.nodes[0].version = 8;
+  const result = compileRetained(JSON.parse(JSON.stringify(retained)), filled, fresh);
+  assert.equal(result.accepted, true, JSON.stringify(result.flags));
+  assert.equal(result.nodes[0].expected_version, 1, 'a fresh read never refreshes the issued CAS expectation');
+  assert.deepEqual(publicNodeForm(retained), publicForm);
+});
+
+test('shared catalogs cannot unlock disallowed field kinds or be rewritten by host selections', () => {
+  const snapshot = graph([node('character_evan'), node('location_room'), node('prop_key')]);
+  const retained = issueRetained({ form_id: 'form_catalog', stage: 'living', graph: snapshot, time_points: [point],
+    entries: [{ kind: 'action' }] });
+  const form = publicNodeForm(retained), answer = structuredClone(form);
+  answer.entries[0].fields.name = 'Waiting';
+  answer.entries[0].fields.time_points = form.moment_catalog[0].label;
+  answer.entries[0].fields.born_from = form.node_catalog.find(option => option.kind === 'prop').label;
+  const rejected = compileRetained(retained, answer, snapshot);
+  assert.equal(rejected.accepted, false);
+  assert.ok(errors(rejected).includes('unissued_choice'));
+  for (const mutate of [
+    changed => changed.node_catalog[0].label = 'Characters: invented',
+    changed => changed.schema_catalog.action_write.selectors.born_from.kinds.push('prop'),
+    changed => changed.entry_catalog[0].entry_id = 'form_entry_9999',
+    changed => changed.moment_catalog[0].label = 'Moment 9999'
+  ]) {
+    const changed = structuredClone(answer); mutate(changed);
+    assert.equal(compileRetained(retained, changed, snapshot).flags[0].code, 'form_shape_mismatch');
+  }
 });

@@ -6,6 +6,7 @@ import * as defaultForms from './node_forms.mjs';
 import { kindOf, isNodeId, isTimePointId } from './level_contract.mjs';
 import { startUploadedRun, startSourceRun } from './file-start.mjs';
 import { startTool } from './tool-contract.mjs';
+import { createWorkspaceService } from './workspace_storage.mjs';
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const canonical = value => typeof value === 'string' && /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/.test(value);
@@ -13,10 +14,11 @@ const titleOf = value => String(value || '').normalize('NFKD').replace(/[\u0300-
 const string = { type: 'string' }, project = { project_id: string }, run = { ...project, run: string };
 const descriptor = (name, description, properties, required = [], write = false) => ({ name, description,
   inputSchema: { type: 'object', properties, required, additionalProperties: false },
-  annotations: { readOnlyHint: !write, destructiveHint: false, idempotentHint: !write, openWorldHint: false },
+  annotations: { readOnlyHint: !write, destructiveHint: name === 'story_atom_change', idempotentHint: !write, openWorldHint: false },
   requiredScopes: [write ? 'projects:write' : 'projects:read'] });
 const sourceTool = name => ({ ...structuredClone(startTool), name,
-  inputSchema: { ...structuredClone(startTool.inputSchema), properties: { ...project, ...structuredClone(startTool.inputSchema.properties) },
+  description: startTool.description + ' Include the active workspace_id so new moments append only to that workspace.',
+  inputSchema: { ...structuredClone(startTool.inputSchema), properties: { ...project, workspace_id: string, ...structuredClone(startTool.inputSchema.properties) },
     required: ['project_id'], additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }, requiredScopes: ['projects:write'] });
 export const STORY_TOOLS = Object.freeze([
@@ -28,14 +30,14 @@ export const STORY_TOOLS = Object.freeze([
   descriptor('story_atom_submit', 'Submit the exact issued form with only its permitted text fields filled. Use its continue or done control.', { ...run, answer: { type: 'object' } }, ['project_id', 'run', 'answer'], true),
   descriptor('story_atom_runs', 'List runs belonging to the selected project.', project, ['project_id']),
   descriptor('story_atom_skill', 'Read the exact Story House role, operational steps and reinforcement.', project),
-  descriptor('story_atom_find', 'Search the selected project graph. Every result includes its verbatim source moments.', { ...project, query: string, type: string, level: string, from: string, to: string }, ['project_id']),
+  descriptor('story_atom_find', 'Search the selected graph with verbatim source, or select workspace or style_library scope to read stored output choices.', { ...project, scope: { type: 'string', enum: ['graph', 'workspace', 'style_library'] }, workspace_id: string, query: string, type: string, level: string, from: string, to: string }, ['project_id']),
   descriptor('story_atom_node', 'Read a graph node, its relationships and its verbatim source moments.', { ...project, id: string }, ['project_id', 'id']),
   descriptor('story_atom_window', 'Read a range in the core timeline with its nodes and exact source text.', { ...project, from: string, to: string }, ['project_id', 'from', 'to']),
   descriptor('story_atom_source', 'Read the stored source words for selected time points, or a stored source.', { ...project, time_points: { type: 'array', items: string }, source_id: string }, ['project_id']),
-  descriptor('story_atom_change', 'Start a graph change run, request its form with run, or submit that issued form in answer. Writes only through code-issued forms; states are handled only by Confirm States.', { ...run, answer: { type: 'object' } }, ['project_id'], true),
+  descriptor('story_atom_change', 'Use target workspace to create, update or delete an output through its issued form. Graph changes use a run and the same form-only loop. States are handled only by Confirm States.', { ...run, target: { type: 'string', enum: ['graph', 'workspace'] }, workspace_id: string, answer: { type: 'object' } }, ['project_id'], true),
 ]);
 
-export function createStoryToolService({ storage, forms = defaultForms, runtime = createPipelineRuntime({ storage, forms }), bindProject, closeProject } = {}) {
+export function createStoryToolService({ storage, forms = defaultForms, runtime = createPipelineRuntime({ storage, forms }), workspaceService, bindProject, closeProject } = {}) {
   if (!storage) fail('STORAGE_NOT_CONFIGURED');
   const instructions = reinforce(readFileSync(new URL('../skill/AGENT.md', import.meta.url), 'utf8'));
   let failureSequence = 0;
@@ -57,7 +59,10 @@ export function createStoryToolService({ storage, forms = defaultForms, runtime 
     if ([args.text, args.file, args.source_path].filter(value => value !== undefined).length !== 1) fail('CHOOSE_ONE_SOURCE');
     const graph = await storage.readGraph(scope);
     const pipeline_kind = graph.time_points.length ? 'additional_source' : 'initial_source';
-    const start = (input, options) => runtime.start(scope, { ...input, pipeline_kind }, options);
+    const workspace_id = args.workspace_id || context.workspace_id;
+    if (args.workspace_id && context.workspace_id && args.workspace_id !== context.workspace_id) fail('WORKSPACE_SCOPE_CONFLICT');
+    if (workspace_id && !storage.readWorkspace) fail('WORKSPACE_STORAGE_NOT_CONFIGURED');
+    const start = (input, options) => runtime.start(scope, { ...input, pipeline_kind, ...(workspace_id ? { workspace_id } : {}) }, options);
     if (args.file !== undefined) return startUploadedRun({ file: args.file, name: args.name, agent: context.agent }, { start });
     if (args.source_path !== undefined) return startSourceRun({ source_path: args.source_path, name: args.name, agent: context.agent }, { start, textOnly: true });
     return start({ text: args.text, name: args.name });
@@ -112,9 +117,26 @@ export function createStoryToolService({ storage, forms = defaultForms, runtime 
         if (name === 'story_atom_submit') return respond(await runtime.submit(scope, args.answer), scope);
         if (name === 'story_atom_runs') return respond({ runs: await storage.listRuns(scope) }, scope);
         if (name === 'story_atom_change') {
+          const target = args.target || args.answer?.target || 'graph';
+          if (!['graph', 'workspace'].includes(target)) fail('INVALID_CHANGE_TARGET');
+          if (target === 'workspace') {
+            if (args.run) fail('INVALID_WORKSPACE_ARGUMENTS');
+            if (args.answer && args.workspace_id && args.answer.workspace_id !== args.workspace_id) fail('WORKSPACE_SCOPE_CONFLICT');
+            const service = workspaceService || createWorkspaceService({ storage });
+            return respond(args.answer ? await service.submit(scope, args.answer) : await service.issue(scope, args.workspace_id), scope);
+          }
+          if (args.workspace_id) fail('INVALID_CHANGE_TARGET');
           if (args.answer && !args.run) fail('FORM_RUN_REQUIRED');
           return respond(args.answer ? await runtime.submit(scope, args.answer) : args.run ? await runtime.next(scope) : await runtime.startChange(scope), scope);
         }
+        if (name === 'story_atom_find' && args.scope && args.scope !== 'graph') {
+          if (args.scope === 'workspace') return respond(args.workspace_id
+            ? { workspace: await storage.readWorkspace({ ...scope, workspace_id: args.workspace_id }) }
+            : { workspaces: (await storage.listWorkspaces(scope)).filter(workspace => !args.query || workspace.name.includes(args.query.toLowerCase())) }, scope);
+          if (args.scope === 'style_library') return respond(await storage.readStyleLibrary(scope), scope);
+          fail('INVALID_FIND_SCOPE');
+        }
+        if (name === 'story_atom_find' && args.workspace_id) fail('INVALID_FIND_SCOPE');
         const graph = await storage.readGraph(scope);
         if (name === 'story_atom_source') {
           if (args.source_id && args.time_points) fail('CHOOSE_ONE_SOURCE_SELECTOR');
