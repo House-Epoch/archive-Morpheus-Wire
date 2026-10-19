@@ -6,12 +6,12 @@ ROOTS: time points (`time_point_0001`).
 |---|---|
 | L1 Roots | Time · Space · Genre · Theme |
 | L2 Foundations | Setting · Era · Principles · Tone · Story Time · Time of Day (tied to Setting; only when stated; holds until next stated change) |
-| L3 World & Events | World · Culture · Existence · Advancements · Events · Ambience |
+| L3 World & Events | World · Culture · Existence · Advancements · Events |
 | L4 Entities & Narratives | Characters · Locations · Props · Factions · Narratives · Information |
 | L5 Development | Goals · Conflicts · Arcs · Plot · Perspective (incl. Viewer: Background / Unknowing / Knowing / Subjective) · Narrator · Relationships · Motifs · Character Interior |
-| L6 Expression | Color · Media Style · Sound · Wardrobe · Camera · Movement · Dialogue · Narrative Voice · Progression |
+| L6 Expression | Color · Media Style · Sound · Ambience · Wardrobe · Camera · Action · Dialogue · Narrative Voice · Progression |
 
-Progression is L6. Genre and Theme may exist outside Time; everything else has a temporal link.
+Progression is L6. Ambience is L6. Action is L6 and supersedes Movement (what happens on screen in a moment, incl. how bodies, objects and camera move); Stage 1 writes one Action per time point. Genre and Theme may exist outside Time; everything else has a temporal link.
 
 ## Rules
 - Every node carries `born_from[]` = specific parents, not "everything below".
