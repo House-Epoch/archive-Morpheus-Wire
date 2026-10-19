@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_138",
+  "scene_id": "scene_03",
+  "sequence_index": 138,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Drew's face transforms — the plan crystallizes, eyes snap to Molly's with breakthrough certainty. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame center face_transforms_eureka_eyes_snap_to_hers, expression showing triumphant_breakthrough (0.95), crouching, looking at cast_002_molly Blocking: Drew start: frame center, facing toward_camera, crouching, looking at cast_002_molly. The moment everything changes. AUDIO: Speaking: \"Ok. I got it!\". Voice delivery: eyes snapping to hers, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, intimate distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_138_gen.png",
+  "dialogue_line": "Ok. I got it!",
+  "voice_delivery": "eyes snapping to hers, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, intimate distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew's face transforms — the plan crystallizes, eyes snap to Molly's with breakthrough certainty",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

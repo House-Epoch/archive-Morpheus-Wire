@@ -1,0 +1,23 @@
+{
+  "castId": "cast_005_katie",
+  "name": "Katie",
+  "physicalDescription": "Slim young woman in early 20s, blonde hair, sweet expression. Tyler's girlfriend.",
+  "personality": "Sweet, observant",
+  "role": "background",
+  "arcSummary": "Functional â€” no arc",
+  "relationships": [
+    {
+      "target": "cast_004_tyler",
+      "type": "romance",
+      "detail": "Girlfriend"
+    }
+  ],
+  "wardrobe": "Casual: comfortable top, jeans",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02"
+  ],
+  "dialogueLineCount": 1,
+  "voiceNotes": "Soft-spoken, warm, whisper-like delivery",
+  "stateVariants": {}
+}

@@ -1,0 +1,12 @@
+{
+  "prediction_id": "s87tna3ajnrmt0cxc1kv80k84c",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Cinematic wide establishing shot. The White Room (Bridal Shop): Bright bridal shop. White gowns on padded hangers, lace veils on mannequin heads, glass jewelry cases catching window light. Three-panel mirror. Bell over the door. Soft music plays.. Soft white light, gentle music, fabric rustling, bell chimes. Mood: energetic, lyrical, romantic, joyful. No characters, environmental focus, professional cinematography composition.",
+  "error": "Service is currently unavailable due to high demand. Please try again later. (E003) (1cah9wlWR9)",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "E003",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:28:13.349580"
+}

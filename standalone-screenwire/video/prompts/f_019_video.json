@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_019",
+  "scene_id": "scene_01",
+  "sequence_index": 19,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Drew pops capsule open, finds bouncy ball, face falls with disappointment, tosses ball over shoulder. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt, jeans) positioned at frame center opens_capsule_disappointed_tosses_ball, expression showing disappointed (0.5), looking at capsule Blocking: Drew start: frame center, facing toward_camera, standing, looking at capsule. Drew end: frame left, facing away, standing, looking at claw_machine. Release, exhale. AUDIO: Speaking: \"Still not it.\". Voice delivery: disappointed, tossing ball, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, quiet projection, close distance",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_019_gen.png",
+  "dialogue_line": "Still not it.",
+  "voice_delivery": "disappointed, tossing ball, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, quiet projection, close distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew pops capsule open, finds bouncy ball, face falls with disappointment, tosses ball over shoulder",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

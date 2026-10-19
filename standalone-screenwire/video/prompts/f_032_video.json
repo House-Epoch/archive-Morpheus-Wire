@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_032",
+  "scene_id": "scene_01",
+  "sequence_index": 32,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: push_in. Drew fidgets nervously, hands going to fanny pack and back, voice dropping as he hints at the surprise. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing clean work shirt, jeans) positioned at frame center fidgets_nervously_hands_on_fanny_pack, expression showing nervous_vulnerability (0.8), looking at cast_002_molly Blocking: Drew start: frame center, facing three_quarter, standing, looking at cast_002_molly. Drew end: frame center, facing toward_camera, kneeling, looking at cast_002_molly. Building tension. AUDIO: Speaking: \"I... ah... won you something really special, Molly.\". Voice delivery: nervous, voice dropping, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, quiet projection, intimate distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_032_gen.png",
+  "dialogue_line": "I... ah... won you something really special, Molly.",
+  "voice_delivery": "nervous, voice dropping, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, quiet projection, intimate distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew fidgets nervously, hands going to fanny pack and back, voice dropping as he hints at the surprise",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_in"
+}

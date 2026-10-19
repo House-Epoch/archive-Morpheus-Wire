@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_020",
+  "scene_id": "scene_01",
+  "sequence_index": 20,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Shift Manager announces lockup from doorway while Drew stays glued to the claw machine, responding without looking. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt, jeans) positioned at frame left responds_without_looking_away, expression showing determined_focus (0.7), looking at claw_machine Blocking: Drew start: frame left, facing away, standing, looking at claw_machine. Drew end: frame center, facing toward_machine, leaning, looking at claw_machine. Held breath. AUDIO: Speaking: \"Ten-four, Captain!\". Voice delivery: not looking away, focused, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, medium distance",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_020_gen.png",
+  "dialogue_line": "Ten-four, Captain!",
+  "voice_delivery": "not looking away, focused, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, medium distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Shift Manager announces lockup from doorway while Drew stays glued to the claw machine, responding without looking",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

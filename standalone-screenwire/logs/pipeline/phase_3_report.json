@@ -1,0 +1,265 @@
+{
+  "phase": 3,
+  "name": "Asset Generation & Verification",
+  "agent_id": "image_verifier",
+  "duration_seconds": 1172.17,
+  "duration_human": "19m 32s",
+  "exit_code": 0,
+  "files_created": [
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\cast_001_drew_ref.png",
+      "size_bytes": 834226
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\cast_002_molly_ref.png",
+      "size_bytes": 139031
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\cast_003_greg_ref.png",
+      "size_bytes": 162115
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\cast_004_tyler_ref.png",
+      "size_bytes": 153529
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\cast_005_katie_ref.png",
+      "size_bytes": 1141729
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\cast_006_serena_ref.png",
+      "size_bytes": 157769
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\cast_007_julie_ref.png",
+      "size_bytes": 1101889
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\cast_008_shift_supervisor_ref.png",
+      "size_bytes": 154060
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\cast_009_sales_lady_ref.png",
+      "size_bytes": 135717
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\prompts\\cast_001_drew_ref_prompt.txt",
+      "size_bytes": 498
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\prompts\\cast_002_molly_ref_prompt.txt",
+      "size_bytes": 564
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\prompts\\cast_003_greg_ref_prompt.txt",
+      "size_bytes": 482
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\prompts\\cast_004_tyler_ref_prompt.txt",
+      "size_bytes": 474
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\prompts\\cast_005_katie_ref_prompt.txt",
+      "size_bytes": 383
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\prompts\\cast_006_serena_ref_prompt.txt",
+      "size_bytes": 494
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\prompts\\cast_007_julie_ref_prompt.txt",
+      "size_bytes": 409
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\prompts\\cast_008_shift_supervisor_ref_prompt.txt",
+      "size_bytes": 400
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\cast\\composites\\prompts\\cast_009_sales_lady_ref_prompt.txt",
+      "size_bytes": 405
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_001_snow_white_ext.png",
+      "size_bytes": 204852
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_002_snow_white_int.png",
+      "size_bytes": 274795
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_003_ballet_studio.png",
+      "size_bytes": 199847
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_004_arcade_corner.png",
+      "size_bytes": 168233
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_005_white_room.png",
+      "size_bytes": 191222
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_005b_white_room_ext.png",
+      "size_bytes": 259691
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_006_neighborhood_street.png",
+      "size_bytes": 263379
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_007_drew_house_living.png",
+      "size_bytes": 233059
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_008_molly_room.png",
+      "size_bytes": 190524
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_009_molly_backyard.png",
+      "size_bytes": 239869
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_010_greg_julie_bedroom.png",
+      "size_bytes": 158631
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_011_molly_hallway.png",
+      "size_bytes": 178501
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_012_serena_car.png",
+      "size_bytes": 186056
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_013_molly_living_room.png",
+      "size_bytes": 176379
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_014_drew_bedroom.png",
+      "size_bytes": 229166
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_015_drew_driveway.png",
+      "size_bytes": 1337157
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\loc_016_drew_kitchen.png",
+      "size_bytes": 235480
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_001_snow_white_ext_prompt.txt",
+      "size_bytes": 501
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_002_snow_white_int_prompt.txt",
+      "size_bytes": 556
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_003_ballet_studio_prompt.txt",
+      "size_bytes": 524
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_004_arcade_corner_prompt.txt",
+      "size_bytes": 509
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_005_white_room_prompt.txt",
+      "size_bytes": 521
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_005b_white_room_ext_prompt.txt",
+      "size_bytes": 477
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_006_neighborhood_street_prompt.txt",
+      "size_bytes": 467
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_007_drew_house_living_prompt.txt",
+      "size_bytes": 452
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_008_molly_room_prompt.txt",
+      "size_bytes": 488
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_009_molly_backyard_prompt.txt",
+      "size_bytes": 458
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_010_greg_julie_bedroom_prompt.txt",
+      "size_bytes": 465
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_011_molly_hallway_prompt.txt",
+      "size_bytes": 485
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_012_serena_car_prompt.txt",
+      "size_bytes": 470
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_013_molly_living_room_prompt.txt",
+      "size_bytes": 531
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_014_drew_bedroom_prompt.txt",
+      "size_bytes": 528
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_015_drew_driveway_prompt.txt",
+      "size_bytes": 456
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\locations\\primary\\prompts\\loc_016_drew_kitchen_prompt.txt",
+      "size_bytes": 431
+    }
+  ],
+  "stdout_first_20": [
+    "**Image Verifier \u00e2\u20ac\u201d Complete \u00e2\u0153\u201c**",
+    "",
+    "## Summary",
+    "",
+    "| Category | Total | Pre-existing | Missing (generated) | Failed (fixed) | Final Status |",
+    "|----------|-------|-------------|---------------------|----------------|--------------|",
+    "| **Cast** | 9 | 6 | 3 | 4 | \u00e2\u0153\u2026 All passing |",
+    "| **Locations** | 16 | 1 | 15 | 8 | \u00e2\u0153\u2026 All passing |",
+    "| **Props** | 11 | 0 | 11 | 1 | \u00e2\u0153\u2026 All passing |",
+    "| **Total** | **36** | **7** | **29** | **13** | \u00e2\u0153\u2026 **All 36 passing** |",
+    "",
+    "### Key Issues Found & Fixed",
+    "- **Cast multi-character splits**: Multi-outfit prompts caused 2-3 character renders (Molly, Tyler, Serena). Fixed by simplifying to single-outfit prompts.",
+    "- **Cast style mismatch**: Drew rendered in photorealistic instead of Pixar 3D. Fixed with corrected prompt.",
+    "- **Location character contamination**: \"Snow White\" in location names triggered Disney character generation. 8 locations had unwanted characters \u00e2\u20ac\u201d all fixed by removing name references and emphasizing \"no people.\"",
+    "- **Prop duplication**: Dodge Charger rendered 3 cars. Fixed with single-car emphasis.",
+    "",
+    "### Assets Delivered",
+    "- 9 cast composites \u00e2\u2020\u2019 `cast/composites/`",
+    "- 16 location refs \u00e2\u2020\u2019 `locations/primary/`"
+  ],
+  "stdout_last_20": [
+    "",
+    "| Category | Total | Pre-existing | Missing (generated) | Failed (fixed) | Final Status |",
+    "|----------|-------|-------------|---------------------|----------------|--------------|",
+    "| **Cast** | 9 | 6 | 3 | 4 | \u00e2\u0153\u2026 All passing |",
+    "| **Locations** | 16 | 1 | 15 | 8 | \u00e2\u0153\u2026 All passing |",
+    "| **Props** | 11 | 0 | 11 | 1 | \u00e2\u0153\u2026 All passing |",
+    "| **Total** | **36** | **7** | **29** | **13** | \u00e2\u0153\u2026 **All 36 passing** |",
+    "",
+    "### Key Issues Found & Fixed",
+    "- **Cast multi-character splits**: Multi-outfit prompts caused 2-3 character renders (Molly, Tyler, Serena). Fixed by simplifying to single-outfit prompts.",
+    "- **Cast style mismatch**: Drew rendered in photorealistic instead of Pixar 3D. Fixed with corrected prompt.",
+    "- **Location character contamination**: \"Snow White\" in location names triggered Disney character generation. 8 locations had unwanted characters \u00e2\u20ac\u201d all fixed by removing name references and emphasizing \"no people.\"",
+    "- **Prop duplication**: Dodge Charger rendered 3 cars. Fixed with single-car emphasis.",
+    "",
+    "### Assets Delivered",
+    "- 9 cast composites \u00e2\u2020\u2019 `cast/composites/`",
+    "- 16 location refs \u00e2\u2020\u2019 `locations/primary/`",
+    "- 11 prop images \u00e2\u2020\u2019 `props/generated/`",
+    "- 3 manifest queue updates dispatched",
+    "- Agent state written to `logs/image_verifier/state.json`"
+  ],
+  "stderr_first_20": [],
+  "stderr_last_20": [],
+  "timestamp": "2026-04-06T01:46:41.984000+00:00"
+}

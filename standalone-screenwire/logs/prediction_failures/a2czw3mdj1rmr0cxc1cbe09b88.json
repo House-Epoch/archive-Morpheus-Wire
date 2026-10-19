@@ -1,0 +1,12 @@
+{
+  "prediction_id": "a2czw3mdj1rmr0cxc1cbe09b88",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting\u591c\u8272\u6df1\u6c89\uff0cDim bedroom with a single reading lamp casting a warm cone of light. Greg propped in bed with laptop. Julie sleeping beside him. Quiet, domestic, the stillness before the storm.\u3002Hushed, domestic calm about to be shattered by sounds from above.\u3002Greg\u4f4d\u4e8e\u753b\u9762\u4e2d\u592e\u6b63\u5728head_lifts_stares_at_ceiling_sets_laptop_aside\uff0c\u8868\u60c5concerned_suspicious\uff0c\u76ee\u5149\u671d\u5411ceiling\u3002\u80cc\u666f\uff1aJulie still sleeping, dark bedroom\u3002laptop_screen\u7684\u67d4\u548c\u7684cool_white\u5149\u73af\u5883\u5149\u5747\u5300\u7167\u5c04\uff0cshadows_upward_on_face\u3002Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Character portrait, emotional lighting. \u94f6\u76d0\u9897\u7c92\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:12:53.980158"
+}

@@ -1,0 +1,12 @@
+{
+  "prediction_id": "9h9pmj8s29rmt0cxc33s2efxzm",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Detailed product-shot style image of Flashlight. Flashlight propped inside the princess tent, casting a warm circle of light.. Centered composition, clean presentation, slight dramatic lighting.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:13:38.997674"
+}

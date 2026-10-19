@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_100",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 同一场景，保持环境光线一致。清晨，Part gym, part sanctuary. Bench press in one corner, weights racked unevenly. Power Rangers poster above headboard. Nightstand with phone. Closet with clothes. Morning light through blinds.。Grey morning seeping in, personal space, determination。Drew位于画面中央正在stares_at_dropped_call，表情confused_worry，目光朝向phone。前景：phone screen with FaceTime UI。silence。phone_screen的柔和的cool_blue_phone_glow光环境光均匀照射。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Kodak 5207 250D. Character-object interaction. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "locations/primary/loc_014_drew_bedroom.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_100_gen.png",
+  "formula_tag": "F11",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

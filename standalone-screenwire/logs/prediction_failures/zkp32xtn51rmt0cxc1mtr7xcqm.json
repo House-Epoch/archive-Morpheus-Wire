@@ -1,0 +1,12 @@
+{
+  "prediction_id": "zkp32xtn51rmt0cxc1mtr7xcqm",
+  "model": "google/nano-banana-2",
+  "original_prompt": "Same character (Tyler: Lean young man in early 20s, brown hair, relaxed posture. Drew's younger brother.), change outfit and appearance to: Casual t-shirt, jeans, sneakers. On couch with Katie.. Keep face, body type, and identity identical. Full body reference sheet, white background, front-facing pose.",
+  "error": "Service is currently unavailable due to high demand. Please try again later. (E003) (1cah9wlWR9)",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "E003",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:30:17.942772"
+}

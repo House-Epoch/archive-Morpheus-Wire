@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_081",
+  "scene_id": "scene_02",
+  "sequence_index": 81,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: slow_push_in. Julie steady and unflinching — calls Greg scared. He snaps. She holds gaze, softens: 'So am I'. Julie (50s, Caucasian, female, average build, brown medium hair, medium skin, wearing sleepwear, robe) positioned at frame center steady_direct_calls_greg_scared_then_softens, expression showing unflinching_courage_then_vulnerability (0.8), sitting, looking at Greg. Greg (50s, Caucasian, male, average to stocky, dad build build, grey-brown short hair, medium skin, wearing Sleepwear: pajama pants, t-shirt, bare feet. Reading glasses.) positioned at frame center speaking, expression showing neutral (0.5), gazing into the distance Blocking: Julie start: frame center, facing toward_greg, sitting, looking at Greg. Greg start: frame center, standing, looking into distance. Julie end: frame center, facing toward_greg, standing, looking at Greg. Greg end: frame left, facing away, standing, looking at window_reflection. Held breath. AUDIO: Speaking: \"You're not talking like her father. You're talking like a man who's scared. Excuse me? You're scared, Greg. And you should be. So am I.\". Voice delivery: steady, direct, not raising her voice, measured, builds force through clarity not volume, patient, direct, medium, deliberate tempo, normal projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_081_gen.png",
+  "dialogue_line": "You're not talking like her father. You're talking like a man who's scared. Excuse me? You're scared, Greg. And you should be. So am I.",
+  "voice_delivery": "steady, direct, not raising her voice, measured, builds force through clarity not volume, patient, direct, medium, deliberate tempo, normal projection, close distance",
+  "voice_tempo": "deliberate",
+  "action_summary": "Julie steady and unflinching — calls Greg scared. He snaps. She holds gaze, softens: 'So am I'",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push_in"
+}

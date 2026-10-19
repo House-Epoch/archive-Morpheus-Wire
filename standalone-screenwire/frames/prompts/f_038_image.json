@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_038",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 同一场景，保持环境光线一致。午后斜阳，Bright bridal shop. White gowns on padded hangers, lace veils on mannequin heads, glass jewelry cases catching window light. Three-panel mirror. Bell over the door. Soft music plays.。Soft white light, gentle music, fabric rustling, bell chimes。Drew位于画面中央正在holds_molly_grinning_broadly，表情triumphant_bliss，目光朝向Molly。Molly位于画面中央正在laughs_into_drews_chest_hiding_face，表情overwhelmed_joy_hiding，目光朝向Drew。applause_movement。背景：White dresses on racks, soft light everywhere, mirrors reflecting the couple and applauding crowd。foreground: Drew and Molly embracing。midground: applauding staff and customers。柔和的warm_soft_white光线。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_casual_ref.png",
+    "cast/composites/cast_002_molly_work_ref.png",
+    "locations/primary/loc_005_white_room.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_038_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

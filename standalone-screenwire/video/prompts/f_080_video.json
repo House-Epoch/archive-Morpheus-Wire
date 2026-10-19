@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_080",
+  "scene_id": "scene_02",
+  "sequence_index": 80,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, greg_pacing_turning Camera: handheld. Greg erupts pacing — declares Molly never seeing Drew, rants about pregnancy fears, diapers, the weight they carry. Greg (50s, Caucasian, male, average to stocky, dad build build, grey-brown short hair, medium skin, wearing pajama pants, t-shirt) positioned at frame center pacing_erupting_hand_drags_face, expression showing fury_dam_breaking (0.9), walking, looking at cast_007_julie Blocking: Greg start: frame center, facing at_julie_then_away, walking, looking at cast_007_julie. Greg end: frame center, standing, looking into distance. Building tension. AUDIO: Speaking: \"She's never seeing that boy again. We already carry the weight of her future every single day... I'm not signing up for more. If they run off and she ends up pregnant — what then, Julie? Huh? She can't even remember to feed the dog. A baby? You want to go back to diapers? Because you know they won't be the ones changing them.\". Voice delivery: pacing, not looking at Julie, pacing speech, builds to eruptions, then drops to hollow whisper, commanding, then raw, low-medium, accelerates when agitated, slows when vulnerable tempo, normal projection, medium distance. Ambient audio: greg_pacing_turning",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_080_gen.png",
+  "dialogue_line": "She's never seeing that boy again. We already carry the weight of her future every single day... I'm not signing up for more. If they run off and she ends up pregnant — what then, Julie? Huh? She can't even remember to feed the dog. A baby? You want to go back to diapers? Because you know they won't be the ones changing them.",
+  "voice_delivery": "pacing, not looking at Julie, pacing speech, builds to eruptions, then drops to hollow whisper, commanding, then raw, low-medium, accelerates when agitated, slows when vulnerable tempo, normal projection, medium distance",
+  "voice_tempo": "accelerates when agitated, slows when vulnerable",
+  "action_summary": "Greg erupts pacing — declares Molly never seeing Drew, rants about pregnancy fears, diapers, the weight they carry",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "handheld"
+}

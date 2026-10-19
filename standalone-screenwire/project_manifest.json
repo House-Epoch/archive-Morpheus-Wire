@@ -1,0 +1,3305 @@
+{
+  "projectId": "sw_test006_molly_and_drew_3",
+  "projectName": "Molly and Drew Test 3",
+  "slug": "molly-and-drew-3",
+  "status": "phase_2_complete",
+  "version": 11,
+  "phases": {
+    "phase_0": {
+      "status": "complete",
+      "completedAt": "2026-04-05T00:00:00Z"
+    },
+    "phase_1": {
+      "status": "complete",
+      "completedAt": "2026-04-05T23:44:40.106266+00:00"
+    },
+    "phase_2": {
+      "status": "complete",
+      "completedAt": "2026-04-06T01:25:21.319212+00:00"
+    },
+    "phase_3": {
+      "status": "ready"
+    },
+    "phase_4": {
+      "status": "pending"
+    },
+    "phase_5": {
+      "status": "pending"
+    },
+    "phase_6": {
+      "status": "pending"
+    }
+  },
+  "cast": [
+    {
+      "castId": "cast_001_drew",
+      "name": "Drew",
+      "role": "protagonist",
+      "profilePath": "cast/cast_001_drew.json",
+      "compositePath": "cast/composites/cast_001_drew_ref.png",
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_002_molly",
+      "name": "Molly",
+      "role": "protagonist",
+      "profilePath": "cast/cast_002_molly.json",
+      "compositePath": "cast/composites/cast_002_molly_ref.png",
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_003_greg",
+      "name": "Greg",
+      "role": "antagonist",
+      "profilePath": "cast/cast_003_greg.json",
+      "compositePath": "cast/composites/cast_003_greg_ref.png",
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_004_tyler",
+      "name": "Tyler",
+      "role": "supporting",
+      "profilePath": "cast/cast_004_tyler.json",
+      "compositePath": "cast/composites/cast_004_tyler_ref.png",
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_005_katie",
+      "name": "Katie",
+      "role": "background",
+      "profilePath": "cast/cast_005_katie.json",
+      "compositePath": "cast/composites/cast_005_katie_ref.png",
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_006_serena",
+      "name": "Serena",
+      "role": "supporting",
+      "profilePath": "cast/cast_006_serena.json",
+      "compositePath": "cast/composites/cast_006_serena_ref.png",
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_007_julie",
+      "name": "Julie",
+      "role": "supporting",
+      "profilePath": "cast/cast_007_julie.json",
+      "compositePath": "cast/composites/cast_007_julie_ref.png",
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_008_shift_supervisor",
+      "name": "Shift Supervisor",
+      "role": "background",
+      "profilePath": "cast/cast_008_shift_supervisor.json",
+      "compositePath": "cast/composites/cast_008_shift_supervisor_ref.png",
+      "voiceProfilePath": null
+    },
+    {
+      "castId": "cast_009_sales_lady",
+      "name": "Sales Lady",
+      "role": "background",
+      "profilePath": "cast/cast_009_sales_lady.json",
+      "compositePath": "cast/composites/cast_009_sales_lady_ref.png",
+      "voiceProfilePath": null
+    }
+  ],
+  "locations": [
+    {
+      "locationId": "loc_001_snow_white_ext",
+      "name": "Snow White Drive-In (EXT)",
+      "profilePath": "locations/loc_001_snow_white_ext.json",
+      "primaryImagePath": "locations/primary/loc_001_snow_white_ext.png"
+    },
+    {
+      "locationId": "loc_002_snow_white_int",
+      "name": "Snow White Drive-In (INT Kitchen)",
+      "profilePath": "locations/loc_002_snow_white_int.json",
+      "primaryImagePath": "locations/primary/loc_002_snow_white_int.png"
+    },
+    {
+      "locationId": "loc_003_ballet_studio",
+      "name": "Ballet Studio",
+      "profilePath": "locations/loc_003_ballet_studio.json",
+      "primaryImagePath": "locations/primary/loc_003_ballet_studio.png"
+    },
+    {
+      "locationId": "loc_004_arcade_corner",
+      "name": "Snow White Arcade Corner",
+      "profilePath": "locations/loc_004_arcade_corner.json",
+      "primaryImagePath": "locations/primary/loc_004_arcade_corner.png"
+    },
+    {
+      "locationId": "loc_005_white_room",
+      "name": "The White Room (Bridal Shop)",
+      "profilePath": "locations/loc_005_white_room.json",
+      "primaryImagePath": "locations/primary/loc_005_white_room.png"
+    },
+    {
+      "locationId": "loc_005b_white_room_ext",
+      "name": "The White Room (EXT / Parking Lot)",
+      "profilePath": "locations/loc_005b_white_room_ext.json",
+      "primaryImagePath": "locations/primary/loc_005b_white_room_ext.png"
+    },
+    {
+      "locationId": "loc_006_neighborhood_street",
+      "name": "Neighborhood Street",
+      "profilePath": "locations/loc_006_neighborhood_street.json",
+      "primaryImagePath": "locations/primary/loc_006_neighborhood_street.png"
+    },
+    {
+      "locationId": "loc_007_drew_house_living",
+      "name": "Drew's House â€” Living Room",
+      "profilePath": "locations/loc_007_drew_house_living.json",
+      "primaryImagePath": "locations/primary/loc_007_drew_house_living.png"
+    },
+    {
+      "locationId": "loc_008_molly_room",
+      "name": "Molly's Room",
+      "profilePath": "locations/loc_008_molly_room.json",
+      "primaryImagePath": "locations/primary/loc_008_molly_room.png"
+    },
+    {
+      "locationId": "loc_009_molly_backyard",
+      "name": "Molly's House â€” Backyard",
+      "profilePath": "locations/loc_009_molly_backyard.json",
+      "primaryImagePath": "locations/primary/loc_009_molly_backyard.png"
+    },
+    {
+      "locationId": "loc_010_greg_julie_bedroom",
+      "name": "Greg & Julie's Bedroom",
+      "profilePath": "locations/loc_010_greg_julie_bedroom.json",
+      "primaryImagePath": "locations/primary/loc_010_greg_julie_bedroom.png"
+    },
+    {
+      "locationId": "loc_011_molly_hallway",
+      "name": "Molly's House â€” Upstairs Hallway",
+      "profilePath": "locations/loc_011_molly_hallway.json",
+      "primaryImagePath": "locations/primary/loc_011_molly_hallway.png"
+    },
+    {
+      "locationId": "loc_012_serena_car",
+      "name": "Serena's Car (INT)",
+      "profilePath": "locations/loc_012_serena_car.json",
+      "primaryImagePath": "locations/primary/loc_012_serena_car.png"
+    },
+    {
+      "locationId": "loc_013_molly_living_room",
+      "name": "Molly's House â€” Living Room",
+      "profilePath": "locations/loc_013_molly_living_room.json",
+      "primaryImagePath": "locations/primary/loc_013_molly_living_room.png"
+    },
+    {
+      "locationId": "loc_014_drew_bedroom",
+      "name": "Drew's Bedroom",
+      "profilePath": "locations/loc_014_drew_bedroom.json",
+      "primaryImagePath": "locations/primary/loc_014_drew_bedroom.png"
+    },
+    {
+      "locationId": "loc_015_drew_driveway",
+      "name": "Drew's House â€” Driveway",
+      "profilePath": "locations/loc_015_drew_driveway.json",
+      "primaryImagePath": "locations/primary/loc_015_drew_driveway.png"
+    },
+    {
+      "locationId": "loc_016_drew_kitchen",
+      "name": "Drew's House â€” Kitchen",
+      "profilePath": "locations/loc_016_drew_kitchen.json",
+      "primaryImagePath": "locations/primary/loc_016_drew_kitchen.png"
+    }
+  ],
+  "props": [
+    {
+      "propId": "prop_001_plastic_ring",
+      "name": "Plastic Diamond Ring",
+      "profilePath": "props/prop_001_plastic_ring.json",
+      "imagePath": "props/generated/prop_001_plastic_ring.png"
+    },
+    {
+      "propId": "prop_002_fanny_pack",
+      "name": "Drew's Fanny Pack",
+      "profilePath": "props/prop_002_fanny_pack.json",
+      "imagePath": "props/generated/prop_002_fanny_pack.png"
+    },
+    {
+      "propId": "prop_003_drews_bike",
+      "name": "Drew's Bike",
+      "profilePath": "props/prop_003_drews_bike.json",
+      "imagePath": "props/generated/prop_003_drews_bike.png"
+    },
+    {
+      "propId": "prop_004_bouquet",
+      "name": "Bouquet of Flowers",
+      "profilePath": "props/prop_004_bouquet.json",
+      "imagePath": "props/generated/prop_004_bouquet.png"
+    },
+    {
+      "propId": "prop_005_dodge_charger",
+      "name": "Tyler's Dodge Charger",
+      "profilePath": "props/prop_005_dodge_charger.json",
+      "imagePath": "props/generated/prop_005_dodge_charger.png"
+    },
+    {
+      "propId": "prop_006_toy_karaoke_mic",
+      "name": "Toy Karaoke Microphone",
+      "profilePath": "props/prop_006_toy_karaoke_mic.json",
+      "imagePath": "props/generated/prop_006_toy_karaoke_mic.png"
+    },
+    {
+      "propId": "prop_007_princess_tent",
+      "name": "Princess Tent",
+      "profilePath": "props/prop_007_princess_tent.json",
+      "imagePath": "props/generated/prop_007_princess_tent.png"
+    },
+    {
+      "propId": "prop_008_wedding_dress",
+      "name": "Wedding Dress",
+      "profilePath": "props/prop_008_wedding_dress.json",
+      "imagePath": "props/generated/prop_008_wedding_dress.png"
+    },
+    {
+      "propId": "prop_009_work_money_envelope",
+      "name": "Work Money Envelope",
+      "profilePath": "props/prop_009_work_money_envelope.json",
+      "imagePath": "props/generated/prop_009_work_money_envelope.png"
+    },
+    {
+      "propId": "prop_010_turkey_sandwich",
+      "name": "Turkey Sandwich",
+      "profilePath": "props/prop_010_turkey_sandwich.json",
+      "imagePath": "props/generated/prop_010_turkey_sandwich.png"
+    },
+    {
+      "propId": "prop_011_flashlight",
+      "name": "Flashlight",
+      "profilePath": "props/prop_011_flashlight.json",
+      "imagePath": "props/generated/prop_011_flashlight.png"
+    }
+  ],
+  "frames": [
+    {
+      "frameId": "f_001",
+      "sceneId": "scene_01",
+      "formulaTag": "F07",
+      "castIds": [],
+      "locationId": "loc_001_snow_white_ext",
+      "propIds": [],
+      "narrativeBeat": "Afternoon sun bakes asphalt. Cherry-red neon sign dormant in daylight. Families crowd picnic tables â€” paper boats of fries, sweating milkshake cups, kids chasing between benches.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Afternoon sun bakes the asphalt. The Snow White Drive-In sign towers above, cherry-red neon dormant in the daylight. Families crowd picnic tables â€” paper boats of fries, sweating milkshake cups, kids chasing each other between benches.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_002",
+      "sceneId": "scene_01",
+      "formulaTag": "F09",
+      "castIds": [],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Server turns for entrance. Camera follows her in one continuous motion â€” through screen door, past counter with spinning ticket wheel, into the belly of the kitchen.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "She turns for the entrance, and the camera follows her in one continuous motion â€” through the screen door, past the counter where tickets hang on a spinning wheel, into the belly of the kitchen.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_003",
+      "sceneId": "scene_01",
+      "formulaTag": "F07",
+      "castIds": [],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Smoke curls from flat-top in lazy grey ribbons. Kitchen burns bright under fluorescent strips â€” grease-slick steel, clattering pans, fryer baskets hissing, tickets streaming in.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Smoke curls up from the flat-top in lazy grey ribbons. The kitchen burns bright under fluorescent strips â€” grease-slick steel, clattering pans, fryer baskets hissing, tickets streaming in, overlapping voices stacking like a traffic jam.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_004",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Fluorescent glare on grease-slick steel. Drew stands center, sweatband dark with effort, apron streaked. Spatula in each hand, patties sizzling in neat rows. Pure focus.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "DREW stands at the center of it, sweatband dark with effort, apron streaked from hours of battle. He works the grill like a machine â€” spatula in each hand, patties sizzling in neat rows.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_005",
+      "sceneId": "scene_01",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Fluorescent strip reflected in steel. Drew shouts triumphant over the chaos, face alive with pride and energy.",
+      "isDialogue": true,
+      "dialogueRef": "d_001",
+      "sourceText": "DREW (shouting over the chaos, triumphant) Seven smash burgers! Coming in hot!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_006",
+      "sceneId": "scene_01",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Close on hands: cheese slapped onto patties, edges curling instantly in heat. Toasted buns lined up. Loaded tray slides toward pickup window with two-handed push.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He slaps American cheese onto each patty â€” the edges curling instantly in the heat. Lines up toasted buns along the counter. Slides the loaded tray toward the pickup window with a two-handed push.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_007",
+      "sceneId": "scene_01",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_008_shift_supervisor"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Fluorescent overhead, steam between them. Drew chest puffed, grinning, fist-bumps Shift Supervisor who catches it without breaking stride.",
+      "isDialogue": true,
+      "dialogueRef": "d_002",
+      "sourceText": "DREW (chest puffed, grinning) Order up! Boom! I'm killing it, bro! Drew pivots and throws a fist bump at the SHIFT SUPERVISOR, who catches it without breaking stride.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_008",
+      "sceneId": "scene_01",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_001_drew",
+        "cast_008_shift_supervisor"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Steam billowing between them. Shift Supervisor approving, matter-of-fact. Drew receives praise with glowing pride.",
+      "isDialogue": true,
+      "dialogueRef": "d_003",
+      "sourceText": "SHIFT SUPERVISOR (approving, matter-of-fact) I can see that. Nice pace, Drew. Keep it moving. The Supervisor slides past Drew, dumps a fresh basket of golden fries into a paper-lined bowl. Steam billows up between them.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_009",
+      "sceneId": "scene_01",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Fluorescent glare. Drew snaps to attention, military salute. Eyes ablaze, body electric with readiness.",
+      "isDialogue": true,
+      "dialogueRef": "d_004",
+      "sourceText": "DREW (snapping to attention, military salute) Ten-four, Captain! LET'S GO!!!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_010",
+      "sceneId": "scene_01",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Close on hands and grill: Drew yanks open meat drawer â€” cold air gusts against kitchen heat. Grabs five balled patties, SLAMS them onto searing flat-top. Each sizzles on contact. Press flattens with full weight.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew yanks open the meat drawer â€” cold air gusts against kitchen heat. He grabs five balled patties, one by one, and SLAMS them down onto the searing flat-top. Each one sizzles on contact. He grabs the press and flattens them with his full weight.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_011",
+      "sceneId": "scene_01",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_008_shift_supervisor"
+      ],
+      "locationId": "loc_002_snow_white_int",
+      "propIds": [],
+      "narrativeBeat": "Close on Drew's face, grill heat glow from below. He roars with delight: HULK SMASH!!! Then Shift Supervisor watches from fry station, shaking head with grin.",
+      "isDialogue": true,
+      "dialogueRef": "d_006",
+      "sourceText": "DREW (roaring, delighted with himself) HULK SMASH!!! The Shift Supervisor watches from the fry station, shaking his head with a grin. SHIFT SUPERVISOR (amused) Man's on a mission tonight!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_012",
+      "sceneId": "scene_01",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_003_ballet_studio",
+      "propIds": [],
+      "narrativeBeat": "World transforms. Soft piano replaces kitchen clatter. Sunlight streams through tall studio windows, catching powder motes drifting like slow snow. Hardwood floors glow warm. Mirrors double room into infinity.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The music continues â€” but the world transforms. Soft piano replaces kitchen clatter. Sunlight streams through tall studio windows, catching powder motes that drift like slow snow. A row of dancers stands at the barre. Hardwood floors glow warm. Mirrors double the room into infinity.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_013",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_003_ballet_studio",
+      "propIds": [],
+      "narrativeBeat": "Golden window light on Molly's face. She moves through pliÃ© â€” back straight, arms soft, knees bending with careful focus. Determination in pressed lips, then expression melts into radiance as she transitions to pirouettes.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "MOLLY moves through a pliÃ© alongside the group â€” her back straight, arms soft, knees bending with careful focus. Her face holds determined concentration, lips pressed together. The class flows from the barre to the open floor. Pirouettes. Molly turns â€” and something shifts in her expression. The determination melts into radiance.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_014",
+      "sceneId": "scene_01",
+      "formulaTag": "F08",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_003_ballet_studio",
+      "propIds": [],
+      "narrativeBeat": "Instructor's hand touches Molly's shoulder in passing â€” quiet encouragement. Molly rises on pointe, holds it â€” surprisingly elegant. Beam breaks across her face, pure and unguarded.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The instructor passes behind her, offering a quiet touch on the shoulder and a nod of encouragement. Molly rises on pointe â€” holds it â€” surprisingly elegant. A beam breaks across her face, pure and unguarded.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_015",
+      "sceneId": "scene_01",
+      "formulaTag": "F18",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_003_ballet_studio",
+      "propIds": [],
+      "narrativeBeat": "Lingering: Molly's silhouette twirling in the mirror. Her form framed in golden window-light â€” a young woman fully alive in her own beauty and strength.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The camera lingers on her silhouette twirling in the mirror. Her form framed in golden window-light â€” a young woman fully alive in her own beauty and strength.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_016",
+      "sceneId": "scene_01",
+      "formulaTag": "F08",
+      "castIds": [],
+      "locationId": "loc_001_snow_white_ext",
+      "propIds": [],
+      "narrativeBeat": "Neon Snow White sign flickers once, twice, powers down. Parking lot empties. Restaurant officially closed for evening.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The neon Snow White sign flickers once, twice, and powers down. The parking lot empties. The restaurant is officially closed for the evening.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_017",
+      "sceneId": "scene_01",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_004_arcade_corner",
+      "propIds": [],
+      "narrativeBeat": "Dim light. Claw machine glows electric blue and pink in the corner â€” the only thing still alive in the shuttered diner. Pile of empty capsules on linoleum beside Drew's feet.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Dim light. The claw machine glows electric blue and pink in the corner â€” the only thing still alive in the shuttered diner. A pile of empty plastic capsules sits on the linoleum beside Drew's feet.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_018",
+      "sceneId": "scene_01",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_004_arcade_corner",
+      "propIds": [],
+      "narrativeBeat": "Close on Drew's hands on joystick. Surgical precision. Tongue poking out in concentration. Claw descends, grips, lifts. Capsule drops into chute.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew leans into the glass, fingers working the joystick with surgical precision. His vest is off. His fanny pack sits on his hip. His eyes are laser-locked on a prize inside the machine. The claw descends. Grips. Lifts. The capsule drops into the chute.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_019",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_004_arcade_corner",
+      "propIds": [],
+      "narrativeBeat": "Drew pops open capsule â€” bouncy ball. Face falls. Neon reflected in disappointed eyes.",
+      "isDialogue": true,
+      "dialogueRef": "d_008",
+      "sourceText": "Drew pops it open â€” a bouncy ball. His face falls. DREW (disappointed, tossing the ball over his shoulder) Still not it.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_020",
+      "sceneId": "scene_01",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_004_arcade_corner",
+      "propIds": [],
+      "narrativeBeat": "Shift Manager appears in doorway, keys jingling. Drew doesn't look away from machine. Ten-four, Captain!",
+      "isDialogue": true,
+      "dialogueRef": "d_009",
+      "sourceText": "The SHIFT MANAGER appears in the doorway, keys jingling. SHIFT MANAGER: I'm locking up in five. See you next week. DREW (not looking away from the machine): Ten-four, Captain!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_021",
+      "sceneId": "scene_01",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_004_arcade_corner",
+      "propIds": [],
+      "narrativeBeat": "Close on fanny pack: Drew unzips, pulls out stack of quarters. Feeds machine â€” coins clinking one after another. Claw moves. Tongue pokes out. Claw drops.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew unzips his fanny pack and pulls out a stack of quarters, counting them by feel. He feeds the machine â€” coins clinking one after another into the slot. The claw moves. Drew's tongue pokes out in concentration. The claw drops.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_022",
+      "sceneId": "scene_01",
+      "formulaTag": "F18",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_004_arcade_corner",
+      "propIds": [],
+      "narrativeBeat": "ECU: cheap plastic diamond ring glinting under machine's neon. Drew's hands freeze on joystick. Eyes go wide. Mouth opens. Grin stretches past his ears. He's staring at the Hope Diamond.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "This time: a cheap plastic diamond ring, glinting under the machine's neon. Drew's hands freeze on the joystick. His eyes go wide. His whole face lights up â€” mouth open, a grin stretching past his ears â€” as if he's staring at the Hope Diamond itself.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_023",
+      "sceneId": "scene_01",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_004_arcade_corner",
+      "propIds": [],
+      "narrativeBeat": "Drew barely breathing then EXPLODING: Whoohooo!!! I got it. I GOT IT! Cradles capsule in both hands. Reverently opens it, holds ring up to claw machine light. Then gently places it in fanny pack, zips shut, pats twice.",
+      "isDialogue": true,
+      "dialogueRef": "d_010",
+      "sourceText": "DREW (barely breathing, then exploding) Whoohooo!!! I got it. I GOT IT! He cradles the capsule in both hands. Carefully â€” reverently â€” he opens it, lifts out the ring, and holds it up to the claw machine light. Then he places it gently into his fanny pack and zips it shut, patting it twice for safekeeping.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_024",
+      "sceneId": "scene_01",
+      "formulaTag": "F07",
+      "castIds": [],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Soft light. White everywhere â€” gowns on padded hangers, lace veils on mannequin heads, glass jewelry cases catching window-light. Bell chimes.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Soft light. White everywhere â€” gowns on padded hangers, lace veils on mannequin heads, glass cases of jewelry catching window-light. A bell over the door chimes with every entrance.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_025",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Soft white light on Molly's careful hands sorting jewelry boxes at front desk. She hums softly. Bell jingles â€” customers enter. Molly greets them warmly.",
+      "isDialogue": true,
+      "dialogueRef": "d_011",
+      "sourceText": "Molly hums softly as she sorts jewelry boxes at the front desk. The bell jingles. TWO CUSTOMERS step inside. MOLLY (warmly) Hi, ladies! Welcome to The White Room!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_026",
+      "sceneId": "scene_01",
+      "formulaTag": "F10",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005b_white_room_ext",
+      "propIds": [],
+      "narrativeBeat": "Bright exterior. Drew pulls up on bike, braking with a skid. Wild bouquet juts from his fist. He dismounts, catches balance, approaches glass door. Pauses. Peers through glass, hand shielding glare. Breath fogs a small circle on window.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew pulls up outside on his bike, braking with a skid. A slightly wild bouquet of flowers â€” grocery-store daisies and something purple â€” juts from his fist at an angle. He dismounts, catches his balance, and approaches the glass door. Pauses. He peers through the glass, one hand shielding the glare. His breath fogs a small circle on the window.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_027",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Between dress racks and three-panel mirror, Molly spins in tiny pirouettes â€” slow, delicate, lost in daydream. White gowns flutter on hangers. Reflection multiplied in mirror panels.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Inside the shop, between the dress racks and the tall three-panel mirror, Molly is spinning. She moves in tiny pirouettes â€” slow, delicate, lost in a daydream.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_028",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew in doorway, bouquet at side. Grin grows slow, unconscious, helpless as he watches Molly. He doesn't move â€” just watches.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew stands in the doorway, bouquet at his side. He watches her. His grin grows â€” slow, unconscious, helpless. He doesn't move. He just watches.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_029",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Mirror reflection: Molly finishes spin, studies her reflection. Tilts head. Then sees Drew behind her in the mirror â€” flowers in hand, smiling like he's looking at something holy. Gasp.",
+      "isDialogue": true,
+      "dialogueRef": "d_012",
+      "sourceText": "Molly finishes a spin and pauses, studying her own reflection. She tilts her head. Then she sees him. In the mirror. Standing behind her, flowers in hand, smiling like he's looking at something holy. MOLLY (gasping, spinning around) Drew! You scared me!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_030",
+      "sceneId": "scene_01",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Soft white shop light. Drew soft, awed: You look like an Angel. Presents flowers with tiny bow. Molly's expression softens â€” surprise melts to warmth.",
+      "isDialogue": true,
+      "dialogueRef": "d_013",
+      "sourceText": "DREW (soft, awed, not moving) Sorry. I couldn't help it. You look like an Angel. DREW (tiny bow, presenting flowers with both hands) For you, my lady.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_031",
+      "sceneId": "scene_01",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "White gowns as backdrop. Drew dead serious: The most perfect girl in the whole wide world. Molly giggles, ducks head, bouquet clutched to chest. Peeks up teasing: You're not too bad lookin' yourself.",
+      "isDialogue": true,
+      "dialogueRef": "d_015",
+      "sourceText": "DREW: Just like you, Molly. The most perfect girl in the whole wide world. Molly giggles. MOLLY (peeking up through lashes, teasing): You're not too bad lookin' yourself.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_032",
+      "sceneId": "scene_01",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew fidgets, shifts weight foot to foot. Hands move to fanny pack, away, back. Nervous. Voice drops: I won you something really special.",
+      "isDialogue": true,
+      "dialogueRef": "d_018",
+      "sourceText": "Drew fidgets. Shifts his weight from foot to foot. His hands move to his fanny pack, then away, then back. DREW (nervous, voice dropping): I... ah... won you something really special, Molly.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_033",
+      "sceneId": "scene_01",
+      "formulaTag": "F18",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "ECU Drew's face. Deep breath, exhales through puffed cheeks. Gathering courage. Then drops to one knee on bridal shop carpet â€” without ceremony, without grace, with pure total sincerity.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew's chest rises with a deep breath. He exhales through puffed cheeks. DREW: Here goes nothing... Drew fumbles at his fanny pack. The zipper catches. He tugs it free, reaches inside, and pulls out the plastic capsule. Then â€” without ceremony, without grace, with pure and total sincerity â€” he drops to one knee on the bridal shop carpet.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_034",
+      "sceneId": "scene_01",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "LOW angle on Drew kneeling. Trembling, earnest, eyes locked on hers. Proposes: Will you marry me forever? Pops capsule â€” plastic ring catches shop light. In his fingers, held like priceless gem.",
+      "isDialogue": true,
+      "dialogueRef": "d_019",
+      "sourceText": "DREW (trembling, earnest, eyes locked on hers â€” LOW angle): Molly, I love you, and I wanna have babies with you and live happily ever after. Will you... marry me forever? He pops open the capsule. The cheap plastic diamond ring catches the shop light.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_035",
+      "sceneId": "scene_01",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Close on Molly. Eyes fill with tears. Spill down cheeks. Whole body shakes. Voice cracking, laughing and crying: Of course, you dummy!",
+      "isDialogue": true,
+      "dialogueRef": "d_020",
+      "sourceText": "Molly's eyes fill. Tears spill down her cheeks. Her whole body shakes. MOLLY (voice cracking, laughing and crying): Of course, you dummy!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_036",
+      "sceneId": "scene_01",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "ECU: Drew's hand takes hers gently â€” as if it might break. Slides plastic ring onto her finger. The tiny diamond catches the soft shop light.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew's face breaks into the biggest grin of his life. He takes her hand â€” gently, as if it might break â€” and slides the plastic ring onto her finger.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_037",
+      "sceneId": "scene_01",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "They rise into each other. Arms wrap around each other. Kiss â€” sweet, clumsy, perfect. Molly lifts her left foot off ground behind her, like a fairy tale. Like the movies.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "They rise into each other. His arms wrap around her. She wraps hers around him. They kiss â€” a real one, sweet and clumsy and perfect. Molly lifts her left foot off the ground behind her, like it's a fairy tale. Like it's the movies.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_038",
+      "sceneId": "scene_01",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Camera pulls back slowly. Staff and customers burst into applause. Someone whistles. The white dresses, the soft light, the applause. Two kids in love, in a wedding shop, in their own little world.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "STAFF and CUSTOMERS freeze where they stand â€” then burst into applause. Someone whistles. The camera pulls back slowly. The white dresses. The soft light. The applause still going. Two kids in love, in a wedding shop, in their own little world. And for a moment, the whole world is exactly right.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_039",
+      "sceneId": "scene_02",
+      "formulaTag": "F07",
+      "castIds": [],
+      "locationId": "loc_006_neighborhood_street",
+      "propIds": [],
+      "narrativeBeat": "Late-afternoon sun stretches long shadows across suburban sidewalk. Sprinklers tick on corner lawn. A dog lifts its head from a porch.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Late-afternoon sun stretches long shadows across a suburban sidewalk. Sprinklers tick on a corner lawn. A dog lifts its head from a porch as something tears past.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_040",
+      "sceneId": "scene_02",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_006_neighborhood_street",
+      "propIds": [],
+      "narrativeBeat": "Drew pedals like the wind — legs pumping, handlebars swaying, helmet slightly crooked. His grin stretches ear to ear.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew pedals like the wind — legs pumping, handlebars swaying, helmet slightly crooked. His grin stretches ear to ear, impossible to contain.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_041",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_006_neighborhood_street",
+      "propIds": [],
+      "narrativeBeat": "Drew shouts to the sky, arms thrown wide for one reckless second — pure ecstasy on two wheels.",
+      "isDialogue": true,
+      "dialogueRef": "d_021",
+      "sourceText": "She said YES! I'm getting married! I'M GETTING MARRIED!!! WOO-HOOOOOOO!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_042",
+      "sceneId": "scene_02",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_006_neighborhood_street",
+      "propIds": [],
+      "narrativeBeat": "Drew steers hard into driveway, front wheel bouncing over curb. Slams kickstand down — bike wobbles but holds — bolts for front door.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He steers hard into his driveway, front wheel bouncing over the curb. He slams the kickstand down — the bike wobbles but holds — and he bolts for the front door.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_043",
+      "sceneId": "scene_02",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_004_tyler",
+        "cast_005_katie"
+      ],
+      "locationId": "loc_007_drew_house_living",
+      "propIds": [],
+      "narrativeBeat": "Lived-in living room — mismatched pillows, blanket bunched on armrest, light filtering through half-closed blinds. Tyler and Katie tangled on couch, mid-makeout, TV playing unwatched.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The living room is lived-in — mismatched pillows, a blanket bunched on the armrest, light filtering through half-closed blinds. TYLER and KATIE are tangled on the couch, mid-makeout, the TV playing something neither of them is watching.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_044",
+      "sceneId": "scene_02",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_004_tyler",
+        "cast_005_katie"
+      ],
+      "locationId": "loc_007_drew_house_living",
+      "propIds": [],
+      "narrativeBeat": "BANG. Front door flies open. Tyler and Katie jolt apart — Katie's hand flat against Tyler's chest, Tyler half off the cushion.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "BANG. The front door flies open. Tyler and Katie jolt apart — Katie's hand flat against Tyler's chest, Tyler half off the cushion.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_045",
+      "sceneId": "scene_02",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_007_drew_house_living",
+      "propIds": [],
+      "narrativeBeat": "Drew stands in doorway, chest heaving, radiant. Backlit by afternoon sun flooding through open door.",
+      "isDialogue": true,
+      "dialogueRef": "d_022",
+      "sourceText": "Drew stands in the doorway, chest heaving, radiant.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_046",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_004_tyler",
+        "cast_005_katie"
+      ],
+      "locationId": "loc_007_drew_house_living",
+      "propIds": [],
+      "narrativeBeat": "Tyler blinks, wipes mouth. Scrambles to sit up, one hand steadying Katie. Confused, palms up.",
+      "isDialogue": true,
+      "dialogueRef": "d_023",
+      "sourceText": "Tyler blinks. Wipes his mouth. Whoa. Whoa. Whoa... Slow down! Time out! Say it slow.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_047",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_007_drew_house_living",
+      "propIds": [],
+      "narrativeBeat": "Drew bouncing on his toes, louder. SHE SAID YES!!! Tyler genuinely confused, palms up — Yes to what?!",
+      "isDialogue": true,
+      "dialogueRef": "d_024",
+      "sourceText": "She said YES!!! Yes to what?!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_048",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_007_drew_house_living",
+      "propIds": [],
+      "narrativeBeat": "Drew's hands go to hips. Points at own ring finger, beaming — explains the plastic ring, Molly said yes. Arms spread, voice cracking with joy: We're gettin' MARRIED!!!",
+      "isDialogue": true,
+      "dialogueRef": "d_026",
+      "sourceText": "What do you think? The fat shiny ring I put on her finger, baby bro? — Molly said yes! We're gettin' MARRIED!!!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_049",
+      "sceneId": "scene_02",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew",
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_007_drew_house_living",
+      "propIds": [],
+      "narrativeBeat": "Tyler's face transforms — disbelief into pure delight. Launches off couch, grinning, arms open. They collide in a bro hug — Drew lifts Tyler slightly. Tyler laughs, slaps Drew's back.",
+      "isDialogue": true,
+      "dialogueRef": "d_028",
+      "sourceText": "Tyler's face transforms — disbelief into pure delight. He launches off the couch. Dude. For real?!! Haha! Bring it in! They collide in a bro hug — Drew wrapping Tyler so hard he lifts him slightly. Tyler laughs, slapping Drew's back.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_050",
+      "sceneId": "scene_02",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_005_katie"
+      ],
+      "locationId": "loc_007_drew_house_living",
+      "propIds": [],
+      "narrativeBeat": "Katie slides to corner of couch, pulls knees up, watches. A soft, private smile settles onto her face — basking in the sweetness.",
+      "isDialogue": true,
+      "dialogueRef": "d_029",
+      "sourceText": "Katie slides to the corner of the couch, pulling her knees up, watching. A smile settles onto her face — soft, private, basking in the sweetness of it. That is so sweet.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_051",
+      "sceneId": "scene_02",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_006_serena"
+      ],
+      "locationId": "loc_007_drew_house_living",
+      "propIds": [],
+      "narrativeBeat": "Hallway door BANGS open. Serena bursts through — nurse scrubs wrinkled, hair in damp towel, frazzled before she even registers the commotion.",
+      "isDialogue": true,
+      "dialogueRef": "d_030",
+      "sourceText": "The hallway door BANGS open. SERENA bursts through — nurse scrubs wrinkled from a long shift, hair wrapped in a damp towel, expression already frazzled before she even registers the commotion.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_052",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_007_drew_house_living",
+      "propIds": [],
+      "narrativeBeat": "Tyler grins, arm slung over Drew's shoulder — casual, proud. 'Big brother's gettin' hitched.' Drew steps toward Serena, voice more serious, hands open — explains he asked and she said yes.",
+      "isDialogue": true,
+      "dialogueRef": "d_031",
+      "sourceText": "Big brother's gettin' hitched. I did it. I asked her... and she said yes. Like in the movies.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_053",
+      "sceneId": "scene_02",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_006_serena"
+      ],
+      "locationId": "loc_007_drew_house_living",
+      "propIds": [],
+      "narrativeBeat": "Serena's face — forced smile, voice thin. 'Wow, Drew. I don't know what to say?' Smile flickers. Careful, measured: 'Do Molly's parents know about this?'",
+      "isDialogue": true,
+      "dialogueRef": "d_033",
+      "sourceText": "Wow, Drew. I don't know what to say? I mean... Do Molly's parents know about this?",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_054",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_007_drew_house_living",
+      "propIds": [],
+      "narrativeBeat": "Drew waves it off, oblivious — 'I don't know, but...' Throws arms wide, herding everyone together — 'I'M GETTING MARRIED! GROUP HUG!!!'",
+      "isDialogue": true,
+      "dialogueRef": "d_035",
+      "sourceText": "I don't know, but... I'M GETTING MARRIED! GROUP HUG!!!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_055",
+      "sceneId": "scene_02",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_006_serena",
+        "cast_001_drew",
+        "cast_004_tyler",
+        "cast_005_katie"
+      ],
+      "locationId": "loc_007_drew_house_living",
+      "propIds": [],
+      "narrativeBeat": "Group hug from over Serena's shoulder. Tyler rocking Drew side to side. Katie's hand on Drew's arm. Drew's face buried in joy. And Serena's face — eyes open, looking at nothing, smile gone. Something breaking behind her expression.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The camera holds on the group hug from over Serena's shoulder. Tyler rocking Drew side to side. Katie's hand on Drew's arm. Drew's face buried in joy. And Serena's face. Eyes open. Looking at nothing. The smile gone. Something breaking behind her expression that she will not let anyone see.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_056",
+      "sceneId": "scene_02",
+      "formulaTag": "F07",
+      "castIds": [],
+      "locationId": "loc_008_molly_room",
+      "propIds": [],
+      "narrativeBeat": "Molly's world — pastel walls, stuffed animals on shelf, fairy lights along headboard. Princess tent glowing faintly in corner.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The room is Molly's world — pastel walls, a stuffed animal collection on a shelf, fairy lights strung along the headboard. A princess tent sits in the corner, its fabric walls glowing faintly.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_057",
+      "sceneId": "scene_02",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_008_molly_room",
+      "propIds": [],
+      "narrativeBeat": "Molly sits cross-legged on bed, popcorn bowl in lap, eyes locked on TV screen playing 'What Happens in Vegas.' Plastic ring catches TV light as she brings kernel to lips.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Molly sits cross-legged on her bed, popcorn bowl in her lap, eyes locked on the TV screen. 'What Happens in Vegas' plays — a scene of two characters laughing in a Las Vegas chapel. Molly watches, captivated. She reaches into the bowl without looking, brings a kernel to her lips. The plastic ring on her finger catches the TV light.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_058",
+      "sceneId": "scene_02",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_008_molly_room",
+      "propIds": [],
+      "narrativeBeat": "Ping — pebble hits glass. Molly tilts head. Another sharper ping. She sets popcorn aside, swings legs off bed, pads to window in bare feet.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "A sound. Small. A pebble hitting glass. Molly pauses, head tilting. Another ping — sharper this time — against the window. She sets the popcorn aside, swings her legs off the bed, and pads to the window in bare feet.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_059",
+      "sceneId": "scene_02",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_009_molly_backyard",
+      "propIds": [],
+      "narrativeBeat": "Moonlight washes backyard in blue and silver. Garden shed, coiled hose, ladder against shed wall. Drew stands below second-story window, neck craned, paper bag in hand.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Moonlight washes the backyard in blue and silver. A garden shed sits to the right, a coiled hose on its side. A ladder leans against the shed wall. Drew stands below the second-story window, neck craned back, a brown paper bag in one hand.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_060",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_009_molly_backyard",
+      "propIds": [],
+      "narrativeBeat": "Drew whispers Shakespeare to himself — 'But, soft! What light through yonder window breaks?' Window creaks open. Molly's face appears backlit by warm glow. He continues louder — 'O, that she knew she were.'",
+      "isDialogue": true,
+      "dialogueRef": "d_037",
+      "sourceText": "But, soft! What light through yonder window breaks? It is the east... and Juliet is the sun! O... cast it off. It is my lady, it is my love. O, that she knew she were.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_061",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly",
+        "cast_001_drew"
+      ],
+      "locationId": "loc_009_molly_backyard",
+      "propIds": [],
+      "narrativeBeat": "Molly leans on sill, half-laughing half-alarmed — 'Drew?! What are you doing?' Drew looks up, helpless grin — 'I couldn't sleep.' Molly softens, chin on arms — 'Me too, Drew.'",
+      "isDialogue": true,
+      "dialogueRef": "d_039",
+      "sourceText": "Drew?! What are you doing? I couldn't sleep. I can't stop thinking about you, Molly. Me too, Drew.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_062",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_009_molly_backyard",
+      "propIds": [],
+      "narrativeBeat": "Drew lifts paper bag like peace offering — turkey sandwich. Molly giggles, beckoning him up. Drew spins confused — 'How am I supposed to do that?' Molly points toward shed — 'Papa keeps a ladder over there.'",
+      "isDialogue": true,
+      "dialogueRef": "d_042",
+      "sourceText": "Hey, are you hungry? I made you a turkey sandwich. That's very sweet of you! Well, what are you waiting for? Get your cute little face up here, Romeo. Umm... ok. How am I supposed to do that? Papa keeps a ladder over there near the shed.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_063",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_009_molly_backyard",
+      "propIds": [],
+      "narrativeBeat": "Drew's face lights up — 'Awesome! I love Christmas!' Runs out of frame. Footsteps crunch across yard. Molly watches from above, hand over mouth muffling laughter.",
+      "isDialogue": true,
+      "dialogueRef": "d_046",
+      "sourceText": "Awesome! I love Christmas! He runs out of frame. His footsteps crunch across the yard. Molly watches from above, hand over her mouth, muffling laughter.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_064",
+      "sceneId": "scene_02",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_003_greg",
+        "cast_007_julie"
+      ],
+      "locationId": "loc_010_greg_julie_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Master bedroom in muted darkness. Laptop glows on Greg's lap, reading glasses low on nose. Julie sleeps beside him. Faint thump from above — Greg pauses, glances at ceiling, shakes head dismissively, returns to screen.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The master bedroom sits in muted darkness. A laptop glows on Greg's lap as he sits propped against pillows, reading glasses low on his nose. JULIE sleeps beside him, curled under the covers, face peaceful. A faint thump from somewhere above. Greg pauses. His fingers hover over the keyboard. He glances toward the ceiling. He shakes his head — a small, dismissive gesture — and returns to the screen.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_065",
+      "sceneId": "scene_02",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_008_molly_room",
+      "propIds": [],
+      "narrativeBeat": "Inside princess tent — fabric walls filter darkness into soft pinks and purples, flashlight casts warm circle between two faces. Drew and Molly cross-legged, knees touching, bedsheets like capes. Paper bag and popcorn between them.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The room lights are off. Inside the princess tent, the world shrinks to something small and magical — fabric walls filtering the darkness into soft pinks and purples, a flashlight casting a warm circle between two faces. Drew and Molly sit cross-legged inside, knees touching, bedsheets pulled around their shoulders like capes. The paper bag sits between them, the turkey sandwich half-eaten. The popcorn bowl migrated in with them.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_066",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_008_molly_room",
+      "propIds": [],
+      "narrativeBeat": "Drew earnest, hands on knees — 'How many babies do you want?' Molly thinks, brightens — 'Maybe two!' Drew nods like a strategist — 'Boy and a girl? Tommy Oliver and Kimberly Ann Hart.' Molly squeezes his hand.",
+      "isDialogue": true,
+      "dialogueRef": "d_047",
+      "sourceText": "So I got a question for you. How many babies do you want to have? Maybe two! Boy and a girl? Sure! That's perfect! We can name them Tommy Oliver and Kimberly Ann Hart. Two of my favorite Power Rangers.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_067",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_008_molly_room",
+      "propIds": [],
+      "narrativeBeat": "Molly warm, curious — 'Do you like Elvis Presley songs?' Drew's eyebrows rise. A slow, delighted grin.",
+      "isDialogue": true,
+      "dialogueRef": "d_052",
+      "sourceText": "That's cute. Ok, I have a question for you. Do you like Elvis Presley songs? Drew's eyebrows rise. A slow, delighted grin.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_068",
+      "sceneId": "scene_02",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_003_greg",
+        "cast_007_julie"
+      ],
+      "locationId": "loc_010_greg_julie_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Greg types steadily. Clink — faint metallic sound. A voice? Greg exhales, shuts laptop, swings legs over bed edge. Bare feet find carpet. Julie stirs but doesn't wake.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Greg types steadily, the laptop's blue light on his face. Then — clink. A faint metallic sound from upstairs. And something else. Was that... a voice? Greg exhales. He shuts the laptop and sets it on the nightstand. He swings his legs over the edge of the bed, bare feet finding the carpet. Julie stirs but doesn't wake.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_069",
+      "sceneId": "scene_02",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_003_greg"
+      ],
+      "locationId": "loc_011_molly_hallway",
+      "propIds": [],
+      "narrativeBeat": "Dark narrow hallway. Family photos barely visible. Light leaks under Molly's door at far end. Greg walks toward it — barefoot, cautious, slow. Faint giggling and Elvis opening chords drift from behind the door. Greg's brow tightens, jaw sets, reaches for doorknob.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The upstairs hallway stretches dark and narrow. Family photos line the walls, barely visible. At the far end, a sliver of light leaks under Molly's bedroom door. Greg walks toward it — barefoot, cautious, slow and deliberate. Each step silent on the carpet. Faint giggling drifts from behind the door. And beneath it, something unmistakable — the opening chords of Elvis Presley's 'Can't Help Falling In Love,' tinny and small, playing through a toy speaker. Greg's brow tightens. His jaw sets. He reaches for the doorknob.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_070",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_008_molly_room",
+      "propIds": [],
+      "narrativeBeat": "Inside tent. Drew holds toy karaoke mic like a real mic, chin tilted, free hand extended Elvis-style. Molly watches from inches away, chin on knees, eyes shining. He sings 'Wise men say...' tender and imperfect.",
+      "isDialogue": true,
+      "dialogueRef": "d_053",
+      "sourceText": "Drew holds a toy karaoke microphone — gripping it like a real mic, chin tilted, free hand extended exactly the way Elvis did it. Molly watches him from inches away, chin on her knees, eyes shining. Wise men say... only fools rush in. But I can't help... falling in love with you...",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_071",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_008_molly_room",
+      "propIds": [],
+      "narrativeBeat": "Drew eyes closed, voice dropping softer — 'Shall I stay? Would it be a sin...' ECU, tender and imperfect.",
+      "isDialogue": true,
+      "dialogueRef": "d_054",
+      "sourceText": "Shall I stay? Would it be a sin... if I can't help falling in love with you?",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_072",
+      "sceneId": "scene_02",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_008_molly_room",
+      "propIds": [],
+      "narrativeBeat": "BAM. Bedroom door flies open. Overhead light floods room — white, harsh, instant. Tent fabric goes translucent. Drew and Molly startle, gasp. Flashlight drops and rolls. Karaoke mic clatters. They freeze — bedsheets pulled to chests, eyes wide like deer.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "BAM. The bedroom door flies open. Overhead light floods the room — white, harsh, instant. The tent fabric goes translucent. Drew and Molly startle. Gasp. The flashlight drops and rolls. The karaoke mic clatters to the floor. They freeze — sitting up, bedsheets pulled to their chests, eyes wide like deer caught in headlights.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_073",
+      "sceneId": "scene_02",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_003_greg",
+        "cast_002_molly",
+        "cast_001_drew"
+      ],
+      "locationId": "loc_008_molly_room",
+      "propIds": [],
+      "narrativeBeat": "Greg in doorway, hand on light switch. Chest rising and falling. Face cycles through shock, confusion, something darker — worst fear confirmed. Molly: 'Hi, Papa!' Drew: 'Hi, Papa!' Greg: 'Oh my God.'",
+      "isDialogue": true,
+      "dialogueRef": "d_055",
+      "sourceText": "GREG stands in the doorway, hand on the light switch. His chest rises and falls. His face cycles through shock, confusion, and something darker — his worst fear confirmed in a single image. Hi, Papa! Hi, Papa! Oh my God.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_074",
+      "sceneId": "scene_02",
+      "formulaTag": "F07",
+      "castIds": [],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Night. Street dead quiet. Single porch light buzzes with insects. Serena's car pulls into driveway. Headlights sweep across garage door, trash bins. Engine cuts. Silence.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Night. The street is dead quiet. A single porch light buzzes with insects. Serena's car pulls into the driveway. The headlights sweep across the garage door, the trash bins, the dark windows. The engine cuts. Silence.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_075",
+      "sceneId": "scene_02",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_006_serena",
+        "cast_001_drew"
+      ],
+      "locationId": "loc_012_serena_car",
+      "propIds": [],
+      "narrativeBeat": "Dashboard glow catches bottom of two faces. Drew in passenger seat, arms crossed, staring out side window. Serena grips steering wheel, engine off. Thick weighted silence.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The dashboard glow catches the bottom of two faces. Drew sits in the passenger seat, arms crossed tight over his chest, staring out the side window. He hasn't looked at her once. Serena grips the steering wheel. She hasn't let go since she turned the engine off.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_076",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_006_serena",
+        "cast_001_drew"
+      ],
+      "locationId": "loc_012_serena_car",
+      "propIds": [],
+      "narrativeBeat": "Serena quiet, strained — 'Drew... why?' Drew flat, defensive — 'We were just playing a game.' Serena scoffs — 'A game?' Harder: 'That's not what Molly's Dad called it.' Drew turns, confused — 'Molly and I are getting married.'",
+      "isDialogue": true,
+      "dialogueRef": "d_058",
+      "sourceText": "Drew... why? Why would you do this? We didn't do anything. We were just playing a game. A game? Well, that's not what Molly's Dad called it. What's everybody's problem? Molly and I are getting married.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_077",
+      "sceneId": "scene_02",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_001_drew",
+        "cast_006_serena"
+      ],
+      "locationId": "loc_012_serena_car",
+      "propIds": [],
+      "narrativeBeat": "Serena stares at Drew. Something deeper than anger — devastation dressed as patience. 'You don't get it, do you.' Opens door, dome light flickers — catching Drew's raw face — slams door shut. Drew alone in dark car. Dome light fades. Motionless.",
+      "isDialogue": true,
+      "dialogueRef": "d_063",
+      "sourceText": "Serena stares at him. Her lips press together. Something in her eyes — not anger. Something deeper. Devastation dressed as patience. You don't get it, do you. She opens her door. The dome light flickers on, catching Drew's face for one raw second. She gets out. Slams the door shut. Drew sits in the dark car. The dome light fades. He doesn't move. Doesn't unfold his arms. Doesn't reach for the door.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_078",
+      "sceneId": "scene_02",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_008_molly_room",
+      "propIds": [],
+      "narrativeBeat": "Room that was magical is now a prison. Princess tent sags half-collapsed. Flashlight rolls on floor. Molly lies face-down, pillow over head, body shaking with muffled sobs. Father's sharp voice rising through the floor.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The room that was magical an hour ago is now a prison. The princess tent sags, half-collapsed. The flashlight rolls on the floor, beam pointing at the wall. Molly lies face-down on her bed, pillow pressed over her head. Her body shakes. Muffled sobs — the kind that come from the chest, not the throat.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_079",
+      "sceneId": "scene_02",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_003_greg",
+        "cast_007_julie"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Dim living room — single lamp on. Staircase rises to second-floor balcony overlooking the room. Family photos climb wall alongside steps. Greg paces, bare feet slapping hardwood. Julie sits on sofa edge in robe, watching him.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The living room is dim — a single lamp on. The staircase rises along the back wall to a second-floor balcony that overlooks the room below. Family photos climb the wall alongside the steps. Greg paces. His bare feet slap the hardwood with each turn.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_080",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_003_greg"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Greg erupting — 'She's never seeing that boy again.' Pacing, voice rising — carrying weight of her future, not signing up for more. If pregnant — she can't feed the dog. Diapers? 'You know they won't be the ones changing them.'",
+      "isDialogue": true,
+      "dialogueRef": "d_064",
+      "sourceText": "She's never seeing that boy again. We already carry the weight of her future every single day... I'm not signing up for more. If they run off and she ends up pregnant — what then, Julie? She can't even remember to feed the dog. A baby? You want to go back to diapers? Because you know they won't be the ones changing them.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_081",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_007_julie",
+        "cast_003_greg"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Julie steady, direct — 'You're not talking like her father. You're talking like a man who's scared.' Greg snaps — 'Excuse me?' Julie holds gaze — 'You're scared, Greg.' Softens: 'And you should be. So am I.'",
+      "isDialogue": true,
+      "dialogueRef": "d_068",
+      "sourceText": "You're not talking like her father. You're talking like a man who's scared. Excuse me? You're scared, Greg. And you should be. So am I.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_082",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_007_julie",
+        "cast_003_greg"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Greg dismissive, turns away. Julie rises from couch, gaining force — 'When was the last time you really looked at her? Not your phone. Not your work. Her!!' Greg's reflection in dark window shows something cracking.",
+      "isDialogue": true,
+      "dialogueRef": "d_072",
+      "sourceText": "When was the last time you sat down and really looked at her? Not your phone. Not your work. Her!! Greg's reflection in the window — the camera catches it — shows something cracking.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_083",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_007_julie",
+        "cast_003_greg"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Julie and Greg exchange blows — she argues Molly is 27, understands more than he thinks. Greg: 'It doesn't matter how old she is.' Julie: 'Do her feelings matter?' — the commitment they made when she was born.",
+      "isDialogue": true,
+      "dialogueRef": "d_073",
+      "sourceText": "She's not a child anymore. She's twenty-seven years old, and she understands a lot more than you think. It doesn't matter how old she is. Do her feelings matter to you? When she was born, we made a commitment to each other that we would give her every opportunity any other child gets. Isn't there some way we can support her —",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_084",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_003_greg"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Greg erupts — spins back, grips dining chair. 'I DO support her! She's talking about MARRIAGE! He gave her a TOY RING.' Hand shakes on chair. Points toward ceiling.",
+      "isDialogue": true,
+      "dialogueRef": "d_077",
+      "sourceText": "I DO support her! That's why I have to protect her! She's talking about MARRIAGE, Julie! He gave her a TOY RING. Do you think that boy is capable of providing for her?",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_085",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_007_julie",
+        "cast_003_greg"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Julie steps forward, closes distance — 'I think he's capable of loving her.' Greg bitter — 'Love doesn't pay for caretakers, medical bills, and therapists.' Julie: 'I didn't say that.'",
+      "isDialogue": true,
+      "dialogueRef": "d_079",
+      "sourceText": "I think he's capable of loving her. Love doesn't pay for caretakers, medical bills, and therapists. I didn't say that.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_086",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_003_greg",
+        "cast_007_julie"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Greg escalates toward stairs — 'What he IS capable of is climbing through her damn window and getting our daughter pregnant.' Julie alarmed, glancing up toward balcony — 'Greg, please!'",
+      "isDialogue": true,
+      "dialogueRef": "d_082",
+      "sourceText": "What he IS capable of is climbing through her damn window and getting our daughter pregnant. Greg, please!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_087",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_003_greg"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Greg at base of stairs, one hand on railing. Anger drains — what's underneath is worse. Raw. Terrified. Voice cracking: 'There's a day coming when we won't be here... it will require a fortune to give her the care she's gonna need.'",
+      "isDialogue": true,
+      "dialogueRef": "d_083",
+      "sourceText": "There's a day coming when we won't be here, Julie. And when that day comes, it will require a fortune to give her the care she's gonna need. I refuse to let her settle for less. Even if it means saying no to her dreams.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_088",
+      "sceneId": "scene_02",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Room goes still. Lamp hums. Julie's eyes bright with unshed tears. Then from above — a small voice: 'You lied, Papa!' Molly stands at balcony railing, eyes swollen, cheeks tracked with tears, pajamas rumpled, bare feet.",
+      "isDialogue": true,
+      "dialogueRef": "d_085",
+      "sourceText": "The room goes still. The lamp hums. Julie's eyes are bright with tears she won't shed in front of him. Then — from above. A sound. A breath. A small voice that fills the entire house. You lied, Papa!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_089",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly",
+        "cast_003_greg"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Molly voice breaking — 'You told me you were happy for me.' Greg reaching, gentle — 'Molly. Sweetheart—' Molly yanks toy ring from finger, holds it up — tiny plastic diamond catching lamplight — and throws it.",
+      "isDialogue": true,
+      "dialogueRef": "d_086",
+      "sourceText": "You told me you were happy for me. Molly. Sweetheart — Molly yanks the toy ring from her finger. She holds it up — the tiny plastic diamond catching the lamplight — and throws it.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_090",
+      "sceneId": "scene_02",
+      "formulaTag": "F11",
+      "castIds": [],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "The ring arcs through air — small, weightless. Falls full height of balcony. Lands near Greg's feet with a sound too soft for what it carries.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The ring arcs through the air. Small. Weightless. It falls the full height of the balcony and lands near Greg's feet with a sound too soft for what it carries.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_091",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Molly fierce, tears streaming, voice raw — 'I love him, Papa! You can't keep him from me! We're getting married, and we're going to start a family of our own.' Turns. Runs. Bare feet slap hallway. Door SLAMS like a gunshot.",
+      "isDialogue": true,
+      "dialogueRef": "d_088",
+      "sourceText": "I love him, Papa! You can't keep him from me! We're getting married, and we're going to start a family of our own. She turns. Runs. Her bare feet slap the hallway floor. The bedroom door SLAMS — the sound echoing through the house like a gunshot.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_092",
+      "sceneId": "scene_02",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_003_greg"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Greg frozen at stair base. Eyes fixed on floor — on the toy ring. Tiny. Plastic. Absurd. Devastating. He bends slowly, picks it up, holds it in palm. Thumb runs over plastic diamond.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Greg stands frozen at the bottom of the stairs. His eyes are fixed on the floor — on the toy ring, sitting where it landed. Tiny. Plastic. Absurd. And devastating. He bends down slowly. Picks it up. Holds it in his palm. His thumb runs over the plastic diamond.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_093",
+      "sceneId": "scene_02",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_007_julie"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Julie watches from across room. Eyes pleading — not with words. Just a look: Don't do this. Not to her.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Julie watches from across the room. Her eyes plead — not with words, not with argument. Just a look that says: Don't do this. Not to her.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_094",
+      "sceneId": "scene_02",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_003_greg"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Greg stares at ring. Expression empties. Something unreachable. Voice dropped to hollow whisper — 'I want her sterilized before anything happens. We'll talk to his mother tomorrow, and let her know it's over.' Walks out. Footsteps disappear.",
+      "isDialogue": true,
+      "dialogueRef": "d_089",
+      "sourceText": "Greg stares at the ring. His expression empties. Something inside him goes somewhere unreachable. I want her sterilized before anything happens. We'll talk to his mother tomorrow, and let her know it's over. He walks out. His footsteps disappear down the hall.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_095",
+      "sceneId": "scene_02",
+      "formulaTag": "F09",
+      "castIds": [
+        "cast_007_julie"
+      ],
+      "locationId": "loc_013_molly_living_room",
+      "propIds": [],
+      "narrativeBeat": "Julie stands alone in the living room. Lamp hums. Empty balcony above. Silence where Molly's voice was. She doesn't move. HOLD.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Julie stands alone in the living room. The lamp hums. The empty balcony above. The silence where Molly's voice was. She doesn't move. HOLD.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_096",
+      "sceneId": "scene_03",
+      "formulaTag": "F07",
+      "castIds": [],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Grey morning light seeps through blinds. Bedroom is part gym, part sanctuary — bench press in one corner, weights racked unevenly, Power Rangers poster taped above headboard.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Grey morning light seeps through the blinds. The bedroom is part gym, part sanctuary — a bench press dominates one corner, weights racked unevenly, a poster of Power Rangers taped to the wall above the headboard.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_097",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Drew lies on the bench, gripping the bar. Pushes up — one rep, two, three — face tight with effort, veins standing in his forearms.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew lies on the bench, gripping the bar. He pushes up — one rep, two, three — his face tight with effort, veins standing in his forearms.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_098",
+      "sceneId": "scene_03",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Drew racks the bar with a clang and sits up, breathing hard. Sweat on his forehead.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He racks the bar with a clang and sits up, breathing hard.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_099",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Drew reaches for his phone on the nightstand. Types with both thumbs, fast and clumsy. Waits. Nothing.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He reaches for his phone on the nightstand. Types with both thumbs, fast and clumsy. Waits. Nothing.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_100",
+      "sceneId": "scene_03",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Phone screen: FaceTime call spins. Rings. Rings. Drops. The silence of a phone that won't connect.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He opens FaceTime. The call spins. Rings. Rings. Drops. Drew stares at the screen. The silence of a phone that won't connect — that specific, awful silence.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_101",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "He tries again. Spinning circle. Ringtone cycling. Then: voicemail. His jaw clenches. Hand tightens around phone. Something is wrong.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He tries again. The spinning circle. The ringtone cycling through its pattern. Then: voicemail. His jaw clenches. His hand tightens around the phone. Something is wrong.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_102",
+      "sceneId": "scene_03",
+      "formulaTag": "F03",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Drew hurls the phone at the wall. It hits with a crack and drops behind the bed, disappearing into the gap between mattress and drywall.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He throws the phone at the wall. It hits with a crack and drops behind the bed, disappearing into the gap between mattress and drywall.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_103",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Drew sits on the bench. Hands on his knees. Still. The stillness of a man whose world has gone quiet.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew sits on the bench. Hands on his knees. Still.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_104",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Camera pushes in SLOW — past the weight rack, past the Power Rangers poster, into the geography of his face. Eyes working. Thought forming — not fast, not articulate, but absolute.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The camera pushes in — SLOW, deliberate — past the weight rack, past the Power Rangers poster, into the geography of his face. His eyes are working. You can see the thought forming — not fast, not articulate, but absolute.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_105",
+      "sceneId": "scene_03",
+      "formulaTag": "F03",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "BOOM. The idea hits. His chin lifts. His eyes sharpen. Pure determination crystallizes.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "BOOM. The idea hits. His chin lifts. His eyes sharpen.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_106",
+      "sceneId": "scene_03",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Sunlight pours over driveway. Tyler stands shirtless, music blasting from portable speaker. Works microfiber cloth over Charger's hood — slow circular strokes, treating the paint like holy ground. Car gleams black and chrome.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Sunlight pours over the driveway. Tyler stands shirtless in the morning heat, music blasting from a portable speaker on the ground. He works a microfiber cloth over the hood of his Dodge Charger — slow, circular strokes, treating the paint like holy ground. The car gleams black and chrome in the sun.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_107",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew",
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Drew emerges from side door. Straddles his bike, buckles helmet with a decisive snap, plants one foot on pedal.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew emerges from the side door. He straddles his bike, buckles his helmet with a decisive snap, and plants one foot on the pedal.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_108",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_004_tyler",
+        "cast_001_drew"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Tyler raises voice over music, squinting at Drew on the bike.",
+      "isDialogue": true,
+      "dialogueRef": "d_090",
+      "sourceText": "TYLER (raising his voice over the music, squinting) Where are you going?",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_109",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Drew shouts back, gripping handlebars, fire in his eyes.",
+      "isDialogue": true,
+      "dialogueRef": "d_091",
+      "sourceText": "DREW (shouting back, gripping handlebars) I'm going to get my girl back!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_110",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Tyler cups his ear, can't hear over the music.",
+      "isDialogue": true,
+      "dialogueRef": "d_092",
+      "sourceText": "TYLER (cupping his ear) What did you say?",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_111",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Drew louder now, standing on the pedals, full volume declaration.",
+      "isDialogue": true,
+      "dialogueRef": "d_093",
+      "sourceText": "DREW (louder, standing on the pedals) I'M GOING TO GET MY GIRL BACK!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_112",
+      "sceneId": "scene_03",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Tyler straightens. The cloth drops to his hip. A slow grin spreads across his face.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Tyler straightens. The cloth drops to his hip. A slow grin spreads.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_113",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Tyler nodding, genuine encouragement. 'That's my boy. It may take a miracle, but you got this!'",
+      "isDialogue": true,
+      "dialogueRef": "d_094",
+      "sourceText": "TYLER (nodding, genuine) Alright! That's my boy. It may take a miracle, but you got this!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_114",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Drew throws up the peace sign — two fingers held high — grinning, launching forward on the bike.",
+      "isDialogue": true,
+      "dialogueRef": "d_095",
+      "sourceText": "DREW (grinning, launching forward) Peace out, baby bro!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_115",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Tyler salutes with the microfiber cloth, grinning. 'Good luck, Romeo!'",
+      "isDialogue": true,
+      "dialogueRef": "d_096",
+      "sourceText": "TYLER (saluting with the microfiber cloth) Good luck, Romeo!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_116",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Drew kicks off down the driveway, legs pumping, helmet bobbing. Disappears around the corner.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew kicks off down the driveway, legs pumping, helmet bobbing. He disappears around the corner.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_117",
+      "sceneId": "scene_03",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Tyler shakes his head. Smirks. Turns back to the car, runs cloth along fender with loving touch.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Tyler shakes his head. Smirks. Turns back to his car, runs the cloth along the fender with a loving touch.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_118",
+      "sceneId": "scene_03",
+      "formulaTag": "F07",
+      "castIds": [],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Shop is bright and busy — soft music, dress bags swishing on racks, bell over door chiming occasionally.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The shop is bright and busy — soft music playing, dress bags swishing on racks, the bell over the door chiming occasionally.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_119",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Molly carries a wedding dress on its padded hanger, navigating between customers. Passes a bride-to-be posing in front of full-length mirror, surrounded by tearful friends.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Molly carries a wedding dress on its padded hanger, navigating between customers. She passes a BRIDE-TO-BE posing in front of a full-length mirror, surrounded by friends who are already tearing up.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_120",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Molly pauses. Turns to bride with full, warm smile. Genuine, encouraging.",
+      "isDialogue": true,
+      "dialogueRef": "d_097",
+      "sourceText": "MOLLY (genuine, encouraging) I'd say yes to that dress! It's perfect on you.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_121",
+      "sceneId": "scene_03",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_009_sales_lady"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Bride, hand to chest, beaming. 'Ahh. Thank you!'",
+      "isDialogue": true,
+      "dialogueRef": "d_098",
+      "sourceText": "BRIDE (hand to chest, beaming) Ahh. Thank you!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_122",
+      "sceneId": "scene_03",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Molly flashes big proud smile, winks with real warmth, then heads toward racks. Beneath the smile — sadness in the set of her mouth, weight in the way she moves.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Molly flashes a big, proud smile. She winks — a gesture that carries real warmth — and heads toward the clothing racks, the dress swaying in her hand. Beneath the smile, something sits. A sadness in the set of her mouth. A weight in the way she moves.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_123",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Molly glides past dense rack of dresses — white satin, tulle, lace — fabric brushing her shoulders.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Molly glides past a dense rack of dresses — white satin, tulle, lace — the fabric brushing her shoulders as she moves.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_124",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly",
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "A faint voice from somewhere in the racks. Stage whisper: 'Pssst... Molly.' Molly stops. Her head tilts.",
+      "isDialogue": true,
+      "dialogueRef": "d_099",
+      "sourceText": "DREW (O.S.) (stage whisper, from somewhere in the racks) Pssst... Molly. Molly stops. Her head tilts.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_125",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Molly parts the dresses, confused. 'Drew...?'",
+      "isDialogue": true,
+      "dialogueRef": "d_100",
+      "sourceText": "MOLLY (confused, parting the dresses) Drew...?",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_126",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Behind second row of hanging gowns — Drew. Crouched, eyes bright, reaching for her hand. He pulls her in gently. Dresses close behind them like a curtain.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Behind the second row, in a gap between hanging gowns — Drew. Crouched, eyes bright, reaching for her hand. He pulls her in gently. The dresses close behind them like a curtain.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_127",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly",
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Molly whisper-shouts, hands on his arms. 'What are you doing here?!'",
+      "isDialogue": true,
+      "dialogueRef": "d_101",
+      "sourceText": "MOLLY (CONT'D) (whisper-shouting, hands on his arms) What are you doing here?!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_128",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew holds both her hands, urgent. 'Why didn't you return my messages?'",
+      "isDialogue": true,
+      "dialogueRef": "d_102",
+      "sourceText": "DREW (holding both her hands, urgent) Why didn't you return my messages?",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_129",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Brightness drains from Molly's face. She looks down at their joined hands. Quiet, sad. 'My Papa took my phone away.'",
+      "isDialogue": true,
+      "dialogueRef": "d_103",
+      "sourceText": "MOLLY (quiet, sad) My Papa took my phone away.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_130",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew's brow furrows, indignant. 'He can't do that.'",
+      "isDialogue": true,
+      "dialogueRef": "d_104",
+      "sourceText": "DREW (brow furrowing, indignant) He can't do that.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_131",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Molly shrugs small, the weight visible. Tells Drew she's not allowed to see him anymore. Drew's grip tightens.",
+      "isDialogue": true,
+      "dialogueRef": "d_105",
+      "sourceText": "MOLLY (small shrug, the weight of it visible) Well... he did. And he said I'm not allowed to see you anymore. That's what I heard him say to Mommy...",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_132",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew's grip tightens on her hands. Eyes search her face. Shakes head slowly. 'That's no fair.'",
+      "isDialogue": true,
+      "dialogueRef": "d_106",
+      "sourceText": "DREW (shaking his head slowly) That's no fair.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_133",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Molly swallows. Chin drops. Voice barely above whisper. Eyes wet. 'They also said we shouldn't have babies.' Then steady, brave: 'I don't know, Drew. They wanted me to sign a paper... But I didn't sign it.'",
+      "isDialogue": true,
+      "dialogueRef": "d_107",
+      "sourceText": "MOLLY (looking up, eyes wet) They also said we shouldn't have babies. [...] MOLLY (steady, brave, holding his gaze) I don't know, Drew. They wanted me to sign a paper at the doctor's that says I don't want babies. But I didn't sign it.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_134",
+      "sceneId": "scene_03",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew's eyes widen. Rocked by the revelation. 'Oh man! Why not?!'",
+      "isDialogue": true,
+      "dialogueRef": "d_108",
+      "sourceText": "DREW (eyes widening, rocked) Oh man! Why not?!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_135",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew pulls her closer, foreheads nearly touching, hands wrapped around hers completely. Intense, focused, every word deliberate: 'This is our life, Molly. And I am in love with you! IN LOVE!!!'",
+      "isDialogue": true,
+      "dialogueRef": "d_110",
+      "sourceText": "DREW (intense, focused, every word deliberate) Listen to me very carefully. This is our life, Molly. And I am in love with you! IN LOVE!!!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_136",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Molly, tears forming, smiling through them. 'I'm in love with you too, Drew.'",
+      "isDialogue": true,
+      "dialogueRef": "d_111",
+      "sourceText": "MOLLY (tears forming, smiling through them) I'm in love with you too, Drew.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_137",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew's jaw works. Eyes dart — thinking, gears visible. Squeezes her hands. Muttering: 'Think... Think... THINK!'",
+      "isDialogue": true,
+      "dialogueRef": "d_112",
+      "sourceText": "DREW (muttering, intense) Think... Think... THINK!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_138",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "A beat. Face transforms — cloud breaks, sun comes out. Eyes snap to hers. 'Ok. I got it!'",
+      "isDialogue": true,
+      "dialogueRef": "d_113",
+      "sourceText": "DREW (CONT'D) (eyes snapping to hers) Ok. I got it!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_139",
+      "sceneId": "scene_03",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Molly leans in, hopeful. 'What is it?!'",
+      "isDialogue": true,
+      "dialogueRef": "d_114",
+      "sourceText": "MOLLY (leaning in, hopeful) What is it?!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_140",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew whispers like it's the most important plan ever conceived: 'We run away together and get married. Just like in the movies. And we live happily ever after.'",
+      "isDialogue": true,
+      "dialogueRef": "d_115",
+      "sourceText": "DREW (whispering like it's the most important plan ever conceived) We run away together and get married. Just like in the movies. And we live happily ever after.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_141",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Molly's face opens — sadness dissolves into something bright and fierce. Starstruck, grabs his arm. 'That's a wonderful idea, Drew!' Giggles — first real one since the fallout.",
+      "isDialogue": true,
+      "dialogueRef": "d_116",
+      "sourceText": "MOLLY (starstruck, grabbing his arm) That's a wonderful idea, Drew! She giggles — the first real one since the fallout. Her hand goes to her mouth.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_142",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Molly's eyes sparkle, whispering: 'I just saw a movie about two lovers that got married in Las Vegas. It looked so magical!'",
+      "isDialogue": true,
+      "dialogueRef": "d_117",
+      "sourceText": "MOLLY (CONT'D) (eyes sparkling, whispering) I just saw a movie about two lovers that got married in Las Vegas. It looked so magical!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_143",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew snaps his fingers. 'Perfect! I can drive us there!'",
+      "isDialogue": true,
+      "dialogueRef": "d_118",
+      "sourceText": "DREW (snapping his fingers) Perfect! I can drive us there!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_144",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005_white_room",
+      "propIds": [],
+      "narrativeBeat": "Drew grabs both her hands, locks eyes. 'I'll be here tomorrow to pick you up. Look at me.' She looks. He holds her gaze — steady, absolute. 'No one is going to stop us from getting married. No one!'",
+      "isDialogue": true,
+      "dialogueRef": "d_120",
+      "sourceText": "DREW (CONT'D) (fierce, low, a promise) No one is going to stop us from getting married. No one!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_145",
+      "sceneId": "scene_03",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "First light. Sky through window pale grey edging toward gold. Room still dark. Drew moves with purpose — quiet, focused, more deliberate than we've ever seen.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "First light. The sky through the window is pale grey edging toward gold. The room is still dark. Drew moves with purpose — quiet, focused, more deliberate than we've ever seen him.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_146",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Drew pulls duffel bag from under bed. Stuffs it with clothes — balled t-shirts, jeans, socks shoved into corners. Zips with decisive tug.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He pulls a duffel bag from under his bed. Stuffs it with clothes — balled t-shirts, jeans, socks shoved into corners. Zips it with a decisive tug.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_147",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Drew pulls loud yellow Hawaiian shirt from closet. Holds it up. Nods. Throws it on over undershirt, unbuttoned.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He stands at his closet. Pulls out a loud yellow Hawaiian shirt covered in tropical flowers. Holds it up. Nods. Throws it on over his undershirt, leaving it unbuttoned.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_148",
+      "sceneId": "scene_03",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Fanny pack — strapped on. Aviator sunglasses — slid onto face, pushed up to forehead. The escape outfit assembles.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Fanny pack — strapped on. Aviator sunglasses — slid onto his face, then pushed up to his forehead.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_149",
+      "sceneId": "scene_03",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Envelope propped against mirror: 'WORK MONEY' in Drew's handwriting. He picks it up, tears it open, pulls out fold of bills. Counts with lips moving. Stuffs cash into fanny pack.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He turns to the dresser. An ENVELOPE sits propped against the mirror, written in Drew's handwriting: 'WORK MONEY.' He picks it up, tears it open, and pulls out a fold of bills. He counts them quickly with his lips moving, then stuffs the cash into his fanny pack.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_150",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "Duffel slung over shoulder. One last look at the room — bench press, Power Rangers poster, phone somewhere behind the bed.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He slings the duffel over his shoulder. Takes one last look at the room — the bench press, the Power Rangers poster, the phone somewhere behind the bed.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_151",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_014_drew_bedroom",
+      "propIds": [],
+      "narrativeBeat": "He tiptoes to the door. Opens it slowly. Closes it behind him without a sound.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He tiptoes to the door. Opens it slowly. Closes it behind him without a sound.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_152",
+      "sceneId": "scene_03",
+      "formulaTag": "F07",
+      "castIds": [],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Pre-dawn blue. Empty street. Bird calls somewhere distant. Charger sits under fitted cover — sleeping animal, chrome trim peeking out at edges.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Pre-dawn blue. The street is empty. A bird calls somewhere distant. Tyler's Dodge Charger sits in the driveway under its fitted cover — a sleeping animal, chrome trim peeking out at the edges.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_153",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Drew grips cover's edge, peels it back — carefully, slowly, like unwrapping something sacred. Black paint gleams in low light.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew approaches the car. He grips the cover's edge and peels it back — carefully, slowly, like unwrapping something sacred. The black paint gleams in the low light.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_154",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Drew folds cover, drops it on pavement. Opens driver's door. Slides in. Interior smells of pine and leather. Grips steering wheel with both hands. Adjusts mirror.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He folds the cover roughly and drops it on the pavement. Opens the driver's door. Slides in. The interior smells like Tyler's pine air freshener and leather conditioner. Drew grips the steering wheel with both hands. Adjusts the mirror. Finds the key already in the ignition — Tyler's habit.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_155",
+      "sceneId": "scene_03",
+      "formulaTag": "F03",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Deep breath. Holds it. Turns key. Engine fires — throaty V8 rumble splits morning silence like thunderclap.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He takes a deep breath. Holds it. Turns the key. The engine fires up — a throaty V8 rumble that splits the morning silence like a thunderclap.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_156",
+      "sceneId": "scene_03",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Drew's face in rearview mirror — sunglasses pushed up, Hawaiian shirt collar popped, jaw set. Man on a mission.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Drew's face in the rearview mirror — sunglasses pushed up, Hawaiian shirt collar popped, jaw set. He looks like a man on a mission.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_157",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Shifts to reverse. Eases off brake. Car rolls backward — clips trash can. It topples with plastic clatter, lid spinning. Drew winces: 'Sorry, baby bro!'",
+      "isDialogue": true,
+      "dialogueRef": "d_122",
+      "sourceText": "He shifts into reverse. Eases off the brake. The car rolls backward — slowly, slowly — and clips the trash can at the end of the driveway. It topples with a plastic clatter, lid spinning into the street. DREW (wincing, whispering) Sorry, baby bro!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_158",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_006_neighborhood_street",
+      "propIds": [],
+      "narrativeBeat": "Charger straightens and pulls away, engine growling low, disappearing down the empty street.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The Charger straightens and pulls away, engine growling low, disappearing down the empty street.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_159",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_016_drew_kitchen",
+      "propIds": [],
+      "narrativeBeat": "Bright morning. Small clean kitchen — magnets on fridge, chore chart on wall. Tyler in grease-stained mechanic uniform, pops Pop-Tarts in toaster, pours coffee, grimaces, adds sugar.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Bright morning. The kitchen is small and clean — magnets on the fridge, a chore chart on the wall. TYLER — dressed now in his grease-stained mechanic's uniform, name patch over the breast pocket — pops two Pop-Tarts into the toaster and pours coffee from a half-full pot. He takes a sip, grimaces, adds more sugar.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_160",
+      "sceneId": "scene_03",
+      "formulaTag": "F11",
+      "castIds": [
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_016_drew_kitchen",
+      "propIds": [],
+      "narrativeBeat": "Tyler reaches for key rack by door. Hand pats the empty hook. Pats again. Looks.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He reaches for the key rack by the door. His hand pats the empty hook. He pats it again. Looks.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_161",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_004_tyler",
+        "cast_006_serena"
+      ],
+      "locationId": "loc_016_drew_kitchen",
+      "propIds": [],
+      "narrativeBeat": "Tyler calls toward hallway: 'Mom! Seen my keys?' Serena from somewhere: 'Have you checked your car?' Tyler sets down coffee.",
+      "isDialogue": true,
+      "dialogueRef": "d_123",
+      "sourceText": "TYLER (calling toward the hallway, casual) Mom! Seen my keys? SERENA (O.S.) (from somewhere in the house) Have you checked your car? Tyler sets down his coffee.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_162",
+      "sceneId": "scene_03",
+      "formulaTag": "F03",
+      "castIds": [
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Tyler strolls around house, coffee in hand. Turns corner and — FREEZES. Driveway empty. Car cover crumpled on pavement like shed skin. Trash can on its side.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Tyler strolls around the side of the house, coffee still in hand. He turns the corner to the driveway and — Freezes. The driveway is empty. The car cover lies crumpled on the pavement like a shed skin. The trash can is on its side at the curb.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_163",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Tyler's coffee cup lowers. Mouth opens. Eyes scan — left, right, ground. 'No...'",
+      "isDialogue": true,
+      "dialogueRef": "d_125",
+      "sourceText": "Tyler's coffee cup lowers slowly. His mouth opens. His eyes scan the space — left, right, ground — like a detective at a crime scene. TYLER (stunned, voice dropping) No...",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_164",
+      "sceneId": "scene_03",
+      "formulaTag": "F03",
+      "castIds": [
+        "cast_004_tyler"
+      ],
+      "locationId": "loc_015_drew_driveway",
+      "propIds": [],
+      "narrativeBeat": "Coffee cup drops, bounces on concrete. 'NO!' Grabs crumpled cover, holds it against chest like wounded friend. 'NOOOOO! Mom!!!' Bolts for front door, cover trailing.",
+      "isDialogue": true,
+      "dialogueRef": "d_126",
+      "sourceText": "He drops the coffee cup. It bounces on the concrete. TYLER (CONT'D) (growing, anguished) NO! He grabs the crumpled car cover off the ground and holds it against his chest like a wounded friend. TYLER (CONT'D) (screaming, running toward the house) NOOOOO! Mom!!!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_165",
+      "sceneId": "scene_03",
+      "formulaTag": "F07",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005b_white_room_ext",
+      "propIds": [],
+      "narrativeBeat": "Full sun. Parking lot shimmers. Charger parked dead center, gleaming. Drew leans against driver's door — Hawaiian shirt buttoned now, electric yellow/green. Mirrored aviators. Fanny pack. Toothpick in mouth.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Full sun. The bridal shop's parking lot shimmers with heat. [...] Drew leans against the driver's side door. His Hawaiian shirt — buttoned now, the tropical print electric yellow and green — practically vibrates in the sunlight. Mirrored aviators reflect the sky. Fanny pack secure on his hip. A toothpick dangles from the corner of his mouth.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_166",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005b_white_room_ext",
+      "propIds": [],
+      "narrativeBeat": "Drew shifts weight. Crosses arms. Uncrosses them. Tries a pose — elbow on roof, one ankle crossed. Looks like he's auditioning for a car commercial.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He shifts his weight. Crosses his arms. Uncrosses them. Tries a pose — elbow on the roof, one ankle crossed over the other. He looks like he's auditioning for a car commercial and absolutely believes he's nailing it.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_167",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005b_white_room_ext",
+      "propIds": [],
+      "narrativeBeat": "Side door swings open. Molly steps out — backpack over one shoulder, wedding dress draped over other arm on hanger. White fabric catches the breeze. She sees him. Face lights up completely.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The side door of the shop swings open. MOLLY steps out — backpack slung over one shoulder, a wedding dress draped over her other arm, still on its hanger. The white fabric catches the breeze. She sees him. Her face lights up — the kind of light that rewrites a face completely.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_168",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_002_molly",
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005b_white_room_ext",
+      "propIds": [],
+      "narrativeBeat": "Molly beaming: 'Hi, baby!' Drew with finger guns: 'Hi, angel!'",
+      "isDialogue": true,
+      "dialogueRef": "d_128",
+      "sourceText": "MOLLY (beaming, practically bouncing) Hi, baby! DREW (finger guns, grinning) Hi, angel!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_169",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005b_white_room_ext",
+      "propIds": [],
+      "narrativeBeat": "Drew struts toward her — chest out, shoulders rolling, three parts swagger. Spins slowly, arms out. 'So what do you think? Hot, or not?' Molly: 'Oh, totally hot!'",
+      "isDialogue": true,
+      "dialogueRef": "d_130",
+      "sourceText": "DREW (CONT'D) (spinning slowly, arms out) So what do you think? Hot, or not? MOLLY (nodding vigorously, hand over heart) Oh, totally hot!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_170",
+      "sceneId": "scene_03",
+      "formulaTag": "F04",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005b_white_room_ext",
+      "propIds": [],
+      "narrativeBeat": "'You ready to Rock n Roll?' 'Rock n Roll!' Drew breaks into full Elvis hip swivel — pelvis forward, knees bent, hand to sky. 'Vegas, Baby!!!'",
+      "isDialogue": true,
+      "dialogueRef": "d_132",
+      "sourceText": "DREW (clapping once, bouncing) Alright! You ready to Rock 'n Roll, my Lady?! MOLLY (pumping her fist) Rock 'n Roll! Drew breaks into a full Elvis hip swivel [...] DREW (full Elvis, maximum volume) Vegas, Baby!!!",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_171",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew"
+      ],
+      "locationId": "loc_005b_white_room_ext",
+      "propIds": [],
+      "narrativeBeat": "Drew takes backpack from Molly's shoulder, dress from her arm. Tosses backpack into back seat. Lays wedding dress across seat like it's made of glass.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He takes the backpack from Molly's shoulder with one hand and the dress from her arm with the other. Tosses the backpack into the back seat. Lays the wedding dress across the seat like it's made of glass.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_172",
+      "sceneId": "scene_03",
+      "formulaTag": "F01",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005b_white_room_ext",
+      "propIds": [],
+      "narrativeBeat": "Drew moves to passenger side. Opens door with sweep of his arm — gesture stolen from every movie he's loved. Molly slips inside, seatbelt across chest.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "Then he moves to the passenger side. Opens the door with a sweep of his arm — a gesture stolen directly from every movie he's ever loved. Molly beams. She slips inside, pulling the seatbelt across her chest.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_173",
+      "sceneId": "scene_03",
+      "formulaTag": "F02",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005b_white_room_ext",
+      "propIds": [],
+      "narrativeBeat": "He looks at her. She looks at him. One breath — before the screech, before the speed — just two people in a car, wearing their best, with everything they own in the back seat and nowhere to be but together.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "He looks at her. She looks at him. For one breath — before the screech, before the speed, before whatever comes next — they're just two people sitting in a car, wearing their best, with everything they own in the back seat and nowhere to be but together.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_174",
+      "sceneId": "scene_03",
+      "formulaTag": "F03",
+      "castIds": [
+        "cast_001_drew",
+        "cast_002_molly"
+      ],
+      "locationId": "loc_005b_white_room_ext",
+      "propIds": [],
+      "narrativeBeat": "SCREECH. Charger peels out — tires biting asphalt, rubber smoke curling, engine roaring full-throated.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "SCREECH. Tyler's Charger peels out of the parking lot — tires biting asphalt, rubber smoke curling behind, the engine roaring full-throated into the morning.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    },
+    {
+      "frameId": "f_175",
+      "sceneId": "scene_03",
+      "formulaTag": "F07",
+      "castIds": [],
+      "locationId": "loc_005b_white_room_ext",
+      "propIds": [],
+      "narrativeBeat": "The car shrinks into the distance. The sun blazes. The road stretches out ahead — wide, open, and uncertain. FADE TO BLACK.",
+      "isDialogue": false,
+      "dialogueRef": null,
+      "sourceText": "The car shrinks into the distance. The sun blazes. The road stretches out ahead of them — wide, open, and uncertain. FADE TO BLACK.",
+      "status": "pending",
+      "generatedImagePath": null,
+      "videoPath": null
+    }
+  ],
+  "dialoguePath": "dialogue.json",
+  "cost": {
+    "estimate": {
+      "llm": 0,
+      "imageGen": 0,
+      "videoGen": 0,
+      "tts": 0,
+      "total": 0
+    },
+    "actual": {
+      "llm": 0,
+      "imageGen": 0,
+      "videoGen": 0,
+      "tts": 0,
+      "total": 0
+    },
+    "budget_cap": null,
+    "warnings": []
+  }
+}

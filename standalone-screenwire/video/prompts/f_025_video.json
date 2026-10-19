@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_025",
+  "scene_id": "scene_01",
+  "sequence_index": 25,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: slow_push_in. Molly sorts jewelry boxes while humming, then greets entering customers with warm professionalism. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame center sorts_jewelry_greets_customers, expression showing professional_warmth (0.6), looking at customers Blocking: Molly start: frame center, facing three_quarter, standing, looking at customers. Held breath. AUDIO: Speaking: \"Hi, ladies! Welcome to The White Room! Feel free to look around, and let me know if I can help you with anything.\". Voice delivery: warmly, rising from desk, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, normal projection",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_025_gen.png",
+  "dialogue_line": "Hi, ladies! Welcome to The White Room! Feel free to look around, and let me know if I can help you with anything.",
+  "voice_delivery": "warmly, rising from desk, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, normal projection",
+  "voice_tempo": "moderate, slows when emotional",
+  "action_summary": "Molly sorts jewelry boxes while humming, then greets entering customers with warm professionalism",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "slow_push_in"
+}

@@ -1,0 +1,12 @@
+{
+  "prediction_id": "1h8mqx2q1xrmw0cxc0wvaqv170",
+  "model": "google/nano-banana-2",
+  "original_prompt": "ABSOLUTE REQUIREMENT: The image must contain ZERO text, ZERO letters, ZERO words anywhere. No signage, no marquee text, no labels on any machine or object. Replace any text areas with abstract geometric patterns or blank surfaces. 3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting\u540c\u4e00\u573a\u666f\uff0c\u4fdd\u6301\u73af\u5883\u5149\u7ebf\u4e00\u81f4\u3002\u591c\u8272\u6df1\u6c89\uff0cThe dim arcade section of the drive-in after closing. A single claw machine glows with blue and pink neon, washing over everything in soft colored light. Empty plastic capsules pile on the floor. The neon sign outside has powered off.\u3002Quiet desperation turned to triumph. Neon glow in the dark, the hum of the machine the only sound.\u3002Drew\u6b63\u5728carefully_stores_ring_in_fanny_pack_pats_it\uff0c\u8868\u60c5reverent_joy\u3002\u80cc\u666f\uff1aClaw machine glowing behind him\u3002\u6447\u66f3\u7684cool_blue_pink_neon\u5149\u7ebf\u3002Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Detail shot, tight on texture. \u94f6\u76d0\u9897\u7c92\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "Failed to generate image.",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T17:38:28.235012"
+}

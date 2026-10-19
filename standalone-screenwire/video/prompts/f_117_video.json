@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_117",
+  "scene_id": "scene_03",
+  "sequence_index": 117,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, music_continuing Camera: static. Tyler smirks, shakes head at his crazy brother, turns back to lovingly polish fender. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing shirtless, shorts) positioned at frame center shakes_head_smirks_returns_to_car, expression showing amused_affection (0.6), looking at prop_005_dodge_charger Blocking: Tyler start: frame center, facing away, standing, looking at prop_005_dodge_charger. Release, exhale. AUDIO: music_continuing",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_117_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Tyler smirks, shakes head at his crazy brother, turns back to lovingly polish fender",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

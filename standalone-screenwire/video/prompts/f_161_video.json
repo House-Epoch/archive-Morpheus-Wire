@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_161",
+  "scene_id": "scene_03",
+  "sequence_index": 161,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Tyler calls out for his keys, Serena suggests checking the car — Tyler sets down coffee with first hint of concern. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing grease-stained mechanic uniform, name patch) positioned at frame center calls_for_keys_sets_down_coffee, expression showing casual_confusion (0.4), looking at hallway. Serena (40s-50s, Caucasian, female, average build, brown with grey streaks medium hair, medium skin, wearing Nurse scrubs wrinkled from a long shift. Hair initially wrapped in damp towel, later down.) positioned at frame center speaking, expression showing neutral (0.5), gazing into the distance Blocking: Tyler start: frame center, facing profile_left, standing, looking at hallway. Serena start: frame center, standing, looking into distance. Tyler end: frame left, facing profile_right, standing, looking at empty_driveway. Building tension. AUDIO: Speaking: \"Mom! Seen my keys? Have you checked your car?\". Voice delivery: calling toward the hallway, casual, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, normal projection",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_161_gen.png",
+  "dialogue_line": "Mom! Seen my keys? Have you checked your car?",
+  "voice_delivery": "calling toward the hallway, casual, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, normal projection",
+  "voice_tempo": "easy-going",
+  "action_summary": "Tyler calls out for his keys, Serena suggests checking the car — Tyler sets down coffee with first hint of concern",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

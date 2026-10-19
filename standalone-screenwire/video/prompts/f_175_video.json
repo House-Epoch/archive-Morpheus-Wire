@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_175",
+  "scene_id": "scene_03",
+  "sequence_index": 175,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, heat_shimmer_engine_fading. clear falling Background: Charger shrinking into distance, blazing sun, open sky. Open road stretching to horizon, blazing sun, Charger receding into distance. Car shrinking, heat shimmer, road ahead. Camera: static. Charger shrinks into distance under blazing sun — road wide, open, uncertain. Fade to black. Release, exhale. AUDIO: clear, heat_shimmer_engine_fading, Engine fading, wind, silence growing",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_175_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Charger shrinks into distance under blazing sun — road wide, open, uncertain. Fade to black.",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

@@ -1,0 +1,12 @@
+{
+  "prediction_id": "c9t5v80t65rmt0cxc32vfj5vyc",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Cinematic wide establishing shot. Drew's House \u00e2\u20ac\u201d Driveway: Suburban driveway. Tyler's Dodge Charger under fitted cover. Trash can at curb. Side door to house. Morning light.. Pre-dawn blue silence -> morning sunlight. Mood: frustrated, determined, secretive, triumphant, cinematic. No characters, environmental focus, professional cinematography composition.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:11:27.968066"
+}
