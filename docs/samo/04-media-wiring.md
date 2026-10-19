@@ -44,7 +44,7 @@ Prompt = source only: `[STYLE LINE] Six film frames, one per cell of image 1, in
 `GENRE … MEDIA STYLE … Make a comic book page with panels, one per cell of image 1, in reading order. Use comic jargon: onomatopoeia, speech bubbles and captions, text EXACTLY as written in the source. 1 [T1] … 6 [T6]` Inputs: panel layout sheet · cast · location · prop · style ref. Fewer panels OK. Not dissected.
 
 ## Stitched reference sheets (code, PNG 16:9) — priority-drop
-Fill in priority order; when crowded, cut lowest priority, never shrink top ones. Cast (billing order): front, back, icon, back of head, eyes, rest; state at T replaces identity crops; cap 9. Location: dollhouse top-down first, perspective icon, sub-locations by connection count. Prop: resolved cell at T, by connection count. Style sheet: L6 style ref.
+Fill in priority order; when crowded, cut lowest priority, never shrink top ones. Cast (billing order): front, back, icon, back of head, eyes, rest; state at T replaces identity crops; cap 9. Per board, the cast sheet holds ONLY cast appearing in that board's time points; if more than 9, drop lowest billing first (decided with Nik). Location: dollhouse top-down first, perspective icon, sub-locations by connection count. Prop: resolved cell at T, by connection count. Style sheet: L6 style ref.
 
 ## Media rules
 Every node can hold images. Store unmarked originals only; users see CDN WebP; full-res on request. Tags (entity name black box top-right; STYLE REFERENCE ONLY diagonal yellow band) stamped by Morpheus on the fly at generation time only. Old versions linked, never deleted.
