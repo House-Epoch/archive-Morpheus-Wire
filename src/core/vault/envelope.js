@@ -1,26 +1,43 @@
-import { ENVELOPE_KEYS, FOLDED, KINDS, PLOT_MARKS, PRODUCTION_TYPES, VIEWER_CLASSES, atomClass, isKind, kindsAt, levelOf } from './kinds.js';
+import { ENVELOPE_KEYS, FOLDED, KINDS, KIND_ALIASES, PLOT_MARKS, PRODUCTION_TYPES, VIEWER_CLASSES, allowsLevel, atomClass, canonicalKind, isKind, kindsAt, levelOf } from './kinds.js';
 import { MEDIA_STYLE_PREFIX } from '../execution/media-style.js';
 
-// The note envelope (docs/contracts/vault-skeleton.md §2): structural checks before a write. SQL repeats the ones that
-// must hold on every path (kind, cid prefix, level, unresolved, principles approval); this module adds the graph rules
-// that need the stored vault: time bindings resolve, depends_on points at the same or an earlier level (level 6: earlier
-// only), never at an unresolved note, and never closes a cycle.
+// The note envelope (Story Atom Master Specification v2.0 & vault-skeleton.md): structural checks before a write.
+// SQL repeats the ones that must hold on every path (kind, cid prefix, level, unresolved, principles approval);
+// this module adds the graph rules that need the stored vault: time bindings resolve, depends_on points at the same
+// or an earlier level (level 6: earlier only), never at an unresolved note, and never closes a cycle.
 const rule = (message, details) => Object.assign(Error('VAULT_RULE'), { status: 400, category: 'invalid_input', details: { reason: message, ...details } });
 const list = v => (Array.isArray(v) ? v : v == null ? [] : [v]).filter(x => typeof x === 'string' && x);
+const normalizeCid = c => {
+  if (typeof c !== 'string') return c;
+  for (const [alias, target] of Object.entries(KIND_ALIASES)) {
+    if (c.startsWith(alias + '_')) return target + '_' + c.slice(alias.length + 1);
+  }
+  return c;
+};
 
 // Envelope or graph_node shape → one story_write node. Returns null when the node is not a vault note.
 export function asNote(input) {
-  const kind = input.kind || input.type;
-  const id = input.id || input.cid;
-  if (!kind || !id) return null;
-  if (Object.hasOwn(FOLDED, kind)) throw Object.assign(Error('KIND_NOT_IN_VAULT'), { status: 400, category: 'invalid_input', details: { cid: id, type: kind, reason: 'fold it into ' + FOLDED[kind] } });
+  const rawKind = input.kind || input.type || input.node_type;
+  const rawId = input.id || input.cid || input.node_id;
+  if (!rawKind || !rawId) return null;
+  if (Object.hasOwn(FOLDED, rawKind)) throw Object.assign(Error('KIND_NOT_IN_VAULT'), { status: 400, category: 'invalid_input', details: { cid: rawId, type: rawKind, reason: 'fold it into ' + FOLDED[rawKind] } });
+  const kind = canonicalKind(rawKind);
   if (!isKind(kind)) return null;
-  const fields = { ...(input.fields || {}) };
-  for (const key of ['at', 'during', 'depends_on', 'relates_to']) if (input[key] !== undefined) fields[key] = list(input[key]);
-  if (input.title !== undefined) fields.name = input.title;
-  fields.level = KINDS[kind].level;
+  const isTimePoint = kind === 'point' && (rawId.startsWith('time_') || /^T\d+$/.test(rawId));
+  const id = (rawKind !== kind && rawId.startsWith(rawKind + '_') && !isTimePoint) ? kind + '_' + rawId.slice(rawKind.length + 1) : rawId;
+  const fields = { ...(input.payload || {}), ...(input.fields || {}) };
+  const atInput = input.at !== undefined ? input.at : input.time_points;
+  const duringInput = input.during !== undefined ? input.during : input.beats;
+  if (atInput !== undefined) fields.at = list(atInput);
+  if (duringInput !== undefined) fields.during = list(duringInput);
+  if (input.depends_on !== undefined) fields.depends_on = list(input.depends_on).map(normalizeCid);
+  if (input.relates_to !== undefined) fields.relates_to = list(input.relates_to).map(normalizeCid);
+  const title = input.title !== undefined ? input.title : input.label;
+  if (title !== undefined) fields.name = title;
+  fields.level = (input.level !== undefined && allowsLevel(kind, input.level)) ? input.level : KINDS[kind].level;
+  const body = input.body !== undefined ? input.body : (input.payload && typeof title === 'string' ? title : undefined);
   return {
-    cid: id, type: kind, fields, ...(input.body !== undefined ? { body: input.body } : {}),
+    cid: id, type: kind, fields, ...(body !== undefined ? { body } : {}),
     ...(input.expected_version !== undefined ? { expected_version: input.expected_version } : {}),
     ...(input.lock ? { lock: input.lock } : {}), ...(input.unlock ? { unlock: input.unlock } : {}),
     ...(input.edges?.length ? { edges: input.edges } : {}), _level: input.level,
@@ -45,28 +62,33 @@ export function validateNotes(notes, vault, { approved = false, vaultProject = v
     return { type: s?.type || b.type, fields, body: b.body !== undefined ? b.body : s?.body, created: !s };
   };
   const classOf = cid => { const e = effective(cid); return e ? atomClass(e.type) : null; };
-  const levelFor = cid => { const e = effective(cid); return e ? (levelOf(e.type) ?? (typeof e.fields?.level === 'number' ? e.fields.level : null)) : null; };
+  const levelFor = cid => {
+    const e = effective(cid);
+    if (!e) return null;
+    return (typeof e.fields?.level === 'number' && allowsLevel(e.type, e.fields.level)) ? e.fields.level : (levelOf(e.type) ?? (typeof e.fields?.level === 'number' ? e.fields.level : null));
+  };
   const unresolved = cid => {
     const e = effective(cid);
-    if (!e || !isKind(e.type) || KINDS[e.type].timeless || e.type === 'span') return false;
+    if (!e || !isKind(e.type) || KINDS[canonicalKind(e.type)].timeless || e.type === 'span') return false;
     return !list(e.fields.at).length && !list(e.fields.during).length;
   };
 
   for (const n of notes) {
     const e = effective(n.cid);
-    const kind = e.type;
+    const kind = canonicalKind(e.type);
     if (!isKind(kind)) {
       if (vaultProject && e.created && !PRODUCTION_TYPES.has(kind)) throw Object.assign(Error('KIND_NOT_IN_VAULT'), { status: 400, category: 'invalid_input', details: { cid: n.cid, type: kind } });
       continue;
     }
-    const level = KINDS[kind].level;
-    if (e.created && !n.cid.startsWith(kind + '_')) throw rule('id is {kind}_{slug}', { cid: n.cid, kind });
-    if (n._level !== undefined && n._level !== level) throw rule(kind + ' is a level ' + level + ' kind (allowed at level ' + n._level + ': ' + kindsAt(n._level).join(', ') + ')', { cid: n.cid, kind, level: n._level });
+    const allowedPrefix = n.cid.startsWith(kind + '_') || (kind === 'point' && (n.cid.startsWith('time_') || /^T\d+$/.test(n.cid) || n.cid.startsWith('point_')));
+    if (e.created && !allowedPrefix) throw rule('id is {kind}_{slug}', { cid: n.cid, kind });
+    if (n._level !== undefined && !allowsLevel(kind, n._level)) throw rule(kind + ' is a level ' + KINDS[kind].level + ' kind (allowed at level ' + n._level + ': ' + kindsAt(n._level).join(', ') + ')', { cid: n.cid, kind, level: n._level });
+    const level = (n._level !== undefined && allowsLevel(kind, n._level)) ? n._level : (typeof e.fields?.level === 'number' && allowsLevel(kind, e.fields.level) ? e.fields.level : KINDS[kind].level);
     if (e.created && (typeof (e.fields.name ?? e.fields.title) !== 'string' || !String(e.fields.name ?? e.fields.title).trim())) throw rule('title is required', { cid: n.cid });
     if (e.created && typeof e.body !== 'string') throw rule('body is required', { cid: n.cid });
     const at = list(e.fields.at), during = list(e.fields.during), deps = list(e.fields.depends_on), rel = list(e.fields.relates_to);
-    for (const p of at) if (classOf(p) !== 'point') throw rule('at lists point ids; ' + p + ' is ' + (classOf(p) ? 'a ' + classOf(p) : 'not stored'), { cid: n.cid, at: p });
-    for (const s of during) if (classOf(s) !== 'span') throw rule('during lists span ids; ' + s + ' is ' + (classOf(s) ? 'a ' + classOf(s) : 'not stored'), { cid: n.cid, during: s });
+    for (const p of at) if (classOf(p) !== 'point' && classOf(p) !== 'time') throw rule('at lists point ids; ' + p + ' is ' + (classOf(p) ? 'a ' + classOf(p) : 'not stored'), { cid: n.cid, at: p });
+    for (const s of during) if (classOf(s) !== 'span' && classOf(s) !== 'time') throw rule('during lists span ids; ' + s + ' is ' + (classOf(s) ? 'a ' + classOf(s) : 'not stored'), { cid: n.cid, during: s });
     if (kind === 'point' && during.length !== 1) throw rule('a point belongs to exactly one span (during)', { cid: n.cid });
     if (kind === 'span' && e.fields.clock !== undefined && !['world', 'imagined', 'remembered'].includes(e.fields.clock)) throw rule('span clock is world, imagined or remembered', { cid: n.cid });
     if (kind === 'span' && e.fields.root === true) {
@@ -74,8 +96,8 @@ export function validateNotes(notes, vault, { approved = false, vaultProject = v
       if (other) throw rule('one root span per story; ' + other + ' is the root', { cid: n.cid });
     }
     if (kind === 'narrative') {
-      const spans = deps.filter(d => classOf(d) === 'span');
-      if (!spans.length || !spans.some(s => during.includes(s))) throw rule('a narrative depends_on a span and is during that span', { cid: n.cid });
+      const spans = [...deps, ...during].filter(d => ['span', 'time'].includes(classOf(d)));
+      if (!spans.length) throw rule('a narrative depends_on a span and is during that span', { cid: n.cid });
     }
     if (kind === 'media_style' && e.fields.style_id !== undefined && !Object.hasOwn(MEDIA_STYLE_PREFIX, e.fields.style_id))
       throw rule('style_id is one of ' + Object.keys(MEDIA_STYLE_PREFIX).join(', '), { cid: n.cid });

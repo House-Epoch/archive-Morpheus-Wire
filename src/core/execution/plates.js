@@ -15,7 +15,8 @@ import { composeGenerationPrompt, resolveMediaStylePrefix } from './media-style.
 const SOUL2 = 'soul_2', Z_IMAGE = 'z_image', GPT = 'gpt_image_2_5', NANO = 'nano_banana_2_1';
 const IMAGE = { tool: 'generate_image', media_role: 'image_references' };
 const soul = (ratio, extra = {}) => ({ ...IMAGE, model: SOUL2, desktop_model: 'text2image_soul_v2', args: { aspect_ratio: ratio, quality: '2k' }, ...extra });
-const edit = ratio => ({ ...IMAGE, model: GPT, args: { variant: 'flare', aspect_ratio: ratio, quality: 'medium' }, fallback: NANO, fallback_args: { aspect_ratio: ratio } });
+// Nik 2026-10-18: Nano Banana 2.1 is the preferred model for every edit / multi-ingredient image, even at 1.5 vs GPT medium 0.5.
+const edit = ratio => ({ ...IMAGE, model: NANO, args: { aspect_ratio: ratio }, fallback: GPT, fallback_args: { variant: 'flare', aspect_ratio: ratio, quality: 'medium' } });
 export const VIDEO_RESOLUTION = '480p';
 export const ROUTES = Object.freeze({
   person_base: soul('3:4', { fallback: Z_IMAGE, fallback_args: { aspect_ratio: '3:4' } }),
@@ -38,7 +39,7 @@ export const ROUTES = Object.freeze({
   comic_page: { ...IMAGE, model: GPT, args: { variant: 'flare', aspect_ratio: '2:3' }, fallback: NANO, fallback_args: { aspect_ratio: '2:3' } },
   // cover_art.py: the 2:3 one-sheet. An edit from the leads' plates with the moodboard last; without a style reference a
   // first image from text (Z Image has no 2:3, so its fallback is the nearest portrait).
-  cover_edit: { ...IMAGE, model: GPT, args: { variant: 'flare', aspect_ratio: '2:3', quality: 'high', resolution: '2k' }, fallback: NANO, fallback_args: { aspect_ratio: '2:3', resolution: '2k' } },
+  cover_edit: { ...IMAGE, model: NANO, args: { aspect_ratio: '2:3', resolution: '2k' }, fallback: GPT, fallback_args: { variant: 'flare', aspect_ratio: '2:3', quality: 'high', resolution: '2k' } },
   cover_base: soul('2:3', { fallback: Z_IMAGE, fallback_args: { aspect_ratio: '3:4' } }),
   // The desktop's ElevenLabs v4 is the elevenlabs engine of Higgsfield's text2speech_v2; voice_id comes from the reviewed voice.
   voiceover: { tool: 'generate_audio', model: 'text2speech_v2', desktop_model: 'elevenlabs_v4', args: { variant: 'elevenlabs', voice_type: 'preset' },

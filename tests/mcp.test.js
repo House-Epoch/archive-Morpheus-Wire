@@ -59,7 +59,7 @@ test('tool lists follow the orchestration bucket', async () => {
     const storyAtom = await s.rpc('prompts/get', { name: 'morpheus_story_atom' }, { client: 'gemini' });
     const storyAtomText = storyAtom.body.result.messages[0].content.text;
     for (let level = 1; level < 6; level++) assert.ok(storyAtomText.indexOf('Canonical level prompt ' + level) < storyAtomText.indexOf('Canonical level prompt ' + (level + 1)));
-    for (const level of ['Time, Genre, Theme', 'Story foundations: Setting, Era, Principles, Tone', 'Allowed kinds: `world`, `culture`, `existence`, `advancement`, `event`, `ambience`', 'Entities and narratives', 'Narrative development', 'Level 6 — Expression']) {
+    for (const level of ['Level 1 — Root atoms', 'Story foundations: Setting, Era, Principles, Tone, Story Time, Progression', 'Allowed kinds:** `world`, `culture`, `existence`, `advancement`, `event`', 'Entities and narratives: Character, Location, Prop, Faction, Narrative, Information', 'Narrative development: Goal, Conflict, Arc, Plot, Perspective, Narrator, Relationship, Motifs, Character Interior', 'Level 6 — Expression: Color, Media Style, Sound, Ambience, Wardrobe, Camera, Movement, Dialogue, Narrative Voice']) {
       assert.ok(storyAtomText.includes(level), 'Story Atom prompt missing canonical level content: ' + level);
     }
     assert.match(instructions, /one approval on the complete story before media generation/);

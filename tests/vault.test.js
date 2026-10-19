@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hash } from '../src/core/db.js';
 import { sdkService, stack } from './stack.js';
+import { buildDeterministicTimeNodes } from '../src/core/vault/slicing.js';
 
 // The six-level vault through the MCP tools (docs/plans/cloud-story-atom-vault.md §11): rules, staleness, projection,
 // packs and the level gate. Real SQL in PGlite; the inline-app surface returns the whole payload in _meta.
@@ -162,7 +163,7 @@ test('the vault through production: level gate, story gate, the cut, the time wi
     const pack1 = await v.call('vault_pack', { project_id: id });
     assert.equal(pack1.data.level, 2);
     assert.match(pack1.data.prompt, /^# Level 2/);
-    assert.deepEqual(pack1.data.allowed_kinds, ['setting', 'era', 'principles', 'tone']);
+    assert.deepEqual(pack1.data.allowed_kinds, ['setting', 'era', 'principles', 'tone', 'story_time', 'progression']);
     assert.equal(pack1.digest.data.prompt.length, pack1.data.prompt.length, 'the model reads the whole prompt');
     for (let l = 2; l <= 6; l++) {
       if (l > 1) { const w = await writeLevel(v, id, l); assert.equal(w.error, undefined, w.message); }
@@ -291,5 +292,126 @@ test('Level 1 chronology metadata survives graph writes and declared links navig
     assert.equal(n2.error, undefined, n2.message);
     assert.ok(n1.data.notes.some(n => n.id === 'point_0002'), 'inbound relation is navigable');
     assert.ok(n2.data.notes.some(n => n.id === 'point_0001'), 'outbound relation is navigable');
+  } finally { await v.s.close(); }
+});
+
+test('Story Atom v2.0 35-node L1-L6 lens-per-layer pass graphs all 35 canonical kinds in chunks with full relationships', async () => {
+  const v = await vaultStack();
+  try {
+    const id = await project(v, 'V2 Lens Orchestration');
+    const LENS_PASSES = {
+      1: [
+        { id: 'span_main', level: 1, kind: 'span', title: 'The Crossing', body: 'Ren crosses the storm-struck strait to bring her brother home.', fields: { root: true, clock: 'world' } },
+        { id: 'point_0001', level: 1, kind: 'point', title: 'Ren reaches the harbour', body: 'Ren arrives at the quay at dusk.', during: ['span_main'], fields: { chronology: { story_order: 1 } } },
+        { id: 'point_0002', level: 1, kind: 'point', title: 'The storm breaks', body: 'The gale strikes mid-strait.', during: ['span_main'], fields: { chronology: { story_order: 2 } } },
+        { id: 'time_root', level: 1, kind: 'time', title: 'World Time Axis', body: 'Chronological spine of the crossing.', fields: { root_span: 'span_main', chronological_order: ['point_0001', 'point_0002'] } },
+        { id: 'space_strait', level: 1, kind: 'space', title: 'Harbour and Strait Topology', body: 'Enclosed stone harbour opening onto a 3-mile tidal strait.', during: ['span_main'], fields: { scale: 'city', ground_plane_rule: 'Sea-level tidal plane' } },
+        { id: 'genre_sea', level: 1, kind: 'genre', title: 'Maritime survival drama', body: 'Weather as antagonist.', fields: { primary_genre: 'Drama', sub_genre: 'Maritime Survival' } },
+        { id: 'theme_loyalty', level: 1, kind: 'theme', title: 'Loyalty outlives abandonment', body: 'Keeping faith with kin.', fields: { central_thesis: 'Duty to kin endures.' } },
+      ],
+      2: [
+        { id: 'setting_harbour_coast', level: 2, kind: 'setting', title: 'Northern Tidal Strait', body: 'Cold basalt coast.', during: ['span_main'], depends_on: ['span_main', 'space_strait', 'genre_sea'] },
+        { id: 'era_steam_sail', level: 2, kind: 'era', title: 'Late Sail Era', body: 'Oar, lugsail, and oil beacons.', during: ['span_main'], depends_on: ['span_main', 'setting_harbour_coast'] },
+        { id: 'principles_tides', level: 2, kind: 'principles', title: 'The tide decides', body: 'No boat leaves against the ebb.', during: ['span_main'], depends_on: ['genre_sea', 'theme_loyalty', 'setting_harbour_coast'] },
+        { id: 'tone_salt', level: 2, kind: 'tone', title: 'Salt and resolve', body: 'Weathered and unsentimental.', during: ['span_main'], depends_on: ['genre_sea', 'theme_loyalty'] },
+        { id: 'story_time_present', level: 2, kind: 'story_time', title: 'Present Night Lane', body: 'Dusk-to-dawn crossing lane.', during: ['span_main'], depends_on: ['span_main'], fields: { lane_type: 'present', chronological_rank: 1, beat_ids: ['point_0001', 'point_0002'] } },
+        { id: 'progression_crossing', level: 2, kind: 'progression', title: 'Storm compression', body: 'Slow burn tightening into real-time survival.', during: ['span_main'], depends_on: ['span_main', 'story_time_present', 'tone_salt'], fields: { pacing_enum: 'slow_burn', avg_tokens_per_beat: 180 } },
+      ],
+      3: [
+        { id: 'world_strait_ports', level: 3, kind: 'world', title: 'Strait Charter Ports', body: 'Tide-locked ports.', during: ['span_main'], depends_on: ['setting_harbour_coast', 'era_steam_sail', 'principles_tides'] },
+        { id: 'culture_harbour_runners', level: 3, kind: 'culture', title: 'Harbour Runners', body: 'Close-knit tidal boatmen.', during: ['span_main'], depends_on: ['world_strait_ports', 'era_steam_sail', 'principles_tides'] },
+        { id: 'existence_human', level: 3, kind: 'existence', title: 'Coastal Humans', body: 'Cold-adapted coastal workers.', during: ['span_main'], depends_on: ['world_strait_ports', 'principles_tides'] },
+        { id: 'advancement_storm_optics', level: 3, kind: 'advancement', title: 'Shutter Lanterns', body: 'Pressurized brass storm lanterns.', during: ['span_main'], depends_on: ['world_strait_ports', 'culture_harbour_runners', 'era_steam_sail', 'principles_tides'] },
+        { id: 'event_storm', level: 3, kind: 'event', title: 'The Spring Gale', body: 'Gale collides with the ebb current.', at: ['point_0002'], depends_on: ['span_main', 'space_strait', 'story_time_present', 'world_strait_ports'] },
+      ],
+      4: [
+        { id: 'character_ren', level: 4, kind: 'character', title: 'Ren', body: 'Seventeen, quick, stubborn.', at: ['point_0001', 'point_0002'], depends_on: ['existence_human', 'culture_harbour_runners', 'world_strait_ports'] },
+        { id: 'location_harbour', level: 4, kind: 'location', title: 'Harbour Quay', body: 'Stone quays under a lighthouse.', at: ['point_0001'], depends_on: ['span_main', 'space_strait', 'setting_harbour_coast', 'era_steam_sail', 'world_strait_ports'] },
+        { id: 'prop_lantern', level: 4, kind: 'prop', title: 'Storm Lantern', body: 'Brass shutter lantern.', at: ['point_0002'], depends_on: ['span_main', 'advancement_storm_optics', 'era_steam_sail', 'world_strait_ports', 'location_harbour'] },
+        { id: 'faction_guild', level: 4, kind: 'faction', title: 'Pilots Guild', body: 'Port watchmen.', during: ['span_main'], depends_on: ['culture_harbour_runners', 'world_strait_ports', 'character_ren'] },
+        { id: 'narrative_crossing', level: 4, kind: 'narrative', title: 'Ren Crossing Thread', body: 'A-story crossing thread.', during: ['span_main'], depends_on: ['theme_loyalty', 'event_storm', 'character_ren'] },
+        { id: 'information_signal_code', level: 4, kind: 'information', title: 'Two-Flash Signal', body: 'Two amber flashes mark the leeward cove.', at: ['point_0001', 'point_0002'], depends_on: ['event_storm', 'character_ren', 'narrative_crossing'] },
+      ],
+      5: [
+        { id: 'goal_rescue_brother', level: 5, kind: 'goal', title: 'Rescue brother', body: 'Row across the strait.', during: ['span_main'], depends_on: ['character_ren', 'narrative_crossing', 'information_signal_code'] },
+        { id: 'conflict_crossing_gale', level: 5, kind: 'conflict', title: 'Ren vs Gale', body: 'Ebb current and squall.', at: ['point_0002'], depends_on: ['goal_rescue_brother', 'character_ren', 'principles_tides', 'event_storm'] },
+        { id: 'arc_ren_steadfast', level: 5, kind: 'arc', title: 'Tested Fidelity', body: 'Holds course against the gale.', during: ['span_main'], depends_on: ['character_ren', 'theme_loyalty', 'conflict_crossing_gale', 'goal_rescue_brother'] },
+        { id: 'plot_main', level: 5, kind: 'plot', title: 'Chronological telling', body: 'Straight telling.', during: ['span_main'], depends_on: ['narrative_crossing', 'story_time_present', 'event_storm', 'conflict_crossing_gale'], fields: { steps: [{ point: 'point_0001' }, { point: 'point_0002' }] } },
+        { id: 'perspective_audience', level: 5, kind: 'perspective', title: 'Close third with Ren', body: 'Inside the lantern circle.', at: ['point_0001', 'point_0002'], depends_on: ['character_ren', 'information_signal_code', 'plot_main'], fields: { holder: 'audience' } },
+        { id: 'narrator_camera_eye', level: 5, kind: 'narrator', title: 'Observational lens', body: 'Immediate non-diegetic eye.', during: ['span_main'], depends_on: ['perspective_audience', 'tone_salt', 'character_ren'] },
+        { id: 'relationship_ren_guild', level: 5, kind: 'relationship', title: 'Ren and Guild', body: 'Defiant runner.', during: ['span_main'], depends_on: ['character_ren', 'faction_guild', 'conflict_crossing_gale'] },
+        { id: 'motifs_shutter_lamp', level: 5, kind: 'motifs', title: 'Amber Storm Lantern', body: 'Kept faith against black water.', at: ['point_0001', 'point_0002'], depends_on: ['theme_loyalty', 'prop_lantern', 'location_harbour', 'narrative_crossing'] },
+        { id: 'character_interior_ren_storm', level: 5, kind: 'character_interior', title: 'Suppressed terror', body: 'Counts oar strokes against wave period.', at: ['point_0002'], depends_on: ['character_ren', 'information_signal_code', 'arc_ren_steadfast', 'conflict_crossing_gale', 'relationship_ren_guild'] },
+      ],
+      6: [
+        { id: 'color_storm_amber', level: 6, kind: 'color', title: 'Slate and Amber', body: 'Slate water and 2200K oil flame.', during: ['span_main'], depends_on: ['tone_salt', 'setting_harbour_coast', 'motifs_shutter_lamp'] },
+        { id: 'media_style_main', level: 6, kind: 'media_style', title: 'Soft-light live action', body: '35mm coastal cinematography.', during: ['span_main'], depends_on: ['genre_sea', 'tone_salt', 'era_steam_sail'], fields: { style_id: 'live_soft_light' } },
+        { id: 'sound_storm_strait', level: 6, kind: 'sound', title: 'Thole-pins and surf', body: 'Creaking ash oars.', at: ['point_0002'], depends_on: ['event_storm', 'setting_harbour_coast', 'tone_salt'] },
+        { id: 'ambience_strait_squall', level: 6, kind: 'ambience', title: 'Horizontal spray', body: 'Salt spray across gunwales.', at: ['point_0002'], depends_on: ['setting_harbour_coast', 'location_harbour', 'span_main'] },
+        { id: 'wardrobe_ren_oilskin', level: 6, kind: 'wardrobe', title: 'Ren in oilskin', body: 'Tarred oilskin coat.', at: ['point_0002'], depends_on: ['character_ren', 'culture_harbour_runners', 'era_steam_sail', 'event_storm'], fields: { wardrobe: { top: 'oilskin coat' } } },
+        { id: 'camera_0002_bow', level: 6, kind: 'camera', title: 'Low handheld bow MCU', body: '35mm low angle from bow.', at: ['point_0002'], depends_on: ['space_strait', 'location_harbour', 'perspective_audience', 'narrator_camera_eye', 'tone_salt'] },
+        { id: 'movement_0002_ren', level: 6, kind: 'movement', title: 'Ren hauls port oar', body: 'Plants right boot and hauls port stroke.', at: ['point_0002'], depends_on: ['character_ren', 'space_strait', 'location_harbour', 'event_storm', 'goal_rescue_brother'], fields: { actor: 'character_ren', sequence: 1 } },
+        { id: 'dialogue_0002_ren', level: 6, kind: 'dialogue', title: 'Ren: Hold the line', body: 'Hold the line!', at: ['point_0002'], depends_on: ['character_ren', 'relationship_ren_guild', 'goal_rescue_brother', 'conflict_crossing_gale', 'information_signal_code', 'character_interior_ren_storm'], relates_to: ['movement_0002_ren'], fields: { speaker: 'character_ren', sequence: 2 } },
+        { id: 'narrative_voice_main', level: 6, kind: 'narrative_voice', title: 'Terse maritime parataxis', body: 'Short concrete clauses.', during: ['span_main'], depends_on: ['narrator_camera_eye', 'perspective_audience', 'tone_salt', 'character_interior_ren_storm'] },
+      ],
+    };
+    for (let level = 1; level <= 6; level++) {
+      const pack = await v.call('vault_pack', { project_id: id, level });
+      assert.equal(pack.error, undefined, pack.message);
+      assert.equal(pack.data.level, level);
+      const batch = await writeLevel(v, id, level, LENS_PASSES[level]);
+      assert.equal(batch.error, undefined, batch.message);
+      const done = await confirm(v, id, level);
+      assert.equal(done.error, undefined, done.message);
+    }
+    const state = (await v.call('get_project_state', { project_id: id })).data;
+    assert.equal(state.levels.filter(l => l.status === 'confirmed').length, 6);
+    assert.equal(state.counts.nodes, 42);
+    const kindRows = (await v.s.db.query('select distinct type from public.mwcp_story_nodes where project_id=$1', [id])).rows;
+    const savedTypes = new Set(kindRows.map(r => r.type));
+    for (const note of Object.values(LENS_PASSES).flat()) assert.ok(savedTypes.has(note.kind), note.kind);
+    const beat = (await v.call('vault_at_time', { project_id: id, time: 'point_0002', entity: 'character_ren' })).data;
+    assert.equal(beat.spine.complete, true);
+    assert.deepEqual(beat.spine.dialogue.map(d => d.id), ['dialogue_0002_ren']);
+    assert.deepEqual(beat.spine.movement.map(m => m.id), ['movement_0002_ren']);
+  } finally { await v.s.close(); }
+});
+
+test('deterministic 25-token temporal slicing generates simple time_1, time_2 points and anchors upper levels', async () => {
+  const sourceText = 'Ren arrived at the harbour before dusk. The basalt quays were slick with freezing spray as the storm began to tighten across the strait. ' +
+    'She hauled the heavy wooden ash oar into the rowlock, checking the leather collar twice. A shuttered brass lantern sat on the floorboards, unlit, cold, and smelling of whale oil. ' +
+    'The watchman shouted from the lighthouse tower that no boat leaves against the ebb, but Ren shoved off into the black water.';
+  const { allTimeNotes, timePointNotes } = buildDeterministicTimeNodes(sourceText, { spanId: 'span_main' });
+  assert.ok(timePointNotes.length >= 2);
+  assert.equal(timePointNotes[0].id, 'time_1');
+  assert.equal(timePointNotes[0].fields.slice_id, 'T1');
+  assert.equal(timePointNotes[1].id, 'time_2');
+  assert.equal(timePointNotes[1].fields.slice_id, 'T2');
+
+  const v = await vaultStack();
+  try {
+    const id = await project(v, 'Deterministic Slicing Test');
+    const rootSpan = { id: 'span_main', level: 1, kind: 'span', title: 'Crossing', body: 'Ren crosses the strait.', fields: { root: true, clock: 'world' } };
+    const genre = { id: 'genre_sea', level: 1, kind: 'genre', title: 'Maritime Drama', body: 'Survival drama.' };
+    const theme = { id: 'theme_loyalty', level: 1, kind: 'theme', title: 'Loyalty', body: 'Fidelity to kin.' };
+    const space = { id: 'space_strait', level: 1, kind: 'space', title: 'Strait', body: 'Harbour topology.', during: ['span_main'] };
+
+    // Level 1: Deterministic time nodes pre-populate the time floor + single L1 agent pass for theme, genre, space, span
+    const l1Batch = await v.call('run_graph_batch', { project_id: id, idempotency_key: v.key('l1'), notes: [rootSpan, genre, theme, space, ...allTimeNotes] });
+    assert.equal(l1Batch.error, undefined, l1Batch.message);
+    const c1 = await confirm(v, id, 1);
+    assert.equal(c1.error, undefined, c1.message);
+
+    // Level 2 (R2): Points to the deterministic time points that showcase them
+    const setting = { id: 'setting_harbour', level: 2, kind: 'setting', title: 'Basalt Harbour', body: 'Cold basalt coast.', at: ['time_1'], depends_on: ['span_main', 'space_strait', 'genre_sea'] };
+    const l2Batch = await v.call('run_graph_batch', { project_id: id, idempotency_key: v.key('l2'), notes: [setting] });
+    assert.equal(l2Batch.error, undefined, l2Batch.message);
+    const c2 = await confirm(v, id, 2);
+    assert.equal(c2.error, undefined, c2.message);
+
+    // Verify time resolution via vault_at_time on time_1
+    const atTime1 = (await v.call('vault_at_time', { project_id: id, time: 'time_1' })).data;
+    assert.ok(atTime1.notes.some(n => n.id === 'time_1'));
+    assert.ok(atTime1.notes.some(n => n.id === 'setting_harbour'));
   } finally { await v.s.close(); }
 });

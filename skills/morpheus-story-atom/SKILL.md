@@ -1,146 +1,93 @@
 ---
 name: morpheus-story-atom
-description: Graph the story as a six-level note vault while the conversation happens - time, genre and theme first, then foundations, world, entities, development and expression - each level written, shown, validated and passed in order, then one approval of the whole graph before any media.
+description: Graph the story as the six-level Story Atom v2.0 vault (35 canonical node types across Levels 1–6) by stepping through each level's lens in chunks, before any media is made.
 ---
 
-# Story Atom: the six-level vault
+# Morpheus Story Atom — Six-Level Agent-Driven Lens Orchestration (v2.0)
 
-The vault is the project's only source of story facts. Every plate, board, clip and line is planned from it, so what is
-not in the vault does not exist for production, and what is wrong in it is wrong everywhere. The six level prompts that
-follow this procedure are the canonical definitions of every kind; use them exactly.
+Every new project is a **Story Atom v2.0 vault** (`graph_skeleton: "vault-v1"`). The story lives in `mwcp_story_nodes` and `mwcp_story_edges` as notes across **six levels (L1 through L6, 35 canonical node types plus `span`/`point`)**, bound to time (`at` for points, `during` for spans) and wired with downward dependencies (`depends_on`) and peer links (`relates_to`).
 
-## Whole-source graph plan before persistence
+This is an **agent-driven level-by-level lens orchestration**: you read the source once, then step sequentially through **Level 1 → Level 2 → Level 3 → Level 4 → Level 5 → Level 6** in level-scoped chunks. At each level, you put on that level's lens, graph every item belonging to that layer found in the source, connect it downward to the existing graph via `depends_on` and time bindings (`at` / `during`), confirm the level pass (`complete_level`), and immediately advance to the next level's lens until all six levels are complete.
 
-When a creator provides a complete screenplay, novel, script, or other substantial source, **read and analyze the complete source first**. Assemble one coherent in-memory working plan spanning Levels 1 through 6, with a unified time spine, global identifiers, precise source provenance, story facts, character ownership, temporal states, dialogue, and relationships. The plan is one creative interpretation of the entire work, not six independent attempts to rediscover it.
+**Never call any `plan_*`, `prepare_provider_job`, or `execute_provider_job` tool while graphing the story.** Story Atom is free; it reads the conversation and the uploaded text documents and writes the vault.
 
-Distinguish planning from committing. Before writes, reconcile names, duplicate notes, references, dependencies and overlapping states across all levels, identify ambiguities without inventing facts, and map every time-bound note to a point or span. The plan must survive partial persistence failures in the conversation or in a project document when an authorized write is available. Never claim a plan is persisted until the server confirms it.
+---
 
-**Persist in dependency order**, Level 1 through Level 6, using `run_graph_batch` for one-level transactions as the server requires. A level is a commit boundary, not a reasoning boundary. Reuse stable IDs derived from the unified plan; do not regenerate or rewrite previous levels just because the next write fails. After each successful transaction, read the server receipt and verify the workspace. Record which notes were confirmed and which remain planned; obtain level confirmations only when appropriate. After Level 6, reconcile the persisted complete graph with the source and obtain the creator's whole-story approval before media.
+## 1. Converse, read the source, and graph live
 
-## Level 1 Time: full archive chronology, lightweight execution
+Learn from the creator, a question or two at a time, until you could write the story down:
+- what kind of piece it is (`film`, `short_story`, `trailer`, `music_video`, `comic`) and how long it runs;
+- the premise, who it is about, where it happens, how it turns, and how it ends;
+- the look (one of the eleven media style presets, plus mood, palette, and camera) and any images or scripts they uploaded;
+- what must stay word-for-word (`strict`), what may be shaped (`balanced`), and where you may invent (`creative` or `unbounded`).
 
-When authoring Level 1, follow `prompts/levels/1.md`'s **Chronology lens inherited from archived Story Atom** in full. Chronology is now **Time**, not a seventh level or a separate production timeline. For a large source, perform one whole-source extraction plan that separates source order, world-time order, and optional audience delivery order, with exact citation coordinates where the source provides them. Do not turn gestures or decor into incidents, do not cap the point roster, and audit coverage from actual extents rather than model declarations.
+Record the brief with `questionnaire` (`premise`, `media_scope`, `visual_style`, `aspect_ratio`, `approved_by_user: true` once the creator agrees) and complete the `brief` stage (`complete_stage` with `stage: "brief"`). If the creator uploaded text documents (`list_documents` / `read_document`), read them in full before your first level pass.
 
-Persist the point's supported chronology metadata under `fields.chronology`, preserving unresolved locators honestly. Keep one canonical point per distinct incident; a later reveal is another incident linked to its earlier fact. Stage later character/location/prop participation links until the corresponding canonical Level-4 nodes exist; the graph never guesses missing identities. Preserve the user's preferred **Chat Write-style operation economy**: a single `run_graph_batch` for the validated Level-1 note set rather than a new roster of cloud subagents. Continue to use the established level pass, optimistic revision checks, and story-to-media approval.
+**Images are never sent into Story Atom as raw files.** When the creator uploads a character portrait, location photo, or prop image, inspect it yourself, write its concrete visual traits (`gender`, `hair`, `eyes`, `skin`, `wardrobe`, `architecture`, `material`) into the note's `fields` and `body`, and link the uploaded asset to the note with `link_node_media` (`role: "reference"`, `association_meta: { plate: "base" }`).
 
-The Level-1 pass is not complete merely because the minimum root span and one point pass the server gate. Also report chronology coverage gaps, non-event source stretches, unresolved evidence coordinates, ambiguous event grain, and any missing reverse links awaiting later levels. Treat these reports as analysis until existing server contracts can enforce them. Never claim that instructions alone implement database indexing, storage guarantees, or tests.
+---
 
-## Foundation-depth policy for Level 2 and later levels
+## 2. The Six-Level Schema & Lens Table (35 Canonical Node Types)
 
-The archive's role prompts are a source of **reasoning depth and evidence discipline**, not a mandate to resurrect all 35 agents. Each of the current six Level prompts owns its own categories. When graphing, ask what a source fact means, why it is warranted, what observable consequences it has, what it explicitly excludes, and how it connects to Time and existing entities. Do not settle for labels or generic summaries where the source supports concrete descriptive detail.
+Each level pass puts on a specific lens and graphs only the allowed kinds of that level, building upward from root atoms to surface expression:
 
-For Level 2 specifically, apply the complete archive-informed questions now defined in `prompts/levels/2.md` to Setting, Era, Principles and Tone. Read creator-provided images as source evidence, keep the distinction between world facts and medium-specific production choices, and carry `fields.evidence[]` as traceable coordinates when available. Distinguish source-stated facts, interpretation, and unapproved invention. Do not duplicate Culture, Advancement, Ambience, Location or Media Style as Level 2 canon.
+| Level | Lens Name | Allowed Kinds (`kind` / `<kind>_<slug>`) | What This Lens Graphs |
+| --- | --- | --- | --- |
+| **1** | **Root atoms** | `span`, `point`, `time`, `space`, `genre`, `theme` | The root `span` (`fields.root: true`, holding the synopsis in `body`), child `span`s, atomic `point` beats (`point_0001`… in world chronological order), macro `time` index, topological `space` ground plane, `genre`, and `theme`. |
+| **2** | **Story foundations** | `setting`, `era`, `principles`, `tone`, `story_time`, `progression` | Macro `setting` & sensory baseline, historical/tech `era` & anachronism denylist, non-negotiable world `principles`, emotional `tone`, narrative `story_time` lanes, and beat `progression` pacing. |
+| **3** | **World and events** | `world`, `culture`, `existence`, `advancement`, `event` | Geopolitical `world` structure, social `culture` & cadence, species/biological `existence`, tech/craft `advancement`, and causal world/story `event`s. |
+| **4** | **Entities and narratives** | `character`, `location`, `prop`, `faction`, `narrative`, `information` | Cast `character`s (with folded `ages[]`), `location`s (with folded `places[]`), `prop`s (with folded `modes[]`), `faction`s, `narrative` threads (A/B/C story), and tracked secrets/facts (`information` with `holder_ledger[]`). |
+| **5** | **Narrative development** | `goal`, `conflict`, `arc`, `plot`, `perspective`, `narrator`, `relationship`, `motifs`, `character_interior` | External/internal `goal`s, `conflict` escalation ladders, transformation `arc`s, telling-order `plot` steps, POV `perspective`, `narrator`, interpersonal `relationship` state vectors, symbolic `motifs`, and sub-surface `character_interior` psychology/tells. |
+| **6** | **Expression** | `color`, `media_style`, `sound`, `ambience`, `wardrobe`, `camera`, `movement`, `dialogue`, `narrative_voice` | Palette `color`, root-span `media_style` (`fields.style_id`), diegetic/score `sound`, atmospheric `ambience`, scoped character `wardrobe` (with folded `conditions[]`), `camera` optics/rig, physical `movement`, spoken `dialogue`, and prose `narrative_voice`. |
 
-Use the existing Chat Write-like lightweight execution: **one clear graph operation for one coherent change**, preferably a validated Level-2 `run_graph_batch`, without calling independent aesthetic, visuals or lore agents. Report gaps and contradictions; never invent an apparent source to satisfy a completeness check. An instruction-level evidence convention is not the same thing as a verified database constraint.
+### Folded Sub-Facts (Never Emit as Separate Node Kinds)
+These facts live inside their owning note's `fields`, never as standalone node kinds:
+- Character ages → `character.fields.ages[]` (`{ slug, age, at, during, appearance }`)
+- Sublocations / rooms → `location.fields.places[]` (`{ slug, title, at, during, description }`)
+- Prop modes → `prop.fields.modes[]` (`{ slug, title, at, during, appearance }`)
+- Temporary outfit/body conditions → `wardrobe.fields.conditions[]` (`{ slug, label, at, during, appearance }`)
+- Speech delivery tag → `dialogue.fields.speech_tag`
+- Choreography → `movement.fields.choreography`
+- Synopsis → the root `span`'s `body`
 
-## Blocked-write recovery without bypass
+---
 
-A client-side safety block that returns **no Morpheus response** is not evidence of a schema failure, database rejection or successful write. Read the graph and reconcile whether any content committed before retrying. Preserve the entire prepared plan and mark the attempted batch as unconfirmed. Inspect the tool call structure, required fields and size, and where safe use normal smaller semantic transactions that remain independently valid. Do not obscure, reword, encode or split content to defeat a safety control. If a content restriction persists, respect it and continue permitted planning or other unaffected notes; describe the unresolved items and ask for assistance when needed.
+## 3. Structural & Graph Integrity Rules
 
-For a genuine database or validation error, follow the returned code and maintain idempotency and revision checks. Never silently discard failed notes or infer acceptance from earlier level completion. A full screenplay remains one coherent planned graph even if persistence proceeds in several confirmed transactions.
+1. **ID Prefix Rule:** Every note's `id` starts with `<kind>_` (e.g., `span_main`, `point_0001`, `space_strait`, `story_time_present`, `progression_crossing`, `character_ren`, `information_signal_code`, `character_interior_ren_storm`, `wardrobe_ren_oilskin`, `camera_0002_bow`, `dialogue_0002_ren`).
+2. **Time Binding Rule (`at` and `during`):**
+   - `at` lists `point_*` IDs; `during` lists `span_*` (or `time_*`) IDs.
+   - Every `point` must belong to **exactly one** parent `span` (`during: ["span_main"]`).
+   - Level 1 `genre`, `theme`, `time`, `space`, and `span` are timeless or root-scoped; every other note without `at` or `during` is marked `unresolved: true` and cannot be depended on until bound to time.
+3. **Downward Dependency Rule (`depends_on`) & "Inherit, Do Not Repeat":**
+   - `depends_on` may point **only** to stored notes (or notes in the same batch) at the **same level or an earlier level** (`target.level <= note.level`).
+   - **Level 6 rule:** Level 6 notes may depend **only on Levels 1–5** (`target.level <= 5`), never on another Level 6 note. Link peer Level 6 notes (such as a `dialogue` and a `movement` at the same point) using `relates_to`.
+   - **Inherit, Do Not Repeat:** Once a note links to a foundation via `depends_on`, it automatically inherits that foundation's rules, climate, era, or biography. Never copy-paste lower-level descriptions into higher-level notes.
+   - No `depends_on` cycles are permitted.
+4. **Narrative Thread Rule:** Every `narrative` note at Level 4 must be bound `during` a `span` (and include that `span` in `during` / `depends_on`).
+5. **Principles Protection:** Updating an existing `principles` note after creation requires `approved_by_user: true`.
 
-## Live graphing: every turn
+---
 
-For conversational development after initial whole-source planning, update the working graph and source-aware plan incrementally. On every turn where the person names or refines something:
+## 4. Step-by-Step Level-by-Level Lens Procedure (L1 → L6 in Chunks)
 
-1. **Classify it** against all six levels. A request, arrival, departure or next day is a point (level 1). A rule of the
-   world is principles (level 2). A people's way of living is culture (level 3). A person the story needs is a character
-   (level 4); their outfit is wardrobe (level 5); their words are dialogue (level 6). One sentence often yields several
-   notes at different levels.
-2. **Reconcile it with the complete source plan first**, then write confirmed changes with `write_story_node` (one note) or `run_graph_batch` (one-level transaction). A note may be
-   written before its level is passed. A note with no time binding is stored as unresolved: nothing may depend on it until
-   it is bound `at` a point or `during` a span, so bind it as soon as the story places it.
-3. **Keep what is extracted, inferred and open apart.** Write what the source says as said. Mark an inference as one in
-   the body ("inferred from…"). Leave a genuinely open choice open and offer the person options; never fill it silently.
-4. **Show the graph** as the working surface: on the inline workspace the graph tab updates; elsewhere show the
-   returned graph and say in one line what was added.
+Execute all six level passes in order as one continuous synchronous MCP operation—no separate approval is asked per level:
 
-Ask questions only when a missing answer would change the graph, a few at a time, each with your best default.
+1. **Open the native graph explorer first:** Call `open_workspace({ project_id, tab: "graph" })` so the creator sees the graph grow live as each level chunk lands.
+2. **For each level `L` from `1` to `6` in order:**
+   - **Step A — Pull the level lens pack:** Call `vault_pack({ project_id, level: L })`. It returns the canonical prompt for Level `L` (`prompts/levels/{L}.md`), the `allowed_kinds` for Level `L`, and the budgeted `dependable` notes from Levels `1..L` already in the vault.
+   - **Step B — Apply the Level `L` lens to the source:** Identify every item in the source and conversation that belongs to Level `L`'s allowed kinds. Construct each note's envelope (`id`, `level: L`, `kind`, `title`, `body`, `at`, `during`, `depends_on`, `relates_to`, `fields`) following the level prompt's payload contract.
+   - **Step C — Write the Level `L` chunk:** Call `run_graph_batch({ project_id, idempotency_key, notes })` with all notes for Level `L` (one `run_graph_batch` call confirms one level at a time; split notes by level).
+   - **Step D — Complete the Level `L` pass:** Call `complete_level({ project_id, idempotency_key, level: L })`. Do not pause for creator confirmation between levels; immediately proceed to `L + 1`.
+3. **Verify and present the completed 6-level graph:**
+   - After Level 6 is confirmed, call `verify_workspace({ project_id })` and `vault_communities({ project_id })` (or `vault_at_time`) to verify there are no dangling edges, stale notes, or missing actor/time bindings.
+   - Present a clear, creator-friendly summary of the completed 6-level Story Atom graph (time & space spine, world & principles, cast, locations, props, arcs, wardrobe, and key moments) while keeping the Graph tab open, and ask for the creator's approval to complete the `story` stage (`complete_stage` with `stage: "story"`, `approved_by_user: true`). This is the only approval in the story stage, right at the story-to-media transition before moodboard and reference plates begin.
 
-## The note envelope
+---
 
-Every note is `{ id, level, kind, title, body, at?, during?, depends_on?, relates_to?, fields? }`:
+## 5. Navigating & Editing the Vault After Graphing
 
-- `id` is `{kind}_{slug}`: `character_ren`, `point_0004`, `wardrobe_ren_oilskin`. Points use ordinal ids in time order.
-- `title` is a short name; `body` is the note itself in prose. Both are required.
-- `at` lists point ids where the note is true; `during` lists span ids it lasts through. Only genre and theme are
-  timeless; a point is `during` exactly one span.
-- `depends_on` names notes at the same or an earlier level (level 6: earlier only), never an unresolved note, never a
-  cycle. `relates_to` links notes that share time without depending on each other.
-- Facts that belong inside another note are fields, never their own notes: ages (`character.fields.ages[]`), places
-  within a place (`location.fields.places[]`), prop modes (`prop.fields.modes[]`), conditions
-  (`wardrobe.fields.conditions[]`), crowds and extras (`point.fields.crowd`, `point.fields.extras[]`), choreography
-  (`movement.fields.choreography`), the speech tag (`dialogue.fields.speech_tag`), the synopsis (the root span's body).
-  Writing `age`, `subloc`, `mode`, `cast` or `loc` as a kind is refused with `KIND_NOT_IN_VAULT` and the field it belongs in.
-
-## Age-aware reference continuity and lean Level 5
-
-During Level 4 cast extraction, explicitly capture source-established age stages on `character.fields.ages[]`, with time anchors, known or approximate age, stage slug and supported age-specific visual traits. The person has one canonical identity across ages. Reference planning must distinguish permanent identity invariants from the age-stage variation to preserve resemblance. Do not invent exact ages, new characters or appearance changes to fill gaps.
-
-During Level 5, put goals, conflicts and arcs in source-grounded contextual notes on their owner; use structured plot, perspective knowledge and wardrobe only where required. Preserve meaningful relationships as explicit links. Wardrobe references must inherit the character's resolved age stage plus base identity and verified clothing/conditions. If an outfit spans multiple ages, resolve or flag the ambiguity rather than applying one stage indiscriminately. Keep existing legacy node types readable for compatibility.
-
-## Level 6 expression identity and linking
-
-Emit **Dialogue and Movement as separate first-class Level 6 notes** following `prompts/levels/6.md`. Every dialogue record identifies who spoke and at which canonical Time point; every movement record identifies who acted and at which Time point. Require canonical Character references, stable expression IDs and original source evidence. Preserve the archive's read-full/write-pointer principle: subsequent scenes, frames and video operations cite expression IDs instead of paraphrasing or duplicating canonical dialogue/actions. Keep camera framing and shot blocking in production layers, not in story expression facts. Do not silently reduce movement to Time-point fields.
-
-## Passing the levels, in order
-
-For a new vault, pass levels 1 through 6 in order. For each level:
-
-1. `vault_pack` with `level`. It returns that level's prompt and emit contract, its allowed kinds, the stored notes it
-   may depend on and the current graph. Read the prompt; it overrides any habit.
-2. Write the level's grounded notes with `run_graph_batch` (`notes`: one level's envelopes together, so the whole level is
-   checked at once). Use the person's words; add only what the level needs to hold the story together.
-3. Fix what the service rejects. `VAULT_RULE` names the note and the rule (`details.reason`): an `at` that is not a point,
-   a `during` that is not a span, a second root span, a missing title, a dependency on an unresolved or later note.
-   Correct that note and write again; do not drop it.
-4. Show the level on the graph and fold in the person's corrections.
-5. `complete_level` with `level`. Level 1 needs the root span (`fields.root: true`, `fields.clock: "world"`, its body the
-   synopsis) and at least one point; every other level needs at least one note of that level bound to time. The service
-   checks it; no separate approval is asked per level.
-
-When new information arrives after a level is passed, write it at its own level anyway; the passes stay recorded and
-staleness flows along `depends_on`.
-
-### Protected and exact
-
-- **Principles** (level 2) are protected: revising a stored principles note needs the person's explicit yes, sent as
-  `approved_by_user: true`.
-- **Dialogue** is exact. Record what the source gives word for word, attribute it (`fields.speaker` = the character id),
-  bind it `at` its point and set `fields.speech_tag`. Write new lines only when the project's creative freedom allows it
-  (never under `strict`) and say which lines you wrote.
-- **Media style** (level 6): one `media_style` note `during` the root span with `fields.style_id` sets the project's style
-  for every image and clip.
-
-### Concurrency
-
-Writes carry `expected_version` when you edit a stored note. On `REVISION_CONFLICT`, read the note again
-(`vault_node`), show the person what changed and confirm before writing.
-
-## Reading the vault
-
-- `vault_search`: notes by words, kind, level, point or span.
-- `vault_node`: one note with all its links and plates. `vault_neighbors`, `vault_path`, `vault_subgraph`: around a note.
-- `vault_at_time`: everything true at a point (and its dependency chain), or a span's points and narratives.
-- `get_time_window`: ten points of the timeline at a time, with their notes and media.
-- `vault_export`: an Obsidian vault (one Markdown note per node, wikilinks for dependencies) or the desktop graph.
-
-## The story-to-media gate
-
-After level 6 passes:
-
-1. Present the complete graph: the root span's synopsis, the points in order, the characters, places and props, and the
-   dialogue count. Name anything still unresolved or open.
-2. Ask one question: is this the story to make? This is the only approval in the story stage.
-3. On a yes: `complete_stage` with `stage: "story"`, `approved_by_user: true` and `expected_stage_version` from
-   `get_project_state`. Media planning is refused until then.
-4. Then route to `morpheus_moodboard`. Story approval is not spending approval: every paid job is still approved on
-   its own.
-
-## ChatGPT-led continuous graph workflow
-When the user asks to graph a full script, ChatGPT itself must read and understand the complete source, prepare all six Story Atom levels as one coherent graph plan, and execute each level sequentially via the MCP's validated writes. Verify each level, maintain stable node identities and timeline links, and keep the SDK graph showcase current as nodes appear. The creator only needs to intervene for real uncertainties or whole-story approval. Do not queue background sub-agents or claim async graphing is active.
-
-## Electron behavior inheritance: graph live, author once
-On **every relevant conversational turn**, after intent has been established, apply the Electron agent's graph-live discipline: use the actual cloud graph node/edge operations as characters, props, locations, dialogue, wardrobe changes, world rules and story beats are learned or changed. Attach creator references to canonical graph subjects; maintain source provenance, ownership and temporal scope. Do not wait until a screenplay is complete to graph the conversation.
-
-When the creator supplies a complete source or agrees the story direction, **perform the complete Story Atom authoring operation as one ChatGPT-led workflow**. Read all source text and relevant conversation, form the full six-level model in advance, and internally persist Levels 1–6 through the required transactional boundaries. This is one logical operation even though MCP writes are level-scoped. Don't ask the creator to direct individual waves or approve every level; only request genuine missing story decisions and whole-story approval at the story-to-media gate. Keep graph integrity checks, stable IDs, progress and recovery.
+- **Inspect a beat or span:** `vault_at_time({ project_id, time: "point_0002", entity: "character_ren" })` returns the exact actor/time spine (cast, dialogue, movement) and the full `depends_on` chain upward to Level 1.
+- **Filter by what a viewer knows:** Pass `viewer: "audience"` (or a `character_<slug>`) and `at: "point_0001"` to `vault_pack` or `vault_at_time` to withhold facts marked `["Unknowing"]` at that point.
+- **Search, walk, or export:** Use `vault_search`, `vault_node`, `vault_neighbors`, `vault_path`, `vault_subgraph`, `vault_communities`, and `vault_export` (`format: "obsidian"` or `"electron"`).
+- **Targeted revisions & staleness:** When the creator changes a story fact later, update the owning note with `update_story_node`. Staleness propagates automatically along `depends_on` (`is_stale: true`, `stale_reason: "possibly_wrong: ..."`), never along `at`, `during`, or `relates_to`. Refresh only the affected downstream notes so no stale shared node remains.

@@ -22,13 +22,19 @@ export function index(vault) {
   }
   // Story order is explicit when present. Legacy ordinals are a deterministic fallback.
   // Never use source_order or delivery_order as the canonical world clock.
-  const ordinal = c => { const m = /^(?:point|chr)_(\d{1,18})$/.exec(c); return m ? Number(m[1]) : Number.POSITIVE_INFINITY; };
+  const ordinal = c => { const m = /^(?:time|point|chr)_(\d{1,18})$|^T(\d+)$/.exec(c); return m ? Number(m[1] || m[2]) : Number.POSITIVE_INFINITY; };
   const storyOrder = n => {
     const value = n.fields?.chronology?.story_order;
     return Number.isSafeInteger(value) && value >= 0 ? value : null;
   };
-  const rank = c => /^point_\d+$/.test(c) ? 0 : /^chr_\d+$/.test(c) ? 1 : 2;
-  const points = vault.nodes.filter(n => atomClass(n.type) === 'point' && n.scope == null)
+  const rank = c => /^time_\d+$/.test(c) ? 0 : /^T\d+$/.test(c) ? 1 : /^point_\d+$/.test(c) ? 2 : /^chr_\d+$/.test(c) ? 3 : 4;
+  const isTimePointNode = n => {
+    const cls = atomClass(n.type);
+    if (cls === 'point') return true;
+    if (cls === 'time' && n.cid !== 'time_root') return true;
+    return /^time_\d+$/.test(n.cid) || /^T\d+$/.test(n.cid);
+  };
+  const points = vault.nodes.filter(n => isTimePointNode(n) && n.scope == null)
     .sort((a, b) => {
       const ao = storyOrder(a), bo = storyOrder(b);
       if (ao !== null && bo !== null && ao !== bo) return ao - bo;
@@ -143,7 +149,7 @@ export function communities(ix, { budget = DEFAULT_BUDGET } = {}) {
   for (const span of ix.spans) {
     const pts = ix.points.filter(p => list(ix.nodes.get(p)?.fields?.during).includes(span));
     const members = ix.vault.nodes.filter(n => n.cid === span || pts.includes(n.cid) || list(n.fields?.during).includes(span) || list(n.fields?.at).some(a => pts.includes(a))).map(n => n.cid);
-    const narratives = ix.vault.nodes.filter(n => atomClass(n.type) === 'narrative' && list(n.fields?.depends_on).includes(span)).map(n => ({
+    const narratives = ix.vault.nodes.filter(n => atomClass(n.type) === 'narrative' && (list(n.fields?.depends_on).includes(span) || list(n.fields?.during).includes(span))).map(n => ({
       id: n.cid, title: note(n).title,
       members: ix.vault.nodes.filter(m => list(m.fields?.depends_on).includes(n.cid)).map(m => m.cid),
     }));
@@ -187,7 +193,7 @@ export function atTime(ix, cid, { entity, budget = DEFAULT_BUDGET } = {}) {
     for (const e of ix.inn.get(cid) || []) if (e.type === 'participates_in') push(e.from);
   } else if (cls === 'span') {
     ix.points.filter(p => list(ix.nodes.get(p)?.fields?.during).includes(cid)).forEach(push);
-    const narratives = ix.vault.nodes.filter(m => atomClass(m.type) === 'narrative' && list(m.fields?.depends_on).includes(cid));
+    const narratives = ix.vault.nodes.filter(m => atomClass(m.type) === 'narrative' && (list(m.fields?.depends_on).includes(cid) || list(m.fields?.during).includes(cid)));
     narratives.forEach(m => push(m.cid));
     ix.vault.nodes.filter(m => narratives.some(x => list(m.fields?.depends_on).includes(x.cid))).forEach(m => push(m.cid));
     ix.vault.nodes.filter(m => list(m.fields?.during).includes(cid)).forEach(m => push(m.cid));
