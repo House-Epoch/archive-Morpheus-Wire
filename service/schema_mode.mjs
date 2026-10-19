@@ -1,17 +1,16 @@
 // SCHEMA MODE — pass A: one call per single time point with the FULL schema; pass B: same instruction over ~1000-word windows.
 // Full-word type tags, lowercase snake ids (character_evan_mercer). Connections optional; unknown owners float.
-export const TYPES = [['genre','L1','genre'],['theme','L1','theme'],['setting','L2','setting'],['era','L2','era'],['principle','L2','principles'],['tone','L2','tone'],['story_time','L2','story_time'],['progression','L2','progression'],['world','L3','world'],['culture','L3','culture'],['existence','L3','existence'],['advancement','L3','advancements'],['event','L3','events'],['character','L4','characters'],['location','L4','locations'],['prop','L4','props'],['faction','L4','factions'],['narrative','L4','narratives'],['information','L4','information'],['goal','L5','goals'],['conflict','L5','conflicts'],['arc','L5','arcs'],['plot','L5','plot'],['perspective','L5','perspective'],['narrator','L5','narrator'],['relationship','L5','relationships'],['motif','L5','motifs'],['character_interior','L5','character_interior'],['color','L6','color'],['media_style','L6','media_style'],['sound','L6','sound'],['ambience','L6','ambience'],['wardrobe','L6','wardrobe'],['camera','L6','camera'],['movement','L6','movement'],['action','L6','action'],['dialogue','L6','dialogue'],['narrative_voice','L6','narrative_voice']];
-const TAGS = TYPES.map(t => t[0]).sort((a, b) => b.length - a.length), UI = Object.fromEntries(TYPES.map(([t, l, k]) => [t, `${l}.${k}`]));
+import { TYPES, kindOf, typeOfId, isNodeId, buildNodeId } from './level_contract.mjs';
+export { TYPES };
+const UI = Object.fromEntries(TYPES.map(([t, l, k]) => [t, `${l}.${k}`]));
 const ENTITY = ['character', 'location', 'prop', 'faction'];
 const slug = s => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-export const typeOf = id => TAGS.find(t => id === t || id.startsWith(t + '_')) || null;
+export const typeOf = typeOfId;
 export function normId(type, id, label) {
-  const s = slug(id || label); if (!s) return null;
-  const want = TAGS.includes(slug(type)) ? slug(type) : null, have = typeOf(s);
-  let base = want && s.startsWith(want + '_') ? s.slice(want.length + 1) : have ? s.slice(have.length + 1) : s;
-  const tag = want || have; if (!tag) return null;
-  if (!base) base = slug(label); if (!base) return null;
-  return `${tag}_${base}`;
+  const kind = type == null || type === '' ? null : kindOf(type);
+  if (type != null && type !== '' && !kind) return null;
+  if (id != null && id !== '') return isNodeId(id, kind?.prefix) ? id : null;
+  return kind ? buildNodeId(kind.prefix, label) : null;
 }
 export const CORE = ['location', 'character', 'prop', 'action', 'dialogue'];
 export const INSTR = `STORY ATOM — TEMPORAL PASS (minimum viable graph). Read the time point below and list only these five node types:

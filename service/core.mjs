@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import * as SM from './schema_mode.mjs';
+import { readableUploadError } from './upload.mjs';
+import { buildTimePointId } from './level_contract.mjs';
 export const PKG = resolve(dirname(fileURLToPath(import.meta.url)), '..');            // the story-atom folder
 export const BASE = process.env.SA_BASE_DIR ? resolve(process.env.SA_BASE_DIR) : process.cwd();   // host app root; source_path resolves here
 export const REPO = BASE;
@@ -24,9 +26,22 @@ const SORTERS = [['characters','L4'],['locations','L4'],['props','L4'],['informa
 const L4_ANCHORS = ['characters', 'locations', 'props'];
 const slug = s => String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 const label = f => String(f.written || f.name || f.speaker || f.character || f.cue || f.action || f.fact || f.event || f.lane || f.mood || f.state || f.shot || f.kind).trim();
-export const dirOf = run => { const d = `${RUNS}/${run}`; if (!run || !existsSync(`${d}/state.json`)) throw new Error('no such run: ' + run); return d; };
+const isRunId = run => {
+  if (typeof run !== 'string') return false;
+  const match = /^run_([1-9][0-9]*)_([0-9]{4,})$/.exec(run);
+  if (!match) return false;
+  const sequence = Number(match[2]);
+  return Number.isSafeInteger(Number(match[1])) && Number.isSafeInteger(sequence) && sequence > 0 && String(sequence).padStart(4, '0') === match[2];
+};
+export const dirOf = run => {
+  if (!isRunId(run)) throw new Error('INVALID_RUN_ID');
+  const dir = `${RUNS}/${run}`;
+  if (!existsSync(`${dir}/state.json`)) throw new Error('no such run: ' + run);
+  return dir;
+};
 const windows = st => Array.from({ length: Math.ceil(st.tps.length / WIN_TPS) }, (_, i) => st.tps.slice(i * WIN_TPS, (i + 1) * WIN_TPS));
 export const jobList = st => {
+  if (st.source_status && st.source_status !== 'ready') return [];
   if (st.mode === 'schema') {
     // the pregraph queue covers only the original time points; add-source appends its own
     const base = SM.jobsFor({ ...st, tps: st.tps.slice(0, st.preLen ?? st.tps.length) }, WIN_TPS);
@@ -41,7 +56,7 @@ export const jobList = st => {
 };
 // §1 status gate: SATISFIED only when every pregraph job is accepted and no add-source is in flight
 const pregraphJobs = st => SM.jobsFor({ ...st, tps: st.tps.slice(0, st.preLen ?? st.tps.length) }, WIN_TPS);
-export const satisfiedOf = st => (st.cursor >= pregraphJobs(st).length && !st.addsrc) ? 'SATISFIED' : 'UNSATISFIED';
+export const satisfiedOf = st => ((!st.source_status || st.source_status === 'ready') && st.cursor >= pregraphJobs(st).length && !st.addsrc) ? 'SATISFIED' : 'UNSATISFIED';
 const srcText = tps => tps.map(t => `[${t.id}] ${t.text}`).join('\n');
 const log = (dir, o) => appendFileSync(`${dir}/calls.jsonl`, JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n');
 
@@ -61,31 +76,87 @@ function anchorAt(g, tp) {
 
 export function listRuns() {
   if (!existsSync(RUNS)) return [];
-  return readdirSync(RUNS).filter(d => d.startsWith('loop_') && existsSync(`${RUNS}/${d}/state.json`)).map(d => status(d)).sort((a, b) => b.started - a.started);
+  return readdirSync(RUNS).filter(d => isRunId(d) && existsSync(`${RUNS}/${d}/state.json`)).map(d => status(d)).sort((a, b) => b.started - a.started);
 }
 export function status(run) {
   const st = J(`${dirOf(run)}/state.json`), jobs = jobList(st);
-  return { run, name: st.name, agent: st.agent, source: st.source, started: st.started, paused: !!st.paused, job: Math.min(st.cursor, jobs.length), jobs: jobs.length, done: st.cursor >= jobs.length, satisfaction: satisfiedOf(st), notes: st.notes || [] };
+  const source_status = st.source_status || 'ready';
+  return { run, name: st.name, agent: st.agent, source: st.source, started: st.started, paused: !!st.paused, source_status,
+    ...(st.source_error ? { source_error: st.source_error } : {}),
+    job: Math.min(st.cursor, jobs.length), jobs: jobs.length, done: source_status === 'ready' && st.cursor >= jobs.length, satisfaction: satisfiedOf(st), notes: st.notes || [] };
 }
 
-export function startRun({ source_path, text, name, agent, mode = 'schema' }) {
-  if (process.env.SA_TEXT_ONLY === 'true' && (source_path || typeof text !== 'string' || !text.trim())) throw new Error('This isolated test endpoint accepts inline text only; source_path is disabled.');
-  let body, src;
-  if (text) { src = resolve(DATA, 'approved', `${Date.now()}_${slug(name || 'approved')}.txt`); mkdirSync(dirname(src), { recursive: true }); writeFileSync(src, text); body = text; }
-  else { src = resolve(REPO, source_path || ''); if (!source_path || !existsSync(src)) throw new Error('no such source: ' + source_path); body = readFileSync(src, 'utf8'); }
-  const words = body.split(/\s+/).filter(Boolean), tps = [];
-  for (let i = 0; i < words.length; i += TP_WORDS) tps.push({ id: 'T_' + String(tps.length + 1).padStart(4, '0'), text: words.slice(i, i + TP_WORDS).join(' ') });
-  const run = 'loop_' + new Date().toISOString().replace(/[-:.]/g, '').replace('T', '_').slice(0, 15);
-  const dir = `${RUNS}/${run}`; mkdirSync(dir, { recursive: true });
-  W(`${dir}/state.json`, { run, name: name || null, source: src, sha256: createHash('sha256').update(body).digest('hex'), tps, preLen: tps.length, liveGreeted: false, cursor: 0, started: Date.now(), agent: agent || null, notes: [], mode });
+export function startRun({ source_path, text, name, agent, mode = 'schema' }, { loadSource, schedule = setImmediate } = {}) {
+  if (!loadSource) {
+    if (process.env.SA_TEXT_ONLY === 'true' && source_path) throw new Error('SOURCE_PATH_DISABLED');
+    if (typeof text !== 'string' && !source_path) throw new Error('MISSING_SOURCE');
+    loadSource = () => {
+      if (typeof text === 'string') return { text };
+      const path = resolve(REPO, source_path);
+      try { return { text: readFileSync(path, 'utf8') }; }
+      catch { throw new Error('NO_SUCH_SOURCE'); }
+    };
+  }
+  // Reserve one durable run before any slow download or document conversion.
+  // Directory creation is exclusive so concurrent requests cannot share a run.
+  mkdirSync(RUNS, { recursive: true });
+  const prefix = `run_${Date.now()}`;
+  let run, dir;
+  for (let sequence = 1; ; sequence++) {
+    run = `${prefix}_${String(sequence).padStart(4, '0')}`;
+    dir = `${RUNS}/${run}`;
+    try { mkdirSync(dir); break; }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+  }
+  W(`${dir}/state.json`, { run, name: name || null, source: null, source_status: 'preparing', tps: [], preLen: 0,
+    liveGreeted: false, cursor: 0, started: Date.now(), agent: agent || null, notes: [], mode });
   W(`${dir}/graph.json`, { run, finds: [], sorted: {} });
-  log(dir, { tool: 'start', agent, time_points: tps.length, windows: windows({ tps }).length });
+  log(dir, { tool: 'start', agent, source_status: 'preparing' });
   bus.emit('update', { type: 'run-start', ...status(run) });
-  return issue(run);
+  schedule(() => {
+    Promise.resolve().then(loadSource).then(document => prepareSource(run, document)).catch(error => failSource(run, error));
+  });
+  return sourcePending(run, J(`${dir}/state.json`));
+}
+
+function sourcePending(run, st) {
+  return { run, done: false, source_status: st.source_status,
+    ...(st.source_error ? { source_error: st.source_error } : {}),
+    instructions: st.source_status === 'failed'
+      ? 'The source could not be prepared. Read source_error; correct or attach the source again to start a new run.'
+      : 'The source is being prepared in the background. Call story_atom_next with this run to check progress; fill and submit each form when it becomes available.' };
+}
+
+function prepareSource(run, document) {
+  const text = document?.text;
+  if (typeof text !== 'string' || !text.trim()) throw new Error('EMPTY_SOURCE');
+  const dir = dirOf(run), st = J(`${dir}/state.json`);
+  const source = resolve(DATA, 'approved', `source_${run}.txt`);
+  mkdirSync(dirname(source), { recursive: true });
+  writeFileSync(source, text);
+  const words = text.split(/\s+/).filter(Boolean), tps = [];
+  for (let i = 0; i < words.length; i += TP_WORDS) tps.push({ id: buildTimePointId(tps.length + 1), text: words.slice(i, i + TP_WORDS).join(' ') });
+  Object.assign(st, { source, source_status: 'ready', sha256: createHash('sha256').update(text).digest('hex'), tps, preLen: tps.length });
+  if (!st.name && document.name) st.name = document.name;
+  W(`${dir}/state.json`, st);
+  log(dir, { tool: 'source-ready', time_points: tps.length, windows: windows(st).length });
+  bus.emit('update', { type: 'source-ready', ...status(run) });
+}
+
+function failSource(run, error) {
+  const dir = dirOf(run), st = J(`${dir}/state.json`);
+  const code = /^[A-Z][A-Z0-9_]*$/.test(error?.message || '') ? error.message : 'SOURCE_PREPARATION_FAILED';
+  st.source_status = 'failed';
+  st.source_error = { code, message: readableUploadError(new Error(code)) };
+  W(`${dir}/state.json`, st);
+  // Never persist raw errors, source paths, signed download URLs or source text in logs.
+  log(dir, { tool: 'source-failed', code });
+  bus.emit('update', { type: 'source-failed', ...status(run) });
 }
 
 export function issue(run) {
   const dir = dirOf(run), st = J(`${dir}/state.json`), jobs = jobList(st);
+  if (st.source_status && st.source_status !== 'ready') return sourcePending(run, st);
   if (st.cursor >= jobs.length) { if (!st.recorded) { st.recorded = Date.now(); W(`${dir}/state.json`, st); setImmediate(() => finalize(dir, run)); } return { done: true, run, summary: summary(dir) }; }
   if (st.paused) return { run, paused: true, instructions: 'The operator paused this run. Call story_atom_next with this run in a little while to continue.' };
   const j = jobs[st.cursor], g = J(`${dir}/graph.json`);
@@ -124,6 +195,7 @@ export function issue(run) {
 
 export function submit(run, answer) {
   const dir = dirOf(run), st = J(`${dir}/state.json`), j = jobList(st)[st.cursor];
+  if (st.source_status && st.source_status !== 'ready') return sourcePending(run, st);
   if (!j) return { done: true, run };
   const ms = Date.now() - (st.issued || Date.now());
   let ans = answer; if (typeof ans === 'string') { try { ans = JSON.parse(ans); } catch { ans = {}; } }

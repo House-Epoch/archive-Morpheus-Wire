@@ -123,6 +123,7 @@ function getHttps(url, resolved, { timeoutMs = DOWNLOAD_TIMEOUT_MS, maxBytes = M
 
 export function readableUploadError(error) {
   const messages = {
+    INVALID_RUN_ID: 'Use the run identifier returned by Story Atom when the source was started.',
     CHOOSE_ONE_SOURCE: 'Provide exactly one source: an attached file (file or source_path) or text, not several.',
     MISSING_SOURCE: 'Attach a script or provide its text to start a Story Atom run.',
     NO_SUCH_SOURCE: 'The source file could not be found. Attach the file again or provide its text.',
@@ -144,6 +145,7 @@ export function readableUploadError(error) {
     PDF_PARSE_FAILED: 'The PDF could not be read. Try saving it again as a standard PDF.',
     DOCX_PARSE_FAILED: 'The DOCX could not be read. Try saving it again as a standard Word document.',
     EMPTY_SOURCE: 'The attached document contains no usable text.',
+    SOURCE_PREPARATION_FAILED: 'The source could not be prepared. Please attach it again or provide its text.',
   };
   return messages[error?.message] || 'The document could not be processed. Please try again.';
 }

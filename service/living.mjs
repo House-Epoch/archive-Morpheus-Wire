@@ -4,25 +4,22 @@
 import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { dirOf, bus, satisfiedOf } from './core.mjs';
 import * as SM from './schema_mode.mjs';
+import { LEVELS, LEVEL_KINDS, kindOf, typeOfId, isTimePointId, buildTimePointId } from './level_contract.mjs';
 
 const J = p => JSON.parse(readFileSync(p, 'utf8')), W = (p, o) => writeFileSync(p, JSON.stringify(o, null, 1));
 const TP_WORDS = 25;
 const GATE = 'Pregraph not finished — continue with story_atom_next.';
 
-// living-stage type schema (spec §5). Canonical tag maps the plural living names onto the
-// existing pregraph tags where one exists; pregraph tags all stay valid too.
-export const LIVING = { time: 'L1', genre: 'L1', theme: 'L1', setting: 'L2', era: 'L2', principles: 'L2', tone: 'L2', world: 'L3', culture: 'L3', existence: 'L3', advancements: 'L3', events: 'L3', ambience: 'L3', character: 'L4', location: 'L4', prop: 'L4', faction: 'L4', narrative: 'L4', goal: 'L5', conflict: 'L5', arc: 'L5', plot: 'L5', perspective: 'L5', wardrobe: 'L5', relationship: 'L5', color: 'L6', media_style: 'L6', sound: 'L6', progression: 'L6', movement: 'L6', dialogue: 'L6' };
-const TAG_LEVEL = Object.fromEntries(SM.TYPES.map(([t, l]) => [t, l]));
-const CANON = t => SM.TYPES.some(([tag]) => tag === t) ? t : ({ principles: 'principle', advancements: 'advancement', events: 'event' }[t] || t);
-const VALID_TYPES = new Set([...Object.keys(LIVING), ...SM.TYPES.map(([t]) => t)]);
-export const SCHEMA = Object.fromEntries(['L1', 'L2', 'L3', 'L4', 'L5', 'L6'].map(l => [l, Object.keys(LIVING).filter(k => LIVING[k] === l)]));
-const levelOfType = t => LIVING[t] || TAG_LEVEL[t] || null;
+// Pregraph and living views use the same forty canonical kinds and levels.
+export const LIVING = Object.freeze(Object.fromEntries(LEVEL_KINDS.map(({ prefix, level }) => [prefix, level])));
+const CANON = t => kindOf(t)?.prefix || null;
+export const SCHEMA = Object.freeze(Object.fromEntries(LEVELS.map(level => [
+  level, Object.freeze(LEVEL_KINDS.filter(kind => kind.level === level).map(kind => kind.prefix))
+])));
+const levelOfType = t => kindOf(t)?.level || null;
 const slug = s => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-// id -> type: pregraph tags first, then living tags (so time_* resolves even though it is new)
-const typeOfId = id => { const t = SM.typeOf(id); if (t) return t; for (const k of Object.keys(LIVING)) if (id.startsWith(k + '_')) return k; return null; };
-// <type>_<name>, lowercase snake_case — works for living types the pregraph normalizer doesn't know
-const mkId = (ctype, id, label) => { let s = slug(id || ''); if (s.startsWith(ctype + '_')) s = s.slice(ctype.length + 1); if (!s) s = slug(label); return s ? `${ctype}_${s}` : null; };
-const levelOfId = id => { const t = typeOfId(id); return t ? levelOfType(CANON(t)) : null; };
+const mkId = (type, id, label) => SM.normId(type, id, label);
+const levelOfId = id => levelOfType(typeOfId(id));
 const inRange = (at, from, to) => !from && !to ? true : (at || []).some(t => (!from || t >= from) && (!to || t <= to));
 const tpText = (st, ids) => { const m = new Map(st.tps.map(t => [t.id, t.text])); return [...new Set(ids)].filter(id => m.has(id)).map(id => ({ id, text: m.get(id) })); };
 
@@ -112,9 +109,9 @@ export function change(run, a = {}) {
   for (const item of arr(a.add_time_points)) {
     const text = typeof item === 'string' ? item : item?.text; if (!text || !String(text).trim()) continue;
     const words = String(text).split(/\s+/).filter(Boolean); let max = 0;
-    for (const t of st.tps) { const n = parseInt(String(t.id).replace(/^T_/, ''), 10); if (n > max) max = n; }
+    for (const t of st.tps) { const n = isTimePointId(t.id) ? Number(t.id.slice('time_point_'.length)) : 0; if (n > max) max = n; }
     const added = [];
-    for (let i = 0; i < words.length; i += TP_WORDS) { const id = 'T_' + String(++max).padStart(4, '0'); st.tps.push({ id, text: words.slice(i, i + TP_WORDS).join(' ') }); added.push(id); }
+    for (let i = 0; i < words.length; i += TP_WORDS) { const id = buildTimePointId(++max); st.tps.push({ id, text: words.slice(i, i + TP_WORDS).join(' ') }); added.push(id); }
     changed.push(`added time points: ${added.join(', ')}`);
   }
 
@@ -135,7 +132,7 @@ export function change(run, a = {}) {
   const tpset = new Set(st.tps.map(t => t.id));
   for (const x of arr(a.add_nodes)) {
     const type = String(x?.type || '').toLowerCase(), ctype = CANON(type);
-    if (!LIVING[type] && !SM.TYPES.some(([t]) => t === type)) return { rejected: `Unknown type: ${x?.type}. Use a type from the schema.` };
+    if (!ctype) return { rejected: `Unknown type: ${x?.type}. Use a type from the schema.` };
     const level = levelOfType(type);
     if (level && level >= 'L3' && (!hasL1 || !hasL2)) return { rejected: 'No L1/L2 notes yet. Establish Root Atoms and Story Foundations first.' };
     const id = mkId(ctype, x?.id, x?.label); if (!id) return { rejected: `Bad id for node: ${x?.id || x?.label}` };
@@ -219,9 +216,9 @@ export function addSource(run, text) {
   if (st.addsrc) return { rejected: 'A source add is already in progress — finish its EXTRACT and REHYDRATE stages first.' };
   const words = String(text || '').split(/\s+/).filter(Boolean);
   if (!words.length) return { rejected: 'add_source needs story text.' };
-  let max = 0; for (const t of st.tps) { const n = parseInt(String(t.id).replace(/^T_/, ''), 10); if (n > max) max = n; }
+  let max = 0; for (const t of st.tps) { const n = isTimePointId(t.id) ? Number(t.id.slice('time_point_'.length)) : 0; if (n > max) max = n; }
   const tp_ids = [];
-  for (let i = 0; i < words.length; i += TP_WORDS) { const id = 'T_' + String(++max).padStart(4, '0'); st.tps.push({ id, text: words.slice(i, i + TP_WORDS).join(' ') }); tp_ids.push(id); }
+  for (let i = 0; i < words.length; i += TP_WORDS) { const id = buildTimePointId(++max); st.tps.push({ id, text: words.slice(i, i + TP_WORDS).join(' ') }); tp_ids.push(id); }
   st.addsrc = { phase: 'extract', tp_ids, at: Date.now() };
   W(`${dir}/state.json`, st);
   clog(dir, { tool: 'add_source', run, tp_ids, words: words.length });

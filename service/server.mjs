@@ -22,7 +22,7 @@ const PORT = Number(process.env.PORT || process.env.SA_PORT || 7788);
 const tools = [
   startTool,
   { name: 'story_atom_submit', description: 'Submit the filled form for the current job. Returns the next job, a rejection to fix, or {done:true}. Keep looping until done.', inputSchema: { type: 'object', properties: { run: { type: 'string' }, answer: { type: 'object' } }, required: ['run', 'answer'] } },
-  { name: 'story_atom_next', description: 'Re-issue the current job for a run (use to resume, or after a pause).', inputSchema: { type: 'object', properties: { run: { type: 'string' } }, required: ['run'] } },
+  { name: 'story_atom_next', description: 'Poll source preparation status or re-issue the current form for a run. A preparing result is not a form; call again until ready. Source failures remain available with source_error.', inputSchema: { type: 'object', properties: { run: { type: 'string' } }, required: ['run'] } },
   { name: 'story_atom_runs', description: 'List runs and their progress.', inputSchema: { type: 'object', properties: {} } },
   { name: 'story_atom_skill', description: 'The full Story Atom skill: forms, naming rules, loop.', inputSchema: { type: 'object', properties: {} } },
   { name: 'story_atom_find', description: 'Living stage (pregraph must be SATISFIED): search the graph. query matches id/label/notes; filter by type, level, or a time point range (from/to). Every read returns the verbatim 25-word source slices of the time points it touches. First contact also returns the graph overview + PROMPT C.',
@@ -39,18 +39,18 @@ const tools = [
     inputSchema: { type: 'object', properties: { run: { type: 'string' }, text: { type: 'string' } }, required: ['run', 'text'] } },
 ];
 const agentOf = new Map();
+function startInput(a, agent) {
+  const sources = [a.file, a.text, a.source_path].filter(v => v !== undefined);
+  if (sources.length > 1) throw new Error('CHOOSE_ONE_SOURCE');
+  if (a.file) return startUploadedRun({ file: a.file, name: a.name, agent });
+  if (a.source_path !== undefined) return startSourceRun({ source_path: a.source_path, name: a.name, agent });
+  if (typeof a.text !== 'string') throw new Error('MISSING_SOURCE');
+  return startRun({ ...a, agent });
+}
 async function callTool(name, a, sid) {
   if (name === 'story_atom_skill') return SKILL();
   if (name === 'story_atom_runs') return listRuns();
-  if (name === 'story_atom_start') {
-    const agent = agentOf.get(sid) || 'mcp client';
-    const sources = [a.file, a.text, a.source_path].filter(v => v !== undefined);
-    if (sources.length > 1) throw new Error('CHOOSE_ONE_SOURCE');
-    if (a.file) return startUploadedRun({ file: a.file, name: a.name, agent });
-    if (a.source_path !== undefined) return startSourceRun({ source_path: a.source_path, name: a.name, agent });
-    if (typeof a.text !== 'string') throw new Error('MISSING_SOURCE');
-    return startRun({ ...a, agent });
-  }
+  if (name === 'story_atom_start') return startInput(a, agentOf.get(sid) || 'mcp client');
   if (name === 'story_atom_next') return issue(a.run);
   if (name === 'story_atom_submit') return submit(a.run, a.answer);
   if (name === 'story_atom_find') return liveFind(a.run, a);
@@ -68,7 +68,7 @@ const ERROR_STAGES = [
   [/^(CHOOSE_ONE_SOURCE|MISSING_SOURCE|NO_SUCH_SOURCE|SOURCE_PATH_DISABLED)$/, 'source-selection'],
   [/^(INVALID_FILE_URL|FILE_URL_NOT_ALLOWED|FILE_HOST_UNAVAILABLE|FILE_DOWNLOAD_TIMEOUT|FILE_DOWNLOAD_FAILED|FILE_TOO_LARGE)$/, 'download'],
   [/^(INVALID_FILE|EMPTY_FILE|UNSUPPORTED_FILE_TYPE|FILE_TYPE_MISMATCH|UNSUPPORTED_FILE_ENCODING|PDF_TOO_MANY_PAGES|DOCUMENT_TEXT_TOO_LARGE|PDF_NO_EXTRACTABLE_TEXT|PDF_PARSE_FAILED|DOCX_PARSE_FAILED|EMPTY_SOURCE)$/, 'extract'],
-  [/^no such (run|source)/i, 'lookup'],
+  [/^INVALID_RUN_ID$|^no such (run|source)/i, 'lookup'],
   [/^unknown tool|^unknown action/i, 'dispatch'],
 ];
 const errorStage = e => (ERROR_STAGES.find(([re]) => re.test(e?.message || '')) || [null, 'internal'])[1];
@@ -124,7 +124,7 @@ createServer(async (req, res) => {
       bus.on('update', on); req.on('close', () => { bus.off('update', on); clearInterval(hb); }); return;
     }
     if (p === '/api/runs' && req.method === 'GET') return send(res, 200, listRuns());
-    if (p === '/api/runs' && req.method === 'POST') return send(res, 200, startRun({ ...(await body(req)), agent: 'ui' }));
+    if (p === '/api/runs' && req.method === 'POST') return send(res, 200, await startInput(await body(req), 'ui'));
     let m;
     if ((m = p.match(/^\/api\/runs\/([^/]+)$/))) return send(res, 200, status(m[1]));
     if ((m = p.match(/^\/api\/runs\/([^/]+)\/graph$/))) return send(res, 200, graphOf(m[1]));

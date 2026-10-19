@@ -31,6 +31,11 @@ test('HTTP MCP rejects invalid work, resumes a job, and completes both stages', 
     assert.equal((await call('story_atom_start', { source_path: '/etc/passwd' })).isError, true);
     let job = await call('story_atom_start', { text: Array.from({ length: 51 }, (_, i) => `word${i}`).join(' '), name: 'mechanical-contract-only' });
     const run = job.run;
+    assert.equal(job.source_status, 'preparing');
+    for (let attempt = 0; job.source_status === 'preparing' && attempt < 100; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+      job = await call('story_atom_next', { run });
+    }
     assert.equal(job.job, 'A_point'); assert.equal(job.jobs_total, 4);
     const rejected = await call('story_atom_submit', { run, answer: { nodes: [], edges: [] } });
     assert.ok(rejected.rejected);

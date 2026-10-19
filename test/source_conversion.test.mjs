@@ -97,7 +97,7 @@ test('uploaded DOCX conversion completes before the existing run receives source
     name: 'source_conversion_trial', agent: 'contract_test',
   }, {
     getDocument: file => getUploadedDocument(file, { downloadImpl: async () => ({ data: bytes }) }),
-    start: input => { started.push(input); return { run: 'run_source_conversion_trial', text: input.text }; },
+    start: async (input, { loadSource }) => { const source = await loadSource(); const prepared = { ...input, text: source.text, name: input.name || source.name }; started.push(prepared); return { run: 'run_source_conversion_trial', text: prepared.text }; },
   });
   assert.equal(started.length, 1);
   assert.deepEqual(started[0], { text: 'Evan enters the bar.\n\n', name: 'source_conversion_trial', agent: 'contract_test' });
@@ -108,12 +108,12 @@ test('invalid DOCX never starts extraction, and the local-path gate remains befo
   let starts = 0, reads = 0;
   await assert.rejects(startUploadedRun({ file: metadata }, {
     getDocument: file => extractDocument(file, Buffer.from('PK\u0003\u0004broken')),
-    start: () => { starts++; },
+    start: async (_input, { loadSource }) => { await loadSource(); starts++; },
   }), /DOCX_PARSE_FAILED/);
   await assert.rejects(startSourceRun({ source_path: 'C:\\private\\scene.docx' }, {
     textOnly: true,
     readFile: () => { reads++; },
-    start: () => { starts++; },
+    start: async (_input, { loadSource }) => { await loadSource(); starts++; },
   }), /SOURCE_PATH_DISABLED/);
   assert.equal(starts, 0);
   assert.equal(reads, 0);
@@ -125,7 +125,7 @@ test('source_path DOCX URL still passes through the guarded document loader', as
   const result = await startSourceRun({ source_path: 'https://files.example.test/scene.docx' }, {
     textOnly: true,
     getDocument: file => { requested.push(file); return getUploadedDocument(file, { downloadImpl: async () => ({ data: bytes }) }); },
-    start: input => input,
+    start: async (input, { loadSource }) => ({ ...input, ...(await loadSource()) }),
   });
   assert.equal(requested[0].file_name, 'scene.docx');
   assert.equal(result.text, 'Julie opens the door.\n\n');

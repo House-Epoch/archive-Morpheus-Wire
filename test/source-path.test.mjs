@@ -13,7 +13,7 @@ test('startSourceRun fetches a URL attachment through the guarded downloader', a
   const started = [];
   await startSourceRun({ source_path: 'https://files.example.com/uploads/screenplay.txt', agent: 'unit' }, {
     getDocument: async file => { seen.push(file); return { text: 'alpha bravo charlie', file_name: 'screenplay.txt', format: 'text' }; },
-    start: async opts => { started.push(opts); return { ok: true }; },
+    start: async (opts, { loadSource }) => { started.push({ ...opts, ...(await loadSource()) }); return { ok: true }; },
   });
   assert.deepEqual(seen, [{ download_url: 'https://files.example.com/uploads/screenplay.txt', file_id: 'source_path', file_name: 'screenplay.txt' }]);
   assert.equal(started[0].text, 'alpha bravo charlie');
@@ -26,7 +26,7 @@ test('startSourceRun reads a local script unless the deployment is text-only', a
   const p = join(dir, 'scene.txt');
   writeFileSync(p, 'INT. ROOM - DAY\nMilo enters.');
   const started = [];
-  const opts = { start: async o => { started.push(o); return { ok: true }; } };
+  const opts = { start: async (o, { loadSource }) => { started.push({ ...o, ...(await loadSource()) }); return { ok: true }; } };
   await startSourceRun({ source_path: p, agent: 'unit' }, opts);
   assert.match(started[0].text, /Milo enters/);
   assert.equal(started[0].name, 'scene');
@@ -60,7 +60,13 @@ test('HTTP MCP starts a run from a local source_path, refuses paths when text-on
     assert.ok(startSchema.properties.source_path, 'source_path is part of the published contract');
     assert.deepEqual(startSchema.anyOf.map(x => x.required[0]).sort(), ['file', 'source_path', 'text']);
     // local path starts a run and returns the first Stage A job
-    const job = await call('story_atom_start', { source_path: p, name: 'srcpath-test' });
+    let job = await call('story_atom_start', { source_path: p, name: 'srcpath-test' });
+    const run = job.run;
+    assert.equal(job.source_status, 'preparing');
+    for (let attempt = 0; job.source_status === 'preparing' && attempt < 100; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+      job = await call('story_atom_next', { run });
+    }
     assert.equal(job.job, 'A_point');
     const st = (await call('story_atom_runs')).find(r => r.run === job.run);
     assert.equal(st.jobs, 4); // 3 tps (60 words) + 1 B_window
@@ -85,9 +91,14 @@ test('HTTP MCP starts a run from a local source_path, refuses paths when text-on
     assert.equal(entry.cid, refused.structuredContent.cid);
     assert.equal(JSON.stringify(entry).includes(String(p)), false, 'log must never record source contents or paths');
     // URL source_path is attempted even in text-only mode (host attachment transformation)
-    const urlTry = await rpc('tools/call', { name: 'story_atom_start', arguments: { source_path: 'https://example.com/nope.txt' } });
-    assert.equal(urlTry.isError, true);
-    assert.match(urlTry.content[0].text, /could not be downloaded|could not be reached/);
+    let urlTry = await call('story_atom_start', { source_path: 'https://127.0.0.1/nope.txt' });
+    assert.equal(urlTry.source_status, 'preparing');
+    for (let attempt = 0; urlTry.source_status === 'preparing' && attempt < 100; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+      urlTry = await call('story_atom_next', { run: urlTry.run });
+    }
+    assert.equal(urlTry.source_status, 'failed');
+    assert.equal(urlTry.source_error.code, 'FILE_URL_NOT_ALLOWED');
     server.kill(); await new Promise(r => server.once('exit', r));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

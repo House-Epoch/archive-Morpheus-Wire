@@ -109,7 +109,7 @@ test('uploaded PDF text enters the existing start-run path', async () => {
     agent: 'contract-test',
   }, {
     getDocument: file => getUploadedDocument(file, { downloadImpl: async () => ({ data: bytes }) }),
-    start: input => { started.push(input); return { job: 'A_point', source: input.text }; },
+    start: async (input, { loadSource }) => { const source = await loadSource(); const prepared = { ...input, text: source.text, name: input.name || source.name }; started.push(prepared); return { job: 'A_point', source: prepared.text }; },
   });
   assert.equal(result.job, 'A_point');
   assert.match(result.source, /lighthouse keeper opens the door/);
