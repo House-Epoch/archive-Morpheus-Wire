@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   cliSetupRecipes: () => ipcRenderer.invoke('adapters:setupRecipes'),
   runCliSetup: (id, step) => ipcRenderer.invoke('adapters:setup', { id, step }),
+  sendCliSetupInput: (id, text) => ipcRenderer.invoke('adapters:setupInput', { id, text }),
   testLLM: (engine) => ipcRenderer.invoke('adapters:testLLM', { engine }),
   getCliAuth: () => ipcRenderer.invoke('adapters:cliAuth'),
   saveCliCredential: (key, value) => ipcRenderer.invoke('adapters:saveCredential', { key, value }),

@@ -151,7 +151,7 @@
 
 !macro customWelcomePage
   !define MUI_WELCOMEPAGE_TITLE "Welcome to Morpheus Wire"
-  !define MUI_WELCOMEPAGE_TEXT "Story to screen, on your own machine: Morpheus Wire writes the story with you, designs the look, renders reference plates and Director Boards, and cuts the film.$\r$\n$\r$\nEverything the studio needs ships with it: a private Python engine with its packages, and FFmpeg. Nothing else has to be installed first.$\r$\n$\r$\nThis is an experimental, unsigned build. If Windows SmartScreen appears, choose More info, then Run anyway.$\r$\n$\r$\nClick Next to continue."
+  !define MUI_WELCOMEPAGE_TEXT "Story to screen, on your own machine: Morpheus Wire writes the story with you, designs the look, renders reference plates and Director Boards, and cuts the film.$\r$\n$\r$\nEverything the studio needs ships with it: a private Python engine with its packages, and FFmpeg. If Node.js is missing, setup adds the official LTS from nodejs.org for the agent CLIs that need it.$\r$\n$\r$\nThis is an experimental, unsigned build. If Windows SmartScreen appears, choose More info, then Run anyway.$\r$\n$\r$\nClick Next to continue."
   !insertmacro MUI_PAGE_WELCOME
   ; The install-mode page electron-builder declares next (for me / for everyone) runs this at SHOW.
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW mwDarkPage
@@ -162,4 +162,24 @@
   !define MUI_WELCOMEPAGE_TEXT "This removes the Morpheus Wire studio, its bundled engine and FFmpeg.$\r$\n$\r$\nYour projects (Documents\Morpheus Projects) and your settings (.morpheuswire in your user folder) are kept.$\r$\n$\r$\nClick Next to continue."
   !insertmacro MUI_UNPAGE_WELCOME
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.mwDarkPage
+!macroend
+
+; Agent CLIs that install through npm (Codex, Gemini, Higgsfield) need Node.js. One shared CMD
+; script handles it for the wizard and for one-click CLI setup: the official LTS from nodejs.org,
+; SHA-256 checked, .msi for everyone / .zip for me, and only the user PATH is edited (deduplicated).
+; A failure never blocks the install: the studio runs the same script again when a CLI needs npm.
+!macro customInstall
+  ${If} $installMode == "all"
+    StrCpy $0 "machine"
+  ${Else}
+    StrCpy $0 "user"
+  ${EndIf}
+  DetailPrint "Checking Node.js for the agent CLIs ($0)..."
+  nsExec::ExecToLog '"$SYSDIR\cmd.exe" /d /s /c ""$INSTDIR\resources\deps\prepare-deps.cmd" $0"'
+  Pop $1
+  ${If} $1 == "0"
+    DetailPrint "Node.js and the CLI folders on PATH are ready."
+  ${Else}
+    DetailPrint "Node.js setup did not finish (code $1); Morpheus Wire retries when a CLI needs it."
+  ${EndIf}
 !macroend

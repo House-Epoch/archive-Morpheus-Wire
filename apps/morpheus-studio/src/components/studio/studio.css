@@ -314,11 +314,14 @@
 .studio-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-size: 14px; }
 .studio-inline { display: inline-flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 13px; }
 .studio-inline input { width: 90px; height: 38px; padding: 0 10px; font-family: 'JetBrains Mono', monospace; font-size: 13px; }
-.studio-list-row { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-top: 1px solid rgba(215, 234, 255, 0.06); flex-wrap: wrap; }
+.studio-list-row { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-top: 1px solid rgba(215, 234, 255, 0.06); flex-wrap: nowrap; }
+/* One line per row: the text column gives way (ellipsis, full text on hover); tags and buttons keep their shape. */
+.studio-list-row > :not(.studio-list-main) { flex: none; }
 .studio-card.is-list > .studio-list-row:first-child { border-top: 0; }
 .studio-list-row.is-muted { opacity: 0.65; }
 .studio-list-icon { flex: none; width: 36px; height: 36px; border-radius: 10px; background: #101a28; display: grid; place-items: center; color: var(--accent); }
-.studio-list-main { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; line-height: 1.4; }
+.studio-list-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; line-height: 1.4; }
+.studio-list-main > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 .studio-list-main small { font-size: 12px; }
 .studio-list-main small.is-good { color: var(--st-good); }
 .studio-list-main small.is-bad { color: var(--st-bad); }
@@ -390,10 +393,15 @@
 /* ---------- one-click CLI setup ---------- */
 .studio-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 20px 8px; }
 .studio-card.is-list > .studio-card-head h2 { padding: 0; }
-.studio-setup { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.studio-setup { display: inline-flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
+.studio-setup button:disabled { cursor: progress; opacity: 0.75; }
+/* Paste-a-code box for sign-ins that end on a code (Grok); same height as the buttons, one line. */
+.studio-setup-code { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.studio-setup-code input { width: 190px; height: 36px; padding: 0 10px; font-family: 'JetBrains Mono', monospace; font-size: 12px; }
+.studio-setup .studio-setup-code button:disabled { cursor: not-allowed; opacity: 0.5; }
 .studio-setup-running { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-secondary); }
 .studio-setup-note { font-size: 12px; }
-.studio-setup-result { flex-basis: 100%; font-size: 12px; color: var(--text-secondary); }
+.studio-setup-result { min-width: 0; max-width: 320px; font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-spinner.is-sm { width: 14px; height: 14px; border-width: 2px; }
 .studio-credits { margin-left: 2px; padding-left: 8px; border-left: 1px solid rgba(215, 234, 255, 0.14); font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 500; color: var(--text-primary); }
 .studio-credits small { font-family: 'Manrope', sans-serif; font-size: 11px; color: var(--st-muted); }

@@ -7,7 +7,7 @@ const { runJsonProcess, stopAllProcesses, verifiedWorkspace, registerVerifiedPro
 const { createLocalPipeline } = require('./local-pipeline.cjs');
 const { createDirectorChat } = require('./director-chat.cjs');
 const { createHiggsfieldAuth } = require('./higgsfield-auth.cjs');
-const { recipeSummary, runSetup } = require('./cli-setup.cjs');
+const { recipeSummary, runSetup, sendSetupInput } = require('./cli-setup.cjs');
 const { engineStatus, runEngineSetup } = require('./engine.cjs');
 
 // The demo's identity (pipeline/demo_project.py DEMO_ID).
@@ -158,7 +158,23 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
     'chat:send': (request) => chat.send(request),
 
     'adapters:setupRecipes': () => recipeSummary(),
-    'adapters:setup': ({ id, step }) => runSetup(String(id), String(step)),
+    // A sign-in code pasted in Settings, typed into that CLI's hidden sign-in (Grok).
+    'adapters:setupInput': ({ id, text }) => sendSetupInput(String(id), String(text ?? '')),
+    // The setup result says what exists on disk; the sign-in state is read from the CLI itself.
+    'adapters:setup': async ({ id, step }) => {
+      const result = await runSetup(String(id), String(step));
+      if (result.installed && id !== 'higgsfield') {
+        try {
+          const auth = await engine(['-m', 'cli.morpheus_cli', 'adapters', 'cli-auth', '--json'], { timeoutMs: 120000 });
+          const entry = auth?.clis?.[String(id)];
+          if (entry) {
+            result.signedIn = entry.signed_in ?? null;
+            result.authDetail = entry.detail || '';
+          }
+        } catch { /* sign-in stays unverified */ }
+      }
+      return result;
+    },
     // Sign-in state of each agent CLI, and the long-lived credentials kept in ~/.morpheuswire/cli.env.
     'adapters:cliAuth': () => engine(['-m', 'cli.morpheus_cli', 'adapters', 'cli-auth', '--json'], { timeoutMs: 120000 }),
     'adapters:saveCredential': ({ key, value }) => {

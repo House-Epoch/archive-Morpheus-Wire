@@ -10,7 +10,9 @@ normal paths for display and use these helpers only at the filesystem boundary.
 from __future__ import annotations
 
 import os
+import stat
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -74,12 +76,27 @@ def path_write_bytes_atomic(path: Path | str, payload: bytes) -> None:
         dir=os.fspath(parent), prefix=".mwa.", suffix=".tmp"
     )
     temporary = Path(temporary_name)
+    src_io = os.fspath(path_for_io(temporary))
+    dst_io = os.fspath(path_for_io(destination))
     try:
         with os.fdopen(descriptor, "wb") as handle:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(os.fspath(path_for_io(temporary)), os.fspath(path_for_io(destination)))
+        attempts = 10 if os.name == "nt" else 1
+        for attempt in range(attempts):
+            try:
+                if os.name == "nt" and os.path.exists(dst_io):
+                    try:
+                        os.chmod(dst_io, stat.S_IWRITE | stat.S_IREAD)
+                    except OSError:
+                        pass
+                os.replace(src_io, dst_io)
+                break
+            except PermissionError:
+                if attempt + 1 >= attempts:
+                    raise
+                time.sleep(0.04 * (attempt + 1))
     finally:
         try:
             path_for_io(temporary).unlink(missing_ok=True)

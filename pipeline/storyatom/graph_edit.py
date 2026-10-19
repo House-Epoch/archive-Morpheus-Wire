@@ -34,6 +34,8 @@ import json
 import logging
 import os
 import shutil
+import stat
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -95,6 +97,40 @@ def _timestamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 
 
+def _write_graph_json(path: Path, payload: dict[str, Any]) -> None:
+    """Write ``payload`` to ``path`` atomically, tolerating transient Windows/OneDrive locks."""
+    serialized = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=False)
+    tmp = path.with_name(f"{path.stem}_tmp_{os.getpid()}_{_timestamp()}.tmp")
+    try:
+        tmp.write_text(serialized, encoding="utf-8")
+        last_exc: OSError | None = None
+        for attempt in range(8):
+            try:
+                if path.exists():
+                    try:
+                        os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+                    except OSError:
+                        pass
+                os.replace(tmp, path)
+                return
+            except PermissionError as exc:
+                last_exc = exc
+                time.sleep(0.04 * (attempt + 1))
+        # Fallback for cloud-synced folders (e.g., OneDrive) that block atomic rename
+        # while allowing direct in-place file writes.
+        try:
+            path.write_text(serialized, encoding="utf-8")
+            tmp.unlink(missing_ok=True)
+            return
+        except OSError:
+            if last_exc is not None:
+                raise last_exc
+            raise
+    except OSError as exc:
+        tmp.unlink(missing_ok=True)
+        raise GraphEditError(f"could not write {path}: {exc}") from exc
+
+
 def apply_graph_edit(
     project_dir: Path | str,
     mutate: Callable[[dict[str, Any]], Any],
@@ -141,16 +177,7 @@ def apply_graph_edit(
     backup = backups / f"{path.stem}_prev_{_timestamp()}.json"
     shutil.copy2(path, backup)
 
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    try:
-        tmp.write_text(
-            json.dumps(edited, ensure_ascii=False, indent=2, sort_keys=False),
-            encoding="utf-8",
-        )
-        os.replace(tmp, path)
-    except OSError as exc:
-        tmp.unlink(missing_ok=True)
-        raise GraphEditError(f"could not write {path}: {exc}") from exc
+    _write_graph_json(path, edited)
 
     try:
         from core.local_project import LocalProject, _story_atom_store_type
@@ -211,8 +238,7 @@ def apply_graph_edit(
             # The graph file is written first and remains the inspectable source.
             # Versioned Store writes above retain the prior node fields and patch
             # receipts without rebuilding away completed authoring history.
-            tmp.write_text(json.dumps(edited, ensure_ascii=False, indent=2, sort_keys=False), encoding="utf-8")
-            os.replace(tmp, path)
+            _write_graph_json(path, edited)
         lp.export_canonical_files()
         try:
             from pipeline.directing.story_context import extract_story_context
