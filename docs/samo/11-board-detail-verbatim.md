@@ -38,7 +38,7 @@ ONE grid image, one 1:1 cell per state; grid grows with state count: 2 → 2×1 
 
 ## REFERENCE FLOW — one chain
 CALL make-references (scope: all · by kind · chosen entities; after story + style confirmed) → CONFIRM STATES → DIFF THE GRAPH (needed references per entity minus what's filled: uploads, promoted Explore images) → DEPENDENCY TREE (every image branches from an IDENTITY / base; child waits for parent's passed original) → PRICE (items × route price → total + 25% ceiling, grouped so the person can cut) → [APPROVAL WIDGET] (counts · credits · ceiling; edit list · NO · YES; nothing runs before YES) → IDENTITY SHEET 16:9 → AGE = NEW IDENTITY → STATES (confirmed) → LOCATION 1 DRAFT → 2 ICON → 3 FINAL → SUB-LOC + STATES → PROP ONE STATE GRID → AUTO CHECKS (valid, ratio, not blank; fail → 1 retry → flag) → STORE (unmarked original + short CDN display copy; tags only at generation time) → DISSECT (cut at known lines into role crops) → LINK TO NODE (role + parent, pinned to time point IDs) → [PROJECT NAVIGATOR] (icons + galleries stream in live) → WALK ALL RESULTS (collect edits / retakes / new states, no rendering; one list + one total) → ONE APPROVAL (whole edit batch → back to plan).
-Failure branches: PROVIDER FAILED → fallback route, same inputs; timeout → never resubmit, needs-check · BASE CHANGED → descendants marked STALE, kept; re-queue after new approval · CEILING HIT → stop cleanly, report, new approval; never split to slip under · UPLOAD / PROMOTED → enters at STORE as identity/base or state.
+Failure branches: PROVIDER FAILED → fallback route, same inputs; timeout → never resubmit, needs-check · BASE CHANGED → descendants marked STALE, kept; re-queue after new approval; never split to slip under · UPLOAD / PROMOTED → enters at STORE as identity/base or state.
 
 ## FRAME REVIEW WIDGET (per board, 6 frames)
 1 Frames arrive one by one as WebP, stacked vertically.
@@ -47,7 +47,7 @@ Failure branches: PROVIDER FAILED → fallback route, same inputs; timeout → n
 4 Widget → MCP: writes flags to the graph immediately (flag bucket): tp.frame_flag = regenerate | edit | keep.
 5 REGENERATE fires immediately on CONFIRM (the click = approval); the flag delivers the new frame. EDIT → agent asks what to change, may explore (graph media first), then edits. All keep → board approved → queued for video.
 6 New images drop into their cells → board repopulates → widget refreshes.
-PROJECT FLAG BUCKET: one list per project. Anything deterministic lands here from OUR side (provider failed, base changed → stale, ceiling hit, state confidence ≥ 50%) or the USER side (frame review regenerate / edit, approvals). Each flag: id · source (system | user) · kind · target node / time point · created · status. Agent clears a flag only after acting on it.
+PROJECT FLAG BUCKET: one list per project. Anything deterministic lands here from OUR side (provider failed, base changed → stale, state confidence ≥ 50%) or the USER side (frame review regenerate / edit, approvals). Each flag: id · source (system | user) · kind · target node / time point · created · status. Agent clears a flag only after acting on it.
 
 ## STORYBOARD / BOARD DECISIONS
 • DETERMINISTIC BOARD FILL: 1 time point = 1 frame = 5 s; each board = up to 6 consecutive time points (workspace order) → one clip ≤ 30 s. Beat recognition DELETED.
@@ -59,7 +59,7 @@ PROJECT FLAG BUCKET: one list per project. Anything deterministic lands here fro
 
 ## OPEN PLANNING GAPS — ALL CLOSED
 1 Regenerate: the button press IS the approval. Flag NO = dismiss. New states = empty required media, counted next Generate References.
-2 Editor Path B: rebuild ALL stale downstream; no approval form in editor, approximate cost, paid as run; cost = about X (agent scans clips), at most Y (graph windows), hard-stop ceiling, savings banner.
+2 Editor Path B: rebuild ALL stale downstream; no approval form in editor, approximate cost, paid as run; cost = about X (agent scans clips).
 3 State threshold: no test — user sees and approves states in the graph navigator.
 4 Input order — see above.
 5 Comic — see above.

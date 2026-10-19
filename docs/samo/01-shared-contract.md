@@ -39,14 +39,14 @@ Verified 2026-10-18: link_media EXISTS (`link_node_media`, `run_link_media` → 
 2. Snap-back: every frame/clip also links to its original time point.
 3. Every failure raises a flag.
 4. Nothing paid without APPROVE widget (regenerate press + editor priced as they run).
-5. Budget ceiling = hard stop + flag.
+5. NO BUDGET CEILING (decided with Nik). Every paid job still needs APPROVE.
 6. Contract change = version bump + both repo copies.
 7. NODE WRITES ARE FORMS: forms generated from this contract; flat fields, enums for kinds, one-line glossary description per field, one node per entry, batched; code validates + rejects mismatches; empty optional field = flag, never a failed write; prompts say what to capture, not how to format.
 8. Editor stitches + renders only; no full editing / motion graphics; materials downloadable anytime.
 9. LEVEL DAG: every kind has a form with `born_from[]` + time point links. Roots = time points.
 10. VALIDATOR rejects DAG-disallowed born_from edges, cycles, missing time point links; rejection = flag.
 11. STALE follows born_from only, upward from the changed node.
-12. NO CREDIT TRACKING. Only route-table estimates at APPROVE + savings banner.
+12. NO CREDIT TRACKING (decided with Nik): no ledger, no ceiling, no savings banner. Only the provider route-table cost estimate shown at APPROVE.
 13. CONCURRENCY: first write wins (node version); loser rejected + flag. Running generation finishes on old base → marked stale → offered for rebuild.
 14. USURPER: newest request for the same item becomes current; earlier results drop into version history in request order; nothing cancelled or flagged.
 

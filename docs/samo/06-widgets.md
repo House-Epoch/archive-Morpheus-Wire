@@ -12,11 +12,11 @@
 |---|---|---|
 | PROJECT NAVIGATOR / graph navigator | PiP (desktop) / fullscreen (mobile) | shown after every graph change; states + flags visible; confirm states here |
 | PROJECT SELECT + COVER | inline | optional project pick; delivered 2:3 cover |
-| APPROVE | inline | items, deterministic credits, ceiling; NOT YET · APPROVE; only path to paid jobs (callTool from button) |
+| APPROVE | inline | items, deterministic cost estimate; NOT YET · APPROVE; only path to paid jobs (callTool from button) |
 | FRAME REVIEW | inline carousel → fullscreen | 6 WebP frames arriving one by one; ↻ regenerate / ✎ edit / keep; CONFIRM DECISIONS writes frame_flag; regenerate fires immediately |
 | FLAG FORM | inline | one row per open flag, YES/NO; returns {"flags":[{id, resolve}]} |
 | REBASE FORM | inline | per changed node: old → new, what it touches, about X / at most Y; REBASE · EDIT ONLY · KEEP OLD; other workspaces DO IT NOW · LATER; returns {"rebase":[{node, choice}]} |
 | KEEP / REDO | inline | per clip / page / edit |
-| DOWNLOAD + SAVINGS | inline | full-res originals via signed link; "Morpheus saved you N credits" |
+| DOWNLOAD | inline | full-res originals via signed link |
 | WAVE PROGRESS | inline status | tool returns fast; widget polls read_wave |
 | CLIP PREVIEW | PiP | WebP/short CDN preview |
