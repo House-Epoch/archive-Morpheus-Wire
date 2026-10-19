@@ -1,0 +1,74 @@
+# 01 · SHARED CONTRACT v0.2 — Story Atom ⇄ Morpheus Wire
+
+## 1 Glossary (never rename one side alone)
+- **project** — container: one core, many workspaces. Has a 2:3 project cover.
+- **core** — graph + all references + all media; the only place truth lives.
+- **workspace** — ordered time point IDs + output type + media style + style ref + media pointers; scopes generate, cost, stale. Deleting it removes nothing from core.
+- **time point** (`chr_NNNN`) — one 25-word moment = one frame = 5 s.
+- **board** — 6 consecutive time points (workspace order). User word: "storyboard". Code word: director board (internal only).
+- **identity** — base look of a cast member; age variant = new identity edited from base.
+- **state** — differences only, pinned to time point IDs; edited from its own identity/base, never state-from-state.
+- **cast · location · sublocation · prop** — entity kinds; field `appearance` (not `details`).
+- **reference / reference sheet** — 16:9 stitched sheet, cast cap 9, priority-drop.
+- **media style** — L6, per workspace; core keeps a default. **genre** — L1.
+- **required media** — a slot the workspace needs and lacks.
+- **stale** — base changed, must rebuild. **rebase** — `rebase=true` link = new base.
+- **flag** — `open | resolved | dismissed` (NO = dismissed, never returns).
+- **approval** — APPROVE widget only; chat yes ≠ approval; regenerate button press = approval.
+- **wardrobe** (`ward_`) — own node kind, emitted in first pass, `worn_by` linked in cleanup.
+- **faction** (`fac_`) — own node kind.
+
+## 2 Ownership
+**Story Atom:** graph · core · workspaces · node forms · validator · flags + flag bucket · stale/rebase logic · flag form · rebase form · download widget · project navigator · Supabase `sa_*` schema · widget SDK service.
+**Morpheus Wire:** route table · providers (Higgsfield, Runway) · OAuth server · jobs · compositors (shot layout sheet, reference sheets, director board, style transfer) · assembly/stitch + render · approve widget logic · frame review logic · editor execution.
+
+## 3 Handoffs (SERVICE_TOKEN + user id over *.railway.internal)
+```
+SA → MW  required_media(workspace_id) → [{node, slot, kind}]
+SA → MW  stale_set(workspace_id)      → [{node, media_id, reason}]
+MW → SA  link_media {node, media_id, role, workspace_id, time_point, rebase}
+MW → SA  raise_flag {project_id, source:"system", kind, node, message}
+SA → MW  rebase_choices {"rebase":[{node, choice: rebase|edit_only|keep_old}]}
+MW → SA  frame_flag {time_point, value: regenerate|edit|keep}
+```
+Verified 2026-10-18: link_media EXISTS (`link_node_media`, `run_link_media` → add workspace_id, time_point, rebase). required_media = CHANGE `estimate_wave` / `request_wave_approval` / `read_wave` to scope by workspace. `raise_flag`, `stale_set`, `rebase_choices`, `frame_flag` = MISSING → build. No service token exists in either repo → build.
+
+## 4 Rules
+1. Truth only in core; workspaces never edit core truth.
+2. Snap-back: every frame/clip also links to its original time point.
+3. Every failure raises a flag.
+4. Nothing paid without APPROVE widget (regenerate press + editor priced as they run).
+5. Budget ceiling = hard stop + flag.
+6. Contract change = version bump + both repo copies.
+7. NODE WRITES ARE FORMS: forms generated from this contract; flat fields, enums for kinds, one-line glossary description per field, one node per entry, batched; code validates + rejects mismatches; empty optional field = flag, never a failed write; prompts say what to capture, not how to format.
+8. Editor stitches + renders only; no full editing / motion graphics; materials downloadable anytime.
+9. LEVEL DAG: every kind has a form with `born_from[]` + time point links. Roots = time points.
+10. VALIDATOR rejects DAG-disallowed born_from edges, cycles, missing time point links; rejection = flag.
+11. STALE follows born_from only, upward from the changed node.
+12. NO CREDIT TRACKING. Only route-table estimates at APPROVE + savings banner.
+13. CONCURRENCY: first write wins (node version); loser rejected + flag. Running generation finishes on old base → marked stale → offered for rebuild.
+14. USURPER: newest request for the same item becomes current; earlier results drop into version history in request order; nothing cancelled or flagged.
+
+## 5 Node forms
+- CAST: `cast_NNNN` · name · appearance · marks[] · identity_of(cast|null) — billing counted by code
+- WARDROBE: `ward_NNNN` · name · appearance · worn_by(cast) · time_points[]
+- STATE: id · of_node · differences · time_points[] · confidence(0–1)
+- LOCATION: `loc_NNNN` · name · interior|exterior · appearance · contents[] · parent(loc|null)
+- PROP: `prop_NNNN` · name · appearance · owner(cast|null)
+- TIME POINT: `chr_NNNN` · order · location · cast[] · props[] · action · dialogue[] · time_of_day(enum) · source_span
+- WORKSPACE: `ws_NNNN` · name · output(film|trailer|social|comic|music_video) · time_points[] · media_style · style_ref
+- FLAG: id · source(system|user) · kind(enum) · target · message · created · status(open|resolved|dismissed)
+- LEVEL (39 kinds): id · kind(enum) · name · description · born_from[] · time_points[] · confidence(0–1)
+- FACTION: `fac_NNNN` · name · members[cast] · basis(workplace|uniform|allegiance|family|other)
+- RELATIONSHIP: id · from(cast) · to(cast) · type · time_points[]
+
+Story Atom writes are ALREADY form-based (`story_atom_start → submit → next`, `story_atom_skill`); extend with every level kind + born_from; route `story_atom_change` through the same forms. Raw document tools are dropped; source lives in Story Atom (`story_atom_source`, `story_atom_add_source`).
+
+## 6 Delete from Morpheus
+`graph_node, save_graph, run_graph_batch, read_graph, query_graph, get_chr_window_graph, get_time_window, get_story_node, write/update_story_node, vault_*, list/read/write_document, *_agent_task, plan_moodboard, plan_board director preset`. Background agent tasks dropped. `compose_ingredient_sheet` / `prepare_board_ingredients` → sheet-stitch code. KEEP `set_master_audio`, `set_clip_audio`, provider job loop, waves.
+
+## 7 Migration
+Supabase is pre-approved for wipe-and-rebuild (test data only). Repeatable migrations, multi-project, multi-user. Renames: reference-plates → generate-references · moodboard → media-style · `moodboard_sample` → `media_style_sample`.
+
+## 8 Acceptance test (definition of done) — on "Julie"
+1 source → extract → cleanup → L5 → living stage via forms; validator 0 rejects · 2 open workspace (trailer, 6 time points, style trial) · 3 APPROVE → references + sheet stitch · 4 storyboard one-shot → frame review → one regenerate · 5 video clip → link_media with snap-back · 6 editor hair change (rebase) → rebase form → all stale rebuilt · 7 savings banner + download widget · 8 forced provider failure → flag in bucket. PASS = graph + flags consistent after every step.
