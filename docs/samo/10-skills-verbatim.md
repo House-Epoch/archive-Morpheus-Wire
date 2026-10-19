@@ -219,7 +219,7 @@ Never create cast, location or prop states yourself. Note the evidence instead: 
 
 HOW TO WRITE A NOTE (so it commits and can be read back)
 • A note is a node: {id, type, label, notes, at, basis, evidence?}. "notes" is free text — write whatever you understand.
-• type = one of the items above. id = <type>_<name>, lowercase snake_case (e.g. goal_evan_escape_debt).
+• type = one of the items above. Give it a clear full-word name; code builds the id.
 • at = the time points it is true for. Root and foundation notes (genre, theme, tone…) may have none.
 • basis = "source" when the source words show it (list those time points in evidence), or "knowledge" when it is your interpretation.
 • Connect each note to what it depends on or relates to with an edge {from, to, relation}. Use plain relation words (wants, opposes, causes, part_of, reveals, expresses, knows…). Lower levels are foundations; higher levels usually point down to what they come from.
