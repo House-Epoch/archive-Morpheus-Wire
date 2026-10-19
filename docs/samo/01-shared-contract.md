@@ -1,4 +1,4 @@
-# 01 · SHARED CONTRACT v0.2 — Story Atom ⇄ Morpheus Wire
+# 01 · SHARED CONTRACT v0.3 — Story Atom ⇄ Morpheus Wire
 
 ## 1 Glossary (never rename one side alone)
 - **ids** - every id, title, node and storage key is full-word lowercase snake_case (character_evan_mercer, time_point_0001). Canonical. No short ids anywhere.
