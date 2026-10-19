@@ -1,3 +1,5 @@
+> DECIDED WITH NIK (2026-10-19, cleanup relationships): Stage 2 CLEANUP may create and update source-supported relationship nodes/forms as well as Stage 2B L5 DEVELOPMENT. This decision overrides the older slot 3 phrase excluding all L5 writes; other frozen prompt text remains unchanged.
+
 # 10 · SKILL PROMPTS — VERBATIM (frozen)
 
 Copied word for word from the board SKILL REGISTRY. These are the exact texts to ship as skill files. Do not paraphrase. Each slot ends with its CANONICAL / WRITES line (that line is a build note, not prompt text, unless marked otherwise).

@@ -1,4 +1,9 @@
-# 01 · SHARED CONTRACT v0.3 — Story Atom ⇄ Morpheus Wire
+> DECIDED WITH NIK (2026-10-19, approval ordering): the latest accepted APPROVE determines media request order and current selection. If A is prepared, then B is prepared, and B is approved before A, A becomes current when approved last. Preparation does not allocate final request order. Replaying the same approval must not allocate a new order or duplicate jobs.
+> DECIDED WITH NIK (2026-10-19, cleanup relationships and partial storyboards): Stage 2 CLEANUP may create and update source-supported relationship nodes/forms as well as Stage 2B L5 DEVELOPMENT. A storyboard with fewer than six real time points keeps the fixed 3x2 layout and specified dimensions, fills real moments in order, and leaves unused cells blank. Never invent filler moments.
+
+> DECIDED WITH NIK (2026-10-19, media request boundary): a replacement media request supersedes an older queued job only after the replacement receives APPROVE. Preparing its approval card alone must not supersede the older job or replace the current media pointer. Already-running older jobs finish and remain in version history.
+
+# 01 · SHARED CONTRACT v0.6 — Story Atom ⇄ Morpheus Wire
 
 ## 1 Glossary (never rename one side alone)
 - **ids** - every id, title, node and storage key is full-word lowercase snake_case (character_evan_mercer, time_point_0001). Canonical. No short ids anywhere.

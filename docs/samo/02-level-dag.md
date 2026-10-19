@@ -1,3 +1,5 @@
+> DECIDED WITH NIK (2026-10-19, cleanup relationships): Stage 2 CLEANUP may create and update source-supported relationship nodes/forms; Stage 2B L5 DEVELOPMENT also handles relationships. This is an explicit exception to the older cleanup instruction excluding all L5 writes.
+
 # 02 · LEVEL DAG — node kinds + born_from
 
 ROOTS: time points (`time_point_0001`).
@@ -36,7 +38,7 @@ Rejects: DAG-disallowed edge · cycle · missing time point link (except Genre/T
 - REHYDRATE: new source → same kinds over new time points; state flags + REBASE flags.
 - Only CONFIRM STATES (inside Generate References) writes states.
 
-## Confirmed parent table and canonical prefixes (contract v0.3)
+## Confirmed parent table and canonical prefixes (contract v0.5)
 
 > DECIDED WITH NIK (2026-10-19): retain the pictured Culture→World, Existence→World, Advancements→World and Events→World links as explicit exceptions to the no-same-level-parent rule. Time of Day has Setting as its parent, also an explicit same-level exception. All other same-level parents remain disallowed; no cycles remain allowed.
 >

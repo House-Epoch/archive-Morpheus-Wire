@@ -1,65 +1,21 @@
-import { OUTPUT_HOSTS } from './execution/provider-output.js';
-
 export const SCOPES = ['projects:read', 'projects:write', 'media:read', 'media:write'];
-
 export function origin(value) {
-  const u = new URL(value);
-  if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash || u.pathname !== '/') throw Error('Invalid application origin');
-  return u.origin;
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/') throw Error('Invalid application origin');
+  return url.origin;
 }
-
-const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
-
-// HTTPS callbacks always; plain-HTTP loopback callbacks (RFC 8252 native apps) only when allowed.
 export function callback(value, { loopback = false } = {}) {
-  const u = new URL(value);
-  const local = loopback && u.protocol === 'http:' && LOOPBACK.has(u.hostname);
-  if ((u.protocol !== 'https:' && !local) || u.username || u.password || u.hash) throw Error('Invalid callback');
-  return u.href;
+  const url = new URL(value);
+  const local = loopback && url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if ((url.protocol !== 'https:' && !local) || url.username || url.password || url.hash) throw Error('Invalid callback');
+  return url.href;
 }
-
-function jsonList(text, label) {
-  const list = JSON.parse(text || '[]');
-  if (!Array.isArray(list) || list.some(x => typeof x !== 'string')) throw Error('Invalid ' + label);
-  return list;
-}
-
-// Extra provider output hosts, {"higgsfield": ["cdn.example.com", ".example.net"]}; added to the built-in list.
-function outputHosts(text) {
-  const extra = JSON.parse(text || '{}');
-  if (!extra || typeof extra !== 'object' || Array.isArray(extra)) throw Error('Invalid provider output hosts');
-  const out = { ...OUTPUT_HOSTS };
-  for (const [provider, list] of Object.entries(extra)) {
-    if (!(provider in OUTPUT_HOSTS) || !Array.isArray(list) || list.some(h => typeof h !== 'string' || !/^\.?[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h))) throw Error('Invalid provider output hosts');
-    out[provider] = [...out[provider], ...list];
-  }
-  return out;
-}
-
-// service: { role: 'sdk' | 'mcp', name, version, defaultOrigin, ui, redirectPolicy: 'allowlist' | 'open' }
-export function loadConfig(env, service) {
-  const issuer = origin(env.PUBLIC_ORIGIN || env.PLUGIN_ORIGIN || service.defaultOrigin);
-  const homepage = env.HOMEPAGE_ORIGIN ? origin(env.HOMEPAGE_ORIGIN) : null;
-  const browserOrigins = new Set([...(homepage ? [homepage] : []), ...jsonList(env.HOMEPAGE_ALLOWED_ORIGINS_JSON, 'homepage origin allowlist').map(origin)]);
-  const peers = {
-    sdk: service.role === 'sdk' ? issuer : env.SDK_ORIGIN ? origin(env.SDK_ORIGIN) : null,
-    mcp: service.role === 'mcp' ? issuer : env.MCP_ORIGIN ? origin(env.MCP_ORIGIN) : null,
-  };
-  return {
-    ...service,
-    executionEnabled: service.role === 'mcp' && env.PROVIDER_DISPATCH_ENABLED === 'true',
-    agentRunnerReady: false, // No deployed AI worker adapter yet.
-    outputHosts: outputHosts(env.PROVIDER_OUTPUT_HOSTS_JSON),
-    issuer,
-    resource: issuer + '/mcp',
-    homepage,
-    browserOrigins,
-    peers,
-    extraRedirects: jsonList(env.OAUTH_REDIRECT_URIS_JSON, 'redirect allowlist').map(x => callback(x, { loopback: true })),
-    termsVersion: env.TERMS_VERSION,
-    // ChatGPT plugin submission: OpenAI's domain-verification token, served as plain text. Printable, no spaces.
-    openaiChallenge: /^[\x21-\x7e]{8,1024}$/.test(env.OPENAI_APPS_CHALLENGE || '') ? env.OPENAI_APPS_CHALLENGE : null,
-    supabaseOrigin: env.SUPABASE_URL ? origin(env.SUPABASE_URL) : null,
+export function loadConfig(env, service = {}) {
+  const publicOrigin = origin(env.PUBLIC_ORIGIN || service.defaultOrigin);
+  return Object.freeze({
+    ...service, publicOrigin, resource: publicOrigin + '/mcp',
+    authorizationIssuer: origin(env.HOMEPAGE_ORIGIN),
+    storyAtomInternalUrl: env.STORY_ATOM_INTERNAL_URL,
     test: env.NODE_ENV === 'test',
-  };
+  });
 }

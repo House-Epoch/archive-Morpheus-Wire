@@ -1,6 +1,7 @@
+> DECIDED WITH NIK (2026-10-19, shared-token meaning): shared issuer and access is the requirement. Each connector may receive its own OAuth credential; Story Atom issues and validates the credentials and both services accept the authorized credentials. The two independent connector installations need not reuse an identical token string.
 > DECIDED WITH NIK (connectors, supersedes routing in this doc and 07): TWO connectors in the MCP directory - Story Atom (storyatom-cloud-mcp) and Morpheus Wire (morpheus-cloud-mcp), each served from its own repo/service. web-home is the gateway + OAuth surface only (sign-in, user setup, hub), not an MCP router. Both connectors sign in through web-home with ONE shared token: Story Atom issues it (Story Atom owns users); Morpheus Wire verifies it with Story Atom. Claude fallback when OAuth fails: a plain API key the user pastes into the connector.
 
-# 08 · HOST CONTRACT v0.1 — brand /mcp ↔ ChatGPT + Claude
+# 08 · HOST CONTRACT v0.2 — brand /mcp ↔ ChatGPT + Claude
 
 1. **Endpoint** — ONE URL: brand domain `/mcp` on web-home. Streamable HTTP; NO redirects (www↔apex strips auth headers); same URL for ChatGPT, Claude, Gemini, Grok, Kimi, CLI. Routes privately over *.railway.internal with SERVICE_TOKEN.
 2. **Auth** — OAuth 2.1 + PKCE + DCR (Morpheus `core/oauth.js`, proxied). `/.well-known/oauth-protected-resource` + `oauth-authorization-server` on brand domain. 401 + `WWW-Authenticate: Bearer resource_metadata=…` triggers sign-in. Allow-list ChatGPT callbacks + `https://claude.ai/api/mcp/auth_callback`.
