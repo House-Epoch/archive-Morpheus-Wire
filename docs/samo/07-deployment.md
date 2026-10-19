@@ -28,3 +28,9 @@ Note: morpheus `main` auto-deploys; test on `samo` by repointing services, merge
 - Morpheus Wire finishes any job already running and stores the result (held for linking once Story Atom returns). It starts nothing new while Story Atom is unreachable.
 - Widgets show a "reconnecting" state. If Story Atom is unreachable for more than 1 minute, raise a flag.
 - When Story Atom returns, Morpheus links the held results to their nodes and resumes the queue.
+## Long-running tools (decided with Nik)
+- Ingest and any long job run in the background: the tool returns immediately with a run id; the widget shows progress until done.
+- COPY THE PROVEN PATTERN from the storyatom-pregraph-test Railway service (branch test/cloud-pregraph-loop, already merged into Story Atom samo). It worked in the hosts; reuse its request/return/poll loop as-is. Read and port that code BEFORE the pregraph-test service is deleted (build step 1).
+
+## Acceptance test reset (decided with Nik)
+- After the end-to-end acceptance test, a reset script deletes the test project (nodes, media, runs, flags) so the test can be rerun clean.
