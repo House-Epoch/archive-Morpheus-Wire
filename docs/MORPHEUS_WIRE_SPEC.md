@@ -6,7 +6,7 @@ Media engine: auth, providers, pricing estimates, approval, generation, composit
 
 ## B. Today (audited)
 [KEEP] OAuth 2.1 server; provider OAuth client (Higgsfield, Runway; user's own accounts, sealed tokens); hosts tier 1/2/3; waves + approval; `link_node_media`, `run_link_media`, `list_node_media`, `unlink_node_media`; `set_master_audio`, `set_clip_audio`; media upload/delivery.
-[DELETE] `graph_node, save_graph, run_graph_batch, read_graph, query_graph, get_chr_window_graph`, `vault_*`, background agent tasks. Read Story Atom via `story_atom_*`.
+[DELETE] `graph_node, save_graph, run_graph_batch, read_graph, query_graph, get_chr_window_graph`, `vault_*`, background agent tasks, raw documents tools (`list_documents`, `read_document`, `write_document`). Read Story Atom via `story_atom_*`.
 
 ## C. Contract work
 [CHANGE] `link_node_media` / `run_link_media`: + `workspace_id, time_point, rebase`.
