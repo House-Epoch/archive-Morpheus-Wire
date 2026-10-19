@@ -1,0 +1,268 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--font-inter), system-ui, sans-serif;
+  }
+}
+
+/* ── Animations ─────────────────────────────────────────────────── */
+
+/* View fade-in: used when switching tabs/views */
+@keyframes view-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-view-fade-in {
+  animation: view-fade-in 0.25s ease-out;
+}
+
+/* Slide up: used for pipeline stepper widget */
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.animate-slide-up {
+  animation: slide-up 0.3s ease-out;
+}
+
+/* Gentle pulse: used for active process indicators */
+@keyframes pulse-gentle {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.animate-pulse-gentle {
+  animation: pulse-gentle 2s ease-in-out infinite;
+}
+
+/* Subtle pulse: used for analyzed-field red glow highlights */
+@keyframes pulse-subtle {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(248, 113, 113, 0);
+  }
+  50% {
+    box-shadow: 0 0 8px 2px rgba(248, 113, 113, 0.35);
+  }
+}
+
+.animate-pulse-subtle {
+  animation: pulse-subtle 2s ease-in-out infinite;
+}
+
+/* Job ping: scale bounce to highlight a running job in the sidebar */
+@keyframes job-ping {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 hsl(var(--primary) / 0.4);
+  }
+  15% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 4px hsl(var(--primary) / 0.25);
+  }
+  30% {
+    transform: scale(0.97);
+    box-shadow: 0 0 0 0 hsl(var(--primary) / 0);
+  }
+  45% {
+    transform: scale(1.03);
+  }
+  60% {
+    transform: scale(0.99);
+  }
+  75% {
+    transform: scale(1.01);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-job-ping {
+  animation: job-ping 0.6s ease-out;
+}
+
+/* Job complete: brief enlarge then fade out for auto-clearing completed jobs */
+@keyframes job-complete-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  15% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+.animate-job-complete-out {
+  animation: job-complete-out 1.5s ease-out forwards;
+}
+
+/* Modal slide-in (for Radix Dialog overlays) */
+@keyframes modal-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modal-content-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes modal-content-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.96);
+  }
+}
+
+/* Apply to Radix Dialog components */
+[data-state="open"].fixed.inset-0 {
+  animation: modal-overlay-in 0.2s ease-out;
+}
+
+/* Skeleton loading shimmer */
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    hsl(var(--secondary)) 25%,
+    hsl(var(--secondary) / 0.5) 50%,
+    hsl(var(--secondary)) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.5s ease-in-out infinite;
+  border-radius: 4px;
+}
+
+/* Timeline thick scrollbar */
+.timeline-scrollbar {
+  scrollbar-width: auto;
+  scrollbar-color: #3f3f46 transparent;
+}
+.timeline-scrollbar::-webkit-scrollbar {
+  height: 14px;
+}
+.timeline-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.timeline-scrollbar::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+  border-radius: 7px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.timeline-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #52525b;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+/* Tooltip fade+slide: used for timeline clip hover labels */
+@keyframes tooltipIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Tutorial tooltip enter: fade + slide up */
+@keyframes tutorial-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-tutorial-enter {
+  animation: tutorial-enter 0.25s ease-out;
+}
+
+/* Fade-in: used for delayed hint text on spinners */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.animate-fadeIn {
+  animation: fadeIn 0.3s ease-out;
+}
+
+/* ── Scrollbar styling ──────────────────────────────────────────── */
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #262626;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #a3a3a3;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #e5e5e5;
+}

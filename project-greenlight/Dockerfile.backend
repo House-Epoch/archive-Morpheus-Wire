@@ -1,0 +1,41 @@
+FROM python:3.11-slim AS base
+
+# ── Builder: install deps with build tools ────────────────────────────────────
+FROM base AS builder
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt ./
+
+# Install into an isolated prefix so we can copy only the packages later
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+# ── Runner: lean production image ─────────────────────────────────────────────
+FROM base AS runner
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    fonts-dejavu-core \
+    ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN addgroup --system --gid 1001 appgroup && \
+    adduser --system --uid 1001 --ingroup appgroup appuser
+
+# Bring in the pre-built packages from builder
+COPY --from=builder /install /usr/local
+
+# Copy application source
+COPY --chown=appuser:appgroup greenlight/ greenlight/
+
+USER appuser
+
+EXPOSE ${PORT:-8000}
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD python -c "import urllib.request,os; urllib.request.urlopen(f'http://localhost:{os.environ.get(\"PORT\",8000)}/health')" || exit 1
+
+CMD uvicorn greenlight.api.main:app --host 0.0.0.0 --port ${PORT:-8000}
