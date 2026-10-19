@@ -17,7 +17,8 @@
 //   GET  /api/team/stats                          the number of accounts (team only)
 //   PUT  /api/admin/upload                        a new installer onto the volume (ADMIN_UPLOAD_TOKEN)
 import express from 'express';
-import { cloudConfig, sdkConfig } from './chatgpt-config.mjs';
+import { connectorConfig, authorizationOrigin } from './chatgpt-config.mjs';
+import { createOAuthGateway } from './oauth_gateway.mjs';
 import path from 'node:path';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -141,14 +142,16 @@ app.set('trust proxy', true);
 // Only this site's own scripts, styles and images; fonts from Google Fonts; the page talks to this
 // server, Supabase Auth and the two cloud MCP services (connectors, consent, project view); project
 // images are short-lived signed Supabase Storage URLs; nothing may frame it.
-const CLOUD_ORIGINS = [sdkConfig(env), cloudConfig(env)].filter(Boolean).map((s) => s.pluginOrigin).join(' ');
+const connectors = connectorConfig(env);
+const oauthOrigin = authorizationOrigin(env);
+const oauthGateway = createOAuthGateway({ internalUrl: env.STORY_ATOM_INTERNAL_URL, homepageOrigin: oauthOrigin, serviceToken: env.SERVICE_TOKEN });
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   `img-src 'self' data: ${SUPABASE_URL}`,
-  `connect-src 'self' ${SUPABASE_URL} ${CLOUD_ORIGINS}`.trim(),
+  `connect-src 'self' ${SUPABASE_URL}`,
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",
@@ -175,12 +178,19 @@ app.use((req, res, next) => {
   });
   if (req.path !== '/healthz') {
     res.on('finish', () => log('http', {
-      id, method: req.method, path: req.originalUrl.split('?')[0], status: res.statusCode,
+      id, method: req.method, path: req.path.startsWith('/oauth/requests/') ? '/oauth/requests/:request' : req.originalUrl.split('?')[0], status: res.statusCode,
       ms: Math.round(Number(process.hrtime.bigint() - started) / 1e6), ip: clientIp(req),
     }));
   }
   next();
 });
+// The gateway forwards only OAuth to the Story Atom authority. No MCP or product API.
+app.use(async (req, res, next) => {
+  if (req.path === '/mcp' || req.path.startsWith('/.well-known/oauth-protected-resource') || req.path.startsWith('/internal/')) return res.status(404).json({ error: 'not_found' });
+  if (await oauthGateway(req, res)) return;
+  next();
+});
+
 // Changes come only as JSON from this site's own pages.
 app.use('/api', (req, res, next) => {
   if (req.method !== 'POST') return next();
@@ -207,8 +217,7 @@ app.get('/healthz', async (_req, res) => {
 
 app.get('/api/config', (_req, res) => {
   res.json({
-    sdk: sdkConfig(env),
-    cloud: cloudConfig(env),
+    connectors, authorizationOrigin: oauthOrigin,
     supabaseUrl: SUPABASE_URL, supabaseKey: SUPABASE_PUBLISHABLE_KEY,
     termsVersion: TERMS.version, termsAgreement: TERMS.agreement, teamDomain: TEAM_DOMAIN, release: release(),
   });

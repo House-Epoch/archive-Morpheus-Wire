@@ -6,8 +6,6 @@ import { Branding } from './Branding';
 import { CloudConnectors, type Services } from './CloudConnectors';
 import { Consent } from './Consent';
 import { SiteMenu, type MenuItem } from './SiteMenu';
-import { WaveApproval } from './WaveApproval';
-import { Workspace } from './Workspace';
 
 const Arrow = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>;
 
@@ -211,7 +209,7 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
   // The account menu: floating text right of the card on wide screens, a top-bar dropdown on phones.
   // Team accounts also see the people count.
   const page = route.split('?')[0];
-  const services: Services | null = config.cloud ? { mcp: config.cloud, sdk: config.sdk ?? null } : null;
+  const services: Services = { ...config.connectors, authorizationOrigin: config.authorizationOrigin };
   // Settings, Download, Connectors, Brand files, then Sign out (SiteMenu adds it last), for every account.
   const items: MenuItem[] = [
     { key: 'settings', label: 'Settings', testId: 'nav-settings' },
@@ -314,21 +312,7 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
       </Splash>;
     }
     return <Splash stage="connectors" compact xwide version={release.version} aside={aside}>
-      <CloudConnectors services={services} token={token} initialTab={query.get('tab')}
-        notice={{ provider: query.get('provider'), status: query.get('status'), reason: query.get('reason') }} />
-    </Splash>;
-  }
-
-  // An agent sends people here to approve a generation wave's itemized estimate (?wave=…&service=…).
-  if (page === 'approve' && services && token) {
-    return <Splash stage="approve" compact xwide line="Approve the estimate" version={release.version} aside={aside}>
-      <WaveApproval services={services} token={token} wave={query.get('wave')} service={query.get('service')} canGrant={me.accepted} />
-    </Splash>;
-  }
-
-  if (page === 'workspace' && services && token) {
-    return <Splash stage="workspace" compact xwide line="Your project" version={release.version} aside={aside}>
-      <Workspace services={services} token={token} project={query.get('project')} service={query.get('service')} />
+      <CloudConnectors services={services} token={token} />
     </Splash>;
   }
 

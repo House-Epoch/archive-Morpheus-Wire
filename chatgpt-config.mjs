@@ -1,26 +1,15 @@
-// Origins of the two cloud services, validated: HTTPS, no credentials, no path, query or fragment.
+// SAMO 08: two resource servers and one web-home authorization surface.
 export function serviceConfig(value, name) {
-  const u = new URL(value);
-  if (u.protocol !== 'https:' || u.username || u.password || u.pathname !== '/' || u.search || u.hash) throw Error('Invalid ' + name);
-  return { pluginOrigin: u.origin, mcpUrl: u.origin + '/mcp', installUrl: null };
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw Error('Invalid ' + name);
+  return { name, pluginOrigin: url.origin, mcpUrl: url.origin + '/mcp' };
 }
-
-// The published Morpheus Wire listing in ChatGPT's plugin directory, e.g. https://chatgpt.com/plugins/plugin_asdk_app_…
-export function chatgptListing(value) {
-  if (!value) return null;
-  const u = new URL(value);
-  if (u.protocol !== 'https:' || u.host !== 'chatgpt.com' || !/^\/plugins\/plugin_[A-Za-z0-9_]{8,128}$/.test(u.pathname) || u.search || u.hash) throw Error('Invalid CHATGPT_PLUGIN_URL');
-  return u.href;
+export function connectorConfig(env) {
+  return {
+    story_atom: serviceConfig(env.STORY_ATOM_ORIGIN, 'Story Atom'),
+    morpheus_wire: serviceConfig(env.MORPHEUS_CLOUD_ORIGIN, 'Morpheus Wire'),
+  };
 }
-
-// morpheus-cloud-sdk (ChatGPT and Claude inline app). CHATGPT_PLUGIN_ORIGIN is the older name of the same setting.
-// installUrl: ChatGPT's Set up opens this listing (Install, then Connect) instead of the custom MCP form.
-export function sdkConfig(env) {
-  const value = env.MORPHEUS_SDK_ORIGIN || env.CHATGPT_PLUGIN_ORIGIN;
-  return value ? { ...serviceConfig(value, 'MORPHEUS_SDK_ORIGIN'), installUrl: chatgptListing(env.CHATGPT_PLUGIN_URL) } : null;
-}
-
-// morpheus-cloud-mcp (general MCP service).
-export function cloudConfig(env) {
-  return env.MORPHEUS_CLOUD_ORIGIN ? serviceConfig(env.MORPHEUS_CLOUD_ORIGIN, 'MORPHEUS_CLOUD_ORIGIN') : null;
+export function authorizationOrigin(env) {
+  return serviceConfig(env.HOMEPAGE_ORIGIN, 'authorization origin').pluginOrigin;
 }

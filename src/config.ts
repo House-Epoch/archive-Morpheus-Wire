@@ -10,13 +10,11 @@ export interface Release {
   available: boolean;
 }
 
-export interface CloudService { mcpUrl: string; installUrl: string | null; pluginOrigin: string }
+export interface CloudService { name: string; mcpUrl: string; pluginOrigin: string }
 
 export interface SiteConfig {
-  /** morpheus-cloud-sdk: the inline workspace for ChatGPT and Claude. */
-  sdk?: CloudService | null;
-  /** morpheus-cloud-mcp: the general MCP service every other agent uses. */
-  cloud?: CloudService | null;
+  connectors: { story_atom: CloudService; morpheus_wire: CloudService };
+  authorizationOrigin: string;
   supabaseUrl: string;
   /** The publishable key: public by design; the tables are closed to it. */
   supabaseKey: string;

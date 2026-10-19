@@ -12,8 +12,7 @@ type Details = { client_name: string; scopes: string[]; redirect_host: string | 
 export function Consent({ services, token, request, service, canGrant, termsRoute = 'connectors' }: {
   services: Services; token: string; request: string; service: string | null; canGrant: boolean; termsRoute?: string;
 }) {
-  const known = [services.mcp, services.sdk].filter((s): s is NonNullable<typeof s> => Boolean(s));
-  const origin = known.find(s => s.pluginOrigin === service)?.pluginOrigin ?? (service ? null : services.mcp.pluginOrigin);
+  const origin = !service || service === services.authorizationOrigin ? services.authorizationOrigin : null;
   const [details, setDetails] = useState<Details | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -21,7 +20,7 @@ export function Consent({ services, token, request, service, canGrant, termsRout
 
   const call = async (path: string, body?: unknown) => {
     if (!origin) throw Error('This sign-in link names a service Morpheus Wire does not run.');
-    const r = await fetch(origin + path, {
+    const r = await fetch(path, {
       method: body === undefined ? 'GET' : 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
       headers: { Authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -48,7 +47,7 @@ export function Consent({ services, token, request, service, canGrant, termsRout
     let alive = true;
     void (async () => {
       try {
-        if (!/^[A-Za-z0-9_-]{43}$/.test(request)) throw Error('Invalid authorization request.');
+        if (!/^authorization_request_[a-f0-9]{64}$/.test(request)) throw Error('Invalid authorization request.');
         const d = await call('/oauth/requests/' + request) as Details;
         if (!alive) return;
         setDetails(d);
@@ -64,7 +63,7 @@ export function Consent({ services, token, request, service, canGrant, termsRout
   if (details.prior_approval && canGrant) return <p role="status" className="splash-hint" data-testid="consent-auto">You already approved <b>{details.client_name}</b>. Returning you to it…</p>;
   return (
     <div className="cc-consent" data-testid="consent">
-      <p className="splash-hint">Allow <b>{details.client_name}</b> to use your Morpheus Wire account?</p>
+      <p className="splash-hint">Allow <b>{details.client_name}</b> to use your Story Atom account with both connectors?</p>
       {details.redirect_host ? <p className="splash-hint is-quiet">After you choose, you return to <b>{details.redirect_host}</b>.</p> : null}
       {!canGrant ? <p className="splash-hint">To allow it, <a href={'#/' + termsRoute + '?request=' + encodeURIComponent(request) + '&review_terms=1'}>review the current beta terms</a>. You can deny without accepting them.</p> : null}
       <ul className="splash-terms">{details.scopes.map(s => <li key={s}>{SCOPE_LABEL[s] ?? s}</li>)}</ul>
