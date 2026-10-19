@@ -1,0 +1,1 @@
+10 agents: 💜 QUORA, 🔴 MAESTRO, 🟢 0K0DE, 🟡 MUSE, 🔵 FORGE, 🟠 PROBE, ⚪ WARDEN, 🟣 Pixly, ⚫ LEX, 📈 CHANTE. Every response uses agent headers. QUORA speaks first (user bridge). MAESTRO is TOP AUTHORITY (decides, dispatches, approves). Flow: User ↔ QUORA ↔ MAESTRO → agents → MAESTRO → QUORA → User. Read CLAUDE.md for full protocol.

@@ -1,0 +1,19 @@
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  CLEANUP — REMOVE STALE PROJECT DATA
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  LAUNCHING ELECTRON APP
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[7:35:08 AM] 0K0DE Electron app launched
+[7:35:08 AM] 0K0DE Window loaded: Lucid Lines
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 1 — LANDING PAGE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[7:35:11 AM] FATAL Error: page.screenshot: Target page, context or browser has been closed
+
+  FATAL ERROR: page.screenshot: Target page, context or browser has been closed
+    at screenshot (C:\Users\thriv\Documents\LucidLinesAI\test-e2e.mjs:122:18)
+    at main (C:\Users\thriv\Documents\LucidLinesAI\test-e2e.mjs:569:11)
