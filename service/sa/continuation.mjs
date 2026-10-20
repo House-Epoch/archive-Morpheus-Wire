@@ -44,7 +44,7 @@ export function withContinuation(result) {
       after: { tool: 'story_atom_next', arguments: scope },
     });
     instruction = rejected.length
-      ? 'NOT SATISFIED — repair only this submission\'s rejected entries with story_atom_change; preserve accepted writes. Then call story_atom_next on the same project. Rejections are not completion, even when the remaining graph currently validates.'
+      ? 'NOT SATISFIED — repair only the rejected entries from this submission with story_atom_change; preserve accepted writes. Then call story_atom_next on the same project. Rejections are not completion, even when the remaining graph currently validates.'
       : 'NOT SATISFIED — continue the Story Atom skill loop. Repair the listed validation problems with story_atom_change, then call story_atom_next. An accepted write is not completion.';
   } else if (graphDone) {
     next_action = action('complete');
