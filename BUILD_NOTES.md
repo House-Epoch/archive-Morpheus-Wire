@@ -1,4 +1,70 @@
-# BUILD NOTES — JOB SA-2 (Story Atom integration + review fixes)
+# BUILD NOTES — JOB SA-3 (shared press contract, location slots, real two-service test)
+
+Branch: `samo_build_sa1` (pushed to origin after every commit). Spec: `docs/samo/` only; file 12 is the master (READING RULE: the newest Oct 19 decisions win), plus the SHARED PRESS CONTRACT in the job prompt.
+Inputs read: `astra/LATEST.md` and `mw1` (read only; nothing under `mw1` was edited). Morpheus' half of the press contract (MW-3) was **uncommitted work in progress** in the mw1 working tree during this round (`src/core/press.js`, migration v17); the integration test runs against whatever mw1 has on disk.
+Nothing was deployed. No live Supabase or Railway was touched. Nothing was merged or pushed to `samo` or `main`. The remote branch had one new commit from another contributor (`402fbde`, Dockerfile); my first commit was rebased on top of it (no force push).
+
+## What was built this round
+
+| # | Item | Where |
+|---|---|---|
+| 1 | **Shared press contract, Story Atom side** (astra critical 1). Model-callable tools only PREVIEW or RECORD: `story_atom_rebase` (form + records suggested answers in `sa_workspaces.press_drafts`), new `story_atom_approve` and `story_atom_frame_review`. Their results carry a **widget ticket in `_meta` only** (HOST CONTRACT §5: `_meta` is widget-only), never in content or structuredContent. The person's press arrives through **`story_atom_press`**: app-only (`_meta.ui.visibility: ['app']`, `openai/visibility: 'private'`, widget-accessible), needs the person's token **and** the ticket (HMAC, bound to user, project, workspace, action; 1 h). On that press only, Story Atom mints `press_<32 hex>` bound to `{user_id, project_id, workspace_id, action, payload_hash}`, single use, 10 minutes, in **`sa_presses`** (migration `…000700`), and forwards to Morpheus with `press_id` (approve / frame_flag / rebase_choices). **`POST /internal/verify_press`** (SERVICE_TOKEN + X-User-Id) answers `{valid:true}` once and marks it used (compare-and-set on `used_at`, so a race has one winner), else `{valid:false, reason: unknown | used | expired | mismatch}`. The Morpheus client refuses to forward anything without a press (`PRESS_REQUIRED`). A failed hand-over raises `press_failed`. | `service/sa/{presses,widgets,morpheus,internal,tools}.mjs`, `service/app.mjs`, `supabase/migrations/…000700_sa_presses.sql`, `test/sa/presses.test.mjs` |
+| 2 | **Location slots stay distinct** (astra warning 2). `link_media` takes an optional `slot` and stores it on the link. `currentLinks` keys on role + slot, a rebase supersedes only the same role + slot, workspace pointers are `node:slot`, and `required_media` fills a location step only from a link of that slot. Morpheus does not send `slot` yet, so for a top-level location Story Atom reads it from the chain: an icon is `location_icon`; a reference/sheet refills the earliest **stale** step first (draft before final), else it is `location_final` once the icon exists, else `location_draft`. The slot also keeps a turnaround's crops apart. | `service/sa/{media,stale}.mjs`, `test/sa/location_chain.test.mjs` |
+| 3 | **Rebase forward carries its snapshots** (astra warning 3, Story Atom half). Every REBASE press forwards `base_version_snapshot` ({node: version} of every answered node) and `stale_set_snapshot` (the workspace stale_set as sorted `{node, media_id}`). `idempotency_key = rebase_ + sha256(canonical [project_id, workspace_id, choices, base_version_snapshot, stale_set_snapshot])[0..48]`. The same press retried gives the same key (new press token); a new edit gives a new key. `payload_hash` binds the snapshots too. | `service/sa/widgets.mjs` (`rebaseBody`) |
+| 4 | **Real two-service integration test** (astra gap 5). It runs Morpheus' own `createApp` from mw1 in-process over in-memory PGlite (mw1's `tests/stack.js`), with mw1's fake Higgsfield, against the real Story Atom server. Everything is on localhost, signed in with a Story Atom-issued token that Morpheus verifies at Story Atom. The loop: `request_wave_approval` (Morpheus reads our `required_media`), then APPROVE press (Morpheus calls verify_press, and the press is used), then three real provider jobs that come back as `link_media`, one per location step, then a frame link, then the frame regenerate press (the job is approved, runs, and the new frame is current), then an editor change (the Bar's assets and its frame go stale), then the REBASE press, then the stale rebuild. Negative cases: model tools record only, and Morpheus answers a missing or forged press with 403 and raises `press_refused` in our bucket, and nothing is paid. | `test/sa/two_service.test.mjs`, `test/helpers/sa_server.mjs` |
+
+Commits this round: `58035fe` (press contract) · `7987524` (location slots) · `65306d1` (rebuild-order inference, press error messages, `press_refused`) · `101b9a2` (two-service test) · this notes commit.
+
+## Tests run + results
+
+`npm test` (= `node --test "test/**/*.test.mjs"`, Node 24.22.0) ran before every push. **Last run: 128 tests, 126 pass, 0 fail, 0 skipped, 2 todo.**
+
+- **New:**
+  - `presses` (9): mint and verify, every refusal reason, the single-use race, the negative "no model tool call can produce a valid press" (tools/list visibility, previews mint nothing and send nothing, no / forged / tampered / other-person tickets), the REBASE snapshots and keys, the frame press, an unreachable Morpheus and a refusing Morpheus.
+  - `location_chain` (4): the interrupted 3-step chain with re-delivery and a failure flag, inference without a slot, rebuild order after an edit, and turnaround crops.
+  - `two_service` (1 + 1 subtest).
+- **The 2 todos are one open contract question (Q1 below), not failures I am hiding:**
+  - `two_service` › *editor REBASE press → all stale rebuilt*
+  - `mw_adapter` › *what Story Atom hands to Morpheus on a press…*
+
+  Both check Morpheus' rebase schema at run time. They turn into normal tests by themselves once Morpheus takes the snapshot fields.
+- **Diagnostic, not committed:** I ran the full test once more with a throwaway shim that renamed the two snapshot fields to Morpheus' WIP `base_version` (and mapped the hash). Under the shim the whole REBASE phase passed against the real Morpheus: the press was verified, the rebuild wave was approved, the same press retried reused the same wave, and the Bar's three assets were rebuilt. So only the field names block it.
+- **Not run:** the SQL migrations against a real Postgres (`…000300`–`…000700`). There is no local database, and live Supabase is forbidden.
+
+## Choices made where the spec is silent
+
+- **Action names:** `approve`, `frame_regenerate`, `rebase`. Morpheus' WIP uses the same three.
+- **payload_hash:** sha256 hex of the canonical JSON of the exact forwarded body without `press_id`. Keys are sorted at every depth, there is no whitespace, and undefined members are dropped. Morpheus' WIP `press.js` does the same.
+- **How "hidden from the model" is enforced.** Host metadata (MCP Apps `visibility: ['app']`, ChatGPT `private`) hides the tool. Server-side, the widget ticket enforces it: it rides in `_meta` only, so even a host that ignored visibility gives the model nothing usable. The ticket secret is `SA_PRESS_SECRET`; if that is unset it is derived from `SERVICE_TOKEN`, and in local dev it is per process.
+- **verify_press:**
+  - It answers 200 with `{valid:false, reason}`; it does not answer 403. Morpheus answers its caller with the 403.
+  - A mismatching verify does **not** burn the press.
+  - `X-User-Id` must equal `user_id`.
+- **The press id is never shown back** to the widget or the model. Only Story Atom and Morpheus see it.
+- **FRAME REVIEW:** every CONFIRM DECISIONS press mints a `frame_regenerate` press. Morpheus needs it only when a decision regenerates a prepared job; otherwise the press expires unused.
+- **Model-recorded choices** go in `sa_workspaces.press_drafts` (`{rebase:{choices}, frame_regenerate:{decisions}}`) for the widget to prefill. They are never a press.
+- **Flags:**
+  - `press_failed`: Story Atom could not hand a press over.
+  - `press_refused`: Morpheus refused a paid call with no valid press. It is the kind Morpheus raises, so it maps 1:1.
+- **REBASE snapshot shapes:**
+  - `base_version_snapshot`: `{node_id: version}` of the answered nodes.
+  - `stale_set_snapshot`: `[{node, media_id}]`, sorted. `reason` is left out because it is display text.
+  - Morpheus' strict schema currently rejects both (Q1).
+- **`slot` on link_media:** optional, snake_case, ≤ 60 characters. A location slot that contradicts the role (`reference` + `location_icon`) is refused with `slot_role_mismatch`. Links stored before SA-3 have no slot. For a location, they no longer fill any step: nothing is live yet.
+
+## Open questions
+
+1. **REBASE field names (contract mismatch).** This job's contract text says to send `base_version_snapshot` and `stale_set_snapshot`, and Story Atom does. Morpheus' MW-3 work in progress expects `base_version` (number or string) and a strict schema rejects the two snapshot fields. Its wave key hashes `base_version` plus its own read of stale_set. Pick one set of names and put it in both repo copies (rule 6). Until then, the real REBASE press is refused (400 → `press_failed` flag, nothing paid).
+2. **Send `slot` on link_media.** Morpheus stores the slot locally but does not send it. Story Atom now accepts it. Inference covers the location chain, but only an explicit slot is exact: for example, a draft redone while no step is stale and the icon exists would read as the final. This is a contract change (rule 6).
+3. **Morpheus gap: a regenerated frame cannot be rebuilt.** In the real run, the frame made by `frame_regenerate` came back from the editor rebuild as `unrouted: no_route`, so it stays in Story Atom's stale_set. The test asserts that the leftover stale items are exactly what Morpheus reports as unrouted. Morpheus needs a route for it.
+4. **Widget HTML is still not served** (astra gap 4). The tickets ride in `_meta`, but no `ui://storyhouse/<widget>@<version>` resource renders APPROVE / FRAME REVIEW / REBASE yet. Figma mockups must be agreed first (06).
+5. **Morpheus masks its press errors.** It answers `press_required` / `press_invalid` with "Operation failed; retry or reconnect." because they are not in its public error list. Story Atom shows its own message either way.
+6. **The migrations need a real Postgres run** (`…000300`–`…000700`).
+7. **Still open from SA-2:** Q1 (cleanup/extract fields), Q2 (REBASE `keep_old` on the Story Atom side), Q3 (atomicity of multi-call writes), Q4 (time point versions), Q6 (automatic REBASE flag on new source), Q7 (who confirms states) and Q9 (rejected handoffs in Morpheus' outbox).
+
+---
+
+# BUILD NOTES — JOB SA-2 (Story Atom integration + review fixes) — previous round
 
 Branch: `samo_build_sa1` (pushed to origin after every commit). Spec: `docs/samo/` only; file 12 is the master (READING RULE: the newest Oct 19 decisions win).
 Inputs read: `review_sa1.md`, `astra/LATEST.md`, and `mw1/src/core/story-atom.js` (read only; nothing under `mw1` was edited).
