@@ -45,6 +45,7 @@ const nodeHue = (n: N) => n.type === TP ? 0 : typeHue(n.type);
 const nodeSat = (n: N, act: boolean) => n.type === TP ? (act ? 85 : 35) : act ? 82 : 20;
 
 export class GraphNavigator {
+  private static nextSidebarId = 1;
   private app = new Application();
   private world = new Container();
   private edgeG = new Graphics();
@@ -68,13 +69,15 @@ export class GraphNavigator {
   hiddenLevels = new Set<string>(); hiddenTypes = new Set<string>(); hiddenNodes = new Set<string>(); solo = new Set<string>();
   selected: N | null = null; hover: N | null = null;
 
-  private el: { stage: HTMLElement; vis: HTMLElement; detail: HTMLElement; bar: HTMLElement; track: HTMLElement; win: HTMLElement; thumb: HTMLElement; span: HTMLInputElement; spanVal: HTMLElement; hud: HTMLElement };
+  private el: { stage: HTMLElement; vis: HTMLElement; detail: HTMLElement; sidebar: HTMLElement; toggle: HTMLButtonElement; bar: HTMLElement; track: HTMLElement; win: HTMLElement; thumb: HTMLElement; span: HTMLInputElement; spanVal: HTMLElement; hud: HTMLElement };
+  private panelOpen = false;
   private ready: Promise<void>;
 
   constructor(private root: HTMLElement, private opts: NavigatorOptions = {}) {
     root.classList.add('sa-graph-navigator');
+    const sidebarId = `gn-sidebar-${GraphNavigator.nextSidebarId++}`;
     root.innerHTML = `
-    <div class="grid h-full grid-cols-[1fr_300px] bg-ink-900 text-[12px] text-ink-100">
+    <div data-layout class="gn-layout h-full bg-ink-900 text-[12px] text-ink-100">
       <div class="relative grid min-h-0 grid-cols-[52px_1fr] grid-rows-[1fr_60px]">
         <div class="flex flex-col items-center gap-2 border-r border-ink-700 bg-ink-950/60 py-3">
           <span class="text-[9px] font-semibold tracking-[.2em] text-ink-500 [writing-mode:vertical-rl] rotate-180">IN VIEW</span>
@@ -91,13 +94,19 @@ export class GraphNavigator {
           <div data-thumb style="width:22px;height:22px;background:var(--color-ink-900);border:2px solid var(--color-focus);box-shadow:0 0 14px rgba(92,200,255,.55)" class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 bg-ink-900 transition-transform hover:scale-110 active:scale-95"></div>
         </div>
       </div>
-      <aside class="grid min-h-0 grid-rows-[auto_1fr] border-l border-ink-700 bg-ink-850">
+      <div class="gn-sidebar-rail flex justify-center border-l border-ink-700 bg-ink-950/60 pt-3">
+        <button data-panel-toggle type="button" aria-controls="${sidebarId}" aria-expanded="false" aria-label="Show graph sidebar" title="Show graph sidebar" class="grid size-6 place-items-center rounded-md border border-ink-700 bg-ink-800 text-ink-300 transition-colors hover:border-ink-500 hover:text-ink-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+          <svg data-chevron viewBox="0 0 24 24" class="size-4 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+        </button>
+      </div>
+      <aside id="${sidebarId}" data-sidebar aria-label="Graph sidebar" class="gn-sidebar grid min-h-0 grid-rows-[auto_1fr] border-l border-ink-700 bg-ink-850">
         <section data-vis class="max-h-[55vh] overflow-auto border-b border-ink-700 p-3"></section>
-        <section data-detail class="min-h-0 overflow-auto p-4"></section>
+        <section data-detail class="min-h-0 overflow-auto p-4" hidden></section>
       </aside>
     </div>`;
     const q = (s: string) => root.querySelector(`[data-${s}]`) as HTMLElement;
-    this.el = { stage: q('stage'), vis: q('vis'), detail: q('detail'), bar: q('bar'), track: q('track'), win: q('win'), thumb: q('thumb'), span: q('span') as HTMLInputElement, spanVal: q('spanval'), hud: q('hud') };
+    this.el = { stage: q('stage'), vis: q('vis'), detail: q('detail'), sidebar: q('sidebar'), toggle: q('panel-toggle') as HTMLButtonElement, bar: q('bar'), track: q('track'), win: q('win'), thumb: q('thumb'), span: q('span') as HTMLInputElement, spanVal: q('spanval'), hud: q('hud') };
+    this.setPanelOpen(false);
     this.ready = this.init();
   }
 
@@ -700,6 +709,7 @@ export class GraphNavigator {
     this.el.bar.addEventListener('pointermove', ev => { if (barDrag) this.setWindow(barIndex(ev)); });
     this.el.bar.addEventListener('pointerup', () => { barDrag = false; });
     this.el.bar.addEventListener('wheel', ev => { ev.preventDefault(); this.glide(ev); }, { passive: false });
+    this.el.toggle.addEventListener('click', () => this.setPanelOpen(!this.panelOpen));
     this.el.span.addEventListener('input', () => this.setWindow(this.center, Number(this.el.span.value)));
     window.addEventListener('keydown', ev => {
       const tag = (ev.target as HTMLElement).tagName; if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -785,6 +795,23 @@ export class GraphNavigator {
   }
 
   // ───────────────────────────────────────────── panels
+  private updatePanelMode() {
+    const hasSelection = !!this.selected;
+    this.el.vis.hidden = hasSelection;
+    this.el.detail.hidden = !hasSelection;
+    this.el.sidebar.dataset.hasSelection = String(hasSelection);
+  }
+  private setPanelOpen(open: boolean) {
+    this.panelOpen = open;
+    this.root.dataset.panelOpen = String(open);
+    this.el.toggle.setAttribute('aria-expanded', String(open));
+    this.el.toggle.setAttribute('aria-label', `${open ? 'Hide' : 'Show'} graph sidebar`);
+    this.el.toggle.setAttribute('title', `${open ? 'Hide' : 'Show'} graph sidebar`);
+    this.el.sidebar.setAttribute('aria-hidden', String(!open));
+    this.el.sidebar.toggleAttribute('inert', !open);
+    const chevron = this.el.toggle.querySelector('[data-chevron]');
+    chevron?.classList.toggle('rotate-180', open);
+  }
   private renderBar() {
     const n = this.tps.length; if (!n) { this.el.win.style.opacity = this.el.thumb.style.opacity = '0'; return; }
     const tr = this.el.track.getBoundingClientRect(), br = this.el.bar.getBoundingClientRect();
@@ -800,6 +827,7 @@ export class GraphNavigator {
   // Visibility as editor tracks: [▸ fold] ● name … count [S] [eye]; levels fold open into their node types
   private open = new Set<string>();
   private renderVis() {
+    this.updatePanelMode();
     const byLevel: Partial<Record<Level, Record<string, number>>> = {};
     for (const n of this.nodes.values()) if (n.type !== TP && n.act > 0) { const l = n.level as Level; (byLevel[l] ??= {})[n.type] = (byLevel[l]![n.type] ?? 0) + 1; }
     for (const n of this.nodes.values()) if (n.type !== TP) { const l = n.level as Level; (byLevel[l] ??= {})[n.type] ??= 0; }
@@ -850,13 +878,15 @@ export class GraphNavigator {
       }).join('')}</div>`;
   }
   private renderDetail() {
+    this.updatePanelMode();
     const n = this.selected;
-    if (!n) { this.el.detail.innerHTML = `<div class="mt-6 text-center text-ink-500">Click a node to inspect it<div class="mt-2 text-[11px]">← → move through time · ↑ ↓ more / fewer in view · scroll to step through time</div></div>`; return; }
+    if (!n) { this.el.detail.replaceChildren(); return; }
     const nb = [...this.scopedNeighbours(n)].map(id => this.nodes.get(id)!);
     const groups: Record<string, N[]> = {}; for (const m of nb) (groups[m.type] ??= []).push(m);
     const tpl = (groups[TP] ?? []).sort((a, b) => a.index! - b.index!); delete groups[TP];
     const h = nodeHue(n), props = Object.entries(n.props ?? {}).filter(([, v]) => v !== undefined && typeof v !== 'object');
     this.el.detail.innerHTML = `
+      ${n.thumbnail_url ? `<img data-preview src="${esc(n.thumbnail_url)}" alt="${esc(n.label)} preview" class="mb-3 max-h-56 w-full rounded-lg border border-ink-700 bg-ink-900 object-contain">` : ''}
       <div class="text-[10px] font-bold uppercase tracking-[.18em]" style="color:hsl(${h} 80% 72%)">${n.type === TP ? 'Time point ' + (n.index! + 1) : esc(n.level + ' · ' + typeName(n.type))}</div>
       <div class="mt-1 text-[15px] font-semibold leading-snug">${esc(n.label)}</div>
       <div class="mt-1 text-ink-300">${nb.length} connections${n.type === TP ? '' : ` · in ${tpl.length} time point${tpl.length === 1 ? '' : 's'}`}</div>
@@ -864,5 +894,7 @@ export class GraphNavigator {
       ${tpl.length ? `<div class="mt-4 mb-1 text-[10px] uppercase tracking-[.18em] text-ink-300">Time points</div><div class="flex flex-wrap gap-1">${tpl.map(t => `<button data-node="${t.id}" class="min-w-7 rounded-full border px-2 py-0.5 tabular-nums transition-colors ${this.inWindow(t.index!) ? 'border-ink-100 bg-ink-100 text-ink-900' : 'border-ink-700 text-ink-300 hover:border-ink-300'}">${t.index! + 1}</button>`).join('')}</div>` : ''}
       ${Object.entries(groups).map(([t, ms]) => `<div class="mt-4 mb-1 flex items-center gap-2 text-[10px] uppercase tracking-[.18em] text-ink-300"><span class="size-2 rounded-full" style="background:hsl(${typeHue(t)} 80% 62%)"></span>${esc(typeName(t))} · ${ms.length}</div>
         ${ms.slice(0, 40).map(m => `<button data-node="${m.id}" class="block w-full truncate rounded px-2 py-0.5 text-left hover:bg-ink-800">${esc(m.label)}</button>`).join('')}${ms.length > 40 ? `<div class="px-2 text-ink-500">+${ms.length - 40} more</div>` : ''}`).join('')}`;
+    const preview = this.el.detail.querySelector<HTMLImageElement>('[data-preview]');
+    preview?.addEventListener('error', () => preview.remove(), { once: true });
   }
 }
