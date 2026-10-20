@@ -43,8 +43,10 @@ confirmed after the graph, and it is chosen by looking, not by describing.
 
 When a workspace's style differs from the core default, its references are style-transferred from the core references
 (never regenerated from text): `estimate_wave` with `wave: "references"` counts the `style_transfer` slots Story Atom
-asks for, priced on Nano Banana 2.1 (1.5 credits each). Follow `morpheus_provider_execution` for the APPROVE widget,
-preparing and collecting. Each result is stored as that workspace's style variant of the reference; the core reference is
+asks for, priced on Nano Banana 2.1 (1.5 credits each). After APPROVE, `prepare_style_transfer` prepares one job per core
+reference (the reference as image 1, the workspace's style reference as image 2, a fixed edit prompt) under the wave;
+a cast turnaround sheet (`turnaround: true`) is cut again at its known lines. Follow `morpheus_provider_execution` for
+collecting. Each result is stored as that workspace's style variant of the reference; the core reference is
 never replaced.
 
 ## How the style reference is used later

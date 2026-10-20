@@ -17,7 +17,8 @@ seconds). The person says "storyboard"; never say "director board" to them. Code
 - The cast sheet of a board holds only the cast appearing in that board's time points, at most nine, dropping the lowest
   billing first.
 
-Story Atom lists each board that needs making in the workspace's `required_media` (slot `storyboard`).
+Story Atom lists each board that needs making in the workspace's `required_media` (slot `storyboard`). `plan_boards` (code,
+free) groups the workspace's time points into boards by these rules; use it, never group by hand.
 
 ## Inputs, in order (04 media wiring)
 
@@ -35,21 +36,28 @@ to 1008×567, upscaled to 1088×612). Reference sheets are stitched from the TAG
 
 1. `estimate_wave` with `project_id`, `workspace_id` and `wave: "storyboards"`: one `storyboard` item per board, 3 credits
    each. Show it, then `request_wave_approval`; nothing is paid until the person presses APPROVE.
-2. When `read_wave` says `approved`, prepare each board with `prepare_provider_job` (`route: "storyboard"`, the
-   `wave_id` and `item_key`, the five inputs in order) and its association: `role: "frame"`, `targets` = each of the
-   board's time points with its `time_point` (snap-back), `workspace_id`. Follow `morpheus_provider_execution`.
-3. Collect each board until it is `ingested`. Review every frame against its time point's graph details before the
+2. When `read_wave` says `approved`, build each board's inputs with `compose_board_sheets` (code, free): the board node,
+   its time points' graph details from Story Atom (location, time of day, cast, props, action; never source text), each
+   cast member's crops and states, the location's top-down, icon and sub-locations, each prop's cells and states, and
+   the style reference. It returns `generation_inputs` in the order above.
+3. Prepare each board with `prepare_provider_job` (`route: "storyboard"`, the `wave_id` and `item_key`, `inputs` =
+   `generation_inputs`, association `role: "board"` on the board node with `workspace_id`) and `dissect`:
+   `{kind: "storyboard", board: {node, time_points: [{time_point, verbatim, dialogue: [{speaker, line}]}], cast: [the sidebar
+   crops in billing order], location_topdown}}`. Follow `morpheus_provider_execution`.
+4. Collect each board until it is `ingested`. Code then cuts the six frames, links each to its own time point
+   (snap-back) and composes the internal director board (linked to the board node, slot `director_board`). Review every frame against its time point's graph details before the
    person sees it (`morpheus_visual_review_and_refinement`); raise a flag with `raise_flag` for anything that contradicts
    the graph.
-4. FRAME REVIEW shows the six frames (WebP) as they arrive. Per frame the person chooses:
+5. FRAME REVIEW shows the six frames (WebP) as they arrive. Per frame the person chooses:
    - **↻ regenerate**: fires when they press CONFIRM DECISIONS; that press is the approval. The frame's regenerate job
-     (`route: "frame_regenerate"`, a 1-cell layout at 16:9 with the sliced sheets) is approved by the press itself, which
-     reaches Morpheus Wire through Story Atom.
+     (`route: "frame_regenerate"`, inputs from `compose_board_sheets` with `layout: "single"` and that one time point) is
+     approved by the press itself, which reaches Morpheus Wire through Story Atom. When the new frame is stored,
+     `compose_director_board` repopulates the board from its current frames.
    - **✎ edit**: the FRAME EDIT conversation follows; the edit is a `frame_edit` job with the frame as image 1.
    - **keep**.
    The decisions are recorded with `frame_flag` (`time_point`, `value`: regenerate, edit or keep) and handed to Story
    Atom. You never approve a regenerate yourself.
-5. When every frame is kept, the board is approved and queued for video. Redoing a whole scene reruns its grid.
+6. When every frame is kept, the board is approved and queued for video. Redoing a whole scene reruns its grid.
 
 ## Never
 

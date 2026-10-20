@@ -62,7 +62,9 @@ approved through the `cover` wave. The cover is linked to the project node with 
 - A story change is made in Story Atom. Its stale set (born_from, upward from the changed node) comes back to Morpheus
   Wire; the REBASE FORM asks the person per changed node: REBASE, EDIT ONLY or KEEP OLD. `rebase_choices` records the
   answers, makes the previous version current again for KEEP OLD, and lists what a rebuild remakes, in order (references →
-  storyboards → video or comic → audio), with its estimate. The rebuild is the `rebuild` wave and needs APPROVE.
+  storyboards → video or comic → audio), with its estimate. The person's REBASE press (it reaches Morpheus Wire through
+  Story Atom) starts that whole rebuild as an approved `rebuild` wave: the editor has no approval form, it is paid as it
+  runs, and a later stage starts only after the earlier one has run. You never start it from chat.
 - A local fix (an image edit, a clip window rerun) is priced as it runs ("about X").
 - The newest request for an output wins; every earlier result stays in version history and stays downloadable.
 

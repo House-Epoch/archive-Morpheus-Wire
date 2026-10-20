@@ -46,6 +46,9 @@ Order: identities and bases first (they have no image inputs), then everything e
 3. Collect each job until it is `ingested`. The service checks the file (valid, ratio, not blank), stores the clean
    original, keeps a tagged copy (the node's name in a black box, top right) for generation, links both to the node and
    hands the link to Story Atom. A failed check gets one retry under the same approval; then a flag.
+   Code then DISSECTS at known lines: a cast turnaround or state sheet into front, back, icon, eyes and strip (each linked
+   to the node with its own tagged copy); a prop grid into its cells (prepare it with `dissect: {kind: "prop_grid",
+   cells: [{node}…]}`, the base first), cell 0 the prop's icon and each other cell its state.
 4. Review each result against its node before the person sees it (`morpheus_visual_review_and_refinement`). Raise a flag
    with `raise_flag` for anything that contradicts the graph.
 5. Show the references as they arrive (the navigator streams them in) and ask for the person's verdict.

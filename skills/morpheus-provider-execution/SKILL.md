@@ -89,7 +89,7 @@ Every generate, cost and stale count is scoped to one workspace. Paid media is a
 | `cover` | the 2:3 project cover | `cover_edit` |
 | `storyboards` | one board per six time points of one location | `storyboard` |
 | `output` | clips (with their one extension), comic pages, voiceover lines | `clip`, `comic_page`, `voiceover` |
-| `rebuild` | every stale media item of the workspace (Story Atom's `stale_set`), by the route that made it | any |
+| `rebuild` | every stale media item of the workspace (Story Atom's `stale_set`), by the route that made it, in build order; started and approved by the person's REBASE press | any |
 
 1. **Estimate.** `estimate_wave` with `project_id`, `workspace_id` and `wave` (`include` or `exclude` with item keys to
    make only some). It returns every item (`key`, `label`, `route`, `model`, `credits`, `fallback_credits`) and the

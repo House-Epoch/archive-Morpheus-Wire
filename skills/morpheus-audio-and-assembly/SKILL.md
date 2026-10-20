@@ -44,9 +44,13 @@ Use only when the piece needs narration or off-screen speech.
 
 Assembly is a Morpheus Wire code job, not a prompt: the workspace's kept clips in cut order, A1 under them, VO over them,
 each clip's sound unless muted. The editor stitches and renders only; it never edits motion graphics, and every material
-stays downloadable at any time. The assembly job is not built in this service yet: say so plainly when the person asks
-for the final film, and offer the clips, song and voiceover lines as downloads (`get_media_delivery`, clean copies) in the
-meantime.
+stays downloadable at any time.
+
+`assemble_workspace` with `project_id`, `workspace_id`, `clips` = the kept clips' media ids in cut order, `voiceovers` =
+`[{media_id, at_seconds}]` for the approved lines, `frame` (16:9, 9:16 or 1:1, the workspace output) and an
+`idempotency_key`. It reads A1 and the muted clips from the workspace, renders one MP4 and links it to the workspace
+(role `assembly`). It is not paid. If it fails, a flag is raised and nothing else changes; say so plainly and offer the
+clips, song and voiceover lines as downloads (`get_media_delivery`, clean copies).
 
 ## Done
 

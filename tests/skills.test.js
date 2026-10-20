@@ -124,3 +124,21 @@ test('repo renames: generate references and media style; the old names are gone 
   const OLD = /reference[-_ ]plates?|moodboard_sample|morpheus[-_]moodboard/i;
   for (const f of files) assert.ok(!OLD.test(readFileSync(f, 'utf8').replace(/skills\/(media_style_moodboard|swap_reference_plate)\//g, '')), f);
 });
+
+// AGENTS.md describes the samo media-only role (served by get_agent_policy): no graph workflow, only real tools and skills.
+test('AGENTS.md: the media-only role; every tool and skill it names exists; no graph, vault or project workflow', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { TOOLS } = await import('../src/core/tools/index.js');
+  const { SKILL_NAMES } = await import('../src/core/orchestration-skills.js');
+  const text = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
+  const named = [...text.matchAll(/`([a-z][a-z0-9_]+)`/g)].map(m => m[1]);
+  const tools = new Set(TOOLS.map(t => t.name));
+  const known = new Set([...tools, ...SKILL_NAMES, 'cover_edit', 'required_media', 'stale_set']);
+  for (const n of named) assert.ok(known.has(n), 'AGENTS.md names ' + n);
+  for (const t of ['estimate_wave', 'request_wave_approval', 'prepare_provider_job', 'raise_flag', 'frame_flag', 'rebase_choices', 'compose_board_sheets', 'assemble_workspace'])
+    assert.ok(named.includes(t), t);
+  assert.ok(!/open_workspace|graph_node|save_graph|vault_|morpheus_story_atom|write_story_node|create_project|verify_workspace|six-level|complete_level/.test(text));
+  assert.match(text, /Story Atom\*\* owns users, projects, the graph/);
+  assert.match(text, /never "director board"/);
+  for (const f of ['../AGENTS.md', '../README.md']) assert.ok(!/reference[-_ ]plates?|moodboard/i.test(readFileSync(new URL(f, import.meta.url), 'utf8')), f);
+});

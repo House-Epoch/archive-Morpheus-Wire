@@ -30,7 +30,8 @@ comic pages instead (`morpheus_output_routing`).
    seconds (3 credits a second at 480p) plus its one possible dialogue extension. Show it, then
    `request_wave_approval`. Nothing is paid until the person presses APPROVE.
 2. When `read_wave` says `approved`, prepare each clip with `prepare_provider_job`: `route: "clip"`, the `wave_id` and
-   `item_key`, the four inputs, the prompt, and:
+   `item_key`, the four inputs (the board node's current `director_board` link from `list_node_media`, then the
+   `video_inputs_after_board` sheets `compose_board_sheets` returned for that board), the prompt, and:
    - `association`: `role: "clip"`, `targets` = every time point of the board with its `time_point` (snap-back: the clip
      links to its original time points), `workspace_id`;
    - `dialogue`: each time point's dialogue lines, in clip order;
@@ -54,7 +55,8 @@ comic pages instead (`morpheus_output_routing`).
 The editor (never final) fixes one moment without remaking the whole clip: a clip window rerun or a timeline edit,
 priced as it runs ("about X"). A change to the story itself goes through Story Atom: the base changes, everything built on
 it goes stale, and the REBASE FORM asks the person; `rebase_choices` records the answers and the `rebuild` wave remakes
-what is stale, in order.
+what is stale, in order. The person's REBASE press itself starts that rebuild (the editor has no approval form; it is paid
+as it runs).
 
 ## Done
 
