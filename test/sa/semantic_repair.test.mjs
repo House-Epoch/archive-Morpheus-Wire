@@ -178,3 +178,15 @@ test('a retired id cannot be treated as a pending parent during extraction or re
   assert.equal(r.written.length,0);assert.equal(r.rejected[0].problems[0].kind,'missing_born_from');
   assert.match(r.rejected[0].problems[0].message,/retired/);
 });
+
+test('active parent reads exclude retired children while explicit retired-node reads preserve dependency audit',async()=>{
+  const {store,project_id}=await projectWithTimePoints(1);
+  await submitForm(store,{project_id,kind:'genre',entries:[{name:'Noir',time_points:[at[0]]}]});
+  await submitForm(store,{project_id,kind:'tone',entries:[{name:'Bleak',born_from:['genre_noir'],time_points:[at[0]]}]});
+  assert.deepEqual((await readNode(store,project_id,'genre_noir')).children,['tone_bleak']);
+  const r=await submitRetireForm(store,{project_id,entries:[{node:'tone_bleak',expected_version:1,reason:'Unsupported tone inference',time_points:[at[0]]}]});
+  assert.equal(r.written[0].retired,true);
+  assert.deepEqual((await readNode(store,project_id,'genre_noir')).children,[]);
+  const audit=await readNode(store,project_id,'tone_bleak');
+  assert.equal(audit.node.retired,true);assert.equal(audit.born_from[0].node,'genre_noir');assert.equal(audit.versions,2);
+});

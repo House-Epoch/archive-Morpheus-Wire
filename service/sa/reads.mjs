@@ -42,11 +42,16 @@ export async function readNode(store, project_id, id) {
   if (!n) fail('NO_SUCH_NODE');
   const [{ byId }, up, down, versions] = await Promise.all([timePoints(store, project_id), store.list('sa_edges', { project_id, child_id: id }),
     store.list('sa_edges', { project_id, parent_id: id }), store.list('sa_node_versions', { project_id, node_id: id })]);
+  const children=[];
+  const childIds=[...new Set(down.map(e=>e.child_id))];
+  // Keep historical edges for audit, but never surface a retired child as an active traversal result.
+  for(let i=0;i<childIds.length;i+=25)
+    children.push(...(await store.list('sa_nodes',{project_id,id:childIds.slice(i,i+25)})).map(child=>child.id));
   const billing = n.kind === 'characters' ? (await castBilling(store, project_id)).find(b => b.node === id) : null;
   return {
     project_id, node: { ...brief(n), retired:Boolean(n.fields?._retired), description: n.description, fields: n.fields, confidence: n.confidence, stale_reason: n.stale_reason, time_point_ids: n.time_points || [] },
     born_from: up.map(e => ({ node: e.parent_id, kind: e.parent_kind, status: e.status })),
-    children: down.map(e => e.child_id).sort(),
+    children: children.sort(),
     media: currentLinks(n.media).map(l => ({ media_id: l.media_id, role: l.role, workspace_id: l.workspace_id, time_point: l.time_point, stale: Boolean(l.stale) })),
     versions: versions.length,
     semantic_relations:n.fields?._semantic_relations||[],
