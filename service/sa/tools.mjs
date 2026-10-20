@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument } from '../upload.mjs';
 import { createProject, ownedProject, listProjects } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
-import { withContinuation } from './continuation.mjs';
+import { withContinuation, withRejectedChange } from './continuation.mjs';
 import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
 import { find, readNode, readWindow, readSource, overview } from './reads.mjs';
 import { openFlags, submitFlagForm, FLAG_FORM } from './flags.mjs';
@@ -46,6 +46,14 @@ export const CONTINUATION_OUTPUT_SCHEMA = {
         tool: { type: ['string', 'null'] }, arguments: { type: 'object' },
         requires: { type: 'array', items: { type: 'string' } },
         after_ms: { type: 'number', minimum: 0 },
+        read_before_write: {
+          type: 'array', maxItems: 12, description: 'Refresh these exact rejected conflict nodes before repairing; inspect returned versions and facts rather than incrementing stale versions.',
+          items: { type: 'object', properties: {
+            tool: { type: 'string', enum: ['story_atom_node'] },
+            arguments: { type: 'object', properties: { project_id: project, node: { type: 'string' } }, required: ['project_id', 'node'], additionalProperties: false },
+          }, required: ['tool', 'arguments'], additionalProperties: false },
+        },
+        read_before_write_more: { type: 'integer', minimum: 1, description: 'Additional unique conflict nodes beyond the bounded read list; their returned rejection IDs still require reads before repair.' },
         after: { type: 'object', properties: { tool: { type: 'string' }, arguments: { type: 'object' } }, required: ['tool', 'arguments'] },
       }, required: ['kind', 'tool', 'arguments'], additionalProperties: true,
     },
@@ -165,7 +173,7 @@ export async function callTool(ctx, user, name, a = {}) {
       return issueJob(store, a.project_id);
     }
     case 'story_atom_submit': await owned(); return submitJob(store, { project_id: a.project_id, job: a.job, forms: a.forms, written_by: user });
-    case 'story_atom_change': await owned(); return { project_id: a.project_id, ...(await changeGraph(store, { project_id: a.project_id, forms: a.forms, written_by: user })) };
+    case 'story_atom_change': await owned(); return withRejectedChange({ project_id: a.project_id, ...(await changeGraph(store, { project_id: a.project_id, forms: a.forms, written_by: user })) });
     case 'story_atom_find': await owned(); return find(store, a.project_id, a);
     case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node);
     case 'story_atom_window': await owned(); return readWindow(store, a.project_id, a.from, a.to);

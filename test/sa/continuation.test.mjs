@@ -172,3 +172,77 @@ test('published loop output schemas match actual HTTP structured results, with e
   assert.equal(error.structuredContent.next_action,undefined);
  }finally{await sa.close();}
 });
+
+test('actual stale node submission returns an exact refresh read before corrected writing',async()=>{
+ const store=createMemoryStore(),p=await createProject(store,{owner_id:'user_writer',name:'Conflict refresh'});
+ await store.insert('sa_time_points',{project_id:p.id,id:'time_point_0001',order:1,text:'Ren waits.'});
+ await store.insert('sa_nodes',{project_id:p.id,id:'character_ren',kind:'characters',level:4,name:'Ren',description:'Already recorded.',fields:{},version:2,time_points:['time_point_0001']});
+ const reply=await submitJob(store,{project_id:p.id,job:'extract_time_point_0001',forms:{
+  characters:[{node:'character_ren',expected_version:1,description:'A stale edit.'}],
+ }});
+ assert.equal(reply.rejected[0].node,'character_ren');
+ assert.equal(reply.rejected[0].problems[0].kind,'write_conflict');
+ assert.equal(reply.next_action.kind,'repair_forms');
+ assert.deepEqual(reply.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id:p.id,node:'character_ren'}}]);
+ assert.match(reply.continuation,/Before any corrected write/);
+ assert.match(reply.continuation,/never increment a stale version/);
+ assert.equal((await store.get('sa_nodes',{project_id:p.id,id:'character_ren'})).version,2);
+ assert.equal(Object.hasOwn(reply.next_action.read_before_write[0].arguments,'expected_version'),false);
+});
+test('refresh reads are conflict-only, deduplicated and never inferred from messages or targets',()=>{
+ const conflict=node=>({node,problems:[{kind:'write_conflict',message:'Current version changed.'}]});
+ const r=withContinuation({project_id,rejected:[
+  conflict('character_ren'),conflict('character_ren'),conflict('character_ivo'),
+  {node:'prop_lantern',problems:[{kind:'invalid_form',message:'Wrong reference.'}]},
+  {node:null,problems:[{kind:'write_conflict',message:'character_guessed should not be read'}]},
+ ],next:{project_id,done:false,stage:'cleanup',job:'cleanup_time_point_0001'}});
+ assert.deepEqual(r.next_action.read_before_write,[
+  {tool:'story_atom_node',arguments:{project_id,node:'character_ren'}},
+  {tool:'story_atom_node',arguments:{project_id,node:'character_ivo'}},
+ ]);
+ const plain=withContinuation({project_id,rejected:[{node:'prop_lantern',problems:[{kind:'invalid_form'}]}],next:{project_id,done:false,job:'cleanup_time_point_0001'}});
+ assert.equal(Object.hasOwn(plain.next_action,'read_before_write'),false);
+ assert.doesNotMatch(plain.continuation,/Before any corrected write/);
+});
+test('conflict refresh list is bounded and reports remaining unique returned nodes',()=>{
+ const rejected=Array.from({length:16},(_,i)=>({node:'character_test_'+i,problems:[{kind:'write_conflict'}]}));
+ const r=withContinuation({project_id,rejected,next:{project_id,done:false,stage:'cleanup',job:'cleanup_time_point_0001'}});
+ assert.equal(r.next_action.read_before_write.length,12);
+ assert.equal(r.next_action.read_before_write_more,4);
+ assert.deepEqual(r.next_action.read_before_write[11],{tool:'story_atom_node',arguments:{project_id,node:'character_test_11'}});
+ assert.match(r.continuation,/4 additional unique conflict nodes/);
+});
+test('missing project context or malformed rejected node never produces a guessed refresh action',()=>{
+ const rejected=[{node:'character_ren',problems:[{kind:'write_conflict'}]}];
+ const missing=withContinuation({rejected,next:{done:false,job:'cleanup_time_point_0001'}});
+ assert.equal(Object.hasOwn(missing.next_action,'read_before_write'),false);
+ const malformed=withContinuation({project_id,rejected:[{node:'character_ren; guessed-command',problems:[{kind:'write_conflict'}]}],next:{project_id,done:false,job:'cleanup_time_point_0001'}});
+ assert.equal(Object.hasOwn(malformed.next_action,'read_before_write'),false);
+});
+
+test('rejected direct changes receive exact conflict reads without asserting unchecked graph state',async()=>{
+ const sa=await startStoryAtom(),nik=await sa.signIn('Direct conflict');
+ try{
+  const start=await sa.call(nik.token,'story_atom_start',{name:'Direct repair',text:'Ren waits.'});
+  await settled(start.run);
+  await sa.store.insert('sa_nodes',{project_id:start.project_id,id:'character_ren',kind:'characters',level:4,name:'Ren',description:'Already recorded.',fields:{},version:2,time_points:['time_point_0001']});
+  const failed=await sa.call(nik.token,'story_atom_change',{project_id:start.project_id,forms:{
+   characters:[{node:'character_ren',expected_version:1,description:'A stale direct edit.'}],
+  }});
+  assert.equal(failed.written,0);
+  assert.equal(failed.rejected[0].problems[0].kind,'write_conflict');
+  assert.equal(failed.next_action.kind,'repair_forms');
+  assert.deepEqual(failed.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id:start.project_id,node:'character_ren'}}]);
+  assert.match(failed.continuation,/never increment a stale version/);
+  for(const key of ['done','graph_done','completion_scope'])assert.equal(Object.hasOwn(failed,key),false,key);
+  const current=await sa.call(nik.token,'story_atom_node',{project_id:start.project_id,node:'character_ren'});
+  assert.equal(current.node.version,2);
+  const changed=await sa.call(nik.token,'story_atom_change',{project_id:start.project_id,forms:{
+   characters:[{node:'character_ren',expected_version:current.node.version,description:'A reconciled edit.'}],
+  }});
+  assert.equal(changed.written,1);
+  assert.deepEqual(changed.rejected,[]);
+  assert.equal(Object.hasOwn(changed,'next_action'),false);
+  assert.equal(Object.hasOwn(changed,'continuation'),false);
+ }finally{await sa.close();}
+});
