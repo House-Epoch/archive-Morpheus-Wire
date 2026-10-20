@@ -3,7 +3,7 @@ import { descriptor, toolByName } from './tools/index.js';
 import { SCOPES } from './config.js';
 import { isUserId } from './ids.js';
 
-// Only native production handlers. Graph writes, OAuth/admin, uploads, approval
+// Only native production handlers. Graph writes, OAuth/admin, raw upload capabilities, approval
 // and arbitrary provider calls are deliberately absent from this boundary.
 export const NATIVE_MEDIA_TOOLS = Object.freeze([
   "get_agent_policy",
@@ -17,6 +17,7 @@ export const NATIVE_MEDIA_TOOLS = Object.freeze([
   "list_node_media",
   "get_media_delivery",
   "link_node_media",
+  "import_style_reference",
   "list_provider_tools",
   "get_provider_tool_schema",
   "prepare_provider_job",

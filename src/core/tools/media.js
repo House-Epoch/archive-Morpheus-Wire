@@ -1,5 +1,6 @@
 import { PROVIDERS } from '../providers.js';
 import { linkMedia } from '../execution/links.js';
+import { styleImportTool } from '../execution/host-style-import.js';
 
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const gate = (ctx, action, p) => ctx.repo.media(ctx.owner, action, p);
@@ -32,6 +33,7 @@ const where = (p) => {
 const linkInput = ({ project_id, idempotency_key, label, ...link }) => link;
 
 export const mediaTools = [
+  styleImportTool,
   {
     name: 'list_media_providers', title: 'Media providers', bucket: 'media_drive', scope: 'media:read', render: 'providers', readOnly: true,
     description: 'Which media providers (Higgsfield, Runway) this account has connected on the Morpheus Wire Connectors page, and the tools each offers. People connect providers on the homepage, not here.',
