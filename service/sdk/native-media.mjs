@@ -34,6 +34,7 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
 ]);
 const allow=new Set(NATIVE_MEDIA_NAMES);
 const PREFIX='morpheus_';
+const NAMESPACE_GUIDANCE='Native Morpheus skills use native names. In this SDK call the matching morpheus_<native_name> tool from the catalog; keep provider tool names inside arguments unchanged. Approval preview is story_atom_approve; only the person\'s widget press approves spending.';
 const fail=code=>{throw Object.assign(Error(code),{code});};
 const scopesOf=who=>Array.isArray(who.scopes)?who.scopes:[];
 const permitted=(t,who)=>(t.securitySchemes||[]).filter(s=>s.type==='oauth2').every(s=>(s.scopes||[]).every(x=>scopesOf(who).includes(x)));
@@ -66,7 +67,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
       if(data.contract!=='morpheus.native-media/v1'||!Array.isArray(data.tools))fail('INVALID_MEDIA_RESPONSE');
       const tools=data.tools.filter(t=>allow.has(t.name)&&t.inputSchema?.type==='object'&&Array.isArray(t.securitySchemes)&&permitted(t,who)).map(t=>({
         ...t,name:PREFIX+t.name,title:'Morpheus: '+(t.title||t.name),
-        description:t.description+' Executed by the separate Morpheus Wire service; Story Atom remains the graph authority.',
+        description:t.description+' Executed by the separate Morpheus Wire service; Story Atom remains the graph authority. Native skill tool names use the morpheus_ prefix in this SDK.',
       }));
       if(cache.size>=256)cache.delete(cache.keys().next().value);
       cache.set(key,{tools,until:now()+30000});
@@ -88,11 +89,16 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     }
     const native=name.slice(PREFIX.length),out=await request(who,{action:'call',name:native,arguments:args});
     if(!out||typeof out!=='object'||!out.data||typeof out.data!=='object')fail('INVALID_MEDIA_RESPONSE');
-    const result={...out.data,summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native},...(out.meta?{_meta:out.meta}:{})};
+    const result={...out.data,summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(out.meta?{_meta:out.meta}:{})};
     // Only genuine native approval bindings produce an approval-preview action.
     // The preview does not press APPROVE and cannot spend credits.
-    if(out.data.approve)result.next_action={action:'await_approval',tool:'story_atom_approve',arguments:out.data.approve};
+    if(out.data.next_action&&typeof out.data.next_action==='object'){
+      const next={...out.data.next_action};
+      if(allow.has(next.tool))next.tool=PREFIX+next.tool;
+      result.next_action=next;
+    }
+    if(out.data.approve)result.next_action={kind:'await_approval',tool:'story_atom_approve',arguments:out.data.approve};
     return {result,tool};
   }
-  return {catalog,invoke,status:()=>({...health})};
+  return {catalog,invoke,status:()=>({...health}),contract:()=>({authority:'morpheus_wire',namespace:PREFIX,guidance:NAMESPACE_GUIDANCE,tool_name_map:Object.fromEntries(NATIVE_MEDIA_NAMES.map(name=>[name,PREFIX+name])),...health})};
 }
