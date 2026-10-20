@@ -5,6 +5,7 @@ import {withContinuation} from '../../service/sa/continuation.mjs';
 import {TOOLS,CONTINUATION_OUTPUT_SCHEMA} from '../../service/sa/tools.mjs';
 import {startStoryAtom} from '../helpers/sa_server.mjs';
 import {settled} from '../../service/sa/runs.mjs';
+import {nodeId,isId} from '../../service/sa/ids.mjs';
 import {createMemoryStore} from '../../service/sa/store/memory.mjs';
 import {createProject} from '../../service/sa/projects.mjs';
 import {issueJob,submitJob} from '../../service/sa/pass.mjs';
@@ -38,13 +39,16 @@ test('failed ingestion preserves recovery and cannot become a graph submission o
  assert.equal(r.blocked,true);
  assert.equal(r.done,false);
  assert.equal(r.next_action.kind,'recover_source');
- assert.equal(r.next_action.tool,'story_atom_run');
- assert.deepEqual(r.next_action.arguments,{run:'run_failed'});
- assert.equal(r.next_action.recovery_tool,'story_atom_add_source');
- assert.deepEqual(r.next_action.recovery_arguments,{project_id});
+ assert.equal(r.next_action.tool,'story_atom_add_source');
+ assert.deepEqual(r.next_action.arguments,{project_id});
+ assert.deepEqual(r.next_action.requires,['complete_original_source']);
+ assert.equal(r.next_action.blocked_on,'complete_original_source');
+ assert.equal(Object.hasOwn(r.next_action.arguments,'text'),false);
  assert.match(r.continuation,/Keep this project_id/);
  const storage=withContinuation({project_id,stage:'ingest_failed',run:'run_failed',recovery:{retry_source:false}});
- assert.equal(storage.next_action.recovery_tool,null);
+ assert.equal(storage.next_action.tool,'story_atom_run');
+ assert.deepEqual(storage.next_action.arguments,{run:'run_failed'});
+ assert.equal(storage.next_action.retry_source,false);
  assert.deepEqual(storage.next_action.requires,['storage_or_processing_repair']);
 });
 test('rejected entries require change without replaying accepted entries, including after validation',()=>{
@@ -245,4 +249,15 @@ test('rejected direct changes receive exact conflict reads without asserting unc
   assert.equal(Object.hasOwn(changed,'next_action'),false);
   assert.equal(Object.hasOwn(changed,'continuation'),false);
  }finally{await sa.close();}
+});
+
+test('conflict refresh accepts long generated node IDs using the shared identifier contract',()=>{
+ const node=nodeId('characters','A'.repeat(260));
+ assert.ok(node.length>200);
+ assert.equal(isId(node),true);
+ const reply=withContinuation({project_id,rejected:[{node,problems:[{kind:'write_conflict'}]}],next:{project_id,done:false,stage:'cleanup',job:'cleanup_time_point_0001'}});
+ assert.deepEqual(reply.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id,node}}]);
+ const malformed=withContinuation({project_id,rejected:[{node:'character__empty_segment',problems:[{kind:'write_conflict'}]}],next:{project_id,done:false,job:'cleanup_time_point_0001'}});
+ assert.equal(isId('character__empty_segment'),false);
+ assert.equal(Object.hasOwn(malformed.next_action,'read_before_write'),false);
 });
