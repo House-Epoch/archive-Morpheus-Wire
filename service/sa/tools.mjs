@@ -108,7 +108,7 @@ export const TOOLS = [
       channel:{type:'string',enum:['chat','voice']},person_quote:s('Exact current person response, never invented or paraphrased.'),
       in_reply_to_presented_estimate:{type:'boolean',description:'True only when this exact person response answers the estimate/question just presented in this conversation.'},
       person_message_id:s('Optional genuine host message/transcript reference, if available.')},['action','project_id','workspace_id','wave_id'])},
-  { name: 'story_atom_approve', annotations: READ, description: 'APPROVE preview: show the person the wave (or job) Morpheus Wire froze with request_wave_approval. Approves nothing: only the person’s APPROVE press in the widget does. A chat yes is not approval.',
+  { name: 'story_atom_approve', annotations: READ, description: 'APPROVE preview: show the person the wave (or job) Morpheus Wire froze with request_wave_approval. Approves nothing. The person may use the APPROVE button, or the separate story_atom_approval present/confirm chat/voice path for a saved wave.',
     inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), wave_id: s('wave_<32 hex> from request_wave_approval.'), job_id: s('job_<32 hex>, for a single job.'),
       manifest_hash: s('manifest_hash from request_wave_approval.'), expected_version: { type: 'integer', minimum: 1, description: 'The wave version from request_wave_approval.' },
       estimate_credits: { type: 'number', description: 'The route-table estimate to show.' } }, ['project_id', 'workspace_id', 'manifest_hash', 'expected_version']) },

@@ -1,5 +1,5 @@
-// PRESSES - the shared press contract (SA-3). A paid action (APPROVE, frame regenerate, REBASE choice) is approved ONLY by
-// a person's widget press, never by a model tool call.
+// PRESSES - the widget press contract (SA-3). This channel for APPROVE, frame regenerate and REBASE requires
+// a person's widget press in THIS channel. Saved-wave conversation confirmation is separate (approval-confirmation.mjs).
 //   1. A model-callable tool may only PREVIEW or RECORD. Its result carries a widget ticket in `_meta` only (HOST CONTRACT
 //      §5: `_meta` is widget-only; the model never sees it). The ticket binds {user_id, project_id, workspace_id, action}.
 //   2. The widget presses through story_atom_press, an app-only tool (hidden from the model's tool list) that needs the

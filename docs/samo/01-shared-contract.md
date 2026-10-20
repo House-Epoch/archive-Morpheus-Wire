@@ -15,7 +15,7 @@
 - **required media** — a slot the workspace needs and lacks.
 - **stale** — base changed, must rebuild. **rebase** — `rebase=true` link = new base.
 - **flag** — `open | resolved | dismissed` (NO = dismissed, never returns).
-- **approval** — APPROVE widget only; chat yes ≠ approval; regenerate button press = approval.
+- **approval** — APPROVE button or explicit contextual saved-wave chat/voice confirmation through story_atom_approval; regenerate button gates remain.
 - **wardrobe** (`wardrobe_<name>`) — own node kind, emitted in first pass, `worn_by` linked in cleanup.
 - **faction** (`faction_<name>`) — own node kind.
 
@@ -38,7 +38,7 @@ Verified 2026-10-18: link_media EXISTS (`link_node_media`, `run_link_media` → 
 1. Truth only in core; workspaces never edit core truth.
 2. Snap-back: every frame/clip also links to its original time point.
 3. Every failure raises a flag.
-4. Nothing paid without APPROVE widget (regenerate press + editor priced as they run).
+4. Nothing paid without canonical person approval: APPROVE button or contextual saved-wave chat/voice confirmation (regenerate/editor widget gates remain).
 5. NO BUDGET CEILING (decided with Nik). Every paid job still needs APPROVE.
 6. Contract change = version bump + both repo copies.
 7. NODE WRITES ARE FORMS: forms generated from this contract; flat fields, enums for kinds, one-line glossary description per field, one node per entry, batched; code validates + rejects mismatches; empty optional field = flag, never a failed write; prompts say what to capture, not how to format.
@@ -91,6 +91,11 @@ This section records the implemented additions. Earlier implementation-status pa
 - Public Story Atom and Morpheus endpoints remain separate. Story Atom owns canonical graph state; Morpheus owns schemas, routes, provider execution, receipts, compositors and approval enforcement.
 - Authenticated private handoff: `POST /internal/native_media` on Morpheus, with shared service authentication and the verified acting user. `action: catalog` returns an allowlisted native schema catalog; `action: call` dispatches the original allowlisted handler under its original scopes and input validation.
 - The Story Atom SDK presents this catalog under `morpheus_<native_tool>`. Native names in workflow doctrine map to this prefix; provider-specific tool names passed as arguments are not renamed. Graph/admin/approval handlers are not part of this proxy.
-- Owned project/workspace context is verified before forwarding. Real frozen approval bindings return `next_action.kind: "await_approval"` pointing to `story_atom_approve`; this only displays the real widget. No model-callable endpoint grants approval.
+- Owned project/workspace context is verified before forwarding. Real frozen approval bindings return `next_action.kind: "await_approval"` pointing to `story_atom_approve`; this only displays the real widget. The separate story_atom_approval confirmation operation accepts an exact current person chat/voice response for a previously presented frozen wave.
 - Host catalogs may need refresh after new descriptors deploy. Neither instructions nor tool annotations force a native host to continue reasoning.
 - Navigator recovery is a visible, user-triggered request to resume the saved project using a supported host follow-up capability. It never auto-sends on graph refresh and never approves paid work.
+
+
+## Current conversation approval revision
+
+A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.

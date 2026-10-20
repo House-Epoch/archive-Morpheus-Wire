@@ -16,7 +16,9 @@ const no=new Set(['no','no thanks','no thank you','nope','not now','not yet','do
 export function personAnswer(quote){
   if(typeof quote!=='string'||quote.length>2000)return null;
   const normalized=quote.trim().toLowerCase().replaceAll('’',"'").replace(/[.,!?;:]/g,'').replace(/\s+/g,' ');
-  return yes.has(normalized)?'yes':no.has(normalized)?'no':null;
+  if(yes.has(normalized)||/^(?:yes|yeah|yep|yup|sure|okay|ok)(?: (?:please|do it|proceed|go ahead|please proceed|please go ahead|i approve|that sounds good))?$/.test(normalized))return 'yes';
+  if(no.has(normalized)||/^(?:no|nope|nah)(?: (?:please|thanks|thank you|please don't|please do not|don't|do not|not now|not yet))?$/.test(normalized))return 'no';
+  return null;
 }
 function validWave(w,a){
   if(!w||w.project_id!==a.project_id||w.workspace_id!==a.workspace_id||w.wave_id!==a.wave_id
@@ -38,7 +40,7 @@ function receipt(row,w){
     unit:'Higgsfield credits',expires_at:r.expires_at,question:r.question,items:r.items,
     outcome:r.decision==='no'?'declined':approved(r.binding,w)?'approved':r.decision==='yes'?'delivery_unknown':Date.parse(r.expires_at)<=Date.now()?'expired':'awaiting_person',
     wave_state:w.state,confirmation:r.evidence||null,
-    instructions:r.decision==='no'?'This presentation was declined; the saved wave remains pending, not cancelled. Do not execute it. Reconsider only after an explicit new request, using a fresh frozen wave and presentation.'
+    instructions:r.decision==='no'?'This presentation was declined; no cancellation or approval was performed. The saved wave state is reported separately. Do not execute it based on this declined presentation. Reconsider only after an explicit new request, using a fresh frozen wave and presentation.'
       :r.decision==='yes'?'Read saved state before continuing. An uncertain result is not permission to repeat approval or provider submission.'
       :'Present this exact estimate and question in chat or voice, then wait for the person’s current contextual answer. Never invent a quote. A preview or refresh grants no approval.'};
 }
@@ -55,7 +57,7 @@ export async function conversationApproval(ctx,user,a){
   if(!/^wave_[a-f0-9]{32}$/.test(a.wave_id||''))fail('INVALID_APPROVAL');
   const w=validWave(await ctx.morpheus.reviewWave(user,{project_id:a.project_id,workspace_id:ws.id,wave_id:a.wave_id}),a);
   if(a.action==='present'){
-    if(w.state!=='pending_approval')fail('APPROVAL_NOT_PENDING');
+    if(w.state!=='pending_approval'||(w.expires_at&&Date.parse(w.expires_at)<=Date.now()))fail('APPROVAL_NOT_PENDING');
     const binding=bindingOf(w),id='approval_'+hash([user,binding]),now=Date.now();
     let row=await ctx.store.get('sa_runs',{id});
     if(row&&(row.project_id!==a.project_id||row.kind!==KIND||row.result?.user_id!==user||canonical(row.result.binding)!==canonical(binding)))fail('APPROVAL_CONTEXT_MISMATCH');
@@ -81,7 +83,7 @@ export async function conversationApproval(ctx,user,a){
   const row=await rowOf(ctx,user,a),r=row.result,b=r.binding;
   if(a.action==='status'||r.decision)return receipt(row,w);
   if(Date.parse(r.expires_at)<=Date.now())fail('APPROVAL_PRESENTATION_EXPIRED');
-  if(!same(b,w)||w.version!==b.expected_version||w.state!=='pending_approval')fail('APPROVAL_PRESENTATION_STALE');
+  if(!same(b,w)||w.version!==b.expected_version||w.state!=='pending_approval'||(w.expires_at&&Date.parse(w.expires_at)<=Date.now()))fail('APPROVAL_PRESENTATION_STALE');
   if(a.in_reply_to_presented_estimate!==true||!['chat','voice'].includes(a.channel))fail('APPROVAL_CLARIFICATION_REQUIRED');
   const decision=personAnswer(a.person_quote);
   if(!decision)fail('APPROVAL_CLARIFICATION_REQUIRED');
