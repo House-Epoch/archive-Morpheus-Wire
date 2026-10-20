@@ -149,11 +149,11 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         const response=await (deps.fetchImpl||fetch)(streamUrl,{redirect:'error',signal:abort.signal,headers:{Authorization:'Bearer '+streamTicket(streamSecret,who.user_id,a.project_id)}});
         if(!response.ok||!response.headers.get('content-type')?.includes('text/event-stream'))throw new Error('STREAM_UNAVAILABLE');
         reader=response.body.getReader();let buffer='';
-        while(!buffer.includes('\\n\\n')){
+        while(!buffer.includes('\n\n')){
           const chunk=await reader.read();if(chunk.done)throw new Error('STREAM_CLOSED');
           buffer+=new TextDecoder().decode(chunk.value);if(buffer.length>8*1024*1024)throw new Error('STREAM_TOO_LARGE');
         }
-        const line=buffer.split('\\n').find(l=>l.startsWith('data: ')),payload=JSON.parse(line?.slice(6)||'null');
+        const line=buffer.split('\n').find(l=>l.startsWith('data: ')),payload=JSON.parse(line?.slice(6)||'null');
         if(payload?.graph?.project?.id!==a.project_id)throw new Error('STREAM_PROJECT_MISMATCH');
         checks.graph_stream={status:'passed',transport:'sse',snapshot_latency_ms:Date.now()-started,snapshot_bytes:Buffer.byteLength(buffer),revision:payload.revision};
       }catch{checks.graph_stream={status:'failed',code:'STREAM_PROBE_FAILED'};}

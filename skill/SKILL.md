@@ -13,10 +13,21 @@ Story Atom owns the graph: projects, time points, nodes, forms, the validator, f
 
 ## The loop
 
+1. Call `story_atom_start` with the source path (or `story_atom_next` to resume). It returns one job: the form to fill, the time points (each `[T_n] text`), and any graph slice you need.
+2. Fill the form exactly as described below. Return JSON only.
+3. Call `story_atom_submit` with your answer. The server validates it, stores it, and returns the next job.
+4. Repeat until the server returns `{ "done": true }`. Never stop early, never skip a job, never read files outside these tools.
+
+If the server rejects an answer, it says why. Fix that one thing and resubmit.
+
+Apply this loop to the connected tool schema. If a job is already present, begin at step 2; do not start or re-ingest the project. JSON-only means the form answer supplied to the tool. In this service, host attachments use `file`; `source_path` is a reachable URL or a service-local path. `story_atom_start` returns `{project_id, run}` while ingest runs; call `story_atom_next {project_id}` until its first job is ready. Submit `{project_id, job, forms}`. If a rejection leaves the same job current, correct and resubmit it. If the reply has already advanced, repair only the rejected entries through `story_atom_change` before continuing; do not duplicate accepted entries. Stop for an explicit user pause or an actual access/transport blocker and report the saved job honestly. Otherwise continue without another user nudge.
+
+## Tool arguments and stages
+
 1. New project: for an attached script or PDF, call `story_atom_start` with the attachment in `file` and an optional `name`. In ChatGPT Work, pass the attachment's absolute workspace path as `file`; the host uploads it and supplies the service with a file object containing `download_url` and `file_id`. Hosts that already expose that object can pass it directly. `source_path` accepts a reachable HTTPS download URL; it does not upload a ChatGPT workspace path. Local paths there work only when the file exists on the service's own filesystem. Do not copy the document into the prompt. If there is no attachment, use the supplied `text`. It returns `{project_id, run}` at once; the upload is converted to plain text and cut into 25-word time points in the background.
 2. Call `story_atom_next {project_id}`. While the source is still being cut it returns `{status: "running"}`; call it again after `poll_after_ms`.
 3. A job returns `instructions` (the stage prompt), the verbatim `source` and the `forms` you may fill. Fill them and call `story_atom_submit {project_id, job, forms: {<form kind>: [entries]}}`. One entry per node. Never write ids.
-4. The reply lists what was written, every rejection (each is also a flag in the bucket) and the next job. Continue with the next job directly. Fix rejected entries later with `story_atom_change`.
+4. The reply lists what was written, every rejection (each is also a flag in the bucket) and the next job. Continue with the next job directly. Repair rejected entries with `story_atom_change` before continuing; preserve accepted writes.
 5. Stages, in order: EXTRACT (one time point per job) → CLEANUP (30 time points) → L5 PASS (same window) → LIVING STAGE (whole story). Submitting the living stage marks it complete and runs the validator over the whole graph; every mismatch becomes a flag. `done: true` = SATISFIED only when the current validator has zero rejections. A `repair` reply includes forms and problems: fix them with `story_atom_change`, then call `story_atom_next` again.
 6. Existing project: `story_atom_projects {action: "open", project_id}`, then `story_atom_next`. New story text: `story_atom_add_source`; its time points go through the same stages and end in REHYDRATE.
 

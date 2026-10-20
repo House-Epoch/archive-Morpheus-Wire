@@ -82,7 +82,7 @@ async function connect(){
     const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
     try{
       while(id===epoch){
-        const {done,value}=await reader.read();if(done)throw new Error('disconnected');
+        const {done,value}=await reader.read();if(id!==epoch)return;if(done)throw new Error('disconnected');
         clearTimeout(watchdog);watchdog=setTimeout(()=>active.abort(),30000);
         buffer+=decoder.decode(value,{stream:true});
         if(buffer.length>8*1024*1024)throw new Error('stream too large');
@@ -116,5 +116,5 @@ function hydrate(meta=window.openai?.toolResponseMetadata){
 window.addEventListener('openai:set_globals',()=>hydrate());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else void connect();});
 window.addEventListener('pagehide',()=>{closed=true;stop();});
-window.addEventListener('pageshow',()=>{closed=false;if(spec)void connect();});
+window.addEventListener('pageshow',()=>{closed=false;if(spec&&!controller)void connect();});
 hydrate();

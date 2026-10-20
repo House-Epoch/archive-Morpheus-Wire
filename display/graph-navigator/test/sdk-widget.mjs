@@ -7,7 +7,7 @@ const require=createRequire(resolve(process.env.RUNNER_TEMP,'navigator-check/pac
 const {chromium}=require('playwright'),{PNG}=require('pngjs');
 const html=await readFile('dist/graph-widget.html','utf8');
 let streamedGraph,streamRevision='one',streamClients=new Set(),connections=0;
-const streamEvent=(res,event,data)=>res.write('event: '+event+'\\ndata: '+JSON.stringify(data)+'\\n\\n');
+const streamEvent=(res,event,data)=>res.write('event: '+event+'\ndata: '+JSON.stringify(data)+'\n\n');
 const server=createServer((req,res)=>{
  if(req.url==='/stream'){
   if(req.headers.authorization!=='Bearer browser-test-ticket'){res.writeHead(401);res.end();return;}
