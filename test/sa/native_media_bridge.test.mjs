@@ -82,3 +82,15 @@ test('SDK lists namespaced production tools and exposes canonical state to Navig
   assert.ok(fallback.some(t=>t.name==='story_atom_submit'));
   assert.ok(!fallback.some(t=>t.name==='morpheus_plan_boards'));
 });
+
+test('only explicit native follow-up tool names are translated; provider arguments stay native',async()=>{
+  const x=await fixture();
+  const bridge=createNativeMediaBridge({...x,fetchImpl:async(_url,init)=>{
+    const p=JSON.parse(init.body);
+    return Response.json(p.action==='catalog'?{contract:'morpheus.native-media/v1',tools:[descriptor('plan_boards')]}
+      :{data:{project_id:x.p.id,provider_tool:'generate_image',next_action:{kind:'read',tool:'read_wave',arguments:{project_id:x.p.id,workspace_id:x.w.id}}},summary:'Read saved wave.'});
+  }});
+  const {result}=await bridge.invoke(x.who,'morpheus_plan_boards',{project_id:x.p.id,workspace_id:x.w.id});
+  assert.equal(result.next_action.tool,'morpheus_read_wave');
+  assert.equal(result.provider_tool,'generate_image');
+});
