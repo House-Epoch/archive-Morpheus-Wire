@@ -1,0 +1,195 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import sharp from 'sharp';
+import { fitText, TEXT_FLOOR } from '../src/core/compose/text.js';
+import { cellParagraphs, layoutCells, panelLayoutSheet, shotLayoutSheet, singleCellSheet, SHOT_LAYOUT } from '../src/core/compose/layout-sheet.js';
+import { TURNAROUND, STORYBOARD, dissectPropGrid, dissectStoryboard, dissectTurnaround, frameBox, propGridShape } from '../src/core/compose/dissect.js';
+import { CAST_CAP, castItems, castSheet, locationItems, locationSheet, priorityPack, propItems, propSheet, resolveAt } from '../src/core/compose/reference-sheets.js';
+import { BOARD, bandParagraphs, castSidebarLayout, composeDirectorBoard, frameRect } from '../src/core/compose/director-board.js';
+
+const solid = (width, height, color) => sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer();
+const size = async b => { const m = await sharp(b).metadata(); return [m.width, m.height]; };
+const pixel = async (bytes, x, y) => { const { data } = await sharp(bytes).extract({ left: x, top: y, width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true }); return [data[0], data[1], data[2]]; };
+// An image painted region by region: [{x, y, w, h, color:[r,g,b]}] on black.
+async function painted(width, height, regions) {
+  const layers = await Promise.all(regions.map(async g => ({ input: await solid(g.w, g.h, { r: g.color[0], g: g.color[1], b: g.color[2] }), left: g.x, top: g.y })));
+  return sharp({ create: { width, height, channels: 3, background: '#000' } }).composite(layers).png().toBuffer();
+}
+const TP = n => ({ time_point: 'time_point_000' + n, location: 'Diner', time_of_day: 'night', cast: ['Julie', 'Evan Mercer'], props: ['locket'], action: 'Julie slides the locket across the counter.',
+  verbatim: 'VERBATIM SOURCE TEXT ' + n, dialogue: [{ speaker: 'Julie', line: 'Keep it.' }] });
+
+test('text auto-fit: less text prints bigger, more text smaller, never below the 6 px floor', () => {
+  const box = { width: 900, height: 560 };
+  const short = fitText(['1 · time_point_0001', 'CAST: Julie'], box), long = fitText(Array(12).fill('ACTION: ' + 'a long description of what happens on screen '.repeat(4)), box);
+  assert.ok(short.font_size > long.font_size);
+  assert.ok(long.font_size >= TEXT_FLOOR);
+  const flood = fitText([('word ').repeat(20000)], box);
+  assert.equal(flood.font_size, TEXT_FLOOR);
+  assert.equal(flood.overflow, true);
+  assert.match(flood.lines.at(-1), /…$/);
+});
+
+test('shot layout sheet: 3×2 at 3024×1296, each cell only its own graph details, never source text', async () => {
+  const tps = [1, 2, 3, 4, 5, 6].map(TP);
+  const sheet = await shotLayoutSheet(tps);
+  assert.deepEqual(await size(sheet.bytes), [3024, 1296]);
+  assert.deepEqual(sheet.cells.map(c => [c.x, c.y, c.width, c.height]), [[0, 0, 1008, 648], [1008, 0, 1008, 648], [2016, 0, 1008, 648], [0, 648, 1008, 648], [1008, 648, 1008, 648], [2016, 648, 1008, 648]]);
+  for (const c of sheet.cells) {
+    const text = c.lines.join(' ');
+    assert.match(text, /LOCATION: Diner/); assert.match(text, /CAST: Julie, Evan Mercer/);
+    assert.doesNotMatch(text, /VERBATIM|Keep it/, 'source text rides in the prompt, not the cell');
+    assert.ok(c.font_size >= 6);
+  }
+  assert.equal(sheet.cells[0].time_point, 'time_point_0001');
+  // Fewer time points (a location change split the board): the remaining cells stay empty.
+  const four = layoutCells(tps.slice(0, 4), SHOT_LAYOUT);
+  assert.deepEqual(four.map(c => Boolean(c.lines)), [true, true, true, true, false, false]);
+  // A sparse cell prints larger than a crowded one.
+  const sparse = layoutCells([{ time_point: 'time_point_0001' }, { ...TP(2), action: 'x '.repeat(400) }], SHOT_LAYOUT);
+  assert.ok(sparse[0].font_size > sparse[1].font_size);
+  assert.deepEqual(cellParagraphs({ time_point: 'time_point_0009' }, 3), ['3 · time_point_0009']);
+  assert.deepEqual(await size((await singleCellSheet(TP(1))).bytes), [1008, 567]);
+  const page = await panelLayoutSheet(tps.slice(0, 4));
+  assert.deepEqual(await size(page.bytes), [1024, 1536]);
+  assert.equal(page.cells.length, 4);
+  await assert.rejects(shotLayoutSheet([]), /invalid_layout/);
+});
+
+test('dissect a cast turnaround at its known lines: A B 648×1152, C 752², D E 752×197', async () => {
+  const colors = { front: [200, 0, 0], back: [0, 200, 0], icon: [0, 0, 200], eyes: [200, 200, 0], strip: [0, 200, 200] };
+  const sheet = await painted(2048, 1152, Object.entries(TURNAROUND.crops).map(([k, c]) => ({ ...c, color: colors[k] })));
+  const parts = await dissectTurnaround(sheet);
+  assert.deepEqual(await size(parts.front), [648, 1152]); assert.deepEqual(await size(parts.back), [648, 1152]);
+  assert.deepEqual(await size(parts.icon), [752, 752]); assert.deepEqual(await size(parts.eyes), [752, 197]); assert.deepEqual(await size(parts.strip), [752, 197]);
+  for (const k of Object.keys(colors)) {
+    const [w, h] = await size(parts[k]);
+    assert.deepEqual(await pixel(parts[k], 1, 1), colors[k], k + ' top-left');
+    assert.deepEqual(await pixel(parts[k], w - 2, h - 2), colors[k], k + ' bottom-right');
+  }
+  // The same ratio at another size is brought to 2048×1152 first; another ratio is refused.
+  const big = await sharp(sheet).resize(4096, 2304, { kernel: 'nearest' }).png().toBuffer();
+  assert.deepEqual(await pixel((await dissectTurnaround(big)).icon, 376, 376), colors.icon);
+  await assert.rejects(dissectTurnaround(await solid(1000, 1000, '#fff')), /unexpected_aspect_ratio/);
+});
+
+test('prop grid: cols = ceil(√N), rows = ceil(N÷cols), nearest supported ratio; cell i cut in order', async () => {
+  assert.deepEqual(propGridShape(1), { cells: 1, cols: 1, rows: 1, aspect_ratio: '1:1' });
+  assert.deepEqual(propGridShape(3), { cells: 3, cols: 2, rows: 2, aspect_ratio: '1:1' });
+  assert.deepEqual(propGridShape(5), { cells: 5, cols: 3, rows: 2, aspect_ratio: '3:2' });
+  assert.deepEqual(propGridShape(7), { cells: 7, cols: 3, rows: 3, aspect_ratio: '1:1' });
+  assert.throws(() => propGridShape(0), /invalid_prop_grid/);
+  const reds = [[250, 0, 0], [0, 250, 0], [0, 0, 250], [250, 250, 0], [0, 250, 250]];
+  const grid = await painted(1536, 1024, reds.map((color, i) => ({ x: (i % 3) * 512, y: Math.floor(i / 3) * 512, w: 512, h: 512, color })));
+  const cells = await dissectPropGrid(grid, 5);
+  assert.equal(cells.length, 5);
+  for (const [i, c] of cells.entries()) { assert.deepEqual(await size(c), [512, 512]); assert.deepEqual(await pixel(c, 256, 256), reds[i]); }
+});
+
+test('storyboard: 3024×1296 → six 1008×648 cells → trim 40 top / 41 bottom → 1008×567 → 1088×612 for the board', async () => {
+  const regions = [];
+  for (let i = 0; i < 6; i++) {
+    const x = (i % 3) * 1008, y = Math.floor(i / 3) * 648;
+    regions.push({ x, y, w: 1008, h: 40, color: [255, 0, 0] }, { x, y: y + 40, w: 1008, h: 567, color: [10 * (i + 1), 100, 200] }, { x, y: y + 607, w: 1008, h: 41, color: [0, 0, 255] });
+  }
+  const grid = await painted(3024, 1296, regions);
+  const frames = await dissectStoryboard(grid, 6);
+  assert.equal(frames.length, 6);
+  for (const [i, f] of frames.entries()) {
+    assert.deepEqual(await size(f.original), [1008, 567]);
+    assert.deepEqual(await size(f.board), [1088, 612]);
+    assert.deepEqual(await pixel(f.original, 0, 0), [10 * (i + 1), 100, 200], 'no top trim line left');
+    assert.deepEqual(await pixel(f.original, 1007, 566), [10 * (i + 1), 100, 200], 'no bottom trim line left');
+  }
+  assert.deepEqual(frameBox(4), { x: 1008, y: 688, w: 1008, h: 567 });
+  assert.equal((await dissectStoryboard(grid, 4)).length, 4);
+  assert.equal(STORYBOARD.cell.h - STORYBOARD.trim.top - STORYBOARD.trim.bottom, STORYBOARD.frame.h);
+});
+
+test('time point resolve: the state whose time points include T, else the identity', () => {
+  const julie = { node: 'character_julie', images: { front: 'base' }, states: [{ node: 'state_julie_wet', time_points: ['time_point_0003'], images: { front: 'wet' } }] };
+  assert.equal(resolveAt(julie, 'time_point_0001').images.front, 'base');
+  assert.deepEqual([resolveAt(julie, ['time_point_0002', 'time_point_0003']).node, resolveAt(julie, ['time_point_0003']).state], ['state_julie_wet', true]);
+});
+
+test('priority-drop: top images keep a usable size; crowding cuts the lowest priority first, never a higher one', () => {
+  const few = priorityPack([{ width: 648, height: 1152, priority: 0 }, { width: 648, height: 1152, priority: 1 }]);
+  assert.equal(few.rows, 1); assert.deepEqual(few.cut, []);
+  assert.ok(few.row_height > 1000);
+  const many = Array.from({ length: 80 }, (_, i) => ({ width: 1000, height: 1000, priority: i }));
+  const packed = priorityPack(many);
+  assert.ok(packed.row_height >= 288, 'never below usable resolution');
+  assert.ok(packed.cut.length > 0);
+  assert.deepEqual(packed.cut, many.slice(many.length - packed.cut.length).map((_, k) => many.length - packed.cut.length + k), 'only the lowest priorities are cut');
+  // Display order is not priority order: a low-priority image placed early is still the first one cut.
+  const mixed = priorityPack([{ width: 4000, height: 1000, priority: 99 }, ...Array.from({ length: 30 }, (_, i) => ({ width: 1000, height: 1000, priority: i }))]);
+  assert.equal(mixed.cut[0], 0);
+});
+
+test('cast sheet: only up to 9 cast by billing; every front before any back; crowding cuts the rest, lowest billing first', async () => {
+  const img = await solid(64, 114, '#888'), wide = await solid(752, 197, '#444'), sq = await solid(752, 752, '#666');
+  const cast = Array.from({ length: 11 }, (_, i) => ({ node: 'character_c' + (i + 1), billing: i + 1, images: { front: img, back: img, icon: sq, eyes: wide, rest: [wide] } }));
+  const { items, dropped } = castItems(cast);
+  assert.deepEqual(dropped, ['character_c10', 'character_c11']);
+  assert.equal(new Set(items.map(i => i.node)).size, CAST_CAP);
+  const fronts = items.filter(i => i.key.endsWith(':front')), backs = items.filter(i => i.key.endsWith(':back'));
+  assert.ok(Math.max(...fronts.map(i => i.priority)) < Math.min(...backs.map(i => i.priority)));
+  const sheet = await castSheet(cast);
+  assert.deepEqual(await size(sheet.bytes), [2048, 1152]);
+  assert.ok(sheet.cut.length > 0);
+  assert.ok(sheet.cut.every(k => /:(rest_1|eyes|icon)$/.test(k)), 'fronts and backs survive: ' + sheet.cut.join(','));
+  assert.ok(sheet.placed.some(p => p.key === 'character_c9:front'));
+  assert.deepEqual(sheet.dropped_cast, ['character_c10', 'character_c11']);
+});
+
+test('location sheet: top-down first, icon second, sub-locations by connection count; prop sheet by connection count', async () => {
+  const a = await solid(2048, 1152, '#aaa'), b = await solid(512, 512, '#bbb');
+  const loc = { node: 'location_diner', topdown: a, icon: b, sublocations: [{ node: 'sublocation_booth', icon: b, connections: 2 }, { node: 'sublocation_counter', icon: b, connections: 7 }] };
+  assert.deepEqual(locationItems(loc).map(i => i.key), ['location_diner:topdown', 'location_diner:icon', 'sublocation_counter:icon', 'sublocation_booth:icon']);
+  const sheet = await locationSheet(loc);
+  assert.deepEqual(await size(sheet.bytes), [2048, 1152]);
+  assert.equal(sheet.placed[0].key, 'location_diner:topdown');
+  assert.deepEqual(propItems([{ node: 'prop_cup', cell: b, connections: 1 }, { node: 'prop_locket', cell: b, connections: 5 }]).map(i => i.key), ['prop_locket', 'prop_cup']);
+  assert.deepEqual(await size((await propSheet([{ node: 'prop_locket', cell: b, connections: 1 }])).bytes), [2048, 1152]);
+});
+
+test('director board sidebar tiers: exact pixel spec, inside the 1479×1274 cast area, no overlaps', () => {
+  const inArea = parts => parts.every(p => p.x >= 0 && p.y >= 0 && p.x + p.width <= 1479 && p.y + p.height <= 1274);
+  const overlap = parts => parts.some((a, i) => parts.some((b, j) => j > i && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height));
+  const one = castSidebarLayout(1);
+  assert.deepEqual(one.map(p => [p.piece, p.width, p.height]), [['front', 391, 696], ['back', 391, 696], ['icon', 695, 695], ['eyes', 1479, 386], ['strip_1', 490, 190], ['strip_2', 490, 190], ['strip_3', 490, 190]]);
+  assert.deepEqual(castSidebarLayout(2).map(p => [p.piece, p.width, p.height]), [['sheet', 1132, 637], ['sheet', 1132, 637]]);
+  for (const [n, w] of [[3, 491], [4, 367], [5, 293]]) {
+    const parts = castSidebarLayout(n);
+    assert.equal(new Set(parts.map(p => p.cast)).size, n);
+    assert.ok(parts.filter(p => p.piece === 'icon').every(p => p.width === w));
+    const ys = parts.map(p => p.y), bottom = Math.max(...parts.map(p => p.y + p.height));
+    assert.ok(Math.abs(Math.min(...ys) - (1274 - bottom)) <= 1, 'centered vertically');
+  }
+  assert.deepEqual(castSidebarLayout(6).map(p => [p.width, p.height]), Array(6).fill([738, 415]));
+  const nine = castSidebarLayout(9);
+  assert.equal(nine.length, 18); assert.ok(nine.every(p => p.width === 234 && p.height === 416));
+  assert.deepEqual(nine.slice(0, 2).map(p => [p.cast, p.piece]), [[0, 'front'], [0, 'back']]);
+  assert.equal(nine[1].x - nine[0].x, 237, '3 px gaps');
+  assert.deepEqual(castSidebarLayout(12).map(p => p.piece), Array(12).fill('front'));
+  assert.equal(castSidebarLayout(25).length, 18);
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 9, 10, 18]) { const p = castSidebarLayout(n); assert.ok(inArea(p), 'tier ' + n); assert.ok(!overlap(p), 'overlap tier ' + n); }
+  // Frames and bands, and the sidebar, on the 5040×2160 canvas.
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(i => [frameRect(i).x, frameRect(i).y]), [[56, 56], [1200, 56], [2344, 56], [56, 1108], [1200, 1108], [2344, 1108]]);
+  assert.ok(frameRect(5).y + 612 + BOARD.band <= 2160);
+  assert.ok(frameRect(2).x + 1088 < BOARD.sidebar.x);
+  assert.equal(BOARD.sidebar.x + BOARD.sidebar.w, 5023);
+  assert.ok(BOARD.location.y + BOARD.location.h <= 2160 && BOARD.cast.y + BOARD.cast.h < BOARD.location.y);
+  assert.deepEqual(bandParagraphs(TP(1)), ['JULIE: "Keep it."', 'SOURCE (verbatim, this time point): VERBATIM SOURCE TEXT 1', 'time point time_point_0001 · 5 s']);
+});
+
+test('director board composed at 5040×2160: frames in place, cast sidebar, location top-down', async () => {
+  const frames = await Promise.all([1, 2, 3, 4, 5, 6].map(async n => ({ ...TP(n), image: await solid(1008, 567, { r: 20 * n, g: 0, b: 90 }) })));
+  const julie = { node: 'character_julie', images: { front: await solid(648, 1152, '#0f0'), back: await solid(648, 1152, '#0a0'), icon: await solid(752, 752, '#00f'), eyes: await solid(752, 197, '#ff0'), strip: await solid(752, 197, '#0ff') } };
+  const board = await composeDirectorBoard({ frames, cast: [julie], location: await solid(2048, 1152, '#f0f') });
+  assert.deepEqual(await size(board.bytes), [5040, 2160]);
+  for (const i of [0, 4]) { const r = frameRect(i); assert.deepEqual(await pixel(board.bytes, r.x + 600, r.y + 300), [20 * (i + 1), 0, 90]); }
+  assert.deepEqual(await pixel(board.bytes, BOARD.cast.x + 100, BOARD.cast.y + 300), [0, 255, 0], 'A front');
+  assert.deepEqual(await pixel(board.bytes, BOARD.cast.x + 1000, BOARD.cast.y + 300), [0, 0, 255], 'C icon');
+  assert.deepEqual(await pixel(board.bytes, BOARD.location.x + 700, BOARD.location.y + 400), [255, 0, 255], 'location top-down');
+  await assert.rejects(composeDirectorBoard({ frames: [] }), /invalid_board/);
+});
