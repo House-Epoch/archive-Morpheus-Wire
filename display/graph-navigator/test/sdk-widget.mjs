@@ -171,7 +171,7 @@ try{
  await stable.locator('[data-panel-toggle]').click();
  await stable.waitForFunction(()=>Math.abs(document.querySelector('[data-sidebar]').getBoundingClientRect().width-300)<1);
  await stable.locator('[data-span]').evaluate(el=>{el.value='3';el.dispatchEvent(new Event('input',{bubbles:true}));});
- await stable.locator('#graph canvas').click({position:{x:10,y:10}});
+ await stable.locator('#graph canvas').click({position:{x:10,y:100}});
  for(let i=0;i<4;i++)await stable.keyboard.press('ArrowRight');
  await stable.waitForFunction(()=>window.savedState?.navigator_view.center===6&&window.savedState.navigator_view.windowStart===5);
  // The final navigation settle emits a fresh view; wait for it, not a guessed click position during motion.
