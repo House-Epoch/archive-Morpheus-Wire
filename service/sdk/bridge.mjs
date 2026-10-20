@@ -1,4 +1,5 @@
 import {createGraphStream,streamTicket} from './graph-stream.mjs';
+import {createNativeMediaBridge} from './native-media.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { TOOLS, callTool, SKILL } from '../sa/tools.mjs';
@@ -39,6 +40,7 @@ const jsonResult = out => {
 
 export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   let widget;
+  const nativeMedia=createNativeMediaBridge({store,env,fetchImpl:deps.fetchImpl||fetch});
   const streamSecret=pressSecret||env.SERVICE_TOKEN||randomUUID();
   const streamUrl=env.SA_PUBLIC_URL?.startsWith('https://')?new URL('/sdk/graph-stream',env.SA_PUBLIC_URL).href:null;
   const mediaCache=new Map();
@@ -116,7 +118,9 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         if(target)target.thumbnail_url=media.previews[link.media_id];
       }
     }catch{/* The graph remains usable; the explicit delivery status reports the failure. */}
-    return { project_id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, _meta:{graph,...(streamUrl?{stream:{url:streamUrl,token:streamTicket(streamSecret,user,project_id),project_id,expires_at:Date.now()+300000}}:{})} };
+    const job=await currentJob(store,project_id);
+    const workflow={project_id,done:Boolean(job.done),stage:job.stage,job:job.job??null,...(job.loop_status?{loop_status:job.loop_status}:{}),...(job.status?{status:job.status}:{}),...(job.poll_after_ms?{poll_after_ms:job.poll_after_ms}:{})};
+    return { project_id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, _meta:{graph,workflow,...(streamUrl?{stream:{url:streamUrl,token:streamTicket(streamSecret,user,project_id),project_id,expires_at:Date.now()+300000}}:{})} };
   }
   const stream=createGraphStream({store,secret:streamSecret,getGraph:graph});
   async function check(who,a) {
@@ -167,6 +171,11 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     return row;
   }
   async function invoke(who,name,a) {
+    if(name.startsWith('morpheus_')){
+      const {result,tool}=await nativeMedia.invoke(who,name,a);
+      if(!tool.annotations?.readOnlyHint){mediaCache.clear();stream.notify();}
+      return result;
+    }
     const t=known.get(name); if(!t) throw error('RETIRED_OR_UNKNOWN_TOOL');
     if(!who.scopes.includes('projects:read')) throw error('FORBIDDEN_SCOPE');
     if(!t.annotations.readOnlyHint && !who.scopes.includes('projects:write')) throw error('FORBIDDEN_SCOPE');
@@ -181,7 +190,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         if(!item||!m.previews[id])throw error('NO_SUCH_MEDIA');
         return {project_id:a.project_id,media_id:id,mime_type:item.mime_type,expires_in:300,_meta:{delivery_url:m.previews[id]}};
       }
-      case 'service_status': return {service:'storyatom-sdk-adapter',...build(env),backend:'story_atom',legacy_graph_handlers:false};
+      case 'service_status': return {service:'storyatom-sdk-adapter',...build(env),backend:'story_atom',legacy_graph_handlers:false,media_operations:nativeMedia.status()};
       case 'get_profile': return {user_id:who.user_id,scopes:who.scopes,token_kind:who.token_kind};
       case 'get_skill': { const text=SKILL(),offset=Math.max(0,a.offset||0),limit=Math.min(24000,Math.max(1,a.limit||24000));return {skill:'story-atom',text:text.slice(offset,offset+limit),total:text.length};}
       case 'get_workflow_contract':return {...build(env),skill:SKILL()};
@@ -217,7 +226,10 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       try {
         if(m.method==='initialize')result({protocolVersion:'2025-06-18',capabilities:{tools:{},resources:{}},serverInfo:{name:'storyatom-sdk',version:'0.4.0'},instructions:SKILL()});
         else if(m.method==='ping')result({});
-        else if(m.method==='tools/list')result({tools:[...TOOLS,...aliases].map(t=>t.name==='open_workspace'?{...t,_meta:{'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{resourceUri:uri()}}}:t)});
+        else if(m.method==='tools/list'){
+          let media=[];try{media=await nativeMedia.catalog(who);}catch{/* Graph tools stay available when media discovery fails. */}
+          result({tools:[...TOOLS,...aliases,...media].map(t=>t.name==='open_workspace'?{...t,_meta:{'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
+        }
         else if(m.method==='resources/list')result({resources:[{uri:uri(),name:'Story Atom Graph Navigator',mimeType:'text/html+skybridge'}]});
         else if(m.method==='resources/read'){
           if(!/^ui:\/\/morpheus-wire\/workspace(?:-[a-f0-9]+)?\.html$/.test(m.params?.uri||''))throw error('NO_SUCH_RESOURCE');
