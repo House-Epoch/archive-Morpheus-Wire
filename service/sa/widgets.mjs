@@ -4,7 +4,7 @@
 //   FRAME REVIEW   preview: story_atom_frame_review  press → Morpheus POST /internal/frame_flag     action frame_regenerate
 //   REBASE FORM    preview/record: story_atom_rebase press → Morpheus POST /internal/rebase_choices action rebase
 // Every preview result carries the widget ticket in `_meta` only. Every forward carries press_id; Morpheus verifies it.
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { isTimePoint } from './ids.mjs';
 import { ownedProject } from './projects.mjs';
 import { getWorkspace } from './workspaces.mjs';
@@ -16,7 +16,7 @@ import { mintPress, payloadHash, issueTicket, readTicket, canonical } from './pr
 
 const WAVE_RE = /^wave_[0-9a-f]{32}$/, JOB_RE = /^job_[0-9a-f]{32}$/, HASH_RE = /^[0-9a-f]{64}$/;
 const fail = (code, problems) => { throw Object.assign(new Error(code), problems ? { problems } : {}); };
-const widgetMeta = (ctx, user, project_id, workspace_id, action) => ({ 'story_atom/press_ticket': issueTicket(ctx.pressSecret, { user_id: user, project_id, workspace_id, action }) });
+const widgetMeta = (ctx, user, project_id, workspace_id, action, extra={}) => ({ 'story_atom/press_ticket': issueTicket(ctx.pressSecret, { user_id: user, project_id, workspace_id, action, ...extra }) });
 
 // --- payload checks (the same for the model's preview and the person's press) ----------------------------------------
 function approvalOf(a) {
@@ -32,6 +32,7 @@ function approvalOf(a) {
 
 function decisionsOf(ws, decisions) {
   if (!Array.isArray(decisions) || !decisions.length || decisions.length > 6) fail('INVALID_FRAME_DECISIONS', ['1 to 6 decisions, one per frame']);
+  if(new Set(decisions.map(d=>d?.time_point)).size!==decisions.length)fail('DUPLICATE_TIME_POINT');
   return decisions.map(d => {
     if (!d || !isTimePoint(d.time_point) || !FRAME_VALUES.includes(d.value) || (d.job_id !== undefined && !JOB_RE.test(String(d.job_id)))) fail('INVALID_FRAME_DECISIONS', ['each decision: {time_point, value: regenerate|edit|keep, job_id?}']);
     if (!ws.time_points.includes(d.time_point)) fail('TIME_POINT_NOT_IN_WORKSPACE');
@@ -84,19 +85,22 @@ export async function previewFrameReview(ctx, user, a) {
   const { store } = ctx;
   await ownedProject(store, user, a.project_id);
   const ws = await getWorkspace(store, a.project_id, a.workspace_id);
-  const ids = a.time_points?.length ? a.time_points : ws.time_points.slice(0, 6);
-  if (ids.length > 6 || ids.some(t => !ws.time_points.includes(t))) fail('TIME_POINT_NOT_IN_WORKSPACE');
+  const requested = a.time_points?.length ? a.time_points : ws.time_points.slice(0, 6);
+  if(new Set(requested).size!==requested.length)fail('DUPLICATE_TIME_POINT');
+  if (requested.length > 6 || requested.some(t => !ws.time_points.includes(t))) fail('TIME_POINT_NOT_IN_WORKSPACE');
+  const ids = ctx.frameIntentOnly ? ws.time_points.filter(id=>requested.includes(id)) : requested;
   const frames = [];
   for (const id of ids) {
     const tp = await store.get('sa_time_points', { project_id: a.project_id, id });
-    const frame = currentLinks(tp?.media).filter(l => l.role === 'frame' && (!l.workspace_id || l.workspace_id === ws.id)).at(-1);
+    const frame = currentLinks(tp?.media).filter(l => l.role === 'frame' && (ctx.frameIntentOnly ? l.workspace_id === ws.id : (!l.workspace_id || l.workspace_id === ws.id))).at(-1);
     frames.push({ time_point: id, media_id: frame?.media_id ?? null, decision: tp?.frame_review?.[ws.id]?.value ?? null });
   }
   const recorded = a.decisions ? decisionsOf(ws, a.decisions) : null;
+  const review=ctx.frameIntentOnly?{id:randomBytes(16).toString('hex'),intent_only:true,snapshot:await frameReviewSnapshot(store,a.project_id,ws,ids)}:null;
   if (recorded) await recordDraft(store, a.project_id, ws, 'frame_regenerate', { decisions: recorded });
   return { widget: 'frame_review', project_id: a.project_id, workspace_id: ws.id, frames, ...(recorded ? { recorded } : {}), choices: FRAME_VALUES,
     how: 'Shown in the FRAME REVIEW widget. A regenerate is approved only by the person pressing it there (the press is the approval); decisions recorded here start nothing.',
-    _meta: widgetMeta(ctx, user, a.project_id, ws.id, 'frame_regenerate') };
+    _meta: widgetMeta(ctx, user, a.project_id, ws.id, 'frame_regenerate', review?{frame_review:review}:{}) };
 }
 
 export async function previewRebase(ctx, user, a) {
@@ -111,6 +115,40 @@ export async function previewRebase(ctx, user, a) {
     _meta: widgetMeta(ctx, user, a.project_id, ws.id, 'rebase') };
 }
 
+
+export async function frameReviewSnapshot(store,project_id,ws,ids) {
+  const frames=[];
+  for(const id of ids){
+    const tp=await store.get('sa_time_points',{project_id,id});
+    if(!tp)fail('NO_SUCH_TIME_POINT');
+    const link=currentLinks(tp.media).filter(l=>l.role==='frame'&&l.workspace_id===ws.id).at(-1);
+    frames.push({time_point:id,media_id:link?.media_id||null,stale:link?.stale===true});
+  }
+  return {workspace_order_hash:createHash('sha256').update(canonical(ws.time_points)).digest('hex'),frames};
+}
+export async function frameReviewState(ctx,user,ticket){
+  const t=readTicket(ctx.pressSecret,ticket,user),review=t.frame_review;
+  if(t.action!=='frame_regenerate'||!review?.intent_only||!Array.isArray(review.snapshot?.frames))fail('INVALID_FRAME_REVIEW');
+  const project=await ownedProject(ctx.store,user,t.project_id),ws=await getWorkspace(ctx.store,t.project_id,t.workspace_id);
+  const ids=review.snapshot.frames.map(f=>f.time_point);
+  const snapshot=await frameReviewSnapshot(ctx.store,t.project_id,ws,ids);
+  const matches=canonical(snapshot)===canonical(review.snapshot)&&ids.every(id=>ws.time_points.includes(id));
+  const saved=[];
+  for(const f of snapshot.frames){
+    const tp=await ctx.store.get('sa_time_points',{project_id:t.project_id,id:f.time_point});
+    saved.push({...f,caption:tp.action||tp.text||'',decision:tp.frame_review?.[ws.id]?.value||null});
+  }
+  const draft=ws.press_drafts?.['frame_review_'+review.id];
+  const reservation=await ctx.store.get('sa_presses',{id:'press_'+review.id});
+  const bound=reservation&&reservation.user_id===user&&reservation.project_id===t.project_id&&reservation.workspace_id===ws.id&&reservation.action==='frame_regenerate';
+  const confirmed=bound&&matches&&draft?.review_id===review.id&&Array.isArray(draft.decisions)&&draft.decisions.length===ids.length
+    &&draft.decisions.every((d,i)=>d.time_point===ids[i]&&FRAME_VALUES.includes(d.value)&&saved[i].decision===d.value)
+    &&reservation.payload_hash===payloadHash({project_id:t.project_id,workspace_id:ws.id,decisions:draft.decisions});
+  return {project_id:t.project_id,workspace_id:t.workspace_id,project_name:project.name,workspace_name:ws.name,review_id:review.id,
+    frames:saved,snapshot_matches:matches,submission_state:confirmed?'confirmed':reservation?'unknown':'not_submitted',
+    decisions:confirmed?draft.decisions.map(({time_point,value})=>({time_point,value})):[]};
+}
+
 // --- the person's press (app-only tool story_atom_press) -------------------------------------------------------------
 const FORWARD = { approve: 'approve', frame_regenerate: 'frameReview', rebase: 'rebaseChoices' };
 
@@ -123,15 +161,32 @@ export async function press(ctx, user, { ticket, payload = {} }) {
   const body = t.action === 'approve' ? { ...base, ...approvalOf(payload) }
     : t.action === 'frame_regenerate' ? { ...base, decisions: decisionsOf(ws, payload.decisions) }
     : await rebaseBody(store, t.project_id, ws.id, payload.rebase);
-  const p = await mintPress(store, { user_id: user, project_id: t.project_id, workspace_id: ws.id, action: t.action, payload_hash: payloadHash(body) });
+  const review=t.frame_review;
+  if(review?.intent_only){
+    const decisions=body.decisions;
+    if(t.action!=='frame_regenerate'||decisions.some(d=>d.job_id)||decisions.length!==review.snapshot.frames.length
+      ||decisions.some((d,i)=>d.time_point!==review.snapshot.frames[i].time_point))fail('INVALID_FRAME_REVIEW');
+    const snapshot=await frameReviewSnapshot(store,t.project_id,ws,decisions.map(d=>d.time_point));
+    if(canonical(snapshot)!==canonical(review.snapshot)||snapshot.frames.some(f=>!f.media_id||f.stale))fail('FRAME_REVIEW_STALE');
+    const existing=await store.get('sa_presses',{id:'press_'+review.id});
+    if(existing){
+      if(existing.payload_hash!==payloadHash(body)||existing.user_id!==user||existing.project_id!==t.project_id||existing.workspace_id!==ws.id||existing.action!==t.action)fail('FRAME_REVIEW_ALREADY_SUBMITTED');
+      return {pressed:t.action,project_id:t.project_id,workspace_id:ws.id,delivery:'previously_submitted'};
+    }
+  }
+  let p;
+  try{p=await mintPress(store, { user_id: user, project_id: t.project_id, workspace_id: ws.id, action: t.action, payload_hash: payloadHash(body),
+    ...(review?.intent_only?{id:'press_'+review.id}:{}) });}
+  catch(e){if(review?.intent_only&&e.message==='CONFLICT')fail('FRAME_REVIEW_ALREADY_SUBMITTED');throw e;}
   try {
     const result = await morpheus[FORWARD[t.action]](user, { ...body, press_id: p.id });
-    if (t.action !== 'approve') await recordDraft(store, t.project_id, ws, t.action, { pressed: true });
+    if(review?.intent_only)await recordDraft(store,t.project_id,ws,'frame_review_'+review.id,{pressed:true,review_id:review.id,decisions:body.decisions});
+    else if(t.action!=='approve')await recordDraft(store,t.project_id,ws,t.action,{pressed:true});
     return { pressed: t.action, project_id: t.project_id, workspace_id: ws.id, handed_to: 'morpheus_wire', result };
   } catch (e) {
-    // rule 3: every failure raises a flag; nothing was paid, the person can press again
+    // Every failure raises a flag. An intent reservation is never automatically forwarded again.
     await raiseFlag(store, { project_id: t.project_id, kind: 'press_failed', node: null,
-      message: `The ${t.action.replace('_', ' ')} press could not be handed to Morpheus Wire (${e.message.toLowerCase()}${e.detail ? ': ' + e.detail : ''}); nothing was paid. Press again.` });
+      message: `The ${t.action.replace('_', ' ')} press could not be handed to Morpheus Wire (${e.message.toLowerCase()}${e.detail ? ': ' + e.detail : ''}); ${review?.intent_only?'delivery is unconfirmed. Refresh review status; do not repeat this review.':'nothing was paid. Press again.'}` });
     throw e;
   }
 }

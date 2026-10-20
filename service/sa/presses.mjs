@@ -28,9 +28,9 @@ export const payloadHash = body => { const { press_id, ...rest } = body || {}; r
 /**
  * Mint a one-time press token. Called ONLY from the widget press (story_atom_press). Returns the stored row.
  */
-export async function mintPress(store, { user_id, project_id, workspace_id, action, payload_hash, now = Date.now() }) {
-  if (!isUserId(user_id) || !isId(project_id) || !isId(workspace_id) || !PRESS_ACTIONS.includes(action) || !HASH_RE.test(String(payload_hash))) fail('INVALID_PRESS');
-  return store.insert('sa_presses', { id: 'press_' + randomBytes(16).toString('hex'), user_id, project_id, workspace_id, action, payload_hash,
+export async function mintPress(store, { user_id, project_id, workspace_id, action, payload_hash, id, now = Date.now() }) {
+  if (!isUserId(user_id) || !isId(project_id) || !isId(workspace_id) || !PRESS_ACTIONS.includes(action) || !HASH_RE.test(String(payload_hash)) || (id!==undefined&&!PRESS_ID_RE.test(id))) fail('INVALID_PRESS');
+  return store.insert('sa_presses', { id: id || 'press_' + randomBytes(16).toString('hex'), user_id, project_id, workspace_id, action, payload_hash,
     expires_at: new Date(now + PRESS_TTL_MS).toISOString(), used_at: null });
 }
 
@@ -58,8 +58,8 @@ export const ticketSecret = env => env?.SA_PRESS_SECRET ? Buffer.from(env.SA_PRE
 const b64 = s => Buffer.from(s).toString('base64url');
 const mac = (secret, body) => createHmac('sha256', secret).update(body).digest('base64url');
 
-export function issueTicket(secret, { user_id, project_id, workspace_id, action }, now = Date.now()) {
-  const body = b64(JSON.stringify({ u: user_id, p: project_id, w: workspace_id, a: action, e: now + TICKET_TTL_MS }));
+export function issueTicket(secret, { user_id, project_id, workspace_id, action, frame_review }, now = Date.now()) {
+  const body = b64(JSON.stringify({ u: user_id, p: project_id, w: workspace_id, a: action, e: now + TICKET_TTL_MS, ...(frame_review?{f:frame_review}:{}) }));
   return body + '.' + mac(secret || processSecret, body);
 }
 
@@ -70,5 +70,5 @@ export function readTicket(secret, ticket, user_id, now = Date.now()) {
   if (!body || !sig || sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want))) fail('PRESS_NOT_FROM_WIDGET');
   let t; try { t = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { fail('PRESS_NOT_FROM_WIDGET'); }
   if (t.u !== user_id || !(t.e > now) || !PRESS_ACTIONS.includes(t.a)) fail('PRESS_NOT_FROM_WIDGET');
-  return { user_id: t.u, project_id: t.p, workspace_id: t.w, action: t.a };
+  return { user_id: t.u, project_id: t.p, workspace_id: t.w, action: t.a, expires_at:t.e, ...(t.f?{frame_review:t.f}:{}) };
 }

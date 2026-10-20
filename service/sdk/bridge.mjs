@@ -9,13 +9,16 @@ import { ownedProject } from '../sa/projects.mjs';
 import { overview } from '../sa/reads.mjs';
 import { currentJob } from '../sa/pass.mjs';
 import { getWorkspace } from '../sa/workspaces.mjs';
-import { TICKET_TTL_MS } from '../sa/presses.mjs';
+import { TICKET_TTL_MS,readTicket } from '../sa/presses.mjs';
+import {frameReviewState} from '../sa/widgets.mjs';
 import { CONTRACT, build } from './contract.mjs';
 
 const read = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const obj = (properties = {}, required = []) => ({ type:'object', properties, required, additionalProperties:false });
 const project = { type:'string', description:'The opaque Story Atom project id.' };
 const aliases = [
+  {name:'get_frame_review_state',description:'Widget-only read of the exact frame review and private clean previews.',inputSchema:obj({ticket:{type:'string'}},['ticket']),
+    _meta:{ui:{visibility:['app']},'openai/visibility':'private','openai/widgetAccessible':true}},
   {name:'get_approval_state',description:'Widget-only read of the saved approval manifest and current state.',
     inputSchema:obj({project_id:project,workspace_id:{type:'string'},wave_id:{type:'string'},job_id:{type:'string'}},['project_id','workspace_id']),
     _meta:{ui:{visibility:['app']},'openai/visibility':'private','openai/widgetAccessible':true}},
@@ -203,6 +206,21 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         : String(item.label||'Media item '+(index+1)),credits:Number(item.credits)})),
       expires_at:saved.expires_at||saved.approval_expires_at||null};
   }
+  async function frameView(who,ticket){
+    if(!who.scopes.includes('media:read'))throw error('FORBIDDEN_SCOPE');
+    const context={store,pressSecret},state=await frameReviewState(context,who.user_id,ticket);
+    const t=readTicket(pressSecret,ticket,who.user_id);
+    const catalog=await projectMedia(who.user_id,state.project_id);
+    const media=new Map(catalog.media.filter(m=>m.status==='ready'&&m.mime_type?.startsWith('image/')&&m.variant!=='tagged'&&!m.metadata?.internal).map(m=>[m.media_id,m]));
+    const frames=state.frames.map((f,index)=>{
+      const link=catalog.links.find(l=>l.media_id===f.media_id&&l.role==='frame'&&l.variant==='clean'&&l.workspace_id===state.workspace_id&&(l.time_point===f.time_point||l.node===f.time_point)&&l.is_current!==false&&!l.stale);
+      const url=link&&media.has(f.media_id)&&!f.stale?catalog.previews[f.media_id]:null;
+      return {...f,title:'Frame '+(index+1),ready:typeof url==='string'&&url.startsWith('https://'),...(typeof url==='string'&&url.startsWith('https://')?{url}:{})};
+    });
+    const view={...state,frames,all_ready:frames.length>0&&frames.every(f=>f.ready),ticket_expires_at:new Date(t.expires_at).toISOString()};
+    const publicState={...view,frames:frames.map(({url,...f})=>f)};
+    return {...publicState,_meta:{'story_atom/frame_review':view,'story_atom/press_ticket':ticket}};
+  }
   async function invoke(who,name,a) {
     if(name.startsWith('morpheus_')){
       const {result,tool,nativeData}=await nativeMedia.invoke(who,name,a);
@@ -223,7 +241,20 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     if(!t.annotations.readOnlyHint && !who.scopes.includes('projects:write')) throw error('FORBIDDEN_SCOPE');
     if(['list_media','list_node_media','get_media_delivery','list_media_providers'].includes(name)&&!who.scopes.includes('media:read'))throw error('FORBIDDEN_SCOPE');
     if(name.startsWith('story_atom_')){
-      const out=await callTool({store,morpheus,deps,pressSecret},who.user_id,name,a);
+      if(name==='story_atom_press'){
+        const ticket=readTicket(pressSecret,a.ticket,who.user_id);
+        if(ticket.frame_review?.intent_only){
+          const state=await frameView(who,a.ticket);
+          if(!state.snapshot_matches)throw error('FRAME_REVIEW_STALE');
+          if(!state.all_ready)throw error('FRAME_REVIEW_NOT_READY');
+        }
+      }
+      const out=await callTool({store,morpheus,deps,pressSecret,frameIntentOnly:name==='story_atom_frame_review'},who.user_id,name,a);
+      if(name==='story_atom_frame_review'){
+        const state=await frameView(who,out._meta['story_atom/press_ticket']);
+        return {...out,how:'Review each clean frame and confirm Keep, Edit or Regenerate intent. Regenerate records a request for preparation; no job is approved or paid.',
+          _meta:{...out._meta,...state._meta}};
+      }
       if(name!=='story_atom_approve')return out;
       const saved=await approvalState(who,a);
       const { _meta,...preview }=out;
@@ -233,6 +264,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     }
     switch(name){
       case 'get_approval_state':return approvalState(who,a);
+      case 'get_frame_review_state':return frameView(who,a.ticket);
       case 'list_media_providers':return mediaRead(who.user_id,'/internal/providers');
       case 'list_media':{const m=await projectMedia(who.user_id,a.project_id);return {project_id:a.project_id,media:m.media,_meta:{previews:m.previews}};}
       case 'list_node_media':{const m=await projectMedia(who.user_id,a.project_id);return {project_id:a.project_id,links:m.links.filter(l=>l.node===(a.node||a.cid)),_meta:{previews:m.previews}};}
@@ -279,7 +311,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         else if(m.method==='ping')result({});
         else if(m.method==='tools/list'){
           let media=[];try{media=await nativeMedia.catalog(who);}catch{/* Graph tools stay available when media discovery fails. */}
-          result({tools:[...TOOLS,...aliases,...media].map(t=>['open_workspace','story_atom_approve'].includes(t.name)?{...t,_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
+          result({tools:[...TOOLS,...aliases,...media].map(t=>['open_workspace','story_atom_approve','story_atom_frame_review'].includes(t.name)?{...t,_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
         }
         else if(m.method==='resources/list')result({resources:[{uri:uri(),name:'Story Atom Graph Navigator',mimeType:'text/html+skybridge'}]});
         else if(m.method==='resources/read'){
