@@ -12,7 +12,12 @@ and flags; Morpheus Wire keys everything off Story Atom's ids and never writes t
   for clips; text2speech_v2 (ElevenLabs) for voiceover.
 - **Required media waves** of one workspace (`estimate_wave`, `request_wave_approval`, `read_wave`): items come from Story
   Atom's `required_media` or `stale_set`, priced from the route table. APPROVE arrives from Story Atom's widget at
-  `POST /internal/approve`. No ceiling, no ledger.
+  `POST /internal/approve` with the press's one-time `press_id`. No ceiling, no ledger.
+- **Press contract** (`src/core/press.js`): a paid action (APPROVE, a frame regenerate, a REBASE choice) runs only for a
+  person's widget press. Story Atom mints `press_<32 hex>` bound to {user_id, project_id, workspace_id, action,
+  payload_hash}; Morpheus Wire asks `POST {SA}/internal/verify_press` and proceeds only on `{valid:true}`. No press or
+  an invalid one is 403 and a raised flag, nothing paid. Model tools only preview or record; there is no browser or MCP
+  approval route. A retry of the same press answers from `mwcp_presses`.
 - **The job queue** (`src/core/queue.js`): approved jobs are submitted and collected; results are verified, stored
   (clean + tagged copies), linked and handed to Story Atom. Newest request wins per output.
 - **Compositors** (`src/core/compose/`): shot layout sheet (3×2, 3024×1296), cast/location/prop reference sheets
@@ -20,10 +25,12 @@ and flags; Morpheus Wire keys everything off Story Atom's ids and never writes t
   40/41 px), the 5040×2160 director board, style transfer requests and assembly (FFmpeg: clips in cut order, A1 under,
   voiceover over).
 - **Handoffs with Story Atom** (`src/core/story-atom.js`, `src/core/internal.js`): `required_media`, `stale_set`,
-  `link_media`, `raise_flag`, `frame_flag`, `rebase_choices`, `verify_token`, over the shared `SERVICE_TOKEN` and the
+  `link_media`, `raise_flag`, `frame_flag`, `rebase_choices`, `verify_token`, `verify_press`, over the shared `SERVICE_TOKEN` and the
   person's user id (`X-User-Id`, `user_<name>`). While Story Atom is unreachable, handoffs are held in `mwcp_outbox`.
-- **Editor rebuild**: a REBASE press (`POST /internal/rebase_choices`) creates the ordered rebuild of everything stale
-  (references → cover → storyboards → video/comic → audio), approved as it is made and paid as it runs.
+- **Editor rebuild**: a verified REBASE press (`POST /internal/rebase_choices`) creates the ordered rebuild of everything
+  stale (references → cover → storyboards → video/comic → audio), approved as it is made and paid as it runs. Its key is
+  `rebase_<sha256(project_id, workspace_id, choices, base_version, stale_set)>`: the same press retried is the same wave,
+  a new edit is a new one.
 - **OAuth**: with `SA_INTERNAL_URL` and `SERVICE_TOKEN` set, `/mcp` and the homepage session accept the one shared token
   Story Atom issues; without them the local OAuth server serves development and tests.
 
