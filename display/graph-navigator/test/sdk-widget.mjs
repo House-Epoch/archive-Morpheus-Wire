@@ -275,17 +275,18 @@ try{
  const savedView=await stable.evaluate(()=>structuredClone(window.savedState));
  await stable.close();
  const remounted=await browser.newPage({viewport:{width:1100,height:700}});remounted.on('pageerror',e=>errors.push(e.message));
- let releaseRemountPreview;const pendingRemountPreview=new Promise(resolve=>{releaseRemountPreview=resolve;});
+ let releaseRemountPreview,pendingRemountPreview=new Promise(resolve=>{releaseRemountPreview=resolve;});
  await remounted.route('**/image.svg',async route=>{await pendingRemountPreview;await route.continue();});
  await remounted.addInitScript(({state,graph})=>{
   window.openai={widgetState:state,toolResponseMetadata:{graph,'story_atom/view_id':'explicit-remount'},setWidgetState:s=>window.savedState=s,notifyIntrinsicHeight:()=>{}};
  },{state:savedView,graph:streamedGraph});
  await remounted.goto(origin,{waitUntil:'domcontentloaded'});await remounted.locator('#graph canvas').waitFor({state:'visible'});
  await remounted.waitForFunction(()=>window.savedState?.selected_node==='time_point_0007');
- const pendingDetail=await remounted.locator('[data-detail]').evaluate(el=>({available:el.scrollHeight-el.clientHeight,actual:el.scrollTop,previewComplete:el.querySelector('img[data-preview]')?.complete}));
+ const pendingDetail=await remounted.locator('[data-detail]').evaluate(el=>({available:el.scrollHeight-el.clientHeight,actual:el.scrollTop,saved:window.savedState?.navigator_view.detailScroll,previewComplete:el.querySelector('img[data-preview]')?.complete}));
  releaseRemountPreview();
  console.log('DETAIL_SCROLL_FIXTURE '+JSON.stringify({scrolledDetail,pendingDetail}));
  assert.ok(pendingDetail.available<detailOffset,'restoration exercises a saved offset beyond the pre-image scroll range');
+ assert.equal(pendingDetail.saved,detailOffset,'temporary DOM clamping never overwrites the saved scroll intention');
  await waitForSavedDetailScroll(remounted,detailOffset,'remount');
  const restoredView=await remounted.evaluate(()=>window.savedState.navigator_view);
  assert.equal(restoredView.center,afterLive.center);assert.equal(restoredView.windowStart,afterLive.windowStart);assert.equal(restoredView.span,afterLive.span);assert.equal(restoredView.detailScroll,detailOffset);
@@ -297,6 +298,17 @@ try{
  await remounted.keyboard.press('Escape');
  await remounted.mouse.click(restoredBox.x+restoredBox.width/2+20,restoredBox.y+restoredBox.height-34);
  await remounted.waitForFunction(()=>window.savedState?.selected_node==='time_point_0007');
+ // A real scroll input while the preview is pending supersedes the old view.
+ pendingRemountPreview=new Promise(resolve=>{releaseRemountPreview=resolve;});
+ await remounted.reload({waitUntil:'domcontentloaded'});await remounted.locator('#graph canvas').waitFor({state:'visible'});
+ await remounted.waitForFunction(()=>window.savedState?.selected_node==='time_point_0007');
+ assert.equal(await remounted.evaluate(()=>window.savedState.navigator_view.detailScroll),detailOffset);
+ assert.ok(await remounted.locator('[data-detail]').evaluate(el=>el.scrollHeight>el.clientHeight),'pending preview still allows a real user scroll');
+ await remounted.locator('[data-detail]').hover({position:{x:20,y:200}});
+ await remounted.mouse.wheel(0,-200);
+ await remounted.waitForFunction(()=>document.querySelector('[data-detail]').scrollTop===0&&window.savedState?.navigator_view.detailScroll===0);
+ releaseRemountPreview();
+ await waitForSavedDetailScroll(remounted,0,'user-scroll');
  await remounted.close();
 
  // Late host globals restore the matching view too. Deliver newer real graph

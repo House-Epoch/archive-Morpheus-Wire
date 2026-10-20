@@ -156,6 +156,7 @@ export class GraphNavigator {
   // ───────────────────────────────────────────── data
   async load(g: Graph, view?: NavigatorViewState) {
     await this.ready;
+    this.clearDetailScrollRestore();
     this.sim.stop();this.keepLayout=false;this.stableIds.clear();this.settleAt=0;this.lastFrameAt=0;
     for (const id of this.frameImages.keys()) this.releaseFrame(id);
     this.nodes.clear(); this.links = []; this.adj.clear(); this.tps = []; this.labOff.clear();
@@ -196,7 +197,7 @@ export class GraphNavigator {
     this.sim.alpha(saved?0.3:1);for(let i=0;i<(saved?40:220);i++)this.sim.tick();
     for(const {n,fx,fy} of restored){n.fx=fx;n.fy=fy;n.vx=n.vy=0;}
     this.placeLinear(true);this.snapAppearance();this.frame();this.freezeLayout();
-    this.el.detail.scrollTop=Math.max(0,finite(saved?.detailScroll,0));this.el.vis.scrollTop=Math.max(0,finite(saved?.tracksScroll,0));
+    this.restoreDetailScroll(Math.max(0,finite(saved?.detailScroll,0)));this.el.vis.scrollTop=Math.max(0,finite(saved?.tracksScroll,0));
     for(const list of this.el.vis.querySelectorAll<HTMLElement>('[data-scroll-key]'))list.scrollTop=Math.max(0,finite(saved?.trackListScroll?.[list.dataset.scrollKey!],0));
   }
   // Reconcile streamed snapshots without replacing existing node objects, camera or selection.
@@ -869,6 +870,7 @@ export class GraphNavigator {
     }; this.gRaf = requestAnimationFrame(step); }
   }
   select(n: N | null) {
+    if(n!==this.selected)this.clearDetailScrollRestore();
     this.selected = n; this.renderDetail(); this.renderVis(); this.reheat(n ? 0.35 : 0.15);
     this.opts.onSelect?.(n ? { id: n.id, type: n.type, index: n.timeIndex } : null);
     this.opts.onViewChange?.();
@@ -881,7 +883,7 @@ export class GraphNavigator {
       settled:this.keepLayout&&(this.sim?.alpha()??1)===0,
       ...(anchor?{anchor:{timepoint:anchor.id,offset:anchor.timeIndex!-lo}}:{}),
       camera:{x:this.world.x,y:this.world.y,scale:this.world.scale.x},viewport:{width:this.W,height:this.H},panelOpen:this.panelOpen,
-      detailScroll:this.el.detail.scrollTop,tracksScroll:this.el.vis.scrollTop,
+      detailScroll:this.detailScrollTarget(),tracksScroll:this.el.vis.scrollTop,
       trackListScroll:Object.fromEntries([...this.el.vis.querySelectorAll<HTMLElement>('[data-scroll-key]')].map(el=>[el.dataset.scrollKey!,el.scrollTop])),
       hiddenLevels:[...this.hiddenLevels],hiddenTypes:[...this.hiddenTypes],hiddenNodes:[...this.hiddenNodes],solo:[...this.solo],expanded:[...this.open],
       layout:[...this.nodes.values()].filter(n=>!n.linear&&this.visible(n)&&this.inScope(n)&&Number.isFinite(n.x)&&Number.isFinite(n.y)).slice(0,500)
@@ -965,16 +967,49 @@ export class GraphNavigator {
   private open = new Set<string>();
   private panelMarkup=new WeakMap<HTMLElement,string>();
   private detailNode:string|undefined;
+  private pendingDetailScroll:{node:N;preview:HTMLImageElement;top:number;cleanup:()=>void}|undefined;
+  private clearDetailScrollRestore(){this.pendingDetailScroll?.cleanup();}
+  private detailScrollTarget(){const pending=this.pendingDetailScroll;return pending&&pending.node===this.selected?pending.top:this.el.detail.scrollTop;}
+  private restoreDetailScroll(top:number){
+    this.clearDetailScrollRestore();
+    const panel=this.el.detail,node=this.selected,preview=panel.querySelector<HTMLImageElement>('img[data-preview]');
+    panel.scrollTop=top;
+    if(!node||!preview||preview.complete||top<=0)return;
+    let frame=0;
+    const intentEvents=['wheel','touchstart','pointerdown','keydown'];
+    const pending={node,preview,top,cleanup:()=>{}};
+    const cleanup=()=>{
+      cancelAnimationFrame(frame);preview.removeEventListener('load',ready);preview.removeEventListener('error',ready);
+      for(const event of intentEvents)panel.removeEventListener(event,cancel,true);
+      if(this.pendingDetailScroll===pending)this.pendingDetailScroll=undefined;
+    };
+    const cancel=()=>{cleanup();this.opts.onViewChange?.();};
+    const ready=()=>{
+      frame=requestAnimationFrame(()=>{
+        if(this.pendingDetailScroll!==pending)return;
+        const sameContext=this.selected===node&&panel.contains(preview);cleanup();
+        // Read the final image layout before replacing a browser-clamped/anchored
+        // offset. Only real input cancels the requested view; scroll events do not.
+        if(sameContext)panel.scrollTop=Math.min(top,Math.max(0,panel.scrollHeight-panel.clientHeight));
+        this.opts.onViewChange?.();
+      });
+    };
+    pending.cleanup=cleanup;this.pendingDetailScroll=pending;
+    preview.addEventListener('load',ready,{once:true});preview.addEventListener('error',ready,{once:true});
+    for(const event of intentEvents)panel.addEventListener(event,cancel,{capture:true,passive:true});
+  }
   private replacePanel(panel:HTMLElement,html:string,preserveScroll=true) {
     if(this.panelMarkup.get(panel)===html)return false;
-    const top=panel.scrollTop,left=panel.scrollLeft;
+    const top=panel===this.el.detail?this.detailScrollTarget():panel.scrollTop,left=panel.scrollLeft;
     const nested=new Map([...panel.querySelectorAll<HTMLElement>('[data-scroll-key]')].map(el=>[el.dataset.scrollKey!,el.scrollTop]));
     const focused=document.activeElement instanceof HTMLElement&&panel.contains(document.activeElement)?document.activeElement:null;
     const key=focused?['data-pick','data-node','data-act','data-key'].filter(k=>focused.hasAttribute(k)).map(k=>`[${k}="${CSS.escape(focused.getAttribute(k)!)}"]`).join(''):'';
+    if(panel===this.el.detail)this.clearDetailScrollRestore();
     panel.innerHTML=html;this.panelMarkup.set(panel,html);
     if(preserveScroll){
       if(key)panel.querySelector<HTMLElement>(key)?.focus({preventScroll:true});
-      panel.scrollTop=top;panel.scrollLeft=left;
+      if(panel===this.el.detail)this.restoreDetailScroll(top);else panel.scrollTop=top;
+      panel.scrollLeft=left;
       for(const el of panel.querySelectorAll<HTMLElement>('[data-scroll-key]'))el.scrollTop=nested.get(el.dataset.scrollKey!)??0;
     }else panel.scrollTop=panel.scrollLeft=0;
     return true;
@@ -1032,6 +1067,7 @@ export class GraphNavigator {
     this.replacePanel(this.el.vis,html);
   }
   private renderDetail() {
+    if(this.pendingDetailScroll?.node!==this.selected)this.clearDetailScrollRestore();
     this.updatePanelMode();
     const n = this.selected;
     if (!n) { this.replacePanel(this.el.detail,'',false);this.detailNode=undefined; return; }
