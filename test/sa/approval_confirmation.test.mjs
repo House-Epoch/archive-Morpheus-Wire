@@ -24,6 +24,7 @@ async function fixture(){
   confirmWave:async(owner,p)=>{
    state.forwards.push(structuredClone(p));
    if(state.mode==='lose_before')throw Error('MORPHEUS_UNAVAILABLE');
+   if(state.mode==='reject_before')throw Object.assign(Error('MORPHEUS_REJECTED'),{status:409});
    const result=await handleInternal({store,serviceToken:env.SERVICE_TOKEN},{method:'POST',path:'/internal/verify_approval_confirmation',headers:{authorization:'Bearer '+env.SERVICE_TOKEN,'x-user-id':owner},body:p});
    assert.equal(result.body.valid,true);
    assert.equal(result.body.provenance,'agent_attested_person_response');assert.equal(result.body.channel,'voice');
@@ -54,7 +55,7 @@ test('actual SDK tool presents canonical estimate with stable identity, human na
  const x=await fixture();
  const catalog=(await x.bridge(x.headers,{id:1,method:'tools/list'})).body.result.tools;
  const t=catalog.find(t=>t.name==='story_atom_approval');assert.ok(t);assert.equal(t._meta?.ui?.visibility,undefined);
- assert.deepEqual(t.inputSchema.properties.action.enum,['present','confirm','status']);
+ assert.deepEqual(t.inputSchema.properties.action.enum,['present','confirm','status','retry_delivery']);
  const p=await x.present(),again=await x.present();
  assert.equal(p.presentation_id,again.presentation_id);assert.equal(p.estimate_credits,32);assert.match(p.question,/References.*Harbour Lantern.*32 Higgsfield credits/);
  assert.equal(p.items[0].label,'Ren · cast turnaround');assert.equal(p.outcome,'awaiting_person');assert.equal(p.confirmation,null);
@@ -85,6 +86,15 @@ test('ambiguous or unbound response never reserves and no permanently declines o
  x.state.wave={...x.state.wave,wave_id:'wave_'+'c'.repeat(32),manifest_hash:'d'.repeat(64)};
  const fresh=(await x.call('story_atom_approval',{...x.base,wave_id:x.state.wave.wave_id,action:'present'})).structuredContent;
  assert.notEqual(fresh.presentation_id,p.presentation_id,'explicit reconsideration can present a fresh frozen wave without a button');
+});
+test('the advertised SDK recovery action forwards only the saved recoverable decision',async()=>{
+ const x=await fixture(),p=await x.present();x.state.mode='reject_before';
+ const failed=(await x.confirm(p)).structuredContent;assert.equal(failed.outcome,'delivery_rejected');assert.equal(failed.retry_allowed,true);
+ const evidence=failed.confirmation;x.state.mode='normal';
+ const recovered=await x.call('story_atom_approval',{...x.base,action:'retry_delivery',presentation_id:p.presentation_id});
+ assert.equal(recovered.structuredContent.outcome,'approved');assert.equal(recovered.structuredContent.retry_allowed,false);
+ assert.deepEqual(recovered.structuredContent.confirmation,evidence);assert.equal(x.state.forwards.length,2);
+ assert.equal((await x.store.list('sa_presses')).length,0);
 });
 test('first simultaneous yes/no wins independent of exact quote and no losing call forwards',async()=>{
  const x=await fixture(),p=await x.present();
