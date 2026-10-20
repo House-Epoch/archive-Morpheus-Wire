@@ -46,6 +46,14 @@ export const CONTINUATION_OUTPUT_SCHEMA = {
         tool: { type: ['string', 'null'] }, arguments: { type: 'object' },
         requires: { type: 'array', items: { type: 'string' } },
         after_ms: { type: 'number', minimum: 0 },
+        read_before_write: {
+          type: 'array', maxItems: 12, description: 'Refresh these exact rejected conflict nodes before repairing; inspect returned versions and facts rather than incrementing stale versions.',
+          items: { type: 'object', properties: {
+            tool: { type: 'string', enum: ['story_atom_node'] },
+            arguments: { type: 'object', properties: { project_id: project, node: { type: 'string' } }, required: ['project_id', 'node'], additionalProperties: false },
+          }, required: ['tool', 'arguments'], additionalProperties: false },
+        },
+        read_before_write_more: { type: 'integer', minimum: 1, description: 'Additional unique conflict nodes beyond the bounded read list; their returned rejection IDs still require reads before repair.' },
         after: { type: 'object', properties: { tool: { type: 'string' }, arguments: { type: 'object' } }, required: ['tool', 'arguments'] },
       }, required: ['kind', 'tool', 'arguments'], additionalProperties: true,
     },
