@@ -43,8 +43,8 @@ try{
  await page.evaluate(origin=>{
   const timepoints=Array.from({length:12},(_,i)=>({id:'time_point_'+String(i+1).padStart(4,'0'),index:i,label:i===0?'Frame':'Frame '+(i+1),...(i===0?{thumbnail_url:origin+'/image.svg'}:{})}));
   window.sidebarGraph={project:{id:'project_generic',name:'Generic'},timepoints,
-   nodes:[{id:'reference_node',type:'L4.CAST',label:'Reference actor',thumbnail_url:origin+'/image.svg'}],
-   edges:[{source:'reference_node',target:'time_point_0001',kind:'time_point'}]};
+   nodes:[{id:'reference_node',type:'L4.CAST',label:'Reference actor',thumbnail_url:origin+'/image.svg'},...Array.from({length:30},(_,i)=>({id:'actor_'+String(i+1).padStart(2,'0'),type:'L4.CAST',label:'Supporting actor '+(i+1)}))],
+   edges:[{source:'reference_node',target:'time_point_0001',kind:'time_point'},...Array.from({length:30},(_,i)=>({source:'actor_'+String(i+1).padStart(2,'0'),target:'time_point_0001',kind:'time_point'})),...Array.from({length:30},(_,i)=>({source:'actor_'+String(i+1).padStart(2,'0'),target:'reference_node',kind:'reference'}))]};
   window.openai.toolResponseMetadata={graph:window.sidebarGraph};
   window.dispatchEvent(new Event('openai:set_globals'));
  },origin);
@@ -55,18 +55,26 @@ try{
  await page.waitForFunction(()=>document.querySelector('[data-panel-toggle]')?.getAttribute('aria-expanded')==='true');
  assert.match(await page.locator('[data-vis]').textContent(),/Tracks/,'no selection shows the existing track selector');
  assert.equal(await page.locator('[data-detail]').isHidden(),true);
- let desktopLayout=await page.evaluate(()=>{
+ await page.waitForTimeout(300);
+ const desktopLayout=await page.evaluate(()=>{
   const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return {left:r.left,right:r.right,width:r.width};};
-  return {stage:box('[data-stage]'),rail:box('[data-panel-toggle]').parentElement?(()=>{const r=document.querySelector('[data-panel-toggle]').parentElement.getBoundingClientRect();return{left:r.left,right:r.right,width:r.width};})():null,sidebar:box('[data-sidebar]')};
+  const r=document.querySelector('[data-panel-toggle]').parentElement.getBoundingClientRect();
+  return {stage:box('[data-stage]'),rail:{left:r.left,right:r.right,width:r.width},sidebar:box('[data-sidebar]')};
  });
  assert.equal(Math.round(desktopLayout.sidebar.width),300,'desktop sidebar keeps its existing width');
  assert.ok(desktopLayout.stage.right<=desktopLayout.rail.left+1&&desktopLayout.rail.right<=desktopLayout.sidebar.left+1,'sidebar and toggle occupy their own layout columns');
  await page.locator('[data-act="fold"][data-key="L4"]').first().click();
  await page.locator('[data-act="fold"][data-key="t:L4.CAST"]').click();
+ const trackScroll=await page.locator('[data-vis] .max-h-56').evaluate(el=>{const max=el.scrollHeight-el.clientHeight;el.scrollTop=100;return max;});
+ assert.ok(trackScroll>0,'long track lists remain vertically scrollable');
  await page.locator('[data-pick="reference_node"]').click();
  await page.waitForFunction(()=>document.querySelector('[data-detail]')?.textContent.includes('Reference actor'));
  assert.equal(await page.locator('[data-vis]').isHidden(),true,'selection switches the same panel from tracks to details');
  assert.equal(await page.locator('[data-detail] img[data-preview]').getAttribute('alt'),'Reference actor preview');
+ const detailScroll=await page.locator('[data-detail]').evaluate(el=>({overflow:el.scrollHeight-el.clientHeight,client:el.clientHeight}));
+ assert.ok(detailScroll.overflow>0,'long selected details remain vertically scrollable');
+ await page.locator('[data-detail]').evaluate(el=>{el.scrollTop=100;});
+ assert.ok(await page.locator('[data-detail]').evaluate(el=>el.scrollTop>0),'selected details can be scrolled');
  await page.waitForFunction(()=>{const i=document.querySelector('[data-detail] img[data-preview]');return i?.complete&&i.naturalWidth>0;});
  assert.equal((await page.evaluate(()=>window.savedState)).selected_node,'reference_node');
  await page.keyboard.press('Escape');
@@ -88,7 +96,7 @@ try{
  // At a 360px viewport the open panel yields space to a usable canvas and never overlays either graph control.
  await sidebarToggle.click();await page.waitForFunction(()=>document.querySelector('[data-panel-toggle]')?.getAttribute('aria-expanded')==='true');
  await page.setViewportSize({width:360,height:640});
- await page.waitForFunction(()=>document.querySelector('[data-stage]').getBoundingClientRect().width>100);
+ await page.waitForFunction(()=>{const r=s=>document.querySelector(s).getBoundingClientRect();return r('[data-sidebar]').width<=156&&r('[data-stage]').width>=120&&r('[data-bar]').width>=120;});
  const narrow=await page.evaluate(()=>{
   const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return{left:r.left,right:r.right,width:r.width};};
   const r=document.querySelector('[data-panel-toggle]').parentElement.getBoundingClientRect();

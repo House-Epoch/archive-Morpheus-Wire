@@ -96,7 +96,7 @@ export class GraphNavigator {
       </div>
       <div class="gn-sidebar-rail flex justify-center border-l border-ink-700 bg-ink-950/60 pt-3">
         <button data-panel-toggle type="button" aria-controls="${sidebarId}" aria-expanded="false" aria-label="Show graph sidebar" title="Show graph sidebar" class="grid size-6 place-items-center rounded-md border border-ink-700 bg-ink-800 text-ink-300 transition-colors hover:border-ink-500 hover:text-ink-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
-          <svg data-chevron viewBox="0 0 24 24" class="size-4 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          <svg data-chevron viewBox="0 0 24 24" class="size-4 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
         </button>
       </div>
       <aside id="${sidebarId}" data-sidebar aria-label="Graph sidebar" class="gn-sidebar grid min-h-0 grid-rows-[auto_1fr] border-l border-ink-700 bg-ink-850">
@@ -799,6 +799,7 @@ export class GraphNavigator {
     const hasSelection = !!this.selected;
     this.el.vis.hidden = hasSelection;
     this.el.detail.hidden = !hasSelection;
+    this.el.sidebar.dataset.hasSelection = String(hasSelection);
   }
   private setPanelOpen(open: boolean) {
     this.panelOpen = open;
