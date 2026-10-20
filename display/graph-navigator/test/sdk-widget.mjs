@@ -21,6 +21,24 @@ const server=createServer((req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const origin='http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
+async function waitForSavedDetailScroll(page,expected,context){
+ try{await page.waitForFunction(offset=>{
+   const detail=document.querySelector('[data-detail]'),image=detail?.querySelector('img[data-preview]');
+   return detail?.scrollTop===offset&&window.savedState?.navigator_view.detailScroll===offset&&(!image||(image.complete&&image.naturalWidth>0));
+  },expected);}
+ catch(error){
+  const diagnostic=await page.evaluate(expected=>{
+   const detail=document.querySelector('[data-detail]'),preview=detail?.querySelector('img[data-preview]');
+   return {expected,actual:detail?.scrollTop,scrollHeight:detail?.scrollHeight,clientHeight:detail?.clientHeight,
+    saved:window.savedState?.navigator_view.detailScroll,selected:window.savedState?.selected_node,
+    preview:preview?{complete:preview.complete,naturalWidth:preview.naturalWidth,height:preview.getBoundingClientRect().height}:null};
+  },expected);
+  console.error('DETAIL_SCROLL_DIAGNOSTIC '+JSON.stringify({context,...diagnostic}));
+  await mkdir('artifacts',{recursive:true});await writeFile('artifacts/detail-scroll-'+context+'.json',JSON.stringify(diagnostic,null,2));
+  await page.screenshot({path:'artifacts/detail-scroll-'+context+'.png',timeout:5000}).catch(()=>{});
+  throw error;
+ }
+}
 try{
  const page=await browser.newPage({viewport:{width:1100,height:700}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -226,8 +244,12 @@ try{
  await stable.mouse.click(stableBox.x+stableBox.width/2+20,stableBox.y+stableBox.height-34);
  await stable.waitForFunction(()=>window.savedState?.selected_node==='time_point_0007');
  await stable.mouse.move(1090,690);
- await stable.locator('[data-detail]').evaluate(el=>{el.scrollTop=100;});
- await stable.waitForFunction(()=>window.savedState?.navigator_view.detailScroll===100);
+ await stable.waitForFunction(()=>{const image=document.querySelector('[data-detail] img[data-preview]');return image?.complete&&image.naturalWidth>0;});
+ const scrolledDetail=await stable.locator('[data-detail]').evaluate(el=>{const overflow=el.scrollHeight-el.clientHeight;el.scrollTop=el.scrollHeight;return {scrollHeight:el.scrollHeight,clientHeight:el.clientHeight,overflow,offset:el.scrollTop,savedAfterSetter:window.savedState?.navigator_view.detailScroll};});
+ console.log('DETAIL_SCROLL_SETTER '+JSON.stringify(scrolledDetail));
+ assert.ok(scrolledDetail.overflow>0&&scrolledDetail.offset>0,'the selected time point has real, positively scrolled details: '+JSON.stringify(scrolledDetail));
+ const detailOffset=scrolledDetail.offset;
+ await waitForSavedDetailScroll(stable,detailOffset,'initial');
  const beforeLive=await stable.evaluate(()=>structuredClone(window.savedState.navigator_view));
  assert.equal(beforeLive.center,6);assert.equal(beforeLive.span,3);assert.equal(beforeLive.windowStart,5);assert.equal(beforeLive.layout.length,30);
  streamedGraph.timepoints[6].label='Point seven updated';
@@ -238,9 +260,10 @@ try{
  await stable.waitForFunction(()=>document.querySelector('[data-detail]')?.textContent.includes('Arriving live character'));
  for(let i=0;i<3;i++)for(const res of streamClients)streamEvent(res,'snapshot',{revision:streamRevision,graph:streamedGraph});
  await stable.waitForTimeout(180);
+ await waitForSavedDetailScroll(stable,detailOffset,'live');
  const afterLive=await stable.evaluate(()=>structuredClone(window.savedState.navigator_view));
  assert.equal(afterLive.selected,'time_point_0007');assert.equal(afterLive.center,beforeLive.center);assert.equal(afterLive.span,beforeLive.span);assert.equal(afterLive.windowStart,beforeLive.windowStart);
- assert.deepEqual(afterLive.camera,beforeLive.camera);assert.equal(afterLive.detailScroll,100);
+ assert.deepEqual(afterLive.camera,beforeLive.camera);assert.equal(afterLive.detailScroll,detailOffset);
  assert.equal(afterLive.settled,true,'live additions leave the existing layout settled');
  for(const old of beforeLive.layout){const next=afterLive.layout.find(n=>n.id===old.id);assert.ok(next);assert.equal(next.x,old.x);assert.equal(next.y,old.y);}
  assert.equal(await stable.evaluate(()=>window.originalCanvas===document.querySelector('#graph canvas')),true);
@@ -252,13 +275,20 @@ try{
  const savedView=await stable.evaluate(()=>structuredClone(window.savedState));
  await stable.close();
  const remounted=await browser.newPage({viewport:{width:1100,height:700}});remounted.on('pageerror',e=>errors.push(e.message));
+ let releaseRemountPreview;const pendingRemountPreview=new Promise(resolve=>{releaseRemountPreview=resolve;});
+ await remounted.route('**/image.svg',async route=>{await pendingRemountPreview;await route.continue();});
  await remounted.addInitScript(({state,graph})=>{
   window.openai={widgetState:state,toolResponseMetadata:{graph,'story_atom/view_id':'explicit-remount'},setWidgetState:s=>window.savedState=s,notifyIntrinsicHeight:()=>{}};
  },{state:savedView,graph:streamedGraph});
- await remounted.goto(origin);await remounted.locator('#graph canvas').waitFor({state:'visible'});
+ await remounted.goto(origin,{waitUntil:'domcontentloaded'});await remounted.locator('#graph canvas').waitFor({state:'visible'});
  await remounted.waitForFunction(()=>window.savedState?.selected_node==='time_point_0007');
+ const pendingDetail=await remounted.locator('[data-detail]').evaluate(el=>({available:el.scrollHeight-el.clientHeight,actual:el.scrollTop,previewComplete:el.querySelector('img[data-preview]')?.complete}));
+ releaseRemountPreview();
+ console.log('DETAIL_SCROLL_FIXTURE '+JSON.stringify({scrolledDetail,pendingDetail}));
+ assert.ok(pendingDetail.available<detailOffset,'restoration exercises a saved offset beyond the pre-image scroll range');
+ await waitForSavedDetailScroll(remounted,detailOffset,'remount');
  const restoredView=await remounted.evaluate(()=>window.savedState.navigator_view);
- assert.equal(restoredView.center,afterLive.center);assert.equal(restoredView.windowStart,afterLive.windowStart);assert.equal(restoredView.span,afterLive.span);assert.equal(restoredView.detailScroll,100);
+ assert.equal(restoredView.center,afterLive.center);assert.equal(restoredView.windowStart,afterLive.windowStart);assert.equal(restoredView.span,afterLive.span);assert.equal(restoredView.detailScroll,detailOffset);
  assert.deepEqual(restoredView.camera,afterLive.camera);assert.equal(restoredView.panelOpen,true);
  assert.equal(restoredView.settled,true,'restoration is settled before the canvas becomes visible');
  for(const old of afterLive.layout){const next=restoredView.layout.find(n=>n.id===old.id);assert.equal(next.x,old.x);assert.equal(next.y,old.y);}
@@ -303,7 +333,8 @@ try{
  assert.match(await delayed.locator('[data-detail]').textContent(),/Latest while initializing/);
  assert.equal(await delayed.evaluate(()=>window.renderedDetails.some(text=>text.includes('Intermediate while initializing'))),false,'a superseded queued snapshot is never presented');
  assert.equal(await delayed.evaluate(()=>window.savedState.navigator_view.windowStart),savedView.navigator_view.windowStart);
- assert.equal(await delayed.evaluate(()=>window.savedState.navigator_view.detailScroll),100);
+ await waitForSavedDetailScroll(delayed,detailOffset,'late-host');
+ assert.equal(await delayed.evaluate(()=>window.savedState.navigator_view.detailScroll),detailOffset);
  await delayed.close();
 
 
