@@ -13,7 +13,7 @@ Story Atom owns the graph: projects, time points, nodes, forms, the validator, f
 2. Call `story_atom_next {project_id}`. While the source is still being cut it returns `{status: "running"}`; call it again after `poll_after_ms`.
 3. A job returns `instructions` (the stage prompt), the verbatim `source` and the `forms` you may fill. Fill them and call `story_atom_submit {project_id, job, forms: {<form kind>: [entries]}}`. One entry per node. Never write ids.
 4. The reply lists what was written, every rejection (each is also a flag in the bucket) and the next job. Continue with the next job directly. Fix rejected entries later with `story_atom_change`.
-5. Stages, in order: EXTRACT (one time point per job) → CLEANUP (30 time points) → L5 PASS (same window) → LIVING STAGE (whole story). Submitting the living stage marks it complete and runs the validator over the whole graph; every mismatch becomes a flag. `done: true` = SATISFIED.
+5. Stages, in order: EXTRACT (one time point per job) → CLEANUP (30 time points) → L5 PASS (same window) → LIVING STAGE (whole story). Submitting the living stage marks it complete and runs the validator over the whole graph; every mismatch becomes a flag. `done: true` = SATISFIED only when the current validator has zero rejections. A `repair` reply includes forms and problems: fix them with `story_atom_change`, then call `story_atom_next` again.
 6. Existing project: `story_atom_projects {action: "open", project_id}`, then `story_atom_next`. New story text: `story_atom_add_source`; its time points go through the same stages and end in REHYDRATE.
 
 ## Forms
