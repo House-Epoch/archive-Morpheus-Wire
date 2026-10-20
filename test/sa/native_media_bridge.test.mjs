@@ -69,9 +69,9 @@ test('SDK lists namespaced production tools and exposes canonical state to Navig
   assert.ok(r.tools.some(t=>t.name==='story_atom_submit'));
   assert.equal(r.tools.find(t=>t.name==='get_project_state')._meta['openai/widgetAccessible'],true);
   const graph=(await bridge(headers,{id:2,method:'tools/call',params:{name:'open_workspace',arguments:{project_id:x.p.id}}})).body.result;
-  assert.equal(graph._meta.workflow.project_id,x.p.id);
-  assert.equal(graph._meta.workflow.stage,'waiting_for_source');
-  assert.ok(!('forms' in graph._meta.workflow));
+  assert.equal(graph._meta.graph.project.id,x.p.id);
+  const state=(await bridge(headers,{id:4,method:'tools/call',params:{name:'get_project_state',arguments:{project_id:x.p.id}}})).body.result;
+  assert.equal(state.structuredContent.workflow.stage,'waiting_for_source');
   const down=mk(async()=>{throw Error('offline');});
   const fallback=(await down(headers,{id:3,method:'tools/list'})).body.result.tools;
   assert.ok(fallback.some(t=>t.name==='story_atom_submit'));
