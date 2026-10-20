@@ -180,6 +180,109 @@ try{
  assert.equal(await recovery.evaluate(()=>window.followups.length),1,'project changes cancel the old continuation action');
  await recovery.close();
 
+
+ // The actual packaged widget renders APPROVE without graph metadata and only a human click can press.
+ const approvalPage=async(mode='normal')=>{
+  const p=await browser.newPage({viewport:{width:900,height:700}});p.on('pageerror',e=>errors.push(e.message));
+  await p.addInitScript(mode=>{
+   const binding={project_id:'project_approval',workspace_id:'workspace_references',wave_id:'wave_'+'a'.repeat(32),manifest_hash:'b'.repeat(64),expected_version:1};
+   window.approvalBinding=binding;window.approvalMode=mode;window.pressCalls=[];window.followups=[];window.approvalReads=0;
+   window.savedApproval={project_id:binding.project_id,workspace_id:binding.workspace_id,wave_id:binding.wave_id,manifest_hash:binding.manifest_hash,version:mode==='stale'?2:1,state:'pending_approval',title:'References',estimate_credits:32,items:[{label:'Lantern reference',credits:32}]};
+   const meta=()=>({'story_atom/press_ticket':'private-widget-ticket','story_atom/approval':{...binding,estimate_credits:999,ticket_expires_at:new Date(mode==='expired'?0:Date.now()+3600000).toISOString()}});
+   window.approvalMeta=meta();
+   window.openai={toolOutput:{widget:'approve',...binding,estimate_credits:999},toolResponseMetadata:{mcp_tool_result:{_meta:window.approvalMeta}},notifyIntrinsicHeight:()=>{},
+    callTool:async(name,args)=>{
+     if(name==='get_approval_state'){window.approvalReads++;return {structuredContent:structuredClone(window.savedApproval)};}
+     if(name==='story_atom_press'){
+      window.pressCalls.push(args);
+      if(window.approvalMode==='uncertain')return new Promise(()=>{});
+      if(window.approvalMode==='refused_ticket')return {isError:true,structuredContent:{code:'PRESS_NOT_FROM_WIDGET'}};
+      window.savedApproval.state='approved';window.savedApproval.version++;
+      return {structuredContent:{pressed:'approve'}};
+     }
+     if(name==='story_atom_approve'){
+      const fresh={...args,ticket_expires_at:new Date(Date.now()+3600000).toISOString()};
+      return {structuredContent:{widget:'approve',...args},_meta:{'story_atom/approval':fresh,'story_atom/press_ticket':'renewed-private-ticket'}};
+     }
+     throw Error('unexpected widget tool '+name);
+    },sendFollowUpMessage:async message=>{window.followups.push(message);},
+   };
+  },mode);
+  await p.goto(origin);await p.locator('#approval').waitFor({state:'visible'});
+  await p.waitForFunction(()=>window.approvalReads>0&&!document.getElementById('approval-refresh').disabled);
+  return p;
+ };
+ const approval=await approvalPage();
+ assert.equal(await approval.locator('#approval-approve').isEnabled(),true);
+ assert.match(await approval.locator('#approval-estimate').textContent(),/32 credits.*1 item/);
+ assert.equal(await approval.evaluate(()=>window.pressCalls.length),0,'hydration never approves');
+ assert.ok(!(await approval.locator('body').textContent()).includes('private-widget-ticket'),'ticket is never written into DOM');
+ await approval.locator('#approval-not-yet').click();
+ assert.equal(await approval.locator('#approval-approve').isDisabled(),true);
+ assert.equal(await approval.evaluate(()=>window.pressCalls.length),0,'Not yet writes nothing');
+ await approval.locator('#approval-refresh').click();
+ await approval.waitForFunction(()=>!document.getElementById('approval-approve').disabled);
+ await approval.evaluate(()=>{document.getElementById('approval-approve').click();document.getElementById('approval-approve').click();});
+ await approval.waitForFunction(()=>document.getElementById('approval-status').textContent.startsWith('Approved'));
+ assert.equal(await approval.evaluate(()=>window.pressCalls.length),1,'double click produces one press');
+ assert.deepEqual(await approval.evaluate(()=>window.pressCalls[0]),{ticket:'private-widget-ticket',payload:{wave_id:'wave_'+'a'.repeat(32),manifest_hash:'b'.repeat(64),expected_version:1}});
+ assert.equal(await approval.evaluate(()=>window.followups.length),0,'approved render never dispatches or requests continuation');
+ await approval.locator('#approval-continue').click();
+ await approval.waitForFunction(()=>window.followups.length===1);
+ const followup=await approval.evaluate(()=>window.followups[0].prompt);
+ assert.match(followup,/project_approval/);assert.match(followup,/workspace_references/);assert.match(followup,/wave_/);assert.match(followup,/before video output/);
+ // Graph rendering remains usable when the host changes the active tool context.
+ await approval.evaluate(()=>{window.openai.toolResponseMetadata={graph:{project:{id:'project_return',name:'Back to graph'},nodes:[],timepoints:[],edges:[]}};window.dispatchEvent(new Event('openai:set_globals'));});
+ await approval.locator('#approval').waitFor({state:'hidden'});await approval.locator('#graph canvas').waitFor();
+ await approval.close();
+
+ for(const mode of ['stale','expired']){
+  const p=await approvalPage(mode);
+  assert.equal(await p.locator('#approval-approve').isDisabled(),true);
+  assert.equal(await p.evaluate(()=>window.pressCalls.length),0);
+  await p.locator('#approval-preview').click();
+  await p.waitForFunction(()=>!document.getElementById('approval-approve').disabled);
+  assert.equal(await p.evaluate(()=>window.pressCalls.length),0,'refreshing a stale/expired preview never presses');
+  await p.close();
+ }
+ const missingPrice=await approvalPage();
+ await missingPrice.evaluate(()=>{window.savedApproval.estimate_credits=null;document.getElementById('approval-refresh').click();});
+ await missingPrice.waitForFunction(()=>document.getElementById('approval-estimate').textContent.includes('unavailable'));
+ assert.equal(await missingPrice.locator('#approval-approve').isDisabled(),true,'caller estimate cannot replace missing canonical price');
+ await missingPrice.close();
+
+ const uncertain=await approvalPage('uncertain');
+ await uncertain.locator('#approval-approve').click();
+ await uncertain.waitForFunction(()=>!document.getElementById('approval-refresh').disabled,{},{timeout:15000});
+ assert.equal(await uncertain.evaluate(()=>window.pressCalls.length),1);
+ assert.equal(await uncertain.locator('#approval-approve').isDisabled(),true);
+ await uncertain.locator('#approval-refresh').click();
+ await uncertain.waitForFunction(()=>!document.getElementById('approval-refresh').disabled);
+ await uncertain.evaluate(()=>{window.dispatchEvent(new Event('openai:set_globals'));document.getElementById('approval-approve').click();});
+ assert.equal(await uncertain.evaluate(()=>window.pressCalls.length),1,'uncertain submission is not replayed by refresh/hydration/click');
+ assert.equal(await uncertain.locator('#approval-continue').isVisible(),false);
+ await uncertain.close();
+
+ const ticketExpired=await approvalPage('refused_ticket');
+ await ticketExpired.locator('#approval-approve').click();
+ await ticketExpired.waitForFunction(()=>document.getElementById('approval-status').textContent.includes('ticket expired'));
+ assert.equal(await ticketExpired.locator('#approval-approve').isDisabled(),true);
+ await ticketExpired.evaluate(()=>{window.approvalMode='normal';});
+ await ticketExpired.locator('#approval-preview').click();
+ await ticketExpired.waitForFunction(()=>!document.getElementById('approval-approve').disabled);
+ assert.equal(await ticketExpired.evaluate(()=>window.pressCalls.length),1,'ticket refresh does not approve');
+ await ticketExpired.close();
+
+ const fallback=await approvalPage();
+ await fallback.evaluate(()=>{window.openai.sendFollowUpMessage=undefined;});
+ await fallback.locator('#approval-approve').click();
+ await fallback.waitForFunction(()=>document.getElementById('approval-status').textContent.startsWith('Approved'));
+ await fallback.locator('#approval-continue').click();
+ await fallback.locator('#approval-prompt').waitFor({state:'visible'});
+ assert.match(await fallback.locator('#approval-prompt').inputValue(),/project_approval/);
+ assert.equal(await fallback.evaluate(()=>window.pressCalls.length),1);
+ await fallback.close();
+
  assert.deepEqual(errors,[]);
  await mkdir('artifacts',{recursive:true});await page.screenshot({path:'artifacts/packaged-sdk-widget.png'});
 }finally{await browser.close();await new Promise(r=>server.close(r));}

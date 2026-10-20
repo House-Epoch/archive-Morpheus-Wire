@@ -1,11 +1,12 @@
+import {hydrateApproval,hideApproval} from './approval';
 import { GraphNavigator } from '../src/index';
 import type { Graph, GNode, GEdge, TimePoint } from '../src/types';
 type Stream={url:string;token:string;project_id:string;expires_at:number};
-type Metadata={graph?:Graph;stream?:Stream};
+type Metadata={graph?:Graph;stream?:Stream;'story_atom/approval'?:unknown;'story_atom/press_ticket'?:string};
 type Change<T>={upsert:T[];remove:string[]};
 type Patch={base:string;revision:string;project:Graph['project'];nodes:Change<GNode>;timepoints:Change<TimePoint>;edges:Change<GEdge>};
 declare global { interface Window { openai?: {
-  toolResponseMetadata?:Metadata; callTool?:(name:string,args:Record<string,unknown>)=>Promise<unknown>;
+  toolResponseMetadata?:Metadata; toolOutput?:unknown; callTool?:(name:string,args:Record<string,unknown>)=>Promise<unknown>;
   setWidgetState?:(s:unknown)=>void; notifyIntrinsicHeight?:(h:number)=>void;
   sendFollowUpMessage?:(message:{prompt:string;scrollToBottom?:boolean})=>Promise<unknown>;
 }; } }
@@ -132,7 +133,7 @@ function metadataOf(value:unknown):Metadata|undefined {
   if(typeof value==='string'){try{return metadataOf(JSON.parse(value));}catch{return;}}
   if(!value||typeof value!=='object')return;
   const v=value as Metadata&{_meta?:unknown;result?:unknown;mcp_tool_result?:unknown;call_tool_result?:unknown};
-  if(v.graph)return v;
+  if(v.graph||v['story_atom/approval'])return v;
   for(const nested of [v._meta,v.result,v.mcp_tool_result,v.call_tool_result]){
     const meta=metadataOf(nested);if(meta)return meta;
   }
@@ -182,7 +183,9 @@ async function connect(){
 }
 function hydrate(value:unknown=window.openai?.toolResponseMetadata){
   const meta=metadataOf(value);
+  if(hydrateApproval(meta)){stop();root.hidden=true;recovery.hidden=true;status.hidden=true;return;}
   if(!meta?.graph)return;
+  hideApproval();
   const incoming=meta.graph;
   if(incoming!==lastGraph){
     const changed=current?.project?.id!==incoming.project?.id;
