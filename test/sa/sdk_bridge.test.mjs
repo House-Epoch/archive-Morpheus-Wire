@@ -85,7 +85,7 @@ test('Graph Navigator receives clean signed thumbnails from owner-scoped Morpheu
  const requests=[];
  const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(url,init)=>{
    requests.push({url,init});
-   return Response.json({media:[{media_id:'media_clean',status:'ready',mime_type:'image/png'}],links:[{node:'character_test',media_id:'media_clean',role:'reference'}],previews:{media_clean:'https://storage.example/clean.png'}});
+   return Response.json({media:[{media_id:'media_clean',status:'ready',mime_type:'image/png'}],links:[{node:'character_test',time_point:'time_point_0001',media_id:'media_clean',role:'reference'}],previews:{media_clean:'https://storage.example/clean.png'}});
  }}});
  const r=await bridge(x.headers,{id:1,method:'tools/call',params:{name:'open_workspace',arguments:{project_id:x.p.id}}});
  assert.equal(r.body.result._meta.graph.nodes[0].thumbnail_url,'https://storage.example/clean.png');

@@ -100,7 +100,8 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       const byId=new Map([...graph.nodes,...graph.timepoints].map(n=>[n.id,n]));
       for(const link of media.links){
         if(!images.has(link.media_id)||!media.previews[link.media_id])continue;
-        const target=byId.get(link.time_point||link.node);
+        const onTimePoint=['frame','board','clip','comic_page'].includes(link.role);
+        const target=byId.get(onTimePoint?(link.time_point||link.node):link.node);
         if(target)target.thumbnail_url=media.previews[link.media_id];
       }
     }catch{/* The graph remains usable; the explicit delivery status reports the failure. */}
