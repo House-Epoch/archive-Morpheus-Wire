@@ -6,7 +6,7 @@ import { KINDS, kindOf, allowedParents, needsTimePoints } from './level_dag.mjs'
 import { nodeId } from './ids.mjs';
 import { validateNode, loadGraph } from './validator.mjs';
 import { createNode, updateNode } from './nodes.mjs';
-import { raiseFlag } from './flags.mjs';
+import { raiseFlag, raiseFlagOnce } from './flags.mjs';
 import { getProject, bornFromMayBePending } from './projects.mjs';
 
 const text = description => ({ type: 'text', description });
@@ -113,7 +113,8 @@ const KIND_FIELD_NAMES = kind => Object.keys(KIND_FIELDS[kind] || {});
 
 /**
  * Submit a batch of filled entries for one kind. Each entry writes one node or is rejected; every rejection and
- * every empty optional field raises a flag. Returns {written, rejected, flags}.
+ * every empty optional condition is reported unless already dismissed. Open notices are reused.
+ * Returns {written, rejected, flags}.
  */
 export async function submitForm(store, { project_id, kind, entries, written_by = 'system' }) {
   if (!kindOf(kind)) throw new Error('UNKNOWN_KIND');
@@ -164,7 +165,13 @@ export async function submitForm(store, { project_id, kind, entries, written_by 
     const optional = Object.entries(fieldsOf(kind)).filter(([f, spec]) => !spec.required && f !== 'born_from' && !(f === 'time_points' && needsTimePoints(kind))).map(([f]) => f);
     const merged = { ...node.fields, description: node.description, confidence: node.confidence, time_points: node.time_points };
     const empty = optional.filter(f => isEmpty(merged[f]));
-    if (empty.length) await flag('empty_optional_field', id, `${id}: optional fields left empty: ${empty.join(', ')}`);
+    if (empty.length) {
+      const notice = { project_id, kind: 'empty_optional_field', node: id, message: `${id}: optional fields left empty: ${empty.join(', ')}` };
+      // NO means this exact notice never returns. A changed missing-field set is a new notice;
+      // resolved conditions may recur. Rejection flags above still record every failed write.
+      const dismissed = await store.list('sa_flags', { project_id, kind: notice.kind, node: id, status: 'dismissed' });
+      if (!dismissed.some(f => f.message === notice.message)) flags.push((await raiseFlagOnce(store, notice)).id);
+    }
     written.push({ index, node: id, version: node.version, created: !current, pending_born_from: v.edges.filter(e => e.status === 'pending').map(e => e.parent_id), ...(stale.length ? { stale } : {}) });
   }
   return { written, rejected, flags };
