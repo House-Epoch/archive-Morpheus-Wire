@@ -95,5 +95,7 @@ export async function staleSet(store, project_id, workspace_id) {
   }
   for (const t of tps.filter(x => inWs.has(x.id)))
     for (const l of currentLinks(t.media).filter(l => l.stale && inScope(l))) out.push({ node: l.node || t.id, media_id: l.media_id, reason: l.stale_reason });
-  return out;
+  // a frame linked on a node is also on its time point (snap-back): one item per node + media
+  const seen = new Set();
+  return out.filter(i => { const k = i.node + '|' + i.media_id; if (i.media_id && seen.has(k)) return false; seen.add(k); return true; });
 }

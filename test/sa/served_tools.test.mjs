@@ -1,0 +1,175 @@
+// SA-2 item 1: the served MCP tools go through the store-backed core (forms, validator, runs, sources) with
+// project ownership checks. Drives the real HTTP app end to end: sign-in, start, the job loop, reads, change,
+// workspaces, flags, add_source → rehydrate.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { startStoryAtom } from '../helpers/sa_server.mjs';
+import { issueToken } from '../../service/sa/auth.mjs';
+import { settled } from '../../service/sa/runs.mjs';
+
+const words = (n, w = 'word') => Array.from({ length: n }, (_, i) => `${w}${i}`).join(' ');
+const tp = n => `time_point_${String(n).padStart(4, '0')}`;
+
+async function pollJob(sa, token, project_id) {
+  for (let i = 0; i < 50; i++) {
+    const r = await sa.call(token, 'story_atom_next', { project_id });
+    if (r.status !== 'running') return r;
+    await settled(r.run);
+  }
+  throw new Error('ingest never finished');
+}
+
+test('OAuth surface: tools/list is open; a tool call without a token is 401 + WWW-Authenticate pointing at the resource metadata', async () => {
+  const sa = await startStoryAtom();
+  try {
+    const list = await sa.mcp(null, 'tools/list', {});
+    const names = list.tools.map(t => t.name);
+    for (const n of ['story_atom_start', 'story_atom_submit', 'story_atom_next', 'story_atom_find', 'story_atom_node', 'story_atom_window', 'story_atom_source',
+      'story_atom_add_source', 'story_atom_change', 'story_atom_skill']) assert.ok(names.includes(n), n);
+    assert.deepEqual(list.tools.find(t => t.name === 'story_atom_start')._meta['openai/fileParams'], ['file']);
+    const r = await sa.mcp(null, 'tools/call', { name: 'story_atom_skill', arguments: {} }, { raw: true });
+    assert.equal(r.status, 401);
+    assert.equal(r.headers.get('www-authenticate'), 'Bearer resource_metadata="https://storyatom.example/.well-known/oauth-protected-resource"');
+    const meta = await (await fetch(sa.url + '/.well-known/oauth-protected-resource')).json();
+    assert.deepEqual([meta.resource, meta.authorization_servers], ['https://storyatom.example/mcp', ['https://home.example']]);
+    assert.equal((await sa.mcp('story_atom_token_forged_forged_forged', 'tools/call', { name: 'story_atom_skill', arguments: {} }, { raw: true })).status, 401);
+    const init = await sa.mcp(null, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'ChatGPT' } });
+    assert.match(init.instructions, /story_atom_start/);
+  } finally { await sa.close(); }
+});
+
+test('the whole loop over HTTP: start → extract → cleanup → L5 → living stage (validator) → satisfied; reads return source', async () => {
+  const sa = await startStoryAtom();
+  const nik = await sa.signIn('Nik');
+  try {
+    const start = await sa.call(nik.token, 'story_atom_start', { text: words(60), name: 'Julie' });
+    assert.deepEqual([start.project_id, start.status], ['project_julie', 'running']);
+    const project_id = start.project_id;
+    let job = await pollJob(sa, nik.token, project_id);
+    assert.deepEqual([job.stage, job.job, job.time_points], ['extract', 'extract_time_point_0001', 'time_point_0001..time_point_0001']);
+    assert.match(job.source, /^\[time_point_0001\] word0 /);
+    assert.match(job.instructions, /STORY ATOM — TEMPORAL PASS/);
+    assert.ok(job.forms.characters && job.forms.time_point && !job.forms.goals);
+    // a submit for another job is refused and the current job comes back
+    const wrong = await sa.call(nik.token, 'story_atom_submit', { project_id, job: 'extract_time_point_0003', forms: {} });
+    assert.deepEqual([wrong.accepted, wrong.next.job], [false, 'extract_time_point_0001']);
+    let r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: job.job, forms: {
+      characters: [{ name: 'Julie', appearance: 'red coat', time_points: [tp(1)] }],
+      locations: [{ name: 'Last Light Bar', interior_exterior: 'interior', time_points: [tp(1)] }],
+      time_point: [{ time_point: tp(1), location: 'location_last_light_bar', cast: [], props: [], action: 'Julie waits.', dialogue: [] }],
+      goals: [{ name: 'Not now', time_points: [tp(1)] }],
+    } });
+    assert.equal(r.accepted, true);
+    assert.equal(r.rejected_kinds[0].kind, 'goals');            // the extract stage does not write goals
+    assert.ok(r.written >= 3);
+    r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: r.next.job, forms: { characters: [{ name: 'Julie', time_points: [tp(2)] }] } });
+    assert.ok(r.flags === undefined);
+    r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: r.next.job, forms: {} });
+    assert.equal(r.next.stage, 'cleanup');
+    assert.equal(r.next.time_points, 'time_point_0001..time_point_0003');
+    r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: r.next.job, forms: {
+      time: [{ name: 'Story', time_points: [tp(1)] }],
+      era: [{ name: 'Now', born_from: ['time_story'], time_points: [tp(1)] }],
+    } });
+    assert.equal(r.next.stage, 'l5_pass');
+    r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: r.next.job, forms: { goals: [{ name: 'Get out', born_from: ['character_julie'], time_points: [tp(1)] }] } });
+    assert.equal(r.next.stage, 'living_stage');
+    assert.match(r.next.instructions, /core memory/);
+    r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: 'living_stage', forms: {} });
+    assert.equal(r.accepted, true);
+    // characters / locations / the duplicate Julie have empty born_from: the living stage validator flags them
+    assert.ok(r.validation.rejects >= 3);
+    assert.equal(r.next.done, true);
+    // reads
+    const found = await sa.call(nik.token, 'story_atom_find', { project_id, query: 'julie' });
+    assert.deepEqual(found.nodes.map(n => n.node), ['character_julie', 'character_julie_2']);
+    assert.match(found.source[0].text, /^word0/);
+    const node = await sa.call(nik.token, 'story_atom_node', { project_id, node: 'goal_get_out' });
+    assert.deepEqual(node.born_from, [{ node: 'character_julie', kind: 'characters', status: 'resolved' }]);
+    const win = await sa.call(nik.token, 'story_atom_window', { project_id, from: tp(1), to: tp(2) });
+    assert.deepEqual([win.time_points.length, win.time_points[0].location], [2, 'location_last_light_bar']);
+    const src = await sa.call(nik.token, 'story_atom_source', { project_id, time_points: [tp(3)] });
+    assert.equal(src.source[0].text, words(60).split(' ').slice(50).join(' '));
+    // living stage writes through the same forms: born_from is now enforced, and first write wins
+    const unparented = await sa.call(nik.token, 'story_atom_change', { project_id, forms: { characters: [{ node: 'character_julie', expected_version: 1, appearance: 'green coat' }] } });
+    assert.equal(unparented.rejected[0].problems[0].kind, 'missing_born_from');
+    const ch = await sa.call(nik.token, 'story_atom_change', { project_id, forms: { goals: [{ node: 'goal_get_out', expected_version: 1, description: 'Leave before the storm.' }] } });
+    assert.equal(ch.written, 1);
+    const late = await sa.call(nik.token, 'story_atom_change', { project_id, forms: { goals: [{ node: 'goal_get_out', expected_version: 1, description: 'Stay.' }] } });
+    assert.equal(late.rejected[0].problems[0].kind, 'write_conflict');
+    // run status, scoped to the owner
+    assert.equal((await sa.call(nik.token, 'story_atom_run', { run: start.run })).status, 'done');
+  } finally { await sa.close(); }
+});
+
+test('project ownership: another user cannot read, write or poll a project or run that is not theirs', async () => {
+  const sa = await startStoryAtom();
+  const nik = await sa.signIn('Nik'), eve = await sa.signIn('Eve');
+  try {
+    const start = await sa.call(nik.token, 'story_atom_start', { text: words(10), name: 'Julie' });
+    await settled(start.run);
+    for (const [name, args] of [['story_atom_next', {}], ['story_atom_find', {}], ['story_atom_node', { node: 'x' }], ['story_atom_source', { time_points: [tp(1)] }],
+      ['story_atom_change', { forms: {} }], ['story_atom_add_source', { text: 'more' }], ['story_atom_flags', {}], ['story_atom_workspace', { action: 'list' }]]) {
+      const r = await sa.call(eve.token, name, { project_id: start.project_id, ...args });
+      assert.equal(r.error?.code, 'NO_SUCH_PROJECT', name);
+    }
+    assert.equal((await sa.call(eve.token, 'story_atom_run', { run: start.run })).error.code, 'NO_SUCH_RUN');
+    assert.deepEqual((await sa.call(eve.token, 'story_atom_projects', { action: 'list' })).projects, []);
+    assert.deepEqual((await sa.call(nik.token, 'story_atom_projects', { action: 'list' })).projects.map(p => p.project_id), ['project_julie']);
+    // a read-only token cannot write
+    const ro = (await issueToken(sa.store, { user_id: nik.user, scopes: ['projects:read'] })).access_token;
+    assert.equal((await sa.call(ro, 'story_atom_change', { project_id: start.project_id, forms: {} })).error.code, 'FORBIDDEN_SCOPE');
+    assert.ok((await sa.call(ro, 'story_atom_find', { project_id: start.project_id })).nodes);
+  } finally { await sa.close(); }
+});
+
+test('the Claude fallback API key works as the bearer on /mcp', async () => {
+  const sa = await startStoryAtom();
+  const nik = await sa.signIn('Nik');
+  try {
+    const key = (await sa.internal('/internal/api_keys', {}, { user: nik.user })).body.api_key;
+    assert.deepEqual((await sa.call(key, 'story_atom_projects', { action: 'list' })).projects, []);
+  } finally { await sa.close(); }
+});
+
+test('workspaces, flags and add_source → rehydrate through the served tools', async () => {
+  const sa = await startStoryAtom();
+  const nik = await sa.signIn('Nik');
+  try {
+    const start = await sa.call(nik.token, 'story_atom_start', { text: words(25), name: 'Julie' });
+    const project_id = start.project_id;
+    let job = await pollJob(sa, nik.token, project_id);
+    while (!job.done) job = (await sa.call(nik.token, 'story_atom_submit', { project_id, job: job.job, forms: job.stage === 'extract' ? { time: [{ name: 'Story', time_points: [tp(1)] }] } : {} })).next;
+    const ws = await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'create', name: 'Trailer', output: 'trailer' });
+    assert.deepEqual([ws.id, ws.time_points], ['workspace_trailer', [tp(1)]]);
+    assert.equal((await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'create', name: 'X', output: 'podcast' })).error.code, 'INVALID_WORKSPACE');
+    assert.equal((await sa.call(nik.token, 'story_atom_projects', { action: 'open', project_id })).current_workspace_id, 'workspace_trailer');
+    const flags = await sa.call(nik.token, 'story_atom_flags', { project_id, entries: [{ kind: 'review_finding', node: tp(1), message: 'Check the opening line.' }] });
+    assert.equal(flags.form.raised.length, 1);
+    const flag = flags.open.find(f => f.kind === 'review_finding');
+    const answered = await sa.call(nik.token, 'story_atom_flags', { project_id, entries: [{ flag: flag.flag, status: 'dismissed' }] });
+    assert.ok(!answered.open.some(f => f.flag === flag.flag));
+    assert.equal((await sa.call(nik.token, 'story_atom_rebase', { project_id, workspace_id: 'workspace_trailer' })).form, 'rebase_form');
+    // new source: extract the new time point, then REHYDRATE instead of the living stage
+    const add = await sa.call(nik.token, 'story_atom_add_source', { project_id, text: words(25, 'new') });
+    await settled(add.run);
+    job = await pollJob(sa, nik.token, project_id);
+    assert.deepEqual([job.stage, job.job], ['extract', 'extract_time_point_0002']);
+    while (job.stage !== 'rehydrate') job = (await sa.call(nik.token, 'story_atom_submit', { project_id, job: job.job, forms: {} })).next;
+    assert.match(job.instructions, /REHYDRATE AFFECTED KNOWLEDGE/);
+  } finally { await sa.close(); }
+});
+
+test('every tool call is observed: tool, user, latency, ok/error code, args size, never the arguments', async () => {
+  const sa = await startStoryAtom();
+  const nik = await sa.signIn('Nik');
+  try {
+    await sa.call(nik.token, 'story_atom_start', { text: 'secret screenplay words', name: 'Julie' });
+    await sa.call(nik.token, 'story_atom_node', { project_id: 'project_julie', node: 'character_nobody' });
+    const rows = await sa.store.list('sh_observations', {});
+    assert.deepEqual(rows.map(r => [r.tool, r.ok, r.error_code]), [['story_atom_start', true, null], ['story_atom_node', false, 'NO_SUCH_NODE']]);
+    assert.ok(rows.every(r => r.user_id === 'user_nik' && r.args_size > 0 && r.service === 'story_atom'));
+    assert.ok(!JSON.stringify(rows).includes('secret screenplay'));
+    assert.ok(!JSON.stringify(sa.logs).includes('secret screenplay'));
+  } finally { await sa.close(); }
+});

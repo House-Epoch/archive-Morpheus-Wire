@@ -36,58 +36,40 @@ test('startSourceRun reads a local script unless the deployment is text-only', a
 });
 
 // Server-level: the published MCP interface accepts source_path end to end
-test('HTTP MCP starts a run from a local source_path, refuses paths when text-only, routes URLs', async () => {
+test('served start reads a local source_path, refuses paths when text-only, routes URLs to the downloader', async () => {
+  const { startStoryAtom } = await import('./helpers/sa_server.mjs');
+  const { settled } = await import('../service/sa/runs.mjs');
+  const { openFlags } = await import('../service/sa/flags.mjs');
   const dir = mkdtempSync(join(tmpdir(), 'storyatom-srcpath-srv-'));
   const p = join(dir, 'script.txt');
   writeFileSync(p, Array.from({ length: 60 }, (_, i) => `w${i}`).join(' '));
-  const lease = createServer(); await new Promise(r => lease.listen(0, '127.0.0.1', r));
-  const port = lease.address().port; await new Promise(r => lease.close(r));
-  const spawnSrv = textOnly => spawn(process.execPath, ['service/server.mjs'], { env: { ...process.env, PORT: String(port), SA_DATA_DIR: dir, SA_RUNS_DIR: join(dir, 'runs'), ...(textOnly ? { SA_TEXT_ONLY: 'true' } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
-  let sid, id = 0;
-  const mk = server => async (method, params) => {
-    const r = await fetch(`http://127.0.0.1:${port}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(sid ? { 'Mcp-Session-Id': sid } : {}) }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) });
-    sid = r.headers.get('mcp-session-id') || sid;
-    assert.equal(r.status, 200); const b = await r.json(); assert.ok(!b.error); return b.result;
-  };
+  const failDownload = async () => { throw new Error('FILE_DOWNLOAD_FAILED'); };
+  const open = await startStoryAtom({ deps: { textOnly: false, getDocument: failDownload } });
+  const closed = await startStoryAtom({ deps: { textOnly: true, getDocument: failDownload } });
   try {
-    let server = spawnSrv(false);
-    await new Promise((res, rej) => { server.stdout.once('data', res); server.once('exit', c => rej(new Error('exit ' + c))); });
-    let rpc = mk(server);
-    const call = async (name, args = {}) => { const r = await rpc('tools/call', { name, arguments: args }); return r.isError ? r : JSON.parse(r.content[0].text); };
-    // schema advertises source_path alongside file and text
-    const tools = (await rpc('tools/list', {})).tools;
-    const startSchema = tools.find(t => t.name === 'story_atom_start').inputSchema;
+    const startSchema = (await open.mcp(null, 'tools/list', {})).tools.find(t => t.name === 'story_atom_start').inputSchema;
     assert.ok(startSchema.properties.source_path, 'source_path is part of the published contract');
     assert.deepEqual(startSchema.anyOf.map(x => x.required[0]).sort(), ['file', 'source_path', 'text']);
-    // local path starts a run and returns the first Stage A job
-    const job = await call('story_atom_start', { source_path: p, name: 'srcpath-test' });
-    assert.equal(job.job, 'A_point');
-    const st = (await call('story_atom_runs')).find(r => r.run === job.run);
-    assert.equal(st.jobs, 4); // 3 tps (60 words) + 1 B_window
-    server.kill(); await new Promise(r => server.once('exit', r)); sid = undefined;
-
-    // text-only deployment: local path refused with the structured message
-    server = spawnSrv(true);
-    await new Promise((res, rej) => { server.stdout.once('data', res); server.once('exit', c => rej(new Error('exit ' + c))); });
-    rpc = mk(server);
-    const refused = await rpc('tools/call', { name: 'story_atom_start', arguments: { source_path: p } });
+    // local path: a background ingest run cuts 60 words into 3 time points
+    const nik = await open.signIn('Nik');
+    const started = await open.call(nik.token, 'story_atom_start', { source_path: p, name: 'srcpath-test' });
+    await settled(started.run);
+    assert.equal((await open.call(nik.token, 'story_atom_run', { run: started.run })).result.time_points, 3);
+    // text-only deployment: local path refused with the structured message, code, stage and correlation id
+    const eve = await closed.signIn('Eve');
+    const refused = await closed.mcp(eve.token, 'tools/call', { name: 'story_atom_start', arguments: { source_path: p } });
     assert.equal(refused.isError, true);
     assert.match(refused.content[0].text, /Filesystem paths are not available/);
-    // structured error observability: stable code, pipeline stage, correlation id, server-side log
-    assert.deepEqual(refused.structuredContent.code, 'SOURCE_PATH_DISABLED');
-    assert.equal(refused.structuredContent.stage, 'source-selection');
+    assert.deepEqual([refused.structuredContent.code, refused.structuredContent.stage], ['SOURCE_PATH_DISABLED', 'source-selection']);
     assert.ok(refused.structuredContent.cid);
-    const logLines = readFileSync(join(dir, 'errors.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
-    const entry = logLines.at(-1);
-    assert.equal(entry.code, 'SOURCE_PATH_DISABLED');
-    assert.equal(entry.stage, 'source-selection');
-    assert.equal(entry.tool, 'story_atom_start');
-    assert.equal(entry.cid, refused.structuredContent.cid);
-    assert.equal(JSON.stringify(entry).includes(String(p)), false, 'log must never record source contents or paths');
-    // URL source_path is attempted even in text-only mode (host attachment transformation)
-    const urlTry = await rpc('tools/call', { name: 'story_atom_start', arguments: { source_path: 'https://example.com/nope.txt' } });
-    assert.equal(urlTry.isError, true);
-    assert.match(urlTry.content[0].text, /could not be downloaded|could not be reached/);
-    server.kill(); await new Promise(r => server.once('exit', r));
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+    const entry = closed.logs.at(-1);
+    assert.deepEqual([entry.code, entry.stage, entry.tool, entry.cid], ['SOURCE_PATH_DISABLED', 'source-selection', 'story_atom_start', refused.structuredContent.cid]);
+    assert.equal(JSON.stringify(closed.logs).includes(String(p)), false, 'log must never record source contents or paths');
+    assert.equal((await closed.store.list('sa_projects', {})).length, 0, 'nothing is created for a refused source');
+    // a URL source_path is fetched even in text-only mode; a failed download fails the run and raises a flag
+    const urlTry = await closed.call(eve.token, 'story_atom_start', { source_path: 'https://example.com/nope.txt' });
+    await settled(urlTry.run);
+    assert.equal((await closed.call(eve.token, 'story_atom_run', { run: urlTry.run })).error, 'FILE_DOWNLOAD_FAILED');
+    assert.deepEqual((await openFlags(closed.store, urlTry.project_id)).map(f => f.kind), ['source_rejected']);
+  } finally { await open.close(); await closed.close(); rmSync(dir, { recursive: true, force: true }); }
 });

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { startTool } from '../service/tool-contract.mjs';
+import { TOOLS } from '../service/sa/tools.mjs';
+const startTool = TOOLS.find(t => t.name === 'story_atom_start');   // the served start tool
 import {
   OPENAI_FILE_SCHEMA,
   downloadFile,
@@ -21,10 +22,11 @@ test('served skill directs attachments through file and limits use to isolated s
     assert.match(skill, /attached script or PDF[\s\S]*`source_path`[\s\S]*host turns an uploaded file into a URL[\s\S]*service fetches and parses it/);
     assert.match(skill, /file object[\s\S]*`file` also works/);
     assert.match(skill, /no attachment[\s\S]*`text`/);
-    assert.match(skill, /isolated Story Atom pregraph test service/);
-    assert.match(skill, /never production|Never route this test to the production Story Atom service/);
     assert.doesNotMatch(skill, /accepts inline synthetic or non-sensitive test text only|has no source-file access/);
   }
+  // only the test-plugin skill is limited to the isolated pregraph test service; the served skill is the production one
+  assert.match(skills[1], /isolated Story Atom pregraph test service/);
+  assert.match(skills[1], /never production|Never route this test to the production Story Atom service/);
 });
 
 function makePdf(text) {
