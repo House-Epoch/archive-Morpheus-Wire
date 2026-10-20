@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startBackgroundRun, startIngest, readRun, listRuns, settled, runEvents } from '../../service/sa/runs.mjs';
+import { issueJob, submitJob } from '../../service/sa/pass.mjs';
 import { openFlags } from '../../service/sa/flags.mjs';
 import { isId } from '../../service/sa/ids.mjs';
 import { makeDocx } from '../helpers/documents.mjs';
@@ -63,4 +64,27 @@ test('ingest of inline text works the same way', async () => {
   const r = await startIngest(store, { project_id, text: 'one two three' });
   await settled(r.run);
   assert.equal((await readRun(store, r.run)).result.format, 'text');
+});
+
+test('reading a finished ingest never contradicts later canonical graph completion',async()=>{
+ const {store,project_id}=await projectWithTimePoints(0);
+ const started=await startIngest(store,{project_id,text:'A beginning.'});
+ await settled(started.run);
+ const before=await readRun(store,started.run);
+ assert.equal(before.done,true);
+ assert.equal(before.completion_scope,'ingestion');
+ assert.equal(before.graph_status,'not_checked');
+ assert.equal(Object.hasOwn(before,'graph_done'),false);
+ let graph=await issueJob(store,project_id);
+ assert.equal(graph.done,false);
+ while(!graph.done)graph=(await submitJob(store,{project_id,job:graph.job,forms:{}})).next;
+ assert.equal(graph.done,true);
+ assert.equal(graph.graph_done,true);
+ assert.equal(graph.completion_scope,'graph_workflow');
+ const after=await readRun(store,started.run);
+ assert.equal(after.done,true);
+ assert.equal(after.completion_scope,'ingestion');
+ assert.equal(after.graph_status,'not_checked');
+ assert.equal(Object.hasOwn(after,'graph_done'),false);
+ assert.deepEqual(after,before);
 });

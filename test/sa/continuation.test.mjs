@@ -1,23 +1,103 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {withContinuation} from '../../service/sa/continuation.mjs';
+import {TOOLS,CONTINUATION_OUTPUT_SCHEMA} from '../../service/sa/tools.mjs';
+import {startStoryAtom} from '../helpers/sa_server.mjs';
+import {settled} from '../../service/sa/runs.mjs';
 import {createMemoryStore} from '../../service/sa/store/memory.mjs';
 import {createProject} from '../../service/sa/projects.mjs';
 import {issueJob,submitJob} from '../../service/sa/pass.mjs';
 
-test('accepted does not mean satisfied; nested next drives continuation',()=>{
- const r=withContinuation({accepted:true,next:{done:false,job:'extract_time_point_0002'}});
+const project_id='project_continuation';
+test('accepted is not satisfied; nested next supplies exact submit and resume arguments',()=>{
+ const r=withContinuation({accepted:true,job:'extract_time_point_0001',next:{project_id,done:false,stage:'extract',job:'extract_time_point_0002'}});
  assert.equal(r.done,false);
  assert.equal(r.loop_status,'NOT SATISFIED');
  assert.equal(Object.keys(r)[0],'loop_status');
- assert.match(r.continuation,/story_atom_submit/);
+ assert.deepEqual(r.next_action,{kind:'submit_forms',tool:'story_atom_submit',arguments:{project_id,job:'extract_time_point_0002'},requires:['filled_forms']});
+ assert.deepEqual(r.resume,{project_id,stage:'extract',job:'extract_time_point_0002'});
  assert.match(r.continuation,/Do not restart ingestion/);
+ assert.equal(r.completion_scope,'graph_workflow');
 });
-test('source wait and ingestion give distinct actionable instructions',()=>{
- assert.match(withContinuation({status:'running'}).continuation,/poll_after_ms/);
- const r=withContinuation({done:false,stage:'waiting_for_source'});
- assert.match(r.continuation,/source required/);
- assert.match(r.continuation,/do not poll an empty project forever/);
+test('running ingest polls the same project after the server delay; missing source does not spin',()=>{
+ const running=withContinuation({project_id,status:'running',run:'run_ingest',poll_after_ms:2000});
+ assert.equal(running.done,false);
+ assert.deepEqual(running.next_action,{kind:'poll',tool:'story_atom_next',arguments:{project_id},after_ms:2000});
+ assert.equal(running.resume.run,'run_ingest');
+ assert.equal(withContinuation({project_id,status:'running'}).next_action.after_ms,1500);
+ const waiting=withContinuation({project_id,done:false,stage:'waiting_for_source'});
+ assert.equal(waiting.blocked,true);
+ assert.equal(waiting.next_action.kind,'provide_source');
+ assert.deepEqual(waiting.next_action.requires,['user_approved_source']);
+ assert.match(waiting.continuation,/do not poll an empty project forever/);
+});
+test('failed ingestion preserves recovery and cannot become a graph submission or completion',()=>{
+ const recovery={retry_source:true,instructions:'Keep this project_id. Convert the complete original source.'};
+ const r=withContinuation({project_id,stage:'ingest_failed',run:'run_failed',error:'PDF_PARSE_FAILED',done:false,recovery});
+ assert.equal(r.blocked,true);
+ assert.equal(r.done,false);
+ assert.equal(r.next_action.kind,'recover_source');
+ assert.equal(r.next_action.tool,'story_atom_run');
+ assert.deepEqual(r.next_action.arguments,{run:'run_failed'});
+ assert.equal(r.next_action.recovery_tool,'story_atom_add_source');
+ assert.deepEqual(r.next_action.recovery_arguments,{project_id});
+ assert.match(r.continuation,/Keep this project_id/);
+ const storage=withContinuation({project_id,stage:'ingest_failed',run:'run_failed',recovery:{retry_source:false}});
+ assert.equal(storage.next_action.recovery_tool,null);
+ assert.deepEqual(storage.next_action.requires,['storage_or_processing_repair']);
+});
+test('rejected entries require change without replaying accepted entries, including after validation',()=>{
+ const r=withContinuation({accepted:true,rejected:[{kind:'characters',entry:2,problem:'invalid ref'}],next:{project_id,done:false,stage:'cleanup',job:'cleanup_time_point_0001'}});
+ assert.equal(r.next_action.kind,'repair_forms');
+ assert.equal(r.next_action.only_rejected_entries,true);
+ assert.equal(r.next_action.tool,'story_atom_change');
+ assert.deepEqual(r.next_action.after,{tool:'story_atom_next',arguments:{project_id}});
+ assert.equal(r.resume.job,'cleanup_time_point_0001');
+ const rejectedAtEnd=withContinuation({rejected_kinds:[{kind:'unknown'}],next:{project_id,done:true,stage:'satisfied',job:null}});
+ assert.equal(rejectedAtEnd.graph_done,true);
+ assert.equal(rejectedAtEnd.done,false);
+ assert.equal(rejectedAtEnd.loop_status,'NOT SATISFIED');
+ assert.equal(rejectedAtEnd.next_action.kind,'repair_forms');
+});
+test('a paused or nonactionable response cannot invent a submission',()=>{
+ const pause=withContinuation({project_id,status:'paused',done:false,job:'extract_time_point_0002'});
+ assert.equal(pause.blocked,true);
+ assert.equal(pause.next_action.kind,'paused');
+ assert.equal(pause.next_action.tool,null);
+ const unknown=withContinuation({project_id,done:false});
+ assert.equal(unknown.blocked,true);
+ assert.equal(unknown.next_action.kind,'inspect_state');
+ assert.equal(unknown.next_action.tool,'story_atom_next');
+});
+test('canonical nested state wins over stale outer completion/envelope fields',()=>{
+ const r=withContinuation({done:true,loop_status:'SATISFIED',next_action:{kind:'complete'},resume:{job:'wrong'},next:{project_id,done:false,stage:'extract',job:'extract_time_point_0002'}});
+ assert.equal(r.done,false);
+ assert.equal(r.graph_done,false);
+ assert.equal(r.loop_status,'NOT SATISFIED');
+ assert.equal(r.next_action.kind,'submit_forms');
+ assert.equal(r.resume.job,'extract_time_point_0002');
+});
+test('every graph stage returns the next executable action through final validation',async()=>{
+ const store=createMemoryStore(),p=await createProject(store,{owner_id:'user_writer',name:'Stage continuation'});
+ await store.insert('sa_time_points',{project_id:p.id,id:'time_point_0001',order:1,text:'A beginning.'});
+ const stages=[];
+ let r=await issueJob(store,p.id);
+ while(!r.done){
+  stages.push(r.stage);
+  assert.equal(r.next_action.kind,'submit_forms');
+  assert.equal(r.next_action.arguments.project_id,p.id);
+  assert.equal(r.next_action.arguments.job,r.job);
+  const submitted=await submitJob(store,{...r.next_action.arguments,forms:{}});
+  assert.equal(submitted.accepted,true);
+  r=submitted.next;
+  assert.deepEqual(submitted.next_action,r.next_action);
+  if(stages.length>5)assert.fail('stage loop did not finish');
+ }
+ assert.deepEqual(stages,['extract','cleanup','l5_pass','living_stage']);
+ assert.equal(r.loop_status,'SATISFIED');
+ assert.equal(r.next_action.kind,'complete');
+ assert.equal(r.next_action.tool,null);
 });
 test('server completion, stale submissions and later invalidation have accurate status',async()=>{
  const store=createMemoryStore(),p=await createProject(store,{owner_id:'user_writer',name:'Continuation'});
@@ -27,14 +107,68 @@ test('server completion, stale submissions and later invalidation have accurate 
  const done=await issueJob(store,p.id);
  assert.equal(done.done,true);
  assert.equal(done.loop_status,'SATISFIED');
+ assert.equal(done.graph_done,true);
+ assert.equal(done.next_action.kind,'complete');
  assert.doesNotMatch(done.continuation,/NOT SATISFIED|call story_atom_submit/);
  const stale=await submitJob(store,{project_id:p.id,job:'living_stage',forms:{}});
  assert.equal(stale.accepted,false);
  assert.equal(stale.done,true);
- assert.equal(stale.loop_status,'SATISFIED');
+ assert.equal(stale.next_action.kind,'complete');
  await store.insert('sa_nodes',{project_id:p.id,id:'time_opening',kind:'time',level:1,name:'Opening',fields:{},version:1,time_points:[]});
  const repair=await issueJob(store,p.id);
  assert.equal(repair.done,false);
- assert.equal(repair.loop_status,'NOT SATISFIED');
+ assert.equal(repair.next_action.kind,'repair_forms');
+ assert.equal(repair.next_action.only_rejected_entries,false);
  assert.match(repair.continuation,/story_atom_change/);
+});
+test('the highest-priority loop contract is inside the first 512 skill/agent characters',()=>{
+ for(const path of ['../../AGENTS.md','../../skill/SKILL.md']){
+  const first=readFileSync(new URL(path,import.meta.url),'utf8').slice(0,512);
+  assert.match(first,/next_action/);
+  assert.match(first,/progress report is not completion/i);
+ }
+});
+
+test('published loop output schemas match actual HTTP structured results, with errors separate',async()=>{
+ const sa=await startStoryAtom(),nik=await sa.signIn('Schema writer');
+ try{
+  const init=await sa.mcp(null,'initialize',{protocolVersion:'2025-06-18'});
+  assert.match(init.instructions.slice(0,512),/next_action/);
+  assert.match(init.instructions.slice(0,512),/progress report is not completion/i);
+  const list=await sa.mcp(null,'tools/list',{});
+  const loopNames=['story_atom_start','story_atom_next','story_atom_submit','story_atom_add_source'];
+  for(const name of loopNames){
+   assert.deepEqual(list.tools.find(t=>t.name===name).outputSchema,CONTINUATION_OUTPUT_SCHEMA);
+   assert.equal(TOOLS.find(t=>t.name===name).outputSchema,CONTINUATION_OUTPUT_SCHEMA);
+  }
+  assert.equal(list.tools.find(t=>t.name==='story_atom_run').outputSchema,undefined);
+  const verify=r=>{
+   assert.ok(!r.isError);
+   const data=r.structuredContent;
+   assert.deepEqual(data,JSON.parse(r.content[0].text));
+   for(const key of CONTINUATION_OUTPUT_SCHEMA.required)assert.ok(Object.hasOwn(data,key),key);
+   assert.equal(data.completion_scope,'graph_workflow');
+   assert.equal(typeof data.done,'boolean');
+   assert.equal(typeof data.graph_done,'boolean');
+   assert.equal(typeof data.blocked,'boolean');
+   assert.ok(CONTINUATION_OUTPUT_SCHEMA.properties.next_action.properties.kind.enum.includes(data.next_action.kind));
+   return data;
+  };
+  const start=verify(await sa.tool(nik.token,'story_atom_start',{name:'Output schema',text:'A beginning.'}));
+  assert.equal(start.next_action.kind,'poll');
+  await settled(start.run);
+  let current=verify(await sa.tool(nik.token,'story_atom_next',{project_id:start.project_id}));
+  while(!current.done){
+   const submitted=verify(await sa.tool(nik.token,'story_atom_submit',{...current.next_action.arguments,forms:{}}));
+   current=submitted.next;
+  }
+  assert.equal(current.next_action.kind,'complete');
+  const add=verify(await sa.tool(nik.token,'story_atom_add_source',{project_id:start.project_id,text:'Another beginning.'}));
+  assert.equal(add.next_action.kind,'poll');
+  await settled(add.run);
+  const error=await sa.tool(nik.token,'story_atom_next',{project_id:'project_not_owned'});
+  assert.equal(error.isError,true);
+  assert.equal(error.structuredContent.code,'NO_SUCH_PROJECT');
+  assert.equal(error.structuredContent.next_action,undefined);
+ }finally{await sa.close();}
 });

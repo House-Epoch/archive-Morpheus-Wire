@@ -30,7 +30,7 @@ export function ingestRecovery(row) {
 export function view(row) {
   return { run: row.id, kind: row.kind, project_id: row.project_id, status: row.status, job: row.job, jobs: row.jobs,
     done: row.status !== 'running', ...(row.result != null ? { result: row.result } : {}), ...(row.error ? { error: row.error } : {}),
-    ...(row.kind === 'ingest_source' ? { completion_scope: 'ingest_run', graph_done: false,
+    ...(row.kind === 'ingest_source' ? { completion_scope: 'ingestion', graph_status: 'not_checked',
       ...(row.status === 'failed' ? { recovery: ingestRecovery(row) } : {}) } : {}) };
 }
 
