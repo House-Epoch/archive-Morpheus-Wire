@@ -47,9 +47,18 @@ async function fixture(){
 }
 const code=r=>r.structuredContent?.code;
 test('clear current yes/no supports chat/voice phrasing while unrelated, conditional and empty responses require clarification',()=>{
- for(const q of ['yes','YES!','Yes, please','Yeah','Yep.','yup','Yes, do it','Yes, please go ahead','Sure, go ahead','okay','go ahead'])assert.equal(personAnswer(q),'yes',q);
+ for(const q of ['yes','YES!','Yes, please','Yeah','Yep.','yup','Yes, do it','Yes, please go ahead','Sure, go ahead','okay','go ahead','Approve for references','Approve for the references only','I approve reference batch'])assert.equal(personAnswer(q),'yes',q);
  for(const q of ['no','NO!','No, thanks','No, please don’t','Not now','cancel that'])assert.equal(personAnswer(q),'no',q);
- for(const q of ['',null,'yes if it is free','yes but no','yes to the character name','maybe','do whatever','I said yes yesterday','no worries'])assert.equal(personAnswer(q),null,String(q));
+ for(const q of ['',null,'yes if it is free','yes but no','yes to the character name','maybe','do whatever','I said yes yesterday','no worries','Approve for references and video','Approve for references if it is free','Approve for storyboards too'])assert.equal(personAnswer(q),null,String(q));
+});
+test('reference-only wording approves only the exact presented references wave and retains real evidence',async()=>{
+ const x=await fixture(),p=await x.present(),quote='Approve for references';
+ const result=(await x.confirm(p,quote)).structuredContent;
+ assert.equal(result.outcome,'approved');
+ assert.equal(result.confirmation.quote,quote);
+ assert.equal(result.estimate_credits,32);
+ assert.equal(x.state.forwards.length,1);
+ assert.equal((await x.store.list('sa_presses')).length,0);
 });
 test('actual SDK tool presents canonical estimate with stable identity, human names and no widget/approval requirement',async()=>{
  const x=await fixture();
