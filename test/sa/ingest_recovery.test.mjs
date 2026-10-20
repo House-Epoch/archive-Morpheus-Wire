@@ -39,10 +39,17 @@ test('failed upload is surfaced by next; full text fallback resumes the same pro
   const next=await sa.call(u.token,'story_atom_next',{project_id:start.project_id});
   assert.equal(next.done,false);assert.equal(next.stage,'ingest_failed');
   assert.match(next.continuation,/UTF-8 .txt/);
-  const retry=await sa.call(u.token,'story_atom_add_source',{project_id:start.project_id,text:'The complete recovered source.'});
+  assert.equal(next.blocked,true);
+  assert.equal(next.next_action.tool,'story_atom_add_source');
+  assert.deepEqual(next.next_action.arguments,{project_id:start.project_id});
+  assert.deepEqual(next.next_action.requires,['complete_original_source']);
+  assert.equal(next.next_action.blocked_on,'complete_original_source');
+  const retry=await sa.call(u.token,next.next_action.tool,{...next.next_action.arguments,text:'The complete recovered source.'});
   await settled(retry.run);
   const recovered=await sa.call(u.token,'story_atom_next',{project_id:start.project_id});
   assert.equal(recovered.stage,'extract');assert.equal(recovered.done,false);
+  assert.equal(recovered.next_action.tool,'story_atom_submit');
+  assert.equal(recovered.next_action.kind,'submit_forms');
   const projects=await sa.call(u.token,'story_atom_projects',{action:'list'});
   assert.equal(projects.projects.length,1);
   assert.equal((await sa.store.list('sa_sources',{project_id:start.project_id})).length,1);
