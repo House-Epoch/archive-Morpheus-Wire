@@ -170,3 +170,11 @@ test('Whisper check: complete dialogue strikes every time point; no Whisper mean
   assert.deepEqual((await s.db.query('select outcome from public.mwcp_dialogue_checks where job_id=$1', [b.job_id])).rows.map(c => c.outcome), ['unavailable']);
   assert.ok(sa.state.flags.some(f => f.kind === 'dialogue_check_unavailable'));
 });
+
+test('queue: with dispatch switched off the runner touches nothing', async () => {
+  const { queueRunner } = await import('../src/core/queue.js');
+  let scanned = 0;
+  const runner = queueRunner({ config: { executionEnabled: false }, repo: { queueScan: async () => { scanned++; return { queued: [], running: [] }; } }, storyAtom: { enabled: false } });
+  assert.deepEqual(await runner.tick(), { skipped: 'dispatch_disabled' });
+  assert.equal(scanned, 0);
+});

@@ -9,7 +9,7 @@ import path from 'node:path';
 const target = process.argv[2];
 if (!target) throw Error('Usage: node scripts/sync-core.mjs <target repository>');
 const SHARED = ['AGENTS.md', 'src/core', 'src/brand', 'migrations', 'reference', 'prompts', 'skills', 'scripts/pin-reference.mjs','scripts/build.mjs', 'scripts/sync-core.mjs', 'scripts/verify-reference-git.mjs',
-  ...['agent-contract.test.js', 'agent-task-runner.test.js', 'agent-tasks.test.js', 'image-preparation.test.js', 'reference-assets.test.js', 'temporal-appearance.test.js', 'helpers.js', 'stack.js', 'database.test.js', 'security.test.js', 'router.test.js', 'graph.test.js', 'surfaces.test.js', 'mcp.test.js', 'story.test.js', 'oauth.test.js', 'providers.test.js', 'reference-git.test.js', 'core-sync.test.js', 'vault.test.js', 'plates.test.js', 'skills.test.js', 'execution.test.js', 'provider-io.test.js', 'waves.test.js'].map(f => 'tests/' + f)];
+  ...['image-preparation.test.js', 'helpers.js', 'stack.js', 'fake-story-atom.js', 'fake-higgsfield.js', 'database.test.js', 'security.test.js', 'router.test.js', 'surfaces.test.js', 'mcp.test.js', 'oauth.test.js', 'providers.test.js', 'reference-git.test.js', 'core-sync.test.js', 'skills.test.js', 'execution.test.js', 'provider-io.test.js', 'waves.test.js', 'story-atom.test.js', 'queue.test.js', 'flags.test.js'].map(f => 'tests/' + f)];
 
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const dirty = execFileSync('git', ['status', '--porcelain', '--', ...SHARED], { encoding: 'utf8' }).trim();
