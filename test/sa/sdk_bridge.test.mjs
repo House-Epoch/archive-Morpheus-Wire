@@ -12,7 +12,7 @@ async function fixture(){
   const q=await createProject(store,{owner_id:other.id,name:'Private'});
   const token=(await issueToken(store,{user_id:u.id})).access_token;
   const env={SERVICE_TOKEN:'service_secret_1234567890',SDK_RESOURCE:'https://sdk.example/mcp',MW_INTERNAL_URL:'http://media.internal',RAILWAY_GIT_COMMIT_SHA:'test-sha'};
-  const bridge=createSdkBridge({store,env,morpheus:{},deps:{widgetHtml:'<html>navigator</html>',fetchImpl:async()=>Response.json({status:'ok'})}});
+  const bridge=createSdkBridge({store,env,morpheus:{},deps:{widgetHtml:'<html>navigator</html>',fetchImpl:async(url)=>Response.json(url.endsWith('/internal/project_media')?{media:[],links:[],previews:{}}:{status:'ok'})}});
   const headers={authorization:'Bearer '+env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token};
   const call=async(name,args={})=>(await bridge(headers,{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})).body.result;
   return {store,u,p,q,env,bridge,headers,call};
@@ -77,4 +77,19 @@ test('Supabase pagination handles a server cap smaller than the requested page a
   assert.equal((await s.list('sa_nodes',{}, {limit:250})).length,250);
   assert.deepEqual(await s.list('sa_nodes',{}, {limit:0}),[]);
   assert.ok(calls.every(u=>u.searchParams.get('order')==='project_id.asc,id.asc'));
+});
+
+test('Graph Navigator receives clean signed thumbnails from owner-scoped Morpheus handoff',async()=>{
+ const x=await fixture();
+ await x.store.insert('sa_nodes',{project_id:x.p.id,id:'character_test',name:'Test',kind:'characters',level:4,fields:{},time_points:[]});
+ const requests=[];
+ const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(url,init)=>{
+   requests.push({url,init});
+   return Response.json({media:[{media_id:'media_clean',status:'ready',mime_type:'image/png'}],links:[{node:'character_test',media_id:'media_clean',role:'reference'}],previews:{media_clean:'https://storage.example/clean.png'}});
+ }}});
+ const r=await bridge(x.headers,{id:1,method:'tools/call',params:{name:'open_workspace',arguments:{project_id:x.p.id}}});
+ assert.equal(r.body.result._meta.graph.nodes[0].thumbnail_url,'https://storage.example/clean.png');
+ assert.ok(!JSON.stringify(r.body.result.structuredContent).includes('clean.png'));
+ assert.equal(requests[0].init.headers['x-user-id'],x.u.id);
+ assert.equal(JSON.parse(requests[0].init.body).project_id,x.p.id);
 });
