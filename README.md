@@ -47,6 +47,8 @@ Migrations in `migrations/` (v14 media layer keyed by Story Atom ids, v15 Story 
 npm ci
 npm test
 npm start
+# acceptance reset (01 §8 step 9): dry run by default, deletes only with --yes
+node scripts/reset-acceptance.mjs --project <story_atom_project_id> [--owner <user_id>] [--yes]
 ```
 
 `npm test` builds `build-data/` first and runs the real SQL in PGlite with fake Story Atom and Higgsfield servers.
