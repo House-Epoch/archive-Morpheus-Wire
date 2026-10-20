@@ -159,6 +159,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       case 'open_workspace':{
         if (!a.project_id) {
           const projects=await callTool({store},who.user_id,'story_atom_projects',{action:'list'});
+          if (projects.projects.length===1) return graph(who.user_id,projects.projects[0].project_id);
           return {projects:projects.projects,selection_required:true,
             message:'Choose a project_id from this library to open its Graph Navigator.'};
         }

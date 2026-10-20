@@ -26,10 +26,14 @@ test('adapter preserves canonical project ids, checks ownership, and retires old
   assert.equal(denied.structuredContent.code,'NO_SUCH_PROJECT');
   const retired=await x.call('save_graph',{project_id:x.p.id,content:'ignored'});
   assert.equal(retired.structuredContent.code,'RETIRED_OR_UNKNOWN_TOOL');
+  const singleton=await x.call('open_workspace',{});
+  assert.equal(singleton.isError,undefined);
+  assert.equal(singleton.structuredContent.project_id,x.p.id);
+  assert.equal(singleton._meta.graph.project.id,x.p.id);
+  const newProject=await createProject(x.store,{owner_id:x.u.id,name:'Another project'});
   const library=await x.call('open_workspace',{});
-  assert.equal(library.isError,undefined);
   assert.equal(library.structuredContent.selection_required,true);
-  assert.deepEqual(library.structuredContent.projects.map(p=>p.project_id),[x.p.id]);
+  assert.deepEqual(library.structuredContent.projects.map(p=>p.project_id),[x.p.id,newProject.id]);
   const ws=await x.call('open_workspace',{project_id:x.p.id});
   assert.equal(ws._meta.graph.project.id,x.p.id);
   assert.equal(ws.structuredContent._meta,undefined);
