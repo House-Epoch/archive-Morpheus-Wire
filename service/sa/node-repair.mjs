@@ -25,10 +25,18 @@ export function buildRetireForm(graph) {
   },known_nodes:[...graph.nodes.values()].map(n=>({node:n.id,kind:n.kind,version:n.version})),
   how:'Retire only an unreferenced node without media. Correct time points and all incoming references first using their own forms. Refusal lists blockers. History remains readable by its original id. Generic merge/split/retype is unsupported.'};
 }
-export async function submitSemanticForm(store,{project_id,entries,written_by='system'}) {
+export async function submitSemanticForm(store,{project_id,entries,written_by='system',deferredSources=new Set()}) {
   const graph=await loadGraph(store,project_id),written=[],rejected=[],flags=[],groups=new Map();
   for(const [index,e] of entries.entries()) {
     const node=graph.nodes.get(e?.node),problems=[];
+    // Internal applyForms sequencing guard, never an expected-version adjustment or an automatic retry.
+    if(node && deferredSources.has(node.id)) {
+      const r=await reject(store,project_id,index,node.id,['This source also has a LEVEL update in this call. Preserve accepted writes, read the source with story_atom_node, and submit only its semantic facts in a separate story_atom_change call using the returned current version.']);
+      r.entry.problems[0].code='semantic_source_update_requires_reread';
+      r.entry.current_version=node.version;
+      r.entry.recovery={tool:'story_atom_node',arguments:{project_id,node:node.id},then:{tool:'story_atom_change',requires:['semantic_relation entries for this source using the read result current version']}};
+      rejected.push(r.entry);flags.push(...r.flags);continue;
+    }
     if(!object(e)) problems.push('entry must be an object');
     else {
       for(const key of Object.keys(e))if(!['node','expected_version','operation','relation','target','time_points','position'].includes(key))problems.push('unknown field '+key);

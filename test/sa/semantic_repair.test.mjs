@@ -4,7 +4,7 @@ import {projectWithTimePoints} from '../helpers/project.mjs';
 import {createFakePostgrest} from '../helpers/fake_postgrest.mjs';
 import {createSupabaseStore} from '../../service/sa/store/supabase.mjs';
 import {submitForm,buildForm} from '../../service/sa/forms.mjs';
-import {applyForms,issueJob} from '../../service/sa/pass.mjs';
+import {applyForms,issueJob,submitJob} from '../../service/sa/pass.mjs';
 import {submitSemanticForm,submitRetireForm} from '../../service/sa/node-repair.mjs';
 import {loadGraph,validateProject} from '../../service/sa/validator.mjs';
 import {readNode,find} from '../../service/sa/reads.mjs';
@@ -116,10 +116,11 @@ test('validator rejects supplied dangling/retired semantic and time-point refere
   assert.ok(r.problems.some(p=>p.node===at[0]&&/cast/.test(p.message)));
   assert.equal(r.problems.some(p=>p.node===at[1]),false);
 });
-test('extract and cleanup issue the actual semantic/retirement schemas and known versions',async()=>{
+test('extract defers semantic facts and cleanup issues the actual repair schemas and known versions',async()=>{
   const {store,project_id}=await fixture();
   let j=await issueJob(store,project_id);
-  assert.ok(j.forms.semantic_relation);assert.equal(j.forms.node_retire,undefined);
+  assert.equal(j.forms.semantic_relation,undefined);assert.equal(j.forms.node_retire,undefined);
+  assert.match(j.instructions,/semantic_relation in CLEANUP/);
   await store.update('sa_projects',{id:project_id},{graph_pass:{extract_through:2,cleanup_through:0,l5_through:0}});
   j=await issueJob(store,project_id);
   assert.ok(j.forms.semantic_relation&&j.forms.node_retire&&j.forms.time_point);
@@ -189,4 +190,60 @@ test('active parent reads exclude retired children while explicit retired-node r
   assert.deepEqual((await readNode(store,project_id,'genre_noir')).children,[]);
   const audit=await readNode(store,project_id,'tone_bleak');
   assert.equal(audit.node.retired,true);assert.equal(audit.born_from[0].node,'genre_noir');assert.equal(audit.versions,2);
+});
+
+test('first extraction supplies no premature semantic refs; cleanup discovers assigned ids and writes source facts',async()=>{
+  const {store,project_id}=await projectWithTimePoints(1);
+  const job=await issueJob(store,project_id);
+  assert.equal(job.stage,'extract');assert.equal(job.forms.semantic_relation,undefined);
+  const rejected=await applyForms(store,{project_id,stage:'extract',forms:{semantic_relation:[]}});
+  assert.equal(rejected.rejected_kinds[0].kind,'semantic_relation');
+  const accepted=await submitJob(store,{project_id,job:job.job,forms:{
+    characters:[{name:'Ren',time_points:[at[0]]}],
+    action:[{name:'Lights lantern',time_points:[at[0]]}],
+  }});
+  const cleanup=accepted.next;
+  assert.equal(cleanup.stage,'cleanup');
+  const action=cleanup.forms.action.known_nodes.find(n=>n.name==='Lights lantern');
+  const cast=cleanup.forms.characters.known_nodes.find(n=>n.name==='Ren');
+  assert.ok(cleanup.forms.semantic_relation.fields.node.options.includes(action.node));
+  assert.ok(cleanup.forms.semantic_relation.fields.target.options.includes(cast.node));
+  const fact=await submitJob(store,{project_id,job:cleanup.job,forms:{semantic_relation:[{
+    node:action.node,expected_version:action.version,relation:'done_by',target:cast.node,time_points:[at[0]],
+  }]}});
+  assert.equal(fact.rejected.length,0);
+  assert.equal((await readNode(store,project_id,action.node)).semantic_relations[0].target,cast.node);
+});
+test('mixed LEVEL and semantic source writes defer only overlapping facts with a precise read recovery; fresh and stale CAS remain strict',async()=>{
+  const {store,project_id}=await fixture();
+  const action='action_lights_lantern';
+  const fact={node:action,expected_version:1,relation:'done_by',target:'character_ren',time_points:at};
+  const r=await applyForms(store,{project_id,stage:'change',forms:{
+    action:[{node:action,expected_version:1,description:'Ren lights the lantern.'}],
+    semantic_relation:[
+      fact,
+      {node:'prop_lantern',expected_version:1,relation:'held_by',target:'character_ren',time_points:at},
+      {...fact,relation:'involves',target:'prop_lantern'},
+    ],
+  }});
+  assert.equal(r.results.action.written[0].version,2);
+  assert.deepEqual(r.results.semantic_relation.written.map(x=>x.node),['prop_lantern']);
+  const rejected=r.results.semantic_relation.rejected;
+  assert.deepEqual(rejected.map(x=>x.index),[0,2]);
+  assert.ok(rejected.every(x=>x.problems[0].kind==='invalid_form'&&x.problems[0].code==='semantic_source_update_requires_reread'));
+  assert.ok(rejected.every(x=>x.current_version===2));
+  assert.deepEqual(rejected[0].recovery.arguments,{project_id,node:action});
+  assert.equal(rejected[0].recovery.tool,'story_atom_node');
+  assert.equal(rejected[0].recovery.then.tool,'story_atom_change');
+  const fresh=await readNode(store,project_id,action);
+  assert.equal(fresh.node.description,'Ren lights the lantern.');
+  assert.deepEqual(fresh.semantic_relations,[]);
+  const retry={...fact,expected_version:fresh.node.version};
+  const repaired=await applyForms(store,{project_id,stage:'change',forms:{semantic_relation:[retry]}});
+  assert.equal(repaired.results.semantic_relation.rejected.length,0);
+  assert.equal(repaired.results.semantic_relation.written[0].version,3);
+  const stale=await applyForms(store,{project_id,stage:'change',forms:{semantic_relation:[{...retry,relation:'involves',target:'prop_lantern'}]}});
+  assert.equal(stale.results.semantic_relation.written.length,0);
+  assert.equal(stale.results.semantic_relation.rejected[0].problems[0].kind,'write_conflict');
+  assert.equal((await readNode(store,project_id,action)).node.version,3);
 });

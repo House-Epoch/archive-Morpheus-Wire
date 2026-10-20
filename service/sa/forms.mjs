@@ -75,7 +75,7 @@ export function buildForm(kind, graph = null) {
   return {
     form: `${kind}_form`, kind, level: k.level, kind_description: k.description, fields,
     known_nodes: graph ? [...graph.nodes.values()].filter(n => n.kind === kind).map(n => ({ node: n.id, name: n.name, version: n.version })) : undefined,
-    how: 'One entry per node. Fill text fields; pick references only from the options. To change a known node, give node + expected_version from known_nodes. Code builds every id.',
+    how: 'One entry per node. Fill text fields; pick references only from the options. To change a known node, give node + expected_version from known_nodes. Code builds every id. If this source node also needs semantic_relation changes, write its LEVEL fields first, then read story_atom_node and submit semantic facts in a separate call using the returned current version.',
   };
 }
 export const allForms = graph => Object.fromEntries(KINDS.map(k => [k, buildForm(k, graph)]));
