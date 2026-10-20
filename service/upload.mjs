@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import https from 'node:https';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { isZip, docxToText } from './docx.mjs';
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 export const MAX_EXTRACTED_CHARS = 2_000_000;
@@ -79,7 +80,7 @@ function getHttps(url, resolved, { timeoutMs = DOWNLOAD_TIMEOUT_MS, maxBytes = M
     const request = https.request({
       protocol: 'https:', hostname: url.hostname, port: 443,
       path: `${url.pathname}${url.search}`, method: 'GET', servername: url.hostname,
-      headers: { accept: 'application/pdf,text/plain,text/markdown,application/octet-stream' },
+      headers: { accept: 'application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,application/octet-stream' },
       lookup: (_hostname, options, callback) => {
         const records = [{ address: resolved.address, family: resolved.family }];
         if (options?.all) callback(null, records);
@@ -138,7 +139,8 @@ export function readableUploadError(error) {
     FILE_DOWNLOAD_FAILED: 'The attachment could not be downloaded. Please attach it again.',
     FILE_TOO_LARGE: 'The upload exceeds the 25 MB file limit.',
     EMPTY_FILE: 'The attached file is empty.',
-    UNSUPPORTED_FILE_TYPE: 'Use a PDF or UTF-8 script file: .txt, .md, .fountain, or .fdx.',
+    UNSUPPORTED_FILE_TYPE: 'Use a PDF, a Word .docx, or a UTF-8 script file: .txt, .md, .fountain, or .fdx.',
+    DOCX_PARSE_FAILED: 'The Word document could not be read. Try saving it again as a standard .docx.',
     FILE_TYPE_MISMATCH: 'The file contents do not match the file type or name.',
     UNSUPPORTED_FILE_ENCODING: 'Text scripts must use UTF-8 encoding.',
     PDF_TOO_MANY_PAGES: `PDFs are limited to ${MAX_PDF_PAGES} pages.`,
@@ -178,6 +180,7 @@ function cleanFileName(value) {
 function detectedFormat(bytes) {
   const head = bytes.subarray(0, Math.min(bytes.length, 1024)).toString('latin1');
   if (/%PDF-\d(?:\.\d)?/.test(head)) return 'pdf';
+  if (isZip(bytes)) return 'zip';
   if (bytes.includes(0)) return 'binary';
   return 'text';
 }
@@ -189,6 +192,12 @@ function assertMetadataMatches(file, format) {
   const pdfHint = mime === 'application/pdf' || extension === 'pdf';
   const textMimes = new Set(['text/plain', 'text/markdown', 'application/x-fountain', 'application/octet-stream']);
   const textExtensions = new Set(['txt', 'md', 'fountain', 'fdx', 'text']);
+  if (format === 'zip') {   // the only zip we take is a Word .docx
+    const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    const docxHint = extension === 'docx' || mime === docxMime;
+    if (docxHint && (!extension || extension === 'docx') && ['', docxMime, 'application/octet-stream', 'application/zip'].includes(mime)) return name;
+    throw new Error(docxHint ? 'FILE_TYPE_MISMATCH' : 'UNSUPPORTED_FILE_TYPE');
+  }
   if (format === 'binary') throw new Error('UNSUPPORTED_FILE_TYPE');
   if (format === 'pdf' && (mime && mime !== 'application/pdf' && !['application/octet-stream', ''].includes(mime) || extension && extension !== 'pdf')) {
     throw new Error('FILE_TYPE_MISMATCH');
@@ -256,11 +265,11 @@ export async function extractDocument(file, bytes) {
   if (bytes.length > MAX_UPLOAD_BYTES) throw new Error('FILE_TOO_LARGE');
   const format = detectedFormat(bytes);
   const fileName = assertMetadataMatches(file, format);
-  let text = format === 'pdf' ? await extractPdf(bytes) : decodeText(bytes);
+  let text = format === 'pdf' ? await extractPdf(bytes) : format === 'zip' ? docxToText(bytes) : decodeText(bytes);
   if (format === 'text' && cleanFileName(file.file_name).toLowerCase().endsWith('.fdx')) text = extractFdxText(text);
   if (text.length > MAX_EXTRACTED_CHARS) throw new Error('DOCUMENT_TEXT_TOO_LARGE');
-  if (!text.trim()) throw new Error(format === 'pdf' ? 'PDF_NO_EXTRACTABLE_TEXT' : 'EMPTY_FILE');
-  return { text, file_name: fileName || null, format };
+  if (!text.trim()) throw new Error(format === 'pdf' ? 'PDF_NO_EXTRACTABLE_TEXT' : format === 'zip' ? 'EMPTY_SOURCE' : 'EMPTY_FILE');
+  return { text, file_name: fileName || null, format: format === 'zip' ? 'docx' : format };
 }
 
 export async function getUploadedDocument(file, options = {}) {
