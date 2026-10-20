@@ -21,6 +21,7 @@ const ERROR_STAGES = [
   [/^(UNAUTHORIZED|FORBIDDEN_SCOPE)$/, 'auth'],
   [/^(UNKNOWN_TOOL|UNKNOWN_ACTION)$/, 'dispatch'],
   [/^MORPHEUS_/, 'handoff'],
+  [/^PRESS_/, 'press'],
 ];
 const MESSAGES = {
   NO_SUCH_PROJECT: 'That project was not found among your projects. List them with story_atom_projects.',
@@ -29,6 +30,9 @@ const MESSAGES = {
   UNAUTHORIZED: 'Sign in to Story Atom first.', FORBIDDEN_SCOPE: 'This connection is not allowed to change projects.',
   MORPHEUS_UNAVAILABLE: 'Morpheus Wire could not be reached; a flag was raised. Try again shortly.',
   MORPHEUS_NOT_CONFIGURED: 'Morpheus Wire is not connected to this Story Atom service.',
+  MORPHEUS_REJECTED: 'Morpheus Wire refused this press; a flag was raised and nothing was paid.',
+  PRESS_NOT_FROM_WIDGET: 'Only the person can press this, in the widget. Show the widget instead.',
+  PRESS_REQUIRED: 'Paid work needs the person’s press in the widget.',
 };
 const code = e => (typeof e?.message === 'string' && /^[A-Z][A-Z0-9_]*$/.test(e.message) ? e.message : 'INTERNAL_ERROR');
 const stage = c => (ERROR_STAGES.find(([re]) => re.test(c)) || [null, 'internal'])[1];

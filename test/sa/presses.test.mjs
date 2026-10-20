@@ -214,3 +214,14 @@ test('payload_hash is sha256 of the canonical body without press_id (keys sorted
   assert.equal(payloadHash({ b: 1, a: 2, press_id: 'press_x' }), payloadHash({ a: 2, b: 1 }));
   assert.match(payloadHash({}), /^[0-9a-f]{64}$/);
 });
+
+test('Morpheus refuses a press (4xx): MORPHEUS_REJECTED with a plain message, a press_failed flag', async () => {
+  const f = await fixture({ failWith: 403 });
+  try {
+    const ticket = (await f.sa.tool(f.nik.token, 'story_atom_approve', { project_id: f.project_id, workspace_id: f.ws, wave_id: WAVE, manifest_hash: HASH, expected_version: 1 }))._meta[TICKET];
+    const r = await f.sa.call(f.nik.token, 'story_atom_press', { ticket, payload: { wave_id: WAVE, manifest_hash: HASH, expected_version: 1 } });
+    assert.deepEqual([r.error.code, r.error.stage], ['MORPHEUS_REJECTED', 'handoff']);
+    assert.match(r.text, /refused this press.*nothing was paid/);
+    assert.ok((await openFlags(f.sa.store, f.project_id)).some(fl => fl.kind === 'press_failed'));
+  } finally { await f.close(); }
+});

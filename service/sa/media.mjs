@@ -23,13 +23,16 @@ const SLOT_RE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
 export const LOCATION_SLOTS = Object.freeze(['location_draft', 'location_icon', 'location_final']);
 
 // A top-level location is made in 3 steps (04 / file 12): top-down draft → eye-level icon (perspective) → final top-down.
-// Draft and final share a role, so without an explicit slot: an icon is location_icon; a reference / sheet is the
-// location_final once the location has its icon, else (still) the location_draft.
+// Draft and final share a role, so without an explicit slot: an icon is location_icon; a reference / sheet rebuilds the
+// earliest stale step (a stale rebuild runs the chain in order), else it is the location_final once the location has its
+// icon, else (still) the location_draft.
 export function locationSlot(row, role) {
   if (row?.kind !== 'locations' || row.fields?.parent) return null;
   if (role === 'icon') return 'location_icon';
   if (role !== 'reference' && role !== 'sheet') return null;
-  return currentLinks(row.media).some(l => l.slot === 'location_icon') ? 'location_final' : 'location_draft';
+  const cur = currentLinks(row.media);
+  return ['location_draft', 'location_final'].find(s => cur.some(l => l.slot === s && l.stale))
+    ?? (cur.some(l => l.slot === 'location_icon') ? 'location_final' : 'location_draft');
 }
 export const BOARD_SIZE = 6;
 const fail = (code, extra = {}) => { throw Object.assign(new Error(code), extra); };

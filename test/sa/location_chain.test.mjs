@@ -98,3 +98,21 @@ test('the slot also keeps the crops of one turnaround apart (all role reference)
     assert.equal(currentLinks(julie.media).length, 4);
   } finally { await f.sa.close(); }
 });
+
+test('a stale rebuild without slots on the wire refills draft, icon and final in chain order', async () => {
+  const f = await fixture();
+  try {
+    const send = (n, role) => f.internal('/internal/link_media', { link_id: link(n), node: 'location_bar', media_id: media(n), role, workspace_id: 'workspace_trailer' });
+    await send(1, 'reference'); await send(2, 'icon'); await send(3, 'reference');
+    // the Bar is edited: its three assets go stale
+    await submitForm(f.sa.store, { project_id: f.project_id, kind: 'locations', entries: [{ node: 'location_bar', expected_version: 1, appearance: 'flooded' }] });
+    assert.deepEqual(currentLinks((await f.bar()).media).filter(l => l.stale).map(l => l.slot).sort(), ['location_draft', 'location_final', 'location_icon']);
+    await send(4, 'reference');   // the rebuilt draft, not the final
+    assert.deepEqual(currentLinks((await f.bar()).media).map(l => [l.slot, l.media_id, l.stale]).sort(),
+      [['location_draft', media(4), false], ['location_final', media(3), true], ['location_icon', media(2), true]]);
+    await send(5, 'icon'); await send(6, 'reference');
+    assert.deepEqual(currentLinks((await f.bar()).media).map(l => [l.slot, l.media_id, l.stale]).sort(),
+      [['location_draft', media(4), false], ['location_final', media(6), false], ['location_icon', media(5), false]]);
+    assert.deepEqual((await f.internal('/internal/stale_set', {})).body.items, []);
+  } finally { await f.sa.close(); }
+});
