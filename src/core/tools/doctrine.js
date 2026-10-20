@@ -9,6 +9,8 @@ import { SKILLS, SKILL_NAMES, skillByName } from '../orchestration-skills.js';
 // (docs/samo 01 §2). Doctrine files are the pinned desktop prompts, served unabridged as reference.
 export const stages = [
   { id: 'media_style', name: 'Media style', prefixes: ['skills/media_style_moodboard/'], outputs: ['the explored style trial and the approved STYLE REFERENCE'] },
+  // SAMO 03 §6: the free, creator-picked project cover is settled after the style trial, BEFORE references.
+  { id: 'project_cover', name: 'Gather project cover', prefixes: [], outputs: ['the creator-selected 2:3 project cover, promoted media, and its link to the Story Atom project'], limitation: 'Exploration and promotion occur in the host conversation via the Morpheus workflow orchestrator. This stage has no desktop doctrine files; do not claim the cover was generated or approved from this metadata.' },
   { id: 'references', name: 'Generate references', prefixes: ['skills/generate_references/', 'skills/swap_reference_plate/'], outputs: ['approved character, location, prop and applicable state plates'] },
   { id: 'cut', name: 'Select the cut', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered selected story moments and agreed duration'] },
   { id: 'frames', name: 'Director Boards', prefixes: ['skills/frame_director/'], outputs: ['six-cell boards, coverage, inspections and continuity end states'] },
@@ -17,7 +19,7 @@ export const stages = [
 ];
 
 // Hard gates, from the desktop runner (pipeline/local_runner.py); docs/contracts/stage-envelope.md.
-const REQUIRES = { media_style: [], references: ['media_style'], cut: [], frames: ['cut', 'references'], video: ['frames'], assembly: ['video'] };
+const REQUIRES = { media_style: [], project_cover: ['media_style'], references: ['media_style', 'project_cover'], cut: [], frames: ['cut', 'references'], video: ['frames'], assembly: ['video'] };
 
 // Pinned desktop source the cloud ports (context packs, canon, policy, media and directing code). It is not stage doctrine.
 const PORTED_SOURCE = ['skills/story_atom/engine/storyatom/context/', 'skills/story_atom/engine/storyatom/canon.py', 'skills/story_atom/engine/storyatom/policy.py',
@@ -32,10 +34,10 @@ const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
 export function workflowContract(config = {}) {
   return {
-    version: '0.8.0', source_commit: reference.source_commit, execution_mode: 'workspace_waves', story_owner: 'story_atom',
+    version: '0.8.1', source_commit: reference.source_commit, execution_mode: 'workspace_waves', story_owner: 'story_atom',
     media_planning: ['estimate_wave', 'request_wave_approval', 'read_wave'],
-    approval_options:{widget:true,conversation_tool:'story_atom_approval',actions:['present','confirm','status'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave'}, routes: Object.keys(ROUTES),
-    native_engine_execution: false, provider_dispatch: Boolean(config.executionEnabled), provider_dispatch_implemented: true,
+    approval_options:{widget:true,conversation_tool:'story_atom_approval',actions:['present','confirm','status','retry_delivery'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave'}, routes: Object.keys(ROUTES),
+    native_engine_execution: false, provider_dispatch: Boolean(config.executionEnabled), queue_runner_enabled: Boolean(config.queueRunner), provider_dispatch_implemented: true,
     stages: stages.map(s => ({ ...s, requires: REQUIRES[s.id] })),
     invariants: [
       'Truth lives only in the Story Atom core; Morpheus Wire keeps media, links and jobs keyed to Story Atom ids.',
