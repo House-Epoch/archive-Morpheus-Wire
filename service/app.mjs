@@ -89,7 +89,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
         args_size: Buffer.byteLength(JSON.stringify(args)) };
       try {
         if (WRITE_TOOLS.has(name) && !who.scopes.includes('projects:write')) throw new Error('FORBIDDEN_SCOPE');
-        const out = await callTool({ store, morpheus, deps, pressSecret }, who.user_id, name, args);
+        const out = await callTool({ store, morpheus, deps, pressSecret,scopes:who.scopes }, who.user_id, name, args);
         if(WRITE_TOOLS.has(name))sdkBridge.stream.notify();
         await observe({ ...base, ok: true, latency_ms: Date.now() - t0 });
         // _meta is widget-only (HOST CONTRACT §5): the widget ticket rides there, never in the model's text or structuredContent

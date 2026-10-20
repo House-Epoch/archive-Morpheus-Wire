@@ -250,7 +250,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
           if(!state.all_ready)throw error('FRAME_REVIEW_NOT_READY');
         }
       }
-      const out=await callTool({store,morpheus,deps,pressSecret,frameIntentOnly:name==='story_atom_frame_review'},who.user_id,name,a);
+      const out=await callTool({store,morpheus,deps,pressSecret,scopes:who.scopes,frameIntentOnly:name==='story_atom_frame_review'},who.user_id,name,a);
       if(name==='story_atom_frame_review'){
         const state=await frameView(who,out._meta['story_atom/press_ticket']);
         return {...out,how:'Review each clean frame and confirm Keep, Edit or Regenerate intent. Regenerate records a request for preparation; no job is approved or paid.',
