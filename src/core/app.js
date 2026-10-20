@@ -19,6 +19,7 @@ import { storyAtom as storyAtomLink } from './story-atom.js';
 import { internalRoutes } from './internal.js';
 import { queueRunner } from './queue.js';
 import { ffmpegTail, whisperTranscriber } from './execution/dialogue.js';
+import { ffmpegRunner } from './compose/assembly.js';
 import { STORY_ID } from './ids.js';
 
 const PUBLIC_ERRORS = new Set(['unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key',
@@ -56,14 +57,15 @@ function instructions(profile) {
 // service: { role, name, version, defaultOrigin, ui: html string or null, redirectPolicy }
 // discover: optional provider discovery override (tests point it at a local fake provider).
 // fetchOutput: optional provider-output fetcher override (tests serve fixture bytes; production uses the vetted HTTPS fetcher).
-// storyAtom, transcribe, trimTail: optional overrides of the Story Atom link, Whisper and FFmpeg (tests use fakes).
-export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail } = {}) {
+// storyAtom, transcribe, trimTail, runFfmpeg: optional overrides of the Story Atom link, Whisper and FFmpeg (tests use fakes).
+export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg } = {}) {
   const config = loadConfig(env, service);
   repo ??= repository(database(env));
   const log = entry => { if (!config.test) console.log(JSON.stringify(entry)); };
   storyAtom ??= storyAtomLink({ url: config.storyAtomUrl, serviceToken: config.serviceToken, repo, log });
   transcribe ??= whisperTranscriber(env);
   trimTail ??= ffmpegTail(env);
+  runFfmpeg ??= ffmpegRunner(env);
   // The one shared token: issued by Story Atom and verified there when it is configured (12 DEPLOYMENT v0.2, HOST CONTRACT
   // v0.2 §2); otherwise the local OAuth tokens of this service (development and tests). Story Atom owns users, so a homepage
   // session is the same token and resolves to the same user_<name> id.
@@ -113,7 +115,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   oauthRoutes(app, repo, config);
   executionApprovalRoutes(app, repo, config);
   const outputs = fetchOutput || ((provider, url, o) => fetchProviderOutput(url, { ...o, hosts: config.outputHosts[provider] || [] }));
-  const deps = { repo, config, providers, outputs, storyAtom, transcribe, trimTail, log };
+  const deps = { repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, log };
   internalRoutes(app, deps);
   app.locals.queue = queueRunner(deps);
   app.locals.storyAtom = storyAtom;

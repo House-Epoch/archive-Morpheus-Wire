@@ -1,0 +1,182 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import sharp from 'sharp';
+import { media, users, PROJECT } from './helpers.js';
+import { mcpService, stack } from './stack.js';
+import { fakeStoryAtom } from './fake-story-atom.js';
+import { dissectAfterIngest, splitBoards } from '../src/core/compose/service.js';
+import { STYLE_TRANSFER_PROMPT, styleTransferRequests } from '../src/core/compose/style-transfer.js';
+import { assemblyPlan } from '../src/core/compose/assembly.js';
+import { TURNAROUND } from '../src/core/compose/dissect.js';
+import { priceSlot } from '../src/core/execution/waves.js';
+
+const WS = 'workspace_trailer';
+const solid = (width, height, color) => sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer();
+const dims = async b => { const m = await sharp(b).metadata(); return [m.width, m.height]; };
+const ok = r => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r._meta['mw/payload']; };
+
+async function wired(t, extra = {}) {
+  const sa = await fakeStoryAtom(); t.after(sa.close);
+  const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token }, ...extra }); t.after(s.close);
+  sa.state.tokens.set(s.token, { user_id: users[0] });
+  const ctx = { repo: s.repo, owner: users[0], storyAtom: { raiseFlag: async () => ({ delivered: true }), linkMedia: async () => ({ delivered: true, held: false }) } };
+  let n = 0;
+  // A ready media item with real bytes in storage.
+  const put = async (bytes, mime_type = 'image/png', filename = 'image.png') => {
+    const m = await media(s.db, 'reserve_media_upload', { project_id: PROJECT, filename, mime_type, size: bytes.length, idempotency_key: 'put-' + (++n) + '-' + Date.now() });
+    await s.repo.store(m.object_path, bytes, mime_type);
+    await media(s.db, 'finalize_media_upload', { project_id: PROJECT, media_id: m.media_id, idempotency_key: 'fin-' + n + '-' + Date.now() });
+    return m.media_id;
+  };
+  const bytes = async id => s.repo.download((await s.repo.media(users[0], 'media_capability', { project_id: PROJECT, media_id: id })).object_path);
+  const call = (name, args) => s.call(name, args, { client: 'chatgpt' });
+  return { sa, s, ctx, put, bytes, call };
+}
+
+test('plan_boards: six time points per board, split at a location change, never at a sublocation', async t => {
+  const tp = (n, location, parent_location) => ({ time_point: 'time_point_' + String(n).padStart(4, '0'), location, ...(parent_location ? { parent_location } : {}) });
+  const tps = [tp(1, 'location_diner'), tp(2, 'sublocation_booth', 'location_diner'), tp(3, 'location_diner'), tp(4, 'location_street'), tp(5, 'location_street'),
+    ...Array.from({ length: 8 }, (_, i) => tp(6 + i, 'location_street'))];
+  assert.deepEqual(splitBoards(tps).map(b => [b.location, b.time_points.length]), [['location_diner', 3], ['location_street', 6], ['location_street', 4]]);
+  const { call } = await wired(t);
+  const r = ok(await call('plan_boards', { project_id: PROJECT, workspace_id: WS, time_points: tps }));
+  assert.equal(r.boards.length, 3);
+});
+
+test('compose_board_sheets: layout + location + cast + prop sheets of only what is in the board, states resolved, working files', async t => {
+  const { s, put, bytes, call } = await wired(t);
+  const crop = (w, h, c) => solid(w, h, c).then(put);
+  const julie = { front: await crop(648, 1152, '#0a0'), back: await crop(648, 1152, '#070'), icon: await crop(752, 752, '#0f0'), eyes: await crop(752, 197, '#050') };
+  const wet = { front: await crop(648, 1152, '#00a'), back: await crop(648, 1152, '#007'), icon: await crop(752, 752, '#00f') };
+  const evan = { front: await crop(648, 1152, '#a00'), icon: await crop(752, 752, '#f00') };
+  const absent = { front: await crop(648, 1152, '#aa0') };
+  const topdown = await crop(2048, 1152, '#ccc'), icon = await crop(1024, 1024, '#999'), locket = await crop(512, 512, '#c90');
+  const style = await crop(2048, 1152, '#f0f');
+  const tps = [
+    { time_point: 'time_point_0001', location: 'location_diner', time_of_day: 'night', cast: ['character_julie'], props: ['prop_locket'], action: 'Julie waits.' },
+    { time_point: 'time_point_0002', location: 'location_diner', cast: ['character_julie', 'character_evan_mercer'], action: 'Evan sits down.' },
+  ];
+  const r = ok(await call('compose_board_sheets', { project_id: PROJECT, workspace_id: WS, node: 'board_0001', time_points: tps,
+    cast: [{ node: 'character_julie', name: 'Julie', billing: 1, images: julie, states: [{ node: 'state_julie_wet', time_points: ['time_point_0001'], images: wet }] },
+      { node: 'character_evan_mercer', billing: 2, images: evan }, { node: 'character_absent', billing: 3, images: absent }],
+    location: { node: 'location_diner', name: 'Diner', topdown, icon }, props: [{ node: 'prop_locket', cell: locket, connections: 4 }], style_ref: style }));
+  assert.deepEqual(r.generation_inputs, [r.sheets.layout, r.sheets.location, r.sheets.cast, r.sheets.prop, style], 'layout → location → cast → prop → style ref');
+  assert.deepEqual(r.video_inputs_after_board, [r.sheets.location, r.sheets.cast, r.sheets.prop], 'no style ref for video');
+  assert.deepEqual(await dims(await bytes(r.sheets.layout)), [3024, 1296]);
+  for (const k of ['location', 'cast', 'prop']) assert.deepEqual(await dims(await bytes(r.sheets[k])), [2048, 1152]);
+  // Julie is resolved to her wet state (time_point_0001); the absent cast member is not on the sheet.
+  const castRow = (await s.db.query("select metadata from public.mwcp_media where media_id=$1", [r.sheets.cast])).rows[0].metadata;
+  assert.equal(castRow.internal, true);
+  const sheet = await sharp(await bytes(r.sheets.cast)).raw().toBuffer({ resolveWithObject: true });
+  const colors = new Set();
+  for (let i = 0; i < sheet.data.length; i += 3 * 97) colors.add(sheet.data.slice(i, i + 3).join(','));
+  assert.ok(colors.has('0,0,170'), 'wet front present'); assert.ok(!colors.has('0,170,0'), 'dry front replaced by the state');
+  assert.ok(!colors.has('170,170,0'), 'cast not in these time points stays off the sheet');
+  // Working files never reach the person's media list.
+  const listed = ok(await call('list_media', { project_id: PROJECT })).media.map(m => m.media_id);
+  for (const id of Object.values(r.sheets)) assert.ok(!listed.includes(id));
+  // A regenerate takes one time point on a 16:9 single-cell sheet; a comic page a 2:3 panel sheet.
+  const single = ok(await call('compose_board_sheets', { project_id: PROJECT, workspace_id: WS, node: 'board_0001', layout: 'single', time_points: [tps[1]],
+    cast: [{ node: 'character_evan_mercer', images: evan }] }));
+  assert.deepEqual(await dims(await bytes(single.sheets.layout)), [1008, 567]);
+  assert.equal(single.sheets.location, undefined);
+  assert.equal((await call('compose_board_sheets', { project_id: PROJECT, workspace_id: WS, node: 'board_0001', layout: 'single', time_points: tps })).isError, true);
+  const page = ok(await call('compose_board_sheets', { project_id: PROJECT, workspace_id: WS, node: 'page_0001', layout: 'panels', time_points: tps }));
+  assert.deepEqual(await dims(await bytes(page.sheets.layout)), [1024, 1536]);
+});
+
+test('after a storyboard is stored: six frames linked to their time points (snap-back) and the director board composed', async t => {
+  const { s, ctx, put, bytes } = await wired(t);
+  const grid = await put(await solid(3024, 1296, '#345'));
+  const front = await put(await solid(648, 1152, '#0a0')), topdown = await put(await solid(2048, 1152, '#ccc'));
+  const tps = [1, 2, 3, 4, 5, 6].map(n => ({ time_point: 'time_point_000' + n, verbatim: 'Source ' + n, dialogue: [{ speaker: 'Julie', line: 'Line ' + n }] }));
+  const job = { job_id: 'job_' + 'a'.repeat(32), project_id: PROJECT, workspace_id: WS, spec: { route: 'storyboard', association: { node: 'board_0001', role: 'board', workspace_id: WS },
+    dissect: { kind: 'storyboard', board: { time_points: tps, cast: [{ node: 'character_julie', front }], location_topdown: topdown } } } };
+  const out = await dissectAfterIngest(ctx, job, { media_id: grid, bytes: await bytes(grid), mime: 'image/png' });
+  assert.equal(out.media.length, 6);
+  for (const [i, f] of out.media.entries()) {
+    assert.deepEqual(await dims(await bytes(f.media_id)), [1008, 567]);
+    const links = await media(s.db, 'node_links', { project_id: PROJECT, node: tps[i].time_point });
+    assert.deepEqual(links.links.map(l => [l.role, l.time_point, l.workspace_id, l.media_id]), [['frame', tps[i].time_point, WS, f.media_id]]);
+  }
+  const board = await media(s.db, 'node_links', { project_id: PROJECT, node: 'board_0001' });
+  assert.deepEqual(board.links.map(l => [l.role, l.slot]), [['board', 'director_board']]);
+  assert.deepEqual(await dims(await bytes(out.director_board.media_id)), [5040, 2160]);
+  const meta = (await s.db.query('select metadata from public.mwcp_media where media_id=$1', [out.director_board.media_id])).rows[0].metadata;
+  assert.equal(meta.internal, true, 'the person never sees the director board');
+  assert.equal(meta.details.frames.length, 6);
+});
+
+test('after a turnaround or a prop grid is stored: crops and cells linked to their nodes, with tagged copies', async t => {
+  const { s, ctx, put, bytes } = await wired(t);
+  const regions = await Promise.all(Object.values(TURNAROUND.crops).map(async (c, i) => ({ input: await solid(c.w, c.h, { r: 40 * i, g: 90, b: 10 }), left: c.x, top: c.y })));
+  const sheet = await put(await sharp({ create: { width: 2048, height: 1152, channels: 3, background: '#fff' } }).composite(regions).png().toBuffer());
+  const job = { job_id: 'job_' + 'b'.repeat(32), project_id: PROJECT, workspace_id: WS, spec: { route: 'cast_turnaround', association: { node: 'character_julie', role: 'reference', slot: 'cast_turnaround', workspace_id: WS }, dissect: { kind: 'turnaround' } } };
+  const out = await dissectAfterIngest(ctx, job, { media_id: sheet, bytes: await bytes(sheet), mime: 'image/png' });
+  assert.deepEqual(out.media.map(m => m.crop), ['front', 'back', 'icon', 'eyes', 'strip']);
+  const links = (await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_julie', tagged: true })).links;
+  assert.deepEqual(links.filter(l => l.variant === 'clean').map(l => [l.role, l.slot]).sort(), [['icon', 'cast_turnaround_icon'], ['reference', 'cast_turnaround_back'], ['reference', 'cast_turnaround_eyes'],
+    ['reference', 'cast_turnaround_front'], ['reference', 'cast_turnaround_strip']]);
+  assert.equal(links.filter(l => l.variant === 'tagged').length, 5, 'each crop gets its name-tagged copy for generation');
+  assert.deepEqual(await dims(await bytes(out.media[2].media_id)), [752, 752]);
+  // Prop grid: cell 0 is the prop's icon, the others its states in order.
+  const grid = await put(await solid(1024, 1024, '#c90'));
+  const pjob = { job_id: 'job_' + 'c'.repeat(32), project_id: PROJECT, workspace_id: WS, spec: { route: 'prop_grid', association: { node: 'prop_locket', role: 'reference', slot: 'prop_grid', workspace_id: WS },
+    dissect: { kind: 'prop_grid', cells: [{ node: 'prop_locket' }, { node: 'state_locket_open' }, { node: 'state_locket_broken' }] } } };
+  const cells = await dissectAfterIngest(ctx, pjob, { media_id: grid, bytes: await bytes(grid), mime: 'image/png' });
+  assert.deepEqual(cells.media.map(c => [c.cell_index, c.node]), [[0, 'prop_locket'], [1, 'state_locket_open'], [2, 'state_locket_broken']]);
+  assert.deepEqual((await media(s.db, 'node_links', { project_id: PROJECT, node: 'state_locket_broken' })).links.map(l => [l.role, l.association_meta.cell_index]), [['state', 2]]);
+  assert.deepEqual(await dims(await bytes(cells.media[0].media_id)), [512, 512]);
+  // A storyboard or prop grid cannot be prepared without saying what its cells are.
+  const { prepareProviderJob } = await import('../src/core/execution/jobs.js');
+  await assert.rejects(prepareProviderJob(ctx, { project_id: PROJECT, route: 'storyboard', provider: 'higgsfield', tool: 'generate_image', prompt: 'x' }), /storyboard_dissect_required/);
+});
+
+test('style transfer: each core reference edited with the workspace style ref as image 2, on the style_transfer route of the wave', () => {
+  const reqs = styleTransferRequests({ project_id: PROJECT, workspace_id: WS, style_ref: 'media_' + 'e'.repeat(32), wave_id: 'wave_' + 'f'.repeat(32), idempotency_key: 'style-0001',
+    references: [{ node: 'character_julie', media_id: 'media_' + '1'.repeat(32), turnaround: true }, { node: 'location_diner', media_id: 'media_' + '2'.repeat(32) }] });
+  assert.equal(reqs.length, 2);
+  const [a, b] = reqs;
+  assert.deepEqual(a.inputs.map(i => i.media_id), ['media_' + '1'.repeat(32), 'media_' + 'e'.repeat(32)], 'original first, style reference second');
+  assert.equal(a.prompt, STYLE_TRANSFER_PROMPT);
+  assert.deepEqual([a.route, a.arguments.params.model, a.association.slot, a.association.workspace_id, a.item_key], ['style_transfer', 'nano_banana_2_1', 'style_transfer', WS, 'character_julie:style_transfer']);
+  assert.deepEqual(a.dissect, { kind: 'turnaround' }); assert.equal(b.dissect, undefined);
+  // The wave item for the same slot carries the same params, so the job is admitted under it.
+  const item = priceSlot(WS, { node: 'character_julie', slot: 'style_transfer' });
+  assert.equal(item.key, a.item_key);
+  for (const [k, v] of Object.entries(item.params)) if (k !== 'model') assert.deepEqual(a.arguments.params[k], v, k);
+});
+
+test('assembly: clips in cut order, A1 under, voiceover over, muted clips silent; stored and linked to the workspace', async t => {
+  const plan = assemblyPlan({ clips: [{ path: 'c0.mp4' }, { path: 'c1.mp4', muted: true }], a1: { path: 'song.mp3' }, voiceovers: [{ path: 'vo.mp3', at_seconds: 2.5 }], output: 'out.mp4' });
+  const fc = plan.args[plan.args.indexOf('-filter_complex') + 1];
+  assert.deepEqual(plan.args.filter((_, i, a) => a[i - 1] === '-i'), ['c0.mp4', 'c1.mp4', 'song.mp3', 'vo.mp3']);
+  assert.match(fc, /\[0:a\]anull/); assert.match(fc, /\[1:a\]volume=0,/);
+  assert.match(fc, /\[v0\]\[a0\]\[v1\]\[a1\]concat=n=2:v=1:a=1\[vcut\]\[acut\]/);
+  assert.match(fc, /\[2:a\]volume=0\.5/); assert.match(fc, /\[3:a\]adelay=2500\|2500/);
+  assert.match(fc, /\[acut\]\[music\]\[vo0\]amix=inputs=3:duration=first/);
+  assert.equal(plan.args.at(-1), 'out.mp4');
+  assert.throws(() => assemblyPlan({ clips: [], output: 'x' }), /no_clips/);
+
+  const runs = [];
+  const runFfmpeg = async args => { runs.push(args); await writeFile(args.at(-1), Buffer.from('assembled-mp4')); };
+  const { s, put, call } = await wired(t, { runFfmpeg });
+  const c1 = await put(Buffer.from('clip-one'), 'video/mp4', 'one.mp4'), c2 = await put(Buffer.from('clip-two'), 'video/mp4', 'two.mp4');
+  const song = await put(Buffer.from('song'), 'audio/mpeg', 'song.mp3'), vo = await put(Buffer.from('voice'), 'audio/mpeg', 'vo.mp3');
+  ok(await call('set_master_audio', { project_id: PROJECT, workspace_id: WS, media_id: song, duration_sec: 60, idempotency_key: 'a1-000001' }));
+  ok(await call('set_clip_audio', { project_id: PROJECT, workspace_id: WS, muted: [c2], idempotency_key: 'mute-00001' }));
+  const r = ok(await call('assemble_workspace', { project_id: PROJECT, workspace_id: WS, clips: [c2, c1], voiceovers: [{ media_id: vo, at_seconds: 4 }], idempotency_key: 'assemble-0001' }));
+  assert.deepEqual(r.clips, [{ media_id: c2, muted: true }, { media_id: c1, muted: false }], 'cut order kept, mute applied');
+  assert.equal(r.a1, song);
+  const fc2 = runs[0][runs[0].indexOf('-filter_complex') + 1];
+  assert.match(fc2, /\[0:a\]volume=0,/); assert.match(fc2, /\[3:a\]adelay=4000\|4000/);
+  const links = (await media(s.db, 'node_links', { project_id: PROJECT, node: WS, role: 'assembly' })).links;
+  assert.deepEqual(links.map(l => [l.media_id, l.slot]), [[r.media_id, 'assembly']]);
+  assert.ok(ok(await call('list_media', { project_id: PROJECT })).media.some(m => m.media_id === r.media_id), 'the cut is shown and downloadable');
+  // FFmpeg missing: flagged, nothing linked.
+  const broken = await wired(t, { runFfmpeg: async () => { throw Object.assign(Error('assembly_unavailable'), { status: 503 }); } });
+  const clip = await broken.put(Buffer.from('clip'), 'video/mp4', 'c.mp4');
+  assert.equal((await broken.call('assemble_workspace', { project_id: PROJECT, workspace_id: WS, clips: [clip], idempotency_key: 'assemble-0002' })).isError, true);
+  assert.ok(broken.sa.state.flags.some(f => f.kind === 'assembly_failed'));
+});

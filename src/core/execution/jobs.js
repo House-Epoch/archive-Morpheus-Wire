@@ -5,6 +5,12 @@ import { bridgeInputs, dispatchArguments, expectedKind, ioFor, mediasField, poll
 import { extensionOf } from './provider-output.js';
 import { afterLink, generationInput } from './links.js';
 import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
+import { dissectAfterIngest } from '../compose/service.js';
+
+// Generations cut at known lines after they are stored (04 OUTPUT + DISSECT): a cast turnaround and its edits by default;
+// a prop grid and a storyboard say what their cells are when they are prepared.
+export const TURNAROUND_ROUTES = new Set(['cast_turnaround', 'identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition']);
+const dissectFor = p => p.dissect ?? (TURNAROUND_ROUTES.has(p.route) ? { kind: 'turnaround' } : null);
 
 const fail = (message, status = 400) => Object.assign(Error(message), { status });
 const execute = (ctx, action, p) => ctx.repo.execution(ctx.owner, action, p);
@@ -72,6 +78,8 @@ export function applyVideoDefaults(tool, args, field, { allowAbove = false } = {
 export async function prepareProviderJob(ctx, p) {
   const route = routeOf(p.route);
   if (!route) throw fail('invalid_request');
+  const dissect = dissectFor(p);
+  if (['storyboard', 'prop_grid'].includes(p.route) && dissect?.kind !== p.route) throw fail(p.route + '_dissect_required');
   const tool = (await providerTools(ctx, p.provider)).find(t => t.name === p.tool);
   if (!tool) throw fail('provider_tool_not_found', 404);
   if (promptSchema(tool.inputSchema, p.prompt_field)?.type !== 'string') throw fail('provider_prompt_field_invalid');
@@ -93,6 +101,7 @@ export async function prepareProviderJob(ctx, p) {
       arguments: args, schema_hash: toolContractHash(tool),
       ...(inputs.length ? { inputs, medias_field } : {}), ...(p.association ? { association: p.association } : {}),
       ...(p.dialogue?.length ? { dialogue: p.dialogue } : {}), ...(p.tag_details ? { tag_details: p.tag_details } : {}),
+      ...(dissect ? { dissect } : {}),
     } });
   return jobResult(job);
 }
@@ -188,8 +197,18 @@ export async function collectProviderJob(ctx, p) {
   const after = links.length ? await afterLink(ctx, p.project_id, links, { label: job.spec.association?.label }) : { held: false, tagged: [] };
   if (associationError) await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: p.project_id, kind: 'link_failed', node: job.spec.association?.node ?? null,
     message: 'The result of job ' + job.job_id + ' was stored but could not be linked (' + associationError + ').' });
+  let dissected = null;
+  // Stored without linking (link false): nothing is cut or linked either; the crops follow when it is linked and cut later.
+  if (job.spec.dissect && link && files[0] && job.state === 'ingested') {
+    try { dissected = await dissectAfterIngest(ctx, job, files[0]); }
+    catch (error) {
+      await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: p.project_id, kind: 'dissect_failed', node: job.spec.association?.node ?? null,
+        message: 'The result of job ' + job.job_id + ' was stored but could not be cut at its known lines (' + error.message + ').' });
+      dissected = { error: error.message };
+    }
+  }
   const dialogue = ['clip', 'clip_extend'].includes(job.spec.route) && files[0] ? await checkClipDialogue(ctx, job, files[0]) : null;
-  return { ...jobResult(job, { association_error: associationError, links_held: after.held, dialogue }),
+  return { ...jobResult(job, { association_error: associationError, links_held: after.held, dialogue, dissected }),
     summary: `Stored ${media.length} verified output${media.length === 1 ? '' : 's'}${links.length ? (after.held ? '; links held until Story Atom is back' : ' and linked them') : ''}.` };
 }
 

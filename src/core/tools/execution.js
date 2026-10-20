@@ -17,6 +17,19 @@ const association = z.object({ role, node: nodeId.optional(), targets: z.array(t
   workspace_id: workspaceId.optional(), time_point: timePoint.optional(), rebase: z.boolean().optional(), label: z.string().max(100).optional(),
   association_meta: z.record(z.string(), z.unknown()).optional() }).strict().refine(a => Boolean(a.node) !== Boolean(a.targets), 'node or targets is required');
 // A clip's time points and their dialogue lines, in clip order: what the Whisper check compares (03).
+// What a generation is cut into after it is stored (04 OUTPUT + DISSECT). A storyboard freezes its board: the time points
+// in cell order with their verbatim source and dialogue (the director board's text bands), the sidebar cast in billing order
+// (media ids of their crops) and the location top-down.
+const crop = mediaId.optional();
+const dissect = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('turnaround') }).strict(),
+  z.object({ kind: z.literal('prop_grid'), cells: z.array(z.object({ node: nodeId }).strict()).min(1).max(36) }).strict(),
+  z.object({ kind: z.literal('storyboard'), board: z.object({ node: nodeId.optional(),
+    time_points: z.array(z.object({ time_point: timePoint, verbatim: z.string().max(4000).default(''),
+      dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict()).min(1).max(6),
+    cast: z.array(z.object({ node: nodeId, front: crop, back: crop, icon: crop, eyes: crop, strip: crop, sheet: crop }).strict()).max(18).default([]),
+    location_topdown: crop }).strict() }).strict(),
+]);
 const dialogue = z.array(z.object({ time_point: timePoint, lines: z.array(z.string().max(2000)).max(20) }).strict()).max(6);
 const read = { bucket: 'media_drive', scope: ['projects:read', 'media:read'], readOnly: true, render: 'json' };
 const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, render: 'json' };
@@ -36,12 +49,13 @@ export const executionTools = [
     description: 'Freeze one schema-validated media request on a route of the route table (' + Object.keys(ROUTES).length + ' routes). The prompt is the code-filled template, written at prompt_field ' +
       '(params.prompt on Higgsfield); video is held to 480p standard bitrate unless allow_above_480p records that the person asked for more. inputs carry Morpheus media (tagged copies are sent). ' +
       'association is where the result is linked. With wave_id and item_key a job of an approved wave is admitted at once; otherwise it waits for the APPROVE widget. ' +
-      'output_key names the output: a newer request for the same output cancels an older one still queued. Does not submit paid work.',
+      'output_key names the output: a newer request for the same output cancels an older one still queued. dissect says how the stored result is cut at known lines ' +
+      '(turnaround by default for cast sheets; required for prop_grid and storyboard, whose director board is composed from it). Does not submit paid work.',
     input: z.object({ ...project, workspace_id: workspaceId.optional(), route: z.enum(Object.keys(ROUTES)), provider, tool: z.string().min(1).max(128),
       prompt: z.string().min(1).max(32000), prompt_field: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,3}$/).default('params.prompt'),
       arguments: z.record(z.string(), z.unknown()).default({}), allow_above_480p: z.boolean().default(false), inputs: z.array(input).max(16).default([]),
       association: association.optional(), output_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,5}$/).max(400).optional(),
-      dialogue: dialogue.optional(), tag_details: z.string().max(4000).optional(),
+      dialogue: dialogue.optional(), tag_details: z.string().max(4000).optional(), dissect: dissect.optional(),
       wave_id: waveId.optional(), item_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/).optional(),
       idempotency_key: z.string().min(8).max(100) }).strict().refine(v => Boolean(v.wave_id) === Boolean(v.item_key), 'wave_id and item_key go together'), run: prepareProviderJob },
   { ...read, name: 'read_provider_job', title: 'Read an execution receipt', widget: true,

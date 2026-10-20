@@ -70,7 +70,7 @@ create table public.mwcp_node_media(
  project_id text not null, owner_user_id text not null check (public.mwcp_valid_user(owner_user_id)),
  node text not null check (public.mwcp_valid_id(node)),
  media_id text not null,
- role text not null check (role in ('reference','icon','state','sheet','frame','board','clip','comic_page','cover','style_ref','audio_track','voiceover')),
+ role text not null check (role in ('reference','icon','state','sheet','frame','board','clip','comic_page','cover','style_ref','audio_track','voiceover','assembly')),
  slot text check (slot is null or public.mwcp_valid_id(slot)),
  workspace_id text check (workspace_id is null or public.mwcp_valid_id(workspace_id)),
  time_point text check (time_point is null or time_point ~ '^time_point_[0-9]{4,}$'),
@@ -234,7 +234,7 @@ create function public.mwcp_node_link(p_project text,p_owner text,p jsonb,p_requ
 language plpgsql security invoker set search_path=pg_catalog as $$
 declare a public.mwcp_media; targets jsonb; tg jsonb; m public.mwcp_node_media; okey text; head bigint; seq bigint; tp text; node text; out jsonb:='[]';
 begin
- if coalesce(p->>'role','') not in ('reference','icon','state','sheet','frame','board','clip','comic_page','cover','style_ref','audio_track','voiceover') then raise exception 'invalid_request'; end if;
+ if coalesce(p->>'role','') not in ('reference','icon','state','sheet','frame','board','clip','comic_page','cover','style_ref','audio_track','voiceover','assembly') then raise exception 'invalid_request'; end if;
  if p ? 'slot' and p->>'slot' is not null and not public.mwcp_valid_id(p->>'slot') then raise exception 'invalid_request'; end if;
  if p ? 'workspace_id' and p->>'workspace_id' is not null and not public.mwcp_valid_id(p->>'workspace_id') then raise exception 'invalid_request'; end if;
  targets := case when jsonb_typeof(p->'targets')='array' then p->'targets' else jsonb_build_array(jsonb_build_object('node',p->>'node','time_point',p->>'time_point')) end;
@@ -312,6 +312,19 @@ begin
   elsif a.status='pending' then
    update public.mwcp_media set size=(p->>'size')::bigint,metadata=coalesce(p->'metadata','{}') where media_id=a.media_id returning * into a;
   end if;
+  answer:=public.mwcp_media_json(a);
+ elsif p_action='derived_reserve' then
+  -- A file the service made from stored media (04 DISSECT, compositors, assembly): a dissected crop or an assembled cut is
+  -- shown to the person; a working file (a stitched sheet, a layout sheet, a director board) is internal: never listed,
+  -- still a generation input.
+  if coalesce(p->>'filename','') !~ '^[a-z0-9_]{1,60}\.(png|webp|mp4)$' then raise exception 'invalid_filename'; end if;
+  if p->>'of_media_id' is not null and not exists(select 1 from public.mwcp_media src where src.media_id=p->>'of_media_id' and src.project_id=pid and src.owner_user_id=u) then raise exception 'not_found'; end if;
+  if jsonb_typeof(coalesce(p->'details','{}')) is distinct from 'object' or octet_length(coalesce(p->'details','{}')::text)>8192 then raise exception 'invalid_request'; end if;
+  mid:=public.mwcp_new_id('media');
+  insert into public.mwcp_media(media_id,owner_user_id,project_id,object_path,mime_type,size,status,metadata,source)
+   values(mid,u,pid,pid||'/'||mid||'/'||(p->>'filename'),p->>'mime_type',(p->>'size')::bigint,'pending',
+    jsonb_build_object('kind',coalesce(p->>'kind','morpheus.derived/v1'),'of_media_id',p->>'of_media_id','internal',coalesce((p->>'internal')::boolean,false),
+     'details',coalesce(p->'details','{}')),'derived') returning * into a;
   answer:=public.mwcp_media_json(a);
  elsif p_action='derive_clean_reserve' then
   -- A service-made working file (the last seconds of a clip for its dialogue extension): stored, never listed to the person.
@@ -403,9 +416,13 @@ begin
  elsif p_action='synced' then
   update public.mwcp_node_media set synced_at=now() where project_id=pid and owner_user_id=u and link_id in (select value from jsonb_array_elements_text(coalesce(p->'link_ids','[]')));
   answer:=jsonb_build_object('project_id',pid,'synced',true);
+ elsif p_action='audio_get' then
+  if not public.mwcp_valid_id(p->>'workspace_id') then raise exception 'invalid_request'; end if;
+  answer:=coalesce((select jsonb_build_object('project_id',pid,'workspace_id',w.workspace_id,'a1',w.a1,'muted',w.muted) from public.mwcp_workspace_audio w
+   where w.project_id=pid and w.owner_user_id=u and w.workspace_id=p->>'workspace_id'),jsonb_build_object('project_id',pid,'workspace_id',p->>'workspace_id','a1',null,'muted','[]'::jsonb));
  elsif p_action='audio_set' then
   if not public.mwcp_valid_id(p->>'workspace_id') or jsonb_typeof(p->'a1') is distinct from 'object' then raise exception 'invalid_request'; end if;
-  if not exists(select 1 from public.mwcp_media m where m.media_id=p->'a1'->>'media_id' and m.project_id=pid and m.owner_user_id=u and m.status='ready' and m.mime_type like 'audio/%') then raise exception 'media_not_ready'; end if;
+  if not exists(select 1 from public.mwcp_media song where song.media_id=p->'a1'->>'media_id' and song.project_id=pid and song.owner_user_id=u and song.status='ready' and song.mime_type like 'audio/%') then raise exception 'media_not_ready'; end if;
   insert into public.mwcp_workspace_audio(project_id,owner_user_id,workspace_id,a1) values(pid,u,p->>'workspace_id',p->'a1')
    on conflict(project_id,owner_user_id,workspace_id) do update set a1=excluded.a1,updated_at=now();
   answer:=jsonb_build_object('project_id',pid,'workspace_id',p->>'workspace_id','a1',p->'a1');
@@ -519,7 +536,7 @@ create function public.mwcp_execution_spec_io(s jsonb) returns boolean language 
    select 1 from jsonb_array_elements(s->'inputs') x where jsonb_typeof(x)<>'object' or coalesce(x->>'role','') !~ '^[a-z_]{1,40}$'
     or not public.mwcp_valid_minted(x->>'media_id','media'))))
   and (not s ? 'association' or (jsonb_typeof(s->'association')='object'
-   and coalesce(s->'association'->>'role','') in ('reference','icon','state','sheet','frame','board','clip','comic_page','cover','style_ref','audio_track','voiceover')
+   and coalesce(s->'association'->>'role','') in ('reference','icon','state','sheet','frame','board','clip','comic_page','cover','style_ref','audio_track','voiceover','assembly')
    and (public.mwcp_valid_id(s->'association'->>'node') or coalesce(jsonb_typeof(s->'association'->'targets')='array' and jsonb_array_length(s->'association'->'targets') between 1 and 30,false))
    and octet_length((s->'association')::text)<=16384)),false) $$;
 -- Newest request wins: queued jobs for the same output are cancelled and point at the job that replaced them.

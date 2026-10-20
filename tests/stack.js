@@ -72,13 +72,13 @@ export function makeRepo(db) {
 
 export const sdkService = { role: 'sdk', name: 'morpheus-cloud-sdk', version: 'test', defaultOrigin: 'https://plugin.test', redirectPolicy: 'allowlist', ui: '<!doctype html><title>workspace</title>' };
 
-export async function stack({ service = mcpService, env = {}, discover, fetchOutput, storyAtom, transcribe, trimTail } = {}) {
+export async function stack({ service = mcpService, env = {}, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg } = {}) {
   const db = await fixture();
   const token = nonce();
   await db.query("update public.mwcp_tokens set hash=$1 where hash='token0'", [hash(token)]);
   const environment = { PUBLIC_ORIGIN: 'https://plugin.test', HOMEPAGE_ORIGIN: 'https://home.test', NODE_ENV: 'test', ...env };
   const repo = makeRepo(db);
-  const app = createApp({ env: environment, service, repo, discover, fetchOutput, storyAtom: storyAtom?.(repo), transcribe, trimTail });
+  const app = createApp({ env: environment, service, repo, discover, fetchOutput, storyAtom: storyAtom?.(repo), transcribe, trimTail, runFfmpeg });
   const server = app.listen(0, '127.0.0.1');
   await new Promise(r => server.on('listening', r));
   const url = 'http://127.0.0.1:' + server.address().port;

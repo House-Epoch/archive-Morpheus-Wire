@@ -78,7 +78,8 @@ test('queue: Story Atom down → running jobs finish and are held, nothing new s
   assert.equal(remote.count('generate_image'), generated);
   // Its link is held, not lost; executing by hand is refused too.
   const heldNow = (await s.db.query("select kind from public.mwcp_outbox where delivered_at is null order by outbox_id")).rows.map(r => r.kind);
-  assert.deepEqual(heldNow, ['link_media']);
+  // The sheet's link and its five dissected crops (04), all held.
+  assert.deepEqual(heldNow, Array(6).fill('link_media'));
   const manual = await s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: waiting.job_id });
   assert.equal(manual.state, 'approved');
   // After a minute, one flag for the project.
@@ -91,7 +92,9 @@ test('queue: Story Atom down → running jobs finish and are held, nothing new s
   const r2 = await queue.tick();
   assert.equal(r2.started, 1);
   await new Promise(r => setTimeout(r, 50));
-  assert.deepEqual(sa.state.links.map(l => [l.node, l.role, l.workspace_id]), [['character_julie', 'reference', WS]]);
+  assert.deepEqual(sa.state.links[0] && [sa.state.links[0].node, sa.state.links[0].role, sa.state.links[0].workspace_id], ['character_julie', 'reference', WS]);
+  assert.deepEqual([...new Set(sa.state.links.map(l => l.node))], ['character_julie']);
+  assert.equal(sa.state.links.length, 6);
   assert.deepEqual(sa.state.flags.map(f => f.kind), ['story_atom_unreachable']);
   assert.equal((await s.db.query('select count(*)::int n from public.mwcp_outbox where delivered_at is null')).rows[0].n, 0);
   assert.equal((await read(waiting.job_id)).state, 'response_received');

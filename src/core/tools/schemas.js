@@ -9,7 +9,7 @@ const session = { session_id: z.string().min(1).max(100).default('default') };
 const rev = z.number().int().nonnegative();
 // Media roles on Story Atom nodes: references and their crops (icon, state, sheet), storyboard frames and the internal
 // board, clips, comic pages, the project cover, the workspace style reference and audio.
-export const role = z.enum(['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover']);
+export const role = z.enum(['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly']);
 const associationMeta = z.record(z.string().max(60), z.union([z.string().max(2000), z.number(), z.boolean(), z.null()]));
 const target = z.object({ node: nodeId, time_point: timePoint.optional(), association_meta: associationMeta.optional() }).strict();
 // link_media {node, media_id, role, workspace_id, time_point, rebase} (01 §3); targets link one frame or clip to every time point
