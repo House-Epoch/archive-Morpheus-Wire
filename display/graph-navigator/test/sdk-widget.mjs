@@ -162,10 +162,10 @@ try{
  streamRevision='stable-one';
  const stable=await browser.newPage({viewport:{width:1100,height:700}});stable.on('pageerror',e=>errors.push(e.message));
  await stable.addInitScript(({origin,graph})=>{
-  window.initialGraph=structuredClone(graph);window.viewSavedAt=0;
+  window.initialGraph=structuredClone(graph);
   window.streamSpec={url:origin+'/stream',token:'browser-test-ticket',project_id:graph.project.id,expires_at:Date.now()+300000};
   window.openai={toolResponseMetadata:{graph,stream:window.streamSpec,'story_atom/view_id':'stable-entry'},
-   setWidgetState:s=>{window.savedState=s;window.openai.widgetState=s;window.viewSavedAt=performance.now();},notifyIntrinsicHeight:()=>{}};
+   setWidgetState:s=>{window.savedState=s;window.openai.widgetState=s;},notifyIntrinsicHeight:()=>{}};
  },{origin,graph:streamedGraph});
  await stable.goto(origin);await stable.locator('#graph canvas').waitFor({state:'visible'});
  await stable.locator('[data-panel-toggle]').click();
@@ -173,10 +173,8 @@ try{
  await stable.locator('[data-span]').evaluate(el=>{el.value='3';el.dispatchEvent(new Event('input',{bubbles:true}));});
  await stable.locator('#graph canvas').click({position:{x:10,y:100}});
  for(let i=0;i<4;i++)await stable.keyboard.press('ArrowRight');
- await stable.waitForFunction(()=>window.savedState?.navigator_view.center===6&&window.savedState.navigator_view.windowStart===5);
- // The final navigation settle emits a fresh view; wait for it, not a guessed click position during motion.
- await stable.evaluate(()=>window.navigationAt=performance.now());
- await stable.waitForFunction(()=>window.viewSavedAt>window.navigationAt+1000,{},{timeout:10000});
+ // Observe the actual frozen layout; settling may finish before the host receives state.
+ await stable.waitForFunction(()=>{const view=window.savedState?.navigator_view;return view?.center===6&&view.span===3&&view.windowStart===5&&view.settled===true;},{},{timeout:10000});
  await stable.locator('[data-act="fold"][data-key="L4"]').click();
  await stable.locator('[data-act="fold"][data-key="t:L4.CAST"]').click();
  await stable.locator('[data-vis] [data-scroll-key]').evaluate(el=>{el.scrollTop=100;});
@@ -220,6 +218,7 @@ try{
  const afterLive=await stable.evaluate(()=>structuredClone(window.savedState.navigator_view));
  assert.equal(afterLive.selected,'time_point_0007');assert.equal(afterLive.center,beforeLive.center);assert.equal(afterLive.span,beforeLive.span);assert.equal(afterLive.windowStart,beforeLive.windowStart);
  assert.deepEqual(afterLive.camera,beforeLive.camera);assert.equal(afterLive.detailScroll,100);
+ assert.equal(afterLive.settled,true,'live additions leave the existing layout settled');
  for(const old of beforeLive.layout){const next=afterLive.layout.find(n=>n.id===old.id);assert.ok(next);assert.equal(next.x,old.x);assert.equal(next.y,old.y);}
  assert.equal(await stable.evaluate(()=>window.originalCanvas===document.querySelector('#graph canvas')),true);
  assert.equal(await stable.evaluate(()=>window.blankFrames),0,'live updates never hide or replace the existing graph canvas');
@@ -238,6 +237,7 @@ try{
  const restoredView=await remounted.evaluate(()=>window.savedState.navigator_view);
  assert.equal(restoredView.center,afterLive.center);assert.equal(restoredView.windowStart,afterLive.windowStart);assert.equal(restoredView.span,afterLive.span);assert.equal(restoredView.detailScroll,100);
  assert.deepEqual(restoredView.camera,afterLive.camera);assert.equal(restoredView.panelOpen,true);
+ assert.equal(restoredView.settled,true,'restoration is settled before the canvas becomes visible');
  for(const old of afterLive.layout){const next=restoredView.layout.find(n=>n.id===old.id);assert.equal(next.x,old.x);assert.equal(next.y,old.y);}
  const restoredBox=await remounted.locator('#graph canvas').boundingBox();
  assert.ok(Math.abs(restoredBox.width-restoredView.viewport.width)<1&&Math.abs(restoredBox.height-restoredView.viewport.height)<1,'restored sidebar dimensions match the canvas');

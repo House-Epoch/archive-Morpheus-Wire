@@ -852,6 +852,7 @@ export class GraphNavigator {
   captureView():NavigatorViewState {
     const [lo]=this.windowRange(),anchor=this.selected?.type===TP&&this.inWindow(this.selected.timeIndex!)?this.selected:this.tps[this.center]??this.tps[lo];
     return {version:1,center:this.center,centerId:this.tps[this.center]?.id,span:this.span,windowStart:lo,anchored:this.anchored,selected:this.selected?.id??null,
+      settled:this.keepLayout&&(this.sim?.alpha()??1)===0,
       ...(anchor?{anchor:{timepoint:anchor.id,offset:anchor.timeIndex!-lo}}:{}),
       camera:{x:this.world.x,y:this.world.y,scale:this.world.scale.x},viewport:{width:this.W,height:this.H},panelOpen:this.panelOpen,
       detailScroll:this.el.detail.scrollTop,tracksScroll:this.el.vis.scrollTop,

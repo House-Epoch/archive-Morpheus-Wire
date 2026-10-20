@@ -11,6 +11,7 @@ export interface Graph {
 export interface NavigatorViewState {
   version: 1; center: number; span: number; windowStart: number; anchored: boolean; selected: string | null;
   centerId?: string; anchor?: { timepoint: string; offset: number };
+  settled?: boolean;
   camera: { x: number; y: number; scale: number }; viewport: { width: number; height: number };
   panelOpen: boolean; detailScroll: number; tracksScroll: number;
   trackListScroll?: Record<string, number>;
