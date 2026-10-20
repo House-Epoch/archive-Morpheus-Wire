@@ -24,3 +24,15 @@ jobs:
           node sdk/build-html.mjs
       - name: Verify packaged resource
         run: test -s dist/graph-widget.html
+      - name: Install browser check dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/navigator-check" --no-save playwright@1.56.1 pngjs@7.0.0
+          "$RUNNER_TEMP/navigator-check/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify actual chat widget hydration, media and project switch
+        run: node display/graph-navigator/test/sdk-widget.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: packaged-sdk-widget-check
+          path: artifacts/
+          if-no-files-found: ignore
