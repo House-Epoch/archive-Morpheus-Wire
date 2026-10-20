@@ -143,9 +143,34 @@ try{
  await recovery.locator('#resume-project').click();
  await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('previous continuation request'));
  assert.equal(await recovery.evaluate(()=>window.failedSends),1,'uncertain or rejected delivery is not silently retried');
- // A changed selected project during the state read must not send a stale request.
+
+ // A host may expose a bridge but never settle its promise. Read timeouts
+ // release the control; send timeouts remain uncertain and cannot auto-resend.
+ await recovery.evaluate(()=>{
+  window.openai.callTool=()=>new Promise(()=>{});
+ });
+ await recovery.locator('#resume-project').click();
+ await recovery.waitForFunction(()=>!document.getElementById('resume-project').disabled,{},{timeout:15000});
+ assert.match(await recovery.locator('#resume-status').textContent(),/could not complete/);
+ assert.equal(await recovery.locator('#resume-prompt').isVisible(),true);
  await recovery.evaluate(()=>{
   window.canonical.workflow={done:false,stage:'extract',job:'extract_time_point_0006'};
+  window.hungSends=0;
+  window.openai.callTool=async()=>({structuredContent:window.canonical});
+  window.openai.sendFollowUpMessage=()=>{window.hungSends++;return new Promise(()=>{});};
+ });
+ await recovery.locator('#resume-project').click();
+ await recovery.waitForFunction(()=>!document.getElementById('resume-project').disabled,{},{timeout:15000});
+ assert.equal(await recovery.evaluate(()=>window.hungSends),1);
+ assert.equal(await recovery.locator('#resume-prompt').isVisible(),true);
+ await recovery.locator('#resume-project').click();
+ await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('previous continuation request'));
+ assert.equal(await recovery.evaluate(()=>window.hungSends),1,'timed-out delivery remains uncertain rather than retried');
+
+ // A changed selected project during the state read must not send a stale request.
+ await recovery.evaluate(()=>{
+  window.canonical.workflow={done:false,stage:'extract',job:'extract_time_point_0007'};
+  window.openai.callTool=async()=>{await new Promise(r=>setTimeout(r,100));return {structuredContent:window.canonical};};
   window.openai.sendFollowUpMessage=async message=>window.followups.push(message);
   document.getElementById('resume-project').click();
   window.openai.toolResponseMetadata={graph:{project:{id:'project_changed',name:'Changed'},timepoints:[],nodes:[],edges:[]}};
