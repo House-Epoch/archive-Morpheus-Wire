@@ -94,3 +94,37 @@ test('only explicit native follow-up tool names are translated; provider argumen
   assert.equal(result.next_action.tool,'morpheus_read_wave');
   assert.equal(result.provider_tool,'generate_image');
 });
+
+test('lost native job response returns an error with read-receipt continuation; never redispatches',async()=>{
+  const x=await fixture(),token=(await issueToken(x.store,{user_id:x.u.id})).access_token,requests=[];
+  const headers={authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token};
+  const fetchImpl=async(url,init)=>{
+    const p=JSON.parse(init.body||'{}');requests.push(p);
+    if(p.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[descriptor('execute_provider_job',true),descriptor('read_provider_job')]});
+    throw Error('response lost after acceptance');
+  };
+  const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl}});
+  const job_id='job_'+'c'.repeat(32);
+  const result=(await bridge(headers,{id:1,method:'tools/call',params:{name:'morpheus_execute_provider_job',arguments:{project_id:x.p.id,job_id,expected_version:1}}})).body.result;
+  assert.equal(result.isError,true);
+  assert.equal(result.structuredContent.code,'MORPHEUS_UNAVAILABLE');
+  assert.equal(result.structuredContent.outcome,'unknown');
+  assert.equal(result.structuredContent.next_action.kind,'poll');
+  assert.equal(result.structuredContent.next_action.tool,'morpheus_read_provider_job');
+  assert.deepEqual(result.structuredContent.next_action.arguments,{project_id:x.p.id,job_id});
+  assert.equal(requests.filter(r=>r.action==='call').length,1);
+  assert.match(result.structuredContent.next_action.reason,/Do not redispatch/);
+});
+test('connection receipt proves native catalog discovery separately from untested execution',async()=>{
+  const x=await fixture(),token=(await issueToken(x.store,{user_id:x.u.id})).access_token;
+  const headers={authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token};
+  const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(url,init)=>{
+    if(url.endsWith('/internal/native_media'))return x.fetchImpl(url,init);
+    return Response.json(url.endsWith('/internal/health')?{status:'ok'}:{media:[],links:[],previews:{}});
+  }}});
+  const result=(await bridge(headers,{id:1,method:'tools/call',params:{name:'get_connection_status',arguments:{project_id:x.p.id}}})).body.result.structuredContent;
+  assert.equal(result.checks.native_media_catalog.status,'passed');
+  assert.equal(result.checks.native_media_catalog.execution,'untested');
+  assert.equal(result.checks.media_generation.status,'untested');
+  assert.equal(result.workflow_verified,false);
+});

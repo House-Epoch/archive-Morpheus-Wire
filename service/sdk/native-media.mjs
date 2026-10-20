@@ -87,7 +87,19 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
       if(new Set(ws).size>1)fail('WORKSPACE_MISMATCH');
       for(const id of new Set(ws))await getWorkspace(store,args.project_id,id);
     }
-    const native=name.slice(PREFIX.length),out=await request(who,{action:'call',name:native,arguments:args});
+    const native=name.slice(PREFIX.length);
+    let out;
+    try{out=await request(who,{action:'call',name:native,arguments:args});}
+    catch(e){
+      // A lost response says nothing about whether an approved job was accepted.
+      // Read its durable receipt; never suggest repeating a submission.
+      if(e.code==='MORPHEUS_UNAVAILABLE'&&typeof args.project_id==='string'&&/^job_[a-f0-9]{32}$/.test(args.job_id||'')){
+        e.media_resume={project_id:args.project_id,job_id:args.job_id,operation:native,outcome:'unknown',
+          next_action:{kind:'poll',tool:PREFIX+'read_provider_job',arguments:{project_id:args.project_id,job_id:args.job_id},
+            reason:'Read the saved job receipt. Do not redispatch or infer that the provider failed.'}};
+      }
+      throw e;
+    }
     if(!out||typeof out!=='object'||!out.data||typeof out.data!=='object')fail('INVALID_MEDIA_RESPONSE');
     const result={...out.data,summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(out.meta?{_meta:out.meta}:{})};
     // Only genuine native approval bindings produce an approval-preview action.

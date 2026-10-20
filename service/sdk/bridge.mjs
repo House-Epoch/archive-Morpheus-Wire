@@ -143,6 +143,10 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       const ready=media.media.filter(m=>m.status==='ready');
       checks.media_delivery=ready.length?{status:'untested',reason:'Signed URLs issued; browser retrieval not yet verified'}:{status:'untested',reason:'No ready media to deliver'};
     }catch {checks.media_catalog={status:'failed',code:'MEDIA_CATALOG_UNAVAILABLE'};}
+    try{
+      const tools=await nativeMedia.catalog(who);
+      checks.native_media_catalog=tools.length?{status:'passed',tools:tools.length,execution:'untested'}:{status:'untested',reason:'Native media handoff not configured or no granted tools'};
+    }catch{checks.native_media_catalog={status:'failed',code:nativeMedia.status().code||'MORPHEUS_UNAVAILABLE'};}
     checks.graph_stream={status:'untested',reason:'Stream origin is not configured'};
     if(streamUrl){
       const started=Date.now(),abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),5000);
@@ -242,7 +246,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
           }catch(e){
             const code=/^[A-Z][A-Z0-9_]*$/.test(e.message)?e.message:'INTERNAL_ERROR';
             await store.insert('sh_observations',{service:'storyatom_sdk',tool:name,user_id:who.user_id,project_id:a.project_id??null,ok:false,error_code:code,args_size:Buffer.byteLength(JSON.stringify(a)),latency_ms:Date.now()-t0,canary:false}).catch(()=>{});
-            result({isError:true,...jsonResult({code,message:code==='RETIRED_OR_UNKNOWN_TOOL'?'This retired tool cannot change the graph. Refresh the tool catalog and use the Story Atom forms.':code})});
+            result({isError:true,...jsonResult({code,message:code==='RETIRED_OR_UNKNOWN_TOOL'?'This retired tool cannot change the graph. Refresh the tool catalog and use the Story Atom forms.':code,...(e.media_resume||{})})});
           }
         }else out.push({jsonrpc:'2.0',id:m.id,error:{code:-32601,message:'Method not found'}});
       }catch {out.push({jsonrpc:'2.0',id:m.id,error:{code:-32603,message:'Internal error'}});}
