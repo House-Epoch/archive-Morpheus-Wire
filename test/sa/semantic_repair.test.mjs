@@ -107,11 +107,13 @@ test('retirement refuses semantic, DAG, kind-field, workspace and media referenc
 });
 test('validator rejects supplied dangling/retired semantic and time-point references, without requiring optional missing location',async()=>{
   const {store,project_id}=await fixture();
-  await store.update('sa_nodes',{project_id,id:'prop_lantern'},{fields:{_semantic_relations:[{relation:'held_by',target:'character_missing',time_points:at}]}});
-  await store.update('sa_time_points',{project_id,id:at[0]},{props:['prop_missing']});
+  await store.update('sa_nodes',{project_id,id:'character_ivo'},{fields:{_retired:{reason:'test tombstone'}}});
+  await store.update('sa_nodes',{project_id,id:'prop_lantern'},{fields:{_semantic_relations:[{relation:'held_by',target:'character_missing',time_points:at},{relation:'held_by',target:'character_ivo',time_points:at}]}});
+  await store.update('sa_time_points',{project_id,id:at[0]},{props:['prop_missing'],cast:['character_ivo']});
   const r=await validateProject(store,project_id,{raiseFlags:false});
   assert.ok(r.problems.some(p=>p.node==='prop_lantern'&&/active same-project/.test(p.message)));
   assert.ok(r.problems.some(p=>p.node===at[0]&&/props/.test(p.message)));
+  assert.ok(r.problems.some(p=>p.node===at[0]&&/cast/.test(p.message)));
   assert.equal(r.problems.some(p=>p.node===at[1]),false);
 });
 test('extract and cleanup issue the actual semantic/retirement schemas and known versions',async()=>{
@@ -145,4 +147,34 @@ test('satisfied projects expose bounded correction schemas without reopening the
   assert.match(j.instructions,/story_atom_change/);assert.match(j.validation_scope,/not source completeness/);
   assert.equal(j.forms.node_retire.known_nodes,undefined);assert.equal(j.forms.semantic_relation.fields.time_points.options,undefined);
   assert.ok(JSON.stringify(j).length<10000);assert.match(j.forms.node_retire.discovery,/story_atom_node/);
+});
+
+test('retirement blocks each incoming DAG, kind field and workspace pointer, including pointer object keys',async()=>{
+  {
+    const {store,project_id}=await fixture();
+    await applyForms(store,{project_id,stage:'change',forms:{state:[{of_node:'prop_lantern',differences:'cracked',time_points:at}]}});
+    const r=await submitRetireForm(store,{project_id,entries:[{node:'prop_lantern',expected_version:1,reason:'wrong entity',time_points:at}]});
+    assert.match(r.rejected[0].problems[0].message,/born_from:state_prop_lantern/);
+  }
+  {
+    const {store,project_id}=await fixture();
+    await submitForm(store,{project_id,kind:'props',entries:[{node:'prop_lantern',expected_version:1,owner:'character_ren'}]});
+    const r=await submitRetireForm(store,{project_id,entries:[{node:'character_ren',expected_version:1,reason:'wrong entity',time_points:at}]});
+    assert.match(r.rejected[0].problems[0].message,/node:prop_lantern/);
+  }
+  {
+    const {store,project_id}=await fixture();
+    const ws=await createWorkspace(store,{project_id,name:'Pointer',output:'film',time_points:at});
+    await store.update('sa_workspaces',{project_id,id:ws.id},{media:{['prop_lantern:reference:'+at[0]]:'media_partial'}});
+    const r=await submitRetireForm(store,{project_id,entries:[{node:'prop_lantern',expected_version:1,reason:'wrong entity',time_points:at}]});
+    assert.match(r.rejected[0].problems[0].message,/workspace:workspace_pointer/);
+  }
+});
+test('a retired id cannot be treated as a pending parent during extraction or rehydration',async()=>{
+  const {store,project_id}=await projectWithTimePoints(1);
+  await submitForm(store,{project_id,kind:'genre',entries:[{name:'Noir',time_points:[at[0]]}]});
+  assert.equal((await submitRetireForm(store,{project_id,entries:[{node:'genre_noir',expected_version:1,reason:'incorrect reading',time_points:[at[0]]}]})).written.length,1);
+  const r=await submitForm(store,{project_id,kind:'tone',entries:[{name:'Bleak',born_from:['genre_noir'],time_points:[at[0]]}]});
+  assert.equal(r.written.length,0);assert.equal(r.rejected[0].problems[0].kind,'missing_born_from');
+  assert.match(r.rejected[0].problems[0].message,/retired/);
 });

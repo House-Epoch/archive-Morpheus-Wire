@@ -7,7 +7,7 @@ import {SEMANTIC_RULES,semanticProblems,semanticKey} from './semantics.mjs';
 
 const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const contains=(v,id)=>v===id || (Array.isArray(v)?v.some(x=>contains(x,id)):object(v)?Object.values(v).some(x=>contains(x,id)):false);
+const contains=(v,id)=>v===id || (Array.isArray(v)?v.some(x=>contains(x,id)):object(v)?Object.entries(v).some(([key,x])=>key===id||key.startsWith(id+':')||contains(x,id)):false);
 const canonical=relations=>relations.map(r=>({...r,time_points:[...new Set(r.time_points)].sort()})).sort((a,b)=>semanticKey(a).localeCompare(semanticKey(b)));
 async function reject(store,project_id,index,node,messages,kind='invalid_form') {
   const problems=messages.map(message=>({kind,message}));

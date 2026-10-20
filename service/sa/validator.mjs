@@ -59,6 +59,10 @@ export function validateNode(entry, graph, { pendingAllowed, dag = LEVEL_DAG } =
       continue;
     }
     const parent = graph.nodes.get(parentId);
+    if(!parent && graph.reservedIds?.has(parentId)) {
+      problems.push({kind:'missing_born_from',message:id+': parent '+parentId+' is retired; select an active parent, never a pending tombstone'});
+      continue;
+    }
     const parentKind = parent ? parent.kind : dag.kindFromId(parentId);
     if (!parentKind || !(isState ? allowed.includes(parentKind) : dag.isAllowedEdge(kind, parentKind))) {
       problems.push({ kind: 'disallowed_born_from', message: `${id}: ${kind} may not be born from ${parentKind || 'unknown kind'} (${parentId}); allowed: ${allowed.join(', ') || 'time points only'}` });
