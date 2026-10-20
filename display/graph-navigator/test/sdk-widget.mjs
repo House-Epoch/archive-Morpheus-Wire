@@ -37,7 +37,7 @@ try{
  await page.mouse.click(box.x+box.width/2+20,box.y+box.height-34);
  assert.equal((await page.evaluate(()=>window.savedState)).selected_node,'time_point_0001');
  await page.evaluate(()=>{
-  window.openai.toolResponseMetadata={graph:{project:{id:'project_other',name:'Other'},timepoints:[],nodes:[],edges:[]}};
+  window.openai.toolResponseMetadata={mcp_tool_result:{_meta:{graph:{project:{id:'project_other',name:'Other'},timepoints:[],nodes:[],edges:[]}}}};
   window.dispatchEvent(new Event('openai:set_globals'));
  });
  await page.waitForTimeout(300);
@@ -48,7 +48,7 @@ try{
  const live=await browser.newPage({viewport:{width:1100,height:700}});
  live.on('pageerror',e=>errors.push(e.message));
  await live.addInitScript(({origin,graph})=>{
-  window.openai={toolResponseMetadata:{graph,stream:{url:origin+'/stream',token:'browser-test-ticket',project_id:'project_stream',expires_at:Date.now()+300000}},setWidgetState:s=>window.savedState=s,notifyIntrinsicHeight:()=>{}};
+  window.openai={toolResponseMetadata:{call_tool_result:{_meta:{graph,stream:{url:origin+'/stream',token:'browser-test-ticket',project_id:'project_stream',expires_at:Date.now()+300000}}}},setWidgetState:s=>window.savedState=s,notifyIntrinsicHeight:()=>{}};
  },{origin,graph:streamedGraph});
  await live.goto(origin);
  await live.waitForFunction(()=>document.getElementById('status').hidden&&document.querySelector('#graph canvas'));
@@ -76,6 +76,109 @@ try{
  for(const res of streamClients)streamEvent(res,'patch',{base:'four',revision:'five',project:streamedGraph.project,nodes:{upsert:[],remove:['character_generic']},timepoints:{upsert:[],remove:[]},edges:{upsert:[],remove:[JSON.stringify(['character_generic','time_point_0001','time_point'])]}});
  await live.waitForFunction(()=>!document.querySelector('[data-detail]').textContent.includes('Arriving character'));
  await live.close();
+
+
+ // User-triggered recovery reads canonical state and asks the host once. Stream
+ // hydration and ordinary graph refreshes never post a follow-up by themselves.
+ const recovery=await browser.newPage({viewport:{width:1100,height:700}});
+ recovery.on('pageerror',e=>errors.push(e.message));
+ await recovery.addInitScript(()=>{
+  window.canonical={project_id:'project_resume',workflow:{done:false,stage:'extract',job:'extract_time_point_0002'}};
+  window.stateReads=[];window.followups=[];
+  window.openai={
+   toolResponseMetadata:{graph:{project:{id:'project_resume',name:'Resume'},timepoints:[],nodes:[],edges:[]}},
+   setWidgetState:()=>{},notifyIntrinsicHeight:()=>{},
+   callTool:async(name,args)=>{
+    window.stateReads.push({name,args});await new Promise(r=>setTimeout(r,100));
+    return {structuredContent:window.canonical};
+   },
+   sendFollowUpMessage:async message=>{window.followups.push(message);},
+  };
+ });
+ await recovery.goto(origin);await recovery.locator('#continuation').waitFor({state:'visible'});
+ await recovery.waitForTimeout(150);
+ assert.equal(await recovery.evaluate(()=>window.stateReads.length),0);
+ assert.equal(await recovery.evaluate(()=>window.followups.length),0);
+ await recovery.evaluate(()=>{document.getElementById('resume-project').click();document.getElementById('resume-project').click();});
+ await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('Continuation requested'));
+ assert.equal(await recovery.evaluate(()=>window.stateReads.length),1,'in-flight click is ignored');
+ assert.equal(await recovery.evaluate(()=>window.followups.length),1);
+ const first=await recovery.evaluate(()=>({read:window.stateReads[0],message:window.followups[0]}));
+ assert.deepEqual(first.read,{name:'get_project_state',args:{project_id:'project_resume'}});
+ assert.match(first.message.prompt,/project_resume/);
+ assert.match(first.message.prompt,/extract_time_point_0002/);
+ assert.match(first.message.prompt,/do not re-ingest/i);
+ assert.equal(first.message.scrollToBottom,false);
+ await recovery.locator('#resume-project').click();
+ await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('already requested'));
+ assert.equal(await recovery.evaluate(()=>window.followups.length),1,'same saved job is not requested twice');
+ await recovery.evaluate(()=>{
+  window.canonical.workflow={done:true,stage:'satisfied',job:null};
+  window.dispatchEvent(new Event('openai:set_globals'));
+ });
+ await recovery.locator('#resume-project').click();
+ await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('Graph loop complete'));
+ assert.match(await recovery.locator('#resume-status').textContent(),/media readiness/);
+ assert.equal(await recovery.evaluate(()=>window.followups.length),1,'complete graph never sends an extraction request');
+ await recovery.evaluate(()=>window.canonical.workflow={done:false,stage:'paused',job:'extract_time_point_0003'});
+ await recovery.locator('#resume-project').click();
+ await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('paused'));
+ assert.equal(await recovery.evaluate(()=>window.followups.length),1,'explicit pause is honored');
+ await recovery.evaluate(()=>{
+  window.canonical.workflow={done:false,stage:'extract',job:'extract_time_point_0004'};
+  delete window.openai.sendFollowUpMessage;
+ });
+ await recovery.locator('#resume-project').click();
+ await recovery.locator('#resume-prompt').waitFor({state:'visible'});
+ assert.match(await recovery.locator('#resume-prompt').inputValue(),/extract_time_point_0004/);
+ assert.match(await recovery.locator('#resume-status').textContent(),/cannot request/);
+ await recovery.evaluate(()=>{
+  window.canonical.workflow={done:false,stage:'extract',job:'extract_time_point_0005'};
+  window.failedSends=0;
+  window.openai.sendFollowUpMessage=async()=>{window.failedSends++;throw new Error('host rejected');};
+ });
+ await recovery.locator('#resume-project').click();
+ await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('could not complete'));
+ assert.equal(await recovery.evaluate(()=>window.failedSends),1);
+ await recovery.locator('#resume-project').click();
+ await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('previous continuation request'));
+ assert.equal(await recovery.evaluate(()=>window.failedSends),1,'uncertain or rejected delivery is not silently retried');
+
+ // A host may expose a bridge but never settle its promise. Read timeouts
+ // release the control; send timeouts remain uncertain and cannot auto-resend.
+ await recovery.evaluate(()=>{
+  window.openai.callTool=()=>new Promise(()=>{});
+ });
+ await recovery.locator('#resume-project').click();
+ await recovery.waitForFunction(()=>!document.getElementById('resume-project').disabled,{},{timeout:15000});
+ assert.match(await recovery.locator('#resume-status').textContent(),/could not complete/);
+ assert.equal(await recovery.locator('#resume-prompt').isVisible(),true);
+ await recovery.evaluate(()=>{
+  window.canonical.workflow={done:false,stage:'extract',job:'extract_time_point_0006'};
+  window.hungSends=0;
+  window.openai.callTool=async()=>({structuredContent:window.canonical});
+  window.openai.sendFollowUpMessage=()=>{window.hungSends++;return new Promise(()=>{});};
+ });
+ await recovery.locator('#resume-project').click();
+ await recovery.waitForFunction(()=>!document.getElementById('resume-project').disabled,{},{timeout:15000});
+ assert.equal(await recovery.evaluate(()=>window.hungSends),1);
+ assert.equal(await recovery.locator('#resume-prompt').isVisible(),true);
+ await recovery.locator('#resume-project').click();
+ await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('previous continuation request'));
+ assert.equal(await recovery.evaluate(()=>window.hungSends),1,'timed-out delivery remains uncertain rather than retried');
+
+ // A changed selected project during the state read must not send a stale request.
+ await recovery.evaluate(()=>{
+  window.canonical.workflow={done:false,stage:'extract',job:'extract_time_point_0007'};
+  window.openai.callTool=async()=>{await new Promise(r=>setTimeout(r,100));return {structuredContent:window.canonical};};
+  window.openai.sendFollowUpMessage=async message=>window.followups.push(message);
+  document.getElementById('resume-project').click();
+  window.openai.toolResponseMetadata={graph:{project:{id:'project_changed',name:'Changed'},timepoints:[],nodes:[],edges:[]}};
+  window.dispatchEvent(new Event('openai:set_globals'));
+ });
+ await recovery.waitForTimeout(250);
+ assert.equal(await recovery.evaluate(()=>window.followups.length),1,'project changes cancel the old continuation action');
+ await recovery.close();
 
  assert.deepEqual(errors,[]);
  await mkdir('artifacts',{recursive:true});await page.screenshot({path:'artifacts/packaged-sdk-widget.png'});
