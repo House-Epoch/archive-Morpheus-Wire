@@ -1,11 +1,11 @@
 ---
 name: story-atom
-description: Build and grow a Story Atom graph through the connected MCP - start a project from a script, fill the node forms job by job until the graph is SATISFIED, then read and grow it in the living stage.
+description: Run Story Atom graph jobs to validated completion, resume saved projects, repair rejected forms and grow the living graph.
 ---
 
 # Story Atom
 
-Execute → inspect → continue: while the graph workflow is NOT SATISFIED, perform its next_action now. Stop only at graph done:true, an explicit pause, a required decision/approval, or an actual execution blocker. A progress report is not completion.
+While NOT SATISFIED, execute next_action now and continue the returned job. Stop at graph done:true or an explicit pause, required decision/approval, or real blocker. A progress report is not completion.
 
 Before any graphing or pregraph work, including a resumed or delegated run, the parent agent MUST present the applicable project's inline Project Navigator (Story Atom Graph Navigator) in the user's conversation. Once the project ID is known, call the connected `open_workspace {project_id}` tool before the first graph write or sub-agent handoff; for a new project, do this immediately after `story_atom_start` returns its project ID. A sub-agent's private tool output does not satisfy this requirement. Keep the navigator on that project while the worker runs; its read-only refresh updates the graph in place. If the host cannot display or refresh the navigator, report the limitation explicitly and provide verified progress counts instead of claiming live visibility.
 
