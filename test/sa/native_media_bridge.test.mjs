@@ -162,7 +162,9 @@ test('strict native output schemas govern unchanged data; SDK approval guidance 
   for(const key of Object.keys(result.structuredContent))assert.ok(key in outputSchema.properties,'strict output contains no SDK-only field');
   assert.equal(result.structuredContent.next_action.tool,'read_wave');
   assert.equal(result.structuredContent.summary,'Native domain summary');
-  const guide=JSON.parse(result.content[0].text).sdk_continuation;
+  const visible=JSON.parse(result.content[0].text);
+  assert.deepEqual(visible.native_result,nativeData,'content-only hosts keep all native IDs and domain fields');
+  const guide=visible.sdk_continuation;
   assert.equal(guide.summary,'SDK operation summary');
   assert.equal(guide.media_operation.exposed_tool,'morpheus_request_wave_approval');
   assert.equal(guide.next_action.kind,'await_approval');

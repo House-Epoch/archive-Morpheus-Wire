@@ -185,7 +185,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         // schemas; SDK receipt/continuation guidance remains model-visible text.
         const guidance={summary:result.summary,media_operation:result.media_operation,...(result.next_action?{next_action:result.next_action}:{})};
         return {[DIRECT_RESULT]:{structuredContent:nativeData,
-          content:[{type:'text',text:JSON.stringify({sdk_continuation:guidance,note:'Use the SDK continuation tool names below; native structuredContent is unchanged.'})}],
+          content:[{type:'text',text:JSON.stringify({native_result:nativeData,sdk_continuation:guidance,note:'Use the SDK continuation tool names below; native structuredContent is unchanged.'})}],
           ...(result._meta?{_meta:result._meta}:{})}};
       }
       return result;
