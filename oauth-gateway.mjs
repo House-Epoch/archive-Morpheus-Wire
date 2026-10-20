@@ -10,6 +10,20 @@ const challenge = value => createHash('sha256').update(String(value)).digest('ba
 const fail = (status, error) => Object.assign(new Error(error), { status, oauthError: error });
 const validId = /^[A-Za-z0-9_-]{43}$/;
 const safeJson = async response => response.json().catch(() => ({}));
+const providerCallbacks = new Set([
+  'https://chatgpt.com/connector_platform_oauth_redirect',
+  'https://claude.ai/api/mcp/auth_callback',
+  'https://claude.com/api/mcp/auth_callback',
+]);
+const safeRedirect = value => {
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || url.hash) return null;
+    if (url.protocol === 'https:' && providerCallbacks.has(url.href)) return url.href;
+    if (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && url.port) return url.href;
+    return null;
+  } catch { return null; }
+};
 
 export function mountOAuthGateway(app, { supabase, personFor, termsVersion, termsTable, env }) {
   const issuer = (env.OAUTH_ISSUER || 'https://morpheuswire.io').replace(/\/+$/, '');
@@ -70,9 +84,10 @@ export function mountOAuthGateway(app, { supabase, personFor, termsVersion, term
   app.post(['/oauth/register', '/register'], async (req, res, next) => {
     try {
       const name = String(req.body?.client_name || 'MCP client').trim();
-      const redirects = req.body?.redirect_uris;
-      if (!name || name.length > 120 || !Array.isArray(redirects) || !redirects.length || redirects.length > 5 ||
-          redirects.some(uri => typeof uri !== 'string' || uri.length > 2048)) throw fail(400, 'invalid_client_metadata');
+      const inputRedirects = req.body?.redirect_uris;
+      if (!name || name.length > 120 || !Array.isArray(inputRedirects) || !inputRedirects.length || inputRedirects.length > 5 ||
+          inputRedirects.some(uri => typeof uri !== 'string' || uri.length > 2048 || !safeRedirect(uri))) throw fail(400, 'invalid_client_metadata');
+      const redirects = [...new Set(inputRedirects.map(safeRedirect))];
       const id = nonce();
       await rpc('register', { id, name, redirect_uris: redirects });
       res.status(201).json({ client_id: id, client_name: name, redirect_uris: redirects, token_endpoint_auth_method: 'none',
