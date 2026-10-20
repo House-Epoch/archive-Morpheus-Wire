@@ -116,7 +116,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
       result.next_action=next;
     }
     if(out.data.approve)result.next_action={kind:'await_approval',tool:'story_atom_approve',arguments:out.data.approve};
-    return {result,tool};
+    return {result,tool,nativeData:out.data};
   }
   return {catalog,invoke,status:()=>({...health}),contract:()=>({authority:'morpheus_wire',namespace:PREFIX,guidance:NAMESPACE_GUIDANCE,tool_name_map:Object.fromEntries(NATIVE_MEDIA_NAMES.map(name=>[name,PREFIX+name])),...health})};
 }
