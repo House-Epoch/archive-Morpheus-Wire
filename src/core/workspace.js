@@ -97,26 +97,33 @@ export function workspace(repo, token, resource) {
   }
 
   async function snapshot(project_id, session_id = 'default') {
-    const [project, documents, graph, assets, window] = await Promise.all([
-      g('open_project', { project_id }),
-      g('list_documents', { project_id, limit: 100 }),
-      readGraph(project_id),
-      media(project_id, session_id),
-      chrWindow(project_id),
-    ]);
-    const { previews, previewUnavailable, ...mediaList } = assets;
+    const data = await g('workspace_snapshot', { project_id, session_id });
+    const ready = data.media.filter(asset => asset.status === 'ready');
+    const previews = {};
+    let previewUnavailable = false;
+    if (ready.length) {
+      try {
+        for (const row of await repo.previews(ready.map(asset => asset.object_path))) {
+          const asset = ready.find(item => item.object_path === row.path);
+          if (asset && row.signedUrl) previews[asset.asset_id] = row.signedUrl;
+          else previewUnavailable = true;
+        }
+      } catch { previewUnavailable = true; }
+    }
+    const { project, documents, graph: rawGraph, media: assets, selection, chr_window } = data;
+    const graph = normalize(rawGraph);
     return {
       data: {
-        project: { id: project.id, name: project.manifest?.name, revision: project.revision, manifest: project.manifest, updated_at: project.updated_at },
-        documents: documents.documents,
-        graph: { ...view(graph.graph), revision: graph.revision },
-        media: mediaList.media,
-        selection: mediaList.selection,
-        chr_window: window,
+        project,
+        documents,
+        graph: { ...view(graph), revision: 0 },
+        media: assets.map(({ object_path, ...asset }) => asset),
+        selection,
+        chr_window,
       },
       previews,
       previewUnavailable,
-      graph: graph.graph,
+      graph,
     };
   }
 
