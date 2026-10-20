@@ -1,0 +1,171 @@
+// SA-2 item 5: workspace lifecycle, scoped required_media, link_media with snap-back + rebase, stale_set, frame_flag.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { submitForm } from '../../service/sa/forms.mjs';
+import { submitTimePointForm } from '../../service/sa/time_points.mjs';
+import { submitStateForm } from '../../service/sa/states.mjs';
+import { openFlags } from '../../service/sa/flags.mjs';
+import { staleSet } from '../../service/sa/stale.mjs';
+import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceStyle, deleteWorkspace, listWorkspaces, getWorkspace,
+  submitWorkspaceForm, buildWorkspaceForm } from '../../service/sa/workspaces.mjs';
+import { linkMedia, requiredMedia, frameFlag, boardsOf, rebaseForm } from '../../service/sa/media.mjs';
+import { projectWithTimePoints } from '../helpers/project.mjs';
+
+const media = n => 'media_' + String(n).padStart(32, '0');
+const link = n => 'link_' + String(n).padStart(32, '0');
+const tp = n => `time_point_${String(n).padStart(4, '0')}`;
+
+async function julie(n = 8) {
+  const fx = await projectWithTimePoints(n);
+  const { store, project_id } = fx;
+  const all = Array.from({ length: n }, (_, i) => tp(i + 1));
+  await submitForm(store, { project_id, kind: 'characters', entries: [{ name: 'Julie', time_points: all }, { name: 'Evan', time_points: [tp(1)] }] });
+  await submitForm(store, { project_id, kind: 'locations', entries: [{ name: 'Bar', time_points: all.slice(0, 4) }, { name: 'Street', time_points: all.slice(4) }] });
+  await submitForm(store, { project_id, kind: 'locations', entries: [{ name: 'Bar Top', parent: 'location_bar', time_points: [tp(3)] }] });
+  await submitForm(store, { project_id, kind: 'goals', entries: [{ name: 'Escape', born_from: ['character_julie'], time_points: [tp(2)] }] });
+  await submitForm(store, { project_id, kind: 'genre', entries: [{ name: 'Noir' }] });
+  await submitForm(store, { project_id, kind: 'media_style', entries: [{ name: 'Ink wash', born_from: ['genre_noir'], time_points: [tp(1)] }] });
+  await submitTimePointForm(store, { project_id, entries: all.map((id, i) => ({ time_point: id, location: i < 2 ? 'location_bar' : i < 4 ? 'location_bar_top' : 'location_street' })) });
+  return { ...fx, all };
+}
+
+test('workspace lifecycle: create (default = all time points in story order), select, reorder, style, delete keeps core', async () => {
+  const { store, project_id, all } = await julie();
+  const film = await createWorkspace(store, { project_id, name: 'Film', output: 'film' });
+  assert.equal(film.id, 'workspace_film');
+  assert.deepEqual(film.time_points, all);
+  assert.equal((await store.get('sa_projects', { id: project_id })).current_workspace_id, 'workspace_film');   // first one is selected
+  const trailer = await createWorkspace(store, { project_id, name: 'Trailer', output: 'trailer', time_points: [tp(5), tp(1), tp(2)], media_style: 'media_style_ink_wash' });
+  assert.equal((await store.get('sa_projects', { id: project_id })).default_media_style, 'media_style_ink_wash');   // first pick = core default
+  await selectWorkspace(store, { project_id, workspace_id: trailer.id });
+  assert.equal((await store.get('sa_projects', { id: project_id })).current_workspace_id, 'workspace_trailer');
+  assert.deepEqual((await reorderTimePoints(store, { project_id, workspace_id: trailer.id, time_points: [tp(2), tp(1), tp(6)] })).time_points, [tp(2), tp(1), tp(6)]);
+  await assert.rejects(reorderTimePoints(store, { project_id, workspace_id: trailer.id, time_points: [tp(1), tp(1)] }), /INVALID_WORKSPACE/);
+  await assert.rejects(reorderTimePoints(store, { project_id, workspace_id: trailer.id, time_points: [tp(99)] }), /INVALID_WORKSPACE/);
+  const styled = await setWorkspaceStyle(store, { project_id, workspace_id: trailer.id, style_ref: media(7) });
+  assert.deepEqual([styled.media_style, styled.style_ref], ['media_style_ink_wash', media(7)]);
+  await assert.rejects(setWorkspaceStyle(store, { project_id, workspace_id: trailer.id, media_style: 'genre_noir' }), /INVALID_WORKSPACE/);
+  await assert.rejects(setWorkspaceStyle(store, { project_id, workspace_id: trailer.id, style_ref: 'not_media' }), /INVALID_WORKSPACE/);
+  // same name again gets a numbered id; bad output is refused
+  assert.equal((await createWorkspace(store, { project_id, name: 'Trailer', output: 'social' })).id, 'workspace_trailer_2');
+  await assert.rejects(createWorkspace(store, { project_id, name: 'X', output: 'podcast' }), /INVALID_WORKSPACE/);
+  const nodesBefore = (await store.list('sa_nodes', { project_id })).length;
+  await deleteWorkspace(store, { project_id, workspace_id: trailer.id });
+  assert.equal((await store.get('sa_projects', { id: project_id })).current_workspace_id, null);
+  assert.deepEqual((await listWorkspaces(store, project_id)).map(w => w.id), ['workspace_film', 'workspace_trailer_2']);
+  assert.equal((await store.list('sa_nodes', { project_id })).length, nodesBefore);
+  await assert.rejects(getWorkspace(store, project_id, trailer.id), /NO_SUCH_WORKSPACE/);
+});
+
+test('WORKSPACE FORM: create + change by form; code builds the id; empty optional fields are flagged', async () => {
+  const { store, project_id } = await julie(2);
+  assert.deepEqual(buildWorkspaceForm().fields.output.enum, ['film', 'trailer', 'social', 'comic', 'music_video']);
+  const r = await submitWorkspaceForm(store, { project_id, entries: [
+    { name: 'Trailer', output: 'trailer', time_points: [tp(2)] },
+    { id: 'workspace_x', name: 'X', output: 'film' },
+    { name: 'Comic', output: 'comic', media_style: 'media_style_ink_wash', style_ref: media(1) },
+  ] });
+  assert.deepEqual(r.written.map(w => w.workspace), ['workspace_trailer', 'workspace_comic']);
+  assert.equal(r.rejected.length, 1);
+  const up = await submitWorkspaceForm(store, { project_id, entries: [{ workspace: 'workspace_trailer', media_style: 'media_style_ink_wash', style_ref: media(2) }] });
+  assert.equal(up.written[0].created, false);
+  const flags = await openFlags(store, project_id);
+  assert.ok(flags.some(f => f.kind === 'empty_optional_field' && f.node === 'workspace_trailer'));
+  assert.ok(!flags.some(f => f.kind === 'empty_optional_field' && f.node === 'workspace_comic'));
+});
+
+test('boards: 6 consecutive workspace time points, split at a location change; sublocations stay on the parent board', () => {
+  const tps = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => ({ id: tp(i), location: i <= 2 ? 'location_bar' : i <= 4 ? 'location_bar_top' : i === 5 ? null : 'location_street' }));
+  const locs = [{ id: 'location_bar', fields: {} }, { id: 'location_bar_top', fields: { parent: 'location_bar' } }, { id: 'location_street', fields: {} }];
+  assert.deepEqual(boardsOf(tps.map(t => t.id), tps, locs), [[tp(1), tp(2), tp(3), tp(4), tp(5)], [tp(6), tp(7), tp(8), tp(9)]]);
+  const same = [1, 2, 3, 4, 5, 6, 7].map(i => ({ id: tp(i), location: 'location_bar' }));
+  assert.deepEqual(boardsOf(same.map(t => t.id), same, locs).map(b => b.length), [6, 1]);
+});
+
+test('required_media is scoped to the workspace and lists only what is missing, as Morpheus route slots', async () => {
+  const { store, project_id } = await julie();
+  await createWorkspace(store, { project_id, name: 'Trailer', output: 'trailer', time_points: [tp(1), tp(2), tp(3)] });
+  await submitStateForm(store, { project_id, entries: [{ of_node: 'character_julie', differences: 'wet hair', time_points: [tp(2)], confidence: 0.7 }] });
+  const items = await requiredMedia(store, project_id, 'workspace_trailer');
+  const pairs = items.map(i => `${i.node}:${i.slot}`);
+  assert.deepEqual(pairs, [
+    'character_evan:cast_turnaround', 'character_julie:cast_turnaround',
+    'location_bar:location_draft', 'location_bar:location_icon', 'location_bar:location_final',
+    'location_bar_top:sublocation', 'state_character_julie_1:cast_state',
+    `${tp(1)}:storyboard`, `${tp(1)}:clip`]);
+  assert.ok(!pairs.some(p => p.startsWith('location_street')));   // not on this workspace's time points
+  assert.deepEqual(items.at(-1).time_points, [tp(1), tp(2), tp(3)]);
+  // a linked reference (upload or promoted) fills the slot
+  await linkMedia(store, { project_id, node: 'character_julie', media_id: media(1), role: 'reference' });
+  await linkMedia(store, { project_id, node: 'character_evan', media_id: media(2), role: 'reference', workspace_id: 'workspace_film_other' }).catch(e => assert.equal(e.message, 'NO_SUCH_WORKSPACE'));
+  const after = (await requiredMedia(store, project_id, 'workspace_trailer')).map(i => `${i.node}:${i.slot}`);
+  assert.ok(!after.includes('character_julie:cast_turnaround'));
+  assert.ok(after.includes('character_evan:cast_turnaround'));
+  // frames for every time point of the board fill the storyboard slot
+  for (const id of [tp(1), tp(2), tp(3)]) await linkMedia(store, { project_id, node: id, media_id: media(10), role: 'frame', workspace_id: 'workspace_trailer', time_point: id });
+  assert.ok(!(await requiredMedia(store, project_id, 'workspace_trailer')).some(i => i.slot === 'storyboard'));
+  await assert.rejects(requiredMedia(store, project_id, 'workspace_missing'), /NO_SUCH_WORKSPACE/);
+});
+
+test('link_media: snap-back to the original time point, workspace pointer, idempotent on link_id', async () => {
+  const { store, project_id } = await julie();
+  await createWorkspace(store, { project_id, name: 'Film', output: 'film' });
+  const r = await linkMedia(store, { project_id, link_id: link(1), node: 'character_julie', media_id: media(3), role: 'clip', workspace_id: 'workspace_film', time_point: tp(4), rebase: false });
+  assert.deepEqual([r.ok, r.snap_back], [true, tp(4)]);
+  const tpRow = await store.get('sa_time_points', { project_id, id: tp(4) });
+  assert.deepEqual(tpRow.media.map(l => [l.media_id, l.role, l.node]), [[media(3), 'clip', 'character_julie']]);
+  assert.equal((await getWorkspace(store, project_id, 'workspace_film')).media[`character_julie:clip:${tp(4)}`], media(3));
+  const again = await linkMedia(store, { project_id, link_id: link(1), node: 'character_julie', media_id: media(3), role: 'clip', workspace_id: 'workspace_film', time_point: tp(4) });
+  assert.equal(again.duplicate, true);
+  assert.equal((await store.get('sa_nodes', { project_id, id: 'character_julie' })).media.length, 1);
+  // cover on the project node; audio on the workspace
+  await linkMedia(store, { project_id, node: project_id, media_id: media(4), role: 'cover' });
+  assert.equal((await store.get('sa_projects', { id: project_id })).cover_media_id, media(4));
+  await linkMedia(store, { project_id, node: 'workspace_film', media_id: media(5), role: 'audio_track', workspace_id: 'workspace_film' });
+  assert.equal((await getWorkspace(store, project_id, 'workspace_film')).media['workspace_film:audio_track'], media(5));
+  for (const [bad, code] of [[{ media_id: 'x' }, 'INVALID_MEDIA_ID'], [{ role: 'poster' }, 'INVALID_ROLE'], [{ node: 'character_nobody' }, 'NO_SUCH_NODE'],
+    [{ time_point: tp(99) }, 'NO_SUCH_TIME_POINT'], [{ link_id: 'link_x' }, 'INVALID_LINK_ID']])
+    await assert.rejects(linkMedia(store, { project_id, node: 'character_julie', media_id: media(6), role: 'reference', ...bad }), new RegExp(code));
+});
+
+test('editor hair change: rebase link = new base; everything built on the old base is in stale_set; a rebuild clears it', async () => {
+  const { store, project_id } = await julie();
+  await createWorkspace(store, { project_id, name: 'Trailer', output: 'trailer', time_points: [tp(1), tp(2)] });
+  await linkMedia(store, { project_id, node: 'character_julie', media_id: media(1), role: 'reference' });
+  await linkMedia(store, { project_id, node: 'character_julie', media_id: media(2), role: 'icon' });
+  await linkMedia(store, { project_id, node: tp(2), media_id: media(3), role: 'frame', workspace_id: 'workspace_trailer', time_point: tp(2) });
+  assert.deepEqual(await staleSet(store, project_id, 'workspace_trailer'), []);
+  const r = await linkMedia(store, { project_id, node: 'character_julie', media_id: media(9), role: 'reference', workspace_id: 'workspace_trailer', time_point: tp(2), rebase: true });
+  assert.deepEqual(r.stale, ['goal_escape']);
+  const stale = await staleSet(store, project_id, 'workspace_trailer');
+  assert.deepEqual(stale.map(s => [s.node, s.media_id]), [['character_julie', media(2)], ['goal_escape', null], [tp(2), media(3)]]);
+  assert.match(stale[0].reason, /rebase: new base/);
+  const form = await rebaseForm(store, project_id, 'workspace_trailer');
+  assert.deepEqual(form.changed.map(c => c.node), ['character_julie']);
+  // rebuild the icon and the frame on the new base: nothing of Julie is stale any more
+  await linkMedia(store, { project_id, node: 'character_julie', media_id: media(12), role: 'icon' });
+  await linkMedia(store, { project_id, node: tp(2), media_id: media(13), role: 'frame', workspace_id: 'workspace_trailer', time_point: tp(2) });
+  assert.deepEqual((await staleSet(store, project_id, 'workspace_trailer')).map(s => s.node), ['goal_escape']);
+});
+
+test('a form edit makes the node\'s own media and its frames stale (they show the old version)', async () => {
+  const { store, project_id } = await julie();
+  await createWorkspace(store, { project_id, name: 'Film', output: 'film', time_points: [tp(1)] });
+  await linkMedia(store, { project_id, node: 'character_evan', media_id: media(1), role: 'reference' });
+  await linkMedia(store, { project_id, node: tp(1), media_id: media(2), role: 'frame', workspace_id: 'workspace_film', time_point: tp(1) });
+  await submitForm(store, { project_id, kind: 'characters', entries: [{ node: 'character_evan', expected_version: 1, appearance: 'red hair' }] });
+  assert.deepEqual((await staleSet(store, project_id, 'workspace_film')).map(s => [s.node, s.media_id]), [['character_evan', media(1)], [tp(1), media(2)]]);
+});
+
+test('frame_flag: regenerate / edit raise a frame_review flag on the time point; keep resolves it', async () => {
+  const { store, project_id } = await julie(3);
+  await createWorkspace(store, { project_id, name: 'Film', output: 'film', time_points: [tp(1), tp(2)] });
+  const r = await frameFlag(store, { project_id, workspace_id: 'workspace_film', time_point: tp(1), value: 'regenerate' });
+  assert.ok(r.flag_id);
+  assert.deepEqual((await openFlags(store, project_id)).filter(f => f.kind === 'frame_review').map(f => f.node), [tp(1)]);
+  assert.equal((await store.get('sa_time_points', { project_id, id: tp(1) })).frame_review.workspace_film.value, 'regenerate');
+  await frameFlag(store, { project_id, workspace_id: 'workspace_film', time_point: tp(1), value: 'keep' });
+  assert.deepEqual((await openFlags(store, project_id)).filter(f => f.kind === 'frame_review'), []);
+  await assert.rejects(frameFlag(store, { project_id, workspace_id: 'workspace_film', time_point: tp(3), value: 'keep' }), /TIME_POINT_NOT_IN_WORKSPACE/);
+  await assert.rejects(frameFlag(store, { project_id, workspace_id: 'workspace_film', time_point: tp(1), value: 'maybe' }), /INVALID_FRAME_VALUE/);
+});

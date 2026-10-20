@@ -2,7 +2,7 @@
 // Contract rule 13: FIRST WRITE WINS on graph nodes - an update names the version it read; a write against a
 // stale version is rejected (the caller raises the flag). Every successful update makes its dependents stale.
 import { levelOf } from './level_dag.mjs';
-import { propagateStale } from './stale.mjs';
+import { propagateStale, markMediaStale } from './stale.mjs';
 
 const snapshot = n => ({ id: n.id, kind: n.kind, level: n.level, name: n.name, description: n.description, fields: n.fields,
   time_points: n.time_points, confidence: n.confidence, version: n.version });
@@ -32,7 +32,10 @@ export async function updateNode(store, { project_id, id, expected_version, patc
   }
   await store.insert('sa_node_versions', { project_id, node_id: id, version: node.version, data: snapshot(node), written_by });
   if (edges) await writeEdges(store, project_id, id, edges);
-  const stale = await propagateStale(store, project_id, id, reason || `changed to version ${node.version}`);
+  const why = reason || `changed to version ${node.version}`;
+  const stale = await propagateStale(store, project_id, id, why);
+  // the node's own media (and the frames it is in) were made from the old version
+  await markMediaStale(store, project_id, [id], `${id}: ${why}`);
   return { node, stale };
 }
 
