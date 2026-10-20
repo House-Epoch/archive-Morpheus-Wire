@@ -18,6 +18,7 @@
 //   PUT  /api/admin/upload                        a new installer onto the volume (ADMIN_UPLOAD_TOKEN)
 import express from 'express';
 import { cloudConfig, sdkConfig, storyAtomConfig } from './chatgpt-config.mjs';
+import { mountOAuthGateway } from './oauth-gateway.mjs';
 import path from 'node:path';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -204,6 +205,8 @@ app.get('/healthz', async (_req, res) => {
   }
   return res.json({ ok: true, installer: existsSync(installerPath()) });
 });
+
+mountOAuthGateway(app, { supabase, personFor, termsVersion: TERMS.version, termsTable: 'beta_terms_acceptances', env });
 
 app.get('/api/config', (_req, res) => {
   res.json({
