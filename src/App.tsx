@@ -211,7 +211,7 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
   // The account menu: floating text right of the card on wide screens, a top-bar dropdown on phones.
   // Team accounts also see the people count.
   const page = route.split('?')[0];
-  const services: Services | null = config.cloud ? { mcp: config.cloud, sdk: config.sdk ?? null } : null;
+  const services: Services | null = config.cloud ? { mcp: config.cloud, sdk: config.sdk ?? null, storyAtom: config.storyAtom ?? null } : null;
   // Settings, Download, Connectors, Brand files, then Sign out (SiteMenu adds it last), for every account.
   const items: MenuItem[] = [
     { key: 'settings', label: 'Settings', testId: 'nav-settings' },

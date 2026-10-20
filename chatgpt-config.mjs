@@ -24,3 +24,8 @@ export function sdkConfig(env) {
 export function cloudConfig(env) {
   return env.MORPHEUS_CLOUD_ORIGIN ? serviceConfig(env.MORPHEUS_CLOUD_ORIGIN, 'MORPHEUS_CLOUD_ORIGIN') : null;
 }
+
+// Independent Story Atom connector. Homepage is the shared sign-in surface, not an MCP proxy.
+export function storyAtomConfig(env) {
+  return env.STORY_ATOM_ORIGIN ? serviceConfig(env.STORY_ATOM_ORIGIN, 'STORY_ATOM_ORIGIN') : null;
+}

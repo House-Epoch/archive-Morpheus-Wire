@@ -17,6 +17,8 @@ export interface SiteConfig {
   sdk?: CloudService | null;
   /** morpheus-cloud-mcp: the general MCP service every other agent uses. */
   cloud?: CloudService | null;
+  /** Story Atom: independent narrative graph MCP connector. */
+  storyAtom?: CloudService | null;
   supabaseUrl: string;
   /** The publishable key: public by design; the tables are closed to it. */
   supabaseKey: string;

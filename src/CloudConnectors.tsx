@@ -8,7 +8,7 @@ import { StatusLight } from './StatusLight';
 type Host = { id: string; name: string; tier: number; surface: string; orchestrate: string; service: 'sdk' | 'mcp'; mcpUrl: string; setupUrl: string | null; instructions: string[] };
 type Catalog = { mcpUrl: string; instruction: string; hosts: Host[]; tools: { reasoning: string[]; media_drive: string[]; macros: string[] }; providers: { id: string; name: string; configured: boolean }[] };
 type Connection = { id: string; client_name: string; scopes: string[]; created_at: string; revoked_at: string | null; service: 'sdk' | 'mcp' };
-export type Services = { mcp: CloudService; sdk: CloudService | null };
+export type Services = { mcp: CloudService; sdk: CloudService | null; storyAtom: CloudService | null };
 
 const ORDER = ['chatgpt', 'claude', 'gemini', 'grok', 'kimi', 'grokbot'];
 const Dot = ({ color }: { color: string }) => <span className="cc-dot" style={{ background: color }} aria-hidden="true" />;
@@ -161,6 +161,14 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
           <a className="splash-button cc-connect" href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">Open ChatGPT setup</a>
         </section>
       )}
+      <section className="cc-panel" aria-label="Story Atom ChatGPT setup">
+        <h3>Story Atom for ChatGPT</h3>
+        {services.storyAtom ? (<>
+          <p className="cc-note">Add Story Atom as a separate custom MCP connector. Sign-in will only work after the shared OAuth gateway is verified.</p>
+          <div className="cc-copy"><input aria-label="Story Atom MCP URL" value={services.storyAtom.mcpUrl} readOnly onFocus={e => e.currentTarget.select()} />
+          <button type="button" className="splash-button" onClick={() => void copy(services.storyAtom!.mcpUrl, 'story-atom')}>{copied === 'story-atom' ? 'Copied' : 'Copy URL'}</button></div>
+        </>) : <p className="cc-note">Story Atom connector is not configured yet.</p>}
+      </section>
       <section className="cc-panel" aria-label="ChatGPT Morpheus Wire setup" data-testid="chatgpt-setup">
         <div className="cc-row">
           <img src="/brand/morpheus-app-64.png" width="48" height="48" alt="Morpheus Wire icon" />

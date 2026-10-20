@@ -17,7 +17,7 @@
 //   GET  /api/team/stats                          the number of accounts (team only)
 //   PUT  /api/admin/upload                        a new installer onto the volume (ADMIN_UPLOAD_TOKEN)
 import express from 'express';
-import { cloudConfig, sdkConfig } from './chatgpt-config.mjs';
+import { cloudConfig, sdkConfig, storyAtomConfig } from './chatgpt-config.mjs';
 import path from 'node:path';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -209,6 +209,7 @@ app.get('/api/config', (_req, res) => {
   res.json({
     sdk: sdkConfig(env),
     cloud: cloudConfig(env),
+    storyAtom: storyAtomConfig(env),
     supabaseUrl: SUPABASE_URL, supabaseKey: SUPABASE_PUBLISHABLE_KEY,
     termsVersion: TERMS.version, termsAgreement: TERMS.agreement, teamDomain: TEAM_DOMAIN, release: release(),
   });
