@@ -16,3 +16,10 @@ test('create_project and workspace snapshot use canonical owner-scoped RPCs',asy
  assert.equal(result.project.id,'project_julie_abc123def456');
  assert.deepEqual(calls[1],{name:'mwcp_workspace_snapshot',args:{p_hash:hash(token),p_project:'project_julie_abc123def456',p_resource:resource}});
 });
+
+import {schemas} from '../src/core/tools/schemas.js';
+
+test('open_workspace accepts canonical Story Atom project ids',()=>{
+ assert.equal(schemas.open_workspace.parse({project_id:'project_there_s_something_about_julie_b379a4eea7a4'}).project_id,'project_there_s_something_about_julie_b379a4eea7a4');
+ assert.throws(()=>schemas.open_workspace.parse({project_id:'not-a-project'}));
+});
