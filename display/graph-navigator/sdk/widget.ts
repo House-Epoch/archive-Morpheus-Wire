@@ -24,7 +24,7 @@ type Workflow={done?:boolean;stage?:string;job?:string|null;blocked?:boolean;nex
 type SavedState={project_id?:string;workflow?:Workflow};
 const recovery=document.getElementById('continuation')!,resumeButton=document.getElementById('resume-project') as HTMLButtonElement;
 const resumeStatus=document.getElementById('resume-status')!,resumePrompt=document.getElementById('resume-prompt') as HTMLTextAreaElement;
-let resuming=false,requestedJob:string|undefined;
+let resuming=false,requestedJob:string|undefined,requestConfirmed=false;
 const safeId=(value:unknown):value is string=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,200}$/.test(value);
 function stateOf(value:unknown):SavedState|undefined {
   if(typeof value==='string'){try{return stateOf(JSON.parse(value));}catch{return;}}
@@ -69,15 +69,20 @@ async function resumeProject(){
       showFallback('The saved project needs input or approval before it can continue.',prompt);return;
     }
     const key=target+'|'+(workflow.stage||'')+'|'+(workflow.job||'');
-    if(requestedJob===key){resumeStatus.textContent='Continuation was already requested for this saved job.';return;}
+    if(requestedJob===key){
+      if(requestConfirmed)resumeStatus.textContent='Continuation was already requested for this saved job.';
+      else showFallback('The previous continuation request could not be confirmed.',prompt);
+      return;
+    }
     if(!window.openai.sendFollowUpMessage){showFallback('This host cannot request a continuation here.',prompt);return;}
     // A visible click may request one turn; stream updates never call this method.
     // Keep the key even if delivery is rejected/uncertain: no silent duplicate send.
-    requestedJob=key;
+    requestedJob=key;requestConfirmed=false;
     await window.openai.sendFollowUpMessage({prompt,scrollToBottom:false});
+    requestConfirmed=true;
     if(current?.project?.id===target)resumeStatus.textContent='Continuation requested for the saved project.';
   }catch{
-    if(current?.project?.id===target)showFallback('The host could not confirm the continuation request.',prompt);
+    if(current?.project?.id===target)showFallback('The host could not complete this continuation action.',prompt);
   }finally{
     resuming=false;resumeButton.disabled=false;
   }
@@ -172,7 +177,7 @@ function hydrate(meta=window.openai?.toolResponseMetadata){
   if(incoming!==lastGraph){
     const changed=current?.project?.id!==incoming.project?.id;
     lastGraph=incoming;current=incoming;revision=undefined;
-    if(changed){stop();spec=undefined;requestedJob=undefined;resumeStatus.textContent='';resumePrompt.hidden=true;}
+    if(changed){stop();spec=undefined;requestedJob=undefined;requestConfirmed=false;resumeStatus.textContent='';resumePrompt.hidden=true;}
     recovery.hidden=false;
     queueRender();status.hidden=true;
   }
