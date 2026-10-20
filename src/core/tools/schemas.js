@@ -6,6 +6,7 @@ export const path = z.string().min(1).max(240).refine(p => /^[A-Za-z0-9_./ -]+$/
   (['project.json', 'story_context.json', 'graph/project_graph.json'].includes(p) || p.startsWith('story/') || p.startsWith('source_files/')), 'Invalid logical path');
 
 const id = z.uuid();
+const storyAtomProjectId = z.string().max(180).regex(/^project_[a-z0-9]+(?:_[a-z0-9]+)*$/, 'Invalid project id');
 const rev = z.number().int().nonnegative();
 const page = { limit: z.number().int().min(1).max(100).default(30), offset: z.number().int().min(0).max(1000000).default(0) };
 const project = { project_id: id };
@@ -67,7 +68,7 @@ export const schemas = {
   }).strict(),
   open_project: z.object(project).strict(),
   // The inspector's views; world and documents are older names that open on the graph.
-  open_workspace: z.object({ project_id: id.optional(), tab: z.enum(['project', 'graph', 'media', 'timeline', 'video', 'world', 'documents']).default('graph'), ...session }).strict(),
+  open_workspace: z.object({ project_id: z.union([id, storyAtomProjectId]).optional(), tab: z.enum(['project', 'graph', 'media', 'timeline', 'video', 'world', 'documents']).default('graph'), ...session }).strict(),
   list_documents: z.object({ ...project, ...page }).strict(),
   read_document: z.object({ ...project, ...page, path, revision: rev.optional() }).strict(),
   write_document: z.object({ ...project, ...idem, path, expected_project_revision: rev, expected_document_revision: rev, content: z.string().max(1048576), mime_type: z.enum(['text/plain', 'text/markdown', 'application/json']) }).strict(),
