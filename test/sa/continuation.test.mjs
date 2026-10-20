@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {withContinuation} from '../../service/sa/continuation.mjs';
+import {TOOLS,CONTINUATION_OUTPUT_SCHEMA} from '../../service/sa/tools.mjs';
+import {startStoryAtom} from '../helpers/sa_server.mjs';
+import {settled} from '../../service/sa/runs.mjs';
 import {createMemoryStore} from '../../service/sa/store/memory.mjs';
 import {createProject} from '../../service/sa/projects.mjs';
 import {issueJob,submitJob} from '../../service/sa/pass.mjs';
@@ -124,4 +127,45 @@ test('the highest-priority loop contract is inside the first 512 skill/agent cha
   assert.match(first,/next_action/);
   assert.match(first,/progress report is not completion/i);
  }
+});
+
+test('published loop output schemas match actual HTTP structured results, with errors separate',async()=>{
+ const sa=await startStoryAtom(),nik=await sa.signIn('Schema writer');
+ try{
+  const list=await sa.mcp(null,'tools/list',{});
+  const loopNames=['story_atom_start','story_atom_next','story_atom_submit','story_atom_add_source'];
+  for(const name of loopNames){
+   assert.deepEqual(list.tools.find(t=>t.name===name).outputSchema,CONTINUATION_OUTPUT_SCHEMA);
+   assert.equal(TOOLS.find(t=>t.name===name).outputSchema,CONTINUATION_OUTPUT_SCHEMA);
+  }
+  assert.equal(list.tools.find(t=>t.name==='story_atom_run').outputSchema,undefined);
+  const verify=r=>{
+   assert.ok(!r.isError);
+   const data=r.structuredContent;
+   assert.deepEqual(data,JSON.parse(r.content[0].text));
+   for(const key of CONTINUATION_OUTPUT_SCHEMA.required)assert.ok(Object.hasOwn(data,key),key);
+   assert.equal(data.completion_scope,'graph_workflow');
+   assert.equal(typeof data.done,'boolean');
+   assert.equal(typeof data.graph_done,'boolean');
+   assert.equal(typeof data.blocked,'boolean');
+   assert.ok(CONTINUATION_OUTPUT_SCHEMA.properties.next_action.properties.kind.enum.includes(data.next_action.kind));
+   return data;
+  };
+  const start=verify(await sa.tool(nik.token,'story_atom_start',{name:'Output schema',text:'A beginning.'}));
+  assert.equal(start.next_action.kind,'poll');
+  await settled(start.run);
+  let current=verify(await sa.tool(nik.token,'story_atom_next',{project_id:start.project_id}));
+  while(!current.done){
+   const submitted=verify(await sa.tool(nik.token,'story_atom_submit',{...current.next_action.arguments,forms:{}}));
+   current=submitted.next;
+  }
+  assert.equal(current.next_action.kind,'complete');
+  const add=verify(await sa.tool(nik.token,'story_atom_add_source',{project_id:start.project_id,text:'Another beginning.'}));
+  assert.equal(add.next_action.kind,'poll');
+  await settled(add.run);
+  const error=await sa.tool(nik.token,'story_atom_next',{project_id:'project_not_owned'});
+  assert.equal(error.isError,true);
+  assert.equal(error.structuredContent.code,'NO_SUCH_PROJECT');
+  assert.equal(error.structuredContent.next_action,undefined);
+ }finally{await sa.close();}
 });
