@@ -298,10 +298,15 @@ try{
  assert.ok(streamClients.size);
  const approvalConnections=connections;
  await lifecycle.evaluate(()=>{
+  const originalCall=window.openai.callTool;window.restoreApprovalCall=originalCall;
+  window.openai.callTool=(name,args)=>name==='open_workspace'?new Promise((_resolve,reject)=>{window.rejectOldRenew=reject;}):originalCall(name,args);
+  window.graphMeta.stream={...window.graphMeta.stream,token:'expired-ticket',expires_at:0};
+  window.openai.toolResponseMetadata=window.graphMeta;window.dispatchEvent(new Event('openai:set_globals')); // starts an old renewal
   window.openai.toolResponseMetadata={...window.graphMeta,graph:{...window.graphMeta.graph}};
   window.dispatchEvent(new Event('openai:set_globals')); // a graph paint is now queued
   window.openai.toolResponseMetadata={call_tool_result:{_meta:window.approvalMeta}};
   window.dispatchEvent(new Event('openai:set_globals'));
+  window.rejectOldRenew(Error('old graph read failed'));
   Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));
   Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});document.dispatchEvent(new Event('visibilitychange'));
   window.dispatchEvent(new Event('pageshow'));
@@ -309,9 +314,10 @@ try{
  await lifecycle.waitForTimeout(350);
  assert.equal(await lifecycle.locator('#approval').isVisible(),true);
  assert.equal(await lifecycle.locator('#graph').isHidden(),true,'old queued paint cannot reveal the graph behind approval');
+ assert.equal(await lifecycle.locator('#status').isHidden(),true,'an old graph renewal failure cannot overlay approval');
  assert.equal(connections,approvalConnections,'visibility/pageshow cannot reconnect graph SSE in approval mode');
  assert.equal(await lifecycle.evaluate(()=>window.pressCalls.length),0);
- await lifecycle.evaluate(()=>{window.openai.toolResponseMetadata=window.graphMeta;window.dispatchEvent(new Event('openai:set_globals'));});
+ await lifecycle.evaluate(()=>{window.openai.callTool=window.restoreApprovalCall;window.graphMeta.stream={...window.graphMeta.stream,token:'browser-test-ticket',expires_at:Date.now()+300000};window.openai.toolResponseMetadata=window.graphMeta;window.dispatchEvent(new Event('openai:set_globals'));});
  await lifecycle.locator('#graph canvas').waitFor({state:'visible'});
  for(let i=0;i<50&&connections===approvalConnections;i++)await lifecycle.waitForTimeout(50);
  assert.ok(connections>approvalConnections,'returning to graph resumes its stream');

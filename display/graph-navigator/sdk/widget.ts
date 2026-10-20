@@ -107,7 +107,7 @@ function queueRender(){
       if(displayingApproval)return;
       renderedProject=graph.project?.id;
       root.hidden=false;window.openai?.notifyIntrinsicHeight?.(640);
-    }).catch(()=>notice('The graph could not be displayed. Reopen the workspace to retry.'));
+    }).catch(()=>{if(!displayingApproval)notice('The graph could not be displayed. Reopen the workspace to retry.');});
   },50);
 }
 const edgeKey=(e:GEdge)=>JSON.stringify([e.source,e.target,e.kind||'']);
@@ -149,7 +149,7 @@ async function renew(){
     const meta=metadataOf(out)??metadataOf(window.openai.toolResponseMetadata);
     if(meta?.stream?.project_id!==target||meta.stream.expires_at<=Date.now())throw new Error('missing ticket');
     hydrate(meta);
-  }catch{notice('Live view disconnected. Retrying…');retry=setTimeout(connect,Math.min(backoff*=2,30000));}
+  }catch{if(!displayingApproval){notice('Live view disconnected. Retrying…');retry=setTimeout(connect,Math.min(backoff*=2,30000));}}
   finally{renewing=false;}
 }
 async function connect(){
