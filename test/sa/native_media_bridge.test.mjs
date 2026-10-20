@@ -47,8 +47,10 @@ test('verified project/workspace ownership is checked before native invocation',
   assert.equal(x.calls[0].init.headers['x-user-id'],x.u.id);
   assert.deepEqual(x.calls[0].body.scopes,all);
   assert.equal(x.calls[0].body.name,'request_wave_approval');
-  assert.equal(result.next_action.action,'await_approval');
+  assert.equal(result.next_action.kind,'await_approval');
   assert.equal(result.next_action.tool,'story_atom_approve');
+  assert.equal(result.media_operation.exposed_tool,'morpheus_request_wave_approval');
+  assert.match(result.media_operation.guidance,/keep provider tool names inside arguments unchanged/);
   assert.equal(result.next_action.arguments.wave_id,'wave_'+'a'.repeat(32));
   assert.ok(!x.calls.some(c=>c.url.endsWith('/internal/approve')));
 });
@@ -67,6 +69,9 @@ test('SDK lists namespaced production tools and exposes canonical state to Navig
   const bridge=mk(x.fetchImpl),r=(await bridge(headers,{id:1,method:'tools/list'})).body.result;
   assert.ok(r.tools.some(t=>t.name==='morpheus_plan_boards'));
   assert.ok(r.tools.some(t=>t.name==='story_atom_submit'));
+  const contract=(await bridge(headers,{id:5,method:'tools/call',params:{name:'get_workflow_contract'}})).body.result.structuredContent;
+  assert.equal(contract.media_operations.tool_name_map.prepare_provider_job,'morpheus_prepare_provider_job');
+  assert.match(contract.media_operations.guidance,/Approval preview is story_atom_approve/);
   assert.equal(r.tools.find(t=>t.name==='get_project_state')._meta['openai/widgetAccessible'],true);
   const graph=(await bridge(headers,{id:2,method:'tools/call',params:{name:'open_workspace',arguments:{project_id:x.p.id}}})).body.result;
   assert.equal(graph._meta.graph.project.id,x.p.id);
