@@ -35,7 +35,8 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
 ]);
 const allow=new Set(NATIVE_MEDIA_NAMES);
 const PREFIX='morpheus_';
-const NAMESPACE_GUIDANCE='Native Morpheus skills use native names. In this SDK call the matching morpheus_<native_name> tool from the catalog; keep provider tool names inside arguments unchanged. Approval preview is story_atom_approve (the existing button). Saved waves also support story_atom_approval present/confirm/status for explicit contextual person chat/voice yes/no; a preview or blanket permission grants no approval.';
+export const APPROVAL_RECOVERY_GUIDANCE='After uncertain delivery, read status with the same presentation_id. Only when current status returns retry_allowed:true after a definitive unused-grant rejection may retry_delivery forward the unchanged saved decision again. Ambiguous delivery and consumed grants cannot be retried; retry_delivery never records new person evidence or submits provider work.';
+const NAMESPACE_GUIDANCE='Native Morpheus skills use native names. In this SDK call the matching morpheus_<native_name> tool from the catalog; keep provider tool names inside arguments unchanged. Approval preview is story_atom_approve (the existing button). Saved waves support story_atom_approval present/confirm/status/retry_delivery. Use present/confirm for explicit contextual person chat/voice yes/no; a preview or blanket permission grants no approval. '+APPROVAL_RECOVERY_GUIDANCE;
 const fail=code=>{throw Object.assign(Error(code),{code});};
 const scopesOf=who=>Array.isArray(who.scopes)?who.scopes:[];
 const permitted=(t,who)=>(t.securitySchemes||[]).filter(s=>s.type==='oauth2').every(s=>(s.scopes||[]).every(x=>scopesOf(who).includes(x)));

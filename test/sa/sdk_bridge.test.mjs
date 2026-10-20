@@ -87,6 +87,36 @@ test('only canonical tools and explicit read aliases are listed',async()=>{
   assert.ok(!widget.inputSchema.required?.includes('project_id'));
   assert.match(widget._meta['openai/outputTemplate'],/^ui:\/\/morpheus-wire\/workspace-[a-f0-9]+\.html$/);
 });
+test('SDK workflow discovery and native guidance consistently expose guarded approval delivery retries',async()=>{
+  const x=await fixture(),nativeCalls=[];
+  const native={name:'get_workflow_contract',description:'Native workflow contract',inputSchema:{type:'object',properties:{}},annotations:{readOnlyHint:true},securitySchemes:[]};
+  const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(_url,init)=>{
+    const body=JSON.parse(init.body);
+    if(body.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[native]});
+    nativeCalls.push(body.name);
+    return Response.json({data:{contract:'native-fixture'},summary:'Native workflow'});
+  }}});
+  const call=async name=>(await bridge(x.headers,{id:1,method:'tools/call',params:{name,arguments:{}}})).body.result;
+  const catalog=(await bridge(x.headers,{id:2,method:'tools/list'})).body.result.tools;
+  const descriptor=catalog.find(t=>t.name==='story_atom_approval');
+  const result=await call('get_workflow_contract');
+  assert.equal(result.isError,undefined);
+  const workflow=result.structuredContent,approval=workflow.approval_confirmation;
+  assert.equal(approval.tool,descriptor.name);
+  assert.ok(descriptor.inputSchema.properties.action.enum.includes('retry_delivery'));
+  assert.deepEqual(approval.actions,descriptor.inputSchema.properties.action.enum,'served workflow actions must match the served tool schema');
+  const nativeResult=await call('morpheus_get_workflow_contract');
+  assert.equal(nativeResult.isError,undefined);
+  for(const [surface,guidance] of Object.entries({workflow:approval.recovery_guidance,namespace:workflow.media_operations.guidance,native_result:nativeResult.structuredContent.media_operation.guidance})){
+    assert.match(guidance,/status with the same presentation_id/,surface+' must reuse the saved presentation');
+    assert.match(guidance,/Only when current status returns retry_allowed:true after a definitive unused-grant rejection may retry_delivery/,surface+' must state the retry eligibility guard');
+    assert.match(guidance,/unchanged saved decision/,surface+' must preserve the existing decision');
+    assert.match(guidance,/Ambiguous delivery and consumed grants cannot be retried/,surface+' must exclude unsafe retries');
+    assert.match(guidance,/never records new person evidence or submits provider work/,surface+' must not expand recovery into approval or generation');
+  }
+  assert.deepEqual(nativeCalls,['get_workflow_contract'],'discovery uses only the read-only native contract');
+  assert.deepEqual(await x.store.list('sa_presses',{}),[],'discovery grants no paid approval');
+});
 test('Supabase legacy verification enforces resource binding, account mapping, and hashes bearer',async()=>{
   const token='a'.repeat(43),calls=[];
   const make=(resource,users=[{id:'user_owner'}])=>createSupabaseStore({url:'https://db.example',key:'sb_secret_test',fetchImpl:async(url,init)=>{
