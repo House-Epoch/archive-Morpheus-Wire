@@ -64,7 +64,7 @@ try{
  assert.equal(Math.round(desktopLayout.sidebar.width),300,'desktop sidebar keeps its existing width');
  assert.ok(desktopLayout.stage.right<=desktopLayout.rail.left+1&&desktopLayout.rail.right<=desktopLayout.sidebar.left+1,'sidebar and toggle occupy their own layout columns');
  await page.locator('[data-act="fold"][data-key="L4"]').first().click();
- await page.locator('[data-act="fold"][data-key="t:L4.CAST"]').click();
+ await page.locator('[data-act="fold"][data-key="t:L4.CAST"]').first().click();
  const trackScroll=await page.locator('[data-vis] .max-h-56').evaluate(el=>{const max=el.scrollHeight-el.clientHeight;el.scrollTop=100;return max;});
  assert.ok(trackScroll>0,'long track lists remain vertically scrollable');
  await page.locator('[data-pick="reference_node"]').click();
