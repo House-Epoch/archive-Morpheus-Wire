@@ -46,9 +46,18 @@ export function repository(db) {
     return db.storage.from(BUCKET);
   };
   return {
-    gateway: (token, action, p, resource) => action === 'list_projects'
-      ? rpc('mwcp_list_projects', { p_hash: hash(token), p_limit: p?.limit ?? 30, p_offset: p?.offset ?? 0, p_resource: resource })
-      : rpc('mwcp_gateway', { p_hash: hash(token), p_action: action, p, p_resource: resource }),
+    gateway: (token, action, p, resource) => {
+      if (action === 'list_projects') return rpc('mwcp_list_projects', {
+        p_hash: hash(token), p_limit: p?.limit ?? 30, p_offset: p?.offset ?? 0, p_resource: resource,
+      });
+      if (action === 'create_project') return rpc('mwcp_create_project', {
+        p_hash: hash(token), p_payload: p, p_resource: resource,
+      });
+      if (action === 'workspace_snapshot') return rpc('mwcp_workspace_snapshot', {
+        p_hash: hash(token), p_project: p?.project_id, p_resource: resource,
+      });
+      return rpc('mwcp_gateway', { p_hash: hash(token), p_action: action, p, p_resource: resource });
+    },
     agentTask: (token, resource, action, p) => rpc('mwcp_agent_task_gateway', { p_hash: hash(token), p_resource: resource, p_action: action, p }),
     owner: (token, scope, resource) => rpc('mwcp_owner', { p_hash: hash(token), p_scope: scope, p_resource: resource }),
     context: (token, resource) => rpc('mwcp_token_context', { p_hash: hash(token), p_resource: resource }),
