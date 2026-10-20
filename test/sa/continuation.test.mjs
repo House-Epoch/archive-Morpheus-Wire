@@ -219,3 +219,30 @@ test('missing project context or malformed rejected node never produces a guesse
  const malformed=withContinuation({project_id,rejected:[{node:'character_ren; guessed-command',problems:[{kind:'write_conflict'}]}],next:{project_id,done:false,job:'cleanup_time_point_0001'}});
  assert.equal(Object.hasOwn(malformed.next_action,'read_before_write'),false);
 });
+
+test('rejected direct changes receive exact conflict reads without asserting unchecked graph state',async()=>{
+ const sa=await startStoryAtom(),nik=await sa.signIn('Direct conflict');
+ try{
+  const start=await sa.call(nik.token,'story_atom_start',{name:'Direct repair',text:'Ren waits.'});
+  await settled(start.run);
+  await sa.store.insert('sa_nodes',{project_id:start.project_id,id:'character_ren',kind:'characters',level:4,name:'Ren',description:'Already recorded.',fields:{},version:2,time_points:['time_point_0001']});
+  const failed=await sa.call(nik.token,'story_atom_change',{project_id:start.project_id,forms:{
+   characters:[{node:'character_ren',expected_version:1,description:'A stale direct edit.'}],
+  }});
+  assert.equal(failed.written,0);
+  assert.equal(failed.rejected[0].problems[0].kind,'write_conflict');
+  assert.equal(failed.next_action.kind,'repair_forms');
+  assert.deepEqual(failed.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id:start.project_id,node:'character_ren'}}]);
+  assert.match(failed.continuation,/never increment a stale version/);
+  for(const key of ['done','graph_done','completion_scope'])assert.equal(Object.hasOwn(failed,key),false,key);
+  const current=await sa.call(nik.token,'story_atom_node',{project_id:start.project_id,node:'character_ren'});
+  assert.equal(current.version,2);
+  const changed=await sa.call(nik.token,'story_atom_change',{project_id:start.project_id,forms:{
+   characters:[{node:'character_ren',expected_version:current.version,description:'A reconciled edit.'}],
+  }});
+  assert.equal(changed.written,1);
+  assert.deepEqual(changed.rejected,[]);
+  assert.equal(Object.hasOwn(changed,'next_action'),false);
+  assert.equal(Object.hasOwn(changed,'continuation'),false);
+ }finally{await sa.close();}
+});
