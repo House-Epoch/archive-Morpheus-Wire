@@ -1,5 +1,6 @@
 // Continuation is task state, not whether the last write was accepted.
 // Keep this bounded contract first in model-visible JSON on native MCP and SDK.
+import { isId } from './ids.mjs';
 const rejectsOf = result => [
   ...(Array.isArray(result.rejected) ? result.rejected : []),
   ...(Array.isArray(result.rejected_kinds) ? result.rejected_kinds : []),
@@ -8,9 +9,9 @@ const MAX_CONFLICT_READS = 12;
 const conflictReads = (rejected, project_id) => {
   if (typeof project_id !== 'string' || !project_id) return {};
   const nodes = [...new Set(rejected
-    .filter(r => Array.isArray(r.problems) && r.problems.some(p => p?.kind === 'write_conflict'))
+    .filter(r => Array.isArray(r.problems) && r.problems.some(p => p?.kind === 'write_conflict' || p?.code === 'semantic_source_update_requires_reread'))
     .map(r => r.node)
-    .filter(node => typeof node === 'string' && /^[a-z][a-z0-9_]{0,199}$/.test(node)))];
+    .filter(isId))];
   if (!nodes.length) return {};
   return {
     read_before_write: nodes.slice(0, MAX_CONFLICT_READS).map(node => ({
@@ -61,14 +62,17 @@ export function withContinuation(result) {
     instruction = 'PAUSED — honor the explicit pause. Keep the saved resume point and wait for a request to resume.';
   } else if (current.stage === 'ingest_failed') {
     blocked = true;
-    next_action = action('recover_source', 'story_atom_run', run ? { run } : {}, {
-      retry_source: current.recovery?.retry_source === true,
-      recovery_tool: current.recovery?.retry_source === true ? 'story_atom_add_source' : null,
-      recovery_arguments: scope,
-      requires: current.recovery?.retry_source === true ? ['complete_original_source'] : ['storage_or_processing_repair'],
-    });
+    const retrySource = current.recovery?.retry_source === true;
+    next_action = retrySource
+      ? action('recover_source', 'story_atom_add_source', scope, {
+        retry_source: true, requires: ['complete_original_source'], blocked_on: 'complete_original_source',
+      })
+      : action('recover_source', 'story_atom_run', run ? { run } : {}, {
+        retry_source: false, requires: ['storage_or_processing_repair'], blocked_on: 'storage_or_processing_repair',
+      });
     instruction = 'NOT SATISFIED — source ingestion failed. ' +
       (current.recovery?.instructions || 'Inspect the saved run and source state before retrying. Do not re-ingest or create a replacement project.');
+    if (retrySource) instruction += ' The next action requires the complete original or losslessly converted source before submission. Do not retry with missing input or re-ingest a successfully stored source.';
   } else if (current.stage === 'waiting_for_source') {
     blocked = true;
     next_action = action('provide_source', 'story_atom_add_source', scope, { requires: ['user_approved_source'] });

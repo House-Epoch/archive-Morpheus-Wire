@@ -101,7 +101,7 @@ test('lost or invalid native job response returns read-receipt continuation; nev
   const headers={authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token};
   const fetchImpl=async(url,init)=>{
     const p=JSON.parse(init.body||'{}');requests.push(p);
-    if(p.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[descriptor('execute_provider_job',true),descriptor('read_provider_job')]});
+    if(p.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[{...descriptor('execute_provider_job',true),outputSchema:{type:'object',properties:{state:{const:'accepted'}},required:['state'],additionalProperties:false}},descriptor('read_provider_job')]});
     if(failure==='fetch')throw Error('response lost after acceptance');
     if(failure==='body')return {ok:true,text:async()=>{throw Error('body reset after headers');}};
     if(failure==='json')return new Response('{broken',{status:200});
@@ -118,6 +118,7 @@ test('lost or invalid native job response returns read-receipt continuation; nev
   assert.deepEqual(result.structuredContent.next_action.arguments,{project_id:x.p.id,job_id});
   assert.equal(requests.filter(r=>r.action==='call').length,1);
   assert.match(result.structuredContent.next_action.reason,/Do not redispatch/);
+  assert.deepEqual(JSON.parse(result.content[0].text).next_action,result.structuredContent.next_action,'unknown outcome recovery stays model-visible even for strict-schema tools');
  });
 });
 test('connection receipt proves native catalog discovery separately from untested execution',async()=>{
@@ -132,4 +133,43 @@ test('connection receipt proves native catalog discovery separately from unteste
   assert.equal(result.checks.native_media_catalog.execution,'untested');
   assert.equal(result.checks.media_generation.status,'untested');
   assert.equal(result.workflow_verified,false);
+});
+
+test('strict native output schemas govern unchanged data; SDK approval guidance stays model-visible',async()=>{
+  const x=await fixture(),token=(await issueToken(x.store,{user_id:x.u.id})).access_token;
+  const headers={authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token};
+  const outputSchema={type:'object',additionalProperties:false,
+    properties:{project_id:{type:'string'},state:{const:'pending_approval'},summary:{const:'Native domain summary'},
+      next_action:{$ref:'#/$defs/nativeAction'},approve:{$ref:'#/$defs/approval'}},
+    required:['project_id','state','summary','next_action','approve'],
+    $defs:{nativeAction:{type:'object',additionalProperties:false,properties:{kind:{const:'read'},tool:{const:'read_wave'}},required:['kind','tool']},
+      approval:{type:'object',additionalProperties:false,properties:{project_id:{type:'string'},workspace_id:{type:'string'},wave_id:{type:'string'},manifest_hash:{type:'string'},expected_version:{type:'integer'}},required:['project_id','workspace_id','wave_id','manifest_hash','expected_version']}}};
+  const nativeData={project_id:x.p.id,state:'pending_approval',summary:'Native domain summary',
+    next_action:{kind:'read',tool:'read_wave'},approve:{project_id:x.p.id,workspace_id:x.w.id,wave_id:'wave_'+'d'.repeat(32),manifest_hash:'e'.repeat(64),expected_version:7}};
+  const nativeTool={...descriptor('request_wave_approval',true),outputSchema};
+  const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(_url,init)=>{
+    const p=JSON.parse(init.body);
+    return Response.json(p.action==='catalog'?{contract:'morpheus.native-media/v1',tools:[nativeTool]}
+      :{data:nativeData,summary:'SDK operation summary',meta:{preview:'widget-only'}});
+  }}});
+  const catalog=(await bridge(headers,{id:1,method:'tools/list'})).body.result;
+  const advertised=catalog.tools.find(t=>t.name==='morpheus_request_wave_approval').outputSchema;
+  assert.deepEqual(advertised,outputSchema); // Including native $refs and strictness, without schema rewriting.
+  const result=(await bridge(headers,{id:2,method:'tools/call',params:{name:'morpheus_request_wave_approval',arguments:{project_id:x.p.id,workspace_id:x.w.id}}})).body.result;
+  assert.equal(result.isError,undefined);
+  assert.deepEqual(result.structuredContent,nativeData); // Native reserved fields are not clobbered by SDK fields.
+  assert.deepEqual(Object.keys(result.structuredContent).sort(),outputSchema.required.slice().sort());
+  for(const key of Object.keys(result.structuredContent))assert.ok(key in outputSchema.properties,'strict output contains no SDK-only field');
+  assert.equal(result.structuredContent.next_action.tool,'read_wave');
+  assert.equal(result.structuredContent.summary,'Native domain summary');
+  const visible=JSON.parse(result.content[0].text);
+  assert.deepEqual(visible.native_result,nativeData,'content-only hosts keep all native IDs and domain fields');
+  const guide=visible.sdk_continuation;
+  assert.equal(guide.summary,'SDK operation summary');
+  assert.equal(guide.media_operation.exposed_tool,'morpheus_request_wave_approval');
+  assert.equal(guide.next_action.kind,'await_approval');
+  assert.equal(guide.next_action.tool,'story_atom_approve');
+  assert.deepEqual(guide.next_action.arguments,nativeData.approve);
+  assert.deepEqual(result._meta,{preview:'widget-only'});
+  assert.ok(!result._meta.sdk_continuation,'SDK guidance must not be UI-only');
 });
