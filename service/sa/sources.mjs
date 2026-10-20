@@ -36,16 +36,46 @@ export async function addUpload(store, { project_id, file, bytes, file_name, mim
   return addSource(store, { project_id, text: doc.text, file_name: name, format: sourceFormat(doc.format, name), created_by });
 }
 
-export async function segmentSource(store, project_id, source_id) {
-  const src = await store.get('sa_sources', { project_id, id: source_id });
-  if (!src) throw new Error('NO_SUCH_SOURCE');
-  const w = words(src.text), start = (await store.list('sa_time_points', { project_id })).length, ids = [];
-  for (let i = 0; i < w.length; i += TIME_POINT_WORDS) {
-    const order = start + ids.length + 1, id = timePointId(order);
-    await store.insert('sa_time_points', { project_id, id, order, text: w.slice(i, i + TIME_POINT_WORDS).join(' '),
-      source_span: { source_id, word_start: i, word_end: Math.min(i + TIME_POINT_WORDS, w.length) - 1 },
-      location: null, cast: [], props: [], action: null, dialogue: [], time_of_day: null });
-    ids.push(id);
-  }
-  return ids;
+// one segmentation at a time per project in this process: numbering is max(order)+1, so two at once would collide
+const locks = new Map();
+function withProjectLock(project_id, fn) {
+  const prev = locks.get(project_id) || Promise.resolve();
+  const run = prev.catch(() => {}).then(fn);
+  const tail = run.catch(() => {});
+  locks.set(project_id, tail);
+  tail.then(() => { if (locks.get(project_id) === tail) locks.delete(project_id); });
+  return run;
+}
+
+/**
+ * Cut a source into 25-word time points (rule 17), numbered after the project's last time point.
+ * Idempotent: a source that already has time points returns those ids and adds nothing (each source word maps to
+ * exactly one time point). All-or-nothing: if any insert fails, the time points written for this source are removed
+ * again; a numbering CONFLICT (another process took the number) retries from a fresh count.
+ */
+export function segmentSource(store, project_id, source_id) {
+  return withProjectLock(project_id, async () => {
+    const src = await store.get('sa_sources', { project_id, id: source_id });
+    if (!src) throw new Error('NO_SUCH_SOURCE');
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const existing = await store.list('sa_time_points', { project_id }, { order: 'order.asc' });
+      const mine = existing.filter(t => t.source_span?.source_id === source_id);
+      if (mine.length) return mine.map(t => t.id);
+      const w = words(src.text), start = existing.reduce((m, t) => Math.max(m, t.order), 0), ids = [];
+      try {
+        for (let i = 0; i < w.length; i += TIME_POINT_WORDS) {
+          const order = start + ids.length + 1, id = timePointId(order);
+          await store.insert('sa_time_points', { project_id, id, order, text: w.slice(i, i + TIME_POINT_WORDS).join(' '),
+            source_span: { source_id, word_start: i, word_end: Math.min(i + TIME_POINT_WORDS, w.length) - 1 },
+            location: null, cast: [], props: [], action: null, dialogue: [], time_of_day: null, media: [] });
+          ids.push(id);
+        }
+        return ids;
+      } catch (e) {
+        for (const id of ids) await store.remove('sa_time_points', { project_id, id }).catch(() => {});
+        if (e.message !== 'CONFLICT') throw e;
+      }
+    }
+    throw new Error('TIME_POINT_ID_EXHAUSTED');
+  });
 }

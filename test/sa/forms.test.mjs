@@ -20,7 +20,7 @@ test('every one of the 40 kinds has a form with born_from, time points and no id
   }
   assert.equal(forms.genre.fields.time_points.required, false);
   assert.equal(forms.characters.fields.time_points.required, true);
-  assert.deepEqual(forms.locations.fields.setting.enum, ['interior', 'exterior']);
+  assert.deepEqual(forms.locations.fields.interior_exterior.enum, ['interior', 'exterior']);
   assert.deepEqual(forms.factions.fields.basis.enum, ['workplace', 'uniform', 'allegiance', 'family', 'other']);
   assert.deepEqual(forms.arcs.fields.born_from.parent_kinds, ['characters', 'narratives']);
 });
@@ -55,11 +55,11 @@ test('code builds ids from names; the agent cannot supply one', async () => {
 test('form mismatches are rejected and flagged; other entries in the batch still write', async () => {
   const { store, project_id } = await projectWithTimePoints(2);
   const r = await submitForm(store, { project_id, kind: 'locations', entries: [
-    { name: 'Last Light Bar', setting: 'outdoors', time_points: ['time_point_0001'] },
-    { name: 'Last Light Bar', setting: 'interior', confidence: 3, time_points: ['time_point_0001'] },
-    { name: 'Last Light Bar', setting: 'interior', parent: 'location_nowhere', time_points: ['time_point_0001'] },
-    { name: 'Last Light Bar', setting: 'interior', mood: 'dark', time_points: ['time_point_0001'] },
-    { name: 'Last Light Bar', setting: 'interior', time_points: ['time_point_0001'] },
+    { name: 'Last Light Bar', interior_exterior: 'outdoors', time_points: ['time_point_0001'] },
+    { name: 'Last Light Bar', interior_exterior: 'interior', confidence: 3, time_points: ['time_point_0001'] },
+    { name: 'Last Light Bar', interior_exterior: 'interior', parent: 'location_nowhere', time_points: ['time_point_0001'] },
+    { name: 'Last Light Bar', interior_exterior: 'interior', mood: 'dark', time_points: ['time_point_0001'] },
+    { name: 'Last Light Bar', interior_exterior: 'interior', time_points: ['time_point_0001'] },
   ] });
   assert.equal(r.rejected.length, 4);
   assert.deepEqual(r.written.map(w => w.node), ['location_last_light_bar']);
@@ -107,7 +107,7 @@ test('empty optional fields write the node and raise a flag (never a failed writ
   const flags = await openFlags(store, project_id);
   assert.equal(flags.length, 1);
   assert.equal(flags[0].kind, 'empty_optional_field');
-  assert.equal(flags[0].target, 'prop_lighter');
+  assert.equal(flags[0].node, 'prop_lighter');
   assert.match(flags[0].message, /description, confidence, appearance, owner/);
 });
 
@@ -124,7 +124,7 @@ test('first write wins via node version; the losing write is rejected with a fla
   assert.equal(node.fields.appearance, 'red hair');
   assert.equal(node.name, 'Evan');
   assert.deepEqual((await nodeVersions(store, project_id, 'character_evan')).map(v => [v.version, v.data.fields.appearance]), [[1, 'black hair'], [2, 'red hair']]);
-  assert.ok((await openFlags(store, project_id)).some(f => f.kind === 'write_conflict' && f.target === 'character_evan'));
+  assert.ok((await openFlags(store, project_id)).some(f => f.kind === 'write_conflict' && f.node === 'character_evan'));
 });
 
 test('updates need a known node of the same kind and an expected_version', async () => {
@@ -154,7 +154,7 @@ test('kind-specific reference fields: wardrobe worn_by, faction members, relatio
   const { store, project_id } = await projectWithTimePoints(1);
   const at = ['time_point_0001'];
   await submitForm(store, { project_id, kind: 'characters', entries: [{ name: 'Evan', time_points: at }, { name: 'Julie', time_points: at }] });
-  await submitForm(store, { project_id, kind: 'locations', entries: [{ name: 'Bar', setting: 'interior', time_points: at }] });
+  await submitForm(store, { project_id, kind: 'locations', entries: [{ name: 'Bar', interior_exterior: 'interior', time_points: at }] });
   const r = await Promise.all([
     submitForm(store, { project_id, kind: 'wardrobe', entries: [{ name: 'Red jacket', worn_by: ['character_evan', 'character_julie'], born_from: ['character_evan'], time_points: at }] }),
     submitForm(store, { project_id, kind: 'factions', entries: [{ name: 'Bar staff', members: ['character_evan'], basis: 'workplace', time_points: at }] }),

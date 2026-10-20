@@ -30,7 +30,7 @@ const KIND_FIELDS = {
     identity_of: ref(['characters'], 'The base identity this one is an age variant of; empty if none.'),
   },
   locations: {
-    setting: { type: 'enum', enum: ['interior', 'exterior'], description: 'Interior or exterior, when the text shows it.' },
+    interior_exterior: { type: 'enum', enum: ['interior', 'exterior'], description: 'Interior or exterior, when the text shows it.' },
     appearance: text('How the place looks as stated.'),
     contents: texts('Fixed things the text says are in this place.'),
     parent: ref(['locations'], 'The location this one sits inside; empty for a top-level place.'),
@@ -117,7 +117,7 @@ export async function submitForm(store, { project_id, kind, entries, written_by 
   const project = await getProject(store, project_id), pendingAllowed = bornFromMayBePending(project);
   const graph = await loadGraph(store, project_id);
   const written = [], rejected = [], flags = [];
-  const flag = async (kindOfFlag, target, message) => flags.push((await raiseFlag(store, { project_id, kind: kindOfFlag, target, message })).id);
+  const flag = async (kindOfFlag, node, message) => flags.push((await raiseFlag(store, { project_id, kind: kindOfFlag, node, message })).id);
 
   for (const [index, entry] of entries.entries()) {
     const { problems, values } = checkEntry(kind, entry, graph);

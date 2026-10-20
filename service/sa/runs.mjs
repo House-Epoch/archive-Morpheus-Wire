@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import { runId } from './ids.mjs';
 import { raiseFlag } from './flags.mjs';
 import { addUpload, addSource, segmentSource } from './sources.mjs';
+import { getProject, reopenLivingStage } from './projects.mjs';
 
 export const runEvents = new EventEmitter(); runEvents.setMaxListeners(100);
 const inflight = new Map();
@@ -38,10 +39,16 @@ export async function startBackgroundRun(store, { project_id = null, kind, jobs 
       await finish({ status: 'done', result: result ?? null, ...(jobs ? { job: jobs } : {}) });
     } catch (e) {
       const code = codeOf(e);
-      await finish({ status: 'failed', error: code });
-      if (project_id) await raiseFlag(store, { project_id, kind: e?.flagKind || 'run_failed', target: id, message: `${kind} run ${id} failed: ${code}` });
+      // The store itself may be what failed (Supabase down): the run must never take the process down with it.
+      // What could not be written stays 'running' in sa_runs and the startup sweep marks it interrupted + flags it.
+      try {
+        await finish({ status: 'failed', error: code });
+        if (project_id) await raiseFlag(store, { project_id, kind: e?.flagKind || 'run_failed', node: id, message: `${kind} run ${id} failed: ${code}` });
+      } catch (storeError) {
+        runEvents.emit('update', { type: 'run-store-error', run: id, kind, error: code, store_error: codeOf(storeError) });
+      }
     }
-  })().finally(() => inflight.delete(id));
+  })().catch(() => {}).finally(() => inflight.delete(id));
   inflight.set(id, task);
   return { run: id, status: 'running', done: false };
 }
@@ -52,6 +59,21 @@ export async function readRun(store, id) {
   return view(row);
 }
 export const listRuns = async (store, project_id) => (await store.list('sa_runs', { project_id }, { order: 'created_at.desc' })).map(view);
+
+// STARTUP SWEEP: a run still 'running' that this process is not running was cut off by a restart (or its final write
+// failed). Mark it failed with RUN_INTERRUPTED and flag it, so nothing waits on it forever. Returns the swept run ids.
+export async function sweepInterruptedRuns(store) {
+  const swept = [];
+  for (const row of await store.list('sa_runs', { status: 'running' })) {
+    if (inflight.has(row.id)) continue;
+    const r = await store.update('sa_runs', { id: row.id }, { status: 'failed', error: 'RUN_INTERRUPTED', finished_at: new Date().toISOString() }, { status: 'running' });
+    if (!r) continue;
+    if (row.project_id) await raiseFlag(store, { project_id: row.project_id, kind: 'run_interrupted', node: row.id,
+      message: `${row.kind} run ${row.id} was interrupted (the service restarted or lost its store) and did not finish; start it again.` });
+    swept.push(row.id);
+  }
+  return swept;
+}
 
 // for tests and graceful shutdown: resolves when the run's background work has finished
 export const settled = id => inflight.get(id) ?? Promise.resolve();
@@ -66,6 +88,8 @@ export function startIngest(store, { project_id, file, bytes, file_name, mime_ty
     } catch (e) { throw Object.assign(e, { flagKind: 'source_rejected' }); }
     await progress(1);
     const tps = await segmentSource(store, project_id, source.id);
+    // new source after the living stage: born_from may be pending again until the living stage runs on it (rule 15)
+    if (tps.length && (await getProject(store, project_id)).living_stage_completed_at) await reopenLivingStage(store, project_id);
     return { source_id: source.id, format: source.format, word_count: source.word_count, time_points: tps.length, first: tps[0] || null, last: tps.at(-1) || null };
   } });
 }

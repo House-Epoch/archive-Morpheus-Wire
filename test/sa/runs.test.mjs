@@ -33,7 +33,7 @@ test('a failed run is marked failed with a code (never raw text) and raises a fl
   const read = await readRun(store, r.run);
   assert.deepEqual([read.status, read.error], ['failed', 'INTERNAL_ERROR']);
   const flags = await openFlags(store, project_id);
-  assert.deepEqual(flags.map(f => [f.kind, f.target]), [['run_failed', r.run]]);
+  assert.deepEqual(flags.map(f => [f.kind, f.node]), [['run_failed', r.run]]);
   assert.doesNotMatch(flags[0].message, /secret/);
   await assert.rejects(readRun(store, 'run_missing'), /NO_SUCH_RUN/);
 });

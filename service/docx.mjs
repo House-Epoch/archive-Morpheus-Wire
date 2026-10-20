@@ -31,9 +31,11 @@ function readEntry(zip, wanted) {
 }
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+// a numeric entity outside Unicode (&#99999999;) is a broken document, not an internal error
+const codePoint = n => { if (!Number.isInteger(n) || n < 0 || n > 0x10ffff) throw new Error('DOCX_PARSE_FAILED'); return String.fromCodePoint(n); };
 const decode = s => s.replace(/&(amp|lt|gt|quot|apos);/g, (_m, e) => ENTITIES[e])
-  .replace(/&#(\d+);/g, (_m, c) => String.fromCodePoint(Number(c)))
-  .replace(/&#x([0-9a-f]+);/gi, (_m, c) => String.fromCodePoint(Number.parseInt(c, 16)));
+  .replace(/&#(\d+);/g, (_m, c) => codePoint(Number(c)))
+  .replace(/&#x([0-9a-f]+);/gi, (_m, c) => codePoint(Number.parseInt(c, 16)));
 
 export function docxToText(bytes) {
   let xml;
