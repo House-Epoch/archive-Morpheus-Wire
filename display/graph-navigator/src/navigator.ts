@@ -138,14 +138,28 @@ export class GraphNavigator {
     this.placeLinear(true);
     this.sim.stop(); for (let i = 0; i < 220; i++) this.sim.tick(); this.sim.alpha(0.05).restart();   // open already settled
   }
-  // live update: add only what is new; nothing already on screen moves, camera and window stay put
+  // Reconcile streamed snapshots without replacing existing node objects, camera or selection.
   async sync(g: Graph) {
     await this.ready;
-    if (!this.tps.length || !g.timepoints.length || this.tps[0]?.id !== g.timepoints[0].id) return this.load(g);
+    const keep=new Set([...g.nodes,...g.timepoints].map(n=>n.id));
+    let removed=false;
+    for(const id of this.nodes.keys())if(!keep.has(id)){
+      this.releaseFrame(id);this.nodes.delete(id);this.adj.delete(id);this.labOff.delete(id);removed=true;
+      if(this.selected?.id===id)this.selected=null;if(this.hover?.id===id)this.hover=null;
+    }
+    const edgeKeys=new Set(g.edges.map(e=>JSON.stringify([e.source,e.target,e.kind||''])));
+    const retained=this.links.filter(e=>keep.has(e.source.id)&&keep.has(e.target.id)&&edgeKeys.has(JSON.stringify([e.source.id,e.target.id,e.kind||''])));
+    if(retained.length!==this.links.length||removed){
+      this.links=retained;
+      for(const n of this.nodes.values()){n.deg=0;this.adj.set(n.id,new Set());}
+      for(const e of retained){this.adj.get(e.source.id)!.add(e.target.id);this.adj.get(e.target.id)!.add(e.source.id);e.source.deg++;e.target.deg++;}
+      removed=true;
+    }
     const old = [...this.nodes.values()], oldTps = this.tps.length;
+    this.tps=[];
     for (const t of g.timepoints) {
       const n = this.nodes.get(t.id);
-      if (n) n.thumbnail_url = t.thumbnail_url; else this.addTimepoint(t, true);
+      if (n) { Object.assign(n,{label:t.label,index:t.index,thumbnail_url:t.thumbnail_url});this.tps[t.index]=n; } else this.addTimepoint(t, true);
     }
     const fresh: N[] = [];
     for (const d of g.nodes) {
@@ -154,12 +168,12 @@ export class GraphNavigator {
     }
     const nl = this.links.length;
     for (const e of g.edges) this.addEdge(e, true);
-    if (!fresh.length && this.links.length === nl && this.tps.length === oldTps) { this.renderDetail(); return; }
+    if (!removed && !fresh.length && this.links.length === nl && this.tps.length === oldTps) { this.renderDetail(); return; }
     const pinned: N[] = [];
     for (const n of old) if (!n.linear && n.fx == null) { n.fx = n.x; n.fy = n.y; pinned.push(n); }
     for (const n of fresh) n.a = 0;
     this.commit(0);
-    this.sim.alpha(0.3); for (let i = 0; i < 80; i++) this.sim.tick();
+    this.sim.alpha(0.3); for (let i = 0; i < 12; i++) this.sim.tick();
     for (const n of pinned) { n.fx = null; n.fy = null; n.vx = 0; n.vy = 0; }
     this.sim.alpha(0.02).restart();
   }

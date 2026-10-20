@@ -17,7 +17,9 @@ import { FLAG_FORM, submitFlagForm } from './flags.mjs';
 import { getProject, markLivingStageComplete } from './projects.mjs';
 
 const prompt = name => readFileSync(new URL(`../../skill/prompts/${name}.md`, import.meta.url), 'utf8').trim();
-export const PROMPTS = Object.freeze(Object.fromEntries(['extract', 'cleanup', 'l5_pass', 'living_stage', 'rehydrate'].map(n => [n, prompt(n)])));
+const loop = readFileSync(new URL('../../skill/LOOP.md', import.meta.url), 'utf8').trim();
+const withLoop = text => { const i=text.indexOf('\n'); return i<0?text+'\n\n'+loop:text.slice(0,i)+'\n\n'+loop+'\n\n'+text.slice(i+1); };
+export const PROMPTS = Object.freeze(Object.fromEntries(['extract', 'cleanup', 'l5_pass', 'living_stage', 'rehydrate'].map(n => [n, withLoop(prompt(n))])));
 export const EXTRACT_WINDOW = Math.max(1, Number(process.env.SA_EXTRACT_WINDOW) || 1);   // 1 time point per call (slot 2)
 export const CLEANUP_WINDOW = 30;                                                         // ~750 words (slot 3)
 
