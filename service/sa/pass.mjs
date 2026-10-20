@@ -11,6 +11,8 @@ import { withContinuation } from './continuation.mjs';
 import { compactJobOptions } from './job-options.mjs';
 import { KINDS, levelOf } from './level_dag.mjs';
 import { buildForm, submitForm } from './forms.mjs';
+import {buildSemanticForm} from './semantics.mjs';
+import {buildRetireForm,submitSemanticForm,submitRetireForm} from './node-repair.mjs';
 import { loadGraph, validateProject } from './validator.mjs';
 import { buildTimePointForm, submitTimePointForm } from './time_points.mjs';
 import { buildStateForm, submitStateForm } from './states.mjs';
@@ -28,12 +30,12 @@ const L1_TO_L4 = KINDS.filter(k => levelOf(k) <= 4);
 const L5 = KINDS.filter(k => levelOf(k) === 5);
 // which forms each stage may write (file 10 WRITES lines)
 export const STAGE_FORMS = Object.freeze({
-  extract: ['characters', 'locations', 'props', 'wardrobe', 'action', 'dialogue', 'time_of_day', 'time_point'],
-  cleanup: [...L1_TO_L4, 'wardrobe', 'relationships'],
+  extract: ['characters', 'locations', 'props', 'wardrobe', 'action', 'dialogue', 'time_of_day', 'time_point', 'semantic_relation'],
+  cleanup: [...L1_TO_L4, 'wardrobe', 'relationships', 'time_point', 'semantic_relation', 'node_retire'],
   l5_pass: [...L5, 'flag'],
-  living_stage: [...KINDS, 'time_point', 'flag'],
+  living_stage: [...KINDS, 'time_point', 'semantic_relation', 'node_retire', 'flag'],
   // change (living stage writes outside the loop): every form, including CONFIRM STATES
-  change: [...KINDS, 'time_point', 'state', 'flag'],
+  change: [...KINDS, 'time_point', 'state', 'semantic_relation', 'node_retire', 'flag'],
 });
 
 const EMPTY_PASS = { extract_through: 0, cleanup_through: 0, l5_through: 0, rehydrate: false };
@@ -68,7 +70,9 @@ function formsFor(stage, graph) {
   const kinds = STAGE_FORMS[stage === 'rehydrate' ? 'living_stage' : stage];
   const out = {};
   for (const k of kinds) {
-    if (k === 'time_point') out.time_point = buildTimePointForm(graph);
+    if (k === 'semantic_relation') out[k] = buildSemanticForm(graph);
+    else if (k === 'node_retire') out[k] = buildRetireForm(graph);
+    else if (k === 'time_point') out.time_point = buildTimePointForm(graph);
     else if (k === 'flag') out.flag = FLAG_FORM;
     else if (k === 'state') out.state = buildStateForm(graph);
     else out[k] = buildForm(k, graph);
@@ -88,9 +92,16 @@ async function issueJobBody(store, project_id) {
     instructions:'The living-stage pass finished, but the graph has validator rejections. Read the flag bucket. Repair the listed nodes using story_atom_change with these forms, node and expected_version; then call story_atom_next. Only zero current validator rejections is SATISFIED.',
     forms:formsFor('change',await loadGraph(store,project_id)),
   });
-  if (j.done || !j.job) return { project_id, done: j.done, stage: j.stage, job: null,
-    instructions: j.done ? 'The graph is SATISFIED. Use story_atom_find / node / window / source to read it and story_atom_change to grow it.'
-      : 'No source yet. Add one with story_atom_add_source (or story_atom_start), then poll story_atom_next.' };
+  if (j.done) {
+    const graph=await loadGraph(store,project_id);
+    const discover=form=>({...form,fields:Object.fromEntries(Object.entries(form.fields).map(([name,{options,...field}])=>[name,field])),known_nodes:undefined,
+      discovery:'This completed-project schema omits potentially large option lists. Use story_atom_find and story_atom_node for active same-project ids, current versions and source time-point ids before writing.'});
+    return compactJobOptions({project_id,done:true,stage:j.stage,job:null,validation_scope:'Structural DAG, supplied references and recorded semantic evidence; not source completeness, review approval or media readiness.',
+      instructions:'The graph is SATISFIED structurally. Read the flag bucket and source before production. The supplied semantic_relation and node_retire forms support explicit corrections through story_atom_change; do not submit a completed job. Correct references through their own forms before retiring an erroneous node. Generic merge/split/retype is unsupported.',
+      forms:{semantic_relation:discover(buildSemanticForm(graph)),node_retire:discover(buildRetireForm(graph))}});
+  }
+  if (!j.job) return {project_id,done:false,stage:j.stage,job:null,
+    instructions:'No source yet. Add one with story_atom_add_source (or story_atom_start), then poll story_atom_next.'};
   const graph = await loadGraph(store, project_id);
   const promptName = j.stage === 'rehydrate' ? 'rehydrate' : j.stage;
   return compactJobOptions({
@@ -103,7 +114,7 @@ async function issueJobBody(store, project_id) {
 }
 
 // write order inside one batch: lower levels first (parents before children), then time points, states and flags
-const rank = k => (k === 'time_point' ? 7 : k === 'state' ? 8 : k === 'flag' ? 9 : levelOf(k));
+const rank = k => (k === 'time_point' ? 7 : k === 'state' ? 8 : k === 'semantic_relation' ? 9 : k === 'node_retire' ? 10 : k === 'flag' ? 11 : levelOf(k));
 
 /**
  * Apply filled forms {kind: entries[]} allowed for `stage`. Returns {results: {kind: {written, rejected, ...}}, rejected_kinds}.
@@ -116,7 +127,9 @@ export async function applyForms(store, { project_id, stage, forms, written_by =
     const entries = forms[kind];
     if (!allowed.includes(kind)) { rejected_kinds.push({ kind, problem: `the ${stage} stage does not write ${kind}; use one of: ${allowed.join(', ')}` }); continue; }
     if (!Array.isArray(entries)) { rejected_kinds.push({ kind, problem: 'entries must be a list' }); continue; }
-    if (kind === 'time_point') results[kind] = await submitTimePointForm(store, { project_id, entries });
+    if (kind === 'semantic_relation') results[kind] = await submitSemanticForm(store, { project_id, entries, written_by });
+    else if (kind === 'node_retire') results[kind] = await submitRetireForm(store, { project_id, entries, written_by });
+    else if (kind === 'time_point') results[kind] = await submitTimePointForm(store, { project_id, entries });
     else if (kind === 'state') results[kind] = await submitStateForm(store, { project_id, entries, written_by });
     else if (kind === 'flag') results[kind] = await submitFlagForm(store, { project_id, entries });
     else results[kind] = await submitForm(store, { project_id, kind, entries, written_by });

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 // SUPABASE STORE - same contract as memory.mjs, over the PostgREST API (`/rest/v1`) with plain fetch.
 // Uses SUPABASE_URL + SUPABASE_SECRET_KEY (07 shared variables). Never logs or returns the key.
-import { keyCols } from './tables.mjs';
+import { keyCols, visibleRow } from './tables.mjs';
 
 const quote = v => `"${String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 const scalar = v => (v === null ? 'is.null' : `eq.${v}`);
@@ -45,27 +45,28 @@ export function createSupabaseStore({ url = process.env.SUPABASE_URL, key = proc
       const rows = await call('POST', table, new URLSearchParams(), row, 'return=representation');
       return rows[0];
     },
-    async get(table, key) {
+    async get(table, key, {includeRetired=false}={}) {
       const p = filterParams(keyWhere(table, key)); p.set('select', '*'); p.set('limit', '1');
       const rows = await call('GET', table, p);
-      return rows[0] ?? null;
+      return rows[0]&&visibleRow(table,rows[0],includeRetired)?rows[0]:null;
     },
-    async list(table, where = {}, { order, limit } = {}) {
+    async list(table, where = {}, { order, limit, includeRetired=false } = {}) {
       if (limit !== undefined && (!Number.isInteger(limit) || limit < 0)) throw new Error('STORE_INVALID_LIMIT');
       if (limit === 0) return [];
       const p = filterParams(where); p.set('select', '*');
       const ordering = (order || '').split(',').filter(Boolean);
       for (const col of keyCols(table)) if (!ordering.some(x => x.split('.')[0] === col)) ordering.push(col + '.asc');
       p.set('order', ordering.join(','));
-      const rows = [];
+      const rows = []; let scanned=0;
       // PostgREST may cap below our requested page size. Advance by rows actually received,
       // and only stop on an empty page or the caller's explicit limit.
       while (limit === undefined || rows.length < limit) {
         p.set('limit', String(Math.min(500, limit === undefined ? 500 : limit - rows.length)));
-        p.set('offset', String(rows.length));
+        p.set('offset', String(scanned));
         const page = await call('GET', table, p);
         if (!page.length) break;
-        rows.push(...page);
+        scanned+=page.length;
+        rows.push(...page.filter(row=>visibleRow(table,row,includeRetired)));
       }
       return rows;
     },

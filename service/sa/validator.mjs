@@ -4,16 +4,18 @@
 // after it, a missing parent is a rejection. The caller turns every problem into a flag; nothing is fixed silently.
 import * as LEVEL_DAG from './level_dag.mjs';
 import { raiseFlagOnce } from './flags.mjs';
+import {isActiveNode} from './store/tables.mjs';
+import {semanticProblems} from './semantics.mjs';
 
 export async function loadGraph(store, project_id) {
   const [nodes, edges, tps] = await Promise.all([
-    store.list('sa_nodes', { project_id }),
+    store.list('sa_nodes', { project_id }, {includeRetired:true}),
     store.list('sa_edges', { project_id }),
     store.list('sa_time_points', { project_id }),
   ]);
   const parents = new Map();
   for (const e of edges) { if (!parents.has(e.child_id)) parents.set(e.child_id, []); parents.get(e.child_id).push(e.parent_id); }
-  return { nodes: new Map(nodes.map(n => [n.id, n])), parents, timePoints: new Set(tps.map(t => t.id)) };
+  return { nodes: new Map(nodes.filter(isActiveNode).map(n => [n.id, n])), reservedIds: new Set(nodes.map(n=>n.id)), parents, timePoints: new Set(tps.map(t => t.id)) };
 }
 
 // would child -> each parent close a loop? true when child is already an ancestor of one of the parents
@@ -57,6 +59,10 @@ export function validateNode(entry, graph, { pendingAllowed, dag = LEVEL_DAG } =
       continue;
     }
     const parent = graph.nodes.get(parentId);
+    if(!parent && graph.reservedIds?.has(parentId)) {
+      problems.push({kind:'missing_born_from',message:id+': parent '+parentId+' is retired; select an active parent, never a pending tombstone'});
+      continue;
+    }
     const parentKind = parent ? parent.kind : dag.kindFromId(parentId);
     if (!parentKind || !(isState ? allowed.includes(parentKind) : dag.isAllowedEdge(kind, parentKind))) {
       problems.push({ kind: 'disallowed_born_from', message: `${id}: ${kind} may not be born from ${parentKind || 'unknown kind'} (${parentId}); allowed: ${allowed.join(', ') || 'time points only'}` });
@@ -93,9 +99,24 @@ export async function validateProject(store, project_id, { raiseFlags = true } =
   for (const node of [...graph.nodes.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const v = validateNode({ id: node.id, kind: node.kind, born_from: graph.parents.get(node.id) || [], time_points: node.time_points || [] },
       graph, { pendingAllowed: false });
+    if(node.fields?._semantic_relations!==undefined) {
+      if(!Array.isArray(node.fields._semantic_relations))v.problems.push({kind:'invalid_form',message:node.id+': semantic relations must be a list'});
+      else for(const relation of node.fields._semantic_relations)for(const message of semanticProblems(node,relation,graph))v.problems.push({kind:'invalid_form',message:node.id+': '+message});
+    }
     for (const p of v.problems) {
       problems.push({ node: node.id, ...p });
       if (raiseFlags) flags.push((await raiseFlagOnce(store, { project_id, kind: p.kind, node: node.id, message: p.message })).id);
+    }
+  }
+  // Missing optional capture remains a notice, but a supplied reference must resolve to an active node of the right kind.
+  for(const tp of await store.list('sa_time_points',{project_id})) {
+    for(const [field,kind,many] of [['location','locations',false],['cast','characters',true],['props','props',true]]) {
+      const value=tp[field]; if(value==null||value==='')continue;
+      const values=many?(Array.isArray(value)?value:[value]):[value];
+      if((many&&!Array.isArray(value))||values.some(id=>typeof id!=='string'||graph.nodes.get(id)?.kind!==kind)) {
+        const p={node:tp.id,kind:'invalid_form',message:tp.id+': '+field+' must reference active same-project '+kind+' nodes'};
+        problems.push(p); if(raiseFlags)flags.push((await raiseFlagOnce(store,{project_id,...p})).id);
+      }
     }
   }
   return { checked: graph.nodes.size, problems, flags };

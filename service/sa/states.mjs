@@ -45,7 +45,7 @@ export async function submitStateForm(store, { project_id, entries, written_by =
     }
     const ofNode = values.of_node ?? current?.fields?.of_node;
     const timePoints = values.time_points ?? current?.time_points ?? [];
-    const id = current ? current.id : stateId(ofNode, x => graph.nodes.has(x));
+    const id = current ? current.id : stateId(ofNode, x => graph.nodes.has(x) || graph.reservedIds?.has(x));
     const v = validateNode({ id, kind: STATE_KIND, born_from: [ofNode], time_points: timePoints }, graph, { pendingAllowed: false });
     if (v.problems.length) {
       for (const p of v.problems) await flag(p.kind, id, p.message);

@@ -1,0 +1,32 @@
+// Time-scoped semantic facts are separate from born_from: they never change the LEVEL DAG or stale traversal.
+export const SEMANTIC_RULES = Object.freeze({
+  done_by: {from:['action'],to:['characters','props','locations']},
+  spoken_by: {from:['dialogue'],to:['characters']},
+  involves: {from:['action'],to:['characters','props','locations']},
+  held_by: {from:['props'],to:['characters']},
+  positioned_at: {from:['characters'],to:['locations']},
+});
+export const semanticKey = r => [r.relation,r.target,r.position||''].join('|');
+export function semanticProblems(node, relation, graph) {
+  const problems=[],rule=SEMANTIC_RULES[relation?.relation],target=graph.nodes.get(relation?.target);
+  if(!rule || !rule.from.includes(node.kind)) problems.push('relation is not supported for this source kind');
+  if(!target || (rule && !rule.to.includes(target.kind))) problems.push('target must be an active same-project node of the relation target kind');
+  if(!Array.isArray(relation?.time_points)||!relation.time_points.length||relation.time_points.some(t=>!graph.timePoints.has(t)||!(node.time_points||[]).includes(t)))
+    problems.push('time_points must cite existing source-node time points');
+  if(relation?.position!==undefined && (typeof relation.position!=='string'||relation.position.length>500||relation.relation!=='positioned_at'))
+    problems.push('position is text of at most 500 characters for positioned_at only');
+  return problems;
+}
+export function buildSemanticForm(graph) {
+  const nodes=[...graph.nodes.values()],ids=nodes.map(n=>n.id).sort();
+  return {form:'semantic_relation_form',fields:{
+    node:{type:'ref',required:true,options:ids,description:'Existing source node. Its kind determines allowed relations.'},
+    expected_version:{type:'integer',minimum:1,required:true,description:'Current source version from known_nodes; all entries for this source in one batch use that version.'},
+    operation:{type:'enum',enum:['add','remove'],description:'Add evidence (default), or remove only the cited time-point evidence.'},
+    relation:{type:'enum',enum:Object.keys(SEMANTIC_RULES),required:true,description:'Meaning of this source-to-target fact; distinct from born_from.'},
+    target:{type:'ref',required:true,options:ids,description:'Existing target. Use relation_rules to choose its allowed kind.'},
+    time_points:{type:'ref[]',required:true,options:[...graph.timePoints].sort(),description:'Source-supported moments where this fact is true; must also belong to the source node.'},
+    position:{type:'text',description:'Source wording for positioned_at; omit for every other relation.'},
+  },relation_rules:SEMANTIC_RULES,known_nodes:nodes.map(n=>({node:n.id,kind:n.kind,version:n.version})),
+  how:'One flat entry per semantic fact. Code groups entries by source and writes one version per source. Adds are idempotent. No ids or born_from edges are created. Unsupported merge/split operations are not accepted.'};
+}
