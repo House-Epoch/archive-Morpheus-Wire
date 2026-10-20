@@ -5,6 +5,8 @@ import {createMemoryStore} from '../../service/sa/store/memory.mjs';
 import {createSupabaseStore} from '../../service/sa/store/supabase.mjs';
 import {createUser,createProject} from '../../service/sa/projects.mjs';
 import {issueToken} from '../../service/sa/auth.mjs';
+import {createWorkspace} from '../../service/sa/workspaces.mjs';
+import {verifyPress,payloadHash} from '../../service/sa/presses.mjs';
 
 async function fixture(){
   const store=createMemoryStore(),u=await createUser(store,{name:'Owner'}),other=await createUser(store,{name:'Other'});
@@ -126,4 +128,52 @@ test('connection verification probes the public SSE route without exposing its t
  assert.equal(out.checks.graph_stream.status,'passed');
  assert.equal(out.checks.widget_display.status,'untested');
  assert.equal(out.workflow_verified,false);
+});
+
+test('SDK approval has a real UI resource, canonical saved manifest and widget-only ticket; a press uses existing gates',async()=>{
+ const x=await fixture(),ws=await createWorkspace(x.store,{project_id:x.p.id,name:'Approval test',output:'film'});
+ const wave_id='wave_'+'d'.repeat(32),manifest_hash='e'.repeat(64),calls=[],forwards=[];
+ const saved={project_id:x.p.id,workspace_id:ws.id,wave_id,manifest_hash,version:1,state:'pending_approval',wave:'references',estimate_credits:'32',items:[{node:'character_ren',slot:'reference',label:'character_ren · reference',credits:32}],jobs:[]};
+ await x.store.insert('sa_nodes',{project_id:x.p.id,id:'character_ren',name:'Ren',kind:'characters',level:4,version:1,fields:{},time_points:[]});
+ const native={name:'read_wave',description:'Saved wave',inputSchema:{type:'object',properties:{project_id:{type:'string'},workspace_id:{type:'string'},wave_id:{type:'string'}}},
+  annotations:{readOnlyHint:true},securitySchemes:[{type:'oauth2',scopes:['projects:read','media:read']}]};
+ const bridge=createSdkBridge({store:x.store,env:x.env,pressSecret:'test-approval-secret',morpheus:{approve:async(user,body)=>{
+  forwards.push(body);
+  assert.equal(user,x.u.id);
+  assert.equal((await verifyPress(x.store,{press_id:body.press_id,user_id:user,project_id:body.project_id,workspace_id:body.workspace_id,action:'approve',payload_hash:payloadHash(body)})).valid,true);
+  saved.state='approved';saved.version=2;return {approved:true};
+ }},deps:{widgetHtml:'<html>approval</html>',fetchImpl:async(_url,init)=>{
+  const p=JSON.parse(init.body||'{}');calls.push(p);
+  return Response.json(p.action==='catalog'?{contract:'morpheus.native-media/v1',tools:[native]}:{data:saved,summary:'Saved state'});
+ }}});
+ const call=async(name,args)=>(await bridge(x.headers,{id:1,method:'tools/call',params:{name,arguments:args}})).body.result;
+ const catalog=(await bridge(x.headers,{id:2,method:'tools/list'})).body.result.tools;
+ const descriptor=catalog.find(t=>t.name==='story_atom_approve'),reader=catalog.find(t=>t.name==='get_approval_state');
+ assert.match(descriptor._meta['openai/outputTemplate'],/^ui:\/\/morpheus-wire\/workspace-[a-f0-9]+\.html$/);
+ assert.equal(descriptor._meta.ui.resourceUri,descriptor._meta['openai/outputTemplate']);
+ assert.equal(descriptor._meta['openai/widgetAccessible'],true);
+ assert.deepEqual(reader._meta.ui.visibility,['app']);assert.equal(reader._meta['openai/visibility'],'private');
+ const args={project_id:x.p.id,workspace_id:ws.id,wave_id,manifest_hash,expected_version:1,estimate_credits:999};
+ const preview=await call('story_atom_approve',args),ticket=preview._meta['story_atom/press_ticket'];
+ assert.ok(ticket);assert.equal(preview.structuredContent.estimate_credits,32);
+ assert.equal(preview._meta['story_atom/approval'].canonical.items[0].label,'Ren · reference');
+ assert.equal(preview._meta['story_atom/approval'].canonical.project_name,x.p.name);
+ assert.equal(preview._meta['story_atom/approval'].canonical.workspace_name,'Approval test');
+ assert.equal(preview._meta['story_atom/approval'].canonical.version,1);
+ assert.ok(Date.parse(preview._meta['story_atom/approval'].ticket_expires_at)>Date.now());
+ assert.ok(!JSON.stringify([preview.content,preview.structuredContent]).includes(ticket));
+ assert.equal(forwards.length,0);assert.equal((await x.store.list('sa_presses')).length,0);
+ assert.equal((await call('get_approval_state',{project_id:x.p.id,workspace_id:ws.id,wave_id})).structuredContent.state,'pending_approval');
+ const before=calls.length;
+ assert.equal((await call('get_approval_state',{project_id:x.q.id,workspace_id:ws.id,wave_id})).isError,true);
+ assert.equal(calls.length,before);
+ const wrong=await createWorkspace(x.store,{project_id:x.p.id,name:'Wrong workspace',output:'film'});
+ assert.equal((await call('get_approval_state',{project_id:x.p.id,workspace_id:wrong.id,wave_id})).structuredContent.code,'APPROVAL_CONTEXT_MISMATCH');
+ const ro=(await issueToken(x.store,{user_id:x.u.id,scopes:['projects:read']})).access_token;
+ const denied=(await bridge({...x.headers,'x-storyatom-authorization':'Bearer '+ro},{id:3,method:'tools/call',params:{name:'get_approval_state',arguments:{project_id:x.p.id,workspace_id:ws.id,wave_id}}})).body.result;
+ assert.equal(denied.structuredContent.code,'FORBIDDEN_SCOPE');
+ const pressed=await call('story_atom_press',{ticket,payload:{wave_id,manifest_hash,expected_version:1}});
+ assert.equal(pressed.structuredContent.pressed,'approve');assert.equal(forwards.length,1);
+ assert.deepEqual(Object.keys(forwards[0]).sort(),['expected_version','manifest_hash','press_id','project_id','wave_id','workspace_id']);
+ assert.equal((await call('get_approval_state',{project_id:x.p.id,workspace_id:ws.id,wave_id})).structuredContent.state,'approved');
 });

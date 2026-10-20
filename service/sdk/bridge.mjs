@@ -8,12 +8,17 @@ import { serviceTokenMatches } from '../sa/internal.mjs';
 import { ownedProject } from '../sa/projects.mjs';
 import { overview } from '../sa/reads.mjs';
 import { currentJob } from '../sa/pass.mjs';
+import { getWorkspace } from '../sa/workspaces.mjs';
+import { TICKET_TTL_MS } from '../sa/presses.mjs';
 import { CONTRACT, build } from './contract.mjs';
 
 const read = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const obj = (properties = {}, required = []) => ({ type:'object', properties, required, additionalProperties:false });
 const project = { type:'string', description:'The opaque Story Atom project id.' };
 const aliases = [
+  {name:'get_approval_state',description:'Widget-only read of the saved approval manifest and current state.',
+    inputSchema:obj({project_id:project,workspace_id:{type:'string'},wave_id:{type:'string'},job_id:{type:'string'}},['project_id','workspace_id']),
+    _meta:{ui:{visibility:['app']},'openai/visibility':'private','openai/widgetAccessible':true}},
   {name:'list_media',description:'List clean media for the owned Story Atom project.',inputSchema:obj({project_id:project},['project_id'])},
   {name:'list_node_media',description:'List current clean media linked to a node in the owned project.',inputSchema:obj({project_id:project,node:{type:'string'},cid:{type:'string'}},['project_id'])},
   {name:'get_media_delivery',description:'Get a short-lived delivery URL for a ready clean asset owned by this project.',inputSchema:obj({project_id:project,media_id:{type:'string'},asset_id:{type:'string'}},['project_id'])},
@@ -175,6 +180,29 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     await store.insert('sa_connection_checks',row);
     return row;
   }
+  async function approvalState(who,a) {
+    const projectRecord=await ownedProject(store,who.user_id,a.project_id);
+    const workspaceRecord=await getWorkspace(store,a.project_id,a.workspace_id);
+    if(Boolean(a.wave_id)===Boolean(a.job_id))throw error('INVALID_APPROVAL');
+    const wave=Boolean(a.wave_id);
+    const {nativeData:saved}=await nativeMedia.invoke(who,wave?'morpheus_read_wave':'morpheus_read_provider_job',
+      {project_id:a.project_id,...(wave?{workspace_id:a.workspace_id,wave_id:a.wave_id}:{job_id:a.job_id})});
+    if(saved.project_id!==a.project_id||saved.workspace_id!==a.workspace_id
+      ||(wave?saved.wave_id!==a.wave_id:saved.job_id!==a.job_id))throw error('APPROVAL_CONTEXT_MISMATCH');
+    const savedItems=Array.isArray(saved.items)?saved.items:[];
+    // One bounded, project-scoped name read; never one request per approval item.
+    const ids=[...new Set(savedItems.map(item=>item.node).filter(id=>typeof id==='string'))].slice(0,25);
+    const names=new Map((ids.length?await store.list('sa_nodes',{project_id:a.project_id,id:ids},{limit:25}):[]).map(node=>[node.id,node.name]));
+    const estimate=wave&&saved.estimate_credits!==null&&saved.estimate_credits!==undefined&&saved.estimate_credits!==''?Number(saved.estimate_credits):NaN;
+    return {project_id:a.project_id,workspace_id:a.workspace_id,project_name:projectRecord.name,workspace_name:workspaceRecord.name,...(wave?{wave_id:saved.wave_id}:{job_id:saved.job_id}),
+      manifest_hash:saved.manifest_hash,version:saved.version,state:saved.state,
+      estimate_credits:Number.isFinite(estimate)&&estimate>=0?estimate:null,
+      title:wave?String(saved.wave||'Media').replaceAll('_',' '):'Media job',
+      items:savedItems.map((item,index)=>({label:item.node
+        ? (names.get(item.node)||'Media item '+(index+1))+' · '+String(item.slot||'reference').replaceAll('_',' ')
+        : String(item.label||'Media item '+(index+1)),credits:Number(item.credits)})),
+      expires_at:saved.expires_at||saved.approval_expires_at||null};
+  }
   async function invoke(who,name,a) {
     if(name.startsWith('morpheus_')){
       const {result,tool,nativeData}=await nativeMedia.invoke(who,name,a);
@@ -194,8 +222,17 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     if(!who.scopes.includes('projects:read')) throw error('FORBIDDEN_SCOPE');
     if(!t.annotations.readOnlyHint && !who.scopes.includes('projects:write')) throw error('FORBIDDEN_SCOPE');
     if(['list_media','list_node_media','get_media_delivery','list_media_providers'].includes(name)&&!who.scopes.includes('media:read'))throw error('FORBIDDEN_SCOPE');
-    if(name.startsWith('story_atom_')) return callTool({store,morpheus,deps,pressSecret},who.user_id,name,a);
+    if(name.startsWith('story_atom_')){
+      const out=await callTool({store,morpheus,deps,pressSecret},who.user_id,name,a);
+      if(name!=='story_atom_approve')return out;
+      const saved=await approvalState(who,a);
+      const { _meta,...preview }=out;
+      return {...preview,estimate_credits:saved.estimate_credits,_meta:{..._meta,
+        'story_atom/approval':{...preview,estimate_credits:saved.estimate_credits,canonical:saved,
+          ticket_expires_at:new Date(Date.now()+TICKET_TTL_MS).toISOString()}}};
+    }
     switch(name){
+      case 'get_approval_state':return approvalState(who,a);
       case 'list_media_providers':return mediaRead(who.user_id,'/internal/providers');
       case 'list_media':{const m=await projectMedia(who.user_id,a.project_id);return {project_id:a.project_id,media:m.media,_meta:{previews:m.previews}};}
       case 'list_node_media':{const m=await projectMedia(who.user_id,a.project_id);return {project_id:a.project_id,links:m.links.filter(l=>l.node===(a.node||a.cid)),_meta:{previews:m.previews}};}
@@ -242,7 +279,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         else if(m.method==='ping')result({});
         else if(m.method==='tools/list'){
           let media=[];try{media=await nativeMedia.catalog(who);}catch{/* Graph tools stay available when media discovery fails. */}
-          result({tools:[...TOOLS,...aliases,...media].map(t=>t.name==='open_workspace'?{...t,_meta:{'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
+          result({tools:[...TOOLS,...aliases,...media].map(t=>['open_workspace','story_atom_approve'].includes(t.name)?{...t,_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
         }
         else if(m.method==='resources/list')result({resources:[{uri:uri(),name:'Story Atom Graph Navigator',mimeType:'text/html+skybridge'}]});
         else if(m.method==='resources/read'){

@@ -1,11 +1,12 @@
+import {hydrateApproval,hideApproval} from './approval';
 import { GraphNavigator } from '../src/index';
 import type { Graph, GNode, GEdge, TimePoint } from '../src/types';
 type Stream={url:string;token:string;project_id:string;expires_at:number};
-type Metadata={graph?:Graph;stream?:Stream};
+type Metadata={graph?:Graph;stream?:Stream;'story_atom/approval'?:unknown;'story_atom/press_ticket'?:string};
 type Change<T>={upsert:T[];remove:string[]};
 type Patch={base:string;revision:string;project:Graph['project'];nodes:Change<GNode>;timepoints:Change<TimePoint>;edges:Change<GEdge>};
 declare global { interface Window { openai?: {
-  toolResponseMetadata?:Metadata; callTool?:(name:string,args:Record<string,unknown>)=>Promise<unknown>;
+  toolResponseMetadata?:Metadata; toolOutput?:unknown; callTool?:(name:string,args:Record<string,unknown>)=>Promise<unknown>;
   setWidgetState?:(s:unknown)=>void; notifyIntrinsicHeight?:(h:number)=>void;
   sendFollowUpMessage?:(message:{prompt:string;scrollToBottom?:boolean})=>Promise<unknown>;
 }; } }
@@ -14,7 +15,7 @@ status.setAttribute('role','status');
 let nav:GraphNavigator|undefined,current:Graph|undefined,revision:string|undefined,spec:Stream|undefined;
 let lastGraph:Graph|undefined,renderedProject:string|undefined,chain=Promise.resolve();
 let controller:AbortController|undefined,retry:ReturnType<typeof setTimeout>|undefined,paint:ReturnType<typeof setTimeout>|undefined;
-let epoch=0,backoff=1000,closed=false,renewing=false;
+let epoch=0,backoff=1000,closed=false,renewing=false,displayingApproval=false;
 function notice(text:string) {
   status.textContent=text;status.hidden=false;
   if(nav)Object.assign(status.style,{position:'absolute',bottom:'0',left:'0',zIndex:'2',padding:'6px 10px',background:'#171a22',color:'#fff'});
@@ -95,16 +96,18 @@ async function resumeProject(){
 resumeButton.addEventListener('click',()=>void resumeProject());
 
 function queueRender(){
+  if(displayingApproval)return;
   clearTimeout(paint);
   paint=setTimeout(()=>{
-    const graph=current;if(!graph)return;
+    const graph=current;if(!graph||displayingApproval)return;
     chain=chain.then(async()=>{
-      if(current?.project?.id!==graph.project?.id)return;
+      if(displayingApproval||current?.project?.id!==graph.project?.id)return;
       if(!nav)nav=new GraphNavigator(root,{onSelect:n=>window.openai?.setWidgetState?.({project_id:current?.project?.id,selected_node:n?.id??null})});
       if(renderedProject===graph.project?.id)await nav.sync(graph);else await nav.load(graph);
+      if(displayingApproval)return;
       renderedProject=graph.project?.id;
       root.hidden=false;window.openai?.notifyIntrinsicHeight?.(640);
-    }).catch(()=>notice('The graph could not be displayed. Reopen the workspace to retry.'));
+    }).catch(()=>{if(!displayingApproval)notice('The graph could not be displayed. Reopen the workspace to retry.');});
   },50);
 }
 const edgeKey=(e:GEdge)=>JSON.stringify([e.source,e.target,e.kind||'']);
@@ -132,26 +135,26 @@ function metadataOf(value:unknown):Metadata|undefined {
   if(typeof value==='string'){try{return metadataOf(JSON.parse(value));}catch{return;}}
   if(!value||typeof value!=='object')return;
   const v=value as Metadata&{_meta?:unknown;result?:unknown;mcp_tool_result?:unknown;call_tool_result?:unknown};
-  if(v.graph)return v;
+  if(v.graph||v['story_atom/approval'])return v;
   for(const nested of [v._meta,v.result,v.mcp_tool_result,v.call_tool_result]){
     const meta=metadataOf(nested);if(meta)return meta;
   }
 }
 async function renew(){
-  if(renewing||!current?.project?.id||!window.openai?.callTool)return;
+  if(displayingApproval||renewing||!current?.project?.id||!window.openai?.callTool)return;
   renewing=true;const target=current.project.id;
   try {
     const out=await window.openai.callTool('open_workspace',{project_id:target});
-    if(current?.project?.id!==target)return;
+    if(displayingApproval||current?.project?.id!==target)return;
     const meta=metadataOf(out)??metadataOf(window.openai.toolResponseMetadata);
     if(meta?.stream?.project_id!==target||meta.stream.expires_at<=Date.now())throw new Error('missing ticket');
     hydrate(meta);
-  }catch{notice('Live view disconnected. Retrying…');retry=setTimeout(connect,Math.min(backoff*=2,30000));}
+  }catch{if(!displayingApproval){notice('Live view disconnected. Retrying…');retry=setTimeout(connect,Math.min(backoff*=2,30000));}}
   finally{renewing=false;}
 }
 async function connect(){
   stop();
-  if(closed||document.hidden||!current)return;
+  if(displayingApproval||closed||document.hidden||!current)return;
   if(!spec||spec.expires_at<=Date.now()+1000){if(window.openai?.callTool)void renew();else notice('Live view unavailable in this host. Reopen the navigator to refresh.');return;}
   const id=epoch,active=new AbortController();controller=active;
   let watchdog=setTimeout(()=>active.abort(),30000);
@@ -182,9 +185,11 @@ async function connect(){
 }
 function hydrate(value:unknown=window.openai?.toolResponseMetadata){
   const meta=metadataOf(value);
+  if(hydrateApproval(meta)){displayingApproval=true;stop();clearTimeout(paint);root.hidden=true;recovery.hidden=true;status.hidden=true;return;}
   if(!meta?.graph)return;
+  const wasApproval=displayingApproval;displayingApproval=false;hideApproval();
   const incoming=meta.graph;
-  if(incoming!==lastGraph){
+  if(incoming!==lastGraph||wasApproval){
     const changed=current?.project?.id!==incoming.project?.id;
     lastGraph=incoming;current=incoming;revision=undefined;
     if(changed){stop();spec=undefined;requestedJob=undefined;requestConfirmed=false;resumeStatus.textContent='';resumePrompt.hidden=true;}
@@ -193,7 +198,7 @@ function hydrate(value:unknown=window.openai?.toolResponseMetadata){
   }
   if(meta.stream&&meta.stream.project_id===current?.project?.id&&meta.stream.token!==spec?.token){
     spec=meta.stream;void connect();
-  }
+  }else if(wasApproval&&spec)void connect();
 }
 window.addEventListener('openai:set_globals',()=>hydrate());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else void connect();});
