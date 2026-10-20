@@ -41,3 +41,39 @@ test('the whole SA-1 flow runs on the Supabase store: ingest -> forms -> pending
   assert.deepEqual(fake.db.get('sa_node_versions').filter(v => v.node_id === 'character_evan_mercer').map(v => v.version), [1, 2]);
   assert.ok(fake.calls.every(c => c.headers.apikey === 'sb_secret_test'));
 });
+
+test('the served loop and the Morpheus handoffs run the same over the Supabase adapter', async () => {
+  const { createFakePostgrest } = await import('../helpers/fake_postgrest.mjs');
+  const { createSupabaseStore } = await import('../../service/sa/store/supabase.mjs');
+  const { startStoryAtom } = await import('../helpers/sa_server.mjs');
+  const { settled } = await import('../../service/sa/runs.mjs');
+  const fake = createFakePostgrest();
+  const sa = await startStoryAtom({ store: createSupabaseStore({ url: 'https://db.example', key: 'sb_secret_test', fetchImpl: fake.fetchImpl }) });
+  try {
+    const nik = await sa.signIn('Nik');
+    const start = await sa.call(nik.token, 'story_atom_start', { text: Array.from({ length: 30 }, (_, i) => `w${i}`).join(' '), name: 'Julie' });
+    await settled(start.run);
+    const project_id = start.project_id;
+    let job = await sa.call(nik.token, 'story_atom_next', { project_id });
+    const stages = [];
+    while (!job.done) {
+      stages.push(job.stage);
+      const forms = job.stage === 'extract' && job.job === 'extract_time_point_0001'
+        ? { characters: [{ name: 'Julie', time_points: ['time_point_0001'] }], time_point: [{ time_point: 'time_point_0001', cast: ['character_julie'] }] } : {};
+      job = (await sa.call(nik.token, 'story_atom_submit', { project_id, job: job.job, forms })).next;
+    }
+    assert.deepEqual(stages, ['extract', 'extract', 'cleanup', 'l5_pass', 'living_stage']);
+    const ws = await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'create', name: 'Trailer', output: 'trailer' });
+    const user = nik.user;
+    const req = await sa.internal('/internal/required_media', { project_id, workspace_id: ws.id }, { user });
+    assert.ok(req.body.items.some(i => i.node === 'character_julie' && i.slot === 'cast_turnaround'));
+    const linked = await sa.internal('/internal/link_media', { project_id, link_id: 'link_' + 'a'.repeat(32), node: 'character_julie', media_id: 'media_' + 'a'.repeat(32), role: 'reference', workspace_id: ws.id, time_point: 'time_point_0001', rebase: false }, { user });
+    assert.equal(linked.body.ok, true);
+    assert.deepEqual((await sa.internal('/internal/stale_set', { project_id, workspace_id: ws.id }, { user })).body, { items: [] });
+    assert.equal((await sa.internal('/internal/raise_flag', { project_id, source: 'system', kind: 'provider_failure', node: 'character_julie', message: 'x' }, { user })).body.ok, true);
+    assert.equal((await sa.internal('/internal/verify_token', { token: nik.token })).body.user_id, 'user_nik');
+    // every call went through PostgREST with the key; the tokens table never holds a secret
+    assert.ok(fake.calls.length > 50 && fake.calls.every(c => c.headers.apikey === 'sb_secret_test'));
+    assert.ok(!JSON.stringify(fake.db.get('sa_tokens')).includes(nik.token));
+  } finally { await sa.close(); }
+});
