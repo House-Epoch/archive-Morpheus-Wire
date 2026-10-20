@@ -77,6 +77,10 @@ export class GraphNavigator {
   private keepLayout = false;
   private stableIds = new Set<string>();
   private windowStart: number | null = null;
+  private settleAt = 0;
+  private lastFrameAt = 0;
+  private nodeDragActive = false;
+  private timelineDragActive = false;
 
   constructor(private root: HTMLElement, private opts: NavigatorOptions = {}) {
     root.classList.add('sa-graph-navigator');
@@ -133,9 +137,9 @@ export class GraphNavigator {
     new ResizeObserver(() => {
       const before=[this.W,this.H];this.measure();
       if(before[0]===this.W&&before[1]===this.H)return;
-      this.keepLayout=false;this.placeLinear(true);this.renderBar(false);this.reheat(0.2);
+      this.userLayoutChange();this.placeLinear(true);this.renderBar(false);this.reheat(0.2);
     }).observe(this.el.stage);
-    this.sim.on('end',()=>{this.freezeLayout();this.opts.onViewChange?.();});
+    this.sim.on('end',()=>{if(this.nodeDragActive||this.timelineDragActive)return;this.freezeLayout();this.opts.onViewChange?.();});
     this.app.ticker.add(() => this.frame());
     this.bindInput();
   }
@@ -152,7 +156,7 @@ export class GraphNavigator {
   // ───────────────────────────────────────────── data
   async load(g: Graph, view?: NavigatorViewState) {
     await this.ready;
-    this.sim.stop();this.keepLayout=false;this.stableIds.clear();
+    this.sim.stop();this.keepLayout=false;this.stableIds.clear();this.settleAt=0;this.lastFrameAt=0;
     for (const id of this.frameImages.keys()) this.releaseFrame(id);
     this.nodes.clear(); this.links = []; this.adj.clear(); this.tps = []; this.labOff.clear();
     this.selected = this.hover = null; this.world.position.set(0, 0); this.world.scale.set(1);
@@ -241,7 +245,7 @@ export class GraphNavigator {
     this.center=Math.max(0,Math.min(centerId?this.nodes.get(centerId)?.timeIndex??this.center:this.center,Math.max(0,this.tps.length-1)));
     const [lo,hi]=this.windowRange();
     if(this.center<lo||this.center>hi)this.center=lo+Math.max(0,Math.min(hi-lo,centerOffset));
-    this.sim.stop();this.keepLayout=false;
+    this.sim.stop();this.keepLayout=false;this.settleAt=0;
     this.commit(0,true);this.placeLinear(true);this.snapAppearance();this.refreshCollide();
     const pinned:{n:N;fx:N['fx'];fy:N['fy']}[]=[];
     for(const [id,p] of oldPositions){
@@ -390,10 +394,10 @@ export class GraphNavigator {
     }
   }
   private freezeLayout(stableIds=new Set(this.sim.nodes().map(n=>n.id))) {
-    this.keepLayout=true;this.stableIds=stableIds;
+    this.keepLayout=true;this.stableIds=stableIds;this.settleAt=0;
     this.sim.alpha(0).stop();for(const n of this.sim.nodes())n.vx=n.vy=0;
   }
-  private userLayoutChange() {this.keepLayout=false;this.stableIds.clear();}
+  private userLayoutChange() {this.keepLayout=false;this.stableIds.clear();this.settleAt=performance.now()+2500;}
 
   // ───────────────────────────────────────────── layout
   private levelY(n: N) {
@@ -594,10 +598,23 @@ export class GraphNavigator {
 
   // ───────────────────────────────────────────── frame
   private frame() {
-    for (const t of this.tps) if (t) { t.fx! += (t.tx! - t.fx!) * 0.16; t.x = t.fx!; t.y = t.fy!; if (Math.abs(t.tx! - t.fx!) > 0.5) this.reheat(0.3); }
+    const now=performance.now(),elapsed=this.lastFrameAt?Math.min(100,Math.max(0,now-this.lastFrameAt)):1000/60;this.lastFrameAt=now;
+    const finish=!this.keepLayout&&this.settleAt>0&&now>=this.settleAt&&!this.nodeDragActive&&!this.timelineDragActive;
+    if(finish){this.sim.stop();this.placeLinear(true);this.snapAppearance();}
+    // Low frame rates must not stretch a user navigation into seconds of sliding.
+    const ease=1-Math.pow(0.84,elapsed/(1000/60));
+    for (const t of this.tps) if (t) { t.fx! += (t.tx! - t.fx!) * ease; t.x = t.fx!; t.y = t.fy!; if (Math.abs(t.tx! - t.fx!) > 0.5) this.reheat(0.3); }
     const nodes = this.sim.nodes();
     for (const n of nodes) if (n.linear && n.type !== TP) {     // beats: centred over, and stretched across, their time points
       const [lo, hi] = this.beatSpan(n); n.bx0 = lo; n.bx1 = hi; n.fx = n.x = (lo + hi) / 2; n.fy = n.y = this.beatY;
+    }
+    if(finish){
+      // Complete the same finite cooling used at load, without waiting for a
+      // rendered frame per force tick. Passive updates never start this deadline.
+      this.refreshCollide();
+      for(let ticks=0;ticks<220&&this.sim.alpha()>=this.sim.alphaMin();ticks++)this.sim.tick();
+      if(this.sim.alpha()<this.sim.alphaMin()){this.freezeLayout();this.opts.onViewChange?.();}
+      else{this.settleAt=now+250;this.sim.restart();}
     }
     const focus = this.selected ?? this.hover, near = focus ? this.scopedNeighbours(focus) : null;
     for (const n of nodes) {
@@ -772,6 +789,7 @@ export class GraphNavigator {
     cv.addEventListener('pointerdown', ev => {
       const node = this.hit(this.toWorld(ev));
       drag = { x: ev.clientX, y: ev.clientY, wx: this.world.x, wy: this.world.y, moved: false, node: node && !node.linear ? node : null };
+      this.nodeDragActive=!!drag.node;
       cv.setPointerCapture(ev.pointerId);
     });
     cv.addEventListener('pointermove', ev => {
@@ -782,9 +800,15 @@ export class GraphNavigator {
     });
     cv.addEventListener('pointerup', ev => {
       if (drag?.node) { drag.node.fx = undefined; drag.node.fy = undefined; }
+      this.nodeDragActive=false;
+      if(drag?.node&&drag.moved){this.userLayoutChange();this.reheat(0.15);}
       if (drag && !drag.moved) this.select(this.hit(this.toWorld(ev)));
       drag = null;
       this.opts.onViewChange?.();
+    });
+    cv.addEventListener('pointercancel',()=>{
+      if(drag?.node){drag.node.fx=drag.node.fy=undefined;this.userLayoutChange();this.reheat(0.15);}
+      this.nodeDragActive=false;drag=null;
     });
     cv.addEventListener('pointerleave', () => { this.hover = null; (this as any)._mouse = null; });
     // fixed frame: no zoom or pan. Wheel over the graph steps through time instead.
@@ -793,9 +817,11 @@ export class GraphNavigator {
     // bottom bar: one solid line + a round thumb; click or drag anywhere on it
     const barIndex = (ev: PointerEvent) => { const r = this.el.track.getBoundingClientRect(); return ((ev.clientX - r.left) / r.width) * Math.max(this.tps.length - 1, 1); };
     let barDrag = false;
-    this.el.bar.addEventListener('pointerdown', ev => { barDrag = true; this.el.bar.setPointerCapture(ev.pointerId); this.setWindow(barIndex(ev)); });
+    this.el.bar.addEventListener('pointerdown', ev => { barDrag = this.timelineDragActive = true; this.el.bar.setPointerCapture(ev.pointerId); this.setWindow(barIndex(ev)); });
     this.el.bar.addEventListener('pointermove', ev => { if (barDrag) this.setWindow(barIndex(ev)); });
-    this.el.bar.addEventListener('pointerup', () => { barDrag = false; });
+    const endBarDrag=()=>{barDrag=this.timelineDragActive=false;if(!this.keepLayout){this.userLayoutChange();this.reheat(0.18);}};
+    this.el.bar.addEventListener('pointerup',endBarDrag);
+    this.el.bar.addEventListener('pointercancel',endBarDrag);
     this.el.bar.addEventListener('wheel', ev => { ev.preventDefault(); this.glide(ev); }, { passive: false });
     this.el.toggle.addEventListener('click', () => this.setPanelOpen(!this.panelOpen));
     this.el.span.addEventListener('input', () => this.setWindow(this.center, Number(this.el.span.value)));
