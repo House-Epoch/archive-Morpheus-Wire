@@ -133,7 +133,8 @@ test('connection verification probes the public SSE route without exposing its t
 test('SDK approval has a real UI resource, canonical saved manifest and widget-only ticket; a press uses existing gates',async()=>{
  const x=await fixture(),ws=await createWorkspace(x.store,{project_id:x.p.id,name:'Approval test',output:'film'});
  const wave_id='wave_'+'d'.repeat(32),manifest_hash='e'.repeat(64),calls=[],forwards=[];
- const saved={project_id:x.p.id,workspace_id:ws.id,wave_id,manifest_hash,version:1,state:'pending_approval',wave:'references',estimate_credits:'32',items:[{label:'Ren reference',credits:32}],jobs:[]};
+ const saved={project_id:x.p.id,workspace_id:ws.id,wave_id,manifest_hash,version:1,state:'pending_approval',wave:'references',estimate_credits:'32',items:[{node:'character_ren',slot:'reference',label:'character_ren · reference',credits:32}],jobs:[]};
+ await x.store.insert('sa_nodes',{project_id:x.p.id,id:'character_ren',name:'Ren',kind:'characters',level:4,version:1,fields:{},time_points:[]});
  const native={name:'read_wave',description:'Saved wave',inputSchema:{type:'object',properties:{project_id:{type:'string'},workspace_id:{type:'string'},wave_id:{type:'string'}}},
   annotations:{readOnlyHint:true},securitySchemes:[{type:'oauth2',scopes:['projects:read','media:read']}]};
  const bridge=createSdkBridge({store:x.store,env:x.env,pressSecret:'test-approval-secret',morpheus:{approve:async(user,body)=>{
@@ -155,7 +156,9 @@ test('SDK approval has a real UI resource, canonical saved manifest and widget-o
  const args={project_id:x.p.id,workspace_id:ws.id,wave_id,manifest_hash,expected_version:1,estimate_credits:999};
  const preview=await call('story_atom_approve',args),ticket=preview._meta['story_atom/press_ticket'];
  assert.ok(ticket);assert.equal(preview.structuredContent.estimate_credits,32);
- assert.equal(preview._meta['story_atom/approval'].canonical.items[0].label,'Ren reference');
+ assert.equal(preview._meta['story_atom/approval'].canonical.items[0].label,'Ren · reference');
+ assert.equal(preview._meta['story_atom/approval'].canonical.project_name,x.p.name);
+ assert.equal(preview._meta['story_atom/approval'].canonical.workspace_name,'Approval test');
  assert.equal(preview._meta['story_atom/approval'].canonical.version,1);
  assert.ok(Date.parse(preview._meta['story_atom/approval'].ticket_expires_at)>Date.now());
  assert.ok(!JSON.stringify([preview.content,preview.structuredContent]).includes(ticket));

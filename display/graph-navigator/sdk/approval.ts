@@ -1,6 +1,6 @@
 
 type Binding={project_id:string;workspace_id:string;wave_id?:string;job_id?:string;manifest_hash:string;expected_version:number};
-type Saved={project_id:string;workspace_id:string;wave_id?:string;job_id?:string;manifest_hash:string;version:number;state:string;estimate_credits:number|null;title?:string;items?:{label:string;credits:number}[]};
+type Saved={project_id:string;workspace_id:string;project_name?:string;workspace_name?:string;wave_id?:string;job_id?:string;manifest_hash:string;version:number;state:string;estimate_credits:number|null;title?:string;items?:{label:string;credits:number}[]};
 type Preview=Binding&{ticket_expires_at?:string;canonical?:Saved};
 type Active={binding:Preview;ticket:string;key:string;saved?:Saved;busy:boolean;continued:boolean;notYet:boolean};
 const card=document.getElementById('approval')!;
@@ -47,7 +47,7 @@ function controls(a:Active){
 function paint(a:Active,message?:string){
   if(active!==a)return;
   title.textContent=(a.saved?.title||'Media')+' approval';
-  context.textContent='Project: '+a.binding.project_id+' · Workspace: '+a.binding.workspace_id;
+  context.textContent=(a.saved?.project_name||'Selected project')+' · '+(a.saved?.workspace_name||'Selected workspace');
   const rows=a.saved?.items||[];
   estimate.textContent=priced(a.saved)?String(a.saved!.estimate_credits)+' credits · '+rows.length+' item'+(rows.length===1?'':'s'):(a.binding.job_id?'Canonical cost is unavailable for single-job previews. Request a saved wave approval instead.':'Canonical cost estimate unavailable. Approval is disabled.');
   items.replaceChildren(...rows.map(row=>{const li=document.createElement('li');li.textContent=row.label+(Number.isFinite(row.credits)?' · '+row.credits+' credits':'');return li;}));

@@ -187,7 +187,7 @@ try{
   await p.addInitScript(mode=>{
    const binding={project_id:'project_approval',workspace_id:'workspace_references',wave_id:'wave_'+'a'.repeat(32),manifest_hash:'b'.repeat(64),expected_version:1};
    window.approvalBinding=binding;window.approvalMode=mode;window.pressCalls=[];window.followups=[];window.approvalReads=0;window.approvalHeights=[];
-   window.savedApproval={project_id:binding.project_id,workspace_id:binding.workspace_id,wave_id:binding.wave_id,manifest_hash:binding.manifest_hash,version:mode==='stale'?2:1,state:'pending_approval',title:'References',estimate_credits:32,items:[{label:'Lantern reference',credits:32}]};
+   window.savedApproval={project_id:binding.project_id,workspace_id:binding.workspace_id,project_name:'Harbour Lantern',workspace_name:'References and director boards',wave_id:binding.wave_id,manifest_hash:binding.manifest_hash,version:mode==='stale'?2:1,state:'pending_approval',title:'References',estimate_credits:32,items:[{label:'Lantern reference',credits:32}]};
    const meta=()=>({'story_atom/press_ticket':'private-widget-ticket','story_atom/approval':{...binding,estimate_credits:999,ticket_expires_at:new Date(mode==='expired'?0:Date.now()+3600000).toISOString()}});
    window.approvalMeta=meta();
    window.openai={toolOutput:{widget:'approve',...binding,estimate_credits:999},toolResponseMetadata:{mcp_tool_result:{_meta:window.approvalMeta}},notifyIntrinsicHeight:height=>window.approvalHeights.push(height),
@@ -216,6 +216,8 @@ try{
  assert.equal(await approval.locator('#approval-approve').isEnabled(),true);
  assert.ok(await approval.evaluate(()=>window.approvalHeights.includes(640)),'standalone approval requests enough intrinsic height for its human controls');
  assert.match(await approval.locator('#approval-estimate').textContent(),/32 credits.*1 item/);
+ assert.equal(await approval.locator('#approval-context').textContent(),'Harbour Lantern · References and director boards');
+ assert.ok(!(await approval.locator('#approval-context').textContent()).includes('project_approval'));
  assert.equal(await approval.evaluate(()=>window.pressCalls.length),0,'hydration never approves');
  assert.ok(!(await approval.locator('body').textContent()).includes('private-widget-ticket'),'ticket is never written into DOM');
  await approval.locator('#approval-not-yet').click();

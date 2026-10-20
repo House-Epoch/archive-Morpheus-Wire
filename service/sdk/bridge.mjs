@@ -181,20 +181,26 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     return row;
   }
   async function approvalState(who,a) {
-    await ownedProject(store,who.user_id,a.project_id);
-    await getWorkspace(store,a.project_id,a.workspace_id);
+    const projectRecord=await ownedProject(store,who.user_id,a.project_id);
+    const workspaceRecord=await getWorkspace(store,a.project_id,a.workspace_id);
     if(Boolean(a.wave_id)===Boolean(a.job_id))throw error('INVALID_APPROVAL');
     const wave=Boolean(a.wave_id);
     const {nativeData:saved}=await nativeMedia.invoke(who,wave?'morpheus_read_wave':'morpheus_read_provider_job',
       {project_id:a.project_id,...(wave?{workspace_id:a.workspace_id,wave_id:a.wave_id}:{job_id:a.job_id})});
     if(saved.project_id!==a.project_id||saved.workspace_id!==a.workspace_id
       ||(wave?saved.wave_id!==a.wave_id:saved.job_id!==a.job_id))throw error('APPROVAL_CONTEXT_MISMATCH');
+    const savedItems=Array.isArray(saved.items)?saved.items:[];
+    // One bounded, project-scoped name read; never one request per approval item.
+    const ids=[...new Set(savedItems.map(item=>item.node).filter(id=>typeof id==='string'))].slice(0,25);
+    const names=new Map((ids.length?await store.list('sa_nodes',{project_id:a.project_id,id:ids},{limit:25}):[]).map(node=>[node.id,node.name]));
     const estimate=wave&&saved.estimate_credits!==null&&saved.estimate_credits!==undefined&&saved.estimate_credits!==''?Number(saved.estimate_credits):NaN;
-    return {project_id:a.project_id,workspace_id:a.workspace_id,...(wave?{wave_id:saved.wave_id}:{job_id:saved.job_id}),
+    return {project_id:a.project_id,workspace_id:a.workspace_id,project_name:projectRecord.name,workspace_name:workspaceRecord.name,...(wave?{wave_id:saved.wave_id}:{job_id:saved.job_id}),
       manifest_hash:saved.manifest_hash,version:saved.version,state:saved.state,
       estimate_credits:Number.isFinite(estimate)&&estimate>=0?estimate:null,
       title:wave?String(saved.wave||'Media').replaceAll('_',' '):'Media job',
-      items:Array.isArray(saved.items)?saved.items.map(item=>({label:String(item.label||item.key||'Media item'),credits:Number(item.credits)})):[],
+      items:savedItems.map((item,index)=>({label:item.node
+        ? (names.get(item.node)||'Media item '+(index+1))+' · '+String(item.slot||'reference').replaceAll('_',' ')
+        : String(item.label||'Media item '+(index+1)),credits:Number(item.credits)})),
       expires_at:saved.expires_at||saved.approval_expires_at||null};
   }
   async function invoke(who,name,a) {
