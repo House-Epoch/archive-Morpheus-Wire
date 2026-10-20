@@ -24,7 +24,18 @@ export function internalRoutes(app, deps) {
   const { repo, config } = deps;
   const ctxFor = res => ({ ...deps, owner: res.locals.owner, identity: { owner: res.locals.owner, scopes: [] } });
   const run = handler => async (req, res, next) => { try { res.json(await handler(req, res)); } catch (error) { next(error); } };
-  app.get('/internal/health', serviceAuth(config, { user: false }), (_q, res) => res.json({ status: 'ok', service: config.name, story_atom: deps.storyAtom.status() }));
+  app.get('/internal/health', serviceAuth(config, { user: false }), run(async (_q, res) => {
+    const database = await repo.ready();
+    if (!database) res.status(503);
+    return {status:database?'ok':'unavailable',service:config.name,database,git_sha:process.env.RAILWAY_GIT_COMMIT_SHA||null,story_atom:deps.storyAtom.status()};
+  }));
+  // Read-only delivery handoff. Story Atom checks project ownership before calling;
+  // the repository independently filters all media and links by owner + project.
+  app.post('/internal/project_media', serviceAuth(config), run((req,res) => {
+    const project_id=projectId.parse(req.body?.project_id);
+    return repo.portal(res.locals.owner,project_id);
+  }));
+  app.get('/internal/providers', serviceAuth(config), run((_req,res) => deps.providers.list(res.locals.owner)));
   app.post('/internal/rebase_choices', serviceAuth(config), run((req, res) => {
     const ctx = ctxFor(res), p = rebasePress.parse(req.body);
     return withPress(ctx, { action: 'rebase', project_id: p.project_id, workspace_id: p.workspace_id, body: req.body }, () => rebaseChoices(ctx, p, { pressed: true }));

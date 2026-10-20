@@ -1,0 +1,19 @@
+name: Morpheus deployment contract
+on:
+  pull_request:
+    branches: [samo_build_mw1]
+  push:
+    branches: [samo_build_mw1]
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm test
