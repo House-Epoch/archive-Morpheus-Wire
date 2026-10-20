@@ -198,8 +198,8 @@ try{
   await stable.screenshot({path:'artifacts/packaged-settle-failure.png',timeout:5000}).catch(()=>{});
   throw error;
  }
- await stable.locator('[data-act="fold"][data-key="L4"]').click();
- await stable.locator('[data-act="fold"][data-key="t:L4.CAST"]').click();
+ await stable.locator('[data-act="fold"][data-key="L4"]').first().click();
+ await stable.locator('[data-act="fold"][data-key="t:L4.CAST"]').first().click();
  await stable.locator('[data-vis] [data-scroll-key]').evaluate(el=>{el.scrollTop=100;});
  await stable.locator('[data-pick="actor_10"]').evaluate(el=>el.focus({preventScroll:true}));
  await stable.evaluate(()=>{
