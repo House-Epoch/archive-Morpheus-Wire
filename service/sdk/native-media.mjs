@@ -45,7 +45,7 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
   async function request(who,body){
     if(!configured)fail('MORPHEUS_NOT_CONFIGURED');
     let r;
-    try{r=await fetchImpl(base+'/internal/native_media',{method:'POST',redirect:'error',signal:AbortSignal.timeout(25000),
+    try{r=await fetchImpl(base+'/internal/native_media',{method:'POST',redirect:'error',signal:AbortSignal.timeout(body.action==='catalog'?5000:20000),
       headers:{authorization:'Bearer '+env.SERVICE_TOKEN,'x-user-id':who.user_id,'content-type':'application/json'},
       body:JSON.stringify({...body,scopes:scopesOf(who)})});}
     catch{fail('MORPHEUS_UNAVAILABLE');}
