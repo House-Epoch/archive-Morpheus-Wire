@@ -30,8 +30,11 @@ test('adapter preserves canonical project ids, checks ownership, and retires old
   assert.equal(retired.structuredContent.code,'RETIRED_OR_UNKNOWN_TOOL');
   const singleton=await x.call('open_workspace',{});
   assert.equal(singleton.isError,undefined);
-  assert.equal(singleton.structuredContent.project_id,x.p.id);
-  assert.equal(singleton._meta.graph.project.id,x.p.id);
+  assert.equal(singleton.structuredContent.project_id,null);
+  assert.equal(singleton.structuredContent.selection_required,true);
+  assert.equal(singleton._meta.graph,undefined);
+  assert.deepEqual(singleton._meta.project_picker.projects.map(p=>p.project_id),[x.p.id]);
+  assert.equal((await x.store.list('sa_projects',{})).length,2,'opening the picker never creates a project');
   const newProject=await createProject(x.store,{owner_id:x.u.id,name:'Another project'});
   const library=await x.call('open_workspace',{});
   assert.equal(library.structuredContent.selection_required,true);
@@ -39,6 +42,22 @@ test('adapter preserves canonical project ids, checks ownership, and retires old
   const ws=await x.call('open_workspace',{project_id:x.p.id});
   assert.equal(ws._meta.graph.project.id,x.p.id);
   assert.equal(ws.structuredContent._meta,undefined);
+  const reopened=await x.call('open_workspace',{project_id:x.p.id});
+  assert.equal(typeof ws._meta['story_atom/view_id'],'string');
+  assert.notEqual(ws._meta['story_atom/view_id'],reopened._meta['story_atom/view_id'],'a fresh explicit selection differs from repeated host globals');
+  assert.equal(ws.structuredContent['story_atom/view_id'],undefined);
+  assert.equal(typeof singleton._meta['story_atom/view_id'],'string');
+});
+test('project recommendations preserve an unselected, owner-scoped picker',async()=>{
+  const x=await fixture();
+  const existing=await createProject(x.store,{owner_id:x.u.id,name:'Inter/Knotted Episode One: The Last Fall'});
+  const result=await x.call('open_workspace',{source_name:'InterKnotted_Episode_1_The_Last_Fall(1)(1).docx'});
+  assert.equal(result.structuredContent.project_id,null);
+  assert.equal(result._meta.graph,undefined);
+  assert.deepEqual(result.structuredContent.recommendations.map(p=>p.project_id),[existing.id]);
+  const privateMatch=await x.call('open_workspace',{query:'Private'});
+  assert.deepEqual(privateMatch.structuredContent.recommendations,[]);
+  assert.ok(!privateMatch.structuredContent.projects.some(p=>p.project_id===x.q.id));
 });
 test('bridge requires BOTH the adapter secret and a user credential; no identity header bypass',async()=>{
   const x=await fixture(),m={id:1,method:'tools/call',params:{name:'list_projects'}};
@@ -64,6 +83,7 @@ test('only canonical tools and explicit read aliases are listed',async()=>{
   const names=r.body.result.tools.map(t=>t.name);
   assert.ok(names.includes('story_atom_submit'));assert.ok(names.includes('get_connection_status'));assert.ok(!names.includes('save_graph'));
   const widget=r.body.result.tools.find(t=>t.name==='open_workspace');
+  for(const name of ['story_atom_start','story_atom_add_source'])assert.deepEqual(r.body.result.tools.find(t=>t.name===name)._meta['openai/fileParams'],['file'],'SDK preserves host upload wiring for '+name);
   assert.ok(!widget.inputSchema.required?.includes('project_id'));
   assert.match(widget._meta['openai/outputTemplate'],/^ui:\/\/morpheus-wire\/workspace-[a-f0-9]+\.html$/);
 });
@@ -88,6 +108,19 @@ test('Supabase pagination handles a server cap smaller than the requested page a
   assert.equal((await s.list('sa_nodes',{}, {limit:250})).length,250);
   assert.deepEqual(await s.list('sa_nodes',{}, {limit:0}),[]);
   assert.ok(calls.every(u=>u.searchParams.get('order')==='project_id.asc,id.asc'));
+});
+
+test('source filename recommendations request metadata without downloading story bodies',async()=>{
+  const calls=[];
+  const s=createSupabaseStore({url:'https://db.example',key:'sb_secret_test',fetchImpl:async url=>{
+    const u=new URL(url);calls.push(u);
+    return Response.json(u.searchParams.get('offset')==='0'?[{project_id:'project_owned',file_name:'Episode One.docx'}]:[]);
+  }});
+  assert.deepEqual(await s.list('sa_sources',{project_id:['project_owned']},{columns:['project_id','file_name']}),[{project_id:'project_owned',file_name:'Episode One.docx'}]);
+  assert.ok(calls.every(u=>u.searchParams.get('select')==='project_id,file_name'));
+  assert.ok(calls.every(u=>u.searchParams.get('project_id')==='in.("project_owned")'));
+  await assert.rejects(s.list('sa_nodes',{}, {columns:['id']}),/STORE_INVALID_COLUMNS/,'projection cannot bypass retired-node filtering');
+  await assert.rejects(s.list('sa_sources',{}, {columns:['*']}),/STORE_INVALID_COLUMNS/);
 });
 
 test('Graph Navigator receives clean signed thumbnails from owner-scoped Morpheus handoff',async()=>{
@@ -177,3 +210,4 @@ test('SDK approval has a real UI resource, canonical saved manifest and widget-o
  assert.deepEqual(Object.keys(forwards[0]).sort(),['expected_version','manifest_hash','press_id','project_id','wave_id','workspace_id']);
  assert.equal((await call('get_approval_state',{project_id:x.p.id,workspace_id:ws.id,wave_id})).structuredContent.state,'approved');
 });
+

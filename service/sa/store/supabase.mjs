@@ -50,10 +50,11 @@ export function createSupabaseStore({ url = process.env.SUPABASE_URL, key = proc
       const rows = await call('GET', table, p);
       return rows[0]&&visibleRow(table,rows[0],includeRetired)?rows[0]:null;
     },
-    async list(table, where = {}, { order, limit, includeRetired=false } = {}) {
+    async list(table, where = {}, { order, limit, columns, includeRetired=false } = {}) {
       if (limit !== undefined && (!Number.isInteger(limit) || limit < 0)) throw new Error('STORE_INVALID_LIMIT');
       if (limit === 0) return [];
-      const p = filterParams(where); p.set('select', '*');
+      if (columns && (table!=='sa_sources' || !Array.isArray(columns) || !columns.length || columns.some(c=>typeof c!=='string'||!/^[a-z_][a-z0-9_]*$/.test(c)))) throw new Error('STORE_INVALID_COLUMNS');
+      const p = filterParams(where); p.set('select', columns ? columns.join(',') : '*');
       const ordering = (order || '').split(',').filter(Boolean);
       for (const col of keyCols(table)) if (!ordering.some(x => x.split('.')[0] === col)) ordering.push(col + '.asc');
       p.set('order', ordering.join(','));
@@ -99,3 +100,4 @@ export function createSupabaseStore({ url = process.env.SUPABASE_URL, key = proc
     },
   };
 }
+

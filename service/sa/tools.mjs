@@ -3,7 +3,7 @@
 // user (the shared token or API key) and every project-scoped call checks that the project is theirs.
 // All state is in the store (Supabase sa_* in production, memory in tests): nothing here touches the filesystem store.
 import { readFileSync } from 'node:fs';
-import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument } from '../upload.mjs';
+import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
 import { createProject, ownedProject, listProjects } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
 import { withContinuation, withRejectedChange } from './continuation.mjs';
@@ -27,8 +27,8 @@ const project = s('Story Atom project id (project_<name>).');
 const formsSchema = { type: 'object', description: 'Filled forms: {<form kind>: [entries]}. Only kinds listed in the job forms.', additionalProperties: { type: 'array', items: { type: 'object' } } };
 const sourceProps = {
   file: { $ref: '#/$defs/OpenAIFile' },
-  source_path: s('Attachment path or URL. A URL is fetched and parsed server-side; a local path is read only in non-isolated deployments.'),
-  text: s('Complete plain source text, including a lossless UTF-8 extraction when attachment conversion fails. Never summarize.'),
+  source_path: s('Reachable HTTPS download URL, or a path on the service filesystem only when that deployment allows it. A ChatGPT/host workspace path is not accessible to this cloud service.'),
+  text: s('Complete plain source text. If no supported host upload interface or uploaded-file object is available, extract the full document before submitting text. Preserve wording, order and paragraphs; never summarize or truncate.'),
 };
 const READ = { readOnlyHint: true, destructiveHint: false }, WRITE = { readOnlyHint: false, destructiveHint: false };
 
@@ -69,7 +69,7 @@ export const CONTINUATION_OUTPUT_SCHEMA = {
 
 export const TOOLS = [
   { name: 'story_atom_start', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] },
-    description: 'START HERE. Start a Story Atom project on an attached script or PDF (source_path, or the file object in file) or on supplied text. Creates the project (or uses project_id), converts the upload to plain text and cuts it into 25-word time points in the background. Returns {project_id, run} at once; then call story_atom_next {project_id} to get the first job.',
+    description: 'Start a user-approved new source in a new project or the explicitly chosen project_id. Do not create an empty project just to open the plugin; show the Project Picker first. Use the host upload interface for file when it explicitly requests a local path; the service receives the resulting uploaded-file object. Otherwise supply that object, a reachable HTTPS source_path, or complete extracted text. The service cannot read an untransformed host path. Converts the upload to plain text and cuts it into 25-word time points in the background. Returns {project_id, run}; then call story_atom_next {project_id}.',
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { ...sourceProps, name: s('Project name.'), project_id: project },
       anyOf: [{ required: ['file'] }, { required: ['source_path'] }, { required: ['text'] }] } },
   { name: 'story_atom_next', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: READ, description: 'The current job for a project: the prompt, the verbatim source and the forms to fill. While the source is still being cut, it returns the run status; poll again. {done:true} = graph SATISFIED.',
@@ -86,7 +86,7 @@ export const TOOLS = [
     inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.') }, ['project_id', 'from', 'to']) },
   { name: 'story_atom_source', annotations: READ, description: 'The verbatim 25-word source slices for the given time point ids.',
     inputSchema: obj({ project_id: project, time_points: { type: 'array', items: { type: 'string' } } }, ['project_id', 'time_points']) },
-  { name: 'story_atom_add_source', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, description: ADD_SOURCE_PROMPT,
+  { name: 'story_atom_add_source', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] }, description: ADD_SOURCE_PROMPT,
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps }, required: ['project_id'] } },
   { name: 'story_atom_skill', annotations: READ, description: 'The full Story Atom skill: the loop, the forms and the naming rules.', inputSchema: obj({}) },
   { name: 'story_atom_run', annotations: READ, description: 'Status of a background ingest run: job / jobs, done, result or error code. done covers ingestion only; graph_status is not_checked. Read story_atom_next for canonical graph completion.',
@@ -128,7 +128,7 @@ export const PERSON_ONLY = new Set(['story_atom_press']);
 async function sourceInput(a, { textOnly, readFile }) {
   const given = [a.file, a.text, a.source_path].filter(v => v !== undefined);
   if (given.length > 1) fail('CHOOSE_ONE_SOURCE');
-  if (a.file) return { file: a.file };
+  if (a.file !== undefined) return { file: validateUploadedFile(a.file) };
   if (a.source_path !== undefined) {
     const src = String(a.source_path || '').trim();
     if (!src) fail('MISSING_SOURCE');
@@ -228,3 +228,4 @@ export async function callTool(ctx, user, name, a = {}) {
     default: fail('UNKNOWN_TOOL');
   }
 }
+

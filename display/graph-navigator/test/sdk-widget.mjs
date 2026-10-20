@@ -152,107 +152,134 @@ try{
  await live.close();
 
 
- // User-triggered recovery reads canonical state and asks the host once. Stream
- // hydration and ordinary graph refreshes never post a follow-up by themselves.
- const recovery=await browser.newPage({viewport:{width:1100,height:700}});
- recovery.on('pageerror',e=>errors.push(e.message));
- await recovery.addInitScript(()=>{
-  window.canonical={project_id:'project_resume',workflow:{done:false,stage:'extract',job:'extract_time_point_0002'}};
-  window.stateReads=[];window.followups=[];
+ // The packaged project picker never restores or opens a saved project implicitly.
+ const pickerPage=await browser.newPage({viewport:{width:1100,height:700}});
+ pickerPage.on('pageerror',e=>errors.push(e.message));
+ await pickerPage.addInitScript(()=>{
+  const project={project_id:'project_inter_knotted',name:'Inter/Knotted Episode One: The Last Fall'};
+  window.pickerCatalog={project_id:null,selection_required:true,projects:[project],recommendations:[{...project,reason:'project_title_match'}],source_name:'InterKnotted_Episode_1_The_Last_Fall(1)(1).docx'};
+  window.pickerCalls=[];window.pickerFollowups=[];
   window.openai={
-   toolResponseMetadata:{graph:{project:{id:'project_resume',name:'Resume'},timepoints:[],nodes:[],edges:[]}},
-   setWidgetState:()=>{},notifyIntrinsicHeight:()=>{},
+   widgetState:{project_id:'project_from_an_earlier_conversation'},
+   toolResponseMetadata:{mcp_tool_result:{_meta:{project_picker:window.pickerCatalog,'story_atom/view_id':'picker-entry'}}},
+   setWidgetState:s=>window.pickerState=s,notifyIntrinsicHeight:()=>{},
+   sendFollowUpMessage:async m=>window.pickerFollowups.push(m),
    callTool:async(name,args)=>{
-    window.stateReads.push({name,args});await new Promise(r=>setTimeout(r,100));
-    return {structuredContent:window.canonical};
+    window.pickerCalls.push({name,args});
+    if(name!=='open_workspace')throw new Error('Picker must only read workspaces');
+    await new Promise(r=>setTimeout(r,100));
+    const meta=args.project_id?{graph:{project:{id:args.project_id,name:'Inter/Knotted'},timepoints:[],nodes:[],edges:[]}}:{project_picker:structuredClone(window.pickerCatalog)};
+    meta['story_atom/view_id']='picker-call-'+window.pickerCalls.length;
+    window.lastWorkspaceMetadata=meta;return {_meta:meta};
    },
-   sendFollowUpMessage:async message=>{window.followups.push(message);},
   };
  });
- await recovery.goto(origin);await recovery.locator('#continuation').waitFor({state:'visible'});
- await recovery.waitForTimeout(150);
- assert.equal(await recovery.evaluate(()=>window.stateReads.length),0);
- assert.equal(await recovery.evaluate(()=>window.followups.length),0);
- await recovery.evaluate(()=>{document.getElementById('resume-project').click();document.getElementById('resume-project').click();});
- await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('Continuation requested'));
- assert.equal(await recovery.evaluate(()=>window.stateReads.length),1,'in-flight click is ignored');
- assert.equal(await recovery.evaluate(()=>window.followups.length),1);
- const first=await recovery.evaluate(()=>({read:window.stateReads[0],message:window.followups[0]}));
- assert.deepEqual(first.read,{name:'get_project_state',args:{project_id:'project_resume'}});
- assert.match(first.message.prompt,/project_resume/);
- assert.match(first.message.prompt,/extract_time_point_0002/);
- assert.match(first.message.prompt,/do not re-ingest/i);
- assert.equal(first.message.scrollToBottom,false);
- await recovery.locator('#resume-project').click();
- await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('already requested'));
- assert.equal(await recovery.evaluate(()=>window.followups.length),1,'same saved job is not requested twice');
- await recovery.evaluate(()=>{
-  window.canonical.workflow={done:true,stage:'satisfied',job:null};
+ await pickerPage.goto(origin);await pickerPage.locator('#project-picker').waitFor({state:'visible'});
+ assert.equal(await pickerPage.locator('#graph').isHidden(),true);
+ assert.equal(await pickerPage.locator('#graph canvas').count(),0);
+ assert.equal(await pickerPage.locator('[data-project-id]').count(),1);
+ assert.match(await pickerPage.locator('#picker-suggestion').textContent(),/Inter\/Knotted/);
+ assert.equal(await pickerPage.evaluate(()=>window.pickerState.project_id),null);
+ assert.equal(await pickerPage.evaluate(()=>window.pickerCalls.length),0,'a singleton recommendation is never opened automatically');
+ assert.equal(await pickerPage.evaluate(()=>window.pickerFollowups.length),0);
+ await pickerPage.locator('#project-search').fill('unrelated');
+ assert.match(await pickerPage.locator('#project-list').textContent(),/No projects match/);
+ await pickerPage.locator('#project-search').fill('interknotted');
+ assert.equal(await pickerPage.locator('[data-project-id]').count(),1);
+ await pickerPage.evaluate(()=>{document.querySelector('[data-project-id]').click();document.querySelector('[data-project-id]').click();});
+ await pickerPage.locator('#graph canvas').waitFor({state:'visible'});
+ assert.equal(await pickerPage.locator('#project-picker').isHidden(),true);
+ assert.deepEqual(await pickerPage.evaluate(()=>window.pickerCalls),[{name:'open_workspace',args:{project_id:'project_inter_knotted'}}]);
+ assert.equal(await pickerPage.evaluate(()=>window.pickerState.project_id),'project_inter_knotted');
+ assert.equal(await pickerPage.locator('#continuation,#resume-project').count(),0,'selected graph has no redundant continuation overlay');
+ assert.equal(await pickerPage.evaluate(()=>window.pickerFollowups.length),0);
+
+ await pickerPage.locator('#project-switcher').click();
+ await pickerPage.waitForFunction(()=>document.getElementById('picker-status').textContent==='No project selected.');
+ assert.equal(await pickerPage.locator('#graph').isHidden(),true);
+ assert.equal(await pickerPage.evaluate(()=>window.pickerState.project_id),null);
+ assert.deepEqual(await pickerPage.evaluate(()=>window.pickerCalls.at(-1)),{name:'open_workspace',args:{source_name:'InterKnotted_Episode_1_The_Last_Fall(1)(1).docx'}});
+ await pickerPage.setViewportSize({width:360,height:640});
+ assert.equal(await pickerPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'picker fits a narrow host');
+ await pickerPage.locator('[data-project-id]').focus();await pickerPage.keyboard.press('Enter');
+ await pickerPage.waitForFunction(()=>window.pickerState.project_id==='project_inter_knotted');
+ assert.equal(await pickerPage.locator('#project-picker').isHidden(),true,'project choice is keyboard accessible');
+
+ // Repeated or copied old host globals cannot reopen a project after choosing Projects.
+ await pickerPage.evaluate(()=>{
+  window.oldGraphMetadata=structuredClone(window.lastWorkspaceMetadata);
+  window.openai.toolResponseMetadata=window.oldGraphMetadata;
   window.dispatchEvent(new Event('openai:set_globals'));
  });
- await recovery.locator('#resume-project').click();
- await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('Graph loop complete'));
- assert.match(await recovery.locator('#resume-status').textContent(),/media readiness/);
- assert.equal(await recovery.evaluate(()=>window.followups.length),1,'complete graph never sends an extraction request');
- await recovery.evaluate(()=>window.canonical.workflow={done:false,stage:'paused',job:'extract_time_point_0003'});
- await recovery.locator('#resume-project').click();
- await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('paused'));
- assert.equal(await recovery.evaluate(()=>window.followups.length),1,'explicit pause is honored');
- await recovery.evaluate(()=>{
-  window.canonical.workflow={done:false,stage:'extract',job:'extract_time_point_0004'};
-  delete window.openai.sendFollowUpMessage;
+ await pickerPage.locator('#project-switcher').click();
+ await pickerPage.waitForFunction(()=>document.getElementById('picker-status').textContent==='No project selected.');
+ await pickerPage.evaluate(()=>{
+  window.dispatchEvent(new Event('openai:set_globals'));
+  window.openai.toolResponseMetadata=structuredClone(window.oldGraphMetadata);
+  window.dispatchEvent(new CustomEvent('openai:set_globals',{detail:{globals:{toolResponseMetadata:window.openai.toolResponseMetadata}}}));
+  window.dispatchEvent(new CustomEvent('openai:set_globals',{detail:{globals:{widgetState:{project_id:null}}}}));
  });
- await recovery.locator('#resume-project').click();
- await recovery.locator('#resume-prompt').waitFor({state:'visible'});
- assert.match(await recovery.locator('#resume-prompt').inputValue(),/extract_time_point_0004/);
- assert.match(await recovery.locator('#resume-status').textContent(),/cannot request/);
- await recovery.evaluate(()=>{
-  window.canonical.workflow={done:false,stage:'extract',job:'extract_time_point_0005'};
-  window.failedSends=0;
-  window.openai.sendFollowUpMessage=async()=>{window.failedSends++;throw new Error('host rejected');};
+ await pickerPage.waitForTimeout(150);
+ assert.equal(await pickerPage.locator('#project-picker').isVisible(),true);
+ assert.equal(await pickerPage.locator('#graph').isHidden(),true);
+ assert.equal(await pickerPage.evaluate(()=>window.pickerState.project_id),null);
+ // A fresh explicit spoken/typed open may choose the same unchanged graph again.
+ await pickerPage.evaluate(()=>{
+  window.openai.toolResponseMetadata={...structuredClone(window.oldGraphMetadata),'story_atom/view_id':'explicit-chat-reopen'};
+  window.dispatchEvent(new CustomEvent('openai:set_globals',{detail:{globals:{toolResponseMetadata:window.openai.toolResponseMetadata}}}));
  });
- await recovery.locator('#resume-project').click();
- await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('could not complete'));
- assert.equal(await recovery.evaluate(()=>window.failedSends),1);
- await recovery.locator('#resume-project').click();
- await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('previous continuation request'));
- assert.equal(await recovery.evaluate(()=>window.failedSends),1,'uncertain or rejected delivery is not silently retried');
+ await pickerPage.waitForFunction(()=>window.pickerState.project_id==='project_inter_knotted');
+ assert.equal(await pickerPage.locator('#project-picker').isHidden(),true);
+ assert.equal(await pickerPage.evaluate(()=>window.pickerFollowups.length),0);
 
- // A host may expose a bridge but never settle its promise. Read timeouts
- // release the control; send timeouts remain uncertain and cannot auto-resend.
- await recovery.evaluate(()=>{
-  window.openai.callTool=()=>new Promise(()=>{});
+ // A delayed picker read cannot replace a project explicitly selected in chat.
+ await pickerPage.evaluate(()=>{
+  window.openai.toolResponseMetadata={project_picker:window.pickerCatalog};window.dispatchEvent(new Event('openai:set_globals'));
+  window.openai.callTool=()=>new Promise(resolve=>window.finishPickerRead=resolve);
+  document.getElementById('picker-refresh').click();
+  window.openai.toolResponseMetadata={graph:{project:{id:'project_explicit',name:'Explicit choice'},timepoints:[],nodes:[],edges:[]}};
+  window.dispatchEvent(new Event('openai:set_globals'));
+  window.finishPickerRead({_meta:{project_picker:window.pickerCatalog}});
  });
- await recovery.locator('#resume-project').click();
- await recovery.waitForFunction(()=>!document.getElementById('resume-project').disabled,{},{timeout:15000});
- assert.match(await recovery.locator('#resume-status').textContent(),/could not complete/);
- assert.equal(await recovery.locator('#resume-prompt').isVisible(),true);
- await recovery.evaluate(()=>{
-  window.canonical.workflow={done:false,stage:'extract',job:'extract_time_point_0006'};
-  window.hungSends=0;
-  window.openai.callTool=async()=>({structuredContent:window.canonical});
-  window.openai.sendFollowUpMessage=()=>{window.hungSends++;return new Promise(()=>{});};
- });
- await recovery.locator('#resume-project').click();
- await recovery.waitForFunction(()=>!document.getElementById('resume-project').disabled,{},{timeout:15000});
- assert.equal(await recovery.evaluate(()=>window.hungSends),1);
- assert.equal(await recovery.locator('#resume-prompt').isVisible(),true);
- await recovery.locator('#resume-project').click();
- await recovery.waitForFunction(()=>document.getElementById('resume-status').textContent.includes('previous continuation request'));
- assert.equal(await recovery.evaluate(()=>window.hungSends),1,'timed-out delivery remains uncertain rather than retried');
+ await pickerPage.waitForTimeout(200);
+ assert.equal(await pickerPage.evaluate(()=>window.pickerState.project_id),'project_explicit');
+ assert.equal(await pickerPage.locator('#project-picker').isHidden(),true);
+ assert.equal(await pickerPage.evaluate(()=>window.pickerFollowups.length),0,'an explicit chat selection opens without resuming writes');
 
- // A changed selected project during the state read must not send a stale request.
- await recovery.evaluate(()=>{
-  window.canonical.workflow={done:false,stage:'extract',job:'extract_time_point_0007'};
-  window.openai.callTool=async()=>{await new Promise(r=>setTimeout(r,100));return {structuredContent:window.canonical};};
-  window.openai.sendFollowUpMessage=async message=>window.followups.push(message);
-  document.getElementById('resume-project').click();
-  window.openai.toolResponseMetadata={graph:{project:{id:'project_changed',name:'Changed'},timepoints:[],nodes:[],edges:[]}};
+ // A failed or unavailable host bridge leaves an actionable, unselected picker.
+ await pickerPage.evaluate(()=>{
+  window.openai.toolResponseMetadata={project_picker:window.pickerCatalog};window.dispatchEvent(new Event('openai:set_globals'));
+  window.openai.callTool=async()=>{throw new Error('host unavailable');};
+ });
+ await pickerPage.locator('[data-project-id]').click();
+ await pickerPage.waitForFunction(()=>document.getElementById('picker-status').textContent.includes('could not be opened'));
+ assert.equal(await pickerPage.locator('[data-project-id]').isEnabled(),true);
+ assert.equal(await pickerPage.evaluate(()=>window.pickerState.project_id),null);
+ await pickerPage.evaluate(()=>{delete window.openai.callTool;});
+ await pickerPage.locator('[data-project-id]').click();
+ assert.equal(await pickerPage.locator('#picker-prompt').isVisible(),true);
+ assert.match(await pickerPage.locator('#picker-prompt').inputValue(),/Open the saved Story Atom project project_inter_knotted/);
+ await pickerPage.evaluate(()=>{window.openai.callTool=()=>new Promise(()=>{});});
+ await pickerPage.locator('[data-project-id]').click();
+ await pickerPage.waitForFunction(()=>!document.querySelector('[data-project-id]').disabled,{},{timeout:15000});
+ assert.match(await pickerPage.locator('#picker-status').textContent(),/could not be opened/);
+ assert.equal(await pickerPage.evaluate(()=>window.pickerState.project_id),null);
+ await pickerPage.evaluate(()=>{
+  window.openai.toolResponseMetadata={project_picker:{project_id:null,selection_required:true,projects:[],recommendations:[]}};
   window.dispatchEvent(new Event('openai:set_globals'));
  });
- await recovery.waitForTimeout(250);
- assert.equal(await recovery.evaluate(()=>window.followups.length),1,'project changes cancel the old continuation action');
- await recovery.close();
+ assert.match(await pickerPage.locator('#project-list').textContent(),/No saved projects yet/);
+ assert.equal(await pickerPage.evaluate(()=>window.pickerFollowups.length),0);
+ await pickerPage.close();
+
+ // With no tool metadata, opening the component still starts blank and unselected.
+ const blankPicker=await browser.newPage({viewport:{width:360,height:640}});
+ blankPicker.on('pageerror',e=>errors.push(e.message));
+ await blankPicker.goto(origin);
+ assert.equal(await blankPicker.locator('#project-picker').isVisible(),true);
+ assert.equal(await blankPicker.locator('#graph').isHidden(),true);
+ assert.equal(await blankPicker.locator('#graph canvas').count(),0);
+ await blankPicker.close();
 
 
  // The actual packaged widget renders APPROVE without graph metadata and only a human click can press.
@@ -520,3 +547,4 @@ try{
  assert.deepEqual(errors,[]);
  await mkdir('artifacts',{recursive:true});await page.screenshot({path:'artifacts/packaged-sdk-widget.png'});
 }finally{await browser.close();await new Promise(r=>server.close(r));}
+

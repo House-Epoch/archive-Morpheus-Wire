@@ -27,14 +27,15 @@ export function createMemoryStore() {
       const row=tableOf(table).get(k(table,key))??null;
       return clone(row&&visibleRow(table,row,includeRetired)?row:null);
     },
-    async list(table, where = {}, { order, limit, includeRetired=false } = {}) {
+    async list(table, where = {}, { order, limit, columns, includeRetired=false } = {}) {
+      if (columns && (table!=='sa_sources' || !Array.isArray(columns) || !columns.length || columns.some(c=>typeof c!=='string'||!/^[a-z_][a-z0-9_]*$/.test(c)))) throw new Error('STORE_INVALID_COLUMNS');
       let out = [...tableOf(table).values()].filter(r => matches(r, where)&&visibleRow(table,r,includeRetired));
       if (order) {
         const [col, dir = 'asc'] = order.split('.');
         out.sort((a, b) => (a[col] < b[col] ? -1 : a[col] > b[col] ? 1 : 0) * (dir === 'desc' ? -1 : 1));
       }
       if (limit) out = out.slice(0, limit);
-      return out.map(clone);
+      return out.map(row=>clone(columns ? Object.fromEntries(columns.map(c=>[c,row[c]])) : row));
     },
     async update(table, key, patch, match = {}) {
       const rows = tableOf(table), id = k(table, key), cur = rows.get(id);
@@ -51,3 +52,4 @@ export function createMemoryStore() {
     },
   };
 }
+

@@ -11,6 +11,7 @@ export const DOWNLOAD_TIMEOUT_MS = 12_000;
 
 export const OPENAI_FILE_SCHEMA = {
   type: 'object',
+  description: 'The service receives an uploaded-file object with download_url and file_id. A supporting host may expose a local-path upload interface for this annotated parameter. Without that explicit interface, supply the object or extract the complete document and submit text; the service cannot read an untransformed host path.',
   properties: {
     download_url: { type: 'string' },
     file_id: { type: 'string' },
@@ -130,8 +131,8 @@ export function readableUploadError(error) {
     CHOOSE_ONE_SOURCE: 'Provide exactly one source: an attached file (file or source_path) or text, not several.',
     MISSING_SOURCE: 'Attach a script or provide its text to start a Story Atom run.',
     NO_SUCH_SOURCE: 'The source file could not be found. Attach the file again or provide its text.',
-    SOURCE_PATH_DISABLED: 'Attach the document directly. Filesystem paths are not available.',
-    INVALID_FILE: 'The attachment details were incomplete. Please attach the file again.',
+    SOURCE_PATH_DISABLED: 'This cloud service cannot read a host workspace path. Supply an uploaded-file object or the complete extracted source text.',
+    INVALID_FILE: 'The service needs an uploaded-file object with download_url and file_id. The host did not supply one. Use its supported upload interface, or extract the complete source and submit text; an untransformed workspace path cannot be read here.',
     INVALID_FILE_URL: 'The attachment download link was invalid. Please attach the file again.',
     FILE_URL_NOT_ALLOWED: 'The attachment link did not pass the secure download checks.',
     FILE_HOST_UNAVAILABLE: 'The attachment host could not be reached. Please try again.',
@@ -275,12 +276,18 @@ export async function extractDocument(file, bytes) {
   return { text, file_name: fileName || null, format: format === 'zip' ? 'docx' : format };
 }
 
-export async function getUploadedDocument(file, options = {}) {
+export function validateUploadedFile(file) {
   if (!file || typeof file !== 'object' || Array.isArray(file)) throw new Error('INVALID_FILE');
   if (typeof file.file_id !== 'string' || !file.file_id.trim() || file.file_id.length > 256) throw new Error('INVALID_FILE');
   if (typeof file.download_url !== 'string' || !file.download_url.trim() || file.download_url.length > 8192) throw new Error('INVALID_FILE_URL');
   if (file.file_name != null && (typeof file.file_name !== 'string' || file.file_name.length > 1024)) throw new Error('INVALID_FILE');
   if (file.mime_type != null && (typeof file.mime_type !== 'string' || file.mime_type.length > 128)) throw new Error('INVALID_FILE');
+  return file;
+}
+
+export async function getUploadedDocument(file, options = {}) {
+  validateUploadedFile(file);
   const downloaded = await (options.downloadImpl || downloadFile)(file.download_url, options.downloadOptions || {});
   return extractDocument({ ...file, mime_type: file.mime_type || downloaded.contentType || '' }, downloaded.data);
 }
+

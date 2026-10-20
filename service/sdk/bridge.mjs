@@ -1,5 +1,6 @@
 import {createGraphStream,streamTicket} from './graph-stream.mjs';
 import {createNativeMediaBridge} from './native-media.mjs';
+import {projectPicker} from './project-picker.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { TOOLS, callTool, SKILL } from '../sa/tools.mjs';
@@ -30,7 +31,7 @@ const aliases = [
   { name:'service_status', description:'Deployed build and canonical connection contract. This does not certify a project workflow.', inputSchema:obj() },
   { name:'get_profile', description:'The verified Story Atom identity and scopes for this connection.', inputSchema:obj() },
   { name:'list_projects', description:'List your Story Atom projects.', inputSchema:obj({limit:{type:'integer'},offset:{type:'integer'}}) },
-  { name:'open_workspace', description:'List owned projects when no project_id is provided; otherwise open the existing Story Atom Graph Navigator.', inputSchema:obj({project_id:project,tab:{type:'string'}}) },
+  { name:'open_workspace', description:'Open the unselected Project Picker first when no project_id is provided, even for a single saved project. Optional source_name (attached filename) or query (spoken/typed title) recommends owned projects by title/source metadata without opening or editing them. Supply project_id only after an explicit project choice or authorized conversation context to open its Graph Navigator. Never create a blank project to open the plugin.', inputSchema:obj({project_id:project,tab:{type:'string'},source_name:{type:'string',maxLength:512},query:{type:'string',maxLength:512}}) },
   { name:'open_project', description:'Read an owned Story Atom project.', inputSchema:obj({project_id:project},['project_id']) },
   { name:'get_project_state', description:'Read canonical project counts and the current forms job.', inputSchema:obj({project_id:project},['project_id']) },
   { name:'get_connection_status', description:'Verify authentication, project ownership, database and media-service reachability; persist a dated receipt. Generation and display remain untested until exercised.', inputSchema:obj({project_id:project,verification_id:{type:'string'}},['project_id']) },
@@ -281,12 +282,11 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       case 'list_projects':{const r=await callTool({store},who.user_id,'story_atom_projects',{action:'list'});return {...r,projects:r.projects.slice(Math.max(0,a.offset||0),Math.max(0,a.offset||0)+Math.min(100,Math.max(1,a.limit||50)))};}
       case 'open_workspace':{
         if (!a.project_id) {
-          const projects=await callTool({store},who.user_id,'story_atom_projects',{action:'list'});
-          if (projects.projects.length===1) return graph(who.user_id,projects.projects[0].project_id);
-          return {projects:projects.projects,selection_required:true,
-            message:'Choose a project_id from this library to open its Graph Navigator.'};
+          const picker=await projectPicker(store,who.user_id,a);
+          return {...picker,_meta:{project_picker:picker,'story_atom/view_id':randomUUID()}};
         }
-        return graph(who.user_id,a.project_id);
+        const opened=await graph(who.user_id,a.project_id);
+        return {...opened,_meta:{...opened._meta,'story_atom/view_id':randomUUID()}};
       }
       case 'get_connection_status': case 'verify_workspace':return check(who,a);
       case 'list_documents':{
@@ -308,7 +308,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       if(!m||m.id===undefined)continue;
       const result=(value)=>out.push({jsonrpc:'2.0',id:m.id,result:value});
       try {
-        if(m.method==='initialize')result({protocolVersion:'2025-06-18',capabilities:{tools:{},resources:{}},serverInfo:{name:'storyatom-sdk',version:'0.4.0'},instructions:SKILL()});
+        if(m.method==='initialize')result({protocolVersion:'2025-06-18',capabilities:{tools:{},resources:{}},serverInfo:{name:'storyatom-sdk',version:'0.4.0'},instructions:SKILL()+'\n\nProject entry: call open_workspace without project_id to show the unselected Project Picker. Do not restore an earlier conversation project or create an empty project merely to open this plugin. An attached filename may be passed as source_name for read-only recommendations. Open an existing id only after an explicit choice or authorized current conversation context.'});
         else if(m.method==='ping')result({});
         else if(m.method==='tools/list'){
           let media=[];try{media=await nativeMedia.catalog(who);}catch{/* Graph tools stay available when media discovery fails. */}
@@ -337,3 +337,4 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   };
   return Object.assign(bridge,{stream});
 }
+
