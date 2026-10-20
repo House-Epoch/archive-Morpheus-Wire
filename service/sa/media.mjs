@@ -1,6 +1,8 @@
 // MEDIA HANDOFFS (Story Atom side) - shared contract §3:
 //   SA → MW  required_media(workspace_id) → [{node, slot, kind}]       slots = Morpheus route names
-//   MW → SA  link_media {node, media_id, role, workspace_id, time_point, rebase}
+//   MW → SA  link_media {node, media_id, role, workspace_id, time_point, rebase, slot?}
+//            slot (optional, SA-3): the required_media slot / Morpheus route the media fills. It keeps assets of one role
+//            apart. Without it, a top-level location's slot is read from its 3-step chain (see locationSlot).
 //   MW → SA  frame_flag {time_point, value: regenerate|edit|keep}
 // Rules 1-2: truth only in core; every frame/clip also links to its ORIGINAL time point (snap-back).
 // Media sits above the DAG: a link never moves it, except a rebase link (rebase=true = new base), which makes
@@ -17,6 +19,18 @@ export const MEDIA_ROLES = Object.freeze(['reference', 'icon', 'state', 'sheet',
 export const TIME_POINT_ROLES = Object.freeze(['frame', 'board', 'clip', 'comic_page']);
 export const FRAME_VALUES = Object.freeze(['regenerate', 'edit', 'keep']);
 const LINK_ID_RE = /^link_[0-9a-f]{32}$/;
+const SLOT_RE = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
+export const LOCATION_SLOTS = Object.freeze(['location_draft', 'location_icon', 'location_final']);
+
+// A top-level location is made in 3 steps (04 / file 12): top-down draft → eye-level icon (perspective) → final top-down.
+// Draft and final share a role, so without an explicit slot: an icon is location_icon; a reference / sheet is the
+// location_final once the location has its icon, else (still) the location_draft.
+export function locationSlot(row, role) {
+  if (row?.kind !== 'locations' || row.fields?.parent) return null;
+  if (role === 'icon') return 'location_icon';
+  if (role !== 'reference' && role !== 'sheet') return null;
+  return currentLinks(row.media).some(l => l.slot === 'location_icon') ? 'location_final' : 'location_draft';
+}
 export const BOARD_SIZE = 6;
 const fail = (code, extra = {}) => { throw Object.assign(new Error(code), extra); };
 
@@ -24,8 +38,9 @@ const fail = (code, extra = {}) => { throw Object.assign(new Error(code), extra)
  * MW → SA link_media. The node may be a graph node, a time point, a workspace (audio) or the project (cover).
  * Idempotent on link_id (Morpheus re-delivers held links after an outage). Returns {ok, node, media_id, snap_back, stale}.
  */
-export async function linkMedia(store, { project_id, link_id = null, node, media_id, role, workspace_id = null, time_point = null, rebase = false }) {
+export async function linkMedia(store, { project_id, link_id = null, node, media_id, role, workspace_id = null, time_point = null, rebase = false, slot = null }) {
   if (!MEDIA_ID_RE.test(String(media_id || ''))) fail('INVALID_MEDIA_ID');
+  if (slot !== null && !(typeof slot === 'string' && slot.length <= 60 && SLOT_RE.test(slot))) fail('INVALID_SLOT');
   if (!MEDIA_ROLES.includes(role)) fail('INVALID_ROLE');
   if (link_id !== null && !LINK_ID_RE.test(String(link_id))) fail('INVALID_LINK_ID');
   if (typeof rebase !== 'boolean') fail('INVALID_REBASE');
@@ -40,8 +55,10 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
   else target = { table: 'sa_nodes', row: typeof node === 'string' ? await store.get('sa_nodes', { project_id, id: node }) : null };
   if (!target.row) fail('NO_SUCH_NODE');
 
+  if (target.table === 'sa_nodes') slot ??= locationSlot(target.row, role);
+  if (target.table === 'sa_nodes' && LOCATION_SLOTS.includes(slot) && (role === 'icon') !== (slot === 'location_icon')) fail('SLOT_ROLE_MISMATCH');
   const at = new Date().toISOString();
-  const link = { link_id, node, media_id, role, workspace_id, time_point, rebase, at, stale: false };
+  const link = { link_id, node, media_id, role, ...(slot ? { slot } : {}), workspace_id, time_point, rebase, at, stale: false };
   const result = { ok: true, node, media_id, snap_back: null, stale: [] };
   if (target.table === 'sa_projects') {
     // the project cover (2:3) hangs on the project node
@@ -50,7 +67,7 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
     workspace_id ??= node;   // workspace media (audio track): the pointer below is the link
   } else {
     if (link_id && (target.row.media || []).some(l => l.link_id === link_id)) return { ok: true, duplicate: true, node, media_id, snap_back: null, stale: [] };
-    const older = (target.row.media || []).map(l => (rebase && target.table === 'sa_nodes' && l.role === role && !l.superseded ? { ...l, superseded: true } : l));
+    const older = (target.row.media || []).map(l => (rebase && target.table === 'sa_nodes' && l.role === role && (l.slot || null) === (slot || null) && !l.superseded ? { ...l, superseded: true } : l));
     await store.update(target.table, { project_id, id: target.row.id }, { media: [...older, link] });
   }
 
@@ -64,7 +81,7 @@ export async function linkMedia(store, { project_id, link_id = null, node, media
   // the workspace keeps a pointer only (truth stays in core)
   if (workspace_id) {
     const ws = await getWorkspace(store, project_id, workspace_id);
-    const pointer = [node, role, time_point].filter(Boolean).join(':');
+    const pointer = [node, slot || role, time_point].filter(Boolean).join(':');
     await store.update('sa_workspaces', { project_id, id: workspace_id }, { media: { ...ws.media, [pointer]: media_id } });
   }
 
@@ -129,6 +146,8 @@ export async function requiredMedia(store, project_id, workspace_id) {
 
   const items = [];
   const need = (n, slot, roles) => { if (!has(currentLinks(n.media), roles, workspace_id)) items.push({ node: n.id, slot, kind: 'reference' }); };
+  // a location step is filled only by a link of that very slot (one draft never fills the final)
+  const needSlot = (n, slot) => { if (!currentLinks(n.media).some(l => l.slot === slot && (!l.workspace_id || l.workspace_id === workspace_id))) items.push({ node: n.id, slot, kind: 'reference' }); };
   for (const n of nodes.filter(x => present.has(x.id))) {
     if (n.kind === 'characters') need(n, 'cast_turnaround', ['reference', 'sheet']);
     else if (n.kind === 'props') need(n, 'prop_grid', ['reference', 'sheet']);
@@ -136,9 +155,7 @@ export async function requiredMedia(store, project_id, workspace_id) {
     else if (n.kind === 'locations' && n.fields?.parent) need(n, 'sublocation', ['reference', 'icon']);
     else if (n.kind === 'locations') {
       // 3 generations (04): top-down draft → eye-level icon → final top-down
-      need(n, 'location_draft', ['reference', 'sheet']);
-      need(n, 'location_icon', ['icon']);
-      need(n, 'location_final', ['reference', 'sheet']);
+      for (const slot of LOCATION_SLOTS) needSlot(n, slot);
     } else if (n.kind === STATE_KIND) {
       const base = byId.get(n.fields?.of_node);
       const slot = { characters: 'cast_state', locations: 'location_state', props: 'prop_mode', wardrobe: 'wardrobe' }[base?.kind];

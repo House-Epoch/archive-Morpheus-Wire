@@ -5,7 +5,7 @@
 //   POST /internal/verify_token   {token} → {active, user_id, scopes, ...}   (service token only)
 //   POST /internal/required_media {project_id, workspace_id} → {items:[{node, slot, kind, ...}]}
 //   POST /internal/stale_set      {project_id, workspace_id} → {items:[{node, media_id, reason}]}
-//   POST /internal/link_media     {project_id, link_id, node, media_id, role, workspace_id, time_point, rebase}
+//   POST /internal/link_media     {project_id, link_id, node, media_id, role, workspace_id, time_point, rebase, slot?}
 //   POST /internal/raise_flag     {project_id, source:"system", kind, node, message} → {ok, flag_id}
 //   POST /internal/frame_flag     {project_id, workspace_id, time_point, value}
 //   POST /internal/verify_press    {press_id, user_id, project_id, workspace_id, action, payload_hash} → {valid:true} | {valid:false, reason}
@@ -98,7 +98,7 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
     if (path === '/internal/link_media') {
       need(isId(b.node), 'invalid_node');
       return { status: 200, body: await linkMedia(store, { project_id, link_id: b.link_id ?? null, node: b.node, media_id: b.media_id, role: b.role,
-        workspace_id: b.workspace_id ?? null, time_point: b.time_point ?? null, rebase: b.rebase ?? false }) };
+        workspace_id: b.workspace_id ?? null, time_point: b.time_point ?? null, rebase: b.rebase ?? false, slot: b.slot ?? null }) };
     }
     if (path === '/internal/raise_flag') { const f = await raiseFlag(store, flagFromMorpheus(b)); return { status: 200, body: { ok: true, flag_id: f.id } }; }
     if (path === '/internal/frame_flag') return { status: 200, body: await frameFlag(store, { project_id, workspace_id: b.workspace_id, time_point: b.time_point, value: b.value }) };

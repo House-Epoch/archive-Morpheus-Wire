@@ -17,9 +17,10 @@ export async function dependentsOf(store, project_id, changedId) {
   return out;
 }
 
-// "current" link = the newest for the same role / workspace / time point; older ones are version history.
-// A rebase link supersedes every older link of its role on that node (they become history too).
-export const linkKey = l => [l.role, l.workspace_id || '', l.time_point || '', l.node || ''].join('|');
+// "current" link = the newest for the same role / slot / workspace / time point; older ones are version history.
+// The slot keeps assets of one role apart (location_draft and location_final are both top-down references; a turnaround's
+// crops are all references). A rebase link supersedes every older link of its role + slot on that node.
+export const linkKey = l => [l.role, l.slot || '', l.workspace_id || '', l.time_point || '', l.node || ''].join('|');
 export function currentLinks(media = []) {
   const last = new Map();
   for (const l of media) if (!l.superseded) last.set(linkKey(l), l);
