@@ -56,13 +56,16 @@ test('the served loop and the Morpheus handoffs run the same over the Supabase a
     const project_id = start.project_id;
     let job = await sa.call(nik.token, 'story_atom_next', { project_id });
     const stages = [];
-    while (!job.done) {
+    for (let step=0; step<20 && !job.done && job.stage!=='repair'; step++) {
       stages.push(job.stage);
       const forms = job.stage === 'extract' && job.job === 'extract_time_point_0001'
         ? { characters: [{ name: 'Julie', time_points: ['time_point_0001'] }], time_point: [{ time_point: 'time_point_0001', cast: ['character_julie'] }] } : {};
       job = (await sa.call(nik.token, 'story_atom_submit', { project_id, job: job.job, forms })).next;
     }
     assert.deepEqual(stages, ['extract', 'extract', 'cleanup', 'l5_pass', 'living_stage']);
+    assert.equal(job.done,false);
+    assert.equal(job.stage,'repair');
+    assert.ok(job.validation.rejects>0);
     const ws = await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'create', name: 'Trailer', output: 'trailer' });
     const user = nik.user;
     const req = await sa.internal('/internal/required_media', { project_id, workspace_id: ws.id }, { user });
