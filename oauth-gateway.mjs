@@ -25,7 +25,7 @@ export function mountOAuthGateway(app, { supabase, personFor, termsVersion, term
     const { data, error } = await supabase.rpc('mwcp_oauth', { action, p });
     if (error) {
       const message = String(error.message || 'oauth_unavailable');
-      throw fail(message === 'invalid_request' ? 400 : message === 'invalid_client' || message === 'invalid_grant' ? 400 : 502, message);
+      throw fail(message === 'invalid_request' ? 400 : ['invalid_client', 'invalid_grant', 'invalid_scope', 'invalid_target', 'invalid_request'].includes(message) ? 400 : 502, message);
     }
     return data;
   };
@@ -174,7 +174,7 @@ export function mountOAuthGateway(app, { supabase, personFor, termsVersion, term
         if (!oldRefresh || oldRefresh.length > 512) throw fail(400, 'invalid_request');
         const context = await rpc('refresh_context', { hash: hash(oldRefresh), client_id: clientId, resource,
           ...(p.scope === undefined ? {} : { scope: String(p.scope) }) });
-        const userRow = await internal('/internal/users', { name: 'Morpheus Wire user', auth_subject: context.owner });
+        if (context.error) throw fail(400, context.error);
         const token = await internal('/internal/refresh_token', { refresh_token: oldRefresh,
           ...(p.scope === undefined ? {} : { scopes: String(p.scope).split(/\\s+/).filter(Boolean) }) });
         try {
