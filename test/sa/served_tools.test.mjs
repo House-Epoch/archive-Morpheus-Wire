@@ -27,6 +27,7 @@ test('OAuth surface: tools/list is open; a tool call without a token is 401 + WW
     for (const n of ['story_atom_start', 'story_atom_submit', 'story_atom_next', 'story_atom_find', 'story_atom_node', 'story_atom_window', 'story_atom_source',
       'story_atom_add_source', 'story_atom_change', 'story_atom_skill']) assert.ok(names.includes(n), n);
     assert.deepEqual(list.tools.find(t => t.name === 'story_atom_start')._meta['openai/fileParams'], ['file']);
+    assert.deepEqual(list.tools.find(t => t.name === 'story_atom_add_source')._meta['openai/fileParams'], ['file']);
     const r = await sa.mcp(null, 'tools/call', { name: 'story_atom_skill', arguments: {} }, { raw: true });
     assert.equal(r.status, 401);
     assert.equal(r.headers.get('www-authenticate'), 'Bearer resource_metadata="https://storyatom.example/.well-known/oauth-protected-resource"');
@@ -145,6 +146,34 @@ test('the Claude fallback API key works as the bearer on /mcp', async () => {
   } finally { await sa.close(); }
 });
 
+test('attachment paths and malformed file objects fail before project or run creation; full-text fallback stays lossless',async()=>{
+  const delivered=[];
+  const sa=await startStoryAtom({deps:{getDocument:async file=>{delivered.push(file);return {text:'A complete uploaded second scene.',file_name:file.file_name,format:'docx'};}}}),owner=await sa.signIn('Attachment Owner');
+  try{
+    const invalid=await sa.call(owner.token,'story_atom_start',{name:'Must not be created',file:'/workspace/InterKnotted_Episode_1_The_Last_Fall(1)(1).docx'});
+    assert.equal(invalid.error.code,'INVALID_FILE');
+    assert.match(invalid.text,/complete source|complete.*text/);
+    assert.equal((await sa.store.list('sa_projects')).length,0);
+    assert.equal((await sa.store.list('sa_runs')).length,0);
+    const text='INT. ROOM — NIGHT\n\nREN: The entire scene stays here.\nNo lines are summarized, reordered, or silently removed.';
+    const started=await sa.call(owner.token,'story_atom_start',{name:'Attachment fallback',text});
+    await settled(started.run);
+    assert.equal((await sa.store.list('sa_sources',{project_id:started.project_id}))[0].text,text);
+    const runs=(await sa.store.list('sa_runs')).length;
+    for(const file of ['/workspace/source.docx',null,[],{}, {file_id:'valid'}, {file_id:'',download_url:'https://files.example/source.docx'}, {file_id:'valid',download_url:'https://files.example/source.docx',file_name:123}]){
+      const refused=await sa.call(owner.token,'story_atom_add_source',{project_id:started.project_id,file});
+      assert.ok(['INVALID_FILE','INVALID_FILE_URL'].includes(refused.error.code));
+      assert.equal((await sa.store.list('sa_runs')).length,runs,'invalid transport never queues a doomed ingest run');
+      assert.equal((await sa.store.list('sa_sources')).length,1);
+    }
+    const file={file_id:'host-uploaded-file',download_url:'https://files.example/source.docx',file_name:'source.docx'};
+    const uploaded=await sa.call(owner.token,'story_atom_add_source',{project_id:started.project_id,file});
+    await settled(uploaded.run);
+    assert.deepEqual(delivered,[file],'a correctly transformed host upload still uses the existing document converter');
+    assert.equal((await sa.store.list('sa_sources',{project_id:started.project_id}))[1].text,'A complete uploaded second scene.');
+  }finally{await sa.close();}
+});
+
 test('workspaces, flags and add_source → rehydrate through the served tools', async () => {
   const sa = await startStoryAtom();
   const nik = await sa.signIn('Nik');
@@ -186,3 +215,4 @@ test('every tool call is observed: tool, user, latency, ok/error code, args size
     assert.ok(!JSON.stringify(sa.logs).includes('secret screenplay'));
   } finally { await sa.close(); }
 });
+
