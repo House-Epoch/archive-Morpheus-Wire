@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 const require = createRequire(resolve(process.env.RUNNER_TEMP, 'navigator-check/package.json'));
 const { chromium } = require('playwright');
 const { PNG } = require('pngjs');
@@ -150,6 +150,37 @@ try {
   for(const view of [offsetSelection.live,offsetSelection.restored]){
     assert.equal(view.selected,'point_7');assert.equal(view.windowStart,8);
     assert.ok(view.center>=view.windowStart&&view.center<view.windowStart+view.span,'off-center selected reorder keeps the timeline thumb inside its window');
+  }
+  // Match the packaged fixture's density and dimensions, with bounded read-only
+  // instrumentation around the real renderer/force callbacks for failure evidence.
+  await page.evaluate(async()=>{
+    document.getElementById('graph').style.height='640px';
+    const graph={timepoints:Array.from({length:16},(_,i)=>({id:'dense_tp_'+i,index:i,label:'Point '+(i+1)})),
+      nodes:Array.from({length:30},(_,i)=>({id:'dense_actor_'+i,type:'L4.CAST',label:'Actor '+String(i).padStart(2,'0')})),
+      edges:Array.from({length:30},(_,i)=>({source:'dense_actor_'+i,target:'dense_tp_6',kind:'time_point'}))};
+    await window.nav.load(graph);
+    const stats=window.motionStats={started:performance.now(),ticks:0,ends:0,views:0,reheats:[]};
+    const original=window.nav.reheat.bind(window.nav);
+    window.nav.reheat=function(alpha){
+      if(!this.keepLayout&&this.sim.alpha()<alpha){stats.reheats.push({at:performance.now(),alpha:this.sim.alpha(),requested:alpha,from:new Error().stack.split('\n').slice(2,4).map(s=>s.slice(0,180))});if(stats.reheats.length>12)stats.reheats.shift();}
+      return original(alpha);
+    };
+    window.nav.sim.on('tick.diagnostic',()=>stats.ticks++).on('end.diagnostic',()=>stats.ends++);
+    const view=window.nav.opts.onViewChange;window.nav.opts.onViewChange=()=>{stats.views++;view?.();};
+  });
+  await page.locator('[data-panel-toggle]').click();
+  await page.waitForFunction(()=>Math.abs(document.querySelector('[data-sidebar]').getBoundingClientRect().width-300)<1);
+  await page.locator('[data-span]').evaluate(el=>{el.value='3';el.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.locator('#graph canvas').click({position:{x:10,y:100}});
+  for(let i=0;i<4;i++)await page.keyboard.press('ArrowRight');
+  try{
+    await page.waitForFunction(()=>{const v=window.nav.captureView();return v.center===6&&v.span===3&&v.windowStart===5&&v.settled;},{},{timeout:10000});
+  }catch(error){
+    const diagnostic=await page.evaluate(()=>{const view=window.nav.captureView();return {now:performance.now(),alpha:window.nav.sim.alpha(),keepLayout:window.nav.keepLayout,stats:window.motionStats,view:{...view,layout:view.layout.slice(0,8)}};});
+    console.error('DENSE_NAVIGATOR_SETTLE_DIAGNOSTIC '+JSON.stringify(diagnostic));
+    await mkdir('artifacts',{recursive:true});await writeFile('artifacts/dense-navigator-settle-diagnostic.json',JSON.stringify(diagnostic,null,2));
+    await page.screenshot({path:'artifacts/dense-navigator-settle-failure.png',timeout:5000}).catch(()=>{});
+    throw error;
   }
   assert.deepEqual(errors, []);
   console.log('PASS: preview refresh without blanking; canonical time indices, TP7 view/selection, passive layout, reorder/removal and settled restoration.');

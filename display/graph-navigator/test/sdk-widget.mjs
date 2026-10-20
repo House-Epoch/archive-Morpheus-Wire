@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
-import {readFile,mkdir} from 'node:fs/promises';
+import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 const require=createRequire(resolve(process.env.RUNNER_TEMP,'navigator-check/package.json'));
 const {chromium}=require('playwright'),{PNG}=require('pngjs');
@@ -38,6 +38,7 @@ try{
  assert.equal((await page.evaluate(()=>window.savedState)).selected_node,'time_point_0001');
  const measured=await page.evaluate(()=>window.savedState.navigator_view.viewport);
  assert.ok(Math.abs(measured.width-box.width)<1&&Math.abs(measured.height-box.height)<1,'the visible canvas and hit testing use the measured host size');
+ await mkdir('artifacts',{recursive:true});await page.screenshot({path:'artifacts/packaged-sdk-widget.png'});
 
  // The existing packaged graph keeps its canvas controls while the right sidebar collapses.
  const sidebarToggle=page.locator('[data-panel-toggle]');
@@ -118,6 +119,7 @@ try{
  });
  await page.waitForTimeout(300);
  assert.equal(await count(),0,'switching projects removes the previous media');
+ await page.close();
 
  // The packaged widget consumes incremental SSE without replacing its canvas or selection.
  streamedGraph={project:{id:'project_stream',name:'Stream'},timepoints:[{id:'time_point_0001',index:0,label:'Before',thumbnail_url:origin+'/image.svg'}],nodes:[],edges:[]};
@@ -163,9 +165,11 @@ try{
  const stable=await browser.newPage({viewport:{width:1100,height:700}});stable.on('pageerror',e=>errors.push(e.message));
  await stable.addInitScript(({origin,graph})=>{
   window.initialGraph=structuredClone(graph);
+  window.viewHistory=[];window.frameStats={started:performance.now(),last:performance.now(),frames:0,maxGap:0};
+  const frame=now=>{const s=window.frameStats;s.frames++;s.maxGap=Math.max(s.maxGap,now-s.last);s.last=now;requestAnimationFrame(frame);};requestAnimationFrame(frame);
   window.streamSpec={url:origin+'/stream',token:'browser-test-ticket',project_id:graph.project.id,expires_at:Date.now()+300000};
   window.openai={toolResponseMetadata:{graph,stream:window.streamSpec,'story_atom/view_id':'stable-entry'},
-   setWidgetState:s=>{window.savedState=s;window.openai.widgetState=s;},notifyIntrinsicHeight:()=>{}};
+   setWidgetState:s=>{window.savedState=s;window.openai.widgetState=s;const v=s.navigator_view;window.viewHistory.push({at:performance.now(),center:v?.center,span:v?.span,windowStart:v?.windowStart,settled:v?.settled});if(window.viewHistory.length>16)window.viewHistory.shift();},notifyIntrinsicHeight:()=>{}};
  },{origin,graph:streamedGraph});
  await stable.goto(origin);await stable.locator('#graph canvas').waitFor({state:'visible'});
  await stable.locator('[data-panel-toggle]').click();
@@ -174,7 +178,26 @@ try{
  await stable.locator('#graph canvas').click({position:{x:10,y:100}});
  for(let i=0;i<4;i++)await stable.keyboard.press('ArrowRight');
  // Observe the actual frozen layout; settling may finish before the host receives state.
- await stable.waitForFunction(()=>{const view=window.savedState?.navigator_view;return view?.center===6&&view.span===3&&view.windowStart===5&&view.settled===true;},{},{timeout:10000});
+ try{
+  await stable.waitForFunction(()=>{const view=window.savedState?.navigator_view;return view?.center===6&&view.span===3&&view.windowStart===5&&view.settled===true;},{},{timeout:10000});
+ }catch(error){
+  const before=await stable.evaluate(()=>{const v=window.savedState?.navigator_view;return v?{...v,layout:v.layout.slice(0,8)}:null;});
+  // A read-only host show intent captures current presentation without reheating;
+  // compare it with the last callback to distinguish motion from stale delivery.
+  await stable.evaluate(()=>{window.openai.toolResponseMetadata={graph:window.initialGraph,stream:window.streamSpec,'story_atom/view_id':'settle-diagnostic'};window.dispatchEvent(new Event('openai:set_globals'));});
+  await stable.waitForTimeout(150);
+  const diagnostic=await stable.evaluate(()=>{
+   const v=window.savedState?.navigator_view,box=selector=>{const r=document.querySelector(selector)?.getBoundingClientRect();return r?{x:r.x,y:r.y,width:r.width,height:r.height}:null;};
+   const canvas=document.querySelector('#graph canvas');
+   return {now:performance.now(),hidden:document.hidden,view:v?{...v,layout:v.layout.slice(0,8)}:null,history:window.viewHistory,frames:window.frameStats,
+    graph:box('#graph'),stage:box('[data-stage]'),canvas:box('#graph canvas'),backing:{width:canvas?.width,height:canvas?.height},rootHidden:document.getElementById('graph').hidden,status:document.getElementById('status').textContent};
+  });
+  const report={before,...diagnostic,pageErrors:errors.slice(-10)};
+  console.error('PACKAGED_SETTLE_DIAGNOSTIC '+JSON.stringify(report));
+  await mkdir('artifacts',{recursive:true});await writeFile('artifacts/packaged-settle-diagnostic.json',JSON.stringify(report,null,2));
+  await stable.screenshot({path:'artifacts/packaged-settle-failure.png',timeout:5000}).catch(()=>{});
+  throw error;
+ }
  await stable.locator('[data-act="fold"][data-key="L4"]').click();
  await stable.locator('[data-act="fold"][data-key="t:L4.CAST"]').click();
  await stable.locator('[data-vis] [data-scroll-key]').evaluate(el=>{el.scrollTop=100;});
@@ -677,7 +700,6 @@ try{
 
 
  assert.deepEqual(errors,[]);
- await mkdir('artifacts',{recursive:true});await page.screenshot({path:'artifacts/packaged-sdk-widget.png'});
 }finally{await browser.close();await new Promise(r=>server.close(r));}
 
 
