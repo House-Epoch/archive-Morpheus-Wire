@@ -64,6 +64,11 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   storyAtom ??= storyAtomLink({ url: config.storyAtomUrl, serviceToken: config.serviceToken, repo, log });
   transcribe ??= whisperTranscriber(env);
   trimTail ??= ffmpegTail(env);
+  // The one shared token: issued by Story Atom and verified there when it is configured (12 DEPLOYMENT v0.2, HOST CONTRACT
+  // v0.2 §2); otherwise the local OAuth tokens of this service (development and tests). Story Atom owns users, so a homepage
+  // session is the same token and resolves to the same user_<name> id.
+  const sharedToken = Boolean(config.storyAtomUrl && config.serviceToken);
+  if (sharedToken) repo = { ...repo, identity: async token => (await storyAtom.verifyToken(token)).owner };
   const sealed = sealer(env.PROVIDER_TOKEN_KEY);
   config.providersReady = sealed.ready;
   const providers = providerClient({ config, store: repo.provider, sealed, ...(discover ? { discover } : {}) });
@@ -229,9 +234,6 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
     return server;
   }
 
-  // The one shared token: issued by Story Atom and verified there when it is configured (12 DEPLOYMENT v0.2, HOST CONTRACT
-  // v0.2 §2); otherwise the local OAuth tokens of this service (development and tests).
-  const sharedToken = Boolean(config.storyAtomUrl && config.serviceToken);
   app.all('/mcp', async (req, res) => {
     const header = req.get('authorization');
     const token = (sharedToken ? /^Bearer ([A-Za-z0-9._~+/-]{20,4096}=*)$/ : /^Bearer ([A-Za-z0-9_-]{43})$/).exec(header || '')?.[1];

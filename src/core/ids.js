@@ -3,6 +3,9 @@ import { z } from 'zod';
 // Every id, title, node and storage key is full-word lowercase snake_case (docs/samo 01 §1). Story Atom issues the ids of
 // projects, workspaces, nodes and time points; Morpheus Wire takes them as they are and never invents or renames one.
 export const STORY_ID = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
+// A user id is Story Atom's (it owns users): user_<name>, full-word lowercase snake_case, never a uuid.
+export const USER_ID = /^user_[a-z0-9]+(_[a-z0-9]+)*$/;
+export const isUserId = v => typeof v === 'string' && v.length <= 160 && USER_ID.test(v);
 export const TIME_POINT = /^time_point_[0-9]{4,}$/;
 // Ids Morpheus mints for its own records: <word>_<32 hex>, e.g. media_3f2a…, job_9c1d…
 export const minted = word => new RegExp('^' + word + '_[0-9a-f]{32}$');

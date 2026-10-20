@@ -1,13 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture,media,readyMedia,oauth,users,PROJECT} from './helpers.js';
-test('RLS WITH CHECK blocks reassignment even with fixture-only DML grant; composite FK rejects cross-owner references',async()=>{
+test('RLS without owner policies hides every row even with a fixture-only DML grant; composite FK rejects cross-owner references',async()=>{
  const db=await fixture();try{
  const m=await readyMedia(db);
- await db.exec('grant update on public.mwcp_media to authenticated;set role authenticated');
- await db.query("select set_config('request.jwt.claim.sub',$1,false)",[users[0]]);
- await assert.rejects(db.query('update public.mwcp_media set owner_user_id=$1 where media_id=$2',[users[1],m.media_id]),/row-level security/);
- await db.exec('reset role;revoke update on public.mwcp_media from authenticated');
+ await db.exec('grant select,update on public.mwcp_media to authenticated;set role authenticated');
+ assert.equal((await db.query('select * from public.mwcp_media')).rows.length,0);
+ assert.equal((await db.query('update public.mwcp_media set owner_user_id=$1 where media_id=$2',[users[1],m.media_id])).affectedRows,0);
+ await db.exec('reset role;revoke select,update on public.mwcp_media from authenticated');
+ assert.equal((await db.query('select owner_user_id from public.mwcp_media where media_id=$1',[m.media_id])).rows[0].owner_user_id,users[0]);
  // A link owned by someone else cannot point at this media.
  await assert.rejects(db.query("insert into public.mwcp_node_media(project_id,owner_user_id,node,media_id,role,output_key,request_seq) values($1,$2,'character_x',$3,'reference','k',1)",[PROJECT,users[1],m.media_id]),/foreign key/);
  }finally{await db.close();}

@@ -36,7 +36,7 @@ export function makeRepo(db) {
     },
     auth: {
       getUser: async jwt => (jwt === 'session-0'
-        ? { data: { user: { id: users[0], email_confirmed_at: '2026-01-01T00:00:00Z' } }, error: null }
+        ? { data: { user: { id: '00000000-0000-4000-8000-000000000000', email_confirmed_at: '2026-01-01T00:00:00Z', app_metadata: { user_id: users[0] } } }, error: null }
         : { data: { user: null }, error: Error('fixture identity denied') }),
     },
     from: table => {

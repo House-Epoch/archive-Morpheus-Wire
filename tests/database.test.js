@@ -25,13 +25,12 @@ test('RLS, invisible secrets and owner isolation',async()=>{
  const db=await fixture();try{
  const m=await readyMedia(db);
  await db.exec("set role anon");await assert.rejects(db.query('select * from public.mwcp_media'),/permission denied/);await db.exec('reset role');
- await db.exec("set role authenticated");await db.query("select set_config('request.jwt.claim.sub',$1,false)",[users[1]]);
- assert.equal((await db.query('select * from public.mwcp_media')).rows.length,0);
- await assert.rejects(db.query('select * from public.mwcp_tokens'),/permission denied/);
+ // Users are Story Atom's (user_<name>), not Supabase auth users: no PostgREST access at all; the service reads for its owner.
+ await db.exec("set role authenticated");
+ for(const table of ['mwcp_media','mwcp_node_media','mwcp_execution_jobs','mwcp_waves','mwcp_tokens','mwcp_connections','mwcp_receipts','mwcp_provider_connections'])
+  await assert.rejects(db.query('select * from public.'+table),/permission denied/);
  await assert.rejects(db.query('update public.mwcp_media set owner_user_id=$1 where media_id=$2',[users[1],m.media_id]),/permission denied/);
  await assert.rejects(db.query("select public.mwcp_media_gateway($1,'list_media','{\"project_id\":\"project_julie\"}')",[users[0]]),/permission denied/);
- await db.query("select set_config('request.jwt.claim.sub',$1,false)",[users[0]]);
- assert.equal((await db.query('select * from public.mwcp_media')).rows.length,1);
  await db.exec('reset role');
  // Another person using the same Story Atom project id sees none of it.
  assert.equal((await media(db,'list_media',{project_id:PROJECT},users[1])).media.length,0);

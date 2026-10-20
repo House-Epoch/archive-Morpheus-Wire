@@ -45,8 +45,7 @@ test('execution SQL: owner isolation, expired consent and crash recovery', async
   await assert.rejects(rpc(db,'read',{project_id:PROJECT,job_id:j.job_id},users[1]),/not_found/);
   assert.equal((await rpc(db,'events',{project_id:PROJECT},users[1])).events.length,0);
   await assert.rejects(rpc(db,'read',{project_id:PROJECT,job_id:j.job_id},null),/unauthorized/);
-  await db.exec('set role authenticated'); await db.query("select set_config('request.jwt.claim.sub',$1,false)",[users[1]]);
-  assert.equal((await db.query('select * from public.mwcp_execution_jobs')).rows.length,0); await db.exec('reset role');
+  await db.exec('set role authenticated'); await assert.rejects(db.query('select * from public.mwcp_execution_jobs'),/permission denied/); await db.exec('reset role');
   await approve(db,j);
   await db.query("update public.mwcp_execution_jobs set approval_expires_at=now()-interval '1 second',version=version+1 where job_id=$1",[j.job_id]);
   await assert.rejects(rpc(db,'claim',{project_id:PROJECT,job_id:j.job_id,expected_version:3}),/APPROVAL_REQUIRED/);

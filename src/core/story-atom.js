@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { SCOPES } from './config.js';
+import { isUserId } from './ids.js';
 
 // Story Atom ⇄ Morpheus Wire handoffs (docs/samo 01 §3, 07, 12 DEPLOYMENT v0.2). Both directions authenticate with the one
 // shared SERVICE_TOKEN (Railway env, never in code) plus the acting person's user id, over *.railway.internal.
@@ -16,7 +17,6 @@ import { SCOPES } from './config.js';
 export const USER_HEADER = 'x-user-id';
 export const DOWN_FLAG_AFTER_MS = 60_000;
 const TOKEN_CACHE_MS = 60_000;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fail = (message, status, extra = {}) => Object.assign(Error(message), { status, ...extra });
 const sha = s => createHash('sha256').update(String(s)).digest();
 
@@ -34,8 +34,8 @@ export function serviceAuth(config, { user: needsUser = true } = {}) {
     if (!serviceTokenMatches(presented, config.serviceToken)) return res.status(401).json({ error: 'unauthorized' });
     if (!needsUser) return next();
     const user = req.get(USER_HEADER) || '';
-    if (!UUID.test(user)) return res.status(400).json({ error: 'invalid_request' });
-    res.locals.owner = user.toLowerCase();
+    if (!isUserId(user)) return res.status(400).json({ error: 'invalid_request' });
+    res.locals.owner = user;
     next();
   };
 }
@@ -118,7 +118,8 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
       if (!enabled) return false;
       try {
         const r = await fetchImpl(url + '/internal/health', { headers: { authorization: 'Bearer ' + serviceToken }, signal: AbortSignal.timeout(timeoutMs) });
-        if (r.status >= 500) { markDown(); return false; }
+        // Only an authenticated ok answer is Story Atom being back; a 401/404 (wrong token, wrong service) keeps the outage.
+        if (!r.ok) { markDown(); return false; }
         markUp();
         return true;
       } catch { markDown(); return false; }
@@ -131,9 +132,9 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
       let data;
       try { data = await call('/internal/verify_token', { token }); }
       catch (error) { if (error.message === 'story_atom_unavailable' || error.message === 'story_atom_not_configured') throw error; throw fail('unauthorized', 401); }
-      if (!data?.active || !UUID.test(String(data.user_id || ''))) throw fail('unauthorized', 401);
+      if (!data?.active || !isUserId(data.user_id)) throw fail('unauthorized', 401);
       const scopes = Array.isArray(data.scopes) ? data.scopes.filter(s => SCOPES.includes(s)) : [...SCOPES];
-      const identity = { owner: data.user_id.toLowerCase(), client_id: 'story_atom', client_name: 'Story Atom', scopes };
+      const identity = { owner: data.user_id, client_id: 'story_atom', client_name: 'Story Atom', scopes };
       if (tokens.size > 5000) tokens.clear();
       tokens.set(key, { identity, until: now() + TOKEN_CACHE_MS });
       return identity;

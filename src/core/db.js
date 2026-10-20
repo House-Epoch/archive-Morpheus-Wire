@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomBytes } from 'node:crypto';
+import { isUserId } from './ids.js';
 
 export const hash = s => createHash('sha256').update(s).digest('hex');
 export const nonce = () => randomBytes(32).toString('base64url');
@@ -64,7 +65,8 @@ export function repository(db) {
       const { error } = await db.from('mwcp_media').select('media_id').limit(0);
       return !error;
     },
-    // Homepage callers present their Supabase session; consent needs a confirmed account and current terms.
+    // Without Story Atom (development): a homepage Supabase session whose account carries its Story Atom user id
+    // (app_metadata.user_id, user_<name>); never the auth uuid. Consent needs a confirmed account and current terms.
     identity: async (jwt, terms) => {
       if (!db) throw fail('Unavailable', 503);
       const { data, error } = await db.auth.getUser(jwt);
@@ -74,7 +76,9 @@ export function repository(db) {
         if (e) throw fail('Terms unavailable', 503);
         if (!rows?.length) throw fail('Accept current beta terms on the homepage', 403);
       }
-      return data.user.id;
+      const user = data.user.app_metadata?.user_id;
+      if (!isUserId(user)) throw fail('Sign in through Story House first', 401);
+      return user;
     },
     portal: async (owner, project) => {
       const snap = await rpc('mwcp_portal_snapshot', { p_owner: owner, p_project: project });

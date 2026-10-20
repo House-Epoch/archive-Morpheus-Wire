@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { fixture, users, PROJECT } from './helpers.js';
+import { fixture, media, users, PROJECT } from './helpers.js';
 import { makeRepo, mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { DOWN_FLAG_AFTER_MS, serviceTokenMatches, storyAtom } from '../src/core/story-atom.js';
@@ -96,4 +96,44 @@ test('SA → MW internal routes: service token and user id required; no route wi
   assert.equal(health.status, 200); assert.equal((await health.json()).story_atom.state, 'connected');
   const plain = await stack(); t.after(plain.close);
   assert.equal((await fetch(plain.url + '/internal/health', { headers: { authorization: 'Bearer ' + sa.token } })).status, 404);
+});
+
+// Story Atom owns users (12 DEPLOYMENT v0.2): a user id is user_<name>, never a uuid, in the header, the shared token
+// answer, the homepage session and every owner column.
+test('user ids are Story Atom user_<name> strings everywhere; a uuid user is refused', async t => {
+  const UUID_USER = '11111111-1111-4111-8111-111111111111';
+  const sa = await fakeStoryAtom(); t.after(sa.close);
+  const s = await stack({ env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token } }); t.after(s.close);
+  const post = (headers, body) => fetch(s.url + '/internal/rebase_choices', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + sa.token, ...headers }, body: JSON.stringify(body) });
+  const body = { project_id: PROJECT, workspace_id: 'workspace_trailer', idempotency_key: 'rebase-user-0001', rebase: [{ node: 'character_julie', choice: 'edit_only' }] };
+  assert.equal((await post({ 'x-user-id': UUID_USER }, body)).status, 400);
+  assert.equal((await post({ 'x-user-id': 'User_Julie' }, body)).status, 400);
+  assert.equal((await post({ 'x-user-id': users[0] }, body)).status, 200);
+  // A token Story Atom answers with a uuid user is not a Story Atom user: refused.
+  sa.state.tokens.set('uuid_user.token-0123456789abcdef', { user_id: UUID_USER });
+  assert.equal((await s.rpc('tools/list', {}, { auth: 'uuid_user.token-0123456789abcdef' })).status, 401);
+  // The homepage session is the same shared token, resolved by Story Atom to the same user.
+  sa.state.tokens.set('homepage_session.token-0123456789abcdef', { user_id: users[0] });
+  const portal = await fetch(s.url + '/portal/workspace/' + PROJECT, { headers: { origin: 'https://home.test', authorization: 'Bearer homepage_session.token-0123456789abcdef' } });
+  assert.equal(portal.status, 200);
+  assert.ok(sa.state.calls.some(c => c.path === '/internal/verify_token' && c.body.token === 'homepage_session.token-0123456789abcdef'));
+  // SQL: every owner column takes only a Story Atom user id.
+  await assert.rejects(media(s.db, 'reserve_media_upload', { project_id: PROJECT, filename: 'a.png', mime_type: 'image/png', size: 10, idempotency_key: 'reserve-uuid-0001' }, UUID_USER), /mwcp_valid_user|check constraint/);
+  const columns = (await s.db.query("select table_name from information_schema.columns where table_schema='public' and table_name like 'mwcp\_%' and column_name='owner_user_id' and data_type<>'text'")).rows;
+  assert.deepEqual(columns, []);
+});
+
+test('the health probe needs an authenticated ok: a 401 or 404 keeps the outage and admits nothing', async t => {
+  const sa = await fakeStoryAtom(); t.after(sa.close);
+  const db = await fixture(); t.after(() => db.close());
+  const repo = makeRepo(db);
+  const wrong = storyAtom({ url: sa.url, serviceToken: 'wrong-service-token-0123456789abcdef0123', repo });
+  assert.equal(await wrong.probe(), false);
+  assert.equal(wrong.status().state, 'reconnecting');
+  const elsewhere = storyAtom({ url: sa.url + '/not_story_atom', serviceToken: sa.token, repo });
+  assert.equal(await elsewhere.probe(), false);
+  assert.equal(elsewhere.isDown(), true);
+  const right = storyAtom({ url: sa.url, serviceToken: sa.token, repo });
+  assert.equal(await right.probe(), true);
+  assert.equal(right.status().state, 'connected');
 });

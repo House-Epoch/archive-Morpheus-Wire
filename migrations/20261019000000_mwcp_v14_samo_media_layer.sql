@@ -27,6 +27,9 @@ create function public.mwcp_valid_id(p text) returns boolean language sql immuta
  select p is not null and length(p) between 1 and 160 and p ~ '^[a-z][a-z0-9]*(_[a-z0-9]+)*$' $$;
 create function public.mwcp_valid_minted(p text,p_word text) returns boolean language sql immutable set search_path=pg_catalog as $$
  select p is not null and p ~ ('^'||p_word||'_[0-9a-f]{32}$') $$;
+-- A Story Atom user id (Story Atom owns users, 12 DEPLOYMENT v0.2): user_<name>, full-word lowercase snake_case, never a uuid.
+create function public.mwcp_valid_user(p text) returns boolean language sql immutable set search_path=pg_catalog as $$
+ select p is not null and length(p) between 6 and 160 and p ~ '^user_[a-z0-9]+(_[a-z0-9]+)*$' $$;
 create sequence public.mwcp_request_seq;
 
 -- ---------------------------------------------------------------- 3 media (clean and tagged copies)
@@ -34,7 +37,7 @@ create sequence public.mwcp_request_seq;
 -- copy fed to generation (12 rule 18). A tagged copy points at its clean copy.
 create table public.mwcp_media(
  media_id text primary key default public.mwcp_new_id('media') check (public.mwcp_valid_minted(media_id,'media')),
- owner_user_id uuid not null,
+ owner_user_id text not null check (public.mwcp_valid_user(owner_user_id)),
  project_id text not null check (public.mwcp_valid_id(project_id)),
  object_path text not null unique,
  mime_type text not null check (mime_type in ('image/jpeg','image/png','image/webp','video/mp4','video/webm','audio/mpeg','audio/wav','audio/ogg')),
@@ -55,7 +58,7 @@ create unique index mwcp_media_job_output on public.mwcp_media(job_id,provider_j
 create unique index mwcp_media_tagged_once on public.mwcp_media(clean_media_id) where variant='tagged';
 create index mwcp_media_project on public.mwcp_media(project_id,owner_user_id);
 
-create table public.mwcp_selections(project_id text not null,owner_user_id uuid not null,session_id text not null check(length(session_id) between 1 and 100),
+create table public.mwcp_selections(project_id text not null,owner_user_id text not null check (public.mwcp_valid_user(owner_user_id)),session_id text not null check(length(session_id) between 1 and 100),
  media_id text not null,revision integer not null check(revision>0),updated_at timestamptz not null default now(),primary key(project_id,owner_user_id,session_id),
  foreign key(media_id,project_id,owner_user_id) references public.mwcp_media(media_id,project_id,owner_user_id));
 
@@ -64,7 +67,7 @@ create table public.mwcp_selections(project_id text not null,owner_user_id uuid 
 -- ones stay as version history in request order (01 rule 14), never deleted. time_point is the snap-back (01 rule 2).
 create table public.mwcp_node_media(
  link_id text primary key default public.mwcp_new_id('link') check (public.mwcp_valid_minted(link_id,'link')),
- project_id text not null, owner_user_id uuid not null,
+ project_id text not null, owner_user_id text not null check (public.mwcp_valid_user(owner_user_id)),
  node text not null check (public.mwcp_valid_id(node)),
  media_id text not null,
  role text not null check (role in ('reference','icon','state','sheet','frame','board','clip','comic_page','cover','style_ref','audio_track','voiceover')),
@@ -93,7 +96,7 @@ create index mwcp_node_media_node on public.mwcp_node_media(project_id,owner_use
 create table public.mwcp_waves(
  wave_id text primary key default public.mwcp_new_id('wave') check (public.mwcp_valid_minted(wave_id,'wave')),
  project_id text not null check (public.mwcp_valid_id(project_id)),
- owner_user_id uuid not null,
+ owner_user_id text not null check (public.mwcp_valid_user(owner_user_id)),
  workspace_id text not null check (public.mwcp_valid_id(workspace_id)),
  wave text not null check (wave in ('references','cover','storyboards','output','rebuild')),
  items jsonb not null check (jsonb_typeof(items)='array' and jsonb_array_length(items) between 1 and 500),
@@ -115,7 +118,7 @@ create index mwcp_waves_workspace on public.mwcp_waves(project_id,workspace_id,w
 create table public.mwcp_execution_jobs(
  job_id text primary key default public.mwcp_new_id('job') check (public.mwcp_valid_minted(job_id,'job')),
  project_id text not null check (public.mwcp_valid_id(project_id)),
- owner_user_id uuid not null,
+ owner_user_id text not null check (public.mwcp_valid_user(owner_user_id)),
  workspace_id text check (workspace_id is null or public.mwcp_valid_id(workspace_id)),
  output_key text check (output_key is null or length(output_key)<=400),
  request_seq bigint not null default nextval('public.mwcp_request_seq'),
@@ -141,14 +144,14 @@ create index mwcp_execution_jobs_output on public.mwcp_execution_jobs(project_id
 create index mwcp_execution_jobs_queue on public.mwcp_execution_jobs(state,created_at) where state='approved';
 create table public.mwcp_execution_events(
  seq bigint generated always as identity primary key,
- job_id text not null, project_id text not null, owner_user_id uuid not null,
+ job_id text not null, project_id text not null, owner_user_id text not null check (public.mwcp_valid_user(owner_user_id)),
  version integer not null, state text not null, at timestamptz not null default now(),
  unique(job_id,version),
  foreign key(job_id,project_id,owner_user_id) references public.mwcp_execution_jobs(job_id,project_id,owner_user_id) on delete cascade
 );
 create index mwcp_execution_events_project_seq on public.mwcp_execution_events(project_id,seq);
 create table public.mwcp_execution_inputs(
- job_id text not null, project_id text not null, owner_user_id uuid not null,
+ job_id text not null, project_id text not null, owner_user_id text not null check (public.mwcp_valid_user(owner_user_id)),
  ordinal integer not null check (ordinal between 0 and 15),
  role text not null check (role ~ '^[a-z_]{1,40}$'),
  media_id text not null,
@@ -163,7 +166,7 @@ create table public.mwcp_execution_inputs(
 -- Whisper dialogue checks of a clip (03): which time points were struck, which are still missing.
 create table public.mwcp_dialogue_checks(
  check_id bigint generated always as identity primary key,
- job_id text not null, project_id text not null, owner_user_id uuid not null,
+ job_id text not null, project_id text not null, owner_user_id text not null check (public.mwcp_valid_user(owner_user_id)),
  outcome text not null check (outcome in ('complete','extended','flagged','unavailable')),
  struck jsonb not null default '[]', missing jsonb not null default '[]',
  created_at timestamptz not null default now(),
@@ -172,14 +175,14 @@ create table public.mwcp_dialogue_checks(
 
 -- ---------------------------------------------------------------- 7 workspace audio, rebase choices, held handoffs
 create table public.mwcp_workspace_audio(
- project_id text not null check (public.mwcp_valid_id(project_id)), owner_user_id uuid not null,
+ project_id text not null check (public.mwcp_valid_id(project_id)), owner_user_id text not null check (public.mwcp_valid_user(owner_user_id)),
  workspace_id text not null check (public.mwcp_valid_id(workspace_id)),
  a1 jsonb, muted jsonb not null default '[]' check (jsonb_typeof(muted)='array'),
  updated_at timestamptz not null default now(),
  primary key(project_id,owner_user_id,workspace_id)
 );
 create table public.mwcp_rebase_choices(
- project_id text not null, owner_user_id uuid not null, workspace_id text not null, node text not null check (public.mwcp_valid_id(node)),
+ project_id text not null, owner_user_id text not null check (public.mwcp_valid_user(owner_user_id)), workspace_id text not null, node text not null check (public.mwcp_valid_id(node)),
  choice text not null check (choice in ('rebase','edit_only','keep_old')),
  decided_at timestamptz not null default now(),
  primary key(project_id,owner_user_id,workspace_id,node)
@@ -187,7 +190,7 @@ create table public.mwcp_rebase_choices(
 -- Handoffs to Story Atom held while it is unreachable (07 Story Atom down), delivered in order when it returns.
 create table public.mwcp_outbox(
  outbox_id bigint generated always as identity primary key,
- owner_user_id uuid not null,
+ owner_user_id text not null check (public.mwcp_valid_user(owner_user_id)),
  project_id text check (project_id is null or public.mwcp_valid_id(project_id)),
  kind text not null check (kind in ('link_media','raise_flag','frame_flag')),
  payload jsonb not null check (jsonb_typeof(payload)='object' and octet_length(payload::text)<=16384),
@@ -203,9 +206,8 @@ declare t text;
 begin
  foreach t in array array['media','selections','node_media','waves','execution_jobs','execution_events','execution_inputs','dialogue_checks','workspace_audio','rebase_choices','outbox'] loop
   execute format('alter table public.mwcp_%I enable row level security',t);
-  execute format('create policy mwcp_owner on public.mwcp_%I to authenticated using (auth.uid()=owner_user_id) with check (auth.uid()=owner_user_id)',t);
+  -- Users are Story Atom's (user_<name>), not Supabase auth users: no PostgREST access; the service reads for the owner it resolved.
   execute format('revoke all on public.mwcp_%I from public,anon,authenticated',t);
-  execute format('grant select on public.mwcp_%I to authenticated',t);
   execute format('grant all on public.mwcp_%I to service_role',t);
  end loop;
 end $$;
@@ -228,7 +230,7 @@ create function public.mwcp_output_key(p_workspace text,p_node text,p_role text,
 
 -- ---------------------------------------------------------------- 9 link: newest request is current, older ones are history
 -- p: { node | targets[{node,time_point,association_meta}], media_id, role, slot, workspace_id, time_point, rebase, association_meta }
-create function public.mwcp_node_link(p_project text,p_owner uuid,p jsonb,p_request_seq bigint,p_job text) returns jsonb
+create function public.mwcp_node_link(p_project text,p_owner text,p jsonb,p_request_seq bigint,p_job text) returns jsonb
 language plpgsql security invoker set search_path=pg_catalog as $$
 declare a public.mwcp_media; targets jsonb; tg jsonb; m public.mwcp_node_media; okey text; head bigint; seq bigint; tp text; node text; out jsonb:='[]';
 begin
@@ -245,7 +247,7 @@ begin
   node := tg->>'node'; tp := coalesce(tg->>'time_point',p->>'time_point');
   if not public.mwcp_valid_id(node) or (tp is not null and tp !~ '^time_point_[0-9]{4,}$') then raise exception 'invalid_request'; end if;
   okey := public.mwcp_output_key(p->>'workspace_id',node,p->>'role',p->>'slot',tp,a.variant);
-  perform pg_advisory_xact_lock(hashtextextended('mwcp:output:'||p_owner::text||':'||p_project||':'||okey,0));
+  perform pg_advisory_xact_lock(hashtextextended('mwcp:output:'||p_owner||':'||p_project||':'||okey,0));
   select max(request_seq) into head from public.mwcp_node_media where project_id=p_project and owner_user_id=p_owner and output_key=okey and is_current;
   -- A result that arrives after a newer one already landed is kept, not current (newest request wins).
   if head is null or seq>=head then
@@ -264,8 +266,8 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- 10 media gateway (owner resolved by the service: local OAuth or the shared Story Atom token)
-create function public.mwcp_media_gateway(p_owner uuid,p_action text,p jsonb) returns jsonb language plpgsql security invoker set search_path=pg_catalog as $$
-declare u uuid:=p_owner; pid text; r public.mwcp_receipts; a public.mwcp_media; m public.mwcp_node_media; answer jsonb; original jsonb:=p;
+create function public.mwcp_media_gateway(p_owner text,p_action text,p jsonb) returns jsonb language plpgsql security invoker set search_path=pg_catalog as $$
+declare u text:=p_owner; pid text; r public.mwcp_receipts; a public.mwcp_media; m public.mwcp_node_media; answer jsonb; original jsonb:=p;
  lim int; offst int; selection_revision int; mutation boolean; idem text; mid text; cnt int; n int; el jsonb;
 begin
  if u is null then raise exception 'unauthorized' using errcode='28000'; end if;
@@ -277,7 +279,7 @@ begin
  if mutation then
   idem:=p->>'idempotency_key';
   if idem is null or length(idem) not between 8 and 128 then raise exception 'invalid_idempotency_key'; end if;
-  perform pg_advisory_xact_lock(hashtextextended('mwcp:mutation:'||u::text,0));
+  perform pg_advisory_xact_lock(hashtextextended('mwcp:mutation:'||u,0));
   select * into r from public.mwcp_receipts where owner_user_id=u and key=idem;
   if found then
    if r.action<>p_action or r.payload<>p then raise exception 'idempotency_conflict'; end if; return r.result;
@@ -426,8 +428,8 @@ create function public.mwcp_wave_view(w public.mwcp_waves) returns jsonb languag
    from public.mwcp_execution_jobs j where j.wave_id=w.wave_id)) $$;
 
 -- request (freeze a service-computed estimate), read, list. Approval is a separate entry (the APPROVE widget only).
-create function public.mwcp_waves_gateway(p_owner uuid,p_action text,p jsonb) returns jsonb language plpgsql security invoker set search_path=pg_catalog as $$
-declare u uuid:=p_owner; pid text; w public.mwcp_waves; est numeric;
+create function public.mwcp_waves_gateway(p_owner text,p_action text,p jsonb) returns jsonb language plpgsql security invoker set search_path=pg_catalog as $$
+declare u text:=p_owner; pid text; w public.mwcp_waves; est numeric;
 begin
  if u is null then raise exception 'unauthorized' using errcode='28000'; end if;
  pid:=p->>'project_id';
@@ -444,7 +446,7 @@ begin
     or coalesce(x->>'max_jobs','') !~ '^[1-3]$'
     or (x->>'fallback_credits' is not null and x->>'fallback_credits' !~ '^[0-9]+(\.[0-9]+)?$'))
    or (select count(distinct x->>'key')<>count(*) from jsonb_array_elements(p->'items') x) then raise exception 'invalid_request'; end if;
-  perform pg_advisory_xact_lock(hashtextextended('mwcp:wave:'||u::text||':'||(p->>'idempotency_key'),0));
+  perform pg_advisory_xact_lock(hashtextextended('mwcp:wave:'||u||':'||(p->>'idempotency_key'),0));
   select * into w from public.mwcp_waves where owner_user_id=u and idempotency_key=p->>'idempotency_key';
   if found then
    if w.project_id<>pid or w.workspace_id<>p->>'workspace_id' or w.wave<>p->>'wave' or w.items<>p->'items' then raise exception 'idempotency_conflict'; end if;
@@ -470,14 +472,14 @@ begin
  end if;
  raise exception 'unknown_action';
 end $$;
-create function public.mwcp_wave_review(p_owner uuid,p_wave text) returns jsonb language plpgsql set search_path=pg_catalog as $$
+create function public.mwcp_wave_review(p_owner text,p_wave text) returns jsonb language plpgsql set search_path=pg_catalog as $$
 declare w public.mwcp_waves;
 begin
  select * into w from public.mwcp_waves where wave_id=p_wave and owner_user_id=p_owner;
  if not found then raise exception 'not_found'; end if;
  return public.mwcp_wave_view(w);
 end $$;
-create function public.mwcp_wave_approve(p_owner uuid,p_wave text,p_manifest_hash text,p_expected_version integer) returns jsonb language plpgsql set search_path=pg_catalog as $$
+create function public.mwcp_wave_approve(p_owner text,p_wave text,p_manifest_hash text,p_expected_version integer) returns jsonb language plpgsql set search_path=pg_catalog as $$
 declare w public.mwcp_waves;
 begin
  select * into w from public.mwcp_waves where wave_id=p_wave and owner_user_id=p_owner for update;
@@ -524,8 +526,8 @@ begin
    and state in ('prepared','approved') and request_seq<j.request_seq;
 end $$;
 
-create function public.mwcp_execution(p_owner uuid,p_action text,p jsonb) returns jsonb language plpgsql security invoker set search_path=pg_catalog as $$
-declare u uuid:=p_owner; pid text; j public.mwcp_execution_jobs; o public.mwcp_execution_jobs; s jsonb; a public.mwcp_media; b jsonb;
+create function public.mwcp_execution(p_owner text,p_action text,p jsonb) returns jsonb language plpgsql security invoker set search_path=pg_catalog as $$
+declare u text:=p_owner; pid text; j public.mwcp_execution_jobs; o public.mwcp_execution_jobs; s jsonb; a public.mwcp_media; b jsonb;
  w public.mwcp_waves; item jsonb; model text; out_events jsonb; head bigint; cursor bigint; lim integer; i integer; link jsonb; link_error text; ids text[]; used integer;
 begin
  if u is null then raise exception 'unauthorized' using errcode='28000'; end if;
@@ -550,14 +552,14 @@ begin
    or coalesce(s->>'schema_hash','') !~ '^[a-f0-9]{64}$'
    or (p->>'workspace_id' is not null and not public.mwcp_valid_id(p->>'workspace_id'))
    or not public.mwcp_execution_spec_io(s) then raise exception 'invalid_request'; end if;
-  perform pg_advisory_xact_lock(hashtextextended('mwcp:execution:'||u::text||':'||(p->>'idempotency_key'),0));
+  perform pg_advisory_xact_lock(hashtextextended('mwcp:execution:'||u||':'||(p->>'idempotency_key'),0));
   select * into j from public.mwcp_execution_jobs where owner_user_id=u and idempotency_key=p->>'idempotency_key';
   if found then
    if j.project_id<>pid or j.spec<>s then raise exception 'idempotency_conflict'; end if;
    return public.mwcp_execution_view(j);
   end if;
   -- Two requests for one output never both survive: serialize on the output as well.
-  perform pg_advisory_xact_lock(hashtextextended('mwcp:output-job:'||u::text||':'||pid||':'||coalesce(p->>'output_key',(select x->>'output_key' from public.mwcp_waves w2,jsonb_array_elements(w2.items) x
+  perform pg_advisory_xact_lock(hashtextextended('mwcp:output-job:'||u||':'||pid||':'||coalesce(p->>'output_key',(select x->>'output_key' from public.mwcp_waves w2,jsonb_array_elements(w2.items) x
    where w2.wave_id=p->>'wave_id' and x->>'key'=p->>'item_key'),p->>'idempotency_key'),0));
   -- Every frozen input is a ready media item of this project and owner.
   if exists(select 1 from jsonb_array_elements(coalesce(s->'inputs','[]')) x where not exists(select 1 from public.mwcp_media m
@@ -719,14 +721,14 @@ create function public.mwcp_queue_scan(p_limit integer) returns jsonb language s
    from (select * from public.mwcp_execution_jobs where state='response_received' order by created_at limit least(50,greatest(1,p_limit))) q)) $$;
 
 -- Confirmed approval: the APPROVE widget (through Story Atom) or the homepage session. Never a model-callable tool.
-create function public.mwcp_execution_review(p_owner uuid,p_job text) returns jsonb language plpgsql set search_path=pg_catalog as $$
+create function public.mwcp_execution_review(p_owner text,p_job text) returns jsonb language plpgsql set search_path=pg_catalog as $$
 declare j public.mwcp_execution_jobs;
 begin
  select * into j from public.mwcp_execution_jobs where job_id=p_job and owner_user_id=p_owner;
  if not found then raise exception 'not_found'; end if;
  return to_jsonb(j)-'owner_user_id'-'lease_id'-'response';
 end $$;
-create function public.mwcp_execution_approve(p_owner uuid,p_job text,p_manifest_hash text,p_expected_version integer) returns jsonb language plpgsql set search_path=pg_catalog as $$
+create function public.mwcp_execution_approve(p_owner text,p_job text,p_manifest_hash text,p_expected_version integer) returns jsonb language plpgsql set search_path=pg_catalog as $$
 declare j public.mwcp_execution_jobs;
 begin
  select * into j from public.mwcp_execution_jobs where job_id=p_job and owner_user_id=p_owner for update;
@@ -744,7 +746,7 @@ create function public.mwcp_outbox_gateway(p_action text,p jsonb) returns jsonb 
 declare ob public.mwcp_outbox;
 begin
  if p_action='hold' then
-  insert into public.mwcp_outbox(owner_user_id,project_id,kind,payload) values((p->>'owner_user_id')::uuid,p->>'project_id',p->>'kind',p->'payload') returning * into ob;
+  insert into public.mwcp_outbox(owner_user_id,project_id,kind,payload) values(p->>'owner_user_id',p->>'project_id',p->>'kind',p->'payload') returning * into ob;
   return to_jsonb(ob);
  elsif p_action='pending' then
   return jsonb_build_object('items',(select coalesce(jsonb_agg(to_jsonb(x) order by x.outbox_id),'[]') from
@@ -760,7 +762,7 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- 14 homepage read-only view (media of one Story Atom project)
-create function public.mwcp_portal_snapshot(p_owner uuid,p_project text) returns jsonb language plpgsql set search_path=pg_catalog as $$
+create function public.mwcp_portal_snapshot(p_owner text,p_project text) returns jsonb language plpgsql set search_path=pg_catalog as $$
 begin
  if not public.mwcp_valid_id(p_project) then raise exception 'invalid_request'; end if;
  return jsonb_build_object('project_id',p_project,

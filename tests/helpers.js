@@ -1,12 +1,12 @@
 import {PGlite} from '@electric-sql/pglite';
 import {readFile} from 'node:fs/promises';
 export const resource='https://plugin.test/mcp';
-export const users=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
-export const MIGRATIONS=['20261015082149_mwcp_workspace_oauth','20261015200000_mwcp_v03_router','20261015220000_mwcp_v04_providers','20261015230000_mwcp_v05_provider_return','20261016010000_mwcp_v06_story_atom','20261016023000_mwcp_execution_jobs','20261016040000_mwcp_v07_vault_skeleton','20261016174942_mwcp_v08_story_atom_auto_pass','20261016200000_mwcp_v09_provider_io','20261016210000_mwcp_v10_prune_legacy','20261016220000_mwcp_v11_generation_waves','20261016234000_mwcp_v12_agent_tasks','20261016234500_mwcp_v13_agent_worker','20261019000000_mwcp_v14_samo_media_layer'];
+// Story Atom owns users: ids are full-word lowercase snake_case strings (user_<name>), never uuids.
+export const users=['user_julie_writer','user_second_writer'];
+export const MIGRATIONS=['20261015082149_mwcp_workspace_oauth','20261015200000_mwcp_v03_router','20261015220000_mwcp_v04_providers','20261015230000_mwcp_v05_provider_return','20261016010000_mwcp_v06_story_atom','20261016023000_mwcp_execution_jobs','20261016040000_mwcp_v07_vault_skeleton','20261016174942_mwcp_v08_story_atom_auto_pass','20261016200000_mwcp_v09_provider_io','20261016210000_mwcp_v10_prune_legacy','20261016220000_mwcp_v11_generation_waves','20261016234000_mwcp_v12_agent_tasks','20261016234500_mwcp_v13_agent_worker','20261019000000_mwcp_v14_samo_media_layer','20261020000000_mwcp_v15_story_atom_users'];
 export async function fixture(){
  const db=new PGlite();
  await db.exec("create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create schema storage;grant usage on schema public,auth,storage to anon,authenticated,service_role;create table auth.users(id uuid primary key);revoke all on auth.users from public,anon,authenticated,service_role;create table public.beta_terms_acceptances(id uuid default gen_random_uuid(),user_id uuid,terms_version text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text,metadata jsonb);alter table storage.objects enable row level security;grant select on storage.objects to service_role;");
- for(const id of users)await db.query('insert into auth.users values($1)',[id]);
  const seeded=async()=>{
  await db.query("insert into public.mwcp_clients values('client','Local test','[\"https://chatgpt.com/connector_platform_oauth_redirect\"]')");
  for(let i=0;i<2;i++){
@@ -16,8 +16,8 @@ export async function fixture(){
  };
  for(const name of MIGRATIONS){
   await db.exec(await readFile(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
-  if(name==='20261015230000_mwcp_v05_provider_return')await seeded();
  }
+ await seeded();
  return db;
 }
 // The SQL gateways take the owner the service resolved (local OAuth or the shared Story Atom token).
