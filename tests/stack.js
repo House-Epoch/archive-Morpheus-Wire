@@ -8,20 +8,23 @@ export const mcpService = { role: 'mcp', name: 'morpheus-cloud-mcp', version: 't
 // Real SQL in PGlite; only Supabase Auth identity and Storage signing are fixtures.
 export function makeRepo(db) {
   const specs = {
-    mwcp_execution: a => ['select public.mwcp_execution($1,$2,$3,$4::jsonb) result', [a.p_hash, a.p_resource, a.p_action, JSON.stringify(a.p)]],
+    mwcp_media_gateway: a => ['select public.mwcp_media_gateway($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
+    mwcp_execution: a => ['select public.mwcp_execution($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
+    mwcp_waves_gateway: a => ['select public.mwcp_waves_gateway($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
+    mwcp_queue_scan: a => ['select public.mwcp_queue_scan($1) result', [a.p_limit]],
+    mwcp_outbox_gateway: a => ['select public.mwcp_outbox_gateway($1,$2::jsonb) result', [a.p_action, JSON.stringify(a.p)]],
     mwcp_execution_review: a => ['select public.mwcp_execution_review($1,$2) result', [a.p_owner, a.p_job]],
-    mwcp_waves_gateway: a => ['select public.mwcp_waves_gateway($1,$2,$3,$4::jsonb) result', [a.p_hash, a.p_resource, a.p_action, JSON.stringify(a.p)]],
     mwcp_wave_review: a => ['select public.mwcp_wave_review($1,$2) result', [a.p_owner, a.p_wave]],
     mwcp_wave_approve: a => ['select public.mwcp_wave_approve($1,$2,$3,$4) result', [a.p_owner, a.p_wave, a.p_manifest_hash, a.p_expected_version]],
     mwcp_execution_approve: a => ['select public.mwcp_execution_approve($1,$2,$3,$4) result', [a.p_owner, a.p_job, a.p_manifest_hash, a.p_expected_version]],
-    mwcp_owner: a => ['select public.mwcp_owner($1,$2,$3) result', [a.p_hash, a.p_scope, a.p_resource]],
-    mwcp_gateway: a => ['select public.mwcp_gateway($1,$2,$3::jsonb,$4) result', [a.p_hash, a.p_action, JSON.stringify(a.p), a.p_resource]],
     mwcp_oauth: a => ['select public.mwcp_oauth($1,$2::jsonb) result', [a.action, JSON.stringify(a.p)]],
     mwcp_token_context: a => ['select public.mwcp_token_context($1,$2) result', [a.p_hash, a.p_resource]],
     mwcp_portal_snapshot: a => ['select public.mwcp_portal_snapshot($1,$2) result', [a.p_owner, a.p_project]],
     mwcp_provider: a => ['select public.mwcp_provider($1,$2::jsonb) result', [a.action, JSON.stringify(a.p)]],
   };
   const signed = path => 'https://storage.test/' + path;
+  // Stored bytes, so service-side reads (tagging, dialogue checks) see what was written.
+  const bytes = new Map();
   return repository({
     rpc: async (name, args) => {
       try {
@@ -37,14 +40,14 @@ export function makeRepo(db) {
         : { data: { user: null }, error: Error('fixture identity denied') }),
     },
     from: table => {
-      if (!['mwcp_projects', 'beta_terms_acceptances'].includes(table)) throw Error('Unexpected test relation');
+      if (!['mwcp_media', 'beta_terms_acceptances'].includes(table)) throw Error('Unexpected test relation');
       const filters = [];
       const builder = {
         select: () => builder,
         eq: (key, value) => { filters.push([key, value]); return builder; },
         limit: async limit => {
           const where = filters.length ? ' where ' + filters.map(([key], i) => key + '=$' + (i + 1)).join(' and ') : '';
-          return { data: (await db.query('select id from public.' + table + where + ' limit ' + Number(limit), filters.map(([, v]) => v))).rows, error: null };
+          return { data: (await db.query('select ' + (table === 'mwcp_media' ? 'media_id' : 'id') + ' from public.' + table + where + ' limit ' + Number(limit), filters.map(([, v]) => v))).rows, error: null };
         },
       };
       return builder;
@@ -55,11 +58,13 @@ export function makeRepo(db) {
         createSignedUrl: async path => ({ data: { signedUrl: signed(path) }, error: null }),
         createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: signed(path) })), error: null }),
         // Supabase records size and mimetype in the object metadata, which finalize checks.
-        upload: async (path, bytes, { contentType, upsert }) => {
+        upload: async (path, body, { contentType, upsert }) => {
           if (upsert) await db.query("delete from storage.objects where bucket_id='mwcp-media' and name=$1", [path]);
-          await db.query("insert into storage.objects(bucket_id,name,metadata) values('mwcp-media',$1,$2::jsonb)", [path, JSON.stringify({ size: bytes.length, mimetype: contentType })]);
+          await db.query("insert into storage.objects(bucket_id,name,metadata) values('mwcp-media',$1,$2::jsonb)", [path, JSON.stringify({ size: body.length, mimetype: contentType })]);
+          bytes.set(path, Buffer.from(body));
           return { data: { path }, error: null };
         },
+        download: async path => (bytes.has(path) ? { data: new Blob([bytes.get(path)]), error: null } : { data: null, error: Error('fixture object missing') }),
       }),
     },
   });
@@ -67,12 +72,14 @@ export function makeRepo(db) {
 
 export const sdkService = { role: 'sdk', name: 'morpheus-cloud-sdk', version: 'test', defaultOrigin: 'https://plugin.test', redirectPolicy: 'allowlist', ui: '<!doctype html><title>workspace</title>' };
 
-export async function stack({ service = mcpService, env = {}, discover, fetchOutput } = {}) {
+export async function stack({ service = mcpService, env = {}, discover, fetchOutput, storyAtom, transcribe, trimTail } = {}) {
   const db = await fixture();
   const token = nonce();
   await db.query("update public.mwcp_tokens set hash=$1 where hash='token0'", [hash(token)]);
   const environment = { PUBLIC_ORIGIN: 'https://plugin.test', HOMEPAGE_ORIGIN: 'https://home.test', NODE_ENV: 'test', ...env };
-  const server = createApp({ env: environment, service, repo: makeRepo(db), discover, fetchOutput }).listen(0, '127.0.0.1');
+  const repo = makeRepo(db);
+  const app = createApp({ env: environment, service, repo, discover, fetchOutput, storyAtom: storyAtom?.(repo), transcribe, trimTail });
+  const server = app.listen(0, '127.0.0.1');
   await new Promise(r => server.on('listening', r));
   const url = 'http://127.0.0.1:' + server.address().port;
   const rpc = async (method, params = {}, { client, auth = token, ua } = {}) => {
@@ -84,5 +91,5 @@ export async function stack({ service = mcpService, env = {}, discover, fetchOut
     return { status: r.status, headers: r.headers, body: await r.json().catch(() => null) };
   };
   const call = async (name, args = {}, options) => (await rpc('tools/call', { name, arguments: args }, options)).body.result;
-  return { db, token, url, rpc, call, close: async () => { await new Promise(r => server.close(r)); await db.close(); } };
+  return { db, repo, app, token, url, rpc, call, close: async () => { await new Promise(r => server.close(r)); await db.close(); } };
 }

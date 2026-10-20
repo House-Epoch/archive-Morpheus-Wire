@@ -1,27 +1,26 @@
 import { z } from 'zod';
-import { cancelProviderJob, collectProviderJob, compileProjectPrompt, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
-import { EXECUTION_SOURCE } from '../execution/media-style.js';
+import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
+import { ROUTES } from '../execution/routes.js';
+import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
+import { role } from './schemas.js';
 
-const project = { project_id: z.uuid() };
-const job = { ...project, job_id: z.uuid() };
+const project = { project_id: projectId };
+const job = { ...project, job_id: jobId };
 const version = { expected_version: z.number().int().positive() };
-const prompt = { ...project, preset: z.string().max(12000).default(''), details: z.string().min(1).max(32000) };
 const provider = z.enum(['higgsfield', 'runway']);
-// A plan's prepare.medias entry: the provider role and the Morpheus asset it carries (the plan's input label is ignored).
-const input = z.object({ role: z.string().regex(/^[a-z_]{1,40}$/), asset_id: z.uuid(), input: z.string().max(40).optional() });
-// A plan's association: role plus cid (and scope) or targets, with association_meta. Checked again by the service.
-const association = z.object({ role: z.enum(['reference', 'thumbnail', 'shot_render', 'style_guide', 'audio_track', 'director_board', 'board_cell']),
-  cid: z.string().min(1).max(160).optional(), scope: z.string().max(40).nullable().optional(),
-  targets: z.array(z.record(z.string(), z.unknown())).min(1).max(30).optional(), association_meta: z.record(z.string(), z.unknown()).optional(),
-  is_primary_thumbnail: z.boolean().optional(), sort_order: z.number().int().optional() }).strict().refine(a => a.cid || a.targets, 'cid or targets is required');
+// An input: the provider medias role and the Morpheus media item it carries (its tagged copy is sent when there is one).
+const input = z.object({ role: z.string().regex(/^[a-z_]{1,40}$/), media_id: mediaId }).strict();
+// Where the stored result lands: link_media fields, frozen with the job (01 §3; time_point is the snap-back).
+const target = z.object({ node: nodeId, time_point: timePoint.optional() }).strict();
+const association = z.object({ role, node: nodeId.optional(), targets: z.array(target).min(1).max(30).optional(), slot: slotId.optional(),
+  workspace_id: workspaceId.optional(), time_point: timePoint.optional(), rebase: z.boolean().optional(), label: z.string().max(100).optional(),
+  association_meta: z.record(z.string(), z.unknown()).optional() }).strict().refine(a => Boolean(a.node) !== Boolean(a.targets), 'node or targets is required');
+// A clip's time points and their dialogue lines, in clip order: what the Whisper check compares (03).
+const dialogue = z.array(z.object({ time_point: timePoint, lines: z.array(z.string().max(2000)).max(20) }).strict()).max(6);
 const read = { bucket: 'media_drive', scope: ['projects:read', 'media:read'], readOnly: true, render: 'json' };
 const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, render: 'json' };
 export const executionTools = [
-  { ...read, name: 'compile_media_prompt', title: 'Compile canonical media prompt',
-    description: 'Build a prompt from the persisted project style, lane preset and authored details using the Electron resolver. Does not call a generator.',
-    input: z.object(prompt).strict(),
-    run: async (ctx, p) => { const c = await compileProjectPrompt(ctx, p); return { data: { project_id: p.project_id, path: 'compiled-media-prompt.txt', content: c.prompt, style_prefix: c.style, source: EXECUTION_SOURCE }, render: 'document', summary: 'Compiled the project style, preset and subject in canonical order.' }; } },
   { ...read, name: 'list_provider_tools', title: 'Read connected provider tools', openWorld: true,
     description: 'Read the connected Higgsfield or Runway MCP tool catalog without executing provider tools. Tool schemas are available by exact name.',
     input: z.object({ provider, offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(50).default(20) }).strict(),
@@ -34,27 +33,28 @@ export const executionTools = [
         schema_hash: toolContractHash(t), offset: p.offset, content: json.slice(p.offset, p.offset + p.length), total_characters: json.length,
         next_offset: p.offset + p.length < json.length ? p.offset + p.length : null }, render: 'document', summary: 'Read the live provider schema; no generation submitted.' }; } },
   { ...write, name: 'prepare_provider_job', title: 'Prepare a provider execution request', openWorld: true,
-    description: 'Freeze a schema-validated, source-revision-bound media request for review. Resolves the project style (not for speech tools), writes it at prompt_field (dotted for nested fields, params.prompt on Higgsfield) ' +
-      'and sets video to 480p standard bitrate when no resolution is given; a higher resolution or high bitrate is refused unless allow_above_480p records that the person asked for it. ' +
-      'inputs (a plan\'s prepare.medias: role and Morpheus asset_id, in order) fill the provider medias list; the service carries each asset to the provider at dispatch. ' +
-      'association (the plan\'s association) is where the stored result is linked. With wave_id and item_key (the plan\'s prepare.item_key) a job inside an approved wave is admitted at once ' +
-      'and reserves that item\'s credits; otherwise it waits for its own approval through the confirmed browser-session API. Does not submit paid work.',
-    input: z.object({ ...prompt, provider, stage: z.enum(['moodboard','references','cover','frames','video']), tool: z.string().min(1).max(128),
-      prompt_field: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,3}$/).default('prompt'), arguments: z.record(z.string(), z.unknown()).default({}),
-      allow_above_480p: z.boolean().default(false), inputs: z.array(input).max(16).default([]), association: association.optional(),
-      wave_id: z.uuid().optional(), item_key: z.string().regex(/^[a-z_]+(:[A-Za-z0-9_.-]+){0,4}$/).optional(),
+    description: 'Freeze one schema-validated media request on a route of the route table (' + Object.keys(ROUTES).length + ' routes). The prompt is the code-filled template, written at prompt_field ' +
+      '(params.prompt on Higgsfield); video is held to 480p standard bitrate unless allow_above_480p records that the person asked for more. inputs carry Morpheus media (tagged copies are sent). ' +
+      'association is where the result is linked. With wave_id and item_key a job of an approved wave is admitted at once; otherwise it waits for the APPROVE widget. ' +
+      'output_key names the output: a newer request for the same output cancels an older one still queued. Does not submit paid work.',
+    input: z.object({ ...project, workspace_id: workspaceId.optional(), route: z.enum(Object.keys(ROUTES)), provider, tool: z.string().min(1).max(128),
+      prompt: z.string().min(1).max(32000), prompt_field: z.string().regex(/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,3}$/).default('params.prompt'),
+      arguments: z.record(z.string(), z.unknown()).default({}), allow_above_480p: z.boolean().default(false), inputs: z.array(input).max(16).default([]),
+      association: association.optional(), output_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,5}$/).max(400).optional(),
+      dialogue: dialogue.optional(), tag_details: z.string().max(4000).optional(),
+      wave_id: waveId.optional(), item_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/).optional(),
       idempotency_key: z.string().min(8).max(100) }).strict().refine(v => Boolean(v.wave_id) === Boolean(v.item_key), 'wave_id and item_key go together'), run: prepareProviderJob },
   { ...read, name: 'read_provider_job', title: 'Read an execution receipt', widget: true,
-    description: 'Read the durable job state. The inspector receives the frozen manifest and raw provider receipt privately in metadata. response_received does not mean an asset is ready.',
+    description: 'Read the durable job state. response_received does not mean media is ready.',
     input: z.object(job).strict(), run: readProviderJob },
   { ...write, name: 'execute_provider_job', title: 'Submit an approved provider job once', openWorld: true,
-    description: 'Submit one unexpired, creator-approved frozen request. Rechecks source and provider schema, then carries the job\'s input assets to the provider (reusing the provider job that made an asset, else importing a five-minute signed URL; no credits) and submits once. ' +
-      'Never resubmits a claimed job; timeout/crash outcomes require reconciliation. Does not complete a production stage.',
+    description: 'Submit one unexpired, approved frozen request (the queue runner does this on its own). Refused while Story Atom is unreachable: nothing new starts then. ' +
+      'Never resubmits a claimed job; timeout/crash outcomes require reconciliation.',
     input: z.object({ ...job, ...version }).strict(), run: executeProviderJob },
   { ...write, name: 'collect_provider_job', title: 'Collect and store a provider result', openWorld: true,
-    description: 'For a job in response_received: read the provider\'s job status with its read-only status tool (no spend, no approval), and when it is finished download each result from an allowed provider origin, ' +
-      'verify type, size and SHA-256, store it as private project media and link it with the job\'s association (link false leaves linking for after inspection). Returns running with poll_after_seconds while the provider works. ' +
-      'Called on an ingested job with link true, links the stored result. Does not complete a production stage.',
+    description: 'For a job in response_received: read the provider\'s job status (no spend), download and verify each result, store it and link it with the job\'s association; ' +
+      'links are handed to Story Atom or held while it is unreachable. A clip\'s dialogue is checked with Whisper and gets at most one automatic extension. ' +
+      'Returns running with poll_after_seconds while the provider works.',
     input: z.object({ ...job, wait_seconds: z.number().int().min(0).max(10).default(5), link: z.boolean().default(true) }).strict(), run: collectProviderJob },
   { ...write, name: 'cancel_provider_job', title: 'Cancel an unsubmitted request',
     description: 'Cancel only a prepared or approved request. Cannot cancel a provider job already submitted.',
@@ -63,6 +63,6 @@ export const executionTools = [
     description: 'Mark an abandoned dispatch as needing reconciliation after its lease expires. Never reruns it or assumes the provider failed.',
     input: z.object(job).strict(), run: recoverProviderJob },
   { ...read, name: 'get_execution_updates', title: 'Read committed execution updates', widget: true,
-    description: 'Owner-scoped replayable events for SDK hydration. Poll with the last applied next_seq; follow has_more. No public stream and no provider submission.',
+    description: 'Owner-scoped replayable job events for widget hydration. Poll with the last applied next_seq; follow has_more.',
     input: z.object({ ...project, after_seq: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0), limit: z.number().int().min(1).max(100).default(50) }).strict(), run: executionUpdates },
 ];

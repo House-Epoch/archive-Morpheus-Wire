@@ -2,9 +2,8 @@ import {PGlite} from '@electric-sql/pglite';
 import {readFile} from 'node:fs/promises';
 export const resource='https://plugin.test/mcp';
 export const users=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222'];
-export const MIGRATIONS=['20261015082149_mwcp_workspace_oauth','20261015200000_mwcp_v03_router','20261015220000_mwcp_v04_providers','20261015230000_mwcp_v05_provider_return','20261016010000_mwcp_v06_story_atom','20261016023000_mwcp_execution_jobs','20261016040000_mwcp_v07_vault_skeleton','20261016174942_mwcp_v08_story_atom_auto_pass','20261016200000_mwcp_v09_provider_io','20261016210000_mwcp_v10_prune_legacy','20261016220000_mwcp_v11_generation_waves','20261016234000_mwcp_v12_agent_tasks','20261016234500_mwcp_v13_agent_worker'];
-// beforeV06(db): seed data the way v0.5 wrote it, so the v0.6 backfill runs over it.
-export async function fixture({beforeV06}={}){
+export const MIGRATIONS=['20261015082149_mwcp_workspace_oauth','20261015200000_mwcp_v03_router','20261015220000_mwcp_v04_providers','20261015230000_mwcp_v05_provider_return','20261016010000_mwcp_v06_story_atom','20261016023000_mwcp_execution_jobs','20261016040000_mwcp_v07_vault_skeleton','20261016174942_mwcp_v08_story_atom_auto_pass','20261016200000_mwcp_v09_provider_io','20261016210000_mwcp_v10_prune_legacy','20261016220000_mwcp_v11_generation_waves','20261016234000_mwcp_v12_agent_tasks','20261016234500_mwcp_v13_agent_worker','20261019000000_mwcp_v14_samo_media_layer'];
+export async function fixture(){
  const db=new PGlite();
  await db.exec("create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create schema storage;grant usage on schema public,auth,storage to anon,authenticated,service_role;create table auth.users(id uuid primary key);revoke all on auth.users from public,anon,authenticated,service_role;create table public.beta_terms_acceptances(id uuid default gen_random_uuid(),user_id uuid,terms_version text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text,metadata jsonb);alter table storage.objects enable row level security;grant select on storage.objects to service_role;");
  for(const id of users)await db.query('insert into auth.users values($1)',[id]);
@@ -16,16 +15,22 @@ export async function fixture({beforeV06}={}){
  }
  };
  for(const name of MIGRATIONS){
-  if(name==='20261016010000_mwcp_v06_story_atom'&&beforeV06){await seeded();await beforeV06(db);}
   await db.exec(await readFile(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
-  if(name==='20261015230000_mwcp_v05_provider_return'&&!beforeV06)await seeded();
+  if(name==='20261015230000_mwcp_v05_provider_return')await seeded();
  }
  return db;
 }
-export async function gateway(db,action,p={},token='token0',audience=resource){
- const {_view,...result}=(await db.query('select public.mwcp_gateway($1,$2,$3::jsonb,$4) result',[token,action,JSON.stringify(p),audience])).rows[0].result;return result;
+// The SQL gateways take the owner the service resolved (local OAuth or the shared Story Atom token).
+const call=fn=>async(db,action,p={},owner=users[0])=>(await db.query(`select public.${fn}($1,$2,$3::jsonb) result`,[owner,action,JSON.stringify(p)])).rows[0].result;
+export const media=call('mwcp_media_gateway');
+export const execution=call('mwcp_execution');
+export const waves=call('mwcp_waves_gateway');
+export const PROJECT='project_julie';
+// A ready media item whose storage object exists (size 10).
+export async function readyMedia(db,{project_id=PROJECT,owner=users[0],filename='image.png',mime_type='image/png',key='reserve-'+Math.random().toString(36).slice(2,10)}={}){
+ const m=await media(db,'reserve_media_upload',{project_id,filename,mime_type,size:10,idempotency_key:key},owner);
+ await db.query("insert into storage.objects(bucket_id,name,metadata) values('mwcp-media',$1,$2::jsonb)",[m.object_path,JSON.stringify({size:10,mimetype:mime_type})]);
+ await media(db,'finalize_media_upload',{project_id,media_id:m.media_id,idempotency_key:key+'-f'},owner);
+ return m;
 }
-// The v0.6 tests build wave-graph (v1.5) projects; vault tests pass skeleton 'vault-v1'.
-export const createPayload=(key='create-0001',skeleton='v1.5')=>({idempotency_key:key,graph_skeleton:skeleton,manifest:{name:'Test',scope:'film',mediaStyle:'live_clear',aspectRatio:'16:9',creativeFreedom:'balanced'},
- onboarding:{projectScope:'film',mediaStyle:'live_clear',aspectRatio:'16:9',creativeFreedom:'balanced'}});
 export const oauth=async(db,action,p)=>(await db.query('select public.mwcp_oauth($1,$2::jsonb) result',[action,JSON.stringify(p)])).rows[0].result;

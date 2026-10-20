@@ -8,10 +8,9 @@ export const challenge = s => createHash('sha256').update(s).digest('base64url')
 const BUCKET = 'mwcp-media';
 const fail = (message, status, extra = {}) => Object.assign(Error(message), { status, ...extra });
 
-// Contract error codes (docs/contracts/README.md). The SQL raises them with a JSON detail.
-export const DOMAIN_CODES = { REVISION_CONFLICT: 409, NODE_NOT_FOUND: 404, AMBIGUOUS_SCOPE: 409, TYPE_IMMUTABLE: 409, FIELD_LOCKED: 409, STAGE_DEPENDENCY_MISSING: 409, APPROVAL_REQUIRED: 403,
-  KIND_NOT_IN_VAULT: 400, VAULT_RULE: 400, DEPENDENCY_CYCLE: 400, LEVEL_PASS_MISSING: 409, PLAN_REFUSED: 409,
-  WAVE_NOT_APPROVED: 403, WAVE_ITEM_UNKNOWN: 400, WAVE_ITEM_MISMATCH: 400, WAVE_BUDGET_EXCEEDED: 409 };
+// Contract error codes. The SQL raises them with a JSON detail.
+export const DOMAIN_CODES = { REVISION_CONFLICT: 409, APPROVAL_REQUIRED: 403, PLAN_REFUSED: 409,
+  WAVE_NOT_APPROVED: 403, WAVE_ITEM_UNKNOWN: 400, WAVE_ITEM_MISMATCH: 400, WAVE_ITEM_USED: 409, EXTENSION_USED: 409 };
 const detailOf = error => {
   const raw = error.details ?? error.detail;
   if (!raw) return undefined;
@@ -26,8 +25,8 @@ export function database(env) {
   });
 }
 
-// Every project, graph and media read or write goes through the SQL gateway, which checks the token hash,
-// scope and resource and scopes rows to the owner. Storage calls only mint short-lived signed capabilities.
+// Every media, link, wave and job read or write goes through a SQL gateway that scopes rows to the owner the service
+// resolved (a local OAuth token or the shared Story Atom token). Storage calls only mint short-lived signed capabilities.
 export function repository(db) {
   const rpc = async (name, args) => {
     if (!db) throw fail('Database unavailable', 503);
@@ -46,15 +45,15 @@ export function repository(db) {
     return db.storage.from(BUCKET);
   };
   return {
-    gateway: (token, action, p, resource) => rpc('mwcp_gateway', { p_hash: hash(token), p_action: action, p, p_resource: resource }),
-    agentTask: (token, resource, action, p) => rpc('mwcp_agent_task_gateway', { p_hash: hash(token), p_resource: resource, p_action: action, p }),
-    owner: (token, scope, resource) => rpc('mwcp_owner', { p_hash: hash(token), p_scope: scope, p_resource: resource }),
+    media: (owner, action, p) => rpc('mwcp_media_gateway', { p_owner: owner, p_action: action, p }),
+    execution: (owner, action, p) => rpc('mwcp_execution', { p_owner: owner, p_action: action, p }),
+    wave: (owner, action, p) => rpc('mwcp_waves_gateway', { p_owner: owner, p_action: action, p }),
+    queueScan: limit => rpc('mwcp_queue_scan', { p_limit: limit }),
+    outbox: (action, p) => rpc('mwcp_outbox_gateway', { p_action: action, p }),
     context: (token, resource) => rpc('mwcp_token_context', { p_hash: hash(token), p_resource: resource }),
     oauth: (action, p) => rpc('mwcp_oauth', { action, p }),
     provider: (action, p) => rpc('mwcp_provider', { action, p }),
-    execution: (token, resource, action, p) => rpc('mwcp_execution', { p_hash: hash(token), p_resource: resource, p_action: action, p }),
     reviewExecution: (owner, job) => rpc('mwcp_execution_review', { p_owner: owner, p_job: job }),
-    wave: (token, resource, action, p) => rpc('mwcp_waves_gateway', { p_hash: hash(token), p_resource: resource, p_action: action, p }),
     reviewWave: (owner, wave) => rpc('mwcp_wave_review', { p_owner: owner, p_wave: wave }),
     approveWave: (owner, wave, manifestHash, expectedVersion) => rpc('mwcp_wave_approve', { p_owner: owner, p_wave: wave, p_manifest_hash: manifestHash, p_expected_version: expectedVersion }),
     approveExecution: (owner, job, manifestHash, expectedVersion) => rpc('mwcp_execution_approve', {
@@ -62,7 +61,7 @@ export function repository(db) {
     }),
     ready: async () => {
       if (!db) return false;
-      const { error } = await db.from('mwcp_projects').select('id').limit(0);
+      const { error } = await db.from('mwcp_media').select('media_id').limit(0);
       return !error;
     },
     // Homepage callers present their Supabase session; consent needs a confirmed account and current terms.
@@ -85,8 +84,8 @@ export function repository(db) {
         try {
           const { data } = await storage().createSignedUrls(ready.map(a => a.object_path), 300);
           for (const row of data || []) {
-            const asset = ready.find(a => a.object_path === row.path);
-            if (asset && row.signedUrl) previews[asset.asset_id] = row.signedUrl;
+            const item = ready.find(a => a.object_path === row.path);
+            if (item && row.signedUrl) previews[item.media_id] = row.signedUrl;
           }
         } catch {}
       }
@@ -102,13 +101,13 @@ export function repository(db) {
       if (error) throw fail('Previews unavailable', 502);
       return data;
     },
-    // Server-side ingestion of a verified provider output: the bytes go to the private bucket at the reserved path.
+    // Server-side reads of stored bytes (tagging, dialogue checks).
     download: async (path, maxBytes = 52428800) => {
       const { data, error } = await storage().download(path);
       if (error || !data) throw fail('Storage unavailable', 502);
-      if (data.size > maxBytes) throw fail('Source asset too large', 413);
+      if (data.size > maxBytes) throw fail('Source media too large', 413);
       const bytes = Buffer.from(await data.arrayBuffer());
-      if (!bytes.length || bytes.length > maxBytes) throw fail('Source asset invalid', 422);
+      if (!bytes.length || bytes.length > maxBytes) throw fail('Source media invalid', 422);
       return bytes;
     },
     store: async (path, bytes, contentType) => {

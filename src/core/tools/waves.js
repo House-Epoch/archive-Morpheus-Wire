@@ -1,63 +1,65 @@
 import { z } from 'zod';
-import { WAVES, priceItems, selected, waveItems } from '../execution/waves.js';
+import { WAVES, estimate, selected, waveItems } from '../execution/waves.js';
+import { projectId, waveId, workspaceId } from '../ids.js';
 
-// Generation waves (src/core/execution/waves.js): estimate a chunk of paid media from the graph, freeze it for the person's
-// approval in their Morpheus Wire session, and read its budget. Approval itself is never a tool.
-const project = { project_id: z.uuid() };
+// required_media, scoped to one workspace (docs/samo 01 §3): estimate the media the workspace still needs (or the stale
+// media to rebuild), freeze it for the APPROVE widget, and read it. Approval itself is never a model tool.
+const scope = { project_id: projectId, workspace_id: workspaceId };
 const wave = z.enum(Object.keys(WAVES));
-const keys = z.array(z.string().regex(/^[a-z_]+(:[A-Za-z0-9_.*-]+){0,4}:?$/).max(200)).max(200).default([]);
-const shape = { ...project, wave, include: keys, exclude: keys, tours: z.boolean().default(true), voiceover_lines: z.number().int().min(0).max(40).default(0) };
-const execution = (ctx, action, p) => ctx.repo.wave(ctx.token, ctx.resource, action, p);
+const keys = z.array(z.string().regex(/^[a-z0-9_]+(:[a-z0-9_*]*){0,4}$/).max(200)).max(200).default([]);
+const shape = { ...scope, wave, include: keys, exclude: keys };
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const fmt = n => (Math.round(n * 100) / 100).toString();
 
-async function estimate(ctx, p) {
-  const { items } = await waveItems(ctx, p.project_id, p.wave, { tours: p.tours, voiceover_lines: p.voiceover_lines });
+async function count(ctx, p) {
+  const { items, unrouted } = await waveItems(ctx, p.project_id, p.workspace_id, p.wave);
   const chosen = selected(items, p);
-  return { all: items.length, ...(await priceItems(ctx, chosen)) };
+  return { all: items.length, items: chosen, unrouted, ...estimate(chosen) };
 }
-// The homepage approval page, told which service holds the wave (both share one database; the page calls this one).
+// What the APPROVE widget needs to approve exactly this manifest (through Story Atom, which hands it to Morpheus Wire).
+const approve = w => ({ wave_id: w.wave_id, manifest_hash: w.manifest_hash, expected_version: w.version, estimate_credits: Number(w.estimate_credits) });
+// The homepage approval page, a fallback where no widget can show.
 const approvalUrl = (ctx, id) => (ctx.config.homepage || ctx.config.issuer) + '/#/approve?wave=' + id + '&service=' + encodeURIComponent(ctx.config.issuer);
-const strip = ({ owner_user_id, ...w }) => w;
 
 export const waveTools = [
   {
-    name: 'estimate_wave', title: 'Estimate a generation wave', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'json', readOnly: true, openWorld: true,
-    description: 'The items one generation wave would make, counted from the graph (only what is missing), each with its route, model and price, and the total and ceiling in ' +
-      'Higgsfield credits. Waves: references (moodboard samples and plates), cover, frames (one Director Board per block), output (one 480p clip or comic page per block, ' +
-      'plus voiceover lines). Prices come from the provider\'s own cost check when connected (no job), else the dated price table. include and exclude take item keys or prefixes ending in ":". Writes nothing.',
+    name: 'estimate_wave', title: 'Estimate required media', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'wave', readOnly: true,
+    description: 'The required media of one workspace for one wave, from Story Atom\'s required_media (or its stale_set for rebuild), each slot with its route, model and ' +
+      'route-table price, and the estimate in Higgsfield credits. Waves: references, cover, storyboards, output (clips with their one dialogue extension, comic pages, voiceover), rebuild. ' +
+      'include and exclude take item keys or prefixes ending in ":". Writes nothing.',
     input: z.object(shape).strict(),
     run: async (ctx, p) => {
-      const e = await estimate(ctx, p);
-      return { data: { project_id: p.project_id, wave: p.wave, title: WAVES[p.wave].title, ...e },
-        summary: WAVES[p.wave].title + ': ' + plural(e.items.length, 'item') + (e.all > e.items.length ? ' of ' + e.all : '') + ', about ' + fmt(e.estimate_credits) + ' credits (ceiling ' + fmt(e.ceiling_credits) + ').' };
+      const e = await count(ctx, p);
+      return { data: { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, title: WAVES[p.wave].title, ...e },
+        summary: WAVES[p.wave].title + ' for ' + p.workspace_id + ': ' + plural(e.items.length, 'item') + (e.all > e.items.length ? ' of ' + e.all : '') + ', about ' + fmt(e.estimate_credits) + ' credits.' };
     },
   },
   {
-    name: 'request_wave_approval', title: 'Request approval for a wave', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'json', mutation: true, openWorld: true,
-    description: 'Freeze one wave\'s itemized estimate (recounted and repriced by the service, never taken from the caller) and return the Morpheus Wire page where the person ' +
-      'approves it. Once approved, jobs for its items are admitted without a per-job approval until its ceiling or its 24-hour expiry. A newer request for the same wave replaces one still waiting.',
+    name: 'request_wave_approval', title: 'Request approval for required media', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
+    description: 'Freeze one wave of a workspace (recounted and repriced by the service, never taken from the caller) for the APPROVE widget. Nothing is paid until the person presses APPROVE; ' +
+      'then each item\'s jobs are admitted without another approval for 24 hours. A newer request for the same wave of the workspace replaces one still waiting.',
     input: z.object({ ...shape, idempotency_key: z.string().min(8).max(100) }).strict(),
     run: async (ctx, p) => {
-      const e = await estimate(ctx, p);
-      if (!e.items.length) return { data: { project_id: p.project_id, wave: p.wave, items: [], state: 'nothing_to_make' }, summary: 'Nothing in this wave is missing; no approval is needed.' };
-      const w = strip(await execution(ctx, 'request', { project_id: p.project_id, wave: p.wave, items: e.items, price_source: e.price_source, idempotency_key: p.idempotency_key }));
-      return { data: { ...w, title: WAVES[p.wave].title, unit: e.unit, approval_url: approvalUrl(ctx, w.id) },
-        summary: WAVES[p.wave].title + ': ' + plural(w.items.length, 'item') + ', estimate ' + fmt(w.estimate_credits) + ' credits, ceiling ' + fmt(w.ceiling_credits) + '. Waiting for approval in Morpheus Wire.' };
+      const e = await count(ctx, p);
+      if (!e.items.length) return { data: { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: [], unrouted: e.unrouted, state: 'nothing_to_make' },
+        summary: 'Nothing in this wave is missing; no approval is needed.' };
+      const w = await ctx.repo.wave(ctx.owner, 'request', { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: e.items, idempotency_key: p.idempotency_key });
+      return { data: { ...w, title: WAVES[p.wave].title, unit: e.unit, unrouted: e.unrouted, approve: approve(w), approval_url: approvalUrl(ctx, w.wave_id) },
+        summary: WAVES[p.wave].title + ': ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits. Waiting for APPROVE.' };
     },
   },
   {
-    name: 'read_wave', title: 'Read a generation wave', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'json', readOnly: true, widget: true,
-    description: 'One wave\'s state (pending_approval, approved, expired, cancelled), its items, its reserved and remaining credits and the jobs admitted into it; without wave_id, the project\'s waves.',
-    input: z.object({ ...project, wave_id: z.uuid().optional() }).strict(),
+    name: 'read_wave', title: 'Read required media waves', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'wave', readOnly: true, widget: true,
+    description: 'One wave\'s state (pending_approval, approved, expired, cancelled), its items and the jobs admitted into it; without wave_id, the workspace\'s waves.',
+    input: z.object({ project_id: projectId, workspace_id: workspaceId.optional(), wave_id: waveId.optional() }).strict(),
     run: async (ctx, p) => {
       if (!p.wave_id) {
-        const { waves } = await execution(ctx, 'list', p);
-        return { data: { project_id: p.project_id, waves: waves.map(strip) }, summary: plural(waves.length, 'wave') + ': ' + (waves.map(w => w.wave + ' ' + w.state).join(', ') || 'none yet') + '.' };
+        const { waves } = await ctx.repo.wave(ctx.owner, 'list', p);
+        return { data: { project_id: p.project_id, workspace_id: p.workspace_id ?? null, waves }, summary: plural(waves.length, 'wave') + ': ' + (waves.map(w => w.workspace_id + ' ' + w.wave + ' ' + w.state).join(', ') || 'none yet') + '.' };
       }
-      const w = strip(await execution(ctx, 'read', p));
-      return { data: { ...w, approval_url: w.state === 'pending_approval' ? approvalUrl(ctx, w.id) : undefined },
-        summary: WAVES[w.wave].title + ' wave is ' + w.state.replace('_', ' ') + ': ' + fmt(w.reserved_credits) + ' of ' + fmt(w.ceiling_credits) + ' credits reserved.' };
+      const w = await ctx.repo.wave(ctx.owner, 'read', p);
+      return { data: { ...w, ...(w.state === 'pending_approval' ? { approve: approve(w), approval_url: approvalUrl(ctx, w.wave_id) } : {}) },
+        summary: WAVES[w.wave].title + ' wave is ' + w.state.replace('_', ' ') + ': ' + plural(w.jobs.length, 'job') + ' admitted.' };
     },
   },
 ];

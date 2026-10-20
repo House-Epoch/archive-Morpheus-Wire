@@ -53,3 +53,14 @@ export async function buildIngredientSheet(kind,rows,{height=768,gap=18,maxSide=
   const bytes=await image.png().toBuffer();
   return {bytes,mime_type:'image/png',kind,manifest,sha256:createHash('sha256').update(bytes).digest('hex'),derivative_key:digest([kind,...manifest.map(m=>m.cid+':'+m.source_revision+':'+m.sha256)])};
 }
+// The style reference's own tag: a diagonal yellow band reading STYLE REFERENCE ONLY (04 Media rules), never a name label.
+export async function tagStyleReference(bytes){
+  const m=await meta(bytes);
+  if(m.width<160 || m.height<120) throw new Error('image_too_small_for_label');
+  const band=Math.max(28,Math.round(Math.min(m.width,m.height)*.11)), font=Math.round(band*.55);
+  const svg=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+m.width+'" height="'+m.height+'"><g transform="rotate(-24 '+m.width/2+' '+m.height/2+')">'+
+    '<rect x="'+(-m.width)+'" y="'+(m.height/2-band/2)+'" width="'+m.width*3+'" height="'+band+'" fill="#ffd400"/>'+
+    '<text x="'+m.width/2+'" y="'+m.height/2+'" text-anchor="middle" dominant-baseline="central" font-family="Arial,DejaVu Sans,sans-serif" font-size="'+font+'" font-weight="bold" fill="#000">STYLE REFERENCE ONLY</text></g></svg>');
+  const output=await sharp(bytes).rotate().composite([{input:svg,left:0,top:0}]).png().toBuffer();
+  return {bytes:output,mime_type:'image/png',label:'STYLE REFERENCE ONLY',sha256:createHash('sha256').update(output).digest('hex')};
+}

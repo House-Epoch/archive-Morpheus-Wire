@@ -36,6 +36,20 @@ function outputHosts(text) {
   return out;
 }
 
+// Story Atom's private address (*.railway.internal speaks plain HTTP inside the project network).
+function internalUrl(value) {
+  if (!value) return null;
+  const u = new URL(value);
+  if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.search || u.hash) throw Error('Invalid SA_INTERNAL_URL');
+  return u.origin + u.pathname.replace(/\/$/, '');
+}
+// The one shared service token (Railway variable SERVICE_TOKEN), never written in code.
+function serviceToken(value) {
+  if (!value) return null;
+  if (!/^\S{32,4096}$/.test(value)) throw Error('SERVICE_TOKEN must be at least 32 characters without spaces');
+  return value;
+}
+
 // service: { role: 'sdk' | 'mcp', name, version, defaultOrigin, ui, redirectPolicy: 'allowlist' | 'open' }
 export function loadConfig(env, service) {
   const issuer = origin(env.PUBLIC_ORIGIN || env.PLUGIN_ORIGIN || service.defaultOrigin);
@@ -48,7 +62,9 @@ export function loadConfig(env, service) {
   return {
     ...service,
     executionEnabled: service.role === 'mcp' && env.PROVIDER_DISPATCH_ENABLED === 'true',
-    agentRunnerReady: false, // No deployed AI worker adapter yet.
+    storyAtomUrl: internalUrl(env.SA_INTERNAL_URL),
+    serviceToken: serviceToken(env.SERVICE_TOKEN),
+    queueRunner: service.role === 'mcp' && env.QUEUE_RUNNER_ENABLED === 'true',
     outputHosts: outputHosts(env.PROVIDER_OUTPUT_HOSTS_JSON),
     issuer,
     resource: issuer + '/mcp',
