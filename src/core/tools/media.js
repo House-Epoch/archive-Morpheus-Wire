@@ -18,7 +18,7 @@ async function signed(ctx, list) {
   let previewUnavailable = false;
   if (ready.length) {
     try {
-      for (const row of await ctx.repo.previews(ready.map(a => a.object_path))) {
+      for (const row of await ctx.repo.previews(ready)) {
         const item = ready.find(a => a.object_path === row.path);
         if (item && row.signedUrl) previews[item.media_id] = row.signedUrl; else previewUnavailable = true;
       }
