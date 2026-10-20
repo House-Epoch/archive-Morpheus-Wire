@@ -38,7 +38,7 @@ Order: identities and bases first (they have no image inputs), then everything e
 
 ## Run
 
-1. Show the person the list and the estimate, then `request_wave_approval`. Nothing is paid until they press APPROVE.
+1. Show the person the list and the estimate, then `request_wave_approval`. Nothing is paid until the person approves the frozen wave by button or explicit contextual chat/voice confirmation.
 2. When `read_wave` says `approved`, prepare each item with `prepare_provider_job` (`wave_id`, `item_key`, the item's
    `route`, the template filled from the graph word for word, the inputs in order) as `morpheus_provider_execution`
    describes. The association is `role: "reference"` (or `icon`, `state`, `sheet` for crops), the item's `node` and
@@ -67,3 +67,8 @@ Order: identities and bases first (they have no image inputs), then everything e
 - Never make a state from another state.
 - Never ask the model to draw name labels; the service stamps them on the tagged copy.
 - Never substitute an unrelated image for a missing input, and never show the person a tagged copy.
+
+
+## Saved-wave approval options
+
+A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.

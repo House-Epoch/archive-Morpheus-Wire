@@ -27,18 +27,19 @@ const LEVEL_FILES = levels.map(l => ({ path: l.path, text_sha256: l.text_sha256,
 const doctrineFiles = () => [...LEVEL_FILES, ...reference.files.filter(f => isDoctrine(f.path))];
 
 const ADAPTATION = 'Local CLI and morpheus-actions commands in these files are reference only. The story graph, workspaces and flags live in Story Atom; ' +
-  'Morpheus Wire prices the required media of a workspace from its route table, runs approved jobs and links the results back. A provider receipt is not a completed stage.';
+  'Morpheus Wire prices the required media of a workspace from its route table, runs approved jobs and links the results back. A provider receipt is not a completed stage. Historical widget-only wave approval instructions are superseded by explicit contextual saved-wave chat/voice confirmation through Story Atom story_atom_approval present/confirm/status; never invent consent or treat ambiguous yes as approval.';
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
 export function workflowContract(config = {}) {
   return {
     version: '0.8.0', source_commit: reference.source_commit, execution_mode: 'workspace_waves', story_owner: 'story_atom',
-    media_planning: ['estimate_wave', 'request_wave_approval', 'read_wave'], routes: Object.keys(ROUTES),
+    media_planning: ['estimate_wave', 'request_wave_approval', 'read_wave'],
+    approval_options:{widget:true,conversation_tool:'story_atom_approval',actions:['present','confirm','status'],provenance:'agent_attested_person_response',scope:'frozen_saved_wave'}, routes: Object.keys(ROUTES),
     native_engine_execution: false, provider_dispatch: Boolean(config.executionEnabled), provider_dispatch_implemented: true,
     stages: stages.map(s => ({ ...s, requires: REQUIRES[s.id] })),
     invariants: [
       'Truth lives only in the Story Atom core; Morpheus Wire keeps media, links and jobs keyed to Story Atom ids.',
-      'Nothing paid runs without the APPROVE widget; a chat yes is not approval. The only cost shown is the route-table estimate.',
+      'Nothing paid runs without canonical person approval: APPROVE button or contextual saved-wave chat/voice confirmation through Story Atom story_atom_approval. The canonical route-table estimate is required.',
       'The newest request for an output wins; older results stay in version history, never deleted.',
       'Every failure raises a flag in the Story Atom flag bucket.',
       'The tagged copy of an image feeds generation; the clean copy is what the person sees and downloads.',

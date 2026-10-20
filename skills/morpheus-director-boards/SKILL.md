@@ -35,7 +35,7 @@ to 1008×567, upscaled to 1088×612). Reference sheets are stitched from the TAG
 ## Run
 
 1. `estimate_wave` with `project_id`, `workspace_id` and `wave: "storyboards"`: one `storyboard` item per board, 3 credits
-   each. Show it, then `request_wave_approval`; nothing is paid until the person presses APPROVE.
+   each. Show it, then `request_wave_approval`; nothing is paid until the person approves the frozen wave by button or contextual chat/voice confirmation.
 2. When `read_wave` says `approved`, build each board's inputs with `compose_board_sheets` (code, free): the board node,
    its time points' graph details from Story Atom (location, time of day, cast, props, action; never source text), each
    cast member's crops and states, the location's top-down, icon and sub-locations, each prop's cells and states, and
@@ -65,3 +65,8 @@ to 1008×567, upscaled to 1088×612). Reference sheets are stitched from the TAG
 - Never use the style reference anywhere but the storyboard's last input.
 - Never show the person the internal director board, a tagged copy or the layout sheet.
 - Never treat a provider receipt as a frame: a frame is stored, linked and reviewed.
+
+
+## Saved-wave approval options
+
+A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.

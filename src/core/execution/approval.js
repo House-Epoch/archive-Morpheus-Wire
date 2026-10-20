@@ -1,8 +1,8 @@
 import { jobId, waveId } from '../ids.js';
 
 // The homepage's read-only review of a wave or job (a confirmed browser session). Approval is not here: a paid action is
-// approved only by the person's widget press, verified with Story Atom (press contract, internal.js + press.js). There is
-// deliberately no MCP approval tool and no browser approval route.
+// approved by a widget press or the separate Story Atom contextual saved-wave chat/voice confirmation procedure.
+// These homepage routes remain read-only; they never approve.
 export function executionApprovalRoutes(app, repo, config) {
   app.use('/operations', (req, res, next) => {
     if (!config.browserOrigins.has(req.get('origin'))) return res.status(403).json({ error: 'invalid_origin' });

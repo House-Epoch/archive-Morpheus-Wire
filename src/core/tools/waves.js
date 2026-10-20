@@ -3,7 +3,7 @@ import { WAVES, estimate, selected, waveItems } from '../execution/waves.js';
 import { projectId, waveId, workspaceId } from '../ids.js';
 
 // required_media, scoped to one workspace (docs/samo 01 §3): estimate the media the workspace still needs (or the stale
-// media to rebuild), freeze it for the APPROVE widget, and read it. Approval itself is never a model tool.
+// media to rebuild), freeze it for the APPROVE widget, and read it. Conversation confirmation is a separate Story Atom operation; previews never approve.
 const scope = { project_id: projectId, workspace_id: workspaceId };
 const wave = z.enum(Object.keys(WAVES));
 const keys = z.array(z.string().regex(/^[a-z0-9_]+(:[a-z0-9_*]*){0,4}$/).max(200)).max(200).default([]);
@@ -35,7 +35,7 @@ export const waveTools = [
   },
   {
     name: 'request_wave_approval', title: 'Request approval for required media', bucket: 'media_drive', scope: ['projects:write', 'media:write'], render: 'wave', mutation: true,
-    description: 'Freeze one wave of a workspace (recounted and repriced by the service, never taken from the caller) for the APPROVE widget. Nothing is paid until the person presses APPROVE; ' +
+    description: 'Freeze one wave of a workspace (recounted and repriced by the service, never taken from the caller) for the APPROVE widget. The person may approve by APPROVE button or contextual Story Atom chat/voice confirmation of the presented canonical wave estimate; ' +
       'then each item\'s jobs are admitted without another approval for 24 hours. A newer request for the same wave of the workspace replaces one still waiting.',
     input: z.object({ ...shape, idempotency_key: z.string().min(8).max(100) }).strict(),
     run: async (ctx, p) => {
@@ -44,7 +44,7 @@ export const waveTools = [
         summary: 'Nothing in this wave is missing; no approval is needed.' };
       const w = await ctx.repo.wave(ctx.owner, 'request', { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: e.items, idempotency_key: p.idempotency_key });
       return { data: { ...w, title: WAVES[p.wave].title, unit: e.unit, unrouted: e.unrouted, approve: approve(w) },
-        summary: WAVES[p.wave].title + ': ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits. Waiting for APPROVE.' };
+        summary: WAVES[p.wave].title + ': ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits. Waiting for person approval: button or contextual chat/voice via story_atom_approval.' };
     },
   },
   {
