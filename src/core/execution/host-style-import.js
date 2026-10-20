@@ -56,12 +56,13 @@ export async function fetchHostStyle(file, { lookup, request, downloadImpl = dow
   try {
     const image = sharp(bytes, { failOn: 'error', limitInputPixels: MAX_STYLE_PIXELS });
     const info = await image.metadata();
+    const [width, height] = [5, 6, 7, 8].includes(info.orientation) ? [info.height, info.width] : [info.width, info.height];
     if (!['png', 'jpeg', 'webp'].includes(info.format) || (info.pages || 1) !== 1
-      || !info.width || !info.height || info.width < 160 || info.height < 120
-      || info.width * info.height > MAX_STYLE_PIXELS) throw Error('invalid');
+      || !width || !height || width < 160 || height < 120
+      || width * height > MAX_STYLE_PIXELS) throw Error('invalid');
     // A valid header alone does not make a valid image; decode the bounded image fully.
     await image.raw().toBuffer();
-    return { bytes, ...verified, width: info.width, height: info.height, source_host: vetted.url.hostname };
+    return { bytes, ...verified, width, height, source_host: vetted.url.hostname };
   } catch { throw fail('invalid_style_image'); }
 }
 export async function importStyleReference(ctx, input) {
@@ -69,6 +70,19 @@ export async function importStyleReference(ctx, input) {
   // This existing handoff verifies both project ownership and workspace membership.
   // Fail before any network download or media reservation if Story Atom rejects it.
   await ctx.storyAtom.requiredMedia(ctx.owner, p.project_id, p.workspace_id);
+  try { return await storeChosenStyle(ctx, p); }
+  catch (error) {
+    // Failure reporting stays in Story Atom. An unavailable flag handoff must not
+    // replace the original error or turn a partial import into a success.
+    try { await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: p.project_id, node: p.workspace_id,
+      kind: error.styleImportTagging ? 'tagging_failed' : 'style_import_failed',
+      message: error.styleImportTagging
+        ? 'The chosen style image was stored but its STYLE REFERENCE ONLY copy is not ready. Retry the same file and idempotency key after the error is resolved.'
+        : 'The chosen style image could not be imported. No paid job ran. Retry the same file and idempotency key after the error is resolved.' }); } catch {}
+    throw error;
+  }
+}
+async function storeChosenStyle(ctx, p) {
   const file = await (ctx.fetchHostStyle || fetchHostStyle)(p.file);
   const key = hash(JSON.stringify([ctx.owner, p.project_id, p.workspace_id, p.idempotency_key]));
   const metadata = { kind: 'morpheus.host_style_reference/v1', workspace_id: p.workspace_id,
@@ -88,8 +102,11 @@ export async function importStyleReference(ctx, input) {
     media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: reservation.media_id });
   }
   if (media.status !== 'ready' || media.variant !== 'clean' || media.sha256 !== file.sha256) throw fail('style_import_not_ready', 409);
-  const tagged = await ensureTaggedCopy(ctx, p.project_id, media.media_id, { node: p.workspace_id, role: 'style_ref' });
-  if (!tagged) throw fail('style_import_not_ready', 409);
+  let tagged;
+  try {
+    tagged = await ensureTaggedCopy(ctx, p.project_id, media.media_id, { node: p.workspace_id, role: 'style_ref' });
+    if (!tagged) throw fail('style_import_not_ready', 409);
+  } catch (error) { error.styleImportTagging = true; throw error; }
   return {
     data: { project_id: p.project_id, workspace_id: p.workspace_id, media_id: media.media_id, tagged_media_id: tagged,
       status: 'ready', mime_type: media.mime_type, sha256: media.sha256, width: file.width, height: file.height,

@@ -55,7 +55,10 @@ export async function buildIngredientSheet(kind,rows,{height=768,gap=18,maxSide=
 }
 // The style reference's own tag: a diagonal yellow band reading STYLE REFERENCE ONLY (04 Media rules), never a name label.
 export async function tagStyleReference(bytes){
-  const m=await meta(bytes);
+  const original=await meta(bytes);
+  // rotate() below applies EXIF orientation before compositing. The overlay must
+  // use that same canvas, including the width/height swap for orientations 5–8.
+  const m=[5,6,7,8].includes(original.orientation)?{...original,width:original.height,height:original.width}:original;
   if(m.width<160 || m.height<120) throw new Error('image_too_small_for_label');
   const band=Math.max(28,Math.round(Math.min(m.width,m.height)*.11)), font=Math.round(band*.55);
   const svg=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="'+m.width+'" height="'+m.height+'"><g transform="rotate(-24 '+m.width/2+' '+m.height/2+')">'+

@@ -50,13 +50,13 @@ function repoFixture() {
   return { repo, records, objects, events, failNextStore: () => { failStore = true; } };
 }
 async function fixture() {
-  const r = repoFixture(), bytes = await png(), calls = [];
+  const r = repoFixture(), bytes = await png(), calls = [], flags = [];
   const ctx = { owner, repo: r.repo,
-    storyAtom: { requiredMedia: async (...args) => { calls.push(args); return []; }, linkMedia: () => assert.fail('import must not link automatically') },
+    storyAtom: { raiseFlag: async (user, flag) => { assert.equal(user, owner); flags.push(flag); }, requiredMedia: async (...args) => { calls.push(args); return []; }, linkMedia: () => assert.fail('import must not link automatically') },
     providers: { session: () => assert.fail('import must not reach a provider') },
     fetchHostStyle: file => fetchHostStyle(file, { lookup: publicLookup, downloadImpl: async () => ({ bytes, contentType: 'image/png' }) }),
   };
-  return { ...r, ctx, calls };
+  return { ...r, ctx, calls, flags };
 }
 test('native import has attachment schema/metadata and write scopes; no raw paths or approval fields', async () => {
   const descriptor = nativeMediaCatalog(scopes).tools.find(t => t.name === 'import_style_reference');
@@ -144,4 +144,33 @@ test('image signature, MIME, full decoder and size constraints reject invalid im
   }
   const tiny = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#fff' } }).png().toBuffer();
   await assert.rejects(fetchHostStyle(attachment, { lookup: publicLookup, downloadImpl: async () => ({ bytes: tiny, contentType: 'image/png' }) }), /invalid_style_image/);
+});
+
+test('tagging failure raises the canonical flag, preserves the error, and resumes the same clean media', async () => {
+  const x = await fixture(), store = x.repo.store;
+  x.repo.store = async (path, bytes, type) => { if (path.endsWith('/tagged.png')) throw Error('derivative storage unavailable'); return store(path, bytes, type); };
+  await assert.rejects(importStyleReference(x.ctx, input), /derivative storage unavailable/);
+  assert.equal(x.flags.length, 1);
+  assert.equal(x.flags[0].kind, 'tagging_failed');
+  assert.equal(x.flags[0].node, workspace_id);
+  assert.equal(x.flags[0].project_id, project_id);
+  const clean = [...x.records.values()].find(m => m.variant === 'clean');
+  assert.equal(clean.status, 'ready');
+  x.repo.store = store;
+  const recovered = (await importStyleReference(x.ctx, input)).data;
+  assert.equal(recovered.media_id, clean.media_id);
+  assert.equal(x.records.size, 2);
+});
+test('EXIF-oriented JPEG style imports produce a tagged copy on the correctly rotated canvas', async () => {
+  for (const orientation of [6, 8]) {
+    const x = await fixture();
+    const bytes = await sharp({ create: { width: 200, height: 160, channels: 3, background: '#315b72' } }).jpeg().withMetadata({ orientation }).toBuffer();
+    x.ctx.fetchHostStyle = file => fetchHostStyle(file, { lookup: publicLookup, downloadImpl: async () => ({ bytes, contentType: 'image/jpeg' }) });
+    const result = await importStyleReference(x.ctx, { ...input, file: { ...attachment, mime_type: 'image/jpeg', file_name: 'chosen.jpg' } });
+    assert.equal(result.data.width, 160); assert.equal(result.data.height, 200);
+    const tagged = x.objects.get(x.records.get(result.data.tagged_media_id).object_path);
+    const info = await sharp(tagged).metadata();
+    assert.equal(info.width, 160); assert.equal(info.height, 200);
+    assert.equal(x.flags.length, 0);
+  }
 });
