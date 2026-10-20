@@ -14,4 +14,5 @@ export { TIME_OF_DAY, buildTimePointForm, submitTimePointForm, resolveTimeOfDay,
 export { buildStateForm, submitStateForm, resolveAt } from './states.mjs';
 export { WORKSPACE_OUTPUTS, buildWorkspaceForm, submitWorkspaceForm, createWorkspace, updateWorkspace, selectWorkspace, reorderTimePoints,
   setWorkspaceStyle, deleteWorkspace, listWorkspaces, getWorkspace } from './workspaces.mjs';
+export { SCOPES, issueToken, refreshToken, verifyToken, createApiKey, listApiKeys, revokeToken, bearerOf } from './auth.mjs';
 export { linkMedia, requiredMedia, frameFlag, boardsOf, rebaseForm, MEDIA_ROLES } from './media.mjs';

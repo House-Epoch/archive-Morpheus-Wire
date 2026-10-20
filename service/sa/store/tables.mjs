@@ -18,6 +18,7 @@ export const TABLES = Object.freeze({
   sa_workspaces: ['project_id', 'id'],
   sa_flags: ['project_id', 'id'],
   sa_runs: ['id'],
+  sa_tokens: ['id'],
   sh_observations: ['id'],
 });
 
