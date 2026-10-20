@@ -236,9 +236,9 @@ test('rejected direct changes receive exact conflict reads without asserting unc
   assert.match(failed.continuation,/never increment a stale version/);
   for(const key of ['done','graph_done','completion_scope'])assert.equal(Object.hasOwn(failed,key),false,key);
   const current=await sa.call(nik.token,'story_atom_node',{project_id:start.project_id,node:'character_ren'});
-  assert.equal(current.version,2);
+  assert.equal(current.node.version,2);
   const changed=await sa.call(nik.token,'story_atom_change',{project_id:start.project_id,forms:{
-   characters:[{node:'character_ren',expected_version:current.version,description:'A reconciled edit.'}],
+   characters:[{node:'character_ren',expected_version:current.node.version,description:'A reconciled edit.'}],
   }});
   assert.equal(changed.written,1);
   assert.deepEqual(changed.rejected,[]);
