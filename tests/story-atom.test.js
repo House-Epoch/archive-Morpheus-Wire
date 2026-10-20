@@ -105,7 +105,7 @@ test('user ids are Story Atom user_<name> strings everywhere; a uuid user is ref
   const sa = await fakeStoryAtom(); t.after(sa.close);
   const s = await stack({ env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token } }); t.after(s.close);
   const post = (headers, body) => fetch(s.url + '/internal/rebase_choices', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + sa.token, ...headers }, body: JSON.stringify(body) });
-  const body = { project_id: PROJECT, workspace_id: 'workspace_trailer', idempotency_key: 'rebase-user-0001', rebase: [{ node: 'character_julie', choice: 'edit_only' }] };
+  const body = sa.press(users[0], 'rebase', { project_id: PROJECT, workspace_id: 'workspace_trailer', base_version: 1, rebase: [{ node: 'character_julie', choice: 'edit_only' }] });
   assert.equal((await post({ 'x-user-id': UUID_USER }, body)).status, 400);
   assert.equal((await post({ 'x-user-id': 'User_Julie' }, body)).status, 400);
   assert.equal((await post({ 'x-user-id': users[0] }, body)).status, 200);

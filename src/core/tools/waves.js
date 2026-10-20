@@ -17,9 +17,8 @@ async function count(ctx, p) {
   return { all: items.length, items: chosen, unrouted, ...estimate(chosen) };
 }
 // What the APPROVE widget needs to approve exactly this manifest (through Story Atom, which hands it to Morpheus Wire).
-const approve = w => ({ wave_id: w.wave_id, manifest_hash: w.manifest_hash, expected_version: w.version, estimate_credits: Number(w.estimate_credits) });
-// The homepage approval page, a fallback where no widget can show.
-const approvalUrl = (ctx, id) => (ctx.config.homepage || ctx.config.issuer) + '/#/approve?wave=' + id + '&service=' + encodeURIComponent(ctx.config.issuer);
+// The press's binding includes the project and workspace (press contract).
+const approve = w => ({ project_id: w.project_id, workspace_id: w.workspace_id, wave_id: w.wave_id, manifest_hash: w.manifest_hash, expected_version: w.version, estimate_credits: Number(w.estimate_credits) });
 
 export const waveTools = [
   {
@@ -44,7 +43,7 @@ export const waveTools = [
       if (!e.items.length) return { data: { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: [], unrouted: e.unrouted, state: 'nothing_to_make' },
         summary: 'Nothing in this wave is missing; no approval is needed.' };
       const w = await ctx.repo.wave(ctx.owner, 'request', { project_id: p.project_id, workspace_id: p.workspace_id, wave: p.wave, items: e.items, idempotency_key: p.idempotency_key });
-      return { data: { ...w, title: WAVES[p.wave].title, unit: e.unit, unrouted: e.unrouted, approve: approve(w), approval_url: approvalUrl(ctx, w.wave_id) },
+      return { data: { ...w, title: WAVES[p.wave].title, unit: e.unit, unrouted: e.unrouted, approve: approve(w) },
         summary: WAVES[p.wave].title + ': ' + plural(w.items.length, 'item') + ', about ' + fmt(w.estimate_credits) + ' credits. Waiting for APPROVE.' };
     },
   },
@@ -58,7 +57,7 @@ export const waveTools = [
         return { data: { project_id: p.project_id, workspace_id: p.workspace_id ?? null, waves }, summary: plural(waves.length, 'wave') + ': ' + (waves.map(w => w.workspace_id + ' ' + w.wave + ' ' + w.state).join(', ') || 'none yet') + '.' };
       }
       const w = await ctx.repo.wave(ctx.owner, 'read', p);
-      return { data: { ...w, ...(w.state === 'pending_approval' ? { approve: approve(w), approval_url: approvalUrl(ctx, w.wave_id) } : {}) },
+      return { data: { ...w, ...(w.state === 'pending_approval' ? { approve: approve(w) } : {}) },
         summary: WAVES[w.wave].title + ' wave is ' + w.state.replace('_', ' ') + ': ' + plural(w.jobs.length, 'job') + ' admitted.' };
     },
   },

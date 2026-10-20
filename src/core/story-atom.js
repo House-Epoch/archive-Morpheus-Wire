@@ -9,8 +9,9 @@ import { isUserId } from './ids.js';
 //   MW → SA  link_media {node, media_id, role, workspace_id, time_point, rebase}
 //   MW → SA  raise_flag {project_id, source:"system", kind, node, message}
 //   MW → SA  frame_flag {time_point, value: regenerate|edit|keep}
-//   SA → MW  rebase_choices {"rebase":[{node, choice}]}                   pushed: POST {MW}/internal/rebase_choices
+//   SA → MW  rebase_choices {"rebase":[{node, choice}], base_version, press_id}  pushed: POST {MW}/internal/rebase_choices
 // Story Atom also issues the one shared sign-in token; Morpheus verifies it there (POST {SA}/internal/verify_token).
+//   MW → SA  verify_press {press_id, user_id, project_id, workspace_id, action, payload_hash} → {valid}   (press contract, press.js)
 //
 // Story Atom down (07): a running job finishes and its result is stored and held; nothing new starts; after one minute a
 // flag is held for each affected project; when Story Atom returns the held links and flags are delivered in order.
@@ -139,6 +140,8 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
       tokens.set(key, { identity, until: now() + TOKEN_CACHE_MS });
       return identity;
     },
+    // A widget press handed over by Story Atom: valid only on Story Atom's own {valid:true}; Story Atom marks it used.
+    verifyPress: (user, binding) => call('/internal/verify_press', binding, user),
     requiredMedia: (user, project_id, workspace_id) => call('/internal/required_media', { project_id, workspace_id }, user).then(d => list(d.items)),
     staleSet: (user, project_id, workspace_id) => call('/internal/stale_set', { project_id, workspace_id }, user).then(d => list(d.items)),
     linkMedia: (user, payload) => sendOrHold('link_media', PATHS.link_media, user, payload),

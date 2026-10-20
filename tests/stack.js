@@ -13,6 +13,7 @@ export function makeRepo(db) {
     mwcp_waves_gateway: a => ['select public.mwcp_waves_gateway($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
     mwcp_queue_scan: a => ['select public.mwcp_queue_scan($1) result', [a.p_limit]],
     mwcp_outbox_gateway: a => ['select public.mwcp_outbox_gateway($1,$2::jsonb) result', [a.p_action, JSON.stringify(a.p)]],
+    mwcp_press_gateway: a => ['select public.mwcp_press_gateway($1,$2,$3::jsonb) result', [a.p_owner, a.p_action, JSON.stringify(a.p)]],
     mwcp_execution_review: a => ['select public.mwcp_execution_review($1,$2) result', [a.p_owner, a.p_job]],
     mwcp_wave_review: a => ['select public.mwcp_wave_review($1,$2) result', [a.p_owner, a.p_wave]],
     mwcp_wave_approve: a => ['select public.mwcp_wave_approve($1,$2,$3,$4) result', [a.p_owner, a.p_wave, a.p_manifest_hash, a.p_expected_version]],

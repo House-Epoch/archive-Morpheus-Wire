@@ -118,11 +118,11 @@ test('MCP routes: prepare on a route, exact manifest approval, one provider call
   const url=s.url+'/operations/jobs/'+prep.job_id+'/approve';
   const consent={manifest_hash:prep.manifest_hash,expected_version:prep.version,approved_by_user:true,accept_unquoted_cost:true};
   const post=(auth,origin='https://home.test',body=consent)=>fetch(url,{method:'POST',headers:{origin,authorization:'Bearer '+auth,'content-type':'application/json'},body:JSON.stringify(body)});
-  assert.equal((await post('session-0','https://evil.test')).status,403);
-  assert.equal((await post(s.token)).status,401);
-  assert.equal((await post('session-0','https://home.test',{...consent,accept_unquoted_cost:false})).status,400);
+  // A browser session cannot approve either: a paid job is approved only by a verified widget press (press contract).
+  assert.equal((await post('session-0')).status,404);
   assert.equal((await s.call('approve_provider_job',{...consent,project_id:PROJECT,job_id:prep.job_id})).isError,true);
-  const approval=await post('session-0'); assert.equal(approval.status,200);const a=await approval.json();
+  assert.equal((await s.repo.execution(users[0],'read',{project_id:PROJECT,job_id:prep.job_id})).state,'prepared');
+  const a=await approve(s.db,prep);
   const submitted=jobFrom(await s.call('execute_provider_job',{project_id:PROJECT,job_id:prep.job_id,expected_version:a.version}));
   assert.equal(submitted.state,'response_received');assert.equal(remote.state.calls,1);assert.equal(submitted.lease_id,undefined);
   await s.call('execute_provider_job',{project_id:PROJECT,job_id:prep.job_id,expected_version:a.version}); assert.equal(remote.state.calls,1);

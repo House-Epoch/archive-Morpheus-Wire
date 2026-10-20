@@ -37,7 +37,7 @@ async function wired(t, { transcripts = [] } = {}) {
   await s.db.query("select public.mwcp_provider('conn_put',$1::jsonb)", [JSON.stringify({ owner: users[0], provider: 'higgsfield', authorization_server: 'https://auth.test', client_id: 'test', access_enc: sealer(tokenKey).seal('provider-test-secret'), scope: 'images' })]);
   const approve = async job => {
     const r = await fetch(s.url + '/internal/approve', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + sa.token, 'x-user-id': users[0] },
-      body: JSON.stringify({ job_id: job.job_id, manifest_hash: job.manifest_hash, expected_version: job.version }) });
+      body: JSON.stringify(sa.press(users[0], 'approve', { project_id: PROJECT, workspace_id: job.workspace_id, job_id: job.job_id, manifest_hash: job.manifest_hash, expected_version: job.version })) });
     assert.equal(r.status, 200); return r.json();
   };
   const read = async id => s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: id });

@@ -14,7 +14,8 @@ async function wired(t, env = {}) {
   const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token, ...env } }); t.after(s.close);
   const call = s.call; s.call = (name, args) => call(name, args, { client: 'chatgpt' });
   sa.state.tokens.set(s.token, { user_id: users[0] });
-  const internal = (path, body, user = users[0]) => fetch(s.url + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + sa.token, 'x-user-id': user }, body: JSON.stringify(body) });
+  // The APPROVE widget's press: Story Atom mints the one-time press for this body and hands both over (press contract).
+  const internal = (path, body, user = users[0]) => fetch(s.url + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + sa.token, 'x-user-id': user }, body: JSON.stringify(sa.press(user, 'approve', body)) });
   return { sa, s, internal };
 }
 const payload = r => r._meta['mw/payload'];
@@ -63,7 +64,7 @@ test('required_media of one workspace: estimate, APPROVE through Story Atom, the
   const req = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'references', idempotency_key: 'wave-req-0001' })));
   assert.match(req.wave_id, /^wave_[0-9a-f]{32}$/);
   assert.deepEqual([req.state, req.workspace_id, Number(req.estimate_credits)], ['pending_approval', WS, 3.5]);
-  assert.deepEqual(Object.keys(req.approve).sort(), ['estimate_credits', 'expected_version', 'manifest_hash', 'wave_id']);
+  assert.deepEqual(Object.keys(req.approve).sort(), ['estimate_credits', 'expected_version', 'manifest_hash', 'project_id', 'wave_id', 'workspace_id']);
   const spec = (model = 'seedream_5_flash') => ({ provider: 'higgsfield', route: 'cast_turnaround', tool: 'generate_image', arguments: { params: { model, prompt: 'x', aspect_ratio: '16:9' } }, schema_hash: 'a'.repeat(64) });
   const prepare = (k, extra = {}) => s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: k, wave_id: req.wave_id, item_key: 'character_julie:cast_turnaround', spec: spec(), ...extra });
   await assert.rejects(prepare('wave-job-0000'), /WAVE_NOT_APPROVED/);

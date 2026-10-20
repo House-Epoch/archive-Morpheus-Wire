@@ -5,14 +5,18 @@ import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 
 const WS = 'workspace_trailer';
+const ACTION = { '/internal/rebase_choices': 'rebase', '/internal/frame_flag': 'frame_regenerate', '/internal/approve': 'approve' };
 const ok = r => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r._meta['mw/payload']; };
 async function wired(t) {
   const sa = await fakeStoryAtom(); t.after(sa.close);
   const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token } }); t.after(s.close);
   sa.state.tokens.set(s.token, { user_id: users[0] });
   const call = (name, args) => s.call(name, args, { client: 'chatgpt' });
-  const internal = (path, body) => fetch(s.url + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + sa.token, 'x-user-id': users[0] }, body: JSON.stringify(body) });
-  return { sa, s, call, internal };
+  // raw: exactly this body. internal: the person's widget press first: Story Atom mints the one-time press for this action
+  // and body and hands both over (press contract).
+  const raw = (path, body, user = users[0]) => fetch(s.url + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + sa.token, 'x-user-id': user }, body: JSON.stringify(body) });
+  const internal = (path, body, user = users[0]) => raw(path, sa.press(user, ACTION[path], body), user);
+  return { sa, s, call, internal, raw };
 }
 
 test('raise_flag: a system flag in the Story Atom bucket, held while it is unreachable', async t => {
@@ -26,7 +30,7 @@ test('raise_flag: a system flag in the Story Atom bucket, held while it is unrea
   assert.equal((await call('raise_flag', { project_id: PROJECT, kind: 'Not Snake', message: 'x' })).isError, true);
 });
 
-test('rebase_choices: REBASE lists the stale rebuild in build order with its estimate; KEEP OLD restores; EDIT ONLY rebuilds nothing', async t => {
+test('rebase_choices: REBASE lists the stale rebuild in build order with its estimate; KEEP OLD restores only on the press; EDIT ONLY rebuilds nothing', async t => {
   const { sa, s, call, internal } = await wired(t);
   // Julie's hair was edited: a new identity sheet linked with rebase=true over the old one.
   const old = await readyMedia(s.db), edit = await readyMedia(s.db), frame = await readyMedia(s.db), prop = await readyMedia(s.db), propEdit = await readyMedia(s.db);
@@ -41,7 +45,11 @@ test('rebase_choices: REBASE lists the stale rebuild in build order with its est
     rebase: [{ node: 'character_julie', choice: 'rebase' }, { node: 'prop_locket', choice: 'keep_old' }, { node: 'location_kitchen', choice: 'edit_only' }] }));
   assert.deepEqual(r.rebuild.map(i => [i.key, i.route]), [['time_point_0001:storyboard:time_point_0001', 'storyboard']]);
   assert.equal(r.estimate_credits, 3);
-  assert.deepEqual(r.restored, [{ node: 'prop_locket', restored: 1 }]);
+  // The model's tool previews KEEP OLD and restores nothing: the edit stays current until the person presses.
+  assert.deepEqual([r.restored, r.would_restore], [[], ['prop_locket']]);
+  assert.deepEqual((await media(s.db, 'node_links', { project_id: PROJECT, node: 'prop_locket' })).links.map(l => l.media_id), [propEdit.media_id]);
+  const kept = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, base_version: 2, rebase: [{ node: 'prop_locket', choice: 'keep_old' }] })).json();
+  assert.deepEqual([kept.restored, kept.would_restore], [[{ node: 'prop_locket', restored: 1 }], undefined]);
   // KEEP OLD: the version before the rebase is current again; nothing deleted.
   const locket = await media(s.db, 'node_links', { project_id: PROJECT, node: 'prop_locket', history: true });
   assert.deepEqual(locket.links.filter(l => l.is_current).map(l => l.media_id), [prop.media_id]);
@@ -51,7 +59,7 @@ test('rebase_choices: REBASE lists the stale rebuild in build order with its est
   const stored = (await s.db.query('select node,choice from public.mwcp_rebase_choices order by node')).rows;
   assert.deepEqual(stored.map(x => [x.node, x.choice]), [['character_julie', 'rebase'], ['location_kitchen', 'edit_only'], ['prop_locket', 'keep_old']]);
   // The REBASE FORM's answers can also arrive from Story Atom directly (its widget calls Story Atom only).
-  const viaSa = await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'rebase-00002', rebase: [{ node: 'location_kitchen', choice: 'keep_old' }] });
+  const viaSa = await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, base_version: 1, rebase: [{ node: 'location_kitchen', choice: 'keep_old' }] });
   assert.equal(viaSa.status, 200); assert.equal((await viaSa.json()).choices[0].choice, 'keep_old');
   // Story Atom unreachable: the choices are kept; the rebuild list waits for it.
   sa.down();
@@ -125,14 +133,14 @@ test('the REBASE FORM press makes the ordered rebuild of every stale item, appro
   assert.equal(told.rebuild_wave, null);
   assert.equal((await s.db.query('select count(*)::int n from public.mwcp_waves')).rows[0].n, 0);
   // The press: everything stale, in build order, approved as it is made.
-  const pressed = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'rebase-press-01', rebase: [{ node: 'character_julie', choice: 'rebase' }] })).json();
+  const pressed = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, base_version: 3, rebase: [{ node: 'character_julie', choice: 'rebase' }] })).json();
   assert.deepEqual(pressed.rebuild.map(i => [i.route, i.stage]), [['cast_turnaround', 1], ['storyboard', 3], ['clip', 4], ['voiceover', 5]]);
   assert.equal(pressed.rebuild_wave.state, 'approved');
   assert.equal(pressed.rebuild_wave.estimate_credits, pressed.estimate_credits);
   const wave = await s.repo.wave(users[0], 'read', { project_id: PROJECT, wave_id: pressed.rebuild_wave.wave_id });
   assert.deepEqual([wave.wave, wave.state], ['rebuild', 'approved']);
-  // The same press again (Story Atom retry) is the same rebuild, not a second one.
-  const again = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'rebase-press-01', rebase: [{ node: 'character_julie', choice: 'rebase' }] })).json();
+  // Pressed again on the same decision (same choices, base and stale set): the same rebuild, not a second one.
+  const again = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, base_version: 3, rebase: [{ node: 'character_julie', choice: 'rebase' }] })).json();
   assert.equal(again.rebuild_wave.wave_id, pressed.rebuild_wave.wave_id);
   // Jobs join the approved wave without another approval; the storyboard cannot start before the reference has run.
   const job = async (item, key) => s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: key, wave_id: wave.wave_id, item_key: item.key,
@@ -149,7 +157,7 @@ test('the REBASE FORM press makes the ordered rebuild of every stale item, appro
   await s.db.query("update public.mwcp_execution_jobs set state='provider_failed',version=version+1 where job_id=$1", [refJob.job_id]);
   assert.equal((await s.repo.execution(users[0], 'claim', { project_id: PROJECT, job_id: boardJob.job_id, expected_version: boardJob.version })).state, 'dispatching');
   // EDIT ONLY and KEEP OLD presses make no rebuild.
-  const none = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'rebase-press-02', rebase: [{ node: 'character_julie', choice: 'edit_only' }] })).json();
+  const none = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, base_version: 3, rebase: [{ node: 'character_julie', choice: 'edit_only' }] })).json();
   assert.equal(none.rebuild_wave, null);
 });
 
@@ -162,7 +170,7 @@ test('rebuild gate: waiting jobs never fill the queue scan; an earlier item whos
     items.push({ node, media_id: m.media_id, reason: 'rebased' });
   }
   sa.staleFor(users[0], PROJECT, WS, items);
-  const pressed = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'gate-press-01', rebase: [{ node: 'character_julie', choice: 'rebase' }] })).json();
+  const pressed = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, base_version: 3, rebase: [{ node: 'character_julie', choice: 'rebase' }] })).json();
   const wave = await s.repo.wave(users[0], 'read', { project_id: PROJECT, wave_id: pressed.rebuild_wave.wave_id });
   const job = (item, key) => s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: key, wave_id: wave.wave_id, item_key: item.key,
     spec: { provider: 'higgsfield', route: item.route, tool: item.tool, arguments: { params: { ...item.params, prompt: 'x' } }, schema_hash: 'a'.repeat(64) } });

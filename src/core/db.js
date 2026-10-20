@@ -51,6 +51,7 @@ export function repository(db) {
     wave: (owner, action, p) => rpc('mwcp_waves_gateway', { p_owner: owner, p_action: action, p }),
     queueScan: limit => rpc('mwcp_queue_scan', { p_limit: limit }),
     outbox: (action, p) => rpc('mwcp_outbox_gateway', { p_action: action, p }),
+    press: (owner, action, p) => rpc('mwcp_press_gateway', { p_owner: owner, p_action: action, p }),
     context: (token, resource) => rpc('mwcp_token_context', { p_hash: hash(token), p_resource: resource }),
     oauth: (action, p) => rpc('mwcp_oauth', { action, p }),
     provider: (action, p) => rpc('mwcp_provider', { action, p }),

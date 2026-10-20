@@ -56,8 +56,9 @@ export function priceSlot(workspace_id, entry) {
 export async function waveItems(ctx, project_id, workspace_id, wave) {
   if (!WAVES[wave]) throw refused('Waves are references, cover, storyboards, output and rebuild');
   const items = [], unrouted = [];
+  let stale = [];
   if (wave === 'rebuild') {
-    const stale = await ctx.storyAtom.staleSet(ctx.owner, project_id, workspace_id);
+    stale = await ctx.storyAtom.staleSet(ctx.owner, project_id, workspace_id);
     if (stale.length) await ctx.repo.media(ctx.owner, 'mark_stale', { project_id, idempotency_key: 'stale-' + createHash('sha256').update(JSON.stringify([workspace_id, stale])).digest('hex').slice(0, 40), items: stale });
     for (const s of stale) {
       const link = await ctx.repo.media(ctx.owner, 'link_of', { project_id, node: s.node, media_id: s.media_id });
@@ -73,7 +74,8 @@ export async function waveItems(ctx, project_id, workspace_id, wave) {
   }
   // One item per output: the same node and slot asked twice is priced once.
   const unique = [...new Map(items.map(i => [i.key, i])).values()];
-  return { items: unique, unrouted };
+  // A rebuild also returns the stale_set it was made from (the REBASE press's decision key is bound to it).
+  return { items: unique, unrouted, ...(wave === 'rebuild' ? { stale } : {}) };
 }
 
 export const estimate = items => ({ estimate_credits: round2(items.reduce((sum, it) => sum + it.credits, 0)), unit: UNIT, price_source: 'route_table', price_table_checked: PRICE_TABLE.checked });
