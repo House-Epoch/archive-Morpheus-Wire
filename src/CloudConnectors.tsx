@@ -71,7 +71,7 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
     }
     setConnections(list);
   }, [call, origins]);
-  useEffect(() => { void refresh().catch(e => setError(e instanceof Error ? e.message : String(e))); }, [refresh]);
+  useEffect(() => { void refresh().catch(() => { setConnections([]); /* Status lookup failure must not block setup. */ }); }, [refresh]);
 
   const active = (connections || []).filter(c => !c.revoked_at);
   const connected = (id: string) => active.some(c => hostOf(c.client_name) === id);
@@ -86,7 +86,7 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
     if (!setup.prefilled) void copy(host.id === 'chatgpt' ? chatGPTEndpoint : host.mcpUrl, host.id);
     setPending(host.id);
     const url = trustedSetup(setup.url);
-    if (url && (host.id !== 'chatgpt' || published)) window.open(url, '_blank', 'noopener,noreferrer');
+    if (url) window.open(url, '_blank', 'noopener,noreferrer');
   };
   // Revokes every active authorization this agent holds, on either service.
   const revokeHost = (id: string) => {
