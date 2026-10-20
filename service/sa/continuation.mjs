@@ -1,18 +1,67 @@
 // Continuation is task state, not whether the last write was accepted.
-// Keep it first in model-visible JSON on both native MCP and the SDK bridge.
+// Keep this bounded contract first in model-visible JSON on native MCP and SDK.
+const rejectsOf = result => [
+  ...(Array.isArray(result.rejected) ? result.rejected : []),
+  ...(Array.isArray(result.rejected_kinds) ? result.rejected_kinds : []),
+];
 export function withContinuation(result) {
-  const next = result.next && typeof result.next === 'object' ? result.next : result;
-  const done = next.done === true;
-  let instruction;
-  if (done) instruction = 'SATISFIED. The server returned done: true after graph validation. The graphing loop is complete.';
-  else if (next.status === 'running') instruction = 'NOT SATISFIED — continue the Story Atom skill loop. Ingestion is running; wait poll_after_ms (default 1500 ms), then call story_atom_next with this project_id. Do not start or ingest this source again.';
-  else if (next.stage === 'ingest_failed') instruction = 'NOT SATISFIED — source ingestion failed. ' + next.recovery.instructions;
-  else if (next.stage === 'waiting_for_source') instruction = 'NOT SATISFIED — source required. Add the user-approved source through Story Atom tools, then call story_atom_next. If no source is available, report the missing source; do not poll an empty project forever.';
-  else if (next.stage === 'repair') instruction = 'NOT SATISFIED — continue the Story Atom skill loop. Repair the listed validation problems with story_atom_change, then call story_atom_next. An accepted write is not completion.';
-  else instruction = 'NOT SATISFIED — continue the Story Atom skill loop now. Fill the returned job forms and call story_atom_submit with its project_id and job; repeat using each returned next job until the server returns done: true. Do not restart ingestion, skip jobs, or end with a progress summary.';
-  if (!done && ((result.rejected?.length || 0) + (result.rejected_kinds?.length || 0))) {
-    instruction += ' This submission has rejections: repair only the rejected entries with story_atom_change before the next job; do not replay accepted entries.';
+  const current = result.next && typeof result.next === 'object' ? result.next : result;
+  const project_id = current.project_id || result.project_id;
+  const run = current.run || result.run;
+  const job = typeof current.job === 'string' ? current.job : null;
+  const scope = project_id ? { project_id } : {};
+  const rejected = rejectsOf(result);
+  const graphDone = current.done === true;
+  const resume = { ...scope, ...(run ? { run } : {}), stage: current.stage || (current.status === 'running' ? 'ingest' : null), job };
+  const action = (kind, tool = null, args = {}, extra = {}) => ({ kind, tool, arguments: args, ...extra });
+  let next_action, instruction, blocked = false;
+  if (current.status === 'paused' || current.stage === 'paused') {
+    blocked = true;
+    next_action = action('paused', null, {}, { reason: 'explicit_pause' });
+    instruction = 'PAUSED — honor the explicit pause. Keep the saved resume point and wait for a request to resume.';
+  } else if (current.stage === 'ingest_failed') {
+    blocked = true;
+    next_action = action('recover_source', 'story_atom_run', run ? { run } : {}, {
+      retry_source: current.recovery?.retry_source === true,
+      recovery_tool: current.recovery?.retry_source === true ? 'story_atom_add_source' : null,
+      recovery_arguments: scope,
+      requires: current.recovery?.retry_source === true ? ['complete_original_source'] : ['storage_or_processing_repair'],
+    });
+    instruction = 'NOT SATISFIED — source ingestion failed. ' +
+      (current.recovery?.instructions || 'Inspect the saved run and source state before retrying. Do not re-ingest or create a replacement project.');
+  } else if (current.stage === 'waiting_for_source') {
+    blocked = true;
+    next_action = action('provide_source', 'story_atom_add_source', scope, { requires: ['user_approved_source'] });
+    instruction = 'NOT SATISFIED — source required. Add the user-approved source through Story Atom tools, then call story_atom_next. If no source is available, report the missing source; do not poll an empty project forever.';
+  } else if (current.status === 'running') {
+    const wait = Number.isFinite(current.poll_after_ms) ? Math.max(0, current.poll_after_ms) : 1500;
+    next_action = action('poll', 'story_atom_next', scope, { after_ms: wait });
+    instruction = 'NOT SATISFIED — continue the Story Atom skill loop. Ingestion is running; wait poll_after_ms (default 1500 ms), then call story_atom_next with this project_id. Do not start or ingest this source again.';
+  } else if (rejected.length || current.stage === 'repair') {
+    next_action = action('repair_forms', 'story_atom_change', scope, {
+      requires: ['corrected_forms'],
+      only_rejected_entries: rejected.length > 0,
+      after: { tool: 'story_atom_next', arguments: scope },
+    });
+    instruction = rejected.length
+      ? 'NOT SATISFIED — repair only this submission\'s rejected entries with story_atom_change; preserve accepted writes. Then call story_atom_next on the same project. Rejections are not completion, even when the remaining graph currently validates.'
+      : 'NOT SATISFIED — continue the Story Atom skill loop. Repair the listed validation problems with story_atom_change, then call story_atom_next. An accepted write is not completion.';
+  } else if (graphDone) {
+    next_action = action('complete');
+    instruction = 'SATISFIED. The server returned done: true after graph validation. The graphing loop is complete; open review flags and media readiness still require their own checks.';
+  } else if (job) {
+    next_action = action('submit_forms', 'story_atom_submit', { ...scope, job }, { requires: ['filled_forms'] });
+    instruction = 'NOT SATISFIED — continue the Story Atom skill loop now. Fill the returned job forms and call story_atom_submit with its project_id and job; use each returned next job directly until done: true. Do not restart ingestion, skip jobs, request a user nudge or end with a progress summary.';
+  } else {
+    blocked = true;
+    next_action = action('inspect_state', 'story_atom_next', scope, { reason: 'no_actionable_job' });
+    instruction = 'NOT SATISFIED — no actionable job was returned. Inspect the same project with story_atom_next once; if no job or recovery is available, report the actual blocker and saved resume point. Do not invent a job, re-ingest or poll without progress forever.';
   }
-  if (!done) instruction += ' If the skill is unavailable in your context, call story_atom_skill and resume this same project. Honor an explicit user pause; on a genuine access or transport blocker report the blocker and resume point without claiming completion.';
-  return { loop_status: done ? 'SATISFIED' : 'NOT SATISFIED', continuation: instruction, done, ...result };
+  const done = graphDone && !rejected.length && !blocked && next_action.kind === 'complete';
+  if (!done && !blocked) instruction += ' Honor an explicit user pause or cancellation. On an actual access, transport or host execution limit, report the blocker and resume point without claiming completion; otherwise execute the next action without another user nudge.';
+  // Do not let a top-level done or caller-supplied envelope override the current job.
+  const { loop_status: _loop, continuation: _instruction, next_action: _action, resume: _resume,
+    completion_scope: _scope, graph_done: _graphDone, blocked: _blocked, done: _done, ...payload } = result;
+  return { loop_status: done ? 'SATISFIED' : 'NOT SATISFIED', continuation: instruction,
+    completion_scope: 'graph_workflow', done, graph_done: graphDone, blocked, next_action, resume, ...payload };
 }
