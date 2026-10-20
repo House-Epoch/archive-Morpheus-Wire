@@ -59,7 +59,7 @@ test('served start reads a local source_path, refuses paths when text-only, rout
     const eve = await closed.signIn('Eve');
     const refused = await closed.mcp(eve.token, 'tools/call', { name: 'story_atom_start', arguments: { source_path: p } });
     assert.equal(refused.isError, true);
-    assert.match(refused.content[0].text, /Filesystem paths are not available/);
+    assert.match(refused.content[0].text, /cannot read a host workspace path/);
     assert.deepEqual([refused.structuredContent.code, refused.structuredContent.stage], ['SOURCE_PATH_DISABLED', 'source-selection']);
     assert.ok(refused.structuredContent.cid);
     const entry = closed.logs.at(-1);

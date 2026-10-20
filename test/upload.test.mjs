@@ -18,14 +18,17 @@ test('served skill directs attachments through file and limits use to isolated s
     readFileSync(new URL('../skill/SKILL.md', import.meta.url), 'utf8'),
     readFileSync(new URL('../test-plugin/skills/story-atom-pregraph/SKILL.md', import.meta.url), 'utf8'),
   ];
-  // Production guidance must match the host-upload metadata: only file is uploaded.
-  assert.match(skills[0], /attachment in `file`/);
-  assert.match(skills[0], /absolute workspace path as `file`/);
+  // Production guidance follows the exposed upload interface and preserves a complete-text fallback.
+  assert.match(skills[0], /follow the actual `file` parameter shown by the host/);
+  assert.match(skills[0], /upload interface explicitly requests an absolute local file path/);
   assert.match(skills[0], /`source_path` accepts a reachable HTTPS download URL/);
-  assert.match(skills[0], /does not upload a ChatGPT workspace path/);
-  assert.deepEqual(startTool._meta['openai/fileParams'], ['file']);
+  assert.match(skills[0], /cannot read an untransformed host path/);
+  assert.match(skills[0], /extract the complete text before submitting `text`/);
+  for (const name of ['story_atom_start', 'story_atom_add_source']) {
+    assert.deepEqual(TOOLS.find(t => t.name === name)._meta['openai/fileParams'], ['file']);
+  }
+  assert.match(skills[1], /no attachment[\s\S]*`text`/);
   for (const skill of skills) {
-    assert.match(skill, /no attachment[\s\S]*`text`/);
     assert.doesNotMatch(skill, /accepts inline synthetic or non-sensitive test text only|has no source-file access/);
   }
   // only the test-plugin skill is limited to the isolated pregraph test service; the served skill is the production one
