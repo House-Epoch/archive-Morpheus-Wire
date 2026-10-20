@@ -40,7 +40,7 @@ export async function afterLink(ctx, project_id, links, { label } = {}) {
         const tagged_id = await ensureTaggedCopy(ctx, project_id, l.media_id, { node: l.node, role: l.role, label });
         if (tagged_id) {
           const t = await ctx.repo.media(ctx.owner, 'node_link', { project_id, idempotency_key: 'tag-' + l.link_id, media_id: tagged_id, node: l.node, role: l.role,
-            slot: l.slot ?? null, workspace_id: l.workspace_id ?? null, time_point: l.time_point ?? null, rebase: Boolean(l.rebase) });
+            slot: l.slot ?? null, workspace_id: l.workspace_id ?? null, time_point: l.time_point ?? null, rebase: Boolean(l.rebase), request_seq: l.request_seq });
           tagged.push(...t.links);
         }
       } catch (error) {
@@ -48,6 +48,8 @@ export async function afterLink(ctx, project_id, links, { label } = {}) {
           message: 'The name label could not be added to ' + l.media_id + ' (' + (error.message || 'error') + '); it will not be used for generation until it is tagged.' });
       }
     }
+    // A late result that landed in version history is not announced as the node's media.
+    if (!l.is_current) continue;
     const sent = await ctx.storyAtom.linkMedia(ctx.owner, contract(project_id, l));
     if (sent.delivered) await ctx.repo.media(ctx.owner, 'synced', { project_id, link_ids: [l.link_id] });
     handed.push({ link_id: l.link_id, delivered: sent.delivered, held: sent.held });
@@ -61,9 +63,12 @@ export async function linkMedia(ctx, project_id, link, { idempotency_key, label 
   return { ...data, tagged: after.tagged, handed: after.handed, held: after.held };
 }
 
-// What generation receives for an input: the tagged copy when there is one, else the item itself.
+// What generation receives for an input: the tagged copy when there is one. A clean reference that has no tagged copy
+// yet (tagging failed or has not run) is refused, never sent in its place.
 export async function generationInput(ctx, project_id, media_id) {
   const media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id });
   if (media.status !== 'ready') throw Object.assign(Error('media_not_ready'), { status: 409 });
-  return media.variant === 'clean' && media.tagged?.status === 'ready' ? media.tagged.media_id : media.media_id;
+  if (media.variant === 'clean' && media.tagged?.status === 'ready') return media.tagged.media_id;
+  if (media.variant === 'clean' && media.needs_tag) throw Object.assign(Error('media_not_tagged'), { status: 409 });
+  return media.media_id;
 }

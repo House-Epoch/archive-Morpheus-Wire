@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { estimate, waveItems } from '../execution/waves.js';
-import { routeOf } from '../execution/routes.js';
+import { ROUTES, routeOf } from '../execution/routes.js';
 import { jobId, nodeId, projectId, timePoint, workspaceId } from '../ids.js';
 
 // Flags and decisions handed between Morpheus Wire and Story Atom (docs/samo 01 §3). Story Atom owns the flag bucket, the
@@ -15,7 +15,7 @@ export const frameDecisions = z.object({ project_id: projectId, workspace_id: wo
 export const rebaseInput = z.object({ project_id: projectId, workspace_id: workspaceId, idempotency_key: z.string().min(8).max(100),
   rebase: z.array(z.object({ node: nodeId, choice: z.enum(['rebase', 'edit_only', 'keep_old']) }).strict()).min(1).max(100) }).strict();
 
-const covers = (job, time_point) => job.spec.association?.time_point === time_point || (job.spec.association?.targets || []).some(t => t.time_point === time_point || t.node === time_point);
+const covers = (job, time_point) => job.spec.association?.time_point === time_point || (job.spec.association?.targets || []).some(t => t.time_point === time_point);
 
 // FRAME REVIEW decisions (CONFIRM DECISIONS writes frame_flag). Only the widget press, handed over by Story Atom, is an
 // approval: a regenerate press approves that frame's prepared regenerate job at once ("regenerate fires immediately").
@@ -26,7 +26,10 @@ export async function frameFlag(ctx, p, { pressed = false } = {}) {
     let approved_job_id = null;
     if (pressed && d.value === 'regenerate' && d.job_id) {
       const job = await ctx.repo.execution(ctx.owner, 'read', { project_id: p.project_id, job_id: d.job_id });
-      if (job.spec.route !== 'frame_regenerate' || !covers(job, d.time_point)) throw Object.assign(Error('invalid_request'), { status: 400 });
+      // Only the frame's own prepared regenerate, on its route's tool and models, in this workspace.
+      const route = ROUTES.frame_regenerate, model = job.spec.arguments?.params?.model;
+      if (job.state !== 'prepared' || job.spec.route !== 'frame_regenerate' || job.spec.tool !== route.tool || ![route.model, route.fallback].includes(model)
+        || job.workspace_id !== p.workspace_id || !covers(job, d.time_point)) throw Object.assign(Error('invalid_request'), { status: 400 });
       const approved = await ctx.repo.approveExecution(ctx.owner, d.job_id, job.manifest_hash, job.version);
       approved_job_id = approved.job_id;
     }

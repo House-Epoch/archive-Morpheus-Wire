@@ -255,7 +255,8 @@ begin
   values(p_project,p_owner,node,a.media_id,p->>'role',p->>'slot',p->>'workspace_id',tp,a.variant,okey,coalesce((p->>'rebase')::boolean,false),head is null or seq>=head,seq,
    coalesce(case when jsonb_typeof(tg->'association_meta')='object' then tg->'association_meta' end,case when jsonb_typeof(p->'association_meta')='object' then p->'association_meta' end,'{}'::jsonb),p_job)
   on conflict(output_key,media_id,project_id,owner_user_id) do update set is_current=excluded.is_current or nm.is_current,
-   rebase=excluded.rebase,association_meta=excluded.association_meta
+   rebase=excluded.rebase,association_meta=excluded.association_meta,
+   request_seq=case when excluded.is_current then greatest(nm.request_seq,excluded.request_seq) else nm.request_seq end
   returning * into m;
   out := out||jsonb_build_array(public.mwcp_link_json(m));
  end loop;
@@ -342,10 +343,11 @@ begin
    answer:=jsonb_build_object('media_id',a.media_id,'project_id',pid,'session_id',coalesce(p->>'session_id','default'),'selection_revision',selection_revision);
   else
    -- media_capability: the stored object; for generation the tagged copy stands in for a clean one when it exists.
-   answer:=public.mwcp_media_json(a)||jsonb_build_object('tagged',(select public.mwcp_media_json(t) from public.mwcp_media t where t.clean_media_id=a.media_id and t.status='ready'));
+   answer:=public.mwcp_media_json(a)||jsonb_build_object('tagged',(select public.mwcp_media_json(t) from public.mwcp_media t where t.clean_media_id=a.media_id and t.status='ready'),
+    'needs_tag',exists(select 1 from public.mwcp_node_media l where l.media_id=a.media_id and l.variant='clean' and l.role in ('reference','icon','state','sheet','style_ref')));
   end if;
  elsif p_action='node_link' then
-  answer:=public.mwcp_node_link(pid,u,p,null,null);
+  answer:=public.mwcp_node_link(pid,u,p,case when (p->>'request_seq') ~ '^[0-9]{1,18}$' then (p->>'request_seq')::bigint end,null);
  elsif p_action='node_unlink' then
   -- Version history is never deleted: the link stops being current; the previous version of that output becomes current.
   select * into m from public.mwcp_node_media where link_id=p->>'link_id' and project_id=pid and owner_user_id=u for update;
@@ -401,6 +403,7 @@ begin
   answer:=jsonb_build_object('project_id',pid,'synced',true);
  elsif p_action='audio_set' then
   if not public.mwcp_valid_id(p->>'workspace_id') or jsonb_typeof(p->'a1') is distinct from 'object' then raise exception 'invalid_request'; end if;
+  if not exists(select 1 from public.mwcp_media m where m.media_id=p->'a1'->>'media_id' and m.project_id=pid and m.owner_user_id=u and m.status='ready' and m.mime_type like 'audio/%') then raise exception 'media_not_ready'; end if;
   insert into public.mwcp_workspace_audio(project_id,owner_user_id,workspace_id,a1) values(pid,u,p->>'workspace_id',p->'a1')
    on conflict(project_id,owner_user_id,workspace_id) do update set a1=excluded.a1,updated_at=now();
   answer:=jsonb_build_object('project_id',pid,'workspace_id',p->>'workspace_id','a1',p->'a1');
@@ -553,6 +556,9 @@ begin
    if j.project_id<>pid or j.spec<>s then raise exception 'idempotency_conflict'; end if;
    return public.mwcp_execution_view(j);
   end if;
+  -- Two requests for one output never both survive: serialize on the output as well.
+  perform pg_advisory_xact_lock(hashtextextended('mwcp:output-job:'||u::text||':'||pid||':'||coalesce(p->>'output_key',(select x->>'output_key' from public.mwcp_waves w2,jsonb_array_elements(w2.items) x
+   where w2.wave_id=p->>'wave_id' and x->>'key'=p->>'item_key'),p->>'idempotency_key'),0));
   -- Every frozen input is a ready media item of this project and owner.
   if exists(select 1 from jsonb_array_elements(coalesce(s->'inputs','[]')) x where not exists(select 1 from public.mwcp_media m
     where m.media_id=x->>'media_id' and m.project_id=pid and m.owner_user_id=u and m.status='ready')) then raise exception 'media_not_ready'; end if;
@@ -564,7 +570,10 @@ begin
    select x into item from jsonb_array_elements(w.items) x where x->>'key'=p->>'item_key';
    if item is null then raise exception 'WAVE_ITEM_UNKNOWN' using detail=jsonb_build_object('wave_id',w.wave_id,'item_key',p->>'item_key')::text; end if;
    model := coalesce(s->'arguments'->'params'->>'model',s->'arguments'->>'model');
-   if (model is distinct from item->>'model' and model is distinct from item->>'fallback') or s->>'route' is distinct from item->>'route' then
+   if model is null or (model is distinct from item->>'model' and (item->>'fallback' is null or model is distinct from item->>'fallback'))
+    or s->>'route' is distinct from item->>'route' or s->>'tool' is distinct from item->>'tool'
+    or exists(select 1 from jsonb_each(case when model=item->>'model' then item->'params' else item->'fallback_params' end) kv
+     where kv.key<>'model' and (s->'arguments'->'params'->kv.key) is distinct from kv.value) then
     raise exception 'WAVE_ITEM_MISMATCH' using detail=jsonb_build_object('item_key',item->>'key','route',item->>'route','models',jsonb_build_array(item->>'model',item->>'fallback'),'job_model',model)::text;
    end if;
    -- No ceiling, but no open tab either: an item admits at most max_jobs jobs that were not cancelled before dispatch.
@@ -583,9 +592,10 @@ begin
   if coalesce(length(p->>'idempotency_key'),0) not between 8 and 100 then raise exception 'invalid_idempotency_key'; end if;
   select * into o from public.mwcp_execution_jobs where job_id=p->>'extension_of' and project_id=pid and owner_user_id=u for update;
   if not found then raise exception 'not_found'; end if;
-  if o.state<>'ingested' or o.spec->>'route'<>'clip' or o.extension_of is not null then raise exception 'invalid_state'; end if;
+  if o.state<>'ingested' or o.spec->>'route' is distinct from 'clip' or o.extension_of is not null then raise exception 'invalid_state'; end if;
   s:=p->'spec';
-  if jsonb_typeof(s) is distinct from 'object' or s->>'route'<>'clip_extend' or s->>'provider' is distinct from o.spec->>'provider'
+  if jsonb_typeof(s) is distinct from 'object' or s->>'route' is distinct from 'clip_extend' or s->>'provider' is distinct from o.spec->>'provider'
+   or s->>'tool' is distinct from o.spec->>'tool' or coalesce(s->'arguments'->'params'->>'model','') is distinct from coalesce(o.spec->'arguments'->'params'->>'model','-')
    or coalesce(s->>'schema_hash','') !~ '^[a-f0-9]{64}$' or jsonb_typeof(s->'arguments') is distinct from 'object' or not public.mwcp_execution_spec_io(s) then raise exception 'invalid_request'; end if;
   select * into j from public.mwcp_execution_jobs where extension_of=o.job_id;
   if found then
@@ -738,7 +748,7 @@ begin
   return to_jsonb(ob);
  elsif p_action='pending' then
   return jsonb_build_object('items',(select coalesce(jsonb_agg(to_jsonb(x) order by x.outbox_id),'[]') from
-   (select * from public.mwcp_outbox where delivered_at is null order by outbox_id limit least(200,greatest(1,coalesce((p->>'limit')::int,50)))) x));
+   (select * from public.mwcp_outbox where delivered_at is null and attempts<5 order by outbox_id limit least(200,greatest(1,coalesce((p->>'limit')::int,50)))) x));
  elsif p_action='delivered' then
   update public.mwcp_outbox set delivered_at=now(),attempts=attempts+1 where outbox_id=(p->>'outbox_id')::bigint and delivered_at is null;
   return jsonb_build_object('outbox_id',(p->>'outbox_id')::bigint,'delivered',true);
@@ -755,7 +765,7 @@ begin
  if not public.mwcp_valid_id(p_project) then raise exception 'invalid_request'; end if;
  return jsonb_build_object('project_id',p_project,
   'media',coalesce((select jsonb_agg(jsonb_build_object('media_id',media_id,'mime_type',mime_type,'size',size,'status',status,'metadata',metadata,'object_path',object_path) order by created_at,media_id)
-   from public.mwcp_media where project_id=p_project and owner_user_id=p_owner and variant='clean'),'[]'),
+   from public.mwcp_media where project_id=p_project and owner_user_id=p_owner and variant='clean' and not coalesce((metadata->>'internal')::boolean,false)),'[]'),
   'links',coalesce((select jsonb_agg(public.mwcp_link_json(l) order by l.node,l.role) from public.mwcp_node_media l
    where l.project_id=p_project and l.owner_user_id=p_owner and l.is_current and l.variant='clean'),'[]'));
 end $$;

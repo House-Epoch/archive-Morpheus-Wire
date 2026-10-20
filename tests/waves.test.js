@@ -64,7 +64,7 @@ test('required_media of one workspace: estimate, APPROVE through Story Atom, the
   assert.match(req.wave_id, /^wave_[0-9a-f]{32}$/);
   assert.deepEqual([req.state, req.workspace_id, Number(req.estimate_credits)], ['pending_approval', WS, 3.5]);
   assert.deepEqual(Object.keys(req.approve).sort(), ['estimate_credits', 'expected_version', 'manifest_hash', 'wave_id']);
-  const spec = (model = 'seedream_5_flash') => ({ provider: 'higgsfield', route: 'cast_turnaround', tool: 'generate_image', arguments: { params: { model, prompt: 'x' } }, schema_hash: 'a'.repeat(64) });
+  const spec = (model = 'seedream_5_flash') => ({ provider: 'higgsfield', route: 'cast_turnaround', tool: 'generate_image', arguments: { params: { model, prompt: 'x', aspect_ratio: '16:9' } }, schema_hash: 'a'.repeat(64) });
   const prepare = (k, extra = {}) => s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: k, wave_id: req.wave_id, item_key: 'character_julie:cast_turnaround', spec: spec(), ...extra });
   await assert.rejects(prepare('wave-job-0000'), /WAVE_NOT_APPROVED/);
   // A chat yes is not approval: there is no MCP approval tool. The APPROVE press arrives from Story Atom.
@@ -142,4 +142,19 @@ test('Story Atom unreachable: estimates fail plainly, nothing is invented; a new
   // An unknown token is refused with the sign-in challenge.
   const unknown = await s.rpc('tools/list', {}, { auth: 'y'.repeat(43) });
   assert.equal(unknown.status, 401); assert.match(unknown.headers.get('www-authenticate'), /invalid_token/);
+});
+
+test('a wave job is bound to what was priced: tool, a named model and every priced argument', async t => {
+  const { sa, s, internal } = await wired(t);
+  sa.require(users[0], PROJECT, WS, [{ node: 'board_0001', slot: 'clip', kind: 'board' }]);
+  const w = payload(ok(await s.call('request_wave_approval', { project_id: PROJECT, workspace_id: WS, wave: 'output', idempotency_key: 'wave-bind-0001' })));
+  assert.equal((await internal('/internal/approve', w.approve)).status, 200);
+  const params = { model: 'seedance_2_5', mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true, prompt: 'x' };
+  const prepare = (k, spec) => s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: k, wave_id: w.wave_id, item_key: 'board_0001:clip',
+    spec: { provider: 'higgsfield', route: 'clip', tool: 'generate_video', schema_hash: 'a'.repeat(64), arguments: { params }, ...spec } });
+  await assert.rejects(prepare('bind-0001', { arguments: { params: { ...params, resolution: '1080p' } } }), /WAVE_ITEM_MISMATCH/);
+  const { model, ...noModel } = params;
+  await assert.rejects(prepare('bind-0002', { arguments: { params: noModel } }), /WAVE_ITEM_MISMATCH/);
+  await assert.rejects(prepare('bind-0003', { tool: 'generate_image' }), /WAVE_ITEM_MISMATCH/);
+  assert.equal((await prepare('bind-0004', {})).state, 'approved');
 });

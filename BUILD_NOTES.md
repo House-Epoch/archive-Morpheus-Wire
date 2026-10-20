@@ -88,7 +88,7 @@ All registered skills were rewritten to the new tool surface and flow.
 
 ## Tests
 `npm test` (builds `build-data`, then `node --test tests/*.test.js`), Node 24.22, PGlite real SQL, fake Story Atom and fake Higgsfield servers:
-**75 tests: 74 pass, 0 fail, 1 skipped** (`core-sync`, skips by design in the canonical repo).
+**77 tests: 76 pass, 0 fail, 1 skipped** (`core-sync`, skips by design in the canonical repo).
 New: `story-atom.test.js`, `queue.test.js`, `flags.test.js`, `waves.test.js` (rewritten), `fake-story-atom.js`, `fake-higgsfield.js`.
 Ported: `database`, `security`, `execution`, `provider-io`, `mcp`, `surfaces`, `skills`, `oauth`. Deleted with their features: `story`,
 `vault`, `graph`, `vault-time-spine`, `agent-*`, `plates`, `reference-assets`, `state-first-board-references`, `temporal-appearance`.
@@ -107,6 +107,23 @@ Baseline before the job: 3 failing tests (route/price drift); those tests were r
    includes its 3 s extension; unknown clip length prices 30 s. Seedream model id assumed `seedream_5_flash`.
 7. **Owner of a project:** Morpheus scopes every row to (project id, owner); it does not ask Story Atom who owns a project id.
 8. Retry after a failed automatic check is allowed by `max_jobs` but not counted in the estimate.
+
+## Independent review (fixed)
+A separate review of the diff found, and this branch fixed: wave jobs now bind tool, a named model and every priced argument (a
+1080p or model-less job inside an approved wave is refused); NULL-safe `prepare_extension` guards with the clip's tool and model; the
+FRAME REVIEW press approves only a `prepared` `frame_regenerate` job of the same workspace, tool and route models; a clean reference with
+no tagged copy is refused as a generation input (`media_not_tagged`); tagged links keep their clean link's request order; non-current
+(late) results are not announced to Story Atom; new handoffs queue behind held ones; an outbox item rejected 5 times stops blocking;
+`verify_token` rejections are 401 (sign in again), not 503; newest-wins prepare is serialized per output; re-linking refreshes request
+order; A1 must be a ready audio item; the portal hides working files.
+
+## Known gaps (from the review, not fixed here)
+- One tagged copy per clean image: the same image linked to two nodes (or a renamed node) reuses the first label.
+- Owners can read their own tagged rows through PostgREST (`authenticated` select); storage objects stay private.
+- Post-ingest steps (link handoff, tagging, dialogue check) run after `ingest_complete`; if one throws, a retry of collect does not redo
+  them (no reconciliation scan yet).
+- A running job whose collect keeps failing (e.g. refused output origin) stays in the runner's scan; no backoff yet.
+- The outbox flush is single-process (no row claim): two replicas could deliver an item twice.
 
 ## Open questions
 1. Story Atom must implement the `/internal/*` endpoints and payloads above (and accept `link_id`/`project_id` extras); confirm or rename.

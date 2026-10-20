@@ -75,7 +75,9 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
 
   // MW → SA: deliver now, or hold in the outbox while Story Atom is unreachable (kept in order, never dropped).
   async function sendOrHold(kind, path, user, payload) {
-    if (enabled && downSince === null) {
+    // Held items go first: while any is waiting, a new one queues behind it so Story Atom sees them in order.
+    const waiting = enabled && downSince === null ? (await repo.outbox('pending', { limit: 1 })).items.length > 0 : true;
+    if (!waiting) {
       try { await call(path, payload, user); return { delivered: true, held: false }; }
       catch (error) { if (error.message !== 'story_atom_unavailable') throw error; }
     }
@@ -126,7 +128,9 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
       const key = sha(token).toString('hex');
       const hit = tokens.get(key);
       if (hit && hit.until > now()) return hit.identity;
-      const data = await call('/internal/verify_token', { token });
+      let data;
+      try { data = await call('/internal/verify_token', { token }); }
+      catch (error) { if (error.message === 'story_atom_unavailable' || error.message === 'story_atom_not_configured') throw error; throw fail('unauthorized', 401); }
       if (!data?.active || !UUID.test(String(data.user_id || ''))) throw fail('unauthorized', 401);
       const scopes = Array.isArray(data.scopes) ? data.scopes.filter(s => SCOPES.includes(s)) : [...SCOPES];
       const identity = { owner: data.user_id.toLowerCase(), client_id: 'story_atom', client_name: 'Story Atom', scopes };
