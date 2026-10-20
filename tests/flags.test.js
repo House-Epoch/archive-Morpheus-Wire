@@ -152,3 +152,26 @@ test('the REBASE FORM press makes the ordered rebuild of every stale item, appro
   const none = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'rebase-press-02', rebase: [{ node: 'character_julie', choice: 'edit_only' }] })).json();
   assert.equal(none.rebuild_wave, null);
 });
+
+test('rebuild gate: waiting jobs never fill the queue scan; an earlier item whose jobs were all cancelled holds nothing', async t => {
+  const { sa, s, internal } = await wired(t);
+  const items = [];
+  for (const [node, role, slot, tp] of [['character_julie', 'reference', 'cast_turnaround'], ...Array.from({ length: 22 }, (_, i) => ['time_point_' + String(i + 1).padStart(4, '0'), 'frame', 'storyboard', 'time_point_' + String(i + 1).padStart(4, '0')])]) {
+    const m = await readyMedia(s.db);
+    await media(s.db, 'node_link', { project_id: PROJECT, media_id: m.media_id, workspace_id: WS, node, role, slot, ...(tp ? { time_point: tp } : {}), idempotency_key: 'gate-' + node });
+    items.push({ node, media_id: m.media_id, reason: 'rebased' });
+  }
+  sa.staleFor(users[0], PROJECT, WS, items);
+  const pressed = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'gate-press-01', rebase: [{ node: 'character_julie', choice: 'rebase' }] })).json();
+  const wave = await s.repo.wave(users[0], 'read', { project_id: PROJECT, wave_id: pressed.rebuild_wave.wave_id });
+  const job = (item, key) => s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: key, wave_id: wave.wave_id, item_key: item.key,
+    spec: { provider: 'higgsfield', route: item.route, tool: item.tool, arguments: { params: { ...item.params, prompt: 'x' } }, schema_hash: 'a'.repeat(64) } });
+  // 22 storyboard jobs prepared before the reference job: the scan still reaches the reference.
+  for (const [k, item] of wave.items.slice(1).entries()) await job(item, 'gate-board-' + String(k).padStart(4, '0'));
+  const ref = await job(wave.items[0], 'gate-ref-00001');
+  const scan = async () => (await s.db.query('select public.mwcp_queue_scan(20) r')).rows[0].r.queued.map(q => q.job_id);
+  assert.deepEqual(await scan(), [ref.job_id], 'only the job that can run is offered');
+  // The reference job is cancelled before it ran: the storyboards no longer wait for it.
+  await s.repo.execution(users[0], 'cancel', { project_id: PROJECT, job_id: ref.job_id, expected_version: ref.version });
+  assert.equal((await scan()).length, 20);
+});

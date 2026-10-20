@@ -9,32 +9,50 @@ import { join } from 'node:path';
 export const A1_VOLUME = 0.5, VO_VOLUME = 1.0;
 export const DEFAULT_SIZE = Object.freeze({ width: 854, height: 480 });
 
-// clips: [{ path, muted }] in cut order · a1: { path } | null · voiceovers: [{ path, at_seconds }] · size: output frame.
+// What an MP4 holds, read from its boxes (no FFmpeg needed): whether a track's handler is 'soun' (an audio track) and the
+// movie duration from mvhd. A silent clip gets generated silence of its length so the cut still concatenates.
+export function mp4Info(bytes) {
+  const b = Buffer.from(bytes);
+  let has_audio = false, duration_s = null;
+  for (let i = b.indexOf('hdlr'); i >= 0; i = b.indexOf('hdlr', i + 4)) if (b.toString('latin1', i + 12, i + 16) === 'soun') { has_audio = true; break; }
+  const m = b.indexOf('mvhd');
+  if (m >= 0 && m + 32 <= b.length) {
+    const v1 = b[m + 4] === 1;
+    const scale = v1 ? b.readUInt32BE(m + 24) : b.readUInt32BE(m + 16);
+    const dur = v1 ? Number(b.readBigUInt64BE(m + 28)) : b.readUInt32BE(m + 20);
+    if (scale > 0 && dur > 0) duration_s = dur / scale;
+  }
+  return { has_audio, duration_s };
+}
+
+// clips: [{ path, muted, has_audio = true, seconds }] in cut order · a1: { path } | null · voiceovers: [{ path, at_seconds }].
 export function assemblyPlan({ clips, a1 = null, voiceovers = [], output, size = DEFAULT_SIZE }) {
   if (!Array.isArray(clips) || !clips.length) throw Object.assign(Error('no_clips'), { status: 400 });
   const { width, height } = size;
-  const args = ['-hide_banner', '-loglevel', 'error'];
-  for (const c of clips) args.push('-i', c.path);
-  if (a1) args.push('-i', a1.path);
-  for (const v of voiceovers) args.push('-i', v.path);
-  const f = [];
+  const inputs = [], f = [];
+  const add = (...a) => { inputs.push(a); return inputs.length - 1; };
   clips.forEach((c, i) => {
-    f.push('[' + i + ':v]scale=' + width + ':' + height + ':force_original_aspect_ratio=decrease,pad=' + width + ':' + height + ':(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24[v' + i + ']');
-    f.push('[' + i + ':a]' + (c.muted ? 'volume=0' : 'anull') + ',aresample=48000[a' + i + ']');
+    const v = add('-i', c.path);
+    let a = v;
+    if (c.has_audio === false) {
+      if (!(c.seconds > 0)) throw Object.assign(Error('clip_duration_unknown'), { status: 422 });
+      a = add('-f', 'lavfi', '-t', String(c.seconds), '-i', 'anullsrc=r=48000:cl=stereo');
+    }
+    f.push('[' + v + ':v]scale=' + width + ':' + height + ':force_original_aspect_ratio=decrease,pad=' + width + ':' + height + ':(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24[v' + i + ']');
+    f.push('[' + a + ':a]' + (c.muted ? 'volume=0' : 'anull') + ',aresample=48000[a' + i + ']');
   });
   f.push(clips.map((_, i) => '[v' + i + '][a' + i + ']').join('') + 'concat=n=' + clips.length + ':v=1:a=1[vcut][acut]');
   const mix = ['[acut]'];
-  let at = clips.length;
-  if (a1) { f.push('[' + at + ':a]volume=' + A1_VOLUME + ',aresample=48000[music]'); mix.push('[music]'); at++; }
+  if (a1) { f.push('[' + add('-i', a1.path) + ':a]volume=' + A1_VOLUME + ',aresample=48000[music]'); mix.push('[music]'); }
   voiceovers.forEach((v, k) => {
     const ms = Math.max(0, Math.round((v.at_seconds || 0) * 1000));
-    f.push('[' + (at + k) + ':a]adelay=' + ms + '|' + ms + ',volume=' + VO_VOLUME + ',aresample=48000[vo' + k + ']');
+    f.push('[' + add('-i', v.path) + ':a]adelay=' + ms + '|' + ms + ',volume=' + VO_VOLUME + ',aresample=48000[vo' + k + ']');
     mix.push('[vo' + k + ']');
   });
   f.push(mix.length > 1 ? mix.join('') + 'amix=inputs=' + mix.length + ':duration=first:dropout_transition=0:normalize=0[aout]' : '[acut]anull[aout]');
-  args.push('-filter_complex', f.join(';'), '-map', '[vcut]', '-map', '[aout]',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-y', output);
-  return { args, inputs: clips.length + (a1 ? 1 : 0) + voiceovers.length };
+  const args = ['-hide_banner', '-loglevel', 'error', ...inputs.flat(), '-filter_complex', f.join(';'), '-map', '[vcut]', '-map', '[aout]',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-y', output];
+  return { args, inputs: inputs.length };
 }
 
 // FFMPEG_PATH, else ffmpeg on PATH. Unavailable → assembly_unavailable (flagged, never guessed).
@@ -53,7 +71,7 @@ export async function renderAssembly(run, { clips, a1, voiceovers, size }) {
   try {
     const put = async (name, bytes) => { const path = join(dir, name); await writeFile(path, bytes); return path; };
     const plan = assemblyPlan({
-      clips: await Promise.all(clips.map(async (c, i) => ({ path: await put('clip_' + i + '.mp4', c.bytes), muted: c.muted }))),
+      clips: await Promise.all(clips.map(async (c, i) => ({ path: await put('clip_' + i + '.mp4', c.bytes), muted: c.muted, has_audio: c.has_audio, seconds: c.seconds }))),
       a1: a1 ? { path: await put('a1.audio', a1.bytes) } : null,
       voiceovers: await Promise.all(voiceovers.map(async (v, k) => ({ path: await put('vo_' + k + '.audio', v.bytes), at_seconds: v.at_seconds }))),
       output: join(dir, 'assembly.mp4'), size,

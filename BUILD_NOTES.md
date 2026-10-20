@@ -1,7 +1,101 @@
+# BUILD NOTES — JOB MW-2 (Morpheus alignment + remaining media code)
+
+Branch `samo_build_mw1`, continued from 2ad3075. Inputs read first: `C:\luna-build\astra\LATEST.md` (independent audit) and
+the MW-1 notes below. Ruling from Nik (2026-10-19) noted: the LEVEL DAG arrows on the board are the source of truth (L3 →
+World edges kept); that is Story Atom's validator, nothing in this repo encodes the DAG. Nothing was deployed; no live
+Supabase or Railway was touched; nothing was merged or pushed to `samo` or `main`. The `/internal/*` route names and
+payload shapes in `src/core/story-atom.js` are unchanged.
+
+## What was built this round (one commit each, all pushed)
+
+1. **User ids are Story Atom's `user_<name>`** (82e1eb1). `mwcp_valid_user` (`^user_[a-z0-9]+(_[a-z0-9]+)*$`); every
+   `owner_user_id` is `text` with that check. v14 (never deployed) was edited in place; new v15 converts the pre-v14
+   OAuth connections, receipts and provider tables (wipe pre-approved, 07), drops every FK to `auth.users` and every
+   `auth.uid()` owner policy (users are not Supabase auth users: no PostgREST access at all; the service reads for the
+   owner it resolved), returns `mwcp_owner` as text and rewrites `mwcp_oauth` / `mwcp_provider` without the uuid cast.
+   `X-User-Id`, the `verify_token` answer and the homepage session must be `user_<name>`; a uuid is refused. With
+   `SA_INTERNAL_URL` + `SERVICE_TOKEN`, the homepage session (`/portal`, `/providers`, `/oauth` consent) is the shared
+   token verified by Story Atom. Also fixed audit warning 5: the health probe needs an authenticated `ok` (401/404 keep
+   the outage).
+2. **Editor REBASE = ordered rebuild of ALL stale, paid as run** (abf41f0, 12 editor Path B, OPEN PLANNING GAPS 2). The
+   REBASE FORM press (`POST /internal/rebase_choices`) makes an `editor_rebuild` wave: the whole `stale_set`, approved as it
+   is made, no APPROVE form. Items carry a build stage (references 1 → cover 2 → storyboards 3 → video/comic 4 → audio 5).
+   SQL `claim` raises `REBUILD_WAITING` (transient for the queue) while an earlier-stage item has no job yet or a job still
+   running; a failed earlier item (flagged) does not hold the rest. The model-facing `rebase_choices` tool records and
+   reports only.
+3. **Compositors** (3e518e9 library, 8b50f82 wiring), `src/core/compose/`:
+   - `text.js`: monospace auto-fit (largest size that fits; floor 6 px; ellipsis + `overflow` when it cannot fit).
+   - `layout-sheet.js`: shot layout sheet 3×2 at 3024×1296, each cell ONLY its time point's graph details (number + id,
+     location, time of day, cast, props, action; never verbatim or dialogue); 1-cell 1008×567 sheet for B REGENERATE;
+     2:3 panel layout sheet (1024×1536, 2 columns) for comic pages.
+   - `reference-sheets.js`: time point resolve; priority-drop packer; cast sheet (only cast in the board's time points,
+     cap 9 by billing, priority = crop rank across people then billing); location sheet (top-down, icon, sub-locations
+     by connection count); prop sheet (resolved cell by connection count). PNG 2048×1152.
+   - `dissect.js`: turnaround A 648×1152 · B · C 752² · D/E 752×197; prop grid `ceil(√N)` × `ceil(N/cols)` at the nearest
+     supported ratio; storyboard six 1008×648 cells → trim 40/41 → 1008×567 original → 1088×612 for the board.
+   - `director-board.js`: 5040×2160 with the exact frame/band/sidebar geometry and every cast tier (1 = OPTION 2;
+     2 stacked 1132×637; 3–5 column cards 491/367/293; 6 = 2×3 738×415; 7–9 front+back 234×416; 10–18 front only).
+   - Wiring: `prepare_provider_job` freezes `dissect` (turnaround by default for cast_turnaround / identity_variant /
+     cast_state / person_age / wardrobe / condition; required for `prop_grid` and `storyboard`). After ingest, crops and
+     cells are linked to their nodes (with tagged copies); storyboard frames are linked to their own time points
+     (snap-back) and the director board is composed and linked (board node, role `board`, slot `director_board`,
+     internal). Failure → `dissect_failed` flag.
+   - Tools: `plan_boards` (one location per board), `compose_board_sheets` (layout + location + cast + prop sheets, states
+     resolved; returns `generation_inputs` in the decided order and `video_inputs_after_board`), `compose_director_board`
+     (repopulate after a frame redo), `prepare_style_transfer` (original as image 1, style ref sheet as image 2, under the
+     references wave), `assemble_workspace` (clips in cut order, A1 under at 0.5, VO over via adelay, muted clips silent;
+     one FFmpeg command; stored and linked to the workspace, role `assembly`; failure → `assembly_failed` flag).
+   - SQL: `derived_reserve` (shown crops / internal working files), `audio_get`, role `assembly`. Fixed an MW-1 bug: the
+     `audio_set` alias `m` clashed with a plpgsql variable, so `set_master_audio` always failed.
+4. **AGENTS.md** (b33ca19) rewritten for the samo media-only role (no graph workflow), with the Story House role + soul
+   reinforcement text; skills now name the new tools; README rewritten.
+5. **Acceptance reset** (aff0fe9): `mwcp_reset_project(project, owner?, dry_run)` (v16, service role only) and
+   `scripts/reset-acceptance.mjs --project <id> [--owner <user_id>] [--yes]` (dry run by default; `--yes` deletes media,
+   links, jobs with events/inputs/dialogue checks, waves, held flags and handoffs, rebase choices, workspace audio and
+   selections, then removes the stored files through the Storage API). Story Atom resets its own side.
+6. **Repo renames, contract §7** (e0d72fc): `morpheus-reference-plates` → `morpheus-generate-references`
+   (`morpheus_generate_references`), `morpheus-moodboard` → `morpheus-media-style` (`morpheus_media_style`), base/state
+   plates → `morpheus_base_references` / `morpheus_state_references`, `moodboard_sample` → `media_style_sample`; doctrine
+   stage `media_style`. The pinned `reference/electron/` copy keeps its original names (it is hash-checked source).
+
+## Tests (this round)
+`npm test` before every push; last run **101 tests: 100 pass, 0 fail, 1 skipped** (`core-sync`, skips by design).
+New: `compose.test.js` (11, pixel-checked), `compose-service.test.js` (6), `reset.test.js` (2); added to
+`story-atom.test.js` (user ids everywhere, probe), `flags.test.js` (ordered rebuild), `skills.test.js` (renames, AGENTS.md).
+Updated for the new behaviour: `database`, `security`, `execution` (no owner policies), `provider-io`, `queue` (the five
+crops of a dissected sheet are linked and handed over too). FFmpeg is not installed on this machine: assembly is tested
+through its exact command plan and an injected runner; the real render is unverified here.
+
+## Choices made where the spec is silent (MW-2)
+1. User-id pattern `user_<snake>`, ≤ 160 chars. Without Story Atom configured (dev), a homepage Supabase session must carry
+   `app_metadata.user_id`; the auth uuid is never used as a user id. Terms acceptance is checked only on that dev path
+   (with Story Atom, user setup is web-home's).
+2. v14 was edited in place (unmerged, never deployed); v15/v16 are new files.
+3. Rebuild ordering: stage = route wave (references, cover, storyboards, output) with voiceover as stage 5; frame redos
+   count as storyboards, a clip extension as output. "Run" = a job reached `ingested`, `provider_failed` or was cancelled.
+4. A board's entity look = its state at the first of the board's time points where it appears.
+5. Sheets canvas 2048×1152; usable floor = row height 288 px; images keep their ratio (letterboxed white). Sheets, layout
+   sheets and the director board are internal working files (generation inputs, never listed, never tagged again).
+6. Director board placement: cast area y 56–1330; location top-down 1419×798 at (3574, 1346); frame numbers in a black
+   64 px badge; text band = dialogue, `SOURCE (verbatim, this time point)`, `time point … · 5 s`. Pieces are fit
+   (contain), never cropped; E1·E2·E3 are the head-trio strip cut in thirds.
+7. Turnaround crop placement: A and B side by side; C, D, E stacked in the right 752 px column (6 px spare at the bottom).
+   A result at another size but the same ratio (±4 %) is resized first; another ratio is refused (flag).
+8. Supported ratios for the prop grid: 1:1, 4:3, 3:4, 3:2, 2:3, 16:9, 9:16, 21:9. Cells are cut by even division.
+9. Style transfer prompt: "Edit image 1. Keep everything in image 1 exactly the same: the same subject, identity, layout,
+   panels and placement. Change only the look, to the media style of image 2." Wave item key `<node>:style_transfer`.
+10. Assembly: 854×480 (16:9) / 480×854 / 480×480, 24 fps, H.264 CRF 23 + AAC 160k; A1 at 0.5, VO at 1.0; the mix lasts
+    as long as the cut. `collect_provider_job` with `link: false` skips the dissect too.
+11. Reset scope: `--owner` optional (without it every owner's rows for that project id go); storage files are removed
+    after the rows (a failed removal is reported with the count done).
+
+---
+
 # BUILD NOTES — JOB MW-1 (Morpheus media layer)
 
 Branch `samo_build_mw1` (from `samo` @ 6963013). Spec: `docs/samo/` only; file 12 is the master, newest Oct 19 decisions win.
 Nothing was deployed; no live Supabase or Railway was touched; nothing was merged or pushed to `samo` or `main`.
+(MW-1 notes as written; items superseded or closed by MW-2 are marked.)
 
 ## What was built
 
@@ -98,7 +192,7 @@ Baseline before the job: 3 failing tests (route/price drift); those tests were r
 1. **Handoff transport.** HTTP JSON over `SA_INTERNAL_URL`: `POST /internal/{verify_token, required_media, stale_set, link_media, raise_flag, frame_flag}`
    on Story Atom; `POST /internal/{rebase_choices, frame_flag, approve}` + `GET /internal/health` on Morpheus. User header `X-User-Id`.
    Arrows in 01 §3 read as data direction: required_media/stale_set are pulled by MW.
-2. **Ids.** Project/workspace/node ids are opaque Story Atom snake_case strings; user ids are uuids (Supabase auth users, shared DB).
+2. **Ids.** Project/workspace/node ids are opaque Story Atom snake_case strings; user ids were uuids here — SUPERSEDED in MW-2: user ids are Story Atom `user_<name>` strings.
    `slot` = route name; `kind` is carried, not interpreted. `frame_flag` also carries `project_id` and `workspace_id` (a time point alone is not unique).
 3. **Link roles:** reference, icon, state, sheet, frame, board, clip, comic_page, cover, style_ref, audio_track, voiceover.
 4. **Tag label** = `label` sent with the link, else derived from the node id (`character_evan_mercer` → "Evan Mercer").
@@ -119,7 +213,7 @@ order; A1 must be a ready audio item; the portal hides working files.
 
 ## Known gaps (from the review, not fixed here)
 - One tagged copy per clean image: the same image linked to two nodes (or a renamed node) reuses the first label.
-- Owners can read their own tagged rows through PostgREST (`authenticated` select); storage objects stay private.
+- ~~Owners can read their own tagged rows through PostgREST~~ — closed in MW-2: no PostgREST access to any `mwcp_` table.
 - Post-ingest steps (link handoff, tagging, dialogue check) run after `ingest_complete`; if one throws, a retry of collect does not redo
   them (no reconciliation scan yet).
 - A running job whose collect keeps failing (e.g. refused output origin) stays in the runner's scan; no backoff yet.
@@ -129,10 +223,10 @@ order; A1 must be a ready audio item; the portal hides working files.
 1. Story Atom must implement the `/internal/*` endpoints and payloads above (and accept `link_id`/`project_id` extras); confirm or rename.
 2. Exact Higgsfield model ids/params for Seedream 5 Flash and Seedance edit/extend need a live `get_provider_tool_schema` check.
 3. Whisper endpoint/key for production; FFmpeg availability on the Railway image.
-4. Compositors (shot layout sheet, reference sheets, director board), dissect, style transfer, assembly and the cover gather step are
-   separate MW jobs: prompts are still passed in by the caller; no code fills the 04 templates yet.
-5. Repo renames in 01 §7 (reference-plates → generate-references, moodboard → media-style) not done: they rename registered skill names.
-6. `AGENTS.md` (served by `get_agent_policy`) still describes the old vault/graph workflow; it was outside "skills/ and src/".
-7. Acceptance-test reset script (07) for Morpheus rows (media, links, jobs, waves, outbox) not built.
+4. MW-2 built the compositors, dissect, style transfer and assembly. Still open: the caller still writes each generation's
+   prompt from the 04 template (no code fills the templates from graph fields yet), and the cover gather step.
+5. ~~Repo renames in 01 §7~~ — done in MW-2.
+6. ~~`AGENTS.md` still describes the old vault/graph workflow~~ — rewritten in MW-2.
+7. ~~Acceptance-test reset script~~ — built in MW-2 (`scripts/reset-acceptance.mjs`).
 8. Should `execute_provider_job`/`collect_provider_job` become widget-only now that the queue runs approved jobs (08 §4)?
 9. The SDK role (`morpheus-cloud-sdk` inline widget) remains; widgets move to the Story Atom SDK per 06/07.

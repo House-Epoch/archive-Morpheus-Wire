@@ -540,6 +540,17 @@ create function public.mwcp_execution_spec_io(s jsonb) returns boolean language 
    and (public.mwcp_valid_id(s->'association'->>'node') or coalesce(jsonb_typeof(s->'association'->'targets')='array' and jsonb_array_length(s->'association'->'targets') between 1 and 30,false))
    and octet_length((s->'association')::text)<=16384)),false) $$;
 -- Newest request wins: queued jobs for the same output are cancelled and point at the job that replaced them.
+-- A rebuild runs in build order (references → cover → storyboards → video / comic → audio): a job of a rebuild wave waits
+-- while an earlier-stage item has had no job at all yet, or has one still queued or running. An earlier item that ran
+-- (ingested), failed (flagged) or whose jobs were all cancelled no longer holds the rest. The queue scan skips waiting jobs.
+create function public.mwcp_rebuild_waiting(j public.mwcp_execution_jobs) returns boolean language sql stable set search_path=pg_catalog as $$
+ select coalesce((select exists(select 1 from jsonb_array_elements(w.items) x
+   where coalesce((x->>'stage')::int,0)<coalesce((select (y->>'stage')::int from jsonb_array_elements(w.items) y where y->>'key'=j.item_key),0)
+    and (not exists(select 1 from public.mwcp_execution_jobs e where e.wave_id=w.wave_id and e.item_key=x->>'key')
+     or exists(select 1 from public.mwcp_execution_jobs e where e.wave_id=w.wave_id and e.item_key=x->>'key'
+      and e.state in ('prepared','approved','dispatching','response_received','needs_reconciliation'))))
+  from public.mwcp_waves w where w.wave_id=j.wave_id and w.wave='rebuild'),false) $$;
+
 create function public.mwcp_usurp(j public.mwcp_execution_jobs) returns void language plpgsql set search_path=pg_catalog as $$
 begin
  if j.output_key is null then return; end if;
@@ -550,7 +561,7 @@ end $$;
 
 create function public.mwcp_execution(p_owner text,p_action text,p jsonb) returns jsonb language plpgsql security invoker set search_path=pg_catalog as $$
 declare u text:=p_owner; pid text; j public.mwcp_execution_jobs; o public.mwcp_execution_jobs; s jsonb; a public.mwcp_media; b jsonb;
- w public.mwcp_waves; item jsonb; model text; out_events jsonb; head bigint; cursor bigint; lim integer; i integer; link jsonb; link_error text; ids text[]; used integer; stage integer;
+ w public.mwcp_waves; item jsonb; model text; out_events jsonb; head bigint; cursor bigint; lim integer; i integer; link jsonb; link_error text; ids text[]; used integer;
 begin
  if u is null then raise exception 'unauthorized' using errcode='28000'; end if;
  pid:=p->>'project_id';
@@ -654,17 +665,8 @@ begin
   if (p->>'expected_version')::integer is distinct from j.version then raise exception 'REVISION_CONFLICT'; end if;
   if j.approval_expires_at<=now() then raise exception 'APPROVAL_REQUIRED'; end if;
   if (select count(*) from public.mwcp_execution_inputs where job_id=j.job_id)<>jsonb_array_length(coalesce(j.spec->'inputs','[]')) then raise exception 'provider_inputs_unbound'; end if;
-  -- A rebuild runs in build order (references → cover → storyboards → video / comic → audio): a later stage waits while an
-  -- earlier item has not started or is still running. A failed earlier item has raised its flag and does not hold the rest.
-  select * into w from public.mwcp_waves where wave_id=j.wave_id;
-  if w.wave='rebuild' then
-   select (x->>'stage')::int into stage from jsonb_array_elements(w.items) x where x->>'key'=j.item_key;
-   if exists(select 1 from jsonb_array_elements(w.items) x where coalesce((x->>'stage')::int,0)<coalesce(stage,0) and (
-     not exists(select 1 from public.mwcp_execution_jobs e where e.wave_id=w.wave_id and e.item_key=x->>'key' and e.state<>'cancelled')
-     or exists(select 1 from public.mwcp_execution_jobs e where e.wave_id=w.wave_id and e.item_key=x->>'key'
-      and e.state in ('prepared','approved','dispatching','response_received','needs_reconciliation')))) then
-    raise exception 'REBUILD_WAITING' using detail=jsonb_build_object('wave_id',w.wave_id,'item_key',j.item_key,'stage',stage)::text;
-   end if;
+  if public.mwcp_rebuild_waiting(j) then
+   raise exception 'REBUILD_WAITING' using detail=jsonb_build_object('wave_id',j.wave_id,'item_key',j.item_key)::text;
   end if;
   update public.mwcp_execution_jobs set state='dispatching',version=version+1,lease_id=gen_random_uuid(),
    lease_expires_at=now()+interval '60 seconds',updated_at=now() where job_id=j.job_id returning * into j;
@@ -750,7 +752,8 @@ end $$;
 create function public.mwcp_queue_scan(p_limit integer) returns jsonb language sql stable set search_path=pg_catalog as $$
  select jsonb_build_object(
   'queued',(select coalesce(jsonb_agg(jsonb_build_object('job_id',q.job_id,'project_id',q.project_id,'owner_user_id',q.owner_user_id,'version',q.version) order by q.created_at),'[]')
-   from (select * from public.mwcp_execution_jobs where state='approved' and approval_expires_at>now() order by created_at limit least(50,greatest(1,p_limit))) q),
+   from (select * from public.mwcp_execution_jobs j where state='approved' and approval_expires_at>now() and not public.mwcp_rebuild_waiting(j)
+    order by created_at limit least(50,greatest(1,p_limit))) q),
   'running',(select coalesce(jsonb_agg(jsonb_build_object('job_id',q.job_id,'project_id',q.project_id,'owner_user_id',q.owner_user_id) order by q.created_at),'[]')
    from (select * from public.mwcp_execution_jobs where state='response_received' order by created_at limit least(50,greatest(1,p_limit))) q)) $$;
 

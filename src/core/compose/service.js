@@ -6,6 +6,7 @@ import { panelLayoutSheet, shotLayoutSheet, singleCellSheet } from './layout-she
 import { castSheet, locationSheet, propSheet, resolveAt } from './reference-sheets.js';
 import { dissectPropGrid, dissectStoryboard, dissectTurnaround } from './dissect.js';
 import { composeDirectorBoard } from './director-board.js';
+import { mp4Info } from './assembly.js';
 
 // The compositors as service jobs (01 §2: Morpheus owns the compositors; 04: read → fill → route → output + dissect →
 // write). Everything here is code: no prompt, no judgement, no paid call. Stored results are derived media: crops are shown
@@ -176,11 +177,21 @@ export async function dissectAfterIngest(ctx, job, file) {
 // ASSEMBLY of one workspace: clips in cut order (a clip set silent with set_clip_audio plays muted), A1 under, voiceover
 // over; stored as the workspace's assembled cut (shown and downloadable) and linked to the workspace (role assembly).
 export async function assembleWorkspace(ctx, p, renderer) {
+  // The same request again (a host retry) returns the cut already made instead of rendering a second one.
+  const existing = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.workspace_id, role: 'assembly', history: true })).links
+    .find(l => l.association_meta?.idempotency_key === p.idempotency_key);
+  if (existing) return { media_id: existing.media_id, ...(await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: existing.media_id })).metadata.details, held: false, repeated: true };
   const audio = await ctx.repo.media(ctx.owner, 'audio_get', { project_id: p.project_id, workspace_id: p.workspace_id });
   const muted = new Set(audio.muted || []);
   const load = id => bytesOf(ctx, p.project_id, id, { tagged: false });
   const clips = [];
-  for (const id of p.clips) clips.push({ media_id: id, muted: muted.has(id), bytes: await load(id) });
+  for (const id of p.clips) {
+    const m = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: id });
+    if (!String(m.mime_type).startsWith('video/')) throw fail('clip_not_video');
+    const bytes = await load(id);
+    const info = m.mime_type === 'video/mp4' ? mp4Info(bytes) : { has_audio: true, duration_s: null };
+    clips.push({ media_id: id, muted: muted.has(id), bytes, has_audio: info.has_audio, seconds: m.duration_ms ? m.duration_ms / 1000 : info.duration_s });
+  }
   const a1 = audio.a1?.media_id ? { media_id: audio.a1.media_id, bytes: await load(audio.a1.media_id) } : null;
   const voiceovers = [];
   for (const v of p.voiceovers || []) voiceovers.push({ ...v, bytes: await load(v.media_id) });
@@ -191,10 +202,10 @@ export async function assembleWorkspace(ctx, p, renderer) {
       message: 'The cut of ' + p.workspace_id + ' could not be assembled (' + error.message + '). Every clip, the song and the voiceover are unchanged.' });
     throw error;
   }
-  const details = { workspace_id: p.workspace_id, clips: clips.map(c => ({ media_id: c.media_id, muted: c.muted })), a1: a1?.media_id ?? null,
+  const details = { workspace_id: p.workspace_id, clips: clips.map(c => ({ media_id: c.media_id, muted: c.muted, ...(c.has_audio ? {} : { silent: true }) })), a1: a1?.media_id ?? null,
     voiceovers: voiceovers.map(v => ({ media_id: v.media_id, at_seconds: v.at_seconds })) };
   const media_id = await storeDerived(ctx, p.project_id, { bytes, mime_type: 'video/mp4', filename: 'assembly.mp4', kind: 'morpheus.assembly/v1', details });
   const linked = await linkMedia(ctx, p.project_id, { node: p.workspace_id, media_id, role: 'assembly', slot: 'assembly', workspace_id: p.workspace_id,
-    association_meta: { clips: clips.length, a1: Boolean(a1), voiceovers: voiceovers.length } }, { idempotency_key: 'assembly-' + media_id });
+    association_meta: { clips: clips.length, a1: Boolean(a1), voiceovers: voiceovers.length, idempotency_key: p.idempotency_key } }, { idempotency_key: 'assembly-' + p.idempotency_key });
   return { media_id, ...details, held: linked.held };
 }

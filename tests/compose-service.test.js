@@ -7,13 +7,19 @@ import { mcpService, stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { dissectAfterIngest, splitBoards } from '../src/core/compose/service.js';
 import { STYLE_TRANSFER_PROMPT, styleTransferRequests } from '../src/core/compose/style-transfer.js';
-import { assemblyPlan } from '../src/core/compose/assembly.js';
+import { assemblyPlan, mp4Info } from '../src/core/compose/assembly.js';
 import { TURNAROUND } from '../src/core/compose/dissect.js';
 import { priceSlot } from '../src/core/execution/waves.js';
 
 const WS = 'workspace_trailer';
 const solid = (width, height, color) => sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer();
 const dims = async b => { const m = await sharp(b).metadata(); return [m.width, m.height]; };
+// The MP4 boxes assembly reads: mvhd (timescale, duration) and one hdlr per track ('vide', 'soun').
+const fakeMp4 = ({ seconds = 5, audio = true } = {}) => {
+  const mvhd = Buffer.alloc(32); mvhd.write('mvhd', 0, 'latin1'); mvhd.writeUInt32BE(1000, 16); mvhd.writeUInt32BE(seconds * 1000, 20);
+  const hdlr = type => { const b = Buffer.alloc(20); b.write('hdlr', 0, 'latin1'); b.write(type, 12, 'latin1'); return b; };
+  return Buffer.concat([Buffer.from('ftypisom'), mvhd, hdlr('vide'), ...(audio ? [hdlr('soun')] : [])]);
+};
 const ok = r => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r._meta['mw/payload']; };
 
 async function wired(t, extra = {}) {
@@ -162,7 +168,9 @@ test('assembly: clips in cut order, A1 under, voiceover over, muted clips silent
   const runs = [];
   const runFfmpeg = async args => { runs.push(args); await writeFile(args.at(-1), Buffer.from('assembled-mp4')); };
   const { s, put, call } = await wired(t, { runFfmpeg });
-  const c1 = await put(Buffer.from('clip-one'), 'video/mp4', 'one.mp4'), c2 = await put(Buffer.from('clip-two'), 'video/mp4', 'two.mp4');
+  assert.deepEqual(mp4Info(fakeMp4({ seconds: 15 })), { has_audio: true, duration_s: 15 });
+  assert.deepEqual(mp4Info(fakeMp4({ seconds: 5, audio: false })), { has_audio: false, duration_s: 5 });
+  const c1 = await put(fakeMp4(), 'video/mp4', 'one.mp4'), c2 = await put(fakeMp4({ seconds: 10 }), 'video/mp4', 'two.mp4');
   const song = await put(Buffer.from('song'), 'audio/mpeg', 'song.mp3'), vo = await put(Buffer.from('voice'), 'audio/mpeg', 'vo.mp3');
   ok(await call('set_master_audio', { project_id: PROJECT, workspace_id: WS, media_id: song, duration_sec: 60, idempotency_key: 'a1-000001' }));
   ok(await call('set_clip_audio', { project_id: PROJECT, workspace_id: WS, muted: [c2], idempotency_key: 'mute-00001' }));
@@ -171,12 +179,23 @@ test('assembly: clips in cut order, A1 under, voiceover over, muted clips silent
   assert.equal(r.a1, song);
   const fc2 = runs[0][runs[0].indexOf('-filter_complex') + 1];
   assert.match(fc2, /\[0:a\]volume=0,/); assert.match(fc2, /\[3:a\]adelay=4000\|4000/);
-  const links = (await media(s.db, 'node_links', { project_id: PROJECT, node: WS, role: 'assembly' })).links;
+  // A host retry with the same key returns the same cut; nothing renders twice.
+  const again = ok(await call('assemble_workspace', { project_id: PROJECT, workspace_id: WS, clips: [c2, c1], voiceovers: [{ media_id: vo, at_seconds: 4 }], idempotency_key: 'assemble-0001' }));
+  assert.equal(again.media_id, r.media_id); assert.equal(runs.length, 1);
+  // A silent clip gets generated silence of its own length; a non-video media id is refused.
+  const silent = await put(fakeMp4({ seconds: 7, audio: false }), 'video/mp4', 'silent.mp4');
+  const r2 = ok(await call('assemble_workspace', { project_id: PROJECT, workspace_id: WS, clips: [c1, silent], idempotency_key: 'assemble-0003' }));
+  assert.deepEqual(r2.clips[1], { media_id: silent, muted: false, silent: true });
+  assert.deepEqual(runs[1].slice(runs[1].indexOf('-f'), runs[1].indexOf('-f') + 6), ['-f', 'lavfi', '-t', '7', '-i', 'anullsrc=r=48000:cl=stereo']);
+  assert.ok(runs[1][runs[1].indexOf('-filter_complex') + 1].includes('[2:a]anull,aresample=48000[a1]'), 'the silent clip takes its sound from the generated silence');
+  assert.equal((await call('assemble_workspace', { project_id: PROJECT, workspace_id: WS, clips: [song], idempotency_key: 'assemble-0004' })).isError, true);
+  assert.throws(() => assemblyPlan({ clips: [{ path: 'x.mp4', has_audio: false }], output: 'o.mp4' }), /clip_duration_unknown/);
+  const links = (await media(s.db, 'node_links', { project_id: PROJECT, node: WS, role: 'assembly', history: true })).links.filter(l => l.media_id === r.media_id);
   assert.deepEqual(links.map(l => [l.media_id, l.slot]), [[r.media_id, 'assembly']]);
   assert.ok(ok(await call('list_media', { project_id: PROJECT })).media.some(m => m.media_id === r.media_id), 'the cut is shown and downloadable');
   // FFmpeg missing: flagged, nothing linked.
   const broken = await wired(t, { runFfmpeg: async () => { throw Object.assign(Error('assembly_unavailable'), { status: 503 }); } });
-  const clip = await broken.put(Buffer.from('clip'), 'video/mp4', 'c.mp4');
+  const clip = await broken.put(fakeMp4(), 'video/mp4', 'c.mp4');
   assert.equal((await broken.call('assemble_workspace', { project_id: PROJECT, workspace_id: WS, clips: [clip], idempotency_key: 'assemble-0002' })).isError, true);
   assert.ok(broken.sa.state.flags.some(f => f.kind === 'assembly_failed'));
 });
