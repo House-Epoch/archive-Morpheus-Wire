@@ -2,6 +2,7 @@
 // returns at once with a run id and the caller polls until done. Ported from the proven pregraph-test loop
 // (branch test/cloud-pregraph-loop, merged into samo): start -> {run} immediately, progress as job/jobs,
 // done flag on the status read, update events on one bus. State now lives in sa_runs instead of runs/*/state.json.
+import { readableUploadError } from '../upload.mjs';
 import { EventEmitter } from 'node:events';
 import { runId } from './ids.mjs';
 import { raiseFlag } from './flags.mjs';
@@ -12,9 +13,25 @@ export const runEvents = new EventEmitter(); runEvents.setMaxListeners(100);
 const inflight = new Map();
 const codeOf = e => (typeof e?.message === 'string' && /^[A-Z][A-Z0-9_]*$/.test(e.message) ? e.message : 'INTERNAL_ERROR');
 
+export function ingestRecovery(row) {
+  const conversion = new Set(['UNSUPPORTED_FILE_TYPE','FILE_TYPE_MISMATCH','UNSUPPORTED_FILE_ENCODING','DOCX_PARSE_FAILED','PDF_PARSE_FAILED','PDF_NO_EXTRACTABLE_TEXT','EMPTY_SOURCE','EMPTY_FILE']);
+  const download = new Set(['FILE_DOWNLOAD_FAILED','FILE_DOWNLOAD_TIMEOUT','FILE_HOST_UNAVAILABLE','INVALID_FILE_URL','INVALID_FILE','NO_SUCH_SOURCE','SOURCE_PATH_DISABLED']);
+  const sourceRetry = row.job === 0 && (conversion.has(row.error) || download.has(row.error));
+  return {
+    code: row.error,
+    message: conversion.has(row.error) || download.has(row.error) ? readableUploadError(new Error(row.error)) : 'Source ingestion failed in storage or processing. Inspect saved state before retrying.',
+    retry_source: sourceRetry,
+    instructions: sourceRetry
+      ? 'Keep this project_id. Convert the complete original source to UTF-8 .txt using an authorized host capability and upload it in file, or send the full extracted text via story_atom_add_source {project_id, text}. Preserve wording and order; never summarize or rename binary bytes. For download failures obtain a fresh attachment upload. If conversion is unavailable, request a .txt export. Then poll story_atom_next. Do not create another project or repeat the failed URL.'
+      : 'Keep this project_id and report the error code. Inspect source and time-point state and repair the storage/processing failure before retrying. Do not change formats repeatedly or duplicate already stored source.',
+  };
+}
+
 export function view(row) {
   return { run: row.id, kind: row.kind, project_id: row.project_id, status: row.status, job: row.job, jobs: row.jobs,
-    done: row.status !== 'running', ...(row.result != null ? { result: row.result } : {}), ...(row.error ? { error: row.error } : {}) };
+    done: row.status !== 'running', ...(row.result != null ? { result: row.result } : {}), ...(row.error ? { error: row.error } : {}),
+    ...(row.kind === 'ingest_source' ? { completion_scope: 'ingest_run', graph_done: false,
+      ...(row.status === 'failed' ? { recovery: ingestRecovery(row) } : {}) } : {}) };
 }
 
 /**

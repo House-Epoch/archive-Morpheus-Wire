@@ -27,7 +27,7 @@ const formsSchema = { type: 'object', description: 'Filled forms: {<form kind>: 
 const sourceProps = {
   file: { $ref: '#/$defs/OpenAIFile' },
   source_path: s('Attachment path or URL. A URL is fetched and parsed server-side; a local path is read only in non-isolated deployments.'),
-  text: s('The source text, when there is no attachment.'),
+  text: s('Complete plain source text, including a lossless UTF-8 extraction when attachment conversion fails. Never summarize.'),
 };
 const READ = { readOnlyHint: true, destructiveHint: false }, WRITE = { readOnlyHint: false, destructiveHint: false };
 
@@ -130,8 +130,11 @@ export async function callTool(ctx, user, name, a = {}) {
     }
     case 'story_atom_next': {
       await owned();
-      const running = (await listRuns(store, a.project_id)).find(r => r.status === 'running');
+      const runs = await listRuns(store, a.project_id);
+      const running = runs.find(r => r.status === 'running');
       if (running) return withContinuation({ project_id: a.project_id, status: 'running', run: running.run, job: running.job, jobs: running.jobs, poll_after_ms: 1500 });
+      const latestIngest = runs.find(r => r.kind === 'ingest_source');
+      if (latestIngest?.status === 'failed') return withContinuation({ project_id: a.project_id, done: false, stage: 'ingest_failed', job: null, run: latestIngest.run, error: latestIngest.error, recovery: latestIngest.recovery });
       return issueJob(store, a.project_id);
     }
     case 'story_atom_submit': await owned(); return submitJob(store, { project_id: a.project_id, job: a.job, forms: a.forms, written_by: user });

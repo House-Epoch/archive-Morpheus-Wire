@@ -131,3 +131,15 @@ test('wrong, empty, and non-UTF-8 files return stable user-facing errors', async
   await assert.rejects(extractDocument({ file_name: 'scene.txt', mime_type: 'text/plain' }, Buffer.from([0xff, 0xfe])), /UNSUPPORTED_FILE_ENCODING/);
   await assert.rejects(extractDocument({ file_name: 'scene.docx', mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, Buffer.from('not a document')), /UNSUPPORTED_FILE_TYPE/);
 });
+
+
+test('host DOCX with only required file fields is converted by content', async () => {
+  const { makeDocx, makeZip } = await import('./helpers/documents.mjs');
+  const file={file_id:'opaque_upload',download_url:'https://files.example.test/opaque'};
+  const document=await getUploadedDocument(file,{downloadImpl:async()=>({data:makeDocx(['ACT ONE','Complete source words.']),contentType:'application/octet-stream'})});
+  assert.equal(document.format,'docx');
+  assert.equal(document.text,'ACT ONE\nComplete source words.');
+  await assert.rejects(getUploadedDocument(file,{downloadImpl:async()=>({data:makeZip({'not-word.txt':'not docx'}),contentType:'application/zip'})}),/DOCX_PARSE_FAILED/);
+  // A concrete contradictory MIME type is not silently bypassed.
+  await assert.rejects(getUploadedDocument({...file,mime_type:'application/pdf'},{downloadImpl:async()=>({data:makeDocx(['Words'])})}),/UNSUPPORTED_FILE_TYPE/);
+});
