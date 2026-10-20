@@ -7,6 +7,7 @@
 // moves on, and the agent fixes rejected entries through story_atom_change.
 // Progress lives on the project (sa_projects.graph_pass): the highest time point order each stage has covered.
 import { readFileSync } from 'node:fs';
+import { withContinuation } from './continuation.mjs';
 import { compactJobOptions } from './job-options.mjs';
 import { KINDS, levelOf } from './level_dag.mjs';
 import { buildForm, submitForm } from './forms.mjs';
@@ -77,6 +78,10 @@ function formsFor(stage, graph) {
 
 /** The current job, ready to hand to the agent: prompt + verbatim source + forms. */
 export async function issueJob(store, project_id) {
+  return withContinuation(await issueJobBody(store, project_id));
+}
+
+async function issueJobBody(store, project_id) {
   const j = await currentJob(store, project_id);
   if (j.stage === 'repair') return compactJobOptions({
     project_id,done:false,stage:'repair',job:null,validation:j.validation,
@@ -129,7 +134,11 @@ const summarize = ({ results, rejected_kinds }) => {
  * story_atom_submit: the filled forms for the current job. A submit for any other job is refused and the current
  * job comes back. On success the stage advances and the next job is returned (the reply is also the next request).
  */
-export async function submitJob(store, { project_id, job, forms = {}, written_by = 'system' }) {
+export async function submitJob(store, args) {
+  return withContinuation(await submitJobBody(store, args));
+}
+
+async function submitJobBody(store, { project_id, job, forms = {}, written_by = 'system' }) {
   const cur = await currentJob(store, project_id);
   if (cur.done || !cur.job) return { accepted: false, problem: cur.done ? 'The graph is already satisfied; write with story_atom_change.' : 'No job is open.', next: await issueJob(store, project_id) };
   if (job !== cur.job) return { accepted: false, problem: `That is not the current job; the current job is ${cur.job}.`, next: await issueJob(store, project_id) };

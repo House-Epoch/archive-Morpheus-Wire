@@ -43,15 +43,21 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
   const nik = await sa.signIn('Nik');
   try {
     const start = await sa.call(nik.token, 'story_atom_start', { text: words(60), name: 'Julie' });
+    assert.equal(start.done, false);
+    assert.match(start.continuation, /Ingestion is running/);
     assert.deepEqual([start.project_id, start.status], ['project_julie', 'running']);
     const project_id = start.project_id;
     let job = await pollJob(sa, nik.token, project_id);
     assert.deepEqual([job.stage, job.job, job.time_points], ['extract', 'extract_time_point_0001', 'time_point_0001..time_point_0001']);
+    assert.equal(job.loop_status, 'NOT SATISFIED');
+    assert.match(job.continuation, /story_atom_submit/);
     assert.match(job.source, /^\[time_point_0001\] word0 /);
     assert.match(job.instructions, /STORY ATOM — TEMPORAL PASS/);
     assert.ok(job.forms.characters && job.forms.time_point && !job.forms.goals);
     // a submit for another job is refused and the current job comes back
     const wrong = await sa.call(nik.token, 'story_atom_submit', { project_id, job: 'extract_time_point_0003', forms: {} });
+    assert.equal(wrong.done, false);
+    assert.match(wrong.continuation, /returned job/);
     assert.deepEqual([wrong.accepted, wrong.next.job], [false, 'extract_time_point_0001']);
     let r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: job.job, forms: {
       characters: [{ name: 'Julie', appearance: 'red coat', time_points: [tp(1)] }],
@@ -60,6 +66,10 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
       goals: [{ name: 'Not now', time_points: [tp(1)] }],
     } });
     assert.equal(r.accepted, true);
+    assert.equal(r.done, false);
+    assert.equal(r.loop_status, 'NOT SATISFIED');
+    assert.match(r.continuation, /^NOT SATISFIED/);
+    assert.match(r.continuation, /repair only the rejected entries/);
     assert.equal(r.rejected_kinds[0].kind, 'goals');            // the extract stage does not write goals
     assert.ok(r.written >= 3);
     r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: r.next.job, forms: { characters: [{ name: 'Julie', time_points: [tp(2)] }] } });
@@ -81,6 +91,7 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.ok(r.validation.rejects >= 3);
     assert.equal(r.next.done, false);
     assert.equal(r.next.stage, 'repair');
+    assert.match(r.continuation, /Repair the listed validation problems/);
     assert.ok(r.next.validation.rejects >= 3);
     // reads
     const found = await sa.call(nik.token, 'story_atom_find', { project_id, query: 'julie' });

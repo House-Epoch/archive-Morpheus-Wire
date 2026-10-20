@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument } from '../upload.mjs';
 import { createProject, ownedProject, listProjects } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
+import { withContinuation } from './continuation.mjs';
 import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
 import { find, readNode, readWindow, readSource, overview } from './reads.mjs';
 import { openFlags, submitFlagForm, FLAG_FORM } from './flags.mjs';
@@ -120,17 +121,17 @@ export async function callTool(ctx, user, name, a = {}) {
       await sourceInput(a, { ...deps, readFile: () => Buffer.from(' ') });   // validate the source choice before creating anything
       const p = a.project_id ? await owned() : await createProject(store, { owner_id: user, name: a.name || a.file?.file_name?.replace(/\.[^.]+$/, '') || 'Untitled' });
       const run = await ingest(p.id);
-      return { project_id: p.id, ...run, next: 'Poll story_atom_next {project_id} until it returns a job, then fill its forms and story_atom_submit.' };
+      return withContinuation({ project_id: p.id, ...run, next: 'Poll story_atom_next {project_id} until it returns a job, then fill its forms and story_atom_submit.' });
     }
     case 'story_atom_add_source': {
       await owned();
       const run = await ingest(a.project_id);
-      return { project_id: a.project_id, ...run, next: 'Poll story_atom_next {project_id}: the new time points go through extract, cleanup and the L5 pass, then REHYDRATE.' };
+      return withContinuation({ project_id: a.project_id, ...run, next: 'Poll story_atom_next {project_id}: the new time points go through extract, cleanup and the L5 pass, then REHYDRATE.' });
     }
     case 'story_atom_next': {
       await owned();
       const running = (await listRuns(store, a.project_id)).find(r => r.status === 'running');
-      if (running) return { project_id: a.project_id, status: 'running', run: running.run, job: running.job, jobs: running.jobs, poll_after_ms: 1500 };
+      if (running) return withContinuation({ project_id: a.project_id, status: 'running', run: running.run, job: running.job, jobs: running.jobs, poll_after_ms: 1500 });
       return issueJob(store, a.project_id);
     }
     case 'story_atom_submit': await owned(); return submitJob(store, { project_id: a.project_id, job: a.job, forms: a.forms, written_by: user });
