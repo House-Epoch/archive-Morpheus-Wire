@@ -33,14 +33,26 @@ const bindingOf=w=>({project_id:w.project_id,workspace_id:w.workspace_id,wave_id
 const same=(b,w)=>w.project_id===b.project_id&&w.workspace_id===b.workspace_id&&w.wave_id===b.wave_id
   &&w.manifest_hash===b.manifest_hash&&Number(w.estimate_credits)===b.estimate_credits&&approvalItemsHash(w.items)===b.items_hash;
 const approved=(b,w)=>same(b,w)&&w.state==='approved'&&w.version===b.expected_version+1&&(!w.expires_at||Date.parse(w.expires_at)>Date.now());
+const pending=(b,w)=>same(b,w)&&w.state==='pending_approval'&&w.version===b.expected_version&&(!w.expires_at||Date.parse(w.expires_at)>Date.now());
+// HTTP request-timeout/client-disconnect responses do not prove the handler stopped.
+const definitiveRejection=e=>e?.message==='MORPHEUS_REJECTED'&&Number.isInteger(e.status)&&e.status>=400&&e.status<500&&!([408,499].includes(e.status));
+function timelyDecision(r){
+  const presented=Date.parse(r.presented_at),decided=Date.parse(r.evidence?.recorded_at),expires=Date.parse(r.expires_at);
+  return [presented,decided,expires].every(Number.isFinite)&&presented<=decided&&decided<expires;
+}
+const rejectedUnused=row=>row.result.decision==='yes'&&row.result.outcome==='delivery_rejected'&&row.jobs===0
+  &&row.result.delivery_rejection?.code==='MORPHEUS_REJECTED'
+  &&definitiveRejection({message:row.result.delivery_rejection.code,status:row.result.delivery_rejection.status})&&timelyDecision(row.result);
 function receipt(row,w){
-  const r=row.result;
+  const r=row.result,retry_allowed=rejectedUnused(row)&&pending(r.binding,w);
   return {presentation_id:r.presentation_id,project_id:row.project_id,workspace_id:r.binding.workspace_id,wave_id:r.binding.wave_id,
     manifest_hash:r.binding.manifest_hash,expected_version:r.binding.expected_version,estimate_credits:r.binding.estimate_credits,
     unit:'Higgsfield credits',expires_at:r.expires_at,question:r.question,items:r.items,
-    outcome:r.decision==='no'?'declined':approved(r.binding,w)?'approved':r.decision==='yes'?'delivery_unknown':Date.parse(r.expires_at)<=Date.now()?'expired':'awaiting_person',
-    wave_state:w.state,confirmation:r.evidence||null,
+    outcome:r.decision==='no'?'declined':approved(r.binding,w)?'approved':retry_allowed?'delivery_rejected':r.decision==='yes'?'delivery_unknown':Date.parse(r.expires_at)<=Date.now()?'expired':'awaiting_person',
+    wave_state:w.state,confirmation:r.evidence||null,retry_allowed,delivery_rejection:r.delivery_rejection||null,
     instructions:r.decision==='no'?'This presentation was declined; no cancellation or approval was performed. The saved wave state is reported separately. Do not execute it based on this declined presentation. Reconsider only after an explicit new request, using a fresh frozen wave and presentation.'
+      :retry_allowed?'Morpheus definitively rejected this delivery before the one-use grant was consumed. The exact frozen wave is still pending. After correcting the rejection, explicitly use retry_delivery with this same presentation_id. The original yes and evidence remain unchanged; do not submit provider jobs from this receipt.'
+      :r.decision==='yes'&&r.outcome==='delivery_rejected'&&!approved(r.binding,w)?'This rejected delivery cannot be retried against the current wave. Changed scope, an expired wave or a consumed grant requires a fresh frozen wave and presentation with a new person decision. Do not reuse this yes or submit provider jobs.'
       :r.decision==='yes'?'Read saved state before continuing. An uncertain result is not permission to repeat approval or provider submission.'
       :'Present this exact estimate and question in chat or voice, then wait for the person’s current contextual answer. Never invent a quote. A preview or refresh grants no approval.'};
 }
@@ -51,6 +63,22 @@ async function rowOf(ctx,user,a){
     ||row.result?.binding.workspace_id!==a.workspace_id||row.result?.binding.wave_id!==a.wave_id
     ||row.result?.presentation_id!==a.presentation_id)fail('NO_SUCH_APPROVAL_PRESENTATION');
   return row;
+}
+async function forwardDecision(ctx,user,a,reserved,w){
+  const r=reserved.result;
+  try{
+    const result=validWave(await ctx.morpheus.confirmWave(user,{...r.binding,presentation_id:r.presentation_id}),a);
+    return receipt(reserved,result);
+  }catch(e){
+    // A 4xx can follow grant consumption. Never reset jobs; persist rejection only while
+    // this exact attempt still owns an unused grant. Keep that fact across read outages.
+    const rejected=definitiveRejection(e)?await ctx.store.update('sa_runs',{id:reserved.id},
+      {job:reserved.job+1,result:{...r,outcome:'delivery_rejected',delivery_rejection:{code:e.message,status:e.status}},updated_at:instant(Date.now())},
+      {job:reserved.job,jobs:0}):null;
+    const current=rejected||await rowOf(ctx,user,a);
+    try{return receipt(current,validWave(await ctx.morpheus.reviewWave(user,{project_id:a.project_id,workspace_id:a.workspace_id,wave_id:a.wave_id}),a));}
+    catch{return {...receipt(current,w),outcome:'delivery_unknown',retry_allowed:false,instructions:'Approval delivery is unconfirmed. Use status for this same presentation; do not repeat approval or submit provider jobs. Recovery requires a fresh canonical read returning retry_allowed:true.'};}
+  }
 }
 export async function conversationApproval(ctx,user,a){
   if(!SCOPES.every(s=>ctx.scopes?.includes(s)))fail('FORBIDDEN_SCOPE');
@@ -80,35 +108,41 @@ export async function conversationApproval(ctx,user,a){
     }
     return receipt(row,w);
   }
-  if(!['confirm','status'].includes(a.action))fail('UNKNOWN_ACTION');
+  if(!['confirm','status','retry_delivery'].includes(a.action))fail('UNKNOWN_ACTION');
   const row=await rowOf(ctx,user,a),r=row.result,b=r.binding;
-  if(a.action==='status'||r.decision)return receipt(row,w);
-  if(Date.parse(r.expires_at)<=Date.now())fail('APPROVAL_PRESENTATION_EXPIRED');
-  if(!same(b,w)||w.version!==b.expected_version||w.state!=='pending_approval'||(w.expires_at&&Date.parse(w.expires_at)<=Date.now()))fail('APPROVAL_PRESENTATION_STALE');
+  if(a.action==='status')return receipt(row,w);
+  if(a.action==='retry_delivery'){
+    if(r.decision==='yes'&&approved(b,w))return receipt(row,w);
+    if(!rejectedUnused(row))fail('APPROVAL_DELIVERY_NOT_RETRYABLE');
+    if(!pending(b,w))fail('APPROVAL_PRESENTATION_STALE');
+    const reserved=await ctx.store.update('sa_runs',{id:row.id},
+      {job:row.job+1,result:{...r,outcome:'delivery_unknown',delivery_rejection:null},updated_at:instant(Date.now())},{job:row.job,jobs:0});
+    if(!reserved)return receipt(await rowOf(ctx,user,a),w);
+    return forwardDecision(ctx,user,a,reserved,w);
+  }
+  if(r.decision)return receipt(row,w);
+  const decidedAt=Date.now();
+  if(!Number.isFinite(Date.parse(r.expires_at))||Date.parse(r.expires_at)<=decidedAt||!Number.isFinite(Date.parse(r.presented_at))||Date.parse(r.presented_at)>decidedAt)fail('APPROVAL_PRESENTATION_EXPIRED');
+  if(!pending(b,w))fail('APPROVAL_PRESENTATION_STALE');
   if(a.in_reply_to_presented_estimate!==true||!['chat','voice'].includes(a.channel))fail('APPROVAL_CLARIFICATION_REQUIRED');
   const decision=personAnswer(a.person_quote);
   if(!decision)fail('APPROVAL_CLARIFICATION_REQUIRED');
   const evidence={provenance:'agent_attested_person_response',channel:a.channel,quote:a.person_quote,
-    in_reply_to_presented_estimate:true,recorded_at:instant(Date.now()),...(typeof a.person_message_id==='string'?{person_message_id:a.person_message_id.slice(0,200)}:{})};
-  const reserved=await ctx.store.update('sa_runs',{id:row.id},{job:row.job+1,result:{...r,decision,evidence,outcome:decision==='no'?'declined':'delivery_unknown'},updated_at:instant(Date.now())},{job:row.job});
+    in_reply_to_presented_estimate:true,recorded_at:instant(decidedAt),...(typeof a.person_message_id==='string'?{person_message_id:a.person_message_id.slice(0,200)}:{})};
+  const reserved=await ctx.store.update('sa_runs',{id:row.id},{job:row.job+1,result:{...r,decision,evidence,outcome:decision==='no'?'declined':'delivery_unknown'},updated_at:instant(decidedAt)},{job:row.job});
   if(!reserved)return receipt(await rowOf(ctx,user,a),w); // first decision wins independent of wording
   if(decision==='no')return receipt(reserved,w);
-  try{
-    const result=validWave(await ctx.morpheus.confirmWave(user,{...b,presentation_id:r.presentation_id}),a);
-    return receipt(reserved,result);
-  }catch{
-    // Approval may have committed. Reconcile only: never create another presentation or repeat the forward.
-    try{return receipt(reserved,validWave(await ctx.morpheus.reviewWave(user,{project_id:a.project_id,workspace_id:ws.id,wave_id:a.wave_id}),a));}
-    catch{return {...receipt(reserved,w),outcome:'delivery_unknown',instructions:'Approval delivery is unconfirmed. Use status for this same presentation; do not repeat approval or submit provider jobs.'};}
-  }
+  return forwardDecision(ctx,user,a,reserved,w);
 }
 // Internal MW verification, separate from verify_press. Never reports a conversation response as a widget press.
 export async function verifyApprovalConfirmation(store,user,a){
   await ownedProject(store,user,a.project_id);
   const row=await rowOf({store},user,a),r=row.result;
-  if(r.decision!=='yes'||r.evidence?.provenance!=='agent_attested_person_response'||Date.parse(r.expires_at)<=Date.now()
+  if(r.decision!=='yes'||r.outcome!=='delivery_unknown'||r.evidence?.provenance!=='agent_attested_person_response'||!timelyDecision(r)
     ||canonical(r.binding)!==canonical(Object.fromEntries(Object.keys(r.binding).map(k=>[k,a[k]]))))return {valid:false,reason:'mismatch'};
-  // One grant for this first recorded decision. A lost verification/approval response is read-reconciled, not replayed.
+  // Consent must have arrived inside its presentation window; later verification does not
+  // invalidate a timely decision. MW separately checks the current canonical wave expiry.
+  // One grant for this first recorded decision. Lost delivery or a consumed grant is never replayed.
   const used=await store.update('sa_runs',{id:row.id},{jobs:1},{jobs:0,job:row.job});
   return used?{valid:true,provenance:r.evidence.provenance,channel:r.evidence.channel,presentation_id:r.presentation_id}:{valid:false,reason:'used'};
 }
