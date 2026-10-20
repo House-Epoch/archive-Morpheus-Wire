@@ -191,7 +191,7 @@ export function mountOAuthGateway(app, { supabase, personFor, termsVersion, term
           ...(p.scope === undefined ? {} : { scope: String(p.scope) }) });
         if (context.error) throw fail(400, context.error);
         const token = await internal('/internal/refresh_token', { refresh_token: oldRefresh,
-          ...(p.scope === undefined ? {} : { scopes: String(p.scope).split(/\\s+/).filter(Boolean) }) });
+          ...(p.scope === undefined ? {} : { scopes: String(p.scope).split(/\s+/).filter(Boolean) }) });
         try {
           const result = await rpc('refresh', { hash: hash(oldRefresh), client_id: clientId, resource,
             access_hash: hash(token.access_token), refresh_hash: hash(token.refresh_token),
@@ -215,7 +215,7 @@ export function mountOAuthGateway(app, { supabase, personFor, termsVersion, term
       if (!token || token.length > 512 || !clientId || clientId.length > 256) throw fail(400, 'invalid_request');
       // Revoke the OAuth family and the matching Story Atom secret.
       await rpc('revoke', { hash: hash(token), client_id: clientId });
-      await internal('/internal/revoke_token', { token }).catch(() => null);
+      await internal('/internal/revoke_token', { token });
       res.sendStatus(200);
     } catch (error) { next(error); }
   });
