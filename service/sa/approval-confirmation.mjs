@@ -17,6 +17,9 @@ export function personAnswer(quote){
   if(typeof quote!=='string'||quote.length>2000)return null;
   const normalized=quote.trim().toLowerCase().replaceAll('’',"'").replace(/[.,!?;:]/g,'').replace(/\s+/g,' ');
   if(yes.has(normalized)||/^(?:yes|yeah|yep|yup|sure|okay|ok)(?: (?:please|do it|proceed|go ahead|please proceed|please go ahead|i approve|that sounds good))?$/.test(normalized))return 'yes';
+  // A direct, reference-only answer to the just-presented frozen references wave is affirmative.
+  // Keep this strict: other waves, conditions and added requests are not inferred as consent.
+  if(/^(?:i )?approve (?:for )?(?:the )?(?:references|reference batch|reference wave)(?: only)?$/.test(normalized))return 'yes';
   if(no.has(normalized)||/^(?:no|nope|nah)(?: (?:please|thanks|thank you|please don't|please do not|don't|do not|not now|not yet))?$/.test(normalized))return 'no';
   return null;
 }
