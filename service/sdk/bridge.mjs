@@ -33,7 +33,10 @@ const aliases = [
 ].map(t => ({...t,annotations:read}));
 const known = new Map([...TOOLS, ...aliases].map(t=>[t.name,t]));
 const error = code => Object.assign(new Error(code), { code });
+// Private carrier for already-formed MCP results. It cannot be supplied through JSON arguments.
+const DIRECT_RESULT=Symbol('sdk.direct_result');
 const jsonResult = out => {
+  if(out?.[DIRECT_RESULT])return out[DIRECT_RESULT];
   const {_meta,...body}=out && typeof out==='object'?out:{text:out};
   return { content:[{type:'text',text:typeof out==='string'?out:JSON.stringify(body)}], structuredContent:body,...(_meta?{_meta}:{}) };
 };
@@ -174,8 +177,17 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   }
   async function invoke(who,name,a) {
     if(name.startsWith('morpheus_')){
-      const {result,tool}=await nativeMedia.invoke(who,name,a);
+      const {result,tool,nativeData}=await nativeMedia.invoke(who,name,a);
       if(!tool.annotations?.readOnlyHint){mediaCache.clear();stream.notify();}
+      if(tool.outputSchema){
+        // A native output schema governs only its original data. Keep that data
+        // byte-for-byte equivalent as structuredContent, including strict or $ref
+        // schemas; SDK receipt/continuation guidance remains model-visible text.
+        const guidance={summary:result.summary,media_operation:result.media_operation,...(result.next_action?{next_action:result.next_action}:{})};
+        return {[DIRECT_RESULT]:{structuredContent:nativeData,
+          content:[{type:'text',text:JSON.stringify({sdk_continuation:guidance,note:'Use the SDK continuation tool names below; native structuredContent is unchanged.'})}],
+          ...(result._meta?{_meta:result._meta}:{})}};
+      }
       return result;
     }
     const t=known.get(name); if(!t) throw error('RETIRED_OR_UNKNOWN_TOOL');
