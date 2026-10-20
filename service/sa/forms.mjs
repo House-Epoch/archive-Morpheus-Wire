@@ -132,7 +132,7 @@ export async function submitForm(store, { project_id, kind, entries, written_by 
       rejected.push({ index, node: target, problems: problems.map(message => ({ kind: 'invalid_form', message })) });
       continue;
     }
-    const id = current ? current.id : nodeId(kind, values.name, x => graph.nodes.has(x));
+    const id = current ? current.id : nodeId(kind, values.name, x => graph.nodes.has(x) || graph.reservedIds?.has(x));
     const bornFrom = values.born_from ?? (current ? graph.parents.get(id) || [] : []);
     const timePoints = values.time_points ?? (current ? current.time_points : []);
     const v = validateNode({ id, kind, born_from: bornFrom, time_points: timePoints }, graph, { pendingAllowed });

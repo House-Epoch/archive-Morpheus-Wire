@@ -32,3 +32,7 @@ export function keyCols(table) {
 export function pickKey(table, row) {
   return Object.fromEntries(keyCols(table).map(c => [c, row[c]]));
 }
+
+// Retired nodes remain stored for audit/history but are never active graph or production inputs.
+export const isActiveNode = row => !row?.fields?._retired;
+export const visibleRow = (table,row,includeRetired=false) => table!=='sa_nodes'||includeRetired||isActiveNode(row);

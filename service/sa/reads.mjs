@@ -38,17 +38,18 @@ export async function find(store, project_id, { query, kind, level, from, to } =
 /** node: one node, its born_from parents and children, current media, version count and its source slices. */
 export async function readNode(store, project_id, id) {
   if (isTimePoint(id)) return readWindow(store, project_id, id, id);
-  const n = typeof id === 'string' ? await store.get('sa_nodes', { project_id, id }) : null;
+  const n = typeof id === 'string' ? await store.get('sa_nodes', { project_id, id }, {includeRetired:true}) : null;
   if (!n) fail('NO_SUCH_NODE');
   const [{ byId }, up, down, versions] = await Promise.all([timePoints(store, project_id), store.list('sa_edges', { project_id, child_id: id }),
     store.list('sa_edges', { project_id, parent_id: id }), store.list('sa_node_versions', { project_id, node_id: id })]);
   const billing = n.kind === 'characters' ? (await castBilling(store, project_id)).find(b => b.node === id) : null;
   return {
-    project_id, node: { ...brief(n), description: n.description, fields: n.fields, confidence: n.confidence, stale_reason: n.stale_reason, time_point_ids: n.time_points || [] },
+    project_id, node: { ...brief(n), retired:Boolean(n.fields?._retired), description: n.description, fields: n.fields, confidence: n.confidence, stale_reason: n.stale_reason, time_point_ids: n.time_points || [] },
     born_from: up.map(e => ({ node: e.parent_id, kind: e.parent_kind, status: e.status })),
     children: down.map(e => e.child_id).sort(),
     media: currentLinks(n.media).map(l => ({ media_id: l.media_id, role: l.role, workspace_id: l.workspace_id, time_point: l.time_point, stale: Boolean(l.stale) })),
     versions: versions.length,
+    semantic_relations:n.fields?._semantic_relations||[],
     ...(billing ? { billing: billing.billing } : {}),
     source: slicesOf(n.time_points || [], byId),
   };

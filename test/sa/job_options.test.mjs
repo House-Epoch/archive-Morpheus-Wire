@@ -4,6 +4,7 @@ import { compactJobOptions } from '../../service/sa/job-options.mjs';
 import { issueJob, STAGE_FORMS } from '../../service/sa/pass.mjs';
 import { buildForm } from '../../service/sa/forms.mjs';
 import { buildTimePointForm } from '../../service/sa/time_points.mjs';
+import {buildSemanticForm} from '../../service/sa/semantics.mjs';
 import { loadGraph } from '../../service/sa/validator.mjs';
 import { projectWithTimePoints } from '../helpers/project.mjs';
 
@@ -20,7 +21,7 @@ test('large issued jobs retain every reference exactly once in shared lists', as
   const {store, project_id} = await projectWithTimePoints(1001);
   const graph = await loadGraph(store, project_id);
   const expected = Object.fromEntries(STAGE_FORMS.extract.map(kind =>
-    [kind, kind === 'time_point' ? buildTimePointForm(graph) : buildForm(kind, graph)]));
+    [kind, kind === 'time_point' ? buildTimePointForm(graph) : kind === 'semantic_relation' ? buildSemanticForm(graph) : buildForm(kind, graph)]));
   const job = await issueJob(store, project_id);
   assert.equal(job.job, 'extract_time_point_0001');
   assert.match(job.source, /^\[time_point_0001\]/);

@@ -1,5 +1,5 @@
 // IN-MEMORY STORE - same contract as the Supabase store (see tables.mjs); used by tests and local runs.
-import { keyCols, pickKey } from './tables.mjs';
+import { keyCols, pickKey, visibleRow } from './tables.mjs';
 
 const UPDATED_AT = new Set(['sa_projects', 'sa_nodes', 'sa_workspaces', 'sa_runs']);   // tables with an updated_at column
 const clone = v => (v === undefined ? v : structuredClone(v));
@@ -23,11 +23,12 @@ export function createMemoryStore() {
       rows.set(key, r);
       return clone(r);
     },
-    async get(table, key) {
-      return clone(tableOf(table).get(k(table, key)) ?? null);
+    async get(table, key, {includeRetired=false}={}) {
+      const row=tableOf(table).get(k(table,key))??null;
+      return clone(row&&visibleRow(table,row,includeRetired)?row:null);
     },
-    async list(table, where = {}, { order, limit } = {}) {
-      let out = [...tableOf(table).values()].filter(r => matches(r, where));
+    async list(table, where = {}, { order, limit, includeRetired=false } = {}) {
+      let out = [...tableOf(table).values()].filter(r => matches(r, where)&&visibleRow(table,r,includeRetired));
       if (order) {
         const [col, dir = 'asc'] = order.split('.');
         out.sort((a, b) => (a[col] < b[col] ? -1 : a[col] > b[col] ? 1 : 0) * (dir === 'desc' ? -1 : 1));
