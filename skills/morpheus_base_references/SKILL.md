@@ -1,10 +1,10 @@
-# Morpheus Base Reference Plates
+# Morpheus Base References
 
 ## Purpose
 Establish the first approved visual identity of a cast member, location or prop that has no identity or base yet. This
 skill is the authority for **initial identity references**: the cast turnaround sheet, the location's three generations
 and the prop grid. Age variants, wardrobe, conditions and other states are edits, owned by
-`morpheus_state_reference_plates`.
+`morpheus_state_references`.
 
 ## Activation
 Activate inside GENERATE REFERENCES, after the workspace's media style is confirmed, when Story Atom's `required_media`

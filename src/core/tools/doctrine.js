@@ -8,8 +8,8 @@ import { SKILLS, SKILL_NAMES, skillByName } from '../orchestration-skills.js';
 // The desktop production sequence, media stages only: the story graph, projects, workspaces and flags live in Story Atom
 // (docs/samo 01 §2). Doctrine files are the pinned desktop prompts, served unabridged as reference.
 export const stages = [
-  { id: 'moodboard', name: 'Style moodboard', prefixes: ['skills/media_style_moodboard/'], outputs: ['six style samples and the approved STYLE REFERENCE board'] },
-  { id: 'references', name: 'Reference plates', prefixes: ['skills/generate_references/', 'skills/swap_reference_plate/'], outputs: ['approved character, location, prop and applicable state plates'] },
+  { id: 'media_style', name: 'Media style', prefixes: ['skills/media_style_moodboard/'], outputs: ['the explored style trial and the approved STYLE REFERENCE'] },
+  { id: 'references', name: 'Generate references', prefixes: ['skills/generate_references/', 'skills/swap_reference_plate/'], outputs: ['approved character, location, prop and applicable state plates'] },
   { id: 'cut', name: 'Select the cut', prefixes: ['skills/AGENT.md', 'docs/DIRECTOR_RUNTIME.md'], outputs: ['ordered selected story moments and agreed duration'] },
   { id: 'frames', name: 'Director Boards', prefixes: ['skills/frame_director/'], outputs: ['six-cell boards, coverage, inspections and continuity end states'] },
   { id: 'video', name: 'Video direction and clip inspection', prefixes: ['skills/video_director/'], outputs: ['approved clips with current board and reference provenance'] },
@@ -17,7 +17,7 @@ export const stages = [
 ];
 
 // Hard gates, from the desktop runner (pipeline/local_runner.py); docs/contracts/stage-envelope.md.
-const REQUIRES = { moodboard: [], references: ['moodboard'], cut: [], frames: ['cut', 'references'], video: ['frames'], assembly: ['video'] };
+const REQUIRES = { media_style: [], references: ['media_style'], cut: [], frames: ['cut', 'references'], video: ['frames'], assembly: ['video'] };
 
 // Pinned desktop source the cloud ports (context packs, canon, policy, media and directing code). It is not stage doctrine.
 const PORTED_SOURCE = ['skills/story_atom/engine/storyatom/context/', 'skills/story_atom/engine/storyatom/canon.py', 'skills/story_atom/engine/storyatom/policy.py',

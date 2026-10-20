@@ -109,7 +109,7 @@ test('MCP routes: prepare on a route, exact manifest approval, one provider call
   const s=await stack({env:{PROVIDER_TOKEN_KEY:key,PROVIDER_DISPATCH_ENABLED:'true'},discover:async()=>({resource:remote.url})});t.after(s.close);
   await connect(s,key);
   const args={project_id:PROJECT,provider:'higgsfield',route:'cast_turnaround',tool:'generate_image',prompt:'A rainy courtyard',prompt_field:'prompt',arguments:{model:'fixture'},idempotency_key:'route-prepare-0001'};
-  assert.equal((await s.call('prepare_provider_job',{...args,route:'moodboard_sample'})).isError,true);
+  assert.equal((await s.call('prepare_provider_job',{...args,route:'media_style_sample'})).isError,true);
   const prep=jobFrom(await s.call('prepare_provider_job',args)); assert.equal(prep.state,'prepared');assert.equal(remote.state.calls,0);
   assert.equal(prep.spec.arguments.prompt,'A rainy courtyard'); assert.equal(prep.spec.route,'cast_turnaround');
   const unapproved=await s.call('execute_provider_job',{project_id:PROJECT,job_id:prep.job_id,expected_version:prep.version});assert.equal(unapproved.isError,true);assert.equal(remote.state.calls,0);

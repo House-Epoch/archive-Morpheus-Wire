@@ -1,5 +1,5 @@
 ---
-name: morpheus-moodboard
+name: morpheus-media-style
 description: Settle a workspace's media style - the explored style trial the person picks, stored as the STYLE REFERENCE every later image borrows its palette, light and texture from - and the style transfer of core references when a workspace's style differs from the core default.
 ---
 

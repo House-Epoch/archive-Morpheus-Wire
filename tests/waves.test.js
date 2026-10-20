@@ -33,7 +33,7 @@ test('route table prices: Seedream 1, Nano Banana 1.5, comic GPT flare high, a c
   assert.equal(price('clip', { node: 'board_0001', time_points: Array(9).fill('time_point_0001') }).seconds, 30);
   assert.equal(clip.max_jobs, 2, 'the clip and its one automatic dialogue extension');
   assert.equal(price('voiceover').credits, 0.15);
-  assert.equal(price('moodboard_sample'), null);
+  assert.equal(price('media_style_sample'), null);
   // Every route has a price; no old model names remain in the table.
   for (const name of Object.keys(ROUTES)) if (ROUTES[name].wave) assert.ok(price(name, { node: 'board_0001' }).credits > 0, name);
   assert.deepEqual([...new Set(PRICE_TABLE.entries.map(e => e.model))].sort(), ['gpt_image_2_5', 'nano_banana_2_1', 'seedance_2_5', 'seedream_5_flash', 'text2speech_v2']);

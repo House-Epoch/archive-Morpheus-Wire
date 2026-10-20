@@ -62,13 +62,13 @@ test('tool lists: the media layer only; deleted tools are gone and refused; inst
     assert.match(instructions, /APPROVE/); assert.match(instructions, /480p/);
     assert.doesNotMatch(instructions, /vault|graph_node|morpheus_story_atom/);
     assert.ok(init.body.result.capabilities.prompts);
-    const SKILL_ORDER = ['morpheus_moodboard', 'morpheus_reference_plates', 'morpheus_director_boards', 'morpheus_video', 'morpheus_audio_and_assembly',
-      'morpheus_provider_execution', 'morpheus_base_reference_plates', 'morpheus_state_reference_plates', 'morpheus_reference_identity_tagging', 'morpheus_visual_review_and_refinement', 'morpheus_output_routing', 'morpheus_workflow_orchestrator'];
+    const SKILL_ORDER = ['morpheus_media_style', 'morpheus_generate_references', 'morpheus_director_boards', 'morpheus_video', 'morpheus_audio_and_assembly',
+      'morpheus_provider_execution', 'morpheus_base_references', 'morpheus_state_references', 'morpheus_reference_identity_tagging', 'morpheus_visual_review_and_refinement', 'morpheus_output_routing', 'morpheus_workflow_orchestrator'];
     const prompts = await s.rpc('prompts/list', {}, { client: 'gemini' });
     assert.deepEqual(prompts.body.result.prompts.map(p => p.name), SKILL_ORDER);
     for (const [name, required] of [
-      ['morpheus_moodboard', ['style_ref', 'STYLE REFERENCE ONLY', 'style_transfer', 'morpheus_provider_execution']],
-      ['morpheus_reference_plates', ['cast_turnaround', 'Seedream 5 Flash', 'CONFIRM STATES', 'estimate_wave', 'link_node_media']],
+      ['morpheus_media_style', ['style_ref', 'STYLE REFERENCE ONLY', 'style_transfer', 'morpheus_provider_execution']],
+      ['morpheus_generate_references', ['cast_turnaround', 'Seedream 5 Flash', 'CONFIRM STATES', 'estimate_wave', 'link_node_media']],
       ['morpheus_director_boards', ['storyboard', 'ONE LOCATION PER BOARD', 'frame_flag', 'frame_regenerate']],
       ['morpheus_video', ['omni_reference', '480p', 'Finish scene dialogue.', 'NO style reference']],
       ['morpheus_audio_and_assembly', ['set_master_audio', 'set_clip_audio', 'text2speech_v2']],

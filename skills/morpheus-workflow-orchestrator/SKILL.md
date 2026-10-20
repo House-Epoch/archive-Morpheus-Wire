@@ -37,9 +37,9 @@ its media style. Every estimate, approval, job and stale count is scoped to one 
 
 | Stage | Skill | Ready when |
 |---|---|---|
-| Media style (trial, free) | `morpheus_moodboard` | the graph is satisfied in Story Atom |
+| Media style (trial, free) | `morpheus_media_style` | the graph is satisfied in Story Atom |
 | Project cover | this skill, below | the style reference is confirmed |
-| References | `morpheus_reference_plates` (with `morpheus_base_reference_plates`, `morpheus_state_reference_plates`) | the style and cover are settled; states confirmed |
+| References | `morpheus_generate_references` (with `morpheus_base_references`, `morpheus_state_references`) | the style and cover are settled; states confirmed |
 | Storyboards | `morpheus_director_boards` | the references the boards need are linked |
 | Video or comic pages | `morpheus_video`, or `morpheus_output_routing` for comics | every frame of a board is kept |
 | Audio and assembly | `morpheus_audio_and_assembly` | the clips are kept |

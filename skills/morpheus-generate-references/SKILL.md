@@ -1,5 +1,5 @@
 ---
-name: morpheus-reference-plates
+name: morpheus-generate-references
 description: Generate every reference a workspace needs, once and deterministically - cast turnaround sheets and their states, locations in three generations, prop grids - from Story Atom's required media, after CONFIRM STATES and one APPROVE; and promote the creator's own photos.
 ---
 

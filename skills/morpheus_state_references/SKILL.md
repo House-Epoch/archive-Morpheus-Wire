@@ -1,4 +1,4 @@
-# Morpheus State Reference Plates
+# Morpheus State References
 
 ## Purpose
 Make the confirmed states, age variants, wardrobe, conditions and modes of a subject that already has an identity or
@@ -36,5 +36,5 @@ Atom's `required_media` then lists the state slots (`cast_state`, `identity_vari
 ## Invariants
 - Never state-from-state. Never a later image of a subject from text alone.
 - A rebuilt identity makes every state edited from it stale; Story Atom lists them and the REBASE FORM asks the person.
-- If the identity or base is missing, make that first (`morpheus_base_reference_plates`); never improvise one.
+- If the identity or base is missing, make that first (`morpheus_base_references`); never improvise one.
 - Report exactly which states are stored, linked and reviewed, and which are waiting for APPROVE.

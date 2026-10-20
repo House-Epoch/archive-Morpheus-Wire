@@ -52,7 +52,7 @@ test('route table per file 12 MEDIA WIRING: Seedream for turnaround and prop gri
 });
 
 test('old model names are swept out of skills/ and src/', () => {
-  const OLD = /soul[ _]?2|text2image_soul|z[ _]image|grok[ _]video|kling|seed[ _]audio|elevenlabs[ _]v4|moodboard_sample|director_board_preset/i;
+  const OLD = /soul[ _]?2|text2image_soul|z[ _]image|grok[ _]video|kling|seed[ _]audio|elevenlabs[ _]v4|media_style_sample|director_board_preset/i;
   const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(dir + '/' + e.name) : [dir + '/' + e.name]);
   for (const file of [...walk('skills'), ...walk('src')].filter(f => /\.(md|js)$/.test(f))) {
     const hit = OLD.exec(readFileSync(file, 'utf8'));
@@ -106,4 +106,21 @@ test('the provider skill hands inputs to the service, sends tagged copies and ne
   assert.ok(!/finalize_media_upload|reserve_media_upload/.test(text), 'still routes provider results through hand uploads');
   assert.ok(/Never upload a provider result by hand/.test(text));
   assert.ok(!/ceiling_credits|WAVE_BUDGET_EXCEEDED/.test(text), 'no budget ceiling');
+});
+
+// Contract §7 renames: reference-plates → generate-references · moodboard → media-style · moodboard_sample → media_style_sample.
+test('repo renames: generate references and media style; the old names are gone from skills, code and policy', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { SKILL_NAMES } = await import('../src/core/orchestration-skills.js');
+  const { ROUTES } = await import('../src/core/execution/routes.js');
+  for (const name of ['morpheus_generate_references', 'morpheus_media_style', 'morpheus_base_references', 'morpheus_state_references']) assert.ok(SKILL_NAMES.includes(name), name);
+  const dirs = readdirSync(new URL('../skills/', import.meta.url));
+  for (const dir of ['morpheus-generate-references', 'morpheus-media-style', 'morpheus_base_references', 'morpheus_state_references']) assert.ok(dirs.includes(dir), dir);
+  assert.ok(!dirs.some(d => /reference.plates|moodboard/.test(d)));
+  assert.equal(ROUTES.media_style_sample, undefined, 'the media style trial is native and free: no paid route');
+  const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(dir + e.name + '/') : [dir + e.name]);
+  const root = new URL('../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+  const files = [...walk(root + 'skills/'), ...walk(root + 'src/')].filter(f => /\.(md|js)$/.test(f));
+  const OLD = /reference[-_ ]plates?|moodboard_sample|morpheus[-_]moodboard/i;
+  for (const f of files) assert.ok(!OLD.test(readFileSync(f, 'utf8').replace(/skills\/(media_style_moodboard|swap_reference_plate)\//g, '')), f);
 });

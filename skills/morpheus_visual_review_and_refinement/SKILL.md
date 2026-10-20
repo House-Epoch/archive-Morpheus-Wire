@@ -1,6 +1,6 @@
 # Visual review and targeted refinement
 
-Activate whenever an image, reference plate, Director Board or comic page returns from a model or editor, before presenting it as approved or final.
+Activate whenever an image, reference, storyboard or comic page returns from a model or editor, before presenting it as approved or final.
 
 Read the creator's outcome/medium/aspect target, source graph node and revision, approved reference ingredients and their revisions. Inspect the actual image, not just its generation receipt. Report to the creator: what matches intent, what differs or is uncertain, and concrete high-value improvements. Distinguish continuity errors from optional preferences.
 
