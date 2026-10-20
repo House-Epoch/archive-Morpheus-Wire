@@ -59,9 +59,9 @@ payload shapes in `src/core/story-atom.js` are unchanged.
    stage `media_style`. The pinned `reference/electron/` copy keeps its original names (it is hash-checked source).
 
 ## Tests (this round)
-`npm test` before every push; last run **101 tests: 100 pass, 0 fail, 1 skipped** (`core-sync`, skips by design).
+`npm test` before every push; last run **102 tests: 101 pass, 0 fail, 1 skipped** (`core-sync`, skips by design).
 New: `compose.test.js` (11, pixel-checked), `compose-service.test.js` (6), `reset.test.js` (2); added to
-`story-atom.test.js` (user ids everywhere, probe), `flags.test.js` (ordered rebuild), `skills.test.js` (renames, AGENTS.md).
+`story-atom.test.js` (user ids everywhere, probe), `flags.test.js` (ordered rebuild, gate vs queue scan), `skills.test.js` (renames, AGENTS.md).
 Updated for the new behaviour: `database`, `security`, `execution` (no owner policies), `provider-io`, `queue` (the five
 crops of a dissected sheet are linked and handed over too). FFmpeg is not installed on this machine: assembly is tested
 through its exact command plan and an injected runner; the real render is unverified here.
@@ -88,6 +88,34 @@ through its exact command plan and an injected runner; the real render is unveri
     as long as the cut. `collect_provider_job` with `link: false` skips the dissect too.
 11. Reset scope: `--owner` optional (without it every owner's rows for that project id go); storage files are removed
     after the rows (a failed removal is reported with the count done).
+
+## Independent review (MW-2, fixed in 18854da)
+A separate reviewer read the whole MW-2 diff. Fixed: (1) waiting rebuild jobs could fill the 20-job queue scan and starve
+the stage-1 jobs and every other owner's approved jobs; the scan now skips them (`mwcp_rebuild_waiting`, shared with
+`claim`); (2) an earlier item whose jobs were all cancelled held later stages until the wave expired; it now releases
+them; (3) one silent clip made the whole FFmpeg assembly fail; silent MP4s now get generated silence of their length and
+non-video ids are refused; (4) `assemble_workspace` ignored its `idempotency_key`; a retry now returns the same cut.
+Checked and found OK by the reviewer: no model-facing path approves or spends; derived filenames and FFmpeg arguments
+cannot be injected; media ids stay owner- and project-scoped; the v16 delete order and the v15 function rewrite.
+
+## Known gaps (MW-2)
+- Assembly is verified only through its exact FFmpeg command and an injected runner; FFmpeg is not on this machine.
+  A WebM clip is assumed to carry audio; a silent MP4 without an `mvhd` duration is refused (`clip_duration_unknown`).
+- Dissect runs only when `collect_provider_job` links (`link: false` skips it; a later `link_node_media` does not cut).
+- The director board is not recomposed automatically after a frame redo; the agent calls `compose_director_board`.
+- A rebuild wave expires after 24 h like any wave; a very long rebuild would need a new REBASE press.
+- The prompts of each generation are still written by the caller from the 04 templates (no template filler in code).
+
+## Open questions (MW-2)
+1. Story Atom must issue `user_<name>` ids in `verify_token` and `X-User-Id`; confirm the exact pattern
+   (`^user_[a-z0-9]+(_[a-z0-9]+)*$` here) matches Story Atom's ids.
+2. How does Story Atom hand Morpheus a board's graph details (time points' location, cast, props, action, verbatim,
+   dialogue) and the entity media ids? Today the agent passes them to `compose_board_sheets` / `prepare_provider_job`;
+   no `/internal` route reads the graph (the route list was fixed for this job).
+3. Should the REBASE press also rebuild other workspaces that chose DO IT NOW (one press per workspace today)?
+4. Exact text of the style transfer prompt and the 1-cell regenerate size (1008×567 chosen) are not in the spec.
+5. Is a prop grid's cell order (base, then states) guaranteed by Story Atom's state list order?
+6. Production FFmpeg on the Railway image (assembly and the dialogue tail both need it).
 
 ---
 
