@@ -126,7 +126,11 @@ function stop(){epoch++;controller?.abort();controller=undefined;clearTimeout(re
 function metadataOf(value:unknown):Metadata|undefined {
   if(typeof value==='string'){try{return metadataOf(JSON.parse(value));}catch{return;}}
   if(!value||typeof value!=='object')return;
-  const v=value as {_meta?:Metadata;result?:unknown};return v._meta??(v.result?metadataOf(v.result):undefined);
+  const v=value as Metadata&{_meta?:unknown;result?:unknown;mcp_tool_result?:unknown;call_tool_result?:unknown};
+  if(v.graph)return v;
+  for(const nested of [v._meta,v.result,v.mcp_tool_result,v.call_tool_result]){
+    const meta=metadataOf(nested);if(meta)return meta;
+  }
 }
 async function renew(){
   if(renewing||!current?.project?.id||!window.openai?.callTool)return;
@@ -134,7 +138,7 @@ async function renew(){
   try {
     const out=await window.openai.callTool('open_workspace',{project_id:target});
     if(current?.project?.id!==target)return;
-    const meta=metadataOf(out)??window.openai.toolResponseMetadata;
+    const meta=metadataOf(out)??metadataOf(window.openai.toolResponseMetadata);
     if(meta?.stream?.project_id!==target||meta.stream.expires_at<=Date.now())throw new Error('missing ticket');
     hydrate(meta);
   }catch{notice('Live view disconnected. Retrying…');retry=setTimeout(connect,Math.min(backoff*=2,30000));}
@@ -171,7 +175,8 @@ async function connect(){
     retry=setTimeout(connect,backoff+Math.random()*250);backoff=Math.min(backoff*2,30000);
   }finally{clearTimeout(watchdog);}
 }
-function hydrate(meta=window.openai?.toolResponseMetadata){
+function hydrate(value:unknown=window.openai?.toolResponseMetadata){
+  const meta=metadataOf(value);
   if(!meta?.graph)return;
   const incoming=meta.graph;
   if(incoming!==lastGraph){
