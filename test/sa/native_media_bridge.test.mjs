@@ -173,3 +173,30 @@ test('strict native output schemas govern unchanged data; SDK approval guidance 
   assert.deepEqual(result._meta,{preview:'widget-only'});
   assert.ok(!result._meta.sdk_continuation,'SDK guidance must not be UI-only');
 });
+
+test('chosen style attachment metadata and schema cross the SDK namespace with ownership and exact file payload',async()=>{
+  const x=await fixture(),token=(await issueToken(x.store,{user_id:x.u.id})).access_token;
+  const headers={authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token};
+  const file={download_url:'https://files.oaiusercontent.com/chosen.png?capability=private',file_id:'chosen-file',mime_type:'image/png',file_name:'chosen.png'};
+  const tool={...descriptor('import_style_reference',true),inputSchema:{type:'object',additionalProperties:false,properties:{
+    project_id:{type:'string'},workspace_id:{type:'string'},file:{type:'object',additionalProperties:false,properties:{download_url:{type:'string'},file_id:{type:'string'},mime_type:{type:'string'},file_name:{type:'string'}},required:['download_url','file_id']},
+    selected_by_person:{const:true},idempotency_key:{type:'string'}},required:['project_id','workspace_id','file','selected_by_person','idempotency_key']},
+    _meta:{'openai/fileParams':['file']}};
+  const calls=[];
+  const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(_url,init)=>{
+    const body=JSON.parse(init.body);calls.push(body);
+    return Response.json(body.action==='catalog'?{contract:'morpheus.native-media/v1',tools:[tool]}:{data:{project_id:x.p.id,workspace_id:x.w.id,media_id:'media_'+'1'.repeat(32),status:'ready',paid:false,linked:false,
+      next_action:{kind:'link_media',tool:'link_node_media',arguments:{project_id:x.p.id,workspace_id:x.w.id,node:x.w.id,role:'style_ref',slot:'style_reference',media_id:'media_'+'1'.repeat(32),idempotency_key:'import-next-link'}}},summary:'Chosen image stored.'});
+  }}});
+  const listed=(await bridge(headers,{id:1,method:'tools/list'})).body.result.tools.find(t=>t.name==='morpheus_import_style_reference');
+  assert.deepEqual(listed._meta['openai/fileParams'],['file']);
+  assert.deepEqual(listed.inputSchema,tool.inputSchema);
+  const args={project_id:x.p.id,workspace_id:x.w.id,file,selected_by_person:true,idempotency_key:'import-selected-style'};
+  const result=(await bridge(headers,{id:2,method:'tools/call',params:{name:'morpheus_import_style_reference',arguments:args}})).body.result.structuredContent;
+  assert.equal(result.next_action.tool,'morpheus_link_node_media');
+  assert.equal(result.linked,false);assert.equal(result.paid,false);
+  assert.deepEqual(calls.find(c=>c.action==='call').arguments,args);
+  const before=calls.length;
+  const denied=(await bridge(headers,{id:3,method:'tools/call',params:{name:'morpheus_import_style_reference',arguments:{...args,workspace_id:x.otherW.id}}})).body.result;
+  assert.equal(denied.isError,true);assert.equal(calls.length,before);
+});

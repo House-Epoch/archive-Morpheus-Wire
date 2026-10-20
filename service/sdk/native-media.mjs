@@ -15,6 +15,7 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
   "list_node_media",
   "get_media_delivery",
   "link_node_media",
+  "import_style_reference",
   "list_provider_tools",
   "get_provider_tool_schema",
   "prepare_provider_job",
