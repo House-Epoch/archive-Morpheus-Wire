@@ -18,9 +18,13 @@ test('served skill directs attachments through file and limits use to isolated s
     readFileSync(new URL('../skill/SKILL.md', import.meta.url), 'utf8'),
     readFileSync(new URL('../test-plugin/skills/story-atom-pregraph/SKILL.md', import.meta.url), 'utf8'),
   ];
+  // Production guidance must match the host-upload metadata: only file is uploaded.
+  assert.match(skills[0], /attachment in `file`/);
+  assert.match(skills[0], /absolute workspace path as `file`/);
+  assert.match(skills[0], /`source_path` accepts a reachable HTTPS download URL/);
+  assert.match(skills[0], /does not upload a ChatGPT workspace path/);
+  assert.deepEqual(startTool._meta['openai/fileParams'], ['file']);
   for (const skill of skills) {
-    assert.match(skill, /attached script or PDF[\s\S]*`source_path`[\s\S]*host turns an uploaded file into a URL[\s\S]*service fetches and parses it/);
-    assert.match(skill, /file object[\s\S]*`file` also works/);
     assert.match(skill, /no attachment[\s\S]*`text`/);
     assert.doesNotMatch(skill, /accepts inline synthetic or non-sensitive test text only|has no source-file access/);
   }
