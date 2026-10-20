@@ -16,7 +16,7 @@ test('two owners ingest metadata-free DOCX, get independent source_0001, and can
    const run=await sa.call(u.token,'story_atom_run',{run:start.run});
    assert.equal(run.status,'done');assert.equal(run.result.source_id,'source_0001');
    assert.equal(run.result.format,'docx');assert.equal(run.result.time_points,1);
-   assert.equal(run.completion_scope,'ingest_run');assert.equal(run.graph_done,false);
+   assert.equal(run.completion_scope,'ingestion');assert.equal(run.graph_status,'not_checked');assert.equal(Object.hasOwn(run,'graph_done'),false);
    const job=await sa.call(u.token,'story_atom_next',{project_id:start.project_id});
    assert.equal(job.stage,'extract');assert.equal(job.done,false);
    assert.match(job.source,/A complete story source/);
@@ -34,7 +34,7 @@ test('failed upload is surfaced by next; full text fallback resumes the same pro
   const start=await sa.call(u.token,'story_atom_start',{name:'Recover upload',file:{file_id:'file_1',download_url:'https://files.example.test/opaque'}});
   await settled(start.run);
   const failed=await sa.call(u.token,'story_atom_run',{run:start.run});
-  assert.equal(failed.status,'failed');assert.equal(failed.done,true);assert.equal(failed.graph_done,false);
+  assert.equal(failed.status,'failed');assert.equal(failed.done,true);assert.equal(failed.completion_scope,'ingestion');assert.equal(failed.graph_status,'not_checked');assert.equal(Object.hasOwn(failed,'graph_done'),false);
   assert.equal(failed.recovery.retry_source,true);
   const next=await sa.call(u.token,'story_atom_next',{project_id:start.project_id});
   assert.equal(next.done,false);assert.equal(next.stage,'ingest_failed');
