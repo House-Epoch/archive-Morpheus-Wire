@@ -20,11 +20,21 @@ export function index(vault) {
     if (!inn.has(e.to)) inn.set(e.to, []);
     out.get(e.from).push(e); inn.get(e.to).push(e);
   }
-  // Point order: span by span (root first), then point_NNNN / chr_NNNN number, then cid (the SQL window order).
-  const num = c => { const m = /^(?:point|chr)_(\d{1,18})$/.exec(c); return m ? Number(m[1]) : Infinity; };
+  // Story order is explicit when present. Legacy ordinals are a deterministic fallback.
+  // Never use source_order or delivery_order as the canonical world clock.
+  const ordinal = c => { const m = /^(?:point|chr)_(\d{1,18})$/.exec(c); return m ? Number(m[1]) : Number.POSITIVE_INFINITY; };
+  const storyOrder = n => {
+    const value = n.fields?.chronology?.story_order;
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  };
   const rank = c => /^point_\d+$/.test(c) ? 0 : /^chr_\d+$/.test(c) ? 1 : 2;
   const points = vault.nodes.filter(n => atomClass(n.type) === 'point' && n.scope == null)
-    .sort((a, b) => rank(a.cid) - rank(b.cid) || num(a.cid) - num(b.cid) || a.cid.localeCompare(b.cid)).map(n => n.cid);
+    .sort((a, b) => {
+      const ao = storyOrder(a), bo = storyOrder(b);
+      if (ao !== null && bo !== null && ao !== bo) return ao - bo;
+      if ((ao === null) !== (bo === null)) return ao === null ? 1 : -1;
+      return rank(a.cid) - rank(b.cid) || ordinal(a.cid) - ordinal(b.cid) || a.cid.localeCompare(b.cid);
+    }).map(n => n.cid);
   const spans = vault.nodes.filter(n => atomClass(n.type) === 'span').map(n => n.cid);
   const root = vault.nodes.find(n => atomClass(n.type) === 'span' && n.fields?.root === true)?.cid || null;
   return { vault, nodes, out, inn, points, spans, root };
@@ -168,7 +178,7 @@ export function atTime(ix, cid, { entity, budget = DEFAULT_BUDGET } = {}) {
       for (let pass = 0; pass < active.length; pass++) {
         let changed = false;
         for (const m of active) if (!related.has(m.cid) && (list(m.fields?.depends_on).some(d => related.has(d)) ||
-          list(m.fields?.relates_to).some(d => related.has(d)) || related.has(m.fields?.speaker))) { related.add(m.cid); changed = true; }
+          list(m.fields?.relates_to).some(d => related.has(d)) || related.has(m.fields?.speaker) || related.has(m.fields?.actor))) { related.add(m.cid); changed = true; }
         if (!changed) break;
       }
       active.filter(m => related.has(m.cid)).forEach(m => push(m.cid));
@@ -187,7 +197,30 @@ export function atTime(ix, cid, { entity, budget = DEFAULT_BUDGET } = {}) {
   const related = cls === 'span' ? ix.spans.filter(s => list(ix.nodes.get(s)?.fields?.relates_to).includes(cid) || list(n.fields?.relates_to).includes(s)) : [];
   const r = fill(ix, order, budget, { body: 400 });
   const kept = new Set(r.notes.map(x => x.id));
-  return { time: cid, class: cls, ...r, related_spans: related, edges: ix.vault.edges.filter(e => kept.has(e.from) && kept.has(e.to)).map(e => edgeView(e, ix)) };
+  // A deterministic, compact view of the canonical actor/time spine.
+  // This is a projection of saved facts, never a second canonical registry.
+  const spine = cls === 'point' ? (() => {
+    const expressions = ix.vault.nodes.filter(m => list(m.fields?.at).includes(cid) &&
+      ['dialogue', 'movement'].includes(atomClass(m.type)) &&
+      (!entity || m.fields?.speaker === entity || m.fields?.actor === entity ||
+        list(m.fields?.depends_on).includes(entity)));
+    const ids = new Set(expressions.flatMap(m => [m.fields?.speaker, m.fields?.actor,
+      ...list(m.fields?.depends_on)]).filter(id => ix.nodes.has(id) && atomClass(ix.nodes.get(id).type) === 'character'));
+    for (const m of ix.vault.nodes) if (atomClass(m.type) === 'character' &&
+      (list(m.fields?.at).includes(cid) || (ix.inn.get(cid) || []).some(e => e.from === m.cid && e.type === 'participates_in')))
+      ids.add(m.cid);
+    const cast = [...ids].filter(id => !entity || id === entity).sort();
+    const select = kind => expressions.filter(m => atomClass(m.type) === kind &&
+      (!entity || m.fields?.speaker === entity || m.fields?.actor === entity ||
+        list(m.fields?.depends_on).includes(entity)))
+      .sort((a,b) => (a.fields?.sequence ?? 0) - (b.fields?.sequence ?? 0) || a.cid.localeCompare(b.cid))
+      .map(m => ({ id: m.cid, actor: kind === 'dialogue' ? m.fields?.speaker : m.fields?.actor,
+        text: m.body ?? '', evidence: m.fields?.evidence ?? [] }));
+    return { cast, dialogue: select('dialogue'), movement: select('movement'),
+      complete: expressions.every(m => (m.fields?.speaker || m.fields?.actor) && list(m.fields?.at).length === 1) };
+  })() : undefined;
+  return { time: cid, class: cls, ...r, related_spans: related, ...(spine ? { spine } : {}),
+    edges: ix.vault.edges.filter(e => kept.has(e.from) && kept.has(e.to)).map(e => edgeView(e, ix)) };
 }
 
 // What a viewer knows at a telling step. Knowledge sits on points (fields.knowledge[holder][fact] = classes).

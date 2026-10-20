@@ -28,3 +28,4 @@ test('sheets require tagged matching graph identities',async()=>{
  await assert.rejects(()=>buildIngredientSheet('cast',[{cid:'character_evan',plates:[tag]}]),/ingredient_identity_mismatch/);
  await assert.rejects(()=>buildIngredientSheet('cast',[{cid:'character_julie',plates:[{bytes}]}]),/untagged_ingredient/);
 });
+

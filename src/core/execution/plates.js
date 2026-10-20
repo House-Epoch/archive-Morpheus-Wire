@@ -316,12 +316,24 @@ export function ingredients(view, scene) {
     const tagged = plates.filter(m => m.plate === 'tagged');
     if (kind === 'cast') {
       const subject = scene.cast.find(c => c.cid === cid);
-      if (subject?.ambiguous_appearance) missing.push(cid + ' has overlapping/ambiguous states');
-      const stateIds = subject?.appearance_states || [];
-      if (!stateIds.length) missing.push(cid + ' has no scoped appearance state (base is an identity anchor, not a shot reference)');
-      for (const moment of subject?.moment_appearances || []) if (!moment.appearance) missing.push(cid + ' missing authored appearance at ' + moment.point);
-      const states = stateIds.flatMap(stateId => (view.nodes.get(stateId)?.media || []).filter(m => m.role === 'reference' && m.plate === 'tagged' && m.current !== false).map(m => ({...m, state_id:stateId})));
-      for (const stateId of stateIds) if (!states.some(m => m.state_id === stateId)) missing.push(stateId + ' missing verified tagged state reference');
+      if (subject?.ambiguous_appearance) missing.push(cid + ' has overlapping/ambiguous age or wardrobe states');
+      const moments = subject?.moment_appearances || [];
+      if (!moments.length) missing.push(cid + ' has no time-scoped appearance');
+      const stateIds = [...new Set(moments.map(m => m.appearance).filter(Boolean))];
+      for (const moment of moments) {
+        if (!moment.appearance) missing.push(cid + ' needs a dressed wardrobe state at ' + moment.point);
+        if (moment.age_mismatch || moment.age_ambiguous) missing.push(cid + ' needs an unambiguous matching age at ' + moment.point);
+      }
+      const states = stateIds.flatMap(stateId => {
+        const state = view.nodes.get(stateId);
+        const taggedStates = (state?.media || []).filter(m => m.role === 'reference' && m.plate === 'tagged' && m.current !== false);
+        if (!taggedStates.length) missing.push(stateId + ' needs an approved, current tagged wardrobe reference');
+        return taggedStates.slice(0, 1).map(m => ({ ...m, state_id: stateId }));
+      });
+      for (const moment of moments) if (moment.age_slug) {
+        const agePlate = plates.find(m => m.plate === 'age' && m.slug === moment.age_slug);
+        if (!agePlate) missing.push(cid + ' needs age plate ' + moment.age_slug + ' for ' + moment.point);
+      }
       return { label: view.title(n), cid, plates: states.map(m => input('plate', m)) };
     }
     if (!tagged.length) missing.push(cid + ' missing verified tagged reference');

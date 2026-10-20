@@ -84,7 +84,7 @@ export const productionTools = [
       const c=await context(ctx,p.project_id);
       const {block:b}=await block(ctx,p.project_id,p.board_id);
       const ing=ingredients(c.view,boardScene(c.view,b));
-      if(ing.missing.length)throw refused('Board ingredients are not ready',ing.missing);
+      if(ing.missing.length)return {data:{project_id:p.project_id,board_id:p.board_id,status:'needs_references',sheets:[],missing:ing.missing,can_generate:false},summary:'Reference selection is incomplete for '+p.board_id+'; missing or ambiguous state plates are listed for recovery.',view:{project_id:p.project_id,tab:'media'}};
       const sheets=[];
       for(const s of ing.sheets){
         const output=await composeProjectSheet(ctx,{project_id:p.project_id,kind:s.kind,rows:s.rows.map(r=>({cid:r.cid,asset_ids:r.plates.map(x=>x.asset_id)}))});

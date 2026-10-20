@@ -17,6 +17,22 @@ Distinguish planning from committing. Before writes, reconcile names, duplicate 
 
 **Persist in dependency order**, Level 1 through Level 6, using `run_graph_batch` for one-level transactions as the server requires. A level is a commit boundary, not a reasoning boundary. Reuse stable IDs derived from the unified plan; do not regenerate or rewrite previous levels just because the next write fails. After each successful transaction, read the server receipt and verify the workspace. Record which notes were confirmed and which remain planned; obtain level confirmations only when appropriate. After Level 6, reconcile the persisted complete graph with the source and obtain the creator's whole-story approval before media.
 
+## Level 1 Time: full archive chronology, lightweight execution
+
+When authoring Level 1, follow `prompts/levels/1.md`'s **Chronology lens inherited from archived Story Atom** in full. Chronology is now **Time**, not a seventh level or a separate production timeline. For a large source, perform one whole-source extraction plan that separates source order, world-time order, and optional audience delivery order, with exact citation coordinates where the source provides them. Do not turn gestures or decor into incidents, do not cap the point roster, and audit coverage from actual extents rather than model declarations.
+
+Persist the point's supported chronology metadata under `fields.chronology`, preserving unresolved locators honestly. Keep one canonical point per distinct incident; a later reveal is another incident linked to its earlier fact. Stage later character/location/prop participation links until the corresponding canonical Level-4 nodes exist; the graph never guesses missing identities. Preserve the user's preferred **Chat Write-style operation economy**: a single `run_graph_batch` for the validated Level-1 note set rather than a new roster of cloud subagents. Continue to use the established level pass, optimistic revision checks, and story-to-media approval.
+
+The Level-1 pass is not complete merely because the minimum root span and one point pass the server gate. Also report chronology coverage gaps, non-event source stretches, unresolved evidence coordinates, ambiguous event grain, and any missing reverse links awaiting later levels. Treat these reports as analysis until existing server contracts can enforce them. Never claim that instructions alone implement database indexing, storage guarantees, or tests.
+
+## Foundation-depth policy for Level 2 and later levels
+
+The archive's role prompts are a source of **reasoning depth and evidence discipline**, not a mandate to resurrect all 35 agents. Each of the current six Level prompts owns its own categories. When graphing, ask what a source fact means, why it is warranted, what observable consequences it has, what it explicitly excludes, and how it connects to Time and existing entities. Do not settle for labels or generic summaries where the source supports concrete descriptive detail.
+
+For Level 2 specifically, apply the complete archive-informed questions now defined in `prompts/levels/2.md` to Setting, Era, Principles and Tone. Read creator-provided images as source evidence, keep the distinction between world facts and medium-specific production choices, and carry `fields.evidence[]` as traceable coordinates when available. Distinguish source-stated facts, interpretation, and unapproved invention. Do not duplicate Culture, Advancement, Ambience, Location or Media Style as Level 2 canon.
+
+Use the existing Chat Write-like lightweight execution: **one clear graph operation for one coherent change**, preferably a validated Level-2 `run_graph_batch`, without calling independent aesthetic, visuals or lore agents. Report gaps and contradictions; never invent an apparent source to satisfy a completeness check. An instruction-level evidence convention is not the same thing as a verified database constraint.
+
 ## Blocked-write recovery without bypass
 
 A client-side safety block that returns **no Morpheus response** is not evidence of a schema failure, database rejection or successful write. Read the graph and reconcile whether any content committed before retrying. Preserve the entire prepared plan and mark the attempted batch as unconfirmed. Inspect the tool call structure, required fields and size, and where safe use normal smaller semantic transactions that remain independently valid. Do not obscure, reword, encode or split content to defeat a safety control. If a content restriction persists, respect it and continue permitted planning or other unaffected notes; describe the unresolved items and ask for assistance when needed.
@@ -56,6 +72,16 @@ Every note is `{ id, level, kind, title, body, at?, during?, depends_on?, relate
   (`wardrobe.fields.conditions[]`), crowds and extras (`point.fields.crowd`, `point.fields.extras[]`), choreography
   (`movement.fields.choreography`), the speech tag (`dialogue.fields.speech_tag`), the synopsis (the root span's body).
   Writing `age`, `subloc`, `mode`, `cast` or `loc` as a kind is refused with `KIND_NOT_IN_VAULT` and the field it belongs in.
+
+## Age-aware reference continuity and lean Level 5
+
+During Level 4 cast extraction, explicitly capture source-established age stages on `character.fields.ages[]`, with time anchors, known or approximate age, stage slug and supported age-specific visual traits. The person has one canonical identity across ages. Reference planning must distinguish permanent identity invariants from the age-stage variation to preserve resemblance. Do not invent exact ages, new characters or appearance changes to fill gaps.
+
+During Level 5, put goals, conflicts and arcs in source-grounded contextual notes on their owner; use structured plot, perspective knowledge and wardrobe only where required. Preserve meaningful relationships as explicit links. Wardrobe references must inherit the character's resolved age stage plus base identity and verified clothing/conditions. If an outfit spans multiple ages, resolve or flag the ambiguity rather than applying one stage indiscriminately. Keep existing legacy node types readable for compatibility.
+
+## Level 6 expression identity and linking
+
+Emit **Dialogue and Movement as separate first-class Level 6 notes** following `prompts/levels/6.md`. Every dialogue record identifies who spoke and at which canonical Time point; every movement record identifies who acted and at which Time point. Require canonical Character references, stable expression IDs and original source evidence. Preserve the archive's read-full/write-pointer principle: subsequent scenes, frames and video operations cite expression IDs instead of paraphrasing or duplicating canonical dialogue/actions. Keep camera framing and shot blocking in production layers, not in story expression facts. Do not silently reduce movement to Time-point fields.
 
 ## Passing the levels, in order
 
