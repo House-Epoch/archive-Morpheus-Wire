@@ -49,7 +49,7 @@ function paint(a:Active,message?:string){
   title.textContent=(a.saved?.title||'Media')+' approval';
   context.textContent='Project: '+a.binding.project_id+' · Workspace: '+a.binding.workspace_id;
   const rows=a.saved?.items||[];
-  estimate.textContent=priced(a.saved)?String(a.saved!.estimate_credits)+' credits · '+rows.length+' item'+(rows.length===1?'':'s'):'Canonical cost estimate unavailable. Approval is disabled.';
+  estimate.textContent=priced(a.saved)?String(a.saved!.estimate_credits)+' credits · '+rows.length+' item'+(rows.length===1?'':'s'):(a.binding.job_id?'Canonical cost is unavailable for single-job previews. Request a saved wave approval instead.':'Canonical cost estimate unavailable. Approval is disabled.');
   items.replaceChildren(...rows.map(row=>{const li=document.createElement('li');li.textContent=row.label+(Number.isFinite(row.credits)?' · '+row.credits+' credits':'');return li;}));
   if(message)status.textContent=message;
   else if(approved(a.saved))status.textContent='Approved in saved state. No provider dispatch was started by this view.';
@@ -79,6 +79,7 @@ export function hydrateApproval(value:unknown):boolean{
   if(!b||!valid(b)||typeof ticket!=='string')return false;
   const key=keyOf(b);
   card.hidden=false;
+  window.openai?.notifyIntrinsicHeight?.(640);
   clearTimeout(expiry);
   const remaining=Date.parse(b.ticket_expires_at||'')-Date.now();
   if(remaining>0&&remaining<2147483647)expiry=setTimeout(()=>{if(active?.key===key)paint(active);},remaining+1);

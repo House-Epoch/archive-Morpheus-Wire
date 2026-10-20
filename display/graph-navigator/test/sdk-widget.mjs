@@ -186,11 +186,11 @@ try{
   const p=await browser.newPage({viewport:{width:900,height:700}});p.on('pageerror',e=>errors.push(e.message));
   await p.addInitScript(mode=>{
    const binding={project_id:'project_approval',workspace_id:'workspace_references',wave_id:'wave_'+'a'.repeat(32),manifest_hash:'b'.repeat(64),expected_version:1};
-   window.approvalBinding=binding;window.approvalMode=mode;window.pressCalls=[];window.followups=[];window.approvalReads=0;
+   window.approvalBinding=binding;window.approvalMode=mode;window.pressCalls=[];window.followups=[];window.approvalReads=0;window.approvalHeights=[];
    window.savedApproval={project_id:binding.project_id,workspace_id:binding.workspace_id,wave_id:binding.wave_id,manifest_hash:binding.manifest_hash,version:mode==='stale'?2:1,state:'pending_approval',title:'References',estimate_credits:32,items:[{label:'Lantern reference',credits:32}]};
    const meta=()=>({'story_atom/press_ticket':'private-widget-ticket','story_atom/approval':{...binding,estimate_credits:999,ticket_expires_at:new Date(mode==='expired'?0:Date.now()+3600000).toISOString()}});
    window.approvalMeta=meta();
-   window.openai={toolOutput:{widget:'approve',...binding,estimate_credits:999},toolResponseMetadata:{mcp_tool_result:{_meta:window.approvalMeta}},notifyIntrinsicHeight:()=>{},
+   window.openai={toolOutput:{widget:'approve',...binding,estimate_credits:999},toolResponseMetadata:{mcp_tool_result:{_meta:window.approvalMeta}},notifyIntrinsicHeight:height=>window.approvalHeights.push(height),
     callTool:async(name,args)=>{
      if(name==='get_approval_state'){window.approvalReads++;return {structuredContent:structuredClone(window.savedApproval)};}
      if(name==='story_atom_press'){
@@ -214,6 +214,7 @@ try{
  };
  const approval=await approvalPage();
  assert.equal(await approval.locator('#approval-approve').isEnabled(),true);
+ assert.ok(await approval.evaluate(()=>window.approvalHeights.includes(640)),'standalone approval requests enough intrinsic height for its human controls');
  assert.match(await approval.locator('#approval-estimate').textContent(),/32 credits.*1 item/);
  assert.equal(await approval.evaluate(()=>window.pressCalls.length),0,'hydration never approves');
  assert.ok(!(await approval.locator('body').textContent()).includes('private-widget-ticket'),'ticket is never written into DOM');
