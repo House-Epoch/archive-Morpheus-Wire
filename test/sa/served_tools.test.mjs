@@ -79,7 +79,9 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.equal(r.accepted, true);
     // characters / locations / the duplicate Julie have empty born_from: the living stage validator flags them
     assert.ok(r.validation.rejects >= 3);
-    assert.equal(r.next.done, true);
+    assert.equal(r.next.done, false);
+    assert.equal(r.next.stage, 'repair');
+    assert.ok(r.next.validation.rejects >= 3);
     // reads
     const found = await sa.call(nik.token, 'story_atom_find', { project_id, query: 'julie' });
     assert.deepEqual(found.nodes.map(n => n.node), ['character_julie', 'character_julie_2']);

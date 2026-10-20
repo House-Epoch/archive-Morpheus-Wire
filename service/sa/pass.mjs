@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { KINDS, levelOf } from './level_dag.mjs';
 import { buildForm, submitForm } from './forms.mjs';
-import { loadGraph } from './validator.mjs';
+import { loadGraph, validateProject } from './validator.mjs';
 import { buildTimePointForm, submitTimePointForm } from './time_points.mjs';
 import { buildStateForm, submitStateForm } from './states.mjs';
 import { FLAG_FORM, submitFlagForm } from './flags.mjs';
@@ -49,7 +49,13 @@ export async function currentJob(store, project_id) {
   else if (p.l5_through < p.cleanup_through) { stage = 'l5_pass'; window = tps.filter(t => t.order > p.l5_through && t.order <= p.cleanup_through); }
   else if (p.cleanup_through < last) { stage = 'cleanup'; window = span(tps, p.cleanup_through, CLEANUP_WINDOW); }
   else if (!project.living_stage_completed_at) { stage = p.rehydrate ? 'rehydrate' : 'living_stage'; window = []; }
-  else return { done: true, stage: 'satisfied', job: null };
+  else {
+    // A completed pass is not a valid graph. Recheck after living-stage changes
+    // without mutating flags during a read.
+    const validation = await validateProject(store, project_id, { raiseFlags: false });
+    if (validation.problems.length) return { done:false,stage:'repair',job:null,validation:{checked:validation.checked,rejects:validation.problems.length,problems:validation.problems} };
+    return { done: true, stage: 'satisfied', job: null };
+  }
   const job = window.length ? `${stage}_${window[0].id}` : stage;
   return { done: false, stage, job, time_points: window.map(t => t.id), window, last };
 }
@@ -69,6 +75,11 @@ function formsFor(stage, graph) {
 /** The current job, ready to hand to the agent: prompt + verbatim source + forms. */
 export async function issueJob(store, project_id) {
   const j = await currentJob(store, project_id);
+  if (j.stage === 'repair') return {
+    project_id,done:false,stage:'repair',job:null,validation:j.validation,
+    instructions:'The living-stage pass finished, but the graph has validator rejections. Read the flag bucket. Repair the listed nodes using story_atom_change with these forms, node and expected_version; then call story_atom_next. Only zero current validator rejections is SATISFIED.',
+    forms:formsFor('change',await loadGraph(store,project_id)),
+  };
   if (j.done || !j.job) return { project_id, done: j.done, stage: j.stage, job: null,
     instructions: j.done ? 'The graph is SATISFIED. Use story_atom_find / node / window / source to read it and story_atom_change to grow it.'
       : 'No source yet. Add one with story_atom_add_source (or story_atom_start), then poll story_atom_next.' };

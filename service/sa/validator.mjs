@@ -87,7 +87,7 @@ export function validateNode(entry, graph, { pendingAllowed, dag = LEVEL_DAG } =
  * Each node is checked against the graph without itself, so its stored edges are judged like a fresh write.
  * returns {checked, problems: [{node, kind, message}], flags: [flag ids]}
  */
-export async function validateProject(store, project_id) {
+export async function validateProject(store, project_id, { raiseFlags = true } = {}) {
   const graph = await loadGraph(store, project_id);
   const problems = [], flags = [];
   for (const node of [...graph.nodes.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
@@ -95,7 +95,7 @@ export async function validateProject(store, project_id) {
       graph, { pendingAllowed: false });
     for (const p of v.problems) {
       problems.push({ node: node.id, ...p });
-      flags.push((await raiseFlagOnce(store, { project_id, kind: p.kind, node: node.id, message: p.message })).id);
+      if (raiseFlags) flags.push((await raiseFlagOnce(store, { project_id, kind: p.kind, node: node.id, message: p.message })).id);
     }
   }
   return { checked: graph.nodes.size, problems, flags };
