@@ -284,6 +284,39 @@ try{
  assert.equal(await fallback.evaluate(()=>window.pressCalls.length),1);
  await fallback.close();
 
+
+ // Approval mode stops old graph streams/paints, including visibility/pageshow and a queued graph update.
+ const lifecycle=await approvalPage();
+ await lifecycle.evaluate(origin=>{
+  window.graphMeta={graph:{project:{id:'project_stream',name:'Stream'},nodes:[],timepoints:[],edges:[]},
+   stream:{url:origin+'/stream',token:'browser-test-ticket',project_id:'project_stream',expires_at:Date.now()+300000}};
+  window.openai.toolResponseMetadata=window.graphMeta;window.dispatchEvent(new Event('openai:set_globals'));
+ },origin);
+ await lifecycle.locator('#graph canvas').waitFor({state:'visible'});
+ const connectionDeadline=Date.now()+5000;
+ for(;Date.now()<connectionDeadline&&!streamClients.size;)await lifecycle.waitForTimeout(50);
+ assert.ok(streamClients.size);
+ const approvalConnections=connections;
+ await lifecycle.evaluate(()=>{
+  window.openai.toolResponseMetadata={...window.graphMeta,graph:{...window.graphMeta.graph}};
+  window.dispatchEvent(new Event('openai:set_globals')); // a graph paint is now queued
+  window.openai.toolResponseMetadata={call_tool_result:{_meta:window.approvalMeta}};
+  window.dispatchEvent(new Event('openai:set_globals'));
+  Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});document.dispatchEvent(new Event('visibilitychange'));
+  Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});document.dispatchEvent(new Event('visibilitychange'));
+  window.dispatchEvent(new Event('pageshow'));
+ });
+ await lifecycle.waitForTimeout(350);
+ assert.equal(await lifecycle.locator('#approval').isVisible(),true);
+ assert.equal(await lifecycle.locator('#graph').isHidden(),true,'old queued paint cannot reveal the graph behind approval');
+ assert.equal(connections,approvalConnections,'visibility/pageshow cannot reconnect graph SSE in approval mode');
+ assert.equal(await lifecycle.evaluate(()=>window.pressCalls.length),0);
+ await lifecycle.evaluate(()=>{window.openai.toolResponseMetadata=window.graphMeta;window.dispatchEvent(new Event('openai:set_globals'));});
+ await lifecycle.locator('#graph canvas').waitFor({state:'visible'});
+ for(let i=0;i<50&&connections===approvalConnections;i++)await lifecycle.waitForTimeout(50);
+ assert.ok(connections>approvalConnections,'returning to graph resumes its stream');
+ await lifecycle.close();
+
  assert.deepEqual(errors,[]);
  await mkdir('artifacts',{recursive:true});await page.screenshot({path:'artifacts/packaged-sdk-widget.png'});
 }finally{await browser.close();await new Promise(r=>server.close(r));}
