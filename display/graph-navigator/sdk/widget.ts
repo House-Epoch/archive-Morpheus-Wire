@@ -37,6 +37,11 @@ function stateOf(value:unknown):SavedState|undefined {
   const text=v.content?.find(c=>c.type==='text')?.text;
   return text?stateOf(text):undefined;
 }
+function hostRequest<T>(pending:Promise<T>):Promise<T>{
+  let timeout:ReturnType<typeof setTimeout>;
+  const deadline=new Promise<T>((_,reject)=>{timeout=setTimeout(()=>reject(new Error('host timeout')),10000);});
+  return Promise.race([pending,deadline]).finally(()=>clearTimeout(timeout));
+}
 function resumeMessage(project_id:string,workflow?:Workflow){
   const stage=safeId(workflow?.stage)?workflow.stage:null,job=safeId(workflow?.job)?workflow.job:null;
   return 'Continue the saved Story Atom project '+project_id+'.'+
@@ -54,7 +59,7 @@ async function resumeProject(){
   let prompt=resumeMessage(target);
   try{
     if(!window.openai?.callTool){showFallback('This host cannot read the saved job here.',prompt);return;}
-    const saved=stateOf(await window.openai.callTool('get_project_state',{project_id:target}));
+    const saved=stateOf(await hostRequest(window.openai.callTool('get_project_state',{project_id:target})));
     if(current?.project?.id!==target)return;
     if(saved?.project_id!==target||!saved.workflow)throw new Error('state unavailable');
     const workflow=saved.workflow;
@@ -78,7 +83,7 @@ async function resumeProject(){
     // A visible click may request one turn; stream updates never call this method.
     // Keep the key even if delivery is rejected/uncertain: no silent duplicate send.
     requestedJob=key;requestConfirmed=false;
-    await window.openai.sendFollowUpMessage({prompt,scrollToBottom:false});
+    await hostRequest(window.openai.sendFollowUpMessage({prompt,scrollToBottom:false}));
     requestConfirmed=true;
     if(current?.project?.id===target)resumeStatus.textContent='Continuation requested for the saved project.';
   }catch{
