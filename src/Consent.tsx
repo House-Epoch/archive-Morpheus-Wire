@@ -12,15 +12,16 @@ type Details = { client_name: string; scopes: string[]; redirect_host: string | 
 export function Consent({ services, token, request, service, canGrant, termsRoute = 'connectors' }: {
   services: Services; token: string; request: string; service: string | null; canGrant: boolean; termsRoute?: string;
 }) {
-  const known = [services.mcp, services.sdk].filter((s): s is NonNullable<typeof s> => Boolean(s));
-  const origin = known.find(s => s.pluginOrigin === service)?.pluginOrigin ?? (service ? null : services.mcp.pluginOrigin);
+  const validResources = [services.mcp.mcpUrl, services.storyAtom?.mcpUrl].filter((value): value is string => Boolean(value));
+  const origin = window.location.origin;
+  const resourceIsKnown = service ? validResources.includes(service) : false;
   const [details, setDetails] = useState<Details | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const automatic = useRef(false);
 
   const call = async (path: string, body?: unknown) => {
-    if (!origin) throw Error('This sign-in link names a service Morpheus Wire does not run.');
+    if (!resourceIsKnown) throw Error('This sign-in link names a service Morpheus Wire does not run.');
     const r = await fetch(origin + path, {
       method: body === undefined ? 'GET' : 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
       headers: { Authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
@@ -39,7 +40,7 @@ export function Consent({ services, token, request, service, canGrant, termsRout
       const url = new URL(redirect);
       // The redirect comes from the stored, validated request, never from this page's address.
       const loopback = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-      if ((url.protocol !== 'https:' && !loopback) || url.username || url.password || url.hash || url.searchParams.get('iss') !== origin) throw Error('Invalid authorization response.');
+      if ((url.protocol !== 'https:' && !loopback) || url.username || url.password || url.hash || url.searchParams.get('iss') !== (details?.issuer || origin)) throw Error('Invalid authorization response.');
       window.location.assign(url.href);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
@@ -57,7 +58,7 @@ export function Consent({ services, token, request, service, canGrant, termsRout
     })();
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [request, origin, token]);
+  }, [request, origin, token, service]);
 
   if (error) return <p role="alert" className="splash-error" data-testid="consent-error">{error}</p>;
   if (!details) return <p role="status" className="splash-hint">Loading the sign-in request…</p>;
