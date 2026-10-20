@@ -135,3 +135,14 @@ test('Supabase store hides retired nodes before applying logical limits and supp
   assert.deepEqual((await store.list('sa_nodes',{project_id},{order:'id.asc',limit:1})).map(n=>n.id),['prop_b']);
   assert.equal((await store.list('sa_nodes',{project_id},{includeRetired:true})).length,3);
 });
+
+test('satisfied projects expose bounded correction schemas without reopening the job loop',async()=>{
+  const {store,project_id}=await projectWithTimePoints(1001);
+  await store.update('sa_projects',{id:project_id},{graph_pass:{extract_through:1001,cleanup_through:1001,l5_through:1001},living_stage_completed_at:new Date().toISOString()});
+  const j=await issueJob(store,project_id);
+  assert.equal(j.done,true);assert.equal(j.job,null);
+  assert.ok(j.forms.semantic_relation&&j.forms.node_retire);
+  assert.match(j.instructions,/story_atom_change/);assert.match(j.validation_scope,/not source completeness/);
+  assert.equal(j.forms.node_retire.known_nodes,undefined);assert.equal(j.forms.semantic_relation.fields.time_points.options,undefined);
+  assert.ok(JSON.stringify(j).length<10000);assert.match(j.forms.node_retire.discovery,/story_atom_node/);
+});

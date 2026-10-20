@@ -92,9 +92,16 @@ async function issueJobBody(store, project_id) {
     instructions:'The living-stage pass finished, but the graph has validator rejections. Read the flag bucket. Repair the listed nodes using story_atom_change with these forms, node and expected_version; then call story_atom_next. Only zero current validator rejections is SATISFIED.',
     forms:formsFor('change',await loadGraph(store,project_id)),
   });
-  if (j.done || !j.job) return { project_id, done: j.done, stage: j.stage, job: null,
-    instructions: j.done ? 'The graph is SATISFIED. Use story_atom_find / node / window / source to read it and story_atom_change to grow it.'
-      : 'No source yet. Add one with story_atom_add_source (or story_atom_start), then poll story_atom_next.' };
+  if (j.done) {
+    const graph=await loadGraph(store,project_id);
+    const discover=form=>({...form,fields:Object.fromEntries(Object.entries(form.fields).map(([name,{options,...field}])=>[name,field])),known_nodes:undefined,
+      discovery:'This completed-project schema omits potentially large option lists. Use story_atom_find and story_atom_node for active same-project ids, current versions and source time-point ids before writing.'});
+    return compactJobOptions({project_id,done:true,stage:j.stage,job:null,validation_scope:'Structural DAG, supplied references and recorded semantic evidence; not source completeness, review approval or media readiness.',
+      instructions:'The graph is SATISFIED structurally. Read the flag bucket and source before production. The supplied semantic_relation and node_retire forms support explicit corrections through story_atom_change; do not submit a completed job. Correct references through their own forms before retiring an erroneous node. Generic merge/split/retype is unsupported.',
+      forms:{semantic_relation:discover(buildSemanticForm(graph)),node_retire:discover(buildRetireForm(graph))}});
+  }
+  if (!j.job) return {project_id,done:false,stage:j.stage,job:null,
+    instructions:'No source yet. Add one with story_atom_add_source (or story_atom_start), then poll story_atom_next.'};
   const graph = await loadGraph(store, project_id);
   const promptName = j.stage === 'rehydrate' ? 'rehydrate' : j.stage;
   return compactJobOptions({
