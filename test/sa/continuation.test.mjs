@@ -132,6 +132,9 @@ test('the highest-priority loop contract is inside the first 512 skill/agent cha
 test('published loop output schemas match actual HTTP structured results, with errors separate',async()=>{
  const sa=await startStoryAtom(),nik=await sa.signIn('Schema writer');
  try{
+  const init=await sa.mcp(null,'initialize',{protocolVersion:'2025-06-18'});
+  assert.match(init.instructions.slice(0,512),/next_action/);
+  assert.match(init.instructions.slice(0,512),/progress report is not completion/i);
   const list=await sa.mcp(null,'tools/list',{});
   const loopNames=['story_atom_start','story_atom_next','story_atom_submit','story_atom_add_source'];
   for(const name of loopNames){
