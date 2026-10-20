@@ -102,3 +102,16 @@ test('Graph Navigator receives clean signed thumbnails from owner-scoped Morpheu
  assert.equal(requests[0].init.headers['x-user-id'],x.u.id);
  assert.equal(JSON.parse(requests[0].init.body).project_id,x.p.id);
 });
+
+test('navigator stream ticket stays widget-only and CSP allows only its configured origin',async()=>{
+ const x=await fixture();
+ const bridge=createSdkBridge({store:x.store,env:{...x.env,SA_PUBLIC_URL:'https://sa.example'},morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async()=>Response.json({media:[],links:[],previews:{}})}});
+ const result=(await bridge(x.headers,{id:1,method:'tools/call',params:{name:'open_workspace',arguments:{project_id:x.p.id}}})).body.result;
+ assert.equal(result._meta.stream.url,'https://sa.example/sdk/graph-stream');
+ assert.equal(result._meta.stream.project_id,x.p.id);
+ assert.ok(!JSON.stringify(result.structuredContent).includes(result._meta.stream.token));
+ assert.ok(!JSON.stringify(result.content).includes(result._meta.stream.token));
+ const catalog=(await bridge(x.headers,{id:2,method:'resources/list'})).body.result;
+ const resource=(await bridge(x.headers,{id:3,method:'resources/read',params:{uri:catalog.resources[0].uri}})).body.result;
+ assert.deepEqual(resource.contents[0]._meta['openai/widgetCSP'].connect_domains,['https://sa.example']);
+});

@@ -1,3 +1,4 @@
+import {createGraphStream,streamTicket} from './graph-stream.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { TOOLS, callTool, SKILL } from '../sa/tools.mjs';
@@ -38,12 +39,15 @@ const jsonResult = out => {
 
 export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   let widget;
+  const streamSecret=pressSecret||env.SERVICE_TOKEN||randomUUID();
+  const streamUrl=env.SA_PUBLIC_URL?.startsWith('https://')?new URL('/sdk/graph-stream',env.SA_PUBLIC_URL).href:null;
+  const mediaCache=new Map();
   const html = () => widget ??= deps.widgetHtml ?? readFileSync(new URL('../../dist/graph-widget.html',import.meta.url),'utf8');
   const uri = () => 'ui://morpheus-wire/workspace-'+createHash('sha256').update(html()).digest('hex').slice(0,12)+'.html';
   const widgetMeta = () => ({
     'openai/widgetDescription':'Story Atom Graph Navigator, with linked media frames.',
     'openai/widgetPrefersBorder':true,
-    'openai/widgetCSP':{connect_domains:[],resource_domains:env.SUPABASE_URL?[new URL(env.SUPABASE_URL).origin]:[]},
+    'openai/widgetCSP':{connect_domains:streamUrl?[new URL(streamUrl).origin]:[],resource_domains:env.SUPABASE_URL?[new URL(env.SUPABASE_URL).origin]:[]},
     'openai/ui':{availableDisplayModes:['inline','fullscreen'],preferredDisplayMode:'inline'},
   });
   async function identify(headers) {
@@ -57,20 +61,20 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     if(!legacy?.active) throw error('UNAUTHORIZED');
     return legacy;
   }
-  async function mediaRead(user,path,body) {
+  async function mediaRead(user,path,body,timeout=10000) {
     if(!env.MW_INTERNAL_URL||!env.SERVICE_TOKEN)throw error('MORPHEUS_NOT_CONFIGURED');
     let r;
     try {r=await (deps.fetchImpl||fetch)(env.MW_INTERNAL_URL.replace(/\/+$/,'')+path,{
-      method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(10000),
+      method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(timeout),
       headers:{authorization:'Bearer '+env.SERVICE_TOKEN,'x-user-id':user,'content-type':'application/json'},
       ...(body?{body:JSON.stringify(body)}:{})});}
     catch {throw error('MORPHEUS_UNAVAILABLE');}
     if(!r.ok)throw error('MORPHEUS_READ_FAILED');
     return r.json();
   }
-  async function projectMedia(user,project_id) {
+  async function projectMedia(user,project_id,timeout=10000) {
     await ownedProject(store,user,project_id);
-    const result=await mediaRead(user,'/internal/project_media',{project_id});
+    const result=await mediaRead(user,'/internal/project_media',{project_id},timeout);
     if(!Array.isArray(result.media)||!Array.isArray(result.links)||!result.previews)throw error('INVALID_MEDIA_RESPONSE');
     return result;
   }
@@ -94,7 +98,14 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     };
     let media_status='unavailable',media_count=0;
     try {
-      const media=await projectMedia(user,project_id);
+      const key=user+'|'+project_id;
+      let cached=mediaCache.get(key);
+      if(!cached||cached.expires<Date.now()){
+        const media=await projectMedia(user,project_id,2000);
+        if(mediaCache.size>=256)mediaCache.delete(mediaCache.keys().next().value);
+        cached={media,expires:Date.now()+30000};mediaCache.set(key,cached);
+      }
+      const media=cached.media;
       media_status='ready';media_count=media.media.length;
       const images=new Set(media.media.filter(m=>m.status==='ready'&&m.mime_type?.startsWith('image/')).map(m=>m.media_id));
       const byId=new Map([...graph.nodes,...graph.timepoints].map(n=>[n.id,n]));
@@ -105,8 +116,9 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         if(target)target.thumbnail_url=media.previews[link.media_id];
       }
     }catch{/* The graph remains usable; the explicit delivery status reports the failure. */}
-    return { project_id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, _meta:{graph} };
+    return { project_id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, _meta:{graph,...(streamUrl?{stream:{url:streamUrl,token:streamTicket(streamSecret,user,project_id),project_id,expires_at:Date.now()+300000}}:{})} };
   }
+  const stream=createGraphStream({store,secret:streamSecret,getGraph:graph});
   async function check(who,a) {
     await ownedProject(store,who.user_id,a.project_id);
     if(a.verification_id){
@@ -177,7 +189,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       default:throw error('RETIRED_OR_UNKNOWN_TOOL');
     }
   }
-  return async function bridge(headers,message) {
+  const bridge=async function bridge(headers,message) {
     let who;
     try {who=await identify(headers);}catch(e){return {status:e.code==='UNAUTHORIZED_ADAPTER'?403:401,body:{error:'authorization_required'}};}
     const list=Array.isArray(message)?message:[message],out=[];
@@ -196,6 +208,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
           const a=m.params?.arguments||{},name=m.params?.name,t0=Date.now();
           try {
             const value=await invoke(who,name,a);
+            if(known.get(name)?.annotations?.readOnlyHint===false)stream.notify();
             await store.insert('sh_observations',{service:'storyatom_sdk',tool:name,user_id:who.user_id,project_id:a.project_id??null,ok:true,args_size:Buffer.byteLength(JSON.stringify(a)),latency_ms:Date.now()-t0,canary:false}).catch(()=>{});
             result(jsonResult(value));
           }catch(e){
@@ -208,4 +221,5 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     }
     return {status:out.length?200:202,body:out.length?(Array.isArray(message)?out:out[0]):undefined};
   };
+  return Object.assign(bridge,{stream});
 }

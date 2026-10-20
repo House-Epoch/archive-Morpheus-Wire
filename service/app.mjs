@@ -90,6 +90,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
       try {
         if (WRITE_TOOLS.has(name) && !who.scopes.includes('projects:write')) throw new Error('FORBIDDEN_SCOPE');
         const out = await callTool({ store, morpheus, deps, pressSecret }, who.user_id, name, args);
+        if(WRITE_TOOLS.has(name))sdkBridge.stream.notify();
         await observe({ ...base, ok: true, latency_ms: Date.now() - t0 });
         // _meta is widget-only (HOST CONTRACT §5): the widget ticket rides there, never in the model's text or structuredContent
         const { _meta, ...r } = typeof out === 'object' && out ? out : { text: out };
@@ -109,6 +110,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
     const path = new URL(req.url, 'http://x').pathname;
     if (req.method === 'OPTIONS') return send(res, 204);
     try {
+      if(path === '/sdk/graph-stream' && req.method === 'GET')return await sdkBridge.stream.handle(req,res);
       if (path === '/internal/sdk/mcp' && req.method === 'POST') {
         const b = await readBody(req);
         if (b.error) return send(res, 400, {error:'invalid_request'});
