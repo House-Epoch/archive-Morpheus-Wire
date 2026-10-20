@@ -1,3 +1,103 @@
+# BUILD NOTES — JOB MW-3 (Morpheus side of the shared press contract)
+
+Branch `samo_build_mw1`, continued from f5592c7. Inputs: the SHARED PRESS CONTRACT in the job prompt, `C:\luna-build\astra\LATEST.md`
+(2026-10-19, RED) and Story Atom read-only at `C:\luna-build\sa1` (samo_build_sa1 @58b781d; it has no press code yet). Nothing
+deployed, no live Supabase or Railway touched, nothing merged or pushed to `samo` or `main`.
+
+## What was built this round (pushed)
+
+1. **Press gate** (01211da, `src/core/press.js`). A paid action runs only for a person's widget press. `withPress` refuses
+   with **403 + `raise_flag` (kind `press_refused`)** and pays nothing when `press_id` is missing or not `press_<32 hex>`,
+   or when Story Atom's `POST /internal/verify_press {press_id, user_id, project_id, workspace_id, action, payload_hash}`
+   (SERVICE_TOKEN + X-User-Id, new `storyAtom.verifyPress`) answers anything but `{valid:true}`. Story Atom unreachable
+   during verification: 503, nothing paid, and the flag is held in the outbox. Actions are `approve`, `frame_regenerate`,
+   `rebase`.
+2. **Every spending endpoint goes through it** (`src/core/internal.js`): `/internal/approve` (always), `/internal/rebase_choices`
+   (always), `/internal/frame_flag` when a decision is `regenerate` with a `job_id`. The unconditional `{ pressed: true }`
+   (Astra critical 1, `internal.js:24`) is gone: `pressed: true` is only passed inside a verified press. `/internal/approve`
+   now carries `project_id` + `workspace_id` (the press binding) and the wave or job must belong to them (else 400).
+3. **No other approval path.** The homepage browser approve routes (`POST /operations/waves/:wave/approve`,
+   `POST /operations/jobs/:job/approve`) and the `approval_url` they backed are removed (board: "approval — APPROVE widget
+   only"). Their GET reviews stay. There was already no MCP approval tool. The model `rebase_choices` tool is
+   preview/record only: it records the choices and returns `would_restore` (KEEP OLD) plus the rebuild preview. KEEP OLD is
+   restored only on the press. The model `frame_flag` tool can't carry a `press_id` (strict schema) and never approves.
+4. **Rebase wave key** (Astra warning 3, migration `20261021000000_mwcp_v17_press_contract.sql`). `editor_rebuild` ignores
+   any caller key. It derives `rebase_<sha256(jsonb [project_id, workspace_id, choices, base_version, stale_set])>` in SQL.
+   Choices are sorted by node; `stale_set` is Story Atom's stale items `{node, media_id, reason}` sorted by node:media_id.
+   A retry of the same press reuses the key and the wave. A new edit (new `base_version` or a changed stale set) gets a
+   new key and a new wave instead of `idempotency_conflict`. The REBASE press body now needs `base_version`.
+5. **Same-press retries** (`mwcp_presses`, v17). After `{valid:true}` the press is recorded with its binding, then its
+   result. A retry with the same binding returns the recorded result without asking Story Atom again (Story Atom marks
+   presses used) and spends nothing new. The same `press_id` with any other binding gets 403 + flag. If recording the
+   result fails after the work ran, the response still succeeds (logged), and a retry re-runs the idempotent steps. The
+   acceptance reset (`mwcp_reset_project`, re-created in v17) also counts and deletes presses.
+6. **Fake Story Atom** (`tests/fake-story-atom.js`). `press(user, action, body, {ttl_ms})` mints `press_<32 hex>` like the
+   contract (binding, single use, 10 min). `POST /internal/verify_press` returns `{valid:true}` once for exactly that
+   binding from the same X-User-Id and marks it used. Otherwise it returns `{valid:false, reason: unknown|used|expired|mismatch}`.
+
+## Tests (this round)
+
+`npm test` (build + `node --test tests/*.test.js`): **108 tests, 107 pass, 0 fail, 1 skipped** (the skip is the same one
+as before). Run before each push. New `tests/press.test.js` (6 tests):
+- payload_hash canonicalization; the fake and Morpheus hash the same way.
+- APPROVE negatives:
+  - missing press, malformed press, unknown press;
+  - expired press;
+  - mismatched action, workspace, user and payload;
+  - press already used at Story Atom; same press reused for another body.
+
+  Each gets 403 and one flag, and nothing is approved. Then the real press approves once, and its retry answers without
+  calling `verify_press` again.
+- APPROVE bound to the wave's own workspace.
+- Frame regenerate:
+  - missing, expired and wrong-action presses are refused, and nothing is queued;
+  - keep / edit need no press;
+  - the model tool can't approve;
+  - the same-press retry gives the same answer;
+  - a used press can't approve another job.
+- REBASE negatives: missing, expired and mismatched presses, plus a model tool that tries to send a press. Story Atom down
+  gives 503 with a held flag and no wave. Once Story Atom is back, the same unused press rebuilds.
+- REBASE key:
+  - a retry of the same press keeps the same key and wave, with no second verify;
+  - a legacy `idempotency_key` is ignored;
+  - a new `base_version` gives a new key and wave;
+  - a grown stale set gives a new key and no conflict;
+  - the key equals the documented SQL hash.
+
+The existing waves / flags / queue / execution / story-atom tests now go through real presses from the fake.
+
+## Choices made where the spec is silent (MW-3)
+
+- **payload_hash** = sha256 hex of the canonical JSON of the body exactly as Story Atom forwards it, minus `press_id`. Canonical
+  means object keys sorted at every depth, no whitespace, `undefined` members dropped. **Story Atom must hash the identical
+  body it forwards** (`src/core/press.js` `canonicalJson`; the fake does the same independently).
+- **action** names: `approve`, `frame_regenerate`, `rebase`.
+- **frame_flag**: only a regenerate with `job_id` needs a press; a keep / edit record spends nothing and is accepted without one.
+- **base_version**: an int ≥ 0 or a string of 1–200 characters chosen by Story Atom (e.g. the changed nodes' versions,
+  `character_julie@4`), meaning the revision the REBASE FORM was answered on. Required on `/internal/rebase_choices`.
+- The new migration is v17 (v14–v16 left as they are), so an environment that already has v16 only applies v17.
+- A press whose verification succeeded but whose work threw (e.g. 400 for a mismatched job) stays recorded without a
+  result. A retry re-runs the work and fails the same way; it does not reach Story Atom again.
+
+## Open questions (MW-3)
+
+1. **Story Atom must build its half to match** (sa1 has no press code yet). It needs to:
+   - mint the press only in the person-only widget action;
+   - forward `press_id` on `/internal/approve`, `/internal/rebase_choices` and regenerate `frame_flag`;
+   - add `project_id` + `workspace_id` to the approve body and `base_version` to the rebase body;
+   - hash the forwarded body per the rule above;
+   - serve `POST /internal/verify_press` returning `{valid:true}` / `{valid:false, reason}`;
+   - make `story_atom_rebase` preview/record only.
+
+   Until then the live handoff refuses every paid press, which is safe.
+2. Jobs without a workspace (`prepare_provider_job` without `workspace_id`) can't be approved, because the press binding
+   requires a workspace_id. Is that intended (every paid job belongs to a workspace), or should the binding allow `null`?
+3. The homepage approval page (fallback where no widget can show) is gone with its routes. If a no-widget host still needs
+   approval, the homepage would have to obtain a Story Atom press too.
+4. Two concurrent retries of one press can both run the idempotent work. Waves and approvals are idempotent, but the second
+   frame regenerate would return 400.
+5. Astra gaps 4–5 (SDK widget delivery, live two-service acceptance) are outside this job and still open.
+
 # BUILD NOTES — JOB MW-2 (Morpheus alignment + remaining media code)
 
 Branch `samo_build_mw1`, continued from 2ad3075. Inputs read first: `C:\luna-build\astra\LATEST.md` (independent audit) and
