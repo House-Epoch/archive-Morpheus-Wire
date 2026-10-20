@@ -1,98 +1,66 @@
 ---
 name: morpheus-reference-plates
-description: Make every reference plate the story needs, once and deterministically - people with their ages, wardrobe and conditions, props with their modes, places with their sublocations and six-view tour - and swap in the creator's own photos.
+description: Generate every reference a workspace needs, once and deterministically - cast turnaround sheets and their states, locations in three generations, prop grids - from Story Atom's required media, after CONFIRM STATES and one APPROVE; and promote the creator's own photos.
 ---
 
-# Reference plates
+# Generate references
 
-Plates are identity. A board or clip can only keep a person, prop or place consistent if each one has a plate, and if
-every later plate of the same subject is edited from its first one. Make them in the order below, once each.
+References are identity. A storyboard or clip keeps a person, place or prop consistent only if each one has a reference,
+and if every later image of the same subject is edited from its own identity or base. Story Atom says which references
+the workspace needs and lacks (`required_media`); Morpheus Wire prices, makes, stores and links them.
 
-## Mandatory creator-reference inventory
+## Before anything is made
 
-Before calling `plan_plate`, inventory uploaded photographs and existing linked graph media for every subject. Show or directly reference the creator's actual supplied assets, not substitute images. Confirm which image anchors identity, which depicts wardrobe/state, which depicts location/composition, and whether other references are available. Multiple images of one proposed character do not automatically share identity: seek confirmation when ambiguous. A supplied image can serve as a canonical base when approved and uploaded/linked; the graph stores its subject identity and provenance. Never generate a new base merely because a user-supplied image is not yet linked: first offer to link it or identify the missing upload capability.
+1. **CONFIRM STATES.** States are differences only, pinned to time points. Read Story Atom's state flags (evidence of
+   50% or more) out to the person: confirm, swap, add or drop. Confirmed states are written in Story Atom; only this step
+   writes states.
+2. **Inventory the creator's images first.** For every subject, look at the creator's uploads and the media already
+   linked. A photo the person promotes is a reference as it is: upload it (inline widget), link it with
+   `link_node_media` (`role: "reference"`, the subject's `node`, `slot` = the slot it fills). Uploads and promoted images
+   count as filled; nothing is generated for them.
+3. **The required media diff.** `estimate_wave` with `project_id`, `workspace_id` and `wave: "references"`. Every item is
+   one slot of one node: its route, model and credits. Slots with no route come back in `unrouted`: report them.
 
-If a base must be generated, derive the prompt from the verified story graph and style guide and use the provider/model chosen by the plan (such as Soul 2 for a person or location, Z Image for a prop). Generation requires the relevant wave authorization, not simply a request to "work on cast". Follow-on states/wardrobe/boards must retain reference IDs and edit from the linked base. If media-provider or upload tools are unavailable, do not substitute stock imagery or simulate a finished reference.
+## What each route makes (04 media wiring)
 
-## When
+| Subject | Route | How |
+|---|---|---|
+| cast identity | `cast_turnaround` | One text-only 16:9 sheet, 2048×1152, on Seedream 5 Flash: A full body front, B full body back, C head-and-shoulders icon, D both-eyes strip, E mark close-up or mini head turnaround. Plain white, no text. |
+| cast age variant | `identity_variant` / `person_age` | A new identity edited from the base sheet (Nano Banana 2.1). |
+| cast state, wardrobe, condition | `cast_state` / `wardrobe` / `condition` | "Edit image 1. Same person, same sheet layout and panels. Change only: [difference]." Image 1 is the cast member's OWN identity sheet, never another state. |
+| location | `location_draft` → `location_icon` → `location_final` | Dollhouse cutaway from exactly 90° above (draft, text only); an eye-level perspective icon from the draft; the final top-down edited from the draft to the icon's quality. |
+| sublocation, landmark, tour | `sublocation` / `place_landmark` / `tour` | Drawn in the parent's dollhouse; its own eye-level perspective. |
+| location state | `location_state` | Physical changes only, an edit of the top-down. Lighting and time of day are not states. |
+| prop | `prop_grid` | One square-cell grid of the base and its states, in order, on Seedream 5 Flash; the base cell is the icon. |
+| prop mode | `prop_mode` | An edit of the prop's base. |
 
-- After the moodboard is linked and approved (`get_project_state`: `moodboard` completed; a current `style_guide`).
-- Before the cut's Director Boards. `plan_board` refuses a block until every character, location and prop that takes
-  part in its points has a current base plate.
+Order: identities and bases first (they have no image inputs), then everything edited from them.
 
-## Which plates the story needs
+## Run
 
-Read the graph with `vault_search` (by `kind`) or `vault_at_time`, and list what takes part in the story's points:
+1. Show the person the list and the estimate, then `request_wave_approval`. Nothing is paid until they press APPROVE.
+2. When `read_wave` says `approved`, prepare each item with `prepare_provider_job` (`wave_id`, `item_key`, the item's
+   `route`, the template filled from the graph word for word, the inputs in order) as `morpheus_provider_execution`
+   describes. The association is `role: "reference"` (or `icon`, `state`, `sheet` for crops), the item's `node` and
+   `slot`, and the `workspace_id`.
+3. Collect each job until it is `ingested`. The service checks the file (valid, ratio, not blank), stores the clean
+   original, keeps a tagged copy (the node's name in a black box, top right) for generation, links both to the node and
+   hands the link to Story Atom. A failed check gets one retry under the same approval; then a flag.
+4. Review each result against its node before the person sees it (`morpheus_visual_review_and_refinement`). Raise a flag
+   with `raise_flag` for anything that contradicts the graph.
+5. Show the references as they arrive (the navigator streams them in) and ask for the person's verdict.
 
-| Note | Plate | `plan_plate` arguments | Made from | Route |
-|---|---|---|---|---|
-| character | base: identity on plain grey, safe undergarments, neutral pose | `target: character_*`, `plate: "base"` | text only | `person_base` (Soul 2, 3:4, 2k) |
-| character | each age in `fields.ages[]` other than the base age | `plate: "age"`, `slug: <ages[].slug>` | the base plate | `person_age` (GPT Image 2.5 Flare, 3:4) |
-| wardrobe | the outfit plate | `target: wardrobe_*`, `plate: "base"` | the owner's base plate, or the age plate the wardrobe names (`fields.age`) | `wardrobe` (GPT Image 2.5 Flare, 3:4) |
-| wardrobe | each condition in `fields.conditions[]` (wet, muddy, wounded) | `plate: "condition"`, `slug: <conditions[].slug>` | that wardrobe plate | `condition` (GPT Image 2.5 Flare, 3:4) |
-| prop | base: one clear object, square, no people | `target: prop_*`, `plate: "base"` | text only | `prop_base` (Z Image, 1:1) |
-| prop | each mode in `fields.modes[]` (docked, open, broken) | `plate: "mode"`, `slug: <modes[].slug>` | the prop's base | `prop_mode` (GPT Image 2.5 Flare, 1:1) |
-| location | base: one empty wide establishing view, no people | `target: location_*`, `plate: "base"` | text only | `place_base` (Soul 2, 16:9, 2k) |
-| location | each place-within-place in `fields.places[]` | `plate: "place"`, `slug: <places[].slug>` | the location's base | `sublocation` (GPT Image 2.5 Flare, 16:9) |
-| location | the six-view tour (60° radial or orbital views on one 2×3 sheet) | `plate: "tour"` | the location's base | `tour` (GPT Image 2.5 Flare, 21:9) |
+## Directing a reference
 
-Order: every base plate first (they have no inputs), then ages, wardrobe, conditions, modes, sublocations and tours.
-An edit plate needs its base plate (and the style reference) linked first; `plan_plate` says so when it is missing.
-
-Make only what the story uses. A character with one wardrobe and no conditions needs a base and one wardrobe plate. A
-location that appears in one point does not need a tour unless a board's camera moves through it.
-
-## Run, one plate at a time
-
-1. `plan_plate` with `project_id`, `target`, `plate`, `slug` when the plate has one, and `note` for a director note.
-2. Read what the plan will send: the prompt (style sentence, the plate's lead instruction, then the graph's own fields),
-   the route, and `inputs` (the base plate, then the STYLE REFERENCE, for an edit). The program builds the prompt from
-   the graph; you do not rewrite it. To change a plate, change the note or the graph, not the prompt.
-3. Before preparing, tell the person what the batch makes, for example: "4 base plates (2 people at 3:4, 1 prop at 1:1,
-   1 place at 16:9), then 3 edits from them."
-4. **Budget first.** All the plates the graph needs belong to the `references` wave. Before the first render, `estimate_wave` with `wave: "references"`, show the person the items and credits, `request_wave_approval`, and give them the `approval_url`. Once `read_wave` says `approved`, prepare each job with `wave_id` and the plan's `prepare.item_key`: it is admitted at once. See `morpheus_provider_execution` for the refusals. The wave counts every missing
-   plate from the graph, in this skill's order; `exclude` drops plates the person does not want yet (a tour, say).
-5. Prepare, approve and submit each plate through `morpheus_provider_execution` (`get_skill`), with the plan's
-   `prepare.medias` as `inputs` (none for a base plate; the base plate and the STYLE REFERENCE for an edit, which the
-   service carries to Higgsfield itself) and exactly the plan's `association`: `role: "reference"`, the plate's `cid`
-   and `association_meta` (`plate`, and `slug` for an age, condition, mode or place). The wrong `plate` or `slug`
-   breaks every board that looks the plate up, so never rewrite it.
-6. `collect_provider_job` until the job is `ingested`; visual references remain **unlinked review candidates** even when collection is requested with `link: true`. The service stores verified bytes; it does not approve a face, outfit or location. Never re-upload provider-generated media.
-7. Inspect the actual plates with `morpheus_visual_review_and_refinement`, display them, and collect creator approval. For each accepted image call `link_node_media` using its original `reference` role and authored `plate`/`slug`. This call also saves and links a separately preserved black-box/white-name tagged derivative. Run `verify_workspace` and confirm the tagged derivative before downstream board use.
-
-Plates that are linked and current are never made twice unless the person asks for that plate again.
-
-## Directing a plate
-
-- Feedback on one plate becomes its `note` (up to 2000 characters), for example
-  `weathered navy wool coat, brass buttons, oilskin trousers`. Plan that plate again with the note and remake only it.
-- If the feedback is a story fact (her hair is grey, the lamp is brass), write it to the graph first with
-  `write_story_node` so every later plate and board inherits it, then remake the plate.
-- A remade base plate makes its edit plates stale. List them, and offer to remake them so the likeness carries through.
-
-## The creator's own photo as a plate
-
-When the creator gives a photo of an actor, a place or an object and wants it used:
-
-1. Look at it and write its visual traits into the graph note (`appearance`, `hair`, `face`, `marks` on a character; the
-   place's or prop's body). Story Atom is text only; the description is how the graph knows the look.
-2. Upload it (`reserve_media_upload`, `finalize_media_upload`, inline workspace only): it is the creator's own file, the
-   one kind of plate that is uploaded. Link it with `link_node_media`: `role: "reference"`, the note's `cid`,
-   `association_meta.plate: "base"`. It is now the base plate; nothing is generated.
-3. Every edit plate (ages, wardrobe, conditions, modes, sublocations, tour) is then made from that photo, so the likeness
-   carries: the plan lists it in `prepare.medias`, and the service imports it to Higgsfield at dispatch. If plates were
-   already edited from an older base, offer to remake them.
-4. If boards already show the old likeness, offer to remake those boards too.
-
-## Done
-
-The references stage is complete when every character, location and prop that takes part in a point has a current
-base plate, and the plates the cut needs are linked. Show the full set, get the person's approval, then call
-`complete_stage` with `stage: "references"`, `approved_by_user: true` and `expected_stage_version`.
+- Feedback that is a story fact (her hair is grey) goes into the graph through Story Atom first; the reference is then
+  stale and rebuilt from the `rebuild` wave.
+- Feedback on one image only is a targeted edit of that image (a new job on its edit route with the image as input).
+- Rebuilding a base makes everything edited from it stale; Story Atom lists it, the REBASE FORM asks the person, and
+  `rebase_choices` records the answers.
 
 ## Never
 
-- Never make a later image of a subject from text alone; it is always an edit of the first image.
-- Never send a plate with people in a prop or place base, or with props in a person's base.
-- Never ask the model to draw name labels; labels are stamped after rendering.
-- Never substitute an unrelated image for a missing input.
+- Never make a later image of a subject from text alone; it is always an edit of its identity or base.
+- Never make a state from another state.
+- Never ask the model to draw name labels; the service stamps them on the tagged copy.
+- Never substitute an unrelated image for a missing input, and never show the person a tagged copy.

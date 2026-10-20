@@ -1,25 +1,39 @@
 # Morpheus Base Reference Plates
 
 ## Purpose
-Establish the first approved visual identity for a character/person, location, or prop that has no approved canonical base asset. This skill is the authority for **initial identity references**, not wardrobe, condition, age, time-of-day, or other derived visual-state edits.
+Establish the first approved visual identity of a cast member, location or prop that has no identity or base yet. This
+skill is the authority for **initial identity references**: the cast turnaround sheet, the location's three generations
+and the prop grid. Age variants, wardrobe, conditions and other states are edits, owned by
+`morpheus_state_reference_plates`.
 
 ## Activation
-Activate after intent is known and the requested scope has a verified Story Atom/Vault graph. Use this skill when a required subject has no approved base. If the creator supplies a usable existing image, offer to establish that as the approved base rather than generating a replacement.
+Activate inside GENERATE REFERENCES, after the workspace's media style is confirmed, when Story Atom's `required_media`
+lists an identity or base slot for a subject (`cast_turnaround`, `location_draft`, `location_icon`, `location_final`,
+`prop_grid`). If the creator supplies a usable image, offer to promote it as the base instead of generating one.
 
 ## Procedure
-1. Read the active project, requested story scope, relevant node and its dependencies/relationships. Retrieve the project visual/media style from the authoritative project graph or its approved style node, including medium (live action, animation, etc.), art direction, textures, camera/lighting vocabulary, and consistency constraints. If style is not established and materially affects the output, clarify it before generation.
-2. Inventory existing media associations and uploaded assets, including provenance and approval. Do not mistake the absence of a graph link for proof the creator has no image. Ask whether the creator wants to provide or use an existing reference.
-3. For each missing character, location, or prop, synthesize a natural, subject-specific visual prompt from the **full relevant graph context**, canonical features, environment and visual style. Optimize clarity and appearance; avoid ungrounded rigid stock templates. Keep subject identity separate from transient states. For a person, establish recognizable anatomy/face/hair/permanent markings; for a place, defining layout/materials/landmarks; for a prop, shape/material/scale/recognizable details.
-4. Select the available model route appropriate to base generation (current planner: Soul 2 for characters and locations, Z Image for props, with documented fallback routes). Inspect the actual provider catalog and constraints; do not invent or force an unavailable model.
-5. Explain the intended reference and provider cost before any spending, using the approved job/budget authorization path. Prepare and execute only authorized media requests. No media should be generated merely by reading this skill.
-6. Inspect the actual resulting image(s) with the creator. Ask for approval or targeted correction. Only approved results become canonical base media associated with the corresponding graph node. Record origin, provider/model, prompt, style source, revisions and linked asset ID.
-7. Run workspace verification and report any missing links or unapproved assets. If correcting the base, mark dependent state plates, boards and videos stale; preserve history and regenerate only affected outputs after authorization.
+1. Read the subject's node in Story Atom (its `appearance`, marks, contents, owner) and the workspace's media style. The
+   graph owns the facts; the reference only realizes them.
+2. Inventory the creator's uploads and the media already linked to the node (`list_node_media`). A promoted upload is
+   linked with `link_node_media` (`role: "reference"`, the node, the slot) and counts as filled: nothing is generated.
+3. Fill the route's template from the graph, word for word (04 media wiring):
+   - cast: `[STYLE LINE] Character turnaround sheet of [NAME]: [age], [hair], [clothing], [face], [condition]. Panel A
+     full body front, B full body back, C head-and-shoulders icon, D both-eyes close-up strip, E [mark close-up | mini head
+     turnaround]. Plain white, no text.` 16:9, 2048×1152, on Seedream 5 Flash, text only. Code dissects A, B (648×1152),
+     C (752²), D and E (752×197).
+   - location: the dollhouse draft from exactly 90° above (text only), then the eye-level perspective icon from the draft,
+     then the final top-down edited from the draft to the icon's quality; all on Nano Banana 2.1.
+   - prop: one square-cell grid, the base first then each state in order, on Seedream 5 Flash; cell 1 is the icon.
+4. Price and approve through the `references` wave (`estimate_wave`, `request_wave_approval`, the APPROVE widget), then
+   prepare, submit and collect through `morpheus_provider_execution`. No media is generated merely by reading this skill.
+5. Review the result against the node before the person sees it (`morpheus_visual_review_and_refinement`); raise a flag
+   for anything that contradicts the graph. A failed automatic check gets one retry, then a flag.
+6. The stored result is linked to the node with its slot and workspace; the service keeps a tagged copy for generation
+   (`morpheus_reference_identity_tagging`) and hands the link to Story Atom.
 
 ## Invariants
-- An approved base is the reference authority for later state edits, never an independently regenerated substitute.
-- The story graph owns character/location/prop facts and project style; approved base media owns their realized visual identity.
-- No unrelated external image searches or silent stand-ins for creator-provided media.
-- If source, tools, style, or permissions are missing, explain the blocker rather than manufacture completion.
-
-## Required finalization: tag before downstream use
-After the creator approves a base/state reference for any character, location or prop, invoke `skills/morpheus_reference_identity_tagging/SKILL.md` and its deterministic raster step. This is mandatory for creator-uploaded and provider-generated source images alike. Keep the original approved image as authority; create, verify, and persist a separate subject-name-tagged derivative with graph cid and source revision. Only a verified tagged derivative is eligible as a Director Board/video ingredient. If image processing or persistence fails, the reference remains approved but **not ingredient-ready**. Do not bypass the tag or regenerate an unrelated substitute.
+- An identity or base is the authority for every later edit of that subject, never replaced by an independent
+  regeneration. A changed base marks its descendants stale in Story Atom; the person decides with the REBASE FORM.
+- The story graph owns the facts; the base image owns their realized look.
+- No unrelated external images and no silent stand-ins for the creator's media.
+- If the source, a tool, the style or the approval is missing, say what is missing rather than manufacture completion.

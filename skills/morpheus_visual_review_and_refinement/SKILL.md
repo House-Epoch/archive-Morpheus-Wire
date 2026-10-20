@@ -10,6 +10,8 @@ Preserve original outputs and provenance. Inspect the corrected result and compa
 
 A rendered result does not self-certify correctness. Report unresolved issues and respect the creator's judgment.
 
+Review each result against its Story Atom node BEFORE the person sees it, and raise a flag (`raise_flag`, a short `kind` such as `review_finding`, the node and a one-line message) for every objective mismatch with the graph. The flag goes to the project's Story Atom flag bucket, where the person answers it. A storyboard frame's fix is decided in FRAME REVIEW (regenerate, edit or keep); a reference's fix is a targeted edit of that reference. Show the person clean copies only; tagged copies are for generation.
+
 ## Inspection matrix and disposition
 Before promoting an asset, compare the finished image against the graph moment, media style, source reference identity, scope and output orientation. Inspect five dimensions separately: (1) graph meaning and who/what should appear, (2) facial and physical identity, wardrobe and prop state, (3) spatial placement, sightlines, anatomy and screen direction, (4) style, lighting, tonal fidelity and intended crop, and (5) technical readiness, including pixels, aspect, sharpness, label legibility, and unintentional artifacts. Give the creator a short findings report, distinguishing a required correction from an optional aesthetic improvement. Never claim a render is inspected if actual pixels are inaccessible.
 

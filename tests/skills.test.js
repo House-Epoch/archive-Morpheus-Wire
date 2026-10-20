@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
 import { SKILLS, skillByName } from '../src/core/orchestration-skills.js';
-import { ROUTES, VIDEO_RESOLUTION, providerArguments, providerMedias } from '../src/core/execution/plates.js';
+import { ROUTES, VIDEO_RESOLUTION, providerArguments } from '../src/core/execution/routes.js';
 import { applyVideoDefaults, promptSchema } from '../src/core/execution/jobs.js';
 import { TOOLS } from '../src/core/tools/index.js';
 
@@ -12,32 +13,51 @@ const higgsfield = name => ({ name, inputSchema: { type: 'object', required: ['p
   { type: 'string' }] } } } });
 
 const cell = v => v.trim().replace(/^`|`$/g, '');
-const parseArgs = text => Object.fromEntries(text.split(',').map(s => s.trim()).filter(Boolean).map(s => s.split('=')).map(([k, v]) => [k, v === 'true' ? true : v === 'false' ? false : v]));
+const none = v => (v === '—' ? null : v);
+const parseArgs = text => text === '—' ? undefined : Object.fromEntries(text.split(',').map(s => s.trim()).filter(Boolean).map(s => s.split('=')).map(([k, v]) => [k, v === 'true' ? true : v === 'false' ? false : v]));
 
 test('the provider skill route table is exactly the code routes', () => {
   const text = skillByName('morpheus_provider_execution').text;
-  // The route table's rows: a route name, then its provider tool (the waves table also starts rows with a name).
   const rows = text.split('\n').filter(l => /^\| `[a-z_]+` \| `generate_[a-z]+` \|/.test(l)).map(l => l.split('|').slice(1, -1).map(cell));
   assert.deepEqual(rows.map(r => r[0]).sort(), Object.keys(ROUTES).sort(), 'every route has one row');
   for (const [name, tool, model, args, fallback, fallbackArgs] of rows) {
     const r = ROUTES[name];
-    assert.deepEqual([tool, model, parseArgs(args), fallback, parseArgs(fallbackArgs)], [r.tool, r.model, r.args, r.fallback, r.fallback_args], 'route ' + name);
+    assert.deepEqual([tool, model, parseArgs(args), none(fallback), parseArgs(fallbackArgs)], [r.tool, r.model, r.args, r.fallback, r.fallback_args], 'route ' + name);
   }
 });
 
-test('every video route renders at 480p standard bitrate, fallbacks included', () => {
-  for (const name of ['clip', 'clip_edit']) {
+test('route table per file 12 MEDIA WIRING: Seedream for turnaround and prop grid, Nano Banana for every edit, GPT flare high comic, Seedance 480p clips', () => {
+  assert.equal(ROUTES.cast_turnaround.model, 'seedream_5_flash'); assert.equal(ROUTES.prop_grid.model, 'seedream_5_flash');
+  for (const name of ['identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition', 'prop_mode', 'location_draft', 'location_icon', 'location_final', 'location_state',
+    'place_landmark', 'sublocation', 'tour', 'style_transfer', 'cover_edit', 'storyboard', 'frame_edit', 'frame_regenerate']) {
+    assert.equal(ROUTES[name].model, 'nano_banana_2_1', name);
+    assert.deepEqual([ROUTES[name].fallback, ROUTES[name].fallback_args.variant, ROUTES[name].fallback_args.quality], ['gpt_image_2_5', 'flare', 'medium'], name);
+  }
+  assert.deepEqual([ROUTES.comic_page.model, ROUTES.comic_page.args.variant, ROUTES.comic_page.args.quality, ROUTES.comic_page.args.aspect_ratio, ROUTES.comic_page.fallback], ['gpt_image_2_5', 'flare', 'high', '2:3', 'nano_banana_2_1']);
+  for (const name of ['clip', 'clip_extend']) {
+    assert.equal(ROUTES[name].model, 'seedance_2_5');
     assert.equal(ROUTES[name].args.resolution, VIDEO_RESOLUTION);
     assert.equal(ROUTES[name].args.bitrate_mode, 'standard');
+    assert.equal(ROUTES[name].args.generate_audio, true);
+    assert.equal(ROUTES[name].fallback, null);
   }
-  assert.equal(ROUTES.clip.fallback_args.resolution, VIDEO_RESOLUTION);
-  assert.equal(ROUTES.clip_edit.fallback_args.mode, 'std');
-  assert.deepEqual(providerArguments(ROUTES.clip, { duration: 12 }), {
+  assert.equal(ROUTES.clip.args.mode, 'omni_reference');
+  assert.deepEqual([ROUTES.voiceover.model, ROUTES.voiceover.args.variant], ['text2speech_v2', 'elevenlabs']);
+  assert.deepEqual(providerArguments('clip', { duration: 30 }), {
     tool: 'generate_video', prompt_field: 'params.prompt',
-    arguments: { params: { model: 'seedance_2_5', mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true, duration: 12 } },
-    fallback_arguments: { params: { model: 'grok_video_v15', resolution: '480p' } },
+    arguments: { params: { model: 'seedance_2_5', mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true, duration: 30 } },
   });
-  assert.deepEqual(providerMedias(ROUTES.clip_edit, [{ role: 'video', asset_id: 'a' }, { role: 'identity', asset_id: 'b' }]).map(m => m.role), ['video_references', 'image_references']);
+  assert.equal(providerArguments('clip', {}, { fallback: true }), null);
+  assert.equal(providerArguments('cast_state', {}, { fallback: true }).arguments.params.model, 'gpt_image_2_5');
+});
+
+test('old model names are swept out of skills/ and src/', () => {
+  const OLD = /soul[ _]?2|text2image_soul|z[ _]image|grok[ _]video|kling|seed[ _]audio|elevenlabs[ _]v4|moodboard_sample|director_board_preset/i;
+  const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(dir + '/' + e.name) : [dir + '/' + e.name]);
+  for (const file of [...walk('skills'), ...walk('src')].filter(f => /\.(md|js)$/.test(f))) {
+    const hit = OLD.exec(readFileSync(file, 'utf8'));
+    assert.equal(hit, null, file + ' still names ' + hit?.[0]);
+  }
 });
 
 test('prepare writes nested prompts and holds video to 480p unless the person asked for more', () => {
@@ -51,27 +71,25 @@ test('prepare writes nested prompts and holds video to 480p unless the person as
   assert.throws(() => applyVideoDefaults(video, { params: { model: 'seedance_2_5', resolution: '1080p' } }, 'params.prompt'), /video_resolution_above_default/);
   assert.throws(() => applyVideoDefaults(video, { params: { model: 'seedance_2_5', bitrate_mode: 'high' } }, 'params.prompt'), /video_resolution_above_default/);
   assert.equal(applyVideoDefaults(video, { params: { model: 'seedance_2_5', resolution: '1080p' } }, 'params.prompt', { allowAbove: true }).params.resolution, '1080p');
-  assert.equal(applyVideoDefaults(video, { params: { model: 'kling_video_edit' } }, 'params.prompt').params.mode, 'std');
-  assert.equal(applyVideoDefaults(video, { params: { model: 'kling_video_edit' } }, 'params.prompt').params.resolution, undefined);
-  assert.throws(() => applyVideoDefaults(video, { params: { model: 'kling_video_edit', mode: 'pro' } }, 'params.prompt'), /video_resolution_above_default/);
   assert.deepEqual(applyVideoDefaults(image, { params: { model: 'gpt_image_2_5', resolution: '4k' } }, 'params.prompt'), { params: { model: 'gpt_image_2_5', resolution: '4k' } });
   assert.deepEqual(applyVideoDefaults(audio, { params: { model: 'text2speech_v2' } }, 'params.prompt'), { params: { model: 'text2speech_v2' } });
-  // A video model named through a tool without "video" in its name is still held to 480p.
   assert.equal(applyVideoDefaults(higgsfield('generate'), { params: { model: 'seedance_2_5' } }, 'params.prompt').params.resolution, '480p');
-  // A closed schema that has no resolution is left alone rather than sent an argument it would reject.
   const closed = { name: 'runway_video', inputSchema: { type: 'object', additionalProperties: false, properties: { prompt: { type: 'string' } } } };
   assert.deepEqual(applyVideoDefaults(closed, { prompt: 'p' }, 'prompt'), { prompt: 'p' });
 });
 
 // Names that read like a tool call in a skill must be a Morpheus tool or a named provider tool.
 const PROVIDER_TOOLS = new Set(['generate_image', 'generate_video', 'generate_audio', 'media_import_url', 'list_voices']);
-const TOOL_LIKE = /^(get|list|read|plan|set|complete|reopen|link|unlink|vault|run|prepare|execute|collect|cancel|recover|open|create|write|verify|reserve|finalize|select|refresh|query|save|update|graph|compile|generate)_[a-z0-9_]+$/;
-test('every tool a skill names exists', () => {
+const TOOL_LIKE = /^(get|list|read|plan|set|complete|reopen|link|unlink|vault|run|prepare|execute|collect|cancel|recover|open|create|write|verify|reserve|finalize|select|refresh|query|save|update|graph|compile|generate|estimate|request|raise|frame|rebase)_[a-z0-9_]+$/;
+const ROUTE_OR_FIELD = new Set([...Object.keys(ROUTES), 'frame_flag', 'rebase_choices', 'raise_flag']);
+test('every tool a skill names exists, and no skill names a deleted graph, vault, document or agent tool', () => {
   const tools = new Set(TOOLS.map(t => t.name));
   for (const s of SKILLS) {
-    const named = [...s.text.matchAll(/`([a-z][a-z0-9_]+)`/g)].map(m => m[1]).filter(n => TOOL_LIKE.test(n));
+    const named = [...s.text.matchAll(/`([a-z][a-z0-9_]+)`/g)].map(m => m[1]).filter(n => TOOL_LIKE.test(n) && !Object.keys(ROUTES).includes(n) && !/_(credits|id|key|version|field|hash)$/.test(n));
     for (const n of named) assert.ok(tools.has(n) || PROVIDER_TOOLS.has(n), s.name + ' names `' + n + '`, which is not a tool');
+    assert.ok(!/`(graph_node|save_graph|run_graph_batch|read_graph|query_graph|get_chr_window_graph|get_time_window|get_story_node|write_story_node|update_story_node|vault_[a-z_]+|list_documents|read_document|write_document|start_agent_task|plan_moodboard|plan_board)`/.test(s.text), s.name + ' names a deleted tool');
   }
+  for (const n of ROUTE_OR_FIELD) assert.ok(tools.has(n) || ROUTES[n], n);
 });
 
 test('skills are substantial and carry no Electron-only commands as instructions', () => {
@@ -81,10 +99,11 @@ test('skills are substantial and carry no Electron-only commands as instructions
   }
 });
 
-test('the provider skill hands inputs to the service and never asks for hand uploads of results', () => {
+test('the provider skill hands inputs to the service, sends tagged copies and never asks for hand uploads of results', () => {
   const text = skillByName('morpheus_provider_execution').text;
-  assert.ok(text.includes('`inputs` = `prepare.medias`') && text.includes('collect_provider_job'));
-  assert.ok(!/Stop and report which input is missing/.test(text), 'still stops on missing provider media ids');
+  assert.ok(text.includes('collect_provider_job') && text.includes('TAGGED copy'));
+  assert.ok(/APPROVE widget/.test(text) && /chat is not an\s+approval/.test(text));
   assert.ok(!/finalize_media_upload|reserve_media_upload/.test(text), 'still routes provider results through hand uploads');
   assert.ok(/Never upload a provider result by hand/.test(text));
+  assert.ok(!/ceiling_credits|WAVE_BUDGET_EXCEEDED/.test(text), 'no budget ceiling');
 });

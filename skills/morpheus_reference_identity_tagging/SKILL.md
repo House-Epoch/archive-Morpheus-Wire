@@ -1,22 +1,45 @@
 # Morpheus Reference Identity Tagging
 
 ## Purpose
-Apply a deterministic, readable identity label to image ingredients used for Director Boards and video generation. The label tells the downstream model **which graph subject (character, place, or prop) an image represents**, not what dialogue to invent. This is an automated image-processing operation, not generative media.
+Keep two copies of every reference, linked to the same Story Atom node (decided with Nik, 12 rule 18):
+- the **TAGGED copy**, the subject's name burned in (bold white text in a solid black box, top right): the ONLY copy fed to
+  generation, so every model sees whose image it is;
+- the **CLEAN copy**, the image as made or uploaded: the ONLY copy shown in the UI and offered for download.
 
-## Activation
-Activate after a base or state reference has been approved, when preparing a labeled reference sheet or passing multiple cast images to a Director Board or video job. Tag every approved character, location, and prop image individually **before** stitching sheets or composing provider image ingredients. For a changed state, reuse the same stable subject name, not the costume or state title as the identity label. For an intentional disguise, retain the canonical graph character ID internally and use the creator-approved visible name or disguise alias on the image when appropriate.
+The style reference is tagged differently: a diagonal yellow band reading STYLE REFERENCE ONLY, so no model copies its
+content.
 
-## Steps
-1. From the approved graph node, read `cid`, subject kind (character, location, or prop), canonical display name and any creator-approved alias. Obtain the approved **source image bytes** and record source `asset_id`/revision; never infer identity from appearance or arbitrary filenames.
-2. Use the deterministic raster utility `scripts/tag-reference-image.py` where a Python/Pillow runtime is available, or an equivalent server image processor. The reference pixels outside the label area must remain unchanged. Do not ask an image-generation model to print a label.
-3. Place a **solid black rectangular label at the top right** with a black frame, bold **white** text horizontally and vertically centered inside the box. Keep a consistent margin and high legibility at the final provider input resolution. Text must be a literal approved subject name; escape and normalize input so it cannot become a prompt or path instruction. Handle long names by sizing/line-wrapping rather than clipping.
-4. Write a **new derived tagged asset**, keeping the untagged approved canonical plate unchanged. Save its provenance (`source_asset_id`, source revision, `cid`, display name, tag parameters, processor version, content hash). Do not silently overwrite canonical references.
-5. Inspect the result: top-right placement, centered white lettering, legibility, correct identity and no unintended crop. Verify the tagged asset actually exists and is accessible before passing its ID as an ingredient.
-6. Construct downstream prompts using exactly the same graph character names as the tags: e.g. `JULIE speaks: "..."`, `EVAN responds: "..."`. Bind delivery, tone, voice and action to the speaker's graph node and corresponding tagged reference. Labels are a disambiguation aid, **not a guarantee** of model speaker accuracy.
-7. Reuse already tagged assets if source asset revision, label and renderer version match. Regenerate tagged derivatives only when these inputs change. Link tagged derivatives as presentation/ingredient assets, never as base or state identity authority.
+## How it runs (code, not a prompt)
+Tagging is a deterministic image step inside Morpheus Wire, not a paid generation. It runs automatically:
+- when a reference, icon, state or sheet is linked (`link_node_media`, or a job's association at collection);
+- when a style reference is linked (`role: "style_ref"`).
+The service stores the tagged copy as its own media item (variant `tagged`, pointing at its clean copy), links it to the
+same node, role, slot, workspace and time point, and keeps it out of every media list the person sees. The clean original
+is never changed.
 
-## Limits
-Tag characters, locations and props by default; the names must match the graph. Do not stamp the style moodboard with a subject identity label; it uses its own STYLE REFERENCE marking. Provider input binding, graph linking and private media storage require the actual connected cloud tools; a standalone script by itself does not persist an asset into Morpheus.
+## Names
+The label is the node's name from Story Atom. When the link carries no `label`, the service derives it from the node id
+(`character_evan_mercer` → `Evan Mercer`). Pass `label` when the graph's name differs from the id.
 
-## Mandatory completion gate
-A reference-generation operation is **not ready for downstream production** merely because its untagged image has been approved. On approval of any base or state plate for a character, location or prop, trigger deterministic tagging as the final reference-output step. Verify a separate tagged derivative has actually been created, stored and associated with its source asset and graph cid. Only then mark the reference **ingredient-ready**. If tagging or persistence fails, keep the approved untagged reference, report a pending-label blocker, and prohibit its use in board/video ingredients; do not silently pass the raw asset. Re-tag changed sources idempotently. This requirement applies to supplied images approved as bases as well as newly generated images. 
+## Generation inputs
+Whenever a job names a clean reference as an input, the service sends its tagged copy instead. Reference sheets for
+storyboards and clips are stitched from tagged copies. A job never receives a clean reference that has a tagged copy.
+
+## Failure is flagged, never skipped
+If the label cannot be made or stored (an unreadable image, a storage error), the clean link stands, a `tagging_failed`
+flag goes to the Story Atom flag bucket, and that reference is not used for generation until it is tagged. Never fall back
+to sending the clean copy, and never regenerate the image to get around a tagging failure.
+
+## Reuse
+A tagged copy is made once per clean copy and reused by every job. A new clean version (a rebuilt or edited reference)
+gets its own tagged copy; the old pair stays in version history.
+
+## Checks
+- `list_node_media` with `tagged: true` shows both copies of a node's references.
+- `get_media_delivery` refuses a tagged copy: downloads are clean copies only.
+- Report a reference as ready for storyboards and video only when its tagged copy exists.
+
+## Why two copies
+A model given a clean portrait cannot tell which of five people it shows; the burned-in name tells it, and the same name
+appears in the prompt's tag details, so every action and line is attributed to the right person. The person, on the other
+hand, should never see production marks on their own images: what they browse, approve and download is the clean copy.

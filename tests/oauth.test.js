@@ -67,10 +67,10 @@ test('consent once, then the early exit: same client, same access, no second con
     const connections = (await json(s.url + '/oauth/connections', { headers: { ...home, authorization: 'Bearer session-0' } })).body.connections;
     assert.equal(connections.filter(c => c.client_name === 'gemini-cli').length, 1);
 
-    const r = await fetch(s.url + '/mcp?client=gemini', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + tokens.body.access_token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_projects', arguments: {} } }) });
+    const r = await fetch(s.url + '/mcp?client=gemini', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + tokens.body.access_token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'raise_flag', arguments: { project_id: 'project_julie', kind: 'test_flag', message: 'Connected.' } } }) });
     const listed = await r.json();
-    assert.match(listed.result.content[0].text, /0 projects in your library/);
-    const media = await fetch(s.url + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + tokens.body.access_token }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_media_delivery', arguments: { project_id: '11111111-1111-4111-8111-111111111111', asset_id: '11111111-1111-4111-8111-111111111111' } } }) }).then(x => x.json());
+    assert.match(listed.result.content[0].text, /held/);
+    const media = await fetch(s.url + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + tokens.body.access_token }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'link_node_media', arguments: { project_id: 'project_julie', idempotency_key: 'scope-check-1', media_id: 'media_' + '0'.repeat(32), node: 'character_julie', role: 'reference' } } }) }).then(x => x.json());
     assert.equal(media.result.isError, true);
     assert.match(media.result._meta['mcp/www_authenticate'][0], /insufficient_scope/);
 
