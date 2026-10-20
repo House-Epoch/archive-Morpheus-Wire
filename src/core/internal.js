@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { callNativeMedia, nativeMediaCatalog, nativeMediaRequest } from './native-media.js';
 import { jobView } from './execution/jobs.js';
 import { jobId, projectId, waveId, workspaceId } from './ids.js';
 import { withPress } from './press.js';
@@ -34,6 +35,13 @@ export function internalRoutes(app, deps) {
   app.post('/internal/project_media', serviceAuth(config), run((req,res) => {
     const project_id=projectId.parse(req.body?.project_id);
     return repo.portal(res.locals.owner,project_id);
+  }));
+  // The SDK forwards only verified identity/scopes over the private service boundary.
+  // This endpoint never grants approval; the native job and press gates still apply.
+  app.post('/internal/native_media', serviceAuth(config), run((req,res) => {
+    const p=nativeMediaRequest.parse(req.body);
+    return p.action==='catalog' ? nativeMediaCatalog(p.scopes)
+      : callNativeMedia(deps,{owner:res.locals.owner,scopes:p.scopes},p.name,p.arguments);
   }));
   app.get('/internal/providers', serviceAuth(config), run((_req,res) => deps.providers.list(res.locals.owner)));
   app.post('/internal/rebase_choices', serviceAuth(config), run((req, res) => {
