@@ -1,4 +1,5 @@
 import {createGraphStream,streamTicket} from './graph-stream.mjs';
+import {createNativeMediaBridge} from './native-media.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { TOOLS, callTool, SKILL } from '../sa/tools.mjs';
@@ -39,6 +40,7 @@ const jsonResult = out => {
 
 export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   let widget;
+  const nativeMedia=createNativeMediaBridge({store,env,fetchImpl:deps.fetchImpl||fetch});
   const streamSecret=pressSecret||env.SERVICE_TOKEN||randomUUID();
   const streamUrl=env.SA_PUBLIC_URL?.startsWith('https://')?new URL('/sdk/graph-stream',env.SA_PUBLIC_URL).href:null;
   const mediaCache=new Map();
@@ -141,6 +143,10 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       const ready=media.media.filter(m=>m.status==='ready');
       checks.media_delivery=ready.length?{status:'untested',reason:'Signed URLs issued; browser retrieval not yet verified'}:{status:'untested',reason:'No ready media to deliver'};
     }catch {checks.media_catalog={status:'failed',code:'MEDIA_CATALOG_UNAVAILABLE'};}
+    try{
+      const tools=await nativeMedia.catalog(who);
+      checks.native_media_catalog=tools.length?{status:'passed',tools:tools.length,execution:'untested'}:{status:'untested',reason:'Native media handoff not configured or no granted tools'};
+    }catch{checks.native_media_catalog={status:'failed',code:nativeMedia.status().code||'MORPHEUS_UNAVAILABLE'};}
     checks.graph_stream={status:'untested',reason:'Stream origin is not configured'};
     if(streamUrl){
       const started=Date.now(),abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),5000);
@@ -167,6 +173,11 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     return row;
   }
   async function invoke(who,name,a) {
+    if(name.startsWith('morpheus_')){
+      const {result,tool}=await nativeMedia.invoke(who,name,a);
+      if(!tool.annotations?.readOnlyHint){mediaCache.clear();stream.notify();}
+      return result;
+    }
     const t=known.get(name); if(!t) throw error('RETIRED_OR_UNKNOWN_TOOL');
     if(!who.scopes.includes('projects:read')) throw error('FORBIDDEN_SCOPE');
     if(!t.annotations.readOnlyHint && !who.scopes.includes('projects:write')) throw error('FORBIDDEN_SCOPE');
@@ -181,10 +192,10 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         if(!item||!m.previews[id])throw error('NO_SUCH_MEDIA');
         return {project_id:a.project_id,media_id:id,mime_type:item.mime_type,expires_in:300,_meta:{delivery_url:m.previews[id]}};
       }
-      case 'service_status': return {service:'storyatom-sdk-adapter',...build(env),backend:'story_atom',legacy_graph_handlers:false};
+      case 'service_status': return {service:'storyatom-sdk-adapter',...build(env),backend:'story_atom',legacy_graph_handlers:false,media_operations:nativeMedia.status()};
       case 'get_profile': return {user_id:who.user_id,scopes:who.scopes,token_kind:who.token_kind};
       case 'get_skill': { const text=SKILL(),offset=Math.max(0,a.offset||0),limit=Math.min(24000,Math.max(1,a.limit||24000));return {skill:'story-atom',text:text.slice(offset,offset+limit),total:text.length};}
-      case 'get_workflow_contract':return {...build(env),skill:SKILL()};
+      case 'get_workflow_contract':return {...build(env),skill:SKILL(),media_operations:nativeMedia.contract()};
       case 'list_projects':{const r=await callTool({store},who.user_id,'story_atom_projects',{action:'list'});return {...r,projects:r.projects.slice(Math.max(0,a.offset||0),Math.max(0,a.offset||0)+Math.min(100,Math.max(1,a.limit||50)))};}
       case 'open_workspace':{
         if (!a.project_id) {
@@ -217,7 +228,10 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       try {
         if(m.method==='initialize')result({protocolVersion:'2025-06-18',capabilities:{tools:{},resources:{}},serverInfo:{name:'storyatom-sdk',version:'0.4.0'},instructions:SKILL()});
         else if(m.method==='ping')result({});
-        else if(m.method==='tools/list')result({tools:[...TOOLS,...aliases].map(t=>t.name==='open_workspace'?{...t,_meta:{'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{resourceUri:uri()}}}:t)});
+        else if(m.method==='tools/list'){
+          let media=[];try{media=await nativeMedia.catalog(who);}catch{/* Graph tools stay available when media discovery fails. */}
+          result({tools:[...TOOLS,...aliases,...media].map(t=>t.name==='open_workspace'?{...t,_meta:{'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
+        }
         else if(m.method==='resources/list')result({resources:[{uri:uri(),name:'Story Atom Graph Navigator',mimeType:'text/html+skybridge'}]});
         else if(m.method==='resources/read'){
           if(!/^ui:\/\/morpheus-wire\/workspace(?:-[a-f0-9]+)?\.html$/.test(m.params?.uri||''))throw error('NO_SUCH_RESOURCE');
@@ -232,7 +246,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
           }catch(e){
             const code=/^[A-Z][A-Z0-9_]*$/.test(e.message)?e.message:'INTERNAL_ERROR';
             await store.insert('sh_observations',{service:'storyatom_sdk',tool:name,user_id:who.user_id,project_id:a.project_id??null,ok:false,error_code:code,args_size:Buffer.byteLength(JSON.stringify(a)),latency_ms:Date.now()-t0,canary:false}).catch(()=>{});
-            result({isError:true,...jsonResult({code,message:code==='RETIRED_OR_UNKNOWN_TOOL'?'This retired tool cannot change the graph. Refresh the tool catalog and use the Story Atom forms.':code})});
+            result({isError:true,...jsonResult({code,message:code==='RETIRED_OR_UNKNOWN_TOOL'?'This retired tool cannot change the graph. Refresh the tool catalog and use the Story Atom forms.':code,...(e.media_resume||{})})});
           }
         }else out.push({jsonrpc:'2.0',id:m.id,error:{code:-32601,message:'Method not found'}});
       }catch {out.push({jsonrpc:'2.0',id:m.id,error:{code:-32603,message:'Internal error'}});}
