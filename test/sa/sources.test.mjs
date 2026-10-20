@@ -20,7 +20,9 @@ test('extractDocument accepts .docx and refuses other zips or mismatched names',
   const doc = makeDocx(['Hello there.']);
   assert.deepEqual(await extractDocument({ file_name: 'scene.docx', mime_type: DOCX_MIME }, doc), { text: 'Hello there.', file_name: 'scene.docx', format: 'docx' });
   assert.equal((await extractDocument({ mime_type: DOCX_MIME }, doc)).format, 'docx');
-  await assert.rejects(extractDocument({ file_name: 'archive.zip' }, doc), /UNSUPPORTED_FILE_TYPE/);
+  assert.equal((await extractDocument({ file_name: 'archive.zip' }, doc)).format, 'docx');
+  assert.equal((await extractDocument({}, doc)).format, 'docx');
+  await assert.rejects(extractDocument({}, makeZip({ 'unrelated.txt': 'not a Word document' })), /DOCX_PARSE_FAILED/);
   await assert.rejects(extractDocument({ file_name: 'scene.pdf' }, doc), /UNSUPPORTED_FILE_TYPE/);
   await assert.rejects(extractDocument({ file_name: 'scene.docx', mime_type: 'application/pdf' }, doc), /FILE_TYPE_MISMATCH/);
   await assert.rejects(extractDocument({ file_name: 'empty.docx' }, makeDocx([])), /EMPTY_SOURCE/);

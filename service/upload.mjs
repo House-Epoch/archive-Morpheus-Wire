@@ -195,7 +195,10 @@ function assertMetadataMatches(file, format) {
   if (format === 'zip') {   // the only zip we take is a Word .docx
     const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     const docxHint = extension === 'docx' || mime === docxMime;
-    if (docxHint && (!extension || extension === 'docx') && ['', docxMime, 'application/octet-stream', 'application/zip'].includes(mime)) return name;
+    // Host uploads may contain only file_id + download_url. DOCX is a ZIP:
+    // allow neutral metadata, then require word/document.xml in docxToText.
+    const neutral = ['', 'zip', 'bin'].includes(extension) && ['', 'application/octet-stream', 'application/zip', 'application/x-zip-compressed'].includes(mime);
+    if (neutral || docxHint && (!extension || extension === 'docx') && ['', docxMime, 'application/octet-stream', 'application/zip'].includes(mime)) return name;
     throw new Error(docxHint ? 'FILE_TYPE_MISMATCH' : 'UNSUPPORTED_FILE_TYPE');
   }
   if (format === 'binary') throw new Error('UNSUPPORTED_FILE_TYPE');
@@ -279,5 +282,5 @@ export async function getUploadedDocument(file, options = {}) {
   if (file.file_name != null && (typeof file.file_name !== 'string' || file.file_name.length > 1024)) throw new Error('INVALID_FILE');
   if (file.mime_type != null && (typeof file.mime_type !== 'string' || file.mime_type.length > 128)) throw new Error('INVALID_FILE');
   const downloaded = await (options.downloadImpl || downloadFile)(file.download_url, options.downloadOptions || {});
-  return extractDocument(file, downloaded.data);
+  return extractDocument({ ...file, mime_type: file.mime_type || downloaded.contentType || '' }, downloaded.data);
 }
