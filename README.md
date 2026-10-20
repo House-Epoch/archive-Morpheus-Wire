@@ -19,7 +19,7 @@ Railway service `morpheus-cloud-sdk` (project `morpheuse-wire`, production) depl
 
 General MCP hosts (Gemini, Grok, Kimi, Grokbot, CLIs) use **morpheus-cloud-mcp**. Both services run the same core (`src/core`), copied here from
 `House-Epoch/morpheus-cloud-mcp` by its `scripts/sync-core.mjs`; `src/core/SYNC.json` records the source commit and
-`tests/core-sync.test.js` fails if the copy is edited here. Change the core there, then run `npm run sync-core`.
+`tests/core-sync.test.js` fails if the copy is edited here. Change the core there, then run `npm run sync-core` from this repo.
 
 ## What is specific to this service
 

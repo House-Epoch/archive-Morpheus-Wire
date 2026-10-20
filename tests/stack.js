@@ -16,6 +16,7 @@ export function makeRepo(db) {
     mwcp_execution_approve: a => ['select public.mwcp_execution_approve($1,$2,$3,$4) result', [a.p_owner, a.p_job, a.p_manifest_hash, a.p_expected_version]],
     mwcp_owner: a => ['select public.mwcp_owner($1,$2,$3) result', [a.p_hash, a.p_scope, a.p_resource]],
     mwcp_gateway: a => ['select public.mwcp_gateway($1,$2,$3::jsonb,$4) result', [a.p_hash, a.p_action, JSON.stringify(a.p), a.p_resource]],
+    mwcp_list_projects: a => ['select public.mwcp_list_projects($1,$2,$3,$4) result', [a.p_hash, a.p_limit, a.p_offset, a.p_resource]],
     mwcp_oauth: a => ['select public.mwcp_oauth($1,$2::jsonb) result', [a.action, JSON.stringify(a.p)]],
     mwcp_token_context: a => ['select public.mwcp_token_context($1,$2) result', [a.p_hash, a.p_resource]],
     mwcp_portal_snapshot: a => ['select public.mwcp_portal_snapshot($1,$2) result', [a.p_owner, a.p_project]],
@@ -37,7 +38,7 @@ export function makeRepo(db) {
         : { data: { user: null }, error: Error('fixture identity denied') }),
     },
     from: table => {
-      if (!['mwcp_projects', 'beta_terms_acceptances'].includes(table)) throw Error('Unexpected test relation');
+      if (!['mwcp_projects', 'sa_projects', 'beta_terms_acceptances'].includes(table)) throw Error('Unexpected test relation');
       const filters = [];
       const builder = {
         select: () => builder,
