@@ -20,6 +20,25 @@ export async function fixture({beforeV06}={}){
   await db.exec(await readFile(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
   if(name==='20261015230000_mwcp_v05_provider_return'&&!beforeV06)await seeded();
  }
+ await db.exec(`
+  create table public.sa_users(id text primary key,auth_user_id uuid unique);
+  create table public.sa_projects(
+   id text primary key,owner_id text not null,name text not null,updated_at timestamptz not null default now(),
+   living_stage_completed_at timestamptz,default_media_style text,cover_media_id text,current_workspace_id text,
+   graph_pass jsonb not null default '{}'::jsonb
+  );
+  grant select on public.sa_projects to service_role;
+  create function public.sa_ensure_user(p_auth_user_id uuid,p_email text default null,p_display_name text default null)
+   returns text language plpgsql security definer set search_path=public as $$
+   declare v_id text;
+   begin
+    insert into public.sa_users(id,auth_user_id) values('user_'||replace(p_auth_user_id::text,'-',''),p_auth_user_id)
+     on conflict(auth_user_id) do update set auth_user_id=excluded.auth_user_id returning id into v_id;
+    return v_id;
+   end
+   $$;
+ `);
+ await db.exec(await readFile(new URL('../migrations/20261020050000_mwcp_sa_project_reader.sql',import.meta.url),'utf8'));
  return db;
 }
 export async function gateway(db,action,p={},token='token0',audience=resource){

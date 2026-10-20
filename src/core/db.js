@@ -46,7 +46,9 @@ export function repository(db) {
     return db.storage.from(BUCKET);
   };
   return {
-    gateway: (token, action, p, resource) => rpc('mwcp_gateway', { p_hash: hash(token), p_action: action, p, p_resource: resource }),
+    gateway: (token, action, p, resource) => action === 'list_projects'
+      ? rpc('mwcp_list_projects', { p_hash: hash(token), p_limit: p?.limit ?? 30, p_offset: p?.offset ?? 0, p_resource: resource })
+      : rpc('mwcp_gateway', { p_hash: hash(token), p_action: action, p, p_resource: resource }),
     agentTask: (token, resource, action, p) => rpc('mwcp_agent_task_gateway', { p_hash: hash(token), p_resource: resource, p_action: action, p }),
     owner: (token, scope, resource) => rpc('mwcp_owner', { p_hash: hash(token), p_scope: scope, p_resource: resource }),
     context: (token, resource) => rpc('mwcp_token_context', { p_hash: hash(token), p_resource: resource }),
@@ -62,7 +64,7 @@ export function repository(db) {
     }),
     ready: async () => {
       if (!db) return false;
-      const { error } = await db.from('mwcp_projects').select('id').limit(0);
+      const { error } = await db.from('sa_projects').select('id').limit(0);
       return !error;
     },
     // Homepage callers present their Supabase session; consent needs a confirmed account and current terms.
