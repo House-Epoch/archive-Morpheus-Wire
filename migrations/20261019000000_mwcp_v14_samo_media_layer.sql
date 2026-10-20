@@ -505,13 +505,13 @@ create function public.mwcp_execution_view(j public.mwcp_execution_jobs) returns
   'reconciliation_due',j.state='dispatching' and j.lease_expires_at<=now()) $$;
 -- Frozen inputs (Morpheus media ids) and where the result lands (association: node or targets, role, slot, workspace, time point).
 create function public.mwcp_execution_spec_io(s jsonb) returns boolean language sql immutable set search_path=pg_catalog as $$
- select (not s ? 'inputs' or (jsonb_typeof(s->'inputs')='array' and jsonb_array_length(s->'inputs')<=16 and not exists(
+ select coalesce((not s ? 'inputs' or (jsonb_typeof(s->'inputs')='array' and jsonb_array_length(s->'inputs')<=16 and not exists(
    select 1 from jsonb_array_elements(s->'inputs') x where jsonb_typeof(x)<>'object' or coalesce(x->>'role','') !~ '^[a-z_]{1,40}$'
     or not public.mwcp_valid_minted(x->>'media_id','media'))))
   and (not s ? 'association' or (jsonb_typeof(s->'association')='object'
    and coalesce(s->'association'->>'role','') in ('reference','icon','state','sheet','frame','board','clip','comic_page','cover','style_ref','audio_track','voiceover')
-   and (public.mwcp_valid_id(s->'association'->>'node') or (jsonb_typeof(s->'association'->'targets')='array' and jsonb_array_length(s->'association'->'targets') between 1 and 30))
-   and octet_length((s->'association')::text)<=16384)) $$;
+   and (public.mwcp_valid_id(s->'association'->>'node') or coalesce(jsonb_typeof(s->'association'->'targets')='array' and jsonb_array_length(s->'association'->'targets') between 1 and 30,false))
+   and octet_length((s->'association')::text)<=16384)),false) $$;
 -- Newest request wins: queued jobs for the same output are cancelled and point at the job that replaced them.
 create function public.mwcp_usurp(j public.mwcp_execution_jobs) returns void language plpgsql set search_path=pg_catalog as $$
 begin
