@@ -48,7 +48,9 @@ test('verified project/workspace ownership is checked before native invocation',
   assert.deepEqual(x.calls[0].body.scopes,all);
   assert.equal(x.calls[0].body.name,'request_wave_approval');
   assert.equal(result.next_action.kind,'await_approval');
-  assert.equal(result.next_action.tool,'story_atom_approve');
+  assert.equal(result.next_action.tool,'story_atom_approval');
+  assert.equal(result.next_action.arguments.action,'present');
+  assert.equal(result.next_action.alternative_widget.tool,'story_atom_approve');
   assert.equal(result.media_operation.exposed_tool,'morpheus_request_wave_approval');
   assert.match(result.media_operation.guidance,/keep provider tool names inside arguments unchanged/);
   assert.equal(result.next_action.arguments.wave_id,'wave_'+'a'.repeat(32));
@@ -168,8 +170,9 @@ test('strict native output schemas govern unchanged data; SDK approval guidance 
   assert.equal(guide.summary,'SDK operation summary');
   assert.equal(guide.media_operation.exposed_tool,'morpheus_request_wave_approval');
   assert.equal(guide.next_action.kind,'await_approval');
-  assert.equal(guide.next_action.tool,'story_atom_approve');
-  assert.deepEqual(guide.next_action.arguments,nativeData.approve);
+  assert.equal(guide.next_action.tool,'story_atom_approval');
+  assert.deepEqual(guide.next_action.arguments,{action:'present',project_id:x.p.id,workspace_id:x.w.id,wave_id:nativeData.approve.wave_id});
+  assert.deepEqual(guide.next_action.alternative_widget,{tool:'story_atom_approve',arguments:nativeData.approve});
   assert.deepEqual(result._meta,{preview:'widget-only'});
   assert.ok(!result._meta.sdk_continuation,'SDK guidance must not be UI-only');
 });

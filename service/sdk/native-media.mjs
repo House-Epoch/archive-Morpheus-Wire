@@ -116,7 +116,13 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
       if(allow.has(next.tool))next.tool=PREFIX+next.tool;
       result.next_action=next;
     }
-    if(out.data.approve)result.next_action={kind:'await_approval',tool:'story_atom_approve',arguments:out.data.approve};
+    if(out.data.approve){
+      const b=out.data.approve;
+      result.next_action=b.wave_id?{kind:'await_approval',tool:'story_atom_approval',arguments:{action:'present',project_id:b.project_id,workspace_id:b.workspace_id,wave_id:b.wave_id},
+        reason:'Present the canonical estimate, then wait for the person’s explicit contextual yes/no. Preview alone does not approve.',
+        alternative_widget:{tool:'story_atom_approve',arguments:b}}
+        :{kind:'await_approval',tool:'story_atom_approve',arguments:b};
+    }
     return {result,tool,nativeData:out.data};
   }
   return {catalog,invoke,status:()=>({...health}),contract:()=>({authority:'morpheus_wire',namespace:PREFIX,guidance:NAMESPACE_GUIDANCE,tool_name_map:Object.fromEntries(NATIVE_MEDIA_NAMES.map(name=>[name,PREFIX+name])),...health})};

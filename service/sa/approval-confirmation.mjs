@@ -45,6 +45,7 @@ function receipt(row,w){
       :'Present this exact estimate and question in chat or voice, then wait for the person’s current contextual answer. Never invent a quote. A preview or refresh grants no approval.'};
 }
 async function rowOf(ctx,user,a){
+  if(typeof a.presentation_id!=='string'||!/^approval_[a-f0-9]{64}\.[a-f0-9]{24}$/.test(a.presentation_id))fail('NO_SUCH_APPROVAL_PRESENTATION');
   const row=await ctx.store.get('sa_runs',{id:a.presentation_id?.split('.')[0]});
   if(!row||row.kind!==KIND||row.project_id!==a.project_id||row.result?.user_id!==user
     ||row.result?.binding.workspace_id!==a.workspace_id||row.result?.binding.wave_id!==a.wave_id
