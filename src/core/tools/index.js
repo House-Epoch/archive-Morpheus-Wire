@@ -25,7 +25,7 @@ export const toolByName = name => TOOLS.find(t => t.name === name) || null;
 export const APP_ONLY = new Set(['reserve_media_upload', 'finalize_media_upload', 'select_media', 'refresh_media_preview']);
 // What a one-call-per-turn host sees besides the macros.
 const BATCHED = new Set(['service_status', 'get_profile', 'get_media_delivery', 'list_media_providers', 'get_agent_policy', 'get_skill', 'get_workflow_contract', 'get_stage_doctrine',
-  'list_workflow_instructions', 'read_workflow_instruction', 'list_media', 'link_node_media', 'list_node_media', ...executionTools.map(t => t.name), ...waveTools.map(t => t.name),
+  'list_workflow_instructions', 'read_workflow_instruction', 'list_media', 'link_node_media', 'list_node_media', 'import_style_reference', ...executionTools.map(t => t.name), ...waveTools.map(t => t.name),
   ...flagTools.map(t => t.name), ...audioTools.map(t => t.name), ...composeTools.map(t => t.name)]);
 
 export function toolsFor(profile) {
@@ -48,7 +48,7 @@ const describe = t => t.description + (t.mutation && t.input?.shape?.project_id 
 
 export function descriptor(t, profile, { icon, uiUri = UI_URI } = {}) {
   const securitySchemes = t.scopes.length || t.name !== 'service_status' ? [{ type: 'oauth2', scopes: t.scopes }] : [{ type: 'noauth' }];
-  const meta = { securitySchemes };
+  const meta = { securitySchemes, ...(t.fileParams ? { 'openai/fileParams': t.fileParams } : {}) };
   let entry = false;
   if (profile.surface === 'inline_app') {
     if (t.ui) {
