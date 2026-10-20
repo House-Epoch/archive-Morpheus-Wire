@@ -22,10 +22,11 @@ export function createFakePostgrest() {
     if (!init.headers?.apikey) return reply(401, { message: 'no apikey' });
     if (!db.has(table)) return reply(404, { message: 'no table' });
     const rows = db.get(table), filters = [];
-    let order = null, limit = null;
+    let order = null, limit = null, offset = 0;
     for (const [k, v] of u.searchParams) {
       if (k === 'select') continue;
       if (k === 'order') { order = v; continue; }
+      if (k === 'offset') { offset = Number(v); continue; }
       if (k === 'limit') { limit = Number(v); continue; }
       filters.push([k, parseFilter(v)]);
     }
@@ -39,7 +40,8 @@ export function createFakePostgrest() {
     }
     if (method === 'GET') {
       let out = rows.filter(hit);
-      if (order) { const [c, d] = order.split('.'); out = [...out].sort((a, b) => (a[c] < b[c] ? -1 : a[c] > b[c] ? 1 : 0) * (d === 'desc' ? -1 : 1)); }
+      if (order) out = [...out].sort((a,b) => { for (const part of order.split(',')) { const [c,d]=part.split('.'); const n=(a[c]<b[c]?-1:a[c]>b[c]?1:0)*(d==='desc'?-1:1); if(n)return n; } return 0; });
+      out = out.slice(offset);
       if (limit) out = out.slice(0, limit);
       return reply(200, out);
     }

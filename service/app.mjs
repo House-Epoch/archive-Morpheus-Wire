@@ -4,6 +4,7 @@
 //   *    /internal/*                               private handoffs (SERVICE_TOKEN + X-User-Id), see sa/internal.mjs
 //   GET  /health
 // State lives only in the store (Supabase sa_* in production). The old filesystem run store is not on this path.
+import { createSdkBridge } from './sdk/bridge.mjs';
 import { randomUUID } from 'node:crypto';
 import { TOOLS, callTool, SKILL, REINFORCEMENT } from './sa/tools.mjs';
 import { handleInternal } from './sa/internal.mjs';
@@ -55,6 +56,7 @@ const send = (res, status, obj, h = {}) => { res.writeHead(status, { 'Content-Ty
 export function createApp({ store, env = process.env, morpheus = morpheusClient({ url: env.MW_INTERNAL_URL, serviceToken: env.SERVICE_TOKEN }), deps = {}, log = rec => console.error(JSON.stringify(rec)) }) {
   const hostOf = new Map();
   const pressSecret = ticketSecret(env);
+  const sdkBridge = createSdkBridge({store,env,morpheus,deps,pressSecret});
   const publicUrl = (env.SA_PUBLIC_URL || '').replace(/\/+$/, '');
   const metadataUrl = (publicUrl || '') + '/.well-known/oauth-protected-resource';
   const challenge = { 'WWW-Authenticate': `Bearer resource_metadata="${metadataUrl}"` };
@@ -107,6 +109,12 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
     const path = new URL(req.url, 'http://x').pathname;
     if (req.method === 'OPTIONS') return send(res, 204);
     try {
+      if (path === '/internal/sdk/mcp' && req.method === 'POST') {
+        const b = await readBody(req);
+        if (b.error) return send(res, 400, {error:'invalid_request'});
+        const out = await sdkBridge(req.headers,b.value);
+        return send(res,out.status,out.body);
+      }
       if (path.startsWith('/internal/')) {
         const b = req.method === 'POST' ? await readBody(req) : { value: null };
         if (b.error) return send(res, 400, { error: 'invalid_request' });

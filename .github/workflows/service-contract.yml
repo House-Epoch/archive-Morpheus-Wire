@@ -1,0 +1,26 @@
+name: Story Atom service contract
+on:
+  pull_request:
+  push:
+    branches: [samo_build_sa1]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --workspaces=false
+      - run: npm test
+      - name: Build the actual served Graph Navigator resource
+        run: |
+          npm ci --prefix display/graph-navigator --workspaces=false
+          cd display/graph-navigator
+          npx vite build --config vite.sdk.config.ts
+          node sdk/build-html.mjs
+      - name: Verify packaged resource
+        run: test -s dist/graph-widget.html
