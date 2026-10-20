@@ -80,7 +80,7 @@ export const TOOLS = [
   { name: 'story_atom_add_source', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, description: ADD_SOURCE_PROMPT,
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps }, required: ['project_id'] } },
   { name: 'story_atom_skill', annotations: READ, description: 'The full Story Atom skill: the loop, the forms and the naming rules.', inputSchema: obj({}) },
-  { name: 'story_atom_run', annotations: READ, description: 'Status of a background run (ingest): job / jobs, done, result or error code.',
+  { name: 'story_atom_run', annotations: READ, description: 'Status of a background ingest run: job / jobs, done, result or error code. done covers ingestion only; graph_status is not_checked. Read story_atom_next for canonical graph completion.',
     inputSchema: obj({ run: s('Run id.') }, ['run']) },
   { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECT NAVIGATOR: list your projects, create one, or open one (overview: time points, nodes per level, open flags, workspaces).',
     inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open'] }, name: s('Name for create.'), project_id: project }, ['action']) },
