@@ -37,7 +37,7 @@ try{
  await page.mouse.click(box.x+box.width/2+20,box.y+box.height-34);
  assert.equal((await page.evaluate(()=>window.savedState)).selected_node,'time_point_0001');
  await page.evaluate(()=>{
-  window.openai.toolResponseMetadata={graph:{project:{id:'project_other',name:'Other'},timepoints:[],nodes:[],edges:[]}};
+  window.openai.toolResponseMetadata={mcp_tool_result:{_meta:{graph:{project:{id:'project_other',name:'Other'},timepoints:[],nodes:[],edges:[]}}}};
   window.dispatchEvent(new Event('openai:set_globals'));
  });
  await page.waitForTimeout(300);
@@ -48,7 +48,7 @@ try{
  const live=await browser.newPage({viewport:{width:1100,height:700}});
  live.on('pageerror',e=>errors.push(e.message));
  await live.addInitScript(({origin,graph})=>{
-  window.openai={toolResponseMetadata:{graph,stream:{url:origin+'/stream',token:'browser-test-ticket',project_id:'project_stream',expires_at:Date.now()+300000}},setWidgetState:s=>window.savedState=s,notifyIntrinsicHeight:()=>{}};
+  window.openai={toolResponseMetadata:{call_tool_result:{_meta:{graph,stream:{url:origin+'/stream',token:'browser-test-ticket',project_id:'project_stream',expires_at:Date.now()+300000}}}},setWidgetState:s=>window.savedState=s,notifyIntrinsicHeight:()=>{}};
  },{origin,graph:streamedGraph});
  await live.goto(origin);
  await live.waitForFunction(()=>document.getElementById('status').hidden&&document.querySelector('#graph canvas'));
