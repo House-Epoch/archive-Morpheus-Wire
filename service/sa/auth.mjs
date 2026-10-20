@@ -89,6 +89,8 @@ export async function revokeToken(store, { token, id, user_id }, now = Date.now(
   const row = token ? await rowOf(store, token) : id ? await store.get('sa_tokens', { id }) : null;
   if (!row || (id && row.user_id !== user_id)) return { revoked: false };
   await store.update('sa_tokens', { id: row.id }, { revoked_at: new Date(now).toISOString() }, { revoked_at: null });
+  // Revoking an OAuth refresh token also revokes the access token it rotated from.
+  if (row.kind === 'refresh' && row.parent_id) await store.update('sa_tokens', { id: row.parent_id }, { revoked_at: new Date(now).toISOString() }, { revoked_at: null });
   // revoking an access token also ends its refresh token
   for (const child of await store.list('sa_tokens', { parent_id: row.id, revoked_at: null }))
     await store.update('sa_tokens', { id: child.id }, { revoked_at: new Date(now).toISOString() });
