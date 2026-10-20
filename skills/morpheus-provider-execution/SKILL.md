@@ -12,9 +12,9 @@ stores and links the media and hands every link back to Story Atom.
 
 ## The rules that never bend
 
-1. **Nothing paid without APPROVE.** Paid work is approved by the person pressing APPROVE in the APPROVE widget: a whole
-   wave of a workspace at once, or a single job. A regenerate press in FRAME REVIEW is the approval of that one frame. You
-   cannot approve anything, and no tool can. A "yes" in chat is not an approval.
+1. **Nothing paid without canonical person approval.** A saved wave supports the APPROVE button or explicit contextual
+   chat/voice confirmation through Story Atom story_atom_approval. Single-job and prepared-frame widget gates remain.
+   Never invent consent or treat a preview, generic permission or unrelated yes as approval.
 2. **Connecting a provider is not permission to spend.** The only cost shown is the route-table estimate at APPROVE.
    There is no budget ceiling and no credit tracking.
 3. **Video is 480p, standard bitrate, native audio, at most 30 seconds.** Every video route names `resolution: "480p"`
@@ -96,8 +96,7 @@ Every generate, cost and stale count is scoped to one workspace. Paid media is a
    `estimate_credits`. Slots Morpheus has no route for come back in `unrouted`; report them. Nothing is written.
 2. **Show it.** Tell the person in a few lines: how many items of each kind and the estimate in credits.
 3. **Request approval.** `request_wave_approval` with the same arguments and an `idempotency_key`. The service recounts
-   and reprices; you cannot name a price. The APPROVE widget shows the person every item; nothing is paid until they press
-   APPROVE (NOT YET leaves it waiting).
+   and reprices; you cannot name a price. Either show the APPROVE button, or use Story Atom story_atom_approval present to speak/show its canonical estimate and obtain a contextual person yes/no through confirm. No approval occurs on preview (NOT YET leaves it waiting).
 4. **Wait.** When the person approved, call `read_wave` with the `wave_id`. `approved` lasts 24 hours;
    `pending_approval` means not yet (say so and stop); `expired` or `cancelled` means request it again.
 5. **Render the wave.** For each item, prepare its job with `wave_id` and `item_key` (step 3 below). It is admitted at
@@ -178,3 +177,8 @@ files (photos, the master song). Review each result against its graph node and f
 State, with evidence: the route, model, size and seconds; the job id and its last state; whether the media is stored
 (`ingested`, media id) and linked (role, node, time points), or what blocks it; the wave and workspace it belongs to;
 what the person must do next (press APPROVE, connect a provider, wait for the render).
+
+
+## Saved-wave approval options
+
+A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.

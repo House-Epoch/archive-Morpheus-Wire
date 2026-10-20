@@ -141,6 +141,7 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
       return identity;
     },
     // A widget press handed over by Story Atom: valid only on Story Atom's own {valid:true}; Story Atom marks it used.
+    verifyApprovalConfirmation:(user,binding)=>call('/internal/verify_approval_confirmation',binding,user),
     verifyPress: (user, binding) => call('/internal/verify_press', binding, user),
     requiredMedia: (user, project_id, workspace_id) => call('/internal/required_media', { project_id, workspace_id }, user).then(d => list(d.items)),
     staleSet: (user, project_id, workspace_id) => call('/internal/stale_set', { project_id, workspace_id }, user).then(d => list(d.items)),

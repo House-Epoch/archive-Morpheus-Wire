@@ -13,11 +13,9 @@ and flags; Morpheus Wire keys everything off Story Atom's ids and never writes t
 - **Required media waves** of one workspace (`estimate_wave`, `request_wave_approval`, `read_wave`): items come from Story
   Atom's `required_media` or `stale_set`, priced from the route table. APPROVE arrives from Story Atom's widget at
   `POST /internal/approve` with the press's one-time `press_id`. No ceiling, no ledger.
-- **Press contract** (`src/core/press.js`): a paid action (APPROVE, a frame regenerate, a REBASE choice) runs only for a
-  person's widget press. Story Atom mints `press_<32 hex>` bound to {user_id, project_id, workspace_id, action,
+- **Press contract** (`src/core/press.js`): the widget channel for APPROVE, prepared frame regenerate and REBASE runs only for a real person's widget press. Story Atom mints `press_<32 hex>` bound to {user_id, project_id, workspace_id, action,
   payload_hash}; Morpheus Wire asks `POST {SA}/internal/verify_press` and proceeds only on `{valid:true}`. No press or
-  an invalid one is 403 and a raised flag, nothing paid. Model tools only preview or record; there is no browser or MCP
-  approval route. A retry of the same press answers from `mwcp_presses`.
+  an invalid one is 403 and a raised flag, nothing paid. The widget press route remains private. Explicit contextual saved-wave chat/voice approval uses the separate Story Atom model-visible confirmation operation and /internal/confirm_wave verification, never a fabricated press. A retry of the same press answers from `mwcp_presses`.
 - **The job queue** (`src/core/queue.js`): approved jobs are submitted and collected; results are verified, stored
   (clean + tagged copies), linked and handed to Story Atom. Newest request wins per output.
 - **Compositors** (`src/core/compose/`): shot layout sheet (3×2, 3024×1296), cast/location/prop reference sheets
@@ -59,3 +57,8 @@ node scripts/reset-acceptance.mjs --project <story_atom_project_id> [--owner <us
 ```
 
 `npm test` builds `build-data/` first and runs the real SQL in PGlite with fake Story Atom and Higgsfield servers.
+
+
+## Conversation approval
+
+A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.

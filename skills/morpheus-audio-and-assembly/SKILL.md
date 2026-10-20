@@ -36,7 +36,7 @@ Use only when the piece needs narration or off-screen speech.
 2. Each line is one item on the `voiceover` route: Higgsfield `text2speech_v2` with the ElevenLabs engine
    (`variant: "elevenlabs"`), a preset voice the person picked (`list_voices`), 0.15 credits a line.
 3. `estimate_wave` with `wave: "output"` lists the lines Story Atom marks as required; show it and
-   `request_wave_approval`. Nothing is paid until the person presses APPROVE. Then prepare each line with
+   `request_wave_approval`. Nothing is paid until the person approves the frozen wave by button or explicit contextual chat/voice confirmation. Then prepare each line with
    `prepare_provider_job` (`route: "voiceover"`, the line as the prompt, `association`: `role: "voiceover"`, the time
    point or workspace node it belongs to), as `morpheus_provider_execution` describes.
 
@@ -63,3 +63,8 @@ always reopen it.
 - Never force music or narration into a silent or comic output.
 - Never generate a voice line that the person did not approve in the script.
 - Never present a plan or a receipt as audio.
+
+
+## Saved-wave approval options
+
+A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.

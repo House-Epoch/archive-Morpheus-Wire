@@ -102,7 +102,8 @@ test('skills are substantial and carry no Electron-only commands as instructions
 test('the provider skill hands inputs to the service, sends tagged copies and never asks for hand uploads of results', () => {
   const text = skillByName('morpheus_provider_execution').text;
   assert.ok(text.includes('collect_provider_job') && text.includes('TAGGED copy'));
-  assert.ok(/APPROVE widget/.test(text) && /chat is not an\s+approval/.test(text));
+  assert.ok(/APPROVE (widget|button)/.test(text) && /story_atom_approval/.test(text) && /contextual/.test(text));
+  assert.ok(!/A "yes" in chat is not an approval/.test(text),'saved-wave contextual conversation confirmation is supported');
   assert.ok(!/finalize_media_upload|reserve_media_upload/.test(text), 'still routes provider results through hand uploads');
   assert.ok(/Never upload a provider result by hand/.test(text));
   assert.ok(!/ceiling_credits|WAVE_BUDGET_EXCEEDED/.test(text), 'no budget ceiling');
@@ -133,7 +134,7 @@ test('AGENTS.md: the media-only role; every tool and skill it names exists; no g
   const text = readFileSync(new URL('../AGENTS.md', import.meta.url), 'utf8');
   const named = [...text.matchAll(/`([a-z][a-z0-9_]+)`/g)].map(m => m[1]);
   const tools = new Set(TOOLS.map(t => t.name));
-  const known = new Set([...tools, ...SKILL_NAMES, 'cover_edit', 'required_media', 'stale_set']);
+  const known = new Set([...tools, ...SKILL_NAMES, 'cover_edit', 'required_media', 'stale_set', 'story_atom_approval', 'present', 'confirm', 'status']);
   for (const n of named) assert.ok(known.has(n), 'AGENTS.md names ' + n);
   for (const t of ['estimate_wave', 'request_wave_approval', 'prepare_provider_job', 'raise_flag', 'frame_flag', 'rebase_choices', 'compose_board_sheets', 'assemble_workspace'])
     assert.ok(named.includes(t), t);
