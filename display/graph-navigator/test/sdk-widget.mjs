@@ -36,6 +36,8 @@ try{
  const box=await canvas.boundingBox();
  await page.mouse.click(box.x+box.width/2+20,box.y+box.height-34);
  assert.equal((await page.evaluate(()=>window.savedState)).selected_node,'time_point_0001');
+ const measured=await page.evaluate(()=>window.savedState.navigator_view.viewport);
+ assert.ok(Math.abs(measured.width-box.width)<1&&Math.abs(measured.height-box.height)<1,'the visible canvas and hit testing use the measured host size');
 
  // The existing packaged graph keeps its canvas controls while the right sidebar collapses.
  const sidebarToggle=page.locator('[data-panel-toggle]');
@@ -150,6 +152,136 @@ try{
  for(const res of streamClients)streamEvent(res,'patch',{base:'four',revision:'five',project:streamedGraph.project,nodes:{upsert:[],remove:['character_generic']},timepoints:{upsert:[],remove:[]},edges:{upsert:[],remove:[JSON.stringify(['character_generic','time_point_0001','time_point'])]}});
  await live.waitForFunction(()=>!document.querySelector('[data-detail]').textContent.includes('Arriving character'));
  await live.close();
+
+ // A real packaged widget stays at time point 7 while unchanged snapshots, host
+ // metadata, and incremental additions arrive. All fixtures stay in the runner.
+ streamedGraph={project:{id:'project_stream',name:'Stable live view'},
+  timepoints:Array.from({length:16},(_,i)=>({id:'time_point_'+String(i+1).padStart(4,'0'),index:i,label:'Point '+(i+1),...(i===6?{thumbnail_url:origin+'/image.svg'}:{})})),
+  nodes:Array.from({length:30},(_,i)=>({id:'actor_'+i,type:'L4.CAST',label:'Actor '+String(i).padStart(2,'0')})),
+  edges:Array.from({length:30},(_,i)=>({source:'actor_'+i,target:'time_point_0007',kind:'time_point'}))};
+ streamRevision='stable-one';
+ const stable=await browser.newPage({viewport:{width:1100,height:700}});stable.on('pageerror',e=>errors.push(e.message));
+ await stable.addInitScript(({origin,graph})=>{
+  window.initialGraph=structuredClone(graph);window.viewSavedAt=0;
+  window.streamSpec={url:origin+'/stream',token:'browser-test-ticket',project_id:graph.project.id,expires_at:Date.now()+300000};
+  window.openai={toolResponseMetadata:{graph,stream:window.streamSpec,'story_atom/view_id':'stable-entry'},
+   setWidgetState:s=>{window.savedState=s;window.openai.widgetState=s;window.viewSavedAt=performance.now();},notifyIntrinsicHeight:()=>{}};
+ },{origin,graph:streamedGraph});
+ await stable.goto(origin);await stable.locator('#graph canvas').waitFor({state:'visible'});
+ await stable.locator('[data-panel-toggle]').click();
+ await stable.waitForFunction(()=>Math.abs(document.querySelector('[data-sidebar]').getBoundingClientRect().width-300)<1);
+ await stable.locator('[data-span]').evaluate(el=>{el.value='3';el.dispatchEvent(new Event('input',{bubbles:true}));});
+ await stable.locator('#graph canvas').click({position:{x:10,y:10}});
+ for(let i=0;i<4;i++)await stable.keyboard.press('ArrowRight');
+ await stable.waitForFunction(()=>window.savedState?.navigator_view.center===6&&window.savedState.navigator_view.windowStart===5);
+ // The final navigation settle emits a fresh view; wait for it, not a guessed click position during motion.
+ await stable.evaluate(()=>window.navigationAt=performance.now());
+ await stable.waitForFunction(()=>window.viewSavedAt>window.navigationAt+1000,{},{timeout:10000});
+ await stable.locator('[data-act="fold"][data-key="L4"]').click();
+ await stable.locator('[data-act="fold"][data-key="t:L4.CAST"]').click();
+ await stable.locator('[data-vis] [data-scroll-key]').evaluate(el=>{el.scrollTop=100;});
+ await stable.locator('[data-pick="actor_10"]').evaluate(el=>el.focus({preventScroll:true}));
+ await stable.evaluate(()=>{
+  window.originalCanvas=document.querySelector('#graph canvas');window.originalTracks=document.querySelector('[data-vis]').firstElementChild;
+  window.blankFrames=0;
+  new MutationObserver(()=>{const graph=document.getElementById('graph');if(graph.hidden||getComputedStyle(graph).visibility==='hidden'||window.originalCanvas!==graph.querySelector('canvas'))window.blankFrames++;}).observe(document.getElementById('graph'),{attributes:true,childList:true});
+ });
+ for(const res of streamClients)streamEvent(res,'snapshot',{revision:streamRevision,graph:streamedGraph});
+ await stable.waitForTimeout(150);
+ assert.equal(await stable.evaluate(()=>window.originalTracks===document.querySelector('[data-vis]').firstElementChild),true,'unchanged snapshots keep the existing panel DOM');
+ const stableConnections=connections;
+ await stable.evaluate(()=>{
+  // Deliberately old, unversioned host data must not replace the established SSE base.
+  window.openai.toolResponseMetadata={graph:{...structuredClone(window.initialGraph),nodes:[],edges:[]},stream:window.streamSpec,'story_atom/view_id':'fresh-host-show-intent'};
+  window.dispatchEvent(new CustomEvent('openai:set_globals',{detail:{globals:{toolResponseMetadata:window.openai.toolResponseMetadata}}}));
+ });
+ streamedGraph.nodes[0].label='Actor updated';streamRevision='stable-two';
+ for(const res of streamClients)streamEvent(res,'patch',{base:'stable-one',revision:streamRevision,project:streamedGraph.project,nodes:{upsert:[streamedGraph.nodes[0]],remove:[]},timepoints:{upsert:[],remove:[]},edges:{upsert:[],remove:[]}});
+ await stable.waitForFunction(()=>document.querySelector('[data-pick="actor_0"]')?.textContent.includes('Actor updated'));
+ assert.equal(connections,stableConnections,'fresh same-ticket host metadata does not lose the SSE revision or reconnect');
+ assert.equal(await stable.locator('[data-vis] [data-scroll-key]').evaluate(el=>el.scrollTop),100,'a changed track list retains its nested scroll');
+ assert.equal(await stable.evaluate(()=>document.activeElement?.getAttribute('data-pick')),'actor_10','track refresh preserves keyboard focus');
+ const stableCanvas=stable.locator('#graph canvas'),stableBox=await stableCanvas.boundingBox();
+ await stable.mouse.click(stableBox.x+stableBox.width/2+20,stableBox.y+stableBox.height-34);
+ await stable.waitForFunction(()=>window.savedState?.selected_node==='time_point_0007');
+ await stable.mouse.move(1090,690);
+ await stable.locator('[data-detail]').evaluate(el=>{el.scrollTop=100;});
+ await stable.waitForFunction(()=>window.savedState?.navigator_view.detailScroll===100);
+ const beforeLive=await stable.evaluate(()=>structuredClone(window.savedState.navigator_view));
+ assert.equal(beforeLive.center,6);assert.equal(beforeLive.span,3);assert.equal(beforeLive.windowStart,5);assert.equal(beforeLive.layout.length,30);
+ streamedGraph.timepoints[6].label='Point seven updated';
+ streamedGraph.timepoints.push({id:'time_point_0017',index:16,label:'Point 17'});
+ const arrival={id:'arrival_live',type:'L4.CAST',label:'Arriving live character'},arrivalEdge={source:arrival.id,target:'time_point_0007',kind:'time_point'};
+ streamedGraph.nodes.push(arrival);streamedGraph.edges.push(arrivalEdge);streamRevision='stable-three';
+ for(const res of streamClients)streamEvent(res,'patch',{base:'stable-two',revision:streamRevision,project:streamedGraph.project,nodes:{upsert:[arrival],remove:[]},timepoints:{upsert:[streamedGraph.timepoints[6],streamedGraph.timepoints.at(-1)],remove:[]},edges:{upsert:[arrivalEdge],remove:[]}});
+ await stable.waitForFunction(()=>document.querySelector('[data-detail]')?.textContent.includes('Arriving live character'));
+ for(let i=0;i<3;i++)for(const res of streamClients)streamEvent(res,'snapshot',{revision:streamRevision,graph:streamedGraph});
+ await stable.waitForTimeout(180);
+ const afterLive=await stable.evaluate(()=>structuredClone(window.savedState.navigator_view));
+ assert.equal(afterLive.selected,'time_point_0007');assert.equal(afterLive.center,beforeLive.center);assert.equal(afterLive.span,beforeLive.span);assert.equal(afterLive.windowStart,beforeLive.windowStart);
+ assert.deepEqual(afterLive.camera,beforeLive.camera);assert.equal(afterLive.detailScroll,100);
+ for(const old of beforeLive.layout){const next=afterLive.layout.find(n=>n.id===old.id);assert.ok(next);assert.equal(next.x,old.x);assert.equal(next.y,old.y);}
+ assert.equal(await stable.evaluate(()=>window.originalCanvas===document.querySelector('#graph canvas')),true);
+ assert.equal(await stable.evaluate(()=>window.blankFrames),0,'live updates never hide or replace the existing graph canvas');
+ assert.equal(connections,stableConnections);
+
+ // The host can recreate the iframe. Restore only a matching explicitly opened project;
+ // the separate picker regression below still rejects automatic project restoration.
+ const savedView=await stable.evaluate(()=>structuredClone(window.savedState));
+ await stable.close();
+ const remounted=await browser.newPage({viewport:{width:1100,height:700}});remounted.on('pageerror',e=>errors.push(e.message));
+ await remounted.addInitScript(({state,graph})=>{
+  window.openai={widgetState:state,toolResponseMetadata:{graph,'story_atom/view_id':'explicit-remount'},setWidgetState:s=>window.savedState=s,notifyIntrinsicHeight:()=>{}};
+ },{state:savedView,graph:streamedGraph});
+ await remounted.goto(origin);await remounted.locator('#graph canvas').waitFor({state:'visible'});
+ await remounted.waitForFunction(()=>window.savedState?.selected_node==='time_point_0007');
+ const restoredView=await remounted.evaluate(()=>window.savedState.navigator_view);
+ assert.equal(restoredView.center,afterLive.center);assert.equal(restoredView.windowStart,afterLive.windowStart);assert.equal(restoredView.span,afterLive.span);assert.equal(restoredView.detailScroll,100);
+ assert.deepEqual(restoredView.camera,afterLive.camera);assert.equal(restoredView.panelOpen,true);
+ for(const old of afterLive.layout){const next=restoredView.layout.find(n=>n.id===old.id);assert.equal(next.x,old.x);assert.equal(next.y,old.y);}
+ const restoredBox=await remounted.locator('#graph canvas').boundingBox();
+ assert.ok(Math.abs(restoredBox.width-restoredView.viewport.width)<1&&Math.abs(restoredBox.height-restoredView.viewport.height)<1,'restored sidebar dimensions match the canvas');
+ await remounted.keyboard.press('Escape');
+ await remounted.mouse.click(restoredBox.x+restoredBox.width/2+20,restoredBox.y+restoredBox.height-34);
+ await remounted.waitForFunction(()=>window.savedState?.selected_node==='time_point_0007');
+ await remounted.close();
+
+ // Late host globals restore the matching view too. Deliver newer real graph
+ // metadata while Pixi obtains its first context to exercise async load coalescing.
+ const delayed=await browser.newPage({viewport:{width:1100,height:700}});delayed.on('pageerror',e=>errors.push(e.message));
+ await delayed.addInitScript(()=>{
+  window.initializationUpdates=0;window.renderedDetails=[];
+  window.openai={setWidgetState:s=>{window.savedState=s;window.renderedDetails.push(document.querySelector('[data-detail]')?.textContent||'');},notifyIntrinsicHeight:()=>{}};
+  const context=HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext=function(...args){
+   const result=context.apply(this,args);
+   if(!window.initializationUpdates&&window.queuedGraphs&&document.querySelector('[data-stage]')){
+    window.initializationUpdates++;
+    window.queuedGraphs.forEach((graph,i)=>{
+     window.openai.toolResponseMetadata={graph,'story_atom/view_id':'during-initialization-'+i};
+     window.dispatchEvent(new CustomEvent('openai:set_globals',{detail:{globals:{toolResponseMetadata:window.openai.toolResponseMetadata}}}));
+    });
+   }
+   return result;
+  };
+ });
+ await delayed.goto(origin);await delayed.locator('#project-picker').waitFor({state:'visible'});
+ assert.equal(await delayed.locator('#graph canvas').count(),0);
+ await delayed.evaluate(({state,graph})=>{
+  window.queuedGraphs=['Intermediate while initializing','Latest while initializing'].map(label=>{
+   const next=structuredClone(graph);next.timepoints[6].label=label;return next;
+  });
+  window.openai.widgetState=state;window.openai.toolResponseMetadata={graph,'story_atom/view_id':'late-explicit-project'};
+  window.dispatchEvent(new CustomEvent('openai:set_globals',{detail:{globals:{widgetState:state,toolResponseMetadata:window.openai.toolResponseMetadata}}}));
+ },{state:savedView,graph:streamedGraph});
+ await delayed.locator('#graph canvas').waitFor({state:'visible'});
+ await delayed.waitForFunction(()=>window.savedState?.selected_node==='time_point_0007');
+ assert.equal(await delayed.evaluate(()=>window.initializationUpdates),1);
+ assert.match(await delayed.locator('[data-detail]').textContent(),/Latest while initializing/);
+ assert.equal(await delayed.evaluate(()=>window.renderedDetails.some(text=>text.includes('Intermediate while initializing'))),false,'a superseded queued snapshot is never presented');
+ assert.equal(await delayed.evaluate(()=>window.savedState.navigator_view.windowStart),savedView.navigator_view.windowStart);
+ assert.equal(await delayed.evaluate(()=>window.savedState.navigator_view.detailScroll),100);
+ await delayed.close();
 
 
  // The packaged project picker never restores or opens a saved project implicitly.
@@ -547,4 +679,5 @@ try{
  assert.deepEqual(errors,[]);
  await mkdir('artifacts',{recursive:true});await page.screenshot({path:'artifacts/packaged-sdk-widget.png'});
 }finally{await browser.close();await new Promise(r=>server.close(r));}
+
 

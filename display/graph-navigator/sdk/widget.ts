@@ -1,7 +1,7 @@
 import {hydrateFrameReview,hideFrameReview} from './frame-review';
 import {hydrateApproval,hideApproval} from './approval';
 import { GraphNavigator } from '../src/index';
-import type { Graph, GNode, GEdge, TimePoint } from '../src/types';
+import type { Graph, GNode, GEdge, TimePoint, NavigatorViewState } from '../src/types';
 type Stream={url:string;token:string;project_id:string;expires_at:number};
 type PickerProject={project_id:string;name:string;updated_at?:string};
 type PickerData={project_id:null;selection_required:true;projects:PickerProject[];recommendations?:{project_id:string;name:string;reason:string}[];source_name?:string;query?:string};
@@ -9,16 +9,35 @@ type Metadata={graph?:Graph;stream?:Stream;project_picker?:PickerData;'story_ato
 type Change<T>={upsert:T[];remove:string[]};
 type Patch={base:string;revision:string;project:Graph['project'];nodes:Change<GNode>;timepoints:Change<TimePoint>;edges:Change<GEdge>};
 declare global { interface Window { openai?: {
-  toolResponseMetadata?:Metadata; toolOutput?:unknown; callTool?:(name:string,args:Record<string,unknown>)=>Promise<unknown>;
+  toolResponseMetadata?:Metadata; toolOutput?:unknown; widgetState?:unknown; callTool?:(name:string,args:Record<string,unknown>)=>Promise<unknown>;
   setWidgetState?:(s:unknown)=>void; notifyIntrinsicHeight?:(h:number)=>void;
   sendFollowUpMessage?:(message:{prompt:string;scrollToBottom?:boolean})=>Promise<unknown>;
 }; } }
 const root=document.getElementById('graph')!,status=document.getElementById('status')!;
 status.setAttribute('role','status');
 let nav:GraphNavigator|undefined,current:Graph|undefined,revision:string|undefined,spec:Stream|undefined;
-let lastGraph:Graph|undefined,renderedProject:string|undefined,chain=Promise.resolve();
+let lastGraph:Graph|undefined,renderedGraph:Graph|undefined,renderedProject:string|undefined,chain=Promise.resolve();
 let controller:AbortController|undefined,retry:ReturnType<typeof setTimeout>|undefined,paint:ReturnType<typeof setTimeout>|undefined;
 let epoch=0,backoff=1000,closed=false,renewing=false,displayingDialog=false;
+let saving:ReturnType<typeof setTimeout>|undefined,applyingGraph=false;
+const views=new Map<string,NavigatorViewState>();
+function viewFor(project:string){
+  // Globals may be delivered after module startup. Read state only for the
+  // project that graph metadata or the picker explicitly opened.
+  if(!views.has(project)){
+    const restored=window.openai?.widgetState as {project_id?:unknown;navigator_view?:NavigatorViewState}|undefined;
+    if(restored?.project_id===project&&restored.navigator_view?.version===1)views.set(project,restored.navigator_view);
+  }
+  return views.get(project);
+}
+function saveView(){
+  clearTimeout(saving);
+  const project=current?.project?.id;
+  if(!nav||applyingGraph||displayingDialog||!project||renderedProject!==project)return;
+  const view=nav.captureView();views.set(project,view);
+  window.openai?.setWidgetState?.({project_id:project,selected_node:view.selected,navigator_view:view});
+}
+function queueSaveView(){clearTimeout(saving);saving=setTimeout(saveView,80);}
 function notice(text:string) {
   status.textContent=text;status.hidden=false;
   if(nav)Object.assign(status.style,{position:'absolute',bottom:'0',left:'0',zIndex:'2',padding:'6px 10px',background:'#171a22',color:'#fff'});
@@ -53,9 +72,10 @@ function renderProjects(){
   if(!projects.length){const empty=document.createElement('p');empty.textContent=pickerData.projects.length?'No projects match this search.':'No saved projects yet. Tell me about your story or attach a source to begin.';projectList.append(empty);}
 }
 function showPicker(data:PickerData){
+  saveView();clearTimeout(saving);
   navigationRequest++;pickerBusy=false;pickerRefresh.disabled=false;stop();clearTimeout(paint);
   displayingDialog=false;hideApproval();hideFrameReview();root.hidden=true;projectSwitcher.hidden=true;status.hidden=true;
-  current=undefined;lastGraph=undefined;revision=undefined;spec=undefined;renderedProject=undefined;
+  current=undefined;lastGraph=undefined;revision=undefined;spec=undefined;renderedProject=undefined;renderedGraph=undefined;
   pickerData=data;picker.hidden=false;pickerSearch.value='';pickerStatus.textContent='No project selected.';pickerPrompt.hidden=true;
   const matches=data.recommendations||[];
   pickerSuggestion.textContent=matches.length===1?'This source or title matches “'+matches[0].name+'”. Choose it below to open the saved project.':matches.length>1?'Several saved projects match this source or title. Choose the one you want.':'';
@@ -95,15 +115,29 @@ function queueRender(){
   if(displayingDialog)return;
   clearTimeout(paint);
   paint=setTimeout(()=>{
-    const graph=current;if(!graph||displayingDialog)return;
     chain=chain.then(async()=>{
-      if(displayingDialog||current?.project?.id!==graph.project?.id)return;
-      if(!nav)nav=new GraphNavigator(root,{onSelect:n=>window.openai?.setWidgetState?.({project_id:current?.project?.id,selected_node:n?.id??null})});
-      if(renderedProject===graph.project?.id)await nav.sync(graph);else await nav.load(graph);
-      if(displayingDialog||current?.project?.id!==graph.project?.id)return;
-      renderedProject=graph.project?.id;
-      root.hidden=false;window.openai?.notifyIntrinsicHeight?.(640);
-    }).catch(()=>{if(!displayingDialog&&current?.project?.id===graph.project?.id)notice('The graph could not be displayed. Reopen the workspace to retry.');});
+      // Read at execution time: an async initial load must not replay queued old snapshots.
+      let graph=current;if(!graph||displayingDialog)return;
+      const project=graph.project?.id;if(!project)return;
+      const loading=renderedProject!==project;
+      // Layout must be measurable before Pixi initializes. Visibility hides only a new
+      // project's initial settle; same-project updates keep the current canvas visible.
+      root.hidden=false;if(loading)root.style.visibility='hidden';
+      applyingGraph=true;
+      try{
+        if(!nav)nav=new GraphNavigator(root,{onSelect:saveView,onWindow:queueSaveView,onViewChange:queueSaveView});
+        if(loading)await nav.load(graph,viewFor(project));
+        else if(renderedGraph!==graph)await nav.sync(graph);
+        renderedProject=project;renderedGraph=graph;
+        if(displayingDialog||current?.project?.id!==project)return;
+        // A host snapshot/patch may arrive while the renderer is initializing.
+        if(current!==graph){graph=current;await nav.sync(graph);renderedGraph=graph;}
+        if(displayingDialog||current?.project?.id!==project)return;
+        root.style.visibility='';window.openai?.notifyIntrinsicHeight?.(640);
+      }catch{
+        if(!displayingDialog&&current?.project?.id===project){root.style.visibility='';notice('The graph could not be displayed. Reopen the workspace to retry.');}
+      }finally{applyingGraph=false;saveView();}
+    });
   },50);
 }
 const edgeKey=(e:GEdge)=>JSON.stringify([e.source,e.target,e.kind||'']);
@@ -182,8 +216,8 @@ async function connect(){
 function hydrate(value:unknown=window.openai?.toolResponseMetadata){
   const meta=metadataOf(value);
   if(typeof meta?.['story_atom/view_id']==='string')consumedViews.add(meta['story_atom/view_id']);
-  if(hydrateFrameReview(meta)){hideApproval();displayingDialog=true;stop();clearTimeout(paint);root.hidden=true;picker.hidden=true;projectSwitcher.hidden=true;status.hidden=true;navigationRequest++;return;}
-  if(hydrateApproval(meta)){hideFrameReview();displayingDialog=true;stop();clearTimeout(paint);root.hidden=true;picker.hidden=true;projectSwitcher.hidden=true;status.hidden=true;navigationRequest++;return;}
+  if(hydrateFrameReview(meta)){saveView();hideApproval();displayingDialog=true;stop();clearTimeout(paint);root.hidden=true;picker.hidden=true;projectSwitcher.hidden=true;status.hidden=true;navigationRequest++;return;}
+  if(hydrateApproval(meta)){saveView();hideFrameReview();displayingDialog=true;stop();clearTimeout(paint);root.hidden=true;picker.hidden=true;projectSwitcher.hidden=true;status.hidden=true;navigationRequest++;return;}
   if(meta?.project_picker){showPicker(meta.project_picker);return;}
   if(!meta?.graph)return;
   navigationRequest++;pickerBusy=false;pickerRefresh.disabled=false;picker.hidden=true;projectSwitcher.hidden=false;
@@ -191,8 +225,11 @@ function hydrate(value:unknown=window.openai?.toolResponseMetadata){
   const incoming=meta.graph;
   if(incoming!==lastGraph||wasApproval){
     const changed=current?.project?.id!==incoming.project?.id;
-    lastGraph=incoming;current=incoming;revision=undefined;
-    if(changed){stop();spec=undefined;window.openai?.setWidgetState?.({project_id:incoming.project?.id,selected_node:null});}
+    // Tool metadata has no stream revision. Once SSE has supplied one, an
+    // unversioned host copy is show intent, not a replacement for that graph/base.
+    const authoritative=!changed&&spec?.project_id===incoming.project?.id&&revision!==undefined;
+    if(changed){saveView();stop();spec=undefined;revision=undefined;}
+    lastGraph=incoming;if(!authoritative){current=incoming;revision=undefined;}
     queueRender();status.hidden=true;
   }
   if(meta.stream&&meta.stream.project_id===current?.project?.id&&meta.stream.token!==spec?.token){
@@ -216,7 +253,8 @@ function hydrateFromHost(event?:Event){
 }
 window.addEventListener('openai:set_globals',hydrateFromHost);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else void connect();});
-window.addEventListener('pagehide',()=>{closed=true;stop();});
+window.addEventListener('pagehide',()=>{saveView();closed=true;stop();});
 window.addEventListener('pageshow',()=>{closed=false;if(spec&&!controller)void connect();});
 hydrateFromHost();
+
 

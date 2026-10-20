@@ -7,6 +7,17 @@ export interface Graph {
   timepoints: TimePoint[]; nodes: GNode[]; edges: GEdge[];
 }
 
+/** Presentation-only state scoped by the host to the explicitly opened project. */
+export interface NavigatorViewState {
+  version: 1; center: number; span: number; windowStart: number; anchored: boolean; selected: string | null;
+  centerId?: string; anchor?: { timepoint: string; offset: number };
+  camera: { x: number; y: number; scale: number }; viewport: { width: number; height: number };
+  panelOpen: boolean; detailScroll: number; tracksScroll: number;
+  trackListScroll?: Record<string, number>;
+  hiddenLevels: string[]; hiddenTypes: string[]; hiddenNodes: string[]; solo: string[]; expanded: string[];
+  layout: { id: string; x: number; y: number; ox?: number; oy?: number }[];
+}
+
 export type Level = 'L1' | 'L2' | 'L3' | 'L4' | 'L5' | 'L6' | 'U';
 export const LEVELS: Level[] = ['L6', 'L5', 'L4', 'L3', 'L2', 'L1'];
 export const LEVEL_NAMES: Record<Level, string> = {
@@ -34,3 +45,4 @@ export const typeHue = (t: string) => {
   return 30 + ((h * 137.5) % 300);
 };
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+
