@@ -87,6 +87,6 @@ test('store tables cover every migration table', async () => {
   const { readFileSync, readdirSync } = await import('node:fs');
   const dir = new URL('../../supabase/migrations/', import.meta.url);
   const sql = readdirSync(dir).map(f => readFileSync(new URL(f, dir), 'utf8')).join('\n');
-  const created = [...sql.matchAll(/create table if not exists (\w+)/g)].map(m => m[1]).sort();
+  const created = [...sql.matchAll(/create table if not exists (?:public\.)?(\w+)/g)].map(m => m[1]).sort();
   assert.deepEqual(created, Object.keys(TABLES).sort());
 });

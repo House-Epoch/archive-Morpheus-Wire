@@ -141,6 +141,24 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       const ready=media.media.filter(m=>m.status==='ready');
       checks.media_delivery=ready.length?{status:'untested',reason:'Signed URLs issued; browser retrieval not yet verified'}:{status:'untested',reason:'No ready media to deliver'};
     }catch {checks.media_catalog={status:'failed',code:'MEDIA_CATALOG_UNAVAILABLE'};}
+    checks.graph_stream={status:'untested',reason:'Stream origin is not configured'};
+    if(streamUrl){
+      const started=Date.now(),abort=new AbortController(),timeout=setTimeout(()=>abort.abort(),5000);
+      let reader;
+      try{
+        const response=await (deps.fetchImpl||fetch)(streamUrl,{redirect:'error',signal:abort.signal,headers:{Authorization:'Bearer '+streamTicket(streamSecret,who.user_id,a.project_id)}});
+        if(!response.ok||!response.headers.get('content-type')?.includes('text/event-stream'))throw new Error('STREAM_UNAVAILABLE');
+        reader=response.body.getReader();let buffer='';
+        while(!buffer.includes('\\n\\n')){
+          const chunk=await reader.read();if(chunk.done)throw new Error('STREAM_CLOSED');
+          buffer+=new TextDecoder().decode(chunk.value);if(buffer.length>8*1024*1024)throw new Error('STREAM_TOO_LARGE');
+        }
+        const line=buffer.split('\\n').find(l=>l.startsWith('data: ')),payload=JSON.parse(line?.slice(6)||'null');
+        if(payload?.graph?.project?.id!==a.project_id)throw new Error('STREAM_PROJECT_MISMATCH');
+        checks.graph_stream={status:'passed',transport:'sse',snapshot_latency_ms:Date.now()-started,snapshot_bytes:Buffer.byteLength(buffer),revision:payload.revision};
+      }catch{checks.graph_stream={status:'failed',code:'STREAM_PROBE_FAILED'};}
+      finally{clearTimeout(timeout);abort.abort();await reader?.cancel().catch(()=>{});}
+    }
     const row={id:'verification_'+randomUUID().replaceAll('-',''),user_id:who.user_id,project_id:a.project_id,checked_at:new Date().toISOString(),
       contract_version:CONTRACT.version,git_sha:env.RAILWAY_GIT_COMMIT_SHA||null,checks,
       status:checks.morpheus.status==='passed'&&checks.media_catalog.status==='passed'?'connected':'degraded',workflow_verified:false};
