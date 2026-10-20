@@ -1,4 +1,4 @@
-# 01 · SHARED CONTRACT v0.2 — Story Atom ⇄ Morpheus Wire
+# 01 · SHARED CONTRACT v0.3 — Story Atom ⇄ Morpheus Wire
 
 ## 1 Glossary (never rename one side alone)
 - **ids** - every id, title, node and storage key is full-word lowercase snake_case (character_evan_mercer, time_point_0001). Canonical. No short ids anywhere.
@@ -74,3 +74,23 @@ Supabase is pre-approved for wipe-and-rebuild (test data only). Repeatable migra
 
 ## 8 Acceptance test (definition of done) — on "Julie"
 1 source → extract → cleanup → L5 → living stage via forms; validator 0 rejects · 2 open workspace (trailer, 6 time points, style trial) · 3 APPROVE → references + sheet stitch · 4 storyboard one-shot → frame review → one regenerate · 5 video clip → link_media with snap-back · 6 editor hair change (rebase) → rebase form → all stale rebuilt · 7 download widget appears · 8 forced provider failure → flag in bucket · 9 reset script deletes the test project (nodes, media, runs, flags). PASS = every step leaves graph and flags consistent; run live in ChatGPT with both connectors installed.
+
+## 9 Additive cloud operation contract — v0.3 (2026-10-20)
+
+This section records the implemented additions. Earlier implementation-status paragraphs are historical snapshots; it does not change graph/media ownership or paid approval requirements.
+
+### Graph reasoning and correction
+- Graph job results expose `completion_scope: "graph_workflow"`, `done`, `graph_done`, `blocked`, a saved `resume` point and `next_action` (`kind`, `tool`, `arguments`). Accepted submission returns the next job. A worker's final summary is not evidence of completion; its parent verifies canonical state and resumes incomplete actionable work.
+- Ingest-run reads use `completion_scope: "ingestion"` and `graph_status: "not_checked"`; ingest completion does not assert graph completion.
+- `semantic_relation` form: `node`, `expected_version`, `operation: add|remove`, `relation: done_by|spoken_by|involves|held_by|positioned_at`, `target`, `time_points[]`, optional source-worded `position` for positioned_at. Source/target kinds and project-local active references are validated. Facts are time-scoped, versioned and separate from born_from/DAG edges.
+- `node_retire` form: `node`, `expected_version`, `reason`, source evidence `time_points[]`, optional existing `replacement` for provenance. Correct references through their existing forms first. Retirement refuses incoming references and linked media; it writes a versioned tombstone and preserves history. Active reads, validation and production planning exclude retired nodes; historical IDs are never reused.
+- Generic atomic merge, split and retype are not exposed. Retirement requires one active project writer and does not claim a cross-node transaction.
+- Structural SATISFIED, source completeness, open review findings and media readiness are distinct acceptance checks. Supplied dangling/wrong-kind references are invalid; unknown optional source facts are not fabricated.
+
+### Native media handoff through the connected SDK
+- Public Story Atom and Morpheus endpoints remain separate. Story Atom owns canonical graph state; Morpheus owns schemas, routes, provider execution, receipts, compositors and approval enforcement.
+- Authenticated private handoff: `POST /internal/native_media` on Morpheus, with shared service authentication and the verified acting user. `action: catalog` returns an allowlisted native schema catalog; `action: call` dispatches the original allowlisted handler under its original scopes and input validation.
+- The Story Atom SDK presents this catalog under `morpheus_<native_tool>`. Native names in workflow doctrine map to this prefix; provider-specific tool names passed as arguments are not renamed. Graph/admin/approval handlers are not part of this proxy.
+- Owned project/workspace context is verified before forwarding. Real frozen approval bindings return `next_action.kind: "await_approval"` pointing to `story_atom_approve`; this only displays the real widget. No model-callable endpoint grants approval.
+- Host catalogs may need refresh after new descriptors deploy. Neither instructions nor tool annotations force a native host to continue reasoning.
+- Navigator recovery is a visible, user-triggered request to resume the saved project using a supported host follow-up capability. It never auto-sends on graph refresh and never approves paid work.
