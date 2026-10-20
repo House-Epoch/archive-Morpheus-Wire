@@ -96,7 +96,7 @@ export async function previewFrameReview(ctx, user, a) {
     frames.push({ time_point: id, media_id: frame?.media_id ?? null, decision: tp?.frame_review?.[ws.id]?.value ?? null });
   }
   const recorded = a.decisions ? decisionsOf(ws, a.decisions) : null;
-  const review=ctx.frameIntentOnly?{id:randomBytes(16).toString('hex'),intent_only:true,snapshot:await frameReviewSnapshot(store,a.project_id,ws,ids)}:null;
+  const review=ctx.frameIntentOnly?{id:randomBytes(16).toString('hex'),intent_only:true,snapshot:await frameReviewSnapshot(store,a.project_id,ws,ids),previous_at:await Promise.all(ids.map(async id=>(await store.get('sa_time_points',{project_id:a.project_id,id}))?.frame_review?.[ws.id]?.at||null))}:null;
   if (recorded) await recordDraft(store, a.project_id, ws, 'frame_regenerate', { decisions: recorded });
   return { widget: 'frame_review', project_id: a.project_id, workspace_id: ws.id, frames, ...(recorded ? { recorded } : {}), choices: FRAME_VALUES,
     how: 'Shown in the FRAME REVIEW widget. A regenerate is approved only by the person pressing it there (the press is the approval); decisions recorded here start nothing.',
@@ -122,12 +122,13 @@ export async function frameReviewSnapshot(store,project_id,ws,ids) {
     const tp=await store.get('sa_time_points',{project_id,id});
     if(!tp)fail('NO_SUCH_TIME_POINT');
     const link=currentLinks(tp.media).filter(l=>l.role==='frame'&&l.workspace_id===ws.id).at(-1);
-    frames.push({time_point:id,media_id:link?.media_id||null,stale:link?.stale===true});
+    frames.push({time_point:id,media_id:link?.media_id||null,stale:link?.stale===true||link?.is_stale===true});
   }
   return {workspace_order_hash:createHash('sha256').update(canonical(ws.time_points)).digest('hex'),frames};
 }
 export async function frameReviewState(ctx,user,ticket){
-  const t=readTicket(ctx.pressSecret,ticket,user),review=t.frame_review;
+  // Expired signed context is readable for delivery reconciliation, never press authorization.
+  const t=readTicket(ctx.pressSecret,ticket,user,Date.now(),{allowExpired:true}),review=t.frame_review;
   if(t.action!=='frame_regenerate'||!review?.intent_only||!Array.isArray(review.snapshot?.frames))fail('INVALID_FRAME_REVIEW');
   const project=await ownedProject(ctx.store,user,t.project_id),ws=await getWorkspace(ctx.store,t.project_id,t.workspace_id);
   const ids=review.snapshot.frames.map(f=>f.time_point);
@@ -136,17 +137,18 @@ export async function frameReviewState(ctx,user,ticket){
   const saved=[];
   for(const f of snapshot.frames){
     const tp=await ctx.store.get('sa_time_points',{project_id:t.project_id,id:f.time_point});
-    saved.push({...f,caption:tp.action||tp.text||'',decision:tp.frame_review?.[ws.id]?.value||null});
+    saved.push({...f,caption:tp.action||tp.text||'',decision:tp.frame_review?.[ws.id]?.value||null,decision_at:tp.frame_review?.[ws.id]?.at||null});
   }
-  const draft=ws.press_drafts?.['frame_review_'+review.id];
   const reservation=await ctx.store.get('sa_presses',{id:'press_'+review.id});
+  const decisions=saved.map(f=>({time_point:f.time_point,value:f.decision}));
   const bound=reservation&&reservation.user_id===user&&reservation.project_id===t.project_id&&reservation.workspace_id===ws.id&&reservation.action==='frame_regenerate';
-  const confirmed=bound&&matches&&draft?.review_id===review.id&&Array.isArray(draft.decisions)&&draft.decisions.length===ids.length
-    &&draft.decisions.every((d,i)=>d.time_point===ids[i]&&FRAME_VALUES.includes(d.value)&&saved[i].decision===d.value)
-    &&reservation.payload_hash===payloadHash({project_id:t.project_id,workspace_id:ws.id,decisions:draft.decisions});
+  const confirmed=bound&&matches&&decisions.every(d=>FRAME_VALUES.includes(d.value))
+    &&reservation.payload_hash===payloadHash({project_id:t.project_id,workspace_id:ws.id,decisions})
+    &&(Boolean(reservation.used_at)||saved.every((f,i)=>f.decision_at&&f.decision_at!==review.previous_at?.[i]&&Date.parse(f.decision_at)>=Date.parse(reservation.created_at)));
+
   return {project_id:t.project_id,workspace_id:t.workspace_id,project_name:project.name,workspace_name:ws.name,review_id:review.id,
     frames:saved,snapshot_matches:matches,submission_state:confirmed?'confirmed':reservation?'unknown':'not_submitted',
-    decisions:confirmed?draft.decisions.map(({time_point,value})=>({time_point,value})):[]};
+    decisions:confirmed?decisions:[]};
 }
 
 // --- the person's press (app-only tool story_atom_press) -------------------------------------------------------------
@@ -180,7 +182,7 @@ export async function press(ctx, user, { ticket, payload = {} }) {
   catch(e){if(review?.intent_only&&e.message==='CONFLICT')fail('FRAME_REVIEW_ALREADY_SUBMITTED');throw e;}
   try {
     const result = await morpheus[FORWARD[t.action]](user, { ...body, press_id: p.id });
-    if(review?.intent_only)await recordDraft(store,t.project_id,ws,'frame_review_'+review.id,{pressed:true,review_id:review.id,decisions:body.decisions});
+    if(review?.intent_only)await store.update('sa_presses',{id:p.id},{used_at:new Date().toISOString()},{used_at:null});
     else if(t.action!=='approve')await recordDraft(store,t.project_id,ws,t.action,{pressed:true});
     return { pressed: t.action, project_id: t.project_id, workspace_id: ws.id, handed_to: 'morpheus_wire', result };
   } catch (e) {

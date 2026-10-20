@@ -209,11 +209,11 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   async function frameView(who,ticket){
     if(!who.scopes.includes('media:read'))throw error('FORBIDDEN_SCOPE');
     const context={store,pressSecret},state=await frameReviewState(context,who.user_id,ticket);
-    const t=readTicket(pressSecret,ticket,who.user_id);
+    const t=readTicket(pressSecret,ticket,who.user_id,Date.now(),{allowExpired:true});
     const catalog=await projectMedia(who.user_id,state.project_id);
     const media=new Map(catalog.media.filter(m=>m.status==='ready'&&m.mime_type?.startsWith('image/')&&m.variant!=='tagged'&&!m.metadata?.internal).map(m=>[m.media_id,m]));
     const frames=state.frames.map((f,index)=>{
-      const link=catalog.links.find(l=>l.media_id===f.media_id&&l.role==='frame'&&l.variant==='clean'&&l.workspace_id===state.workspace_id&&(l.time_point===f.time_point||l.node===f.time_point)&&l.is_current!==false&&!l.stale);
+      const link=catalog.links.find(l=>l.media_id===f.media_id&&l.role==='frame'&&l.variant==='clean'&&l.workspace_id===state.workspace_id&&(l.time_point===f.time_point||l.node===f.time_point)&&l.is_current!==false&&!l.stale&&!l.is_stale);
       const url=link&&media.has(f.media_id)&&!f.stale?catalog.previews[f.media_id]:null;
       return {...f,title:'Frame '+(index+1),ready:typeof url==='string'&&url.startsWith('https://'),...(typeof url==='string'&&url.startsWith('https://')?{url}:{})};
     });
@@ -241,6 +241,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     if(!t.annotations.readOnlyHint && !who.scopes.includes('projects:write')) throw error('FORBIDDEN_SCOPE');
     if(['list_media','list_node_media','get_media_delivery','list_media_providers'].includes(name)&&!who.scopes.includes('media:read'))throw error('FORBIDDEN_SCOPE');
     if(name.startsWith('story_atom_')){
+      if(name==='story_atom_frame_review'&&Array.isArray(a.decisions)&&a.decisions.some(d=>d?.job_id!==undefined))throw error('INVALID_FRAME_REVIEW');
       if(name==='story_atom_press'){
         const ticket=readTicket(pressSecret,a.ticket,who.user_id);
         if(ticket.frame_review?.intent_only){

@@ -64,11 +64,11 @@ export function issueTicket(secret, { user_id, project_id, workspace_id, action,
 }
 
 // → {user_id, project_id, workspace_id, action}; throws PRESS_NOT_FROM_WIDGET on anything forged, expired or someone else's
-export function readTicket(secret, ticket, user_id, now = Date.now()) {
+export function readTicket(secret, ticket, user_id, now = Date.now(), {allowExpired=false}={}) {
   const [body, sig] = String(ticket || '').split('.');
   const want = body ? mac(secret || processSecret, body) : '';
   if (!body || !sig || sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want))) fail('PRESS_NOT_FROM_WIDGET');
   let t; try { t = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { fail('PRESS_NOT_FROM_WIDGET'); }
-  if (t.u !== user_id || !(t.e > now) || !PRESS_ACTIONS.includes(t.a)) fail('PRESS_NOT_FROM_WIDGET');
+  if (t.u !== user_id || (!allowExpired && !(t.e > now)) || !PRESS_ACTIONS.includes(t.a)) fail('PRESS_NOT_FROM_WIDGET');
   return { user_id: t.u, project_id: t.p, workspace_id: t.w, action: t.a, expires_at:t.e, ...(t.f?{frame_review:t.f}:{}) };
 }
