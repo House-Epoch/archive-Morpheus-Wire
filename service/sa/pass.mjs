@@ -7,6 +7,7 @@
 // moves on, and the agent fixes rejected entries through story_atom_change.
 // Progress lives on the project (sa_projects.graph_pass): the highest time point order each stage has covered.
 import { readFileSync } from 'node:fs';
+import { compactJobOptions } from './job-options.mjs';
 import { KINDS, levelOf } from './level_dag.mjs';
 import { buildForm, submitForm } from './forms.mjs';
 import { loadGraph, validateProject } from './validator.mjs';
@@ -75,23 +76,23 @@ function formsFor(stage, graph) {
 /** The current job, ready to hand to the agent: prompt + verbatim source + forms. */
 export async function issueJob(store, project_id) {
   const j = await currentJob(store, project_id);
-  if (j.stage === 'repair') return {
+  if (j.stage === 'repair') return compactJobOptions({
     project_id,done:false,stage:'repair',job:null,validation:j.validation,
     instructions:'The living-stage pass finished, but the graph has validator rejections. Read the flag bucket. Repair the listed nodes using story_atom_change with these forms, node and expected_version; then call story_atom_next. Only zero current validator rejections is SATISFIED.',
     forms:formsFor('change',await loadGraph(store,project_id)),
-  };
+  });
   if (j.done || !j.job) return { project_id, done: j.done, stage: j.stage, job: null,
     instructions: j.done ? 'The graph is SATISFIED. Use story_atom_find / node / window / source to read it and story_atom_change to grow it.'
       : 'No source yet. Add one with story_atom_add_source (or story_atom_start), then poll story_atom_next.' };
   const graph = await loadGraph(store, project_id);
   const promptName = j.stage === 'rehydrate' ? 'rehydrate' : j.stage;
-  return {
+  return compactJobOptions({
     project_id, done: false, stage: j.stage, job: j.job,
     time_points: j.time_points.length ? `${j.time_points[0]}..${j.time_points.at(-1)}` : 'whole story',
     instructions: PROMPTS[promptName] + '\n\nSUBMIT: story_atom_submit {project_id, job, forms: {<form kind>: [entries]}}. Only the form kinds listed in forms.',
     ...(j.window.length ? { source: sourceText(j.window) } : {}),
     forms: formsFor(j.stage, graph),
-  };
+  });
 }
 
 // write order inside one batch: lower levels first (parents before children), then time points, states and flags
