@@ -11,7 +11,7 @@ import { frameDecisions, frameFlag, rebaseChoices, rebaseInput } from './tools/f
 //   POST /internal/approve         {wave_id | job_id, manifest_hash, expected_version}                    APPROVE press
 // Each is a press in a widget, so here (and only here) a regenerate press or APPROVE approves paid work.
 const approval = z.object({ wave_id: waveId.optional(), job_id: jobId.optional(), manifest_hash: z.string().regex(/^[a-f0-9]{64}$/),
-  expected_version: z.number().int().positive() }).strict().refine(v => Boolean(v.wave_id) !== Boolean(v.job_id), 'wave_id or job_id');
+  expected_version: z.number().int().positive() }).refine(v => Boolean(v.wave_id) !== Boolean(v.job_id), 'wave_id or job_id'); // display fields (estimate) are ignored
 
 export function internalRoutes(app, deps) {
   const { repo, config } = deps;
