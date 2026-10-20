@@ -32,12 +32,23 @@ confirmed after the graph, and it is chosen by looking, not by describing.
    plain words the person can swap or mix.
 2. Render each candidate across the four test scenes natively in the conversation. Show them side by side.
 3. The person picks, swaps words or mixes, and reruns as often as they like. Nothing is paid.
-4. When they pick: the chosen images are uploaded to Morpheus Wire (the inline widget reserves and finalizes the upload)
-   and linked with `link_node_media`: `role: "style_ref"`, `node` = the workspace id, `workspace_id` = the same, and a
-   `slot` of `style_reference`. The service keeps the clean copy for the person and a STYLE REFERENCE ONLY tagged copy
-   that generation receives, and hands the link to Story Atom.
-5. Story Atom records the Media Style node and the workspace's `media_style` and `style_ref`; the first pick becomes the
-   core default.
+4. When they pick, import only the chosen image with `import_style_reference`:
+   `{project_id, workspace_id, file, selected_by_person: true, idempotency_key}`. In a host that supports file uploads,
+   give `file` the chosen image's absolute cloud-workspace path; the host uploads it and sends a file object with
+   `download_url` and `file_id`. Never send a server-local path or invent a file URL. Keep the idempotency key stable
+   for a retry of this choice; changed image bytes require a new intentional choice/key.
+5. Inspect the returned receipt: require `status: "ready"`, the clean `media_id`, and `tagged_media_id`. Import stores
+   and verifies the image; it does not link it or update the workspace. Follow the returned `next_action` to
+   `link_node_media`: `role: "style_ref"`, `node` = the workspace id, `workspace_id` = the same, and
+   `slot: "style_reference"`. In the SDK, native media names use the `morpheus_` prefix.
+6. Story Atom records the chosen L6 Media Style node. Use `story_atom_workspace` action `style` to set both the real
+   `media_style` node id and the imported clean `style_ref` media id; the first pick becomes the core default.
+   Read back the workspace and its media links before starting the next stage. The chosen image, ready stored media,
+   linked style reference, and configured workspace are separate states. The tagged STYLE REFERENCE ONLY copy feeds
+   generation; show the person the clean copy.
+7. If the host does not expose `import_style_reference` or cannot upload the selected file, report that concrete
+   blocker. Do not claim an inline upload UI exists, substitute a paid trial, invent a media id, or proceed without a
+   stored and linked style reference.
 
 ## Style transfer
 
