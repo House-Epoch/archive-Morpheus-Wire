@@ -12,9 +12,9 @@ async function writeEdges(store, project_id, child_id, edges) {
   for (const e of edges) await store.insert('sa_edges', { project_id, child_id, relation: 'born_from', ...e });
 }
 
-export async function createNode(store, { project_id, id, kind, name, description = null, fields = {}, time_points = [], confidence = null, edges = [], written_by = 'system' }) {
-  const node = await store.insert('sa_nodes', { project_id, id, kind, level: levelOf(kind), name, description, fields, time_points, confidence,
-    version: 1, stale: false, stale_reason: null, stale_from: null });
+export async function createNode(store, { project_id, id, kind, level = levelOf(kind), name, description = null, fields = {}, time_points = [], confidence = null, edges = [], written_by = 'system' }) {
+  const node = await store.insert('sa_nodes', { project_id, id, kind, level, name, description, fields, time_points, confidence,
+    version: 1, stale: false, stale_reason: null, stale_from: null, media: [] });
   await store.insert('sa_node_versions', { project_id, node_id: id, version: 1, data: snapshot(node), written_by });
   await writeEdges(store, project_id, id, edges);
   // edges that were waiting for this node as a parent are no longer pending

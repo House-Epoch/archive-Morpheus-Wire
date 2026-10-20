@@ -54,6 +54,9 @@ const KIND_FIELDS = {
   },
 };
 const UPDATE_KEYS = ['node', 'expected_version'];
+// fields code owns: an entry that sends one is rejected with this reason
+export const CODE_OWNED = { id: 'id is built by code; leave it out', billing: 'billing is counted by code; leave it out',
+  order: 'order is set by code', source_span: 'source_span is set by code' };
 
 export const fieldsOf = kind => ({ ...LEVEL_FIELDS, ...(KIND_FIELDS[kind] || {}) });
 
@@ -77,16 +80,16 @@ export function buildForm(kind, graph = null) {
 }
 export const allForms = graph => Object.fromEntries(KINDS.map(k => [k, buildForm(k, graph)]));
 
-const isEmpty = v => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
+export const isEmpty = v => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
 
 // shape check of one entry against its form; references must exist with the right kind
-export function checkEntry(kind, entry, graph) {
-  const problems = [], fields = fieldsOf(kind), values = {};
+export function checkEntry(kind, entry, graph, fields = fieldsOf(kind), { nameRequired = true } = {}) {
+  const problems = [], values = {};
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { problems: ['entry must be an object of form fields'], values };
   for (const [key, v] of Object.entries(entry)) {
     if (UPDATE_KEYS.includes(key)) continue;
     const f = fields[key];
-    if (!f) { problems.push(key === 'id' ? 'id is built by code; leave it out' : `unknown field ${key}`); continue; }
+    if (!f) { problems.push(CODE_OWNED[key] || `unknown field ${key}`); continue; }
     if (isEmpty(v)) { values[key] = v; continue; }
     const refOk = (id, kinds) => typeof id === 'string' && graph.nodes.has(id) && kinds.includes(graph.nodes.get(id).kind);
     if (f.type === 'text' && typeof v !== 'string') problems.push(`${key} must be text`);
@@ -98,7 +101,8 @@ export function checkEntry(kind, entry, graph) {
     else if (f.type === 'ref[]' && !(Array.isArray(v) && v.every(id => refOk(id, f.kinds)))) problems.push(`${key} must list existing ${f.kinds.join('/')} nodes`);
     values[key] = v;
   }
-  if (entry.node === undefined && (typeof entry.name !== 'string' || !entry.name.trim())) problems.push('name is required');
+  if (nameRequired && entry.node === undefined && (typeof entry.name !== 'string' || !entry.name.trim())) problems.push('name is required');
+  for (const [key, f] of Object.entries(fields)) if (f.required && key !== 'name' && entry.node === undefined && isEmpty(entry[key])) problems.push(`${key} is required`);
   if (entry.node !== undefined && !(typeof entry.node === 'string' && graph.nodes.has(entry.node))) problems.push(`node ${entry.node} does not exist; pick from known_nodes`);
   else if (entry.node !== undefined && graph.nodes.get(entry.node).kind !== kind) problems.push(`node ${entry.node} is not a ${kind} node`);
   if (entry.node !== undefined && !Number.isInteger(entry.expected_version)) problems.push('expected_version is required to change a node');
