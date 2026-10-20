@@ -26,6 +26,10 @@ test('adapter preserves canonical project ids, checks ownership, and retires old
   assert.equal(denied.structuredContent.code,'NO_SUCH_PROJECT');
   const retired=await x.call('save_graph',{project_id:x.p.id,content:'ignored'});
   assert.equal(retired.structuredContent.code,'RETIRED_OR_UNKNOWN_TOOL');
+  const library=await x.call('open_workspace',{});
+  assert.equal(library.isError,undefined);
+  assert.equal(library.structuredContent.selection_required,true);
+  assert.deepEqual(library.structuredContent.projects.map(p=>p.project_id),[x.p.id]);
   const ws=await x.call('open_workspace',{project_id:x.p.id});
   assert.equal(ws._meta.graph.project.id,x.p.id);
   assert.equal(ws.structuredContent._meta,undefined);
@@ -54,6 +58,7 @@ test('only canonical tools and explicit read aliases are listed',async()=>{
   const names=r.body.result.tools.map(t=>t.name);
   assert.ok(names.includes('story_atom_submit'));assert.ok(names.includes('get_connection_status'));assert.ok(!names.includes('save_graph'));
   const widget=r.body.result.tools.find(t=>t.name==='open_workspace');
+  assert.ok(!widget.inputSchema.required?.includes('project_id'));
   assert.match(widget._meta['openai/outputTemplate'],/^ui:\/\/morpheus-wire\/workspace-[a-f0-9]+\.html$/);
 });
 test('Supabase legacy verification enforces resource binding, account mapping, and hashes bearer',async()=>{
