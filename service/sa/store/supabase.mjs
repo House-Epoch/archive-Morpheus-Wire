@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 // SUPABASE STORE - same contract as memory.mjs, over the PostgREST API (`/rest/v1`) with plain fetch.
 // Uses SUPABASE_URL + SUPABASE_SECRET_KEY (07 shared variables). Never logs or returns the key.
 import { keyCols } from './tables.mjs';
@@ -26,6 +27,7 @@ export function createSupabaseStore({ url = process.env.SUPABASE_URL, key = proc
     const qs = params.toString();
     const res = await fetchImpl(base + table + (qs ? '?' + qs : ''), {
       method,
+      signal: AbortSignal.timeout(15000),
       headers: { ...auth, Accept: 'application/json', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(prefer ? { Prefer: prefer } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
@@ -49,10 +51,41 @@ export function createSupabaseStore({ url = process.env.SUPABASE_URL, key = proc
       return rows[0] ?? null;
     },
     async list(table, where = {}, { order, limit } = {}) {
+      if (limit !== undefined && (!Number.isInteger(limit) || limit < 0)) throw new Error('STORE_INVALID_LIMIT');
+      if (limit === 0) return [];
       const p = filterParams(where); p.set('select', '*');
-      if (order) p.set('order', order);
-      if (limit) p.set('limit', String(limit));
-      return call('GET', table, p);
+      const ordering = (order || '').split(',').filter(Boolean);
+      for (const col of keyCols(table)) if (!ordering.some(x => x.split('.')[0] === col)) ordering.push(col + '.asc');
+      p.set('order', ordering.join(','));
+      const rows = [];
+      // PostgREST may cap below our requested page size. Advance by rows actually received,
+      // and only stop on an empty page or the caller's explicit limit.
+      while (limit === undefined || rows.length < limit) {
+        p.set('limit', String(Math.min(500, limit === undefined ? 500 : limit - rows.length)));
+        p.set('offset', String(rows.length));
+        const page = await call('GET', table, p);
+        if (!page.length) break;
+        rows.push(...page);
+      }
+      return rows;
+    },
+    async verifyLegacySdkToken(token, resource) {
+      const res = await fetchImpl(base + 'rpc/mwcp_token_context', {
+        method:'POST', signal:AbortSignal.timeout(10000),
+        headers:{...auth,'Content-Type':'application/json',Accept:'application/json'},
+        body:JSON.stringify({p_hash:createHash('sha256').update(token).digest('hex'),p_resource:resource}),
+      });
+      if (!res.ok) {
+        if ([400,401,403].includes(res.status)) return {active:false};
+        throw new Error('STORE_ERROR');
+      }
+      const c=await res.json();
+      // The legacy SQL function checks expiry/revocation but does not enforce its resource argument.
+      // Bind it here, before any identity can reach a graph handler.
+      if(c.resource !== resource || !c.sa_user_id || !Array.isArray(c.scopes)) return {active:false};
+      const users=await call('GET','sa_users',filterParams({id:c.sa_user_id,auth_user_id:c.owner}));
+      if(users.length!==1) return {active:false};
+      return {active:true,user_id:c.sa_user_id,scopes:c.scopes,client_id:c.client_id,token_kind:'legacy_sdk'};
     },
     async update(table, key, patch, match = {}) {
       const rows = await call('PATCH', table, filterParams({ ...match, ...keyWhere(table, key) }), patch, 'return=representation');

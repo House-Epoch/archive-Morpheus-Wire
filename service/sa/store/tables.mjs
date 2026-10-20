@@ -21,6 +21,7 @@ export const TABLES = Object.freeze({
   sa_tokens: ['id'],
   sa_presses: ['id'],
   sh_observations: ['id'],
+  sa_connection_checks: ['id'],
 });
 
 export function keyCols(table) {

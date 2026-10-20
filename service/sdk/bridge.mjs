@@ -1,0 +1,153 @@
+import { randomUUID, createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { TOOLS, callTool, SKILL } from '../sa/tools.mjs';
+import { bearerOf, verifyToken } from '../sa/auth.mjs';
+import { serviceTokenMatches } from '../sa/internal.mjs';
+import { ownedProject } from '../sa/projects.mjs';
+import { overview } from '../sa/reads.mjs';
+import { currentJob } from '../sa/pass.mjs';
+import { CONTRACT, build } from './contract.mjs';
+
+const read = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+const obj = (properties = {}, required = []) => ({ type:'object', properties, required, additionalProperties:false });
+const project = { type:'string', description:'The opaque Story Atom project id.' };
+const aliases = [
+  { name:'service_status', description:'Deployed build and canonical connection contract. This does not certify a project workflow.', inputSchema:obj() },
+  { name:'get_profile', description:'The verified Story Atom identity and scopes for this connection.', inputSchema:obj() },
+  { name:'list_projects', description:'List your Story Atom projects.', inputSchema:obj({limit:{type:'integer'},offset:{type:'integer'}}) },
+  { name:'open_workspace', description:'Open the existing Graph Navigator for a Story Atom project.', inputSchema:obj({project_id:project,tab:{type:'string'}},['project_id']) },
+  { name:'open_project', description:'Read an owned Story Atom project.', inputSchema:obj({project_id:project},['project_id']) },
+  { name:'get_project_state', description:'Read canonical project counts and the current forms job.', inputSchema:obj({project_id:project},['project_id']) },
+  { name:'get_connection_status', description:'Verify authentication, project ownership, database and media-service reachability; persist a dated receipt. Generation and display remain untested until exercised.', inputSchema:obj({project_id:project,verification_id:{type:'string'}},['project_id']) },
+  { name:'verify_workspace', description:'Read-only compatibility alias for get_connection_status. No graph or media changes.', inputSchema:obj({project_id:project},['project_id']) },
+  { name:'get_skill', description:'Read the active Story Atom skill.', inputSchema:obj({skill:{type:'string'},offset:{type:'integer'},limit:{type:'integer'}}) },
+  { name:'get_workflow_contract', description:'The canonical connection contract and the deployed Story Atom skill.', inputSchema:obj() },
+  { name:'list_documents', description:'List source documents in the owned Story Atom project.', inputSchema:obj({project_id:project,limit:{type:'integer'},offset:{type:'integer'}},['project_id']) },
+].map(t => ({...t,annotations:read}));
+const known = new Map([...TOOLS, ...aliases].map(t=>[t.name,t]));
+const error = code => Object.assign(new Error(code), { code });
+const jsonResult = out => {
+  const {_meta,...body}=out && typeof out==='object'?out:{text:out};
+  return { content:[{type:'text',text:typeof out==='string'?out:JSON.stringify(body)}], structuredContent:body,...(_meta?{_meta}:{}) };
+};
+
+export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
+  let widget;
+  const html = () => widget ??= deps.widgetHtml ?? readFileSync(new URL('../../dist/graph-widget.html',import.meta.url),'utf8');
+  const uri = () => 'ui://morpheus-wire/workspace-'+createHash('sha256').update(html()).digest('hex').slice(0,12)+'.html';
+  const widgetMeta = () => ({
+    'openai/widgetDescription':'Story Atom Graph Navigator, with linked media frames.',
+    'openai/widgetPrefersBorder':true,
+    'openai/widgetCSP':{connect_domains:[],resource_domains:env.SUPABASE_URL?[new URL(env.SUPABASE_URL).origin]:[]},
+    'openai/ui':{availableDisplayModes:['inline','fullscreen'],preferredDisplayMode:'inline'},
+  });
+  async function identify(headers) {
+    if (!serviceTokenMatches(bearerOf(headers.authorization),env.SERVICE_TOKEN)) throw error('UNAUTHORIZED_ADAPTER');
+    const token=bearerOf(headers['x-storyatom-authorization']);
+    if (!token) throw error('UNAUTHORIZED');
+    const native=await verifyToken(store,token);
+    if(native.active) return native;
+    if(!env.SDK_RESOURCE || !/^[A-Za-z0-9_-]{43}$/.test(token) || !store.verifyLegacySdkToken) throw error('UNAUTHORIZED');
+    const legacy=await store.verifyLegacySdkToken(token,env.SDK_RESOURCE);
+    if(!legacy?.active) throw error('UNAUTHORIZED');
+    return legacy;
+  }
+  async function graph(user,project_id) {
+    const project=await ownedProject(store,user,project_id);
+    const [nodes,tps,edges]=await Promise.all([
+      store.list('sa_nodes',{project_id},{order:'id.asc'}),
+      store.list('sa_time_points',{project_id},{order:'order.asc'}),
+      store.list('sa_edges',{project_id}),
+    ]);
+    const ids=new Set([...nodes,...tps].map(n=>n.id));
+    const graph={
+      project:{id:project_id,name:project.name},
+      timepoints:tps.map(t=>({id:t.id,index:t.order,label:t.action||t.id})),
+      nodes:nodes.map(n=>({id:n.id,type:'L'+n.level+'.'+({characters:'CAST',locations:'LOCATION',props:'PROP',beats:'BEAT'}[n.kind]||n.kind.toUpperCase()),label:n.name||n.id,
+        props:{...n.fields,description:n.description,version:n.version,stale:n.stale}})),
+      edges:[
+        ...edges.filter(e=>ids.has(e.child_id)&&ids.has(e.parent_id)).map(e=>({source:e.child_id,target:e.parent_id,kind:'born_from'})),
+        ...nodes.flatMap(n=>(n.time_points||[]).filter(t=>ids.has(t)).map(t=>({source:n.id,target:t,kind:'time_point'}))),
+      ],
+    };
+    return { project_id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length}, _meta:{graph} };
+  }
+  async function check(who,a) {
+    await ownedProject(store,who.user_id,a.project_id);
+    if(a.verification_id){
+      const row=await store.get('sa_connection_checks',{id:a.verification_id});
+      if(!row||row.user_id!==who.user_id||row.project_id!==a.project_id) throw error('NO_SUCH_VERIFICATION');
+      return row;
+    }
+    const checks={authentication:{status:'passed'},project_ownership:{status:'passed'},database:{status:'passed'},
+      morpheus:{status:'untested'},media_delivery:{status:'untested'},graph_workflow:{status:'untested'},media_generation:{status:'untested'},widget_display:{status:'untested'}};
+    if(env.MW_INTERNAL_URL && env.SERVICE_TOKEN){
+      try {
+        const r=await (deps.fetchImpl||fetch)(env.MW_INTERNAL_URL.replace(/\/+$/,'')+'/internal/health',{headers:{authorization:'Bearer '+env.SERVICE_TOKEN},signal:AbortSignal.timeout(5000)});
+        const data=await r.json();
+        checks.morpheus={status:r.ok&&data.status==='ok'?'passed':'failed',...(r.ok?{}:{code:'HANDOFF_REJECTED'})};
+      } catch { checks.morpheus={status:'failed',code:'HANDOFF_UNREACHABLE'}; }
+    } else checks.morpheus={status:'failed',code:'MORPHEUS_NOT_CONFIGURED'};
+    const row={id:'verification_'+randomUUID().replaceAll('-',''),user_id:who.user_id,project_id:a.project_id,checked_at:new Date().toISOString(),
+      contract_version:CONTRACT.version,git_sha:env.RAILWAY_GIT_COMMIT_SHA||null,checks,
+      status:checks.morpheus.status==='passed'?'connected':'degraded',workflow_verified:false};
+    // A receipt is returned only once its durable record exists.
+    await store.insert('sa_connection_checks',row);
+    return row;
+  }
+  async function invoke(who,name,a) {
+    const t=known.get(name); if(!t) throw error('RETIRED_OR_UNKNOWN_TOOL');
+    if(!who.scopes.includes('projects:read')) throw error('FORBIDDEN_SCOPE');
+    if(!t.annotations.readOnlyHint && !who.scopes.includes('projects:write')) throw error('FORBIDDEN_SCOPE');
+    if(name.startsWith('story_atom_')) return callTool({store,morpheus,deps,pressSecret},who.user_id,name,a);
+    switch(name){
+      case 'service_status': return {service:'storyatom-sdk-adapter',...build(env),backend:'story_atom',legacy_graph_handlers:false};
+      case 'get_profile': return {user_id:who.user_id,scopes:who.scopes,token_kind:who.token_kind};
+      case 'get_skill': { const text=SKILL(),offset=Math.max(0,a.offset||0),limit=Math.min(24000,Math.max(1,a.limit||24000));return {skill:'story-atom',text:text.slice(offset,offset+limit),total:text.length};}
+      case 'get_workflow_contract':return {...build(env),skill:SKILL()};
+      case 'list_projects':{const r=await callTool({store},who.user_id,'story_atom_projects',{action:'list'});return {...r,projects:r.projects.slice(Math.max(0,a.offset||0),Math.max(0,a.offset||0)+Math.min(100,Math.max(1,a.limit||50)))};}
+      case 'open_workspace':return graph(who.user_id,a.project_id);
+      case 'get_connection_status': case 'verify_workspace':return check(who,a);
+      case 'list_documents':{
+        await ownedProject(store,who.user_id,a.project_id);
+        const sources=await store.list('sa_sources',{project_id:a.project_id},{order:'created_at.asc'});
+        return {project_id:a.project_id,documents:sources.map(s=>({id:s.id,name:s.file_name,format:s.format,word_count:s.word_count,created_at:s.created_at}))};
+      }
+      case 'open_project':case 'get_project_state':
+        await ownedProject(store,who.user_id,a.project_id);
+        return {...await overview(store,a.project_id),workflow:await currentJob(store,a.project_id),...build(env)};
+      default:throw error('RETIRED_OR_UNKNOWN_TOOL');
+    }
+  }
+  return async function bridge(headers,message) {
+    let who;
+    try {who=await identify(headers);}catch(e){return {status:e.code==='UNAUTHORIZED_ADAPTER'?403:401,body:{error:'authorization_required'}};}
+    const list=Array.isArray(message)?message:[message],out=[];
+    for(const m of list){
+      if(!m||m.id===undefined)continue;
+      const result=(value)=>out.push({jsonrpc:'2.0',id:m.id,result:value});
+      try {
+        if(m.method==='initialize')result({protocolVersion:'2025-06-18',capabilities:{tools:{},resources:{}},serverInfo:{name:'storyatom-sdk',version:'0.4.0'},instructions:SKILL()});
+        else if(m.method==='ping')result({});
+        else if(m.method==='tools/list')result({tools:[...TOOLS,...aliases].map(t=>t.name==='open_workspace'?{...t,_meta:{'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{resourceUri:uri()}}}:t)});
+        else if(m.method==='resources/list')result({resources:[{uri:uri(),name:'Story Atom Graph Navigator',mimeType:'text/html+skybridge'}]});
+        else if(m.method==='resources/read'){
+          if(!/^ui:\/\/morpheus-wire\/workspace(?:-[a-f0-9]+)?\.html$/.test(m.params?.uri||''))throw error('NO_SUCH_RESOURCE');
+          result({contents:[{uri:m.params.uri,mimeType:'text/html+skybridge',text:html(),_meta:widgetMeta()}]});
+        }else if(m.method==='tools/call'){
+          const a=m.params?.arguments||{},name=m.params?.name,t0=Date.now();
+          try {
+            const value=await invoke(who,name,a);
+            await store.insert('sh_observations',{service:'storyatom_sdk',tool:name,user_id:who.user_id,project_id:a.project_id??null,ok:true,args_size:Buffer.byteLength(JSON.stringify(a)),latency_ms:Date.now()-t0,canary:false}).catch(()=>{});
+            result(jsonResult(value));
+          }catch(e){
+            const code=/^[A-Z][A-Z0-9_]*$/.test(e.message)?e.message:'INTERNAL_ERROR';
+            await store.insert('sh_observations',{service:'storyatom_sdk',tool:name,user_id:who.user_id,project_id:a.project_id??null,ok:false,error_code:code,args_size:Buffer.byteLength(JSON.stringify(a)),latency_ms:Date.now()-t0,canary:false}).catch(()=>{});
+            result({isError:true,...jsonResult({code,message:code==='RETIRED_OR_UNKNOWN_TOOL'?'This retired tool cannot change the graph. Refresh the tool catalog and use the Story Atom forms.':code})});
+          }
+        }else out.push({jsonrpc:'2.0',id:m.id,error:{code:-32601,message:'Method not found'}});
+      }catch {out.push({jsonrpc:'2.0',id:m.id,error:{code:-32603,message:'Internal error'}});}
+    }
+    return {status:out.length?200:202,body:out.length?(Array.isArray(message)?out:out[0]):undefined};
+  };
+}
