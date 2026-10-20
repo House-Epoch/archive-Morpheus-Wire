@@ -31,14 +31,41 @@ const sourceProps = {
 };
 const READ = { readOnlyHint: true, destructiveHint: false }, WRITE = { readOnlyHint: false, destructiveHint: false };
 
+
+// Success results for the four graph-loop tools. Tool errors use isError instead.
+export const CONTINUATION_OUTPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    loop_status: { type: 'string', enum: ['SATISFIED', 'NOT SATISFIED'] },
+    continuation: { type: 'string' },
+    completion_scope: { type: 'string', enum: ['graph_workflow'] },
+    done: { type: 'boolean' }, graph_done: { type: 'boolean' }, blocked: { type: 'boolean' },
+    next_action: {
+      type: 'object', properties: {
+        kind: { type: 'string', enum: ['submit_forms', 'poll', 'repair_forms', 'recover_source', 'provide_source', 'paused', 'inspect_state', 'complete'] },
+        tool: { type: ['string', 'null'] }, arguments: { type: 'object' },
+        requires: { type: 'array', items: { type: 'string' } },
+        after_ms: { type: 'number', minimum: 0 },
+        after: { type: 'object', properties: { tool: { type: 'string' }, arguments: { type: 'object' } }, required: ['tool', 'arguments'] },
+      }, required: ['kind', 'tool', 'arguments'], additionalProperties: true,
+    },
+    resume: {
+      type: 'object', properties: { project_id: project, run: { type: 'string' }, stage: { type: ['string', 'null'] }, job: { type: ['string', 'null'] } },
+      required: ['stage', 'job'], additionalProperties: true,
+    },
+  },
+  required: ['loop_status', 'continuation', 'completion_scope', 'done', 'graph_done', 'blocked', 'next_action', 'resume'],
+  additionalProperties: true,
+};
+
 export const TOOLS = [
-  { name: 'story_atom_start', annotations: WRITE, _meta: { 'openai/fileParams': ['file'] },
+  { name: 'story_atom_start', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] },
     description: 'START HERE. Start a Story Atom project on an attached script or PDF (source_path, or the file object in file) or on supplied text. Creates the project (or uses project_id), converts the upload to plain text and cuts it into 25-word time points in the background. Returns {project_id, run} at once; then call story_atom_next {project_id} to get the first job.',
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { ...sourceProps, name: s('Project name.'), project_id: project },
       anyOf: [{ required: ['file'] }, { required: ['source_path'] }, { required: ['text'] }] } },
-  { name: 'story_atom_next', annotations: READ, description: 'The current job for a project: the prompt, the verbatim source and the forms to fill. While the source is still being cut, it returns the run status; poll again. {done:true} = graph SATISFIED.',
+  { name: 'story_atom_next', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: READ, description: 'The current job for a project: the prompt, the verbatim source and the forms to fill. While the source is still being cut, it returns the run status; poll again. {done:true} = graph SATISFIED.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
-  { name: 'story_atom_submit', annotations: WRITE, description: 'Submit the filled forms for the current job: {project_id, job, forms: {<form kind>: [entries]}}. Code builds every id. Returns what was written, every rejection (each is also a flag) and the next job. Keep looping until done.',
+  { name: 'story_atom_submit', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, description: 'Submit the filled forms for the current job: {project_id, job, forms: {<form kind>: [entries]}}. Code builds every id. Returns what was written, every rejection (each is also a flag) and the next job. Keep looping until done.',
     inputSchema: obj({ project_id: project, job: s('The job id from story_atom_next.'), forms: formsSchema }, ['project_id', 'job', 'forms']) },
   { name: 'story_atom_change', annotations: WRITE, description: 'Living stage: write the graph through the same forms outside the job loop (any LEVEL kind, time_point, state, flag). To change a known node give node + expected_version; first write wins.',
     inputSchema: obj({ project_id: project, forms: formsSchema }, ['project_id', 'forms']) },
@@ -50,7 +77,7 @@ export const TOOLS = [
     inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.') }, ['project_id', 'from', 'to']) },
   { name: 'story_atom_source', annotations: READ, description: 'The verbatim 25-word source slices for the given time point ids.',
     inputSchema: obj({ project_id: project, time_points: { type: 'array', items: { type: 'string' } } }, ['project_id', 'time_points']) },
-  { name: 'story_atom_add_source', annotations: WRITE, description: ADD_SOURCE_PROMPT,
+  { name: 'story_atom_add_source', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, description: ADD_SOURCE_PROMPT,
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps }, required: ['project_id'] } },
   { name: 'story_atom_skill', annotations: READ, description: 'The full Story Atom skill: the loop, the forms and the naming rules.', inputSchema: obj({}) },
   { name: 'story_atom_run', annotations: READ, description: 'Status of a background run (ingest): job / jobs, done, result or error code.',
