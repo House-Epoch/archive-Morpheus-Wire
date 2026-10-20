@@ -12,6 +12,11 @@ const read = { readOnlyHint: true, destructiveHint: false, openWorldHint: false 
 const obj = (properties = {}, required = []) => ({ type:'object', properties, required, additionalProperties:false });
 const project = { type:'string', description:'The opaque Story Atom project id.' };
 const aliases = [
+  {name:'list_media',description:'List clean media for the owned Story Atom project.',inputSchema:obj({project_id:project},['project_id'])},
+  {name:'list_node_media',description:'List current clean media linked to a node in the owned project.',inputSchema:obj({project_id:project,node:{type:'string'},cid:{type:'string'}},['project_id'])},
+  {name:'get_media_delivery',description:'Get a short-lived delivery URL for a ready clean asset owned by this project.',inputSchema:obj({project_id:project,media_id:{type:'string'},asset_id:{type:'string'}},['project_id'])},
+  {name:'list_media_providers',description:'Read the existing signed-in media-provider connections.',inputSchema:obj()},
+
   { name:'service_status', description:'Deployed build and canonical connection contract. This does not certify a project workflow.', inputSchema:obj() },
   { name:'get_profile', description:'The verified Story Atom identity and scopes for this connection.', inputSchema:obj() },
   { name:'list_projects', description:'List your Story Atom projects.', inputSchema:obj({limit:{type:'integer'},offset:{type:'integer'}}) },
@@ -52,6 +57,23 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     if(!legacy?.active) throw error('UNAUTHORIZED');
     return legacy;
   }
+  async function mediaRead(user,path,body) {
+    if(!env.MW_INTERNAL_URL||!env.SERVICE_TOKEN)throw error('MORPHEUS_NOT_CONFIGURED');
+    let r;
+    try {r=await (deps.fetchImpl||fetch)(env.MW_INTERNAL_URL.replace(/\/+$/,'')+path,{
+      method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(10000),
+      headers:{authorization:'Bearer '+env.SERVICE_TOKEN,'x-user-id':user,'content-type':'application/json'},
+      ...(body?{body:JSON.stringify(body)}:{})});}
+    catch {throw error('MORPHEUS_UNAVAILABLE');}
+    if(!r.ok)throw error('MORPHEUS_READ_FAILED');
+    return r.json();
+  }
+  async function projectMedia(user,project_id) {
+    await ownedProject(store,user,project_id);
+    const result=await mediaRead(user,'/internal/project_media',{project_id});
+    if(!Array.isArray(result.media)||!Array.isArray(result.links)||!result.previews)throw error('INVALID_MEDIA_RESPONSE');
+    return result;
+  }
   async function graph(user,project_id) {
     const project=await ownedProject(store,user,project_id);
     const [nodes,tps,edges]=await Promise.all([
@@ -70,7 +92,20 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         ...nodes.flatMap(n=>(n.time_points||[]).filter(t=>ids.has(t)).map(t=>({source:n.id,target:t,kind:'time_point'}))),
       ],
     };
-    return { project_id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length}, _meta:{graph} };
+    let media_status='unavailable',media_count=0;
+    try {
+      const media=await projectMedia(user,project_id);
+      media_status='ready';media_count=media.media.length;
+      const images=new Set(media.media.filter(m=>m.status==='ready'&&m.mime_type?.startsWith('image/')).map(m=>m.media_id));
+      const byId=new Map([...graph.nodes,...graph.timepoints].map(n=>[n.id,n]));
+      for(const link of media.links){
+        if(!images.has(link.media_id)||!media.previews[link.media_id])continue;
+        const onTimePoint=['frame','board','clip','comic_page'].includes(link.role);
+        const target=byId.get(onTimePoint?(link.time_point||link.node):link.node);
+        if(target)target.thumbnail_url=media.previews[link.media_id];
+      }
+    }catch{/* The graph remains usable; the explicit delivery status reports the failure. */}
+    return { project_id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, _meta:{graph} };
   }
   async function check(who,a) {
     await ownedProject(store,who.user_id,a.project_id);
@@ -88,9 +123,15 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         checks.morpheus={status:r.ok&&data.status==='ok'?'passed':'failed',...(r.ok?{}:{code:'HANDOFF_REJECTED'})};
       } catch { checks.morpheus={status:'failed',code:'HANDOFF_UNREACHABLE'}; }
     } else checks.morpheus={status:'failed',code:'MORPHEUS_NOT_CONFIGURED'};
+    try {
+      const media=await projectMedia(who.user_id,a.project_id);
+      checks.media_catalog={status:'passed',assets:media.media.length};
+      const ready=media.media.filter(m=>m.status==='ready');
+      checks.media_delivery=ready.length?{status:'untested',reason:'Signed URLs issued; browser retrieval not yet verified'}:{status:'untested',reason:'No ready media to deliver'};
+    }catch {checks.media_catalog={status:'failed',code:'MEDIA_CATALOG_UNAVAILABLE'};}
     const row={id:'verification_'+randomUUID().replaceAll('-',''),user_id:who.user_id,project_id:a.project_id,checked_at:new Date().toISOString(),
       contract_version:CONTRACT.version,git_sha:env.RAILWAY_GIT_COMMIT_SHA||null,checks,
-      status:checks.morpheus.status==='passed'?'connected':'degraded',workflow_verified:false};
+      status:checks.morpheus.status==='passed'&&checks.media_catalog.status==='passed'?'connected':'degraded',workflow_verified:false};
     // A receipt is returned only once its durable record exists.
     await store.insert('sa_connection_checks',row);
     return row;
@@ -99,8 +140,17 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     const t=known.get(name); if(!t) throw error('RETIRED_OR_UNKNOWN_TOOL');
     if(!who.scopes.includes('projects:read')) throw error('FORBIDDEN_SCOPE');
     if(!t.annotations.readOnlyHint && !who.scopes.includes('projects:write')) throw error('FORBIDDEN_SCOPE');
+    if(['list_media','list_node_media','get_media_delivery','list_media_providers'].includes(name)&&!who.scopes.includes('media:read'))throw error('FORBIDDEN_SCOPE');
     if(name.startsWith('story_atom_')) return callTool({store,morpheus,deps,pressSecret},who.user_id,name,a);
     switch(name){
+      case 'list_media_providers':return mediaRead(who.user_id,'/internal/providers');
+      case 'list_media':{const m=await projectMedia(who.user_id,a.project_id);return {project_id:a.project_id,media:m.media,_meta:{previews:m.previews}};}
+      case 'list_node_media':{const m=await projectMedia(who.user_id,a.project_id);return {project_id:a.project_id,links:m.links.filter(l=>l.node===(a.node||a.cid)),_meta:{previews:m.previews}};}
+      case 'get_media_delivery':{
+        const m=await projectMedia(who.user_id,a.project_id),id=a.media_id||a.asset_id,item=m.media.find(x=>x.media_id===id&&x.status==='ready');
+        if(!item||!m.previews[id])throw error('NO_SUCH_MEDIA');
+        return {project_id:a.project_id,media_id:id,mime_type:item.mime_type,expires_in:300,_meta:{delivery_url:m.previews[id]}};
+      }
       case 'service_status': return {service:'storyatom-sdk-adapter',...build(env),backend:'story_atom',legacy_graph_handlers:false};
       case 'get_profile': return {user_id:who.user_id,scopes:who.scopes,token_kind:who.token_kind};
       case 'get_skill': { const text=SKILL(),offset=Math.max(0,a.offset||0),limit=Math.min(24000,Math.max(1,a.limit||24000));return {skill:'story-atom',text:text.slice(offset,offset+limit),total:text.length};}
