@@ -72,9 +72,9 @@ try{
  streamedGraph.nodes=[{id:'character_generic',type:'L4.CAST',label:'Arriving character'}];
  streamedGraph.edges=[{source:'character_generic',target:'time_point_0001',kind:'time_point'}];
  for(const res of streamClients)streamEvent(res,'patch',{base:'three',revision:'four',project:streamedGraph.project,nodes:{upsert:streamedGraph.nodes,remove:[]},timepoints:{upsert:[],remove:[]},edges:{upsert:streamedGraph.edges,remove:[]}});
- await live.waitForFunction(()=>document.querySelector('[data-vis]').textContent.includes('Arriving character'));
+ await live.waitForFunction(()=>document.querySelector('[data-detail]').textContent.includes('Arriving character'));
  for(const res of streamClients)streamEvent(res,'patch',{base:'four',revision:'five',project:streamedGraph.project,nodes:{upsert:[],remove:['character_generic']},timepoints:{upsert:[],remove:[]},edges:{upsert:[],remove:[JSON.stringify(['character_generic','time_point_0001','time_point'])]}});
- await live.waitForFunction(()=>!document.querySelector('[data-vis]').textContent.includes('Arriving character'));
+ await live.waitForFunction(()=>!document.querySelector('[data-detail]').textContent.includes('Arriving character'));
  await live.close();
 
  assert.deepEqual(errors,[]);

@@ -115,3 +115,15 @@ test('navigator stream ticket stays widget-only and CSP allows only its configur
  const resource=(await bridge(x.headers,{id:3,method:'resources/read',params:{uri:catalog.resources[0].uri}})).body.result;
  assert.deepEqual(resource.contents[0]._meta['openai/widgetCSP'].connect_domains,['https://sa.example']);
 });
+
+test('connection verification probes the public SSE route without exposing its ticket',async()=>{
+ const x=await fixture();
+ const bridge=createSdkBridge({store:x.store,env:{...x.env,SA_PUBLIC_URL:'https://sa.example'},morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async url=>{
+  if(url.endsWith('/sdk/graph-stream'))return new Response('event: snapshot\ndata: '+JSON.stringify({revision:'test',graph:{project:{id:x.p.id}}})+'\n\n',{headers:{'content-type':'text/event-stream'}});
+  return Response.json(url.endsWith('/internal/project_media')?{media:[],links:[],previews:{}}:{status:'ok'});
+ }}});
+ const out=(await bridge(x.headers,{id:1,method:'tools/call',params:{name:'get_connection_status',arguments:{project_id:x.p.id}}})).body.result.structuredContent;
+ assert.equal(out.checks.graph_stream.status,'passed');
+ assert.equal(out.checks.widget_display.status,'untested');
+ assert.equal(out.workflow_verified,false);
+});
