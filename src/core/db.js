@@ -11,7 +11,7 @@ const fail = (message, status, extra = {}) => Object.assign(Error(message), { st
 
 // Contract error codes. The SQL raises them with a JSON detail.
 export const DOMAIN_CODES = { REVISION_CONFLICT: 409, APPROVAL_REQUIRED: 403, PLAN_REFUSED: 409,
-  WAVE_NOT_APPROVED: 403, WAVE_ITEM_UNKNOWN: 400, WAVE_ITEM_MISMATCH: 400, WAVE_ITEM_USED: 409, EXTENSION_USED: 409 };
+  WAVE_NOT_APPROVED: 403, WAVE_ITEM_UNKNOWN: 400, WAVE_ITEM_MISMATCH: 400, WAVE_ITEM_USED: 409, EXTENSION_USED: 409, REBUILD_WAITING: 409 };
 const detailOf = error => {
   const raw = error.details ?? error.detail;
   if (!raw) return undefined;

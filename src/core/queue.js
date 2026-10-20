@@ -7,7 +7,7 @@ import { cancelProviderJob, collectProviderJob, executeProviderJob } from './exe
 // Story Atom down (07): the jobs already running still finish and their results are stored, with their links held;
 // nothing new starts; after a minute each affected project gets a held flag. When Story Atom returns the held links and
 // flags are delivered and the queue resumes.
-const TRANSIENT = new Set(['story_atom_unavailable', 'provider_unavailable', 'provider_dispatch_disabled', 'Database unavailable', 'Storage unavailable']);
+const TRANSIENT = new Set(['REBUILD_WAITING', 'story_atom_unavailable', 'provider_unavailable', 'provider_dispatch_disabled', 'Database unavailable', 'Storage unavailable']);
 
 export function queueRunner(deps) {
   const { repo, storyAtom, log = () => {} } = deps;

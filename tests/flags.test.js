@@ -103,3 +103,52 @@ test('a clean reference without its tagged copy is never fed to generation; a fr
   const video = await s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: 'regen-video-01', workspace_id: WS, spec: { ...spec, tool: 'generate_video', association: { ...spec.association, workspace_id: WS } } });
   assert.equal((await internal('/internal/frame_flag', { project_id: PROJECT, workspace_id: WS, decisions: [{ time_point: 'time_point_0003', value: 'regenerate', job_id: video.job_id }] })).status, 400);
 });
+
+// Editor PATH B (12 EDITOR, OPEN PLANNING GAPS 2): an authorized REBASE rebuilds ALL stale items in order
+// (references → storyboards → video / comic → audio), with no approval form: paid as it runs.
+test('the REBASE FORM press makes the ordered rebuild of every stale item, approved at once; a later stage waits for the earlier one', async t => {
+  const { sa, s, call, internal } = await wired(t);
+  const items = [];
+  const add = async (node, role, slot, time_point) => {
+    const m = await readyMedia(s.db);
+    await media(s.db, 'node_link', { project_id: PROJECT, media_id: m.media_id, workspace_id: WS, node, role, slot, ...(time_point ? { time_point } : {}), idempotency_key: 'link-' + node + '-' + slot });
+    items.push({ node, media_id: m.media_id, reason: 'character_julie rebased' });
+  };
+  // Stale_set in a scrambled order: a clip, a voiceover, a frame and the identity sheet.
+  await add('board_0001', 'clip', 'clip');
+  await add('workspace_trailer', 'voiceover', 'voiceover');
+  await add('time_point_0001', 'frame', 'storyboard', 'time_point_0001');
+  await add('character_julie', 'reference', 'cast_turnaround');
+  sa.staleFor(users[0], PROJECT, WS, items);
+  // The model's tool reports the rebuild and spends nothing.
+  const told = ok(await call('rebase_choices', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'rebase-tool-001', rebase: [{ node: 'character_julie', choice: 'rebase' }] }));
+  assert.equal(told.rebuild_wave, null);
+  assert.equal((await s.db.query('select count(*)::int n from public.mwcp_waves')).rows[0].n, 0);
+  // The press: everything stale, in build order, approved as it is made.
+  const pressed = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'rebase-press-01', rebase: [{ node: 'character_julie', choice: 'rebase' }] })).json();
+  assert.deepEqual(pressed.rebuild.map(i => [i.route, i.stage]), [['cast_turnaround', 1], ['storyboard', 3], ['clip', 4], ['voiceover', 5]]);
+  assert.equal(pressed.rebuild_wave.state, 'approved');
+  assert.equal(pressed.rebuild_wave.estimate_credits, pressed.estimate_credits);
+  const wave = await s.repo.wave(users[0], 'read', { project_id: PROJECT, wave_id: pressed.rebuild_wave.wave_id });
+  assert.deepEqual([wave.wave, wave.state], ['rebuild', 'approved']);
+  // The same press again (Story Atom retry) is the same rebuild, not a second one.
+  const again = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'rebase-press-01', rebase: [{ node: 'character_julie', choice: 'rebase' }] })).json();
+  assert.equal(again.rebuild_wave.wave_id, pressed.rebuild_wave.wave_id);
+  // Jobs join the approved wave without another approval; the storyboard cannot start before the reference has run.
+  const job = async (item, key) => s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: key, wave_id: wave.wave_id, item_key: item.key,
+    spec: { provider: 'higgsfield', route: item.route, tool: item.tool, arguments: { params: { ...item.params, prompt: 'x' } }, schema_hash: 'a'.repeat(64) } });
+  const [ref, board] = [wave.items[0], wave.items[1]];
+  const boardJob = await job(board, 'rebuild-board-01');
+  assert.equal(boardJob.state, 'approved');
+  await assert.rejects(s.repo.execution(users[0], 'claim', { project_id: PROJECT, job_id: boardJob.job_id, expected_version: boardJob.version }), /REBUILD_WAITING/);
+  const refJob = await job(ref, 'rebuild-ref-0001');
+  await assert.rejects(s.repo.execution(users[0], 'claim', { project_id: PROJECT, job_id: boardJob.job_id, expected_version: boardJob.version }), /REBUILD_WAITING/);
+  const claimed = await s.repo.execution(users[0], 'claim', { project_id: PROJECT, job_id: refJob.job_id, expected_version: refJob.version });
+  assert.equal(claimed.state, 'dispatching');
+  // The reference's run ends (here: the provider failed and its flag was raised); the storyboard may start.
+  await s.db.query("update public.mwcp_execution_jobs set state='provider_failed',version=version+1 where job_id=$1", [refJob.job_id]);
+  assert.equal((await s.repo.execution(users[0], 'claim', { project_id: PROJECT, job_id: boardJob.job_id, expected_version: boardJob.version })).state, 'dispatching');
+  // EDIT ONLY and KEEP OLD presses make no rebuild.
+  const none = await (await internal('/internal/rebase_choices', { project_id: PROJECT, workspace_id: WS, idempotency_key: 'rebase-press-02', rebase: [{ node: 'character_julie', choice: 'edit_only' }] })).json();
+  assert.equal(none.rebuild_wave, null);
+});

@@ -427,15 +427,18 @@ create function public.mwcp_wave_view(w public.mwcp_waves) returns jsonb languag
   'jobs',(select coalesce(jsonb_agg(jsonb_build_object('job_id',j.job_id,'item_key',j.item_key,'state',j.state,'output_key',j.output_key) order by j.created_at),'[]')
    from public.mwcp_execution_jobs j where j.wave_id=w.wave_id)) $$;
 
--- request (freeze a service-computed estimate), read, list. Approval is a separate entry (the APPROVE widget only).
+-- request (freeze a service-computed estimate), read, list. Approval is a separate entry (the APPROVE widget only), except
+-- editor_rebuild: editor PATH B (12 EDITOR, OPEN PLANNING GAPS 2) has no approval form; the REBASE FORM press is the
+-- authorization, so the ordered rebuild of every stale item is approved as it is made and paid as it runs.
 create function public.mwcp_waves_gateway(p_owner text,p_action text,p jsonb) returns jsonb language plpgsql security invoker set search_path=pg_catalog as $$
 declare u text:=p_owner; pid text; w public.mwcp_waves; est numeric;
 begin
  if u is null then raise exception 'unauthorized' using errcode='28000'; end if;
  pid:=p->>'project_id';
  if not public.mwcp_valid_id(pid) then raise exception 'invalid_request'; end if;
- if p_action='request' then
+ if p_action in ('request','editor_rebuild') then
   if coalesce(length(p->>'idempotency_key'),0) not between 8 and 100 then raise exception 'invalid_idempotency_key'; end if;
+  if p_action='editor_rebuild' and p->>'wave' is distinct from 'rebuild' then raise exception 'invalid_request'; end if;
   if not public.mwcp_valid_id(p->>'workspace_id') or coalesce(p->>'wave','') not in ('references','cover','storyboards','output','rebuild')
    or jsonb_typeof(p->'items') is distinct from 'array' or jsonb_array_length(p->'items') not between 1 and 500 or octet_length((p->'items')::text)>262144 then raise exception 'invalid_request'; end if;
   if exists(select 1 from jsonb_array_elements(p->'items') x where jsonb_typeof(x)<>'object'
@@ -444,6 +447,7 @@ begin
     or coalesce(x->>'model','') !~ '^[a-z0-9_]{1,80}$'
     or coalesce(x->>'credits','') !~ '^[0-9]+(\.[0-9]+)?$'
     or coalesce(x->>'max_jobs','') !~ '^[1-3]$'
+    or (x->>'stage' is not null and x->>'stage' !~ '^[1-9]$')
     or (x->>'fallback_credits' is not null and x->>'fallback_credits' !~ '^[0-9]+(\.[0-9]+)?$'))
    or (select count(distinct x->>'key')<>count(*) from jsonb_array_elements(p->'items') x) then raise exception 'invalid_request'; end if;
   perform pg_advisory_xact_lock(hashtextextended('mwcp:wave:'||u||':'||(p->>'idempotency_key'),0));
@@ -457,10 +461,11 @@ begin
   -- A new request for the same wave of the same workspace replaces one still waiting for approval (newest request wins).
   update public.mwcp_waves set status='cancelled',version=version+1,updated_at=now()
    where project_id=pid and owner_user_id=u and workspace_id=p->>'workspace_id' and wave=p->>'wave' and status='pending_approval';
-  insert into public.mwcp_waves(project_id,owner_user_id,workspace_id,wave,items,estimate_credits,manifest_hash,idempotency_key)
+  insert into public.mwcp_waves(project_id,owner_user_id,workspace_id,wave,items,estimate_credits,manifest_hash,idempotency_key,status,approved_at,expires_at)
    values(pid,u,p->>'workspace_id',p->>'wave',p->'items',est,
     encode(sha256(convert_to(jsonb_build_object('project_id',pid,'workspace_id',p->>'workspace_id','wave',p->>'wave','items',p->'items','estimate',est)::text,'UTF8')),'hex'),
-    p->>'idempotency_key') returning * into w;
+    p->>'idempotency_key',case when p_action='editor_rebuild' then 'approved' else 'pending_approval' end,
+    case when p_action='editor_rebuild' then now() end,case when p_action='editor_rebuild' then now()+interval '24 hours' end) returning * into w;
   return public.mwcp_wave_view(w);
  elsif p_action='read' then
   select * into w from public.mwcp_waves where wave_id=p->>'wave_id' and project_id=pid and owner_user_id=u;
@@ -528,7 +533,7 @@ end $$;
 
 create function public.mwcp_execution(p_owner text,p_action text,p jsonb) returns jsonb language plpgsql security invoker set search_path=pg_catalog as $$
 declare u text:=p_owner; pid text; j public.mwcp_execution_jobs; o public.mwcp_execution_jobs; s jsonb; a public.mwcp_media; b jsonb;
- w public.mwcp_waves; item jsonb; model text; out_events jsonb; head bigint; cursor bigint; lim integer; i integer; link jsonb; link_error text; ids text[]; used integer;
+ w public.mwcp_waves; item jsonb; model text; out_events jsonb; head bigint; cursor bigint; lim integer; i integer; link jsonb; link_error text; ids text[]; used integer; stage integer;
 begin
  if u is null then raise exception 'unauthorized' using errcode='28000'; end if;
  pid:=p->>'project_id';
@@ -632,6 +637,18 @@ begin
   if (p->>'expected_version')::integer is distinct from j.version then raise exception 'REVISION_CONFLICT'; end if;
   if j.approval_expires_at<=now() then raise exception 'APPROVAL_REQUIRED'; end if;
   if (select count(*) from public.mwcp_execution_inputs where job_id=j.job_id)<>jsonb_array_length(coalesce(j.spec->'inputs','[]')) then raise exception 'provider_inputs_unbound'; end if;
+  -- A rebuild runs in build order (references → cover → storyboards → video / comic → audio): a later stage waits while an
+  -- earlier item has not started or is still running. A failed earlier item has raised its flag and does not hold the rest.
+  select * into w from public.mwcp_waves where wave_id=j.wave_id;
+  if w.wave='rebuild' then
+   select (x->>'stage')::int into stage from jsonb_array_elements(w.items) x where x->>'key'=j.item_key;
+   if exists(select 1 from jsonb_array_elements(w.items) x where coalesce((x->>'stage')::int,0)<coalesce(stage,0) and (
+     not exists(select 1 from public.mwcp_execution_jobs e where e.wave_id=w.wave_id and e.item_key=x->>'key' and e.state<>'cancelled')
+     or exists(select 1 from public.mwcp_execution_jobs e where e.wave_id=w.wave_id and e.item_key=x->>'key'
+      and e.state in ('prepared','approved','dispatching','response_received','needs_reconciliation')))) then
+    raise exception 'REBUILD_WAITING' using detail=jsonb_build_object('wave_id',w.wave_id,'item_key',j.item_key,'stage',stage)::text;
+   end if;
+  end if;
   update public.mwcp_execution_jobs set state='dispatching',version=version+1,lease_id=gen_random_uuid(),
    lease_expires_at=now()+interval '60 seconds',updated_at=now() where job_id=j.job_id returning * into j;
   return to_jsonb(j)-'owner_user_id';

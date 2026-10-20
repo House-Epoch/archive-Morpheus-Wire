@@ -1,12 +1,11 @@
 import { z } from 'zod';
 import { estimate, waveItems } from '../execution/waves.js';
-import { ROUTES, routeOf } from '../execution/routes.js';
+import { ROUTES } from '../execution/routes.js';
 import { jobId, nodeId, projectId, timePoint, workspaceId } from '../ids.js';
 
 // Flags and decisions handed between Morpheus Wire and Story Atom (docs/samo 01 §3). Story Atom owns the flag bucket, the
 // flag form and the rebase form; Morpheus raises system flags, records rebase choices and frame decisions, and acts on them.
 const kind = z.string().max(60).regex(/^[a-z][a-z0-9]*(_[a-z0-9]+)*$/);
-const WAVE_ORDER = { references: 1, cover: 2, storyboards: 3, output: 4 };
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
 export const frameDecisions = z.object({ project_id: projectId, workspace_id: workspaceId,
@@ -40,9 +39,12 @@ export async function frameFlag(ctx, p, { pressed = false } = {}) {
 }
 
 // REBASE FORM answers per changed node: REBASE (rebuild everything stale from it), EDIT ONLY (keep the edit, rebuild
-// nothing downstream), KEEP OLD (the previous version is current again). The rebuild list comes from Story Atom's stale_set,
-// in build order (references → cover → storyboards → output); running it is a 'rebuild' wave, which needs APPROVE.
-export async function rebaseChoices(ctx, p) {
+// nothing downstream), KEEP OLD (the previous version is current again). The rebuild list is Story Atom's stale_set, ALL of
+// it, never a partial pick, in build order (references → cover → storyboards → video / comic → audio).
+// Editor PATH B has no approval form: the REBASE FORM press itself (handed over by Story Atom: pressed) authorizes the
+// rebuild, made as an approved 'rebuild' wave and paid as it runs; the estimate is the "about X" on the form.
+// The model-facing tool only records the choices and reports what a rebuild would remake.
+export async function rebaseChoices(ctx, p, { pressed = false } = {}) {
   await ctx.repo.media(ctx.owner, 'rebase_choices', { project_id: p.project_id, workspace_id: p.workspace_id, rebase: p.rebase, idempotency_key: p.idempotency_key });
   const restored = [];
   for (const r of p.rebase.filter(r => r.choice === 'keep_old')) {
@@ -53,13 +55,19 @@ export async function rebaseChoices(ctx, p) {
   if (p.rebase.some(r => r.choice === 'rebase')) {
     try {
       ({ items: rebuild, unrouted } = await waveItems(ctx, p.project_id, p.workspace_id, 'rebuild'));
-      rebuild.sort((a, b) => (WAVE_ORDER[routeOf(a.route)?.wave] ?? 9) - (WAVE_ORDER[routeOf(b.route)?.wave] ?? 9));
+      rebuild.sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9));
     } catch (error) {
       if (error.message !== 'story_atom_unavailable') throw error;
       pending = 'Story Atom is unreachable; the rebuild list is read when it is back.';
     }
   }
-  return { project_id: p.project_id, workspace_id: p.workspace_id, choices: p.rebase, restored, rebuild, unrouted, ...estimate(rebuild), ...(pending ? { pending } : {}) };
+  let rebuild_wave = null;
+  if (pressed && rebuild.length) {
+    const w = await ctx.repo.wave(ctx.owner, 'editor_rebuild', { project_id: p.project_id, workspace_id: p.workspace_id, wave: 'rebuild', items: rebuild,
+      idempotency_key: 'rebase:' + p.idempotency_key });
+    rebuild_wave = { wave_id: w.wave_id, state: w.state, estimate_credits: Number(w.estimate_credits), expires_at: w.expires_at };
+  }
+  return { project_id: p.project_id, workspace_id: p.workspace_id, choices: p.rebase, restored, rebuild, unrouted, ...estimate(rebuild), rebuild_wave, ...(pending ? { pending } : {}) };
 }
 
 const write = { bucket: 'media_drive', mutation: true, render: 'receipt' };
@@ -77,7 +85,8 @@ export const flagTools = [
   {
     ...write, name: 'rebase_choices', title: 'Rebase choices', scope: ['projects:write', 'media:read'],
     description: 'rebase_choices {"rebase":[{node, choice: rebase|edit_only|keep_old}]} from the REBASE FORM: records each choice, makes the previous version current again for keep_old, ' +
-      'and returns what a rebuild would remake (from Story Atom\'s stale_set) with its route-table estimate. Rebuilding is a "rebuild" wave and needs APPROVE.',
+      'and returns what a rebuild would remake (all of Story Atom\'s stale_set, in build order) with its route-table estimate. The REBASE FORM press itself starts that ' +
+      'rebuild (editor: no approval form, paid as it runs); this tool never spends.',
     input: rebaseInput,
     run: async (ctx, p) => {
       const data = await rebaseChoices(ctx, p);

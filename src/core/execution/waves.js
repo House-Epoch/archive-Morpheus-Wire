@@ -16,6 +16,16 @@ export const WAVES = Object.freeze({
 });
 export const UNIT = 'Higgsfield credits';
 export const refused = (reason, missing = []) => Object.assign(Error('PLAN_REFUSED'), { status: 409, category: 'invalid_input', details: { reason, missing } });
+// Build order of a rebuild (03 §10 / 12 EDITOR PATH B): references → cover → storyboards → video / comic → audio.
+// A later stage of a rebuild wave starts only when every earlier item has run (mwcp_execution claim, REBUILD_WAITING).
+export const STAGE = Object.freeze({ references: 1, cover: 2, storyboards: 3, output: 4, audio: 5 });
+export const stageOf = name => {
+  const route = routeOf(name);
+  if (!route) return null;
+  if (name === 'voiceover') return STAGE.audio;
+  // A frame redo rebuilds with its storyboard; a clip's extension with its clip.
+  return STAGE[route.wave] ?? (name.startsWith('frame_') ? STAGE.storyboards : name === 'clip_extend' ? STAGE.output : null);
+};
 const round2 = n => Math.round(n * 100) / 100;
 const KEY_PART = /^[a-z0-9_]+$/;
 
@@ -33,7 +43,7 @@ export function priceSlot(workspace_id, entry) {
   const extend = entry.slot === 'clip' ? tablePrice({ model: routeOf('clip_extend').model, ...routeOf('clip_extend').args }, EXTEND_TAIL_SECONDS) : 0;
   const key = [entry.node, entry.slot, time_point].filter(Boolean).join(':');
   return {
-    key, node: entry.node, slot: entry.slot, kind: entry.kind ?? null, ...(time_point ? { time_point } : {}), route: entry.slot,
+    key, node: entry.node, slot: entry.slot, kind: entry.kind ?? null, ...(time_point ? { time_point } : {}), route: entry.slot, stage: stageOf(entry.slot),
     label: entry.node + ' · ' + entry.slot.replace(/_/g, ' ') + (time_point ? ' · ' + time_point : '') + (seconds ? ' (' + seconds + ' s)' : ''),
     tool: route.tool, model: route.model, fallback: route.fallback || null, params, fallback_params,
     credits: round2(main + extend), fallback_credits: fallback_params ? tablePrice(fallback_params, seconds) : null,
