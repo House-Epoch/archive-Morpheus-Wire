@@ -7,6 +7,7 @@ type Patch={base:string;revision:string;project:Graph['project'];nodes:Change<GN
 declare global { interface Window { openai?: {
   toolResponseMetadata?:Metadata; callTool?:(name:string,args:Record<string,unknown>)=>Promise<unknown>;
   setWidgetState?:(s:unknown)=>void; notifyIntrinsicHeight?:(h:number)=>void;
+  sendFollowUpMessage?:(message:{prompt:string;scrollToBottom?:boolean})=>Promise<unknown>;
 }; } }
 const root=document.getElementById('graph')!,status=document.getElementById('status')!;
 status.setAttribute('role','status');
@@ -18,6 +19,71 @@ function notice(text:string) {
   status.textContent=text;status.hidden=false;
   if(nav)Object.assign(status.style,{position:'absolute',bottom:'0',left:'0',zIndex:'2',padding:'6px 10px',background:'#171a22',color:'#fff'});
 }
+
+type Workflow={done?:boolean;stage?:string;job?:string|null;blocked?:boolean;next_action?:{kind?:string}};
+type SavedState={project_id?:string;workflow?:Workflow};
+const recovery=document.getElementById('continuation')!,resumeButton=document.getElementById('resume-project') as HTMLButtonElement;
+const resumeStatus=document.getElementById('resume-status')!,resumePrompt=document.getElementById('resume-prompt') as HTMLTextAreaElement;
+let resuming=false,requestedJob:string|undefined;
+const safeId=(value:unknown):value is string=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,200}$/.test(value);
+function stateOf(value:unknown):SavedState|undefined {
+  if(typeof value==='string'){try{return stateOf(JSON.parse(value));}catch{return;}}
+  if(!value||typeof value!=='object')return;
+  const v=value as SavedState&{isError?:boolean;structuredContent?:unknown;result?:unknown;content?:{type?:string;text?:string}[]};
+  if(v.isError)throw new Error('state unavailable');
+  if(v.structuredContent)return stateOf(v.structuredContent);
+  if(v.result)return stateOf(v.result);
+  if(v.workflow&&v.project_id)return v;
+  const text=v.content?.find(c=>c.type==='text')?.text;
+  return text?stateOf(text):undefined;
+}
+function resumeMessage(project_id:string,workflow?:Workflow){
+  const stage=safeId(workflow?.stage)?workflow.stage:null,job=safeId(workflow?.job)?workflow.job:null;
+  return 'Continue the saved Story Atom project '+project_id+'.'+
+    (stage?' Saved stage: '+stage+'.':'')+(job?' Saved job: '+job+'.':'')+
+    ' Read its current saved job and follow the returned next action until the canonical graph workflow reports done:true. Preserve this project and its source; do not re-ingest. Honor an explicit pause, required input or approval, and real execution blockers. Do not start paid media or video.';
+}
+function showFallback(message:string,prompt:string){
+  resumeStatus.textContent=message+' Copy this message into chat to continue the same project.';
+  resumePrompt.value=prompt;resumePrompt.hidden=false;
+}
+async function resumeProject(){
+  const target=current?.project?.id;
+  if(resuming||!safeId(target))return;
+  resuming=true;resumeButton.disabled=true;resumePrompt.hidden=true;resumeStatus.textContent='Checking the saved project…';
+  let prompt=resumeMessage(target);
+  try{
+    if(!window.openai?.callTool){showFallback('This host cannot read the saved job here.',prompt);return;}
+    const saved=stateOf(await window.openai.callTool('get_project_state',{project_id:target}));
+    if(current?.project?.id!==target)return;
+    if(saved?.project_id!==target||!saved.workflow)throw new Error('state unavailable');
+    const workflow=saved.workflow;
+    prompt=resumeMessage(target,workflow);
+    if(workflow.done===true){
+      resumeStatus.textContent='Graph loop complete. Review findings and media readiness still need their own checks.';return;
+    }
+    if(workflow.stage==='paused'||workflow.next_action?.kind==='paused'){
+      resumeStatus.textContent='This project is paused. Ask in chat to resume it when ready.';return;
+    }
+    if(workflow.blocked===true&&['await_approval','provide_source','recover_source','report_blocker'].includes(workflow.next_action?.kind||'')){
+      showFallback('The saved project needs input or approval before it can continue.',prompt);return;
+    }
+    const key=target+'|'+(workflow.stage||'')+'|'+(workflow.job||'');
+    if(requestedJob===key){resumeStatus.textContent='Continuation was already requested for this saved job.';return;}
+    if(!window.openai.sendFollowUpMessage){showFallback('This host cannot request a continuation here.',prompt);return;}
+    // A visible click may request one turn; stream updates never call this method.
+    // Keep the key even if delivery is rejected/uncertain: no silent duplicate send.
+    requestedJob=key;
+    await window.openai.sendFollowUpMessage({prompt,scrollToBottom:false});
+    if(current?.project?.id===target)resumeStatus.textContent='Continuation requested for the saved project.';
+  }catch{
+    if(current?.project?.id===target)showFallback('The host could not confirm the continuation request.',prompt);
+  }finally{
+    resuming=false;resumeButton.disabled=false;
+  }
+}
+resumeButton.addEventListener('click',()=>void resumeProject());
+
 function queueRender(){
   clearTimeout(paint);
   paint=setTimeout(()=>{
@@ -106,7 +172,8 @@ function hydrate(meta=window.openai?.toolResponseMetadata){
   if(incoming!==lastGraph){
     const changed=current?.project?.id!==incoming.project?.id;
     lastGraph=incoming;current=incoming;revision=undefined;
-    if(changed){stop();spec=undefined;}
+    if(changed){stop();spec=undefined;requestedJob=undefined;resumeStatus.textContent='';resumePrompt.hidden=true;}
+    recovery.hidden=false;
     queueRender();status.hidden=true;
   }
   if(meta.stream&&meta.stream.project_id===current?.project?.id&&meta.stream.token!==spec?.token){
