@@ -16,7 +16,7 @@ export function mountOAuthGateway(app, { supabase, personFor, termsVersion, term
   const storyInternal = (env.STORY_ATOM_INTERNAL_URL || '').replace(/\/+$/, '');
   const serviceToken = env.SERVICE_TOKEN || '';
   const resources = new Set([
-    [env.MORPHEUS_CLOUD_ORIGIN, env.MORPHEUS_CCP_ORIGIN].filter(Boolean).map(v => v.replace(/\/+$/, '') + '/mcp'),
+    [env.MORPHEUS_CLOUD_ORIGIN].filter(Boolean).map(v => v.replace(/\/+$/, '') + '/mcp'),
     env.STORY_ATOM_ORIGIN ? [env.STORY_ATOM_ORIGIN.replace(/\/+$/, '') + '/mcp'] : [],
   ].flat());
   const internalReady = Boolean(storyInternal && serviceToken);
@@ -151,30 +151,43 @@ export function mountOAuthGateway(app, { supabase, personFor, termsVersion, term
         const requestedScopes = p.scope === undefined ? undefined : String(p.scope);
         const scopes = requestedScopes ? requestedScopes.split(/\s+/).filter(Boolean) : SCOPES;
         if (!scopes.length || new Set(scopes).size !== scopes.length || scopes.some(s => !SCOPES.includes(s))) throw fail(400, 'invalid_scope');
-        const user = await internal('/internal/users', { name: 'Morpheus Wire user', auth_subject: 'pending' }).catch(() => null);
-        void user;
-        // The authorization code is bound to the Supabase account in the stored connection. Story Atom
-        // resolves that same account by auth_subject; the gateway does not put bearer tokens in SQL.
-        const ownerProbe = await supabase.rpc('mwcp_oauth', { action: 'code_owner', p: { hash: hash(code), client_id: clientId, redirect_uri: redirectUri } });
-        if (ownerProbe.error || !ownerProbe.data?.owner) throw fail(400, 'invalid_grant');
-        const userRow = await internal('/internal/users', { name: 'Morpheus Wire user', auth_subject: ownerProbe.data.owner });
-        const token = await internal('/internal/issue_token', { user_id: userRow.user_id, client_id: clientId, scopes, ttl_seconds: 900 });
-        const access = token.access_token, refresh = token.refresh_token;
-        const result = await rpc('code', { hash: hash(code), client_id: clientId, redirect_uri: redirectUri, resource,
-          challenge: challenge(verifier), access_hash: hash(access), refresh_hash: hash(refresh) });
-        return res.json({ access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: token.expires_in, scope: result.scope });
+        // Read the owner and stored scopes from the live, resource-bound authorization code before
+        // asking Story Atom to mint the bearer token. The following code exchange consumes the code.
+        const owner = await rpc('code_owner', { hash: hash(code), client_id: clientId, redirect_uri: redirectUri,
+          resource, challenge: challenge(verifier) });
+        const allowed = owner.scopes || [];
+        if (scopes.some(s => !allowed.includes(s)) || (requestedScopes && scopes.length !== allowed.length)) throw fail(400, 'invalid_scope');
+        const userRow = await internal('/internal/users', { name: 'Morpheus Wire user', auth_subject: owner.owner });
+        const token = await internal('/internal/issue_token', { user_id: userRow.user_id, client_id: clientId, scopes: allowed, ttl_seconds: 900 });
+        try {
+          const result = await rpc('code', { hash: hash(code), client_id: clientId, redirect_uri: redirectUri, resource,
+            challenge: challenge(verifier), access_hash: hash(token.access_token), refresh_hash: hash(token.refresh_token) });
+          return res.json({ access_token: token.access_token, refresh_token: token.refresh_token, token_type: 'Bearer', expires_in: token.expires_in, scope: result.scope });
+        } catch (error) {
+          await internal('/internal/revoke_token', { token: token.access_token }).catch(() => {});
+          await internal('/internal/revoke_token', { token: token.refresh_token }).catch(() => {});
+          throw error;
+        }
       }
       if (grant === 'refresh_token') {
         const oldRefresh = String(p.refresh_token || '');
         if (!oldRefresh || oldRefresh.length > 512) throw fail(400, 'invalid_request');
-        // DB validates the OAuth client and resource before Story Atom rotates the one shared token.
-        const newAccess = nonce(), newRefresh = nonce();
-        const result = await rpc('refresh', { hash: hash(oldRefresh), client_id: clientId, resource, access_hash: hash(newAccess), refresh_hash: hash(newRefresh),
+        const context = await rpc('refresh_context', { hash: hash(oldRefresh), client_id: clientId, resource,
           ...(p.scope === undefined ? {} : { scope: String(p.scope) }) });
-        if (result.error) throw fail(400, result.error);
-        // Resource tokens are refreshed through Story Atom in production; the DB hashes above are replaced
-        // with its actual token hashes by the dedicated gateway refresh action.
-        throw fail(503, 'refresh_not_configured');
+        const userRow = await internal('/internal/users', { name: 'Morpheus Wire user', auth_subject: context.owner });
+        const token = await internal('/internal/refresh_token', { refresh_token: oldRefresh,
+          ...(p.scope === undefined ? {} : { scopes: String(p.scope).split(/\\s+/).filter(Boolean) }) });
+        try {
+          const result = await rpc('refresh', { hash: hash(oldRefresh), client_id: clientId, resource,
+            access_hash: hash(token.access_token), refresh_hash: hash(token.refresh_token),
+            ...(p.scope === undefined ? {} : { scope: String(p.scope) }) });
+          if (result.error) throw fail(400, result.error);
+          return res.json({ access_token: token.access_token, refresh_token: token.refresh_token, token_type: 'Bearer', expires_in: token.expires_in, scope: result.scope });
+        } catch (error) {
+          await internal('/internal/revoke_token', { token: token.access_token }).catch(() => {});
+          await internal('/internal/revoke_token', { token: token.refresh_token }).catch(() => {});
+          throw error;
+        }
       }
       throw fail(400, 'unsupported_grant_type');
     } catch (error) { next(error); }
