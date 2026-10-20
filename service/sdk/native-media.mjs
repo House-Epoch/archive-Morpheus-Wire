@@ -49,7 +49,8 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
       headers:{authorization:'Bearer '+env.SERVICE_TOKEN,'x-user-id':who.user_id,'content-type':'application/json'},
       body:JSON.stringify({...body,scopes:scopesOf(who)})});}
     catch{fail('MORPHEUS_UNAVAILABLE');}
-    const raw=await r.text();
+    let raw;
+    try{raw=await r.text();}catch{fail('MORPHEUS_UNAVAILABLE');}
     if(raw.length>1024*1024)fail('INVALID_MEDIA_RESPONSE');
     let data;try{data=JSON.parse(raw);}catch{fail('INVALID_MEDIA_RESPONSE');}
     if(!r.ok){
@@ -93,14 +94,19 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     catch(e){
       // A lost response says nothing about whether an approved job was accepted.
       // Read its durable receipt; never suggest repeating a submission.
-      if(e.code==='MORPHEUS_UNAVAILABLE'&&typeof args.project_id==='string'&&/^job_[a-f0-9]{32}$/.test(args.job_id||'')){
+      if(['MORPHEUS_UNAVAILABLE','INVALID_MEDIA_RESPONSE','MORPHEUS_OPERATION_FAILED'].includes(e.code)&&typeof args.project_id==='string'&&/^job_[a-f0-9]{32}$/.test(args.job_id||'')){
         e.media_resume={project_id:args.project_id,job_id:args.job_id,operation:native,outcome:'unknown',
           next_action:{kind:'poll',tool:PREFIX+'read_provider_job',arguments:{project_id:args.project_id,job_id:args.job_id},
             reason:'Read the saved job receipt. Do not redispatch or infer that the provider failed.'}};
       }
       throw e;
     }
-    if(!out||typeof out!=='object'||!out.data||typeof out.data!=='object')fail('INVALID_MEDIA_RESPONSE');
+    if(!out||typeof out!=='object'||!out.data||typeof out.data!=='object'){
+      const e=Object.assign(Error('INVALID_MEDIA_RESPONSE'),{code:'INVALID_MEDIA_RESPONSE'});
+      if(typeof args.project_id==='string'&&/^job_[a-f0-9]{32}$/.test(args.job_id||''))e.media_resume={project_id:args.project_id,job_id:args.job_id,operation:native,outcome:'unknown',
+        next_action:{kind:'poll',tool:PREFIX+'read_provider_job',arguments:{project_id:args.project_id,job_id:args.job_id},reason:'Read the saved job receipt. Do not redispatch or infer that the provider failed.'}};
+      throw e;
+    }
     const result={...out.data,summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(out.meta?{_meta:out.meta}:{})};
     // Only genuine native approval bindings produce an approval-preview action.
     // The preview does not press APPROVE and cannot spend credits.
