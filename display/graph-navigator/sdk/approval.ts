@@ -135,7 +135,7 @@ next.addEventListener('click',()=>void (async()=>{
   const a=active;if(!a||a.busy||a.continued||!approved(a.saved))return;
   a.busy=true;controls(a);
   const b=a.binding;
-  const prompt='Continue Story Atom project '+b.project_id+' in workspace '+b.workspace_id+'. Read saved '+(b.wave_id?'wave '+b.wave_id:'job '+b.job_id)+' to verify its approval, then continue the authorized references and director-board workflow, stopping before video output. This approval covers only its frozen manifest; additional paid waves still require their own approval. Preserve the saved graph, source and existing jobs; do not redispatch uncertain jobs or bypass any approval.';
+  const prompt='Continue Story Atom project '+b.project_id+' in workspace '+b.workspace_id+'. Read saved '+(b.wave_id?'wave '+b.wave_id:'job '+b.job_id)+' to verify its approval, then continue only its frozen approved manifest within the person’s current requested scope. Honor any explicit instruction to stop before video output, any pause and all required decisions. A reference or frame approval grants no video or output approval outside that manifest. Additional paid waves still require their own approval. Preserve the saved graph, source and existing jobs; do not redispatch uncertain jobs or bypass any approval.';
   try{
     const saved=await read(a);if(active!==a||!approved(saved))return;
     a.continued=true;

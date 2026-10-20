@@ -187,7 +187,7 @@ try{
   await p.addInitScript(mode=>{
    const binding={project_id:'project_approval',workspace_id:'workspace_references',wave_id:'wave_'+'a'.repeat(32),manifest_hash:'b'.repeat(64),expected_version:1};
    window.approvalBinding=binding;window.approvalMode=mode;window.pressCalls=[];window.followups=[];window.approvalReads=0;window.approvalHeights=[];
-   window.savedApproval={project_id:binding.project_id,workspace_id:binding.workspace_id,project_name:'Harbour Lantern',workspace_name:'References and director boards',wave_id:binding.wave_id,manifest_hash:binding.manifest_hash,version:mode==='stale'?2:1,state:'pending_approval',title:'References',estimate_credits:32,items:[{label:'Lantern reference',credits:32}]};
+   window.savedApproval={project_id:binding.project_id,workspace_id:binding.workspace_id,project_name:'Harbour Lantern',workspace_name:'References and director boards',wave_id:binding.wave_id,manifest_hash:binding.manifest_hash,version:mode==='stale'?2:1,state:'pending_approval',title:mode==='output'?'Output':'References',estimate_credits:32,items:[{label:'Lantern reference',credits:32}]};
    const meta=()=>({'story_atom/press_ticket':'private-widget-ticket','story_atom/approval':{...binding,estimate_credits:999,ticket_expires_at:new Date(mode==='expired'?0:Date.now()+3600000).toISOString()}});
    window.approvalMeta=meta();
    window.openai={toolOutput:{widget:'approve',...binding,estimate_credits:999},toolResponseMetadata:{mcp_tool_result:{_meta:window.approvalMeta}},notifyIntrinsicHeight:height=>window.approvalHeights.push(height),
@@ -238,6 +238,21 @@ try{
  await approval.evaluate(()=>{window.openai.toolResponseMetadata={graph:{project:{id:'project_return',name:'Back to graph'},nodes:[],timepoints:[],edges:[]}};window.dispatchEvent(new Event('openai:set_globals'));});
  await approval.locator('#approval').waitFor({state:'hidden'});await approval.locator('#graph canvas').waitFor();
  await approval.close();
+
+
+ const approvedOutput=await approvalPage('output');
+ await approvedOutput.locator('#approval-approve').click();
+ await approvedOutput.waitForFunction(()=>document.getElementById('approval-status').textContent.startsWith('Approved'));
+ assert.equal(await approvedOutput.evaluate(()=>window.followups.length),0,'approved output still needs an explicit continuation click');
+ await approvedOutput.locator('#approval-continue').click();
+ await approvedOutput.waitForFunction(()=>window.followups.length===1);
+ const outputPrompt=await approvedOutput.evaluate(()=>window.followups[0].prompt);
+ assert.match(outputPrompt,/frozen approved manifest/);assert.match(outputPrompt,/current requested scope/);
+ assert.match(outputPrompt,/Additional paid waves still require their own approval/);
+ assert.match(outputPrompt,/Honor any explicit instruction to stop before video output/);
+ assert.ok(!outputPrompt.includes('references and director'),'generic output approval is not forced into a references-only workflow');
+ assert.equal(await approvedOutput.evaluate(()=>window.pressCalls.length),1);
+ await approvedOutput.close();
 
  for(const mode of ['stale','expired']){
   const p=await approvalPage(mode);
@@ -388,7 +403,7 @@ try{
  assert.equal(await frames.evaluate(()=>window.followups.length),0,'decision confirmation never auto-resumes or dispatches');
  await frames.locator('#frame-continue').click();await frames.waitForFunction(()=>window.followups.length===1);
  const framePrompt=await frames.evaluate(()=>window.followups[0].prompt);
- assert.match(framePrompt,/project_frames/);assert.match(framePrompt,/workspace_boards/);assert.match(framePrompt,/time_point_0002=regenerate/);assert.match(framePrompt,/stop before video output/);assert.match(framePrompt,/own actual person approval/);
+ assert.match(framePrompt,/project_frames/);assert.match(framePrompt,/workspace_boards/);assert.match(framePrompt,/time_point_0002=regenerate/);assert.match(framePrompt,/grants no video or output approval/);assert.match(framePrompt,/Honor any explicit instruction to stop before video output/);assert.ok(!framePrompt.includes('Continue references and director boards'));assert.match(framePrompt,/own actual person approval/);
  // Dialog transitions suppress graph paint and visibility/SSE resume, then return normally.
  await frames.evaluate(()=>{
   window.openai.toolResponseMetadata={graph:{project:{id:'project_frame_return',name:'Return'},nodes:[],timepoints:[],edges:[]}};

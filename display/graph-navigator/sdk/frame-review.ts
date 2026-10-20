@@ -122,7 +122,7 @@ next.addEventListener('click',()=>void (async()=>{
   let prompt='';
   try{
     await read(a);if(active!==a||!confirmed(a))return;
-    prompt='Continue Story Atom project '+a.view.project_id+' in workspace '+a.view.workspace_id+'. Read the saved current frames and verify this confirmed review before proceeding. Person decisions: '+a.view.decisions.map(d=>d.time_point+'='+d.value).join(', ')+'. Edit and regeneration are requests only; no generation was approved or charged by this review. Prepare any requested replacement job, show its canonical estimate and obtain its own actual person approval before paid execution. Continue references and director boards and stop before video output. Preserve saved graph and jobs; never redispatch uncertain work.';
+    prompt='Continue Story Atom project '+a.view.project_id+' in workspace '+a.view.workspace_id+'. Read the saved current frames and verify this confirmed review before proceeding. Person decisions: '+a.view.decisions.map(d=>d.time_point+'='+d.value).join(', ')+'. Edit and regeneration are requests only; no generation was approved or charged by this review. Prepare any requested replacement job, show its canonical estimate and obtain its own actual person approval before paid execution. Continue within the person’s current requested scope. This frame review grants no video or output approval. Honor any explicit instruction to stop before video output and any pause. Preserve saved graph and jobs; never redispatch uncertain work.';
     a.continued=true;
     if(!window.openai?.sendFollowUpMessage)throw Error('HOST_UNAVAILABLE');
     await request(window.openai.sendFollowUpMessage({prompt,scrollToBottom:false}));paint(a,'Continuation requested for your confirmed frame decisions.');
