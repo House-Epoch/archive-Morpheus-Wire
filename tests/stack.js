@@ -17,6 +17,8 @@ export function makeRepo(db) {
     mwcp_owner: a => ['select public.mwcp_owner($1,$2,$3) result', [a.p_hash, a.p_scope, a.p_resource]],
     mwcp_gateway: a => ['select public.mwcp_gateway($1,$2,$3::jsonb,$4) result', [a.p_hash, a.p_action, JSON.stringify(a.p), a.p_resource]],
     mwcp_list_projects: a => ['select public.mwcp_list_projects($1,$2,$3,$4) result', [a.p_hash, a.p_limit, a.p_offset, a.p_resource]],
+    // Keep legacy integration scenarios on their v0.x fixture; canonical RPC behavior has focused tests.
+    mwcp_create_project: a => ["select public.mwcp_gateway($1,'create_project',$2::jsonb,$3) result", [a.p_hash, JSON.stringify(a.p_payload), a.p_resource]],
     mwcp_oauth: a => ['select public.mwcp_oauth($1,$2::jsonb) result', [a.action, JSON.stringify(a.p)]],
     mwcp_token_context: a => ['select public.mwcp_token_context($1,$2) result', [a.p_hash, a.p_resource]],
     mwcp_portal_snapshot: a => ['select public.mwcp_portal_snapshot($1,$2) result', [a.p_owner, a.p_project]],
@@ -26,6 +28,16 @@ export function makeRepo(db) {
   return repository({
     rpc: async (name, args) => {
       try {
+        if (name === 'mwcp_workspace_snapshot') {
+          const run = async (action, p) => db.transaction(async tx => { await tx.exec('set local role service_role'); return (await tx.query('select public.mwcp_gateway($1,$2,$3::jsonb,$4) result',[args.p_hash,action,JSON.stringify(p),args.p_resource])).rows[0].result; });
+          const project = await run('open_project',{project_id:args.p_project});
+          const documents = await run('list_documents',{project_id:args.p_project,limit:100});
+          let graph = {schema:'storyatom.graph/v1.5',nodes:[],edges:[]};
+          try { const doc=await run('read_document',{project_id:args.p_project,path:'graph/project_graph.json',offset:0,limit:64}); graph=JSON.parse(doc.content); } catch {}
+          const media = await run('list_media',{project_id:args.p_project,session_id:'default',limit:100});
+          const chr_window = await run('chr_window',{project_id:args.p_project});
+          return {data:{project:{id:project.id,name:project.manifest?.name,revision:project.revision,manifest:project.manifest,updated_at:project.updated_at},documents:documents.documents,graph,media:media.media,selection:media.selection,chr_window},error:null};
+        }
         if (!specs[name]) throw Error('Unexpected test RPC ' + name);
         const [sql, params] = specs[name](args);
         const data = await db.transaction(async tx => { await tx.exec('set local role service_role'); return (await tx.query(sql, params)).rows[0].result; });

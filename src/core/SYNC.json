@@ -1,11 +1,11 @@
 {
   "from": "House-Epoch/morpheus-cloud-mcp",
-  "commit": "9df559d4f71682ec2611533e1ea9f995f80af40b",
+  "commit": "5e076769e4234685592c6bbcbba29694e09ed96a",
   "files": {
     "src/core/agent-task-runner.js": "05a469995d03cd229f5537a157de49fd160a4b6d82d9fe8da0fc20ec1db65b66",
     "src/core/app.js": "1ced4c0ca450227ac58f2904c01faed4dbca0d6937bd4448e042e6fcc3037b88",
     "src/core/config.js": "2af213e5013093931808059c59e40a636d2c7294a27e6603a6c7fe5e46e21c91",
-    "src/core/db.js": "f92430dfc001ee3b94a82625b791e0e3e37ebee2f61986166d111c3c66da89d2",
+    "src/core/db.js": "68c9f878e33e6370b92c6bef0a1fa644e15bee26e56b78b3f5d17f32d564f796",
     "src/core/execution/approval.js": "6bf92819022df82acb58290b02be532b96edfd8a8086f32fce8d9369e024e5d9",
     "src/core/execution/image-preparation.js": "4c182484eacadcfbdbfd4a04ddbad76dff5aa566fb7a304a6da13af7d5220e83",
     "src/core/execution/jobs.js": "313b8eac5a48d51f4bfeb82c510b0687e38068355f2de3b78b0fdb8cf0d1a439",
@@ -42,6 +42,6 @@
     "src/core/vault/kinds.js": "8c17cdb0a5ebe80a06d6fcf0589000b69a46e5723536003f63eddf6a2f14da5c",
     "src/core/vault/query.js": "e67fbf801786aa08db95df75ed72e1c51dfafd5b1e17c3f7011bfd42e7c08462",
     "src/core/vault/write.js": "8b5801af3374f6fcbb8ee776552e652565f4ea8213d7d08539c42c41cab23039",
-    "src/core/workspace.js": "6b80b259fa2fc33b7f75c690eb311c1209029b9e1a5ceee2a617eac2e9429abe"
+    "src/core/workspace.js": "e77f527f0890134a5e9807e544c7660d4eb4a3fe8ae6b6929be48e6810c06381"
   }
 }

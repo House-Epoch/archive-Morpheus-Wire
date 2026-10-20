@@ -25,9 +25,9 @@ export async function fixture({beforeV06}={}){
   create table public.sa_projects(
    id text primary key,owner_id text not null,name text not null,updated_at timestamptz not null default now(),
    living_stage_completed_at timestamptz,default_media_style text,cover_media_id text,current_workspace_id text,
-   graph_pass jsonb not null default '{}'::jsonb
+   graph_pass jsonb not null default '{}'::jsonb,created_at timestamptz not null default now()
   );
-  grant select on public.sa_projects to service_role;
+  grant all on public.sa_projects to service_role;
   create function public.sa_ensure_user(p_auth_user_id uuid,p_email text default null,p_display_name text default null)
    returns text language plpgsql security definer set search_path=public as $$
    declare v_id text;
@@ -39,6 +39,14 @@ export async function fixture({beforeV06}={}){
    $$;
  `);
  await db.exec(await readFile(new URL('../migrations/20261020050000_mwcp_sa_project_reader.sql',import.meta.url),'utf8'));
+ await db.exec(`
+  create table public.sa_nodes(project_id text not null,id text not null,kind text not null,level smallint not null,version integer not null default 1,stale boolean not null default false,fields jsonb not null default '{}'::jsonb,name text not null,description text,time_points text[] not null default '{}',primary key(project_id,id));
+  create table public.sa_edges(project_id text not null,child_id text not null,parent_id text not null,relation text not null,primary key(project_id,child_id,parent_id));
+  create table public.sa_time_points(project_id text not null,id text not null,"order" integer not null,text text not null,location text,"cast" text[] not null default '{}',props text[] not null default '{}',action text,dialogue text[] not null default '{}',time_of_day text,primary key(project_id,id));
+  grant all on public.sa_nodes,public.sa_edges,public.sa_time_points to service_role;
+ `);
+ await db.exec("alter table public.mwcp_media add column if not exists tagged_object_path text, add column if not exists width integer, add column if not exists height integer, add column if not exists duration_ms integer, add column if not exists source text default 'upload', add column if not exists provider text;");
+ await db.exec(await readFile(new URL('../migrations/20261020060000_mwcp_sa_project_create.sql',import.meta.url),'utf8'));
  return db;
 }
 export async function gateway(db,action,p={},token='token0',audience=resource){
