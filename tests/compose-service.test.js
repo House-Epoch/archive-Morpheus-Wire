@@ -10,6 +10,7 @@ import { STYLE_TRANSFER_PROMPT, styleTransferRequests } from '../src/core/compos
 import { assemblyPlan, mp4Info } from '../src/core/compose/assembly.js';
 import { TURNAROUND } from '../src/core/compose/dissect.js';
 import { priceSlot } from '../src/core/execution/waves.js';
+import { executionTools } from '../src/core/tools/execution.js';
 
 const WS = 'workspace_trailer';
 const solid = (width, height, color) => sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer();
@@ -68,6 +69,16 @@ test('compose_board_sheets: layout + location + cast + prop sheets of only what 
       { node: 'character_evan_mercer', billing: 2, images: evan }, { node: 'character_absent', billing: 3, images: absent }],
     location: { node: 'location_diner', name: 'Diner', topdown, icon }, props: [{ node: 'prop_locket', cell: locket, connections: 4 }], style_ref: style }));
   assert.deepEqual(r.generation_inputs, [r.sheets.layout, r.sheets.location, r.sheets.cast, r.sheets.prop, style], 'layout → location → cast → prop → style ref');
+  // The served compositor output must be usable by the real strict provider tool schema without caller conversion.
+  const prepare = executionTools.find(tool => tool.name === 'prepare_provider_job');
+  const request = { project_id: PROJECT, workspace_id: WS, route: 'storyboard', provider: 'higgsfield', tool: 'generate_image',
+    prompt: 'Six film frames in order.', association: { node: 'board_0001', role: 'board', workspace_id: WS },
+    dissect: { kind: 'storyboard', board: { time_points: tps.map(tp => ({ time_point: tp.time_point, verbatim: 'Source.' })) } },
+    idempotency_key: 'compose-handoff-0001' };
+  const parsed = prepare.input.parse({ ...request, inputs: r.provider_inputs });
+  assert.deepEqual(parsed.inputs.map(input => input.media_id), [r.sheets.layout, r.sheets.location, r.sheets.cast, r.sheets.prop, style]);
+  assert.ok(parsed.inputs.every(input => input.role === 'image_references'));
+  assert.equal(prepare.input.safeParse({ ...request, inputs: r.generation_inputs }).success, false, 'legacy bare ids are not provider input objects');
   assert.deepEqual(r.video_inputs_after_board, [r.sheets.location, r.sheets.cast, r.sheets.prop], 'no style ref for video');
   assert.deepEqual(await dims(await bytes(r.sheets.layout)), [3024, 1296]);
   for (const k of ['location', 'cast', 'prop']) assert.deepEqual(await dims(await bytes(r.sheets[k])), [2048, 1152]);
@@ -87,9 +98,13 @@ test('compose_board_sheets: layout + location + cast + prop sheets of only what 
     cast: [{ node: 'character_evan_mercer', images: evan }] }));
   assert.deepEqual(await dims(await bytes(single.sheets.layout)), [1008, 567]);
   assert.equal(single.sheets.location, undefined);
+  assert.deepEqual(prepare.input.parse({ ...request, inputs: single.provider_inputs }).inputs.map(input => input.media_id),
+    [single.sheets.layout, single.sheets.cast], 'single-frame handoff omits absent location, prop and style sheets');
   assert.equal((await call('compose_board_sheets', { project_id: PROJECT, workspace_id: WS, node: 'board_0001', layout: 'single', time_points: tps })).isError, true);
   const page = ok(await call('compose_board_sheets', { project_id: PROJECT, workspace_id: WS, node: 'page_0001', layout: 'panels', time_points: tps }));
   assert.deepEqual(await dims(await bytes(page.sheets.layout)), [1024, 1536]);
+  assert.deepEqual(prepare.input.parse({ ...request, inputs: page.provider_inputs }).inputs,
+    [{ media_id: page.sheets.layout, role: 'image_references' }], 'layout-only handoff contains no absent-sheet placeholders');
 });
 
 test('after a storyboard is stored: six frames linked to their time points (snap-back) and the director board composed', async t => {
@@ -199,3 +214,4 @@ test('assembly: clips in cut order, A1 under, voiceover over, muted clips silent
   assert.equal((await broken.call('assemble_workspace', { project_id: PROJECT, workspace_id: WS, clips: [clip], idempotency_key: 'assemble-0002' })).isError, true);
   assert.ok(broken.sa.state.flags.some(f => f.kind === 'assembly_failed'));
 });
+

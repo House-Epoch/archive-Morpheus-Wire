@@ -39,9 +39,10 @@ to 1008×567, upscaled to 1088×612). Reference sheets are stitched from the TAG
 2. When `read_wave` says `approved`, build each board's inputs with `compose_board_sheets` (code, free): the board node,
    its time points' graph details from Story Atom (location, time of day, cast, props, action; never source text), each
    cast member's crops and states, the location's top-down, icon and sub-locations, each prop's cells and states, and
-   the style reference. It returns `generation_inputs` in the order above.
+   the style reference. It returns `provider_inputs` in the order above: `{media_id, role: "image_references"}` objects
+   ready for the provider request. `generation_inputs` remains a media-id list for existing consumers.
 3. Prepare each board with `prepare_provider_job` (`route: "storyboard"`, the `wave_id` and `item_key`, `inputs` =
-   `generation_inputs`, association `role: "board"` on the board node with `workspace_id`) and `dissect`:
+   `provider_inputs`, association `role: "board"` on the board node with `workspace_id`) and `dissect`:
    `{kind: "storyboard", board: {node, time_points: [{time_point, verbatim, dialogue: [{speaker, line}]}], cast: [the sidebar
    crops in billing order], location_topdown}}`. Follow `morpheus_provider_execution`.
 4. Collect each board until it is `ingested`. Code then cuts the six frames, links each to its own time point
@@ -50,7 +51,7 @@ to 1008×567, upscaled to 1088×612). Reference sheets are stitched from the TAG
    the graph.
 5. FRAME REVIEW shows the six frames (WebP) as they arrive. Per frame the person chooses:
    - **↻ regenerate**: fires when they press CONFIRM DECISIONS; that press is the approval. The frame's regenerate job
-     (`route: "frame_regenerate"`, inputs from `compose_board_sheets` with `layout: "single"` and that one time point) is
+     (`route: "frame_regenerate"`, `inputs` = `provider_inputs` from `compose_board_sheets` with `layout: "single"` and that one time point) is
      approved by the press itself, which reaches Morpheus Wire through Story Atom. When the new frame is stored,
      `compose_director_board` repopulates the board from its current frames.
    - **✎ edit**: the FRAME EDIT conversation follows; the edit is a `frame_edit` job with the frame as image 1.
@@ -70,3 +71,4 @@ to 1008×567, upscaled to 1088×612). Reference sheets are stitched from the TAG
 ## Saved-wave approval options
 
 A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.
+

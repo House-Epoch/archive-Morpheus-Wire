@@ -106,10 +106,12 @@ export async function composeBoardSheets(ctx, p) {
     cut.prop = s.cut;
   }
   const order = ['location', 'cast', 'prop'].filter(k => sheets[k]).map(k => sheets[k]);
+  const generation_inputs = [sheets.layout, ...order, ...(p.style_ref ? [p.style_ref] : [])];
   return {
     project_id: p.project_id, workspace_id: p.workspace_id, node: p.node, layout: p.layout || 'shots', sheets, cut,
-    // Ready to pass as prepare_provider_job inputs, in the decided order.
-    generation_inputs: [sheets.layout, ...order, ...(p.style_ref ? [p.style_ref] : [])],
+    // Keep the media-id list for existing consumers; provider requests require typed input objects.
+    generation_inputs,
+    provider_inputs: generation_inputs.map(media_id => ({ media_id, role: 'image_references' })),
     video_inputs_after_board: order,
     layout_cells: layout.cells.filter(c => c.time_point).map(c => ({ time_point: c.time_point, font_size: c.font_size, overflow: c.overflow })),
   };
@@ -209,3 +211,4 @@ export async function assembleWorkspace(ctx, p, renderer) {
     association_meta: { clips: clips.length, a1: Boolean(a1), voiceovers: voiceovers.length, idempotency_key: p.idempotency_key } }, { idempotency_key: 'assembly-' + p.idempotency_key });
   return { media_id, ...details, held: linked.held };
 }
+

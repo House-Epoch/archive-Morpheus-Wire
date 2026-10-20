@@ -39,7 +39,8 @@ export const composeTools = [
     ...write, name: 'compose_board_sheets', title: 'Build storyboard inputs',
     description: 'Program-built inputs of one storyboard (layout shots), one regenerated frame (single, one time point, 16:9) or one comic page (panels, 2:3): the layout sheet ' +
       '(each cell only that time point\'s graph details, auto-fit) and the location, cast (cap 9, billing order) and prop sheets holding only what appears in these time points, ' +
-      'each entity resolved to its state at the time point, priority-drop when crowded. Returns generation_inputs in the decided order (layout → location → cast → prop → style ref) ' +
+      'each entity resolved to its state at the time point, priority-drop when crowded. Returns provider_inputs ready for prepare_provider_job.inputs, ' +
+      'plus generation_inputs media ids in the same decided order (layout → location → cast → prop → style ref) ' +
       'and the sheets for the video (after the director board). Sheets are working files: never listed to the person.',
     input: z.object({ ...scope, node: nodeId, layout: z.enum(['shots', 'single', 'panels']).default('shots'), time_points: z.array(graphTimePoint).min(1).max(6),
       cast: z.array(z.object({ node: nodeId, name: name.optional(), billing: z.number().int().min(1).max(999).optional(), images: castImages,
@@ -94,3 +95,4 @@ export const composeTools = [
     },
   },
 ];
+
