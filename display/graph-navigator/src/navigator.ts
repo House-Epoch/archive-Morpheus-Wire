@@ -8,7 +8,7 @@
 // Labels run their own small collision solver: when you focus a node, its neighbours' labels push
 // apart until nothing overlaps (with leader lines), and recondense when focus leaves.
 // Rendering: PixiJS (WebGL). Size / opacity changes are eased per frame, never snapped.
-import { Application, Container, Graphics, Text } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, Texture, Text } from 'pixi.js';
 import { forceSimulation, forceLink, forceManyBody, forceCollide, forceY, type Simulation, type SimulationNodeDatum } from 'd3-force';
 import { animate } from 'motion';
 import './graph-navigator.css';
@@ -22,8 +22,11 @@ const BUB_CH = 28;
 const bub = (s: string, CH = BUB_CH, px = 5.6, lh = 13, maxL = 3) => { const L = s.length > CH * maxL ? s.slice(0, CH * maxL - 1) + '\u2026' : s; const lines = Math.min(maxL, Math.max(1, Math.ceil(L.length / CH))); return { L, w: Math.min(L.length, CH) * px + 16, h: lines * lh + 10 }; };
 interface N extends SimulationNodeDatum {
   id: string; type: string; label: string; level: Level | 'T'; props?: Record<string, unknown>;
-  index?: number; act: number; deg: number; linear: boolean;
+  index?: number; thumbnail_url?: string; act: number; deg: number; linear: boolean;
   sdeg?: number; r: number; a: number; tx?: number; bx0?: number; bx1?: number; lw?: number; lh?: number;
+}
+interface FrameImage {
+  url: string; image: HTMLImageElement; container: Container; sprite: Sprite; mask: Graphics; texture?: Texture;
 }
 interface L { source: N; target: N; kind?: string; tp: boolean }
 
@@ -46,6 +49,8 @@ export class GraphNavigator {
   private world = new Container();
   private edgeG = new Graphics();
   private nodeG = new Graphics();
+  private frameLayer = new Container();
+  private frameImages = new Map<string, FrameImage>();
   private leaderG = new Graphics();
   private labels = new Container();
   private topG = new Graphics();
@@ -100,7 +105,7 @@ export class GraphNavigator {
   private async init() {
     await this.app.init({ resizeTo: this.el.stage, antialias: true, backgroundAlpha: 0, resolution: window.devicePixelRatio || 1, autoDensity: true });
     this.el.stage.appendChild(this.app.canvas);
-    this.world.addChild(this.edgeG, this.nodeG, this.leaderG, this.labels, this.topG, this.topText); this.topText.anchor.set(0.5, 0.5);
+    this.world.addChild(this.edgeG, this.frameLayer, this.nodeG, this.leaderG, this.labels, this.topG, this.topText); this.topText.anchor.set(0.5, 0.5);
     this.app.stage.addChild(this.world);
     this.sim = forceSimulation<N, L>([])
       .alphaDecay(0.035).velocityDecay(0.6).alphaMin(0.002)
@@ -122,6 +127,7 @@ export class GraphNavigator {
   // ───────────────────────────────────────────── data
   async load(g: Graph) {
     await this.ready;
+    for (const id of this.frameImages.keys()) this.releaseFrame(id);
     this.nodes.clear(); this.links = []; this.adj.clear(); this.tps = []; this.labOff.clear();
     this.selected = this.hover = null; this.world.position.set(0, 0); this.world.scale.set(1);
     g.timepoints.forEach(t => this.addTimepoint(t, true));
@@ -137,11 +143,14 @@ export class GraphNavigator {
     await this.ready;
     if (!this.tps.length || !g.timepoints.length || this.tps[0]?.id !== g.timepoints[0].id) return this.load(g);
     const old = [...this.nodes.values()], oldTps = this.tps.length;
-    for (const t of g.timepoints) if (!this.nodes.has(t.id)) this.addTimepoint(t, true);
+    for (const t of g.timepoints) {
+      const n = this.nodes.get(t.id);
+      if (n) n.thumbnail_url = t.thumbnail_url; else this.addTimepoint(t, true);
+    }
     const fresh: N[] = [];
     for (const d of g.nodes) {
       const n = this.nodes.get(d.id);
-      if (n) Object.assign(n, d); else { this.addNode(d, true); fresh.push(this.nodes.get(d.id)!); }
+      if (n) Object.assign(n, d, { thumbnail_url: d.thumbnail_url }); else { this.addNode(d, true); fresh.push(this.nodes.get(d.id)!); }
     }
     const nl = this.links.length;
     for (const e of g.edges) this.addEdge(e, true);
@@ -155,7 +164,7 @@ export class GraphNavigator {
     this.sim.alpha(0.02).restart();
   }
   addTimepoint(t: TimePoint, quiet = false) {
-    const n: N = { id: t.id, type: TP, label: t.label, level: 'T', index: t.index, act: 0, deg: 0, r: 0, a: 0, linear: true,
+    const n: N = { id: t.id, type: TP, label: t.label, level: 'T', index: t.index, thumbnail_url: t.thumbnail_url, act: 0, deg: 0, r: 0, a: 0, linear: true,
       props: { start: t.start, end: t.end } as Record<string, unknown> };
     n.fx = n.tx = this.tpTargetX(t.index); n.fy = this.tpY;
     this.nodes.set(t.id, n); this.tps[t.index] = n; this.adj.set(t.id, new Set());
@@ -436,6 +445,44 @@ export class GraphNavigator {
     return !this.hiddenLevels.has(n.level) && !this.hiddenTypes.has(n.type) && !this.hiddenNodes.has(n.id);
   }
 
+  // Thumbnails are presentation data supplied by the host, never credentials or storage keys.
+  // Loading failures retain the original point; a refreshed URL in sync() retries automatically.
+  private releaseFrame(id: string) {
+    const entry = this.frameImages.get(id); if (!entry) return;
+    this.frameImages.delete(id);
+    entry.image.onload = entry.image.onerror = null;
+    entry.container.destroy({ children: true });
+    entry.texture?.destroy(true);
+  }
+  private frameSize(n: N) {
+    const spacing = this.W / Math.max(1, this.span);
+    const w = n.type === TP ? Math.min(48, Math.max(16, spacing * 0.7)) : Math.max(28, n.r * 2);
+    return { w, h: w * 9 / 16 };
+  }
+  private frameImage(n: N): FrameImage | null {
+    const url = n.thumbnail_url;
+    let entry = this.frameImages.get(n.id);
+    if (entry && entry.url !== url) { this.releaseFrame(n.id); entry = undefined; }
+    if (!url) return null;
+    // Accept only image delivery URLs; do not fetch arbitrary schemes from graph text.
+    try { const parsed = new URL(url, window.location.href); if (!['https:', 'http:', 'blob:'].includes(parsed.protocol)) return null; } catch { return null; }
+    if (!entry) {
+      const image = new Image(); image.crossOrigin = 'anonymous'; image.referrerPolicy = 'no-referrer';
+      const container = new Container(), sprite = new Sprite(Texture.EMPTY), mask = new Graphics();
+      sprite.anchor.set(0.5); sprite.mask = mask; container.addChild(sprite, mask);
+      container.visible = false; this.frameLayer.addChild(container);
+      entry = { url, image, container, sprite, mask }; this.frameImages.set(n.id, entry);
+      const pending = entry;
+      image.onload = () => {
+        if (this.frameImages.get(n.id) !== pending || !image.naturalWidth || !image.naturalHeight) return;
+        pending.texture = Texture.from(image); pending.sprite.texture = pending.texture;
+      };
+      image.onerror = () => { pending.container.visible = false; };
+      image.src = url;
+    }
+    return entry.texture ? entry : null;
+  }
+
   // ───────────────────────────────────────────── frame
   private frame() {
     for (const t of this.tps) if (t) { t.fx! += (t.tx! - t.fx!) * 0.16; t.x = t.fx!; t.y = t.fy!; if (Math.abs(t.tx! - t.fx!) > 0.5) this.reheat(0.3); }
@@ -452,6 +499,7 @@ export class GraphNavigator {
       n.r += ((n.type === TP ? tpR : tr) - n.r) * 0.14; n.a += (ta - n.a) * 0.14;
     }
     const e = this.edgeG.clear(), g = this.nodeG.clear(), vis = new Set(nodes); this.topG.clear();
+    for (const entry of this.frameImages.values()) entry.container.visible = false;
     const any = [false, false, false];
     for (const pass of [0, 1, 2]) {
       for (const l of this.links) {
@@ -467,6 +515,18 @@ export class GraphNavigator {
     for (const n of [...nodes].sort((p, q) => p.act - q.act)) {
       if (n.type === TP && !this.anchored) continue;
       const h = nodeHue(n), act = n.act > 0, x = n.x!, y = n.y!;
+      const frame = this.frameImage(n);
+      if (frame) {
+        const { w, h: height } = this.frameSize(n);
+        frame.container.visible = true; frame.container.position.set(x, y); frame.container.alpha = n.a;
+        frame.sprite.scale.set(Math.max(w / frame.texture!.width, height / frame.texture!.height));
+        frame.mask.clear().roundRect(-w / 2, -height / 2, w, height, 3).fill(0xffffff);
+        const selected = n === this.selected || n === this.hover;
+        g.roundRect(x - w / 2, y - height / 2, w, height, 3).stroke({
+          width: selected ? 2 : 1.5, color: selected ? 0xffffff : hsl(h, nodeSat(n, act), act ? 62 : 42), alpha: n.a,
+        });
+        continue;
+      }
       if (n.linear && n.type !== TP) {                           // beat pill
         const w = Math.max(n.r * 2, (n.bx1! - n.bx0!) + n.r * 2);
         g.roundRect(x - w / 2, y - n.r, w, n.r * 2, n.r).fill({ color: hsl(h, nodeSat(n, act), act ? 62 : 42), alpha: n.a * .85 });
@@ -510,7 +570,7 @@ export class GraphNavigator {
     const items = want.map((w, i) => {
       const t = this.labelPool[i]; if (t.text !== w.s) t.text = w.s; t.scale.set(1 / k);
       const o = this.labOff.get(w.n.id) ?? { ox: 0, oy: 0 }; this.labOff.set(w.n.id, o);
-      const ax = w.n.x!, ay = w.pinned ? w.n.y! + 20 / k : w.n.y! - w.n.r - 9 / k;
+      const ax = w.n.x!, ay = w.pinned ? w.n.y! + 20 / k : w.n.y! - (this.frameImages.get(w.n.id)?.texture ? this.frameSize(w.n).h / 2 : w.n.r) - 9 / k;
       return { ...w, t, o, ax, ay, w: t.width + 10 / k, h: t.height + 4 / k };
     });
     // feed label sizes back into node collision + frame bounds; re-arm collide when the labelled set changes
@@ -587,6 +647,10 @@ export class GraphNavigator {
     for (const n of this.sim.nodes()) {
       if (n.type === TP && !this.anchored) continue;
       let d = Math.hypot(n.x! - p.x, n.y! - p.y);
+      if (this.frameImages.get(n.id)?.container.visible) {
+        const { w, h } = this.frameSize(n);
+        if (Math.abs(n.x! - p.x) <= w / 2 + 3 && Math.abs(n.y! - p.y) <= h / 2 + 3) d = 0;
+      }
       if (n.linear && n.type !== TP && Math.abs(n.y! - p.y) < n.r + 4 && p.x >= n.bx0! - n.r && p.x <= n.bx1! + n.r) d = 0;
       if (isDialogue(n.type)) { const b = this.bb(n); if (Math.abs(n.x! - p.x) <= b.w / 2 + 3 && Math.abs(n.y! - p.y) <= b.h / 2 + 3) d = 0; }
       if (d < n.r + 6 / this.world.scale.x && d < bd) { best = n; bd = d; }

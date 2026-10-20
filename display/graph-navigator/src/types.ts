@@ -1,5 +1,5 @@
-export interface TimePoint { id: string; index: number; label: string; start?: number; end?: number }
-export interface GNode { id: string; type: string; label: string; props?: Record<string, unknown> }
+export interface TimePoint { id: string; index: number; label: string; start?: number; end?: number; /** Host-resolved preview URL for this moment's frame. */ thumbnail_url?: string }
+export interface GNode { id: string; type: string; label: string; props?: Record<string, unknown>; /** Host-resolved preview URL for linked reference media. */ thumbnail_url?: string }
 export interface GEdge { source: string; target: string; kind?: string }
 export interface Graph {
   project?: { id: string; name: string; note?: string };
