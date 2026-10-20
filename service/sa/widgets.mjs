@@ -86,6 +86,7 @@ export async function previewFrameReview(ctx, user, a) {
   await ownedProject(store, user, a.project_id);
   const ws = await getWorkspace(store, a.project_id, a.workspace_id);
   const requested = a.time_points?.length ? a.time_points : ws.time_points.slice(0, 6);
+  if(ctx.frameIntentOnly&&!requested.length)fail('NO_FRAME_REVIEW_FRAMES');
   if(new Set(requested).size!==requested.length)fail('DUPLICATE_TIME_POINT');
   if (requested.length > 6 || requested.some(t => !ws.time_points.includes(t))) fail('TIME_POINT_NOT_IN_WORKSPACE');
   const ids = ctx.frameIntentOnly ? ws.time_points.filter(id=>requested.includes(id)) : requested;
@@ -182,7 +183,11 @@ export async function press(ctx, user, { ticket, payload = {} }) {
   catch(e){if(review?.intent_only&&e.message==='CONFLICT')fail('FRAME_REVIEW_ALREADY_SUBMITTED');throw e;}
   try {
     const result = await morpheus[FORWARD[t.action]](user, { ...body, press_id: p.id });
-    if(review?.intent_only)await store.update('sa_presses',{id:p.id},{used_at:new Date().toISOString()},{used_at:null});
+    if(review?.intent_only){
+      const delivered=result?.project_id===t.project_id&&result?.workspace_id===ws.id&&Array.isArray(result.decisions)
+        &&result.decisions.length===body.decisions.length&&result.decisions.every((d,i)=>d.time_point===body.decisions[i].time_point&&d.value===body.decisions[i].value&&d.delivered===true&&d.held!==true);
+      if(delivered)await store.update('sa_presses',{id:p.id},{used_at:new Date().toISOString()},{used_at:null});
+    }
     else if(t.action!=='approve')await recordDraft(store,t.project_id,ws,t.action,{pressed:true});
     return { pressed: t.action, project_id: t.project_id, workspace_id: ws.id, handed_to: 'morpheus_wire', result };
   } catch (e) {

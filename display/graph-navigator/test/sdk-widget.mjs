@@ -370,6 +370,12 @@ try{
  assert.ok(!(await frames.locator('body').textContent()).includes('private-frame-ticket'));
  assert.ok(await frames.evaluate(()=>window.frameHeights.includes(640)));
  assert.match(await frames.locator('#frame-review').textContent(),/No charge or generation/);
+ // Removed preview elements cannot poison fresh-image readiness after a status refresh.
+ await frames.evaluate(()=>window.oldFrameImage=document.querySelector('#frame-list img'));
+ await frames.locator('#frame-refresh').click();
+ await frames.waitForFunction(()=>!document.getElementById('frame-refresh').disabled&&[...document.querySelectorAll('#frame-list img')].every(i=>i.complete&&i.naturalWidth>0));
+ await frames.evaluate(()=>{window.oldFrameImage.dispatchEvent(new Event('error'));window.oldFrameImage.dispatchEvent(new Event('load'));});
+ 
  await chooseFrames(frames);
  await frames.waitForFunction(()=>!document.getElementById('frame-confirm').disabled);
  await frames.evaluate(()=>{document.getElementById('frame-confirm').click();document.getElementById('frame-confirm').click();});

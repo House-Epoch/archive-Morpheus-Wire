@@ -277,7 +277,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       case 'service_status': return {service:'storyatom-sdk-adapter',...build(env),backend:'story_atom',legacy_graph_handlers:false,media_operations:nativeMedia.status()};
       case 'get_profile': return {user_id:who.user_id,scopes:who.scopes,token_kind:who.token_kind};
       case 'get_skill': { const text=SKILL(),offset=Math.max(0,a.offset||0),limit=Math.min(24000,Math.max(1,a.limit||24000));return {skill:'story-atom',text:text.slice(offset,offset+limit),total:text.length};}
-      case 'get_workflow_contract':return {...build(env),skill:SKILL(),media_operations:nativeMedia.contract()};
+      case 'get_workflow_contract':return {...build(env),skill:SKILL(),media_operations:nativeMedia.contract(),frame_review:{mode:'intent_only',guidance:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Continue references and director boards, stopping before video output."}};
       case 'list_projects':{const r=await callTool({store},who.user_id,'story_atom_projects',{action:'list'});return {...r,projects:r.projects.slice(Math.max(0,a.offset||0),Math.max(0,a.offset||0)+Math.min(100,Math.max(1,a.limit||50)))};}
       case 'open_workspace':{
         if (!a.project_id) {
@@ -312,7 +312,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         else if(m.method==='ping')result({});
         else if(m.method==='tools/list'){
           let media=[];try{media=await nativeMedia.catalog(who);}catch{/* Graph tools stay available when media discovery fails. */}
-          result({tools:[...TOOLS,...aliases,...media].map(t=>['open_workspace','story_atom_approve','story_atom_frame_review'].includes(t.name)?{...t,_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
+          result({tools:[...TOOLS,...aliases,...media].map(t=>['open_workspace','story_atom_approve','story_atom_frame_review'].includes(t.name)?{...t,...(t.name==='story_atom_frame_review'?{description:"SDK frame review records explicit Keep/Edit/Regenerate intent only and rejects prepared job IDs. It starts no generation and grants no paid approval. A replacement requires a separately verified prepared job, canonical cost and its own actual person approval; use a saved wave when single-job canonical pricing is unavailable. Continue references and director boards, stopping before video output."}:{}),_meta:{...t._meta,'openai/outputTemplate':uri(),'openai/widgetAccessible':true,ui:{...t._meta?.ui,resourceUri:uri()}}}:t.name==='get_project_state'?{...t,_meta:{'openai/widgetAccessible':true}}:t)});
         }
         else if(m.method==='resources/list')result({resources:[{uri:uri(),name:'Story Atom Graph Navigator',mimeType:'text/html+skybridge'}]});
         else if(m.method==='resources/read'){

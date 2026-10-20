@@ -1,7 +1,7 @@
 type Decision={time_point:string;value:'keep'|'edit'|'regenerate'};
 type Frame={time_point:string;media_id:string|null;caption?:string;title?:string;stale?:boolean;ready:boolean;url?:string};
 type View={project_id:string;workspace_id:string;project_name?:string;workspace_name?:string;review_id:string;frames:Frame[];snapshot_matches:boolean;all_ready:boolean;submission_state:'confirmed'|'unknown'|'not_submitted';decisions:Decision[];ticket_expires_at:string};
-type Active={view:View;ticket:string;choices:Map<string,Decision['value']>;loaded:Set<string>;busy:boolean;continued:boolean};
+type Active={view:View;ticket:string;choices:Map<string,Decision['value']>;loaded:Set<string>;busy:boolean;continued:boolean;renderEpoch:number};
 const card=document.getElementById('frame-review')!,context=document.getElementById('frame-context')!,list=document.getElementById('frame-list')!,status=document.getElementById('frame-status')!;
 const confirm=document.getElementById('frame-confirm') as HTMLButtonElement,refresh=document.getElementById('frame-refresh') as HTMLButtonElement,preview=document.getElementById('frame-preview') as HTMLButtonElement,next=document.getElementById('frame-continue') as HTMLButtonElement,promptBox=document.getElementById('frame-prompt') as HTMLTextAreaElement;
 let active:Active|undefined,expiry:ReturnType<typeof setTimeout>|undefined;
@@ -26,7 +26,7 @@ function request<T>(pending:Promise<T>):Promise<T>{
 }
 const expired=(a:Active)=>!Number.isFinite(Date.parse(a.view.ticket_expires_at))||Date.parse(a.view.ticket_expires_at)<=Date.now();
 const uncertain=(a:Active)=>a.view.submission_state==='unknown'||(submitted.has(a.view.review_id)&&a.view.submission_state!=='confirmed');
-const confirmed=(a:Active)=>a.view.snapshot_matches&&a.view.submission_state==='confirmed'&&a.view.decisions.length===a.view.frames.length;
+const confirmed=(a:Active)=>a.view.all_ready&&a.view.snapshot_matches&&a.view.submission_state==='confirmed'&&a.view.decisions.length===a.view.frames.length;
 function controls(a:Active){
   const complete=a.view.frames.every(f=>a.choices.has(f.time_point)&&a.loaded.has(f.time_point));
   confirm.disabled=a.busy||expired(a)||!a.view.snapshot_matches||!a.view.all_ready||!complete||submitted.has(a.view.review_id)||a.view.submission_state!=='not_submitted';
@@ -40,6 +40,7 @@ function paint(a:Active,message?:string){
   controls(a);
 }
 function images(a:Active){
+  const epoch=++a.renderEpoch;
   a.loaded.clear();
   list.replaceChildren(...a.view.frames.map((f,index)=>{
     const article=document.createElement('article'),heading=document.createElement('h3'),caption=document.createElement('p'),group=document.createElement('fieldset'),legend=document.createElement('legend');
@@ -47,8 +48,8 @@ function images(a:Active){
     article.append(heading,caption);
     if(f.ready&&f.url){
       const image=document.createElement('img');image.alt='Clean frame '+(index+1);image.src=f.url;
-      image.addEventListener('load',()=>{if(active===a){a.loaded.add(f.time_point);paint(a);}});
-      image.addEventListener('error',()=>{if(active===a){a.loaded.delete(f.time_point);f.ready=false;a.view.all_ready=false;paint(a,'A frame image could not be loaded. Refresh status to request a fresh preview.');}});
+      image.addEventListener('load',()=>{if(active===a&&a.renderEpoch===epoch&&image.isConnected){a.loaded.add(f.time_point);paint(a);}});
+      image.addEventListener('error',()=>{if(active===a&&a.renderEpoch===epoch&&image.isConnected){a.loaded.delete(f.time_point);f.ready=false;a.view.all_ready=false;paint(a,'A frame image could not be loaded. Refresh status to request a fresh preview.');}});
       article.append(image);
     }else{const missing=document.createElement('p');missing.textContent='Clean frame unavailable.';article.append(missing);}
     for(const [value,label] of [['keep','Keep'],['edit','Request edit'],['regenerate','Request regeneration']] as const){
@@ -83,7 +84,7 @@ export function hydrateFrameReview(value:unknown):boolean{
   const remaining=Date.parse(view.ticket_expires_at)-Date.now();
   if(remaining>0&&remaining<2147483647)expiry=setTimeout(()=>{if(active?.view.review_id===view.review_id)paint(active);},remaining+1);
   if(active?.view.review_id===view.review_id){active.ticket=ticket;active.view=view;paint(active);return true;}
-  const a:Active={view,ticket,choices:new Map(),loaded:new Set(),busy:false,continued:false};active=a;promptBox.hidden=true;images(a);void refreshStatus();return true;
+  const a:Active={view,ticket,choices:new Map(),loaded:new Set(),busy:false,continued:false,renderEpoch:0};active=a;promptBox.hidden=true;images(a);void refreshStatus();return true;
 }
 export function hideFrameReview(){active=undefined;card.hidden=true;clearTimeout(expiry);}
 refresh.addEventListener('click',()=>void refreshStatus());
