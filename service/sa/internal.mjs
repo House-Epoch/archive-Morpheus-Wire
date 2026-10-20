@@ -8,6 +8,8 @@
 //   POST /internal/link_media     {project_id, link_id, node, media_id, role, workspace_id, time_point, rebase}
 //   POST /internal/raise_flag     {project_id, source:"system", kind, node, message} → {ok, flag_id}
 //   POST /internal/frame_flag     {project_id, workspace_id, time_point, value}
+//   POST /internal/verify_press    {press_id, user_id, project_id, workspace_id, action, payload_hash} → {valid:true} | {valid:false, reason}
+//                                  (shared press contract: a valid answer marks the press used; X-User-Id must equal user_id)
 // web-home (gateway + OAuth surface) issues the shared token through Story Atom:
 //   POST /internal/users          {name, email?, auth_subject?} → user                 (service token only)
 //   POST /internal/issue_token    {user_id, client_id?, scopes?, ttl_seconds?} → OAuth token response
@@ -21,6 +23,7 @@ import { verifyToken, issueToken, refreshToken, revokeToken, createApiKey, listA
 import { requiredMedia, linkMedia, frameFlag } from './media.mjs';
 import { staleSet } from './stale.mjs';
 import { raiseFlag, FLAG_KINDS } from './flags.mjs';
+import { verifyPress } from './presses.mjs';
 
 export const USER_HEADER = 'x-user-id';
 const sha = s => createHash('sha256').update(String(s)).digest();
@@ -81,6 +84,12 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
     if (path === '/internal/api_keys') return { status: 200, body: await createApiKey(store, { user_id: user, ...(str(b.name) ? { name: b.name } : {}), scopes: b.scopes }) };
     if (path === '/internal/api_keys/list') return { status: 200, body: { items: await listApiKeys(store, user) } };
     if (path === '/internal/api_keys/revoke') return { status: 200, body: await revokeToken(store, { id: str(b.id), user_id: user }) };
+
+    if (path === '/internal/verify_press') {
+      if (b.user_id !== user) return { status: 200, body: { valid: false, reason: 'mismatch' } };
+      return { status: 200, body: await verifyPress(store, { press_id: str(b.press_id), user_id: user, project_id: str(b.project_id), workspace_id: str(b.workspace_id),
+        action: str(b.action), payload_hash: str(b.payload_hash) }) };
+    }
 
     await ownedProject(store, user, b.project_id);
     const project_id = b.project_id;

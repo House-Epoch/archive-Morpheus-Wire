@@ -30,4 +30,4 @@ Story Atom owns the graph: projects, time points, nodes, forms, the validator, f
 
 ## Every contact
 
-Check the flag bucket first (`story_atom_flags`). Before any generation agree a workspace (`story_atom_workspace`: output, which moments in their own order, media style + style reference). The REBASE FORM (`story_atom_rebase`) shows what a change made stale; the answers go to Morpheus Wire. Report run ids and counts from the server, never from your own estimate.
+Check the flag bucket first (`story_atom_flags`). Before any generation agree a workspace (`story_atom_workspace`: output, which moments in their own order, media style + style reference). The REBASE FORM (`story_atom_rebase`) shows what a change made stale and can record suggested answers. Paid work (APPROVE, a frame regenerate, a REBASE) starts only when the person presses it in the widget: `story_atom_approve`, `story_atom_frame_review` and `story_atom_rebase` only show the widget. A chat yes is never approval. Report run ids and counts from the server, never from your own estimate.

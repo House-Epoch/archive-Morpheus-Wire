@@ -1,10 +1,13 @@
 // SA → MW handoffs (shared contract §3; Morpheus src/core/internal.js). Story Atom's widgets call Story Atom only;
-// Story Atom hands the person's widget actions to Morpheus Wire with the shared SERVICE_TOKEN and the person's user id,
-// over *.railway.internal (MW_INTERNAL_URL):
-//   POST {MW}/internal/rebase_choices  {project_id, workspace_id, idempotency_key, rebase:[{node, choice}]}   REBASE FORM
-//   POST {MW}/internal/frame_flag      {project_id, workspace_id, decisions:[{time_point, value, job_id?}]}   FRAME REVIEW press
-//   POST {MW}/internal/approve         {wave_id | job_id, manifest_hash, expected_version}                    APPROVE press
-import { createHash } from 'node:crypto';
+// Story Atom hands the person's widget PRESSES to Morpheus Wire with the shared SERVICE_TOKEN and the person's user id,
+// over *.railway.internal (MW_INTERNAL_URL). Every forward carries press_id (shared press contract, see presses.mjs);
+// Morpheus verifies it with POST {SA}/internal/verify_press before anything is paid.
+//   POST {MW}/internal/rebase_choices  {project_id, workspace_id, idempotency_key, rebase:[{node, choice}],
+//                                        base_version_snapshot, stale_set_snapshot, press_id}                 REBASE FORM press
+//   POST {MW}/internal/frame_flag      {project_id, workspace_id, decisions:[{time_point, value, job_id?}], press_id}   FRAME REVIEW press
+//   POST {MW}/internal/approve         {project_id, workspace_id, wave_id | job_id, manifest_hash, expected_version, press_id}   APPROVE press
+// Only widgets.mjs press() calls these; no model-callable tool reaches them.
+import { PRESS_ID_RE } from './presses.mjs';
 
 export const USER_HEADER = 'x-user-id';
 export const REBASE_CHOICES = Object.freeze(['rebase', 'edit_only', 'keep_old']);
@@ -15,6 +18,7 @@ export function morpheusClient({ url = process.env.MW_INTERNAL_URL, serviceToken
   const enabled = Boolean(base && serviceToken);
   async function call(path, user, body) {
     if (!enabled) throw fail('MORPHEUS_NOT_CONFIGURED', 503);
+    if (!PRESS_ID_RE.test(String(body?.press_id || ''))) throw fail('PRESS_REQUIRED', 400);   // nothing paid moves without a press
     let res;
     try {
       res = await fetchImpl(base + path, { method: 'POST', signal: AbortSignal.timeout(timeoutMs),
@@ -22,18 +26,17 @@ export function morpheusClient({ url = process.env.MW_INTERNAL_URL, serviceToken
     } catch { throw fail('MORPHEUS_UNAVAILABLE', 503); }
     if (res.status >= 500) throw fail('MORPHEUS_UNAVAILABLE', 503);
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw Object.assign(fail('MORPHEUS_REJECTED', res.status), { detail: typeof data?.error === 'string' ? data.error : null });
+    if (!res.ok) throw Object.assign(fail('MORPHEUS_REJECTED', res.status), { detail: typeof data?.error === 'string' ? data.error.slice(0, 200) : null });
     return data ?? {};
   }
   return {
     enabled,
-    // REBASE FORM answers; the idempotency key is derived from the answers so a repeated press is one decision
-    rebaseChoices(user, { project_id, workspace_id, rebase, idempotency_key }) {
-      if (!Array.isArray(rebase) || !rebase.length || !rebase.every(r => r && typeof r.node === 'string' && REBASE_CHOICES.includes(r.choice))) throw fail('INVALID_REBASE_CHOICES', 400);
-      const key = idempotency_key || 'rebase_' + createHash('sha256').update(JSON.stringify([project_id, workspace_id, rebase])).digest('hex').slice(0, 40);
-      return call('/internal/rebase_choices', user, { project_id, workspace_id, idempotency_key: key, rebase: rebase.map(r => ({ node: r.node, choice: r.choice })) });
+    rebaseChoices(user, body) {
+      if (!Array.isArray(body?.rebase) || !body.rebase.length || !body.rebase.every(r => r && typeof r.node === 'string' && REBASE_CHOICES.includes(r.choice))) throw fail('INVALID_REBASE_CHOICES', 400);
+      if (typeof body.idempotency_key !== 'string' || !body.base_version_snapshot || !Array.isArray(body.stale_set_snapshot)) throw fail('INVALID_REBASE_CHOICES', 400);
+      return call('/internal/rebase_choices', user, body);
     },
-    frameReview: (user, { project_id, workspace_id, decisions }) => call('/internal/frame_flag', user, { project_id, workspace_id, decisions }),
-    approve: (user, payload) => call('/internal/approve', user, payload),
+    frameReview: (user, body) => call('/internal/frame_flag', user, body),
+    approve: (user, body) => call('/internal/approve', user, body),
   };
 }

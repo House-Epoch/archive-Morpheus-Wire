@@ -2,15 +2,13 @@
 // routes, methods, payload shapes and headers (Authorization: Bearer SERVICE_TOKEN + X-User-Id).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startStoryAtom, fakeMorpheus, SERVICE_TOKEN } from '../helpers/sa_server.mjs';
+import { startStoryAtom } from '../helpers/sa_server.mjs';
 import { createProject } from '../../service/sa/projects.mjs';
 import { timePointId } from '../../service/sa/ids.mjs';
 import { submitForm } from '../../service/sa/forms.mjs';
 import { submitTimePointForm } from '../../service/sa/time_points.mjs';
 import { createWorkspace } from '../../service/sa/workspaces.mjs';
 import { openFlags } from '../../service/sa/flags.mjs';
-import { callTool } from '../../service/sa/tools.mjs';
-import { morpheusClient } from '../../service/sa/morpheus.mjs';
 
 const media = n => 'media_' + String(n).padStart(32, '0');
 const link = n => 'link_' + String(n).padStart(32, '0');
@@ -142,37 +140,4 @@ test('X-User-Id is checked: bad format 400, unknown user 404, someone else\'s pr
     assert.deepEqual(await sa.internal('/internal/stale_set', body, { user: eve.user }), { status: 404, body: { error: 'no_such_project' } });
     assert.equal((await sa.internal('/internal/link_media', { ...body, node: 'character_julie', media_id: media(1), role: 'reference' }, { user: eve.user })).status, 404);
   } finally { await sa.close(); }
-});
-
-test('SA → MW rebase_choices {project_id, workspace_id, idempotency_key, rebase:[{node, choice}]} with SERVICE_TOKEN + X-User-Id', async () => {
-  const mw = await fakeMorpheus();
-  const { sa, nik, project_id } = await fixture();
-  try {
-    const morpheus = morpheusClient({ url: mw.url, serviceToken: SERVICE_TOKEN });
-    const r = await callTool({ store: sa.store, morpheus }, nik.user, 'story_atom_rebase', { project_id, workspace_id: 'workspace_trailer', rebase: [{ node: 'character_julie', choice: 'rebase' }] });
-    assert.equal(r.handed_to, 'morpheus_wire');
-    assert.equal(mw.calls.length, 1);
-    const c = mw.calls[0];
-    assert.deepEqual([c.path, c.user], ['/internal/rebase_choices', 'user_nik']);
-    assert.deepEqual(Object.keys(c.body), ['project_id', 'workspace_id', 'idempotency_key', 'rebase']);
-    assert.ok(c.body.idempotency_key.length >= 8 && c.body.idempotency_key.length <= 100);
-    assert.deepEqual(c.body.rebase, [{ node: 'character_julie', choice: 'rebase' }]);
-    // the same press again carries the same idempotency key (one decision)
-    await callTool({ store: sa.store, morpheus }, nik.user, 'story_atom_rebase', { project_id, workspace_id: 'workspace_trailer', rebase: [{ node: 'character_julie', choice: 'rebase' }] });
-    assert.equal(mw.calls[1].body.idempotency_key, c.body.idempotency_key);
-    await assert.rejects(callTool({ store: sa.store, morpheus }, nik.user, 'story_atom_rebase', { project_id, workspace_id: 'workspace_trailer', rebase: [{ node: 'character_julie', choice: 'maybe' }] }), /INVALID_REBASE_CHOICES/);
-    // frame review press and APPROVE press are forwarded the same way
-    await morpheus.frameReview(nik.user, { project_id, workspace_id: 'workspace_trailer', decisions: [{ time_point: timePointId(1), value: 'keep' }] });
-    assert.deepEqual([mw.calls.at(-1).path, mw.calls.at(-1).body.decisions[0].value], ['/internal/frame_flag', 'keep']);
-  } finally { await sa.close(); await mw.close(); }
-});
-
-test('Morpheus unreachable: the rebase handoff fails with a code and raises a flag (rule 3)', async () => {
-  const mw = await fakeMorpheus({ failWith: 503 });
-  const { sa, nik, project_id } = await fixture();
-  try {
-    const morpheus = morpheusClient({ url: mw.url, serviceToken: SERVICE_TOKEN });
-    await assert.rejects(callTool({ store: sa.store, morpheus }, nik.user, 'story_atom_rebase', { project_id, workspace_id: 'workspace_trailer', rebase: [{ node: 'character_julie', choice: 'keep_old' }] }), /MORPHEUS_UNAVAILABLE/);
-    assert.ok((await openFlags(sa.store, project_id)).some(f => f.kind === 'rebase' && /could not be handed/.test(f.message)));
-  } finally { await sa.close(); await mw.close(); }
 });

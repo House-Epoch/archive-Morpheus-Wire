@@ -16,6 +16,8 @@ export const FLAG_KINDS = Object.freeze([
   'source_rejected',          // upload could not be turned into plain text
   'frame_review',             // FRAME REVIEW asked to regenerate or edit a frame (frame_flag)
   'rebase',                   // a base changed; the REBASE FORM asks what to do with what was built on it
+  'press_failed',             // a person's press (APPROVE, frame regenerate, REBASE) could not be handed to Morpheus Wire
+  'press_rejected',           // Morpheus Wire refused a paid action: no press, or verify_press said invalid (nothing paid)
   'state_evidence',           // possible state found (state hints >= 50%) or state evidence from a pass
   // Morpheus Wire system flags (raise_flag handoff)
   'provider_failure', 'link_failed', 'tagging_failed', 'story_atom_unreachable', 'dialogue_incomplete',

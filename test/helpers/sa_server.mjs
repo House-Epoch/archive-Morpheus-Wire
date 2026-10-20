@@ -33,6 +33,8 @@ export async function startStoryAtom({ store = createMemoryStore(), env = {}, mw
     const r = await mcp(token, 'tools/call', { name, arguments: args });
     return r.isError ? { error: r.structuredContent, text: r.content[0].text } : JSON.parse(r.content[0].text);
   };
+  // the whole tools/call result: content (what the model reads), structuredContent and _meta (widget only)
+  const tool = (token, name, args = {}) => mcp(token, 'tools/call', { name, arguments: args });
   const internal = async (path, body, { user = null, token = SERVICE_TOKEN, method = 'POST' } = {}) => {
     const r = await fetch(srv.url + path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}), ...(user ? { 'x-user-id': user } : {}) },
       ...(method === 'POST' ? { body: JSON.stringify(body ?? {}) } : {}) });
@@ -43,7 +45,7 @@ export async function startStoryAtom({ store = createMemoryStore(), env = {}, mw
     const u = await findOrCreateUser(store, { name, auth_subject: 'web_home:' + name });
     return { user: u.id, token: (await issueToken(store, { user_id: u.id })).access_token };
   };
-  return { ...srv, store, logs, mcp, call, internal, signIn };
+  return { ...srv, store, logs, mcp, call, tool, internal, signIn };
 }
 
 // a stand-in for Morpheus Wire's private API (src/core/internal.js): records what Story Atom hands over

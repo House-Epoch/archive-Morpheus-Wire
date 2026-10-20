@@ -11,8 +11,7 @@ import { find, readNode, readWindow, readSource, overview } from './reads.mjs';
 import { openFlags, submitFlagForm, FLAG_FORM } from './flags.mjs';
 import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceStyle, deleteWorkspace, listWorkspaces, getWorkspace,
   buildWorkspaceForm, WORKSPACE_OUTPUTS } from './workspaces.mjs';
-import { rebaseForm } from './media.mjs';
-import { raiseFlag } from './flags.mjs';
+import { previewApprove, previewFrameReview, previewRebase, press } from './widgets.mjs';
 
 const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8').trim();
 export const SKILL = () => read('../../skill/SKILL.md');
@@ -63,9 +62,23 @@ export const TOOLS = [
       name: s('Workspace name.'), output: { type: 'string', enum: WORKSPACE_OUTPUTS }, time_points: { type: 'array', items: { type: 'string' } }, media_style: s('media_style node id.'), style_ref: s('Style reference media id.') }, ['project_id', 'action']) },
   { name: 'story_atom_flags', annotations: WRITE, description: 'The flag bucket: open flags of the project (check it every turn). With entries, the FLAG FORM: raise {kind, node?, message} or answer {flag, status: resolved|dismissed}.',
     inputSchema: obj({ project_id: project, entries: { type: 'array', items: { type: 'object' } } }, ['project_id']) },
-  { name: 'story_atom_rebase', annotations: WRITE, description: 'REBASE FORM for a workspace: without rebase, the changed nodes and what they touch; with rebase [{node, choice: rebase|edit_only|keep_old}], the answers are handed to Morpheus Wire.',
+  { name: 'story_atom_rebase', annotations: WRITE, description: 'REBASE FORM preview for a workspace: the changed nodes and what they touch. With rebase [{node, choice: rebase|edit_only|keep_old}] it only RECORDS the suggested answers for the form. Nothing is rebuilt or paid: only the person’s REBASE press in the widget does that.',
     inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), rebase: { type: 'array', items: obj({ node: s('Changed node id.'), choice: { type: 'string', enum: ['rebase', 'edit_only', 'keep_old'] } }, ['node', 'choice']) } }, ['project_id', 'workspace_id']) },
+  { name: 'story_atom_approve', annotations: READ, description: 'APPROVE preview: show the person the wave (or job) Morpheus Wire froze with request_wave_approval. Approves nothing: only the person’s APPROVE press in the widget does. A chat yes is not approval.',
+    inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), wave_id: s('wave_<32 hex> from request_wave_approval.'), job_id: s('job_<32 hex>, for a single job.'),
+      manifest_hash: s('manifest_hash from request_wave_approval.'), expected_version: { type: 'integer', minimum: 1, description: 'The wave version from request_wave_approval.' },
+      estimate_credits: { type: 'number', description: 'The route-table estimate to show.' } }, ['project_id', 'workspace_id', 'manifest_hash', 'expected_version']) },
+  { name: 'story_atom_frame_review', annotations: WRITE, description: 'FRAME REVIEW preview: the frames of up to six time points and their decisions. With decisions it only RECORDS them; a regenerate is approved only by the person pressing it in the widget.',
+    inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), time_points: { type: 'array', items: { type: 'string' }, maxItems: 6 },
+      decisions: { type: 'array', maxItems: 6, items: obj({ time_point: s('Time point id.'), value: { type: 'string', enum: ['regenerate', 'edit', 'keep'] }, job_id: s('The prepared frame_regenerate job.') }, ['time_point', 'value']) } }, ['project_id', 'workspace_id']) },
+  // PERSON-ONLY widget action (shared press contract): hidden from the model (MCP Apps visibility app, ChatGPT private),
+  // callable by the widget only, and it needs the widget ticket the model never sees.
+  { name: 'story_atom_press', annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    _meta: { ui: { visibility: ['app'] }, 'openai/visibility': 'private', 'openai/widgetAccessible': true },
+    description: 'Widget only: the person pressed APPROVE, a frame regenerate / CONFIRM DECISIONS, or REBASE.',
+    inputSchema: obj({ ticket: s('The widget ticket from the preview _meta.'), payload: { type: 'object', description: 'What the person pressed.' } }, ['ticket']) },
 ];
+export const PERSON_ONLY = new Set(['story_atom_press']);
 
 // one source argument → the ingest input (file object, URL, local path when allowed, or text)
 async function sourceInput(a, { textOnly, readFile }) {
@@ -89,7 +102,7 @@ async function sourceInput(a, { textOnly, readFile }) {
 }
 
 /**
- * Run one tool as `user`. ctx: {store, morpheus, deps: {getDocument, textOnly, readFile}}.
+ * Run one tool as `user`. ctx: {store, morpheus, pressSecret, deps: {getDocument, textOnly, readFile}}.
  */
 export async function callTool(ctx, user, name, a = {}) {
   const { store } = ctx;
@@ -160,20 +173,10 @@ export async function callTool(ctx, user, name, a = {}) {
       return { project_id: a.project_id, ...(answered ? { form: answered } : {}), open: (await openFlags(store, a.project_id)).map(f => ({ flag: f.id, kind: f.kind, node: f.node, message: f.message, source: f.source })),
         flag_form: FLAG_FORM };
     }
-    case 'story_atom_rebase': {
-      await owned();
-      await getWorkspace(store, a.project_id, a.workspace_id);
-      if (!a.rebase) return rebaseForm(store, a.project_id, a.workspace_id);
-      try {
-        const out = await ctx.morpheus.rebaseChoices(user, { project_id: a.project_id, workspace_id: a.workspace_id, rebase: a.rebase });
-        return { project_id: a.project_id, workspace_id: a.workspace_id, handed_to: 'morpheus_wire', result: out };
-      } catch (e) {
-        if (e.message === 'INVALID_REBASE_CHOICES') throw e;
-        // rule 3: every failure raises a flag; the answers are not lost, the person can press again
-        await raiseFlag(store, { project_id: a.project_id, kind: 'rebase', node: null, message: `The rebase choices could not be handed to Morpheus Wire (${e.message}); answer the REBASE FORM again.` });
-        throw e;
-      }
-    }
+    case 'story_atom_rebase': return previewRebase(ctx, user, a);
+    case 'story_atom_approve': return previewApprove(ctx, user, a);
+    case 'story_atom_frame_review': return previewFrameReview(ctx, user, a);
+    case 'story_atom_press': return press(ctx, user, a);
     default: fail('UNKNOWN_TOOL');
   }
 }

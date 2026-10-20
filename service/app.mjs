@@ -9,6 +9,7 @@ import { TOOLS, callTool, SKILL, REINFORCEMENT } from './sa/tools.mjs';
 import { handleInternal } from './sa/internal.mjs';
 import { verifyToken, bearerOf, SCOPES } from './sa/auth.mjs';
 import { morpheusClient } from './sa/morpheus.mjs';
+import { ticketSecret } from './sa/presses.mjs';
 import { readableUploadError } from './upload.mjs';
 
 const MAX_BODY = 1024 * 1024;
@@ -49,6 +50,7 @@ const send = (res, status, obj, h = {}) => { res.writeHead(status, { 'Content-Ty
  */
 export function createApp({ store, env = process.env, morpheus = morpheusClient({ url: env.MW_INTERNAL_URL, serviceToken: env.SERVICE_TOKEN }), deps = {}, log = rec => console.error(JSON.stringify(rec)) }) {
   const hostOf = new Map();
+  const pressSecret = ticketSecret(env);
   const publicUrl = (env.SA_PUBLIC_URL || '').replace(/\/+$/, '');
   const metadataUrl = (publicUrl || '') + '/.well-known/oauth-protected-resource';
   const challenge = { 'WWW-Authenticate': `Bearer resource_metadata="${metadataUrl}"` };
@@ -81,10 +83,12 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
         args_size: Buffer.byteLength(JSON.stringify(args)) };
       try {
         if (WRITE_TOOLS.has(name) && !who.scopes.includes('projects:write')) throw new Error('FORBIDDEN_SCOPE');
-        const r = await callTool({ store, morpheus, deps }, who.user_id, name, args);
+        const out = await callTool({ store, morpheus, deps, pressSecret }, who.user_id, name, args);
         await observe({ ...base, ok: true, latency_ms: Date.now() - t0 });
-        const text = typeof r === 'string' ? r : JSON.stringify(r);
-        return { content: [{ type: 'text', text }, { type: 'text', text: REINFORCEMENT }], ...(typeof r === 'object' && r ? { structuredContent: r } : {}) };
+        // _meta is widget-only (HOST CONTRACT §5): the widget ticket rides there, never in the model's text or structuredContent
+        const { _meta, ...r } = typeof out === 'object' && out ? out : { text: out };
+        const text = typeof out === 'string' ? out : JSON.stringify(r);
+        return { content: [{ type: 'text', text }, { type: 'text', text: REINFORCEMENT }], ...(typeof out === 'object' && out ? { structuredContent: r } : {}), ...(_meta ? { _meta } : {}) };
       } catch (e) {
         const c = code(e);
         await observe({ ...base, ok: false, latency_ms: Date.now() - t0, error_code: c });
