@@ -30,7 +30,7 @@ const L1_TO_L4 = KINDS.filter(k => levelOf(k) <= 4);
 const L5 = KINDS.filter(k => levelOf(k) === 5);
 // which forms each stage may write (file 10 WRITES lines)
 export const STAGE_FORMS = Object.freeze({
-  extract: ['characters', 'locations', 'props', 'wardrobe', 'action', 'dialogue', 'time_of_day', 'time_point', 'semantic_relation'],
+  extract: ['characters', 'locations', 'props', 'wardrobe', 'action', 'dialogue', 'time_of_day', 'time_point'],
   cleanup: [...L1_TO_L4, 'wardrobe', 'relationships', 'time_point', 'semantic_relation', 'node_retire'],
   l5_pass: [...L5, 'flag'],
   living_stage: [...KINDS, 'time_point', 'semantic_relation', 'node_retire', 'flag'],
@@ -107,7 +107,7 @@ async function issueJobBody(store, project_id) {
   return compactJobOptions({
     project_id, done: false, stage: j.stage, job: j.job,
     time_points: j.time_points.length ? `${j.time_points[0]}..${j.time_points.at(-1)}` : 'whole story',
-    instructions: PROMPTS[promptName] + '\n\nSUBMIT: story_atom_submit {project_id, job, forms: {<form kind>: [entries]}}. Only the form kinds listed in forms.',
+    instructions: PROMPTS[promptName] + (j.stage === 'extract' ? '\n\nFORM EXECUTION ORDER: EXTRACT creates the entity nodes first. Record source-supported ownership, causation and blocking through semantic_relation in CLEANUP, after the form supplies their real ids. Do not invent ids or submit semantic_relation during EXTRACT.' : '') + '\n\nSUBMIT: story_atom_submit {project_id, job, forms: {<form kind>: [entries]}}. Only the form kinds listed in forms.',
     ...(j.window.length ? { source: sourceText(j.window) } : {}),
     forms: formsFor(j.stage, graph),
   });
@@ -123,11 +123,15 @@ export async function applyForms(store, { project_id, stage, forms, written_by =
   if (!forms || typeof forms !== 'object' || Array.isArray(forms)) throw new Error('FORMS_MUST_BE_AN_OBJECT');
   const allowed = STAGE_FORMS[stage === 'rehydrate' ? 'living_stage' : stage];
   const results = {}, rejected_kinds = [];
+  // A source's LEVEL write and semantic write are separate CAS operations. Never guess the version produced by an earlier form.
+  const deferredSources = new Set(Object.entries(forms)
+    .filter(([kind, entries]) => allowed.includes(kind) && KINDS.includes(kind) && Array.isArray(entries))
+    .flatMap(([, entries]) => entries.map(entry => entry?.node).filter(node => typeof node === 'string')));
   for (const kind of Object.keys(forms).sort((a, b) => (rank(a) ?? 99) - (rank(b) ?? 99))) {
     const entries = forms[kind];
     if (!allowed.includes(kind)) { rejected_kinds.push({ kind, problem: `the ${stage} stage does not write ${kind}; use one of: ${allowed.join(', ')}` }); continue; }
     if (!Array.isArray(entries)) { rejected_kinds.push({ kind, problem: 'entries must be a list' }); continue; }
-    if (kind === 'semantic_relation') results[kind] = await submitSemanticForm(store, { project_id, entries, written_by });
+    if (kind === 'semantic_relation') results[kind] = await submitSemanticForm(store, { project_id, entries, written_by, deferredSources });
     else if (kind === 'node_retire') results[kind] = await submitRetireForm(store, { project_id, entries, written_by });
     else if (kind === 'time_point') results[kind] = await submitTimePointForm(store, { project_id, entries });
     else if (kind === 'state') results[kind] = await submitStateForm(store, { project_id, entries, written_by });

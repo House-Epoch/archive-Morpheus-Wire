@@ -9,7 +9,7 @@ const MAX_CONFLICT_READS = 12;
 const conflictReads = (rejected, project_id) => {
   if (typeof project_id !== 'string' || !project_id) return {};
   const nodes = [...new Set(rejected
-    .filter(r => Array.isArray(r.problems) && r.problems.some(p => p?.kind === 'write_conflict'))
+    .filter(r => Array.isArray(r.problems) && r.problems.some(p => p?.kind === 'write_conflict' || p?.code === 'semantic_source_update_requires_reread'))
     .map(r => r.node)
     .filter(isId))];
   if (!nodes.length) return {};

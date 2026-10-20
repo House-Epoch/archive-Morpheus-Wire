@@ -261,3 +261,51 @@ test('conflict refresh accepts long generated node IDs using the shared identifi
  assert.equal(isId('character__empty_segment'),false);
  assert.equal(Object.hasOwn(malformed.next_action,'read_before_write'),false);
 });
+
+test('semantic sequencing code requires a source read; other invalid forms and message text do not',()=>{
+ const sequencing={node:'action_lights_lantern',problems:[{kind:'invalid_form',code:'semantic_source_update_requires_reread'}]};
+ const reply=withContinuation({project_id,rejected:[
+  sequencing,sequencing,
+  {node:'prop_lantern',problems:[{kind:'invalid_form',message:'semantic_source_update_requires_reread'}]},
+  {node:'character_ren',problems:[{kind:'invalid_form',code:'unknown_code'}]},
+ ],next:{project_id,done:false,stage:'cleanup',job:'cleanup_time_point_0001'}});
+ assert.deepEqual(reply.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id,node:'action_lights_lantern'}}]);
+ assert.match(reply.continuation,/Before any corrected write/);
+ assert.equal(Object.hasOwn(reply.next_action.read_before_write[0].arguments,'expected_version'),false);
+});
+test('actual mixed-source change emits a fresh read before semantic retry and preserves successful receipt shape',async()=>{
+ const sa=await startStoryAtom(),nik=await sa.signIn('Semantic sequence');
+ try{
+  const start=await sa.call(nik.token,'story_atom_start',{name:'Semantic sequencing',text:'Ren lights the lantern.'});
+  await settled(start.run);
+  for(const [id,kind,level,name] of [
+   ['character_ren','characters',4,'Ren'],['action_lights_lantern','action',6,'Lights lantern'],
+  ])await sa.store.insert('sa_nodes',{project_id:start.project_id,id,kind,level,name,description:'Already recorded.',fields:{},version:1,time_points:['time_point_0001']});
+  const fact={node:'action_lights_lantern',expected_version:1,relation:'done_by',target:'character_ren',time_points:['time_point_0001']};
+  const envelope=await sa.tool(nik.token,'story_atom_change',{project_id:start.project_id,forms:{
+   action:[{node:fact.node,expected_version:1,description:'Ren lights the lantern.'}],semantic_relation:[fact],
+  }});
+  assert.ok(!envelope.isError);
+  const failed=envelope.structuredContent;
+  assert.deepEqual(failed,JSON.parse(envelope.content[0].text));
+  assert.equal(failed.written,1);
+  assert.equal(failed.rejected[0].problems[0].code,'semantic_source_update_requires_reread');
+  assert.equal(failed.rejected[0].current_version,2);
+  assert.equal(failed.next_action.kind,'repair_forms');
+  assert.deepEqual(failed.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id:start.project_id,node:fact.node}}]);
+  assert.deepEqual(failed.rejected[0].recovery.arguments,failed.next_action.read_before_write[0].arguments);
+  for(const key of ['done','graph_done','completion_scope'])assert.equal(Object.hasOwn(failed,key),false,key);
+  const read=failed.next_action.read_before_write[0];
+  const current=await sa.call(nik.token,read.tool,read.arguments);
+  assert.equal(current.node.version,2);
+  assert.equal(current.node.description,'Ren lights the lantern.');
+  assert.deepEqual(current.semantic_relations,[]);
+  const changed=await sa.call(nik.token,'story_atom_change',{project_id:start.project_id,forms:{semantic_relation:[{...fact,expected_version:current.node.version}]}});
+  assert.equal(changed.written,1);assert.deepEqual(changed.rejected,[]);
+  assert.equal(Object.hasOwn(changed,'next_action'),false);
+  assert.equal(Object.hasOwn(changed,'continuation'),false);
+  const stored=await sa.call(nik.token,'story_atom_node',{project_id:start.project_id,node:fact.node});
+  assert.equal(stored.node.version,3);
+  assert.equal(stored.semantic_relations[0].target,'character_ren');
+ }finally{await sa.close();}
+});
