@@ -20,7 +20,7 @@ const aliases = [
   { name:'service_status', description:'Deployed build and canonical connection contract. This does not certify a project workflow.', inputSchema:obj() },
   { name:'get_profile', description:'The verified Story Atom identity and scopes for this connection.', inputSchema:obj() },
   { name:'list_projects', description:'List your Story Atom projects.', inputSchema:obj({limit:{type:'integer'},offset:{type:'integer'}}) },
-  { name:'open_workspace', description:'Open the existing Graph Navigator for a Story Atom project.', inputSchema:obj({project_id:project,tab:{type:'string'}},['project_id']) },
+  { name:'open_workspace', description:'List owned projects when no project_id is provided; otherwise open the existing Story Atom Graph Navigator.', inputSchema:obj({project_id:project,tab:{type:'string'}}) },
   { name:'open_project', description:'Read an owned Story Atom project.', inputSchema:obj({project_id:project},['project_id']) },
   { name:'get_project_state', description:'Read canonical project counts and the current forms job.', inputSchema:obj({project_id:project},['project_id']) },
   { name:'get_connection_status', description:'Verify authentication, project ownership, database and media-service reachability; persist a dated receipt. Generation and display remain untested until exercised.', inputSchema:obj({project_id:project,verification_id:{type:'string'}},['project_id']) },
@@ -156,7 +156,14 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       case 'get_skill': { const text=SKILL(),offset=Math.max(0,a.offset||0),limit=Math.min(24000,Math.max(1,a.limit||24000));return {skill:'story-atom',text:text.slice(offset,offset+limit),total:text.length};}
       case 'get_workflow_contract':return {...build(env),skill:SKILL()};
       case 'list_projects':{const r=await callTool({store},who.user_id,'story_atom_projects',{action:'list'});return {...r,projects:r.projects.slice(Math.max(0,a.offset||0),Math.max(0,a.offset||0)+Math.min(100,Math.max(1,a.limit||50)))};}
-      case 'open_workspace':return graph(who.user_id,a.project_id);
+      case 'open_workspace':{
+        if (!a.project_id) {
+          const projects=await callTool({store},who.user_id,'story_atom_projects',{action:'list'});
+          return {projects:projects.projects,selection_required:true,
+            message:'Choose a project_id from this library to open its Graph Navigator.'};
+        }
+        return graph(who.user_id,a.project_id);
+      }
       case 'get_connection_status': case 'verify_workspace':return check(who,a);
       case 'list_documents':{
         await ownedProject(store,who.user_id,a.project_id);
