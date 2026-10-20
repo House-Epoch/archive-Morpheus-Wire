@@ -187,7 +187,7 @@ try{
   await p.addInitScript(mode=>{
    const binding={project_id:'project_approval',workspace_id:'workspace_references',wave_id:'wave_'+'a'.repeat(32),manifest_hash:'b'.repeat(64),expected_version:1};
    window.approvalBinding=binding;window.approvalMode=mode;window.pressCalls=[];window.followups=[];window.approvalReads=0;window.approvalHeights=[];
-   window.savedApproval={project_id:binding.project_id,workspace_id:binding.workspace_id,project_name:'Harbour Lantern',workspace_name:'References and director boards',wave_id:binding.wave_id,manifest_hash:binding.manifest_hash,version:mode==='stale'?2:1,state:'pending_approval',title:'References',estimate_credits:32,items:[{label:'Lantern reference',credits:32}]};
+   window.savedApproval={project_id:binding.project_id,workspace_id:binding.workspace_id,project_name:'Harbour Lantern',workspace_name:'References and director boards',wave_id:binding.wave_id,manifest_hash:binding.manifest_hash,version:mode==='stale'?2:1,state:'pending_approval',title:mode==='output'?'Output':'References',estimate_credits:32,items:[{label:'Lantern reference',credits:32}]};
    const meta=()=>({'story_atom/press_ticket':'private-widget-ticket','story_atom/approval':{...binding,estimate_credits:999,ticket_expires_at:new Date(mode==='expired'?0:Date.now()+3600000).toISOString()}});
    window.approvalMeta=meta();
    window.openai={toolOutput:{widget:'approve',...binding,estimate_credits:999},toolResponseMetadata:{mcp_tool_result:{_meta:window.approvalMeta}},notifyIntrinsicHeight:height=>window.approvalHeights.push(height),
@@ -238,6 +238,21 @@ try{
  await approval.evaluate(()=>{window.openai.toolResponseMetadata={graph:{project:{id:'project_return',name:'Back to graph'},nodes:[],timepoints:[],edges:[]}};window.dispatchEvent(new Event('openai:set_globals'));});
  await approval.locator('#approval').waitFor({state:'hidden'});await approval.locator('#graph canvas').waitFor();
  await approval.close();
+
+
+ const approvedOutput=await approvalPage('output');
+ await approvedOutput.locator('#approval-approve').click();
+ await approvedOutput.waitForFunction(()=>document.getElementById('approval-status').textContent.startsWith('Approved'));
+ assert.equal(await approvedOutput.evaluate(()=>window.followups.length),0,'approved output still needs an explicit continuation click');
+ await approvedOutput.locator('#approval-continue').click();
+ await approvedOutput.waitForFunction(()=>window.followups.length===1);
+ const outputPrompt=await approvedOutput.evaluate(()=>window.followups[0].prompt);
+ assert.match(outputPrompt,/frozen approved manifest/);assert.match(outputPrompt,/current requested scope/);
+ assert.match(outputPrompt,/Additional paid waves still require their own approval/);
+ assert.match(outputPrompt,/Honor any explicit instruction to stop before video output/);
+ assert.ok(!outputPrompt.includes('references and director'),'generic output approval is not forced into a references-only workflow');
+ assert.equal(await approvedOutput.evaluate(()=>window.pressCalls.length),1);
+ await approvedOutput.close();
 
  for(const mode of ['stale','expired']){
   const p=await approvalPage(mode);
@@ -324,6 +339,109 @@ try{
  for(let i=0;i<50&&connections===approvalConnections;i++)await lifecycle.waitForTimeout(50);
  assert.ok(connections>approvalConnections,'returning to graph resumes its stream');
  await lifecycle.close();
+
+
+ // Frame review renders only clean private previews and records explicit nonpaid decisions.
+ const framePage=async(mode='normal')=>{
+  const p=await browser.newPage({viewport:{width:1000,height:700}});p.on('pageerror',e=>errors.push(e.message));
+  await p.addInitScript(({mode,origin})=>{
+   window.frameMode=mode;window.framePresses=[];window.frameReads=0;window.followups=[];window.frameHeights=[];
+   const frames=Array.from({length:6},(_,i)=>({time_point:'time_point_'+String(i+1).padStart(4,'0'),media_id:'media_clean_'+i,caption:'Scene '+(i+1),ready:mode!=='missing'||i!==5,url:mode==='failed'&&i===5?origin+'/broken':origin+'/image.svg',decision:'keep'}));
+   window.frameView={project_id:'project_frames',workspace_id:'workspace_boards',project_name:'Harbour Lantern',workspace_name:'Director boards',review_id:'a'.repeat(32),frames,snapshot_matches:mode!=='stale',all_ready:mode!=='missing',submission_state:'not_submitted',decisions:[],ticket_expires_at:new Date(mode==='expired'?0:Date.now()+3600000).toISOString()};
+   const out=()=>({structuredContent:{widget:'frame_review'},_meta:{'story_atom/frame_review':structuredClone(window.frameView),'story_atom/press_ticket':'private-frame-ticket'}});
+   window.frameMeta=out()._meta;
+   window.openai={toolResponseMetadata:{mcp_tool_result:{_meta:window.frameMeta}},notifyIntrinsicHeight:h=>window.frameHeights.push(h),
+    callTool:async(name,args)=>{
+     if(name==='get_frame_review_state'){window.frameReads++;return out();}
+     if(name==='story_atom_press'){
+      window.framePresses.push(args);
+      if(window.frameMode==='uncertain'){window.frameView.submission_state='unknown';return new Promise(()=>{});}
+      if(window.frameMode==='refused'){return {isError:true,structuredContent:{code:'PRESS_NOT_FROM_WIDGET'}};}
+      window.frameView.submission_state='confirmed';window.frameView.decisions=args.payload.decisions;
+      return {structuredContent:{pressed:'frame_regenerate'}};
+     }
+     if(name==='story_atom_frame_review'){
+      window.frameView.review_id='b'.repeat(32);window.frameView.snapshot_matches=true;window.frameView.all_ready=true;window.frameView.ticket_expires_at=new Date(Date.now()+3600000).toISOString();
+      window.frameView.frames.forEach(f=>{f.ready=true;f.url=origin+'/image.svg';});window.frameMode='normal';return out();
+     }
+     throw Error('unexpected frame tool '+name);
+    },sendFollowUpMessage:async message=>window.followups.push(message)};
+  },{mode,origin});
+  await p.goto(origin);await p.locator('#frame-review').waitFor({state:'visible'});
+  await p.waitForFunction(()=>window.frameReads>0&&!document.getElementById('frame-refresh').disabled);
+  if(!['failed','missing'].includes(mode))await p.waitForFunction(()=>[...document.querySelectorAll('#frame-list img')].every(i=>i.complete&&i.naturalWidth>0));
+  return p;
+ };
+ const chooseFrames=async p=>{
+  for(let i=0;i<6;i++)await p.locator('#frame-list article').nth(i).locator('input[value="'+(i===1?'regenerate':i===2?'edit':'keep')+'"]').check();
+ };
+ const frames=await framePage();
+ assert.equal(await frames.locator('#frame-list img').count(),6);
+ assert.equal(await frames.locator('#frame-list input:checked').count(),0,'historical Keep is never preselected');
+ assert.equal(await frames.locator('#frame-confirm').isDisabled(),true);
+ assert.equal(await frames.evaluate(()=>window.framePresses.length),0);
+ assert.equal(await frames.evaluate(()=>window.followups.length),0);
+ assert.equal(await frames.locator('#frame-context').textContent(),'Harbour Lantern · Director boards');
+ assert.ok(!(await frames.locator('body').textContent()).includes('private-frame-ticket'));
+ assert.ok(await frames.evaluate(()=>window.frameHeights.includes(640)));
+ assert.match(await frames.locator('#frame-review').textContent(),/No charge or generation/);
+ // Removed preview elements cannot poison fresh-image readiness after a status refresh.
+ await frames.evaluate(()=>window.oldFrameImage=document.querySelector('#frame-list img'));
+ await frames.locator('#frame-refresh').click();
+ await frames.waitForFunction(()=>!document.getElementById('frame-refresh').disabled&&[...document.querySelectorAll('#frame-list img')].every(i=>i.complete&&i.naturalWidth>0));
+ await frames.evaluate(()=>{window.oldFrameImage.dispatchEvent(new Event('error'));window.oldFrameImage.dispatchEvent(new Event('load'));});
+ 
+ await chooseFrames(frames);
+ await frames.waitForFunction(()=>!document.getElementById('frame-confirm').disabled);
+ await frames.evaluate(()=>{document.getElementById('frame-confirm').click();document.getElementById('frame-confirm').click();});
+ await frames.waitForFunction(()=>document.getElementById('frame-status').textContent.startsWith('Your decisions are confirmed'));
+ assert.equal(await frames.evaluate(()=>window.framePresses.length),1);
+ const framePress=await frames.evaluate(()=>window.framePresses[0]);
+ assert.equal(framePress.ticket,'private-frame-ticket');assert.equal(framePress.payload.decisions.length,6);
+ assert.deepEqual(Object.keys(framePress.payload.decisions[0]).sort(),['time_point','value']);
+ assert.equal(framePress.payload.decisions[1].value,'regenerate');
+ assert.equal(await frames.evaluate(()=>window.followups.length),0,'decision confirmation never auto-resumes or dispatches');
+ await frames.locator('#frame-continue').click();await frames.waitForFunction(()=>window.followups.length===1);
+ const framePrompt=await frames.evaluate(()=>window.followups[0].prompt);
+ assert.match(framePrompt,/project_frames/);assert.match(framePrompt,/workspace_boards/);assert.match(framePrompt,/time_point_0002=regenerate/);assert.match(framePrompt,/grants no video or output approval/);assert.match(framePrompt,/Honor any explicit instruction to stop before video output/);assert.ok(!framePrompt.includes('Continue references and director boards'));assert.match(framePrompt,/own actual person approval/);
+ // Dialog transitions suppress graph paint and visibility/SSE resume, then return normally.
+ await frames.evaluate(()=>{
+  window.openai.toolResponseMetadata={graph:{project:{id:'project_frame_return',name:'Return'},nodes:[],timepoints:[],edges:[]}};
+  window.dispatchEvent(new Event('openai:set_globals'));
+  window.openai.toolResponseMetadata={_meta:window.frameMeta};window.dispatchEvent(new Event('openai:set_globals'));
+  document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('pageshow'));
+ });
+ await frames.waitForTimeout(150);
+ assert.equal(await frames.locator('#graph').isHidden(),true);assert.equal(await frames.locator('#approval').isHidden(),true);
+ assert.equal(await frames.locator('#status').isHidden(),true);
+ await frames.evaluate(()=>{window.openai.toolResponseMetadata={graph:{project:{id:'project_frame_return',name:'Return'},nodes:[],timepoints:[],edges:[]}};window.dispatchEvent(new Event('openai:set_globals'));});
+ await frames.locator('#frame-review').waitFor({state:'hidden'});await frames.locator('#graph canvas').waitFor({state:'visible'});await frames.close();
+ for(const mode of ['missing','failed','stale','expired']){
+  const p=await framePage(mode);if(mode!=='expired')await chooseFrames(p);
+  assert.equal(await p.locator('#frame-confirm').isDisabled(),true,mode+' frame cannot confirm');
+  assert.equal(await p.evaluate(()=>window.framePresses.length),0);
+  await p.locator('#frame-preview').click();
+  await p.waitForFunction(()=>window.frameView.review_id==='b'.repeat(32)&&!document.getElementById('frame-refresh').disabled);
+  assert.equal(await p.locator('#frame-list input:checked').count(),0,'fresh preview requires fresh choices');
+  assert.equal(await p.evaluate(()=>window.framePresses.length),0);
+  await p.close();
+ }
+ const frameUnknown=await framePage('uncertain');await chooseFrames(frameUnknown);
+ await frameUnknown.waitForFunction(()=>!document.getElementById('frame-confirm').disabled);
+ await frameUnknown.locator('#frame-confirm').click();
+ await frameUnknown.waitForFunction(()=>!document.getElementById('frame-refresh').disabled,{},{timeout:15000});
+ assert.equal(await frameUnknown.evaluate(()=>window.framePresses.length),1);
+ assert.equal(await frameUnknown.locator('#frame-preview').isDisabled(),true,'unknown delivery cannot mint a new review blindly');
+ assert.equal(await frameUnknown.locator('#frame-continue').isVisible(),false);
+ await frameUnknown.locator('#frame-refresh').click();await frameUnknown.waitForFunction(()=>!document.getElementById('frame-refresh').disabled);
+ assert.equal(await frameUnknown.locator('#frame-confirm').isDisabled(),true);
+ assert.equal(await frameUnknown.evaluate(()=>window.framePresses.length),1,'unknown submission is never replayed');
+ await frameUnknown.evaluate(()=>{window.frameView.submission_state='confirmed';window.frameView.decisions=window.framePresses[0].payload.decisions;});
+ await frameUnknown.locator('#frame-refresh').click();
+ await frameUnknown.locator('#frame-continue').waitFor({state:'visible'});
+ assert.equal(await frameUnknown.evaluate(()=>window.framePresses.length),1,'read-only reconciliation recovers confirmed receipt');
+ await frameUnknown.close();
+
 
  assert.deepEqual(errors,[]);
  await mkdir('artifacts',{recursive:true});await page.screenshot({path:'artifacts/packaged-sdk-widget.png'});
