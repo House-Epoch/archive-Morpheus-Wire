@@ -204,8 +204,8 @@ test('first extraction supplies no premature semantic refs; cleanup discovers as
   }});
   const cleanup=accepted.next;
   assert.equal(cleanup.stage,'cleanup');
-  const action=cleanup.forms.action.known_nodes.find(n=>n.name==='Lights lantern');
-  const cast=cleanup.forms.characters.known_nodes.find(n=>n.name==='Ren');
+  const action=cleanup.forms.semantic_relation.known_nodes.find(n=>n.kind==='action');
+  const cast=cleanup.forms.semantic_relation.known_nodes.find(n=>n.kind==='characters');
   assert.ok(cleanup.forms.semantic_relation.fields.node.options.includes(action.node));
   assert.ok(cleanup.forms.semantic_relation.fields.target.options.includes(cast.node));
   const fact=await submitJob(store,{project_id,job:cleanup.job,forms:{semantic_relation:[{
