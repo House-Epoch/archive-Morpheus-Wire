@@ -221,7 +221,7 @@ test('Morpheus refuses a press (4xx): MORPHEUS_REJECTED with a plain message, a 
     const ticket = (await f.sa.tool(f.nik.token, 'story_atom_approve', { project_id: f.project_id, workspace_id: f.ws, wave_id: WAVE, manifest_hash: HASH, expected_version: 1 }))._meta[TICKET];
     const r = await f.sa.call(f.nik.token, 'story_atom_press', { ticket, payload: { wave_id: WAVE, manifest_hash: HASH, expected_version: 1 } });
     assert.deepEqual([r.error.code, r.error.stage], ['MORPHEUS_REJECTED', 'handoff']);
-    assert.match(r.text, /refused this press.*nothing was paid/);
+    assert.match(r.text, /refused this handoff.*Read saved approval\/job state/);
     assert.ok((await openFlags(f.sa.store, f.project_id)).some(fl => fl.kind === 'press_failed'));
   } finally { await f.close(); }
 });

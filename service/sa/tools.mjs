@@ -12,6 +12,7 @@ import { find, readNode, readWindow, readSource, overview } from './reads.mjs';
 import { openFlags, submitFlagForm, FLAG_FORM } from './flags.mjs';
 import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceStyle, deleteWorkspace, listWorkspaces, getWorkspace,
   buildWorkspaceForm, WORKSPACE_OUTPUTS } from './workspaces.mjs';
+import {conversationApproval} from './approval-confirmation.mjs';
 import { previewApprove, previewFrameReview, previewRebase, press } from './widgets.mjs';
 
 const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8').trim();
@@ -100,7 +101,14 @@ export const TOOLS = [
     inputSchema: obj({ project_id: project, entries: { type: 'array', items: { type: 'object' } } }, ['project_id']) },
   { name: 'story_atom_rebase', annotations: WRITE, description: 'REBASE FORM preview for a workspace: the changed nodes and what they touch. With rebase [{node, choice: rebase|edit_only|keep_old}] it only RECORDS the suggested answers for the form. Nothing is rebuilt or paid: only the person’s REBASE press in the widget does that.',
     inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), rebase: { type: 'array', items: obj({ node: s('Changed node id.'), choice: { type: 'string', enum: ['rebase', 'edit_only', 'keep_old'] } }, ['node', 'choice']) } }, ['project_id', 'workspace_id']) },
-  { name: 'story_atom_approve', annotations: READ, description: 'APPROVE preview: show the person the wave (or job) Morpheus Wire froze with request_wave_approval. Approves nothing: only the person’s APPROVE press in the widget does. A chat yes is not approval.',
+  {name:'story_atom_approval',annotations:WRITE,
+    description:'Present a canonical saved wave estimate in chat or voice, record the person’s explicit current contextual yes/no, or read its outcome. No widget click is needed. Present first and wait for the actual answer; confirmation evidence is agent-attested, not independently authenticated speech. Never invent a quote or treat general permission, silence, unrelated yes or a preview as approval. The first decision wins; after uncertain delivery use status with the same presentation_id. This tool approves only the frozen wave and never submits provider work.',
+    inputSchema:obj({action:{type:'string',enum:['present','confirm','status']},project_id:project,workspace_id:s('Owned workspace id.'),wave_id:s('Existing frozen wave_<32 hex>.'),
+      presentation_id:s('Exact model-visible presentation_id returned by present; required for confirm/status.'),
+      channel:{type:'string',enum:['chat','voice']},person_quote:s('Exact current person response, never invented or paraphrased.'),
+      in_reply_to_presented_estimate:{type:'boolean',description:'True only when this exact person response answers the estimate/question just presented in this conversation.'},
+      person_message_id:s('Optional genuine host message/transcript reference, if available.')},['action','project_id','workspace_id','wave_id'])},
+  { name: 'story_atom_approve', annotations: READ, description: 'APPROVE preview: show the person the wave (or job) Morpheus Wire froze with request_wave_approval. Approves nothing. The person may use the APPROVE button, or the separate story_atom_approval present/confirm chat/voice path for a saved wave.',
     inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), wave_id: s('wave_<32 hex> from request_wave_approval.'), job_id: s('job_<32 hex>, for a single job.'),
       manifest_hash: s('manifest_hash from request_wave_approval.'), expected_version: { type: 'integer', minimum: 1, description: 'The wave version from request_wave_approval.' },
       estimate_credits: { type: 'number', description: 'The route-table estimate to show.' } }, ['project_id', 'workspace_id', 'manifest_hash', 'expected_version']) },
@@ -213,6 +221,7 @@ export async function callTool(ctx, user, name, a = {}) {
         flag_form: FLAG_FORM };
     }
     case 'story_atom_rebase': return previewRebase(ctx, user, a);
+    case 'story_atom_approval': return conversationApproval(ctx,user,a);
     case 'story_atom_approve': return previewApprove(ctx, user, a);
     case 'story_atom_frame_review': return previewFrameReview(ctx, user, a);
     case 'story_atom_press': return press(ctx, user, a);

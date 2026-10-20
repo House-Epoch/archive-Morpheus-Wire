@@ -29,11 +29,11 @@ const MESSAGES = {
   NO_SUCH_WORKSPACE: 'That workspace was not found in this project.', NO_SUCH_NODE: 'That node was not found; search with story_atom_find.',
   NO_SUCH_TIME_POINT: 'That time point does not exist in this project.', NO_SUCH_RUN: 'That run was not found among your runs.',
   UNAUTHORIZED: 'Sign in to Story Atom first.', FORBIDDEN_SCOPE: 'This connection is not allowed to change projects.',
-  MORPHEUS_UNAVAILABLE: 'Morpheus Wire could not be reached; a flag was raised. Try again shortly.',
+  MORPHEUS_UNAVAILABLE: 'Morpheus Wire could not be reached. Read the saved outcome before retrying any approval or provider operation.',
   MORPHEUS_NOT_CONFIGURED: 'Morpheus Wire is not connected to this Story Atom service.',
-  MORPHEUS_REJECTED: 'Morpheus Wire refused this press; a flag was raised and nothing was paid.',
+  MORPHEUS_REJECTED: 'Morpheus Wire refused this handoff. Read saved approval/job state before deciding whether another action is safe.',
   PRESS_NOT_FROM_WIDGET: 'Only the person can press this, in the widget. Show the widget instead.',
-  PRESS_REQUIRED: 'Paid work needs the person’s press in the widget.',
+  PRESS_REQUIRED: 'This widget action needs a real person press. A saved wave also supports the separate story_atom_approval contextual chat/voice confirmation flow.',
 };
 const code = e => (typeof e?.message === 'string' && /^[A-Z][A-Z0-9_]*$/.test(e.message) ? e.message : 'INTERNAL_ERROR');
 const stage = c => (ERROR_STAGES.find(([re]) => re.test(c)) || [null, 'internal'])[1];
@@ -89,7 +89,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
         args_size: Buffer.byteLength(JSON.stringify(args)) };
       try {
         if (WRITE_TOOLS.has(name) && !who.scopes.includes('projects:write')) throw new Error('FORBIDDEN_SCOPE');
-        const out = await callTool({ store, morpheus, deps, pressSecret }, who.user_id, name, args);
+        const out = await callTool({ store, morpheus, deps, pressSecret,scopes:who.scopes }, who.user_id, name, args);
         if(WRITE_TOOLS.has(name))sdkBridge.stream.notify();
         await observe({ ...base, ok: true, latency_ms: Date.now() - t0 });
         // _meta is widget-only (HOST CONTRACT §5): the widget ticket rides there, never in the model's text or structuredContent

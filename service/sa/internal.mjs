@@ -23,6 +23,7 @@ import { verifyToken, issueToken, refreshToken, revokeToken, createApiKey, listA
 import { requiredMedia, linkMedia, frameFlag } from './media.mjs';
 import { staleSet } from './stale.mjs';
 import { raiseFlag, FLAG_KINDS } from './flags.mjs';
+import {verifyApprovalConfirmation} from './approval-confirmation.mjs';
 import { verifyPress } from './presses.mjs';
 
 export const USER_HEADER = 'x-user-id';
@@ -93,6 +94,7 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
 
     await ownedProject(store, user, b.project_id);
     const project_id = b.project_id;
+    if(path==='/internal/verify_approval_confirmation')return {status:200,body:await verifyApprovalConfirmation(store,user,b)};
     if (path === '/internal/required_media') { need(isId(b.workspace_id), 'invalid_workspace_id'); return { status: 200, body: { items: await requiredMedia(store, project_id, b.workspace_id) } }; }
     if (path === '/internal/stale_set') { need(isId(b.workspace_id), 'invalid_workspace_id'); return { status: 200, body: { items: await staleSet(store, project_id, b.workspace_id) } }; }
     if (path === '/internal/link_media') {

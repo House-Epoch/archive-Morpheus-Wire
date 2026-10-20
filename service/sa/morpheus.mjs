@@ -16,9 +16,9 @@ const fail = (code, status) => Object.assign(new Error(code), status ? { status 
 export function morpheusClient({ url = process.env.MW_INTERNAL_URL, serviceToken = process.env.SERVICE_TOKEN, fetchImpl = globalThis.fetch, timeoutMs = 5000 } = {}) {
   const base = url ? String(url).replace(/\/+$/, '') : null;
   const enabled = Boolean(base && serviceToken);
-  async function call(path, user, body) {
+  async function call(path, user, body, pressRequired=true) {
     if (!enabled) throw fail('MORPHEUS_NOT_CONFIGURED', 503);
-    if (!PRESS_ID_RE.test(String(body?.press_id || ''))) throw fail('PRESS_REQUIRED', 400);   // nothing paid moves without a press
+    if (pressRequired && !PRESS_ID_RE.test(String(body?.press_id || ''))) throw fail('PRESS_REQUIRED', 400);   // nothing paid moves without a press
     let res;
     try {
       res = await fetchImpl(base + path, { method: 'POST', signal: AbortSignal.timeout(timeoutMs),
@@ -31,6 +31,8 @@ export function morpheusClient({ url = process.env.MW_INTERNAL_URL, serviceToken
   }
   return {
     enabled,
+    reviewWave:(user,body)=>call('/internal/review_wave',user,body,false),
+    confirmWave:(user,body)=>call('/internal/confirm_wave',user,body,false),
     rebaseChoices(user, body) {
       if (!Array.isArray(body?.rebase) || !body.rebase.length || !body.rebase.every(r => r && typeof r.node === 'string' && REBASE_CHOICES.includes(r.choice))) throw fail('INVALID_REBASE_CHOICES', 400);
       if (typeof body.idempotency_key !== 'string' || !body.base_version_snapshot || !Array.isArray(body.stale_set_snapshot)) throw fail('INVALID_REBASE_CHOICES', 400);
