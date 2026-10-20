@@ -15,9 +15,12 @@ export async function listen(handler) {
   return { url: 'http://127.0.0.1:' + server.address().port, close: () => new Promise(r => { server.closeAllConnections?.(); server.close(r); }) };
 }
 
+// mwUrl: Morpheus' private API; a function is read on every call (a Morpheus started after Story Atom, on its own port)
 export async function startStoryAtom({ store = createMemoryStore(), env = {}, mwUrl = null, deps = {} } = {}) {
   const fullEnv = { SERVICE_TOKEN, SA_PUBLIC_URL: 'https://storyatom.example', WEB_HOME_URL: 'https://home.example', ...env };
-  const morpheus = morpheusClient({ url: mwUrl, serviceToken: fullEnv.SERVICE_TOKEN });
+  const late = typeof mwUrl === 'function';
+  const morpheus = morpheusClient({ url: late ? 'http://morpheus.late' : mwUrl, serviceToken: fullEnv.SERVICE_TOKEN,
+    ...(late ? { fetchImpl: (url, init) => fetch(String(url).replace('http://morpheus.late', mwUrl()), init) } : {}) });
   const logs = [];
   const srv = await listen(createApp({ store, env: fullEnv, morpheus, deps, log: r => logs.push(r) }));
   let id = 0;

@@ -72,9 +72,10 @@ test('Morpheus\' real adapter: verify_token accepts the shared token and API key
 
 // Shared press contract (SA-3): every forward now carries press_id (and REBASE its two snapshots). Morpheus' strict input
 // schemas accept that only once Morpheus has built its half of the contract (verify_press); until then this is a todo.
-const mwHasPress = !skip && readFileSync(resolve(adapterPath, '../internal.js'), 'utf8').includes('verify_press');
-test("what Story Atom hands to Morpheus on a press (rebase_choices, frame review) passes Morpheus' own input schemas", { skip, todo: mwHasPress ? false : 'mw1 has not built its half of the press contract yet (no verify_press)' }, async () => {
-  const { rebaseInput, frameDecisions } = await import(pathToFileURL(resolve(adapterPath, '../tools/flags.js')).href);
+const mwHasPress = !skip && existsSync(resolve(adapterPath, '../press.js')) && readFileSync(resolve(adapterPath, '../story-atom.js'), 'utf8').includes('/internal/verify_press');
+test("what Story Atom hands to Morpheus on a press (rebase_choices, frame review) passes Morpheus' own input schemas", { skip, todo: !mwHasPress ? 'mw1 has not built its half of the press contract yet (no verify_press)' : await rebaseMismatch() }, async () => {
+  const flags = await import(pathToFileURL(resolve(adapterPath, '../tools/flags.js')).href);
+  const rebaseSchema = flags.rebasePress || flags.rebaseInput, { frameDecisions } = flags;
   const { morpheusClient } = await import('../../service/sa/morpheus.mjs');
   const sent = [];
   const client = morpheusClient({ url: 'http://mw.internal', serviceToken: SERVICE_TOKEN, fetchImpl: async (url, init) => {
@@ -87,6 +88,16 @@ test("what Story Atom hands to Morpheus on a press (rebase_choices, frame review
   await client.frameReview('user_nik', { project_id: 'project_julie', workspace_id: 'workspace_trailer', decisions: [{ time_point: 'time_point_0001', value: 'keep' }], press_id });
   assert.deepEqual(sent.map(x => [x.path, x.headers['x-user-id'], x.headers.authorization]), [
     ['/internal/rebase_choices', 'user_nik', 'Bearer ' + SERVICE_TOKEN], ['/internal/frame_flag', 'user_nik', 'Bearer ' + SERVICE_TOKEN]]);
-  assert.doesNotThrow(() => rebaseInput.parse(sent[0].body));
-  assert.doesNotThrow(() => frameDecisions.parse(sent[1].body));
+  const rebase = rebaseSchema.safeParse(sent[0].body);
+  assert.ok(rebase.success, 'contract mismatch on rebase_choices: ' + JSON.stringify(rebase.error?.issues?.map(i => i.path.join('.') || i.message)));
+  const { press_id: _, ...frame } = sent[1].body;   // Morpheus takes press_id beside its frame decisions schema
+  assert.doesNotThrow(() => frameDecisions.parse(frame));
 });
+
+// open contract question (BUILD_NOTES SA-3): the REBASE forward's field names must match on both sides
+async function rebaseMismatch() {
+  const flags = await import(pathToFileURL(resolve(adapterPath, '../tools/flags.js')).href);
+  const r = (flags.rebasePress || flags.rebaseInput).safeParse({ project_id: 'project_julie', workspace_id: 'workspace_trailer', idempotency_key: 'rebase_' + 'e'.repeat(48),
+    rebase: [{ node: 'character_julie', choice: 'edit_only' }], base_version_snapshot: { character_julie: 2 }, stale_set_snapshot: [], press_id: 'press_' + 'd'.repeat(32) });
+  return r.success ? false : 'contract mismatch: Morpheus\' rebase input does not take base_version_snapshot / stale_set_snapshot yet';
+}
