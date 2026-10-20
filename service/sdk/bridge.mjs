@@ -118,9 +118,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
         if(target)target.thumbnail_url=media.previews[link.media_id];
       }
     }catch{/* The graph remains usable; the explicit delivery status reports the failure. */}
-    const job=await currentJob(store,project_id);
-    const workflow={project_id,done:Boolean(job.done),stage:job.stage,job:job.job??null,...(job.loop_status?{loop_status:job.loop_status}:{}),...(job.status?{status:job.status}:{}),...(job.poll_after_ms?{poll_after_ms:job.poll_after_ms}:{})};
-    return { project_id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, _meta:{graph,workflow,...(streamUrl?{stream:{url:streamUrl,token:streamTicket(streamSecret,user,project_id),project_id,expires_at:Date.now()+300000}}:{})} };
+    return { project_id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, _meta:{graph,...(streamUrl?{stream:{url:streamUrl,token:streamTicket(streamSecret,user,project_id),project_id,expires_at:Date.now()+300000}}:{})} };
   }
   const stream=createGraphStream({store,secret:streamSecret,getGraph:graph});
   async function check(who,a) {
