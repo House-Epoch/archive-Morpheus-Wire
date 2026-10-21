@@ -8,7 +8,8 @@ export const chatThumbnailPath = path => path + '.chat-preview.webp';
 export async function signedChatPreview(storage, item, readyCache = new Map()) {
   const path=item.object_path;
   if(!path || item.status !== 'ready' || item.variant === 'tagged') return null;
-  if(!/^image\/(?:png|jpeg|webp)$/.test(item.mime_type || '')) {
+  if(String(item.mime_type||'').startsWith('image/') && !/^image\/(?:png|jpeg|webp)$/.test(item.mime_type)) return null;
+  if(!String(item.mime_type||'').startsWith('image/')) {
     const {data,error}=await storage.createSignedUrl(path,300);
     if(error)throw error;
     return data.signedUrl;
