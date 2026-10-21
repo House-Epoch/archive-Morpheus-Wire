@@ -6,7 +6,7 @@ export interface NodeMedia {
 }
 export interface TimePoint { id: string; index: number; label: string; start?: number; end?: number;
   /** Host-signed WebP thumbnail only, not the original. */
-  thumbnail_url?: string; thumbnail_ratio?: number | null; media?: NodeMedia[] }
+  thumbnail_url?: string; thumbnail_ratio?: number | null; media?: NodeMedia[]; props?: Record<string, unknown> }
 export interface GNode { id: string; type: string; label: string; props?: Record<string, unknown>;
   thumbnail_url?: string; thumbnail_ratio?: number | null; media?: NodeMedia[] }
 export interface GEdge { source: string; target: string; kind?: string }
