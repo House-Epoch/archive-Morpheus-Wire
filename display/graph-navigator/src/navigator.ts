@@ -226,7 +226,7 @@ export class GraphNavigator {
     this.tps=[];
     for (const t of g.timepoints) {
       const n = this.nodes.get(t.id);
-      if (n) { Object.assign(n,{label:t.label,timeIndex:t.index,thumbnail_url:t.thumbnail_url,thumbnail_ratio:t.thumbnail_ratio,media:t.media,props:{start:t.start,end:t.end}});this.tps[t.index]=n; } else this.addTimepoint(t, true);
+      if (n) { Object.assign(n,{label:t.label,timeIndex:t.index,thumbnail_url:t.thumbnail_url,thumbnail_ratio:t.thumbnail_ratio,media:t.media,props:t.props??{start:t.start,end:t.end}});this.tps[t.index]=n; } else this.addTimepoint(t, true);
     }
     const fresh: N[] = [];let changedKinds=false;
     for (const d of g.nodes) {
@@ -261,7 +261,7 @@ export class GraphNavigator {
   }
   addTimepoint(t: TimePoint, quiet = false) {
     const n: N = { id: t.id, type: TP, label: t.label, level: 'T', timeIndex: t.index, thumbnail_url: t.thumbnail_url,thumbnail_ratio:t.thumbnail_ratio,media:t.media, act: 0, deg: 0, r: 0, a: 0, linear: true,
-      props: { start: t.start, end: t.end } as Record<string, unknown> };
+      props: t.props??{ start: t.start, end: t.end } };
     n.fx = n.tx = this.tpTargetX(t.index); n.fy = this.tpY;
     this.nodes.set(t.id, n); this.tps[t.index] = n; this.adj.set(t.id, new Set());
     if (!quiet) this.commit(0.35);
@@ -1082,7 +1082,8 @@ export class GraphNavigator {
     const nb = [...this.scopedNeighbours(n)].map(id => this.nodes.get(id)!);
     const groups: Record<string, N[]> = {}; for (const m of nb) (groups[m.type] ??= []).push(m);
     const tpl = (groups[TP] ?? []).sort((a, b) => a.timeIndex! - b.timeIndex!); delete groups[TP];
-    const h = nodeHue(n), props = Object.entries(n.props ?? {}).filter(([, v]) => v !== undefined && typeof v !== 'object');
+    const h = nodeHue(n), props = Object.entries(n.props ?? {}).filter(([, v]) => v !== undefined && v !== null);
+    const detailValue=(v:unknown):string=>Array.isArray(v)?v.map(detailValue).join(' · '):typeof v==='object'?JSON.stringify(v,null,2):String(v);
     const html = `
       ${n.thumbnail_url ? `<img data-preview src="${esc(n.thumbnail_url)}" alt="${esc(n.label)} preview" class="mb-3 max-h-56 w-full rounded-lg border border-ink-700 bg-ink-900 object-contain">` : ''}
       ${n.media?.length ? `
@@ -1100,7 +1101,7 @@ export class GraphNavigator {
       <div class="text-[10px] font-bold uppercase tracking-[.18em]" style="color:hsl(${h} 80% 72%)">${n.type === TP ? 'Time point ' + (n.timeIndex! + 1) : esc(n.level + ' · ' + typeName(n.type))}</div>
       <div class="mt-1 text-[15px] font-semibold leading-snug">${esc(n.label)}</div>
       <div class="mt-1 text-ink-300">${nb.length} connections${n.type === TP ? '' : ` · in ${tpl.length} time point${tpl.length === 1 ? '' : 's'}`}</div>
-      ${props.length ? `<div class="mt-3 space-y-1">${props.map(([k, v]) => `<div class="flex gap-2 border-b border-ink-700 pb-1"><span class="min-w-16 text-ink-500">${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}</div>` : ''}
+      ${props.length ? `<div class="mt-3 space-y-1">${props.map(([k, v]) => `<div class="flex gap-2 border-b border-ink-700 pb-1"><span class="min-w-16 text-ink-500">${esc(k)}</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words">${esc(detailValue(v))}</span></div>`).join('')}</div>` : ''}
       ${tpl.length ? `<div class="mt-4 mb-1 text-[10px] uppercase tracking-[.18em] text-ink-300">Time points</div><div class="flex flex-wrap gap-1">${tpl.map(t => `<button data-node="${t.id}" class="min-w-7 rounded-full border px-2 py-0.5 tabular-nums transition-colors ${this.inWindow(t.timeIndex!) ? 'border-ink-100 bg-ink-100 text-ink-900' : 'border-ink-700 text-ink-300 hover:border-ink-300'}">${t.timeIndex! + 1}</button>`).join('')}</div>` : ''}
       ${Object.entries(groups).map(([t, ms]) => `<div class="mt-4 mb-1 flex items-center gap-2 text-[10px] uppercase tracking-[.18em] text-ink-300"><span class="size-2 rounded-full" style="background:hsl(${typeHue(t)} 80% 62%)"></span>${esc(typeName(t))} · ${ms.length}</div>
         ${ms.slice(0, 40).map(m => `<button data-node="${m.id}" class="block w-full truncate rounded px-2 py-0.5 text-left hover:bg-ink-800">${esc(m.label)}</button>`).join('')}${ms.length > 40 ? `<div class="px-2 text-ink-500">+${ms.length - 40} more</div>` : ''}`).join('')}`;
