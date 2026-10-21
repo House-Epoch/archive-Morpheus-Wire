@@ -12,7 +12,7 @@ import { Application, Container, Graphics, Sprite, Texture, Text } from 'pixi.js
 import { forceSimulation, forceLink, forceManyBody, forceCollide, forceY, type Simulation, type SimulationNodeDatum } from 'd3-force';
 import { animate } from 'motion';
 import './graph-navigator.css';
-import { type Graph, type GNode, type GEdge, type TimePoint, type NavigatorViewState, type Level, LEVELS, LEVEL_NAMES, LEVEL_HUE, levelOf, typeName, typeHue, esc } from './types';
+import { type Graph, type GNode, type GEdge, type TimePoint, type NodeMedia, type NavigatorViewState, type Level, LEVELS, LEVEL_NAMES, LEVEL_HUE, levelOf, typeName, typeHue, esc } from './types';
 
 const TP = 'TIME_POINT';
 const isBeat = (t: string) => /(^|\.)BEAT$/.test(t);
@@ -23,7 +23,7 @@ const bub = (s: string, CH = BUB_CH, px = 5.6, lh = 13, maxL = 3) => { const L =
 interface N extends SimulationNodeDatum {
   id: string; type: string; label: string; level: Level | 'T'; props?: Record<string, unknown>;
   // d3 owns SimulationNodeDatum.index; timeline positions must never share that field.
-  timeIndex?: number; thumbnail_url?: string; act: number; deg: number; linear: boolean;
+  timeIndex?: number; thumbnail_url?: string; thumbnail_ratio?: number | null; media?: NodeMedia[]; act: number; deg: number; linear: boolean;
   sdeg?: number; r: number; a: number; tx?: number; bx0?: number; bx1?: number; lw?: number; lh?: number;
 }
 interface FrameImage {
@@ -226,7 +226,7 @@ export class GraphNavigator {
     this.tps=[];
     for (const t of g.timepoints) {
       const n = this.nodes.get(t.id);
-      if (n) { Object.assign(n,{label:t.label,timeIndex:t.index,thumbnail_url:t.thumbnail_url,props:{start:t.start,end:t.end}});this.tps[t.index]=n; } else this.addTimepoint(t, true);
+      if (n) { Object.assign(n,{label:t.label,timeIndex:t.index,thumbnail_url:t.thumbnail_url,thumbnail_ratio:t.thumbnail_ratio,media:t.media,props:{start:t.start,end:t.end}});this.tps[t.index]=n; } else this.addTimepoint(t, true);
     }
     const fresh: N[] = [];let changedKinds=false;
     for (const d of g.nodes) {
@@ -260,7 +260,7 @@ export class GraphNavigator {
     if(oldSelected&&!this.selected)this.opts.onSelect?.(null);
   }
   addTimepoint(t: TimePoint, quiet = false) {
-    const n: N = { id: t.id, type: TP, label: t.label, level: 'T', timeIndex: t.index, thumbnail_url: t.thumbnail_url, act: 0, deg: 0, r: 0, a: 0, linear: true,
+    const n: N = { id: t.id, type: TP, label: t.label, level: 'T', timeIndex: t.index, thumbnail_url: t.thumbnail_url,thumbnail_ratio:t.thumbnail_ratio,media:t.media, act: 0, deg: 0, r: 0, a: 0, linear: true,
       props: { start: t.start, end: t.end } as Record<string, unknown> };
     n.fx = n.tx = this.tpTargetX(t.index); n.fy = this.tpY;
     this.nodes.set(t.id, n); this.tps[t.index] = n; this.adj.set(t.id, new Set());
@@ -566,9 +566,15 @@ export class GraphNavigator {
     entry.texture?.destroy(true);
   }
   private frameSize(n: N) {
-    const spacing = this.W / Math.max(1, this.span);
-    const w = n.type === TP ? Math.min(48, Math.max(16, spacing * 0.7)) : Math.max(28, n.r * 2);
-    return { w, h: w * 9 / 16 };
+    // The selected image dictates the shape. Portrait profiles remain portraits;
+    // storyboard frames retain their wide aspect instead of being cropped into circles.
+    const spacing=this.W/Math.max(1,this.span);
+    const base=n.type===TP?Math.min(66,Math.max(22,spacing*0.7)):Math.max(34,n.r*2);
+    const raw=n.thumbnail_ratio;
+    const ratio=typeof raw==='number'&&Number.isFinite(raw)&&raw>0?Math.max(.44,Math.min(2.5,raw)):16/9;
+    const maxHeight=n.type===TP?54:82;
+    const w=Math.max(18,Math.min(base,maxHeight*ratio));
+    return {w,h:w/ratio};
   }
   private frameImage(n: N): FrameImage | null {
     const url = n.thumbnail_url;
@@ -647,11 +653,13 @@ export class GraphNavigator {
         const { w, h: height } = this.frameSize(n);
         frame.container.visible = true; frame.container.position.set(x, y); frame.container.alpha = n.a;
         frame.sprite.scale.set(Math.max(w / frame.texture!.width, height / frame.texture!.height));
-        frame.mask.clear().roundRect(-w / 2, -height / 2, w, height, 3).fill(0xffffff);
+        const radius=Math.min(8,height/5);
+        frame.mask.clear().roundRect(-w / 2, -height / 2, w, height, radius).fill(0xffffff);
         const selected = n === this.selected || n === this.hover;
-        g.roundRect(x - w / 2, y - height / 2, w, height, 3).stroke({
-          width: selected ? 2 : 1.5, color: selected ? 0xffffff : hsl(h, nodeSat(n, act), act ? 62 : 42), alpha: n.a,
-        });
+        const color=hsl(h,nodeSat(n,act),act?62:42);
+        // Keep the canonical type color at all times. Selection adds a separate halo.
+        g.roundRect(x-w/2,y-height/2,w,height,radius).stroke({width:2.5,color,alpha:n.a});
+        if(selected)g.roundRect(x-w/2-3,y-height/2-3,w+6,height+6,radius+2).stroke({width:1.5,color:0xffffff,alpha:n.a});
         continue;
       }
       if (n.linear && n.type !== TP) {                           // beat pill
@@ -1077,6 +1085,18 @@ export class GraphNavigator {
     const h = nodeHue(n), props = Object.entries(n.props ?? {}).filter(([, v]) => v !== undefined && typeof v !== 'object');
     const html = `
       ${n.thumbnail_url ? `<img data-preview src="${esc(n.thumbnail_url)}" alt="${esc(n.label)} preview" class="mb-3 max-h-56 w-full rounded-lg border border-ink-700 bg-ink-900 object-contain">` : ''}
+      ${n.media?.length ? `
+        <section class="mb-4" aria-label="Linked media">
+          <div class="mb-2 text-[10px] font-bold uppercase tracking-[.18em] text-ink-300">Media · ${n.media.length}</div>
+          <div data-scroll-key="media-gallery" data-media-gallery class="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto pr-1">
+            ${n.media.map(m=>`<figure class="min-w-0 rounded-lg border border-ink-700 bg-ink-900/60 p-1">
+              <img src="${esc(m.thumbnail_url)}" alt="${esc(m.label||m.role)}" loading="lazy" class="h-28 w-full rounded-md object-contain" data-media-id="${esc(m.media_id)}">
+              <figcaption class="mt-1 truncate px-1 text-[10px] text-ink-300" title="${esc(m.label||m.role)}">${esc(m.label||m.role)}</figcaption>
+              ${m.time_point?`<button data-node="${esc(m.time_point)}" class="px-1 text-[9px] text-focus hover:underline">Time point ${(this.nodes.get(m.time_point)?.timeIndex??0)+1}</button>`:''}
+              ${m.section==='profile'?'<span class="block px-1 text-[9px] text-ink-400">Profile reference</span>':''}
+            </figure>`).join('')}
+          </div>
+        </section>` : ''}
       <div class="text-[10px] font-bold uppercase tracking-[.18em]" style="color:hsl(${h} 80% 72%)">${n.type === TP ? 'Time point ' + (n.timeIndex! + 1) : esc(n.level + ' · ' + typeName(n.type))}</div>
       <div class="mt-1 text-[15px] font-semibold leading-snug">${esc(n.label)}</div>
       <div class="mt-1 text-ink-300">${nb.length} connections${n.type === TP ? '' : ` · in ${tpl.length} time point${tpl.length === 1 ? '' : 's'}`}</div>
