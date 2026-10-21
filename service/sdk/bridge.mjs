@@ -104,7 +104,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     const ids=new Set([...nodes,...tps].map(n=>n.id));
     const graph={
       project:{id:project_id,name:project.name},
-      timepoints:tps.map(t=>({id:t.id,index:t.order,label:t.action||t.id})),
+      timepoints:tps.map(t=>({id:t.id,index:t.order,label:t.action||t.id,props:{location:t.location,cast:t.cast,props:t.props,action:t.action,dialogue:t.dialogue,time_of_day:t.time_of_day,source_span:t.source_span}})),
       nodes:nodes.map(n=>({id:n.id,type:'L'+n.level+'.'+({characters:'CAST',locations:'LOCATION',props:'PROP',beats:'BEAT'}[n.kind]||n.kind.toUpperCase()),label:n.name||n.id,
         props:{...n.fields,description:n.description,version:n.version,stale:n.stale}})),
       edges:[
