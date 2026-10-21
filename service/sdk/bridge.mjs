@@ -1,5 +1,6 @@
 import {createGraphStream,streamTicket} from './graph-stream.mjs';
 import {createNativeMediaBridge,APPROVAL_RECOVERY_GUIDANCE} from './native-media.mjs';
+import {decorateGraphMedia} from './graph-media.mjs';
 import {projectPicker} from './project-picker.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -94,10 +95,11 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   }
   async function graph(user,project_id) {
     const project=await ownedProject(store,user,project_id);
-    const [nodes,tps,edges]=await Promise.all([
+    const [nodes,tps,edges,workspaces]=await Promise.all([
       store.list('sa_nodes',{project_id},{order:'id.asc'}),
       store.list('sa_time_points',{project_id},{order:'order.asc'}),
       store.list('sa_edges',{project_id}),
+      store.list('sa_workspaces',{project_id}),
     ]);
     const ids=new Set([...nodes,...tps].map(n=>n.id));
     const graph={
@@ -121,14 +123,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       }
       const media=cached.media;
       media_status='ready';media_count=media.media.length;
-      const images=new Set(media.media.filter(m=>m.status==='ready'&&m.mime_type?.startsWith('image/')).map(m=>m.media_id));
-      const byId=new Map([...graph.nodes,...graph.timepoints].map(n=>[n.id,n]));
-      for(const link of media.links){
-        if(!images.has(link.media_id)||!media.previews[link.media_id])continue;
-        const onTimePoint=['frame','board','clip','comic_page'].includes(link.role);
-        const target=byId.get(onTimePoint?(link.time_point||link.node):link.node);
-        if(target)target.thumbnail_url=media.previews[link.media_id];
-      }
+      decorateGraphMedia(graph,media,workspaces,nodes,tps);
     }catch{/* The graph remains usable; the explicit delivery status reports the failure. */}
     return { project_id, name:project.name, counts:{nodes:nodes.length,time_points:tps.length,edges:graph.edges.length,media:media_count}, media_status, _meta:{graph,...(streamUrl?{stream:{url:streamUrl,token:streamTicket(streamSecret,user,project_id),project_id,expires_at:Date.now()+300000}}:{})} };
   }
