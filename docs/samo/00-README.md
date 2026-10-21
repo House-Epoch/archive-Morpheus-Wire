@@ -24,3 +24,7 @@ Identical copies of this folder live in both repos (contract rule 6).
 | **10-skills-verbatim.md** | **Every skill prompt, word for word (ship these exactly)** |
 | **11-board-detail-verbatim.md** | **Schema tree, reference trees, state detection, reference flow, frame review, board decisions — verbatim** |
 | **12-master-plan-board-verbatim.md** | **THE MASTER: every word and arrow on the Master Plan page, verbatim (2026-10-19)** |
+
+## Open specification reconciliation — 2026-10-21
+
+[13-spec-reconciliation-plan.md](13-spec-reconciliation-plan.md) tracks F01–F13, the two source ambiguities, later amendments and closeout criteria. The whole board remains approved scope regardless of labels. The archive's exactness claim above has known gaps documented in F13; it is not a fresh export proof. These work packages are open and do not assert runtime acceptance.
