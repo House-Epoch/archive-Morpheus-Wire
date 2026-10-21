@@ -119,7 +119,7 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
       if(!cached||cached.expires<Date.now()){
         const media=await projectMedia(user,project_id,2000);
         if(mediaCache.size>=256)mediaCache.delete(mediaCache.keys().next().value);
-        cached={media,expires:Date.now()+30000};mediaCache.set(key,cached);
+        cached={media,expires:Date.now()+1000};mediaCache.set(key,cached);
       }
       const media=cached.media;
       media_status='ready';media_count=media.media.length;
