@@ -1,6 +1,8 @@
 # STORY ATOM + MORPHEUS — MASTER PLAN (markdown mirror)
 **Source of truth:** FigJam "Story House" (`BKy3xQMQcZ7bjM9f197yai`), page **"Story Atom + Morpheus Master Plan"**. This file mirrors it; the board wins on any conflict. Read sections there for full prompt texts, demos and diagrams.
 
+> **2026-10-21 comparison:** this condensed mirror contains superseded summaries. Track all corrections in [the reconciliation backlog](samo/13-spec-reconciliation-plan.md) and §10 below; do not treat unresolved discrepancies as fixed.
+
 ## 0. Principles
 Story House = one wrapper. **Story Atom** = memory, database, primary UI. **Morpheus Wire** = media engine. Agent prompts hold conversations; everything priced, stitched, tagged, routed or linked is code. Paid work only through the APPROVE widget. Every failure raises a flag. Graph media first; edit from the base. User hears "storyboard". No credit tracking.
 
@@ -39,3 +41,27 @@ Both build toward the contract in parallel.
 
 ## 9. Deployment
 One link: brand domain /mcp on web-home (Story House wrapper) -> Story Atom MCP, Story Atom SDK (widgets), Morpheus MCP, all private on Railway, one Supabase. See DEPLOYMENT_PLAN.md.
+
+## 10. Specification reconciliation backlog — added 2026-10-21
+
+Nik requested that all comparison findings be added to the plan. The comparison is complete; the reconciliation work below remains OPEN. Full board scope applies regardless of labels.
+
+Detailed owners, affected documents, board-node evidence and completion criteria: [Figma specification reconciliation plan](samo/13-spec-reconciliation-plan.md).
+
+- [ ] **F01** — Default-branch plan distribution.
+- [ ] **F02** — One authority chain and current hierarchy.
+- [ ] **F03** — Two connectors and shared gateway.
+- [ ] **F04** — Story Atom project/user/token ownership.
+- [ ] **F05** — Canonical full-word IDs and forms.
+- [ ] **F06** — Final model routes.
+- [ ] **F07** — Remove active ceilings/ledger/savings instructions.
+- [ ] **F08** — Tagged and clean media copies.
+- [ ] **F09** — 40-kind DAG and pending-parent timing.
+- [ ] **F10** — Graph concurrency vs queued/running media supersession.
+- [ ] **F11** — Complete condensed workflow including cover/recovery.
+- [ ] **F12** — Acceptance/reset and port-before-delete sequence.
+- [ ] **F13** — Refresh archive, build tracker and missing connectors.
+
+Also track the two source ambiguities (same-level DAG parents; Time of Day association versus parent edge) and the later dated chat/voice-approval and SDK/semantic amendments. Do not silently resolve the ambiguities or revert later amendments.
+
+Close only after the whole-board comparison passes with synchronized current documents. This backlog does not mark the discrepancies fixed or the runtime accepted.
