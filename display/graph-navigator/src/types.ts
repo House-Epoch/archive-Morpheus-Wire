@@ -1,5 +1,14 @@
-export interface TimePoint { id: string; index: number; label: string; start?: number; end?: number; /** Host-resolved preview URL for this moment's frame. */ thumbnail_url?: string }
-export interface GNode { id: string; type: string; label: string; props?: Record<string, unknown>; /** Host-resolved preview URL for linked reference media. */ thumbnail_url?: string }
+export interface NodeMedia {
+  media_id: string; thumbnail_url: string; mime_type: 'image/webp'; role: string; slot?: string;
+  workspace_id?: string | null; time_point?: string | null; source_node?: string;
+  sequence?: number; label?: string; section?: 'appearance' | 'storyboard' | 'reference' | 'profile';
+  width?: number | null; height?: number | null;
+}
+export interface TimePoint { id: string; index: number; label: string; start?: number; end?: number;
+  /** Host-signed WebP thumbnail only, not the original. */
+  thumbnail_url?: string; thumbnail_ratio?: number | null; media?: NodeMedia[]; props?: Record<string, unknown> }
+export interface GNode { id: string; type: string; label: string; props?: Record<string, unknown>;
+  thumbnail_url?: string; thumbnail_ratio?: number | null; media?: NodeMedia[] }
 export interface GEdge { source: string; target: string; kind?: string }
 export interface Graph {
   project?: { id: string; name: string; note?: string };
