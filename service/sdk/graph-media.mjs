@@ -79,6 +79,7 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
      }
      const direct=(mediaByNode.get(n.id)||[]).slice().sort(byPreference(profileScore));
      const profile=direct[0]||null;
+     if(profile)for(const entry of items)if(entry.media_id===profile.media_id&&entry.source_node===n.id)entry.section='profile';
      items.sort((a,b)=>({profile:0,reference:1,appearance:2,storyboard:3}[a.section||'reference']??1)-({profile:0,reference:1,appearance:2,storyboard:3}[b.section||'reference']??1));
      n.media=items;n.thumbnail_url=profile?.thumbnail_url;n.thumbnail_ratio=profile?.width&&profile?.height?profile.width/profile.height:null;
    }else{
