@@ -1,3 +1,4 @@
+import {chatPreviewRows} from './chat-preview.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomBytes } from 'node:crypto';
 import { isUserId } from './ids.js';
@@ -41,6 +42,7 @@ export function repository(db) {
     }
     return data;
   };
+  const chatThumbCache = new Map();
   const storage = () => {
     if (!db) throw fail('Storage unavailable', 503);
     return db.storage.from(BUCKET);
@@ -86,13 +88,8 @@ export function repository(db) {
       const ready = snap.media.filter(a => a.status === 'ready');
       const previews = {};
       if (ready.length) {
-        try {
-          const { data } = await storage().createSignedUrls(ready.map(a => a.object_path), 300);
-          for (const row of data || []) {
-            const item = ready.find(a => a.object_path === row.path);
-            if (item && row.signedUrl) previews[item.media_id] = row.signedUrl;
-          }
-        } catch {}
+        const rows = await chatPreviewRows(storage(), ready, chatThumbCache);
+        for (const [i, row] of rows.entries()) if (row.signedUrl) previews[ready[i].media_id] = row.signedUrl;
       }
       return { ...snap, media: snap.media.map(({ object_path, ...a }) => a), previews };
     },
@@ -101,10 +98,15 @@ export function repository(db) {
       if (error) throw fail('Upload capability unavailable', 502);
       return { path, token: data.token, signedUrl: data.signedUrl };
     },
-    previews: async paths => {
-      const { data, error } = await storage().createSignedUrls(paths, 300);
-      if (error) throw fail('Previews unavailable', 502);
-      return data;
+    previews: async assets => {
+      // Media readers pass owner-checked capabilities, never story text or arbitrary paths.
+      // Historical callers with plain paths continue to receive their original URLs.
+      if (assets.every(a => typeof a === 'string')) {
+        const { data, error } = await storage().createSignedUrls(assets, 300);
+        if (error) throw fail('Previews unavailable', 502);
+        return data;
+      }
+      return chatPreviewRows(storage(), assets, chatThumbCache);
     },
     // Server-side reads of stored bytes (tagging, dialogue checks).
     download: async (path, maxBytes = 52428800) => {
