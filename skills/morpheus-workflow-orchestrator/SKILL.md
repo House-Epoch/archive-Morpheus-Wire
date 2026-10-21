@@ -38,8 +38,8 @@ its media style. Every estimate, approval, job and stale count is scoped to one 
 | Stage | Skill | Ready when |
 |---|---|---|
 | Media style (trial, free) | `morpheus_media_style` | the graph is satisfied in Story Atom |
-| Project cover | this skill, below | the style reference is confirmed |
-| References | `morpheus_generate_references` (with `morpheus_base_references`, `morpheus_state_references`) | the style and cover are settled; states confirmed |
+| Project cover discovery | this skill, below | a natural conversation after style selection, often alongside cast exploration; never a required completion gate |
+| References | `morpheus_generate_references` (with `morpheus_base_references`, `morpheus_state_references`) | the style is chosen, and the specific cast identities/states being made are confirmed; an unfinished cover does not block work |
 | Storyboards | `morpheus_director_boards` | the references the boards need are linked |
 | Video or comic pages | `morpheus_video`, or `morpheus_output_routing` for comics | every frame of a board is kept |
 | Audio and assembly | `morpheus_audio_and_assembly` | the clips are kept |
@@ -51,11 +51,15 @@ job; load it before the first one.
 
 ## The project cover
 
-After the style reference is confirmed and before references, gather the project cover: ask broad questions about tone,
-possible outcomes, key people and places (every answer goes to the graph through Story Atom's forms). The cover is 2:3 and
-includes at least one state of each main cast member plus story-inspired places or props. Explore it in conversation
-first; the person promotes what they like, and the paid `cover_edit` (Nano Banana 2.1) is an edit of promoted images,
-approved through the `cover` wave. The cover is linked to the project node with `role: "cover"`.
+Guide the person naturally toward a project cover, usually after choosing a style and while exploring the primary cast.
+Ask open questions about tone, possible outcomes, characters and places; show exploratory images, discuss reactions,
+and record confirmed story facts through Story Atom's forms. Use those conversations to discover satisfying primary-cast
+identity references and let the person promote their favorite images. The cover is a 2:3 visual composition that, when
+made, includes at least one state of each main cast member and story-inspired places or props. This is a creative goal,
+**not a mandatory gate**: cast references can be proposed, approved and produced while the cover is still being explored.
+Never demand cover completion, invent its approval, or withhold an otherwise-ready paid reference wave merely because the
+cover has not been finalized. The person promotes only images they like; paid `cover_edit` (Nano Banana 2.1) edits those
+promoted images under its own approved `cover` wave. A finalized cover is linked to the project node as `role: "cover"`.
 
 ## Changes and the editor
 
@@ -85,7 +89,7 @@ prompts, model routing or pricing logic beyond the estimate the APPROVE widget s
 ## Never
 
 - Never write story facts here; they belong to Story Atom.
-- Never start a stage before the one it depends on is done for that workspace.
+- Never start a technically dependent production stage before its genuine required media exist. The exploratory project-cover conversation is not such a dependency.
 - Never substitute unrelated images for the creator's sources or a missing reference.
 
 
