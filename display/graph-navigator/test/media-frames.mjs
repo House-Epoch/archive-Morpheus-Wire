@@ -211,6 +211,53 @@ try {
   assert.ok(slowProof.stats.ticks>0&&slowProof.stats.ticks/elapsedSeconds<20,'the regression actually limits force timer callbacks below 20Hz');
   assert.ok(slowProof.frames.maxGap>=80&&slowProof.frames.frames/((slowProof.frames.last-slowProof.frames.started)/1000)<20,'the real renderer also runs below 20fps');
   await dense.close();
+  // Each image-bearing node is a colored rounded frame. Media history and the
+  // cast's encountered storyboard frames stay in a scrollable right detail panel.
+  const gallery=await browser.newPage({viewport:{width:1100,height:700}});
+  gallery.on('pageerror',error=>errors.push(error.message));
+  await gallery.route('**/media-harness.html',route=>route.fulfill({
+    contentType:'text/html',body:'<html><body style="margin:0"><div id="graph" style="width:1100px;height:700px"></div></body></html>',
+  }));
+  await gallery.goto('http://127.0.0.1:5181/media-harness.html');
+  const imageBase='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="200"><rect width="120" height="200" fill="orange"/></svg>');
+  await gallery.evaluate(async thumb=>{
+    const {GraphNavigator}=await import('/src/index.ts');
+    window.nav=new GraphNavigator(document.querySelector('#graph'));
+    window.galleryGraph={
+      nodes:[{id:'character_ren',type:'L4.CAST',label:'Ren',thumbnail_url:thumb,thumbnail_ratio:0.6,
+        media:[{media_id:'media_portrait',thumbnail_url:thumb,role:'icon',label:'Profile',section:'profile'},
+          ...Array.from({length:12},(_,i)=>({media_id:'media_frame_'+i,thumbnail_url:thumb,role:'frame',label:'Frame '+i,section:'storyboard',time_point:'time_point_0001'}))]}],
+      timepoints:[{id:'time_point_0001',index:0,label:'Scene',thumbnail_url:thumb,thumbnail_ratio:1.777,
+        media:[{media_id:'media_frame',thumbnail_url:thumb,role:'frame',label:'Storyboard frame'}]}],
+      edges:[{source:'character_ren',target:'time_point_0001',kind:'time_point'}]};
+    await window.nav.load(window.galleryGraph);
+    window.nav.selectById('character_ren');
+  },imageBase);
+  await gallery.waitForFunction(()=>document.querySelectorAll('[data-media-gallery] img').length===13);
+  const result=await gallery.evaluate(()=>{
+    const n=window.nav.nodes.get('character_ren'),frame=window.nav.frameSize(n);
+    const panel=document.querySelector('[data-detail]'),grid=panel.querySelector('[data-media-gallery]');
+    return {selected:window.nav.snapshot().selected?.id,ratio:frame.w/frame.h,items:grid.querySelectorAll('img').length,
+      scrollable:grid.scrollHeight>grid.clientHeight,heading:panel.textContent};
+  });
+  assert.equal(result.selected,'character_ren');
+  assert.ok(Math.abs(result.ratio-.6)<.001,'portrait cast profile keeps its actual aspect ratio');
+  assert.equal(result.items,13);assert.equal(result.scrollable,true,'all contacted frames scroll in the sidebar');
+  assert.match(result.heading,/Time point 1/);
+  await gallery.evaluate(async()=>{
+    const grid=document.querySelector('[data-media-gallery]');grid.scrollTop=140;
+    window.galleryBefore={view:window.nav.captureView(),scroll:grid.scrollTop};
+    window.galleryGraph.nodes[0].media.push({media_id:'media_new',thumbnail_url:window.galleryGraph.nodes[0].thumbnail_url,role:'frame',section:'storyboard',label:'New frame'});
+    await window.nav.sync(window.galleryGraph);
+  });
+  const after=await gallery.evaluate(()=>({view:window.nav.captureView(),scroll:document.querySelector('[data-media-gallery]').scrollTop,
+    count:document.querySelectorAll('[data-media-gallery] img').length}));
+  const before=await gallery.evaluate(()=>window.galleryBefore);
+  assert.equal(after.view.selected,before.view.selected);
+  assert.deepEqual(after.view.camera,before.view.camera);
+  assert.equal(after.scroll,before.scroll,'incremental media append preserves gallery scroll');
+  assert.equal(after.count,14);
+  await gallery.close();
   assert.deepEqual(errors, []);
   console.log('PASS: preview refresh without blanking; canonical time indices, TP7 view/selection, passive layout, reorder/removal and settled restoration.');
 } finally { await browser.close(); }
