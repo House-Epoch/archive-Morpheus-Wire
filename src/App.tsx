@@ -7,6 +7,7 @@ import { CloudConnectors, type Services } from './CloudConnectors';
 import { useCloudToken } from './cloudToken';
 import { Consent } from './Consent';
 import { SiteMenu, type MenuItem } from './SiteMenu';
+import { StudioPage } from './studio/StudioPage';
 import { WaveApproval } from './WaveApproval';
 import { Workspace } from './Workspace';
 
@@ -219,6 +220,7 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
   const services: Services | null = config.cloud ? { mcp: config.cloud, sdk: config.sdk ?? null, storyAtom: config.storyAtom ?? null } : null;
   // Settings, Download, Connectors, Brand files, then Sign out (SiteMenu adds it last), for every account.
   const items: MenuItem[] = [
+    { key: 'studio', label: 'Studio', testId: 'nav-studio' },
     { key: 'settings', label: 'Settings', testId: 'nav-settings' },
     { key: '', label: 'Download', testId: 'nav-download' },
     ...(services ? [{ key: 'connectors', label: 'Connectors', testId: 'nav-cloud-connectors' }] : []),
@@ -357,6 +359,11 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
         {problem}
       </Splash>
     );
+  }
+
+  // The Studio: the shelf (#/studio) or one project's room (#/studio/<project id>), full window.
+  if (page === 'studio' || page.startsWith('studio/')) {
+    return <StudioPage token={token!} project={page.startsWith('studio/') ? decodeURIComponent(page.slice(7)) : null} onGo={go} />;
   }
 
   // Settings: the account, the terms accepted (as written), the downloads.
