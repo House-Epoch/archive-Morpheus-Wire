@@ -1,0 +1,9 @@
+{
+  "project": "D:\\Luna Portal\\Tools\\state\\NK-Onyx\\phase5\\harbor-light",
+  "mode": "actual live agent turn held OS lock",
+  "response": {
+    "ok": false,
+    "error": "This project chat already has an active writer."
+  },
+  "providerCalls": 0
+}

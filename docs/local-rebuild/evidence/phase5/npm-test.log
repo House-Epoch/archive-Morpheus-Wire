@@ -1,0 +1,54 @@
+
+> morpheus-studio@0.5.0 test
+> vitest run src --configLoader runner
+
+
+ RUN  v3.2.7 D:/Luna Portal/Repos/Morpheus/Morpheuswire/morpheuswire-local-r0-recovery/apps/morpheus-studio
+
+(node:24568) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:708) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:6264) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31472) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:18724) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:39288) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:18596) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:19784) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:28432) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:6196) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:42952) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:24668) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:9048) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ src/lib/bootWatchdog.test.ts (1 test) 4ms
+ ✓ src/lib/ribbonLoop.test.ts (5 tests) 9ms
+ ✓ src/hooks/useWindowSize.test.ts (4 tests) 16ms
+ ✓ src/components/MorpheusLogo.loop.test.tsx (3 tests) 37ms
+ ✓ src/lib/reducedMotion.test.tsx (6 tests) 33ms
+Browserslist: browsers data (caniuse-lite) is 10 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+ ✓ src/components/studio/MediaApprovalCards.test.tsx (1 test) 82ms
+ ✓ src/components/LoadingScreen.back.test.tsx (2 tests) 66ms
+ ✓ src/components/studio/DirectorChat.test.tsx (1 test) 53ms
+ ✓ src/components/tour/GuidedTour.test.tsx (4 tests) 159ms
+ ✓ src/components/studio/Showcase.test.tsx (4 tests) 121ms
+ ✓ src/components/studio/ProjectShelf.test.tsx (2 tests) 274ms
+ ✓ src/components/studio/CoverArt.test.tsx (11 tests) 306ms
+ ✓ src/components/studio/ProjectGraph.test.tsx (20 tests) 543ms
+
+ Test Files  13 passed (13)
+      Tests  64 passed (64)
+   Start at  09:01:56
+   Duration  2.11s (transform 1.18s, setup 149ms, collect 5.34s, tests 1.70s, environment 7.37s, prepare 1.54s)

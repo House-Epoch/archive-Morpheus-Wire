@@ -281,6 +281,7 @@ def cmd_local_run_state(args: argparse.Namespace) -> int:
 def cmd_chat(args: argparse.Namespace) -> int:
     """Director chat: history, attachments and one turn through a local CLI."""
     from pipeline.llm import director_chat as chat
+    from pipeline.llm import project_chat
 
     try:
         if args.chat_action == "models":
@@ -289,6 +290,10 @@ def cmd_chat(args: argparse.Namespace) -> int:
             result = chat.use_model(args.provider, args.model or "", args.effort or "")
         elif args.chat_action == "history":
             result = {"messages": chat.history(Path(args.project_dir))}
+        elif args.chat_action == "open":
+            result = project_chat.open_project(Path(args.project_dir), args.provider, args.model, args.effort, float(args.timeout))
+        elif args.chat_action == "task":
+            result = {"task": project_chat.task(Path(args.project_dir), 'add', text=args.text)}
         elif args.chat_action == "attach":
             result = {"attachments": chat.attach(Path(args.project_dir), args.files)}
         elif args.chat_action == "cover":
@@ -309,7 +314,7 @@ def cmd_chat(args: argparse.Namespace) -> int:
             except Exception:
                 pass
             payload = json.loads(sys.stdin.read() or "{}")
-            result = chat.send(
+            result = project_chat.send(
                 Path(args.project_dir), provider_id=args.provider, model=args.model or "",
                 effort=args.effort or "", text=str(payload.get("text") or ""),
                 attachments=payload.get("attachments") or [], targets=payload.get("targets") or [],
@@ -831,6 +836,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_chat_use.add_argument("--effort", default="")
     p_chat_hist = chat_subs.add_parser("history", help="Print the project's chat transcript")
     p_chat_hist.add_argument("project_dir")
+    p_chat_open = chat_subs.add_parser("open", help="Resume pending project conversation tasks")
+    p_chat_open.add_argument("project_dir")
+    p_chat_open.add_argument("--provider", default="")
+    p_chat_open.add_argument("--model", default="")
+    p_chat_open.add_argument("--effort", default="")
+    p_chat_open.add_argument("--timeout", default="600")
+    p_chat_task = chat_subs.add_parser("task", help="Queue durable work for the next project open")
+    p_chat_task.add_argument("project_dir")
+    p_chat_task.add_argument("--text", required=True)
     p_chat_att = chat_subs.add_parser("attach", help="Copy files into the project's DropBox")
     p_chat_att.add_argument("project_dir")
     p_chat_att.add_argument("files", nargs="+")

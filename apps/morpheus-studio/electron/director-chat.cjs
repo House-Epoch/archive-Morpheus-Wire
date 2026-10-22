@@ -28,6 +28,12 @@ function createDirectorChat({ python, cwd, database, verifyProjectPath, timeoutS
   return {
     models: () => chat(['models']),
     history: async projectDir => chat(['history', await verifyProjectPath(projectDir)], { maxStdoutBytes: 32 * 1024 * 1024 }),
+    async open({ projectDir, provider = '', model = '', effort = '' }) {
+      const seconds = Math.max(60, Math.min(1800, Number(timeoutSeconds()) || 600));
+      return chat(['open', await verifyProjectPath(projectDir), '--provider', String(provider),
+        '--model', String(model), '--effort', String(effort), '--timeout', String(seconds)],
+      { timeoutMs: (seconds + 30) * 1000, maxStdoutBytes: 32 * 1024 * 1024 });
+    },
     attach,
     // Files without a disk path (browser drops, pasted images) arrive as base64.
     async upload(projectDir, items) {

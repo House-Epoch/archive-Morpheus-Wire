@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   chatModels: () => ipcRenderer.invoke('chat:models'),
   useModel: (selection) => ipcRenderer.invoke('chat:useModel', selection),
   chatHistory: (projectDir) => ipcRenderer.invoke('chat:history', { projectDir }),
+  chatOpen: request => ipcRenderer.invoke('chat:open', request),
   chatAttach: (projectDir, files) => ipcRenderer.invoke('chat:attach', { projectDir, files }),
   chatUpload: (projectDir, items) => ipcRenderer.invoke('chat:upload', { projectDir, items }),
   chatSetCover: (projectDir, path) => ipcRenderer.invoke('chat:cover', { projectDir, path }),

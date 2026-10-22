@@ -1,0 +1,33 @@
+{
+  "validator": "/root/phase5_validate",
+  "model": "gpt-6.1-sol",
+  "mode": "independent read-only",
+  "verdict": "Pass for scoped Phase 5 persistent project chat",
+  "codeBlockers": [],
+  "independentChecks": {
+    "chatRouterTests": 49,
+    "nativeContractTests": 94,
+    "fullPytest": 797,
+    "skipped": 5,
+    "frontendTests": 64,
+    "bothTypeScript": 0,
+    "viteBuild": 0
+  },
+  "evidence": [
+    "actual Electron screenshot visually inspected",
+    "same native session and retained marker",
+    "pending tasks complete; activeTurn null; revision 10",
+    "native form write and source readback of location_dark_sea",
+    "live artifacts match committed copies by SHA256",
+    "actual-live concurrent writer refused",
+    "no-duplicate reopen: turns5 to5 and revision10 to10",
+    "zero paid media prepare or dispatch"
+  ],
+  "limits": [
+    "Live provider proof only Codex gpt-6-luna",
+    "Three stale graph nodes and six optional review flags remain",
+    "Later Graph Navigator UI integration not certified"
+  ],
+  "validatorChangedFiles": false,
+  "validatorMadeLiveProviderCalls": false
+}

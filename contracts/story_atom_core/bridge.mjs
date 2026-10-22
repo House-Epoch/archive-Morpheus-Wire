@@ -13,6 +13,8 @@ import {startIngest, settled, readRun, listRuns} from './service/sa/runs.mjs';
 import {withContinuation, withRejectedChange} from './service/sa/continuation.mjs';
 import {rebaseForm, requiredMedia, linkMedia, frameFlag} from './service/sa/media.mjs';
 import {staleSet} from './service/sa/stale.mjs';
+import {buildForm} from './service/sa/forms.mjs';
+import {loadGraph} from './service/sa/validator.mjs';
 
 export async function evaluate(input) {
   const store = createMemoryStore();
@@ -66,6 +68,7 @@ export async function evaluate(input) {
   } else {
     await owned();
     switch(name) {
+      case '__chat_forms': result={form:buildForm(a.kind,await loadGraph(store,a.project_id))};break;
       case '__media_required': result={items:await requiredMedia(store,a.project_id,a.workspace_id)};break;
       case '__media_stale': result={items:await staleSet(store,a.project_id,a.workspace_id)};break;
       case '__media_link': result=await linkMedia(store,a);break;

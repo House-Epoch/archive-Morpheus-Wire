@@ -171,11 +171,12 @@ def resolve_effort(provider: Provider, requested: str) -> str:
 # ---------------------------------------------------------------------------
 
 def history(root: Path) -> list[dict[str, Any]]:
-    path = _require_project(root) / TRANSCRIPT
+    from contracts.local_mcp_runtime import confined
+    path = confined(_require_project(root), TRANSCRIPT.as_posix())
     if not path.is_file():
         return []
     messages = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         line = line.strip()
         if not line:
             continue
@@ -192,10 +193,21 @@ def record(root: Path, role: str, content: str, **extra: Any) -> dict[str, Any]:
     root = _require_project(root)
     message = {"id": f"msg_{uuid.uuid4().hex[:12]}", "role": role, "content": content, "at": _now(),
                **{k: v for k, v in extra.items() if v not in (None, [], {})}}
-    path = root / TRANSCRIPT
+    from contracts.local_mcp_runtime import confined
+    from core.file_lock import advisory_path_lock
+    path = confined(root, TRANSCRIPT.as_posix())
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(message, ensure_ascii=False) + "\n")
+    with advisory_path_lock(path):
+        if path.exists() and path.stat().st_size:
+            with path.open('rb+') as raw:
+                raw.seek(-1, os.SEEK_END)
+                if raw.read(1) != b'\n':
+                    raw.seek(0, os.SEEK_END)
+                    raw.write(b'\n')
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(message, ensure_ascii=False) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
     return message
 
 

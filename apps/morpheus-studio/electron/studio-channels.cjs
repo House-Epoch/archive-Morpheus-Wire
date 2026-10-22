@@ -154,6 +154,7 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
     'chat:useModel': ({ provider, model, effort }) => engine(['-m', 'cli.morpheus_cli', 'chat', 'use-model',
       '--provider', String(provider), '--model', String(model || ''), '--effort', String(effort || '')]),
     'chat:history': ({ projectDir }) => chat.history(projectDir),
+    'chat:open': request => chat.open(request),
     'chat:attach': ({ projectDir, files }) => chat.attach(projectDir, files),
     'chat:upload': ({ projectDir, items }) => chat.upload(projectDir, items),
     'chat:cover': ({ projectDir, path: relativePath }) => chat.cover(projectDir, relativePath),

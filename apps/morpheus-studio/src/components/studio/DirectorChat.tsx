@@ -75,6 +75,7 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
 
   const [messages, setMessages] = useState<DirectorChatMessage[]>([]);
   const [loading, setLoading] = useState(true);
+  const [openedProject, setOpenedProject] = useState('');
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState<DirectorChatAttachment[]>([]);
   const [uploading, setUploading] = useState(0);
@@ -92,6 +93,7 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
   const busyRef = useRef(false);
   const activeStageRef = useRef<string | null>(null);
   const dirRef = useRef(projectDir);
+  const openedRef = useRef('');
   dirRef.current = projectDir;
 
   const label = selectionLabel(providers, selection);
@@ -154,6 +156,24 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
     setDecided({});
     refresh().catch(() => setNotice('The conversation could not be read.')).finally(() => setLoading(false));
   }, [refresh]);
+
+  useEffect(() => {
+    if (loading || !loaded || !api?.chatOpen || openedRef.current === projectDir) return;
+    openedRef.current = projectDir;
+    busyRef.current = true;
+    setThinking(true);
+    const opened = projectDir;
+    void api.chatOpen({ projectDir, ...selection }).then(result => {
+      if (dirRef.current !== opened) return;
+      if (result.messages) setMessages(result.messages);
+      if (!result.ok) setNotice(result.error || 'Pending work could not resume.');
+      window.dispatchEvent(new Event('morpheus:local-outline-accepted-change'));
+    }).catch(error => {
+      if (dirRef.current === opened) setNotice(String(error));
+    }).finally(() => {
+      if (dirRef.current === opened) { busyRef.current = false; setThinking(false); setOpenedProject(opened); }
+    });
+  }, [api, loading, loaded, projectDir, selection]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -398,7 +418,7 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
 
   // A project created with a first message starts talking straight away.
   useEffect(() => {
-    if (loading) return;
+    if (loading || (api?.chatOpen && openedProject !== projectDir) || busyRef.current) return;
     const turn = takeFirstTurn(projectDir);
     if (!turn) return;
     void (async () => {
@@ -409,7 +429,7 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
         setNotice(error instanceof Error ? error.message : String(error));
       }
     })();
-  }, [loading, projectDir, uploadFiles, sendWith]);
+  }, [api, loading, openedProject, projectDir, uploadFiles, sendWith]);
 
   const retry = async (message: DirectorChatMessage) => {
     const original = messages.find((m) => m.id === message.replyTo);

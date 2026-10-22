@@ -27,17 +27,25 @@ const {CliRouter}=require(process.env.MORPHEUS_CLI_ROUTE_SDK);
  const abort=new AbortController();
  const timer=q.abortPath?setInterval(()=>{if(fs.existsSync(q.abortPath)) abort.abort();},100):null;
  try {
-  const x=await r.call({id:"morpheus-"+Date.now(),provider:q.provider,mode:"single-call",
+  const build={id:"morpheus-"+Date.now(),provider:q.provider,mode:q.conversation?"conversational":"single-call",
    model:q.model||undefined,reasoningEffort:q.effort||undefined,cwd:q.cwd,cd:q.cwd,
    autoGrantPermissions:false,timeoutMs:q.timeoutMs||60000,extraArgs:q.extraArgs||[],
-   systemInstruction:q.system||undefined,allowedDirs:q.allowedDirs||[]}, {userInput:q.prompt,cwd:q.cwd,media:q.media||[],signal:abort.signal});
+   systemInstruction:q.system||undefined,allowedDirs:q.allowedDirs||[]};
+  let session;
+  if(q.conversation){
+   session=await r.openSession(build);
+   if(q.session?.providerSessionId) session.restorePersistedState(q.session.id,q.session.providerSessionId,q.session.history||[]);
+  }
+  const input={userInput:q.prompt,cwd:q.cwd,media:q.media||[],signal:abort.signal};
+  const x=session?await session.send(input):await r.call(build,input);
+  const savedSession=session?{id:session.sessionId,providerSessionId:session.getProviderSessionId(),history:session.getHistory().map(t=>({turnNumber:t.turnNumber,timestamp:t.timestamp,userInput:t.userInput,mediaFiles:[]}))}:undefined;
   const lines=(x.rawStdout||'').split('\n').flatMap(line=>{try{return [JSON.parse(line)];}catch{return [];}});
   const agyResult=q.provider==='agy'?lines.findLast(e=>e.event==='result')?.result:undefined;
   const observedModel=q.provider==='agy'?lines.find(e=>e.event==='init')?.init?.model:undefined;
   if(agyResult?.status && agyResult.status!=='SUCCESS') throw new Error('Agy returned '+agyResult.status);
   const text=agyResult?agyResult.response:x.text;
   const policy=q.provider==='agy'?{deniedActions:agyResult?.denied_actions||[],mode:lines.find(e=>e.event==='init')?.init?.permission_mode}:undefined;
-  process.stdout.write(JSON.stringify({text,provider:q.provider,model:observedModel||x.model||q.model,effort:x.reasoningEffort||q.effort,modelReceiptSource:observedModel?'provider-init':x.model?'sdk':'explicit-provider-argv',processId:x.processId,sessionId:x.providerSessionId,exitCode:x.exitCode,durationMs:x.durationMs,processKilled:x.processKilled,argv:x.commandSpec.args,policy,toolEvents:q.readOnly?x.events.filter(e=>e.type==='tool_use').map(e=>e.raw):undefined,auditStdout:q.auditEvents?x.rawStdout:undefined}));
+  process.stdout.write(JSON.stringify({savedSession,text,provider:q.provider,model:observedModel||x.model||q.model,effort:x.reasoningEffort||q.effort,modelReceiptSource:observedModel?'provider-init':x.model?'sdk':'explicit-provider-argv',processId:x.processId,sessionId:x.providerSessionId,exitCode:x.exitCode,durationMs:x.durationMs,processKilled:x.processKilled,argv:x.commandSpec.args,policy,toolEvents:q.readOnly?x.events.filter(e=>e.type==='tool_use').map(e=>e.raw):undefined,auditStdout:q.auditEvents?x.rawStdout:undefined}));
  } finally { if(timer) clearInterval(timer); await r.closeAllSessions(); }
 })().catch(e=>{process.stderr.write(String(e&&e.message||e));process.exitCode=1;});'''
 
@@ -72,7 +80,8 @@ def call(provider: str, prompt: str, *, cwd: str | Path, model: str = "",
          allowed_dirs: list[str] | None = None,
          timeout: float = 60, env: dict[str, str] | None = None,
          read_only: bool = False, abort_path: str | Path | None = None,
-         audit_events: bool = False) -> dict[str, Any]:
+         audit_events: bool = False, conversation: bool = False,
+         session: dict | None = None, agent_args: list[str] | None = None) -> dict[str, Any]:
     if not SDK_ENTRY.is_file():
         raise RuntimeError("Existing cli-route SDK build is unavailable")
     from core import cli_credentials
@@ -92,7 +101,10 @@ def call(provider: str, prompt: str, *, cwd: str | Path, model: str = "",
             extra_args = ["--mode", "plan", "--sandbox", "--disable-slash-commands", "--effort", effort]
         else:
             raise PermissionError("provider has no verified read-only PREGRAPH policy")
+    extra_args.extend(agent_args or [])
+    validate_provider_argv(extra_args)
     payload = json.dumps({"provider": provider, "prompt": prompt, "cwd": str(Path(cwd).resolve()),
+                          "conversation": conversation, "session": session,
                           "model": model, "effort": effort, "system": system,
                           "media": media or [], "allowedDirs": allowed_dirs or [],
                           "timeoutMs": int(timeout * 1000), "extraArgs": extra_args,
@@ -113,7 +125,7 @@ def call(provider: str, prompt: str, *, cwd: str | Path, model: str = "",
                 if self.path != "/call":
                     raise PermissionError("unknown cli-route path")
                 request_body = self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode("utf-8")
-                if read_only:
+                if read_only or conversation:
                     from pipeline.llm.process_tree import run_owned
                     proc = run_owned(["node", "-e", _JS], input=request_body, timeout=timeout+15, env=child_env)
                 else:

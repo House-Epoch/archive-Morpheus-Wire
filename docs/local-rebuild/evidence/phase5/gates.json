@@ -1,0 +1,61 @@
+[
+  {
+    "name": "pytest",
+    "command": [
+      "C:\\Users\\Nikoles\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+      "-B",
+      "-m",
+      "pytest",
+      "-q"
+    ],
+    "exitCode": 0,
+    "durationSeconds": 109.641
+  },
+  {
+    "name": "npm-test",
+    "command": [
+      "npm.cmd",
+      "test"
+    ],
+    "exitCode": 0,
+    "durationSeconds": 2.994
+  },
+  {
+    "name": "tsc-app",
+    "command": [
+      "npx.cmd",
+      "tsc",
+      "-b",
+      "tsconfig.app.json",
+      "--noEmit",
+      "--incremental",
+      "false"
+    ],
+    "exitCode": 0,
+    "durationSeconds": 8.381
+  },
+  {
+    "name": "tsc-node",
+    "command": [
+      "npx.cmd",
+      "tsc",
+      "-p",
+      "tsconfig.node.json",
+      "--noEmit",
+      "--pretty",
+      "false"
+    ],
+    "exitCode": 0,
+    "durationSeconds": 4.347
+  },
+  {
+    "name": "vite-build",
+    "command": [
+      "npx.cmd",
+      "vite",
+      "build"
+    ],
+    "exitCode": 0,
+    "durationSeconds": 4.587
+  }
+]

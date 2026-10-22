@@ -36,6 +36,7 @@ if (typeof window !== 'undefined' && !window.electronAPI) {
     chatModels: () => invoke('chat:models'),
     useModel: (selection) => invoke('chat:useModel', selection),
     chatHistory: (projectDir) => invoke('chat:history', { projectDir }),
+    chatOpen: (request) => invoke('chat:open', request),
     chatAttach: (projectDir, files) => invoke('chat:attach', { projectDir, files }),
     chatUpload: (projectDir, items) => invoke('chat:upload', { projectDir, items }),
     chatSetCover: (projectDir, path) => invoke('chat:cover', { projectDir, path }),
