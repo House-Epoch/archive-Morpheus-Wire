@@ -1,0 +1,130 @@
+import { ownedProject } from '../sa/projects.mjs';
+import { getWorkspace } from '../sa/workspaces.mjs';
+
+// The separate Morpheus service owns every schema, price, job and provider call.
+// This adapter is only a typed namespace and verified-identity handoff.
+export const NATIVE_MEDIA_NAMES = Object.freeze([
+  "get_agent_policy",
+  "get_skill",
+  "get_workflow_contract",
+  "get_stage_doctrine",
+  "list_workflow_instructions",
+  "read_workflow_instruction",
+  "list_media_providers",
+  "list_media",
+  "list_node_media",
+  "get_media_delivery",
+  "link_node_media",
+  "import_style_reference",
+  "list_provider_tools",
+  "get_provider_tool_schema",
+  "prepare_provider_job",
+  "read_provider_job",
+  "execute_provider_job",
+  "collect_provider_job",
+  "cancel_provider_job",
+  "recover_provider_job",
+  "get_execution_updates",
+  "estimate_wave",
+  "request_wave_approval",
+  "read_wave",
+  "plan_boards",
+  "compose_board_sheets",
+  "compose_director_board",
+  "prepare_style_transfer"
+]);
+const allow=new Set(NATIVE_MEDIA_NAMES);
+const PREFIX='morpheus_';
+export const APPROVAL_RECOVERY_GUIDANCE='After uncertain delivery, read status with the same presentation_id. Only when current status returns retry_allowed:true after a definitive unused-grant rejection may retry_delivery forward the unchanged saved decision again. Ambiguous delivery and consumed grants cannot be retried; retry_delivery never records new person evidence or submits provider work.';
+const NAMESPACE_GUIDANCE='Native Morpheus skills use native names. In this SDK call the matching morpheus_<native_name> tool from the catalog; keep provider tool names inside arguments unchanged. Approval preview is story_atom_approve (the existing button). Saved waves support story_atom_approval present/confirm/status/retry_delivery. Use present/confirm for explicit contextual person chat/voice yes/no; a preview or blanket permission grants no approval. '+APPROVAL_RECOVERY_GUIDANCE;
+const fail=code=>{throw Object.assign(Error(code),{code});};
+const scopesOf=who=>Array.isArray(who.scopes)?who.scopes:[];
+const permitted=(t,who)=>(t.securitySchemes||[]).filter(s=>s.type==='oauth2').every(s=>(s.scopes||[]).every(x=>scopesOf(who).includes(x)));
+export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}){
+  const base=env.MW_INTERNAL_URL?.replace(/\/+$/,'');
+  const configured=Boolean(base&&env.SERVICE_TOKEN),cache=new Map();
+  let health={configured,status:configured?'undiscovered':'not_configured'};
+  async function request(who,body){
+    if(!configured)fail('MORPHEUS_NOT_CONFIGURED');
+    let r;
+    try{r=await fetchImpl(base+'/internal/native_media',{method:'POST',redirect:'error',signal:AbortSignal.timeout(body.action==='catalog'?5000:20000),
+      headers:{authorization:'Bearer '+env.SERVICE_TOKEN,'x-user-id':who.user_id,'content-type':'application/json'},
+      body:JSON.stringify({...body,scopes:scopesOf(who)})});}
+    catch{fail('MORPHEUS_UNAVAILABLE');}
+    let raw;
+    try{raw=await r.text();}catch{fail('MORPHEUS_UNAVAILABLE');}
+    if(raw.length>1024*1024)fail('INVALID_MEDIA_RESPONSE');
+    let data;try{data=JSON.parse(raw);}catch{fail('INVALID_MEDIA_RESPONSE');}
+    if(!r.ok){
+      const code=typeof data.error==='string'&&/^[a-z_]{1,80}$/i.test(data.error)?data.error.toUpperCase():'MORPHEUS_OPERATION_FAILED';
+      fail(code);
+    }
+    return data;
+  }
+  async function catalog(who){
+    if(!configured)return [];
+    const key=who.user_id+'|'+[...scopesOf(who)].sort().join(','),hit=cache.get(key);
+    if(hit&&hit.until>now())return hit.tools;
+    try{
+      const data=await request(who,{action:'catalog'});
+      if(data.contract!=='morpheus.native-media/v1'||!Array.isArray(data.tools))fail('INVALID_MEDIA_RESPONSE');
+      const tools=data.tools.filter(t=>allow.has(t.name)&&t.inputSchema?.type==='object'&&Array.isArray(t.securitySchemes)&&permitted(t,who)).map(t=>({
+        ...t,name:PREFIX+t.name,title:'Morpheus: '+(t.title||t.name),
+        description:t.description+' Executed by the separate Morpheus Wire service; Story Atom remains the graph authority. Native skill tool names use the morpheus_ prefix in this SDK.',
+      }));
+      if(cache.size>=256)cache.delete(cache.keys().next().value);
+      cache.set(key,{tools,until:now()+30000});
+      health={configured:true,status:'available',tools:tools.length,contract:data.contract};
+      return tools;
+    }catch(e){health={configured:true,status:'unavailable',code:e.code||'MORPHEUS_UNAVAILABLE'};throw e;}
+  }
+  async function invoke(who,name,args){
+    if(!name.startsWith(PREFIX)||!allow.has(name.slice(PREFIX.length)))fail('RETIRED_OR_UNKNOWN_TOOL');
+    const tool=(await catalog(who)).find(t=>t.name===name);
+    if(!tool)fail('FORBIDDEN_SCOPE');
+    if(!permitted(tool,who))fail('FORBIDDEN_SCOPE');
+    if(tool.inputSchema.properties?.project_id){
+      if(typeof args.project_id!=='string')fail('PROJECT_ID_REQUIRED');
+      await ownedProject(store,who.user_id,args.project_id);
+      const ws=[args.workspace_id,args.association?.workspace_id].filter(Boolean);
+      if(new Set(ws).size>1)fail('WORKSPACE_MISMATCH');
+      for(const id of new Set(ws))await getWorkspace(store,args.project_id,id);
+    }
+    const native=name.slice(PREFIX.length);
+    let out;
+    try{out=await request(who,{action:'call',name:native,arguments:args});}
+    catch(e){
+      // A lost response says nothing about whether an approved job was accepted.
+      // Read its durable receipt; never suggest repeating a submission.
+      if(['MORPHEUS_UNAVAILABLE','INVALID_MEDIA_RESPONSE','MORPHEUS_OPERATION_FAILED'].includes(e.code)&&typeof args.project_id==='string'&&/^job_[a-f0-9]{32}$/.test(args.job_id||'')){
+        e.media_resume={project_id:args.project_id,job_id:args.job_id,operation:native,outcome:'unknown',
+          next_action:{kind:'poll',tool:PREFIX+'read_provider_job',arguments:{project_id:args.project_id,job_id:args.job_id},
+            reason:'Read the saved job receipt. Do not redispatch or infer that the provider failed.'}};
+      }
+      throw e;
+    }
+    if(!out||typeof out!=='object'||!out.data||typeof out.data!=='object'){
+      const e=Object.assign(Error('INVALID_MEDIA_RESPONSE'),{code:'INVALID_MEDIA_RESPONSE'});
+      if(typeof args.project_id==='string'&&/^job_[a-f0-9]{32}$/.test(args.job_id||''))e.media_resume={project_id:args.project_id,job_id:args.job_id,operation:native,outcome:'unknown',
+        next_action:{kind:'poll',tool:PREFIX+'read_provider_job',arguments:{project_id:args.project_id,job_id:args.job_id},reason:'Read the saved job receipt. Do not redispatch or infer that the provider failed.'}};
+      throw e;
+    }
+    const result={...out.data,summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(out.meta?{_meta:out.meta}:{})};
+    // Only genuine native approval bindings produce an approval-preview action.
+    // The preview does not press APPROVE and cannot spend credits.
+    if(out.data.next_action&&typeof out.data.next_action==='object'){
+      const next={...out.data.next_action};
+      if(allow.has(next.tool))next.tool=PREFIX+next.tool;
+      result.next_action=next;
+    }
+    if(out.data.approve){
+      const b=out.data.approve;
+      result.next_action=b.wave_id?{kind:'await_approval',tool:'story_atom_approval',arguments:{action:'present',project_id:b.project_id,workspace_id:b.workspace_id,wave_id:b.wave_id},
+        reason:'Present the canonical estimate, then wait for the person’s explicit contextual yes/no. Preview alone does not approve.',
+        alternative_widget:{tool:'story_atom_approve',arguments:b}}
+        :{kind:'await_approval',tool:'story_atom_approve',arguments:b};
+    }
+    return {result,tool,nativeData:out.data};
+  }
+  return {catalog,invoke,status:()=>({...health}),contract:()=>({authority:'morpheus_wire',namespace:PREFIX,guidance:NAMESPACE_GUIDANCE,tool_name_map:Object.fromEntries(NATIVE_MEDIA_NAMES.map(name=>[name,PREFIX+name])),...health})};
+}

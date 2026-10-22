@@ -1,0 +1,45 @@
+name: Graph Navigator media frames
+on:
+  pull_request:
+    paths:
+      - 'display/graph-navigator/**'
+      - '.github/workflows/graph-navigator.yml'
+  push:
+    branches: [samo_build_sa1]
+    paths:
+      - 'display/graph-navigator/**'
+      - '.github/workflows/graph-navigator.yml'
+permissions:
+  contents: read
+jobs:
+  navigator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install and check navigator
+        run: |
+          npm ci --prefix display/graph-navigator --workspaces=false
+          npm run --prefix display/graph-navigator check
+          npm run --prefix display/graph-navigator build
+      - name: Install browser test dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/navigator-check" --no-save playwright@1.56.1 pngjs@7.0.0
+          "$RUNNER_TEMP/navigator-check/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify media frames in Chromium
+        run: |
+          npm run --prefix display/graph-navigator dev -- --host 127.0.0.1 > "$RUNNER_TEMP/navigator-vite.log" 2>&1 &
+          for i in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:5181/ > /dev/null; then break; fi
+            sleep 1
+          done
+          node display/graph-navigator/test/media-frames.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: graph-navigator-media-check
+          path: artifacts/
+          if-no-files-found: ignore

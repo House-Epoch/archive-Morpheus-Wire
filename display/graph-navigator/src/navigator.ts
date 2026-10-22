@@ -7,12 +7,12 @@
 // the time points they span). Their spacing follows how many points are in view.
 // Labels run their own small collision solver: when you focus a node, its neighbours' labels push
 // apart until nothing overlaps (with leader lines), and recondense when focus leaves.
-// Rendering: PixiJS (WebGL). Size / opacity changes are eased per frame, never snapped.
-import { Application, Container, Graphics, Text } from 'pixi.js';
+// Rendering: PixiJS (WebGL). User focus changes ease; loads/live updates enter fully visible.
+import { Application, Container, Graphics, Sprite, Texture, Text } from 'pixi.js';
 import { forceSimulation, forceLink, forceManyBody, forceCollide, forceY, type Simulation, type SimulationNodeDatum } from 'd3-force';
 import { animate } from 'motion';
 import './graph-navigator.css';
-import { type Graph, type GNode, type GEdge, type TimePoint, type Level, LEVELS, LEVEL_NAMES, LEVEL_HUE, levelOf, typeName, typeHue, esc } from './types';
+import { type Graph, type GNode, type GEdge, type TimePoint, type NodeMedia, type NavigatorViewState, type Level, LEVELS, LEVEL_NAMES, LEVEL_HUE, levelOf, typeName, typeHue, esc } from './types';
 
 const TP = 'TIME_POINT';
 const isBeat = (t: string) => /(^|\.)BEAT$/.test(t);
@@ -22,14 +22,19 @@ const BUB_CH = 28;
 const bub = (s: string, CH = BUB_CH, px = 5.6, lh = 13, maxL = 3) => { const L = s.length > CH * maxL ? s.slice(0, CH * maxL - 1) + '\u2026' : s; const lines = Math.min(maxL, Math.max(1, Math.ceil(L.length / CH))); return { L, w: Math.min(L.length, CH) * px + 16, h: lines * lh + 10 }; };
 interface N extends SimulationNodeDatum {
   id: string; type: string; label: string; level: Level | 'T'; props?: Record<string, unknown>;
-  index?: number; act: number; deg: number; linear: boolean;
+  // d3 owns SimulationNodeDatum.index; timeline positions must never share that field.
+  timeIndex?: number; thumbnail_url?: string; thumbnail_ratio?: number | null; media?: NodeMedia[]; act: number; deg: number; linear: boolean;
   sdeg?: number; r: number; a: number; tx?: number; bx0?: number; bx1?: number; lw?: number; lh?: number;
+}
+interface FrameImage {
+  url: string; image: HTMLImageElement; container: Container; sprite: Sprite; mask: Graphics; texture?: Texture;
 }
 interface L { source: N; target: N; kind?: string; tp: boolean }
 
 export interface NavigatorOptions {
   onWindow?: (lo: number, hi: number) => void;
   onSelect?: (n: { id: string; type: string; index?: number } | null) => void;
+  onViewChange?: () => void;
 }
 
 const hsl = (h: number, s: number, l: number) => {
@@ -42,10 +47,13 @@ const nodeHue = (n: N) => n.type === TP ? 0 : typeHue(n.type);
 const nodeSat = (n: N, act: boolean) => n.type === TP ? (act ? 85 : 35) : act ? 82 : 20;
 
 export class GraphNavigator {
+  private static nextSidebarId = 1;
   private app = new Application();
   private world = new Container();
   private edgeG = new Graphics();
   private nodeG = new Graphics();
+  private frameLayer = new Container();
+  private frameImages = new Map<string, FrameImage>();
   private leaderG = new Graphics();
   private labels = new Container();
   private topG = new Graphics();
@@ -63,13 +71,22 @@ export class GraphNavigator {
   hiddenLevels = new Set<string>(); hiddenTypes = new Set<string>(); hiddenNodes = new Set<string>(); solo = new Set<string>();
   selected: N | null = null; hover: N | null = null;
 
-  private el: { stage: HTMLElement; vis: HTMLElement; detail: HTMLElement; bar: HTMLElement; track: HTMLElement; win: HTMLElement; thumb: HTMLElement; span: HTMLInputElement; spanVal: HTMLElement; hud: HTMLElement };
+  private el: { stage: HTMLElement; vis: HTMLElement; detail: HTMLElement; sidebar: HTMLElement; toggle: HTMLButtonElement; bar: HTMLElement; track: HTMLElement; win: HTMLElement; thumb: HTMLElement; span: HTMLInputElement; spanVal: HTMLElement; hud: HTMLElement };
+  private panelOpen = false;
   private ready: Promise<void>;
+  private keepLayout = false;
+  private stableIds = new Set<string>();
+  private windowStart: number | null = null;
+  private settleAt = 0;
+  private lastFrameAt = 0;
+  private nodeDragActive = false;
+  private timelineDragActive = false;
 
   constructor(private root: HTMLElement, private opts: NavigatorOptions = {}) {
     root.classList.add('sa-graph-navigator');
+    const sidebarId = `gn-sidebar-${GraphNavigator.nextSidebarId++}`;
     root.innerHTML = `
-    <div class="grid h-full grid-cols-[1fr_300px] bg-ink-900 text-[12px] text-ink-100">
+    <div data-layout class="gn-layout h-full bg-ink-900 text-[12px] text-ink-100">
       <div class="relative grid min-h-0 grid-cols-[52px_1fr] grid-rows-[1fr_60px]">
         <div class="flex flex-col items-center gap-2 border-r border-ink-700 bg-ink-950/60 py-3">
           <span class="text-[9px] font-semibold tracking-[.2em] text-ink-500 [writing-mode:vertical-rl] rotate-180">IN VIEW</span>
@@ -86,13 +103,19 @@ export class GraphNavigator {
           <div data-thumb style="width:22px;height:22px;background:var(--color-ink-900);border:2px solid var(--color-focus);box-shadow:0 0 14px rgba(92,200,255,.55)" class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 bg-ink-900 transition-transform hover:scale-110 active:scale-95"></div>
         </div>
       </div>
-      <aside class="grid min-h-0 grid-rows-[auto_1fr] border-l border-ink-700 bg-ink-850">
+      <div class="gn-sidebar-rail flex justify-center border-l border-ink-700 bg-ink-950/60 pt-3">
+        <button data-panel-toggle type="button" aria-controls="${sidebarId}" aria-expanded="false" aria-label="Show graph sidebar" title="Show graph sidebar" class="grid size-6 place-items-center rounded-md border border-ink-700 bg-ink-800 text-ink-300 transition-colors hover:border-ink-500 hover:text-ink-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+          <svg data-chevron viewBox="0 0 24 24" class="size-4 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+        </button>
+      </div>
+      <aside id="${sidebarId}" data-sidebar aria-label="Graph sidebar" class="gn-sidebar grid min-h-0 grid-rows-[auto_1fr] border-l border-ink-700 bg-ink-850">
         <section data-vis class="max-h-[55vh] overflow-auto border-b border-ink-700 p-3"></section>
-        <section data-detail class="min-h-0 overflow-auto p-4"></section>
+        <section data-detail class="min-h-0 overflow-auto p-4" hidden></section>
       </aside>
     </div>`;
     const q = (s: string) => root.querySelector(`[data-${s}]`) as HTMLElement;
-    this.el = { stage: q('stage'), vis: q('vis'), detail: q('detail'), bar: q('bar'), track: q('track'), win: q('win'), thumb: q('thumb'), span: q('span') as HTMLInputElement, spanVal: q('spanval'), hud: q('hud') };
+    this.el = { stage: q('stage'), vis: q('vis'), detail: q('detail'), sidebar: q('sidebar'), toggle: q('panel-toggle') as HTMLButtonElement, bar: q('bar'), track: q('track'), win: q('win'), thumb: q('thumb'), span: q('span') as HTMLInputElement, spanVal: q('spanval'), hud: q('hud') };
+    this.setPanelOpen(false);
     this.ready = this.init();
   }
 
@@ -100,7 +123,7 @@ export class GraphNavigator {
   private async init() {
     await this.app.init({ resizeTo: this.el.stage, antialias: true, backgroundAlpha: 0, resolution: window.devicePixelRatio || 1, autoDensity: true });
     this.el.stage.appendChild(this.app.canvas);
-    this.world.addChild(this.edgeG, this.nodeG, this.leaderG, this.labels, this.topG, this.topText); this.topText.anchor.set(0.5, 0.5);
+    this.world.addChild(this.edgeG, this.frameLayer, this.nodeG, this.leaderG, this.labels, this.topG, this.topText); this.topText.anchor.set(0.5, 0.5);
     this.app.stage.addChild(this.world);
     this.sim = forceSimulation<N, L>([])
       .alphaDecay(0.035).velocityDecay(0.6).alphaMin(0.002)
@@ -111,52 +134,134 @@ export class GraphNavigator {
       .force('time', (alpha: number) => this.timeForce(alpha))
       .force('gimbal', () => this.gimbal());
     this.measure();
-    new ResizeObserver(() => { this.measure(); this.placeLinear(true); this.renderBar(); this.reheat(0.2); }).observe(this.el.stage);
+    new ResizeObserver(() => {
+      const before=[this.W,this.H];this.measure();
+      if(before[0]===this.W&&before[1]===this.H)return;
+      this.userLayoutChange();this.placeLinear(true);this.renderBar(false);this.reheat(0.2);
+    }).observe(this.el.stage);
+    this.sim.on('end',()=>{if(this.nodeDragActive||this.timelineDragActive)return;this.freezeLayout();this.opts.onViewChange?.();});
     this.app.ticker.add(() => this.frame());
     this.bindInput();
   }
-  private measure() { const r = this.el.stage.getBoundingClientRect(); this.W = r.width || 800; this.H = r.height || 600; }
+  private measure() {
+    const r=this.el.stage.getBoundingClientRect();if(!r.width||!r.height)return;
+    this.W=r.width;this.H=r.height;
+    // Sidebar changes resize the element without a window resize. Keep the backing
+    // canvas in the same coordinate space used for drawing and pointer hit tests.
+    if(this.app.screen.width!==this.W||this.app.screen.height!==this.H)this.app.renderer.resize(this.W,this.H);
+  }
   private get tpY() { return this.H - 34; }
   private get beatY() { return this.H - 70; }
 
   // ───────────────────────────────────────────── data
-  async load(g: Graph) {
+  async load(g: Graph, view?: NavigatorViewState) {
     await this.ready;
+    this.clearDetailScrollRestore();
+    this.sim.stop();this.keepLayout=false;this.stableIds.clear();this.settleAt=0;this.lastFrameAt=0;
+    for (const id of this.frameImages.keys()) this.releaseFrame(id);
     this.nodes.clear(); this.links = []; this.adj.clear(); this.tps = []; this.labOff.clear();
     this.selected = this.hover = null; this.world.position.set(0, 0); this.world.scale.set(1);
+    const saved=view?.version===1?view:undefined;
+    const strings=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string'):[];
+    const finite=(v:unknown,fallback:number)=>typeof v==='number'&&Number.isFinite(v)?v:fallback;
+    this.span=Math.max(1,Math.round(finite(saved?.span,6)));this.windowStart=null;
+    this.hiddenLevels=new Set(strings(saved?.hiddenLevels));this.hiddenTypes=new Set(strings(saved?.hiddenTypes));
+    this.hiddenNodes=new Set(strings(saved?.hiddenNodes));this.solo=new Set(strings(saved?.solo));this.open=new Set(strings(saved?.expanded));
+    this.anchored=saved?.anchored!==false;this.setPanelOpen(saved?.panelOpen===true,false);this.measure();
     g.timepoints.forEach(t => this.addTimepoint(t, true));
     g.nodes.forEach(n => this.addNode(n, true));
     g.edges.forEach(e => this.addEdge(e, true));
-    this.center = Math.min(Math.floor((this.span - 1) / 2), Math.max(0, this.tps.length - 1));   // open on the first points
-    this.commit(1);
+    const centerNode=typeof saved?.centerId==='string'?this.nodes.get(saved.centerId):undefined;
+    this.center=Math.max(0,Math.min(Math.round(centerNode?.timeIndex??finite(saved?.center,Math.floor((this.span-1)/2))),Math.max(0,this.tps.length-1)));
+    if(saved){
+      const anchor=typeof saved.anchor?.timepoint==='string'?this.nodes.get(saved.anchor.timepoint):undefined;
+      this.windowStart=Math.max(0,Math.round(anchor?.timeIndex!=null?anchor.timeIndex-finite(saved.anchor?.offset,0):finite(saved.windowStart,0)));
+      const [lo,hi]=this.windowRange();
+      if(this.center<lo||this.center>hi)this.center=lo+Math.max(0,Math.min(hi-lo,Math.round(finite(saved.center,lo)-finite(saved.windowStart,lo))));
+    }
+    cancelAnimationFrame(this.gRaf);this.gRaf=0;this.gTarget=null;this.gPos=this.center;
+    this.selected=typeof saved?.selected==='string'?this.nodes.get(saved.selected)??null:null;
+    this.world.position.set(finite(saved?.camera?.x,0),finite(saved?.camera?.y,0));
+    this.world.scale.set(Math.max(0.1,Math.min(10,finite(saved?.camera?.scale,1))));
+    this.el.span.value=String(this.span);this.el.spanVal.textContent=String(this.span);
+    this.commit(0,true);
     this.placeLinear(true);
-    this.sim.stop(); for (let i = 0; i < 220; i++) this.sim.tick(); this.sim.alpha(0.05).restart();   // open already settled
+    const restored: {n:N;fx:N['fx'];fy:N['fy']}[]=[];
+    const sx=this.W/Math.max(1,finite(saved?.viewport?.width,this.W)),sy=this.H/Math.max(1,finite(saved?.viewport?.height,this.H));
+    for(const point of Array.isArray(saved?.layout)?saved.layout:[]){
+      const n=this.nodes.get(point?.id);if(!n||n.linear||!Number.isFinite(point.x)||!Number.isFinite(point.y))continue;
+      restored.push({n,fx:n.fx,fy:n.fy});n.x=n.fx=point.x*sx;n.y=n.fy=point.y*sy;
+      if(Number.isFinite(point.ox)&&Number.isFinite(point.oy))this.labOff.set(n.id,{ox:point.ox!,oy:point.oy!});
+    }
+    this.snapAppearance();this.frame();this.refreshCollide();
+    this.sim.alpha(saved?0.3:1);for(let i=0;i<(saved?40:220);i++)this.sim.tick();
+    for(const {n,fx,fy} of restored){n.fx=fx;n.fy=fy;n.vx=n.vy=0;}
+    this.placeLinear(true);this.snapAppearance();this.frame();this.freezeLayout();
+    this.restoreDetailScroll(Math.max(0,finite(saved?.detailScroll,0)));this.el.vis.scrollTop=Math.max(0,finite(saved?.tracksScroll,0));
+    for(const list of this.el.vis.querySelectorAll<HTMLElement>('[data-scroll-key]'))list.scrollTop=Math.max(0,finite(saved?.trackListScroll?.[list.dataset.scrollKey!],0));
   }
-  // live update: add only what is new; nothing already on screen moves, camera and window stay put
+  // Reconcile streamed snapshots without replacing existing node objects, camera or selection.
   async sync(g: Graph) {
     await this.ready;
-    if (!this.tps.length || !g.timepoints.length || this.tps[0]?.id !== g.timepoints[0].id) return this.load(g);
-    const old = [...this.nodes.values()], oldTps = this.tps.length;
-    for (const t of g.timepoints) if (!this.nodes.has(t.id)) this.addTimepoint(t, true);
-    const fresh: N[] = [];
+    const [oldLo]=this.windowRange(),centerId=this.tps[this.center]?.id,centerOffset=this.center-oldLo;
+    const anchor=this.selected?.type===TP&&this.inWindow(this.selected.timeIndex!)?this.selected.id:centerId??this.tps[oldLo]?.id;
+    const anchorOffset=(anchor?this.nodes.get(anchor)?.timeIndex??oldLo:oldLo)-oldLo;
+    const oldStableIds=new Set(this.sim.nodes().map(n=>n.id));
+    const oldPositions=new Map(this.sim.nodes().filter(n=>!n.linear).map(n=>[n.id,{x:n.x,y:n.y,fx:n.fx,fy:n.fy}]));
+    const oldTimepoints=this.tps.map(t=>t?.id),oldSelected=this.selected?.id;
+    const keep=new Set([...g.nodes,...g.timepoints].map(n=>n.id));
+    let removed=false;
+    for(const id of this.nodes.keys())if(!keep.has(id)){
+      this.releaseFrame(id);this.nodes.delete(id);this.adj.delete(id);this.labOff.delete(id);removed=true;
+      if(this.selected?.id===id)this.selected=null;if(this.hover?.id===id)this.hover=null;
+    }
+    const edgeKeys=new Set(g.edges.map(e=>JSON.stringify([e.source,e.target,e.kind||''])));
+    const retained=this.links.filter(e=>keep.has(e.source.id)&&keep.has(e.target.id)&&edgeKeys.has(JSON.stringify([e.source.id,e.target.id,e.kind||''])));
+    if(retained.length!==this.links.length||removed){
+      this.links=retained;
+      for(const n of this.nodes.values()){n.deg=0;this.adj.set(n.id,new Set());}
+      for(const e of retained){this.adj.get(e.source.id)!.add(e.target.id);this.adj.get(e.target.id)!.add(e.source.id);e.source.deg++;e.target.deg++;}
+      removed=true;
+    }
+    this.tps=[];
+    for (const t of g.timepoints) {
+      const n = this.nodes.get(t.id);
+      if (n) { Object.assign(n,{label:t.label,timeIndex:t.index,thumbnail_url:t.thumbnail_url,thumbnail_ratio:t.thumbnail_ratio,media:t.media,props:t.props??{start:t.start,end:t.end}});this.tps[t.index]=n; } else this.addTimepoint(t, true);
+    }
+    const fresh: N[] = [];let changedKinds=false;
     for (const d of g.nodes) {
       const n = this.nodes.get(d.id);
-      if (n) Object.assign(n, d); else { this.addNode(d, true); fresh.push(this.nodes.get(d.id)!); }
+      if (n) {
+        changedKinds ||= n.type!==d.type;
+        if(n.linear&&!isBeat(d.type)){n.fx=n.fy=undefined;}
+        Object.assign(n,d,{level:levelOf(d.type),linear:isBeat(d.type),props:d.props,thumbnail_url:d.thumbnail_url});
+      } else { this.addNode(d, true); fresh.push(this.nodes.get(d.id)!); }
     }
     const nl = this.links.length;
     for (const e of g.edges) this.addEdge(e, true);
-    if (!fresh.length && this.links.length === nl && this.tps.length === oldTps) { this.renderDetail(); return; }
-    const pinned: N[] = [];
-    for (const n of old) if (!n.linear && n.fx == null) { n.fx = n.x; n.fy = n.y; pinned.push(n); }
-    for (const n of fresh) n.a = 0;
-    this.commit(0);
-    this.sim.alpha(0.3); for (let i = 0; i < 80; i++) this.sim.tick();
-    for (const n of pinned) { n.fx = null; n.fy = null; n.vx = 0; n.vy = 0; }
-    this.sim.alpha(0.02).restart();
+    const timelineChanged=this.tps.length!==oldTimepoints.length||this.tps.some((t,i)=>t?.id!==oldTimepoints[i]);
+    if (!removed && !fresh.length && this.links.length === nl && !timelineChanged && !changedKinds) { this.renderVis();this.renderDetail();return; }
+    // Keep the same viewport anchor when appending/reordering timepoints, not the new end of the timeline.
+    this.windowStart=Math.max(0,anchor?(this.nodes.get(anchor)?.timeIndex??oldLo+anchorOffset)-anchorOffset:oldLo);
+    this.center=Math.max(0,Math.min(centerId?this.nodes.get(centerId)?.timeIndex??this.center:this.center,Math.max(0,this.tps.length-1)));
+    const [lo,hi]=this.windowRange();
+    if(this.center<lo||this.center>hi)this.center=lo+Math.max(0,Math.min(hi-lo,centerOffset));
+    this.sim.stop();this.keepLayout=false;this.settleAt=0;
+    this.commit(0,true);this.placeLinear(true);this.snapAppearance();this.refreshCollide();
+    const pinned:{n:N;fx:N['fx'];fy:N['fy']}[]=[];
+    for(const [id,p] of oldPositions){
+      const n=this.nodes.get(id);if(!n||n.linear)continue;
+      pinned.push({n,fx:p.fx,fy:p.fy});n.x=n.fx=p.x;n.y=n.fy=p.y;n.vx=n.vy=0;
+    }
+    // Settle only additions around fixed existing nodes; never replay a global entrance/reheat.
+    this.sim.alpha(0.3);for(let i=0;i<40;i++)this.sim.tick();
+    for(const {n,fx,fy} of pinned){n.fx=fx;n.fy=fy;n.vx=n.vy=0;}
+    this.snapAppearance();this.freezeLayout(oldStableIds);
+    if(oldSelected&&!this.selected)this.opts.onSelect?.(null);
   }
   addTimepoint(t: TimePoint, quiet = false) {
-    const n: N = { id: t.id, type: TP, label: t.label, level: 'T', index: t.index, act: 0, deg: 0, r: 0, a: 0, linear: true,
-      props: { start: t.start, end: t.end } as Record<string, unknown> };
+    const n: N = { id: t.id, type: TP, label: t.label, level: 'T', timeIndex: t.index, thumbnail_url: t.thumbnail_url,thumbnail_ratio:t.thumbnail_ratio,media:t.media, act: 0, deg: 0, r: 0, a: 0, linear: true,
+      props: t.props??{ start: t.start, end: t.end } };
     n.fx = n.tx = this.tpTargetX(t.index); n.fy = this.tpY;
     this.nodes.set(t.id, n); this.tps[t.index] = n; this.adj.set(t.id, new Set());
     if (!quiet) this.commit(0.35);
@@ -176,12 +281,12 @@ export class GraphNavigator {
     if (tp && !o.linear && o.deg === 1) { o.x = (tp.tx ?? 0) + (Math.random() - .5) * 40; o.y = this.levelY(o) + (Math.random() - .5) * 20; }
     if (!quiet) this.commit(0.25);
   }
-  private commit(heat: number) {
+  private commit(heat: number, passive = false) {
     this.computeActivity();
     // time scope: only time points in view, and nodes touching them, exist in the layout
     const vis = [...this.nodes.values()].filter(n => this.visible(n) && this.inScope(n)), visSet = new Set(vis);
     for (const n of vis) if (!n.linear && n.r < 0.5) {      // re-entering: start beside its in-view time points
-      let sx = 0, c = 0; for (const id of this.adj.get(n.id)!) { const t = this.nodes.get(id)!; if (t.type === TP && this.inWindow(t.index!)) { sx += t.tx!; c++; } }
+      let sx = 0, c = 0; for (const id of this.adj.get(n.id)!) { const t = this.nodes.get(id)!; if (t.type === TP && this.inWindow(t.timeIndex!)) { sx += t.tx!; c++; } }
       if (c) { n.x = sx / c + (Math.random() - .5) * 30; n.y = this.levelY(n) + (Math.random() - .5) * 20; n.vx = n.vy = 0; }
     }
     for (const n of this.nodes.values()) if (!visSet.has(n)) { n.r = 0; n.a = 0; this.labOff.delete(n.id); }
@@ -192,7 +297,7 @@ export class GraphNavigator {
     (this.sim.force('link') as ReturnType<typeof forceLink<N, L>>).distance(l => l.tp ? 0 : Math.max(40, Math.min(160, Math.sqrt(area / free) * 0.9)));
     (this.sim.force('link') as ReturnType<typeof forceLink<N, L>>).links(this.links.filter(l => visSet.has(l.source) && visSet.has(l.target)));
     this.el.span.max = String(Math.max(1, this.tps.length));
-    this.computeActivity(); this.placeLinear(); this.renderBar(); this.renderVis(); this.renderDetail();
+    this.computeActivity(); this.placeLinear(); this.renderBar(!passive); this.renderVis(); this.renderDetail();
     this.reheat(heat);
   }
   // collision includes the node's label box, so text gets room too
@@ -253,7 +358,7 @@ export class GraphNavigator {
     }
   }
   private _dk = ''; private _dtp = new Set<number>();
-  private tpOf(n: N) { let b = -1; for (const id of this.adj.get(n.id) ?? []) { const t = this.nodes.get(id); if (t?.type === TP && (b < 0 || t.index! < b)) b = t.index!; } return b; }
+  private tpOf(n: N) { let b = -1; for (const id of this.adj.get(n.id) ?? []) { const t = this.nodes.get(id); if (t?.type === TP && (b < 0 || t.timeIndex! < b)) b = t.timeIndex!; } return b; }
   private bb(n: N) {
     const full = bub(n.label); if (!this.anchored) return { ...full, dot: false, fs: 10, lh: 13 };
     const c = bub(n.label, 18, 5.0, 12, 4), m = n as any;
@@ -281,7 +386,19 @@ export class GraphNavigator {
   }
   private collideR(d: N) { if (isDialogue(d.type)) return this.bb(d).h / 2 + 4; return d.linear ? 0 : Math.max(d.r + 3, (d.lw ?? 0) * 0.6, (d.lh ?? 0) + d.r); }
   private refreshCollide() { (this.sim.force('collide') as ReturnType<typeof forceCollide<N>>).radius(d => this.collideR(d)); }
-  private reheat(a: number) { if (this.sim && this.sim.alpha() < a) this.sim.alpha(a).restart(); }
+  private reheat(a: number) { if (!this.keepLayout&&this.sim&&this.sim.alpha()<a)this.sim.alpha(a).restart(); }
+  private snapAppearance() {
+    const focus=this.selected??this.hover,near=focus?this.scopedNeighbours(focus):null;
+    for(const n of this.sim.nodes()){
+      n.r=n.type===TP?(n.act?7:4):(n.act?Math.min(30,3+2.6*Math.sqrt(n.sdeg??0)):2.6);
+      n.a=focus&&n!==focus&&!near!.has(n.id)?0.12:n.act?0.95:0.28;
+    }
+  }
+  private freezeLayout(stableIds=new Set(this.sim.nodes().map(n=>n.id))) {
+    this.keepLayout=true;this.stableIds=stableIds;this.settleAt=0;
+    this.sim.alpha(0).stop();for(const n of this.sim.nodes())n.vx=n.vy=0;
+  }
+  private userLayoutChange() {this.keepLayout=false;this.stableIds.clear();this.settleAt=performance.now()+2500;}
 
   // ───────────────────────────────────────────── layout
   private levelY(n: N) {
@@ -302,7 +419,7 @@ export class GraphNavigator {
     return W * (i - lo + 0.5) / v;
   }
   private placeLinear(instant = false) {
-    for (const t of this.tps) if (t) { t.tx = this.tpTargetX(t.index!); t.fy = this.tpY; if (instant) { t.fx = t.tx; t.x = t.tx; t.y = t.fy; } }
+    for (const t of this.tps) if (t) { t.tx = this.tpTargetX(t.timeIndex!); t.fy = this.tpY; if (instant) { t.fx = t.tx; t.x = t.tx; t.y = t.fy; } }
   }
   private beatSpan(b: N) {
     let lo = Infinity, hi = -Infinity;
@@ -326,13 +443,13 @@ export class GraphNavigator {
       let tp: N | null = null, sp: N | null = null;
       for (const id of this.adj.get(n.id)!) {
         const m = this.nodes.get(id)!;
-        if (m.type === TP && this.inWindow(m.index!)) tp = m; else if (isCast(m.type) && inSim.has(m)) sp = m;
+        if (m.type === TP && this.inWindow(m.timeIndex!)) tp = m; else if (isCast(m.type) && inSim.has(m)) sp = m;
       }
       if (!tp) continue;
       void sp; dlg.push({ n, tp });
     }
     // lanes: order by time point, then by id order within it; stack lines of one time point downward
-    dlg.sort((a, b) => a.tp.index! - b.tp.index! || (a.n.index ?? 0) - (b.n.index ?? 0));
+    dlg.sort((a, b) => a.tp.timeIndex! - b.tp.timeIndex! || (a.n.index ?? 0) - (b.n.index ?? 0));
     const laneOf = new Map<N, number>();
     for (let i = 0; i < dlg.length; i++) laneOf.set(dlg[i].n, i > 0 && dlg[i - 1].tp === dlg[i].tp ? laneOf.get(dlg[i - 1].n)! + 1 : 0);
     for (const { n, tp } of dlg) {
@@ -361,12 +478,12 @@ export class GraphNavigator {
       let sx = 0, w = 0;
       for (const id of this.adj.get(n.id)!) {
         const t = this.nodes.get(id)!; if (t.type !== TP) continue;
-        const k = this.inWindow(t.index!) ? 1 : 0; sx += (t.fx ?? 0) * k; w += k;
+        const k = this.inWindow(t.timeIndex!) ? 1 : 0; sx += (t.fx ?? 0) * k; w += k;
       }
       let target = w ? sx / w : this.W / 2, k = this.anchored ? (w ? 0.3 : 0.08) : 0.02;
       if (/action/i.test(n.type) && this.anchored) {
         let first: N | null = null;
-        for (const id of this.adj.get(n.id)!) { const t = this.nodes.get(id)!; if (t.type === TP && this.inWindow(t.index!) && (!first || t.index! < first.index!)) first = t; }
+        for (const id of this.adj.get(n.id)!) { const t = this.nodes.get(id)!; if (t.type === TP && this.inWindow(t.timeIndex!) && (!first || t.timeIndex! < first.timeIndex!)) first = t; }
         if (first) { target = first.fx!; k = 0.6; }
         const top = 50, base = this.tpY - 40, cap = top + 0.72 * (base - top);
         if (n.y! < cap) { n.y = cap; if (n.vy! < 0) n.vy = 0; }
@@ -397,24 +514,26 @@ export class GraphNavigator {
   // exactly `span` points in view; the window slides with `center` but never runs past either end
   windowRange(): [number, number] {
     const n = this.tps.length, v = Math.min(this.span, Math.max(n, 1));
-    const lo = Math.max(0, Math.min(Math.max(0, n - v), this.center - Math.floor((v - 1) / 2)));
+    const lo = Math.max(0, Math.min(Math.max(0, n - v), this.windowStart??this.center - Math.floor((v - 1) / 2)));
     return [lo, Math.min(n - 1, lo + v - 1)];
   }
   inWindow(i: number) { const [lo, hi] = this.windowRange(); return i >= lo && i <= hi; }
   setWindow(center: number, span = this.span) {
     const max = Math.max(0, this.tps.length - 1);
     const nc = Math.max(0, Math.min(max, Math.round(center))), ns = Math.max(1, Math.min(Math.max(1, this.tps.length), Math.round(span)));
-    if (nc === this.center && ns === this.span) return;
+    if (nc === this.center && ns === this.span && this.windowStart===null) return;
+    this.windowStart=null;this.userLayoutChange();
     this.center = nc; this.span = ns;
     this.el.span.value = String(ns); this.el.spanVal.textContent = String(ns);
     if (this.selected && !this.inScope(this.selected)) this.selected = null;
     this.commit(0.18);
     const [lo, hi] = this.windowRange(); this.opts.onWindow?.(lo, hi);
+    this.opts.onViewChange?.();
   }
   private computeActivity() {
     for (const n of this.nodes.values()) {
-      if (n.type === TP) { n.act = this.inWindow(n.index!) ? 1 : 0; continue; }
-      let a = 0; for (const id of this.adj.get(n.id)!) { const t = this.nodes.get(id)!; if (t.type === TP && this.inWindow(t.index!)) a++; }
+      if (n.type === TP) { n.act = this.inWindow(n.timeIndex!) ? 1 : 0; continue; }
+      let a = 0; for (const id of this.adj.get(n.id)!) { const t = this.nodes.get(id)!; if (t.type === TP && this.inWindow(t.timeIndex!)) a++; }
       n.act = a;
     }
     // weight = connections that are live in the current time scope (drives size and gravity)
@@ -427,7 +546,7 @@ export class GraphNavigator {
   inScope(n: N) { return n.type === TP ? true : n.act > 0; }
   private scopedNeighbours(n: N) {
     const out = new Set<string>();
-    for (const id of this.adj.get(n.id)!) { const m = this.nodes.get(id)!; if (m.type === TP ? this.inWindow(m.index!) : m.act > 0 && this.visible(m)) out.add(id); }
+    for (const id of this.adj.get(n.id)!) { const m = this.nodes.get(id)!; if (m.type === TP ? this.inWindow(m.timeIndex!) : m.act > 0 && this.visible(m)) out.add(id); }
     return out;
   }
   visible(n: N) {
@@ -436,12 +555,73 @@ export class GraphNavigator {
     return !this.hiddenLevels.has(n.level) && !this.hiddenTypes.has(n.type) && !this.hiddenNodes.has(n.id);
   }
 
+  // Thumbnails are presentation data supplied by the host, never credentials or storage keys.
+  // Keep a ready preview visible while a refreshed delivery URL loads. Initial failures
+  // retain the original point; removing a URL removes its preview immediately.
+  private releaseFrame(id: string) {
+    const entry = this.frameImages.get(id); if (!entry) return;
+    this.frameImages.delete(id);
+    entry.image.onload = entry.image.onerror = null;
+    entry.container.destroy({ children: true });
+    entry.texture?.destroy(true);
+  }
+  private frameSize(n: N) {
+    // The selected image dictates the shape. Portrait profiles remain portraits;
+    // storyboard frames retain their wide aspect instead of being cropped into circles.
+    const spacing=this.W/Math.max(1,this.span);
+    const base=n.type===TP?Math.min(66,Math.max(22,spacing*0.7)):Math.max(34,n.r*2);
+    const raw=n.thumbnail_ratio;
+    const ratio=typeof raw==='number'&&Number.isFinite(raw)&&raw>0?Math.max(.44,Math.min(2.5,raw)):16/9;
+    const maxHeight=n.type===TP?54:82;
+    const w=Math.max(18,Math.min(base,maxHeight*ratio));
+    return {w,h:w/ratio};
+  }
+  private frameImage(n: N): FrameImage | null {
+    const url = n.thumbnail_url;
+    let entry = this.frameImages.get(n.id);
+    if (!url) {this.releaseFrame(n.id);return null;}
+    // Accept only image delivery URLs; do not fetch arbitrary schemes from graph text.
+    try { const parsed = new URL(url, window.location.href); if (!['https:', 'http:', 'blob:'].includes(parsed.protocol)) {this.releaseFrame(n.id);return null;} } catch {this.releaseFrame(n.id);return null;}
+    if (!entry || entry.url !== url) {
+      const image = new Image(); image.crossOrigin = 'anonymous'; image.referrerPolicy = 'no-referrer';
+      if(!entry){
+        const container = new Container(), sprite = new Sprite(Texture.EMPTY), mask = new Graphics();
+        sprite.anchor.set(0.5); sprite.mask = mask; container.addChild(sprite, mask);
+        container.visible = false; this.frameLayer.addChild(container);
+        entry = { url, image, container, sprite, mask }; this.frameImages.set(n.id, entry);
+      }else{entry.image.onload=entry.image.onerror=null;entry.image=image;entry.url=url;}
+      const pending = entry;
+      image.onload = () => {
+        if (this.frameImages.get(n.id) !== pending || pending.image!==image || !image.naturalWidth || !image.naturalHeight) return;
+        const previous=pending.texture;
+        pending.texture = Texture.from(image); pending.sprite.texture = pending.texture;
+        previous?.destroy(true);
+      };
+      image.onerror = () => {if(pending.image===image&&!pending.texture)pending.container.visible=false;};
+      image.src = url;
+    }
+    return entry.texture ? entry : null;
+  }
+
   // ───────────────────────────────────────────── frame
   private frame() {
-    for (const t of this.tps) if (t) { t.fx! += (t.tx! - t.fx!) * 0.16; t.x = t.fx!; t.y = t.fy!; if (Math.abs(t.tx! - t.fx!) > 0.5) this.reheat(0.3); }
+    const now=performance.now(),elapsed=this.lastFrameAt?Math.min(100,Math.max(0,now-this.lastFrameAt)):1000/60;this.lastFrameAt=now;
+    const finish=!this.keepLayout&&this.settleAt>0&&now>=this.settleAt&&!this.nodeDragActive&&!this.timelineDragActive;
+    if(finish){this.sim.stop();this.placeLinear(true);this.snapAppearance();}
+    // Low frame rates must not stretch a user navigation into seconds of sliding.
+    const ease=1-Math.pow(0.84,elapsed/(1000/60));
+    for (const t of this.tps) if (t) { t.fx! += (t.tx! - t.fx!) * ease; t.x = t.fx!; t.y = t.fy!; if (Math.abs(t.tx! - t.fx!) > 0.5) this.reheat(0.3); }
     const nodes = this.sim.nodes();
     for (const n of nodes) if (n.linear && n.type !== TP) {     // beats: centred over, and stretched across, their time points
       const [lo, hi] = this.beatSpan(n); n.bx0 = lo; n.bx1 = hi; n.fx = n.x = (lo + hi) / 2; n.fy = n.y = this.beatY;
+    }
+    if(finish){
+      // Complete the same finite cooling used at load, without waiting for a
+      // rendered frame per force tick. Passive updates never start this deadline.
+      this.refreshCollide();
+      for(let ticks=0;ticks<220&&this.sim.alpha()>=this.sim.alphaMin();ticks++)this.sim.tick();
+      if(this.sim.alpha()<this.sim.alphaMin()){this.freezeLayout();this.opts.onViewChange?.();}
+      else{this.settleAt=now+250;this.sim.restart();}
     }
     const focus = this.selected ?? this.hover, near = focus ? this.scopedNeighbours(focus) : null;
     for (const n of nodes) {
@@ -452,6 +632,7 @@ export class GraphNavigator {
       n.r += ((n.type === TP ? tpR : tr) - n.r) * 0.14; n.a += (ta - n.a) * 0.14;
     }
     const e = this.edgeG.clear(), g = this.nodeG.clear(), vis = new Set(nodes); this.topG.clear();
+    for (const entry of this.frameImages.values()) entry.container.visible = false;
     const any = [false, false, false];
     for (const pass of [0, 1, 2]) {
       for (const l of this.links) {
@@ -467,6 +648,20 @@ export class GraphNavigator {
     for (const n of [...nodes].sort((p, q) => p.act - q.act)) {
       if (n.type === TP && !this.anchored) continue;
       const h = nodeHue(n), act = n.act > 0, x = n.x!, y = n.y!;
+      const frame = this.frameImage(n);
+      if (frame) {
+        const { w, h: height } = this.frameSize(n);
+        frame.container.visible = true; frame.container.position.set(x, y); frame.container.alpha = n.a;
+        frame.sprite.scale.set(Math.max(w / frame.texture!.width, height / frame.texture!.height));
+        const radius=Math.min(8,height/5);
+        frame.mask.clear().roundRect(-w / 2, -height / 2, w, height, radius).fill(0xffffff);
+        const selected = n === this.selected || n === this.hover;
+        const color=hsl(h,nodeSat(n,act),act?62:42);
+        // Keep the canonical type color at all times. Selection adds a separate halo.
+        g.roundRect(x-w/2,y-height/2,w,height,radius).stroke({width:2.5,color,alpha:n.a});
+        if(selected)g.roundRect(x-w/2-3,y-height/2-3,w+6,height+6,radius+2).stroke({width:1.5,color:0xffffff,alpha:n.a});
+        continue;
+      }
       if (n.linear && n.type !== TP) {                           // beat pill
         const w = Math.max(n.r * 2, (n.bx1! - n.bx0!) + n.r * 2);
         g.roundRect(x - w / 2, y - n.r, w, n.r * 2, n.r).fill({ color: hsl(h, nodeSat(n, act), act ? 62 : 42), alpha: n.a * .85 });
@@ -497,7 +692,7 @@ export class GraphNavigator {
   private drawLabels(nodes: N[], focus: N | null, near: Set<string> | null) {
     const k = this.world.scale.x;
     const want: { n: N; s: string; pinned: boolean }[] = [];
-    if (this.anchored) for (const t of this.tps) if (t && t.act) want.push({ n: t, s: String(t.index! + 1), pinned: true });
+    if (this.anchored) for (const t of this.tps) if (t && t.act) want.push({ n: t, s: String(t.timeIndex! + 1), pinned: true });
     const pick = new Set<N>();
     if (focus) { if (!isDialogue(focus.type)) pick.add(focus); for (const id of near!) { const m = this.nodes.get(id)!; if (m.type !== TP && !isDialogue(m.type) && this.visible(m)) pick.add(m); } }
     else for (const n of nodes.filter(n => n.type !== TP && !isDialogue(n.type) && n.act).sort((a, b) => b.r - a.r).slice(0, 16)) pick.add(n);
@@ -510,7 +705,7 @@ export class GraphNavigator {
     const items = want.map((w, i) => {
       const t = this.labelPool[i]; if (t.text !== w.s) t.text = w.s; t.scale.set(1 / k);
       const o = this.labOff.get(w.n.id) ?? { ox: 0, oy: 0 }; this.labOff.set(w.n.id, o);
-      const ax = w.n.x!, ay = w.pinned ? w.n.y! + 20 / k : w.n.y! - w.n.r - 9 / k;
+      const ax = w.n.x!, ay = w.pinned ? w.n.y! + 20 / k : w.n.y! - (this.frameImages.get(w.n.id)?.texture ? this.frameSize(w.n).h / 2 : w.n.r) - 9 / k;
       return { ...w, t, o, ax, ay, w: t.width + 10 / k, h: t.height + 4 / k };
     });
     // feed label sizes back into node collision + frame bounds; re-arm collide when the labelled set changes
@@ -525,7 +720,7 @@ export class GraphNavigator {
     if (changed && (this.selected || !this.hover)) { this.refreshCollide(); this.reheat(0.12); }
     // relax: push overlapping boxes apart (more iterations while something is focused)
     // seed: focused neighbours' labels start pushed radially away from the focus so they fan out
-    if (focus) for (const it of items) if (!it.pinned && it.n !== focus && Math.hypot(it.o.ox, it.o.oy) < 1 / k) {
+    if (focus) for (const it of items) if (!it.pinned && it.n !== focus && !(this.keepLayout&&this.stableIds.has(it.n.id)) && Math.hypot(it.o.ox, it.o.oy) < 1 / k) {
       const dx = it.ax - focus.x!, dy = it.ay - focus.y!, d = Math.hypot(dx, dy) || 1; it.o.ox = dx / d * 24 / k; it.o.oy = dy / d * 24 / k;
     }
     const pad = (focus ? 8 : 4) / k, iters = focus ? 14 : 4;
@@ -535,7 +730,7 @@ export class GraphNavigator {
         const dx = (B.ax + B.o.ox) - (A.ax + A.o.ox), dy = (B.ay + B.o.oy) - (A.ay + A.o.oy);
         const ox = (A.w + B.w) / 2 + pad - Math.abs(dx), oy = (A.h + B.h) / 2 + pad - Math.abs(dy);
         if (ox <= 0 || oy <= 0) continue;
-        const wa = A.pinned || A.n === focus ? 0 : 1, wb = B.pinned || B.n === focus ? 0 : 1; if (!wa && !wb) continue;
+        const wa=A.pinned||A.n===focus||(this.keepLayout&&this.stableIds.has(A.n.id))?0:1,wb=B.pinned||B.n===focus||(this.keepLayout&&this.stableIds.has(B.n.id))?0:1;if(!wa&&!wb)continue;
         const share = 0.9 / (wa + wb);
         if (oy < ox * 1.6) { const s = (dy >= 0 ? 1 : -1) * oy * share; A.o.oy -= s * wa; B.o.oy += s * wb; }   // prefer vertical separation
         else { const s = (dx >= 0 ? 1 : -1) * ox * share; A.o.ox -= s * wa; B.o.ox += s * wb; }
@@ -545,7 +740,8 @@ export class GraphNavigator {
     const lg = this.leaderG.clear();
     this.labelPool.forEach((t, i) => {
       const it = items[i]; t.visible = !!it; if (!it) return;
-      it.o.ox = Math.max(-lim, Math.min(lim, it.o.ox * spring)); it.o.oy = Math.max(-lim, Math.min(lim, it.o.oy * spring));
+      const relax=this.keepLayout&&this.stableIds.has(it.n.id)?1:spring;
+      it.o.ox = Math.max(-lim, Math.min(lim, it.o.ox * relax)); it.o.oy = Math.max(-lim, Math.min(lim, it.o.oy * relax));
       // keep every label box inside the frame's safety margin
       const SM = 12;
       const cxL = Math.max(SM + it.w / 2, Math.min(this.W - SM - it.w / 2, it.ax + it.o.ox));
@@ -587,6 +783,10 @@ export class GraphNavigator {
     for (const n of this.sim.nodes()) {
       if (n.type === TP && !this.anchored) continue;
       let d = Math.hypot(n.x! - p.x, n.y! - p.y);
+      if (this.frameImages.get(n.id)?.container.visible) {
+        const { w, h } = this.frameSize(n);
+        if (Math.abs(n.x! - p.x) <= w / 2 + 3 && Math.abs(n.y! - p.y) <= h / 2 + 3) d = 0;
+      }
       if (n.linear && n.type !== TP && Math.abs(n.y! - p.y) < n.r + 4 && p.x >= n.bx0! - n.r && p.x <= n.bx1! + n.r) d = 0;
       if (isDialogue(n.type)) { const b = this.bb(n); if (Math.abs(n.x! - p.x) <= b.w / 2 + 3 && Math.abs(n.y! - p.y) <= b.h / 2 + 3) d = 0; }
       if (d < n.r + 6 / this.world.scale.x && d < bd) { best = n; bd = d; }
@@ -598,18 +798,26 @@ export class GraphNavigator {
     cv.addEventListener('pointerdown', ev => {
       const node = this.hit(this.toWorld(ev));
       drag = { x: ev.clientX, y: ev.clientY, wx: this.world.x, wy: this.world.y, moved: false, node: node && !node.linear ? node : null };
+      this.nodeDragActive=!!drag.node;
       cv.setPointerCapture(ev.pointerId);
     });
     cv.addEventListener('pointermove', ev => {
       if (!drag) { (this as any)._mouse = this.toWorld(ev); this.reheat(0.03); const h = this.hit(this.toWorld(ev)); if (h !== this.hover) { this.hover = h; cv.style.cursor = h ? 'pointer' : 'default'; } return; }
       const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-      if (drag.node && drag.moved) { const p = this.toWorld(ev); drag.node.fx = p.x; drag.node.fy = p.y; this.reheat(0.15); }
+      if (drag.node && drag.moved) { this.userLayoutChange();const p = this.toWorld(ev); drag.node.fx = p.x; drag.node.fy = p.y; this.reheat(0.15); }
 
     });
     cv.addEventListener('pointerup', ev => {
       if (drag?.node) { drag.node.fx = undefined; drag.node.fy = undefined; }
+      this.nodeDragActive=false;
+      if(drag?.node&&drag.moved){this.userLayoutChange();this.reheat(0.15);}
       if (drag && !drag.moved) this.select(this.hit(this.toWorld(ev)));
       drag = null;
+      this.opts.onViewChange?.();
+    });
+    cv.addEventListener('pointercancel',()=>{
+      if(drag?.node){drag.node.fx=drag.node.fy=undefined;this.userLayoutChange();this.reheat(0.15);}
+      this.nodeDragActive=false;drag=null;
     });
     cv.addEventListener('pointerleave', () => { this.hover = null; (this as any)._mouse = null; });
     // fixed frame: no zoom or pan. Wheel over the graph steps through time instead.
@@ -618,11 +826,16 @@ export class GraphNavigator {
     // bottom bar: one solid line + a round thumb; click or drag anywhere on it
     const barIndex = (ev: PointerEvent) => { const r = this.el.track.getBoundingClientRect(); return ((ev.clientX - r.left) / r.width) * Math.max(this.tps.length - 1, 1); };
     let barDrag = false;
-    this.el.bar.addEventListener('pointerdown', ev => { barDrag = true; this.el.bar.setPointerCapture(ev.pointerId); this.setWindow(barIndex(ev)); });
+    this.el.bar.addEventListener('pointerdown', ev => { barDrag = this.timelineDragActive = true; this.el.bar.setPointerCapture(ev.pointerId); this.setWindow(barIndex(ev)); });
     this.el.bar.addEventListener('pointermove', ev => { if (barDrag) this.setWindow(barIndex(ev)); });
-    this.el.bar.addEventListener('pointerup', () => { barDrag = false; });
+    const endBarDrag=()=>{barDrag=this.timelineDragActive=false;if(!this.keepLayout){this.userLayoutChange();this.reheat(0.18);}};
+    this.el.bar.addEventListener('pointerup',endBarDrag);
+    this.el.bar.addEventListener('pointercancel',endBarDrag);
     this.el.bar.addEventListener('wheel', ev => { ev.preventDefault(); this.glide(ev); }, { passive: false });
+    this.el.toggle.addEventListener('click', () => this.setPanelOpen(!this.panelOpen));
     this.el.span.addEventListener('input', () => this.setWindow(this.center, Number(this.el.span.value)));
+    this.el.vis.addEventListener('scroll',()=>this.opts.onViewChange?.(),true);
+    this.el.detail.addEventListener('scroll',()=>this.opts.onViewChange?.(),true);
     window.addEventListener('keydown', ev => {
       const tag = (ev.target as HTMLElement).tagName; if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (ev.key === 'ArrowRight') this.setWindow(this.center + 1);
@@ -640,14 +853,14 @@ export class GraphNavigator {
       if (act === 'type') flip(this.hiddenTypes);
       if (act === 'node') flip(this.hiddenNodes);
       if (act === 'solo') flip(this.solo);
-      if (act === 'fold') { flip(this.open); this.renderVis(); return; }
+      if (act === 'fold') { flip(this.open); this.renderVis();this.opts.onViewChange?.(); return; }
       if (act === 'tps') this.anchored = !this.anchored;
       if (act === 'reset') { this.hiddenLevels.clear(); this.hiddenTypes.clear(); this.hiddenNodes.clear(); this.solo.clear(); this.anchored = true; }
-      this.commit(0.5);
+      this.userLayoutChange();this.commit(0.5);this.opts.onViewChange?.();
     });
     this.el.detail.addEventListener('click', ev => {
       const b = (ev.target as HTMLElement).closest('[data-node]') as HTMLElement | null; if (!b) return;
-      const n = this.nodes.get(b.dataset.node!); if (n?.type === TP) this.setWindow(n.index!); this.select(n ?? null);
+      const n = this.nodes.get(b.dataset.node!); if (n?.type === TP) this.setWindow(n.timeIndex!); this.select(n ?? null);
     });
   }
   private gTarget: number | null = null; private gPos = 0; private gRaf = 0;
@@ -665,10 +878,25 @@ export class GraphNavigator {
     }; this.gRaf = requestAnimationFrame(step); }
   }
   select(n: N | null) {
+    if(n!==this.selected)this.clearDetailScrollRestore();
     this.selected = n; this.renderDetail(); this.renderVis(); this.reheat(n ? 0.35 : 0.15);
-    this.opts.onSelect?.(n ? { id: n.id, type: n.type, index: n.index } : null);
+    this.opts.onSelect?.(n ? { id: n.id, type: n.type, index: n.timeIndex } : null);
+    this.opts.onViewChange?.();
   }
   stats() { return { nodes: this.nodes.size - this.tps.length, edges: this.links.length, timepoints: this.tps.length }; }
+  /** Save only the current presentation, without source text, credentials or automatic project selection. */
+  captureView():NavigatorViewState {
+    const [lo]=this.windowRange(),anchor=this.selected?.type===TP&&this.inWindow(this.selected.timeIndex!)?this.selected:this.tps[this.center]??this.tps[lo];
+    return {version:1,center:this.center,centerId:this.tps[this.center]?.id,span:this.span,windowStart:lo,anchored:this.anchored,selected:this.selected?.id??null,
+      settled:this.keepLayout&&(this.sim?.alpha()??1)===0,
+      ...(anchor?{anchor:{timepoint:anchor.id,offset:anchor.timeIndex!-lo}}:{}),
+      camera:{x:this.world.x,y:this.world.y,scale:this.world.scale.x},viewport:{width:this.W,height:this.H},panelOpen:this.panelOpen,
+      detailScroll:this.detailScrollTarget(),tracksScroll:this.el.vis.scrollTop,
+      trackListScroll:Object.fromEntries([...this.el.vis.querySelectorAll<HTMLElement>('[data-scroll-key]')].map(el=>[el.dataset.scrollKey!,el.scrollTop])),
+      hiddenLevels:[...this.hiddenLevels],hiddenTypes:[...this.hiddenTypes],hiddenNodes:[...this.hiddenNodes],solo:[...this.solo],expanded:[...this.open],
+      layout:[...this.nodes.values()].filter(n=>!n.linear&&this.visible(n)&&this.inScope(n)&&Number.isFinite(n.x)&&Number.isFinite(n.y)).slice(0,500)
+        .map(n=>({id:n.id,x:n.x!,y:n.y!,...this.labOff.get(n.id)}))};
+  }
 
   // ── programmatic control (host apps, automation, the testbed) ──
   /** Select a node by id (or clear with null). Returns false if the id is unknown or out of scope. */
@@ -678,14 +906,14 @@ export class GraphNavigator {
     this.select(n); return true;
   }
   /** Time points on (anchored) or hidden (radial gravity mode). */
-  setRadial(on: boolean) { if (this.anchored === !on) return; this.anchored = !on; this.commit(0.5); }
+  setRadial(on: boolean) { if (this.anchored === !on) return; this.anchored = !on;this.userLayoutChange(); this.commit(0.5);this.opts.onViewChange?.(); }
   /** Solo / hide by level ('L4') or type ('L4.CAST'). Empty arrays clear. */
   setVisibility(v: { solo?: string[]; hideLevels?: string[]; hideTypes?: string[] }) {
     if (v.solo) this.solo = new Set(v.solo);
     if (v.hideLevels) this.hiddenLevels = new Set(v.hideLevels);
     if (v.hideTypes) this.hiddenTypes = new Set(v.hideTypes);
     if ((v as any).hideNodes) this.hiddenNodes = new Set((v as any).hideNodes);
-    this.commit(0.3);
+    this.userLayoutChange();this.commit(0.3);this.opts.onViewChange?.();
   }
   /** Everything an observer needs to know about what is on screen right now. */
   snapshot() {
@@ -707,21 +935,95 @@ export class GraphNavigator {
   }
 
   // ───────────────────────────────────────────── panels
-  private renderBar() {
+  private updatePanelMode() {
+    const hasSelection = !!this.selected;
+    this.el.vis.hidden = hasSelection;
+    this.el.detail.hidden = !hasSelection;
+    this.el.sidebar.dataset.hasSelection = String(hasSelection);
+  }
+  private setPanelOpen(open: boolean, animated = true) {
+    const layout=this.root.querySelector<HTMLElement>('[data-layout]')!,transition=layout.style.transition;
+    if(!animated)layout.style.transition='none';
+    this.panelOpen = open;
+    this.root.dataset.panelOpen = String(open);
+    this.el.toggle.setAttribute('aria-expanded', String(open));
+    this.el.toggle.setAttribute('aria-label', `${open ? 'Hide' : 'Show'} graph sidebar`);
+    this.el.toggle.setAttribute('title', `${open ? 'Hide' : 'Show'} graph sidebar`);
+    this.el.sidebar.setAttribute('aria-hidden', String(!open));
+    this.el.sidebar.toggleAttribute('inert', !open);
+    const chevron = this.el.toggle.querySelector('[data-chevron]');
+    chevron?.classList.toggle('rotate-180', open);
+    if(!animated){layout.getBoundingClientRect();layout.style.transition=transition;}
+    this.opts.onViewChange?.();
+  }
+  private barMotion:{stop:()=>void}[]=[];
+  private renderBar(animated = true) {
+    for(const motion of this.barMotion)motion.stop();this.barMotion=[];
     const n = this.tps.length; if (!n) { this.el.win.style.opacity = this.el.thumb.style.opacity = '0'; return; }
     const tr = this.el.track.getBoundingClientRect(), br = this.el.bar.getBoundingClientRect();
     const x = (i: number) => tr.left - br.left + (i / Math.max(n - 1, 1)) * tr.width;
     const [lo, hi] = this.windowRange();
     this.el.win.style.opacity = this.el.thumb.style.opacity = '1';
     const spring = { type: 'spring' as const, stiffness: 420, damping: 38 };
-    animate(this.el.win, { left: `${x(lo)}px`, width: `${Math.max(3, x(hi) - x(lo))}px` }, spring);
-    animate(this.el.thumb, { left: `${x(this.center)}px` }, spring);
+    const windowStyle={left:`${x(lo)}px`,width:`${Math.max(3,x(hi)-x(lo))}px`},thumbStyle={left:`${x(this.center)}px`};
+    if(animated)this.barMotion=[animate(this.el.win,windowStyle,spring),animate(this.el.thumb,thumbStyle,spring)];
+    else{Object.assign(this.el.win.style,windowStyle);Object.assign(this.el.thumb.style,thumbStyle);}
     const s = this.stats();
     this.el.hud.style.display = 'none'; void `<span class="font-semibold text-ink-100">${s.nodes}</span> nodes · <span class="font-semibold text-ink-100">${s.edges}</span> edges · time points <span class="font-semibold text-focus">${lo + 1}–${hi + 1}</span> of ${n}`;
   }
   // Visibility as editor tracks: [▸ fold] ● name … count [S] [eye]; levels fold open into their node types
   private open = new Set<string>();
+  private panelMarkup=new WeakMap<HTMLElement,string>();
+  private detailNode:string|undefined;
+  private pendingDetailScroll:{node:N;preview:HTMLImageElement;top:number;cleanup:()=>void}|undefined;
+  private clearDetailScrollRestore(){this.pendingDetailScroll?.cleanup();}
+  private detailScrollTarget(){const pending=this.pendingDetailScroll;return pending&&pending.node===this.selected?pending.top:this.el.detail.scrollTop;}
+  private restoreDetailScroll(top:number){
+    this.clearDetailScrollRestore();
+    const panel=this.el.detail,node=this.selected,preview=panel.querySelector<HTMLImageElement>('img[data-preview]');
+    panel.scrollTop=top;
+    if(!node||!preview||preview.complete||top<=0)return;
+    let frame=0;
+    const intentEvents=['wheel','touchstart','pointerdown','keydown'];
+    const pending={node,preview,top,cleanup:()=>{}};
+    const cleanup=()=>{
+      cancelAnimationFrame(frame);preview.removeEventListener('load',ready);preview.removeEventListener('error',ready);
+      for(const event of intentEvents)panel.removeEventListener(event,cancel,true);
+      if(this.pendingDetailScroll===pending)this.pendingDetailScroll=undefined;
+    };
+    const cancel=()=>{cleanup();this.opts.onViewChange?.();};
+    const ready=()=>{
+      frame=requestAnimationFrame(()=>{
+        if(this.pendingDetailScroll!==pending)return;
+        const sameContext=this.selected===node&&panel.contains(preview);cleanup();
+        // Read the final image layout before replacing a browser-clamped/anchored
+        // offset. Only real input cancels the requested view; scroll events do not.
+        if(sameContext)panel.scrollTop=Math.min(top,Math.max(0,panel.scrollHeight-panel.clientHeight));
+        this.opts.onViewChange?.();
+      });
+    };
+    pending.cleanup=cleanup;this.pendingDetailScroll=pending;
+    preview.addEventListener('load',ready,{once:true});preview.addEventListener('error',ready,{once:true});
+    for(const event of intentEvents)panel.addEventListener(event,cancel,{capture:true,passive:true});
+  }
+  private replacePanel(panel:HTMLElement,html:string,preserveScroll=true) {
+    if(this.panelMarkup.get(panel)===html)return false;
+    const top=panel===this.el.detail?this.detailScrollTarget():panel.scrollTop,left=panel.scrollLeft;
+    const nested=new Map([...panel.querySelectorAll<HTMLElement>('[data-scroll-key]')].map(el=>[el.dataset.scrollKey!,el.scrollTop]));
+    const focused=document.activeElement instanceof HTMLElement&&panel.contains(document.activeElement)?document.activeElement:null;
+    const key=focused?['data-pick','data-node','data-act','data-key'].filter(k=>focused.hasAttribute(k)).map(k=>`[${k}="${CSS.escape(focused.getAttribute(k)!)}"]`).join(''):'';
+    if(panel===this.el.detail)this.clearDetailScrollRestore();
+    panel.innerHTML=html;this.panelMarkup.set(panel,html);
+    if(preserveScroll){
+      if(key)panel.querySelector<HTMLElement>(key)?.focus({preventScroll:true});
+      if(panel===this.el.detail)this.restoreDetailScroll(top);else panel.scrollTop=top;
+      panel.scrollLeft=left;
+      for(const el of panel.querySelectorAll<HTMLElement>('[data-scroll-key]'))el.scrollTop=nested.get(el.dataset.scrollKey!)??0;
+    }else panel.scrollTop=panel.scrollLeft=0;
+    return true;
+  }
   private renderVis() {
+    this.updatePanelMode();
     const byLevel: Partial<Record<Level, Record<string, number>>> = {};
     for (const n of this.nodes.values()) if (n.type !== TP && n.act > 0) { const l = n.level as Level; (byLevel[l] ??= {})[n.type] = (byLevel[l]![n.type] ?? 0) + 1; }
     for (const n of this.nodes.values()) if (n.type !== TP) { const l = n.level as Level; (byLevel[l] ??= {})[n.type] ??= 0; }
@@ -732,7 +1034,7 @@ export class GraphNavigator {
     const eBtn = (act: string, key: string, on: boolean) => `<button data-act="${act}" data-key="${esc(key)}" title="${on ? 'Hide' : 'Show'}" class="grid size-6 place-items-center rounded-md transition-colors ${on ? 'bg-ink-800 text-ink-100 hover:bg-ink-700' : 'bg-transparent text-ink-500 hover:text-ink-300'}">${eye(on)}</button>`;
     const levels: Level[] = [...LEVELS, ...(byLevel.U ? ['U' as Level] : [])];
     const soloOn = this.solo.size > 0;
-    this.el.vis.innerHTML = `
+    const html = `
       <div class="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.18em] text-ink-300">Tracks
         <span class="normal-case tracking-normal text-ink-500">in view only</span>
         <button data-act="reset" class="ml-auto normal-case tracking-normal text-focus hover:underline">reset</button></div>
@@ -761,7 +1063,7 @@ export class GraphNavigator {
               <button data-act="fold" data-key="t:${esc(t)}" title="${tOpen ? 'Hide' : 'Show'} each ${esc(typeName(t))}" class="grid size-5 shrink-0 place-items-center rounded text-ink-400 hover:text-ink-100"><svg viewBox="0 0 24 24" class="size-3.5 transition-transform duration-200 ${tOpen ? 'rotate-90' : ''}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
               <span class="size-2 rounded-full" style="background:hsl(${typeHue(t)} 80% 62%)"></span><button data-act="fold" data-key="t:${esc(t)}" class="flex-1 truncate text-left capitalize">${esc(typeName(t))}</button>
               <i class="not-italic tabular-nums ${c ? 'text-ink-300' : 'text-ink-500'}">${c}</i>${sBtn(t)}${eBtn('type', t, ton)}</div>
-            ${tOpen ? `<div class="ml-6 max-h-56 space-y-px overflow-y-auto border-l border-ink-700 pl-2">${members.length ? members.map(n => {
+            ${tOpen ? `<div data-scroll-key="${esc(t)}" class="ml-6 max-h-56 space-y-px overflow-y-auto border-l border-ink-700 pl-2">${members.length ? members.map(n => {
               const non = ton && !this.hiddenNodes.has(n.id), sel = this.selected?.id === n.id;
               return `<div class="flex items-center gap-1.5 rounded px-1 py-px ${sel ? 'bg-focus/15' : 'hover:bg-ink-800'} ${(soloOn ? this.solo.has(n.id) || this.solo.has(t) || this.solo.has(l) : non) ? '' : 'opacity-50'}">
                 <button data-pick="${esc(n.id)}" title="Select" class="flex-1 truncate text-left text-[11px] ${sel ? 'text-focus' : 'text-ink-200'}">${esc(n.label)}</button>
@@ -770,21 +1072,41 @@ export class GraphNavigator {
           }).join('')}</div>` : ''}
         </div>`;
       }).join('')}</div>`;
+    this.replacePanel(this.el.vis,html);
   }
   private renderDetail() {
+    if(this.pendingDetailScroll?.node!==this.selected)this.clearDetailScrollRestore();
+    this.updatePanelMode();
     const n = this.selected;
-    if (!n) { this.el.detail.innerHTML = `<div class="mt-6 text-center text-ink-500">Click a node to inspect it<div class="mt-2 text-[11px]">← → move through time · ↑ ↓ more / fewer in view · scroll to step through time</div></div>`; return; }
+    if (!n) { this.replacePanel(this.el.detail,'',false);this.detailNode=undefined; return; }
     const nb = [...this.scopedNeighbours(n)].map(id => this.nodes.get(id)!);
     const groups: Record<string, N[]> = {}; for (const m of nb) (groups[m.type] ??= []).push(m);
-    const tpl = (groups[TP] ?? []).sort((a, b) => a.index! - b.index!); delete groups[TP];
-    const h = nodeHue(n), props = Object.entries(n.props ?? {}).filter(([, v]) => v !== undefined && typeof v !== 'object');
-    this.el.detail.innerHTML = `
-      <div class="text-[10px] font-bold uppercase tracking-[.18em]" style="color:hsl(${h} 80% 72%)">${n.type === TP ? 'Time point ' + (n.index! + 1) : esc(n.level + ' · ' + typeName(n.type))}</div>
+    const tpl = (groups[TP] ?? []).sort((a, b) => a.timeIndex! - b.timeIndex!); delete groups[TP];
+    const h = nodeHue(n), props = Object.entries(n.props ?? {}).filter(([, v]) => v !== undefined && v !== null);
+    const detailValue=(v:unknown):string=>Array.isArray(v)?v.map(detailValue).join(' · '):typeof v==='object'?JSON.stringify(v,null,2):String(v);
+    const html = `
+      ${n.thumbnail_url ? `<img data-preview src="${esc(n.thumbnail_url)}" alt="${esc(n.label)} preview" class="mb-3 max-h-56 w-full rounded-lg border border-ink-700 bg-ink-900 object-contain">` : ''}
+      ${n.media?.length ? `
+        <section class="mb-4" aria-label="Linked media">
+          <div class="mb-2 text-[10px] font-bold uppercase tracking-[.18em] text-ink-300">Media · ${n.media.length}</div>
+          <div data-scroll-key="media-gallery" data-media-gallery class="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto pr-1">
+            ${n.media.map(m=>`<figure class="min-w-0 rounded-lg border border-ink-700 bg-ink-900/60 p-1">
+              <img src="${esc(m.thumbnail_url)}" alt="${esc(m.label||m.role)}" loading="lazy" class="h-28 w-full rounded-md object-contain" data-media-id="${esc(m.media_id)}">
+              <figcaption class="mt-1 truncate px-1 text-[10px] text-ink-300" title="${esc(m.label||m.role)}">${esc(m.label||m.role)}</figcaption>
+              ${m.time_point?`<button data-node="${esc(m.time_point)}" class="px-1 text-[9px] text-focus hover:underline">Time point ${(this.nodes.get(m.time_point)?.timeIndex??0)+1}</button>`:''}
+              ${m.section==='profile'?'<span class="block px-1 text-[9px] text-ink-400">Profile reference</span>':''}
+            </figure>`).join('')}
+          </div>
+        </section>` : ''}
+      <div class="text-[10px] font-bold uppercase tracking-[.18em]" style="color:hsl(${h} 80% 72%)">${n.type === TP ? 'Time point ' + (n.timeIndex! + 1) : esc(n.level + ' · ' + typeName(n.type))}</div>
       <div class="mt-1 text-[15px] font-semibold leading-snug">${esc(n.label)}</div>
       <div class="mt-1 text-ink-300">${nb.length} connections${n.type === TP ? '' : ` · in ${tpl.length} time point${tpl.length === 1 ? '' : 's'}`}</div>
-      ${props.length ? `<div class="mt-3 space-y-1">${props.map(([k, v]) => `<div class="flex gap-2 border-b border-ink-700 pb-1"><span class="min-w-16 text-ink-500">${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}</div>` : ''}
-      ${tpl.length ? `<div class="mt-4 mb-1 text-[10px] uppercase tracking-[.18em] text-ink-300">Time points</div><div class="flex flex-wrap gap-1">${tpl.map(t => `<button data-node="${t.id}" class="min-w-7 rounded-full border px-2 py-0.5 tabular-nums transition-colors ${this.inWindow(t.index!) ? 'border-ink-100 bg-ink-100 text-ink-900' : 'border-ink-700 text-ink-300 hover:border-ink-300'}">${t.index! + 1}</button>`).join('')}</div>` : ''}
+      ${props.length ? `<div class="mt-3 space-y-1">${props.map(([k, v]) => `<div class="flex gap-2 border-b border-ink-700 pb-1"><span class="min-w-16 text-ink-500">${esc(k)}</span><span class="min-w-0 flex-1 whitespace-pre-wrap break-words">${esc(detailValue(v))}</span></div>`).join('')}</div>` : ''}
+      ${tpl.length ? `<div class="mt-4 mb-1 text-[10px] uppercase tracking-[.18em] text-ink-300">Time points</div><div class="flex flex-wrap gap-1">${tpl.map(t => `<button data-node="${t.id}" class="min-w-7 rounded-full border px-2 py-0.5 tabular-nums transition-colors ${this.inWindow(t.timeIndex!) ? 'border-ink-100 bg-ink-100 text-ink-900' : 'border-ink-700 text-ink-300 hover:border-ink-300'}">${t.timeIndex! + 1}</button>`).join('')}</div>` : ''}
       ${Object.entries(groups).map(([t, ms]) => `<div class="mt-4 mb-1 flex items-center gap-2 text-[10px] uppercase tracking-[.18em] text-ink-300"><span class="size-2 rounded-full" style="background:hsl(${typeHue(t)} 80% 62%)"></span>${esc(typeName(t))} · ${ms.length}</div>
         ${ms.slice(0, 40).map(m => `<button data-node="${m.id}" class="block w-full truncate rounded px-2 py-0.5 text-left hover:bg-ink-800">${esc(m.label)}</button>`).join('')}${ms.length > 40 ? `<div class="px-2 text-ink-500">+${ms.length - 40} more</div>` : ''}`).join('')}`;
+    const changed=this.replacePanel(this.el.detail,html,this.detailNode===n.id);this.detailNode=n.id;
+    if(changed){const preview=this.el.detail.querySelector<HTMLImageElement>('[data-preview]');preview?.addEventListener('error',()=>preview.remove(),{once:true});}
   }
 }
+

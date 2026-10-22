@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "storyatom-pregraph-test",
+  "version": "0.1.0",
+  "description": "Isolated two-stage Story Atom cloud pregraph completion test.",
+  "author": {
+    "name": "House-Epoch"
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Story Atom Pregraph Test",
+        "shortDescription": "Test the complete graph loop",
+        "longDescription": "Connects an isolated Railway test service to exercise temporal extraction and evidence-backed cleanup from one request. Attach a script or PDF, or provide text; the service processes the document directly without a filesystem path.",
+        "developerName": "House-Epoch",
+        "category": "Productivity",
+        "capabilities": [],
+        "defaultPrompt": "Run the complete Story Atom pregraph on my supplied test text, through both stages, and verify server completion."
+      }
+    }
+  }
+}

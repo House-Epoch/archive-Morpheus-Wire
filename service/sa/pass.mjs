@@ -1,0 +1,182 @@
+// GRAPH PASS - the code-orchestrated ingest loop (03 §2), now over the store and the node forms:
+//   segment (background run) → STAGE 1 EXTRACT per time point [2] → STAGE 2 CLEANUP per 30-time-point window [3]
+//   → STAGE 2B L5 PASS on the same window [3B] → LIVING STAGE [4] (validator enforces born_from after it).
+//   New source later → its time points go through extract / cleanup / L5, then REHYDRATE [5] instead of the living stage.
+// Each job hands the agent the frozen prompt, the verbatim source and the forms (with option lists from the graph).
+// The agent fills forms only; code builds every id. Rejections are flags (rule 10) and listed in the reply; the loop
+// moves on, and the agent fixes rejected entries through story_atom_change.
+// Progress lives on the project (sa_projects.graph_pass): the highest time point order each stage has covered.
+import { readFileSync } from 'node:fs';
+import { withContinuation } from './continuation.mjs';
+import { compactJobOptions } from './job-options.mjs';
+import { KINDS, levelOf } from './level_dag.mjs';
+import { buildForm, submitForm } from './forms.mjs';
+import {buildSemanticForm} from './semantics.mjs';
+import {buildRetireForm,submitSemanticForm,submitRetireForm} from './node-repair.mjs';
+import { loadGraph, validateProject } from './validator.mjs';
+import { buildTimePointForm, submitTimePointForm } from './time_points.mjs';
+import { buildStateForm, submitStateForm } from './states.mjs';
+import { FLAG_FORM, submitFlagForm } from './flags.mjs';
+import { getProject, markLivingStageComplete } from './projects.mjs';
+
+const prompt = name => readFileSync(new URL(`../../skill/prompts/${name}.md`, import.meta.url), 'utf8').trim();
+const loop = readFileSync(new URL('../../skill/LOOP.md', import.meta.url), 'utf8').trim();
+const withLoop = text => { const i=text.indexOf('\n'); return i<0?text+'\n\n'+loop:text.slice(0,i)+'\n\n'+loop+'\n\n'+text.slice(i+1); };
+export const PROMPTS = Object.freeze(Object.fromEntries(['extract', 'cleanup', 'l5_pass', 'living_stage', 'rehydrate'].map(n => [n, withLoop(prompt(n))])));
+export const EXTRACT_WINDOW = Math.max(1, Number(process.env.SA_EXTRACT_WINDOW) || 1);   // 1 time point per call (slot 2)
+export const CLEANUP_WINDOW = 30;                                                         // ~750 words (slot 3)
+
+const L1_TO_L4 = KINDS.filter(k => levelOf(k) <= 4);
+const L5 = KINDS.filter(k => levelOf(k) === 5);
+// which forms each stage may write (file 10 WRITES lines)
+export const STAGE_FORMS = Object.freeze({
+  extract: ['characters', 'locations', 'props', 'wardrobe', 'action', 'dialogue', 'time_of_day', 'time_point'],
+  cleanup: [...L1_TO_L4, 'wardrobe', 'relationships', 'time_point', 'semantic_relation', 'node_retire'],
+  l5_pass: [...L5, 'flag'],
+  living_stage: [...KINDS, 'time_point', 'semantic_relation', 'node_retire', 'flag'],
+  // change (living stage writes outside the loop): every form, including CONFIRM STATES
+  change: [...KINDS, 'time_point', 'state', 'semantic_relation', 'node_retire', 'flag'],
+});
+
+const EMPTY_PASS = { extract_through: 0, cleanup_through: 0, l5_through: 0, rehydrate: false };
+const passOf = project => ({ ...EMPTY_PASS, ...(project.graph_pass || {}) });
+const span = (tps, after, size) => tps.filter(t => t.order > after).slice(0, size);
+const sourceText = tps => tps.map(t => `[${t.id}] ${t.text}`).join('\n');
+
+/** The job the project is on: {job, stage, time_points, ...} or {done: true}. Pure: reads only. */
+export async function currentJob(store, project_id) {
+  const project = await getProject(store, project_id);
+  const p = passOf(project);
+  const tps = await store.list('sa_time_points', { project_id }, { order: 'order.asc' });
+  const last = tps.at(-1)?.order ?? 0;
+  if (!tps.length) return { done: false, stage: 'waiting_for_source', job: null };
+  let stage, window;
+  if (p.extract_through < last) { stage = 'extract'; window = span(tps, p.extract_through, EXTRACT_WINDOW); }
+  else if (p.l5_through < p.cleanup_through) { stage = 'l5_pass'; window = tps.filter(t => t.order > p.l5_through && t.order <= p.cleanup_through); }
+  else if (p.cleanup_through < last) { stage = 'cleanup'; window = span(tps, p.cleanup_through, CLEANUP_WINDOW); }
+  else if (!project.living_stage_completed_at) { stage = p.rehydrate ? 'rehydrate' : 'living_stage'; window = []; }
+  else {
+    // A completed pass is not a valid graph. Recheck after living-stage changes
+    // without mutating flags during a read.
+    const validation = await validateProject(store, project_id, { raiseFlags: false });
+    if (validation.problems.length) return { done:false,stage:'repair',job:null,validation:{checked:validation.checked,rejects:validation.problems.length,problems:validation.problems} };
+    return { done: true, stage: 'satisfied', job: null };
+  }
+  const job = window.length ? `${stage}_${window[0].id}` : stage;
+  return { done: false, stage, job, time_points: window.map(t => t.id), window, last };
+}
+
+function formsFor(stage, graph) {
+  const kinds = STAGE_FORMS[stage === 'rehydrate' ? 'living_stage' : stage];
+  const out = {};
+  for (const k of kinds) {
+    if (k === 'semantic_relation') out[k] = buildSemanticForm(graph);
+    else if (k === 'node_retire') out[k] = buildRetireForm(graph);
+    else if (k === 'time_point') out.time_point = buildTimePointForm(graph);
+    else if (k === 'flag') out.flag = FLAG_FORM;
+    else if (k === 'state') out.state = buildStateForm(graph);
+    else out[k] = buildForm(k, graph);
+  }
+  return out;
+}
+
+/** The current job, ready to hand to the agent: prompt + verbatim source + forms. */
+export async function issueJob(store, project_id) {
+  return withContinuation(await issueJobBody(store, project_id));
+}
+
+async function issueJobBody(store, project_id) {
+  const j = await currentJob(store, project_id);
+  if (j.stage === 'repair') return compactJobOptions({
+    project_id,done:false,stage:'repair',job:null,validation:j.validation,
+    instructions:'The living-stage pass finished, but the graph has validator rejections. Read the flag bucket. Repair the listed nodes using story_atom_change with these forms, node and expected_version; then call story_atom_next. Only zero current validator rejections is SATISFIED.',
+    forms:formsFor('change',await loadGraph(store,project_id)),
+  });
+  if (j.done) {
+    const graph=await loadGraph(store,project_id);
+    const discover=form=>({...form,fields:Object.fromEntries(Object.entries(form.fields).map(([name,{options,...field}])=>[name,field])),known_nodes:undefined,
+      discovery:'This completed-project schema omits potentially large option lists. Use story_atom_find and story_atom_node for active same-project ids, current versions and source time-point ids before writing.'});
+    return compactJobOptions({project_id,done:true,stage:j.stage,job:null,validation_scope:'Structural DAG, supplied references and recorded semantic evidence; not source completeness, review approval or media readiness.',
+      instructions:'The graph is SATISFIED structurally. Read the flag bucket and source before production. The supplied semantic_relation and node_retire forms support explicit corrections through story_atom_change; do not submit a completed job. Correct references through their own forms before retiring an erroneous node. Generic merge/split/retype is unsupported.',
+      forms:{semantic_relation:discover(buildSemanticForm(graph)),node_retire:discover(buildRetireForm(graph))}});
+  }
+  if (!j.job) return {project_id,done:false,stage:j.stage,job:null,
+    instructions:'No source yet. Add one with story_atom_add_source (or story_atom_start), then poll story_atom_next.'};
+  const graph = await loadGraph(store, project_id);
+  const promptName = j.stage === 'rehydrate' ? 'rehydrate' : j.stage;
+  return compactJobOptions({
+    project_id, done: false, stage: j.stage, job: j.job,
+    time_points: j.time_points.length ? `${j.time_points[0]}..${j.time_points.at(-1)}` : 'whole story',
+    instructions: PROMPTS[promptName] + (j.stage === 'extract' ? '\n\nFORM EXECUTION ORDER: EXTRACT creates the entity nodes first. Record source-supported ownership, causation and blocking through semantic_relation in CLEANUP, after the form supplies their real ids. Do not invent ids or submit semantic_relation during EXTRACT.' : '') + '\n\nSUBMIT: story_atom_submit {project_id, job, forms: {<form kind>: [entries]}}. Only the form kinds listed in forms.',
+    ...(j.window.length ? { source: sourceText(j.window) } : {}),
+    forms: formsFor(j.stage, graph),
+  });
+}
+
+// write order inside one batch: lower levels first (parents before children), then time points, states and flags
+const rank = k => (k === 'time_point' ? 7 : k === 'state' ? 8 : k === 'semantic_relation' ? 9 : k === 'node_retire' ? 10 : k === 'flag' ? 11 : levelOf(k));
+
+/**
+ * Apply filled forms {kind: entries[]} allowed for `stage`. Returns {results: {kind: {written, rejected, ...}}, rejected_kinds}.
+ */
+export async function applyForms(store, { project_id, stage, forms, written_by = 'system' }) {
+  if (!forms || typeof forms !== 'object' || Array.isArray(forms)) throw new Error('FORMS_MUST_BE_AN_OBJECT');
+  const allowed = STAGE_FORMS[stage === 'rehydrate' ? 'living_stage' : stage];
+  const results = {}, rejected_kinds = [];
+  // A source's LEVEL write and semantic write are separate CAS operations. Never guess the version produced by an earlier form.
+  const deferredSources = new Set(Object.entries(forms)
+    .filter(([kind, entries]) => allowed.includes(kind) && KINDS.includes(kind) && Array.isArray(entries))
+    .flatMap(([, entries]) => entries.map(entry => entry?.node).filter(node => typeof node === 'string')));
+  for (const kind of Object.keys(forms).sort((a, b) => (rank(a) ?? 99) - (rank(b) ?? 99))) {
+    const entries = forms[kind];
+    if (!allowed.includes(kind)) { rejected_kinds.push({ kind, problem: `the ${stage} stage does not write ${kind}; use one of: ${allowed.join(', ')}` }); continue; }
+    if (!Array.isArray(entries)) { rejected_kinds.push({ kind, problem: 'entries must be a list' }); continue; }
+    if (kind === 'semantic_relation') results[kind] = await submitSemanticForm(store, { project_id, entries, written_by, deferredSources });
+    else if (kind === 'node_retire') results[kind] = await submitRetireForm(store, { project_id, entries, written_by });
+    else if (kind === 'time_point') results[kind] = await submitTimePointForm(store, { project_id, entries });
+    else if (kind === 'state') results[kind] = await submitStateForm(store, { project_id, entries, written_by });
+    else if (kind === 'flag') results[kind] = await submitFlagForm(store, { project_id, entries });
+    else results[kind] = await submitForm(store, { project_id, kind, entries, written_by });
+  }
+  return { results, rejected_kinds };
+}
+
+const summarize = ({ results, rejected_kinds }) => {
+  const written = Object.values(results).reduce((n, r) => n + (r.written?.length || 0) + (r.raised?.length || 0) + (r.answered?.length || 0), 0);
+  const rejected = Object.entries(results).flatMap(([kind, r]) => (r.rejected || []).map(x => ({ kind, ...x })));
+  return { written, rejected, rejected_kinds };
+};
+
+/**
+ * story_atom_submit: the filled forms for the current job. A submit for any other job is refused and the current
+ * job comes back. On success the stage advances and the next job is returned (the reply is also the next request).
+ */
+export async function submitJob(store, args) {
+  return withContinuation(await submitJobBody(store, args));
+}
+
+async function submitJobBody(store, { project_id, job, forms = {}, written_by = 'system' }) {
+  const cur = await currentJob(store, project_id);
+  if (cur.done || !cur.job) return { accepted: false, problem: cur.done ? 'The graph is already satisfied; write with story_atom_change.' : 'No job is open.', next: await issueJob(store, project_id) };
+  if (job !== cur.job) return { accepted: false, problem: `That is not the current job; the current job is ${cur.job}.`, next: await issueJob(store, project_id) };
+  const applied = await applyForms(store, { project_id, stage: cur.stage, forms, written_by });
+  const project = await getProject(store, project_id);
+  const p = passOf(project);
+  const through = cur.window.at(-1)?.order;
+  let validation;
+  if (cur.stage === 'extract') p.extract_through = through;
+  else if (cur.stage === 'cleanup') p.cleanup_through = through;
+  else if (cur.stage === 'l5_pass') p.l5_through = through;
+  else {
+    validation = (await markLivingStageComplete(store, project_id)).validation;
+    p.rehydrate = true;   // from now on new source ends in REHYDRATE
+  }
+  await store.update('sa_projects', { id: project_id }, { graph_pass: p });
+  return { accepted: true, job, ...summarize(applied), ...(validation ? { validation: { checked: validation.checked, rejects: validation.problems.length, flags: validation.flags } } : {}),
+    next: await issueJob(store, project_id) };
+}
+
+/** story_atom_change: living-stage writes through the same forms, outside the job loop. */
+export async function changeGraph(store, { project_id, forms, written_by = 'system' }) {
+  return summarize(await applyForms(store, { project_id, stage: 'change', forms, written_by }));
+}

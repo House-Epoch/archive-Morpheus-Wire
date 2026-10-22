@@ -1,0 +1,231 @@
+// SERVED MCP TOOLS (08 §4 Story Atom surface: start/submit/next, find/node/window/source/add_source, change, skill;
+// plus the project navigator, workspaces, flag bucket, rebase form and run status). Every tool runs as the signed-in
+// user (the shared token or API key) and every project-scoped call checks that the project is theirs.
+// All state is in the store (Supabase sa_* in production, memory in tests): nothing here touches the filesystem store.
+import { readFileSync } from 'node:fs';
+import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
+import { createProject, ownedProject, listProjects } from './projects.mjs';
+import { startIngest, readRun, listRuns } from './runs.mjs';
+import { withContinuation, withRejectedChange } from './continuation.mjs';
+import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
+import { find, readNode, readWindow, readSource, overview } from './reads.mjs';
+import { openFlags, submitFlagForm, FLAG_FORM } from './flags.mjs';
+import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceStyle, deleteWorkspace, listWorkspaces, getWorkspace,
+  buildWorkspaceForm, WORKSPACE_OUTPUTS } from './workspaces.mjs';
+import {conversationApproval} from './approval-confirmation.mjs';
+import { previewApprove, previewFrameReview, previewRebase, press } from './widgets.mjs';
+
+const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8').trim();
+export const SKILL = () => read('../../skill/SKILL.md');
+export const REINFORCEMENT = read('../../skill/prompts/reinforcement.md');
+const ADD_SOURCE_PROMPT = read('../../skill/ADD-SOURCE.md');
+const fail = code => { throw new Error(code); };
+
+const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+const s = description => ({ type: 'string', description });
+const project = s('Story Atom project id (project_<name>).');
+const formsSchema = { type: 'object', description: 'Filled forms: {<form kind>: [entries]}. Only kinds listed in the job forms.', additionalProperties: { type: 'array', items: { type: 'object' } } };
+const sourceProps = {
+  file: { $ref: '#/$defs/OpenAIFile' },
+  source_path: s('Reachable HTTPS download URL, or a path on the service filesystem only when that deployment allows it. A ChatGPT/host workspace path is not accessible to this cloud service.'),
+  text: s('Complete plain source text. If no supported host upload interface or uploaded-file object is available, extract the full document before submitting text. Preserve wording, order and paragraphs; never summarize or truncate.'),
+};
+const READ = { readOnlyHint: true, destructiveHint: false }, WRITE = { readOnlyHint: false, destructiveHint: false };
+
+
+// Success results for the four graph-loop tools. Tool errors use isError instead.
+export const CONTINUATION_OUTPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    loop_status: { type: 'string', enum: ['SATISFIED', 'NOT SATISFIED'] },
+    continuation: { type: 'string' },
+    completion_scope: { type: 'string', enum: ['graph_workflow'] },
+    done: { type: 'boolean' }, graph_done: { type: 'boolean' }, blocked: { type: 'boolean' },
+    next_action: {
+      type: 'object', properties: {
+        kind: { type: 'string', enum: ['submit_forms', 'poll', 'repair_forms', 'recover_source', 'provide_source', 'paused', 'inspect_state', 'complete'] },
+        tool: { type: ['string', 'null'] }, arguments: { type: 'object' },
+        requires: { type: 'array', items: { type: 'string' } },
+        after_ms: { type: 'number', minimum: 0 },
+        read_before_write: {
+          type: 'array', maxItems: 12, description: 'Refresh these exact rejected conflict nodes before repairing; inspect returned versions and facts rather than incrementing stale versions.',
+          items: { type: 'object', properties: {
+            tool: { type: 'string', enum: ['story_atom_node'] },
+            arguments: { type: 'object', properties: { project_id: project, node: { type: 'string' } }, required: ['project_id', 'node'], additionalProperties: false },
+          }, required: ['tool', 'arguments'], additionalProperties: false },
+        },
+        read_before_write_more: { type: 'integer', minimum: 1, description: 'Additional unique conflict nodes beyond the bounded read list; their returned rejection IDs still require reads before repair.' },
+        after: { type: 'object', properties: { tool: { type: 'string' }, arguments: { type: 'object' } }, required: ['tool', 'arguments'] },
+      }, required: ['kind', 'tool', 'arguments'], additionalProperties: true,
+    },
+    resume: {
+      type: 'object', properties: { project_id: project, run: { type: 'string' }, stage: { type: ['string', 'null'] }, job: { type: ['string', 'null'] } },
+      required: ['stage', 'job'], additionalProperties: true,
+    },
+  },
+  required: ['loop_status', 'continuation', 'completion_scope', 'done', 'graph_done', 'blocked', 'next_action', 'resume'],
+  additionalProperties: true,
+};
+
+export const TOOLS = [
+  { name: 'story_atom_start', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] },
+    description: 'Start a user-approved new source in a new project or the explicitly chosen project_id. Do not create an empty project just to open the plugin; show the Project Picker first. Use the host upload interface for file when it explicitly requests a local path; the service receives the resulting uploaded-file object. Otherwise supply that object, a reachable HTTPS source_path, or complete extracted text. The service cannot read an untransformed host path. Converts the upload to plain text and cuts it into 25-word time points in the background. Returns {project_id, run}; then call story_atom_next {project_id}.',
+    inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { ...sourceProps, name: s('Project name.'), project_id: project },
+      anyOf: [{ required: ['file'] }, { required: ['source_path'] }, { required: ['text'] }] } },
+  { name: 'story_atom_next', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: READ, description: 'The current job for a project: the prompt, the verbatim source and the forms to fill. While the source is still being cut, it returns the run status; poll again. {done:true} = graph SATISFIED.',
+    inputSchema: obj({ project_id: project }, ['project_id']) },
+  { name: 'story_atom_submit', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, description: 'Submit the filled forms for the current job: {project_id, job, forms: {<form kind>: [entries]}}. Code builds every id. Returns what was written, every rejection (each is also a flag) and the next job. Keep looping until done.',
+    inputSchema: obj({ project_id: project, job: s('The job id from story_atom_next.'), forms: formsSchema }, ['project_id', 'job', 'forms']) },
+  { name: 'story_atom_change', annotations: WRITE, description: 'Living stage: write the graph through the same forms outside the job loop (any LEVEL kind, time_point, state, flag). To change a known node give node + expected_version; first write wins.',
+    inputSchema: obj({ project_id: project, forms: formsSchema }, ['project_id', 'forms']) },
+  { name: 'story_atom_find', annotations: READ, description: 'Search the graph: query matches id / name / description; filter by kind, level (1-6) or a time point range (from/to). Returns the verbatim source slices of the time points it touches.',
+    inputSchema: obj({ project_id: project, query: s('Words to look for.'), kind: s('A LEVEL DAG kind or state.'), level: { type: 'integer', minimum: 1, maximum: 6 }, from: s('First time point id.'), to: s('Last time point id.') }, ['project_id']) },
+  { name: 'story_atom_node', annotations: READ, description: 'Read one node: fields, born_from parents, children, current media and its verbatim source slices.',
+    inputSchema: obj({ project_id: project, node: s('Node id.') }, ['project_id', 'node']) },
+  { name: 'story_atom_window', annotations: READ, description: 'Read the time points from..to with verbatim source text, their TIME POINT fields and the nodes touching them.',
+    inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.') }, ['project_id', 'from', 'to']) },
+  { name: 'story_atom_source', annotations: READ, description: 'The verbatim 25-word source slices for the given time point ids.',
+    inputSchema: obj({ project_id: project, time_points: { type: 'array', items: { type: 'string' } } }, ['project_id', 'time_points']) },
+  { name: 'story_atom_add_source', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] }, description: ADD_SOURCE_PROMPT,
+    inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps }, required: ['project_id'] } },
+  { name: 'story_atom_skill', annotations: READ, description: 'The full Story Atom skill: the loop, the forms and the naming rules.', inputSchema: obj({}) },
+  { name: 'story_atom_run', annotations: READ, description: 'Status of a background ingest run: job / jobs, done, result or error code. done covers ingestion only; graph_status is not_checked. Read story_atom_next for canonical graph completion.',
+    inputSchema: obj({ run: s('Run id.') }, ['run']) },
+  { name: 'story_atom_projects', annotations: WRITE, description: 'PROJECT NAVIGATOR: list your projects, create one, or open one (overview: time points, nodes per level, open flags, workspaces).',
+    inputSchema: obj({ action: { type: 'string', enum: ['list', 'create', 'open'] }, name: s('Name for create.'), project_id: project }, ['action']) },
+  { name: 'story_atom_workspace', annotations: WRITE,
+    description: 'Workspaces: list / read / create {name, output, time_points?, media_style?, style_ref?} / select / reorder {time_points} / style {media_style?, style_ref?} / delete. A workspace scopes generate, cost and stale; deleting it removes nothing from core.',
+    inputSchema: obj({ project_id: project, action: { type: 'string', enum: ['list', 'read', 'form', 'create', 'select', 'reorder', 'style', 'delete'] }, workspace_id: s('Workspace id.'),
+      name: s('Workspace name.'), output: { type: 'string', enum: WORKSPACE_OUTPUTS }, time_points: { type: 'array', items: { type: 'string' } }, media_style: s('media_style node id.'), style_ref: s('Style reference media id.') }, ['project_id', 'action']) },
+  { name: 'story_atom_flags', annotations: WRITE, description: 'The flag bucket: open flags of the project (check it every turn). With entries, the FLAG FORM: raise {kind, node?, message} or answer {flag, status: resolved|dismissed}.',
+    inputSchema: obj({ project_id: project, entries: { type: 'array', items: { type: 'object' } } }, ['project_id']) },
+  { name: 'story_atom_rebase', annotations: WRITE, description: 'REBASE FORM preview for a workspace: the changed nodes and what they touch. With rebase [{node, choice: rebase|edit_only|keep_old}] it only RECORDS the suggested answers for the form. Nothing is rebuilt or paid: only the person’s REBASE press in the widget does that.',
+    inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), rebase: { type: 'array', items: obj({ node: s('Changed node id.'), choice: { type: 'string', enum: ['rebase', 'edit_only', 'keep_old'] } }, ['node', 'choice']) } }, ['project_id', 'workspace_id']) },
+  {name:'story_atom_approval',annotations:WRITE,
+    description:'Present a canonical saved wave estimate in chat or voice, record the person’s explicit current contextual yes/no, or read its outcome. No widget click is needed. Present first and wait for the actual answer; confirmation evidence is agent-attested, not independently authenticated speech. Never invent a quote or treat general permission, silence, unrelated yes or a preview as approval. The first decision wins; after uncertain delivery use status with the same presentation_id. Only when current status returns retry_allowed:true after a definitive unused-grant rejection may retry_delivery explicitly forward that unchanged decision again; ambiguous delivery and consumed grants cannot be retried. This tool approves only the frozen wave and never submits provider work.',
+    inputSchema:obj({action:{type:'string',enum:['present','confirm','status','retry_delivery']},project_id:project,workspace_id:s('Owned workspace id.'),wave_id:s('Existing frozen wave_<32 hex>.'),
+      presentation_id:s('Exact model-visible presentation_id returned by present; required for confirm/status/retry_delivery. Recovery reuses the saved decision and does not request or replace person evidence.'),
+      channel:{type:'string',enum:['chat','voice']},person_quote:s('Exact current person response, never invented or paraphrased.'),
+      in_reply_to_presented_estimate:{type:'boolean',description:'True only when this exact person response answers the estimate/question just presented in this conversation.'},
+      person_message_id:s('Optional genuine host message/transcript reference, if available.')},['action','project_id','workspace_id','wave_id'])},
+  { name: 'story_atom_approve', annotations: READ, description: 'APPROVE preview: show the person the wave (or job) Morpheus Wire froze with request_wave_approval. Approves nothing. The person may use the APPROVE button, or the separate story_atom_approval present/confirm chat/voice path for a saved wave.',
+    inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), wave_id: s('wave_<32 hex> from request_wave_approval.'), job_id: s('job_<32 hex>, for a single job.'),
+      manifest_hash: s('manifest_hash from request_wave_approval.'), expected_version: { type: 'integer', minimum: 1, description: 'The wave version from request_wave_approval.' },
+      estimate_credits: { type: 'number', description: 'The route-table estimate to show.' } }, ['project_id', 'workspace_id', 'manifest_hash', 'expected_version']) },
+  { name: 'story_atom_frame_review', annotations: WRITE, description: 'FRAME REVIEW preview: the frames of up to six time points and their decisions. With decisions it only RECORDS them; a regenerate is approved only by the person pressing it in the widget.',
+    inputSchema: obj({ project_id: project, workspace_id: s('Workspace id.'), time_points: { type: 'array', items: { type: 'string' }, maxItems: 6 },
+      decisions: { type: 'array', maxItems: 6, items: obj({ time_point: s('Time point id.'), value: { type: 'string', enum: ['regenerate', 'edit', 'keep'] }, job_id: s('The prepared frame_regenerate job.') }, ['time_point', 'value']) } }, ['project_id', 'workspace_id']) },
+  // PERSON-ONLY widget action (shared press contract): hidden from the model (MCP Apps visibility app, ChatGPT private),
+  // callable by the widget only, and it needs the widget ticket the model never sees.
+  { name: 'story_atom_press', annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    _meta: { ui: { visibility: ['app'] }, 'openai/visibility': 'private', 'openai/widgetAccessible': true },
+    description: 'Widget only: the person pressed APPROVE, a frame regenerate / CONFIRM DECISIONS, or REBASE.',
+    inputSchema: obj({ ticket: s('The widget ticket from the preview _meta.'), payload: { type: 'object', description: 'What the person pressed.' } }, ['ticket']) },
+];
+export const PERSON_ONLY = new Set(['story_atom_press']);
+
+// one source argument → the ingest input (file object, URL, local path when allowed, or text)
+async function sourceInput(a, { textOnly, readFile }) {
+  const given = [a.file, a.text, a.source_path].filter(v => v !== undefined);
+  if (given.length > 1) fail('CHOOSE_ONE_SOURCE');
+  if (a.file !== undefined) return { file: validateUploadedFile(a.file) };
+  if (a.source_path !== undefined) {
+    const src = String(a.source_path || '').trim();
+    if (!src) fail('MISSING_SOURCE');
+    if (/^https?:\/\//i.test(src)) {
+      let file_name = null;
+      try { file_name = decodeURIComponent(new URL(src).pathname.split('/').filter(Boolean).at(-1) || '') || null; } catch { fail('INVALID_FILE_URL'); }
+      return { file: { download_url: src, file_id: 'source_path', ...(file_name ? { file_name } : {}) } };
+    }
+    if (textOnly) fail('SOURCE_PATH_DISABLED');
+    let bytes; try { bytes = readFile(src); } catch { fail('NO_SUCH_SOURCE'); }
+    return { bytes, file_name: src.split(/[\\/]/).at(-1) || null };
+  }
+  if (typeof a.text !== 'string' || !a.text.trim()) fail('MISSING_SOURCE');
+  return { text: a.text };
+}
+
+/**
+ * Run one tool as `user`. ctx: {store, morpheus, pressSecret, deps: {getDocument, textOnly, readFile}}.
+ */
+export async function callTool(ctx, user, name, a = {}) {
+  const { store } = ctx;
+  const deps = { getDocument: getUploadedDocument, textOnly: process.env.SA_TEXT_ONLY === 'true', readFile: readFileSync, ...(ctx.deps || {}) };
+  if (!user) fail('UNAUTHORIZED');
+  const owned = () => ownedProject(store, user, a.project_id);
+  const ingest = async project_id => {
+    const input = await sourceInput(a, deps);
+    if (input.bytes) await extractDocument({ file_name: input.file_name }, input.bytes);   // fail fast on an unreadable local file
+    return startIngest(store, { project_id, created_by: user, ...input }, { getDocument: deps.getDocument });
+  };
+  switch (name) {
+    case 'story_atom_skill': return SKILL();
+    case 'story_atom_start': {
+      await sourceInput(a, { ...deps, readFile: () => Buffer.from(' ') });   // validate the source choice before creating anything
+      const p = a.project_id ? await owned() : await createProject(store, { owner_id: user, name: a.name || a.file?.file_name?.replace(/\.[^.]+$/, '') || 'Untitled' });
+      const run = await ingest(p.id);
+      return withContinuation({ project_id: p.id, ...run, next: 'Poll story_atom_next {project_id} until it returns a job, then fill its forms and story_atom_submit.' });
+    }
+    case 'story_atom_add_source': {
+      await owned();
+      const run = await ingest(a.project_id);
+      return withContinuation({ project_id: a.project_id, ...run, next: 'Poll story_atom_next {project_id}: the new time points go through extract, cleanup and the L5 pass, then REHYDRATE.' });
+    }
+    case 'story_atom_next': {
+      await owned();
+      const runs = await listRuns(store, a.project_id);
+      const running = runs.find(r => r.status === 'running');
+      if (running) return withContinuation({ project_id: a.project_id, status: 'running', run: running.run, job: running.job, jobs: running.jobs, poll_after_ms: 1500 });
+      const latestIngest = runs.find(r => r.kind === 'ingest_source');
+      if (latestIngest?.status === 'failed') return withContinuation({ project_id: a.project_id, done: false, stage: 'ingest_failed', job: null, run: latestIngest.run, error: latestIngest.error, recovery: latestIngest.recovery });
+      return issueJob(store, a.project_id);
+    }
+    case 'story_atom_submit': await owned(); return submitJob(store, { project_id: a.project_id, job: a.job, forms: a.forms, written_by: user });
+    case 'story_atom_change': await owned(); return withRejectedChange({ project_id: a.project_id, ...(await changeGraph(store, { project_id: a.project_id, forms: a.forms, written_by: user })) });
+    case 'story_atom_find': await owned(); return find(store, a.project_id, a);
+    case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node);
+    case 'story_atom_window': await owned(); return readWindow(store, a.project_id, a.from, a.to);
+    case 'story_atom_source': await owned(); return readSource(store, a.project_id, a.time_points);
+    case 'story_atom_run': {
+      const r = await readRun(store, a.run);
+      if (!r.project_id) fail('NO_SUCH_RUN');
+      await ownedProject(store, user, r.project_id).catch(() => fail('NO_SUCH_RUN'));
+      return r;
+    }
+    case 'story_atom_projects': {
+      if (a.action === 'list') return { projects: (await listProjects(store, user)).map(p => ({ project_id: p.id, name: p.name, cover_media_id: p.cover_media_id ?? null })) };
+      if (a.action === 'create') { const p = await createProject(store, { owner_id: user, name: a.name || 'Untitled' }); return overview(store, p.id); }
+      if (a.action === 'open') { await owned(); return { ...(await overview(store, a.project_id)), job: (await currentJob(store, a.project_id)).job }; }
+      fail('UNKNOWN_ACTION');
+    }
+    case 'story_atom_workspace': {
+      await owned();
+      const project_id = a.project_id, workspace_id = a.workspace_id;
+      switch (a.action) {
+        case 'list': return { workspaces: await listWorkspaces(store, project_id) };
+        case 'read': return getWorkspace(store, project_id, workspace_id);
+        case 'form': return buildWorkspaceForm({ timePoints: (await store.list('sa_time_points', { project_id }, { order: 'order.asc' })).map(t => t.id),
+          mediaStyles: (await store.list('sa_nodes', { project_id, kind: 'media_style' })).map(n => n.id) });
+        case 'create': return createWorkspace(store, { project_id, name: a.name, output: a.output, time_points: a.time_points, media_style: a.media_style, style_ref: a.style_ref });
+        case 'select': return selectWorkspace(store, { project_id, workspace_id });
+        case 'reorder': return reorderTimePoints(store, { project_id, workspace_id, time_points: a.time_points });
+        case 'style': return setWorkspaceStyle(store, { project_id, workspace_id, media_style: a.media_style, style_ref: a.style_ref });
+        case 'delete': return deleteWorkspace(store, { project_id, workspace_id });
+        default: fail('UNKNOWN_ACTION');
+      }
+    }
+    case 'story_atom_flags': {
+      await owned();
+      const answered = a.entries ? await submitFlagForm(store, { project_id: a.project_id, entries: a.entries }) : null;
+      return { project_id: a.project_id, ...(answered ? { form: answered } : {}), open: (await openFlags(store, a.project_id)).map(f => ({ flag: f.id, kind: f.kind, node: f.node, message: f.message, source: f.source })),
+        flag_form: FLAG_FORM };
+    }
+    case 'story_atom_rebase': return previewRebase(ctx, user, a);
+    case 'story_atom_approval': return conversationApproval(ctx,user,a);
+    case 'story_atom_approve': return previewApprove(ctx, user, a);
+    case 'story_atom_frame_review': return previewFrameReview(ctx, user, a);
+    case 'story_atom_press': return press(ctx, user, a);
+    default: fail('UNKNOWN_TOOL');
+  }
+}
+

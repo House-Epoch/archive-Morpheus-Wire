@@ -26,7 +26,22 @@ const slug = s => String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/
 const label = f => String(f.written || f.name || f.speaker || f.character || f.cue || f.action || f.fact || f.event || f.lane || f.mood || f.state || f.shot || f.kind).trim();
 export const dirOf = run => { const d = `${RUNS}/${run}`; if (!run || !existsSync(`${d}/state.json`)) throw new Error('no such run: ' + run); return d; };
 const windows = st => Array.from({ length: Math.ceil(st.tps.length / WIN_TPS) }, (_, i) => st.tps.slice(i * WIN_TPS, (i + 1) * WIN_TPS));
-export const jobList = st => st.mode === 'schema' ? SM.jobsFor(st, WIN_TPS) : [...windows(st).map((_, i) => ({ job: 'P1_point', win: i })), ...SORTERS.map(([kind, level]) => ({ job: 'S_' + kind, kind, level }))];
+export const jobList = st => {
+  if (st.mode === 'schema') {
+    // the pregraph queue covers only the original time points; add-source appends its own
+    const base = SM.jobsFor({ ...st, tps: st.tps.slice(0, st.preLen ?? st.tps.length) }, WIN_TPS);
+    if (st.addsrc?.phase) {
+      const ids = new Set(st.addsrc.tp_ids);
+      const extract = st.tps.map((t, i) => ({ t, i })).filter(x => ids.has(x.t.id)).map(x => ({ job: 'A_point', from: x.i, to: x.i }));
+      return [...base, ...extract, ...(st.addsrc.phase === 'rehydrate' ? [{ job: 'C_rehydrate' }] : [])];
+    }
+    return base;
+  }
+  return [...windows(st).map((_, i) => ({ job: 'P1_point', win: i })), ...SORTERS.map(([kind, level]) => ({ job: 'S_' + kind, kind, level }))];
+};
+// §1 status gate: SATISFIED only when every pregraph job is accepted and no add-source is in flight
+const pregraphJobs = st => SM.jobsFor({ ...st, tps: st.tps.slice(0, st.preLen ?? st.tps.length) }, WIN_TPS);
+export const satisfiedOf = st => (st.cursor >= pregraphJobs(st).length && !st.addsrc) ? 'SATISFIED' : 'UNSATISFIED';
 const srcText = tps => tps.map(t => `[${t.id}] ${t.text}`).join('\n');
 const log = (dir, o) => appendFileSync(`${dir}/calls.jsonl`, JSON.stringify({ at: new Date().toISOString(), ...o }) + '\n');
 
@@ -50,10 +65,11 @@ export function listRuns() {
 }
 export function status(run) {
   const st = J(`${dirOf(run)}/state.json`), jobs = jobList(st);
-  return { run, name: st.name, agent: st.agent, source: st.source, started: st.started, paused: !!st.paused, job: Math.min(st.cursor, jobs.length), jobs: jobs.length, done: st.cursor >= jobs.length, notes: st.notes || [] };
+  return { run, name: st.name, agent: st.agent, source: st.source, started: st.started, paused: !!st.paused, job: Math.min(st.cursor, jobs.length), jobs: jobs.length, done: st.cursor >= jobs.length, satisfaction: satisfiedOf(st), notes: st.notes || [] };
 }
 
 export function startRun({ source_path, text, name, agent, mode = 'schema' }) {
+  if (process.env.SA_TEXT_ONLY === 'true' && (source_path || typeof text !== 'string' || !text.trim())) throw new Error('This isolated test endpoint accepts inline text only; source_path is disabled.');
   let body, src;
   if (text) { src = resolve(DATA, 'approved', `${Date.now()}_${slug(name || 'approved')}.txt`); mkdirSync(dirname(src), { recursive: true }); writeFileSync(src, text); body = text; }
   else { src = resolve(REPO, source_path || ''); if (!source_path || !existsSync(src)) throw new Error('no such source: ' + source_path); body = readFileSync(src, 'utf8'); }
@@ -61,7 +77,7 @@ export function startRun({ source_path, text, name, agent, mode = 'schema' }) {
   for (let i = 0; i < words.length; i += TP_WORDS) tps.push({ id: 'T_' + String(tps.length + 1).padStart(4, '0'), text: words.slice(i, i + TP_WORDS).join(' ') });
   const run = 'loop_' + new Date().toISOString().replace(/[-:.]/g, '').replace('T', '_').slice(0, 15);
   const dir = `${RUNS}/${run}`; mkdirSync(dir, { recursive: true });
-  W(`${dir}/state.json`, { run, name: name || null, source: src, sha256: createHash('sha256').update(body).digest('hex'), tps, cursor: 0, started: Date.now(), agent: agent || null, notes: [], mode });
+  W(`${dir}/state.json`, { run, name: name || null, source: src, sha256: createHash('sha256').update(body).digest('hex'), tps, preLen: tps.length, liveGreeted: false, cursor: 0, started: Date.now(), agent: agent || null, notes: [], mode });
   W(`${dir}/graph.json`, { run, finds: [], sorted: {} });
   log(dir, { tool: 'start', agent, time_points: tps.length, windows: windows({ tps }).length });
   bus.emit('update', { type: 'run-start', ...status(run) });
@@ -74,6 +90,9 @@ export function issue(run) {
   if (st.paused) return { run, paused: true, instructions: 'The operator paused this run. Call story_atom_next with this run in a little while to continue.' };
   const j = jobs[st.cursor], g = J(`${dir}/graph.json`);
   if (st.mode === 'schema') {
+    if (j.job === 'C_rehydrate') { st.issued = Date.now(); W(`${dir}/state.json`, st); bus.emit('update', { type: 'job-issued', run, job: j.job });
+      return { run, job: j.job, job_index: st.cursor + 1, jobs_total: jobs.length, pass: 'C — rehydrate the whole graph',
+        instructions: SM.INSTR_REHYDRATE, time_points: st.addsrc.tp_ids.join(', ') }; }
     const tps = st.tps.slice(j.from, j.to + 1); st.issued = Date.now();
     const notes = (st.notes || []).filter(n => !n.delivered); notes.forEach(n => n.delivered = Date.now()); W(`${dir}/state.json`, st);
     bus.emit('update', { type: 'job-issued', run, job: j.job });
@@ -110,6 +129,8 @@ export function submit(run, answer) {
   let ans = answer; if (typeof ans === 'string') { try { ans = JSON.parse(ans); } catch { ans = {}; } }
   const g = J(`${dir}/graph.json`);
   if (st.mode === 'schema') {
+    if (j.job === 'C_rehydrate') { log(dir, { tool: 'submit', job: j.job, ms, rejected: 'use story_atom_change' });
+      return { rejected: 'The rehydrate job completes with story_atom_change {run, ..., done: true} — not story_atom_submit.', fix: 'Work the graph with the living-stage tools, then call story_atom_change with done: true.' }; }
     const want = st.tps.slice(j.from, j.to + 1).map(t => t.id), r = SM.absorb(g, j, want, ans);
     if (r.rejected) { log(dir, { tool: 'submit', job: j.job, targets: `${want[0]}..${want.at(-1)}`, ms, rejected: r.rejected }); return { rejected: r.rejected, fix: 'Resubmit this job.' }; }
     W(`${dir}/graph.json`, g);
@@ -152,7 +173,9 @@ export function submit(run, answer) {
 }
 function finalize(dir, run) { bus.emit('update', { type: 'run-finished', ...status(run) }); }
 function advance(dir, st, run, last) {
-  st.cursor++; delete st.issued; W(`${dir}/state.json`, st);
+  st.cursor++; delete st.issued;
+  if (st.addsrc?.phase === 'extract' && st.cursor >= pregraphJobs(st).length + st.addsrc.tp_ids.length) st.addsrc.phase = 'rehydrate'; // all new points absorbed -> stage 2
+  W(`${dir}/state.json`, st);
   { const nxt = jobList(st)[st.cursor], was = stageOf(last.job);
     if (nxt && stageOf(nxt.job) !== was) setImmediate(() => bus.emit('update', { type: 'stage-finished', run, stage: was })); }
   bus.emit('update', { type: 'job-done', ...status(run), last }); return issue(run);
