@@ -104,9 +104,13 @@ class LocalStoryAtom:
             raise ContractError(f"operation is not implemented locally: {name}")
         if not isinstance(arguments, dict):
             raise ContractError("arguments must be an object")
-        if name == 'get_skill' and str(arguments.get('skill','')).startswith('morpheus_'):
+        if name == 'get_skill' and (not arguments.get('skill') or str(arguments.get('skill','')).startswith('morpheus_')):
             errors=list(Draft202012Validator(schema_for(name,self._schema_snapshot())).iter_errors(arguments))
             if errors:raise ContractError('invalid skill arguments: '+errors[0].message)
+            if not arguments.get('skill'):
+                # Preserve the pinned Story Atom entry text while exposing the
+                # separate ported media skill catalog at the same entry point.
+                return {**call_core(self, name, arguments), **LocalMedia(self)._doctrine(name, {})}
             return LocalMedia(self)._doctrine(name, {**arguments,'name':arguments['skill'],'length':arguments.get('limit',12000)})
         if name in MEDIA_OPS:
             return LocalMedia(self).call(name, arguments)

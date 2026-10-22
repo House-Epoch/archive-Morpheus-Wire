@@ -48,3 +48,41 @@ def test_agent_timeline_tools_use_real_shared_host(tmp_path):
         service.call('timeline_save', {'timeline': timeline, 'expectedRevision': 0})
     with pytest.raises(ContractError, match='changed before rendering'):
         service.call('timeline_render', {'expectedRevision': 0})
+
+
+def test_timeline_schema_names_missing_metadata_and_clip_identity(tmp_path):
+    service=LocalStoryAtom(tmp_path)
+    timeline=service.call('timeline_read', {})
+    del timeline['revision']
+    with pytest.raises(ContractError,match="'revision' is a required property"):
+        service.call('timeline_save',{'timeline':timeline,'expectedRevision':0})
+    timeline['revision']=0
+    timeline['clips']=[{'trackId':'v1','kind':'video','path':'test-only-missing.mp4','start':0,'trim':0,'duration':90,'volume':1}]
+    with pytest.raises(ContractError,match="'id' is a required property"):
+        service.call('timeline_save',{'timeline':timeline,'expectedRevision':0})
+    assert service.call('timeline_read',{})['revision']==0
+
+
+def test_skill_discovery_preserves_story_entry_and_exposes_media_catalog(tmp_path):
+    service=LocalStoryAtom(tmp_path)
+    discovery=service.call('get_skill',{})
+    assert discovery['skill']=='story-atom' and discovery['text']
+    names={s['name'] for s in discovery['skills']}
+    assert {'morpheus_provider_execution','morpheus_generate_references'}<=names
+    page=service.call('get_skill',{'skill':'morpheus_provider_execution','offset':0,'limit':500})
+    assert len(page['content'])==500 and page['next_offset']==500
+    assert service.store.read()['revision']==0
+
+
+def test_python_video_host_forwards_custom_browser_path_to_real_child(tmp_path,monkeypatch):
+    from contracts import local_video
+    custom=str(tmp_path/'installed-browsers')
+    monkeypatch.setenv('PLAYWRIGHT_BROWSERS_PATH',custom)
+    run=local_video.subprocess.run
+    observed=[]
+    def inspect_child(*args,**kwargs):
+        observed.append(kwargs['env'].get('PLAYWRIGHT_BROWSERS_PATH'))
+        return run(*args,**kwargs)
+    monkeypatch.setattr(local_video.subprocess,'run',inspect_child)
+    assert local_video.call(tmp_path,'timeline_read',{})['revision']==0
+    assert observed==[custom]

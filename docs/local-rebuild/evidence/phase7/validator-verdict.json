@@ -1,0 +1,14 @@
+{
+  "validator": "GPT-6.1 Sol",
+  "functional": {
+    "A": "PASS",
+    "B": "PASS",
+    "C": "PASS"
+  },
+  "pointReceiptsIndependentlyValidated": 846,
+  "renderFilesIndependentlyProbedAndDecoded": 3,
+  "openCodeFindings": [],
+  "latestFix": "PLAYWRIGHT_BROWSERS_PATH forwarded to real Node child;6 independent focused tests passed",
+  "overall": "FAILED/BLOCKED: whole-run zero-other-destination network gate",
+  "pushReviewed": false
+}

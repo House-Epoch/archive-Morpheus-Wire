@@ -1,0 +1,58 @@
+{
+  "pytest": {
+    "command": [
+      "C:\\Users\\Nikoles\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+      "-B",
+      "-m",
+      "pytest",
+      "-q"
+    ],
+    "exit": 0,
+    "seconds": 148.34
+  },
+  "npm": {
+    "command": [
+      "npm.cmd",
+      "test",
+      "--",
+      "--reporter=dot"
+    ],
+    "exit": 0,
+    "seconds": 3.15
+  },
+  "tsc-app": {
+    "command": [
+      "node",
+      "node_modules/typescript/bin/tsc",
+      "-b",
+      "tsconfig.app.json",
+      "--pretty",
+      "false"
+    ],
+    "exit": 0,
+    "seconds": 2.98
+  },
+  "tsc-node": {
+    "command": [
+      "node",
+      "node_modules/typescript/bin/tsc",
+      "-b",
+      "tsconfig.node.json",
+      "--pretty",
+      "false"
+    ],
+    "exit": 0,
+    "seconds": 1.03
+  },
+  "vite": {
+    "command": [
+      "node",
+      "node_modules/vite/bin/vite.js",
+      "build",
+      "--configLoader",
+      "runner"
+    ],
+    "exit": 0,
+    "seconds": 16.07
+  }
+}

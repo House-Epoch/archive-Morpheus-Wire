@@ -4,6 +4,23 @@ const crypto = require('node:crypto');
 const http = require('node:http');
 const { containedProjectFile } = require('./local-projects.cjs');
 
+function findRenderBrowser(env = process.env) {
+  if (env.MORPHEUS_RENDER_BROWSER && fs.existsSync(env.MORPHEUS_RENDER_BROWSER)) return env.MORPHEUS_RENDER_BROWSER;
+  // Prefer an already installed dedicated headless browser: desktop Edge starts
+  // background Microsoft services even with Chromium's networking flags off.
+  const cache=env.PLAYWRIGHT_BROWSERS_PATH || (env.LOCALAPPDATA && path.join(env.LOCALAPPDATA,'ms-playwright'));
+  if (cache && fs.existsSync(cache)) {
+    const versions=fs.readdirSync(cache).filter(n=>/^chromium_headless_shell-\d+$/.test(n)).sort((a,b)=>Number(b.split('-').at(-1))-Number(a.split('-').at(-1)));
+    for (const version of versions) for (const relative of ['chrome-headless-shell-win64/chrome-headless-shell.exe','chrome-win/headless_shell.exe','chrome-headless-shell-linux64/chrome-headless-shell']) {
+      const candidate=path.join(cache,version,relative);
+      if(fs.existsSync(candidate))return candidate;
+    }
+  }
+  return [env['PROGRAMFILES(X86)'] && path.join(env['PROGRAMFILES(X86)'],'Microsoft/Edge/Application/msedge.exe'),
+    env.PROGRAMFILES && path.join(env.PROGRAMFILES,'Google/Chrome/Application/chrome.exe'),
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(candidate=>candidate&&fs.existsSync(candidate));
+}
+
 function emptyTimeline() {
   return { version: 1, revision: 0, fps: 30, width: 1280, height: 720, tracks: [
     { id: 'v1', kind: 'video', name: 'Video 1', muted: false },
@@ -95,11 +112,7 @@ async function performRender(root, timeline) {
   try {
     const props = { timeline: { ...timeline, clips: timeline.clips.map(c => ({ ...c, src: `http://127.0.0.1:${server.address().port}/${c.id}?token=${token}` })) } };
     const serveUrl = await bundle({ entryPoint: path.resolve(__dirname, '../src/video/Root.tsx') });
-    const browserExecutable = [process.env.MORPHEUS_RENDER_BROWSER,
-      process.env['PROGRAMFILES(X86)'] && path.join(process.env['PROGRAMFILES(X86)'], 'Microsoft/Edge/Application/msedge.exe'),
-      process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Google/Chrome/Application/chrome.exe'),
-      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']
-      .find(candidate => candidate && fs.existsSync(candidate));
+    const browserExecutable = findRenderBrowser();
     if (!browserExecutable) throw new Error('Install a local Chromium browser or set MORPHEUS_RENDER_BROWSER. Rendering never downloads a browser.');
     const composition = await selectComposition({ serveUrl, id: 'MorpheusTimeline', inputProps: props, browserExecutable });
     const outputDir = path.join(fs.realpathSync(root), 'video-editor', 'renders');
@@ -110,7 +123,7 @@ async function performRender(root, timeline) {
     return { path: outputLocation, relativePath: path.relative(root, outputLocation).replaceAll('\\', '/'), bytes: fs.statSync(outputLocation).size, revision: timeline.revision, frames: durationOf(timeline) };
   } finally { await new Promise(resolve => server.close(resolve)); }
 }
-module.exports = { emptyTimeline, validateTimeline, readTimeline, saveTimeline, renderTimeline, durationOf };
+module.exports = { emptyTimeline, validateTimeline, readTimeline, saveTimeline, renderTimeline, durationOf, findRenderBrowser };
 if (require.main === module) {
   const [action, root, input] = process.argv.slice(2);
   Promise.resolve().then(() => {

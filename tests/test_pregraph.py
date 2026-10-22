@@ -20,8 +20,71 @@ from pipeline.pregraph import Pregraph, evaluate, choose_models, run_lock
 MODEL={'provider':'codex','model':'fixture-light','effort':'low','lowestEffort':'low','light':True,'costRank':0,'connected':True}
 
 
+def test_manifest_retries_transient_windows_sharing_without_losing_prior(tmp_path, monkeypatch):
+    from pipeline import pregraph
+    target=tmp_path/'manifest.json'
+    pregraph.atomic_json(target, {'revision':1})
+    replace=os.replace
+    calls=[]
+    def busy_reader(source, destination):
+        calls.append(1)
+        if len(calls)<3:
+            assert json.loads(target.read_text())=={'revision':1}
+            error=PermissionError('test fixture: Windows sharing conflict')
+            error.winerror=32
+            raise error
+        replace(source,destination)
+    monkeypatch.setattr(pregraph.os,'replace',busy_reader)
+    pregraph.atomic_json(target,{'revision':2})
+    assert len(calls)==3
+    assert json.loads(target.read_text())=={'revision':2}
+    assert not list(tmp_path.glob('.pregraph-*'))
+
+
+def test_missing_endpoint_rejection_names_exact_repair():
+    point = {'id': 'T_0001', 'text': 'Fixture action.', 'answer': {
+        'nodes': [{'id': 'location_room', 'type': 'location', 'label': 'Room', 'at': ['T_0001']},
+                  {'id': 'action_moves', 'type': 'action', 'label': 'Moves', 'at': ['T_0001']}],
+        'edges': [{'from': 'action_moves', 'to': 'character_off_screen', 'relation': 'done_by'}]}}
+    with pytest.raises(ContractError, match='character_off_screen.*include a node'):
+        evaluate('validate', [point])
+    point['answer']['nodes'].append({'id': 'character_off_screen', 'type': 'character', 'label': 'Off screen', 'at': ['T_0001']})
+    assert evaluate('validate', [point])['accepted']
+
+
+def test_pinned_normalization_retains_facts_and_never_invents_other_endpoints():
+    raw={'nodes':[{'id':'location_room','type':'location','label':'Room','at':['T_0001']},
+                  {'id':'action_Lín_moves','type':'action','label':'Lín moves','at':['T_0001']}],
+         'edges':[{'from':'action_Lín_moves','to':'character_off_screen','relation':'done_by'}]}
+    normalized=evaluate('normalize',[{'id':'T_0001','answer':raw}])
+    assert raw['nodes'][1]['id']=='action_Lín_moves'
+    assert normalized['answer']['nodes'][1]['id']=='action_li_n_moves'
+    assert normalized['answer']['nodes'][1]['label']=='Lín moves'
+    assert len(normalized['changes'])==2
+    assert evaluate('validate',[{'id':'T_0001','answer':normalized['answer']}])['accepted']
+    raw['edges'][0]['to']='character_invented'
+    bad=evaluate('normalize',[{'id':'T_0001','answer':raw}])
+    assert not any(n['id']=='character_invented' for n in bad['answer']['nodes'])
+    with pytest.raises(ContractError,match='unknown edge endpoint'):
+        evaluate('validate',[{'id':'T_0001','answer':bad['answer']}])
+
+
 def answer(point):
     return {'nodes':[{'id':'location_harbor','type':'location','label':'Harbor','at':[point]}], 'edges':[]}
+
+
+@pytest.mark.parametrize('receipt',[
+    {'processKilled':True,'exitCode':0,'model':'fixture-light','text':'not json'},
+    {'processKilled':True,'exitCode':0,'model':'wrong-fixture-model','text':'{}'},
+    {'processKilled':False,'exitCode':2,'model':'fixture-light','text':'failed fixture'},
+])
+def test_invalid_provider_result_retains_raw_receipt(tmp_path,monkeypatch,receipt):
+    from pipeline import pregraph
+    monkeypatch.setattr(pregraph.cli_route_client,'call',lambda *a,**kw:receipt)
+    job=Pregraph(tmp_path,'raw-receipt-fixture')
+    with pytest.raises(ContractError) as error:
+        job._attempt(MODEL,'fixture prompt',30)
+    assert error.value.receipt == receipt
 
 
 class FixtureAgents(Pregraph):
@@ -55,6 +118,26 @@ def make(tmp_path,points=13,cap=3,cls=FixtureAgents):
     job=cls(tmp_path,'test-run')
     job.create(' '.join(['harbor']*(25*points)),connected=[MODEL],max_concurrent=cap)
     return job
+
+
+def test_correction_cohort_requires_changed_code_and_preserves_attempts(tmp_path, monkeypatch):
+    from pipeline import pregraph
+    job=make(tmp_path,points=2)
+    job.fail_points={'T_0002'}
+    result=job.run()
+    accepted=result['points'][0].copy()
+    failed=result['points'][1]['attempts']
+    assert len(failed)==4
+    with pytest.raises(ContractError,match='implementation must change'):
+        job.retry_failed('no implementation change')
+    monkeypatch.setattr(pregraph,'implementation_hash',lambda:'changed-fixture-implementation')
+    job.retry_failed('explicit offline fixture correction')
+    job.fail_points=set()
+    repaired=job.run()
+    assert repaired['status']=='SATISFIED'
+    assert repaired['points'][0]==accepted
+    assert repaired['corrections'][0]['priorAttempts'][0]['attempts']==failed
+    assert len(repaired['points'][1]['attempts'])==1
 
 
 def test_rolling_pool_cap_native_reads_single_write_and_idempotent_resume(tmp_path):

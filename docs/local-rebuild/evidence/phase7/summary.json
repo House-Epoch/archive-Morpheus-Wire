@@ -1,0 +1,1006 @@
+{
+  "observedAt": "2026-10-22T20:23:09.132988+00:00",
+  "source": {
+    "path": "D:\\Luna Portal\\Repos\\Lucid\\Lucid Suite\\evidence\\MorpheusWire\\The_Orchids_Gambit_Live_Action\\source_and_scripts\\the_orchid_and_the_florist.md",
+    "title": "The Orchid and the Florist",
+    "context": "Existing The_Orchids_Gambit_Live_Action evidence source",
+    "sha256": "13fd3ba43677856471cf6ab0f3fd63c363e3aedaf07a0f2c3678ca96536a0b26",
+    "words": 7039,
+    "points": 282
+  },
+  "existingMedia": {
+    "source": "D:\\Luna Portal\\Repos\\Lucid\\Lucid Suite\\evidence\\MorpheusWire\\The_Orchids_Gambit_Live_Action\\video_clips\\orchid_film_clip_0001.mp4",
+    "sha256": "0ba84eacc6c3212ff4c03d1298d2e71cab236625dd12ed7b491a95c7d65091a7",
+    "bytes": 2363207,
+    "role": "Existing Orchid clip for no-spend local edit/render; not generated in Phase 7"
+  },
+  "accessPoints": {
+    "A": {
+      "root": "C:\\Users\\Nikoles\\Documents\\Morpheus Projects\\phase7_a",
+      "runId": "orchid-a-02",
+      "status": "SATISFIED",
+      "accepted": 282,
+      "points": 282,
+      "peakActive": 10,
+      "durationSeconds": 540.0743615999963,
+      "models": {
+        "stageA": {
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "lowestEffort": "low",
+          "light": true,
+          "costRank": 0,
+          "connected": true,
+          "evidence": {
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "sessionId": "01a16517-8693-7933-a4a3-65ccaebe833c",
+            "exitCode": 0
+          }
+        },
+        "stageB": {
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "lowestEffort": "low",
+          "light": true,
+          "costRank": 0,
+          "connected": true,
+          "evidence": {
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "sessionId": "01a16517-8693-7933-a4a3-65ccaebe833c",
+            "exitCode": 0
+          }
+        }
+      },
+      "alignmentAttempts": 2,
+      "canonicalImport": {
+        "revision": 1,
+        "requestSha256": "a1b43bf0a089a15a907e295d6f932889afcd3a5e111dec743714ed6b6da4f80d",
+        "replayed": false
+      },
+      "correctionCohorts": 2,
+      "archivedAttemptGroups": 14,
+      "graphRevision": 9,
+      "graphNodes": 1210,
+      "imports": 1,
+      "motifs": [
+        {
+          "id": "motif_freedom_without_purchase_a",
+          "type": "motifs"
+        }
+      ],
+      "preparedJobs": [
+        {
+          "jobId": "job_5e47ead0fb534946b20cc987f24d715a",
+          "state": "cancelled",
+          "manifestHash": "98cf079cfdc39df2a3c8e6ee432f6630bb48646ee4b6572bd3155d6db5c59fa8",
+          "estimate": {
+            "credits": 0.5,
+            "source": "higgsfield_cli_cost",
+            "unit": "Higgsfield credits"
+          },
+          "route": "location_draft",
+          "model": "gpt_image_2_5"
+        },
+        {
+          "jobId": "job_a489c5039f3348bf843681489cbfea2b",
+          "state": "prepared",
+          "manifestHash": "e4c19d76e10f40a1f40b7aba95c2e8483a1b6a6e0accae42681020552d04a864",
+          "estimate": {
+            "credits": 1.5,
+            "source": "higgsfield_cli_cost",
+            "unit": "Higgsfield credits"
+          },
+          "route": "location_draft",
+          "model": "nano_banana_2_1"
+        }
+      ],
+      "providerExecuteCalls": 0,
+      "toolCounts": {
+        "project_initialize": 2,
+        "get_skill": 15,
+        "project_source": 2,
+        "pregraph_run": 2,
+        "pregraph_status": 5,
+        "open_workspace": 5,
+        "pregraph_retry_failed": 2,
+        "story_atom_skill": 1,
+        "chat_graph_form": 1,
+        "story_atom_window": 4,
+        "story_atom_source": 2,
+        "story_atom_change": 2,
+        "story_atom_node": 2,
+        "reserve_media_upload": 1,
+        "finalize_media_upload": 1,
+        "link_node_media": 1,
+        "timeline_read": 2,
+        "timeline_save": 1,
+        "prepare_provider_job": 2,
+        "read_provider_job": 5,
+        "cancel_provider_job": 1
+      },
+      "transcript": {
+        "path": "C:\\Users\\Nikoles\\Documents\\Morpheus Projects\\phase7_a\\chat\\transcript.jsonl",
+        "messages": 16,
+        "sha256": "db9995cd3172454d309545ad5970aeefd03d2309ee1757756f6f7711b9e13beb"
+      },
+      "render": {
+        "project": "C:\\Users\\Nikoles\\Documents\\Morpheus Projects\\phase7_a",
+        "render": "video-editor/renders/cut-r3-544ca236-3be1-4713-a882-3d31624a4f3d.mp4",
+        "path": "C:\\Users\\Nikoles\\Documents\\Morpheus Projects\\phase7_a\\video-editor\\renders\\cut-r3-544ca236-3be1-4713-a882-3d31624a4f3d.mp4",
+        "timeline": {
+          "version": 1,
+          "revision": 3,
+          "fps": 30,
+          "width": 1280,
+          "height": 720,
+          "tracks": [
+            {
+              "id": "v1",
+              "kind": "video",
+              "name": "Video 1",
+              "muted": false
+            },
+            {
+              "id": "v2",
+              "kind": "video",
+              "name": "Video 2",
+              "muted": false
+            },
+            {
+              "id": "a1",
+              "kind": "audio",
+              "name": "Audio 1",
+              "muted": false
+            },
+            {
+              "id": "a2",
+              "kind": "audio",
+              "name": "Audio 2",
+              "muted": false
+            }
+          ],
+          "clips": [
+            {
+              "id": "orchid-existing-clip-a",
+              "trackId": "v2",
+              "kind": "video",
+              "path": "media/media_f7e95bfb4d35468886ed32aa9b5972ac/clean.mp4",
+              "start": 0,
+              "trim": 0,
+              "duration": 90,
+              "volume": 1
+            }
+          ]
+        },
+        "bytes": 1579438,
+        "sha256": "07f75c43df369c53c5fdc8935bc05d021caa3ec898c9025b7b3a2816a2a19614",
+        "ffprobe": {
+          "programs": [],
+          "stream_groups": [],
+          "streams": [
+            {
+              "codec_name": "h264",
+              "width": 1280,
+              "height": 720,
+              "nb_frames": "90",
+              "side_data_list": [
+                {}
+              ]
+            },
+            {
+              "codec_name": "aac",
+              "nb_frames": "143"
+            }
+          ],
+          "format": {
+            "duration": "3.008000",
+            "size": "1579438"
+          }
+        }
+      }
+    },
+    "B": {
+      "root": "C:\\Users\\Nikoles\\Documents\\Morpheus Projects\\phase7_b",
+      "runId": "orchid-b-01",
+      "status": "SATISFIED",
+      "accepted": 282,
+      "points": 282,
+      "peakActive": 10,
+      "durationSeconds": 617.7961227999986,
+      "models": {
+        "stageA": {
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "lowestEffort": "low",
+          "light": true,
+          "costRank": 0,
+          "connected": true,
+          "evidence": {
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "sessionId": "01a1652a-bd8e-7c82-b070-372cb4291898",
+            "exitCode": 0
+          }
+        },
+        "stageB": {
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "lowestEffort": "low",
+          "light": true,
+          "costRank": 0,
+          "connected": true,
+          "evidence": {
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "sessionId": "01a1652a-bd8e-7c82-b070-372cb4291898",
+            "exitCode": 0
+          }
+        }
+      },
+      "alignmentAttempts": 1,
+      "canonicalImport": {
+        "revision": 1,
+        "requestSha256": "4bdccfeb11356cf55884186618c442fbf6351df6d2bfaca5c141a0e6b2f66231",
+        "replayed": false
+      },
+      "correctionCohorts": 1,
+      "archivedAttemptGroups": 1,
+      "graphRevision": 8,
+      "graphNodes": 1239,
+      "imports": 1,
+      "motifs": [
+        {
+          "id": "motif_freedom_without_purchase_b",
+          "type": "motifs"
+        }
+      ],
+      "preparedJobs": [
+        {
+          "jobId": "job_5d430170680246869efe8fbcec7488e1",
+          "state": "prepared",
+          "manifestHash": "7421a3a37c7121dedc56c39ef26b99acc04e7a3700a283538d12f17b62fc37a5",
+          "estimate": {
+            "credits": 1.5,
+            "source": "higgsfield_cli_cost",
+            "unit": "Higgsfield credits"
+          },
+          "route": "location_draft",
+          "model": "nano_banana_2_1"
+        },
+        {
+          "jobId": "job_5f147683166b40a7b2baa153e4ad8ecf",
+          "state": "cancelled",
+          "manifestHash": "2a2b0670a4aaa11cbff105757f3ee9743da05a21984467749a5f4e30fbb33188",
+          "estimate": {
+            "credits": 0.5,
+            "source": "higgsfield_cli_cost",
+            "unit": "Higgsfield credits"
+          },
+          "route": "location_draft",
+          "model": "gpt_image_2_5"
+        }
+      ],
+      "providerExecuteCalls": 0,
+      "toolCounts": {
+        "project_initialize": 2,
+        "project_source": 2,
+        "pregraph_run": 1,
+        "pregraph_status": 3,
+        "open_workspace": 2,
+        "pregraph_retry_failed": 1,
+        "story_atom_skill": 2,
+        "chat_graph_form": 2,
+        "graph_export": 4,
+        "story_atom_window": 4,
+        "story_atom_change": 1,
+        "story_atom_find": 1,
+        "story_atom_node": 3,
+        "get_skill": 18,
+        "list_workflow_instructions": 2,
+        "list_media_providers": 1,
+        "get_provider_tool_schema": 2,
+        "prepare_provider_job": 2,
+        "read_provider_job": 6,
+        "reserve_media_upload": 1,
+        "finalize_media_upload": 1,
+        "link_node_media": 1,
+        "list_node_media": 1,
+        "timeline_read": 3,
+        "timeline_save": 1,
+        "list_projects": 1,
+        "get_execution_updates": 2,
+        "get_agent_policy": 1,
+        "story_atom_projects": 1,
+        "story_atom_workspace": 1,
+        "list_media": 1,
+        "get_project_state": 2,
+        "story_atom_source": 1,
+        "list_provider_tools": 1,
+        "cancel_provider_job": 1
+      },
+      "transcript": {
+        "path": "C:\\Users\\Nikoles\\Documents\\Morpheus Projects\\phase7_b\\chat\\transcript.jsonl",
+        "messages": 14,
+        "sha256": "6515ae09e0b06ec315e2badd60db2a68a29212ca048a1dc981da87e6fef2f458"
+      },
+      "render": {
+        "project": "C:\\Users\\Nikoles\\Documents\\Morpheus Projects\\phase7_b",
+        "render": "video-editor/renders/cut-r2-9f408a68-014a-4694-820c-1a1ccc2a7a07.mp4",
+        "path": "C:\\Users\\Nikoles\\Documents\\Morpheus Projects\\phase7_b\\video-editor\\renders\\cut-r2-9f408a68-014a-4694-820c-1a1ccc2a7a07.mp4",
+        "timeline": {
+          "version": 1,
+          "revision": 2,
+          "fps": 30,
+          "width": 1280,
+          "height": 720,
+          "tracks": [
+            {
+              "id": "v1",
+              "kind": "video",
+              "name": "Video 1",
+              "muted": false
+            },
+            {
+              "id": "v2",
+              "kind": "video",
+              "name": "Video 2",
+              "muted": false
+            },
+            {
+              "id": "a1",
+              "kind": "audio",
+              "name": "Audio 1",
+              "muted": false
+            },
+            {
+              "id": "a2",
+              "kind": "audio",
+              "name": "Audio 2",
+              "muted": false
+            }
+          ],
+          "clips": [
+            {
+              "id": "clip_orchid_existing_001",
+              "trackId": "v2",
+              "kind": "video",
+              "path": "media/media_0d2b63e645744f80b325a82e6bafd796/clean.mp4",
+              "start": 0,
+              "trim": 0,
+              "duration": 90,
+              "volume": 1
+            }
+          ]
+        },
+        "bytes": 1556788,
+        "sha256": "839a806d7d1d057e496bd1f900b8e0eb8f39ad387c31501e58f54d8fb51d7d8c",
+        "ffprobe": {
+          "programs": [],
+          "stream_groups": [],
+          "streams": [
+            {
+              "codec_name": "h264",
+              "width": 1280,
+              "height": 720,
+              "nb_frames": "90",
+              "side_data_list": [
+                {}
+              ]
+            },
+            {
+              "codec_name": "aac",
+              "nb_frames": "143"
+            }
+          ],
+          "format": {
+            "duration": "3.008000",
+            "size": "1556788"
+          }
+        }
+      }
+    },
+    "C": {
+      "root": "C:\\Users\\Nikoles\\Documents\\Morpheus Projects\\phase7_c",
+      "runId": "orchid-c-01",
+      "status": "SATISFIED",
+      "accepted": 282,
+      "points": 282,
+      "peakActive": 10,
+      "durationSeconds": 572.8864880999972,
+      "models": {
+        "stageA": {
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "lowestEffort": "low",
+          "light": true,
+          "costRank": 0,
+          "connected": true,
+          "evidence": {
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "sessionId": "01a16528-1d5e-7c12-8628-345b971051f2",
+            "exitCode": 0
+          }
+        },
+        "stageB": {
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "lowestEffort": "low",
+          "light": true,
+          "costRank": 0,
+          "connected": true,
+          "evidence": {
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "sessionId": "01a16528-1d5e-7c12-8628-345b971051f2",
+            "exitCode": 0
+          }
+        }
+      },
+      "alignmentAttempts": 2,
+      "canonicalImport": {
+        "revision": 1,
+        "requestSha256": "82f49fc49c14a3139170c484a5f0c2e8755ec4d2d01021b9e5ae1544b25c765c",
+        "replayed": false
+      },
+      "correctionCohorts": 0,
+      "archivedAttemptGroups": 0,
+      "graphRevision": 9,
+      "graphNodes": 1172,
+      "imports": 1,
+      "motifs": [
+        {
+          "id": "motif_freedom_without_purchase",
+          "type": "motifs"
+        }
+      ],
+      "preparedJobs": [
+        {
+          "jobId": "job_1e5c6e666eaa4dcfa34f1177df484644",
+          "state": "prepared",
+          "manifestHash": "ecf2bf05a62e171faa9e1eece38ccf82ccf6471235d82c86f4a3fafb1c47f46d",
+          "estimate": {
+            "credits": 1.5,
+            "source": "higgsfield_cli_cost",
+            "unit": "Higgsfield credits"
+          },
+          "route": "location_draft",
+          "model": "nano_banana_2_1"
+        },
+        {
+          "jobId": "job_669d9bea68784c2b81f9a192a9e8cdf5",
+          "state": "cancelled",
+          "manifestHash": "b501a97d19547a6e7a280e6ac907f5cd61a92e7a571952b9f3fd9c84377a0b85",
+          "estimate": {
+            "credits": 0.5,
+            "source": "higgsfield_cli_cost",
+            "unit": "Higgsfield credits"
+          },
+          "route": "location_draft",
+          "model": "gpt_image_2_5"
+        }
+      ],
+      "providerExecuteCalls": 0,
+      "toolCounts": {
+        "story_atom_skill": 2,
+        "project_initialize": 1,
+        "project_source": 1,
+        "pregraph_status": 3,
+        "open_workspace": 2,
+        "pregraph_run": 1,
+        "chat_graph_form": 1,
+        "story_atom_source": 3,
+        "story_atom_change": 2,
+        "story_atom_find": 4,
+        "story_atom_node": 2,
+        "get_skill": 13,
+        "timeline_read": 5,
+        "get_provider_tool_schema": 1,
+        "prepare_provider_job": 2,
+        "read_provider_job": 5,
+        "reserve_media_upload": 1,
+        "finalize_media_upload": 1,
+        "link_node_media": 1,
+        "list_media": 1,
+        "list_node_media": 1,
+        "get_media_delivery": 1,
+        "timeline_save": 1,
+        "get_project_state": 1,
+        "cancel_provider_job": 1
+      },
+      "transcript": {
+        "path": "C:\\Users\\Nikoles\\Documents\\Morpheus Projects\\phase7_c\\chat\\transcript.jsonl",
+        "messages": 12,
+        "sha256": "82f1f5d6aa87e44ebc27e859c0db54d9fda91b47c781b62392c2f587a45ebc83"
+      },
+      "render": {
+        "project": "C:\\Users\\Nikoles\\Documents\\Morpheus Projects\\phase7_c",
+        "render": "video-editor/renders/cut-r2-45a83d83-f796-4a3b-8591-7cde9e47056d.mp4",
+        "path": "C:\\Users\\Nikoles\\Documents\\Morpheus Projects\\phase7_c\\video-editor\\renders\\cut-r2-45a83d83-f796-4a3b-8591-7cde9e47056d.mp4",
+        "timeline": {
+          "version": 1,
+          "revision": 2,
+          "fps": 30,
+          "width": 1280,
+          "height": 720,
+          "tracks": [
+            {
+              "id": "v1",
+              "kind": "video",
+              "name": "Video 1",
+              "muted": false
+            },
+            {
+              "id": "v2",
+              "kind": "video",
+              "name": "Video 2",
+              "muted": false
+            },
+            {
+              "id": "a1",
+              "kind": "audio",
+              "name": "Audio 1",
+              "muted": false
+            },
+            {
+              "id": "a2",
+              "kind": "audio",
+              "name": "Audio 2",
+              "muted": false
+            }
+          ],
+          "clips": [
+            {
+              "id": "orchid-existing-clip-c",
+              "trackId": "v2",
+              "kind": "video",
+              "path": "media/media_cb9f1db45028422d890199539c7fcf43/clean.mp4",
+              "start": 0,
+              "trim": 0,
+              "duration": 90,
+              "volume": 1
+            }
+          ]
+        },
+        "bytes": 1571603,
+        "sha256": "f7770bef8a1651dfa70018862143204acc55e49e08a20e41fdef538c611a008a",
+        "ffprobe": {
+          "programs": [],
+          "stream_groups": [],
+          "streams": [
+            {
+              "codec_name": "h264",
+              "width": 1280,
+              "height": 720,
+              "nb_frames": "90",
+              "side_data_list": [
+                {}
+              ]
+            },
+            {
+              "codec_name": "aac",
+              "nb_frames": "143"
+            }
+          ],
+          "format": {
+            "duration": "3.008000",
+            "size": "1571603"
+          }
+        }
+      }
+    }
+  },
+  "network": {
+    "wholeRunZeroOtherDestinations": false,
+    "finalWindowStart": "2026-10-22T20:09:28.944639+00:00",
+    "destinations": [
+      {
+        "process": "codex.exe",
+        "ip": "104.18.32.47",
+        "port": 443,
+        "observedSocketStates": 1149,
+        "dnsCandidates": [
+          "ab.chatgpt.com",
+          "chatgpt.com",
+          "codex-cloud-backend.chatgpt.com",
+          "codex-cloud-environments.chatgpt.com"
+        ]
+      },
+      {
+        "process": "codex.exe",
+        "ip": "172.64.155.209",
+        "port": 443,
+        "observedSocketStates": 569,
+        "dnsCandidates": [
+          "ab.chatgpt.com",
+          "chatgpt.com",
+          "codex-cloud-backend.chatgpt.com",
+          "codex-cloud-environments.chatgpt.com"
+        ]
+      },
+      {
+        "process": "python.exe",
+        "ip": "104.18.32.47",
+        "port": 443,
+        "observedSocketStates": 491,
+        "dnsCandidates": [
+          "ab.chatgpt.com",
+          "chatgpt.com",
+          "codex-cloud-backend.chatgpt.com",
+          "codex-cloud-environments.chatgpt.com"
+        ]
+      },
+      {
+        "process": "python.exe",
+        "ip": "172.64.155.209",
+        "port": 443,
+        "observedSocketStates": 594,
+        "dnsCandidates": [
+          "ab.chatgpt.com",
+          "chatgpt.com",
+          "codex-cloud-backend.chatgpt.com",
+          "codex-cloud-environments.chatgpt.com"
+        ]
+      },
+      {
+        "process": "msedge.exe",
+        "ip": "52.110.19.150",
+        "port": 443,
+        "observedSocketStates": 2,
+        "dnsCandidates": [
+          "odc.officeapps.live.com"
+        ]
+      },
+      {
+        "process": "msedge.exe",
+        "ip": "52.97.104.66",
+        "port": 443,
+        "observedSocketStates": 2,
+        "dnsCandidates": [
+          "substrate.office.com"
+        ]
+      },
+      {
+        "process": "hf.exe",
+        "ip": "104.18.15.164",
+        "port": 443,
+        "observedSocketStates": 4,
+        "dnsCandidates": [
+          "fnf-api-gw.higgsfield.ai"
+        ]
+      },
+      {
+        "process": "python.exe",
+        "ip": "104.18.15.164",
+        "port": 443,
+        "observedSocketStates": 7,
+        "dnsCandidates": [
+          "fnf-api-gw.higgsfield.ai"
+        ]
+      },
+      {
+        "process": "msedge.exe",
+        "ip": "40.99.229.178",
+        "port": 443,
+        "observedSocketStates": 2,
+        "dnsCandidates": [
+          "substrate.office.com"
+        ]
+      },
+      {
+        "process": "python.exe",
+        "ip": "104.18.14.164",
+        "port": 443,
+        "observedSocketStates": 18,
+        "dnsCandidates": [
+          "fnf-api-gw.higgsfield.ai"
+        ]
+      },
+      {
+        "process": "python.exe",
+        "ip": "160.79.104.10",
+        "port": 443,
+        "observedSocketStates": 41,
+        "dnsCandidates": [
+          "api.anthropic.com",
+          "assets-proxy.anthropic.com",
+          "bridge.claudeusercontent.com",
+          "claude.ai",
+          "platform.claude.com"
+        ]
+      },
+      {
+        "process": "msedge.exe",
+        "ip": "40.99.229.162",
+        "port": 443,
+        "observedSocketStates": 4,
+        "dnsCandidates": [
+          "substrate.office.com"
+        ]
+      },
+      {
+        "process": "msedge.exe",
+        "ip": "40.99.230.98",
+        "port": 443,
+        "observedSocketStates": 2,
+        "dnsCandidates": [
+          "substrate.office.com"
+        ]
+      },
+      {
+        "process": "msedge.exe",
+        "ip": "40.104.23.210",
+        "port": 443,
+        "observedSocketStates": 2,
+        "dnsCandidates": [
+          "substrate.office.com"
+        ]
+      },
+      {
+        "process": "msedge.exe",
+        "ip": "40.99.229.210",
+        "port": 443,
+        "observedSocketStates": 2,
+        "dnsCandidates": [
+          "substrate.office.com"
+        ]
+      },
+      {
+        "process": "msedge.exe",
+        "ip": "23.34.62.164",
+        "port": 443,
+        "observedSocketStates": 2,
+        "dnsCandidates": [
+          "www.bing.com"
+        ]
+      },
+      {
+        "process": "msedge.exe",
+        "ip": "150.171.28.11",
+        "port": 443,
+        "observedSocketStates": 5,
+        "dnsCandidates": [
+          "edge.microsoft.com"
+        ]
+      },
+      {
+        "process": "msedge.exe",
+        "ip": "52.96.104.210",
+        "port": 443,
+        "observedSocketStates": 2,
+        "dnsCandidates": [
+          "substrate.office.com"
+        ]
+      },
+      {
+        "process": "msedge.exe",
+        "ip": "23.34.62.206",
+        "port": 80,
+        "observedSocketStates": 1,
+        "dnsCandidates": [
+          "msedge.b.tlu.dl.delivery.mp.microsoft.com"
+        ]
+      },
+      {
+        "process": "msedge.exe",
+        "ip": "192.168.1.108",
+        "port": 8009,
+        "observedSocketStates": 1,
+        "dnsCandidates": []
+      },
+      {
+        "process": "msedge.exe",
+        "ip": "40.104.2.194",
+        "port": 443,
+        "observedSocketStates": 2,
+        "dnsCandidates": [
+          "substrate.office.com"
+        ]
+      },
+      {
+        "process": "hf.exe",
+        "ip": "104.18.14.164",
+        "port": 443,
+        "observedSocketStates": 7,
+        "dnsCandidates": [
+          "fnf-api-gw.higgsfield.ai"
+        ]
+      },
+      {
+        "process": "ssh.exe",
+        "ip": "140.82.114.4",
+        "port": 22,
+        "observedSocketStates": 3,
+        "dnsCandidates": [
+          "github.com"
+        ]
+      },
+      {
+        "process": "ssh.exe",
+        "ip": "140.82.112.3",
+        "port": 22,
+        "observedSocketStates": 4,
+        "dnsCandidates": [
+          "github.com"
+        ]
+      }
+    ],
+    "finalWindowDestinations": [
+      {
+        "process": "python.exe",
+        "ip": "104.18.14.164",
+        "port": 443,
+        "observedSocketStates": 9,
+        "dnsCandidates": [
+          "fnf-api-gw.higgsfield.ai"
+        ]
+      },
+      {
+        "process": "python.exe",
+        "ip": "104.18.32.47",
+        "port": 443,
+        "observedSocketStates": 8,
+        "dnsCandidates": [
+          "ab.chatgpt.com",
+          "chatgpt.com",
+          "codex-cloud-backend.chatgpt.com",
+          "codex-cloud-environments.chatgpt.com"
+        ]
+      },
+      {
+        "process": "python.exe",
+        "ip": "160.79.104.10",
+        "port": 443,
+        "observedSocketStates": 15,
+        "dnsCandidates": [
+          "api.anthropic.com",
+          "assets-proxy.anthropic.com",
+          "bridge.claudeusercontent.com",
+          "claude.ai",
+          "platform.claude.com"
+        ]
+      },
+      {
+        "process": "python.exe",
+        "ip": "172.64.155.209",
+        "port": 443,
+        "observedSocketStates": 22,
+        "dnsCandidates": [
+          "ab.chatgpt.com",
+          "chatgpt.com",
+          "codex-cloud-backend.chatgpt.com",
+          "codex-cloud-environments.chatgpt.com"
+        ]
+      },
+      {
+        "process": "hf.exe",
+        "ip": "104.18.15.164",
+        "port": 443,
+        "observedSocketStates": 2,
+        "dnsCandidates": [
+          "fnf-api-gw.higgsfield.ai"
+        ]
+      },
+      {
+        "process": "ssh.exe",
+        "ip": "140.82.112.3",
+        "port": 22,
+        "observedSocketStates": 4,
+        "dnsCandidates": [
+          "github.com"
+        ]
+      },
+      {
+        "process": "hf.exe",
+        "ip": "104.18.14.164",
+        "port": 443,
+        "observedSocketStates": 5,
+        "dnsCandidates": [
+          "fnf-api-gw.higgsfield.ai"
+        ]
+      }
+    ],
+    "proxyConnects": {
+      "chatgpt.com": 2480,
+      "fnf-api-gw.higgsfield.ai": 56,
+      "api.anthropic.com": 63
+    },
+    "proxyDenied": {
+      "ab.chatgpt.com": 343,
+      "www.bing.com": 47,
+      "edge.microsoft.com": 46,
+      "fonts.googleapis.com": 8,
+      "substrate.office.com": 28,
+      "mss.office.com": 7,
+      "edge-consumer-static.azureedge.net": 6,
+      "http-intake.logs.us5.datadoghq.com": 38,
+      "downloads.claude.ai": 6,
+      "github.com": 21
+    },
+    "capture": {
+      "at": "2026-10-22T20:18:04.221692+00:00",
+      "event": "capture_stop",
+      "samples": 6503,
+      "maxGapSeconds": 13.819539299998723
+    },
+    "limitations": [
+      "Initial sampler suffered PID reuse; its raw capture is preserved separately and not fully attributable.",
+      "Corrected TCP sampling can miss short connections and UDP; DNS cache candidates are not definitive hostname attribution.",
+      "CONNECT records identify exact hosts but only for proxy-aware processes.",
+      "Initial CLI plugins contacted Railway cloud MCPs; desktop Edge made Microsoft background connections. These failures are retained."
+    ]
+  },
+  "simultaneousObservedWorkers": 20,
+  "gates": {
+    "pytest": {
+      "command": [
+        "C:\\Users\\Nikoles\\AppData\\Local\\Programs\\Python\\Python314\\python.exe",
+        "-B",
+        "-m",
+        "pytest",
+        "-q"
+      ],
+      "exit": 0,
+      "seconds": 148.34
+    },
+    "npm": {
+      "command": [
+        "npm.cmd",
+        "test",
+        "--",
+        "--reporter=dot"
+      ],
+      "exit": 0,
+      "seconds": 3.15
+    },
+    "tsc-app": {
+      "command": [
+        "node",
+        "node_modules/typescript/bin/tsc",
+        "-b",
+        "tsconfig.app.json",
+        "--pretty",
+        "false"
+      ],
+      "exit": 0,
+      "seconds": 2.98
+    },
+    "tsc-node": {
+      "command": [
+        "node",
+        "node_modules/typescript/bin/tsc",
+        "-b",
+        "tsconfig.node.json",
+        "--pretty",
+        "false"
+      ],
+      "exit": 0,
+      "seconds": 1.03
+    },
+    "vite": {
+      "command": [
+        "node",
+        "node_modules/vite/bin/vite.js",
+        "build",
+        "--configLoader",
+        "runner"
+      ],
+      "exit": 0,
+      "seconds": 16.07
+    }
+  }
+}

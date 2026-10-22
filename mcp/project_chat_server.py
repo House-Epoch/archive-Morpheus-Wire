@@ -33,7 +33,8 @@ def tool_list():
          'inputSchema': {'type': 'object', 'properties': {'action': {'type': 'string', 'enum': ['add', 'complete', 'block', 'retry']},
              'text': {'type': 'string'}, 'task_id': {'type': 'string'}, 'evidence': {'type': 'string'}}, 'required': ['action'], 'additionalProperties': False}}
     ])
-    return tools
+    from mcp.project_tools import tool_list as project_tools
+    return tools + project_tools()
 
 
 def dispatch(root, name, arguments):
@@ -49,6 +50,11 @@ def dispatch(root, name, arguments):
         from pipeline.llm.director_chat import history
         messages = history(root); offset = arguments.get('offset', 0); limit = arguments.get('limit', 10)
         return {'messages': messages[offset:offset+limit], 'total': len(messages), 'nextOffset': offset+limit if offset+limit<len(messages) else None}
+    from mcp.project_tools import tool_list as project_tools, call as project_call
+    if name in {t['name'] for t in project_tools()}:
+        result = project_call(root, name, arguments)
+        journal(root, kind='tool', name=name, arguments=arguments, result=result)
+        return result
     service = LocalStoryAtom(root)
     if name == 'chat_graph_form':
         from contracts.local_story_core import _evaluate, state_of

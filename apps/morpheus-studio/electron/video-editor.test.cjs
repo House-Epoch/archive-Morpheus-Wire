@@ -4,6 +4,16 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { readTimeline, saveTimeline, validateTimeline } = require('./video-editor.cjs');
+test('renderer prefers an installed headless shell and honors an explicit browser',()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'morpheus-browser-test-'));
+  // Path-selection fixtures only; real rendering is separately exercised live.
+  const shell=path.join(root,'chromium_headless_shell-1234','chrome-headless-shell-win64','chrome-headless-shell.exe');
+  fs.mkdirSync(path.dirname(shell),{recursive:true});fs.writeFileSync(shell,'test-only executable placeholder');
+  const {findRenderBrowser}=require('./video-editor.cjs');
+  assert.equal(findRenderBrowser({PLAYWRIGHT_BROWSERS_PATH:root}),shell);
+  const explicit=path.join(root,'explicit.exe');fs.writeFileSync(explicit,'test-only executable placeholder');
+  assert.equal(findRenderBrowser({PLAYWRIGHT_BROWSERS_PATH:root,MORPHEUS_RENDER_BROWSER:explicit}),explicit);
+});
 test('timeline persists edits, rejects stale agents and confines media', () => {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'morpheus-timeline-test-'));
   // Explicit invalid-media byte fixture. Rendering real media is a separate live gate.

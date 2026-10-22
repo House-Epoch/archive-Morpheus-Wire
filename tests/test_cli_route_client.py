@@ -1,4 +1,5 @@
 import pytest
+from pathlib import Path
 
 from pipeline.llm.cli_route_client import _JS, validate_local_request, validate_provider_argv
 
@@ -57,3 +58,25 @@ def test_director_chat_routes_provider_call_through_cli_route(monkeypatch, tmp_p
     assert observed["prompt"] == "Reply with the checked result."
     assert observed["model"] == "gpt-6-luna"
     assert observed["media"] == ["frame.png"]
+
+
+def test_codex_isolation_covers_plugin_startup_in_every_mode(monkeypatch, tmp_path):
+    """Offline subprocess fixture; real authenticated loopback request boundary."""
+    import json
+    from types import SimpleNamespace
+    from pipeline.llm import cli_route_client, process_tree
+    from core import cli_credentials
+    seen = []
+    monkeypatch.setattr(cli_credentials, 'apply', lambda env: env)
+    monkeypatch.setattr(cli_route_client, 'SDK_ENTRY', Path(__file__))
+    def fixture(*args, **kwargs):
+        request = json.loads(kwargs['input']); seen.append(request)
+        return SimpleNamespace(returncode=0, stdout=json.dumps({'text': 'Offline fixture', 'argv': request['extraArgs']}), stderr='')
+    monkeypatch.setattr(process_tree, 'run_owned', fixture)
+    for mode in ({'read_only': True}, {'conversation': True}):
+        cli_route_client.call('codex', 'fixture', cwd=tmp_path, **mode)
+    for request in seen:
+        assert 'features.plugins=false' in request['extraArgs']
+        assert 'features.remote_plugin=false' in request['extraArgs']
+        assert 'features.apps=false' in request['extraArgs']
+        assert 'features.hooks=false' in request['extraArgs']

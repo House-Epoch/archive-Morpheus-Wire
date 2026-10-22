@@ -39,6 +39,10 @@ the paid gate. There is no spend authority in this conversation. Report actual t
 For video editing use timeline_read, timeline_save and timeline_render. Timings are frames,
 media paths are project-relative, and saves/renders require the revision you just read.
 These tools edit and render existing local media without calling a paid provider.
+For a new project use project_source to add/read its source file, then pregraph_run
+to perform both PREGRAPH stages with the real ten-worker pool. PREGRAPH initializes
+the native graph and source; do not call story_atom_start before it. Resume a run
+by its original run_id; pregraph_status reports durable progress and failures.
 """
 
 
@@ -138,7 +142,7 @@ def agent_config(root, provider):
                 '-c', 'web_search="disabled"', '-c', 'mcp_servers={}']
         for key, value in server.items():
             args += ['-c', f'mcp_servers.morpheus.{key}=' + json.dumps(value)]
-        args += ['-c', 'mcp_servers.morpheus.required=true', '-c', 'mcp_servers.morpheus.tool_timeout_sec=120',
+        args += ['-c', 'mcp_servers.morpheus.required=true', '-c', 'mcp_servers.morpheus.tool_timeout_sec=3600',
                  '-c', 'mcp_servers.morpheus.default_tools_approval_mode="approve"']
         return args, True
     if provider == 'claude':

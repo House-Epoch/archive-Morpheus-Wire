@@ -102,6 +102,15 @@ def call(provider: str, prompt: str, *, cwd: str | Path, model: str = "",
         else:
             raise PermissionError("provider has no verified read-only PREGRAPH policy")
     extra_args.extend(agent_args or [])
+    if provider == 'codex':
+        # Plugins/apps load independently of --ignore-user-config and may start
+        # remote MCPs before the model's first turn. Isolate every Morpheus call,
+        # including PREGRAPH, from the user's globally installed integrations.
+        extra_args += ['-c', 'features.daemon_auto_start=false', '-c', 'features.plugins=false',
+                       '-c', 'features.remote_plugin=false', '-c', 'features.apps=false',
+                       '-c', 'features.hooks=false', '-c', 'features.memories=false',
+                       '-c', 'features.skill_search=false', '-c', 'features.browser_use=false',
+                       '-c', 'features.computer_use=false']
     validate_provider_argv(extra_args)
     payload = json.dumps({"provider": provider, "prompt": prompt, "cwd": str(Path(cwd).resolve()),
                           "conversation": conversation, "session": session,

@@ -116,11 +116,11 @@ export default defineConfig({
   // REP-WEB reaches the dev server through host.docker.internal; Vite rejects
   // unknown Host headers unless they are listed.
   server: {
-    host: '0.0.0.0', port: Number(process.env.STUDIO_PORT || 5173), strictPort: true, allowedHosts,
+    host: '127.0.0.1', port: Number(process.env.STUDIO_PORT || 5173), strictPort: true, allowedHosts,
     // Installer builds land in release/ and lock their binaries; they are never part of the page.
     watch: { ignored: ['**/release/**'] },
   },
-  preview: { host: '0.0.0.0', port: Number(process.env.STUDIO_PORT || 5173), strictPort: true, allowedHosts },
+  preview: { host: '127.0.0.1', port: Number(process.env.STUDIO_PORT || 5173), strictPort: true, allowedHosts },
   build: {
     chunkSizeWarningLimit: 700,
     rollupOptions: {
