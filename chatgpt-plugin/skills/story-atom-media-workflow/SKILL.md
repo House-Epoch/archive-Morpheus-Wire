@@ -10,11 +10,24 @@ workspaces and approvals; Morpheus Wire owns media, provider jobs and assembly.
 This skill is the entry point; live skills and returned schemas define current
 operations. Do not substitute an unrelated generator for the requested workflow.
 
+## Keep conversation context small
+
+Load each live skill once for the active task and deployed build. Re-read it only
+after a build/schema change or when needed instructions are no longer available.
+Fetch the current project's state, flags and next job before requesting a full
+graph. Read only the media stage in use; do not preload every stage or repeatedly
+dump tool catalogs. Keep a compact resume note containing project/workspace IDs,
+accepted creative corrections, the current stage, saved job/wave/assembly IDs,
+approval status and next action. Canonical service state remains authoritative.
+After interruption, recover those receipts rather than reconstructing the story
+from conversation memory. Summarize large outputs; retain exact IDs and errors.
+
 ## Enter the current conversation
 
 1. Read `story_atom_skill` and `morpheus_get_skill` with
    `name: "morpheus_workflow_orchestrator"`. Inspect
-   `get_workflow_contract` for the namespaced media tool map.
+   `get_workflow_contract` for the namespaced media tool map only when the current
+   catalog or returned action does not establish the mapping.
 2. On first entry show `open_workspace {}`, the unselected project picker.
    Supply `query` or `source_name` only if the current tool schema supports
    them. A filename, title match or previous conversation is a recommendation,
