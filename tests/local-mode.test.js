@@ -27,7 +27,8 @@ const mcp = async (url, method, params = {}) => {
 test('local database: migrations apply once, persist, and the real media gateway works against files on disk', async () => {
   const dir = join(mkdtempSync(join(tmpdir(), 'mw-local-')), '.morpheus', 'morpheus');
   let l = await openLocal(dir, () => 'http://127.0.0.1:1');
-  assert.ok(l.applied.length >= 17, 'all migrations applied on first open');
+  assert.ok(l.applied.length >= 17 || l.from_template, 'first open: migrated, or copied from the migrated template');
+  assert.ok((await l.db.query('select count(*)::int n from public.local_migrations')).rows[0].n >= 17, 'every migration is recorded');
   const m = await l.repo.media(LOCAL_USER, 'reserve_media_upload', { project_id: 'project_local_test', filename: 'frame.png', mime_type: 'image/png', size: 4, idempotency_key: 'reserve-local-1' });
   await l.repo.store(m.object_path, Buffer.from([1, 2, 3, 4]), 'image/png');
   assert.ok(existsSync(join(dir, 'media', ...m.object_path.split('/'))), 'bytes are a real file in the project folder');
