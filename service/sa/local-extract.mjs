@@ -42,18 +42,34 @@ export async function extractJobsFor(store, project_id, timePointIds = null) {
   return tps.map(t => compactJobOptions({ project_id, stage: 'extract', job: `extract_${t.id}`, time_point: t.id, instructions, source: `[${t.id}] ${t.text}`, forms: only(forms, t.id) }));
 }
 
-/** Turn name matches into updates of the existing node; drop empty fields so an update never blanks stored values. */
+// Screenplay cues carry delivery marks that are not part of the name: EVAN (V.O.), MILO (CONT'D).
+const cueName = s => String(s || '').replace(/\s*\((?:v\.?\s*o\.?|o\.?\s*s\.?|o\.?\s*c\.?|cont'?d|continued|pre-?lap|filtered|on phone|off)\)\s*/gi, ' ').trim();
+const PRONOUNS = new Set(['he', 'she', 'him', 'her', 'they', 'them', 'it', 'i', 'you', 'we', 'us', 'me', 'his', 'hers', 'their']);
+
+/**
+ * Parallel workers cannot see each other's nodes, so the ordered writer matches mechanically before each write:
+ *   same kind + same name (cue marks stripped)            -> update of that node
+ *   characters: a single first name naming exactly one   -> update of that character (EVAN -> EVAN MERCER)
+ *   characters: a bare pronoun ("he", "She")             -> dropped (not a person's name; the time point keeps its text)
+ * Updates merge time points and never send empty fields, so nothing stored is blanked.
+ */
 export async function reconcile(store, project_id, forms) {
   const graph = await loadGraph(store, project_id);
-  const byName = new Map();
-  for (const n of graph.nodes.values()) byName.set(n.kind + '|' + norm(n.name), n);
+  const byName = new Map(), firstNames = new Map();
+  for (const n of graph.nodes.values()) {
+    const key = norm(n.kind === 'characters' ? cueName(n.name) : n.name);
+    byName.set(n.kind + '|' + key, n);
+    if (n.kind === 'characters' && key.includes(' ')) { const f = key.split(' ')[0]; firstNames.set(f, firstNames.has(f) ? null : n); }
+  }
   const out = {};
   for (const [kind, entries] of Object.entries(forms || {})) {
     if (!Array.isArray(entries) || !KINDS.includes(kind)) { out[kind] = entries; continue; }
-    out[kind] = entries.map(e => {
+    out[kind] = entries.filter(e => !(kind === 'characters' && e && typeof e === 'object' && e.node === undefined && PRONOUNS.has(norm(e.name)))).map(e => {
       if (!e || typeof e !== 'object' || e.node !== undefined) return e;
-      const hit = byName.get(kind + '|' + norm(e.name));
-      if (!hit) return e;
+      const key = norm(kind === 'characters' ? cueName(e.name) : e.name);
+      let hit = byName.get(kind + '|' + key);
+      if (!hit && kind === 'characters' && key && !key.includes(' ')) hit = firstNames.get(key) || null;   // null = ambiguous: two people share it
+      if (!hit) return kind === 'characters' && cueName(e.name) !== String(e.name).trim() ? { ...e, name: cueName(e.name) } : e;
       const upd = { node: hit.id, expected_version: hit.version };
       for (const [k, v] of Object.entries(e)) if (k !== 'name' && !empty(v)) upd[k] = v;
       upd.time_points = [...new Set([...(hit.time_points || []), ...(e.time_points || [])])];
@@ -73,7 +89,11 @@ export async function resolveTimePoint(store, project_id, tp, entries) {
   const idOf = kind => v => {
     if (typeof v !== 'string') return null;
     if (graph.nodes.has(v) && graph.nodes.get(v).kind === kind) return v;
-    for (const n of graph.nodes.values()) if (n.kind === kind && norm(n.name) === norm(v)) return n.id;
+    const cast = kind === 'characters', key = norm(cast ? cueName(v) : v);
+    const same = [...graph.nodes.values()].filter(n => n.kind === kind);
+    const exact = same.find(n => norm(cast ? cueName(n.name) : n.name) === key);
+    if (exact) return exact.id;
+    if (cast && key && !key.includes(' ')) { const firsts = same.filter(n => norm(cueName(n.name)).split(' ')[0] === key && norm(cueName(n.name)).includes(' ')); if (firsts.length === 1) return firsts[0].id; }
     return null;
   };
   return entries.slice(0, 1).map(e => {
