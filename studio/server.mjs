@@ -1,0 +1,195 @@
+// Studio operator: the web Studio's chat and project calls, run as the signed-in person against the live cloud services.
+//   node --env-file=.env studio/server.mjs   (port STUDIO_PORT, default 3100; Vite proxies /studio-api here)
+// The person's homepage session is verified with Supabase, exchanged at the homepage's /oauth/session for a Story Atom
+// token, and used on both cloud MCPs (Story Atom and Morpheus Wire). Grok (xAI) is the chat operator; its tools are the
+// two services' own tools, discovered with tools/list, and its instructions are the services' own instructions.
+// Every model call and tool call is appended to the job cost log (FILE_DIR/studio-costs.jsonl); no credits are tracked.
+import express from 'express';
+import { appendFile, mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { createClient } from '@supabase/supabase-js';
+
+const env = process.env;
+const PORT = Number(env.STUDIO_PORT) || 3100;
+const HOMEPAGE = (env.STUDIO_HOMEPAGE_ORIGIN || 'https://morpheuswire.io').replace(/\/+$/, '');
+const XAI_URL = (env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/+$/, '');
+const XAI_MODEL = env.XAI_MODEL || 'grok-4.8';
+const COSTS = path.join(env.FILE_DIR || '.data', 'studio-costs.jsonl');
+const SERVICES = { sa: env.STORY_ATOM_ORIGIN, mw: env.MORPHEUS_CLOUD_ORIGIN };
+for (const [key, origin] of Object.entries(SERVICES)) if (!origin) throw new Error('Set ' + (key === 'sa' ? 'STORY_ATOM_ORIGIN' : 'MORPHEUS_CLOUD_ORIGIN') + '.');
+if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
+
+const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+const fail = (status, message) => Object.assign(new Error(message), { status });
+
+/** Appends one job or transaction to the cost log: what ran, for whom, and its reported usage. */
+async function recordCost(entry) {
+  await mkdir(path.dirname(COSTS), { recursive: true });
+  await appendFile(COSTS, JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
+}
+
+// The person: a confirmed homepage session.
+async function personFor(req) {
+  const jwt = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!jwt || jwt.length > 4096) throw fail(401, 'unauthorized');
+  const { data, error } = await supabase.auth.getUser(jwt);
+  if (error || !data?.user?.email_confirmed_at) throw fail(401, 'unauthorized');
+  return { id: data.user.id, email: data.user.email, jwt };
+}
+
+// The person's cloud token, from the homepage's /oauth/session, reused until a minute before it lapses.
+const cloudTokens = new Map();
+async function cloudToken(person) {
+  const held = cloudTokens.get(person.id);
+  if (held && held.until > Date.now()) return held.token;
+  const r = await fetch(HOMEPAGE + '/oauth/session', { method: 'POST', headers: { Authorization: 'Bearer ' + person.jwt }, signal: AbortSignal.timeout(15000) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw fail(r.status === 403 ? 403 : 502, data.error || 'cloud_session_unavailable');
+  cloudTokens.set(person.id, { token: data.access_token, until: Date.now() + (Number(data.expires_in) - 60) * 1000 });
+  return data.access_token;
+}
+
+/** One MCP session per person and service over streamable HTTP; answers come as JSON or as an SSE stream. */
+const sessions = new Map();
+async function rpc(service, token, method, params, sessionId) {
+  const r = await fetch(SERVICES[service].replace(/\/+$/, '') + '/mcp', {
+    method: 'POST', signal: AbortSignal.timeout(120000),
+    headers: {
+      Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+      'MCP-Protocol-Version': '2025-06-18', ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params }),
+  });
+  const text = await r.text();
+  if (!r.ok) throw fail(r.status === 401 ? 401 : 502, service + ': ' + (text.slice(0, 300) || r.status));
+  const json = (r.headers.get('content-type') || '').includes('text/event-stream')
+    ? text.split('\n').filter(l => l.startsWith('data:')).map(l => JSON.parse(l.slice(5))).find(m => 'result' in m || 'error' in m)
+    : JSON.parse(text);
+  if (json?.error) throw fail(502, service + ': ' + (json.error.message || 'tool_error'));
+  return { result: json?.result, sessionId: r.headers.get('mcp-session-id') || sessionId };
+}
+async function mcp(person, service) {
+  const token = await cloudToken(person);
+  const key = person.id + ':' + service;
+  let s = sessions.get(key);
+  if (!s || s.token !== token) {
+    const init = await rpc(service, token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'morpheuswire-studio', version: '0.1.0' } });
+    await rpc(service, token, 'notifications/initialized', {}, init.sessionId).catch(() => undefined);
+    const tools = (await rpc(service, token, 'tools/list', {}, init.sessionId)).result?.tools || [];
+    s = { token, sessionId: init.sessionId, instructions: init.result?.instructions || '', tools };
+    sessions.set(key, s);
+  }
+  return { ...s, call: async (name, args) => (await rpc(service, token, 'tools/call', { name, arguments: args }, s.sessionId)).result };
+}
+
+// Tool names for the model: service prefix + the service's own name (letters, digits, _ and -; 64 at most).
+const toolName = (service, name) => (service + '__' + name).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64);
+const resultText = result => (result?.content || []).map(c => c.type === 'text' ? c.text : '[' + c.type + ']').join('\n')
+  || JSON.stringify(result?.structuredContent ?? result ?? null);
+
+const app = express();
+app.use(express.json({ limit: '1mb' }));
+const route = handler => async (req, res) => {
+  try { await handler(req, res); }
+  catch (error) { if (!res.headersSent) res.status(error.status || 500).json({ error: error.message }); else res.end(); }
+};
+
+app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOMEPAGE, model: XAI_MODEL, xai: Boolean(env.XAI_API_KEY), replicate: Boolean(env.REPLICATE_API_TOKEN) }));
+
+// The services' own tools, as the person sees them.
+app.get('/studio-api/tools', route(async (req, res) => {
+  const person = await personFor(req);
+  const out = {};
+  for (const service of Object.keys(SERVICES)) out[service] = (await mcp(person, service)).tools.map(t => t.name);
+  res.json(out);
+}));
+
+// One tool on one service, called as the person (the shelf, the navigator and the outputs read through this).
+app.post('/studio-api/call', route(async (req, res) => {
+  const person = await personFor(req);
+  const { service, name, args } = req.body || {};
+  if (!SERVICES[service] || typeof name !== 'string') throw fail(400, 'invalid_request');
+  const client = await mcp(person, service);
+  if (!client.tools.some(t => t.name === name)) throw fail(404, 'unknown_tool');
+  const started = Date.now();
+  const result = await client.call(name, args && typeof args === 'object' ? args : {});
+  await recordCost({ kind: 'tool', user: person.id, service, tool: name, ms: Date.now() - started });
+  res.json(result);
+}));
+
+// The chat: Grok with both services' tools, streamed to the page as server-sent events.
+app.post('/studio-api/chat', route(async (req, res) => {
+  const person = await personFor(req);
+  if (!env.XAI_API_KEY) throw fail(503, 'XAI_API_KEY is not set.');
+  const { messages, project } = req.body || {};
+  if (!Array.isArray(messages) || !messages.length) throw fail(400, 'invalid_request');
+  const clients = {};
+  for (const service of Object.keys(SERVICES)) clients[service] = await mcp(person, service);
+  const byName = new Map();
+  const tools = Object.entries(clients).flatMap(([service, c]) => c.tools.map(t => {
+    const name = toolName(service, t.name);
+    byName.set(name, { service, name: t.name });
+    return { type: 'function', function: { name, description: (t.description || '').slice(0, 1024), parameters: t.inputSchema || { type: 'object', properties: {} } } };
+  }));
+  const system = ['You are the Morpheus Wire Studio operator. You drive Story Atom and Morpheus Wire through their tools for the signed-in person.',
+    project ? 'The open project id is ' + String(project) + '.' : 'No project is open yet.',
+    ...Object.entries(clients).map(([service, c]) => c.instructions ? '## ' + (service === 'sa' ? 'Story Atom' : 'Morpheus Wire') + ' instructions\n' + c.instructions : '')].filter(Boolean).join('\n\n');
+
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+  res.flushHeaders();
+  const send = (event, data) => res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n');
+  const convo = [{ role: 'system', content: system }, ...messages.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') }))];
+
+  for (let turn = 0; turn < 12; turn++) {
+    const started = Date.now();
+    const r = await fetch(XAI_URL + '/chat/completions', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + env.XAI_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: XAI_MODEL, messages: convo, tools, stream: true, stream_options: { include_usage: true } }),
+    });
+    if (!r.ok || !r.body) { send('error', { message: 'xAI ' + r.status + ': ' + (await r.text()).slice(0, 300) }); break; }
+    let text = '', usage = null, buffer = '';
+    const calls = [];
+    for await (const chunk of r.body) {
+      buffer += Buffer.from(chunk).toString('utf8');
+      let cut;
+      while ((cut = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, cut).trim(); buffer = buffer.slice(cut + 1);
+        if (!line.startsWith('data:') || line === 'data: [DONE]') continue;
+        const msg = JSON.parse(line.slice(5));
+        if (msg.usage) usage = msg.usage;
+        const delta = msg.choices?.[0]?.delta;
+        if (delta?.content) { text += delta.content; send('text', { delta: delta.content }); }
+        for (const tc of delta?.tool_calls || []) {
+          const at = calls[tc.index] ||= { id: '', name: '', args: '' };
+          if (tc.id) at.id = tc.id;
+          if (tc.function?.name) at.name += tc.function.name;
+          if (tc.function?.arguments) at.args += tc.function.arguments;
+        }
+      }
+    }
+    await recordCost({ kind: 'model', user: person.id, provider: 'xai', model: XAI_MODEL, usage, ms: Date.now() - started });
+    if (!calls.length) break;
+    convo.push({ role: 'assistant', content: text || null, tool_calls: calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args || '{}' } })) });
+    for (const c of calls) {
+      const target = byName.get(c.name);
+      send('tool', { id: c.id, service: target?.service, name: target?.name || c.name, args: c.args });
+      let output;
+      const toolStarted = Date.now();
+      try {
+        if (!target) throw new Error('unknown tool');
+        const result = await clients[target.service].call(target.name, JSON.parse(c.args || '{}'));
+        output = resultText(result);
+        send('tool_result', { id: c.id, ok: !result?.isError, text: output.slice(0, 4000), structured: result?.structuredContent ?? null, meta: result?._meta ?? null });
+      } catch (error) {
+        output = 'Error: ' + error.message;
+        send('tool_result', { id: c.id, ok: false, text: output });
+      }
+      await recordCost({ kind: 'tool', user: person.id, service: target?.service, tool: target?.name || c.name, ms: Date.now() - toolStarted });
+      convo.push({ role: 'tool', tool_call_id: c.id, content: output.slice(0, 60000) });
+    }
+  }
+  send('done', {});
+  res.end();
+}));
+
+app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: XAI_MODEL })));

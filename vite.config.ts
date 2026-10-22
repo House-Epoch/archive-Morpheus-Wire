@@ -2,10 +2,25 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 // In development the page runs on Vite and the API on server.mjs (npm run dev:server, port 3000).
-export default defineConfig({
+// npm run dev:studio (mode studio) instead sends /api and /oauth to the live homepage (LIVE_HOMEPAGE, default
+// https://morpheuswire.io) and /studio-api to the local
+// Studio operator (npm run studio, port 3100): the real accounts and cloud services, without the homepage's secrets.
+export default defineConfig(({ mode }) => {
+const live = mode === 'studio' ? process.env.LIVE_HOMEPAGE || 'https://morpheuswire.io' : null;
+const toLive = live ? {
+  target: live, changeOrigin: true, secure: true,
+  // The live API takes changes only from its own origin.
+  configure: (proxy: { on: (event: 'proxyReq', handler: (req: { setHeader: (k: string, v: string) => void }) => void) => void }) =>
+    proxy.on('proxyReq', req => req.setHeader('origin', live)),
+} : null;
+
+return {
   plugins: [react()],
   server: {
     port: 5180,
-    proxy: { '/api': 'http://localhost:3000' },
+    proxy: toLive
+      ? { '/api': toLive, '/oauth': toLive, '/studio-api': 'http://localhost:' + (process.env.STUDIO_PORT || 3100) }
+      : { '/api': 'http://localhost:3000' },
   },
+};
 });
