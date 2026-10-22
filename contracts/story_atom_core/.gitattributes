@@ -1,0 +1,6 @@
+# These pinned files have raw-byte provenance hashes. Preserve their captured
+# line endings on every platform; local bridge/source adapter files remain text.
+service/sa/** -text whitespace=-blank-at-eof
+service/docx.mjs -text
+config/** -text
+skill/** -text whitespace=-blank-at-eof

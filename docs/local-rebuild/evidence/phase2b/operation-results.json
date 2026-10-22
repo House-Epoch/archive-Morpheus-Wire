@@ -1,0 +1,1060 @@
+{
+  "fixture": "Disposable narrative test input; no provider or agent generation",
+  "projectPath": "D:\\Luna Portal\\Tools\\state\\NK-Onyx\\phase2b-test-project-d02ebe75d1",
+  "projectId": "project_phase2b_disposable_fixture",
+  "sourceCommit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+  "operationCount": 20,
+  "operations": [
+    "get_project_state",
+    "get_skill",
+    "list_documents",
+    "list_projects",
+    "open_project",
+    "story_atom_add_source",
+    "story_atom_change",
+    "story_atom_find",
+    "story_atom_flags",
+    "story_atom_next",
+    "story_atom_node",
+    "story_atom_projects",
+    "story_atom_rebase",
+    "story_atom_run",
+    "story_atom_skill",
+    "story_atom_source",
+    "story_atom_start",
+    "story_atom_submit",
+    "story_atom_window",
+    "story_atom_workspace"
+  ],
+  "receipts": [
+    {
+      "operation": "story_atom_start",
+      "arguments": {
+        "name": "Phase2b disposable fixture",
+        "text": "Mara holds a brass key.",
+        "expectedRevision": 0
+      },
+      "revision": 1,
+      "graphSha256": "1d2d5455d65e9276d89a25bc055c522c0b5bda4c876f6956464c0f0356f9aa5f",
+      "result": {
+        "loop_status": "NOT SATISFIED",
+        "continuation": "NOT SATISFIED \u2014 continue the Story Atom skill loop now. Fill the returned job forms and call story_atom_submit with its project_id and job; use each returned next job directly until done: true. Do not restart ingestion, skip jobs, request a user nudge or end with a progress summary. Honor an explicit user pause or cancellation. On an actual access, transport or host execution limit, report the blocker and resume point without claiming completion; otherwise execute the next action without another user nudge.",
+        "completion_scope": "graph_workflow",
+        "done": false,
+        "graph_done": false,
+        "blocked": false,
+        "next_action": {
+          "kind": "submit_forms",
+          "tool": "story_atom_submit",
+          "arguments": {
+            "project_id": "project_phase2b_disposable_fixture",
+            "job": "extract_time_point_0001"
+          },
+          "requires": [
+            "filled_forms"
+          ]
+        },
+        "resume": {
+          "project_id": "project_phase2b_disposable_fixture",
+          "run": "run_20261022_120837_000001",
+          "stage": "extract",
+          "job": "extract_time_point_0001"
+        },
+        "project_id": "project_phase2b_disposable_fixture",
+        "run": "run_20261022_120837_000001",
+        "ingestion": {
+          "run": "run_20261022_120837_000001",
+          "kind": "ingest_source",
+          "project_id": "project_phase2b_disposable_fixture",
+          "status": "done",
+          "job": 2,
+          "jobs": 2,
+          "done": true,
+          "result": {
+            "source_id": "source_0001",
+            "format": "text",
+            "word_count": 5,
+            "time_points": 1,
+            "first": "time_point_0001",
+            "last": "time_point_0001"
+          },
+          "completion_scope": "ingestion",
+          "graph_status": "not_checked"
+        },
+        "revision": 1
+      }
+    },
+    {
+      "operation": "story_atom_next",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture"
+      },
+      "revision": 1,
+      "graphSha256": "1d2d5455d65e9276d89a25bc055c522c0b5bda4c876f6956464c0f0356f9aa5f",
+      "result": {
+        "loop_status": "NOT SATISFIED",
+        "continuation": "NOT SATISFIED \u2014 continue the Story Atom skill loop now. Fill the returned job forms and call story_atom_submit with its project_id and job; use each returned next job directly until done: true. Do not restart ingestion, skip jobs, request a user nudge or end with a progress summary. Honor an explicit user pause or cancellation. On an actual access, transport or host execution limit, report the blocker and resume point without claiming completion; otherwise execute the next action without another user nudge.",
+        "completion_scope": "graph_workflow",
+        "done": false,
+        "graph_done": false,
+        "blocked": false,
+        "next_action": {
+          "kind": "submit_forms",
+          "tool": "story_atom_submit",
+          "arguments": {
+            "project_id": "project_phase2b_disposable_fixture",
+            "job": "extract_time_point_0001"
+          },
+          "requires": [
+            "filled_forms"
+          ]
+        },
+        "resume": {
+          "project_id": "project_phase2b_disposable_fixture",
+          "stage": "extract",
+          "job": "extract_time_point_0001"
+        },
+        "project_id": "project_phase2b_disposable_fixture",
+        "stage": "extract",
+        "job": "extract_time_point_0001",
+        "time_points": "time_point_0001..time_point_0001",
+        "source": "[time_point_0001] Mara holds a brass key.",
+        "leaseId": "job-lease-1e8d777a47a044cd923d9dde354ece35",
+        "revision": 1
+      }
+    },
+    {
+      "operation": "story_atom_submit",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "expectedRevision": 1,
+        "job": "extract_time_point_0001",
+        "leaseId": "job-lease-1e8d777a47a044cd923d9dde354ece35",
+        "forms": {
+          "characters": [
+            {
+              "name": "Mara",
+              "time_points": [
+                "time_point_0001"
+              ]
+            }
+          ]
+        }
+      },
+      "revision": 2,
+      "graphSha256": "59918a16a3da647b1bbafdae0960e57f1dbeb8a8f44faeb4506c34b0153e9903",
+      "result": {
+        "loop_status": "NOT SATISFIED",
+        "continuation": "NOT SATISFIED \u2014 continue the Story Atom skill loop now. Fill the returned job forms and call story_atom_submit with its project_id and job; use each returned next job directly until done: true. Do not restart ingestion, skip jobs, request a user nudge or end with a progress summary. Honor an explicit user pause or cancellation. On an actual access, transport or host execution limit, report the blocker and resume point without claiming completion; otherwise execute the next action without another user nudge.",
+        "completion_scope": "graph_workflow",
+        "done": false,
+        "graph_done": false,
+        "blocked": false,
+        "next_action": {
+          "kind": "submit_forms",
+          "tool": "story_atom_submit",
+          "arguments": {
+            "project_id": "project_phase2b_disposable_fixture",
+            "job": "cleanup_time_point_0001"
+          },
+          "requires": [
+            "filled_forms"
+          ]
+        },
+        "resume": {
+          "project_id": "project_phase2b_disposable_fixture",
+          "stage": "cleanup",
+          "job": "cleanup_time_point_0001"
+        },
+        "accepted": true,
+        "job": "extract_time_point_0001",
+        "written": 1,
+        "rejected": [],
+        "rejected_kinds": [],
+        "revision": 2
+      }
+    },
+    {
+      "operation": "story_atom_next",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture"
+      },
+      "revision": 2,
+      "graphSha256": "59918a16a3da647b1bbafdae0960e57f1dbeb8a8f44faeb4506c34b0153e9903",
+      "result": {
+        "loop_status": "NOT SATISFIED",
+        "continuation": "NOT SATISFIED \u2014 continue the Story Atom skill loop now. Fill the returned job forms and call story_atom_submit with its project_id and job; use each returned next job directly until done: true. Do not restart ingestion, skip jobs, request a user nudge or end with a progress summary. Honor an explicit user pause or cancellation. On an actual access, transport or host execution limit, report the blocker and resume point without claiming completion; otherwise execute the next action without another user nudge.",
+        "completion_scope": "graph_workflow",
+        "done": false,
+        "graph_done": false,
+        "blocked": false,
+        "next_action": {
+          "kind": "submit_forms",
+          "tool": "story_atom_submit",
+          "arguments": {
+            "project_id": "project_phase2b_disposable_fixture",
+            "job": "cleanup_time_point_0001"
+          },
+          "requires": [
+            "filled_forms"
+          ]
+        },
+        "resume": {
+          "project_id": "project_phase2b_disposable_fixture",
+          "stage": "cleanup",
+          "job": "cleanup_time_point_0001"
+        },
+        "project_id": "project_phase2b_disposable_fixture",
+        "stage": "cleanup",
+        "job": "cleanup_time_point_0001",
+        "time_points": "time_point_0001..time_point_0001",
+        "source": "[time_point_0001] Mara holds a brass key.",
+        "leaseId": "job-lease-22cf5f3f684048af853857454de5a40d",
+        "revision": 2
+      }
+    },
+    {
+      "operation": "story_atom_submit",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "expectedRevision": 2,
+        "job": "cleanup_time_point_0001",
+        "leaseId": "job-lease-22cf5f3f684048af853857454de5a40d",
+        "forms": {
+          "time": [
+            {
+              "name": "Now",
+              "time_points": [
+                "time_point_0001"
+              ]
+            }
+          ],
+          "story_time": [
+            {
+              "name": "Now",
+              "time_points": [
+                "time_point_0001"
+              ],
+              "born_from": [
+                "time_now"
+              ]
+            }
+          ],
+          "events": [
+            {
+              "name": "Arrival",
+              "time_points": [
+                "time_point_0001"
+              ],
+              "born_from": [
+                "story_time_now"
+              ]
+            }
+          ],
+          "characters": [
+            {
+              "node": "character_mara",
+              "expected_version": 1,
+              "born_from": [
+                "event_arrival"
+              ]
+            }
+          ]
+        }
+      },
+      "revision": 3,
+      "graphSha256": "3ab3243b6f607e464dc6b1b8b98c3e1cac05179c36553928a4c000328cb86ffc",
+      "result": {
+        "loop_status": "NOT SATISFIED",
+        "continuation": "NOT SATISFIED \u2014 continue the Story Atom skill loop now. Fill the returned job forms and call story_atom_submit with its project_id and job; use each returned next job directly until done: true. Do not restart ingestion, skip jobs, request a user nudge or end with a progress summary. Honor an explicit user pause or cancellation. On an actual access, transport or host execution limit, report the blocker and resume point without claiming completion; otherwise execute the next action without another user nudge.",
+        "completion_scope": "graph_workflow",
+        "done": false,
+        "graph_done": false,
+        "blocked": false,
+        "next_action": {
+          "kind": "submit_forms",
+          "tool": "story_atom_submit",
+          "arguments": {
+            "project_id": "project_phase2b_disposable_fixture",
+            "job": "l5_pass_time_point_0001"
+          },
+          "requires": [
+            "filled_forms"
+          ]
+        },
+        "resume": {
+          "project_id": "project_phase2b_disposable_fixture",
+          "stage": "l5_pass",
+          "job": "l5_pass_time_point_0001"
+        },
+        "accepted": true,
+        "job": "cleanup_time_point_0001",
+        "written": 4,
+        "rejected": [],
+        "rejected_kinds": [],
+        "revision": 3
+      }
+    },
+    {
+      "operation": "story_atom_next",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture"
+      },
+      "revision": 3,
+      "graphSha256": "3ab3243b6f607e464dc6b1b8b98c3e1cac05179c36553928a4c000328cb86ffc",
+      "result": {
+        "loop_status": "NOT SATISFIED",
+        "continuation": "NOT SATISFIED \u2014 continue the Story Atom skill loop now. Fill the returned job forms and call story_atom_submit with its project_id and job; use each returned next job directly until done: true. Do not restart ingestion, skip jobs, request a user nudge or end with a progress summary. Honor an explicit user pause or cancellation. On an actual access, transport or host execution limit, report the blocker and resume point without claiming completion; otherwise execute the next action without another user nudge.",
+        "completion_scope": "graph_workflow",
+        "done": false,
+        "graph_done": false,
+        "blocked": false,
+        "next_action": {
+          "kind": "submit_forms",
+          "tool": "story_atom_submit",
+          "arguments": {
+            "project_id": "project_phase2b_disposable_fixture",
+            "job": "l5_pass_time_point_0001"
+          },
+          "requires": [
+            "filled_forms"
+          ]
+        },
+        "resume": {
+          "project_id": "project_phase2b_disposable_fixture",
+          "stage": "l5_pass",
+          "job": "l5_pass_time_point_0001"
+        },
+        "project_id": "project_phase2b_disposable_fixture",
+        "stage": "l5_pass",
+        "job": "l5_pass_time_point_0001",
+        "time_points": "time_point_0001..time_point_0001",
+        "source": "[time_point_0001] Mara holds a brass key.",
+        "leaseId": "job-lease-ec9df5792e4646818528f0bc5aac5c18",
+        "revision": 3
+      }
+    },
+    {
+      "operation": "story_atom_submit",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "expectedRevision": 3,
+        "job": "l5_pass_time_point_0001",
+        "leaseId": "job-lease-ec9df5792e4646818528f0bc5aac5c18",
+        "forms": {}
+      },
+      "revision": 4,
+      "graphSha256": "8204135cfca546721ba5b4940b1af6d858ca239150d4e511dce210711de0cfcb",
+      "result": {
+        "loop_status": "NOT SATISFIED",
+        "continuation": "NOT SATISFIED \u2014 continue the Story Atom skill loop now. Fill the returned job forms and call story_atom_submit with its project_id and job; use each returned next job directly until done: true. Do not restart ingestion, skip jobs, request a user nudge or end with a progress summary. Honor an explicit user pause or cancellation. On an actual access, transport or host execution limit, report the blocker and resume point without claiming completion; otherwise execute the next action without another user nudge.",
+        "completion_scope": "graph_workflow",
+        "done": false,
+        "graph_done": false,
+        "blocked": false,
+        "next_action": {
+          "kind": "submit_forms",
+          "tool": "story_atom_submit",
+          "arguments": {
+            "project_id": "project_phase2b_disposable_fixture",
+            "job": "living_stage"
+          },
+          "requires": [
+            "filled_forms"
+          ]
+        },
+        "resume": {
+          "project_id": "project_phase2b_disposable_fixture",
+          "stage": "living_stage",
+          "job": "living_stage"
+        },
+        "accepted": true,
+        "job": "l5_pass_time_point_0001",
+        "written": 0,
+        "rejected": [],
+        "rejected_kinds": [],
+        "revision": 4
+      }
+    },
+    {
+      "operation": "story_atom_next",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture"
+      },
+      "revision": 4,
+      "graphSha256": "8204135cfca546721ba5b4940b1af6d858ca239150d4e511dce210711de0cfcb",
+      "result": {
+        "loop_status": "NOT SATISFIED",
+        "continuation": "NOT SATISFIED \u2014 continue the Story Atom skill loop now. Fill the returned job forms and call story_atom_submit with its project_id and job; use each returned next job directly until done: true. Do not restart ingestion, skip jobs, request a user nudge or end with a progress summary. Honor an explicit user pause or cancellation. On an actual access, transport or host execution limit, report the blocker and resume point without claiming completion; otherwise execute the next action without another user nudge.",
+        "completion_scope": "graph_workflow",
+        "done": false,
+        "graph_done": false,
+        "blocked": false,
+        "next_action": {
+          "kind": "submit_forms",
+          "tool": "story_atom_submit",
+          "arguments": {
+            "project_id": "project_phase2b_disposable_fixture",
+            "job": "living_stage"
+          },
+          "requires": [
+            "filled_forms"
+          ]
+        },
+        "resume": {
+          "project_id": "project_phase2b_disposable_fixture",
+          "stage": "living_stage",
+          "job": "living_stage"
+        },
+        "project_id": "project_phase2b_disposable_fixture",
+        "stage": "living_stage",
+        "job": "living_stage",
+        "time_points": "whole story",
+        "leaseId": "job-lease-23853647e5c84d048330fdc17808e0e8",
+        "revision": 4
+      }
+    },
+    {
+      "operation": "story_atom_submit",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "expectedRevision": 4,
+        "job": "living_stage",
+        "leaseId": "job-lease-23853647e5c84d048330fdc17808e0e8",
+        "forms": {}
+      },
+      "revision": 5,
+      "graphSha256": "31ba55ce5ff210dbda9494df972e8529159f2cd6928cbd90fec37555c3acc280",
+      "result": {
+        "loop_status": "SATISFIED",
+        "continuation": "SATISFIED. The server returned done: true after graph validation. The graphing loop is complete; open review flags and media readiness still require their own checks.",
+        "completion_scope": "graph_workflow",
+        "done": true,
+        "graph_done": true,
+        "blocked": false,
+        "next_action": {
+          "kind": "complete",
+          "tool": null,
+          "arguments": {}
+        },
+        "resume": {
+          "project_id": "project_phase2b_disposable_fixture",
+          "stage": "satisfied",
+          "job": null
+        },
+        "accepted": true,
+        "job": "living_stage",
+        "written": 0,
+        "rejected": [],
+        "rejected_kinds": [],
+        "validation": {
+          "checked": 4,
+          "rejects": 0,
+          "flags": []
+        },
+        "revision": 5
+      }
+    },
+    {
+      "operation": "story_atom_change",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "expectedRevision": 5,
+        "forms": {
+          "state": [
+            {
+              "of_node": "character_mara",
+              "differences": "Wet hair",
+              "time_points": [
+                "time_point_0001"
+              ],
+              "confidence": 1
+            }
+          ]
+        }
+      },
+      "revision": 6,
+      "graphSha256": "32e47e1726f26d349960dd8d89e4102703d389654beee0d4f3085c2582abca39",
+      "result": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "written": 1,
+        "rejected": [],
+        "rejected_kinds": [],
+        "revision": 6
+      }
+    },
+    {
+      "operation": "story_atom_run",
+      "arguments": {
+        "run": "run_20261022_120837_000001"
+      },
+      "revision": 6,
+      "graphSha256": "32e47e1726f26d349960dd8d89e4102703d389654beee0d4f3085c2582abca39",
+      "result": {
+        "run": "run_20261022_120837_000001",
+        "kind": "ingest_source",
+        "project_id": "project_phase2b_disposable_fixture",
+        "status": "done",
+        "job": 2,
+        "jobs": 2,
+        "done": true,
+        "result": {
+          "first": "time_point_0001",
+          "format": "text",
+          "last": "time_point_0001",
+          "source_id": "source_0001",
+          "time_points": 1,
+          "word_count": 5
+        },
+        "completion_scope": "ingestion",
+        "graph_status": "not_checked",
+        "revision": 6
+      }
+    },
+    {
+      "operation": "story_atom_find",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "query": "Mara"
+      },
+      "revision": 6,
+      "graphSha256": "32e47e1726f26d349960dd8d89e4102703d389654beee0d4f3085c2582abca39",
+      "result": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "total": 2,
+        "nodes": [
+          {
+            "node": "character_mara",
+            "kind": "characters",
+            "level": 4,
+            "name": "Mara",
+            "version": 2,
+            "stale": false,
+            "time_points": 1
+          },
+          {
+            "node": "state_character_mara_1",
+            "kind": "state",
+            "level": 4,
+            "name": "Mara: Wet hair",
+            "version": 1,
+            "stale": false,
+            "time_points": 1
+          }
+        ],
+        "source": [
+          {
+            "time_point": "time_point_0001",
+            "order": 1,
+            "text": "Mara holds a brass key."
+          }
+        ],
+        "revision": 6
+      }
+    },
+    {
+      "operation": "story_atom_node",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "node": "character_mara"
+      },
+      "revision": 6,
+      "graphSha256": "32e47e1726f26d349960dd8d89e4102703d389654beee0d4f3085c2582abca39",
+      "result": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "node": {
+          "node": "character_mara",
+          "kind": "characters",
+          "level": 4,
+          "name": "Mara",
+          "version": 2,
+          "stale": false,
+          "time_points": 1,
+          "retired": false,
+          "description": null,
+          "fields": {},
+          "confidence": null,
+          "stale_reason": null,
+          "time_point_ids": [
+            "time_point_0001"
+          ]
+        },
+        "born_from": [
+          {
+            "node": "event_arrival",
+            "kind": "events",
+            "status": "resolved"
+          }
+        ],
+        "children": [
+          "state_character_mara_1"
+        ],
+        "media": [],
+        "versions": 2,
+        "semantic_relations": [],
+        "billing": 1,
+        "source": [
+          {
+            "time_point": "time_point_0001",
+            "order": 1,
+            "text": "Mara holds a brass key."
+          }
+        ],
+        "revision": 6
+      }
+    },
+    {
+      "operation": "story_atom_window",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "from": "time_point_0001",
+        "to": "time_point_0001"
+      },
+      "revision": 6,
+      "graphSha256": "32e47e1726f26d349960dd8d89e4102703d389654beee0d4f3085c2582abca39",
+      "result": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "time_points": [
+          {
+            "time_point": "time_point_0001",
+            "order": 1,
+            "text": "Mara holds a brass key.",
+            "location": null,
+            "cast": [],
+            "props": [],
+            "action": null,
+            "dialogue": [],
+            "time_of_day": null,
+            "source_span": {
+              "source_id": "source_0001",
+              "word_end": 4,
+              "word_start": 0
+            }
+          }
+        ],
+        "nodes": [
+          {
+            "node": "character_mara",
+            "kind": "characters",
+            "level": 4,
+            "name": "Mara",
+            "version": 2,
+            "stale": false,
+            "time_points": 1
+          },
+          {
+            "node": "event_arrival",
+            "kind": "events",
+            "level": 3,
+            "name": "Arrival",
+            "version": 1,
+            "stale": false,
+            "time_points": 1
+          },
+          {
+            "node": "state_character_mara_1",
+            "kind": "state",
+            "level": 4,
+            "name": "Mara: Wet hair",
+            "version": 1,
+            "stale": false,
+            "time_points": 1
+          },
+          {
+            "node": "story_time_now",
+            "kind": "story_time",
+            "level": 2,
+            "name": "Now",
+            "version": 1,
+            "stale": false,
+            "time_points": 1
+          },
+          {
+            "node": "time_now",
+            "kind": "time",
+            "level": 1,
+            "name": "Now",
+            "version": 1,
+            "stale": false,
+            "time_points": 1
+          }
+        ],
+        "revision": 6
+      }
+    },
+    {
+      "operation": "story_atom_source",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "time_points": [
+          "time_point_0001"
+        ]
+      },
+      "revision": 6,
+      "graphSha256": "32e47e1726f26d349960dd8d89e4102703d389654beee0d4f3085c2582abca39",
+      "result": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "source": [
+          {
+            "time_point": "time_point_0001",
+            "order": 1,
+            "text": "Mara holds a brass key.",
+            "source_span": {
+              "source_id": "source_0001",
+              "word_end": 4,
+              "word_start": 0
+            }
+          }
+        ],
+        "revision": 6
+      }
+    },
+    {
+      "operation": "story_atom_projects",
+      "arguments": {
+        "action": "open",
+        "project_id": "project_phase2b_disposable_fixture"
+      },
+      "revision": 6,
+      "graphSha256": "32e47e1726f26d349960dd8d89e4102703d389654beee0d4f3085c2582abca39",
+      "result": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "name": "Phase2b disposable fixture",
+        "time_points": 1,
+        "nodes": 5,
+        "levels": {
+          "l4": 2,
+          "l1": 1,
+          "l2": 1,
+          "l3": 1
+        },
+        "open_flags": 4,
+        "workspaces": [],
+        "current_workspace_id": null,
+        "living_stage_complete": true,
+        "job": null,
+        "revision": 6
+      }
+    },
+    {
+      "operation": "story_atom_skill",
+      "arguments": {},
+      "revision": 6,
+      "graphSha256": "32e47e1726f26d349960dd8d89e4102703d389654beee0d4f3085c2582abca39",
+      "result": {
+        "revision": 6
+      }
+    },
+    {
+      "operation": "get_skill",
+      "arguments": {
+        "offset": 0,
+        "limit": 120
+      },
+      "revision": 6,
+      "graphSha256": "32e47e1726f26d349960dd8d89e4102703d389654beee0d4f3085c2582abca39",
+      "result": {
+        "skill": "story-atom",
+        "total": 14614,
+        "revision": 6
+      }
+    },
+    {
+      "operation": "list_projects",
+      "arguments": {},
+      "revision": 6,
+      "graphSha256": "32e47e1726f26d349960dd8d89e4102703d389654beee0d4f3085c2582abca39",
+      "result": {
+        "projects": [
+          {
+            "project_id": "project_phase2b_disposable_fixture",
+            "name": "Phase2b disposable fixture",
+            "cover_media_id": null
+          }
+        ],
+        "revision": 6
+      }
+    },
+    {
+      "operation": "list_documents",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture"
+      },
+      "revision": 6,
+      "graphSha256": "32e47e1726f26d349960dd8d89e4102703d389654beee0d4f3085c2582abca39",
+      "result": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "documents": [
+          {
+            "id": "source_0001",
+            "name": null,
+            "format": "text",
+            "word_count": 5,
+            "created_at": "2026-10-22T12:08:37.692Z"
+          }
+        ],
+        "revision": 6
+      }
+    },
+    {
+      "operation": "open_project",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture"
+      },
+      "revision": 6,
+      "graphSha256": "32e47e1726f26d349960dd8d89e4102703d389654beee0d4f3085c2582abca39",
+      "result": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "name": "Phase2b disposable fixture",
+        "time_points": 1,
+        "nodes": 5,
+        "levels": {
+          "l4": 2,
+          "l1": 1,
+          "l2": 1,
+          "l3": 1
+        },
+        "open_flags": 4,
+        "workspaces": [],
+        "current_workspace_id": null,
+        "living_stage_complete": true,
+        "workflow": {
+          "done": true,
+          "stage": "satisfied",
+          "job": null
+        },
+        "backend": "local_story_atom",
+        "source_commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+        "revision": 6
+      }
+    },
+    {
+      "operation": "get_project_state",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture"
+      },
+      "revision": 6,
+      "graphSha256": "32e47e1726f26d349960dd8d89e4102703d389654beee0d4f3085c2582abca39",
+      "result": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "name": "Phase2b disposable fixture",
+        "time_points": 1,
+        "nodes": 5,
+        "levels": {
+          "l4": 2,
+          "l1": 1,
+          "l2": 1,
+          "l3": 1
+        },
+        "open_flags": 4,
+        "workspaces": [],
+        "current_workspace_id": null,
+        "living_stage_complete": true,
+        "workflow": {
+          "done": true,
+          "stage": "satisfied",
+          "job": null
+        },
+        "backend": "local_story_atom",
+        "source_commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+        "revision": 6
+      }
+    },
+    {
+      "operation": "story_atom_workspace",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "expectedRevision": 6,
+        "action": "create",
+        "name": "Film",
+        "output": "film"
+      },
+      "revision": 7,
+      "graphSha256": "5ed2ff6914344e93c1bce5f7ce75255b1f8c8e460af2bcbc4841592a4492e29e",
+      "result": {
+        "created_at": "2026-10-22T12:08:39.227Z",
+        "project_id": "project_phase2b_disposable_fixture",
+        "id": "workspace_film",
+        "name": "Film",
+        "output": "film",
+        "time_points": [
+          "time_point_0001"
+        ],
+        "media_style": null,
+        "style_ref": null,
+        "media": {},
+        "updated_at": "2026-10-22T12:08:39.227Z",
+        "revision": 7
+      }
+    },
+    {
+      "operation": "story_atom_change",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "expectedRevision": 7,
+        "forms": {
+          "characters": [
+            {
+              "node": "character_mara",
+              "expected_version": 2,
+              "description": "The base changes."
+            }
+          ]
+        }
+      },
+      "revision": 8,
+      "graphSha256": "4bd49363d094068dfe60a440c57626781b8cf4e8f1ce61915753dca0c0cd66c9",
+      "result": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "written": 1,
+        "rejected": [],
+        "rejected_kinds": [],
+        "revision": 8
+      }
+    },
+    {
+      "operation": "story_atom_rebase",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "workspace_id": "workspace_film"
+      },
+      "revision": 8,
+      "graphSha256": "4bd49363d094068dfe60a440c57626781b8cf4e8f1ce61915753dca0c0cd66c9",
+      "result": {
+        "form": "rebase_form",
+        "workspace_id": "workspace_film",
+        "choices": [
+          "rebase",
+          "edit_only",
+          "keep_old"
+        ],
+        "changed": [
+          {
+            "node": "character_mara",
+            "name": "Mara",
+            "version": 3,
+            "previous_version": 2,
+            "touches": [
+              {
+                "node": "state_character_mara_1",
+                "media_id": null
+              }
+            ]
+          }
+        ],
+        "how": "Per changed node: rebase (rebuild everything stale from it), edit_only (keep the edit, rebuild nothing downstream), keep_old (the previous version is current again).",
+        "project_id": "project_phase2b_disposable_fixture",
+        "execution": "not_authorized",
+        "revision": 8
+      }
+    },
+    {
+      "operation": "story_atom_flags",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture"
+      },
+      "revision": 8,
+      "graphSha256": "4bd49363d094068dfe60a440c57626781b8cf4e8f1ce61915753dca0c0cd66c9",
+      "result": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "open": [
+          {
+            "flag": "flag_000001",
+            "kind": "empty_optional_field",
+            "node": "character_mara",
+            "message": "character_mara: optional fields left empty: description, confidence, appearance, marks, identity_of",
+            "source": "system"
+          },
+          {
+            "flag": "flag_000002",
+            "kind": "empty_optional_field",
+            "node": "time_now",
+            "message": "time_now: optional fields left empty: description, confidence",
+            "source": "system"
+          },
+          {
+            "flag": "flag_000003",
+            "kind": "empty_optional_field",
+            "node": "story_time_now",
+            "message": "story_time_now: optional fields left empty: description, confidence",
+            "source": "system"
+          },
+          {
+            "flag": "flag_000004",
+            "kind": "empty_optional_field",
+            "node": "event_arrival",
+            "message": "event_arrival: optional fields left empty: description, confidence",
+            "source": "system"
+          },
+          {
+            "flag": "flag_000005",
+            "kind": "empty_optional_field",
+            "node": "character_mara",
+            "message": "character_mara: optional fields left empty: confidence, appearance, marks, identity_of",
+            "source": "system"
+          }
+        ],
+        "revision": 8
+      }
+    },
+    {
+      "operation": "story_atom_add_source",
+      "arguments": {
+        "project_id": "project_phase2b_disposable_fixture",
+        "expectedRevision": 8,
+        "text": "Mara leaves."
+      },
+      "revision": 9,
+      "graphSha256": "c3d1796958ccd760f61eabec2fcf0223d4f410641621fc99f52ca0a18dacadb3",
+      "result": {
+        "loop_status": "NOT SATISFIED",
+        "continuation": "NOT SATISFIED \u2014 continue the Story Atom skill loop now. Fill the returned job forms and call story_atom_submit with its project_id and job; use each returned next job directly until done: true. Do not restart ingestion, skip jobs, request a user nudge or end with a progress summary. Honor an explicit user pause or cancellation. On an actual access, transport or host execution limit, report the blocker and resume point without claiming completion; otherwise execute the next action without another user nudge.",
+        "completion_scope": "graph_workflow",
+        "done": false,
+        "graph_done": false,
+        "blocked": false,
+        "next_action": {
+          "kind": "submit_forms",
+          "tool": "story_atom_submit",
+          "arguments": {
+            "project_id": "project_phase2b_disposable_fixture",
+            "job": "extract_time_point_0002"
+          },
+          "requires": [
+            "filled_forms"
+          ]
+        },
+        "resume": {
+          "project_id": "project_phase2b_disposable_fixture",
+          "run": "run_20261022_120839_000001",
+          "stage": "extract",
+          "job": "extract_time_point_0002"
+        },
+        "project_id": "project_phase2b_disposable_fixture",
+        "run": "run_20261022_120839_000001",
+        "ingestion": {
+          "run": "run_20261022_120839_000001",
+          "kind": "ingest_source",
+          "project_id": "project_phase2b_disposable_fixture",
+          "status": "done",
+          "job": 2,
+          "jobs": 2,
+          "done": true,
+          "result": {
+            "source_id": "source_0002",
+            "format": "text",
+            "word_count": 2,
+            "time_points": 1,
+            "first": "time_point_0002",
+            "last": "time_point_0002"
+          },
+          "completion_scope": "ingestion",
+          "graph_status": "not_checked"
+        },
+        "revision": 9
+      }
+    }
+  ],
+  "canonicalPath": "D:\\Luna Portal\\Tools\\state\\NK-Onyx\\phase2b-test-project-d02ebe75d1\\graph\\project_graph.json",
+  "revision": 9
+}

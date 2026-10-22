@@ -1,0 +1,59 @@
+{
+  "date": "2026-10-22",
+  "baseline": "2103198da8a5d8fab507f628c7ff2a4ea157b647",
+  "pytest": {
+    "exitCode": 0,
+    "passed": 748,
+    "skipped": 5,
+    "seconds": 84.94,
+    "log": "pytest.log",
+    "sha256": "4b18be1c7175f2da0d6bc8c403eda4679472c1b0dcec1e31e38a01576ff02bd6"
+  },
+  "npmTest": {
+    "exitCode": 0,
+    "passed": 62,
+    "files": 11,
+    "log": "npm-test.log",
+    "sha256": "a6495f819ab33b417b0fb2d86104af5019d449b4b906dad58976c66e4310198e"
+  },
+  "tscApp": {
+    "exitCode": 0,
+    "log": "tsc-app.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "tscNode": {
+    "exitCode": 0,
+    "log": "tsc-node.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "viteBuild": {
+    "exitCode": 0,
+    "log": "vite-build.log",
+    "sha256": "14618fc0b109d1358e13d9d5eb7fd17ea6c02e9620a256d6d81bc9544f593d3d"
+  },
+  "independent": {
+    "verdict": "PASS native20 local graph semantics only",
+    "passed": 67,
+    "seconds": 41.61,
+    "report": "independent-validation.md"
+  },
+  "operationExercise": {
+    "operations": 20,
+    "file": "operation-results.json"
+  },
+  "scopeCounts": {
+    "closedLocalCore": 20,
+    "deferredPhase4": 46,
+    "remainingHost": 4,
+    "fullPhase2Parity": false
+  },
+  "storyAtom": {
+    "head": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+    "status": ""
+  },
+  "morpheus": {
+    "head": "83d73be9a99d84e2d70b49838d70aa1565026f98",
+    "status": ""
+  },
+  "logNormalization": "UTF-8/LF and trailing line whitespace only; command output retained."
+}

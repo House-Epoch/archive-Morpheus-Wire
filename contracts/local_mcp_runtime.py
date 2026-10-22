@@ -12,6 +12,7 @@ import os
 import secrets
 import sqlite3
 import tempfile
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -71,9 +72,11 @@ class ProjectStore:
         self.graph_path = confined(self.root, "graph/project_graph.json")
         self.graph_path.parent.mkdir(parents=True, exist_ok=True)
         self.db_path = confined(self.root, "index.sqlite3")
-        self._connect()
-        if not self.graph_path.exists():
-            self._write({"revision": 0, "nodes": [], "edges": [], "imports": {}, "leases": {}, "projectId": None})
+        self._connect().close()
+        with closing(sqlite3.connect(self.db_path, timeout=10, isolation_level="IMMEDIATE")) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self.graph_path.exists():
+                self._write({"revision": 0, "nodes": [], "edges": [], "imports": {}, "leases": {}, "projectId": None})
         self.recover_index()
 
     def _connect(self):
@@ -101,7 +104,7 @@ class ProjectStore:
 
     def recover_index(self) -> None:
         doc = self.read()
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute("DELETE FROM graph_index")
             db.execute("INSERT INTO graph_index VALUES (?, ?, ?)", (doc["revision"], len(doc["nodes"]), len(doc["edges"])))
 
@@ -116,7 +119,7 @@ class ProjectStore:
         request_hash = digest(request)
         # SQLite's immediate writer lock spans read/validate/file commit/index update.
         # The project JSON remains authoritative if a crash interrupts the transaction.
-        with sqlite3.connect(self.db_path, timeout=10, isolation_level="IMMEDIATE") as db:
+        with closing(sqlite3.connect(self.db_path, timeout=10, isolation_level="IMMEDIATE")) as db, db:
             db.execute("BEGIN IMMEDIATE")
             doc = self.read()
             claim = db.execute("SELECT lease_id,run_id,source_revision FROM project_lease WHERE slot=1").fetchone()
@@ -159,7 +162,7 @@ class ProjectStore:
         writer = request["writer"]
         _need(writer.get("kind") == "coordinator", "only coordinator may replace")
         request_hash = digest({**request, "replaceNodeId": node_id})
-        with sqlite3.connect(self.db_path, timeout=10, isolation_level="IMMEDIATE") as db:
+        with closing(sqlite3.connect(self.db_path, timeout=10, isolation_level="IMMEDIATE")) as db, db:
             db.execute("BEGIN IMMEDIATE")
             doc = self.read()
             _need(request["expectedRevision"] == doc["revision"], "stale graph revision")
@@ -196,7 +199,7 @@ class ProjectStore:
         validate_contract(request, "graph-import.json")
         writer, key = request["writer"], request["idempotencyKey"]
         request_hash = digest({**request, "replaceIds": sorted(replace_ids)})
-        with sqlite3.connect(self.db_path, timeout=10, isolation_level="IMMEDIATE") as db:
+        with closing(sqlite3.connect(self.db_path, timeout=10, isolation_level="IMMEDIATE")) as db, db:
             db.execute("BEGIN IMMEDIATE")
             doc = self.read()
             prior = doc["imports"].get(key)
@@ -232,7 +235,7 @@ class ProjectStore:
 
     def grant_lease(self, lease_id: str, run_id: str, source_revision: int) -> None:
         try:
-            with sqlite3.connect(self.db_path, timeout=5, isolation_level="IMMEDIATE") as db:
+            with closing(sqlite3.connect(self.db_path, timeout=5, isolation_level="IMMEDIATE")) as db, db:
                 db.execute("BEGIN IMMEDIATE")
                 doc = self.read()
                 _need(source_revision == doc["revision"], "cannot lease stale source revision")
@@ -246,7 +249,7 @@ class ProjectStore:
 
     def release_lease(self, lease_id: str) -> None:
         """Release only the named coordinator lease after its owner has stopped."""
-        with sqlite3.connect(self.db_path, timeout=5, isolation_level="IMMEDIATE") as db:
+        with closing(sqlite3.connect(self.db_path, timeout=5, isolation_level="IMMEDIATE")) as db, db:
             db.execute("BEGIN IMMEDIATE")
             current = db.execute("SELECT lease_id FROM project_lease WHERE slot=1").fetchone()
             _need(current is not None and current[0] == lease_id, "lease owner mismatch")

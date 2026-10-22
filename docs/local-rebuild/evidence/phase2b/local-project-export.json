@@ -1,0 +1,887 @@
+{
+  "edges": [
+    {
+      "from": "time_now",
+      "relation": "born_from",
+      "to": "story_time_now"
+    },
+    {
+      "from": "story_time_now",
+      "relation": "born_from",
+      "to": "event_arrival"
+    },
+    {
+      "from": "event_arrival",
+      "relation": "born_from",
+      "to": "character_mara"
+    },
+    {
+      "from": "character_mara",
+      "relation": "born_from",
+      "to": "state_character_mara_1"
+    }
+  ],
+  "imports": {},
+  "leases": {},
+  "nodes": [
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "confidence": null,
+        "created_at": "2026-10-22T12:08:37.839Z",
+        "description": "The base changes.",
+        "fields": {},
+        "id": "character_mara",
+        "kind": "characters",
+        "level": 4,
+        "media": [],
+        "name": "Mara",
+        "project_id": "project_phase2b_disposable_fixture",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0001"
+        ],
+        "updated_at": "2026-10-22T12:08:39.312Z",
+        "version": 3
+      },
+      "id": "character_mara",
+      "type": "characters"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "confidence": null,
+        "created_at": "2026-10-22T12:08:37.986Z",
+        "description": null,
+        "fields": {},
+        "id": "time_now",
+        "kind": "time",
+        "level": 1,
+        "media": [],
+        "name": "Now",
+        "project_id": "project_phase2b_disposable_fixture",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0001"
+        ],
+        "updated_at": "2026-10-22T12:08:37.986Z",
+        "version": 1
+      },
+      "id": "time_now",
+      "type": "time"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "confidence": null,
+        "created_at": "2026-10-22T12:08:37.986Z",
+        "description": null,
+        "fields": {},
+        "id": "story_time_now",
+        "kind": "story_time",
+        "level": 2,
+        "media": [],
+        "name": "Now",
+        "project_id": "project_phase2b_disposable_fixture",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0001"
+        ],
+        "updated_at": "2026-10-22T12:08:37.986Z",
+        "version": 1
+      },
+      "id": "story_time_now",
+      "type": "story_time"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "confidence": null,
+        "created_at": "2026-10-22T12:08:37.986Z",
+        "description": null,
+        "fields": {},
+        "id": "event_arrival",
+        "kind": "events",
+        "level": 3,
+        "media": [],
+        "name": "Arrival",
+        "project_id": "project_phase2b_disposable_fixture",
+        "stale": false,
+        "stale_from": null,
+        "stale_reason": null,
+        "time_points": [
+          "time_point_0001"
+        ],
+        "updated_at": "2026-10-22T12:08:37.986Z",
+        "version": 1
+      },
+      "id": "event_arrival",
+      "type": "events"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "confidence": 1,
+        "created_at": "2026-10-22T12:08:38.374Z",
+        "description": null,
+        "fields": {
+          "differences": "Wet hair",
+          "of_node": "character_mara"
+        },
+        "id": "state_character_mara_1",
+        "kind": "state",
+        "level": 4,
+        "media": [],
+        "name": "Mara: Wet hair",
+        "project_id": "project_phase2b_disposable_fixture",
+        "stale": true,
+        "stale_from": "character_mara",
+        "stale_reason": "character_mara: changed to version 3",
+        "time_points": [
+          "time_point_0001"
+        ],
+        "updated_at": "2026-10-22T12:08:39.312Z",
+        "version": 1
+      },
+      "id": "state_character_mara_1",
+      "type": "state"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "action": null,
+        "cast": [],
+        "created_at": "2026-10-22T12:08:37.693Z",
+        "dialogue": [],
+        "id": "time_point_0001",
+        "location": null,
+        "media": [],
+        "order": 1,
+        "project_id": "project_phase2b_disposable_fixture",
+        "props": [],
+        "source_span": {
+          "source_id": "source_0001",
+          "word_end": 4,
+          "word_start": 0
+        },
+        "text": "Mara holds a brass key.",
+        "time_of_day": null
+      },
+      "id": "time_point_0001",
+      "type": "time_point"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "action": null,
+        "cast": [],
+        "created_at": "2026-10-22T12:08:39.522Z",
+        "dialogue": [],
+        "id": "time_point_0002",
+        "location": null,
+        "media": [],
+        "order": 2,
+        "project_id": "project_phase2b_disposable_fixture",
+        "props": [],
+        "source_span": {
+          "source_id": "source_0002",
+          "word_end": 1,
+          "word_start": 0
+        },
+        "text": "Mara leaves.",
+        "time_of_day": null
+      },
+      "id": "time_point_0002",
+      "type": "time_point"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "created_at": "2026-10-22T12:08:37.692Z",
+        "created_by": "local-project-owner",
+        "file_name": null,
+        "format": "text",
+        "id": "source_0001",
+        "project_id": "project_phase2b_disposable_fixture",
+        "sha256": "2300118ead8d7013cb679d5655d94afb52a6aeeba226be99cf77323c9ddc11f9",
+        "text": "Mara holds a brass key.",
+        "word_count": 5
+      },
+      "id": "source_0001",
+      "type": "source"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "created_at": "2026-10-22T12:08:39.521Z",
+        "created_by": "local-project-owner",
+        "file_name": null,
+        "format": "text",
+        "id": "source_0002",
+        "project_id": "project_phase2b_disposable_fixture",
+        "sha256": "952903bea465efc1fd64c2d63b09b8ea3a95a201b26fbd83897a25e05419ee6e",
+        "text": "Mara leaves.",
+        "word_count": 2
+      },
+      "id": "source_0002",
+      "type": "source"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "created_at": "2026-10-22T12:08:39.227Z",
+        "id": "workspace_film",
+        "media": {},
+        "media_style": null,
+        "name": "Film",
+        "output": "film",
+        "project_id": "project_phase2b_disposable_fixture",
+        "style_ref": null,
+        "time_points": [
+          "time_point_0001"
+        ],
+        "updated_at": "2026-10-22T12:08:39.227Z"
+      },
+      "id": "workspace_film",
+      "type": "workspace"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "created_at": "2026-10-22T12:08:37.839Z",
+        "id": "flag_000001",
+        "kind": "empty_optional_field",
+        "message": "character_mara: optional fields left empty: description, confidence, appearance, marks, identity_of",
+        "node": "character_mara",
+        "project_id": "project_phase2b_disposable_fixture",
+        "resolved_at": null,
+        "source": "system",
+        "status": "open"
+      },
+      "id": "flag_000001",
+      "type": "flag"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "created_at": "2026-10-22T12:08:37.986Z",
+        "id": "flag_000002",
+        "kind": "empty_optional_field",
+        "message": "time_now: optional fields left empty: description, confidence",
+        "node": "time_now",
+        "project_id": "project_phase2b_disposable_fixture",
+        "resolved_at": null,
+        "source": "system",
+        "status": "open"
+      },
+      "id": "flag_000002",
+      "type": "flag"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "created_at": "2026-10-22T12:08:37.986Z",
+        "id": "flag_000003",
+        "kind": "empty_optional_field",
+        "message": "story_time_now: optional fields left empty: description, confidence",
+        "node": "story_time_now",
+        "project_id": "project_phase2b_disposable_fixture",
+        "resolved_at": null,
+        "source": "system",
+        "status": "open"
+      },
+      "id": "flag_000003",
+      "type": "flag"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "created_at": "2026-10-22T12:08:37.986Z",
+        "id": "flag_000004",
+        "kind": "empty_optional_field",
+        "message": "event_arrival: optional fields left empty: description, confidence",
+        "node": "event_arrival",
+        "project_id": "project_phase2b_disposable_fixture",
+        "resolved_at": null,
+        "source": "system",
+        "status": "open"
+      },
+      "id": "flag_000004",
+      "type": "flag"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "created_at": "2026-10-22T12:08:39.312Z",
+        "id": "flag_000005",
+        "kind": "empty_optional_field",
+        "message": "character_mara: optional fields left empty: confidence, appearance, marks, identity_of",
+        "node": "character_mara",
+        "project_id": "project_phase2b_disposable_fixture",
+        "resolved_at": null,
+        "source": "system",
+        "status": "open"
+      },
+      "id": "flag_000005",
+      "type": "flag"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "created_at": "2026-10-22T12:08:37.692Z",
+        "error": null,
+        "finished_at": "2026-10-22T12:08:37.693Z",
+        "id": "run_20261022_120837_000001",
+        "job": 2,
+        "jobs": 2,
+        "kind": "ingest_source",
+        "project_id": "project_phase2b_disposable_fixture",
+        "result": {
+          "first": "time_point_0001",
+          "format": "text",
+          "last": "time_point_0001",
+          "source_id": "source_0001",
+          "time_points": 1,
+          "word_count": 5
+        },
+        "status": "done",
+        "updated_at": "2026-10-22T12:08:37.693Z"
+      },
+      "id": "run_20261022_120837_000001",
+      "type": "ingest_run"
+    },
+    {
+      "fields": {
+        "_storyAtomProjection": true,
+        "created_at": "2026-10-22T12:08:39.521Z",
+        "error": null,
+        "finished_at": "2026-10-22T12:08:39.522Z",
+        "id": "run_20261022_120839_000001",
+        "job": 2,
+        "jobs": 2,
+        "kind": "ingest_source",
+        "project_id": "project_phase2b_disposable_fixture",
+        "result": {
+          "first": "time_point_0002",
+          "format": "text",
+          "last": "time_point_0002",
+          "source_id": "source_0002",
+          "time_points": 1,
+          "word_count": 2
+        },
+        "status": "done",
+        "updated_at": "2026-10-22T12:08:39.522Z"
+      },
+      "id": "run_20261022_120839_000001",
+      "type": "ingest_run"
+    },
+    {
+      "fields": {
+        "format": 1,
+        "jobLease": {
+          "job": "extract_time_point_0002",
+          "leaseId": "job-lease-bfe74e217126452fbdf7fff99007de38",
+          "revision": 9
+        },
+        "tables": {
+          "sa_edges": [
+            {
+              "child_id": "story_time_now",
+              "created_at": "2026-10-22T12:08:37.986Z",
+              "parent_id": "time_now",
+              "parent_kind": "time",
+              "project_id": "project_phase2b_disposable_fixture",
+              "relation": "born_from",
+              "status": "resolved"
+            },
+            {
+              "child_id": "event_arrival",
+              "created_at": "2026-10-22T12:08:37.986Z",
+              "parent_id": "story_time_now",
+              "parent_kind": "story_time",
+              "project_id": "project_phase2b_disposable_fixture",
+              "relation": "born_from",
+              "status": "resolved"
+            },
+            {
+              "child_id": "character_mara",
+              "created_at": "2026-10-22T12:08:37.986Z",
+              "parent_id": "event_arrival",
+              "parent_kind": "events",
+              "project_id": "project_phase2b_disposable_fixture",
+              "relation": "born_from",
+              "status": "resolved"
+            },
+            {
+              "child_id": "state_character_mara_1",
+              "created_at": "2026-10-22T12:08:38.374Z",
+              "parent_id": "character_mara",
+              "parent_kind": "characters",
+              "project_id": "project_phase2b_disposable_fixture",
+              "relation": "born_from",
+              "status": "resolved"
+            }
+          ],
+          "sa_flags": [
+            {
+              "created_at": "2026-10-22T12:08:37.839Z",
+              "id": "flag_000001",
+              "kind": "empty_optional_field",
+              "message": "character_mara: optional fields left empty: description, confidence, appearance, marks, identity_of",
+              "node": "character_mara",
+              "project_id": "project_phase2b_disposable_fixture",
+              "resolved_at": null,
+              "source": "system",
+              "status": "open"
+            },
+            {
+              "created_at": "2026-10-22T12:08:37.986Z",
+              "id": "flag_000002",
+              "kind": "empty_optional_field",
+              "message": "time_now: optional fields left empty: description, confidence",
+              "node": "time_now",
+              "project_id": "project_phase2b_disposable_fixture",
+              "resolved_at": null,
+              "source": "system",
+              "status": "open"
+            },
+            {
+              "created_at": "2026-10-22T12:08:37.986Z",
+              "id": "flag_000003",
+              "kind": "empty_optional_field",
+              "message": "story_time_now: optional fields left empty: description, confidence",
+              "node": "story_time_now",
+              "project_id": "project_phase2b_disposable_fixture",
+              "resolved_at": null,
+              "source": "system",
+              "status": "open"
+            },
+            {
+              "created_at": "2026-10-22T12:08:37.986Z",
+              "id": "flag_000004",
+              "kind": "empty_optional_field",
+              "message": "event_arrival: optional fields left empty: description, confidence",
+              "node": "event_arrival",
+              "project_id": "project_phase2b_disposable_fixture",
+              "resolved_at": null,
+              "source": "system",
+              "status": "open"
+            },
+            {
+              "created_at": "2026-10-22T12:08:39.312Z",
+              "id": "flag_000005",
+              "kind": "empty_optional_field",
+              "message": "character_mara: optional fields left empty: confidence, appearance, marks, identity_of",
+              "node": "character_mara",
+              "project_id": "project_phase2b_disposable_fixture",
+              "resolved_at": null,
+              "source": "system",
+              "status": "open"
+            }
+          ],
+          "sa_node_versions": [
+            {
+              "created_at": "2026-10-22T12:08:37.839Z",
+              "data": {
+                "confidence": null,
+                "description": null,
+                "fields": {},
+                "id": "character_mara",
+                "kind": "characters",
+                "level": 4,
+                "name": "Mara",
+                "time_points": [
+                  "time_point_0001"
+                ],
+                "version": 1
+              },
+              "node_id": "character_mara",
+              "project_id": "project_phase2b_disposable_fixture",
+              "version": 1,
+              "written_by": "local-project-owner"
+            },
+            {
+              "created_at": "2026-10-22T12:08:37.986Z",
+              "data": {
+                "confidence": null,
+                "description": null,
+                "fields": {},
+                "id": "time_now",
+                "kind": "time",
+                "level": 1,
+                "name": "Now",
+                "time_points": [
+                  "time_point_0001"
+                ],
+                "version": 1
+              },
+              "node_id": "time_now",
+              "project_id": "project_phase2b_disposable_fixture",
+              "version": 1,
+              "written_by": "local-project-owner"
+            },
+            {
+              "created_at": "2026-10-22T12:08:37.986Z",
+              "data": {
+                "confidence": null,
+                "description": null,
+                "fields": {},
+                "id": "story_time_now",
+                "kind": "story_time",
+                "level": 2,
+                "name": "Now",
+                "time_points": [
+                  "time_point_0001"
+                ],
+                "version": 1
+              },
+              "node_id": "story_time_now",
+              "project_id": "project_phase2b_disposable_fixture",
+              "version": 1,
+              "written_by": "local-project-owner"
+            },
+            {
+              "created_at": "2026-10-22T12:08:37.986Z",
+              "data": {
+                "confidence": null,
+                "description": null,
+                "fields": {},
+                "id": "event_arrival",
+                "kind": "events",
+                "level": 3,
+                "name": "Arrival",
+                "time_points": [
+                  "time_point_0001"
+                ],
+                "version": 1
+              },
+              "node_id": "event_arrival",
+              "project_id": "project_phase2b_disposable_fixture",
+              "version": 1,
+              "written_by": "local-project-owner"
+            },
+            {
+              "created_at": "2026-10-22T12:08:37.986Z",
+              "data": {
+                "confidence": null,
+                "description": null,
+                "fields": {},
+                "id": "character_mara",
+                "kind": "characters",
+                "level": 4,
+                "name": "Mara",
+                "time_points": [
+                  "time_point_0001"
+                ],
+                "version": 2
+              },
+              "node_id": "character_mara",
+              "project_id": "project_phase2b_disposable_fixture",
+              "version": 2,
+              "written_by": "local-project-owner"
+            },
+            {
+              "created_at": "2026-10-22T12:08:38.374Z",
+              "data": {
+                "confidence": 1,
+                "description": null,
+                "fields": {
+                  "differences": "Wet hair",
+                  "of_node": "character_mara"
+                },
+                "id": "state_character_mara_1",
+                "kind": "state",
+                "level": 4,
+                "name": "Mara: Wet hair",
+                "time_points": [
+                  "time_point_0001"
+                ],
+                "version": 1
+              },
+              "node_id": "state_character_mara_1",
+              "project_id": "project_phase2b_disposable_fixture",
+              "version": 1,
+              "written_by": "local-project-owner"
+            },
+            {
+              "created_at": "2026-10-22T12:08:39.312Z",
+              "data": {
+                "confidence": null,
+                "description": "The base changes.",
+                "fields": {},
+                "id": "character_mara",
+                "kind": "characters",
+                "level": 4,
+                "name": "Mara",
+                "time_points": [
+                  "time_point_0001"
+                ],
+                "version": 3
+              },
+              "node_id": "character_mara",
+              "project_id": "project_phase2b_disposable_fixture",
+              "version": 3,
+              "written_by": "local-project-owner"
+            }
+          ],
+          "sa_nodes": [
+            {
+              "confidence": null,
+              "created_at": "2026-10-22T12:08:37.839Z",
+              "description": "The base changes.",
+              "fields": {},
+              "id": "character_mara",
+              "kind": "characters",
+              "level": 4,
+              "media": [],
+              "name": "Mara",
+              "project_id": "project_phase2b_disposable_fixture",
+              "stale": false,
+              "stale_from": null,
+              "stale_reason": null,
+              "time_points": [
+                "time_point_0001"
+              ],
+              "updated_at": "2026-10-22T12:08:39.312Z",
+              "version": 3
+            },
+            {
+              "confidence": null,
+              "created_at": "2026-10-22T12:08:37.986Z",
+              "description": null,
+              "fields": {},
+              "id": "time_now",
+              "kind": "time",
+              "level": 1,
+              "media": [],
+              "name": "Now",
+              "project_id": "project_phase2b_disposable_fixture",
+              "stale": false,
+              "stale_from": null,
+              "stale_reason": null,
+              "time_points": [
+                "time_point_0001"
+              ],
+              "updated_at": "2026-10-22T12:08:37.986Z",
+              "version": 1
+            },
+            {
+              "confidence": null,
+              "created_at": "2026-10-22T12:08:37.986Z",
+              "description": null,
+              "fields": {},
+              "id": "story_time_now",
+              "kind": "story_time",
+              "level": 2,
+              "media": [],
+              "name": "Now",
+              "project_id": "project_phase2b_disposable_fixture",
+              "stale": false,
+              "stale_from": null,
+              "stale_reason": null,
+              "time_points": [
+                "time_point_0001"
+              ],
+              "updated_at": "2026-10-22T12:08:37.986Z",
+              "version": 1
+            },
+            {
+              "confidence": null,
+              "created_at": "2026-10-22T12:08:37.986Z",
+              "description": null,
+              "fields": {},
+              "id": "event_arrival",
+              "kind": "events",
+              "level": 3,
+              "media": [],
+              "name": "Arrival",
+              "project_id": "project_phase2b_disposable_fixture",
+              "stale": false,
+              "stale_from": null,
+              "stale_reason": null,
+              "time_points": [
+                "time_point_0001"
+              ],
+              "updated_at": "2026-10-22T12:08:37.986Z",
+              "version": 1
+            },
+            {
+              "confidence": 1,
+              "created_at": "2026-10-22T12:08:38.374Z",
+              "description": null,
+              "fields": {
+                "differences": "Wet hair",
+                "of_node": "character_mara"
+              },
+              "id": "state_character_mara_1",
+              "kind": "state",
+              "level": 4,
+              "media": [],
+              "name": "Mara: Wet hair",
+              "project_id": "project_phase2b_disposable_fixture",
+              "stale": true,
+              "stale_from": "character_mara",
+              "stale_reason": "character_mara: changed to version 3",
+              "time_points": [
+                "time_point_0001"
+              ],
+              "updated_at": "2026-10-22T12:08:39.312Z",
+              "version": 1
+            }
+          ],
+          "sa_projects": [
+            {
+              "cover_media_id": null,
+              "created_at": "2026-10-22T12:08:37.691Z",
+              "current_workspace_id": "workspace_film",
+              "default_media_style": null,
+              "graph_pass": {
+                "cleanup_through": 1,
+                "extract_through": 1,
+                "l5_through": 1,
+                "rehydrate": true
+              },
+              "id": "project_phase2b_disposable_fixture",
+              "living_stage_completed_at": null,
+              "name": "Phase2b disposable fixture",
+              "owner_id": "local-project-owner",
+              "updated_at": "2026-10-22T12:08:39.522Z"
+            }
+          ],
+          "sa_runs": [
+            {
+              "created_at": "2026-10-22T12:08:37.692Z",
+              "error": null,
+              "finished_at": "2026-10-22T12:08:37.693Z",
+              "id": "run_20261022_120837_000001",
+              "job": 2,
+              "jobs": 2,
+              "kind": "ingest_source",
+              "project_id": "project_phase2b_disposable_fixture",
+              "result": {
+                "first": "time_point_0001",
+                "format": "text",
+                "last": "time_point_0001",
+                "source_id": "source_0001",
+                "time_points": 1,
+                "word_count": 5
+              },
+              "status": "done",
+              "updated_at": "2026-10-22T12:08:37.693Z"
+            },
+            {
+              "created_at": "2026-10-22T12:08:39.521Z",
+              "error": null,
+              "finished_at": "2026-10-22T12:08:39.522Z",
+              "id": "run_20261022_120839_000001",
+              "job": 2,
+              "jobs": 2,
+              "kind": "ingest_source",
+              "project_id": "project_phase2b_disposable_fixture",
+              "result": {
+                "first": "time_point_0002",
+                "format": "text",
+                "last": "time_point_0002",
+                "source_id": "source_0002",
+                "time_points": 1,
+                "word_count": 2
+              },
+              "status": "done",
+              "updated_at": "2026-10-22T12:08:39.522Z"
+            }
+          ],
+          "sa_sources": [
+            {
+              "created_at": "2026-10-22T12:08:37.692Z",
+              "created_by": "local-project-owner",
+              "file_name": null,
+              "format": "text",
+              "id": "source_0001",
+              "project_id": "project_phase2b_disposable_fixture",
+              "sha256": "2300118ead8d7013cb679d5655d94afb52a6aeeba226be99cf77323c9ddc11f9",
+              "text": "Mara holds a brass key.",
+              "word_count": 5
+            },
+            {
+              "created_at": "2026-10-22T12:08:39.521Z",
+              "created_by": "local-project-owner",
+              "file_name": null,
+              "format": "text",
+              "id": "source_0002",
+              "project_id": "project_phase2b_disposable_fixture",
+              "sha256": "952903bea465efc1fd64c2d63b09b8ea3a95a201b26fbd83897a25e05419ee6e",
+              "text": "Mara leaves.",
+              "word_count": 2
+            }
+          ],
+          "sa_time_points": [
+            {
+              "action": null,
+              "cast": [],
+              "created_at": "2026-10-22T12:08:37.693Z",
+              "dialogue": [],
+              "id": "time_point_0001",
+              "location": null,
+              "media": [],
+              "order": 1,
+              "project_id": "project_phase2b_disposable_fixture",
+              "props": [],
+              "source_span": {
+                "source_id": "source_0001",
+                "word_end": 4,
+                "word_start": 0
+              },
+              "text": "Mara holds a brass key.",
+              "time_of_day": null
+            },
+            {
+              "action": null,
+              "cast": [],
+              "created_at": "2026-10-22T12:08:39.522Z",
+              "dialogue": [],
+              "id": "time_point_0002",
+              "location": null,
+              "media": [],
+              "order": 2,
+              "project_id": "project_phase2b_disposable_fixture",
+              "props": [],
+              "source_span": {
+                "source_id": "source_0002",
+                "word_end": 1,
+                "word_start": 0
+              },
+              "text": "Mara leaves.",
+              "time_of_day": null
+            }
+          ],
+          "sa_workspaces": [
+            {
+              "created_at": "2026-10-22T12:08:39.227Z",
+              "id": "workspace_film",
+              "media": {},
+              "media_style": null,
+              "name": "Film",
+              "output": "film",
+              "project_id": "project_phase2b_disposable_fixture",
+              "style_ref": null,
+              "time_points": [
+                "time_point_0001"
+              ],
+              "updated_at": "2026-10-22T12:08:39.227Z"
+            }
+          ]
+        }
+      },
+      "id": "__story_atom_core__",
+      "type": "story_atom_core_state"
+    }
+  ],
+  "projectId": "project_phase2b_disposable_fixture",
+  "revision": 9
+}

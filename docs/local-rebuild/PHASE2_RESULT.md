@@ -2,7 +2,7 @@
 
 Date: 2026-10-22. Domain: Business. Operation: `morpheus-local-rebuild-build-20261021-r2`. Task: `morpheus-local-graph-core-20261022-01`.
 
-Status: **PASS for local delivery under the explicit-gap option; independently validated**. The takeover gate's explicit-gap option is used: all 70 names have a local exercise receipt and a specific parity limitation. This is not a claim of full cloud semantic equivalence or permission to start a later phase.
+Status: **Historical partial implementation; original Phase 2 parity gate NOT met.** Nik did not authorize an explicit-gap option. The prior independent review accepted a weaker exercise/limitations criterion, which did not satisfy PLAN.md. Phase 2b corrections and current operation status are in [PHASE2B_RESULT.md](PHASE2B_RESULT.md) and [the checklist](PHASE2_OP_PARITY_CHECKLIST.md).
 
 ## Scope and preserved baseline
 
@@ -29,7 +29,7 @@ Business PLAN.md, GAP_REVIEW.md and PLAN_VERIFY.md were read from their canonica
 |---|---|
 | Source schema comparison | PASS: 70/70 exact captured declarations, 0 unresolved; extractor `--check` and source-comparison pytest. |
 | Operation exercise | PASS: 70/70 pinned names, 68 local read/write results and 2 explicit provider rejections; 73 total receipts including import/export/reopen. |
-| Parity accounting | PASS using the authorized explicit-gap option: all 70 names have a concrete limitation/reason in `PHASE2_OP_PARITY_CHECKLIST.md` and `evidence/phase2/parity-limitations.json`. Full cloud parity is not claimed. |
+| Parity accounting | NOT FULL PARITY: all 70 names have a concrete limitation/reason in `PHASE2_OP_PARITY_CHECKLIST.md` and `evidence/phase2/parity-limitations.json`. Full cloud parity is not claimed. |
 | Bulk import | PASS: nodes, edges and project identity round-trip at revision 1; wrong lease, stale revision and root escape rejected. |
 | Focused contracts/graph suite | PASS: 65 tests plus the new next-recovery regression separately verified. |
 | Full pytest | PASS: 712 passed, 5 skipped in 50.76 seconds; `evidence/phase2/direct-pytest.log`. Skips are not passes. |
@@ -51,4 +51,4 @@ The GPT-6.1 Sol checkpoint independently compared all 70 source schemas with no 
 
 ## Delivery
 
-Independent review passed. Staged-file inspection found no browser profiles, graphify output, dependency directories, SQLite indexes or credential-pattern matches. Commit/push follow that inspection; the immutable commit SHA is recorded in the external delivery report rather than a self-referential committed file. Browser profiles, graphify-out, dependency installs, unrelated old evidence and secret files are excluded from the staging scope. The requested external report will be written to `D:/Luna Portal/Tools/state/NK-Onyx/morpheus-phase2-direct-report.md` with final gate status and the actual commit SHA.
+Historical review accepted the weaker exercise criterion, not the plan parity gate. Staged-file inspection found no browser profiles, graphify output, dependency directories, SQLite indexes or credential-pattern matches. Commit/push follow that inspection; the immutable commit SHA is recorded in the external delivery report rather than a self-referential committed file. Browser profiles, graphify-out, dependency installs, unrelated old evidence and secret files are excluded from the staging scope. The requested external report will be written to `D:/Luna Portal/Tools/state/NK-Onyx/morpheus-phase2-direct-report.md` with final gate status and the actual commit SHA.
