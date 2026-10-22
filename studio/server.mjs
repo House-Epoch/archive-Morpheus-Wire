@@ -15,8 +15,12 @@ const HOMEPAGE = (env.STUDIO_HOMEPAGE_ORIGIN || 'https://morpheuswire.io').repla
 const XAI_URL = (env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/+$/, '');
 const XAI_MODEL = env.XAI_MODEL || 'grok-4.7';
 const COSTS = path.join(env.FILE_DIR || '.data', 'studio-costs.jsonl');
-const SERVICES = { sa: env.STORY_ATOM_ORIGIN, mw: env.MORPHEUS_CLOUD_ORIGIN };
-for (const [key, origin] of Object.entries(SERVICES)) if (!origin) throw new Error('Set ' + (key === 'sa' ? 'STORY_ATOM_ORIGIN' : 'MORPHEUS_CLOUD_ORIGIN') + '.');
+// sa: Story Atom (story, graph, projects); mw: Morpheus Wire (media, jobs, assembly); sdk: the inline workspace service
+// whose open_workspace carries the Graph Navigator's data. The chat uses sa and mw; the views read sdk too.
+const SERVICES = { sa: env.STORY_ATOM_ORIGIN, mw: env.MORPHEUS_CLOUD_ORIGIN, sdk: env.MORPHEUS_SDK_ORIGIN };
+for (const [key, name] of Object.entries({ sa: 'STORY_ATOM_ORIGIN', mw: 'MORPHEUS_CLOUD_ORIGIN', sdk: 'MORPHEUS_SDK_ORIGIN' })) if (!SERVICES[key]) throw new Error('Set ' + name + '.');
+// The chat drives the SDK surface: Story Atom's tools plus morpheus_*, the same toolset ChatGPT and Claude get.
+const CHAT_SERVICES = ['sdk'];
 if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
 
 const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -100,7 +104,10 @@ app.get('/studio-api/health', (_req, res) => res.json({ ok: true, homepage: HOME
 app.get('/studio-api/tools', route(async (req, res) => {
   const person = await personFor(req);
   const out = {};
-  for (const service of Object.keys(SERVICES)) out[service] = (await mcp(person, service)).tools.map(t => t.name);
+  const full = req.query.full === '1';
+  for (const service of Object.keys(SERVICES)) {
+    out[service] = (await mcp(person, service)).tools.map(t => full ? { name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations } : t.name);
+  }
   res.json(out);
 }));
 
@@ -117,6 +124,29 @@ app.post('/studio-api/call', route(async (req, res) => {
   res.json(result);
 }));
 
+// The Graph Navigator's live feed: open_workspace issues a short-lived stream ticket; its snapshot and revision-checked
+// patches are relayed to the page as they come. The page reconnects (and so renews the ticket) when it ends.
+app.get('/studio-api/stream', route(async (req, res) => {
+  const person = await personFor(req);
+  const project = String(req.query.project || '');
+  if (!/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_request');
+  const opened = await (await mcp(person, 'sdk')).call('open_workspace', { project_id: project });
+  const spec = opened?._meta?.stream;
+  if (!spec?.url || !spec.token) throw fail(502, 'stream_unavailable');
+  const upstream = await fetch(spec.url, { headers: { Authorization: 'Bearer ' + spec.token }, cache: 'no-store' });
+  if (!upstream.ok || !upstream.body) throw fail(502, 'stream_failed');
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+  res.flushHeaders();
+  const reader = upstream.body.getReader();
+  req.on('close', () => { void reader.cancel().catch(() => undefined); });
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    res.write(Buffer.from(value));
+  }
+  res.end();
+}));
+
 // The chat: Grok with both services' tools, streamed to the page as server-sent events.
 app.post('/studio-api/chat', route(async (req, res) => {
   const person = await personFor(req);
@@ -124,7 +154,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
   const { messages, project } = req.body || {};
   if (!Array.isArray(messages) || !messages.length) throw fail(400, 'invalid_request');
   const clients = {};
-  for (const service of Object.keys(SERVICES)) clients[service] = await mcp(person, service);
+  for (const service of CHAT_SERVICES) clients[service] = await mcp(person, service);
   const byName = new Map();
   // Tools a service marks destructive stay out of the chat until the Studio asks the person to confirm them. Paid jobs
   // are already gated by the services: they run only after a real person's APPROVE press.

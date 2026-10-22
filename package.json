@@ -18,7 +18,10 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.3",
+    "d3-force": "^3.0.0",
     "express": "^5.3.0",
+    "motion": "^14.6.0",
+    "pixi.js": "^8.22.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

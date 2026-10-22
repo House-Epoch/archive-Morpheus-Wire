@@ -1,0 +1,2 @@
+Built from House-Epoch/storyatom-cloud-mcp display/graph-navigator at 165b087 (npm run build).
+Rebuild there and copy dist/ here to update. Do not edit by hand.
