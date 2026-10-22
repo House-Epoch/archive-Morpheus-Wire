@@ -7,6 +7,7 @@ import { announceStageRun } from '../../lib/stageRun';
 import { projectRelativePath, takeFirstTurn } from './directorTurns';
 import { resultKind, studioMedia } from './studioMedia';
 import { ChatResults } from './ChatResults';
+import { ChatError } from './ChatError';
 import { coverRouteLine } from './coverArt';
 import { HelpButton } from '../tour/HelpButton';
 
@@ -83,6 +84,8 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
   const [decided, setDecided] = useState<Record<string, 'approved' | 'declined'>>({});
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Errors dismissed in this session; the transcript keeps them.
+  const [dismissedErrors, setDismissedErrors] = useState<ReadonlySet<string>>(() => new Set());
   const [cliAuth, setCliAuth] = useState<CliAuthStatus | null>(null);
   const [connectingCli, setConnectingCli] = useState(false);
   const [cliSetupStatus, setCliSetupStatus] = useState<string | null>(null);
@@ -554,11 +557,15 @@ export function DirectorChat({ projectDir }: { projectDir: string }) {
                 </div>
               );
             }
+            if (dismissedErrors.has(message.id)) return null;
             return (
-              <div key={message.id} className="studio-error" role="alert" data-testid="chat-error">
-                <span>{message.content}</span>
-                <button type="button" onClick={() => void retry(message)} disabled={busy}><RotateCcw size={13} aria-hidden="true" />Retry</button>
-              </div>
+              <ChatError
+                key={message.id}
+                message={message.content}
+                onRetry={() => void retry(message)}
+                onDismiss={() => setDismissedErrors((s) => new Set(s).add(message.id))}
+                retryDisabled={busy}
+              />
             );
           }
           const approvals = (message.actions ?? []).filter((a): a is Extract<DirectorChatAction, { type: 'request_approval' }> => a.type === 'request_approval');
