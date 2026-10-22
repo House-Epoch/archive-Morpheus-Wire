@@ -22,5 +22,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - name: Audio inspection and real assembly runtime
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Existing and cloud execution contract tests
         run: npm test

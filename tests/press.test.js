@@ -197,3 +197,22 @@ test('REBASE key: a retry of the same press reuses the key and the wave; a new e
     [PROJECT, WS, JSON.stringify(body.rebase), body.base_version, JSON.stringify(snap)])).rows[0].k;
   assert.equal(row.idempotency_key, expected);
 });
+
+
+test('Story Atom snapshot REBASE keeps press binding, retry identity and revision changes', async t => {
+  const w = await wired(t), { sa, s, raw } = w;
+  const stale = await staleFrames(w, ['time_point_0001']);
+  const body = { project_id: PROJECT, workspace_id: WS, rebase: [{node:'character_julie',choice:'rebase'}],
+    base_version_snapshot: {character_julie:3}, stale_set_snapshot: stale.map(({node,media_id})=>({node,media_id})) };
+  assert.equal((await raw('/internal/rebase_choices',body)).status,403);
+  const press = sa.press(users[0],'rebase',body);
+  assert.equal((await raw('/internal/rebase_choices',{...press,base_version_snapshot:{character_julie:4}})).status,403);
+  assert.equal(await waves(s),0);
+  const first = await (await raw('/internal/rebase_choices',press)).json();
+  assert.equal(first.rebuild_wave.state,'approved');
+  const again = await (await raw('/internal/rebase_choices',press)).json();
+  assert.equal(again.rebuild_wave.wave_id,first.rebuild_wave.wave_id);
+  const changed = await (await raw('/internal/rebase_choices',sa.press(users[0],'rebase',{...body,base_version_snapshot:{character_julie:4}}))).json();
+  assert.notEqual(changed.rebuild_wave.wave_id,first.rebuild_wave.wave_id);
+  assert.equal(await waves(s),2);
+});

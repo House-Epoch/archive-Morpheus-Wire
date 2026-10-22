@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { linkMedia } from '../execution/links.js';
 import { mediaId, projectId, workspaceId } from '../ids.js';
+import { audioImportTool } from '../execution/host-audio-import.js';
 
 // AUDIO [20] per workspace: the A1 master song (the pacing spine) and which clips play silent in the edit.
 const scope = { project_id: projectId, workspace_id: workspaceId, idempotency_key: z.string().min(8).max(100) };
@@ -20,19 +21,29 @@ export function masterBlocks(totalSec, bpm = 120, beatsPerBar = 4, target = 30) 
 }
 
 export const audioTools = [
+  audioImportTool,
+  {
+    name: 'get_workspace_audio', title: 'Read workspace audio', bucket: 'media_drive', scope: ['projects:read', 'media:read'], render: 'json', readOnly: true,
+    description: 'Read the saved A1 recording, measured or pending timing, and muted clip IDs for this workspace.',
+    input: z.object({ project_id: projectId, workspace_id: workspaceId }).strict(),
+    run: async (ctx, p) => ({ data: await ctx.repo.media(ctx.owner, 'audio_get', p), summary: 'Saved workspace audio settings.' }),
+  },
   {
     name: 'set_master_audio', title: 'Set the master song', bucket: 'media_drive', scope: ['projects:write', 'media:read'], render: 'receipt', mutation: true,
     description: 'Make an uploaded song track A1 of a workspace, the pacing spine: link it to the workspace as its audio_track and save its bar-aligned blocks (about 30 s each).',
-    input: z.object({ ...scope, media_id: mediaId, duration_sec: z.number().positive().max(7200), bpm: z.number().min(20).max(300).default(120),
-      beats_per_bar: z.number().int().min(1).max(12).default(4) }).strict(),
+    input: z.object({ ...scope, media_id: mediaId, duration_sec: z.number().positive().max(7200), bpm: z.number().min(20).max(300).optional(),
+      beats_per_bar: z.number().int().min(1).max(12).optional() }).strict()
+      .refine(p => (p.bpm === undefined) === (p.beats_per_bar === undefined), 'Supply both measured tempo and meter, or omit both'),
     run: async (ctx, p) => {
-      const timing = masterBlocks(p.duration_sec, p.bpm, p.beats_per_bar);
+      const timing = p.bpm === undefined ? { bpm: null, beats_per_bar: null, blocks: [], timing_status: 'tempo_required' }
+        : { ...masterBlocks(p.duration_sec, p.bpm, p.beats_per_bar), timing_status: 'bar_aligned' };
       const a1 = { media_id: p.media_id, duration_sec: p.duration_sec, ...timing };
       await ctx.repo.media(ctx.owner, 'audio_set', { project_id: p.project_id, workspace_id: p.workspace_id, a1, idempotency_key: p.idempotency_key + ':a1' });
       const linked = await linkMedia(ctx, p.project_id, { node: p.workspace_id, media_id: p.media_id, role: 'audio_track', slot: 'master_song', workspace_id: p.workspace_id,
         association_meta: { track: 'A1' } }, { idempotency_key: p.idempotency_key + ':link' });
-      return { data: { project_id: p.project_id, workspace_id: p.workspace_id, track: 'A1', blocks: timing.blocks.length, held: linked.held },
-        summary: 'Set the master song: ' + plural(timing.blocks.length, 'block') + ' of ' + timing.bars_per_block + ' bars.' };
+      return { data: { project_id: p.project_id, workspace_id: p.workspace_id, track: 'A1', blocks: timing.blocks.length, timing_status: timing.timing_status, held: linked.held },
+        summary: timing.timing_status === 'tempo_required' ? 'Set the master song; bar-aligned pacing awaits known tempo and meter.'
+          : 'Set the master song: ' + plural(timing.blocks.length, 'block') + ' of ' + timing.bars_per_block + ' bars.' };
     },
   },
   {

@@ -58,15 +58,15 @@ export function assemblyPlan({ clips, a1 = null, voiceovers = [], output, size =
 // FFMPEG_PATH, else ffmpeg on PATH. Unavailable → assembly_unavailable (flagged, never guessed).
 export function ffmpegRunner(env) {
   const bin = env.FFMPEG_PATH || 'ffmpeg';
-  return args => new Promise((resolve, reject) => {
-    const p = spawn(bin, args, { stdio: 'ignore' });
+  return (args, { signal } = {}) => new Promise((resolve, reject) => {
+    const p = spawn(bin, args, { stdio: 'ignore', signal, killSignal: 'SIGKILL', timeout: 240000 });
     p.on('error', () => reject(Object.assign(Error('assembly_unavailable'), { status: 503 })));
     p.on('close', code => (code === 0 ? resolve() : reject(Object.assign(Error('assembly_failed'), { status: 502 }))));
   });
 }
 
 // Files in, one MP4 out, in a private temporary folder removed afterwards.
-export async function renderAssembly(run, { clips, a1, voiceovers, size }) {
+export async function renderAssembly(run, { clips, a1, voiceovers, size, signal }) {
   const dir = await mkdtemp(join(tmpdir(), 'mw-assembly-'));
   try {
     const put = async (name, bytes) => { const path = join(dir, name); await writeFile(path, bytes); return path; };
@@ -76,7 +76,8 @@ export async function renderAssembly(run, { clips, a1, voiceovers, size }) {
       voiceovers: await Promise.all(voiceovers.map(async (v, k) => ({ path: await put('vo_' + k + '.audio', v.bytes), at_seconds: v.at_seconds }))),
       output: join(dir, 'assembly.mp4'), size,
     });
-    await run(plan.args);
+    signal?.throwIfAborted();
+    await run(plan.args, { signal });
     return await readFile(join(dir, 'assembly.mp4'));
   } finally { await rm(dir, { recursive: true, force: true }); }
 }

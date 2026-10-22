@@ -51,6 +51,7 @@ export function repository(db) {
     media: (owner, action, p) => rpc('mwcp_media_gateway', { p_owner: owner, p_action: action, p }),
     execution: (owner, action, p) => rpc('mwcp_execution', { p_owner: owner, p_action: action, p }),
     wave: (owner, action, p) => rpc('mwcp_waves_gateway', { p_owner: owner, p_action: action, p }),
+    assembly: (owner, action, p) => rpc('mwcp_assembly_gateway', { p_owner: owner, p_action: action, p }),
     queueScan: limit => rpc('mwcp_queue_scan', { p_limit: limit }),
     outbox: (action, p) => rpc('mwcp_outbox_gateway', { p_action: action, p }),
     press: (owner, action, p) => rpc('mwcp_press_gateway', { p_owner: owner, p_action: action, p }),

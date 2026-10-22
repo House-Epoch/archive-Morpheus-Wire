@@ -14,12 +14,15 @@ video outputs only; a comic or a still output has none.
 Use when the piece has a song (a music video, a trailer cut to music). Set it early, because the song is the pacing
 spine.
 
-1. The person uploads the song (the inline widget reserves and finalizes the upload; mp3, wav or ogg). The song is the
-   creator's own file, so it is uploaded; generated audio never is.
-2. Ask its tempo and meter: `bpm` and `beats_per_bar` (4 unless the person says otherwise). Never guess a tempo.
+1. Import the person's MP3, WAV or OGG recording with `import_audio`, using the actual host upload interface and the owned
+   project/workspace. Its ready receipt measures duration and returns the media ID. The service cannot read a host-local path;
+   pass a path only when the host parameter explicitly accepts one. Otherwise pass the actual uploaded-file object.
+2. Use known tempo and meter: `bpm` and `beats_per_bar`. Never guess either. When unknown, omit both and set A1 with
+   `timing_status: tempo_required`; obtain them before claiming bar-aligned pacing. Do not silently impose 120 BPM or 4 beats.
 3. `set_master_audio` with `project_id`, `workspace_id`, `media_id`, `duration_sec`, `bpm`, `beats_per_bar` and an
    `idempotency_key`. It keeps the song as the workspace's A1 with bar-aligned blocks of about 30 seconds and links it to
    the workspace node as its `audio_track` (handed to Story Atom).
+4. Read `get_workspace_audio` to verify the saved recording and timing. A proposed lyric treatment is not a verified transcript.
 
 ## Which clips keep their own sound
 
@@ -46,10 +49,13 @@ Assembly is a Morpheus Wire code job, not a prompt: the workspace's kept clips i
 each clip's sound unless muted. The editor stitches and renders only; it never edits motion graphics, and every material
 stays downloadable at any time.
 
-`assemble_workspace` with `project_id`, `workspace_id`, `clips` = the kept clips' media ids in cut order, `voiceovers` =
+`start_assembly` with `project_id`, `workspace_id`, `clips` = the kept clips' media ids in cut order, `voiceovers` =
 `[{media_id, at_seconds}]` for the approved lines, `frame` (16:9, 9:16 or 1:1, the workspace output) and an
-`idempotency_key`. It reads A1 and the muted clips from the workspace, renders one MP4 and links it to the workspace
-(role `assembly`). It is not paid. If it fails, a flag is raised and nothing else changes; say so plainly and offer the
+`idempotency_key`. It freezes A1 and muted clips, returns a durable running receipt, renders one MP4 on the service and links it
+to the workspace (role `assembly`). Follow `read_assembly` with the same project, workspace and key until ready, then deliver
+the returned media ID. On a lost response read this receipt before retrying. Only failed/interrupted receipts permit the
+returned same-key retry. A busy service has not queued a render; retry after the current render finishes. Inputs are bounded
+to 128 MiB and a render has a four-minute execution limit. It is not paid. If it fails, say so plainly and offer the
 clips, song and voiceover lines as downloads (`get_media_delivery`, clean copies).
 
 ## Done
