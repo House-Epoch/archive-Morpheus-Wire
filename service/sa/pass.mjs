@@ -81,8 +81,38 @@ function formsFor(stage, graph) {
 }
 
 /** The current job, ready to hand to the agent: prompt + verbatim source + forms. */
-export async function issueJob(store, project_id) {
-  return withContinuation(await issueJobBody(store, project_id));
+export async function issueJob(store, project_id, { includeLast = true } = {}) {
+  return withContinuation(await withCheckpoint(store, project_id, await issueJobBody(store, project_id), { includeLast }));
+}
+
+// CHECKPOINT: what a returning agent needs besides the next job. Rejected entries advance the job, and the repair
+// instruction lived only in that one reply; an agent interrupted before repairing never saw it again. Open rejection
+// flags are the durable list of repairs owed (time point rejections close themselves when repaired), and the last
+// submit receipt survives a lost reply.
+const REPAIR_KINDS = Object.freeze(['invalid_form', 'write_conflict']);
+const MAX_PENDING_LISTED = 20, MAX_RECEIPT_REJECTS = 25;
+export async function pendingRepairs(store, project_id) {
+  const open = (await store.list('sa_flags', { project_id, status: 'open' }, { order: 'id.asc' })).filter(f => REPAIR_KINDS.includes(f.kind));
+  if (!open.length) return null;
+  return { count: open.length,
+    flags: open.slice(0, MAX_PENDING_LISTED).map(f => ({ flag: f.id, kind: f.kind, node: f.node ?? null, message: f.message })),
+    ...(open.length > MAX_PENDING_LISTED ? { more: open.length - MAX_PENDING_LISTED } : {}) };
+}
+async function withCheckpoint(store, project_id, job, { includeLast }) {
+  if (!job || job.done || !job.job) return job;
+  const [pending, project] = await Promise.all([pendingRepairs(store, project_id), getProject(store, project_id)]);
+  const last = passOf(project).last_submit;
+  return { ...job,
+    ...(pending ? { pending_repairs: pending,
+      instructions: job.instructions + `\n\nREPAIRS OWED: ${pending.count} rejected entr${pending.count === 1 ? 'y' : 'ies'} from earlier submits ${pending.count === 1 ? 'is' : 'are'} still open (pending_repairs). Repair them with story_atom_change using current ids, then continue this job. A repaired time point closes its flag automatically; answer any other repaired flag with the flag form (status resolved).` } : {}),
+    ...(includeLast && last ? { last_submit: last } : {}) };
+}
+function receiptOf(job, stage, { written, rejected, rejected_kinds }) {
+  return { job, stage, at: new Date().toISOString(), written, rejected_total: rejected.length + rejected_kinds.length,
+    rejected: rejected.slice(0, MAX_RECEIPT_REJECTS).map(r => ({ kind: r.kind, index: r.index,
+      ...(r.time_point ? { time_point: r.time_point } : {}), ...(r.node ? { node: r.node } : {}),
+      problems: (r.problems || []).slice(0, 3).map(p => typeof p === 'string' ? p : p?.message) })),
+    ...(rejected_kinds.length ? { rejected_kinds } : {}) };
 }
 
 async function issueJobBody(store, project_id) {
@@ -181,11 +211,19 @@ export async function submitJob(store, args) {
 
 async function submitJobBody(store, { project_id, job, forms = {}, written_by = 'system' }) {
   const cur = await currentJob(store, project_id);
+  if (job !== cur.job) {
+    // A resubmit after a lost reply: the job was applied once; hand back its receipt instead of a bare refusal.
+    const last = passOf(await getProject(store, project_id)).last_submit;
+    if (last && last.job === job) return { accepted: false, already_applied: true,
+      problem: `${job} was already applied at ${last.at}; its receipt is in last_submit. Do not resubmit it. Repair any rejected entries with story_atom_change, then continue with ${cur.job || 'the current state'}.`,
+      last_submit: last, next: await issueJob(store, project_id, { includeLast: false }) };
+  }
   if (cur.done || !cur.job) return { accepted: false, problem: cur.done ? 'The graph is already satisfied; write with story_atom_change.' : 'No job is open.', next: await issueJob(store, project_id) };
   if (job !== cur.job) return { accepted: false, problem: `That is not the current job; the current job is ${cur.job}.`, next: await issueJob(store, project_id) };
   const applied = await applyForms(store, { project_id, stage: cur.stage, forms, written_by });
   const project = await getProject(store, project_id);
   const p = passOf(project);
+  p.last_submit = receiptOf(job, cur.stage, summarize(applied));
   const through = cur.window.at(-1)?.order;
   let validation;
   if (cur.stage === 'extract') p.extract_through = through;
@@ -197,7 +235,7 @@ async function submitJobBody(store, { project_id, job, forms = {}, written_by = 
   }
   await store.update('sa_projects', { id: project_id }, { graph_pass: p });
   return { accepted: true, job, ...summarize(applied), ...(validation ? { validation: { checked: validation.checked, rejects: validation.problems.length, flags: validation.flags } } : {}),
-    next: await issueJob(store, project_id) };
+    next: await issueJob(store, project_id, { includeLast: false }) };
 }
 
 /** story_atom_change: living-stage writes through the same forms, outside the job loop. */
