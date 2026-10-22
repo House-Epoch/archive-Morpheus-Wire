@@ -1,2 +1,7 @@
 # Playwright
 /test-results/
+
+_*.log
+_*.done
+_*.txt
+vendor/

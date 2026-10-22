@@ -1,2 +1,0 @@
-"""Pipeline subsystem package."""
-

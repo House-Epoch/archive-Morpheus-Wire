@@ -1,4 +1,0 @@
-SMOKE SUPPLIED PROP REFERENCE
-entity_id=prop_bronze_mirror
-identity_authority=supplied_image
-media_execution=disabled

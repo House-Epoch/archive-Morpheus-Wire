@@ -1,2 +1,0 @@
-deterministic supplied-reference marker: prop_carriage
-No image bytes and no provider execution.

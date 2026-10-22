@@ -1,143 +1,37 @@
-import path from "path"
-import { fileURLToPath } from "node:url"
-import { spawn } from "node:child_process"
-import fs from "node:fs"
-import os from "node:os"
-import { createRequire } from "node:module"
-import react from "@vitejs/plugin-react"
-import { defineConfig } from "vitest/config"
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vitest/config';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const require = createRequire(import.meta.url);
-const { createStudioChannels } = require('./electron/studio-channels.cjs');
-const { handleAppRequest } = require('./electron/app-protocol.cjs');
-const { findPython } = require('./electron/engine.cjs');
+const ENGINE = `http://127.0.0.1:${process.env.MORPHEUS_ENGINE_PORT || 7700}`;
 
-const repoRoot = path.resolve(__dirname, '../..');
-const SETTINGS_FILE = process.env.MORPHEUS_SETTINGS_FILE || path.join(os.homedir(), '.morpheuswire', 'settings.json');
-const loadSettings = () => { try { return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch { return {}; } };
+// Story Atom's Graph Navigator library (built to its dist/). Same resolution order as engine/deps.mjs.
+const storyAtomRoot = [process.env.MORPHEUS_STORYATOM_ROOT, path.join(__dirname, 'vendor', 'story-atom-mcp'), path.resolve(__dirname, '../../../../Repos to port from/storyatom-cloud-mcp')]
+  .filter(Boolean).find(p => fs.existsSync(path.join(p as string, 'display/graph-navigator/dist/graph-navigator.js'))) as string;
+if (!storyAtomRoot) throw new Error('Story Atom graph navigator not built: run `npm run build` in display/graph-navigator of the Story Atom MCP');
+const NAV = path.join(storyAtomRoot, 'display/graph-navigator/dist');
 
-// Channels that spend credits, change accounts or run local programs: only
-// this machine's own Studio origin may call them, even if the dev server is on a LAN.
-const LOCAL_ONLY = new Set(['pipeline:runStage', 'pipeline:cancel', 'chat:send', 'chat:attach', 'chat:upload', 'adapters:setup',
-  'adapters:higgsfieldLogin', 'adapters:higgsfieldCancel', 'settings:save', 'engine:setup', 'shell:openInExplorer', 'settings:openFile']);
-
-/** The same studio operations as the Electron app, served to the browser build over /local-dev-ipc. */
-function studioBridgePlugin() {
-  const studio = createStudioChannels({
-    repoRoot,
-    python: () => findPython({ settings: loadSettings(), root: repoRoot }),
-    settingsFile: SETTINGS_FILE,
-    workspaceDb: process.env.MORPHEUS_LOCAL_WORKSPACE_DB || path.join(os.homedir(), '.morpheuswire', 'local_workspace.sqlite3'),
-    projectsRoot: () => {
-      const configured = loadSettings()?.workspace?.defaultProjectsDir;
-      return typeof configured === 'string' && configured.trim() ? path.resolve(configured.trim()) : null;
-    },
-    scanRepoProjects: true,
-    chatTimeout: () => loadSettings()?.llm?.timeoutSeconds,
-  });
-  // Pushed events need Electron; the browser polls the latest progress instead.
-  let lastProgress: Record<string, unknown> | null = null;
-  const reveal = (target: string) => { if (process.platform === 'win32' && target) spawn('explorer.exe', ['/select,', target]); };
-  const extra: Record<string, (args: any) => unknown> = {
-    'pipeline:lastProgress': () => lastProgress,
-    'shell:openInExplorer': ({ path: target }) => { reveal(String(target || '')); return true; },
-    'settings:openFile': () => { reveal(SETTINGS_FILE); return { ok: true, path: SETTINGS_FILE }; },
-  };
-
-  async function handle(channel: string, args: any = {}) {
-    if (channel === 'pipeline:runStage') {
-      return studio.handlers[channel](args, { progress: (p: Record<string, unknown>) => { lastProgress = { ...p, at: Date.now() }; } })
-        .finally(() => { lastProgress = null; });
-    }
-    const handler = studio.handlers[channel] ?? extra[channel];
-    if (!handler) throw new Error(`Unknown channel ${channel}`);
-    return handler(args ?? {});
-  }
-
-  return {
-    name: 'studio-bridge',
-    configureServer(server: any) {
-      server.httpServer?.once('close', () => studio.dispose());
-      // Project media straight from verified project folders, with byte ranges for seeking.
-      server.middlewares.use(async (req: any, res: any, next: any) => {
-        if (req.method !== 'GET' || !/^\/(?:api|bridge)\/projects\//.test(req.url || '')) return next();
-        const response = handleAppRequest({ url: `app://studio${req.url}`, headers: new Headers(req.headers) },
-          { distDir: __dirname, mediaFile: studio.mediaFile });
-        res.statusCode = response.status;
-        response.headers.forEach((value: string, key: string) => res.setHeader(key, value));
-        if (!response.body) return res.end();
-        const reader = response.body.getReader();
-        for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) res.write(chunk.value);
-        res.end();
-      });
-      server.middlewares.use('/local-dev-ipc', (req: any, res: any) => {
-        if (req.method !== 'POST') { res.statusCode = 405; return res.end('Method Not Allowed'); }
-        let body = '';
-        req.on('data', (chunk: Buffer | string) => { body += chunk; });
-        req.on('end', async () => {
-          res.setHeader('Content-Type', 'application/json');
-          try {
-            const { channel, args } = JSON.parse(body || '{}');
-            if (LOCAL_ONLY.has(channel)) {
-              const remote = req.socket.remoteAddress;
-              const local = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
-              if (!local || req.headers.origin !== `http://${req.headers.host}`) {
-                res.statusCode = 403;
-                return res.end(JSON.stringify({ error: 'Open Studio on this computer (localhost) to do that.' }));
-              }
-            }
-            res.end(JSON.stringify(await handle(channel, args) ?? null));
-          } catch (err: any) {
-            res.statusCode = 500;
-            res.end(JSON.stringify({ error: String(err?.message || err) }));
-          }
-        });
-      });
-    },
-  };
-}
-
-const allowedHosts = ['localhost', '127.0.0.1', 'host.docker.internal', '.local'];
-
-// https://vite.dev/config/
 export default defineConfig({
-  base: process.env.MORPHEUS_VITE_BASE ?? '/',
-  plugins: [react(), studioBridgePlugin()],
+  base: './',
+  plugins: [react()],
   resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./src"),
-    },
+    alias: [
+      // the navigator's CSS is already compiled (Tailwind 4); it is imported ?raw so this app's Tailwind 3 never re-processes it
+      { find: /^@storyatom\/graph-navigator\/style\.css/, replacement: path.join(NAV, 'graph-navigator.css').replace(/\\/g, '/') },
+      { find: '@storyatom/graph-navigator', replacement: path.join(NAV, 'graph-navigator.js') },
+      { find: '@', replacement: path.resolve(__dirname, './src') },
+    ],
+    dedupe: ['pixi.js', 'd3-force', 'motion', 'react', 'react-dom'],
   },
-  // REP-WEB reaches the dev server through host.docker.internal; Vite rejects
-  // unknown Host headers unless they are listed.
+  // The UI only talks to the local engine; the dev server is loopback only.
   server: {
-    host: '0.0.0.0', port: Number(process.env.STUDIO_PORT || 5173), strictPort: true, allowedHosts,
-    // Installer builds land in release/ and lock their binaries; they are never part of the page.
-    watch: { ignored: ['**/release/**'] },
+    host: '127.0.0.1', port: Number(process.env.STUDIO_PORT || 5173), strictPort: true,
+    proxy: { '/api': { target: ENGINE, changeOrigin: false, ws: false } },
+    fs: { allow: [__dirname, NAV] },
+    watch: { ignored: ['**/release/**', '**/vendor/**'] },
   },
-  preview: { host: '0.0.0.0', port: Number(process.env.STUDIO_PORT || 5173), strictPort: true, allowedHosts },
-  build: {
-    chunkSizeWarningLimit: 700,
-    rollupOptions: {
-      // The studio, and the launch splash Electron shows before the studio has loaded.
-      input: { index: path.resolve(__dirname, 'index.html'), splash: path.resolve(__dirname, 'splash.html') },
-      output: {
-        // Stable vendor chunks cache independently between releases.
-        manualChunks: (id) => {
-          if (!id.includes('node_modules')) return undefined;
-          if (id.includes('@radix-ui')) return 'vendor-radix';
-          if (id.includes('framer-motion') || id.includes('motion-dom') || id.includes('motion-utils')) return 'vendor-motion';
-          if (id.includes('lucide-react')) return 'vendor-icons';
-          if (id.includes('zustand') || id.includes('immer')) return 'vendor-state';
-          return 'vendor';
-        },
-      },
-    },
-  },
-  test: {
-    environment: 'jsdom',
-    environmentOptions: { jsdom: { url: 'http://localhost/' } },
-    setupFiles: ['./src/testSetup.ts'],
-  },
+  build: { chunkSizeWarningLimit: 1500, outDir: 'dist' },
+  test: { environment: 'jsdom', setupFiles: ['./src/testSetup.ts'] },
 });

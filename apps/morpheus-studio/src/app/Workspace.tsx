@@ -1,0 +1,74 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { engine, type EngineEvent, type GraphPayload, type Project, type Provider } from '../lib/engine';
+import { Chat } from './Chat';
+import { GraphTab } from './GraphTab';
+import { VideoTab } from './VideoTab';
+
+/** The project: the director chat on the left, the Graph Navigator and the Video editor on the right. */
+export function Workspace({ project, providers, lastEvent }: { project: Project; providers: Provider[]; lastEvent: EngineEvent | null }) {
+  const [tab, setTab] = useState<'graph' | 'video'>('graph');
+  const [data, setData] = useState<GraphPayload | null>(null);
+  const [stage1, setStage1] = useState<{ applied: number; total: number; running: boolean; written?: number; rejected?: number }>({ applied: 0, total: 0, running: false });
+  const [chatWidth, setChatWidth] = useState(() => Number(localStorage.getItem('mw.chatWidth')) || 520);
+  const pending = useRef<number | null>(null);
+
+  const load = useCallback(async () => { try { setData(await engine.graph(project.id)); } catch { /* shown as empty */ } }, [project.id]);
+  useEffect(() => { load(); }, [load]);
+
+  // live: progress events and graph changes from the engine (debounced reloads keep the navigator smooth)
+  useEffect(() => {
+    const e = lastEvent;
+    if (!e || e.project !== project.id) return;
+    if (e.type === 'stage1_start') setStage1({ applied: e.total - e.remaining, total: e.total, running: true });
+    if (e.type === 'stage1_progress') setStage1(s => ({ ...s, applied: e.applied, total: e.total, written: e.written, rejected: e.rejected, running: true }));
+    if (e.type === 'stage1_done' || e.type === 'stage1_error') setStage1(s => ({ ...s, running: false, ...(e.applied ? { applied: e.applied } : {}) }));
+    if (e.graph_changed && pending.current === null) pending.current = window.setTimeout(() => { pending.current = null; load(); }, 900);
+  }, [lastEvent, project.id, load]);
+
+  const total = data?.graph.timepoints.length ?? 0;
+  const extracted = data?.job?.stage === 'extract' ? Math.max(0, (data.job.time_points?.[0] ? Number(data.job.time_points[0].replace(/\D+/g, '')) - 1 : 0)) : total;
+  const progress = stage1.running ? stage1.applied : extracted;
+
+  const drag = (ev: React.PointerEvent) => {
+    const x0 = ev.clientX, w0 = chatWidth;
+    const move = (m: PointerEvent) => setChatWidth(Math.min(820, Math.max(340, w0 + m.clientX - x0)));
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); localStorage.setItem('mw.chatWidth', String(chatWidth)); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  };
+
+  return (
+    <div className="mw-workspace" style={{ gridTemplateColumns: `${chatWidth}px 8px minmax(0,1fr)` }}>
+      <Chat project={project} providers={providers} lastEvent={lastEvent} hasSource={Boolean(data?.graph.timepoints.length)} onSourceAdded={load} />
+      <div className="mw-splitter" onPointerDown={drag} role="separator" aria-orientation="vertical"><span /></div>
+      <section className="mw-right">
+        <nav className="mw-tabs">
+          <button className={tab === 'graph' ? 'is-on' : ''} onClick={() => setTab('graph')}>Graph <span className="mw-count">{data?.graph.nodes.length ?? 0}</span></button>
+          <button className={tab === 'video' ? 'is-on' : ''} onClick={() => setTab('video')}>Video</button>
+          <div className="mw-tabs-right">
+            <PregraphControls project={project} total={total} extracted={progress} stage={data?.job?.stage} running={stage1.running} />
+          </div>
+        </nav>
+        <div className="mw-tab-body">
+          {tab === 'graph' ? <GraphTab data={data} progress={{ done: progress, total, stage: data?.job?.stage, running: stage1.running }} /> : <VideoTab project={project} />}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** Stage 1 (parallel extract) and Stage 2 (cleanup to SATISFIED). Explicit buttons; the chat can also start them. */
+function PregraphControls({ project, total, extracted, stage, running }: { project: Project; total: number; extracted: number; stage?: string; running: boolean }) {
+  const [busy, setBusy] = useState('');
+  const run = async (which: 1 | 2) => {
+    setBusy(which === 1 ? 'Starting…' : 'Starting…');
+    try { which === 1 ? await engine.stage1(project.id, { cap: Number(localStorage.getItem('mw.stage1Cap')) || undefined }) : await engine.stage2(project.id); }
+    catch (e: any) { alert(e.message); } finally { setBusy(''); }
+  };
+  if (!total) return null;
+  if (stage === 'extract') return (
+    <button className="mw-btn mw-btn-sm mw-btn-primary" disabled={running || !!busy} onClick={() => run(1)}>
+      {running ? `Extracting ${extracted} / ${total}` : busy || (extracted ? `Continue extract (${extracted}/${total})` : `Extract ${total} moments`)}
+    </button>);
+  if (stage && stage !== 'satisfied') return <button className="mw-btn mw-btn-sm" disabled={!!busy} onClick={() => run(2)}>{busy || 'Align graph (Stage 2)'}</button>;
+  return <span className="mw-tag is-good">Graph satisfied</span>;
+}

@@ -1,2 +1,0 @@
-deterministic supplied-reference marker: cast_mei
-No image bytes and no provider execution.
