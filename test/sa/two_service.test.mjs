@@ -24,8 +24,6 @@ const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const MW = resolve(process.env.MW1_DIR || resolve(root, '../mw1'));
 const present = existsSync(resolve(MW, 'tests/stack.js')) && existsSync(resolve(MW, 'node_modules/@electric-sql/pglite'));
 const skip = present ? false : 'Morpheus Wire checkout (with node_modules) not found (set MW1_DIR)';
-const mwHasPress = present && readFileSync(resolve(MW, 'src/core/internal.js'), 'utf8').includes('withPress');
-const PRESS_TODO = mwHasPress ? false : 'mw1 has not built its half of the press contract yet (no verify_press)';
 const mw = rel => import(pathToFileURL(resolve(MW, rel)).href);
 const WS = 'workspace_trailer', TICKET = 'story_atom/press_ticket';
 
@@ -77,7 +75,7 @@ async function boot(t) {
   return { sa, s, remote, user, token, project_id: p.id, mcp, mwInternal, press, queue: s.app.locals.queue };
 }
 
-test('real two-service loop: APPROVE press → wave → job → link_media → frame regenerate press → REBASE press → stale rebuild', { skip, todo: PRESS_TODO }, async t => {
+test('real two-service loop: APPROVE press → wave → job → link_media → frame regenerate press → REBASE press → stale rebuild', { skip }, async t => {
   const f = await boot(t);
   const { sa, s, project_id } = f;
 
@@ -159,18 +157,8 @@ test('real two-service loop: APPROVE press → wave → job → link_media → f
   const staleSet = async () => (await sa.internal('/internal/stale_set', { project_id, workspace_id: WS }, { user: f.user })).body.items;
   assert.ok((await staleSet()).length >= 4, JSON.stringify(await staleSet()));
   f.ctx = { slots, bar, staleSet };
-  await t.test('editor REBASE press → all stale rebuilt', { todo: await rebaseTodo() }, () => rebasePhase(f));
+  await t.test('editor REBASE press → all stale rebuilt', () => rebasePhase(f));
 });
-
-// Morpheus' REBASE input must take what Story Atom's press forwards (choices + base_version_snapshot + stale_set_snapshot)
-async function rebaseTodo() {
-  const flags = await mw('src/core/tools/flags.js');
-  const schema = flags.rebasePress || flags.rebaseInput;
-  const body = { project_id: 'project_julie', workspace_id: WS, idempotency_key: 'rebase_' + 'a'.repeat(48), rebase: [{ node: 'location_bar', choice: 'rebase' }],
-    base_version_snapshot: { location_bar: 2 }, stale_set_snapshot: [{ node: 'location_bar', media_id: null }], press_id: 'press_' + 'a'.repeat(32) };
-  const r = schema.safeParse(body);
-  return r.success ? false : 'contract mismatch: Morpheus\' rebase input does not take base_version_snapshot / stale_set_snapshot yet (' + r.error.issues.map(i => i.path.join('.') || i.message).join(', ') + ')';
-}
 
 async function rebasePhase(f) {
   const { sa, s, project_id } = f, { slots, bar, staleSet } = f.ctx;

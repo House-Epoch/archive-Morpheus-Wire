@@ -16,6 +16,12 @@ export const NATIVE_MEDIA_NAMES = Object.freeze([
   "get_media_delivery",
   "link_node_media",
   "import_style_reference",
+  "import_audio",
+  "get_workspace_audio",
+  "set_master_audio",
+  "set_clip_audio",
+  "start_assembly",
+  "read_assembly",
   "list_provider_tools",
   "get_provider_tool_schema",
   "prepare_provider_job",
@@ -43,23 +49,36 @@ const permitted=(t,who)=>(t.securitySchemes||[]).filter(s=>s.type==='oauth2').ev
 export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}){
   const base=env.MW_INTERNAL_URL?.replace(/\/+$/,'');
   const configured=Boolean(base&&env.SERVICE_TOKEN),cache=new Map();
-  let health={configured,status:configured?'undiscovered':'not_configured'};
+  const assemblyResume=(native,args)=>native==='start_assembly'&&typeof args.project_id==='string'&&typeof args.workspace_id==='string'&&typeof args.idempotency_key==='string'
+    ?{project_id:args.project_id,workspace_id:args.workspace_id,operation:native,outcome:'unknown',
+      next_action:{kind:'poll',tool:PREFIX+'read_assembly',arguments:{project_id:args.project_id,workspace_id:args.workspace_id,idempotency_key:args.idempotency_key},
+        reason:'Read the saved assembly receipt before retrying. A lost response does not mean the render failed.'}}:null;
+  let health={configured,status:configured?'undiscovered':'not_configured'},lastRequest=null;
   async function request(who,body){
     if(!configured)fail('MORPHEUS_NOT_CONFIGURED');
+    const started=now(),timeout_ms=body.action==='catalog'?5000:body.name==='import_audio'?45000:20000;
+    const metric={operation:body.action==='catalog'?'catalog':body.name,timeout_ms,outcome:'error',response_bytes:0,http_status:null};
+    try{
     let r;
-    try{r=await fetchImpl(base+'/internal/native_media',{method:'POST',redirect:'error',signal:AbortSignal.timeout(body.action==='catalog'?5000:20000),
+    try{r=await fetchImpl(base+'/internal/native_media',{method:'POST',redirect:'error',signal:AbortSignal.timeout(timeout_ms),
       headers:{authorization:'Bearer '+env.SERVICE_TOKEN,'x-user-id':who.user_id,'content-type':'application/json'},
       body:JSON.stringify({...body,scopes:scopesOf(who)})});}
-    catch{fail('MORPHEUS_UNAVAILABLE');}
+    catch(error){metric.outcome=['TimeoutError','AbortError'].includes(error?.name)?'timeout':'transport_error';fail('MORPHEUS_UNAVAILABLE');}
+    metric.http_status=r.status;
     let raw;
     try{raw=await r.text();}catch{fail('MORPHEUS_UNAVAILABLE');}
+    metric.response_bytes=Buffer.byteLength(raw);
     if(raw.length>1024*1024)fail('INVALID_MEDIA_RESPONSE');
     let data;try{data=JSON.parse(raw);}catch{fail('INVALID_MEDIA_RESPONSE');}
     if(!r.ok){
       const code=typeof data.error==='string'&&/^[a-z_]{1,80}$/i.test(data.error)?data.error.toUpperCase():'MORPHEUS_OPERATION_FAILED';
       fail(code);
     }
-    return data;
+    metric.outcome='ok';return data;
+    }finally{
+      // Process-local diagnostics only: never retain arguments, identities, URLs or tokens.
+      lastRequest={...metric,duration_ms:Math.max(0,now()-started),finished_at:new Date(now()).toISOString()};
+    }
   }
   async function catalog(who){
     if(!configured)return [];
@@ -101,12 +120,14 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
           next_action:{kind:'poll',tool:PREFIX+'read_provider_job',arguments:{project_id:args.project_id,job_id:args.job_id},
             reason:'Read the saved job receipt. Do not redispatch or infer that the provider failed.'}};
       }
+      if(!e.media_resume&&['MORPHEUS_UNAVAILABLE','INVALID_MEDIA_RESPONSE','MORPHEUS_OPERATION_FAILED'].includes(e.code))e.media_resume=assemblyResume(native,args);
       throw e;
     }
     if(!out||typeof out!=='object'||!out.data||typeof out.data!=='object'){
       const e=Object.assign(Error('INVALID_MEDIA_RESPONSE'),{code:'INVALID_MEDIA_RESPONSE'});
       if(typeof args.project_id==='string'&&/^job_[a-f0-9]{32}$/.test(args.job_id||''))e.media_resume={project_id:args.project_id,job_id:args.job_id,operation:native,outcome:'unknown',
         next_action:{kind:'poll',tool:PREFIX+'read_provider_job',arguments:{project_id:args.project_id,job_id:args.job_id},reason:'Read the saved job receipt. Do not redispatch or infer that the provider failed.'}};
+      if(!e.media_resume)e.media_resume=assemblyResume(native,args);
       throw e;
     }
     const result={...out.data,summary:out.summary||'',media_operation:{authority:'morpheus_wire',native_tool:native,exposed_tool:name,namespace:PREFIX,guidance:NAMESPACE_GUIDANCE},...(out.meta?{_meta:out.meta}:{})};
@@ -126,5 +147,5 @@ export function createNativeMediaBridge({store,env,fetchImpl=fetch,now=Date.now}
     }
     return {result,tool,nativeData:out.data};
   }
-  return {catalog,invoke,status:()=>({...health}),contract:()=>({authority:'morpheus_wire',namespace:PREFIX,guidance:NAMESPACE_GUIDANCE,tool_name_map:Object.fromEntries(NATIVE_MEDIA_NAMES.map(name=>[name,PREFIX+name])),...health})};
+  return {catalog,invoke,status:()=>({...health,...(lastRequest?{last_request:{...lastRequest}}:{})}),contract:()=>({authority:'morpheus_wire',namespace:PREFIX,guidance:NAMESPACE_GUIDANCE,tool_name_map:Object.fromEntries(NATIVE_MEDIA_NAMES.map(name=>[name,PREFIX+name])),...health})};
 }

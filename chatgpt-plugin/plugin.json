@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "dev-6ad7041d427881918a8363d1523130f7",
+  "version": "1.0.1",
+  "description": "test touch 1",
+  "author": {
+    "name": "App developer"
+  },
+  "extensions": {
+    "com.openai": {
+      "apps": "./.app.json",
+      "interface": {
+        "capabilities": [],
+        "category": "Other",
+        "defaultPrompt": null,
+        "developerName": "App developer",
+        "displayName": "test touch 1",
+        "longDescription": "test touch 1",
+        "shortDescription": "test touch 1"
+      }
+    }
+  }
+}
