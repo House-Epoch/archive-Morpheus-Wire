@@ -96,11 +96,12 @@ export function resolveRef(value, kinds, graph) {
   if (matches.length > 1) return { id: value, ambiguous: matches.map(n => n.id).sort() };
   return { id: value };
 }
-function resolveRefs(entry, fields, graph) {
+function resolveRefs(entry, fields, graph, kind) {
   const out = { ...entry }, ambiguous = [];
   for (const [key, f] of Object.entries(fields)) {
-    if (!(key in out) || isEmpty(out[key]) || !(f.type === 'ref' || f.type === 'ref[]') || !Array.isArray(f.kinds)) continue;
-    const one = v => { const r = resolveRef(v, f.kinds, graph); if (r.ambiguous) ambiguous.push(`${key} "${v}" matches several nodes (${r.ambiguous.join(', ')}); pick one id`); return r.id; };
+    const kinds = f.kinds === 'parents' ? (kindOf(kind) ? allowedParents(kind) : null) : f.kinds;
+    if (!(key in out) || isEmpty(out[key]) || !(f.type === 'ref' || f.type === 'ref[]') || !Array.isArray(kinds)) continue;
+    const one = v => { const r = resolveRef(v, kinds, graph); if (r.ambiguous) ambiguous.push(`${key} "${v}" matches several nodes (${r.ambiguous.join(', ')}); pick one id`); return r.id; };
     out[key] = f.type === 'ref' ? one(out[key]) : (Array.isArray(out[key]) ? out[key].map(one) : out[key]);
   }
   return { entry: out, ambiguous };
@@ -109,7 +110,7 @@ function resolveRefs(entry, fields, graph) {
 // shape check of one entry against its form; references must exist with the right kind (by id, or by exact name)
 export function checkEntry(kind, rawEntry, graph, fields = fieldsOf(kind), { nameRequired = true } = {}) {
   let entry = rawEntry, nameProblems = [];
-  if (rawEntry && typeof rawEntry === 'object' && !Array.isArray(rawEntry)) ({ entry, ambiguous: nameProblems } = resolveRefs(rawEntry, fields, graph));
+  if (rawEntry && typeof rawEntry === 'object' && !Array.isArray(rawEntry)) ({ entry, ambiguous: nameProblems } = resolveRefs(rawEntry, fields, graph, kind));
   const problems = [...nameProblems], values = {};
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { problems: ['entry must be an object of form fields'], values };
   for (const [key, v] of Object.entries(entry)) {
@@ -196,7 +197,12 @@ export async function submitForm(store, { project_id, kind, entries, written_by 
       // NO means this exact notice never returns. A changed missing-field set is a new notice;
       // resolved conditions may recur. Rejection flags above still record every failed write.
       const dismissed = await store.list('sa_flags', { project_id, kind: notice.kind, node: id, status: 'dismissed' });
-      if (!dismissed.some(f => f.message === notice.message)) flags.push((await raiseFlagOnce(store, notice)).id);
+      if (!dismissed.some(f => f.message === notice.message)) {
+        // A node has one current notice: an open notice for an older missing-field set is superseded, not stacked.
+        const superseded = (await store.list('sa_flags', { project_id, kind: notice.kind, node: id, status: 'open' })).filter(f => f.message !== notice.message);
+        for (const f of superseded) await store.update('sa_flags', { project_id, id: f.id }, { status: 'resolved', resolved_at: new Date().toISOString() }, { status: 'open' });
+        flags.push((await raiseFlagOnce(store, notice)).id);
+      }
     }
     written.push({ index, node: id, version: node.version, created: !current, pending_born_from: v.edges.filter(e => e.status === 'pending').map(e => e.parent_id), ...(stale.length ? { stale } : {}) });
   }

@@ -57,11 +57,27 @@ export async function submitTimePointForm(store, { project_id, entries }) {
     const patch = {};
     for (const [k, v] of Object.entries(values)) patch[k] = k === 'location' || k === 'action' || k === 'time_of_day' ? (isEmpty(v) ? null : v) : (v ?? []);
     const row = await store.update('sa_time_points', { project_id, id: tp }, patch);
+    await resolveRepairedRejections(store, project_id, tp, Object.keys(values));
     const missing = FLAGGED_WHEN_MISSING.filter(f => !(f in values) && isEmpty(row[f]));
     if (missing.length) await flag('empty_optional_field', tp, `${tp}: not yet captured: ${missing.join(', ')}`);
     written.push({ index, time_point: tp });
   }
   return { written, rejected, flags };
+}
+
+// A rejected time point entry raises `invalid_form` ("time point entry N: location must ...; cast must ...").
+// When a later accepted write to the same time point covers every field that rejection named, the rejection is
+// repaired: resolve it. A repair that covers only some of the fields leaves it open.
+async function resolveRepairedRejections(store, project_id, tp, writtenFields) {
+  const open = await store.list('sa_flags', { project_id, kind: 'invalid_form', node: tp, status: 'open' });
+  const written = new Set(writtenFields);
+  for (const f of open) {
+    const body = String(f.message).replace(/^time point entry \d+: /, '');
+    if (body === f.message) continue;   // not a time point form rejection
+    const named = body.split('; ').map(p => p.split(' ')[0]);
+    if (named.length && named.every(k => k in TIME_POINT_FIELDS && written.has(k)))
+      await store.update('sa_flags', { project_id, id: f.id }, { status: 'resolved', resolved_at: new Date().toISOString() }, { status: 'open' });
+  }
 }
 
 // time_of_day at each time point, in story order: stated value, else the last stated one before it (or null)
