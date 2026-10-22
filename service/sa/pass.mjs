@@ -104,13 +104,37 @@ async function issueJobBody(store, project_id) {
     instructions:'No source yet. Add one with story_atom_add_source (or story_atom_start), then poll story_atom_next.'};
   const graph = await loadGraph(store, project_id);
   const promptName = j.stage === 'rehydrate' ? 'rehydrate' : j.stage;
+  const forms = formsFor(j.stage, graph);
+  if (j.window.length) scopeTimePointOptions(forms, j.window.map(t => t.id));
   return compactJobOptions({
     project_id, done: false, stage: j.stage, job: j.job,
     time_points: j.time_points.length ? `${j.time_points[0]}..${j.time_points.at(-1)}` : 'whole story',
-    instructions: PROMPTS[promptName] + (j.stage === 'extract' ? '\n\nFORM EXECUTION ORDER: EXTRACT creates the entity nodes first. Record source-supported ownership, causation and blocking through semantic_relation in CLEANUP, after the form supplies their real ids. Do not invent ids or submit semantic_relation during EXTRACT.' : '') + '\n\nSUBMIT: story_atom_submit {project_id, job, forms: {<form kind>: [entries]}}. Only the form kinds listed in forms.',
+    instructions: PROMPTS[promptName] + (j.stage === 'extract' ? '\n\nFORM EXECUTION ORDER: EXTRACT creates the entity nodes first. Record source-supported ownership, causation and blocking through semantic_relation in CLEANUP, after the form supplies their real ids. Do not invent ids or submit semantic_relation during EXTRACT.' + EXTRACT_FIELD_MAP : '') +
+      (j.window.length ? '\n\nREFERENCES IN THIS SUBMIT: a node written in this submit can be referenced by its exact name in time_point location/cast/props and in other forms\' ref fields; it does not need an id yet.' +
+        '\n\nTIME POINT OPTIONS: time point lists in these forms show this job\'s window. Any existing time point id is still accepted, so an existing node keeps the ids it already has.' : '') +
+      '\n\nSUBMIT: story_atom_submit {project_id, job, forms: {<form kind>: [entries]}}. Only the form kinds listed in forms.',
     ...(j.window.length ? { source: sourceText(j.window) } : {}),
-    forms: formsFor(j.stage, graph),
+    forms,
   });
+}
+
+// The frozen EXTRACT prompt names some attributes the forms carry under other fields. Map them; the prompt stays verbatim.
+const EXTRACT_FIELD_MAP = '\n\nFORM FIELD MAP (the forms are authoritative; write each prompt attribute here):' +
+  '\n- location "setting" -> interior_exterior; location "condition" -> appearance; "contents" -> contents.' +
+  '\n- character "appearance" {age, hair, clothing, face, condition, mark} -> appearance as one line; lasting marks also -> marks. character "kind" (cast / extra / group) and group "members" -> description (e.g. "group: silk merchants, salt commissioners").' +
+  '\n- prop "state" (held / sitting) and "condition" -> appearance (e.g. "held; cracked").' +
+  '\n- dialogue "kind": "on_screen_text" -> description "on-screen text".' +
+  '\n- "at" -> time_points. Edges (done_by, spoken_by, held_by, involves, positioned_at) are semantic_relation facts in CLEANUP, not EXTRACT fields.';
+
+// Loop jobs: show only the window's time points in option lists (any existing id is still accepted by the writers).
+// A 400-time-point story otherwise re-sends every id in every job.
+function scopeTimePointOptions(forms, windowIds) {
+  for (const form of Object.values(forms)) {
+    if (!form || typeof form !== 'object') continue;
+    if (Array.isArray(form.time_points)) form.time_points = [...windowIds];
+    const tpField = form.fields?.time_points;
+    if (tpField && Array.isArray(tpField.options)) tpField.options = [...windowIds];
+  }
 }
 
 // write order inside one batch: lower levels first (parents before children), then time points, states and flags

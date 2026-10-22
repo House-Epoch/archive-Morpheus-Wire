@@ -75,16 +75,42 @@ export function buildForm(kind, graph = null) {
   return {
     form: `${kind}_form`, kind, level: k.level, kind_description: k.description, fields,
     known_nodes: graph ? [...graph.nodes.values()].filter(n => n.kind === kind).map(n => ({ node: n.id, name: n.name, version: n.version })) : undefined,
-    how: 'One entry per node. Fill text fields; pick references only from the options. To change a known node, give node + expected_version from known_nodes. Code builds every id. If this source node also needs semantic_relation changes, write its LEVEL fields first, then read story_atom_node and submit semantic facts in a separate call using the returned current version.',
+    how: 'One entry per node. Fill text fields; pick references from the options, or give the exact name of a node written earlier in this same submit (lower levels are written first). To change a known node, give node + expected_version from known_nodes. Code builds every id. If this source node also needs semantic_relation changes, write its LEVEL fields first, then read story_atom_node and submit semantic facts in a separate call using the returned current version.',
   };
 }
 export const allForms = graph => Object.fromEntries(KINDS.map(k => [k, buildForm(k, graph)]));
 
 export const isEmpty = v => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
 
-// shape check of one entry against its form; references must exist with the right kind
-export function checkEntry(kind, entry, graph, fields = fieldsOf(kind), { nameRequired = true } = {}) {
-  const problems = [], values = {};
+// A reference may be an existing id OR the exact name of one node of the allowed kinds. Nodes written earlier in
+// the same submit already exist (lower levels are written first), but their code-built ids are unknown to the agent
+// until the next job, so a name is the only way to reference them in the same call. Ambiguous names never resolve.
+const nameKey = s => String(s ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+export function resolveRef(value, kinds, graph) {
+  if (typeof value !== 'string' || !Array.isArray(kinds)) return { id: value };
+  if (graph.nodes.has(value)) return { id: value };
+  const want = nameKey(value);
+  if (!want) return { id: value };
+  const matches = [...graph.nodes.values()].filter(n => kinds.includes(n.kind) && nameKey(n.name) === want);
+  if (matches.length === 1) return { id: matches[0].id, resolved: true };
+  if (matches.length > 1) return { id: value, ambiguous: matches.map(n => n.id).sort() };
+  return { id: value };
+}
+function resolveRefs(entry, fields, graph) {
+  const out = { ...entry }, ambiguous = [];
+  for (const [key, f] of Object.entries(fields)) {
+    if (!(key in out) || isEmpty(out[key]) || !(f.type === 'ref' || f.type === 'ref[]') || !Array.isArray(f.kinds)) continue;
+    const one = v => { const r = resolveRef(v, f.kinds, graph); if (r.ambiguous) ambiguous.push(`${key} "${v}" matches several nodes (${r.ambiguous.join(', ')}); pick one id`); return r.id; };
+    out[key] = f.type === 'ref' ? one(out[key]) : (Array.isArray(out[key]) ? out[key].map(one) : out[key]);
+  }
+  return { entry: out, ambiguous };
+}
+
+// shape check of one entry against its form; references must exist with the right kind (by id, or by exact name)
+export function checkEntry(kind, rawEntry, graph, fields = fieldsOf(kind), { nameRequired = true } = {}) {
+  let entry = rawEntry, nameProblems = [];
+  if (rawEntry && typeof rawEntry === 'object' && !Array.isArray(rawEntry)) ({ entry, ambiguous: nameProblems } = resolveRefs(rawEntry, fields, graph));
+  const problems = [...nameProblems], values = {};
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { problems: ['entry must be an object of form fields'], values };
   for (const [key, v] of Object.entries(entry)) {
     if (UPDATE_KEYS.includes(key)) continue;
@@ -97,8 +123,8 @@ export function checkEntry(kind, entry, graph, fields = fieldsOf(kind), { nameRe
     else if (f.type === 'number' && !(typeof v === 'number' && v >= f.min && v <= f.max)) problems.push(`${key} must be a number from ${f.min} to ${f.max}`);
     else if (f.type === 'enum' && !f.enum.includes(v)) problems.push(`${key} must be one of ${f.enum.join(', ')}`);
     else if (key === 'born_from' || key === 'time_points') { if (!(Array.isArray(v) && v.every(s => typeof s === 'string'))) problems.push(`${key} must be a list picked from the options`); }
-    else if (f.type === 'ref' && !refOk(v, f.kinds)) problems.push(`${key} must be an existing ${f.kinds.join('/')} node`);
-    else if (f.type === 'ref[]' && !(Array.isArray(v) && v.every(id => refOk(id, f.kinds)))) problems.push(`${key} must list existing ${f.kinds.join('/')} nodes`);
+    else if (f.type === 'ref' && !refOk(v, f.kinds)) { if (!nameProblems.some(p => p.startsWith(key + ' '))) problems.push(`${key} must be an existing ${f.kinds.join('/')} node (an id from the options, or the exact name of a node written in this submit)`); }
+    else if (f.type === 'ref[]' && !(Array.isArray(v) && v.every(id => refOk(id, f.kinds)))) { if (!nameProblems.some(p => p.startsWith(key + ' '))) problems.push(`${key} must list existing ${f.kinds.join('/')} nodes (ids from the options, or exact names of nodes written in this submit)`); }
     values[key] = v;
   }
   if (nameRequired && entry.node === undefined && (typeof entry.name !== 'string' || !entry.name.trim())) problems.push('name is required');

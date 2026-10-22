@@ -17,19 +17,28 @@ function expand(value, lists) {
       : [key, expand(v, lists)]));
 }
 
-test('large issued jobs retain every reference exactly once in shared lists', async () => {
+test('large issued loop jobs list only the window time points; every other option is unchanged', async () => {
   const {store, project_id} = await projectWithTimePoints(1001);
   const graph = await loadGraph(store, project_id);
-  const expected = Object.fromEntries(STAGE_FORMS.extract.map(kind =>
+  const full = Object.fromEntries(STAGE_FORMS.extract.map(kind =>
     [kind, kind === 'time_point' ? buildTimePointForm(graph) : kind === 'semantic_relation' ? buildSemanticForm(graph) : buildForm(kind, graph)]));
   const job = await issueJob(store, project_id);
   assert.equal(job.job, 'extract_time_point_0001');
   assert.match(job.source, /^\[time_point_0001\]/);
-  assert.equal(job.option_lists.list_1.length, 1001);
-  assert.equal(job.option_lists.list_1.at(-1), 'time_point_1001');
-  assert.deepEqual(expand(job.forms, job.option_lists), expected);
-  assert.ok(JSON.stringify(job).length < JSON.stringify(expected).length / 3);
-  assert.match(job.instructions, /submitted form fields are unchanged/);
+  const forms = job.option_lists ? expand(job.forms, job.option_lists) : job.forms;
+  const window = job.source.match(/time_point_\d+/g);
+  for (const [kind, form] of Object.entries(forms)) {
+    if (form.time_points) assert.deepEqual(form.time_points, window, kind);
+    if (form.fields?.time_points?.options) assert.deepEqual(form.fields.time_points.options, window, kind);
+    // apart from the window scoping, the form is the full form
+    const scoped = structuredClone(full[kind]);
+    if (scoped.time_points) scoped.time_points = window;
+    if (scoped.fields?.time_points?.options) scoped.fields.time_points.options = window;
+    assert.deepEqual(form, scoped, kind);
+  }
+  assert.ok(!JSON.stringify(job).includes('time_point_1001'));
+  assert.ok(JSON.stringify(job.forms).length < JSON.stringify(full).length / 10);   // ~11 KB vs ~155 KB at 1001 time points
+  assert.match(job.instructions, /TIME POINT OPTIONS/);
 });
 
 test('small jobs, unique lists, and non-reference arrays are unchanged', () => {

@@ -30,6 +30,7 @@ export function buildTimePointForm(graph = null) {
     form: 'time_point_form', fields,
     time_points: graph ? [...graph.timePoints].sort() : undefined,
     how: 'One entry per time point: give time_point (its id) and the fields you can fill from its text. id, order and source_span are set by code. ' +
+      'location, cast and props take ids from the options, or the exact names of nodes written in this same submit (they are written before time points). ' +
       'An empty list or empty text means "none here"; a field left out is flagged as not yet captured.',
   };
 }
