@@ -7,6 +7,25 @@ import {createUser,createProject} from '../../service/sa/projects.mjs';
 import {createWorkspace} from '../../service/sa/workspaces.mjs';
 import {issueToken} from '../../service/sa/auth.mjs';
 const all=['projects:read','projects:write','media:read','media:write'];
+test('music tools preserve schemas and lost assembly responses return the saved receipt reader',async()=>{
+  const x=await fixture();
+  const names=['import_audio','get_workspace_audio','set_master_audio','set_clip_audio','start_assembly','read_assembly'];
+  const bridge=createNativeMediaBridge({...x,fetchImpl:async(_url,init)=>{
+    const p=JSON.parse(init.body);
+    if(p.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:names.map(n=>({...descriptor(n,!n.startsWith('get_')&&!n.startsWith('read_')),
+      ...(n==='import_audio'?{_meta:{'openai/fileParams':['file']}}:{})}))});
+    throw Error('response lost');
+  }});
+  const tools=await bridge.catalog(x.who);
+  for(const name of names)assert.ok(tools.some(t=>t.name==='morpheus_'+name));
+  assert.deepEqual(tools.find(t=>t.name==='morpheus_import_audio')._meta['openai/fileParams'],['file']);
+  await assert.rejects(bridge.invoke(x.who,'morpheus_start_assembly',{project_id:x.q.id,workspace_id:x.otherW.id,idempotency_key:'same-render-key'}),/NO_SUCH_PROJECT/);
+  await assert.rejects(bridge.invoke(x.who,'morpheus_start_assembly',{project_id:x.p.id,workspace_id:x.w.id,idempotency_key:'same-render-key'}),error=>{
+    assert.equal(error.media_resume.outcome,'unknown');
+    assert.deepEqual(error.media_resume.next_action.arguments,{project_id:x.p.id,workspace_id:x.w.id,idempotency_key:'same-render-key'});
+    assert.equal(error.media_resume.next_action.tool,'morpheus_read_assembly');return true;
+  });
+});
 const descriptor=(name,write=false)=>({name,title:name,description:'Native '+name,inputSchema:{type:'object',properties:{project_id:{type:'string'},workspace_id:{type:'string'}}},
   annotations:{readOnlyHint:!write},securitySchemes:[{type:'oauth2',scopes:write?['projects:write','media:write']:['projects:read','media:read']}]});
 async function fixture(){
@@ -202,4 +221,21 @@ test('chosen style attachment metadata and schema cross the SDK namespace with o
   const before=calls.length;
   const denied=(await bridge(headers,{id:3,method:'tools/call',params:{name:'morpheus_import_style_reference',arguments:{...args,workspace_id:x.otherW.id}}})).body.result;
   assert.equal(denied.isError,true);assert.equal(calls.length,before);
+});
+
+
+test('connection diagnostics distinguish timeout and report bounded metadata without request data',async()=>{
+  const x=await fixture();let time=1000,timeout=false;
+  const bridge=createNativeMediaBridge({...x,now:()=>time,fetchImpl:async(...args)=>{
+    time+=35;if(timeout)throw new DOMException('private diagnostic','TimeoutError');return x.fetchImpl(...args);
+  }});
+  await bridge.catalog(x.who);
+  const read=bridge.status().last_request;
+  assert.equal(read.outcome,'ok');assert.equal(read.duration_ms,35);assert.ok(read.response_bytes>0);
+  timeout=true;
+  await assert.rejects(bridge.invoke(x.who,'morpheus_plan_boards',{project_id:x.p.id,workspace_id:x.w.id}),/MORPHEUS_UNAVAILABLE/);
+  const failure=bridge.status().last_request;
+  assert.equal(failure.outcome,'timeout');assert.equal(failure.operation,'plan_boards');assert.equal(failure.timeout_ms,20000);
+  const wire=JSON.stringify(failure);
+  for(const secret of [x.p.id,x.w.id,x.who.user_id,x.env.SERVICE_TOKEN,'private diagnostic'])assert.ok(!wire.includes(secret));
 });

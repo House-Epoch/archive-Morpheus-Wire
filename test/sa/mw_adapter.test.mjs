@@ -70,10 +70,8 @@ test('Morpheus\' real adapter: verify_token accepts the shared token and API key
   } finally { await sa.close(); }
 });
 
-// Shared press contract (SA-3): every forward now carries press_id (and REBASE its two snapshots). Morpheus' strict input
-// schemas accept that only once Morpheus has built its half of the contract (verify_press); until then this is a todo.
-const mwHasPress = !skip && existsSync(resolve(adapterPath, '../press.js')) && readFileSync(resolve(adapterPath, '../story-atom.js'), 'utf8').includes('/internal/verify_press');
-test("what Story Atom hands to Morpheus on a press (rebase_choices, frame review) passes Morpheus' own input schemas", { skip, todo: !mwHasPress ? 'mw1 has not built its half of the press contract yet (no verify_press)' : await rebaseMismatch() }, async () => {
+// Shared press contracts are compatibility requirements, never expected failures.
+test("what Story Atom hands to Morpheus on a press (rebase_choices, frame review) passes Morpheus' own input schemas", { skip }, async () => {
   const flags = await import(pathToFileURL(resolve(adapterPath, '../tools/flags.js')).href);
   const rebaseSchema = flags.rebasePress || flags.rebaseInput, { frameDecisions } = flags;
   const { morpheusClient } = await import('../../service/sa/morpheus.mjs');
@@ -93,11 +91,3 @@ test("what Story Atom hands to Morpheus on a press (rebase_choices, frame review
   const { press_id: _, ...frame } = sent[1].body;   // Morpheus takes press_id beside its frame decisions schema
   assert.doesNotThrow(() => frameDecisions.parse(frame));
 });
-
-// open contract question (BUILD_NOTES SA-3): the REBASE forward's field names must match on both sides
-async function rebaseMismatch() {
-  const flags = await import(pathToFileURL(resolve(adapterPath, '../tools/flags.js')).href);
-  const r = (flags.rebasePress || flags.rebaseInput).safeParse({ project_id: 'project_julie', workspace_id: 'workspace_trailer', idempotency_key: 'rebase_' + 'e'.repeat(48),
-    rebase: [{ node: 'character_julie', choice: 'edit_only' }], base_version_snapshot: { character_julie: 2 }, stale_set_snapshot: [], press_id: 'press_' + 'd'.repeat(32) });
-  return r.success ? false : 'contract mismatch: Morpheus\' rebase input does not take base_version_snapshot / stale_set_snapshot yet';
-}
