@@ -7,6 +7,7 @@
 import express from 'express';
 import { appendFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 
 const env = process.env;
@@ -14,7 +15,8 @@ const PORT = Number(env.STUDIO_PORT) || 3100;
 const HOMEPAGE = (env.STUDIO_HOMEPAGE_ORIGIN || 'https://morpheuswire.io').replace(/\/+$/, '');
 const XAI_URL = (env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/+$/, '');
 const XAI_MODEL = env.XAI_MODEL || 'grok-4.7';
-const COSTS = path.join(env.FILE_DIR || '.data', 'studio-costs.jsonl');
+// Relative FILE_DIR is the homepage repo's, wherever the operator is started from.
+const COSTS = path.resolve(fileURLToPath(new URL('..', import.meta.url)), env.FILE_DIR || '.data', 'studio-costs.jsonl');
 // sa: Story Atom (story, graph, projects); mw: Morpheus Wire (media, jobs, assembly); sdk: the inline workspace service
 // whose open_workspace carries the Graph Navigator's data. The chat uses sa and mw; the views read sdk too.
 const SERVICES = { sa: env.STORY_ATOM_ORIGIN, mw: env.MORPHEUS_CLOUD_ORIGIN, sdk: env.MORPHEUS_SDK_ORIGIN };
