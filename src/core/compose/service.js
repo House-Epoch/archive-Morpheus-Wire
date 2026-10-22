@@ -16,10 +16,13 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 
 // Stored bytes of a media item. For generation inputs the tagged copy (12 rule 18), as generation would receive it.
 export async function bytesOf(ctx, project_id, media_id, { tagged = true } = {}) {
+  ctx.assemblySignal?.throwIfAborted();
   const id = tagged ? await generationInput(ctx, project_id, media_id) : media_id;
   const m = await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id: id });
   if (m.status !== 'ready') throw fail('media_not_ready', 409);
-  return ctx.repo.download(m.object_path);
+  const bytes = await ctx.repo.download(m.object_path);
+  ctx.assemblySignal?.throwIfAborted();
+  return bytes;
 }
 
 export async function storeDerived(ctx, project_id, { bytes, mime_type = 'image/png', filename, kind, of_media_id = null, internal = false, details = {} }) {
@@ -183,7 +186,7 @@ export async function assembleWorkspace(ctx, p, renderer) {
   const existing = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.workspace_id, role: 'assembly', history: true })).links
     .find(l => l.association_meta?.idempotency_key === p.idempotency_key);
   if (existing) return { media_id: existing.media_id, ...(await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: existing.media_id })).metadata.details, held: false, repeated: true };
-  const audio = await ctx.repo.media(ctx.owner, 'audio_get', { project_id: p.project_id, workspace_id: p.workspace_id });
+  const audio = p.audio_snapshot || await ctx.repo.media(ctx.owner, 'audio_get', { project_id: p.project_id, workspace_id: p.workspace_id });
   const muted = new Set(audio.muted || []);
   const load = id => bytesOf(ctx, p.project_id, id, { tagged: false });
   const clips = [];
@@ -206,7 +209,9 @@ export async function assembleWorkspace(ctx, p, renderer) {
   }
   const details = { workspace_id: p.workspace_id, clips: clips.map(c => ({ media_id: c.media_id, muted: c.muted, ...(c.has_audio ? {} : { silent: true }) })), a1: a1?.media_id ?? null,
     voiceovers: voiceovers.map(v => ({ media_id: v.media_id, at_seconds: v.at_seconds })) };
+  ctx.assemblySignal?.throwIfAborted();
   const media_id = await storeDerived(ctx, p.project_id, { bytes, mime_type: 'video/mp4', filename: 'assembly.mp4', kind: 'morpheus.assembly/v1', details });
+  ctx.assemblySignal?.throwIfAborted();
   const linked = await linkMedia(ctx, p.project_id, { node: p.workspace_id, media_id, role: 'assembly', slot: 'assembly', workspace_id: p.workspace_id,
     association_meta: { clips: clips.length, a1: Boolean(a1), voiceovers: voiceovers.length, idempotency_key: p.idempotency_key } }, { idempotency_key: 'assembly-' + p.idempotency_key });
   return { media_id, ...details, held: linked.held };

@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { estimate, waveItems } from '../execution/waves.js';
 import { ROUTES } from '../execution/routes.js';
-import { jobId, nodeId, projectId, timePoint, workspaceId } from '../ids.js';
+import { jobId, mediaId, nodeId, projectId, timePoint, workspaceId } from '../ids.js';
+import { canonicalJson } from '../press.js';
+import { createHash } from 'node:crypto';
 
 // Flags and decisions handed between Morpheus Wire and Story Atom (docs/samo 01 §3). Story Atom owns the flag bucket, the
 // flag form and the rebase form; Morpheus raises system flags, records rebase choices and frame decisions, and acts on them.
@@ -17,8 +19,18 @@ export const rebaseInput = z.object({ project_id: projectId, workspace_id: works
 // The REBASE FORM press handed over by Story Atom: base_version is the form's base revision (what the choices were made
 // on); press_id is the press (press.js). Any idempotency_key Story Atom still sends is ignored: the rebuild wave's key is
 // derived from project, workspace, choices, base_version and the stale_set (v0.17).
-export const rebasePress = z.object({ project_id: projectId, workspace_id: workspaceId, base_version: z.union([z.number().int().nonnegative(), z.string().min(1).max(200)]),
-  rebase: rebaseList, idempotency_key: z.string().min(8).max(100).optional(), press_id: z.string().max(100).optional() }).strict();
+const pressScope = { project_id: projectId, workspace_id: workspaceId, rebase: rebaseList,
+  idempotency_key: z.string().min(8).max(100).optional(), press_id: z.string().max(100).optional() };
+// Story Atom forwards per-node revisions and the stale snapshot. Preserve that exact
+// body for press verification; derive the rebuild revision only after verification.
+// Keep the previous scalar contract during a rolling service deployment.
+export const rebasePress = z.union([
+  z.object({ ...pressScope, base_version: z.union([z.number().int().nonnegative(), z.string().min(1).max(200)]) }).strict(),
+  z.object({ ...pressScope, base_version_snapshot: z.record(nodeId, z.number().int().nonnegative()),
+    stale_set_snapshot: z.array(z.object({ node: nodeId, media_id: mediaId.nullable() }).strict()).max(10000) }).strict()
+    .refine(p => Object.keys(p.base_version_snapshot).length === p.rebase.length &&
+      p.rebase.every(r => Object.hasOwn(p.base_version_snapshot, r.node)), 'one revision per chosen node'),
+]);
 
 const covers = (job, time_point) => job.spec.association?.time_point === time_point || (job.spec.association?.targets || []).some(t => t.time_point === time_point);
 
@@ -77,7 +89,8 @@ export async function rebaseChoices(ctx, p, { pressed = false } = {}) {
   if (pressed && rebuild.length) {
     const by = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
     const w = await ctx.repo.wave(ctx.owner, 'editor_rebuild', { project_id: p.project_id, workspace_id: p.workspace_id, wave: 'rebuild', items: rebuild,
-      choices: p.rebase.map(r => ({ node: r.node, choice: r.choice })).sort((a, b) => by(a.node, b.node)), base_version: String(p.base_version),
+      choices: p.rebase.map(r => ({ node: r.node, choice: r.choice })).sort((a, b) => by(a.node, b.node)),
+      base_version: p.base_version_snapshot ? 'snapshot_' + createHash('sha256').update(canonicalJson([p.base_version_snapshot, p.stale_set_snapshot])).digest('hex') : String(p.base_version),
       stale_set: stale.map(s => ({ node: s.node, media_id: s.media_id ?? null, reason: s.reason ?? null })).sort((a, b) => by(a.node + ':' + a.media_id, b.node + ':' + b.media_id)) });
     rebuild_wave = { wave_id: w.wave_id, state: w.state, idempotency_key: w.idempotency_key, estimate_credits: Number(w.estimate_credits), expires_at: w.expires_at };
   }
