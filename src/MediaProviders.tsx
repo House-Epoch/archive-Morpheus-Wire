@@ -4,6 +4,11 @@ import { logoFor } from './hosts';
 
 type Provider = { id: string; name: string; about: string; mcpUrl: string; connection: { scope: string | null; created_at: string; updated_at: string; refreshable: boolean } | null };
 type Check = { tools?: string[]; server?: string | null; error?: string };
+// Always on the page; the service's list adds connection state (and any provider it adds later).
+const KNOWN: Provider[] = [
+  { id: 'higgsfield', name: 'Higgsfield', about: 'Image and video generation', mcpUrl: '', connection: null },
+  { id: 'runway', name: 'Runway', about: 'Video generation and editing', mcpUrl: '', connection: null },
+];
 const REASONS: Record<string, string> = {
   invalid_state: 'That sign-in link expired or was already used. Start again.',
   provider_token_failed: 'The provider did not issue a token. Try again.',
@@ -67,7 +72,8 @@ export function MediaProviders({ origin, token, notice }: { origin: string; toke
 
   const returned = providers?.find(p => p.id === notice.provider);
   const named = returned?.name ?? notice.provider;
-  const chosen = providers?.find(p => p.id === open) ?? null;
+  const shown = [...KNOWN.map(k => providers?.find(p => p.id === k.id) ?? k), ...(providers ?? []).filter(p => !KNOWN.some(k => k.id === p.id))];
+  const chosen = shown.find(p => p.id === open) ?? null;
   const c = chosen ? checks[chosen.id] : undefined;
   return (
     <section className="cc-media" id="cc-media" aria-labelledby="cc-providers">
@@ -78,13 +84,12 @@ export function MediaProviders({ origin, token, notice }: { origin: string; toke
         : notice.status === 'error' ? <p role="alert" className="cc-notice is-bad"><i aria-hidden="true" />{named} did not connect. {REASONS[notice.reason || ''] || notice.reason || ''}</p> : null}
       <h3 id="cc-providers" className="cc-group">Media</h3>
       {!configured && <p className="cc-note">Provider connections are not switched on for this service yet.</p>}
-      {!providers && !error && <p role="status" className="splash-hint">Loading providers…</p>}
-      {error && !chosen && <p role="alert" className="splash-error">{error}</p>}
       <div className="cc-grid">
-        {providers?.map(p => (
-          <Tile key={p.id} name={p.name} logo={logoFor(p.id)} on={Boolean(p.connection)} busy={!configured && !p.connection} onOpen={() => { setError(''); setOpen(p.id); }} testId={'provider-' + p.id} />
+        {shown.map(p => (
+          <Tile key={p.id} name={p.name} logo={logoFor(p.id)} on={Boolean(p.connection)}  onOpen={() => { setError(''); setOpen(p.id); }} testId={'provider-' + p.id} />
         ))}
       </div>
+      {error && !chosen && <p role="alert" className="splash-error">{error}</p>}
 
       {chosen ? (
         <SetupDialog title={chosen.connection ? chosen.name : 'Connect ' + chosen.name} logo={logoFor(chosen.id)} onClose={() => setOpen(null)}
