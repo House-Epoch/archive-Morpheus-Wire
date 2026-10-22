@@ -187,6 +187,49 @@ class ProjectStore:
             db.execute("DELETE FROM project_lease WHERE slot=1 AND lease_id=?", (writer["leaseId"],))
             return {"revision": doc["revision"], "requestSha256": request_hash, "replayed": False}
 
+    def commit_batch(self, request: dict, replace_ids: list[str]) -> dict:
+        """Atomically apply a validated form batch and its workflow receipt.
+
+        Existing identities must be explicitly named for replacement. This is
+        separate from bulk import, whose no-overwrite contract stays unchanged.
+        """
+        validate_contract(request, "graph-import.json")
+        writer, key = request["writer"], request["idempotencyKey"]
+        request_hash = digest({**request, "replaceIds": sorted(replace_ids)})
+        with sqlite3.connect(self.db_path, timeout=10, isolation_level="IMMEDIATE") as db:
+            db.execute("BEGIN IMMEDIATE")
+            doc = self.read()
+            prior = doc["imports"].get(key)
+            if prior:
+                _need(prior["requestSha256"] == request_hash, "idempotency key reused with different payload")
+                return {"revision": prior["resultRevision"], "replayed": True}
+            _need(request["expectedRevision"] == doc["revision"], "stale graph revision")
+            _need(request["sourceRevision"] == doc["revision"], "source revision mismatch")
+            _need(doc["projectId"] in (None, request["projectId"]), "project ID does not match this store")
+            claim = db.execute("SELECT lease_id,run_id,source_revision FROM project_lease WHERE slot=1").fetchone()
+            _need(claim == (writer["leaseId"], writer["runId"], request["sourceRevision"]), "missing or mismatched single-writer lease")
+            existing = {node["id"]: node for node in doc["nodes"]}
+            incoming = {node["id"]: node for node in request["nodes"]}
+            replacements = set(replace_ids)
+            _need(len(incoming) == len(request["nodes"]), "duplicate node id")
+            _need(replacements <= existing.keys() and replacements <= incoming.keys(), "replacement target does not exist")
+            _need(existing.keys() & incoming.keys() == replacements, "node already exists")
+            combined = {**existing, **incoming}
+            _need(all(edge["from"] in combined and edge["to"] in combined for edge in request["edges"]), "edge references unknown node")
+            doc["nodes"] = list(combined.values())
+            # A replaced node's parent set is authoritative, not append-only.
+            parent_updates = {key for key in replacements if "born_from" in incoming[key].get("fields", {})}
+            doc["edges"] = [edge for edge in doc["edges"] if not (edge["relation"] == "born_from" and edge["to"] in parent_updates)]
+            doc["edges"].extend(edge for edge in request["edges"] if edge not in doc["edges"])
+            doc["projectId"] = request["projectId"]
+            doc["revision"] += 1
+            doc["imports"][key] = {"requestSha256": request_hash, "resultRevision": doc["revision"], "projectId": request["projectId"], "runId": writer["runId"], "sourceRevision": request["sourceRevision"], "expectedRevision": request["expectedRevision"]}
+            self._write(doc)
+            db.execute("DELETE FROM graph_index")
+            db.execute("INSERT INTO graph_index VALUES (?, ?, ?)", (doc["revision"], len(doc["nodes"]), len(doc["edges"])))
+            db.execute("DELETE FROM project_lease WHERE slot=1 AND lease_id=?", (writer["leaseId"],))
+            return {"revision": doc["revision"], "replayed": False}
+
     def grant_lease(self, lease_id: str, run_id: str, source_revision: int) -> None:
         try:
             with sqlite3.connect(self.db_path, timeout=5, isolation_level="IMMEDIATE") as db:

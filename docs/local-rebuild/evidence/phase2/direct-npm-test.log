@@ -1,0 +1,89 @@
+
+
+> morpheus-studio@0.5.0 test
+
+> vitest run src --configLoader runner --reporter=dot
+
+
+
+
+
+ RUN  v3.2.7 D:/Luna Portal/Repos/Morpheus/Morpheuswire/morpheuswire-local-r0-recovery/apps/morpheus-studio
+
+
+
+node.exe : (node:21276) ExperimentalWarning: localStorage is not available because --localstorage-file was not
+
+provided.
+
+At line:1 char:1
+
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
+
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+    + CategoryInfo          : NotSpecified: ((node:21276) Ex...s not provided.:String) [], RemoteException
+
+    + FullyQualifiedErrorId : NativeCommandError
+
+
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+(node:7676) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+(node:41428) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+(node:43672) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+(node:44004) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+(node:43980) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+(node:35880) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+(node:15296) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+(node:24316) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+(node:35788) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+(node:39588) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+Browserslist: browsers data (caniuse-lite) is 10 months old. Please run:
+
+  npx update-browserslist-db@latest
+
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+
+······························································
+
+
+
+ Test Files  11 passed (11)
+
+      Tests  62 passed (62)
+
+   Start at  04:12:17
+
+   Duration  14.58s (transform 938ms, setup 479ms, collect 30.89s, tests 2.52s, environment 100.28s, prepare 4.86s)

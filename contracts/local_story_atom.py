@@ -8,8 +8,10 @@ import json
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from jsonschema import Draft202012Validator
 
 from contracts.local_mcp_runtime import ContractError, ProjectStore, confined
+from contracts.local_story_forms import apply_forms
 
 
 class LocalStoryAtom:
@@ -27,8 +29,11 @@ class LocalStoryAtom:
     # Frozen names are loaded from the R0 source inventory. Operations which
        # require a remote provider are handled explicitly below, never dispatched.
     PINNED = set()
-    READ_ONLY = {"get_execution_updates", "list_provider_tools", "get_provider_tool_schema", "get_connection_status", "get_profile", "get_project_state", "service_status", "verify_workspace", "open_project", "list_projects", "open_workspace", "get_skill", "get_stage_doctrine", "get_agent_policy", "list_workflow_instructions", "read_workflow_instruction", "get_approval_state", "get_frame_review_state", "get_workflow_contract", "read_wave", "list_documents", "list_media", "list_media_providers", "list_node_media", "get_media_delivery", "story_atom_run", "story_atom_find", "story_atom_node", "story_atom_window", "story_atom_source", "story_atom_projects"}
-    UNAVAILABLE = {"execute_provider_job", "prepare_provider_job", "read_provider_job", "collect_provider_job", "cancel_provider_job", "recover_provider_job", "estimate_wave", "reserve_media_upload", "finalize_media_upload", "import_style_reference", "prepare_style_transfer"}
+    READ_ONLY = {"get_execution_updates", "list_provider_tools", "get_provider_tool_schema", "get_connection_status", "get_profile", "get_project_state", "service_status", "verify_workspace", "open_project", "list_projects", "open_workspace", "get_skill", "get_stage_doctrine", "get_agent_policy", "list_workflow_instructions", "read_workflow_instruction", "get_approval_state", "get_frame_review_state", "get_workflow_contract", "read_wave", "list_documents", "list_media", "list_media_providers", "list_node_media", "get_media_delivery", "story_atom_run", "story_atom_find", "story_atom_node", "story_atom_window", "story_atom_source", "story_atom_projects", "estimate_wave", "read_provider_job", "recover_provider_job"}
+    UNAVAILABLE = {"execute_provider_job", "prepare_provider_job"}
+    READ_ONLY |= {"story_atom_skill", "rebase_choices"}
+    # Stage form kinds mirror STAGE_FORMS in the frozen Story Atom pass module.
+    STAGE_FORMS = json.loads((Path(__file__).parent / "local-mcp/v1/story_atom_tool_schemas.json").read_text(encoding="utf-8"))["stageForms"]
 
     def __init__(self, project_root: Path):
         self.root = project_root.resolve(strict=True)
@@ -36,8 +41,7 @@ class LocalStoryAtom:
 
     def list_tools(self) -> list[dict[str, Any]]:
         snapshot = self._schema_snapshot()
-        # Names whose schema could not be established statically are recorded in
-        # the snapshot's unresolved list and are not advertised as callable tools.
+        # Every pinned operation is advertised with its enforceable local schema.
         return [{"name": name, "description": self.OPERATIONS.get(name, f"Pinned local Story Atom operation: {name}."), "inputSchema": entry["inputSchema"]}
                 for name, entry in sorted(snapshot.get("tools", {}).items())]
 
@@ -50,18 +54,68 @@ class LocalStoryAtom:
 
     @staticmethod
     def _schema_for(name: str) -> dict[str, Any]:
+        local = {"graph_import": {"type": "object", "properties": {k: {"type": t} for k, t in {"contractVersion":"string","projectId":"string","expectedRevision":"integer","sourceRevision":"integer","idempotencyKey":"string","writer":"object","nodes":"array","edges":"array"}.items()}, "required": ["contractVersion","projectId","expectedRevision","sourceRevision","idempotencyKey","writer","nodes","edges"], "additionalProperties": False},
+                 "graph_export": {"type": "object", "properties": {}, "required": [], "additionalProperties": False}}
+        if name in local:
+            return local[name]
         data = LocalStoryAtom._schema_snapshot()
         try:
             return data["tools"][name]["inputSchema"]
         except KeyError as exc:
             raise ContractError(f"pinned input schema missing for {name}") from exc
 
+    @classmethod
+    def _validate_arguments(cls, name: str, arguments: dict[str, Any]) -> None:
+        schema = cls._schema_for(name)
+        props = schema.get("properties", {})
+        missing = set(schema.get("required", [])) - arguments.keys()
+        extra = arguments.keys() - props.keys()
+        if missing:
+            raise ContractError("missing required arguments: " + ", ".join(sorted(missing)))
+        if extra and schema.get("additionalProperties") is False:
+            raise ContractError("unknown arguments: " + ", ".join(sorted(extra)))
+        for key, value in arguments.items():
+            expected = props.get(key, {}).get("type")
+            valid = {"string": lambda v: isinstance(v, str), "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+                     "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool), "boolean": lambda v: isinstance(v, bool),
+                     "array": lambda v: isinstance(v, list), "object": lambda v: isinstance(v, dict)}.get(expected)
+            if valid and not valid(value):
+                raise ContractError(f"argument {key} must be {expected}")
+        errors = list(Draft202012Validator(schema).iter_errors(arguments))
+        if errors:
+            raise ContractError("invalid arguments: " + errors[0].message)
+
+    @classmethod
+    def _is_revision_mutation(cls, name: str) -> bool:
+        return name not in cls.READ_ONLY and name not in cls.UNAVAILABLE and name not in {"graph_import", "graph_export", "story_atom_next"}
+
     def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if name not in self.OPERATIONS and name not in self._pinned_names():
             raise ContractError(f"operation is not implemented locally: {name}")
         if not isinstance(arguments, dict):
             raise ContractError("arguments must be an object")
+        self._validate_arguments(name, arguments)
         doc = self.store.read()
+        if self._is_revision_mutation(name) and "expectedRevision" not in arguments:
+            raise ContractError("expectedRevision is required for mutation")
+        if name == "unlink_node_media":
+            link_id = arguments["link_id"]
+            idem = arguments["idempotency_key"]
+            prior = next((n for n in doc["nodes"] if n.get("type") == "media_link" and n.get("fields", {}).get("unlinkIdempotencyKey") == idem), None)
+            if prior:
+                if prior["id"] != link_id:
+                    raise ContractError("idempotency key reused for a different media link")
+                return {"operation": name, "status": "semantic", "revision": doc["revision"], "node": prior, "replayed": True}
+            target_link = next((n for n in doc["nodes"] if n.get("type") == "media_link" and n["id"] == link_id), None)
+            if target_link is None:
+                raise ContractError("unknown media link_id")
+            if target_link.get("fields", {}).get("unlinked"):
+                raise ContractError("media link is already retired")
+            new_fields = {**target_link.get("fields", {}), "unlinked": True, "unlinkIdempotencyKey": idem}
+            return self._replace_node(name, arguments, doc, target_link, new_fields)
+        if self._is_revision_mutation(name) and "expectedRevision" not in arguments:
+            raise ContractError("expectedRevision is required for mutation")
+        self._check_revision(arguments, doc)
         if name == "story_atom_projects":
             action = arguments.get("action", "open")
             if action == "list":
@@ -81,7 +135,7 @@ class LocalStoryAtom:
             missing = [item for item in ids if item not in by_id]
             if missing:
                 raise ContractError("unknown source IDs: " + ", ".join(missing))
-            return {"sources": [by_id[item] for item in ids]}
+            return {"sources": [by_id[item] for item in ids], "revision": doc["revision"]}
         if name == "story_atom_window":
             start, end = arguments.get("from"), arguments.get("to")
             if not isinstance(start, str) or not isinstance(end, str):
@@ -94,7 +148,7 @@ class LocalStoryAtom:
             found = next((n for n in doc["nodes"] if n["id"] == node_id), None)
             if found is None:
                 raise ContractError("node not found")
-            return {"node": found, "edges": [e for e in doc["edges"] if e["from"] == node_id or e["to"] == node_id]}
+            return {"node": found, "edges": [e for e in doc["edges"] if e["from"] == node_id or e["to"] == node_id], "revision": doc["revision"]}
         if name in self._pinned_names() and name not in self.OPERATIONS:
             return self._dispatch_pinned(name, arguments, doc)
         query = arguments.get("query", "")
@@ -122,7 +176,40 @@ class LocalStoryAtom:
     def _dispatch_pinned(self, name: str, arguments: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
         """Execute project-local graph semantics; remote provider operations fail closed."""
         if name in self.UNAVAILABLE:
-            raise ContractError("local_unavailable: operation requires a paid or remote provider")
+            raise ContractError("local_unavailable: provider execution is outside the local spend boundary")
+        nodes = doc["nodes"]
+        if name == "estimate_wave":
+            wave = arguments.get("wave") or arguments.get("wave_id")
+            jobs = [n for n in doc["nodes"] if n.get("type") in {"workflow_job", "media_job"}]
+            return {"wave": wave, "jobCount": len(jobs), "nodeCount": len(nodes), "edgeCount": len(doc["edges"]), "revision": doc["revision"], "local": True}
+        if name == "reserve_media_upload":
+            media_id = str(arguments.get("id") or "media-reservation-" + uuid4().hex)
+            result = self._append_node(name, {**arguments, "id": media_id}, doc, "media_upload_reservation", {"status": "reserved", "reservationId": media_id, **arguments})
+            return {**result, "reservationId": media_id}
+        if name == "finalize_media_upload":
+            reservation = arguments.get("reservationId") or arguments.get("reservation_id")
+            rel = arguments.get("path") or arguments.get("sourcePath") or arguments.get("source_path")
+            if not rel: raise ContractError("media source path is required")
+            source = confined(self.root, rel)
+            if not source.is_file(): raise ContractError("media source file does not exist")
+            media_dir = self.root / "media"
+            media_dir.mkdir(exist_ok=True)
+            target = confined(self.root, "media/" + source.name)
+            import shutil
+            shutil.copy2(source, target)
+            return self._append_node(name, arguments, doc, "media", {"status": "finalized", "reservationId": reservation, "relativePath": target.relative_to(self.root).as_posix(), "size": target.stat().st_size})
+        if name == "import_style_reference":
+            return self._append_node(name, arguments, doc, "style_reference", {**arguments, "status": "stored"})
+        if name == "prepare_style_transfer":
+            return self._append_node(name, arguments, doc, "style_transfer", {**arguments, "status": "prepared_local"})
+        if name in {"read_provider_job", "recover_provider_job", "collect_provider_job", "cancel_provider_job"}:
+            job_id = arguments.get("job") or arguments.get("jobId") or arguments.get("job_id")
+            job = next((n for n in nodes if n.get("type") == "provider_job" and n["id"] == job_id), None)
+            if name == "read_provider_job": return {"job": job, "revision": doc["revision"], "local": True}
+            if name == "recover_provider_job": return {"job": job, "recovered": bool(job), "revision": doc["revision"], "local": True}
+            if not job: raise ContractError("local provider job record not found")
+            state = "collected" if name == "collect_provider_job" else "cancelled"
+            return self._replace_node(name, arguments, doc, job, {**job.get("fields", {}), "status": state})
         nodes = doc["nodes"]
         target_id = arguments.get("node") or arguments.get("node_id") or arguments.get("target")
         target = next((n for n in nodes if n["id"] == target_id), None)
@@ -208,32 +295,59 @@ class LocalStoryAtom:
         elif name == "story_atom_next":
             existing = next((n for n in reversed(nodes) if n.get("type") == "workflow_job" and n.get("fields", {}).get("status") == "pending"), None)
             if existing:
-                return {"job": existing["id"], "status": "pending", "stage": existing["fields"].get("stage"), "revision": doc["revision"]}
-            stage = next((n.get("fields", {}).get("stage", "initial") for n in reversed(nodes) if n.get("type") == "workflow_state"), "initial")
+                return self._job_response(existing, doc["revision"])
+            stage = next((n.get("fields", {}).get("stage", "extract") for n in reversed(nodes) if n.get("type") == "workflow_state"), "extract")
             job_id = "job-" + uuid4().hex
-            job_fields = {"stage": stage, "status": "pending", "requiredFields": ["response"], "createdBy": name}
+            if stage == "submitted":
+                raise ContractError("local_unavailable: automatic stage progression belongs to Phase 3")
+            stage_forms = self.STAGE_FORMS.get(stage)
+            if stage_forms is None:
+                raise ContractError("unknown workflow stage")
+            job_fields = {"stage": stage, "status": "pending", "forms": stage_forms, "createdBy": name, "leaseId": "job-lease-" + uuid4().hex}
             req = {"contractVersion": "local-mcp/v1", "projectId": doc["projectId"] or "local-project", "expectedRevision": doc["revision"], "sourceRevision": doc["revision"], "idempotencyKey": "next-" + uuid4().hex, "writer": {"kind": "coordinator", "runId": "local-next", "attemptId": job_id, "leaseId": ""}, "nodes": [{"id": job_id, "type": "workflow_job", "fields": job_fields}], "edges": []}
             lease = "local-next-" + uuid4().hex
             self.store.grant_lease(lease, "local-next", doc["revision"])
             req["writer"]["leaseId"] = lease
-            written = self.store.import_graph(req)
-            return {"job": job_id, "status": "pending", "stage": stage, "revision": written["revision"]}
+            try:
+                written = self.store.import_graph(req)
+            except Exception:
+                from contextlib import suppress
+                with suppress(ContractError):
+                    self.store.release_lease(lease)
+                raise
+            return self._job_response({"id": job_id, "fields": job_fields}, written["revision"])
         elif name == "story_atom_submit":
             job_id = arguments.get("job")
             job = next((n for n in nodes if n["id"] == job_id and n.get("type") == "workflow_job"), None)
             if not job: raise ContractError("unknown workflow job")
+            if job["fields"].get("status") != "pending":
+                raise ContractError("workflow job is not pending")
+            if not arguments.get("leaseId") or arguments["leaseId"] != job["fields"].get("leaseId"):
+                raise ContractError("missing or invalid workflow job lease")
             forms = arguments.get("forms")
             if not isinstance(forms, dict): raise ContractError("forms must be an object")
-            required = job.get("fields", {}).get("requiredFields", [])
-            missing = [field for field in required if not forms.get(field)]
-            if missing: raise ContractError("missing required form fields: " + ", ".join(missing))
+            stage = job.get("fields", {}).get("stage")
+            allowed_forms = set(job.get("fields", {}).get("forms", self.STAGE_FORMS.get(stage, [])))
+            unknown_forms = set(forms) - allowed_forms
+            if unknown_forms: raise ContractError("forms are not allowed for stage: " + ", ".join(sorted(unknown_forms)))
+            if not forms or any(not isinstance(value, list) for value in forms.values()):
+                raise ContractError("forms must contain stage form arrays")
             if "expectedRevision" not in arguments:
                 raise ContractError("expectedRevision is required for submit")
             self._check_revision(arguments, doc)
-            fields = {**job["fields"], "status": "submitted", "forms": forms}
-            self._replace_node(name, arguments, doc, job, fields)
-            stage = {"id": "workflow-state-" + uuid4().hex, "type": "workflow_state", "fields": {"stage": "submitted", "job": job_id, "forms": forms}}
-            return self._append_node(name, {**arguments, "expectedRevision": doc["revision"] + 1}, self.store.read(), "workflow_state", stage["fields"])
+            written_nodes, replacements, edges = apply_forms(doc, forms, self._schema_snapshot()["formDefinitions"])
+            completed = {**job, "fields": {**job["fields"], "status": "submitted", "submittedForms": forms}}
+            state = {"id": "workflow-state-" + uuid4().hex, "type": "workflow_state", "fields": {"stage": "submitted", "job": job_id, "forms": forms}}
+            lease, run = "submit-" + uuid4().hex, "local-submit"
+            self.store.grant_lease(lease, run, doc["revision"])
+            request = {"contractVersion": "local-mcp/v1", "projectId": doc["projectId"], "expectedRevision": doc["revision"], "sourceRevision": doc["revision"], "idempotencyKey": "submit-" + job_id,
+                       "writer": {"kind": "coordinator", "runId": run, "attemptId": job_id, "leaseId": lease}, "nodes": [*written_nodes, completed, state], "edges": edges}
+            try:
+                written = self.store.commit_batch(request, [*replacements, job_id])
+            except Exception:
+                self.store.release_lease(lease)
+                raise
+            return {"operation": name, "status": "semantic", "accepted": True, "job": job_id, "nodeId": state["id"], "written": [n["id"] for n in written_nodes], "revision": written["revision"]}
         elif name == "story_atom_run":
             runs = [n for n in nodes if n.get("type") == "ingest_run"]
             return {"runs": runs, "status": runs[-1].get("fields", {}).get("status", "idle") if runs else "idle", "revision": doc["revision"]}
@@ -250,10 +364,9 @@ class LocalStoryAtom:
             kind, fields = "rebase", {**fields, "sourceRevision": source_revision, "targetRevision": doc["revision"], "choices": arguments.get("choices", [])}
         elif name in {"story_atom_workspace", "assemble_workspace"}:
             kind = "workspace"
-        elif name in {"link_node_media", "select_media", "unlink_node_media"}:
+        elif name in {"link_node_media", "select_media"}:
             kind = "media_link"
-            if name == "unlink_node_media": fields["linked"] = False
-            elif name == "select_media": fields["selected"] = True
+            if name == "select_media": fields["selected"] = True
             else:
                 rel = arguments.get("path") or arguments.get("relativePath")
                 if not rel: raise ContractError("media path is required")
@@ -280,6 +393,13 @@ class LocalStoryAtom:
             raise ContractError(f"pinned operation has no explicit local handler: {name}")
         return self._append_node(name, arguments, doc, kind, fields, target_id)
 
+    def _job_response(self, job: dict, revision: int) -> dict:
+        snapshot = self._schema_snapshot()
+        stage = job["fields"]["stage"]
+        return {"job": job["id"], "status": "pending", "stage": stage, "revision": revision,
+                "leaseId": job["fields"]["leaseId"], "forms": {kind: snapshot["formDefinitions"][kind] for kind in job["fields"]["forms"]},
+                "requiredFields": snapshot["stageRequiredFields"][stage]}
+
     @staticmethod
     def _check_revision(arguments: dict[str, Any], doc: dict[str, Any]) -> None:
         if "expectedRevision" in arguments and arguments["expectedRevision"] != doc["revision"]:
@@ -304,13 +424,18 @@ class LocalStoryAtom:
             nodes = [replacement]
         node_id = nodes[0]["id"] if nodes else None
         req = {"contractVersion": "local-mcp/v1", "projectId": doc["projectId"] or "local-project", "expectedRevision": doc["revision"], "sourceRevision": doc["revision"], "idempotencyKey": "dispatch-" + uuid4().hex, "writer": {"kind": "coordinator", "runId": run_id, "attemptId": node_id or name, "leaseId": lease_id}, "nodes": nodes, "edges": edges}
-        if replacement:
-            # Replacement retains identity: use an explicit atomic store operation
-            # with the same revision, source, writer, lease, and idempotency gates.
-            written = self.store.replace_node(req, replacement["id"], replacement)
-            return {"operation": name, "status": "semantic", "revision": written["revision"], "node": replacement}
-        written = self.store.import_graph(req)
-        return {"operation": name, "status": "semantic", "revision": written["revision"], "nodeId": node_id, "graph": self.store.read()}
+        try:
+            if replacement:
+                written = self.store.replace_node(req, replacement["id"], replacement)
+                return {"operation": name, "status": "semantic", "revision": written["revision"], "node": replacement}
+            written = self.store.import_graph(req)
+            return {"operation": name, "status": "semantic", "revision": written["revision"], "nodeId": node_id, "graph": self.store.read()}
+        except Exception:
+            # A rejected command must not strand the single-writer slot.
+            from contextlib import suppress
+            with suppress(ContractError):
+                self.store.release_lease(lease_id)
+            raise
 
 
 def serve_jsonl(project_root: Path) -> None:
@@ -318,6 +443,7 @@ def serve_jsonl(project_root: Path) -> None:
     import sys
     service = LocalStoryAtom(project_root)
     for line in sys.stdin:
+        request = None
         try:
             request = json.loads(line)
             if request.get("method") == "tools/list":

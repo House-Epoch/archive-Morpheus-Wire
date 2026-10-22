@@ -1,0 +1,36 @@
+{
+  "contractVersion": "local-mcp/v1",
+  "projectId": "phase2-disposable-roundtrip",
+  "expectedRevision": 0,
+  "sourceRevision": 0,
+  "idempotencyKey": "phase2-roundtrip-001",
+  "writer": {
+    "kind": "coordinator",
+    "runId": "phase2-roundtrip",
+    "attemptId": "roundtrip-001",
+    "leaseId": "phase2-roundtrip-lease"
+  },
+  "nodes": [
+    {
+      "id": "source-001",
+      "type": "source",
+      "fields": {
+        "text": "Disposable roundtrip source."
+      }
+    },
+    {
+      "id": "scene-001",
+      "type": "scene",
+      "fields": {
+        "label": "Disposable roundtrip scene"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "source-001",
+      "to": "scene-001",
+      "relation": "supports"
+    }
+  ]
+}

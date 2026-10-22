@@ -1,0 +1,38 @@
+{
+  "edges": [
+    {
+      "from": "source-001",
+      "relation": "supports",
+      "to": "scene-001"
+    }
+  ],
+  "imports": {
+    "phase2-roundtrip-001": {
+      "expectedRevision": 0,
+      "projectId": "phase2-disposable-roundtrip",
+      "requestSha256": "ad4ec65c24d71b7e2d1cd6096060a0d301461ae864059fc2c24c923fa1b8c185",
+      "resultRevision": 1,
+      "runId": "phase2-roundtrip",
+      "sourceRevision": 0
+    }
+  },
+  "leases": {},
+  "nodes": [
+    {
+      "fields": {
+        "text": "Disposable roundtrip source."
+      },
+      "id": "source-001",
+      "type": "source"
+    },
+    {
+      "fields": {
+        "label": "Disposable roundtrip scene"
+      },
+      "id": "scene-001",
+      "type": "scene"
+    }
+  ],
+  "projectId": "phase2-disposable-roundtrip",
+  "revision": 1
+}

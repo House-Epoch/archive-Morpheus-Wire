@@ -1,0 +1,9 @@
+{
+  "projectDirectory": "D:\\Luna Portal\\Repos\\Morpheus\\Morpheuswire\\morpheuswire-local-r0-recovery\\docs\\local-rebuild\\evidence\\phase2\\bulk-roundtrip-project-222b70c3f4",
+  "import_revision": 1,
+  "roundtrip_equal": true,
+  "bad_lease_rejected": true,
+  "stale_revision_rejected": true,
+  "root_escape_rejected": true,
+  "canonical_graph": "graph/project_graph.json"
+}

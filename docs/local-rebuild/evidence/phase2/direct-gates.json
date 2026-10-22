@@ -1,0 +1,72 @@
+{
+  "observedAtUtc": "2026-10-22T11:19:03.986285+00:00",
+  "baseline": "2b092839a408d3f39e4e774e9b4d6f10da9ea4a8",
+  "sourceStates": {
+    "storyatom-cloud-mcp": {
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "status": ""
+    },
+    "morpheus-cloud-mcp": {
+      "commit": "83d73be9a99d84e2d70b49838d70aa1565026f98",
+      "status": ""
+    }
+  },
+  "sourceSchemas": {
+    "resolved": 70,
+    "unresolved": 0,
+    "command": "node contracts/extract_story_atom_schemas.mjs --check"
+  },
+  "pytest": {
+    "exitCode": 0,
+    "passed": 712,
+    "skipped": 5,
+    "log": "direct-pytest.log",
+    "durationSeconds": 50.76
+  },
+  "npmTest": {
+    "exitCode": 0,
+    "filesPassed": 11,
+    "testsPassed": 62,
+    "log": "direct-npm-test.log"
+  },
+  "tscApp": {
+    "exitCode": 0,
+    "command": "npx tsc -b tsconfig.app.json --noEmit --incremental false"
+  },
+  "tscNode": {
+    "exitCode": 0,
+    "command": "npx tsc -b tsconfig.node.json --noEmit --incremental false"
+  },
+  "viteBuild": {
+    "exitCode": 0,
+    "log": "direct-vite-build.log"
+  },
+  "bulkRoundTrip": {
+    "projectDirectory": "D:\\Luna Portal\\Repos\\Morpheus\\Morpheuswire\\morpheuswire-local-r0-recovery\\docs\\local-rebuild\\evidence\\phase2\\bulk-roundtrip-project-222b70c3f4",
+    "import_revision": 1,
+    "roundtrip_equal": true,
+    "bad_lease_rejected": true,
+    "stale_revision_rejected": true,
+    "root_escape_rejected": true,
+    "canonical_graph": "graph/project_graph.json"
+  },
+  "skillByteParity": {
+    "files": 10,
+    "missing": 0,
+    "different": 0
+  },
+  "operationExercise": {
+    "total": 70,
+    "localReadOrWrite": 68,
+    "explicitProviderRejections": 2
+  },
+  "parityGate": "All 70 operations accounted for with explicit limitations; no full cloud semantic parity claim.",
+  "independentValidation": {
+    "agent": "GPT-6.1 Sol /root/phase2_validator",
+    "verdict": "PASS under explicit-gap option",
+    "fullPytestPassed": 711,
+    "skipped": 5,
+    "newRegressionSeparatelyPassed": 1,
+    "frontend": "inspected root logs; not independently rerun"
+  }
+}

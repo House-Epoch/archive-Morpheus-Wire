@@ -29,6 +29,7 @@ ALLOWED_TRACKED_TOP_LEVEL = {
     "bin",
     "cli",
     "core",
+    "contracts",
     "docs",
     "legal",
     "mcp",
