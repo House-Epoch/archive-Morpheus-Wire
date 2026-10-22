@@ -63,6 +63,8 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
 
   async function identify(req) {
     const token = bearerOf(req.headers.authorization);
+    // local mode: the one local user, loopback callers only (the server also binds 127.0.0.1)
+    if (!token && env.SA_LOCAL_USER && /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(req.socket?.remoteAddress || '')) return { user_id: env.SA_LOCAL_USER, scopes: [...SCOPES], local: true };
     if (!token) return env.SA_DEV_USER && !env.SERVICE_TOKEN ? { user_id: env.SA_DEV_USER, scopes: [...SCOPES], dev: true } : null;
     const v = await verifyToken(store, token);
     return v.active ? v : null;
@@ -106,7 +108,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
     throw Object.assign(new Error('method not found'), { code: -32601 });
   }
 
-  return async function handler(req, res) {
+  const handler = async function handler(req, res) {
     const path = new URL(req.url, 'http://x').pathname;
     if (req.method === 'OPTIONS') return send(res, 204);
     try {
@@ -154,4 +156,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
       send(res, 500, { error: 'unavailable' });
     }
   };
+  // stdio transport (service/stdio.mjs) speaks the same JSON-RPC through the same dispatcher
+  handler.rpc = (m, sid, who) => rpc(m, sid, randomUUID(), who);
+  return handler;
 }

@@ -20,3 +20,7 @@ Thumbs.db
 
 # Story Atom runtime data
 story-atom-data/
+
+_*.log
+_*.done
+_tap*.log
