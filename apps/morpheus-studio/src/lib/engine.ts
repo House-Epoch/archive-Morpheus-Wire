@@ -2,7 +2,7 @@
 // In development Vite forwards /api to the engine; in the packaged app the engine serves this page itself.
 
 export type ProviderState = 'not_installed' | 'needs_auth' | 'connected';
-export interface Provider { provider: string; name: string; state: ProviderState; version?: string; detail?: string }
+export interface Provider { provider: string; name: string; state: ProviderState; mcp?: boolean; version?: string; detail?: string }
 export interface Project {
   id: string; name: string; kind: string; dir: string; created_at: string; opened_at: string | null;
   sa_project_id: string | null; sources: { file: string; added_at: string }[]; open?: boolean;

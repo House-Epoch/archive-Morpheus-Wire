@@ -32,7 +32,7 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
   const drag = (ev: React.PointerEvent) => {
     const x0 = ev.clientX, w0 = chatWidth;
     const move = (m: PointerEvent) => setChatWidth(Math.min(820, Math.max(340, w0 + m.clientX - x0)));
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); localStorage.setItem('mw.chatWidth', String(chatWidth)); };
+    const up = (u: PointerEvent) => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); localStorage.setItem('mw.chatWidth', String(Math.min(820, Math.max(340, w0 + u.clientX - x0)))); };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   };
 

@@ -31,7 +31,8 @@ async function ensureOpen(id) {
   emit(id, { type: 'project_opened', storyatom: rt.saUrl, morpheus: rt.mwUrl });
   return entry;
 }
-async function connected() { const s = await router.statusAll(); return Object.values(s).filter(p => p.state === 'connected').map(p => p.provider); }
+/** Connected CLIs that can drive the project's tools (chat, Stage 2): signed in AND able to load the local MCP per call. */
+async function connected() { const s = await router.statusAll(); return Object.values(s).filter(p => p.state === 'connected' && p.mcp).map(p => p.provider); }
 async function chatOf(id) {
   const e = await ensureOpen(id);
   if (!e.chat) e.chat = await openChat(e.rt, { connectedProviders: await connected(), router });

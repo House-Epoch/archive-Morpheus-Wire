@@ -17,7 +17,7 @@ export function Chat({ project, providers, lastEvent, hasSource, onSourceAdded }
   const scroller = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const add = (l: Omit<Line, 'id'>) => setLines(ls => [...ls, { ...l, id: Math.random().toString(36).slice(2) }]);
-  const connected = providers.filter(p => p.state === 'connected');
+  const connected = providers.filter(p => p.state === 'connected' && p.mcp);   // the director needs a CLI that can load the project's tools
 
   useEffect(() => {
     engine.chat(project.id).then(c => {
