@@ -21,6 +21,7 @@ import { queueRunner } from './queue.js';
 import { ffmpegTail, whisperTranscriber } from './execution/dialogue.js';
 import { ffmpegRunner } from './compose/assembly.js';
 import { STORY_ID } from './ids.js';
+import { mediaFile } from './local.js';
 
 const PUBLIC_ERRORS = new Set(['approval_presentation_stale','approval_context_mismatch','approval_confirmation_required','style_file_origin_not_allowed', 'style_file_download_failed', 'invalid_style_image', 'style_file_type_mismatch', 'style_import_not_ready', 'unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key',
   'invalid_filename', 'not_found', 'idempotency_conflict', 'selection_revision_conflict', 'storage_object_mismatch', 'media_not_ready', 'unknown_action', 'invalid_state',
@@ -58,8 +59,10 @@ function instructions(profile) {
 // discover: optional provider discovery override (tests point it at a local fake provider).
 // fetchOutput: optional provider-output fetcher override (tests serve fixture bytes; production uses the vetted HTTPS fetcher).
 // storyAtom, transcribe, trimTail, runFfmpeg: optional overrides of the Story Atom link, Whisper and FFmpeg (tests use fakes).
-export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg } = {}) {
+export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, local = null } = {}) {
   const config = loadConfig(env, service);
+  // local mode ({user, mediaDir}): one local person, loopback callers only, media served from the project folder
+  config.local = local;
   repo ??= repository(database(env));
   const log = entry => { if (!config.test) console.log(JSON.stringify(entry)); };
   storyAtom ??= storyAtomLink({ url: config.storyAtomUrl, serviceToken: config.serviceToken, repo, log });
@@ -236,17 +239,32 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
     return server;
   }
 
+  const loopback = req => /^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(req.socket?.remoteAddress || '');
+  const localIdentity = () => ({ owner: config.local.user, client_id: 'local', client_name: 'Morpheus Wire local', scopes: [...SCOPES] });
+  if (config.local) {
+    // media bytes from the project folder (loopback only); the repo's preview and upload addresses point here
+    app.get(/^\/local-media\/(.+)$/, (req, res) => {
+      if (!loopback(req)) return res.status(403).json({ error: 'forbidden' });
+      const file = mediaFile(config.local.mediaDir, decodeURIComponent(req.params[0]));
+      if (!file) return res.status(404).json({ error: 'not_found' });
+      res.set('Cache-Control', 'private, max-age=300').sendFile(file);
+    });
+    app.locals.local = { identity: localIdentity, mcpServer: (profile, requestId = 'stdio') => mcpServer({ profile, identity: localIdentity(), token: null, requestId }) };
+  }
+
   app.all('/mcp', async (req, res) => {
     const header = req.get('authorization');
     const token = (sharedToken ? /^Bearer ([A-Za-z0-9._~+/-]{20,4096}=*)$/ : /^Bearer ([A-Za-z0-9_-]{43})$/).exec(header || '')?.[1];
-    if (!token) return res.status(401).set('WWW-Authenticate', challengeHeader(header ? 'invalid_token' : 'invalid_request')).json({ error: 'authorization_required' });
+    const asLocal = !token && config.local && loopback(req);
+    if (!token && !asLocal) return res.status(401).set('WWW-Authenticate', challengeHeader(header ? 'invalid_token' : 'invalid_request')).json({ error: 'authorization_required' });
     let identity;
-    try { identity = sharedToken ? await storyAtom.verifyToken(token) : await repo.context(token, config.resource); }
+    if (asLocal) identity = localIdentity();
+    else try { identity = sharedToken ? await storyAtom.verifyToken(token) : await repo.context(token, config.resource); }
     catch (error) {
       if (error.status === 401) return res.status(401).set('WWW-Authenticate', challengeHeader('invalid_token')).json({ error: 'invalid_token' });
       return res.status(503).json({ error: 'unavailable' });
     }
-    if (limited('user:' + hash(token), 90)) return res.status(429).set('Retry-After', '60').json({ error: 'rate_limited' });
+    if (!asLocal && limited('user:' + hash(token), 90)) return res.status(429).set('Retry-After', '60').json({ error: 'rate_limited' });
 
     // The v1 transport only speaks legacy MCP. A modern client probes server/discover first;
     // explicitly offer a tested legacy revision so it can negotiate fallback without
