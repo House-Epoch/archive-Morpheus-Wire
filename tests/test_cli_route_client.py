@@ -80,3 +80,22 @@ def test_codex_isolation_covers_plugin_startup_in_every_mode(monkeypatch, tmp_pa
         assert 'features.remote_plugin=false' in request['extraArgs']
         assert 'features.apps=false' in request['extraArgs']
         assert 'features.hooks=false' in request['extraArgs']
+
+
+def test_claude_child_disables_telemetry_after_environment_cleanup(monkeypatch, tmp_path):
+    """Offline child-process fixture; exercise the real local request boundary."""
+    import json
+    from types import SimpleNamespace
+    from pipeline.llm import cli_route_client, process_tree
+    from core import cli_credentials
+    observed = {}
+    monkeypatch.setattr(cli_credentials, 'apply', lambda env: {})
+    monkeypatch.setattr(cli_route_client, 'SDK_ENTRY', Path(__file__))
+    def fixture(*args, **kwargs):
+        observed.update(kwargs['env'])
+        request = json.loads(kwargs['input'])
+        return SimpleNamespace(returncode=0, stdout=json.dumps({'text': 'Offline fixture', 'argv': request['extraArgs']}), stderr='')
+    monkeypatch.setattr(process_tree, 'run_owned', fixture)
+    cli_route_client.call('claude', 'fixture', cwd=tmp_path, conversation=True)
+    for key in ('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'DISABLE_TELEMETRY', 'DISABLE_ERROR_REPORTING'):
+        assert observed[key] == '1'

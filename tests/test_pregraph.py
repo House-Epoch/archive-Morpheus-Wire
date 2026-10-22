@@ -99,7 +99,12 @@ class FixtureAgents(Pregraph):
         with self.guard:
             self.active+=1
             self.peak=max(self.peak,self.active)
+            self.started=getattr(self,'started',0)+1
+            barrier=getattr(self,'first_wave_barrier',None)
+            wait_for_wave=barrier is not None and self.started<=barrier.parties
         try:
+            if wait_for_wave:
+                barrier.wait(timeout=10)
             time.sleep(.03)
             if 'GRAPH CLEANUP' in prompt:
                 result={k:[] for k in ('merges','inside','splits','speakers')}
@@ -122,7 +127,12 @@ def make(tmp_path,points=13,cap=3,cls=FixtureAgents):
 
 def test_correction_cohort_requires_changed_code_and_preserves_attempts(tmp_path, monkeypatch):
     from pipeline import pregraph
-    job=make(tmp_path,points=2)
+    class RecordingFixture(FixtureAgents):
+        prompts=[]
+        def _attempt(self,model,prompt,timeout):
+            self.prompts.append(prompt)
+            return super()._attempt(model,prompt,timeout)
+    job=make(tmp_path,points=2,cls=RecordingFixture)
     job.fail_points={'T_0002'}
     result=job.run()
     accepted=result['points'][0].copy()
@@ -133,15 +143,22 @@ def test_correction_cohort_requires_changed_code_and_preserves_attempts(tmp_path
     monkeypatch.setattr(pregraph,'implementation_hash',lambda:'changed-fixture-implementation')
     job.retry_failed('explicit offline fixture correction')
     job.fail_points=set()
+    prior_prompt_count=len(job.prompts)
     repaired=job.run()
     assert repaired['status']=='SATISFIED'
     assert repaired['points'][0]==accepted
     assert repaired['corrections'][0]['priorAttempts'][0]['attempts']==failed
     assert len(repaired['points'][1]['attempts'])==1
+    recovery_prompt=next(p for p in job.prompts[prior_prompt_count:] if 'SOURCE:' in p)
+    assert failed[-1]['error'] in recovery_prompt
+    assert 'All prior rejections' in recovery_prompt
 
 
 def test_rolling_pool_cap_native_reads_single_write_and_idempotent_resume(tmp_path):
     job=make(tmp_path)
+    # Hold the first real scheduler wave open until all three workers enter.
+    # A 30ms sleep alone can underfill on a busy host; a broken pool still fails.
+    job.first_wave_barrier=threading.Barrier(3)
     result=job.run()
     assert result['status']=='SATISFIED'
     assert job.peak==result['peakActive']==3

@@ -872,9 +872,13 @@ class LocalCLIManager:
             except Exception as exc:
                 logger.warning("Failed to parse %s: %s", self.config_file, exc)
 
+        from pipeline.llm.local_mcp_policy import validate_mcp_config
+        validate_mcp_config(default_config.get("media_mcp", {}))
         return default_config
 
     def save_config(self, new_config: Optional[Dict[str, Any]] = None) -> None:
+        from pipeline.llm.local_mcp_policy import validate_mcp_config
+        validate_mcp_config((new_config or self.config).get("media_mcp", {}))
         if new_config:
             self.config = new_config
         self.config_file.write_text(json.dumps(self.config, indent=2), encoding="utf-8")

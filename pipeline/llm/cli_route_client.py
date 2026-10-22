@@ -24,6 +24,18 @@ const {CliRouter}=require(process.env.MORPHEUS_CLI_ROUTE_SDK);
 (async()=>{
  const q=JSON.parse(fs.readFileSync(0,"utf8"));
  const r=new CliRouter({autoMaintainOnFirstUse:false});
+ // The installed SDK may already supply these switches. Normalize the actual
+ // command before spawn (including resumes), without changing the shared SDK.
+ const driver=r.getProvider(q.provider);
+ for(const method of ['buildSingleCallCommand','buildConversationalTurnCommand']){
+  const original=driver[method].bind(driver);
+  driver[method]=(...input)=>{
+   const spec=original(...input);const seen=new Set();
+   const once=new Set(['--ignore-user-config','--ignore-rules','--strict-mcp-config','--safe-mode','--restricted']);
+   spec.args=spec.args.filter(arg=>{if(!once.has(arg))return true;if(seen.has(arg))return false;seen.add(arg);return true;});
+   return spec;
+  };
+ }
  const abort=new AbortController();
  const timer=q.abortPath?setInterval(()=>{if(fs.existsSync(q.abortPath)) abort.abort();},100):null;
  try {
@@ -38,8 +50,16 @@ const {CliRouter}=require(process.env.MORPHEUS_CLI_ROUTE_SDK);
   }
   const input={userInput:q.prompt,cwd:q.cwd,media:q.media||[],signal:abort.signal};
   const x=session?await session.send(input):await r.call(build,input);
+  if(x.exitCode!==0) throw new Error('CLI exited '+x.exitCode+': '+(x.rawStderr||'').slice(0,1500));
   const savedSession=session?{id:session.sessionId,providerSessionId:session.getProviderSessionId(),history:session.getHistory().map(t=>({turnNumber:t.turnNumber,timestamp:t.timestamp,userInput:t.userInput,mediaFiles:[]}))}:undefined;
   const lines=(x.rawStdout||'').split('\n').flatMap(line=>{try{return [JSON.parse(line)];}catch{return [];}});
+  if(q.provider==='claude'){
+   const index=q.extraArgs.indexOf('--tools');
+   const requested=index>=0?q.extraArgs[index+1]:'';
+   const init=lines.find(e=>e.type==='system'&&e.subtype==='init');
+   if(requested && requested!=='default' && init && !(init.tools||[]).length)
+    throw new Error('Claude exposed no tools despite an explicit --tools request; no tool work was performed');
+  }
   const agyResult=q.provider==='agy'?lines.findLast(e=>e.event==='result')?.result:undefined;
   const observedModel=q.provider==='agy'?lines.find(e=>e.event==='init')?.init?.model:undefined;
   if(agyResult?.status && agyResult.status!=='SUCCESS') throw new Error('Agy returned '+agyResult.status);
@@ -87,6 +107,11 @@ def call(provider: str, prompt: str, *, cwd: str | Path, model: str = "",
     from core import cli_credentials
     child_env = dict(cli_credentials.apply(dict(os.environ)))
     child_env.update(env or {})
+    if provider == 'claude':
+        # Apply after credential/session cleanup, which intentionally removes
+        # inherited CLAUDE_CODE_* settings. These are per-child, never global.
+        child_env.update(CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1',
+                         DISABLE_TELEMETRY='1', DISABLE_ERROR_REPORTING='1')
     child_env["MORPHEUS_CLI_ROUTE_SDK"] = str(SDK_ENTRY)
     child_env["NO_COLOR"] = "1"
     extra_args = []
@@ -102,6 +127,8 @@ def call(provider: str, prompt: str, *, cwd: str | Path, model: str = "",
         else:
             raise PermissionError("provider has no verified read-only PREGRAPH policy")
     extra_args.extend(agent_args or [])
+    from pipeline.llm.local_mcp_policy import isolate_mcp_args
+    extra_args = isolate_mcp_args(provider, extra_args)
     if provider == 'codex':
         # Plugins/apps load independently of --ignore-user-config and may start
         # remote MCPs before the model's first turn. Isolate every Morpheus call,

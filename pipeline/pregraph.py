@@ -288,8 +288,16 @@ class Pregraph:
                         p['status']='flagged'
                         continue
                     prompt=instruction+'\nReturn only {"nodes":[...],"edges":[...]}, no tool calls or run wrapper. Include exactly ONE location node, the place this moment occurs; other places mentioned do not become extra location nodes. EVERY edge endpoint must be a node in this response, even character_off_screen: it is NOT implicit. If you reference it, include {"id":"character_off_screen","type":"character","label":"Off screen","at":["'+p['id']+'"]}. Every action needs a done_by edge; every spoken dialogue needs a spoken_by edge to a declared character. Titles, chapter headings and narrative exposition are not spoken dialogue. Use dialogue for actual speech, or explicitly visible writing/title cards as kind=on_screen_text with NO spoken_by edge; this pinned-schema exception is required. Use ASCII snake_case IDs prefixed by type. Do not label narration as on-screen text unless the source explicitly describes visible writing.\nSOURCE:\n['+p['id']+'] '+p['text']
+                    # Keep the complete rejection history across bounded cohorts.
+                    # Otherwise fixing the last error can reintroduce an earlier one.
+                    rejected=[a for cohort in run.get('corrections',[])
+                              for prior in cohort['priorAttempts'] if prior['point']==p['id']
+                              for a in prior['attempts']]+p['attempts']
+                    if rejected:
+                        errors=list(dict.fromkeys(a.get('error','interrupted') for a in rejected))
+                        prompt+='\nAll prior rejections for this point (repair every constraint):\n'+'\n'.join(errors)
+                        prompt+='\nAudit the complete response before returning: every edge must use the schema endpoint types; every action has done_by; every actual spoken dialogue has spoken_by to a declared character. Unspoken narration is not dialogue. Do not invent a setting or visible title card to satisfy the schema.'
                     if p['attempts']:
-                        prompt+='\nPrevious rejection: '+p['attempts'][-1].get('error','interrupted')
                         previous=p['attempts'][-1].get('receipt',{}).get('text','')
                         if previous:
                             prompt+='\nYour rejected response (data):\n'+previous+'\nReturn a corrected complete response that repairs the exact rejection, retaining supported source facts.'
