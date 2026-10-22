@@ -13,7 +13,7 @@ const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3100;
 const HOMEPAGE = (env.STUDIO_HOMEPAGE_ORIGIN || 'https://morpheuswire.io').replace(/\/+$/, '');
 const XAI_URL = (env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/+$/, '');
-const XAI_MODEL = env.XAI_MODEL || 'grok-4.8';
+const XAI_MODEL = env.XAI_MODEL || 'grok-4.7';
 const COSTS = path.join(env.FILE_DIR || '.data', 'studio-costs.jsonl');
 const SERVICES = { sa: env.STORY_ATOM_ORIGIN, mw: env.MORPHEUS_CLOUD_ORIGIN };
 for (const [key, origin] of Object.entries(SERVICES)) if (!origin) throw new Error('Set ' + (key === 'sa' ? 'STORY_ATOM_ORIGIN' : 'MORPHEUS_CLOUD_ORIGIN') + '.');
