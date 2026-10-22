@@ -217,7 +217,7 @@ function HiggsfieldSection({ onRoutes }: { onRoutes: () => void }) {
     if (live && next.authenticated) {
       try {
         const account = await api.getHiggsfieldAccount();
-        setCredits(Number.isFinite(account.credits) ? account.credits : null);
+        setCredits(typeof account.credits === 'number' && Number.isFinite(account.credits) ? account.credits : null);
         setPlan(account.subscription_plan_type ?? null);
       } catch { setCredits(null); }
     }

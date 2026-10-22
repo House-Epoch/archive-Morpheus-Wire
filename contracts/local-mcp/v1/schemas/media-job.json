@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://house-epoch.local/contracts/local-mcp/v1/schemas/media-job.json",
+  "title": "Local Media Job Record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "jobId", "projectId", "provider", "modelId", "approvalId", "requestSha256", "inputSha256", "status", "createdAt", "updatedAt"],
+  "properties": {
+    "contractVersion": { "const": "local-mcp/v1" },
+    "jobId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "projectId": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "provider": { "enum": ["higgsfield"] },
+    "modelId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "approvalId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "requestSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "inputSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "status": { "enum": ["pending_approval", "queued", "submitted", "running", "succeeded", "failed", "cancelled", "unknown", "dead_letter"] },
+    "remoteJobId": { "type": ["string", "null"], "maxLength": 200 },
+    "lastReconciledAt": { "type": ["string", "null"], "format": "date-time" },
+    "artifact": {
+      "type": ["object", "null"], "additionalProperties": false,
+      "required": ["relativePath", "sha256", "byteLength"],
+      "properties": {
+        "relativePath": { "type": "string", "minLength": 1, "maxLength": 1024 },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "byteLength": { "type": "integer", "minimum": 0 },
+        "mimeType": { "type": "string", "maxLength": 120 }
+      }
+    },
+    "errorCode": { "type": ["string", "null"], "maxLength": 120 },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "updatedAt": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "enum": ["submitted", "running", "succeeded", "failed"] } }, "required": ["status"] },
+      "then": { "required": ["remoteJobId", "lastReconciledAt"], "properties": { "remoteJobId": { "type": "string", "minLength": 1 } } }
+    },
+    {
+      "if": { "properties": { "status": { "const": "cancelled" }, "remoteJobId": { "type": "string" } }, "required": ["status", "remoteJobId"] },
+      "then": { "required": ["lastReconciledAt"], "properties": { "remoteJobId": { "type": "string", "minLength": 1 }, "lastReconciledAt": { "type": "string", "format": "date-time" } } }
+    },
+    {
+      "if": { "properties": { "status": { "const": "succeeded" } }, "required": ["status"] },
+      "then": { "required": ["artifact"], "properties": { "lastReconciledAt": { "type": "string", "format": "date-time" }, "artifact": { "type": "object" } } }
+    }
+  ]
+}

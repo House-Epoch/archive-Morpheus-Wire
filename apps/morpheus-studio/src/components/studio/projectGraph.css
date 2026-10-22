@@ -290,6 +290,8 @@
 
 /* Unified nav bars (Figma "Nav / ScopeBar"): slim track, big thumb, no frame. */
 .pg-nav { flex: none; display: flex; align-items: center; gap: 14px; padding: 6px 20px 14px; }
+.pg-zoom { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 6px 10px; color: var(--sc-sub); font: 11px/1 ui-monospace, monospace; }
+.pg-zoom button { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--sc-line); border-radius: 6px; color: inherit; background: var(--sc-panel); }
 .pg-nav-label { flex: none; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; color: var(--sc-sub); white-space: nowrap; }
 .pg-navbar { position: relative; flex: 1; height: 28px; cursor: ew-resize; touch-action: none; outline-offset: 4px; }
 .pg-navbar::before { content: ""; position: absolute; left: 0; right: 0; top: 12px; height: 4px; border-radius: 2px; background: rgba(215, 234, 255, 0.16); }

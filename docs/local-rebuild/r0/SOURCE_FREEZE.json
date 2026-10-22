@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "requestId": "morpheus-local-rebuild-build-20261021-r2",
+  "taskId": "surface-morpheus-local-rebuild-build-20261021-r2-1792642510998-orchestrator-worker-01",
+  "capturedAtLocal": "2026-10-21",
+  "machine": "NK-Onyx",
+  "worktree": {
+    "path": "D:/Luna Portal/Repos/Morpheus/Morpheuswire/morpheuswire-local-r0-recovery",
+    "branch": "codex/morpheus-local-rebuild-r0-20261021",
+    "commit": "edf6cda24534339607fe3bac3a36d067bf6a66f9",
+    "workingTree": "clean before R0 artifact creation"
+  },
+  "sources": [
+    {
+      "name": "morpheuswire-local-electron",
+      "remote": "https://github.com/House-Epoch/morpheuswire-local-electron",
+      "ref": "codex/morpheus-local-rebuild-r0-20261021",
+      "commit": "edf6cda24534339607fe3bac3a36d067bf6a66f9",
+      "selectedPath": "D:/Luna Portal/Repos/Morpheus/Morpheuswire/morpheuswire-local-r0-recovery",
+      "workingTree": "clean at capture",
+      "packageLocks": [
+        { "path": "apps/morpheus-studio/package-lock.json", "sha256": "7FB44E8FEB29956CE66D5D28F9E794E573F2B2E17CC0DF570C858221CB68E234" },
+        { "path": "requirements.txt", "sha256": "24E5C0ED423BE9DAB61047836F9028D22BFA16E5C208041B912A70A278EB3E9A" },
+        { "path": "requirements-dev.txt", "sha256": "830F5307039B26454F69503A4D764E86B58335828EF4B998A9FED806CBA1E849" }
+      ],
+      "preservedSiblingCheckout": {
+        "path": "D:/Luna Portal/Repos/Morpheus/Morpheuswire/morpheuswire-local-electron",
+        "commit": "edf6cda24534339607fe3bac3a36d067bf6a66f9",
+        "branch": "main",
+        "workingTree": "dirty; 18 status entries observed; untouched"
+      }
+    },
+    {
+      "name": "storyatom-cloud-mcp",
+      "remote": "https://github.com/House-Epoch/storyatom-cloud-mcp",
+      "ref": "samo_build_sa1",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "selectedPath": "D:/Luna Portal/Repos/StoryAtom/Story Atom/storyatom-cloud-mcp-build",
+      "workingTree": "clean at capture; matches origin/samo_build_sa1",
+      "packageLocks": [
+        { "path": "package-lock.json", "sha256": "C3F1C50BFD9D0C80F15C37F746644453C239E02F221891D5C100F6E5E7D06A79" }
+      ],
+      "preservedSiblingCheckout": {
+        "path": "D:/Luna Portal/Repos/StoryAtom/Story Atom/storyatom-cloud-mcp",
+        "commit": "882f23aca3a698cff3c1f56493cc8f1527903e01",
+        "branch": "samo",
+        "workingTree": "dirty; 30 status entries observed; untouched; excluded from frozen source"
+      }
+    },
+    {
+      "name": "morpheus-cloud-mcp",
+      "remote": "https://github.com/House-Epoch/morpheus-cloud-mcp",
+      "ref": "samo_build_mw1",
+      "commit": "83d73be9a99d84e2d70b49838d70aa1565026f98",
+      "selectedPath": "D:/Luna Portal/Repos/Morpheus/Morpheuswire/morpheus-cloud-mcp-build",
+      "workingTree": "clean at capture; matches origin/samo_build_mw1",
+      "packageLocks": [
+        { "path": "package-lock.json", "sha256": "20C5971218DA66CECDE24107E7B7D53AF09B2CC284F54A97F998820773C638A7" }
+      ],
+      "preservedSiblingCheckout": {
+        "path": "D:/Luna Portal/Repos/Morpheus/Morpheuswire/morpheus-cloud-mcp",
+        "commit": "69630136f16aae86e3418a09de4112a1000682f9",
+        "branch": "samo",
+        "workingTree": "dirty; one pre-existing untracked migration observed; untouched; excluded from frozen source"
+      }
+    },
+    {
+      "name": "cli-route",
+      "remote": "https://github.com/House-Epoch/cli-route.git",
+      "ref": "main",
+      "commit": "6dbf8e6042c88dda64ebabf1230ceb207dac7641",
+      "selectedPath": "D:/Luna Portal/Repos/cli-route",
+      "workingTree": "clean at capture",
+      "packageLocks": [
+        { "path": "package-lock.json", "sha256": "BF06515EAEC9ED9E6459888417DEAD5938D124521E7802E7A824ED5EBB9064E3" }
+      ]
+    }
+  ],
+  "runtimeObserved": {
+    "node": "v26.7.0",
+    "npm": "11.18.0",
+    "python": "3.14.0",
+    "os": "Windows; exact build not captured"
+  },
+  "sourceSelectionPolicy": "Use the four selected local repository commits above as the R0 comparison baseline. Story Atom and Morpheus use the exact samo_build_sa1 and samo_build_mw1 commits specified in PLAN_VERIFY; their clean build worktrees match their origin tracking refs. Dirty sibling checkouts are preserved and excluded from the frozen source snapshot. No fetch, checkout, reset, merge, or submodule update was performed.",
+  "evidenceLimits": [
+    "The two source build worktrees matched their local origin tracking refs at capture; no network refresh was performed.",
+    "No lockfile install or application build was run.",
+    "cli-route doctor is an executable discovery probe; it does not prove authenticated calls or configured model IDs."
+  ]
+}

@@ -1,0 +1,10 @@
+﻿Sanitized stdout excerpt; allowlisted catalog fields only
+{"slug":"gpt-6.1-sol","context_window":500000,"max_context_window":872000,"input_modalities":["text","image"],"supports_image_detail_original":true,"tool_mode":"code_mode_only"}
+{"slug":"gpt-6-astra","context_window":272000,"max_context_window":872000,"input_modalities":["text","image"],"supports_image_detail_original":true,"tool_mode":"code_mode_only"}
+{"slug":"gpt-6-sol","context_window":272000,"max_context_window":872000,"input_modalities":["text","image"],"supports_image_detail_original":true,"tool_mode":"code_mode_only"}
+{"slug":"gpt-reserve","context_window":272000,"max_context_window":872000,"input_modalities":["text","image"],"supports_image_detail_original":true,"tool_mode":"code_mode_only"}
+{"slug":"gpt-6-luna","context_window":272000,"max_context_window":872000,"input_modalities":["text","image"],"supports_image_detail_original":true,"tool_mode":"code_mode_only"}
+{"slug":"gpt-5.6-sol","context_window":272000,"max_context_window":872000,"input_modalities":["text","image"],"supports_image_detail_original":true,"tool_mode":"code_mode_only"}
+{"slug":"gpt-5.6-terra","context_window":272000,"max_context_window":872000,"input_modalities":["text","image"],"supports_image_detail_original":true,"tool_mode":"code_mode_only"}
+{"slug":"gpt-5.6-luna","context_window":272000,"max_context_window":872000,"input_modalities":["text","image"],"supports_image_detail_original":true,"tool_mode":"code_mode_only"}
+{"slug":"codex-auto-review","context_window":272000,"max_context_window":872000,"input_modalities":["text","image"],"supports_image_detail_original":true,"tool_mode":"code_mode_only"}

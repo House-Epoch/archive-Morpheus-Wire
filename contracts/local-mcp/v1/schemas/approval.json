@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://house-epoch.local/contracts/local-mcp/v1/schemas/approval.json",
+  "title": "Local Operation Approval",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "approvalId", "projectId", "operationId", "provider", "modelId", "requestSha256", "inputSha256", "maximumSpend", "approvedBy", "approvedAt", "expiresAt", "singleUse"],
+  "properties": {
+    "contractVersion": { "const": "local-mcp/v1" },
+    "approvalId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "projectId": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "operationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "provider": { "enum": ["higgsfield"] },
+    "modelId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "requestSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "inputSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "maximumSpend": {
+      "type": "object", "additionalProperties": false,
+      "required": ["currency", "amount"],
+      "properties": {
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "amount": { "type": "string", "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,4})?$" }
+      }
+    },
+    "approvedBy": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "approvedAt": { "type": "string", "format": "date-time" },
+    "expiresAt": { "type": "string", "format": "date-time" },
+    "singleUse": { "const": true },
+    "approvalDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+  }
+}

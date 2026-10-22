@@ -1,0 +1,519 @@
+{
+  "tools": {
+    "story_atom_next": {
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Story Atom project id (project_<name>)."
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "additionalProperties": false
+      },
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b"
+    },
+    "story_atom_submit": {
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Story Atom project id (project_<name>)."
+          },
+          "job": {
+            "type": "string",
+            "description": "The job id from story_atom_next."
+          },
+          "forms": {
+            "type": "object",
+            "description": "Filled forms: {<form kind>: [entries]}. Only kinds listed in the job forms.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "required": [
+          "project_id",
+          "job",
+          "forms"
+        ],
+        "additionalProperties": false
+      },
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b"
+    },
+    "story_atom_change": {
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Story Atom project id (project_<name>)."
+          },
+          "forms": {
+            "type": "object",
+            "description": "Filled forms: {<form kind>: [entries]}. Only kinds listed in the job forms.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "required": [
+          "project_id",
+          "forms"
+        ],
+        "additionalProperties": false
+      },
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b"
+    },
+    "story_atom_find": {
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Story Atom project id (project_<name>)."
+          },
+          "query": {
+            "type": "string",
+            "description": "Words to look for."
+          },
+          "kind": {
+            "type": "string",
+            "description": "A LEVEL DAG kind or state."
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "from": {
+            "type": "string",
+            "description": "First time point id."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last time point id."
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "additionalProperties": false
+      },
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b"
+    },
+    "story_atom_node": {
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Story Atom project id (project_<name>)."
+          },
+          "node": {
+            "type": "string",
+            "description": "Node id."
+          }
+        },
+        "required": [
+          "project_id",
+          "node"
+        ],
+        "additionalProperties": false
+      },
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b"
+    },
+    "story_atom_window": {
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Story Atom project id (project_<name>)."
+          },
+          "from": {
+            "type": "string",
+            "description": "First time point id."
+          },
+          "to": {
+            "type": "string",
+            "description": "Last time point id."
+          }
+        },
+        "required": [
+          "project_id",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b"
+    },
+    "story_atom_source": {
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Story Atom project id (project_<name>)."
+          },
+          "time_points": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "project_id",
+          "time_points"
+        ],
+        "additionalProperties": false
+      },
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b"
+    },
+    "story_atom_skill": {
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b"
+    },
+    "story_atom_run": {
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "string",
+            "description": "Run id."
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "additionalProperties": false
+      },
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b"
+    },
+    "story_atom_projects": {
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "create",
+              "open"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Name for create."
+          },
+          "project_id": {
+            "type": "string",
+            "description": "Story Atom project id (project_<name>)."
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b"
+    },
+    "story_atom_flags": {
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Story Atom project id (project_<name>)."
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "additionalProperties": false
+      },
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b"
+    },
+    "story_atom_rebase": {
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Story Atom project id (project_<name>)."
+          },
+          "workspace_id": {
+            "type": "string",
+            "description": "Workspace id."
+          },
+          "rebase": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "node": {
+                  "type": "string",
+                  "description": "Changed node id."
+                },
+                "choice": {
+                  "type": "string",
+                  "enum": [
+                    "rebase",
+                    "edit_only",
+                    "keep_old"
+                  ]
+                }
+              },
+              "required": [
+                "node",
+                "choice"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "project_id",
+          "workspace_id"
+        ],
+        "additionalProperties": false
+      },
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b"
+    },
+    "story_atom_approve": {
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Story Atom project id (project_<name>)."
+          },
+          "workspace_id": {
+            "type": "string",
+            "description": "Workspace id."
+          },
+          "wave_id": {
+            "type": "string",
+            "description": "wave_<32 hex> from request_wave_approval."
+          },
+          "job_id": {
+            "type": "string",
+            "description": "job_<32 hex>, for a single job."
+          },
+          "manifest_hash": {
+            "type": "string",
+            "description": "manifest_hash from request_wave_approval."
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The wave version from request_wave_approval."
+          },
+          "estimate_credits": {
+            "type": "number",
+            "description": "The route-table estimate to show."
+          }
+        },
+        "required": [
+          "project_id",
+          "workspace_id",
+          "manifest_hash",
+          "expected_version"
+        ],
+        "additionalProperties": false
+      },
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b"
+    },
+    "story_atom_press": {
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "description": "The widget ticket from the preview _meta."
+          },
+          "payload": {
+            "type": "object",
+            "description": "What the person pressed."
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "additionalProperties": false
+      },
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b"
+    }
+  },
+  "unresolved": [
+    {
+      "name": "story_atom_start",
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "input schema references imported OPENAI_FILE_SCHEMA; static extractor not yet implemented"
+    },
+    {
+      "name": "story_atom_add_source",
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "input schema references imported OPENAI_FILE_SCHEMA; static extractor not yet implemented"
+    },
+    {
+      "name": "story_atom_workspace",
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "enum references imported WORKSPACE_OUTPUTS; static extractor not yet implemented"
+    },
+    {
+      "name": "story_atom_approval",
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "schema not extracted"
+    },
+    {
+      "name": "story_atom_frame_review",
+      "sourcePath": "service/sa/tools.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "schema not extracted"
+    },
+    {
+      "name": "get_approval_state",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "alias schema not extracted"
+    },
+    {
+      "name": "get_connection_status",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "alias schema not extracted"
+    },
+    {
+      "name": "get_frame_review_state",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "alias schema not extracted"
+    },
+    {
+      "name": "get_media_delivery",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "native media schema not extracted"
+    },
+    {
+      "name": "get_profile",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "alias schema not extracted"
+    },
+    {
+      "name": "get_project_state",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "alias schema not extracted"
+    },
+    {
+      "name": "get_skill",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "native media schema not extracted"
+    },
+    {
+      "name": "get_workflow_contract",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "native media schema not extracted"
+    },
+    {
+      "name": "list_documents",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "alias schema not extracted"
+    },
+    {
+      "name": "list_media",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "native media schema not extracted"
+    },
+    {
+      "name": "list_media_providers",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "native media schema not extracted"
+    },
+    {
+      "name": "list_node_media",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "native media schema not extracted"
+    },
+    {
+      "name": "list_projects",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "alias schema not extracted"
+    },
+    {
+      "name": "open_project",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "alias schema not extracted"
+    },
+    {
+      "name": "open_workspace",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "alias schema not extracted"
+    },
+    {
+      "name": "service_status",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "alias schema not extracted"
+    },
+    {
+      "name": "verify_workspace",
+      "sourcePath": "service/sdk/bridge.mjs",
+      "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+      "reason": "alias schema not extracted"
+    }
+  ]
+}

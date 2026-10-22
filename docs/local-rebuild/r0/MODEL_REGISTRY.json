@@ -1,0 +1,410 @@
+{
+  "schemaVersion": 2,
+  "status": "provider catalog/status evidence captured; capability coverage is partial and unavailable fields are explicit",
+  "observedAt": "2026-10-22T07:03:14Z",
+  "source": {
+    "repo": "House-Epoch/cli-route",
+    "commit": "6dbf8e6042c88dda64ebabf1230ceb207dac7641",
+    "probes": [
+      {
+        "command": "node dist/cli/index.js doctor --json",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:24:35Z",
+        "meaning": "executable discovery/version only"
+      },
+      {
+        "command": "codex debug models",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:24:35Z",
+        "meaning": "native JSON catalog parsed; only catalog fields retained"
+      },
+      {
+        "command": "codex login status",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:24:35Z",
+        "meaning": "logged-in state only; identity fields discarded"
+      },
+      {
+        "command": "claude auth status",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:24:35Z",
+        "meaning": "loggedIn boolean only; identity fields discarded"
+      },
+      {
+        "command": "claude --print --tools=\"\" --output-format json \"Return only the exact model identifier serving this request. Do not call tools.\"",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:36:11Z",
+        "meaning": "one minimal no-tool request; retained provider-reported canonical model and context/output limits only; CLI emitted a list-based cost metric which is not evidence of a separate charge"
+      },
+      {
+        "command": "agy models",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:24:35Z",
+        "meaning": "provider model catalog only"
+      },
+      {
+        "command": "grok models",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:24:35Z",
+        "meaning": "CLI reported unauthenticated and returned catalog"
+      },
+      {
+        "command": "kimi provider list",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:24:35Z",
+        "meaning": "configured provider/model alias only"
+      },
+      {
+        "command": "claude auth status",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:38:37Z",
+        "meaning": "refresh status probe; provider output suppressed; credential and identity fields not retained"
+      },
+      {
+        "command": "codex debug models",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:38:57Z",
+        "meaning": "refresh model-catalog probe via resolved PowerShell CLI; provider output suppressed; catalog details remain those retained from the pinned-source catalog read"
+      },
+      {
+        "command": "agy models",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:38:38Z",
+        "meaning": "refresh model-catalog probe; provider output suppressed"
+      },
+      {
+        "command": "grok models",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:38:41Z",
+        "meaning": "refresh model-catalog/status probe; provider output suppressed"
+      },
+      {
+        "command": "kimi provider list",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:38:41Z",
+        "meaning": "refresh provider-list probe; provider output suppressed"
+      },
+      {
+        "command": "codex debug models",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T07:03:14Z",
+        "meaning": "native JSON catalog; retained slug, context_window, max_context_window, input_modalities, supports_image_detail_original and tool_mode for all 9 model entries"
+      }
+    ],
+    "credentialValuesRead": false
+  },
+  "policy": {
+    "selection": "Preserve PLAN.md: last-selected model; otherwise random among verified connected models. Persist exact provider/model/effort per run. Refresh probes confirm CLI invocation only; retained catalog/auth evidence remains provider-specific and does not make unavailable mappings available.",
+    "credentialInspection": "Not performed; no credential values read. Probe output was suppressed.",
+    "unknownFields": "null plus fieldStatus=unavailable means not observed; it does not mean unsupported. Catalog presence is not a successful model call.",
+    "noPaidCalls": true
+  },
+  "providers": [
+    {
+      "providerId": "claude",
+      "executable": "claude",
+      "installed": true,
+      "cliVersion": "2.1.304 (Claude Code)",
+      "authState": "authenticated status; retained excerpt confirms loggedIn=True only",
+      "exactModelId": null,
+      "exactModelIds": null,
+      "capabilities": null,
+      "contextLimit": null,
+      "vision": null,
+      "toolUse": null,
+      "concurrency": null,
+      "fieldStatus": {
+        "exactModelId": "unverified (no retained output)",
+        "contextLimit": "unverified (no retained output)",
+        "maxOutputTokens": "unverified (no retained output)",
+        "vision": "unverified (no retained output)",
+        "toolUse": "unverified (no retained output)",
+        "concurrency": "unverified (no retained output)"
+      },
+      "availabilityProbe": {
+        "command": "claude auth status",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:24:35Z",
+        "result": "loggedIn=true; identity fields discarded"
+      },
+      "modelProbe": {
+        "command": "claude --print --tools=\"\" --output-format json [minimal model-ID prompt]",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:36:11Z",
+        "result": "Historical response probe was described in prior notes, but no retained response excerpt exists; model, context and output claims are unverified. Do not rerun."
+      },
+      "providerReportedModelId": null,
+      "providerReportedModelStatus": "unverified (no retained output)",
+      "modelEvidenceClass": "unverified (no retained response output)",
+      "requestedModelId": null,
+      "planMappedModelId": null
+    },
+    {
+      "providerId": "codex",
+      "executable": "codex",
+      "installed": true,
+      "cliVersion": "codex-cli 0.163.0",
+      "authState": "logged in (status command)",
+      "exactModelId": "gpt-6-luna",
+      "exactModelIds": [
+        "gpt-6.1-sol",
+        "gpt-6-astra",
+        "gpt-6-sol",
+        "gpt-reserve",
+        "gpt-6-luna",
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-5.6-luna",
+        "codex-auto-review"
+      ],
+      "capabilities": {
+        "source": "retained Codex debug model catalog",
+        "inputModalities": [
+          "text",
+          "image"
+        ],
+        "supportsImageDetailOriginal": true,
+        "toolMode": "code_mode_only"
+      },
+      "contextLimit": {
+        "contextWindow": 272000,
+        "maxContextWindow": 872000,
+        "source": "gpt-6-luna entry in retained catalog"
+      },
+      "vision": true,
+      "toolUse": "code_mode_only (catalog)",
+      "concurrency": null,
+      "fieldStatus": {
+        "exactModelId": "observed as slug in retained catalog; gpt-6-luna is the plan mapping",
+        "contextLimit": "observed for gpt-6-luna in retained catalog",
+        "vision": "observed input_modalities text/image and supports_image_detail_original for gpt-6-luna",
+        "toolUse": "observed tool_mode=code_mode_only for gpt-6-luna",
+        "concurrency": "unavailable"
+      },
+      "availabilityProbe": {
+        "command": "codex login status",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:24:35Z",
+        "result": "logged in; status text only, no identity values retained"
+      },
+      "modelProbe": {
+        "command": "codex debug models",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T07:03:14Z",
+        "result": "9 entries; retained per-entry slug, context_window, max_context_window, input_modalities, supports_image_detail_original and tool_mode",
+        "retainedOutput": "docs/local-rebuild/r0/provider-probes/codex_catalog.txt",
+        "sha256": "0155e7048bd81e3cb82fecb808b516e579128aa3f61e538afc57c92e6b16abdc"
+      },
+      "providerReportedModelId": null,
+      "providerReportedModelStatus": "unavailable; no provider generation call was made",
+      "modelEvidenceClass": "provider catalog/status only",
+      "requestedModelId": null,
+      "planMappedModelId": "gpt-6-luna"
+    },
+    {
+      "providerId": "agy",
+      "executable": "agy",
+      "installed": true,
+      "cliVersion": "1.4.5:",
+      "authState": "catalog fetch succeeded; authenticated call status unavailable",
+      "exactModelId": null,
+      "exactModelIds": [
+        "gemini-4-argon-medium",
+        "gemini-4-argon-high",
+        "gemini-4-argon-low",
+        "gemini-3.8-flash-high",
+        "gemini-3.8-flash-medium",
+        "gemini-3.8-flash-low",
+        "claude-opus-5-5-low",
+        "claude-opus-5-5-medium",
+        "claude-opus-5-5-high",
+        "claude-sonnet-5-5-low",
+        "claude-sonnet-5-5-medium",
+        "claude-sonnet-5-5-high",
+        "gpt-oss-120b-medium"
+      ],
+      "capabilities": null,
+      "contextLimit": null,
+      "vision": null,
+      "toolUse": null,
+      "concurrency": null,
+      "fieldStatus": {
+        "exactModelId": "unavailable",
+        "contextLimit": "unavailable",
+        "vision": "unavailable",
+        "toolUse": "unavailable",
+        "concurrency": "unavailable"
+      },
+      "availabilityProbe": {
+        "command": "agy models",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:24:35Z",
+        "result": "returned 13 catalog entries including Gemini 4/3.8, Claude Opus/Sonnet and GPT-OSS; no call/auth proof"
+      },
+      "providerReportedModelId": null,
+      "providerReportedModelStatus": "unavailable; no provider generation call was made",
+      "modelEvidenceClass": "provider catalog/status only",
+      "requestedModelId": null,
+      "planMappedModelId": null
+    },
+    {
+      "providerId": "grok",
+      "executable": "grok",
+      "installed": true,
+      "cliVersion": "grok 1.0.50 (c58f321264ba) [stable]",
+      "authState": "not authenticated (CLI output)",
+      "exactModelId": null,
+      "exactModelIds": [
+        "grok-4.6",
+        "grok-4.5"
+      ],
+      "capabilities": null,
+      "contextLimit": null,
+      "vision": null,
+      "toolUse": null,
+      "concurrency": null,
+      "fieldStatus": {
+        "exactModelId": "unavailable",
+        "contextLimit": "unavailable",
+        "vision": "unavailable",
+        "toolUse": "unavailable",
+        "concurrency": "unavailable"
+      },
+      "availabilityProbe": {
+        "command": "grok models",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:24:35Z",
+        "result": "CLI stated not authenticated; catalog listed default grok-4.6 and grok-4.5"
+      },
+      "providerReportedModelId": null,
+      "providerReportedModelStatus": "unavailable; no provider generation call was made",
+      "modelEvidenceClass": "provider catalog/status only",
+      "requestedModelId": null,
+      "planMappedModelId": null
+    },
+    {
+      "providerId": "kimi",
+      "executable": "kimi",
+      "installed": true,
+      "cliVersion": "2.3.0",
+      "authState": "configured provider source=oauth; live authentication unavailable",
+      "exactModelId": null,
+      "exactModelIds": null,
+      "configuredModelAlias": "kimi-code/kimi-for-coding",
+      "capabilities": null,
+      "contextLimit": null,
+      "vision": null,
+      "toolUse": null,
+      "concurrency": null,
+      "fieldStatus": {
+        "exactModelId": "unavailable",
+        "contextLimit": "unavailable",
+        "vision": "unavailable",
+        "toolUse": "unavailable",
+        "concurrency": "unavailable"
+      },
+      "availabilityProbe": {
+        "command": "kimi provider list",
+        "exitCode": 0,
+        "timestamp": "2026-10-22T06:24:35Z",
+        "result": "one configured kimi-code provider, source=oauth, one model; default alias recorded, provider-reported model ID not exposed"
+      },
+      "providerReportedModelId": null,
+      "providerReportedModelStatus": "unavailable; no provider generation call was made",
+      "modelEvidenceClass": "provider catalog/status only",
+      "requestedModelId": null,
+      "planMappedModelId": null
+    }
+  ],
+  "unresolved": [
+    "Claude authentication status is retained (loggedIn=True, authMethod=claude.ai, apiProvider=firstParty, subscriptionType=max). The prior response-probe claims for provider model ID, context/output limits and list cost have no retained response output and are unverified; the response probe was not rerun.",
+    "Codex retained catalog maps GPT-6 Luna to gpt-6-luna and reports context_window 272000, max_context_window 872000, text/image input, supports_image_detail_original=true and tool_mode=code_mode_only. Concurrency and successful provider call remain unverified.",
+    "Agy model catalog lists Gemini and Claude families but does not prove the signed-in effective model, auth state, context/vision/tool capabilities, or concurrency.",
+    "Grok reports unauthenticated; catalog model IDs are listed but cannot be selected as connected models.",
+    "Kimi reports a configured OAuth provider and default alias kimi-code/kimi-for-coding; provider-reported canonical model ID and effective access/capabilities remain unavailable.",
+    "Stage 2 last-selected/random-connected policy remains defined, but the available connected-model set is not established for all plan choices. Do not dispatch a plan model based on catalog-only evidence.",
+    "Continuation refresh at 2026-10-22T06:38:37Z-06:38:57Z invoked provider status/catalog commands with output suppressed. Those refreshes establish invocation only. Current retained provider-specific facts are limited to the excerpts named in retainedProbeEvidence and the refreshed Codex catalog excerpt.",
+    "Provider claims are limited to retainedProbeEvidence; the prior Claude response-probe model/context/output/cost claims are unverified because no response excerpt was retained. Claude response probe was not rerun."
+  ],
+  "probePolicy": "Non-paid provider-owned catalog/status probes only. No credential values read. Catalog presence does not by itself prove authenticated call availability or execution concurrency.",
+  "planMappings": [
+    {
+      "planName": "Haiku",
+      "providerId": "claude",
+      "status": "unavailable: Claude status succeeded, but no verified Haiku model mapping was observed; the prior provider request reported claude-opus-5-5",
+      "exactModelId": null
+    },
+    {
+      "planName": "ChatGPT 6 Luna",
+      "providerId": "codex",
+      "status": "mapped to codex/gpt-6-luna from pinned-source catalog; authenticated status observed, provider generation call unavailable",
+      "exactModelId": "gpt-6-luna"
+    },
+    {
+      "planName": "Grok",
+      "providerId": "grok",
+      "status": "provider mapped to grok; catalog model IDs observed, but access unavailable because CLI reports unauthenticated",
+      "exactModelId": null,
+      "availableCatalogModelIds": [
+        "grok-4.6",
+        "grok-4.5"
+      ]
+    },
+    {
+      "planName": "Gemini",
+      "providerId": "agy",
+      "status": "provider mapped to agy; catalog model IDs observed, but authenticated effective Gemini access is unavailable",
+      "exactModelId": null,
+      "availableCatalogModelIds": [
+        "gemini-4-argon-medium",
+        "gemini-4-argon-high",
+        "gemini-4-argon-low",
+        "gemini-3.8-flash-high",
+        "gemini-3.8-flash-medium",
+        "gemini-3.8-flash-low"
+      ]
+    }
+  ],
+  "retainedProbeEvidence": [
+    {
+      "providerId": "claude",
+      "command": "claude auth status --json",
+      "exitCode": 0,
+      "stdoutExcerpt": "docs/local-rebuild/r0/provider-probes/claude_auth.txt",
+      "sha256": "1049b9a2d1db9313e71f9a380707842232489823f7b43d2e2681711319c1c8ed",
+      "sanitization": "allowlisted stdout facts only; arbitrary output discarded"
+    },
+    {
+      "providerId": "agy",
+      "command": "agy models",
+      "exitCode": 0,
+      "stdoutExcerpt": "docs/local-rebuild/r0/provider-probes/agy_catalog.txt",
+      "sha256": "19c6c57b42fafcbccf98dec1e39956729d55be0d88abb73c436c367a5e62fa10",
+      "sanitization": "allowlisted stdout facts only; arbitrary output discarded"
+    },
+    {
+      "providerId": "grok",
+      "command": "grok models",
+      "exitCode": 0,
+      "stdoutExcerpt": "docs/local-rebuild/r0/provider-probes/grok_catalog.txt",
+      "sha256": "a97980ffb584889a56edcfd9968418af75226d56e9a8d3e421cdb614b6d451c8",
+      "sanitization": "allowlisted stdout facts only; arbitrary output discarded"
+    },
+    {
+      "providerId": "kimi",
+      "command": "kimi provider list",
+      "exitCode": 0,
+      "stdoutExcerpt": "docs/local-rebuild/r0/provider-probes/kimi_provider.txt",
+      "sha256": "3dba72e436101c2a349a56fe81e05b5f21ceb339712aeec84e1d8012b1d8c2f2",
+      "sanitization": "allowlisted stdout facts only; arbitrary output discarded"
+    },
+    {
+      "providerId": "codex",
+      "command": "codex debug models",
+      "exitCode": 0,
+      "stdoutExcerpt": "docs/local-rebuild/r0/provider-probes/codex_catalog.txt",
+      "sha256": "0155e7048bd81e3cb82fecb808b516e579128aa3f61e538afc57c92e6b16abdc",
+      "sanitization": "allowlisted catalog fields only: slug, context_window, max_context_window, input_modalities, supports_image_detail_original, tool_mode"
+    }
+  ]
+}

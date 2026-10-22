@@ -42,7 +42,8 @@ def test_agy_cli_adapter_locate_binary():
 
 def test_agy_cli_adapter_test_connection():
     adapter = AgyCLIAdapter()
-    ok, msg, latency = adapter.test_connection()
+    with patch("pipeline.llm.cli_route_client.call", return_value={"text": "PING_OK"}):
+        ok, msg, latency = adapter.test_connection()
     assert ok is True
     assert "Connected" in msg
     assert latency is not None and latency > 0
@@ -68,12 +69,8 @@ def test_run_storyatom_agy_success():
             "usage": {"input_tokens": 120, "output_tokens": 45},
         },
     }
-    with patch("subprocess.run") as mock_run:
-        mock_proc = MagicMock()
-        mock_proc.returncode = 0
-        mock_proc.stdout = json.dumps(mock_payload)
-        mock_proc.stderr = ""
-        mock_run.return_value = mock_proc
+    routed_text = json.dumps({"title": "Test Universe", "status": "ok"})
+    with patch("pipeline.llm.cli_route_client.call", return_value={"text": routed_text}) as routed:
 
         result = run_storyatom_agy(
             model_id="gemini-3.8-flash",
@@ -86,12 +83,13 @@ def test_run_storyatom_agy_success():
 
         assert isinstance(result, StoryAtomCLIResult)
         assert result.provider_id == "agy"
-        assert result.actual_model_id == "gemini-3.8-flash-high"
+        assert result.actual_model_id == "gemini-3.8-flash"
         assert result.reasoning_effort == "high"
         parsed = json.loads(result.content)
         assert parsed["title"] == "Test Universe"
-        assert result.input_tokens == 120
-        assert result.output_tokens == 45
+        assert result.input_tokens is None
+        assert result.output_tokens is None
+        assert routed.call_args.args[0] == "agy"
 
 
 def test_run_storyatom_agy_flash_alias_omits_unsupported_effort_flag():
@@ -103,12 +101,7 @@ def test_run_storyatom_agy_flash_alias_omits_unsupported_effort_flag():
             "usage": {"input_tokens": 10, "output_tokens": 5},
         },
     }
-    with patch("subprocess.run") as mock_run:
-        mock_proc = MagicMock()
-        mock_proc.returncode = 0
-        mock_proc.stdout = json.dumps(mock_payload)
-        mock_proc.stderr = ""
-        mock_run.return_value = mock_proc
+    with patch("pipeline.llm.cli_route_client.call", return_value={"text": '{"status":"ok"}'}) as routed:
 
         run_storyatom_agy(
             model_id="flash",
@@ -119,9 +112,8 @@ def test_run_storyatom_agy_flash_alias_omits_unsupported_effort_flag():
             cancelled=threading.Event(),
         )
 
-        command = mock_run.call_args_list[0].args[0]
-        assert command[command.index("--model") + 1] == "gemini-3.8-flash-high"
-        assert "--effort" not in command
+        assert routed.call_args.kwargs["model"] == "flash"
+        assert routed.call_args.kwargs["effort"] == "high"
 
 
 def test_storyatom_location_schema_requires_sublocation_parent_edge():
@@ -134,12 +126,7 @@ def test_storyatom_location_schema_requires_sublocation_parent_edge():
 
 
 def test_run_storyatom_agy_requires_auth():
-    with patch("subprocess.run") as mock_run:
-        mock_proc = MagicMock()
-        mock_proc.returncode = 1
-        mock_proc.stdout = ""
-        mock_proc.stderr = "Error: authentication required. Run agy login."
-        mock_run.return_value = mock_proc
+    with patch("pipeline.llm.cli_route_client.call", side_effect=RuntimeError("authentication required")):
 
         with pytest.raises(StoryAtomCLIError) as exc_info:
             run_storyatom_agy(

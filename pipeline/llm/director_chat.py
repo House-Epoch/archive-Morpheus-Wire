@@ -910,7 +910,7 @@ def provider_command(provider: Provider, binary: str, model: str, effort: str,
             )
         else:
             kimi_prompt = prompt
-        cmd = [binary, "-p", kimi_prompt, "--output-format", "text", "--yolo", "--add-dir", str(root)]
+        cmd = [binary, "-p", kimi_prompt, "--output-format", "text", "--add-dir", str(root)]
         if model:
             cmd += ["-m", model]
         return cmd, None
@@ -936,29 +936,39 @@ def paid_media_guard() -> Path:
 
 
 def run_cli(cmd: list[str], stdin_text: str | None, cwd: Path, timeout: float) -> str:
-    from core import cli_credentials
+    from pipeline.llm.cli_route_client import call as route_call
 
-    base_env = dict(cli_credentials.apply(dict(os.environ)))
-    exe = str(cmd[0]) if cmd else ""
-    proc = subprocess.Popen(
-        cmd, cwd=str(cwd), stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-        # MORPHEUS_DIRECTOR_AGENT: the engine refuses paid media for anything the agent runs, and the
-        # guard folder answers any direct `higgsfield` call the same way.
-        env={**base_env, "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1", "MORPHEUS_DIRECTOR_AGENT": "1",
-             "PATH": str(paid_media_guard()) + os.pathsep + base_env.get("PATH", "")},
-        shell=(os.name == "nt" and exe.lower().endswith((".cmd", ".bat"))),
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
+    name = Path(cmd[0]).name.lower()
+    provider_id = next((key for key in ("claude", "codex", "agy", "grok", "kimi")
+                        if name == key or name.startswith(key + ".")), None)
+    if not provider_id:
+        raise DirectorChatError("Unsupported provider executable for cli-route.")
+    args = cmd[1:]
+    model = ""
+    for flag in ("--model", "-m"):
+        if flag in args and args.index(flag) + 1 < len(args):
+            model = args[args.index(flag) + 1]
+            break
+    media = []
+    for index, arg in enumerate(args[:-1]):
+        if arg == "-i":
+            media.append(args[index + 1])
+    prompt = stdin_text
+    if prompt is None:
+        prompt_flag = next((flag for flag in ("-p", "--prompt") if flag in args), None)
+        if prompt_flag and args.index(prompt_flag) + 1 < len(args):
+            prompt = args[args.index(prompt_flag) + 1]
+    if prompt is None:
+        raise DirectorChatError("cli-route request did not contain a prompt.")
     try:
-        out, err = proc.communicate(stdin_text, timeout=timeout)
+        raw = route_call(provider_id, prompt, cwd=cwd, model=model, media=media,
+                         timeout=timeout, env={"MORPHEUS_DIRECTOR_AGENT": "1",
+                                               "PATH": str(paid_media_guard()) + os.pathsep + os.environ.get("PATH", "")})
     except subprocess.TimeoutExpired:
-        _terminate_cli_process(proc)
         raise DirectorChatError(f"The model did not answer within {int(timeout)} seconds.")
-    if proc.returncode != 0:
-        detail = (err or out or "").strip().splitlines()
-        raise DirectorChatError(_clip(" ".join(detail[-3:]) or f"The CLI exited with code {proc.returncode}.", 400))
-    text = (out or "").strip()
+    except Exception as exc:
+        raise DirectorChatError(_clip(str(exc), 400)) from exc
+    text = str(raw.get("text") or "").strip()
     if not text:
         raise DirectorChatError("The model returned an empty reply.")
     return text

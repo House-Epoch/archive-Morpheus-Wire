@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
-import { ChevronLeft, ChevronRight, Crosshair, Eye, EyeOff, Play, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Crosshair, Eye, EyeOff, Minus, Play, Plus, X } from 'lucide-react';
 import { useMorpheusStore } from '../../store';
 import type { SelectedItem, StoryProgress, StudioEntity, StudioGraphEdge, StudioGraphNode, StudioMoment, StudioView } from '../../types';
 import { useStageRun } from '../../lib/stageRun';
@@ -450,6 +450,8 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
     if (!total) return null;
     const inView = beatIds.slice(first, first + shown);
     const keep = new Set<string>(inView);
+    // Keep the synopsis as the graph's anchor while the creator pages through moments.
+    nodes.filter((n) => n.type === 'syn').forEach((n) => keep.add(n.id));
     const direct = new Set<string>();
     for (const id of inView) adjacency.get(id)?.forEach((x) => { if (byId.get(x)?.type !== 'chr') direct.add(x); });
     direct.forEach((x) => keep.add(x));
@@ -596,6 +598,12 @@ export function ProjectTab({ studio }: { studio: StudioView }) {
           <span className="pg-nav-label">Beats {first + 1}–{first + shown} / {total}</span>
         </div>
       ) : null}
+      <MomentStrip studio={studio} states={states} selectedId={overlay?.kind === 'moment' ? overlay.id : null} onOpen={open} />
+      <div className="pg-zoom" role="group" aria-label="Graph zoom" data-ui>
+        <button type="button" aria-label="Zoom out" onClick={() => zoomBy(0.8)}><Minus size={14} aria-hidden="true" /></button>
+        <span data-testid="graph-zoom" ref={zoomRef}>90%</span>
+        <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.35)}><Plus size={14} aria-hidden="true" /></button>
+      </div>
     </div>
   );
 }

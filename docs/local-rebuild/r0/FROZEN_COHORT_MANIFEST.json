@@ -1,0 +1,35 @@
+{
+  "cohort": "morpheus-r0-contract-closure-20261022-01-correction-v11",
+  "capturedAtUtc": "2026-10-22T07:04:21Z",
+  "worktree": "D:\\Luna Portal\\Repos\\Morpheus\\Morpheuswire\\morpheuswire-local-r0-recovery",
+  "head": "edf6cda24534339607fe3bac3a36d067bf6a66f9",
+  "branch": "codex/morpheus-local-rebuild-r0-20261021",
+  "files": [
+    {
+      "path": "docs/local-rebuild/r0/PRESERVATION_BASELINE.json",
+      "sha256": "748134c6729e3e8ff85a784e4c9e9edaa994787cfda44fc9efabfec0090385e5",
+      "role": "changed artifact"
+    },
+    {
+      "path": "docs/local-rebuild/r0/MODEL_REGISTRY.json",
+      "sha256": "a416760f1304989aedfdd96216e172ace1da2b84079777ddfdff33443f48aef7",
+      "role": "changed artifact"
+    },
+    {
+      "path": "docs/local-rebuild/r0/R0_CONTRACT_RESULT.md",
+      "sha256": "bbd3ec7d61b9ff1f029392216a6b3016e2ae5c2fe6ea768f33dda1f07d0a4685",
+      "role": "changed artifact"
+    },
+    {
+      "path": "docs/local-rebuild/r0/provider-probes/codex_catalog.txt",
+      "sha256": "0155e7048bd81e3cb82fecb808b516e579128aa3f61e538afc57c92e6b16abdc",
+      "role": "new retained sanitized Codex catalog excerpt"
+    },
+    {
+      "path": "tests/test_local_mcp_contract_runtime.py",
+      "sha256": "36a9dead0f81ed7265b3402761abc22ccbc3c27ac7247333150303b253a6ece2",
+      "role": "unchanged test file"
+    }
+  ],
+  "manifestNote": "Manifest hash is intentionally not self-referential. No independent validator verdict is included."
+}

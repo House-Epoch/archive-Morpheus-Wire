@@ -1,0 +1,12 @@
+{
+  "fixtureOnly": true,
+  "projectRoot": "docs/local-rebuild/evidence/phase2/local-disposable-project",
+  "graphPath": "graph/project_graph.json",
+  "indexPath": "index.sqlite3",
+  "revision": 1,
+  "nodeCount": 2,
+  "edgeCount": 1,
+  "graphSha256": "11bd112414247b280d16d959fb9417f189b1c47b7cebe2a8929aaa16771442e8",
+  "bulkRoundTrip": "PASS: import, close/reopen, JSON readback, idempotent replay",
+  "operationParity": "NOT CLAIMED"
+}

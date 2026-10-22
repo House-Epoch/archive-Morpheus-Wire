@@ -1,0 +1,13 @@
+{
+  "invocation": "pipeline.llm.cli_route_client.call(provider, \"Reply exactly PING_OK. Do not use tools.\", cwd=<worktree>, timeout=15)",
+  "provider": "grok",
+  "model": "cli-route default",
+  "timestamp": "2026-10-22T08:45:13.450012+00:00",
+  "autoGrantPermissions": false,
+  "exitCode": 1,
+  "error": "Authenticated local cli-route request failed: Provider returned an authentication or execution error through cli-route",
+  "argv": [],
+  "durationMs": 1530,
+  "responseSha256": "986f2c9d7d27255e6cb65ed508c599786cb1f68c7d6be1b91d71e9f7ade6afaf",
+  "bypassFlagsAbsent": true
+}

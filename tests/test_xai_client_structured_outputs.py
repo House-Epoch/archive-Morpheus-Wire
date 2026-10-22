@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import json
 import sys
+import base64
 from types import SimpleNamespace
 
 import pytest
 
 from pipeline.llm.xai_client import (
+    _cli_route_chat_create,
+    _build_provider_profile,
     _completed_usage_metadata,
     STRUCTURED_TEXT_SCHEMA,
     StructuredOutputSchemaError,
@@ -66,6 +69,15 @@ def _chat_response(content: str):
     )
 
 
+def _offline_route(content: str):
+    """Inject a deterministic cli-route boundary; tests must never invoke Grok."""
+    calls = []
+    def route(provider, prompt, **options):
+        calls.append({"provider": provider, "prompt": prompt, **options})
+        return {"provider": provider, "text": content}
+    return route, calls
+
+
 class _FakeCompletions:
     def __init__(self, content: str):
         self.content = content
@@ -87,9 +99,9 @@ class _FakeSDK:
 
 
 def test_generate_text_uses_strict_json_schema_and_extracts_text() -> None:
-    client = SyncXAIClient(api_key="test")
     fake = _FakeSDK(chat_content=json.dumps({"text": "hello from wrapper"}))
-    client.client = fake  # type: ignore[assignment]
+    route, calls = _offline_route(fake.chat.completions.content)
+    client = SyncXAIClient(api_key="test", route_call=route)
 
     result = client.generate_text(
         prompt="Say hello.",
@@ -100,18 +112,12 @@ def test_generate_text_uses_strict_json_schema_and_extracts_text() -> None:
     )
 
     assert result == "hello from wrapper"
-    request = fake.chat.completions.request
+    request = calls[0]
+    assert request["provider"] == "grok"
     assert request["model"] == "grok-4.3"
-    assert request["response_format"] == {
-        "type": "json_schema",
-        "json_schema": {
-            "name": "morpheuswire_text_response",
-            "schema": STRUCTURED_TEXT_SCHEMA,
-            "strict": True,
-        },
-    }
-    assert "Runtime output contract" in request["messages"][0]["content"]
-    assert request["extra_headers"] == {"x-grok-conv-id": "cache-key"}
+    assert "Say hello." in request["prompt"]
+    assert "Runtime output contract" in request["system"]
+    assert "Return output matching this JSON contract" in request["system"]
 
 
 def test_generate_json_uses_strict_xai_json_schema() -> None:
@@ -121,9 +127,9 @@ def test_generate_json_uses_strict_xai_json_schema() -> None:
         "properties": {"ok": {"type": "boolean"}},
         "required": ["ok"],
     }
-    client = SyncXAIClient(api_key="test")
     fake = _FakeSDK(chat_content=json.dumps({"ok": True}))
-    client.client = fake  # type: ignore[assignment]
+    route, calls = _offline_route(fake.chat.completions.content)
+    client = SyncXAIClient(api_key="test", route_call=route)
 
     result = client.generate_json(
         prompt="Return ok.",
@@ -135,18 +141,11 @@ def test_generate_json_uses_strict_xai_json_schema() -> None:
     )
 
     assert result == {"ok": True}
-    request = fake.chat.completions.request
+    request = calls[0]
+    assert request["provider"] == "grok"
     assert request["model"] == "grok-4.3"
-    assert request["response_format"] == {
-        "type": "json_schema",
-        "json_schema": {
-            "name": "unit_schema",
-            "schema": schema,
-            "strict": True,
-        },
-    }
-    assert "schema named 'unit_schema'" in request["messages"][0]["content"]
-    assert request["extra_headers"] == {"x-grok-conv-id": "cache-key"}
+    assert "Return output matching this JSON contract" in request["system"]
+    assert "unit_schema" in request["system"]
 
 
 def test_generate_json_succeeds_when_agent_telemetry_is_unavailable(monkeypatch) -> None:
@@ -156,8 +155,8 @@ def test_generate_json_succeeds_when_agent_telemetry_is_unavailable(monkeypatch)
         "properties": {"ok": {"type": "boolean"}},
         "required": ["ok"],
     }
-    client = SyncXAIClient(api_key="test")
-    client.client = _FakeSDK(chat_content=json.dumps({"ok": True}))  # type: ignore[assignment]
+    route, _calls = _offline_route(json.dumps({"ok": True}))
+    client = SyncXAIClient(api_key="test", route_call=route)
     monkeypatch.setitem(sys.modules, "observability.agent_telemetry", None)
 
     result = client.generate_json(
@@ -193,9 +192,9 @@ def test_generate_json_rejects_schema_invalid_provider_payload() -> None:
         "properties": {"ok": {"type": "boolean"}},
         "required": ["ok"],
     }
-    client = SyncXAIClient(api_key="test")
     fake = _FakeSDK(chat_content=json.dumps({"ok": "yes", "extra": 1}))
-    client.client = fake  # type: ignore[assignment]
+    route, _calls = _offline_route(fake.chat.completions.content)
+    client = SyncXAIClient(api_key="test", route_call=route)
 
     with pytest.raises(StructuredOutputValidationError, match="violates JSON Schema"):
         client.generate_json(
@@ -204,6 +203,43 @@ def test_generate_json_rejects_schema_invalid_provider_payload() -> None:
             schema_name="unit_schema",
             model="grok-4.3",
         )
+
+
+def test_legacy_external_provider_setting_fails_closed_before_route_call() -> None:
+    called = False
+    def route(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        return {"text": "should not run"}
+
+    with pytest.raises(RuntimeError, match="not available through the local cli-route catalog"):
+        _cli_route_chat_create({"messages": [{"role": "user", "content": "hello"}]},
+                               _build_provider_profile("deepseek"), route_call=route)
+    assert called is False
+
+
+def test_legacy_image_request_becomes_cli_route_local_media(tmp_path, monkeypatch) -> None:
+    from pathlib import Path
+
+    monkeypatch.chdir(tmp_path)
+    observed = {}
+    def route(provider, prompt, **options):
+        observed.update(provider=provider, prompt=prompt, **options)
+        media = [Path(item) for item in options["media"]]
+        assert len(media) == 1
+        assert media[0].read_bytes() == b"test image"
+        return {"text": "image reviewed"}
+
+    result = _cli_route_chat_create({
+        "model": "grok-4.3",
+        "messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(b"test image").decode("ascii")}},
+            {"type": "text", "text": "Describe this image."},
+        ]}],
+    }, _build_provider_profile("xai"), route_call=route)
+    assert result.choices[0].message.content == "image reviewed"
+    assert observed["prompt"] == "Describe this image."
+    assert observed["provider"] == "grok"
 
 
 def test_bounded_coercion_clamps_and_truncates_nested_payload(

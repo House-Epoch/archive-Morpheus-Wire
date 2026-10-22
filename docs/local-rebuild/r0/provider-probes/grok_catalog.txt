@@ -1,0 +1,4 @@
+Sanitized stdout excerpt; allowlisted values only
+authentication=not authenticated
+grok-4.5
+grok-4.6

@@ -1,0 +1,136 @@
+"""Thin Morpheus client for the existing House-Epoch/cli-route SDK.
+
+Provider credentials are loaded only through core.cli_credentials. Calls are
+single shot and always set autoGrantPermissions false.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.request import Request, urlopen
+
+CLI_ROUTE_ROOT = Path(r"D:\Luna Portal\Repos\cli-route")
+SDK_ENTRY = CLI_ROUTE_ROOT / "dist" / "index.js"
+
+_JS = r'''const fs=require("fs");
+const {CliRouter}=require(process.env.MORPHEUS_CLI_ROUTE_SDK);
+(async()=>{
+ const q=JSON.parse(fs.readFileSync(0,"utf8"));
+ const r=new CliRouter({autoMaintainOnFirstUse:false});
+ try {
+  const x=await r.call({id:"morpheus-"+Date.now(),provider:q.provider,mode:"single-call",
+   model:q.model||undefined,reasoningEffort:q.effort||undefined,cwd:q.cwd,cd:q.cwd,
+   autoGrantPermissions:false,timeoutMs:q.timeoutMs||60000,
+   systemInstruction:q.system||undefined,allowedDirs:q.allowedDirs||[]}, {userInput:q.prompt,cwd:q.cwd,media:q.media||[]});
+  process.stdout.write(JSON.stringify({text:x.text,provider:q.provider,processKilled:x.processKilled,argv:x.commandSpec.args}));
+ } finally { await r.closeAllSessions(); }
+})().catch(e=>{process.stderr.write(String(e&&e.message||e));process.exitCode=1;});'''
+
+def validate_local_request(*, token: str | None, expected_token: str | None,
+                           host: str, peer: str, bind: str = "127.0.0.1") -> None:
+    """Validate the app/router HTTP boundary before dispatch."""
+    import hmac
+    import ipaddress
+    if bind not in {"127.0.0.1", "::1", "localhost"}:
+        raise PermissionError("cli-route must bind to loopback")
+    if host.split(":", 1)[0].strip("[]").lower() not in {"127.0.0.1", "::1", "localhost"}:
+        raise PermissionError("non-localhost Host rejected")
+    try:
+        if not ipaddress.ip_address(peer).is_loopback:
+            raise PermissionError("non-loopback peer rejected")
+    except ValueError:
+        raise PermissionError("invalid peer address") from None
+    if not token or not expected_token or not hmac.compare_digest(token, expected_token):
+        raise PermissionError("missing or invalid bearer token")
+
+
+def validate_provider_argv(argv: list[str]) -> None:
+    """Fail closed if the selected router driver adds a permission bypass."""
+    forbidden = {"--dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox",
+                 "--dangerously-bypass-hook-trust", "--yolo", "--always-approve", "bypassPermissions"}
+    if any(arg in forbidden for arg in argv):
+        raise PermissionError("cli-route generated a provider argv with permission bypass enabled")
+
+
+def call(provider: str, prompt: str, *, cwd: str | Path, model: str = "",
+         effort: str = "", system: str = "", media: list[str] | None = None,
+         allowed_dirs: list[str] | None = None,
+         timeout: float = 60, env: dict[str, str] | None = None) -> dict[str, Any]:
+    if not SDK_ENTRY.is_file():
+        raise RuntimeError("Existing cli-route SDK build is unavailable")
+    from core import cli_credentials
+    child_env = dict(cli_credentials.apply(dict(os.environ)))
+    child_env.update(env or {})
+    child_env["MORPHEUS_CLI_ROUTE_SDK"] = str(SDK_ENTRY)
+    child_env["NO_COLOR"] = "1"
+    payload = json.dumps({"provider": provider, "prompt": prompt, "cwd": str(Path(cwd).resolve()),
+                          "model": model, "effort": effort, "system": system,
+                          "media": media or [], "allowedDirs": allowed_dirs or [],
+                          "timeoutMs": int(timeout * 1000)})
+    bearer = secrets.token_urlsafe(32)
+    outcome: dict[str, Any] = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args: Any) -> None:
+            return
+
+        def do_POST(self) -> None:
+            try:
+                validate_local_request(token=self.headers.get("Authorization", "").removeprefix("Bearer "),
+                                       expected_token=bearer, host=self.headers.get("Host", ""),
+                                       peer=str(self.client_address[0]), bind=str(self.server.server_address[0]))
+                if self.path != "/call":
+                    raise PermissionError("unknown cli-route path")
+                request_body = self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode("utf-8")
+                proc = subprocess.run(["node", "-e", _JS], input=request_body, text=True,
+                                      capture_output=True, encoding="utf-8", errors="replace",
+                                      timeout=timeout + 15, env=child_env,
+                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                if proc.returncode:
+                    outcome["error"] = (proc.stderr or f"cli-route exited {proc.returncode}").strip()[:500]
+                    self.send_response(502)
+                    body = json.dumps({"error": outcome["error"]}).encode()
+                else:
+                    body = proc.stdout.encode("utf-8")
+                    self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except PermissionError as exc:
+                self.send_response(403)
+                body = json.dumps({"error": str(exc)}).encode()
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        req = Request(f"http://127.0.0.1:{port}/call", data=payload.encode(), method="POST",
+                      headers={"Authorization": f"Bearer {bearer}", "Content-Type": "application/json"})
+        try:
+            with urlopen(req, timeout=timeout + 20) as response:
+                result = json.loads(response.read().decode("utf-8"))
+                validate_provider_argv(result.get("argv") or [])
+                answer = str(result.get("text") or "")
+                if re.search(r"^\s*\[(?:Kimi|Grok|Claude|Codex|Agy) Error\]|not signed in|no credential configured|authentication required", answer, re.I):
+                    raise RuntimeError("Provider returned an authentication or execution error through cli-route")
+                return result
+        except Exception as exc:
+            if "error" in outcome:
+                raise RuntimeError(outcome["error"]) from None
+            raise RuntimeError(f"Authenticated local cli-route request failed: {exc}") from None
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

@@ -559,13 +559,10 @@ def launch_cli_session(
     model: str = "",
     interactive: bool = True,
 ) -> int:
-    """Launch a local CLI session inside the project directory primed with active context."""
+    """Run an interactive prompt loop through the authenticated local cli-route boundary."""
+    import asyncio
     from pipeline.llm.local_cli_adapters import (
-        AgyCLIAdapter,
-        ClaudeCLIAdapter,
-        CodexCLIAdapter,
-        GrokCLIAdapter,
-        KimiCLIAdapter,
+        AgyCLIAdapter, ClaudeCLIAdapter, CodexCLIAdapter, GrokCLIAdapter, KimiCLIAdapter,
     )
 
     engine = (engine or "agy").lower().strip()
@@ -583,10 +580,8 @@ def launch_cli_session(
         return 1
 
     adapter = adapter_cls()
-    binary = adapter.locate_binary()
-    if not binary:
-        print(f"Error: {adapter.display_name} executable not found in PATH or standard install locations.", file=sys.stderr)
-        return 2
+    if model and hasattr(adapter, "default_model"):
+        adapter.default_model = model
 
     package = prepare_project_context(project_dir)
     root = package.project_dir
@@ -603,29 +598,31 @@ def launch_cli_session(
         print(f"  Storyboard: {package.storyboard_pdf_path.name}")
     print("=================================================================")
 
-    # Prepare engine-specific launch command
-    if engine == "agy":
-        cmd = [binary]
-        if model:
-            cmd.extend(["--model", model])
-    elif engine == "claude":
-        cmd = [binary]
-        if model:
-            cmd.extend(["--model", model])
-    elif engine == "codex":
-        cmd = [binary]
-    elif engine == "grok":
-        cmd = [binary]
-    elif engine == "kimi":
-        cmd = [binary]
-    else:
-        cmd = [binary]
-
+    history: list[str] = []
     try:
-        res = subprocess.run(cmd, cwd=str(root), shell=False)
-        return res.returncode
+        while True:
+            try:
+                user_input = input("\nYou (type /exit to close): ").strip()
+            except EOFError:
+                return 0
+            if user_input.lower() in {"/exit", "/quit"}:
+                return 0
+            if not user_input:
+                continue
+            prompt = package.priming_prompt
+            if history:
+                prompt += "\n\n## Conversation so far\n" + "\n".join(history)
+            result = asyncio.run(adapter.execute_reasoning(
+                user_input, system_instruction=prompt, timeout=3600,
+            ))
+            answer = str(result.get("content") or "").strip()
+            if not answer:
+                print("Error: cli-route returned an empty reply.", file=sys.stderr)
+                return 1
+            print(f"\n{adapter.display_name}:\n{answer}")
+            history.extend((f"User: {user_input}", f"Assistant: {answer}"))
     except KeyboardInterrupt:
         return 0
     except Exception as exc:
-        print(f"Error launching CLI session: {exc}", file=sys.stderr)
+        print(f"Error running cli-route session: {exc}", file=sys.stderr)
         return 1

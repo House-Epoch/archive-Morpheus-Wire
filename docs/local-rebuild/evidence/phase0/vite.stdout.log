@@ -1,0 +1,8 @@
+
+> morpheus-studio@0.5.0 dev:web
+> vite --configLoader runner --host 127.0.0.1 --port 5173 --strictPort
+
+
+  VITE v7.3.6  ready in 649 ms
+
+  ➜  Local:   http://127.0.0.1:5173/

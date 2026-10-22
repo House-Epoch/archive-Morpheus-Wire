@@ -110,7 +110,7 @@ interface ElectronAPI {
   saveCliCredential: (key: string, value: string) => Promise<{ ok: boolean; key: string; store: string }>;
   forgetCliCredential: (key: string) => Promise<{ ok: boolean; key: string; store: string }>;
   getHiggsfieldCLIStatus: (live?: boolean) => Promise<HiggsfieldCLIStatus>;
-  getHiggsfieldAccount: () => Promise<{ credits: number; subscription_plan_type?: string | null }>;
+  getHiggsfieldAccount: () => Promise<{ credits?: number; subscription_plan_type?: string | null }>;
   getHiggsfieldRoutes: () => Promise<Record<string, HiggsfieldRoute>>;
   authorizeHiggsfieldCLI: () => Promise<HiggsfieldLoginStatus>;
   cancelHiggsfieldCLILogin: (sessionId: string) => Promise<HiggsfieldLoginStatus>;

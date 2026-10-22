@@ -1,0 +1,28 @@
+﻿const fs = require('node:fs');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  const targets = await (await fetch('http://127.0.0.1:9223/json')).json();
+  const page = targets.find(t => t.url === 'http://127.0.0.1:5173/');
+  if (!page) throw new Error('Vite page target missing');
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { ws.addEventListener('open', resolve, {once:true}); ws.addEventListener('error', reject, {once:true}); });
+  let seq = 0; const pending = new Map();
+  ws.addEventListener('message', e => { const m=JSON.parse(e.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } });
+  const call = (method, params={}) => new Promise(resolve => { const id=++seq; pending.set(id,resolve); ws.send(JSON.stringify({id,method,params})); });
+  const evaluate = async expression => (await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})).result.result.value;
+  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+  const first = await evaluate('JSON.stringify({title:document.title,electronAPI:!!window.electronAPI,root:{count:document.querySelectorAll(".app.local-desktop-shell").length,text:document.querySelector(".app.local-desktop-shell")?.innerText||""}})');
+  fs.writeFileSync('docs/local-rebuild/evidence/phase0/dom-capture.json', first+'\n');
+  await evaluate('document.querySelector("[data-testid=tour-skip]")?.click(); setTimeout(()=>document.querySelector("[data-testid=shelf-open]")?.click(),250); "clicked"');
+  await sleep(6000);
+  const nav = await evaluate('JSON.stringify({workspace:document.querySelectorAll("[data-testid=project-workspace-shell]").length,videoTab:document.querySelectorAll("[data-testid=showcase-tab-video]").length,body:document.body.innerText.slice(0,1600)})');
+  fs.writeFileSync('docs/local-rebuild/evidence/phase0/editor-navigation.json',nav+'\n');
+  await evaluate('document.querySelector("[data-testid=showcase-tab-video]")?.click(); "video clicked"');
+  await sleep(1500);
+  const editor = await evaluate('JSON.stringify({workspace:{count:document.querySelectorAll("[data-testid=project-workspace-shell]").length,text:document.querySelector("[data-testid=project-workspace-shell]")?.innerText||""},timeline:{count:document.querySelectorAll(".sc-tracks .sc-track").length,text:[...document.querySelectorAll(".sc-tracks .sc-track")].map(e=>e.innerText)},visibleVideo:!!document.querySelector("[data-testid=showcase-tab-video][aria-selected=true]")})');
+  fs.writeFileSync('docs/local-rebuild/evidence/phase0/editor-dom.json',editor+'\n');
+  const shot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+  fs.writeFileSync('docs/local-rebuild/evidence/phase0/editor.png',Buffer.from(shot.result.data,'base64'));
+  process.stdout.write(JSON.stringify({initial:first,navigation:nav,editor}));
+  ws.close();
+})().catch(e=>{console.error(e);process.exit(1)});

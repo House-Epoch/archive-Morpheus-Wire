@@ -148,3 +148,36 @@ def test_prepare_project_context(sample_project: Path) -> None:
     assert package.storyboard_pdf_path is not None
     assert "I want a dark sci-fi action short film." in package.priming_prompt
     assert "Neural Net Processor" in package.priming_prompt
+
+
+def test_cli_session_entrypoint_routes_through_cli_route_without_provider_subprocess(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+    from pipeline import context_primer
+    from pipeline.llm import cli_route_client
+
+    package = SimpleNamespace(project_dir=sample_project, priming_prompt="primed context",
+                              catalog_pdf_path=None, storyboard_pdf_path=None)
+    monkeypatch.setattr(context_primer, "prepare_project_context", lambda _root: package)
+    prompts: list[tuple[str, dict]] = []
+
+    def routed(provider: str, prompt: str, **kwargs: object) -> dict[str, str]:
+        prompts.append((provider, {"prompt": prompt, **kwargs}))
+        return {"text": "routed reply"}
+
+    monkeypatch.setattr(cli_route_client, "call", routed)
+    monkeypatch.setattr("builtins.input", lambda _prompt: "/exit")
+    monkeypatch.setattr(context_primer.subprocess, "run",
+                        lambda *_a, **_kw: pytest.fail("provider subprocess must not execute"))
+
+    assert context_primer.launch_cli_session(sample_project, engine="claude") == 0
+    assert prompts == []
+
+    inputs = iter(("hello", "/exit"))
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(inputs))
+    assert context_primer.launch_cli_session(sample_project, engine="claude") == 0
+    assert len(prompts) == 1
+    assert prompts[0][0] == "claude"
+    assert "User Prompt: hello" in prompts[0][1]["prompt"]
+    assert "System Instruction: primed context" in prompts[0][1]["prompt"]

@@ -1,0 +1,44 @@
+# Morpheus Base References
+
+## Purpose
+Establish the first approved visual identity of a cast member, location or prop that has no identity or base yet. This
+skill is the authority for **initial identity references**: the cast turnaround sheet, the location's three generations
+and the prop grid. Age variants, wardrobe, conditions and other states are edits, owned by
+`morpheus_state_references`.
+
+## Activation
+Activate inside GENERATE REFERENCES, after the workspace's media style is confirmed, when Story Atom's `required_media`
+lists an identity or base slot for a subject (`cast_turnaround`, `location_draft`, `location_icon`, `location_final`,
+`prop_grid`). If the creator supplies a usable image, offer to promote it as the base instead of generating one.
+
+## Procedure
+1. Read the subject's node in Story Atom (its `appearance`, marks, contents, owner) and the workspace's media style. The
+   graph owns the facts; the reference only realizes them.
+2. Inventory the creator's uploads and the media already linked to the node (`list_node_media`). A promoted upload is
+   linked with `link_node_media` (`role: "reference"`, the node, the slot) and counts as filled: nothing is generated.
+3. Fill the route's template from the graph, word for word (04 media wiring):
+   - cast: `[STYLE LINE] Character turnaround sheet of [NAME]: [age], [hair], [clothing], [face], [condition]. Panel A
+     full body front, B full body back, C head-and-shoulders icon, D both-eyes close-up strip, E [mark close-up | mini head
+     turnaround]. Plain white, no text.` 16:9, 2048×1152, on Seedream 5 Flash, text only. Code dissects A, B (648×1152),
+     C (752²), D and E (752×197).
+   - location: the dollhouse draft from exactly 90° above (text only), then the eye-level perspective icon from the draft,
+     then the final top-down edited from the draft to the icon's quality; all on Nano Banana 2.1.
+   - prop: one square-cell grid, the base first then each state in order, on Seedream 5 Flash; cell 1 is the icon.
+4. Price and approve through the `references` wave (`estimate_wave`, `request_wave_approval`, the APPROVE widget), then
+   prepare, submit and collect through `morpheus_provider_execution`. No media is generated merely by reading this skill.
+5. Review the result against the node before the person sees it (`morpheus_visual_review_and_refinement`); raise a flag
+   for anything that contradicts the graph. A failed automatic check gets one retry, then a flag.
+6. The stored result is linked to the node with its slot and workspace; the service keeps a tagged copy for generation
+   (`morpheus_reference_identity_tagging`) and hands the link to Story Atom.
+
+## Invariants
+- An identity or base is the authority for every later edit of that subject, never replaced by an independent
+  regeneration. A changed base marks its descendants stale in Story Atom; the person decides with the REBASE FORM.
+- The story graph owns the facts; the base image owns their realized look.
+- No unrelated external images and no silent stand-ins for the creator's media.
+- If the source, a tool, the style or the approval is missing, say what is missing rather than manufacture completion.
+
+
+## Saved-wave approval options
+
+A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.

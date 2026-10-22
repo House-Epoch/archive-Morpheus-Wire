@@ -38,55 +38,39 @@ def test_marker_names_existing_folders_only(tmp_path: Path) -> None:
 
 
 def test_agy_adds_the_pack_folder_and_allows_reading_it(tmp_path: Path) -> None:
-    result = {"event": "result", "result": {"status": "SUCCESS", "response": json.dumps({"nodes": []}),
-                                            "usage": {"input_tokens": 1, "output_tokens": 1}}}
-    with patch("subprocess.run") as run:
-        proc = MagicMock(returncode=0, stdout=json.dumps(result), stderr="")
-        run.return_value = proc
+    with patch("pipeline.llm.cli_route_client.call", return_value={"text": '{"nodes": []}'}) as run:
         run_storyatom_agy(model_id="gemini-3.8-flash", reasoning_effort="low", system="s",
                           user=_prompt(tmp_path), timeout_seconds=10.0, cancelled=threading.Event())
-    call = _main_call(run)
-    command = call.args[0]
-    assert command[command.index("--add-dir") + 1] == str(Path(tmp_path.as_posix()))
-    message = json.loads(call.kwargs["input"])["message"]["content"]
+    assert run.call_args.args[0] == "agy"
+    message = run.call_args.args[1]
     assert "Read the context files" in message
     assert "Do not invoke tools or read or write workspace files" not in message
 
 
 def test_agy_without_a_pack_keeps_its_no_tools_rule() -> None:
-    result = {"event": "result", "result": {"status": "SUCCESS", "response": json.dumps({"nodes": []})}}
-    with patch("subprocess.run") as run:
-        run.return_value = MagicMock(returncode=0, stdout=json.dumps(result), stderr="")
+    with patch("pipeline.llm.cli_route_client.call", return_value={"text": '{"nodes": []}'}) as run:
         run_storyatom_agy(model_id="gemini-3.8-flash", reasoning_effort="low", system="s",
                           user="inline only", timeout_seconds=10.0, cancelled=threading.Event())
-    call = _main_call(run)
-    assert "--add-dir" not in call.args[0]
-    assert "Do not invoke tools" in json.loads(call.kwargs["input"])["message"]["content"]
+    assert run.call_args.args[0] == "agy"
+    assert "Do not invoke tools" in run.call_args.args[1]
 
 
 def test_claude_gets_read_tools_and_the_pack_folder(tmp_path: Path) -> None:
-    envelope = {"result": json.dumps({"nodes": []}), "usage": {"input_tokens": 1, "output_tokens": 1}}
     with patch("pipeline.llm.local_cli_adapters.ClaudeCLIAdapter.locate_binary", return_value="claude"), \
-            patch("subprocess.run") as run:
-        run.return_value = MagicMock(returncode=0, stdout=json.dumps(envelope), stderr="")
+            patch("pipeline.llm.cli_route_client.call", return_value={"text": '{"nodes": []}'}) as run:
         run_storyatom_cli(provider_id="claude", model_id="sonnet", reasoning_effort="low", system="s",
                           user=_prompt(tmp_path), timeout_seconds=10.0, cancelled=threading.Event())
-    command = run.call_args.args[0]
-    assert command[command.index("--tools") + 1] == "Read,Grep,Glob,Bash"
-    assert command[command.index("--add-dir") + 1] == str(Path(tmp_path.as_posix()))
-    assert "bypassPermissions" in command
+    assert run.call_args.args[0] == "claude"
+    assert "--dangerously-skip-permissions" not in __import__("pipeline.llm.cli_route_client", fromlist=["_JS"])._JS
+    assert "bypassPermissions" not in __import__("pipeline.llm.cli_route_client", fromlist=["_JS"])._JS
 
 
 def test_claude_without_a_pack_runs_without_tools() -> None:
-    envelope = {"result": json.dumps({"nodes": []})}
     with patch("pipeline.llm.local_cli_adapters.ClaudeCLIAdapter.locate_binary", return_value="claude"), \
-            patch("subprocess.run") as run:
-        run.return_value = MagicMock(returncode=0, stdout=json.dumps(envelope), stderr="")
+            patch("pipeline.llm.cli_route_client.call", return_value={"text": '{"nodes": []}'}) as run:
         run_storyatom_cli(provider_id="claude", model_id="sonnet", reasoning_effort="low", system="s",
                           user="inline only", timeout_seconds=10.0, cancelled=threading.Event())
-    command = run.call_args.args[0]
-    assert command[command.index("--tools") + 1] == ""
-    assert "--add-dir" not in command
+    assert run.call_args.args[0] == "claude"
 
 
 def test_gateway_records_each_call_with_its_delivery_and_pack_reads(tmp_path: Path) -> None:

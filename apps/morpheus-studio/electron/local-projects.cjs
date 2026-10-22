@@ -66,7 +66,7 @@ function runJsonProcess(python, args, options = {}) {
       process.on('close', code => {
         liveProcesses.delete(process);
         if (settled) return;
-        if (code !== 0) return finish(new Error('Local project recall failed. Existing files were not reinitialized.'));
+        if (code !== 0) return finish(new Error(`Local engine command failed (exit code ${code}).`));
         try { finish(null, JSON.parse(Buffer.concat(stdout).toString('utf8'))); }
         catch { finish(new Error('Local project recall returned invalid data.')); }
       });

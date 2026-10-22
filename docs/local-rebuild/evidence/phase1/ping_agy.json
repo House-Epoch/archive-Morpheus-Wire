@@ -1,0 +1,20 @@
+{
+  "invocation": "pipeline.llm.cli_route_client.call(provider, \"Reply exactly PING_OK. Do not use tools.\", cwd=<worktree>, timeout=15)",
+  "provider": "agy",
+  "model": "cli-route default",
+  "timestamp": "2026-10-22T08:44:57.624408+00:00",
+  "autoGrantPermissions": false,
+  "exitCode": 0,
+  "response": "PING_OK",
+  "argv": [
+    "--output-format",
+    "stream-json",
+    "--add-dir",
+    "D:\\Luna Portal\\Repos\\Morpheus\\Morpheuswire\\morpheuswire-local-r0-recovery",
+    "-p",
+    "Reply exactly PING_OK. Do not use tools."
+  ],
+  "durationMs": 13283,
+  "responseSha256": "3b8a5217f210d57d289233594e94fd446a1641bab5bf3810bf879b65e6c6c5b4",
+  "bypassFlagsAbsent": true
+}

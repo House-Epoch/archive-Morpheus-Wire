@@ -1,0 +1,42 @@
+{
+  "request": {
+    "contractVersion": "local-mcp/v1",
+    "projectId": "phase2-disposable",
+    "expectedRevision": 0,
+    "sourceRevision": 0,
+    "idempotencyKey": "phase2-import-001",
+    "writer": {
+      "kind": "coordinator",
+      "runId": "phase2-run-001",
+      "attemptId": "phase2-attempt-001",
+      "leaseId": "phase2-lease-001"
+    },
+    "nodes": [
+      {
+        "id": "time_0001",
+        "type": "time_point",
+        "label": "A quiet beginning",
+        "fields": {
+          "text": "A quiet beginning."
+        }
+      }
+    ],
+    "edges": []
+  },
+  "firstImport": {
+    "revision": 1,
+    "requestSha256": "105dbbf3ae44f36a313725ce8eb4e92aab33a9ec37986a26f56f0844a2197ae5",
+    "replayed": false
+  },
+  "idempotentReplay": {
+    "revision": 1,
+    "requestSha256": "105dbbf3ae44f36a313725ce8eb4e92aab33a9ec37986a26f56f0844a2197ae5",
+    "replayed": true
+  },
+  "recoveredIndex": {
+    "revision": 1,
+    "nodes": 1,
+    "edges": 0
+  },
+  "canonicalGraphSha256": "c14f06be98a657492add799a1d23fc2506f3c2b0deb5e808a75cc3cbcb24dcf1"
+}

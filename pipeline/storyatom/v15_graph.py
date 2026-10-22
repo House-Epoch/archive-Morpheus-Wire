@@ -630,7 +630,8 @@ def load_project_graph(
     if cache is not None and cache_key in cache:
         return cache[cache_key]
 
-    refreshed = refresh_project_graph_if_store_ahead(sandbox, active_scope)
+    refreshed = (refresh_project_graph_if_store_ahead(sandbox, active_scope)
+                 if active_scope is not None else refresh_project_graph_if_store_ahead(sandbox))
     graph = refreshed if refreshed is not None else _load_packaged_graph_files(sandbox, active_scope)
     graph = _with_map_leaves(graph, sandbox)
     if cache is not None:

@@ -1,0 +1,59 @@
+import pytest
+
+from pipeline.llm.cli_route_client import _JS, validate_local_request, validate_provider_argv
+
+
+def test_router_argv_policy_is_explicitly_permission_bypass_off():
+    assert "autoGrantPermissions:false" in _JS
+    assert "argv:x.commandSpec.args" in _JS
+
+
+def test_captured_provider_argv_rejects_permission_bypass():
+    captured_argv = ["exec", "--ephemeral", "--sandbox", "workspace-write"]
+    validate_provider_argv(captured_argv)
+    for forbidden in ("--dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox",
+                      "bypassPermissions", "--yolo"):
+        with pytest.raises(PermissionError, match="permission bypass"):
+            validate_provider_argv([*captured_argv, forbidden])
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"token": None, "host": "127.0.0.1", "peer": "127.0.0.1"},
+    {"token": "wrong", "host": "127.0.0.1", "peer": "127.0.0.1"},
+    {"token": "good", "host": "evil.example", "peer": "127.0.0.1"},
+    {"token": "good", "host": "127.0.0.1", "peer": "192.0.2.1"},
+])
+def test_rejects_missing_or_invalid_boundary_inputs(kwargs):
+    with pytest.raises(PermissionError):
+        validate_local_request(expected_token="good", **kwargs)
+
+
+def test_accepts_authenticated_loopback_request():
+    validate_local_request(token="good", expected_token="good", host="127.0.0.1:4317",
+                           peer="::1", bind="127.0.0.1")
+
+
+def test_rejects_non_loopback_bind():
+    with pytest.raises(PermissionError, match="bind to loopback"):
+        validate_local_request(token="good", expected_token="good", host="127.0.0.1",
+                               peer="127.0.0.1", bind="0.0.0.0")
+
+
+def test_director_chat_routes_provider_call_through_cli_route(monkeypatch, tmp_path):
+    from pipeline.llm import cli_route_client, director_chat
+
+    observed = {}
+    def injected(provider, prompt, **options):
+        observed.update(provider=provider, prompt=prompt, **options)
+        return {"text": "offline routed reply"}
+
+    monkeypatch.setattr(cli_route_client, "call", injected)
+    result = director_chat.run_cli(
+        ["codex", "exec", "-m", "gpt-6-luna", "-i", "frame.png", "-"],
+        "Reply with the checked result.", tmp_path, 15,
+    )
+    assert result == "offline routed reply"
+    assert observed["provider"] == "codex"
+    assert observed["prompt"] == "Reply with the checked result."
+    assert observed["model"] == "gpt-6-luna"
+    assert observed["media"] == ["frame.png"]

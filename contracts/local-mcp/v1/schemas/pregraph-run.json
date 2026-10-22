@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://house-epoch.local/contracts/local-mcp/v1/schemas/pregraph-run.json",
+  "title": "Local PREGRAPH Run Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "runId", "projectId", "sourceRevision", "status", "timepoints", "attempts", "createdAt", "updatedAt"],
+  "properties": {
+    "contractVersion": { "const": "local-mcp/v1" },
+    "runId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "projectId": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "sourceRevision": { "type": "integer", "minimum": 0 },
+    "status": { "enum": ["queued", "running", "satisfied", "failed", "cancelled", "interrupted", "needs_review"] },
+    "timepoints": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["timepointId", "status"],
+        "properties": {
+          "timepointId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "status": { "enum": ["queued", "running", "succeeded", "failed", "interrupted"] },
+          "successfulAttemptId": { "type": ["string", "null"], "maxLength": 128 },
+          "outputSha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "status": { "const": "succeeded" } }, "required": ["status"] },
+            "then": { "required": ["successfulAttemptId", "outputSha256"], "properties": { "successfulAttemptId": { "type": "string", "minLength": 1 }, "outputSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" } } }
+          }
+        ]
+      }
+    },
+    "attempts": {
+      "type": "array", "minItems": 1, "maxItems": 100000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+      "required": ["attemptId", "timepointId", "provider", "modelId", "effort", "status", "attemptNumber", "startedAt"],
+        "properties": {
+          "attemptId": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "timepointId": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "provider": { "enum": ["claude", "codex", "agy", "grok", "kimi"] },
+          "modelId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "effort": { "type": "string", "minLength": 1, "maxLength": 32 },
+          "status": { "enum": ["queued", "running", "succeeded", "failed", "cancelled", "timed_out"] },
+          "attemptNumber": { "type": "integer", "minimum": 1, "maximum": 4 },
+          "startedAt": { "type": "string", "format": "date-time" },
+          "finishedAt": { "type": ["string", "null"], "format": "date-time" },
+          "outputSha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+          "errorCode": { "type": ["string", "null"], "maxLength": 120 }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "status": { "const": "succeeded" } }, "required": ["status"] },
+            "then": { "required": ["finishedAt", "outputSha256"], "properties": { "finishedAt": { "type": "string", "format": "date-time" }, "outputSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" } } }
+          }
+        ]
+      }
+    },
+    "coordinatorImport": {
+      "type": ["object", "null"], "additionalProperties": false,
+      "required": ["idempotencyKey", "expectedRevision", "status"],
+      "properties": {
+        "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "requestSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "expectedRevision": { "type": "integer", "minimum": 0 },
+        "resultRevision": { "type": ["integer", "null"], "minimum": 0 },
+        "status": { "enum": ["not_started", "committed", "rejected", "unknown"] }
+      }
+    },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "updatedAt": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "satisfied" } }, "required": ["status"] },
+      "then": {
+        "required": ["coordinatorImport"],
+        "properties": {
+          "timepoints": {
+            "minItems": 1,
+            "items": {
+              "required": ["successfulAttemptId", "outputSha256"],
+              "properties": {
+                "status": { "const": "succeeded" },
+                "successfulAttemptId": { "type": "string", "minLength": 1 },
+                "outputSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+              }
+            }
+          },
+          "coordinatorImport": {
+            "type": "object",
+            "required": ["requestSha256", "resultRevision"],
+            "properties": { "status": { "const": "committed" }, "requestSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }, "resultRevision": { "type": "integer", "minimum": 0 } }
+          }
+        }
+      }
+    }
+  ]
+}

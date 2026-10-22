@@ -140,7 +140,7 @@ def test_every_agent_works_in_the_project_folder_but_cannot_start_paid_media() -
     assert commands["agy"][commands["agy"].index("--mode") + 1] == "accept-edits"
     grok = commands["grok"]
     assert grok[grok.index("--cwd") + 1] == str(root) and "Bash(higgsfield:*)" in grok
-    assert "--yolo" in commands["kimi"]
+    assert "--yolo" not in commands["kimi"]
 
 
 def test_effort_mapping() -> None:
@@ -340,9 +340,8 @@ def test_the_top_bar_model_is_the_model_for_everything(tmp_path: Path, monkeypat
     from core.local_workspace_registry import get_global_model_config
 
     monkeypatch.setenv("MORPHEUS_LOCAL_WORKSPACE_DB", str(tmp_path / "workspace.sqlite3"))
-    chat.use_model("grok", "", "high")
-    assert {k: v for k, v in get_global_model_config(tmp_path / "workspace.sqlite3").items()
-            if k in ("providerId", "modelId", "reasoningEffort")} == {"providerId": "grok", "modelId": "", "reasoningEffort": "high"}
+    with pytest.raises(ValueError, match="not currently verified"):
+        chat.use_model("grok", "", "high")
     chat.use_model("codex", "gpt-6.1-sol", "max")  # Codex has no "max": it runs at xhigh
     assert get_global_model_config(tmp_path / "workspace.sqlite3")["reasoningEffort"] == "xhigh"
 

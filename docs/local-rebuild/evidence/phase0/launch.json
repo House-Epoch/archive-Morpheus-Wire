@@ -1,0 +1,14 @@
+{
+  "viteCommand": "npm run dev:web -- --port 5173 --strictPort",
+  "vitePid": 51312,
+  "viteWrapperPid": 57292,
+  "url": "http://127.0.0.1:5173/",
+  "httpStatus": 200,
+  "electronAttemptCommand": "Start-Process -FilePath '<workspace>/apps/morpheus-studio/node_modules/.bin/electron.cmd' -ArgumentList 'electron\\main.cjs --remote-debugging-port=9222'",
+  "electronAttemptResult": "The execution interface rejected process creation before PowerShell executed the command. The visible tool error ended: Rejected(\"...\") rejected: blocked by policy. The interface truncated the middle of the full error.",
+  "rendererCapture": "Not obtained: Electron did not launch, and no Playwright/Puppeteer package or browser executable was available in this workspace.",
+  "shutdown": "Stopped Vite node PID 51312 and npm wrapper PID 57292; port 5173 listener count after stop: 0",
+  "testCommand": "python -B -m pytest -q tests/test_director_chat.py",
+  "testResult": "28 passed in 1.05s",
+  "preservedUntrackedPaths": ["contracts/", "docs/local-rebuild/", "graphify-out/", "tests/test_local_mcp_contract_runtime.py"]
+}

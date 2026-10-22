@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://house-epoch.local/contracts/local-mcp/v1/schemas/graph-import.json",
+  "title": "Local Graph Import Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contractVersion", "projectId", "expectedRevision", "sourceRevision", "idempotencyKey", "writer", "nodes", "edges"],
+  "properties": {
+    "contractVersion": { "const": "local-mcp/v1" },
+    "projectId": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "expectedRevision": { "type": "integer", "minimum": 0 },
+    "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128 },
+    "writer": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "runId", "attemptId", "leaseId"],
+      "properties": {
+        "kind": { "enum": ["coordinator", "user"] },
+        "runId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "attemptId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "leaseId": { "type": "string", "minLength": 1, "maxLength": 128 }
+      }
+    },
+    "nodes": {
+      "type": "array", "maxItems": 10000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "type", "fields"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "type": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "label": { "type": "string", "maxLength": 500 },
+          "fields": { "type": "object" },
+          "sourceTimepointIds": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 160 } },
+          "evidenceSha256": { "type": "array", "items": { "$ref": "#/$defs/sha256" } }
+        }
+      }
+    },
+    "edges": {
+      "type": "array", "maxItems": 50000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["from", "to", "relation"],
+        "properties": {
+          "from": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "to": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "relation": { "type": "string", "minLength": 1, "maxLength": 80 }
+        }
+      }
+    },
+    "sourceRevision": { "type": "integer", "minimum": 0 },
+    "createdAt": { "type": "string", "format": "date-time" }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+  }
+}

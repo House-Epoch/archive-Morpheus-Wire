@@ -1,0 +1,74 @@
+---
+name: morpheus-director-boards
+description: Generate the storyboards of a workspace - one board per six consecutive time points of one location, made in one 21:9 generation from the shot layout sheet, the reference sheets and the style reference - review each frame, and act on the FRAME REVIEW decisions.
+---
+
+# Storyboards
+
+A storyboard is six film frames for six consecutive time points of the workspace (one time point = one frame = 5
+seconds). The person says "storyboard"; never say "director board" to them. Code composes the internal director board
+(5040×2160) from the six frames for the video stage; the person only ever sees the six frames.
+
+## Boards (deterministic, code)
+
+- One board per six workspace time points, in the workspace's own running order.
+- ONE LOCATION PER BOARD: when the six time points cross a location change, the board is split at the change, so a board
+  may hold fewer than six time points. Sublocations do not split a board; they stay on their parent location's board.
+- The cast sheet of a board holds only the cast appearing in that board's time points, at most nine, dropping the lowest
+  billing first.
+
+Story Atom lists each board that needs making in the workspace's `required_media` (slot `storyboard`). `plan_boards` (code,
+free) groups the workspace's time points into boards by these rules; use it, never group by hand.
+
+## Inputs, in order (04 media wiring)
+
+1. The SHOT LAYOUT SHEET (code-built 3×2, 3024×1296): each cell holds only that time point's graph details.
+2. The location sheet (the dollhouse top-down first, then the perspective icon and sub-locations).
+3. The cast sheet (billing order; a state at the time point replaces its identity crops).
+4. The prop sheet (each prop's cell at the time point).
+5. The style reference: the only place the style image is used in a storyboard.
+
+The prompt is the source only: `[STYLE LINE] Six film frames, one per cell of image 1, in order: 1 [verbatim T1] … 6
+[verbatim T6]`. One `nano_banana_2_1` generation at 21:9 (3024×1296), dissected by code into six frames (1008×648, trimmed
+to 1008×567, upscaled to 1088×612). Reference sheets are stitched from the TAGGED copies of the references.
+
+## Run
+
+1. `estimate_wave` with `project_id`, `workspace_id` and `wave: "storyboards"`: one `storyboard` item per board, 3 credits
+   each. Show it, then `request_wave_approval`; nothing is paid until the person approves the frozen wave by button or contextual chat/voice confirmation.
+2. When `read_wave` says `approved`, build each board's inputs with `compose_board_sheets` (code, free): the board node,
+   its time points' graph details from Story Atom (location, time of day, cast, props, action; never source text), each
+   cast member's crops and states, the location's top-down, icon and sub-locations, each prop's cells and states, and
+   the style reference. It returns `provider_inputs` in the order above: `{media_id, role: "image_references"}` objects
+   ready for the provider request. `generation_inputs` remains a media-id list for existing consumers.
+3. Prepare each board with `prepare_provider_job` (`route: "storyboard"`, the `wave_id` and `item_key`, `inputs` =
+   `provider_inputs`, association `role: "board"` on the board node with `workspace_id`) and `dissect`:
+   `{kind: "storyboard", board: {node, time_points: [{time_point, verbatim, dialogue: [{speaker, line}]}], cast: [the sidebar
+   crops in billing order], location_topdown}}`. Follow `morpheus_provider_execution`.
+4. Collect each board until it is `ingested`. Code then cuts the six frames, links each to its own time point
+   (snap-back) and composes the internal director board (linked to the board node, slot `director_board`). Review every frame against its time point's graph details before the
+   person sees it (`morpheus_visual_review_and_refinement`); raise a flag with `raise_flag` for anything that contradicts
+   the graph.
+5. FRAME REVIEW shows the six frames (WebP) as they arrive. Per frame the person chooses:
+   - **↻ regenerate**: fires when they press CONFIRM DECISIONS; that press is the approval. The frame's regenerate job
+     (`route: "frame_regenerate"`, `inputs` = `provider_inputs` from `compose_board_sheets` with `layout: "single"` and that one time point) is
+     approved by the press itself, which reaches Morpheus Wire through Story Atom. When the new frame is stored,
+     `compose_director_board` repopulates the board from its current frames.
+   - **✎ edit**: the FRAME EDIT conversation follows; the edit is a `frame_edit` job with the frame as image 1.
+   - **keep**.
+   The decisions are recorded with `frame_flag` (`time_point`, `value`: regenerate, edit or keep) and handed to Story
+   Atom. You never approve a regenerate yourself.
+6. When every frame is kept, the board is approved and queued for video. Redoing a whole scene reruns its grid.
+
+## Never
+
+- Never mix two locations on one board, and never put more than nine cast on a cast sheet.
+- Never use the style reference anywhere but the storyboard's last input.
+- Never show the person the internal director board, a tagged copy or the layout sheet.
+- Never treat a provider receipt as a frame: a frame is stored, linked and reviewed.
+
+
+## Saved-wave approval options
+
+A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.
+

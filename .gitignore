@@ -118,3 +118,9 @@ media/__pycache__/
 
 downloaded_store.db
 /scratch/
+
+graphify-out/
+
+# local evidence browser profiles (may hold session data)
+docs/local-rebuild/evidence/**/edge-profile*/
+**/*-profile*/Default/

@@ -372,12 +372,13 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
 
     try:
         sa = StoryAtomGraph.open(root)
-        graph_variant_nodes = {
+        loaded_variant_nodes = {
             str(node.get("cid") or node.get("id")): node
             for prefix in ("age_", "state_", "state_trigger_", "mode_", "subloc_")
             for node in sa.nodes(prefix)
             if node.get("cid") or node.get("id")
         }
+        graph_variant_nodes = loaded_variant_nodes or None
 
         # Synopsis / Aesthetics
         for s in sa.nodes("syn_"):

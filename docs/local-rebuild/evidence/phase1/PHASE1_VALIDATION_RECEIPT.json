@@ -1,0 +1,31 @@
+{
+    "taskId":  "morpheus-local-cli-route-20261022-01",
+    "operationId":  "morpheus-local-rebuild-build-20261021-r2",
+    "domain":  "business",
+    "planTitle":  "Morpheus Wire Local Rebuild: Build Plan v2",
+    "planVersion":  "Build Plan v2",
+    "planHash":  "f780f227b8101f94c63e52bf1948a4ae279c83fc0e913ba1600dd2bcd767eee8",
+    "requestHash":  "6a97b1b9e769c17ba51d86923ec5037376d9f7cd5cd87727aa5d615d1c6ef2de",
+    "revisionVersion":  6,
+    "promptSha256":  "be9a5a944e0848cca0fac569da36ed321c6b3773dd20252878cebd651feeefaa",
+    "workerOutputSha256":  "dd9cc2dce51f6aa506087e6d167382eec132f74b16d420e2b2a82ebdeb39e0f0",
+    "provider":  "codex",
+    "model":  "gpt-6.1-sol",
+    "validatorAgentId":  "surface-inbox:luna-validate:codex/gpt-6.1-sol",
+    "receiptRef":  "outbox:morpheus-local-cli-route-20261022-01#validationReceipt.responseRecord",
+    "receiptSha256":  "2fb7a73bb6c5266f7f20075eed9279ff242b70088a7d48a471aacf1461b49d8e",
+    "decision":  "pass",
+    "evidence":  "acceptance[0] PASS: inspected current CLI delegation, context_primer launcher, director_chat, local_cli_adapters, Story Atom gateway, and legacy xAI client routing. Provider generation reaches the existing cli-route SDK through cli_route_client; the launcher no longer executes provider binaries. Its offline regression passed within the full suite. acceptance[1] PASS: inspected all five retained phase1 ping JSON records: Claude and Codex returned PING_OK, Agy returned PING_OK, and Kimi/Grok explicitly recorded authentication/execution unavailability. Independently ran safe version checks: Claude 2.1.304 and codex-cli 0.163.0. No live prompts were rerun. acceptance[2] PASS: executable tests reject missing/wrong bearer authentication, non-local Host, peer and bind, and forbidden bypass arguments. Inspected client configuration explicitly sets autoGrantPermissions:false; sibling SDK source honors that setting. acceptance[3] PASS: independently ran full Python suite with bytecode/cache disabled: 658 passed, 5 skipped; frontend: 11 files/62 tests passed; both TypeScript projects passed with noEmit and incremental disabled; Vite build with write:false passed, transforming 1,753 modules. Schema/inventory validator passed four schemas and five providers. PHASE1_RESULT.md records revision 6 commands/results and leaves independent validation external. Historical incomplete sections were assessed against current code and execution. acceptance[4] PASS on observable evidence: approved path, branch and operation identity retained; HEAD remains edf6cda24534339607fe3bac3a36d067bf6a66f9 with zero subsequent commits and empty staged diff. No preservation-baseline paths are missing. cli-route has no tracked diff; its sole status entry is an untracked graph query stamp. Inspected changes and scoped deliverables contain no exposed secret values, private cross-domain content, paid-job execution evidence, or deployment additions. Validation performed no commit, push, deployment, or provider prompt.",
+    "responseRecord":  {
+                           "provider":  "codex",
+                           "model":  "gpt-6.1-sol",
+                           "effort":  "high",
+                           "exitCode":  0,
+                           "text":  "{\"decision\":\"pass\",\"evidence\":\"acceptance[0] PASS: inspected current CLI delegation, context_primer launcher, director_chat, local_cli_adapters, Story Atom gateway, and legacy xAI client routing. Provider generation reaches the existing cli-route SDK through cli_route_client; the launcher no longer executes provider binaries. Its offline regression passed within the full suite. acceptance[1] PASS: inspected all five retained phase1 ping JSON records: Claude and Codex returned PING_OK, Agy returned PING_OK, and Kimi/Grok explicitly recorded authentication/execution unavailability. Independently ran safe version checks: Claude 2.1.304 and codex-cli 0.163.0. No live prompts were rerun. acceptance[2] PASS: executable tests reject missing/wrong bearer authentication, non-local Host, peer and bind, and forbidden bypass arguments. Inspected client configuration explicitly sets autoGrantPermissions:false; sibling SDK source honors that setting. acceptance[3] PASS: independently ran full Python suite with bytecode/cache disabled: 658 passed, 5 skipped; frontend: 11 files/62 tests passed; both TypeScript projects passed with noEmit and incremental disabled; Vite build with write:false passed, transforming 1,753 modules. Schema/inventory validator passed four schemas and five providers. PHASE1_RESULT.md records revision 6 commands/results and leaves independent validation external. Historical incomplete sections were assessed against current code and execution. acceptance[4] PASS on observable evidence: approved path, branch and operation identity retained; HEAD remains edf6cda24534339607fe3bac3a36d067bf6a66f9 with zero subsequent commits and empty staged diff. No preservation-baseline paths are missing. cli-route has no tracked diff; its sole status entry is an untracked graph query stamp. Inspected changes and scoped deliverables contain no exposed secret values, private cross-domain content, paid-job execution evidence, or deployment additions. Validation performed no commit, push, deployment, or provider prompt.\"}",
+                           "outputHash":  "204478053552e816eda7a0506074cb45b45912379a8b55cc0d70d86df0abd767",
+                           "promptHash":  "27d809d66be47f52bd64c974e6f52f2e5158d3cba39fc8054df6ba9c01b1e159",
+                           "promptBytes":  13600,
+                           "durationMs":  115103
+                       },
+    "validatedAt":  "2026-10-22T09:19:01.812Z"
+}

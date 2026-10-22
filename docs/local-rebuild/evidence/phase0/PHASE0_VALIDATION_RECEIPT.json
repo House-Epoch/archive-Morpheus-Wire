@@ -1,0 +1,31 @@
+{
+    "taskId":  "morpheus-local-baseline-20261022-01",
+    "operationId":  "morpheus-local-rebuild-build-20261021-r2",
+    "domain":  "business",
+    "planTitle":  "Morpheus Wire Local Rebuild: Build Plan v2",
+    "planVersion":  "Build Plan v2",
+    "planHash":  "f780f227b8101f94c63e52bf1948a4ae279c83fc0e913ba1600dd2bcd767eee8",
+    "requestHash":  "6a97b1b9e769c17ba51d86923ec5037376d9f7cd5cd87727aa5d615d1c6ef2de",
+    "revisionVersion":  11,
+    "promptSha256":  "cc623fc200e21b8f40a15172821a6e657217e7851f41982e9b706e26b81d5cfb",
+    "workerOutputSha256":  "e0c75f0db2f341d0c08cf5fad893d95cf56a504c61557b6a0a954a23cfb05947",
+    "provider":  "codex",
+    "model":  "gpt-6.1-sol",
+    "validatorAgentId":  "surface-inbox:luna-validate:codex/gpt-6.1-sol",
+    "receiptRef":  "outbox:morpheus-local-baseline-20261022-01#validationReceipt.responseRecord",
+    "receiptSha256":  "1447db5593968ca5d83f1e8e7ce6de6566d16dbf42344e61daaa5a757c5518c8",
+    "decision":  "pass",
+    "evidence":  "acceptance[0] PASS: supplied independent full-R0 PASS receipt f5a0cccce855b54db9cde601fd1936b4ffa49efcf3604b4a072c1949131fa75c was validated at 07:14:15.519Z, before dispatch at 07:14:16.708Z. acceptance[1] PASS under the binding Phase 0 reconciliation in Business R0_CONTRACT_CLOSURE.md: inspected Electron main-process IPC execution log, Vite launch/response evidence, shell/editor DOM JSON and editor.png. The screenshot visibly shows the shell, selected Video view and timeline; Electron main.cjs and Showcase.tsx remain present. The Higgsfield account-status error is retained and does not invalidate this bounded boot gate. acceptance[2] PASS: independently reran rg and found exactly 158 local Story Atom matches across 39 files, identical to retained storyatom_search.txt; cloud-plumbing search for mcp_storyatom, storyatom_mcp, supabase and railway returned zero matches in the audited executable paths. Inspected PARITY_MATRIX.md preserve rows and the binding owner authorization retaining these modules until Phase 2. acceptance[3] PASS: independently ran Python tests with bytecode/cache disabled: 645 passed, 5 skipped in 64.77s; frontend Vitest: 11 files/62 tests passed; both TypeScript projects passed with noEmit and incremental disabled; Vite production build with write:false transformed 1,753 modules and passed. Retained npm production-build log also records successful tsc/build execution. Independently ran schema/inventory validation: four schemas and provider/tool inventories passed; Claude/Codex version probes succeeded. acceptance[4] PASS on observable evidence: PHASE0_RESULT.md records files, commands, results, URL, process cleanup and limitations; all 20 listed evidence sizes/hashes match current files. HEAD remains edf6cda24534339607fe3bac3a36d067bf6a66f9 with zero subsequent commits, staged diff empty, and the recorded 12 dirty tracked files plus four untracked paths retained. No preservation-baseline paths are missing; port 5173 has no listener. Inspected source diffs and scoped deliverables show no added paid dispatch, deployment, secret values or cross-domain content. Browser caches remain disclosed. The report\u0027s cautious INCOMPLETE label does not override the binding owner reconciliation or these current checks.",
+    "responseRecord":  {
+                           "provider":  "codex",
+                           "model":  "gpt-6.1-sol",
+                           "effort":  "high",
+                           "exitCode":  0,
+                           "text":  "{\"decision\":\"pass\",\"evidence\":\"acceptance[0] PASS: supplied independent full-R0 PASS receipt f5a0cccce855b54db9cde601fd1936b4ffa49efcf3604b4a072c1949131fa75c was validated at 07:14:15.519Z, before dispatch at 07:14:16.708Z. acceptance[1] PASS under the binding Phase 0 reconciliation in Business R0_CONTRACT_CLOSURE.md: inspected Electron main-process IPC execution log, Vite launch/response evidence, shell/editor DOM JSON and editor.png. The screenshot visibly shows the shell, selected Video view and timeline; Electron main.cjs and Showcase.tsx remain present. The Higgsfield account-status error is retained and does not invalidate this bounded boot gate. acceptance[2] PASS: independently reran rg and found exactly 158 local Story Atom matches across 39 files, identical to retained storyatom_search.txt; cloud-plumbing search for mcp_storyatom, storyatom_mcp, supabase and railway returned zero matches in the audited executable paths. Inspected PARITY_MATRIX.md preserve rows and the binding owner authorization retaining these modules until Phase 2. acceptance[3] PASS: independently ran Python tests with bytecode/cache disabled: 645 passed, 5 skipped in 64.77s; frontend Vitest: 11 files/62 tests passed; both TypeScript projects passed with noEmit and incremental disabled; Vite production build with write:false transformed 1,753 modules and passed. Retained npm production-build log also records successful tsc/build execution. Independently ran schema/inventory validation: four schemas and provider/tool inventories passed; Claude/Codex version probes succeeded. acceptance[4] PASS on observable evidence: PHASE0_RESULT.md records files, commands, results, URL, process cleanup and limitations; all 20 listed evidence sizes/hashes match current files. HEAD remains edf6cda24534339607fe3bac3a36d067bf6a66f9 with zero subsequent commits, staged diff empty, and the recorded 12 dirty tracked files plus four untracked paths retained. No preservation-baseline paths are missing; port 5173 has no listener. Inspected source diffs and scoped deliverables show no added paid dispatch, deployment, secret values or cross-domain content. Browser caches remain disclosed. The report\u0027s cautious INCOMPLETE label does not override the binding owner reconciliation or these current checks.\"}",
+                           "outputHash":  "348893b40fdad5dcf2272f8e3fef4b4aa66d5bba920e8d43b895e87bbe2e278c",
+                           "promptHash":  "a399bdf4817e998ac71b499305a928f130e2a13263b6ffa73568b80a32dc5f1e",
+                           "promptBytes":  15719,
+                           "durationMs":  137378
+                       },
+    "validatedAt":  "2026-10-22T08:15:25.648Z"
+}

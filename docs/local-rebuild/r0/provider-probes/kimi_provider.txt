@@ -1,0 +1,3 @@
+Sanitized stdout excerpt (allowlisted fields only; arbitrary output discarded)
+providerSource=oauth
+kimi-code/kimi-for-coding

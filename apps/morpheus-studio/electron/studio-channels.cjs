@@ -168,7 +168,16 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
     'adapters:forgetCredential': ({ key }) => engine(['-m', 'cli.morpheus_cli', 'adapters', 'forget-credential', '--key', String(key)]),
     'adapters:testLLM': ({ engine: provider }) => engine(['-m', 'cli.morpheus_cli', 'adapters', 'test-llm', String(provider), '--json'], { timeoutMs: 120000 }),
     'adapters:higgsfieldStatus': ({ live } = {}) => higgsfield.status(live === true),
-    'adapters:higgsfieldAccount': () => engine(['-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-account', '--json']),
+    'adapters:higgsfieldAccount': async () => {
+      try {
+        return await engine(['-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-account', '--json']);
+      } catch (error) {
+        if (/Install the official @higgsfield\/cli/i.test(String(error?.message || error))) {
+          return { connected: false, status: 'disconnected', reason: 'CLI not installed' };
+        }
+        throw error;
+      }
+    },
     'adapters:higgsfieldRoutes': () => engine(['-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-routes', '--json']),
     'adapters:higgsfieldLogin': () => higgsfield.start(),
     'adapters:higgsfieldCancel': ({ sessionId }) => higgsfield.cancel(sessionId),

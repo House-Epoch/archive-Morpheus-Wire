@@ -11,6 +11,7 @@ import math
 import mimetypes
 import os
 import re
+import tempfile
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -462,7 +463,7 @@ def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
         raise exc
 
 from dotenv import load_dotenv
-from openai import AsyncOpenAI, OpenAI
+from types import SimpleNamespace
 
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(Path(__file__).resolve().parent.parent / ".env")
@@ -608,6 +609,71 @@ class LLMEmptyResponseError(RuntimeError):
     classifying it lets the client retry once before failing. Distinct from
     :class:`LLMResponseTruncatedError`, which means the output cap was hit.
     """
+
+
+def _cli_route_chat_create(request: dict[str, Any], profile: Any, *, route_call: Callable[..., Any] | None = None) -> Any:
+    """Translate the legacy chat-completion shape into the local cli-route SDK."""
+    if route_call is None:
+        from pipeline.llm.cli_route_client import call as route_call
+
+    messages = request.get("messages") or []
+    system_parts: list[str] = []
+    prompt_parts: list[str] = []
+    media_sources: list[str] = []
+    for message in messages:
+        role = str(message.get("role") or "user")
+        content = message.get("content") or ""
+        if isinstance(content, list):
+            text_parts = []
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                if isinstance(part.get("text"), str):
+                    text_parts.append(part["text"])
+                    continue
+                image = part.get("image_url") or part.get("input_image") or part.get("image")
+                url = str(image.get("url") or "") if isinstance(image, dict) else str(image or "")
+                if url:
+                    media_sources.append(url)
+            content = "\n".join(text_parts)
+        text = str(content)
+        (system_parts if role == "system" else prompt_parts).append(text)
+    response_format = request.get("response_format")
+    if response_format:
+        system_parts.append("Return output matching this JSON contract: " + json.dumps(response_format, ensure_ascii=False))
+    prompt = "\n\n".join(prompt_parts)
+    provider = "grok" if profile.name == "xai" else profile.name
+    if provider not in {"claude", "codex", "agy", "grok", "kimi"}:
+        raise RuntimeError(f"Provider {provider!r} is not available through the local cli-route catalog")
+    with tempfile.TemporaryDirectory(prefix="morpheus-cli-route-media-") as media_dir:
+        media_paths = []
+        for index, source in enumerate(media_sources):
+            if source.startswith("data:"):
+                header, separator, encoded = source.partition(",")
+                if not separator or ";base64" not in header or not header.startswith("data:image/"):
+                    raise ValueError("cli-route supports only local image files or base64 image data")
+                try:
+                    image_bytes = base64.b64decode(encoded, validate=True)
+                except ValueError:
+                    raise ValueError("invalid base64 image data in cli-route request") from None
+                suffix = mimetypes.guess_extension(header[5:].split(";", 1)[0]) or ".img"
+                target = Path(media_dir) / f"image-{index}{suffix}"
+                target.write_bytes(image_bytes)
+                media_paths.append(str(target))
+            else:
+                candidate = Path(source)
+                if not candidate.is_file():
+                    raise ValueError("remote image URLs are not allowed in local cli-route requests")
+                media_paths.append(str(candidate.resolve()))
+        result = route_call(provider, prompt,
+                      cwd=Path.cwd(), model=str(request.get("model") or profile.default_model),
+                      system="\n\n".join(system_parts), media=media_paths, timeout=120)
+    content = str(result.get("text") or "")
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content=content), finish_reason="stop")],
+        usage=None, model=str(request.get("model") or profile.default_model),
+        id="cli-route-local",
+    )
 
 
 def _resolve_provider_api_key(
@@ -1380,12 +1446,14 @@ def _sync_guarded_chat_create(create_call: Callable[[], Any]) -> Any:
 
 
 class _BaseXAIClient:
-    def __init__(self, api_key: str | None = None, *, provider: str | None = None):
+    def __init__(self, api_key: str | None = None, *, provider: str | None = None,
+                 route_call: Callable[..., Any] | None = None):
         # provider=None inherits the global default (MORPHEUSWIRE_LLM_PROVIDER);
         # provider="xai" pins this client to grok regardless of the default
         # (required for vision QC, the Morpheus agent, and any multimodal call).
         self.profile = _build_provider_profile(provider) if provider else _DEFAULT_PROFILE
         self.api_key = _resolve_provider_api_key(api_key, profile=self.profile)
+        self._route_call = route_call
         if not self.api_key:
             raise ValueError(
                 f"{self.profile.api_key_envs[0]} environment variable is required "
@@ -1443,11 +1511,10 @@ class _BaseXAIClient:
 class XAIClient(_BaseXAIClient):
     """Async xAI client for runtime modules."""
 
-    def __init__(self, api_key: str | None = None, *, provider: str | None = None):
-        super().__init__(api_key=api_key, provider=provider)
-        self.client = AsyncOpenAI(api_key=self.api_key, base_url=self.profile.base_url)
-        from pipeline.llm._prompt_trace import install_xai_trace
-        install_xai_trace(self.client, is_async=True)
+    def __init__(self, api_key: str | None = None, *, provider: str | None = None,
+                 route_call: Callable[..., Any] | None = None):
+        super().__init__(api_key=api_key, provider=provider, route_call=route_call)
+        self.client = None
 
     async def _chat_create(self, **request: Any) -> Any:
         """Single chokepoint for all chat-completion calls.
@@ -1462,19 +1529,8 @@ class XAIClient(_BaseXAIClient):
         from "xAI is in cooldown, fail fast and retry later".
         """
         async def _call_provider() -> Any:
-            try:
-                from core.circuit_breaker import get_breaker
-                breaker = get_breaker(
-                    "xai.chat",
-                    failure_threshold=10,
-                    window_seconds=60.0,
-                    open_seconds=30.0,
-                )
-            except Exception:
-                return await self.client.chat.completions.create(**request)
-            return await breaker.guard(
-                lambda: self.client.chat.completions.create(**request)
-            )
+            import asyncio
+            return await asyncio.to_thread(_cli_route_chat_create, request, self.profile, route_call=self._route_call)
 
         async def _call_with_empty_retry() -> Any:
             response = await _call_provider()
@@ -1818,11 +1874,10 @@ class XAIClient(_BaseXAIClient):
 class SyncXAIClient(_BaseXAIClient):
     """Sync xAI client for subprocess-style agent runners."""
 
-    def __init__(self, api_key: str | None = None, *, provider: str | None = None):
-        super().__init__(api_key=api_key, provider=provider)
-        self.client = OpenAI(api_key=self.api_key, base_url=self.profile.base_url)
-        from pipeline.llm._prompt_trace import install_xai_trace
-        install_xai_trace(self.client, is_async=False)
+    def __init__(self, api_key: str | None = None, *, provider: str | None = None,
+                 route_call: Callable[..., Any] | None = None):
+        super().__init__(api_key=api_key, provider=provider, route_call=route_call)
+        self.client = None
 
     def _chat_create(self, **request: Any) -> Any:
         """Sync chokepoint for chat-completion calls.
@@ -1833,9 +1888,7 @@ class SyncXAIClient(_BaseXAIClient):
         returns empty content.
         """
         def _call_provider() -> Any:
-            return _sync_guarded_chat_create(
-                lambda: self.client.chat.completions.create(**request)
-            )
+            return _sync_guarded_chat_create(lambda: _cli_route_chat_create(request, self.profile, route_call=self._route_call))
 
         def _call_with_empty_retry() -> Any:
             response = _call_provider()

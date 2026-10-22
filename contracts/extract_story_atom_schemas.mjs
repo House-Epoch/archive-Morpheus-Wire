@@ -1,0 +1,10 @@
+import { writeFileSync } from 'node:fs';
+const saRoot='D:/Luna Portal/Repos/StoryAtom/Story Atom/storyatom-cloud-mcp-build'; const mwRoot='D:/Luna Portal/Repos/Morpheus/Morpheuswire/morpheus-cloud-mcp-build';
+const saMod=await import(`file:///${saRoot}/service/sa/tools.mjs`); const mwMod=await import(`file:///${mwRoot}/src/core/tools/index.js`);
+const {z}=await import(`file:///${mwRoot}/node_modules/zod/index.js`);
+const out={schemas:{},unresolved:{}};
+for(const t of saMod.TOOLS) out.schemas[t.name]={inputSchema:t.inputSchema,sourcePath:'service/sa/tools.mjs',sourceCommit:'7daa83ce17c476923e1b1dbf39bd0765e1af859b'};
+for(const t of mwMod.TOOLS) out.schemas[t.name]={inputSchema:z.toJSONSchema(t.input,{target:'draft-7',io:'input'}),sourcePath:'src/core/tools/index.js',sourceCommit:'83d73be9a99d84e2d70b49838d70aa1565026f98'};
+const inv=JSON.parse((await import('node:fs')).readFileSync('docs/local-rebuild/r0/PARITY_DIFF.json','utf8'));
+for(const n of inv.sources['storyatom-sdk'].dynamicNativeMediaNames||[]) out.unresolved[n]={sourcePath:'SDK dynamic native-media registration',sourceCommit:'7daa83ce17c476923e1b1dbf39bd0765e1af859b',reason:'No static input schema is declared by the dynamic registration; schema is obtained from connected native provider at runtime.'};
+writeFileSync('contracts/local-mcp/v1/story_atom_tool_schemas.json',JSON.stringify(out,null,2)+'\n');

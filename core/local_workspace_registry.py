@@ -22,7 +22,11 @@ DEFAULT_DATABASE = Path.home() / ".morpheuswire" / "local_workspace.sqlite3"
 
 _LEGACY_OUTLINE_SELECTIONS = {
     ("codex", "gpt-6.1-sol", "medium"),
+    ("codex", "gpt-6.1-sol", "xhigh"),
+    ("codex", "gpt-6.1-sol", "xhigh"),
     ("codex", "gpt-6-luna", "low"),
+    ("codex", "gpt-6-luna", "medium"),
+    ("grok", "", "high"),
     ("agy", "gemini-3.8-flash", "high"),
     ("agy", "gemini-3.8-flash", "medium"),
     ("agy", "gemini-3.8-flash", "low"),
@@ -34,23 +38,30 @@ _LEGACY_OUTLINE_SELECTIONS = {
     ("agy", "flash_lite", "low"),
 }
 
+# Explicit combinations currently permitted by the local model registry. Chat
+# catalog entries are candidates; catalog presence alone does not verify access.
+_VERIFIED_CHAT_SELECTIONS = {
+    ("claude", "claude-opus-5-5", "high"),
+    ("codex", "gpt-6.1-sol", "medium"),
+    ("codex", "gpt-6.1-sol", "xhigh"),
+    ("codex", "gpt-6-luna", "low"),
+    ("codex", "gpt-6-luna", "medium"),
+}
+
 
 class _ChatModelSelections:
-    """One model for everything: any CLI, model and effort the studio's model menu offers.
-
-    The menu is the director chat's provider list; Story Atom, the directors and the chat
-    all run on the same selection. The earlier Codex/Gemini outline combinations stay valid.
-    """
+    """One model for everything, restricted to explicitly permitted combinations."""
 
     def _combos(self) -> set[tuple[str, str, str]]:
         from pipeline.llm.director_chat import PROVIDERS
 
-        combos = set(_LEGACY_OUTLINE_SELECTIONS)
-        for provider_id, provider in PROVIDERS.items():
-            for model_id, _label in provider.models:
-                for effort in provider.efforts or ("",):
-                    combos.add((provider_id, model_id, effort))
-        return combos
+        catalog = {
+            (provider_id, model_id, effort)
+            for provider_id, provider in PROVIDERS.items()
+            for model_id, _label in provider.models
+            for effort in provider.efforts or ("",)
+        }
+        return _VERIFIED_CHAT_SELECTIONS & catalog
 
     def __contains__(self, selection: object) -> bool:
         return selection in self._combos()

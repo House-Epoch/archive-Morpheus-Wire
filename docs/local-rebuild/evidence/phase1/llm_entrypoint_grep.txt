@@ -1,0 +1,6 @@
+Acceptance[0] corrective source search (2026-10-22); findings retained, not a zero-caller result:
+pipeline/project_cover.py:1768: SyncXAIClient construction; :1769 generate_text call
+pipeline/llm/xai_client.py:1448: AsyncOpenAI construction; :1474/:1476 chat.completions.create direct calls
+pipeline/llm/xai_client.py:1823: OpenAI construction; :1837 chat.completions.create direct call
+pipeline/llm/xai_client.py:510: https://api.x.ai/v1 external base URL
+pipeline/llm/xai_client.py:545: https://api.deepseek.com external base URL
