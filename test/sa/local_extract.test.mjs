@@ -55,3 +55,23 @@ test('writer applies strictly in order, matches names, resolves time point refs,
   assert.equal((await currentJob(store, project_id)).job, 'extract_time_point_0004');
   await store.close();
 });
+
+test('parents named by workers become real born_from links (same moment and earlier moments)', async () => {
+  const { store, project_id } = await project();
+  const filled = new Map([
+    ['time_point_0001', { characters: [{ name: 'EVAN MERCER', time_points: ['time_point_0001'] }], locations: [{ name: 'Last Light Bar', time_points: ['time_point_0001'] }],
+      dialogue: [{ name: 'We close at two.', time_points: ['time_point_0001'], born_from: ['EVAN MERCER'] }],
+      action: [{ name: 'Evan wipes the counter', time_points: ['time_point_0001'], born_from: ['EVAN', 'Last Light Bar'] }] }],
+    ['time_point_0002', { action: [{ name: 'Evan pours a whiskey', time_points: ['time_point_0002'], born_from: ['EVAN (V.O.)', 'LAST LIGHT BAR', 'Nobody Known'] }] }],
+  ]);
+  const r = await applyInOrder(store, project_id, filled);
+  assert.equal(r.applied.length, 2);
+  assert.equal(r.applied.reduce((n, a) => n + a.rejected, 0), 0);
+  const g = await loadGraph(store, project_id);
+  const id = (kind, name) => [...g.nodes.values()].find(n => n.kind === kind && n.name === name)?.id;
+  const evan = id('characters', 'EVAN MERCER'), bar = id('locations', 'Last Light Bar');
+  assert.deepEqual(g.parents.get(id('dialogue', 'We close at two.')), [evan], 'the line is born from its speaker');
+  assert.deepEqual([...g.parents.get(id('action', 'Evan wipes the counter'))].sort(), [evan, bar].sort());
+  assert.deepEqual([...g.parents.get(id('action', 'Evan pours a whiskey'))].sort(), [evan, bar].sort(), 'later moments link to earlier nodes; unknown names are left out');
+  await store.close();
+});
