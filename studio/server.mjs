@@ -169,6 +169,8 @@ app.post('/studio-api/chat', route(async (req, res) => {
   if (!env.XAI_API_KEY) throw fail(503, 'XAI_API_KEY is not set.');
   const { messages, project } = req.body || {};
   if (!Array.isArray(messages) || !messages.length) throw fail(400, 'invalid_request');
+  // The id goes into the operator's instructions: only a well-formed project id is accepted.
+  if (project !== undefined && project !== null && !/^project_[a-z0-9_]{1,160}$/.test(String(project))) throw fail(400, 'invalid_project');
   const clients = {};
   for (const service of CHAT_SERVICES) clients[service] = await mcp(person, service);
   const byName = new Map();
