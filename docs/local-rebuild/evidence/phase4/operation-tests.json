@@ -1,0 +1,206 @@
+{
+  "scope": "Test-to-operation index, not a live provider-success receipt. Assertions and labeled fixture boundaries are in tests/test_morpheus_phase4.py.",
+  "operations": {
+    "assemble_workspace": [
+      "test_real_video_audio_assembly_and_dissection"
+    ],
+    "cancel_provider_job": [
+      "test_style_reference_transfer_wave_and_bound_approval_presentation"
+    ],
+    "collect_provider_job": [
+      "test_execute_collect_and_reopen_real_artifacts",
+      "test_collected_turnaround_uses_pinned_real_crop_algorithm",
+      "test_native_sibling_jobs_survive_media_collection",
+      "test_late_running_result_is_history_and_never_replaces_newer",
+      "test_collect_without_link_skips_crops_and_failed_crop_keeps_parent",
+      "test_provider_failure_and_local_dialogue_outcomes_are_durable",
+      "test_jobs_keep_workspace_scopes_separate"
+    ],
+    "compose_board_sheets": [
+      "test_real_director_board_and_layout"
+    ],
+    "compose_director_board": [
+      "test_real_director_board_and_layout"
+    ],
+    "estimate_wave": [
+      "test_style_reference_transfer_wave_and_bound_approval_presentation"
+    ],
+    "execute_provider_job": [
+      "test_no_confirmation_means_zero_provider_calls",
+      "test_changed_payload_price_or_graph_invalidates_approval",
+      "test_graph_record_cannot_forge_host_consent",
+      "test_execute_collect_and_reopen_real_artifacts",
+      "test_ambiguous_dispatch_never_resubmits",
+      "test_collected_turnaround_uses_pinned_real_crop_algorithm",
+      "test_native_sibling_jobs_survive_media_collection",
+      "test_late_running_result_is_history_and_never_replaces_newer",
+      "test_collect_without_link_skips_crops_and_failed_crop_keeps_parent",
+      "test_provider_failure_and_local_dialogue_outcomes_are_durable",
+      "test_jobs_keep_workspace_scopes_separate"
+    ],
+    "finalize_media_upload": [
+      "test_upload_multilink_history_selection_and_delivery",
+      "test_real_director_board_and_layout",
+      "test_upload_mime_and_path_escape_rejected",
+      "test_gif_is_not_mislabeled_as_video",
+      "test_unlink_replay_preserves_history_and_requires_revision",
+      "test_real_video_audio_assembly_and_dissection",
+      "test_native_core_receives_media_and_remains_mutable",
+      "test_style_reference_transfer_wave_and_bound_approval_presentation",
+      "test_frame_review_ticket_flags_rebase_and_media_batch",
+      "test_provider_failure_and_local_dialogue_outcomes_are_durable",
+      "test_local_rebase_card_restores_previous_media_after_confirmation"
+    ],
+    "frame_flag": [
+      "test_frame_review_ticket_flags_rebase_and_media_batch"
+    ],
+    "get_agent_policy": [
+      "test_live_catalog_adapter_and_pinned_doctrine_offline_boundary"
+    ],
+    "get_approval_state": [
+      "test_style_reference_transfer_wave_and_bound_approval_presentation"
+    ],
+    "get_execution_updates": [
+      "test_style_reference_transfer_wave_and_bound_approval_presentation"
+    ],
+    "get_frame_review_state": [
+      "test_frame_review_ticket_flags_rebase_and_media_batch"
+    ],
+    "get_media_delivery": [
+      "test_upload_multilink_history_selection_and_delivery"
+    ],
+    "get_profile": [
+      "test_live_catalog_adapter_and_pinned_doctrine_offline_boundary"
+    ],
+    "get_provider_tool_schema": [
+      "test_live_catalog_adapter_and_pinned_doctrine_offline_boundary"
+    ],
+    "get_stage_doctrine": [
+      "test_live_catalog_adapter_and_pinned_doctrine_offline_boundary"
+    ],
+    "get_workflow_contract": [
+      "test_live_catalog_adapter_and_pinned_doctrine_offline_boundary"
+    ],
+    "import_style_reference": [
+      "test_style_reference_transfer_wave_and_bound_approval_presentation",
+      "test_local_rebase_card_restores_previous_media_after_confirmation"
+    ],
+    "link_node_media": [
+      "test_upload_multilink_history_selection_and_delivery",
+      "test_unlink_replay_preserves_history_and_requires_revision",
+      "test_native_core_receives_media_and_remains_mutable",
+      "test_local_rebase_card_restores_previous_media_after_confirmation"
+    ],
+    "list_media": [
+      "test_frame_review_ticket_flags_rebase_and_media_batch"
+    ],
+    "list_media_providers": [
+      "test_live_catalog_adapter_and_pinned_doctrine_offline_boundary"
+    ],
+    "list_node_media": [
+      "test_execute_collect_and_reopen_real_artifacts",
+      "test_upload_multilink_history_selection_and_delivery",
+      "test_native_core_receives_media_and_remains_mutable",
+      "test_late_running_result_is_history_and_never_replaces_newer",
+      "test_local_rebase_card_restores_previous_media_after_confirmation",
+      "test_jobs_keep_workspace_scopes_separate"
+    ],
+    "list_provider_tools": [
+      "test_live_catalog_adapter_and_pinned_doctrine_offline_boundary"
+    ],
+    "list_workflow_instructions": [
+      "test_live_catalog_adapter_and_pinned_doctrine_offline_boundary"
+    ],
+    "plan_boards": [
+      "test_real_director_board_and_layout"
+    ],
+    "prepare_provider_job": [
+      "test_host_confirmation_requires_ui_capability",
+      "test_no_confirmation_means_zero_provider_calls",
+      "test_changed_payload_price_or_graph_invalidates_approval",
+      "test_graph_record_cannot_forge_host_consent",
+      "test_execute_collect_and_reopen_real_artifacts",
+      "test_ambiguous_dispatch_never_resubmits",
+      "test_confirmation_survives_interrupted_graph_write",
+      "test_collected_turnaround_uses_pinned_real_crop_algorithm",
+      "test_imported_prepared_payload_cannot_upload_unbound_file",
+      "test_real_host_subprocess_boundary_and_single_use_card",
+      "test_native_sibling_jobs_survive_media_collection",
+      "test_late_running_result_is_history_and_never_replaces_newer",
+      "test_collect_without_link_skips_crops_and_failed_crop_keeps_parent",
+      "test_provider_failure_and_local_dialogue_outcomes_are_durable",
+      "test_jobs_keep_workspace_scopes_separate"
+    ],
+    "prepare_style_transfer": [
+      "test_style_reference_transfer_wave_and_bound_approval_presentation"
+    ],
+    "raise_flag": [
+      "test_frame_review_ticket_flags_rebase_and_media_batch"
+    ],
+    "read_provider_job": [
+      "test_host_confirmation_requires_ui_capability"
+    ],
+    "read_wave": [
+      "test_style_reference_transfer_wave_and_bound_approval_presentation"
+    ],
+    "read_workflow_instruction": [
+      "test_live_catalog_adapter_and_pinned_doctrine_offline_boundary"
+    ],
+    "rebase_choices": [
+      "test_frame_review_ticket_flags_rebase_and_media_batch",
+      "test_local_rebase_card_restores_previous_media_after_confirmation"
+    ],
+    "recover_provider_job": [
+      "test_ambiguous_dispatch_never_resubmits"
+    ],
+    "refresh_media_preview": [
+      "test_frame_review_ticket_flags_rebase_and_media_batch"
+    ],
+    "request_wave_approval": [
+      "test_style_reference_transfer_wave_and_bound_approval_presentation"
+    ],
+    "reserve_media_upload": [
+      "test_upload_multilink_history_selection_and_delivery",
+      "test_real_director_board_and_layout",
+      "test_upload_mime_and_path_escape_rejected",
+      "test_gif_is_not_mislabeled_as_video",
+      "test_unlink_replay_preserves_history_and_requires_revision",
+      "test_real_video_audio_assembly_and_dissection",
+      "test_native_core_receives_media_and_remains_mutable",
+      "test_style_reference_transfer_wave_and_bound_approval_presentation",
+      "test_frame_review_ticket_flags_rebase_and_media_batch",
+      "test_provider_failure_and_local_dialogue_outcomes_are_durable",
+      "test_local_rebase_card_restores_previous_media_after_confirmation"
+    ],
+    "run_link_media": [
+      "test_frame_review_ticket_flags_rebase_and_media_batch"
+    ],
+    "select_media": [
+      "test_upload_multilink_history_selection_and_delivery"
+    ],
+    "set_clip_audio": [
+      "test_real_video_audio_assembly_and_dissection"
+    ],
+    "set_master_audio": [
+      "test_real_video_audio_assembly_and_dissection"
+    ],
+    "story_atom_approval": [
+      "test_agent_confirmation_refused",
+      "test_style_reference_transfer_wave_and_bound_approval_presentation"
+    ],
+    "story_atom_approve": [
+      "test_style_reference_transfer_wave_and_bound_approval_presentation"
+    ],
+    "story_atom_frame_review": [
+      "test_frame_review_ticket_flags_rebase_and_media_batch"
+    ],
+    "story_atom_press": [
+      "test_agent_confirmation_refused"
+    ],
+    "unlink_node_media": [
+      "test_upload_multilink_history_selection_and_delivery",
+      "test_unlink_replay_preserves_history_and_requires_revision",
+      "test_native_core_receives_media_and_remains_mutable"
+    ]
+  }
+}

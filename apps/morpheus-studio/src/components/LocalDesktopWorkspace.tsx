@@ -10,6 +10,7 @@ import { StudioTopBar } from './studio/StudioTopBar';
 import { queueFirstTurn } from './studio/directorTurns';
 import { GuidedTour } from './tour/GuidedTour';
 import { HelpButton, OPEN_TOUR_EVENT } from './tour/HelpButton';
+import { MediaApprovalCards } from './studio/MediaApprovalCards';
 import { markTourSeen, tourSeen, type TourActions } from './tour/tourSteps';
 import './studio/studio.css';
 
@@ -176,6 +177,7 @@ export function LocalDesktopWorkspace() {
           {inProject ? (
             <Suspense fallback={<LoadingScreen message="Opening project…" />}>
               <ProjectWorkspace />
+              {currentProject?.localPath && <MediaApprovalCards projectDir={currentProject.localPath} />}
             </Suspense>
           ) : (
             <ProjectShelf onOpen={openProject} onCreate={(r) => void createProject(r)} creating={creating}

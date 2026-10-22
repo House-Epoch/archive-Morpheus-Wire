@@ -11,7 +11,8 @@ import * as workspaces from './service/sa/workspaces.mjs';
 import * as flags from './service/sa/flags.mjs';
 import {startIngest, settled, readRun, listRuns} from './service/sa/runs.mjs';
 import {withContinuation, withRejectedChange} from './service/sa/continuation.mjs';
-import {rebaseForm} from './service/sa/media.mjs';
+import {rebaseForm, requiredMedia, linkMedia, frameFlag} from './service/sa/media.mjs';
+import {staleSet} from './service/sa/stale.mjs';
 
 export async function evaluate(input) {
   const store = createMemoryStore();
@@ -65,6 +66,34 @@ export async function evaluate(input) {
   } else {
     await owned();
     switch(name) {
+      case '__media_required': result={items:await requiredMedia(store,a.project_id,a.workspace_id)};break;
+      case '__media_stale': result={items:await staleSet(store,a.project_id,a.workspace_id)};break;
+      case '__media_link': result=await linkMedia(store,a);break;
+      case '__media_unlink': {
+        // Retain link history while retiring every native copy, including the
+        // original time-point snap-back and workspace/project pointers.
+        for (const table of ['sa_nodes','sa_time_points']) {
+          for (const row of await store.list(table,{project_id:a.project_id})) {
+            if ((row.media||[]).some(l=>l.link_id===a.link_id))
+              await store.update(table,{project_id:a.project_id,id:row.id},{media:row.media.map(l=>l.link_id===a.link_id?{...l,superseded:true,retired:true}:l)});
+          }
+        }
+        if (a.workspace_id) {
+          const ws=await store.get('sa_workspaces',{project_id:a.project_id,id:a.workspace_id});
+          const pointer=[a.node,a.slot||a.role,a.time_point].filter(Boolean).join(':');
+          if (ws?.media?.[pointer]===a.media_id) {
+            const media={...ws.media};delete media[pointer];
+            await store.update('sa_workspaces',{project_id:a.project_id,id:a.workspace_id},{media});
+          }
+        }
+        if (a.role==='cover' && a.node===a.project_id) {
+          const p=await owned();
+          if(p.cover_media_id===a.media_id)await store.update('sa_projects',{id:a.project_id},{cover_media_id:null});
+        }
+        result={ok:true,link_id:a.link_id,retired:true};break;
+      }
+      case '__media_frame': result=await frameFlag(store,a);break;
+      case '__media_flag': result=await flags.raiseFlag(store,flags.FLAG_KINDS.includes(a.kind)?a:{...a,kind:'other',message:`[${a.kind}] ${a.message}`});break;
       case 'open_project': case 'get_project_state':
         result={...await reads.overview(store,a.project_id),workflow:await pass.currentJob(store,a.project_id),backend:'local_story_atom',source_commit:'7daa83ce17c476923e1b1dbf39bd0765e1af859b'}; break;
       case 'list_documents':

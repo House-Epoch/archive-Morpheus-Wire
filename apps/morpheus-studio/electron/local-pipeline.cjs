@@ -32,6 +32,9 @@ function createLocalPipeline({ python, cwd, database, verifyProject, finishCance
     if (!stages.has(stage)) throw new Error('Choose a supported local pipeline stage.');
     const inspection = await verifyProject(projectDir);
     if (inspection?.outcome !== 'ok') throw new Error('Open an existing, valid local project before running a stage.');
+    if (mediaAuthorized === true && require('node:fs').existsSync(require('node:path').join(inspection.path, 'graph', 'project_graph.json'))) {
+      throw new Error('Native media requires a frozen provider job and its in-app approval card. Broad stage authorization is disabled for this project.');
+    }
     if ([...active.values()].some(item => item.projectDir === inspection.path)) {
       throw new Error('A local pipeline stage is already running for this project.');
     }

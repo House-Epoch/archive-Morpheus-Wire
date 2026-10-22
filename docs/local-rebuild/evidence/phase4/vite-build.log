@@ -1,0 +1,27 @@
+vite v7.3.6 building client environment for production...
+transforming...
+node.exe : Browserslist: browsers data (caniuse-lite) is 10 months old. Please run:
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Browserslist: b...ld. Please run::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+✓ 1754 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/splash.html                             0.63 kB │ gzip:  0.34 kB
+dist/index.html                             11.99 kB │ gzip:  4.44 kB
+dist/assets/splash-Ce6cyGy-.css              2.42 kB │ gzip:  0.99 kB
+dist/assets/ProjectWorkspace-C0rNObzM.css   32.13 kB │ gzip:  6.74 kB
+dist/assets/index-iZJrIH7h.css             490.78 kB │ gzip: 84.42 kB
+dist/assets/vendor-state-IE1qp6iP.js         0.65 kB │ gzip:  0.41 kB
+dist/assets/splash-D18PLHER.js               1.14 kB │ gzip:  0.62 kB
+dist/assets/MorpheusLogo-E3PXuptw.js         5.71 kB │ gzip:  2.59 kB
+dist/assets/vendor-icons-BdxgJqLX.js        10.08 kB │ gzip:  3.86 kB
+dist/assets/index-D0MAvhTs.js               90.76 kB │ gzip: 28.97 kB
+dist/assets/ProjectWorkspace-CizNCNEh.js   106.58 kB │ gzip: 36.35 kB
+dist/assets/vendor-B156k3BS.js             226.31 kB │ gzip: 69.75 kB
+✓ built in 15.45s

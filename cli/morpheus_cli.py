@@ -162,9 +162,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 2
     model_override = ({"providerId": args.test_provider, "modelId": args.test_model,
                        "reasoningEffort": args.test_effort} if all(override_values) else None)
-    if args.authorize_media and os.environ.get("MORPHEUS_DIRECTOR_AGENT") == "1":
-        # The director agent proposes paid media; only the creator's approval card starts it.
-        print("Paid media starts only from the creator's approval in the studio; ask with request_approval.",
+    if args.authorize_media:
+        # A broad command-line boolean cannot bind person consent to a payload.
+        print("Paid media requires a frozen local provider job and its in-app approval card; --authorize-media cannot authorize spending.",
               file=sys.stderr)
         return 3
     try:

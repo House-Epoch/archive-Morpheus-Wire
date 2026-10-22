@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator
 
 from contracts.local_mcp_runtime import ContractError, ProjectStore, confined
 from contracts.local_story_core import CORE, call_core, schema_for
+from contracts.local_media import LocalMedia, OPS as MEDIA_OPS, schema_for as media_schema
 
 
 class LocalStoryAtom:
@@ -42,7 +43,7 @@ class LocalStoryAtom:
     def list_tools(self) -> list[dict[str, Any]]:
         snapshot = self._schema_snapshot()
         # Every pinned operation is advertised with its enforceable local schema.
-        return [{"name": name, "description": self.OPERATIONS.get(name, f"Pinned local Story Atom operation: {name}."), "inputSchema": schema_for(name, snapshot) if name in CORE else entry["inputSchema"]}
+        return [{"name": name, "description": self.OPERATIONS.get(name, f"Pinned local Story Atom operation: {name}."), "inputSchema": media_schema(name, snapshot) if name in MEDIA_OPS else schema_for(name, snapshot) if name in CORE else entry["inputSchema"]}
                 for name, entry in sorted(snapshot.get("tools", {}).items())]
 
     @staticmethod
@@ -94,6 +95,12 @@ class LocalStoryAtom:
             raise ContractError(f"operation is not implemented locally: {name}")
         if not isinstance(arguments, dict):
             raise ContractError("arguments must be an object")
+        if name == 'get_skill' and str(arguments.get('skill','')).startswith('morpheus_'):
+            errors=list(Draft202012Validator(schema_for(name,self._schema_snapshot())).iter_errors(arguments))
+            if errors:raise ContractError('invalid skill arguments: '+errors[0].message)
+            return LocalMedia(self)._doctrine(name, {**arguments,'name':arguments['skill'],'length':arguments.get('limit',12000)})
+        if name in MEDIA_OPS:
+            return LocalMedia(self).call(name, arguments)
         if name in CORE:
             return call_core(self, name, arguments)
         self._validate_arguments(name, arguments)

@@ -69,6 +69,8 @@ type StudioSettings = Record<string, any>;
 
 /** The studio's bridge to this computer. Electron: electron/preload.cjs. Browser: src/main.tsx. */
 interface ElectronAPI {
+  mediaCards?: (projectDir: string) => Promise<{ revision: number; cards: import('./components/studio/MediaApprovalCards').MediaApprovalCard[] }>;
+  mediaConfirm?: (args: { projectDir: string; job_id: string; manifest_hash: string; expected_version: number; challenge: string }) => Promise<unknown>;
   isElectron: boolean;
   getPathForFile: (file: File) => string;
   selectFiles: () => Promise<string[]>;

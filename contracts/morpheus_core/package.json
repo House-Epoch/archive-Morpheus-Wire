@@ -1,0 +1,9 @@
+{
+  "name": "morpheus-local-media-core",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "sharp": "0.34.4",
+    "zod": "4.6.7"
+  }
+}

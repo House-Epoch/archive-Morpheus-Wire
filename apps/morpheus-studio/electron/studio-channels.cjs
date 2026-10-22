@@ -9,6 +9,7 @@ const { createDirectorChat } = require('./director-chat.cjs');
 const { createHiggsfieldAuth } = require('./higgsfield-auth.cjs');
 const { recipeSummary, runSetup } = require('./cli-setup.cjs');
 const { engineStatus, runEngineSetup } = require('./engine.cjs');
+const { createMediaApproval } = require('./media-approval.cjs');
 
 // The demo's identity (pipeline/demo_project.py DEMO_ID).
 const DEMO_PROJECT_ID = 'proj_d3e0a11ce5a1';
@@ -107,7 +108,10 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
   });
   const higgsfield = createHiggsfieldAuth((live) => engine(['-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-status', '--json', ...(live ? ['--live'] : [])]));
 
+  const mediaApproval = createMediaApproval({engine, verifiedPath});
   const handlers = {
+    'media:cards': (args) => mediaApproval.list(args),
+    'media:confirm': (args) => mediaApproval.confirm(args),
     'project:listLocal': () => {
       // Concurrent shelf loads share one scan; every later scan reads fresh files.
       listing = listing || listProjects().finally(() => { listing = null; });

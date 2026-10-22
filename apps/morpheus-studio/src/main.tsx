@@ -21,6 +21,8 @@ if (typeof window !== 'undefined' && !window.electronAPI) {
 
   const api: ElectronAPI = {
     isElectron: false,
+    mediaCards: (projectDir) => invoke('media:cards', { projectDir }),
+    mediaConfirm: (args) => invoke('media:confirm', args),
     getPathForFile: () => '',
     selectFiles: async () => [],
     selectDirectory: async () => window.prompt('Folder path on this computer:')?.trim() || null,

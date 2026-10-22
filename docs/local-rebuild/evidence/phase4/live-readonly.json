@@ -1,0 +1,19 @@
+{
+  "at": "2026-10-22T15:28:12Z",
+  "project_path": "D:\\Luna Portal\\Tools\\state\\NK-Onyx\\phase4-native-unapproved-1792681799",
+  "job_id": "job_aeef3d6133504942a13975794793a497",
+  "manifest_hash": "a8ae8c233572bd89e052cbb991bef8f8f3129f1a6262fbb785e82b5d52724ec7",
+  "state": "prepared",
+  "model": "seedream_5_0_flash",
+  "estimate": {
+    "credits": 0.5,
+    "unit": "Higgsfield credits",
+    "source": "higgsfield_cli_cost"
+  },
+  "balance_credits": 416.62,
+  "generation_calls": 0,
+  "confirmation_given": false,
+  "provider_schema_hash": "e5807e112c30e67c9b9e8b61a261a79cb46ef855e98a0c57e73382fb12c3c8ba",
+  "default_parameters_frozen": true,
+  "prior_unapproved_job_cancelled": "job_730bef7c58d444bdbc65f523cda5875c"
+}

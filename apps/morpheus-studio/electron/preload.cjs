@@ -9,6 +9,8 @@ const listen = (channel) => (callback) => {
 // Keep in step with ElectronAPI in src/app-globals.d.ts and the browser bridge in src/main.tsx.
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
+  mediaCards: (projectDir) => ipcRenderer.invoke('media:cards', { projectDir }),
+  mediaConfirm: (args) => ipcRenderer.invoke('media:confirm', args),
   // Dropped File objects no longer carry .path; Electron resolves it here.
   getPathForFile: (file) => { try { return webUtils.getPathForFile(file) || ''; } catch { return ''; } },
   selectFiles: () => ipcRenderer.invoke('dialog:selectFiles'),

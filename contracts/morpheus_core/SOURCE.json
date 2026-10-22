@@ -1,0 +1,66 @@
+{
+  "commit": "83d73be9a99d84e2d70b49838d70aa1565026f98",
+  "files": [
+    {
+      "path": "src/core/compose/assembly.js",
+      "sha256": "b966c51371d10c5f39cbfb5c295607d6bd23a8a91102d915a9336a373edcbc28"
+    },
+    {
+      "path": "src/core/compose/director-board.js",
+      "sha256": "dcc91a4d02450cfc3deb86f29d593e758457c9fdbbcfcd35d20d274b1954e48c"
+    },
+    {
+      "path": "src/core/compose/dissect.js",
+      "sha256": "70bc0f331db23b7cbde5d12508a31ae810ea07a830824ac472adefdd190d8dcf"
+    },
+    {
+      "path": "src/core/compose/layout-sheet.js",
+      "sha256": "05c0aa8b5458ef80b621f5841e4b04d2bf76ac5c47e638b158c6981dd1425ef5"
+    },
+    {
+      "path": "src/core/compose/reference-sheets.js",
+      "sha256": "113c7ddb2f0d24d641824900d25a04fe4ef25c4caf8a68ba9a85dda810a1c65f"
+    },
+    {
+      "path": "src/core/compose/service.js",
+      "sha256": "99ee7acf2aad5c7436c620260b68a85514816510fcf3c54b142f8cd8b061350b"
+    },
+    {
+      "path": "src/core/compose/style-transfer.js",
+      "sha256": "fed79cb6ef2a5846558e822515784f7acbcccff792cb5a00b4572e6811e52195"
+    },
+    {
+      "path": "src/core/compose/text.js",
+      "sha256": "633bbcb48ee88369ebdeccecad9239d74792716104f39572f7dc1b51f1340929"
+    },
+    {
+      "path": "src/core/execution/dialogue.js",
+      "sha256": "b5ad6cc215880e6a1698fbe1ec2f49fcd2758395485127b4100f5626c15d81d9"
+    },
+    {
+      "path": "src/core/execution/image-preparation.js",
+      "sha256": "4f0c8a83ce7d579caa9e6047899ed272e3143150f11d1ca9968dd10123769cc1"
+    },
+    {
+      "path": "src/core/execution/links.js",
+      "sha256": "be351837f2f7ce4dcbca16c5e1795c84ecda08b4b9a8ce7c8ab9ed9aa57b4c6d"
+    },
+    {
+      "path": "src/core/execution/provider-output.js",
+      "sha256": "406bc49e566b98b2db92bf4b1c381ed2fb28c3e98f71a2037800755d099ee245"
+    },
+    {
+      "path": "src/core/execution/routes.js",
+      "sha256": "2f1210ea0f0161f6942c456fc3b09244e4915623981c50e3b20b5c1c990bf3c6"
+    },
+    {
+      "path": "src/core/ids.js",
+      "sha256": "ea53846a29dabe8019f7a12b52302e9d07d5f5ad3f96fd83bc9da05015292d72"
+    }
+  ],
+  "doctrine": {
+    "artifact": "doctrine.json",
+    "sha256": "631b319faf411a2520a5f2c462bea2d406bdead322d3c907d01c19fa5257e039",
+    "source": "Exact frozen AGENTS.md, tools/doctrine stages, orchestration-skills text, build-data reference catalog. Local safety adaptation is returned separately by local_media.py."
+  }
+}

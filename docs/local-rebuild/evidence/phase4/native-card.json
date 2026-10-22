@@ -1,0 +1,17 @@
+{
+  "actualElectron": true,
+  "url": "app://studio/index.html",
+  "card": {
+    "count": 1,
+    "job": "job_aeef3d6133504942a13975794793a497",
+    "hash": "a8ae8c233572bd89e052cbb991bef8f8f3129f1a6262fbb785e82b5d52724ec7",
+    "estimate": {
+      "credits": 0.5,
+      "source": "higgsfield_cli_cost",
+      "unit": "Higgsfield credits"
+    }
+  },
+  "confirmationClicked": false,
+  "screenshot": "output/playwright/phase4/approval-card.png",
+  "collapsedScreenshot": "output/playwright/phase4/approval-card-collapsed.png"
+}

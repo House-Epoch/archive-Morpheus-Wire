@@ -340,11 +340,14 @@ def test_31_point_cleanup_windows_are_exact_and_options_not_truncated(tmp_path):
 
 def test_native_core_preserves_auxiliary_media_and_index_recovery(tmp_path):
     p=Project(tmp_path,1); p.change(characters=[{'name':'Mara','time_points':[TP]}])
-    (tmp_path/'fixture.bin').write_bytes(b'local test fixture, not provider media')
-    linked=p.service.call('link_node_media',{'node':'character_mara','path':'fixture.bin','expectedRevision':p.service.store.read()['revision']})
+    from PIL import Image
+    Image.new('RGB',(32,24),'blue').save(tmp_path/'fixture.png')
+    reserved=p.write('reserve_media_upload',filename='fixture.png',mime_type='image/png',size=(tmp_path/'fixture.png').stat().st_size,idempotency_key='aux-reserve-fixture')
+    asset=p.write('finalize_media_upload',media_id=reserved['media_id'],source_path='fixture.png',idempotency_key='aux-finalize-fixture')
+    p.write('link_node_media',node='character_mara',media_id=asset['media_id'],role='reference',idempotency_key='aux-link-fixture')
     p.change(characters=[{'node':'character_mara','expected_version':1,'description':'Updated'}])
-    graph=p.service.store.read(); assert any(n['id']==linked['nodeId'] for n in graph['nodes'])
-    assert any(e['to']==linked['nodeId'] for e in graph['edges'])
+    graph=p.service.store.read(); assert any(n['id']==asset['media_id'] for n in graph['nodes'])
+    assert any(e['to']==asset['media_id'] for e in graph['edges'])
     with p.service.store._connect() as db: db.execute('DELETE FROM graph_index')
     s=LocalStoryAtom(tmp_path)
     with s.store._connect() as db:

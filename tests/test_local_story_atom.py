@@ -67,107 +67,14 @@ def test_bulk_import_rejects_stale_revision_root_and_lease(tmp_path):
         })
 
 
-@pytest.mark.parametrize("operation", ["execute_provider_job", "prepare_provider_job"])
-def test_actual_provider_execution_fails_closed(tmp_path, operation):
+@pytest.mark.parametrize("operation", ["execute_provider_job", "prepare_provider_job", "reserve_media_upload", "finalize_media_upload", "link_node_media", "select_media", "cancel_provider_job", "recover_provider_job", "collect_provider_job"])
+def test_media_operations_reject_legacy_placeholder_arguments(tmp_path, operation):
+    # Phase 4 requires the actual pinned schema, not arbitrary graph records.
     service = LocalStoryAtom(tmp_path)
-    with pytest.raises(ContractError, match="local_unavailable"):
-        service.call(operation, {})
-
-
-@pytest.mark.parametrize("operation", ["estimate_wave", "reserve_media_upload", "finalize_media_upload", "import_style_reference", "prepare_style_transfer", "read_provider_job", "recover_provider_job", "collect_provider_job", "cancel_provider_job"])
-def test_local_provider_support_operations_persist_or_read_back(tmp_path, operation):
-    service = LocalStoryAtom(tmp_path)
-    (tmp_path / "upload.bin").write_bytes(b"local upload")
-    service.store.grant_lease("seed", "seed-run", 0)
-    service.call("graph_import", {
-        "contractVersion": "local-mcp/v1", "projectId": "p", "expectedRevision": 0,
-        "sourceRevision": 0, "idempotencyKey": "provider-seed",
-        "writer": {"kind": "coordinator", "runId": "seed-run", "attemptId": "seed", "leaseId": "seed"},
-        "nodes": [{"id": "provider-job-1", "type": "provider_job", "fields": {"status": "pending"}},
-                  {"id": "workflow-job-1", "type": "workflow_job", "fields": {"status": "pending"}}], "edges": [],
-    })
-    args = {"job": "provider-job-1", "expectedRevision": 1}
-    if operation == "estimate_wave":
-        before = service.store.read()
-        result = service.call(operation, {"wave_id": "wave-1"})
-        assert result["wave"] == "wave-1" and result["jobCount"] == 1
-        assert service.store.read() == before
-    elif operation == "finalize_media_upload":
-        result = service.call(operation, {"reservationId": "reservation-1", "path": "upload.bin", "expectedRevision": 1})
-        persisted = service.store.read()
-        assert result["nodeId"] and any(n["fields"].get("relativePath") == "media/upload.bin" for n in persisted["nodes"])
-    elif operation in {"read_provider_job", "recover_provider_job"}:
-        result = service.call(operation, {"job": "provider-job-1"})
-        assert result["job"]["id"] == "provider-job-1" and result.get("recovered", True)
-        assert service.store.read()["revision"] == 1
-    else:
-        if operation == "reserve_media_upload":
-            args = {"id": "reservation-1", "expectedRevision": 1}
-        elif operation in {"import_style_reference", "prepare_style_transfer"}:
-            args = {"path": "upload.bin", "id": "style-fixture", "node": "provider-job-1", "expectedRevision": 1}
-        result = service.call(operation, args)
-        reopened = LocalStoryAtom(tmp_path).call("graph_export", {})
-        if operation in {"collect_provider_job", "cancel_provider_job"}:
-            assert next(n for n in reopened["nodes"] if n["id"] == "provider-job-1")["fields"]["status"] == ("collected" if operation == "collect_provider_job" else "cancelled")
-        else:
-            assert any(n["fields"].get("operation") == operation for n in reopened["nodes"])
-        assert result["revision"] == reopened["revision"]
-
-
-@pytest.mark.parametrize("operation", ["get_execution_updates", "list_provider_tools"])
-def test_discovery_reads_do_not_change_revision(tmp_path, operation):
-    service = LocalStoryAtom(tmp_path)
-    before = service.store.read()["revision"]
-    service.call(operation, {})
-    assert service.store.read()["revision"] == before
-
-
-def test_list_node_media_reads_previously_persisted_scene_link(tmp_path):
-    service = LocalStoryAtom(tmp_path)
-    (tmp_path / "scene-media.webp").write_bytes(b"local-media-link")
-    service.store.grant_lease("media-lease", "media-run", 0)
-    service.call("graph_import", {
-        "contractVersion": "local-mcp/v1", "projectId": "p", "expectedRevision": 0,
-        "sourceRevision": 0, "idempotencyKey": "media-seed-001",
-        "writer": {"kind": "coordinator", "runId": "media-run", "attemptId": "seed", "leaseId": "media-lease"},
-        "nodes": [{"id": "scene-001", "type": "scene", "fields": {"label": "Linked scene"}}], "edges": [],
-    })
-    service.call("link_node_media", {"node": "scene-001", "path": "scene-media.webp", "expectedRevision": 1})
-    before = service.store.read()["revision"]
-    result = service.call("list_node_media", {"node": "scene-001"})
-    assert result["items"][0]["fields"]["relativePath"] == "scene-media.webp"
-    assert service.store.read()["revision"] == before
-
-
-def test_unlink_requires_frozen_arguments_and_retires_existing_link_with_history(tmp_path):
-    service = LocalStoryAtom(tmp_path)
-    (tmp_path / "media.bin").write_bytes(b"history")
-    linked = service.call("link_node_media", {"node": "scene", "path": "media.bin", "expectedRevision": 0})
-    link_id = linked["nodeId"]
-    for args in ({"idempotency_key": "unlink-key-001"}, {"link_id": link_id}):
-        with pytest.raises(ContractError, match="missing required arguments"):
-            service.call("unlink_node_media", args)
-    retired = service.call("unlink_node_media", {"link_id": link_id, "idempotency_key": "unlink-key-001", "expectedRevision": 1})
-    readback = service.call("list_node_media", {"node": "scene"})
-    assert readback["items"][0]["id"] == link_id
-    assert readback["items"][0]["fields"]["relativePath"] == "media.bin"
-    assert readback["items"][0]["fields"]["unlinked"] is True
-    replay = service.call("unlink_node_media", {"link_id": link_id, "idempotency_key": "unlink-key-001", "expectedRevision": 1})
-    assert replay["replayed"] is True
-    assert replay["revision"] == retired["revision"]
-    assert service.store.read()["revision"] == 2
-
-
-def test_unlink_rejects_unknown_and_retired_links(tmp_path):
-    service = LocalStoryAtom(tmp_path)
-    args = {"link_id": "missing", "idempotency_key": "unlink-key-001", "expectedRevision": 0}
-    with pytest.raises(ContractError, match="unknown media link_id"):
-        service.call("unlink_node_media", args)
-    (tmp_path / "media.bin").write_bytes(b"history")
-    linked = service.call("link_node_media", {"node": "scene", "path": "media.bin", "expectedRevision": 0})
-    service.call("unlink_node_media", {"link_id": linked["nodeId"], "idempotency_key": "unlink-key-001", "expectedRevision": 1})
-    with pytest.raises(ContractError, match="already retired"):
-        service.call("unlink_node_media", {"link_id": linked["nodeId"], "idempotency_key": "unlink-key-002", "expectedRevision": 2})
+    before = service.store.read()
+    with pytest.raises(ContractError, match="invalid media arguments"):
+        service.call(operation, {"path": "made-up.bin", "expectedRevision": 0})
+    assert service.store.read() == before
 
 
 def test_schema_snapshot_compares_against_live_frozen_modules():
@@ -178,16 +85,6 @@ def test_schema_snapshot_compares_against_live_frozen_modules():
     summary = json.loads(result.stdout.strip())
     assert summary["sourceSchemas"] == summary["names"] == 70
     assert summary["unresolved"] == 0
-
-
-def test_unlink_requires_revision_even_before_dispatch(tmp_path):
-    service = LocalStoryAtom(tmp_path)
-    (tmp_path / "media.bin").write_bytes(b"test fixture")
-    linked = service.call("link_node_media", {"node": "scene", "path": "media.bin", "expectedRevision": 0})
-    before = service.store.read()
-    with pytest.raises(ContractError, match="expectedRevision is required"):
-        service.call("unlink_node_media", {"link_id": linked["nodeId"], "idempotency_key": "missing-revision"})
-    assert service.store.read() == before
 
 
 def test_jsonl_bad_first_request_does_not_kill_following_request(tmp_path):

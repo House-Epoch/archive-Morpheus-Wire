@@ -1,0 +1,73 @@
+{
+  "observed_at": "2026-10-22T15:37:26.048885+00:00",
+  "base_commit": "328eb4119fd6ac0e2a8b462a1de53e86d6f471a2",
+  "scope": "Phase 4 local semantics only",
+  "checks": [
+    {
+      "gate": "pytest",
+      "command": "python -m pytest -q",
+      "exit_code": 0,
+      "log": "pytest.log",
+      "sha256": "2735e7c741795c826682c46c1277f57a895bf664f0a15ec52be49db7042f6989",
+      "result": "784 passed, 5 skipped in 196.12 seconds"
+    },
+    {
+      "gate": "frontend",
+      "command": "npm test -- --run",
+      "exit_code": 0,
+      "log": "npm-test.log",
+      "sha256": "7daba8af728ed0021e373f173763747bc0b671c1cee2bc228271e0a951d729eb",
+      "result": "63 passed"
+    },
+    {
+      "gate": "tsc_app",
+      "command": "npx tsc -b --pretty false",
+      "exit_code": 0,
+      "log": "tsc-app.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "result": "exit 0"
+    },
+    {
+      "gate": "tsc_node",
+      "command": "npx tsc -p tsconfig.node.json --noEmit --pretty false",
+      "exit_code": 0,
+      "log": "tsc-node.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "result": "exit 0"
+    },
+    {
+      "gate": "vite",
+      "command": "npx vite build",
+      "exit_code": 0,
+      "log": "vite-build.log",
+      "sha256": "49e4850e8221f07757046e9b7808e29cc5a1a6c13bc79aa95cd00ef9d329573a",
+      "result": "build succeeded"
+    },
+    {
+      "gate": "focused",
+      "command": "python -m pytest tests/test_morpheus_phase4.py -q",
+      "exit_code": 0,
+      "log": "focused.log",
+      "sha256": "d8af10639e3b844b690ce65ee60249b3394c874d8ce3b0c72a39dc2fb27324fc",
+      "result": "30 passed"
+    }
+  ],
+  "independent": {
+    "agent": "/root/phase4_validate",
+    "model": "gpt-6.1-sol",
+    "verdict": "PASS scoped Phase 4 local semantic implementation",
+    "focused_tests": "30 passed in 34.58s",
+    "operations_indexed": 46,
+    "frozen_modules_verified": 14,
+    "native_card": "Actual prepared job and final card match; no confirmation or provider receipt"
+  },
+  "not_verified": [
+    "paid provider lifecycle",
+    "actual Whisper transcription",
+    "packaging",
+    "four separate host/UI operations"
+  ],
+  "paid_generation_calls": 0,
+  "whitespace_note": "New adapter/test/docs changes pass git diff --check. The verbatim frozen compose/service.js carries its upstream final blank line; preserved to keep its recorded source hash identical.",
+  "log_format": "UTF-8; terminal trailing whitespace normalized, test output and outcomes unchanged."
+}

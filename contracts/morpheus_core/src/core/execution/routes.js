@@ -1,0 +1,85 @@
+// The route table (docs/samo 04 + 12 MEDIA WIRING, DECIDED · MODEL ROUTES): which model makes which generation, at what
+// shape, and its route-table price. Deterministic config, no agent judgement. Route names are the required_media slots
+// Story Atom sends (01 §3: required_media(workspace_id) → [{node, slot, kind}]).
+//   Seedream 5 Flash      cast turnaround + prop grid (text-only, 1 credit)
+//   Nano Banana 2.1       every EDIT and MULTI-INGREDIENT image (1.5); GPT Image 2.5 flare medium is its fallback
+//   GPT Image 2.5 flare   comic pages only (high, 2:3); Nano Banana 2.1 is its fallback
+//   Seedance 2.5          clips: omni_reference, 480p, native audio, at most 30 s
+//   text2speech_v2        voiceover (Higgsfield, ElevenLabs engine)
+export const SEEDREAM = 'seedream_5_flash', NANO = 'nano_banana_2_1', GPT = 'gpt_image_2_5', SEEDANCE = 'seedance_2_5', SPEECH = 'text2speech_v2';
+export const VIDEO_RESOLUTION = '480p';
+export const CLIP_MAX_SECONDS = 30, SECONDS_PER_TIME_POINT = 5, EXTEND_TAIL_SECONDS = 3;
+
+const IMAGE = { tool: 'generate_image', media_role: 'image_references' };
+const text = (ratio, extra = {}) => ({ ...IMAGE, model: SEEDREAM, args: { aspect_ratio: ratio }, fallback: null, ...extra });
+// Nik 2026-10-18: Nano Banana 2.1 for every edit / multi-ingredient image, even at 1.5 vs GPT medium.
+const edit = (ratio, extra = {}) => ({ ...IMAGE, model: NANO, args: { aspect_ratio: ratio }, fallback: GPT, fallback_args: { variant: 'flare', quality: 'medium', aspect_ratio: ratio }, ...extra });
+const CLIP_ARGS = { mode: 'omni_reference', resolution: VIDEO_RESOLUTION, bitrate_mode: 'standard', generate_audio: true };
+
+// wave: which generation wave counts the slot. max_jobs: jobs one approved item may run (the image's one automatic retry
+// after a failed check, 03 §7; the clip's one automatic dialogue extension, 03 dialogue overrun recovery).
+export const ROUTES = Object.freeze({
+  cast_turnaround: text('16:9', { wave: 'references', size: '2048x1152', max_jobs: 2 }),
+  prop_grid: text('1:1', { wave: 'references', max_jobs: 2 }),
+  identity_variant: edit('16:9', { wave: 'references', max_jobs: 2 }),
+  cast_state: edit('16:9', { wave: 'references', max_jobs: 2 }),
+  person_age: edit('16:9', { wave: 'references', max_jobs: 2 }),
+  wardrobe: edit('16:9', { wave: 'references', max_jobs: 2 }),
+  condition: edit('16:9', { wave: 'references', max_jobs: 2 }),
+  prop_mode: edit('1:1', { wave: 'references', max_jobs: 2 }),
+  location_draft: edit('16:9', { wave: 'references', max_jobs: 2 }),
+  location_icon: edit('1:1', { wave: 'references', max_jobs: 2 }),
+  location_final: edit('16:9', { wave: 'references', max_jobs: 2 }),
+  location_state: edit('16:9', { wave: 'references', max_jobs: 2 }),
+  place_landmark: edit('16:9', { wave: 'references', max_jobs: 2 }),
+  sublocation: edit('16:9', { wave: 'references', max_jobs: 2 }),
+  tour: edit('21:9', { wave: 'references', max_jobs: 2 }),
+  style_transfer: edit('16:9', { wave: 'references', max_jobs: 2 }),
+  cover_edit: edit('2:3', { wave: 'cover', max_jobs: 2 }),
+  // One 21:9 generation per board, 3024×1296, then dissected into six frames (04 Storyboard).
+  storyboard: edit('21:9', { wave: 'storyboards', size: '3024x1296', args: { aspect_ratio: '21:9', resolution: '4k' }, fallback_args: { variant: 'flare', quality: 'medium', aspect_ratio: '21:9' }, max_jobs: 2 }),
+  // A regenerate press or a frame edit is its own approval (01 §1); never counted in a wave.
+  frame_edit: edit('16:9', { wave: null, max_jobs: 1 }),
+  frame_regenerate: edit('16:9', { wave: null, max_jobs: 1 }),
+  comic_page: { ...IMAGE, wave: 'output', model: GPT, args: { variant: 'flare', quality: 'high', resolution: '2k', aspect_ratio: '2:3' }, fallback: NANO, fallback_args: { aspect_ratio: '2:3' }, max_jobs: 2 },
+  clip: { tool: 'generate_video', media_role: 'image_references', wave: 'output', model: SEEDANCE, args: CLIP_ARGS, fallback: null, max_jobs: 2, per_second: true },
+  // The one automatic dialogue extension: the clip's last seconds as the input video, the clip's matching settings.
+  clip_extend: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: null, model: SEEDANCE,
+    args: { ...CLIP_ARGS, mode: 'video_edit' }, fallback: null, max_jobs: 1, per_second: true },
+  voiceover: { tool: 'generate_audio', wave: 'output', model: SPEECH, args: { variant: 'elevenlabs', voice_type: 'preset' }, fallback: null, max_jobs: 1 },
+});
+export const VIDEO_MODELS = new Set([SEEDANCE]);
+export const routeOf = name => ROUTES[name] || null;
+
+// Route-table prices in Higgsfield credits (01 rule 12: the only cost shown, at APPROVE; no ledger, no ceiling).
+export const PRICE_TABLE = Object.freeze({
+  checked: '2026-10-19',
+  entries: [
+    { model: SEEDREAM, credits: 1 },
+    { model: NANO, match: { resolution: '4k' }, credits: 3 },
+    { model: NANO, match: { resolution: '2k' }, credits: 2 },
+    { model: NANO, credits: 1.5 },
+    { model: GPT, match: { quality: 'high', resolution: '4k' }, credits: 4.25 },
+    { model: GPT, match: { quality: 'high', resolution: '2k' }, credits: 2.75 },
+    { model: GPT, match: { quality: 'medium' }, credits: 0.5 },
+    { model: SEEDANCE, match: { mode: 'omni_reference', resolution: '480p' }, per_second: 3 },
+    { model: SEEDANCE, match: { mode: 'video_edit', resolution: '480p' }, per_second: 3 },
+    { model: SPEECH, credits: 0.15 },
+  ],
+});
+const round2 = n => Math.round(n * 100) / 100;
+export function tablePrice(params, seconds = null) {
+  const e = PRICE_TABLE.entries.find(x => x.model === params.model && Object.entries(x.match || {}).every(([k, v]) => params[k] === v));
+  if (!e) return null;
+  return e.per_second ? (seconds ? round2(e.per_second * seconds) : null) : e.credits;
+}
+// A clip lasts 5 s per time point (25 words = 1 time point = 5 s, hard rule), at most 30 s. Unknown length prices the maximum.
+export const clipSeconds = timePoints => Math.min(CLIP_MAX_SECONDS, Math.max(SECONDS_PER_TIME_POINT, (timePoints || 0) * SECONDS_PER_TIME_POINT || CLIP_MAX_SECONDS));
+
+// The provider arguments for a route: { params: { model, ...route args } }, the prompt at params.prompt.
+export function providerArguments(name, extra = {}, { fallback = false } = {}) {
+  const r = routeOf(name);
+  if (!r) return null;
+  if (fallback && !r.fallback) return null;
+  return { tool: r.tool, prompt_field: 'params.prompt', arguments: { params: fallback ? { model: r.fallback, ...r.fallback_args, ...extra } : { model: r.model, ...r.args, ...extra } } };
+}

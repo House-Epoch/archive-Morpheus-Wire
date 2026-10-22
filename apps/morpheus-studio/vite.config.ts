@@ -19,7 +19,7 @@ const loadSettings = () => { try { return JSON.parse(fs.readFileSync(SETTINGS_FI
 
 // Channels that spend credits, change accounts or run local programs: only
 // this machine's own Studio origin may call them, even if the dev server is on a LAN.
-const LOCAL_ONLY = new Set(['pipeline:runStage', 'pipeline:cancel', 'chat:send', 'chat:attach', 'chat:upload', 'adapters:setup',
+const LOCAL_ONLY = new Set(['media:cards', 'media:confirm', 'pipeline:runStage', 'pipeline:cancel', 'chat:send', 'chat:attach', 'chat:upload', 'adapters:setup',
   'adapters:higgsfieldLogin', 'adapters:higgsfieldCancel', 'settings:save', 'engine:setup', 'shell:openInExplorer', 'settings:openFile']);
 
 /** The same studio operations as the Electron app, served to the browser build over /local-dev-ipc. */
@@ -79,6 +79,10 @@ function studioBridgePlugin() {
           res.setHeader('Content-Type', 'application/json');
           try {
             const { channel, args } = JSON.parse(body || '{}');
+            if (channel === 'media:confirm') {
+              res.statusCode = 403;
+              return res.end(JSON.stringify({ error: 'Confirm paid media in the desktop app. The development HTTP bridge cannot issue approval.' }));
+            }
             if (LOCAL_ONLY.has(channel)) {
               const remote = req.socket.remoteAddress;
               const local = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
