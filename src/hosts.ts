@@ -9,12 +9,11 @@ const MATCH: [string, RegExp][] = [
 ];
 export const hostOf = (clientName: string) => MATCH.find(([, re]) => re.test(clientName))?.[0] ?? null;
 
-export const MONOGRAM: Record<string, string> = { chatgpt: 'Ch', claude: 'Cl', gemini: 'Ge', grok: 'Gr', kimi: 'Ki', grokbot: 'Gb' };
-
-export const SURFACE: Record<string, { label: string; note: string; color: string }> = {
-  inline_app: { label: 'Inline app', note: 'The workspace opens inside the chat', color: '#c4a6ff' },
-  chat_exposed: { label: 'Chat tables', note: 'Tables and diagrams in the reply', color: '#8df0ff' },
-  compact_receipt: { label: 'Receipt', note: 'Short receipt and a link back here', color: '#ffa6d2' },
+/** Each company's mark, in one soft gray (public/brand/connectors). Grok Bot shares Grok's mark. */
+const MARKS = new Set(['chatgpt', 'claude', 'gemini', 'grok', 'kimi', 'higgsfield', 'runway']);
+export const logoFor = (id: string) => {
+  const mark = id === 'grokbot' ? 'grok' : id;
+  return MARKS.has(mark) ? `/brand/connectors/${mark}.svg` : null;
 };
 
 export const SCOPE_LABEL: Record<string, string> = {

@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { StatusLight } from './StatusLight';
+import { SetupDialog, Tile } from './ConnectorGrid';
+import { logoFor } from './hosts';
 
 type Provider = { id: string; name: string; about: string; mcpUrl: string; connection: { scope: string | null; created_at: string; updated_at: string; refreshable: boolean } | null };
 type Check = { tools?: string[]; server?: string | null; error?: string };
-const MONO: Record<string, string> = { higgsfield: 'Hf', runway: 'Rw' };
-const Dot = ({ color }: { color: string }) => <span className="cc-dot" style={{ background: color }} aria-hidden="true" />;
 const REASONS: Record<string, string> = {
   invalid_state: 'That sign-in link expired or was already used. Start again.',
   provider_token_failed: 'The provider did not issue a token. Try again.',
@@ -13,13 +12,15 @@ const REASONS: Record<string, string> = {
 };
 
 /**
- * Media providers Morpheus Wire signs in to for you (Higgsfield, Runway). Connect opens the provider's own sign-in page;
- * it returns here with ?tab=media&provider=…&status=…. Tokens stay sealed on the Morpheus Wire service.
+ * Media providers Morpheus Wire signs in to for you (Higgsfield, Runway). Connect opens the provider's steps; its button
+ * opens the provider's own sign-in page, which returns here with ?tab=media&provider=…&status=…. Tokens stay sealed on
+ * the Morpheus Wire service.
  */
 export function MediaProviders({ origin, token, notice }: { origin: string; token: string; notice: { provider: string | null; status: string | null; reason: string | null } }) {
   const [providers, setProviders] = useState<Provider[] | null>(null);
   const [configured, setConfigured] = useState(true);
   const [checks, setChecks] = useState<Record<string, Check>>({});
+  const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
@@ -60,54 +61,58 @@ export function MediaProviders({ origin, token, notice }: { origin: string; toke
   };
   const disconnect = (id: string) => {
     setBusy(id); setError('');
-    void call('/providers/' + id + '/disconnect', 'POST').then(() => { setChecks(c => ({ ...c, [id]: {} })); return load(); })
+    void call('/providers/' + id + '/disconnect', 'POST').then(() => { setChecks(c => ({ ...c, [id]: {} })); setOpen(null); return load(); })
       .catch(e => setError(e.message)).finally(() => setBusy(''));
   };
 
   const returned = providers?.find(p => p.id === notice.provider);
   const named = returned?.name ?? notice.provider;
+  const chosen = providers?.find(p => p.id === open) ?? null;
+  const c = chosen ? checks[chosen.id] : undefined;
   return (
-    <div className="cc-media">
+    <section className="cc-media" id="cc-media" aria-labelledby="cc-providers">
       {/* "Connected" only once this account's list confirms it; the sign-in may belong to another account. */}
-      {notice.status === 'connected' ? (!providers ? null : returned?.connection ? <p role="status" className="cc-notice is-on"><Dot color="#66e89d" />{named} is connected.</p>
-        : <p role="alert" className="cc-notice is-wait"><Dot color="#f3bf74" />{named} was connected to a different Morpheus Wire account than the one signed in here. Set up again to connect it to this account.</p>)
-        : notice.status === 'denied' ? <p role="status" className="cc-notice is-wait"><Dot color="#f3bf74" />{named} sign-in was cancelled. Nothing was connected.</p>
-        : notice.status === 'error' ? <p role="alert" className="cc-notice is-bad"><Dot color="#ff9f9f" />{named} did not connect. {REASONS[notice.reason || ''] || notice.reason || ''}</p> : null}
-      {error && <p role="alert" className="splash-error">{error}</p>}
-      <div className="cc-row">
-        <h3 id="cc-providers">Media providers</h3>
-        <p className="cc-note">Sign in on the provider's own page. Agents then use it from your projects.</p>
-      </div>
+      {notice.status === 'connected' ? (!providers ? null : returned?.connection ? <p role="status" className="cc-notice is-on"><i aria-hidden="true" />{named} is connected.</p>
+        : <p role="alert" className="cc-notice is-wait"><i aria-hidden="true" />{named} was connected to a different Morpheus Wire account than the one signed in here. Connect again to link it to this account.</p>)
+        : notice.status === 'denied' ? <p role="status" className="cc-notice is-wait"><i aria-hidden="true" />{named} sign-in was cancelled. Nothing was connected.</p>
+        : notice.status === 'error' ? <p role="alert" className="cc-notice is-bad"><i aria-hidden="true" />{named} did not connect. {REASONS[notice.reason || ''] || notice.reason || ''}</p> : null}
+      <h3 id="cc-providers" className="cc-group">Media</h3>
       {!configured && <p className="cc-note">Provider connections are not switched on for this service yet.</p>}
       {!providers && !error && <p role="status" className="splash-hint">Loading providers…</p>}
-      <div className="cc-providers" aria-labelledby="cc-providers">
-        {providers?.map(p => {
-          const c = checks[p.id];
-          return (
-            <div key={p.id} className={'cc-host cc-provider' + (p.connection ? ' is-on' : '')} data-testid={'provider-' + p.id}>
-              <div className="cc-card-top">
-                <div className="cc-host-name"><span className="cc-mono" aria-hidden="true">{MONO[p.id] ?? p.name.slice(0, 2)}</span>{p.name}</div>
-                <StatusLight on={Boolean(p.connection)} name={p.name} busy={Boolean(busy)} onRevoke={() => disconnect(p.id)} />
-              </div>
-              <div className="cc-tier"><small>{p.about}</small><small><code>{new URL(p.mcpUrl).host}</code></small></div>
-              {p.connection ? (
-                <>
-                  <span className="cc-btn-connected" data-testid={'connected-' + p.id}>Connected</span>
-                  {c?.tools ? <p className="cc-note">Signed in{c.server ? ' to ' + c.server : ''} · {c.tools.length} tool{c.tools.length === 1 ? '' : 's'}{c.tools.length ? ': ' + c.tools.slice(0, 4).join(', ') + (c.tools.length > 4 ? '…' : '') : ''}</p>
-                    : c?.error ? <p className="cc-note cc-bad">{c.error}</p> : c ? <p role="status" className="cc-note">Checking…</p> : null}
-                  <div className="cc-provider-actions">
-                    <button type="button" className="splash-link" disabled={Boolean(busy)} onClick={() => void check(p.id)}>Check connection</button>
-                  </div>
-                </>
-              ) : (
-                <button type="button" className="splash-button cc-connect" disabled={!configured || Boolean(busy)} onClick={() => connect(p.id)} data-testid={'connect-' + p.id}>
-                  {busy === p.id ? 'Opening ' + p.name + '…' : 'Set up'}
-                </button>
-              )}
-            </div>
-          );
-        })}
+      {error && !chosen && <p role="alert" className="splash-error">{error}</p>}
+      <div className="cc-grid">
+        {providers?.map(p => (
+          <Tile key={p.id} name={p.name} logo={logoFor(p.id)} on={Boolean(p.connection)} busy={!configured && !p.connection} onOpen={() => { setError(''); setOpen(p.id); }} testId={'provider-' + p.id} />
+        ))}
       </div>
-    </div>
+
+      {chosen ? (
+        <SetupDialog title={chosen.connection ? chosen.name : 'Connect ' + chosen.name} logo={logoFor(chosen.id)} onClose={() => setOpen(null)}
+          status={chosen.connection ? <span className="cc-status is-on"><i aria-hidden="true" />Connected</span> : null}>
+          {chosen.connection ? (
+            <>
+              <p className="cc-note">{chosen.about}</p>
+              {c?.tools ? <p className="cc-note">Signed in{c.server ? ' to ' + c.server : ''} · {c.tools.length} tool{c.tools.length === 1 ? '' : 's'}{c.tools.length ? ': ' + c.tools.slice(0, 4).join(', ') + (c.tools.length > 4 ? '…' : '') : ''}</p>
+                : c?.error ? <p className="cc-note cc-bad">{c.error}</p> : c ? <p role="status" className="cc-note">Checking…</p> : null}
+              <div className="cc-actions">
+                <button type="button" className="cc-btn-quiet" disabled={Boolean(busy)} onClick={() => void check(chosen.id)}>Check connection</button>
+                <button type="button" className="cc-btn-quiet is-bad" disabled={Boolean(busy)} onClick={() => disconnect(chosen.id)} data-testid={'disconnect-' + chosen.id}>Disconnect</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <ol className="cc-steps">
+                <li>{chosen.name} opens its own sign-in page.</li>
+                <li>Approve Morpheus Wire, then you come straight back here.</li>
+              </ol>
+              <button type="button" className="splash-button cc-go" disabled={!configured || Boolean(busy)} onClick={() => connect(chosen.id)} data-testid={'start-' + chosen.id}>
+                {busy === chosen.id ? 'Opening ' + chosen.name + '…' : 'Sign in to ' + chosen.name}
+              </button>
+            </>
+          )}
+          {error ? <p role="alert" className="splash-error">{error}</p> : null}
+        </SetupDialog>
+      ) : null}
+    </section>
   );
 }
