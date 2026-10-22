@@ -4,6 +4,7 @@ import { AnimatedLogo } from './brand/MorpheusLogo';
 import { api, formatBytes, formatDate, loadConfig, supabaseFor, type AccountStatus, type Me, type SiteConfig, type Terms } from './config';
 import { Branding } from './Branding';
 import { CloudConnectors, type Services } from './CloudConnectors';
+import { useCloudToken } from './cloudToken';
 import { Consent } from './Consent';
 import { SiteMenu, type MenuItem } from './SiteMenu';
 import { WaveApproval } from './WaveApproval';
@@ -109,6 +110,8 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
   }, [terms]);
   useEffect(() => { termsFor(config.termsVersion); }, [config.termsVersion, termsFor]);
 
+  // The cloud services take a short-lived Story Atom token, exchanged for this session.
+  const cloud = useCloudToken(token, Boolean(me?.accepted));
   const team = Boolean(me?.team);
   useEffect(() => {
     if (!team || !token) return;
@@ -207,6 +210,8 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
     go('');
   });
 
+  const cloudWait = <p role={cloud.error ? 'alert' : 'status'} className={cloud.error ? 'splash-error' : 'splash-hint'}>
+    {cloud.error || (me?.accepted ? 'Connecting to Morpheus Wire…' : 'Accept the beta terms to continue.')}</p>;
   const problem = error ? <p className="splash-error" role="alert">{error}</p> : null;
   // The account menu: floating text right of the card on wide screens, a top-bar dropdown on phones.
   // Team accounts also see the people count.
@@ -314,21 +319,22 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
       </Splash>;
     }
     return <Splash stage="connectors" compact xwide version={release.version} aside={aside}>
-      <CloudConnectors services={services} token={token} initialTab={query.get('tab')}
-        notice={{ provider: query.get('provider'), status: query.get('status'), reason: query.get('reason') }} />
+      {cloud.error ? cloudWait : null}
+      {cloud.token || cloud.error ? <CloudConnectors services={services} token={cloud.token ?? ''} initialTab={query.get('tab')}
+        notice={{ provider: query.get('provider'), status: query.get('status'), reason: query.get('reason') }} /> : cloudWait}
     </Splash>;
   }
 
   // An agent sends people here to approve a generation wave's itemized estimate (?wave=…&service=…).
   if (page === 'approve' && services && token) {
     return <Splash stage="approve" compact xwide line="Approve the estimate" version={release.version} aside={aside}>
-      <WaveApproval services={services} token={token} wave={query.get('wave')} service={query.get('service')} canGrant={me.accepted} />
+      {cloud.token ? <WaveApproval services={services} token={cloud.token} wave={query.get('wave')} service={query.get('service')} canGrant={me.accepted} /> : cloudWait}
     </Splash>;
   }
 
   if (page === 'workspace' && services && token) {
     return <Splash stage="workspace" compact xwide line="Your project" version={release.version} aside={aside}>
-      <Workspace services={services} token={token} project={query.get('project')} service={query.get('service')} />
+      {cloud.token ? <Workspace services={services} token={cloud.token} project={query.get('project')} service={query.get('service')} /> : cloudWait}
     </Splash>;
   }
 

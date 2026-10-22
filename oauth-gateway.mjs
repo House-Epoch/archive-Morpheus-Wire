@@ -151,6 +151,21 @@ export function mountOAuthGateway(app, { supabase, personFor, termsVersion, term
     } catch (error) { next(error); }
   });
 
+  // The homepage's own calls to the cloud services (connections, media providers, project view, wave approval). They
+  // accept only Story Atom tokens, so the signed-in session is exchanged for a short-lived one, never refreshed.
+  app.post('/oauth/session', async (req, res, next) => {
+    try {
+      const person = await personFor(req);
+      if (!person) throw fail(401, 'unauthorized');
+      const accepted = await supabase.from(termsTable).select('id').eq('user_id', person.id).eq('terms_version', termsVersion).limit(1);
+      if (accepted.error) throw fail(503, 'terms_unavailable');
+      if (!accepted.data?.length) throw fail(403, 'terms_required');
+      const user = await internal('/internal/users', { name: person.user_metadata?.name || person.email, email: person.email, auth_subject: person.id });
+      const token = await internal('/internal/issue_token', { user_id: user.user_id, client_id: 'web_home', scopes: SCOPES, ttl_seconds: 900, refresh: false });
+      res.json({ access_token: token.access_token, expires_in: Number(token.expires_in) || 900 });
+    } catch (error) { next(error); }
+  });
+
   app.post(['/oauth/token', '/token'], async (req, res, next) => {
     try {
       const p = req.body || {};
