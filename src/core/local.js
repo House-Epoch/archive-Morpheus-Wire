@@ -3,8 +3,10 @@
 //   <project>/.morpheus/morpheus/pg/      PGlite data directory
 //   <project>/.morpheus/morpheus/media/   stored media objects (same object paths the cloud bucket uses)
 import { PGlite } from '@electric-sql/pglite';
-import { readFileSync, readdirSync, mkdirSync, existsSync, writeFileSync, readFileSync as read, statSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdirSync, existsSync, writeFileSync, readFileSync as read, statSync, cpSync, rmSync, renameSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
+import { homedir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { repository } from './db.js';
 
 export const LOCAL_USER = 'user_local';
@@ -24,25 +26,61 @@ export function localDirOf(env = process.env) {
   return null;
 }
 
-/** Open (and on first use create) the local database; applies any migration not yet applied. */
-export async function openLocalDb(dir) {
-  mkdirSync(join(dir, 'pg'), { recursive: true });
-  const db = new PGlite(join(dir, 'pg'));
-  await db.waitReady;
+const migrationFiles = () => readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort();
+
+/** Bring a database up to the current migrations (platform stand-ins on first use). Returns the names applied now. */
+async function migrate(db) {
   const fresh = !(await db.query("select 1 from pg_namespace where nspname='storage'")).rows.length;
   if (fresh) await db.exec(PLATFORM);
   await db.exec('create table if not exists public.local_migrations(name text primary key, applied_at timestamptz default now())');
   const done = new Set((await db.query('select name from public.local_migrations')).rows.map(r => r.name));
-  const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort();
   const applied = [];
-  for (const f of files) {
+  for (const f of migrationFiles()) {
     const name = f.replace(/\.sql$/, '');
     if (done.has(name)) continue;
     await db.exec(readFileSync(new URL(f, MIGRATIONS_DIR), 'utf8'));
     await db.query('insert into public.local_migrations(name) values($1)', [name]);
     applied.push(name);
   }
-  return { db, applied };
+  return applied;
+}
+
+export const defaultTemplateRoot = () => process.env.MW_TEMPLATE_DIR || join(homedir(), '.morpheus-wire', 'templates');
+
+/**
+ * A fully migrated, never-used database for this exact migration set, built once per machine. New projects copy it
+ * instead of running every migration through the embedded Postgres (tens of seconds) on first open.
+ */
+export async function ensureTemplate(root = defaultTemplateRoot()) {
+  const hash = createHash('sha256');
+  for (const f of migrationFiles()) hash.update(f).update(readFileSync(new URL(f, MIGRATIONS_DIR)));
+  const target = join(root, 'pg-template-' + hash.digest('hex').slice(0, 16));
+  if (existsSync(join(target, '.ready'))) return target;
+  const building = target + '.building-' + process.pid;
+  rmSync(building, { recursive: true, force: true });
+  mkdirSync(building, { recursive: true });
+  const db = new PGlite(building);
+  await db.waitReady;
+  await migrate(db);
+  await db.close();
+  writeFileSync(join(building, '.ready'), new Date().toISOString());
+  try { renameSync(building, target); } catch { rmSync(building, { recursive: true, force: true }); }   // another process won the race
+  return target;
+}
+
+/** Open (and on first use create) the local database; applies any migration not yet applied. */
+export async function openLocalDb(dir, { templateRoot = defaultTemplateRoot() } = {}) {
+  const pgDir = join(dir, 'pg');
+  const empty = !existsSync(pgDir) || !readdirSync(pgDir).length;
+  if (empty && templateRoot) {
+    const template = await ensureTemplate(templateRoot);
+    cpSync(template, pgDir, { recursive: true, filter: src => !src.endsWith('.ready') });
+  }
+  mkdirSync(pgDir, { recursive: true });
+  const db = new PGlite(pgDir);
+  await db.waitReady;
+  const applied = await migrate(db);
+  return { db, applied, from_template: empty && Boolean(templateRoot) };
 }
 
 const RPC = {
@@ -116,8 +154,8 @@ export function mediaFile(mediaDir, objectPath) {
 
 /** Everything local mode needs: the db, a repository() over it, and the media folder. */
 export async function openLocal(dir, baseUrl) {
-  const { db, applied } = await openLocalDb(dir);
+  const { db, applied, from_template } = await openLocalDb(dir);
   const mediaDir = join(dir, 'media');
   const repo = repository(localClient(db, mediaDir, baseUrl));
-  return { db, repo, mediaDir, applied, close: () => db.close() };
+  return { db, repo, mediaDir, applied, from_template, close: () => db.close() };
 }
