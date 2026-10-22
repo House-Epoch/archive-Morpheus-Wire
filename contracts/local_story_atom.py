@@ -41,10 +41,11 @@ class LocalStoryAtom:
         self.store = ProjectStore(self.root)
 
     def list_tools(self) -> list[dict[str, Any]]:
+        from contracts.local_video import tools as video_tools
         snapshot = self._schema_snapshot()
         # Every pinned operation is advertised with its enforceable local schema.
         return [{"name": name, "description": self.OPERATIONS.get(name, f"Pinned local Story Atom operation: {name}."), "inputSchema": media_schema(name, snapshot) if name in MEDIA_OPS else schema_for(name, snapshot) if name in CORE else entry["inputSchema"]}
-                for name, entry in sorted(snapshot.get("tools", {}).items())]
+                for name, entry in sorted(snapshot.get("tools", {}).items())] + video_tools()
 
     @staticmethod
     def _schema_snapshot() -> dict[str, Any]:
@@ -91,6 +92,14 @@ class LocalStoryAtom:
         return name not in cls.READ_ONLY and name not in cls.UNAVAILABLE and name not in {"graph_import", "graph_export", "story_atom_next"}
 
     def call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        from contracts.local_ui import OPS as UI_OPS, call_ui
+        from contracts.local_video import OPS as VIDEO_OPS, call as call_video
+        if not isinstance(arguments, dict):
+            raise ContractError("arguments must be an object")
+        if name in UI_OPS:
+            return call_ui(self, name, arguments)
+        if name in VIDEO_OPS:
+            return call_video(self.root, name, arguments)
         if name not in self.OPERATIONS and name not in self._pinned_names():
             raise ContractError(f"operation is not implemented locally: {name}")
         if not isinstance(arguments, dict):

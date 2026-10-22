@@ -69,6 +69,11 @@ type StudioSettings = Record<string, any>;
 
 /** The studio's bridge to this computer. Electron: electron/preload.cjs. Browser: src/main.tsx. */
 interface ElectronAPI {
+  graphOpen?: (projectDir: string) => Promise<import('./components/studio/navigatorData').NavigatorData>;
+  videoRead?: (projectDir: string) => Promise<import('./video/types').Timeline>;
+  videoSave?: (projectDir: string, timeline: import('./video/types').Timeline, expectedRevision: number) => Promise<import('./video/types').Timeline>;
+  videoRender?: (projectDir: string) => Promise<{relativePath: string; path: string; bytes: number}>;
+  videoTasks?: (projectDir: string) => Promise<{id: string; status: string; text?: string; prompt?: string}[]>;
   mediaCards?: (projectDir: string) => Promise<{ revision: number; cards: import('./components/studio/MediaApprovalCards').MediaApprovalCard[] }>;
   mediaConfirm?: (args: { projectDir: string; job_id: string; manifest_hash: string; expected_version: number; challenge: string }) => Promise<unknown>;
   isElectron: boolean;

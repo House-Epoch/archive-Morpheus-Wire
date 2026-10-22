@@ -21,6 +21,11 @@ if (typeof window !== 'undefined' && !window.electronAPI) {
 
   const api: ElectronAPI = {
     isElectron: false,
+    graphOpen: (projectDir) => invoke('graph:open', { projectDir }),
+    videoRead: (projectDir) => invoke('video:read', { projectDir }),
+    videoSave: (projectDir, timeline, expectedRevision) => invoke('video:save', { projectDir, timeline, expectedRevision }),
+    videoRender: (projectDir) => invoke('video:render', { projectDir }),
+    videoTasks: (projectDir) => invoke('video:tasks', { projectDir }),
     mediaCards: (projectDir) => invoke('media:cards', { projectDir }),
     mediaConfirm: (args) => invoke('media:confirm', args),
     getPathForFile: () => '',

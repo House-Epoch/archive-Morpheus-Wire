@@ -1,0 +1,39 @@
+{
+  "baseline": "510bd8c3fe40f588c6230f8e32fad9e64c6c674c",
+  "pytest": {
+    "command": "python -B -m pytest -q",
+    "exit": 0,
+    "passed": 800,
+    "skipped": 5,
+    "seconds": 163.72
+  },
+  "npm": {
+    "command": "npm test -- --reporter=dot",
+    "exit": 0,
+    "passed": 68
+  },
+  "tscApp": {
+    "command": "npx tsc -b tsconfig.app.json --pretty false",
+    "exit": 0
+  },
+  "tscNode": {
+    "command": "npx tsc -b tsconfig.node.json --pretty false",
+    "exit": 0
+  },
+  "vite": {
+    "command": "npx vite build --configLoader runner",
+    "exit": 0
+  },
+  "focusedHost": {
+    "passed": 85,
+    "exit": 0
+  },
+  "nodeTimelineHost": {
+    "passed": 1,
+    "exit": 0
+  },
+  "sourceFingerprintUnchanged": true,
+  "browser": "clickthrough.json",
+  "navigation": "navigation.json",
+  "actualMcpRender": "mcp-render.json"
+}

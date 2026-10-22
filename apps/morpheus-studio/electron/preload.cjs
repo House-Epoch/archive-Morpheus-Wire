@@ -9,6 +9,11 @@ const listen = (channel) => (callback) => {
 // Keep in step with ElectronAPI in src/app-globals.d.ts and the browser bridge in src/main.tsx.
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
+    graphOpen: (projectDir) => ipcRenderer.invoke('graph:open', { projectDir }),
+    videoRead: (projectDir) => ipcRenderer.invoke('video:read', { projectDir }),
+    videoSave: (projectDir, timeline, expectedRevision) => ipcRenderer.invoke('video:save', { projectDir, timeline, expectedRevision }),
+    videoRender: (projectDir) => ipcRenderer.invoke('video:render', { projectDir }),
+    videoTasks: (projectDir) => ipcRenderer.invoke('video:tasks', { projectDir }),
   mediaCards: (projectDir) => ipcRenderer.invoke('media:cards', { projectDir }),
   mediaConfirm: (args) => ipcRenderer.invoke('media:confirm', args),
   // Dropped File objects no longer carry .path; Electron resolves it here.

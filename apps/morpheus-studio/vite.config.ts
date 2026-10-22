@@ -19,7 +19,7 @@ const loadSettings = () => { try { return JSON.parse(fs.readFileSync(SETTINGS_FI
 
 // Channels that spend credits, change accounts or run local programs: only
 // this machine's own Studio origin may call them, even if the dev server is on a LAN.
-const LOCAL_ONLY = new Set(['media:cards', 'media:confirm', 'pipeline:runStage', 'pipeline:cancel', 'chat:send', 'chat:open', 'chat:attach', 'chat:upload', 'adapters:setup',
+const LOCAL_ONLY = new Set(['graph:open', 'video:read', 'video:save', 'video:render', 'video:tasks', 'media:cards', 'media:confirm', 'pipeline:runStage', 'pipeline:cancel', 'chat:send', 'chat:open', 'chat:attach', 'chat:upload', 'adapters:setup',
   'adapters:higgsfieldLogin', 'adapters:higgsfieldCancel', 'settings:save', 'engine:setup', 'shell:openInExplorer', 'settings:openFile']);
 
 /** The same studio operations as the Electron app, served to the browser build over /local-dev-ipc. */

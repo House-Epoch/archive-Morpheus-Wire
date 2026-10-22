@@ -1,0 +1,71 @@
+{
+  "service_status": {
+    "local": true,
+    "projectId": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+    "revision": 25,
+    "observedAt": "2026-10-22T17:47:33.016106+00:00",
+    "contract": "local-ui/v1",
+    "service": "Morpheus local",
+    "storage": "project-files",
+    "nativeGraph": true,
+    "capabilities": [
+      "graph-navigator",
+      "media-read",
+      "timeline-edit",
+      "local-remotion-render"
+    ],
+    "build": "db38881654500bfbc974e16a3e1678a073c6dfcccdeac591203366fa4e00d693",
+    "runtime": {
+      "node": true,
+      "ffmpeg": true
+    }
+  },
+  "get_connection_status": {
+    "local": true,
+    "projectId": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+    "revision": 25,
+    "observedAt": "2026-10-22T17:47:33.025019+00:00",
+    "contract": "local-ui/v1",
+    "storage": "readable",
+    "providers": {
+      "higgsfield": {
+        "installed": true,
+        "connection": "verified"
+      },
+      "cli_route": {
+        "sdkPresent": true,
+        "connection": "not_checked",
+        "reason": "A model call is required to verify provider execution."
+      }
+    },
+    "message": "Local editing needs no provider. Provider execution is never inferred from installation."
+  },
+  "verify_workspace": {
+    "local": true,
+    "projectId": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+    "revision": 25,
+    "observedAt": "2026-10-22T17:47:33.996086+00:00",
+    "contract": "local-ui/v1",
+    "verified": true,
+    "checks": {
+      "nativeTables": true,
+      "mediaFiles": true,
+      "mediaTargets": true
+    },
+    "missingMedia": [],
+    "invalidLinks": []
+  },
+  "open_workspace": {
+    "projectId": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+    "revision": 25,
+    "status": "ready",
+    "stream": {
+      "transport": "revision-poll",
+      "revision": 25
+    },
+    "nodes": 14,
+    "timePoints": 1,
+    "media": 5,
+    "links": 5
+  }
+}

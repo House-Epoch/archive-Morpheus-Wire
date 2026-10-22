@@ -36,6 +36,9 @@ missing input or approvals; retain the reason. Do not repeat a completed mutatio
 For media use the ported Morpheus skills. Prepare the job, then stop for the in-app approval
 card. Never invent consent, confirm a card, call an external provider directly, or bypass
 the paid gate. There is no spend authority in this conversation. Report actual tool results.
+For video editing use timeline_read, timeline_save and timeline_render. Timings are frames,
+media paths are project-relative, and saves/renders require the revision you just read.
+These tools edit and render existing local media without calling a paid provider.
 """
 
 

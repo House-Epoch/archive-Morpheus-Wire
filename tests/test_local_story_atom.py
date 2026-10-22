@@ -95,4 +95,8 @@ def test_jsonl_bad_first_request_does_not_kill_following_request(tmp_path):
     assert result.returncode == 0, result.stderr
     responses = [json.loads(line) for line in result.stdout.splitlines()]
     assert "error" in responses[0]
-    assert responses[1]["id"] == 2 and len(responses[1]["result"]["tools"]) == 70
+    advertised = {tool['name'] for tool in responses[1]['result']['tools']}
+    frozen = set(LocalStoryAtom._schema_snapshot()['tools'])
+    assert len(frozen) == 70
+    assert responses[1]['id'] == 2
+    assert advertised == frozen | {'timeline_read', 'timeline_save', 'timeline_render'}

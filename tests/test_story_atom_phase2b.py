@@ -290,7 +290,9 @@ def test_pinned_bytes_and_advertised_native_schemas(tmp_path):
     for path, digest in manifest['files'].items():
         assert hashlib.sha256((base/path).read_bytes()).hexdigest()==digest
     s=LocalStoryAtom(tmp_path); tools={t['name']:t['inputSchema'] for t in s.list_tools()}
-    assert len(tools)==70
+    frozen = set(s._schema_snapshot()['tools'])
+    assert len(frozen) == 70
+    assert set(tools) == frozen | {'timeline_read', 'timeline_save', 'timeline_render'}
     for name in CORE:
         assert tools[name]==schema_for(name,s._schema_snapshot())
     assert {'project_id','forms'} <= set(tools['story_atom_change']['required'])

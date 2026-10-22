@@ -39,9 +39,8 @@ export interface TourStep {
   welcome?: boolean;
 }
 
-const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 const demo = (ctx: TourContext) => ctx.demoReady;
-const showcasePanel = '[data-testid="showcase"] .sc-scroll';
+const showcasePanel = '.ve-editor';
 const tab = (id: string) => (ctx: TourContext) => { ctx.click(`[data-testid="showcase-tab-${id}"]`); };
 
 export const TOUR_STEPS: TourStep[] = [
@@ -120,55 +119,23 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'tabs',
-    title: 'Watch it come together',
-    body: 'While the director works, these tabs fill in: the story, its world, the boards and the film. Let us look at each one.',
-    target: '[data-testid="showcase"] .sc-tabs',
+    title: 'Two views of one project',
+    body: 'Explore the story and its connected media in Graph Navigator, then edit and render the cut in Video.',
+    target: '.phase6-showcase nav',
     when: demo,
   },
   {
     id: 'graph',
-    title: 'Project: the story as a graph',
-    body: 'Characters, places, props, moments and lines, all linked. The more a node connects, the bigger it is and the closer it sits to the centre. Click a node to read it; drag to pan and scroll to zoom.',
-    target: '[data-testid="project-graph-stage"]',
+    title: 'Graph Navigator',
+    body: 'Select a node for source slices and connected media. Use the vertical zoom bar and horizontal story scope to explore without losing your place.',
+    target: '.navigator',
     enter: tab('project'),
-    when: demo,
-  },
-  {
-    id: 'filters',
-    title: 'Show only what you need',
-    body: 'Every type has an eye. Hide one, like Dialogue here, and the graph re-arranges into the space it frees. Click the eye again to bring it back.',
-    target: '[data-testid="project-graph"] .pg-filters',
-    enter: async (ctx) => { await wait(350); ctx.click('[aria-label="Hide dialogue on the graph"]'); },
-    leave: (ctx) => { ctx.click('[aria-label="Show dialogue on the graph"]'); },
-    when: demo,
-  },
-  {
-    id: 'timeline',
-    title: 'The film, moment by moment',
-    body: 'Every moment in order, with its board frame and clip as they arrive. Click one to see it.',
-    target: '[data-testid="project-timeline"]',
-    when: demo,
-  },
-  {
-    id: 'world',
-    title: 'World: who and where',
-    body: 'Reference plates for every character, place and prop, so Mara, the harbor and the lantern look the same in every shot.',
-    target: showcasePanel,
-    enter: tab('world'),
-    when: demo,
-  },
-  {
-    id: 'media',
-    title: 'Media: the boards',
-    body: 'Director Boards plan each clip shot by shot before any video is made. Cover art lives here too: upload one, or let the director make it.',
-    target: showcasePanel,
-    enter: tab('media'),
     when: demo,
   },
   {
     id: 'video',
     title: 'Video: the clips and the cut',
-    body: 'Clips render from the boards and line up into the final film. Play it here, or ask the director to redo any clip.',
+    body: 'Add project media, edit tracks and timing, then save and render your cut locally. Tasks from the project chat appear below the timeline.',
     target: showcasePanel,
     enter: tab('video'),
     when: demo,

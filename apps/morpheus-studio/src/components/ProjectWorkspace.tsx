@@ -5,7 +5,7 @@ import { PageLoader } from './PageLoader';
 import { projectDisplayName } from '../lib/projectDisplay';
 import { STAGE_RUN_EVENT, useStageRun } from '../lib/stageRun';
 import { DirectorChat } from './studio/DirectorChat';
-import { Showcase } from './studio/Showcase';
+import { Showcase } from './studio/NativeShowcase';
 
 // While a stage runs, new media lands every few seconds; otherwise the project
 // only changes when the chat says so.

@@ -109,7 +109,31 @@ function createStudioChannels({ repoRoot, python, settingsFile, workspaceDb, pro
   const higgsfield = createHiggsfieldAuth((live) => engine(['-m', 'cli.morpheus_cli', 'adapters', 'higgsfield-status', '--json', ...(live ? ['--live'] : [])]));
 
   const mediaApproval = createMediaApproval({engine, verifiedPath});
+  const videoEditor = require('./video-editor.cjs');
+  const renderJobs = new Map();
   const handlers = {
+    'graph:open': async ({ projectDir, operation = 'open_workspace' }) => {
+      if (!['open_workspace','service_status','get_connection_status','verify_workspace'].includes(operation)) throw new Error('Unknown graph host read.');
+      const inspection = await verifiedPath(projectDir);
+      await recordOpen(inspection);
+      return engine(['-m', 'contracts.local_ui'], { input: JSON.stringify({ projectDir: inspection.path, operation }) });
+    },
+    'video:read': async ({ projectDir }) => videoEditor.readTimeline((await verifiedPath(projectDir)).path),
+    'video:save': async ({ projectDir, timeline, expectedRevision }) => videoEditor.saveTimeline((await verifiedPath(projectDir)).path, timeline, expectedRevision),
+    'video:render': async ({ projectDir }) => {
+      const root = (await verifiedPath(projectDir)).path;
+      if (renderJobs.has(root)) throw new Error('A render is already running for this project.');
+      const job = videoEditor.renderTimeline(root).finally(() => renderJobs.delete(root));
+      renderJobs.set(root, job);
+      return job;
+    },
+    'video:tasks': async ({ projectDir }) => {
+      const root = (await verifiedPath(projectDir)).path;
+      const file = require('./local-projects.cjs').containedProjectFile(root, 'chat/session.json');
+      if (!file) return [];
+      const tasks = JSON.parse(fs.readFileSync(file, 'utf8')).tasks || [];
+      return Array.isArray(tasks) ? tasks : Object.values(tasks);
+    },
     'media:cards': (args) => mediaApproval.list(args),
     'media:confirm': (args) => mediaApproval.confirm(args),
     'project:listLocal': () => {

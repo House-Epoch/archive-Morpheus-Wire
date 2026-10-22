@@ -1,0 +1,70 @@
+{
+  "url": "http://127.0.0.1:5186/",
+  "project": "D:\\Luna Portal\\Tools\\state\\NK-Onyx\\phase6\\harbor-light",
+  "screenshots": [
+    "graph.png",
+    "cast-media.png",
+    "timepoint.png",
+    "video-edit.png",
+    "render-complete.png"
+  ],
+  "renderedVideo": "D:\\Luna Portal\\Tools\\state\\NK-Onyx\\phase6\\harbor-light\\video-editor\\renders\\cut-r3-e296e81e-53c5-425d-a2c3-0b87e824ddb4.mp4",
+  "errors": [],
+  "timeline": {
+    "version": 1,
+    "revision": 3,
+    "fps": 30,
+    "width": 1280,
+    "height": 720,
+    "tracks": [
+      {
+        "id": "v1",
+        "kind": "video",
+        "name": "Video 1",
+        "muted": false
+      },
+      {
+        "id": "v2",
+        "kind": "video",
+        "name": "Video 2",
+        "muted": false
+      },
+      {
+        "id": "a1",
+        "kind": "audio",
+        "name": "Audio 1",
+        "muted": false
+      },
+      {
+        "id": "a2",
+        "kind": "audio",
+        "name": "Audio 2",
+        "muted": false
+      }
+    ],
+    "clips": [
+      {
+        "id": "9983af06-025a-4f68-a771-fb68b81615db",
+        "trackId": "v2",
+        "kind": "video",
+        "path": "media/media_129483acbaa64af3922878b4fa7ec9ca/clean.mp4",
+        "name": "clip_01",
+        "start": 0,
+        "trim": 15,
+        "duration": 90,
+        "volume": 0
+      },
+      {
+        "id": "3d5eb7eb-269e-4d20-8315-7e00cff37984",
+        "trackId": "a2",
+        "kind": "audio",
+        "path": "media/media_d4392dbf19664920847154b56120ea84/clean.wav",
+        "name": "Harbor Light dialogue",
+        "start": 0,
+        "trim": 15,
+        "duration": 90,
+        "volume": 1
+      }
+    ]
+  }
+}
