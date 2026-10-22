@@ -44,6 +44,12 @@ export const useChatModel = create<ChatModelState>((set, get) => ({
     set({ selection });
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(selection)); } catch { /* best effort */ }
     void window.electronAPI?.useModel?.(selection)?.catch(() => undefined);
+    const api = window.electronAPI;
+    if (api?.getSettings && api?.saveSettings) {
+      void api.getSettings().then((settings) => api.saveSettings({ ...settings,
+        pregraph: { ...(settings.pregraph || {}), lastSelectedModel: { provider: selection.provider, model: selection.model } },
+      })).catch(() => undefined);
+    }
   },
   loadProviders: async () => {
     const api = window.electronAPI;

@@ -1,0 +1,12 @@
+{
+  "status": "FLAGGED",
+  "attemptCount": 4,
+  "errors": [
+    "CLI process timed out after 1000ms: C:\\Users\\Nikoles\\AppData\\Roaming\\npm\\codex.ps1",
+    "CLI process timed out after 1000ms: C:\\Users\\Nikoles\\AppData\\Roaming\\npm\\codex.ps1",
+    "CLI process timed out after 1000ms: C:\\Users\\Nikoles\\AppData\\Roaming\\npm\\codex.ps1",
+    "CLI process timed out after 1000ms: C:\\Users\\Nikoles\\AppData\\Roaming\\npm\\codex.ps1"
+  ],
+  "revision": 0,
+  "durationSeconds": 14.480398699999569
+}

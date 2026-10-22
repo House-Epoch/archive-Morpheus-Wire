@@ -22,6 +22,7 @@ WORKSPACE_SETTINGS_FILE = REPO_ROOT / "config" / "local_settings.json"
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "version": 1,
+    "pregraph": {"maxConcurrent": 10, "timeoutSeconds": 120, "lastSelectedModel": None},
     "app": {
         "name": "Morpheus Studio",
         "mode": "local",

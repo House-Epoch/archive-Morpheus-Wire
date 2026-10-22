@@ -1,0 +1,177 @@
+{
+  "format": 1,
+  "runId": "forced-timeout-live",
+  "projectId": "project_pregraph_ca87119818d042e986573adfa2669071",
+  "sourceRevision": 0,
+  "sourceSha256": "550d602344a352f530f85d2e9142ed505ba9b40bf30b5977fe401a2109f61fa1",
+  "sourceName": "inline",
+  "sourceText": "At dusk on a small stone harbor, lighthouse keeper Mara lights an old brass lantern and raises it toward the dark sea.",
+  "sourceCommit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+  "createdAt": "2026-10-22T13:24:28.879676+00:00",
+  "status": "FLAGGED",
+  "stageA": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "low",
+    "lowestEffort": "low",
+    "light": true,
+    "costRank": 0,
+    "connected": true
+  },
+  "stageB": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "low",
+    "lowestEffort": "low",
+    "light": true,
+    "costRank": 0,
+    "connected": true
+  },
+  "selection": "random-connected",
+  "maxConcurrent": 10,
+  "timeout": 1,
+  "points": [
+    {
+      "id": "T_0001",
+      "text": "At dusk on a small stone harbor, lighthouse keeper Mara lights an old brass lantern and raises it toward the dark sea.",
+      "status": "flagged",
+      "attempts": [
+        {
+          "id": "0d16744bb88744fc87126a4eb81e32c5",
+          "status": "failed",
+          "startedAt": "2026-10-22T13:24:28.943273+00:00",
+          "model": {
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "lowestEffort": "low",
+            "light": true,
+            "costRank": 0,
+            "connected": true
+          },
+          "promptSha256": "6d06bbf072173dc2ed37e30fd7d34fd2581cb8c93e8ba1c90800dbe06058b10a",
+          "inputSha256": "ab74632ae84229831787223e5b47abddf00905a1fd77fe25c92d42d97dcc1803",
+          "idempotencyKey": "ed5f40ac97414193536aef084de2ae8edb4a0ab3f3ead29fc3530bcb24e56b8a",
+          "error": "CLI process timed out after 1000ms: C:\\Users\\Nikoles\\AppData\\Roaming\\npm\\codex.ps1",
+          "endedAt": "2026-10-22T13:24:31.596204+00:00"
+        },
+        {
+          "id": "6596882ae0d340b18edbf034f5f27b38",
+          "status": "failed",
+          "startedAt": "2026-10-22T13:24:31.602006+00:00",
+          "model": {
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "lowestEffort": "low",
+            "light": true,
+            "costRank": 0,
+            "connected": true
+          },
+          "promptSha256": "1b1e917c37bbca832417da2c613104b9ae9221fe05694fb43a708956996b25c8",
+          "inputSha256": "ab74632ae84229831787223e5b47abddf00905a1fd77fe25c92d42d97dcc1803",
+          "idempotencyKey": "ed5f40ac97414193536aef084de2ae8edb4a0ab3f3ead29fc3530bcb24e56b8a",
+          "error": "CLI process timed out after 1000ms: C:\\Users\\Nikoles\\AppData\\Roaming\\npm\\codex.ps1",
+          "endedAt": "2026-10-22T13:24:34.166453+00:00"
+        },
+        {
+          "id": "902a576f17e94eab81c920814ece8891",
+          "status": "failed",
+          "startedAt": "2026-10-22T13:24:34.169586+00:00",
+          "model": {
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "lowestEffort": "low",
+            "light": true,
+            "costRank": 0,
+            "connected": true
+          },
+          "promptSha256": "1b1e917c37bbca832417da2c613104b9ae9221fe05694fb43a708956996b25c8",
+          "inputSha256": "ab74632ae84229831787223e5b47abddf00905a1fd77fe25c92d42d97dcc1803",
+          "idempotencyKey": "ed5f40ac97414193536aef084de2ae8edb4a0ab3f3ead29fc3530bcb24e56b8a",
+          "error": "CLI process timed out after 1000ms: C:\\Users\\Nikoles\\AppData\\Roaming\\npm\\codex.ps1",
+          "endedAt": "2026-10-22T13:24:38.778176+00:00"
+        },
+        {
+          "id": "6641429864dd4cd7a2d25060c0221d8b",
+          "status": "failed",
+          "startedAt": "2026-10-22T13:24:38.780738+00:00",
+          "model": {
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "lowestEffort": "low",
+            "light": true,
+            "costRank": 0,
+            "connected": true
+          },
+          "promptSha256": "1b1e917c37bbca832417da2c613104b9ae9221fe05694fb43a708956996b25c8",
+          "inputSha256": "ab74632ae84229831787223e5b47abddf00905a1fd77fe25c92d42d97dcc1803",
+          "idempotencyKey": "ed5f40ac97414193536aef084de2ae8edb4a0ab3f3ead29fc3530bcb24e56b8a",
+          "error": "CLI process timed out after 1000ms: C:\\Users\\Nikoles\\AppData\\Roaming\\npm\\codex.ps1",
+          "endedAt": "2026-10-22T13:24:43.372234+00:00"
+        }
+      ]
+    }
+  ],
+  "alignment": {
+    "attempts": []
+  },
+  "events": [
+    {
+      "at": "2026-10-22T13:24:28.945257+00:00",
+      "event": "start",
+      "point": "T_0001",
+      "active": 1
+    },
+    {
+      "at": "2026-10-22T13:24:31.596215+00:00",
+      "event": "finish",
+      "point": "T_0001",
+      "active": 0,
+      "status": "failed"
+    },
+    {
+      "at": "2026-10-22T13:24:31.605929+00:00",
+      "event": "start",
+      "point": "T_0001",
+      "active": 1
+    },
+    {
+      "at": "2026-10-22T13:24:34.166468+00:00",
+      "event": "finish",
+      "point": "T_0001",
+      "active": 0,
+      "status": "failed"
+    },
+    {
+      "at": "2026-10-22T13:24:34.172232+00:00",
+      "event": "start",
+      "point": "T_0001",
+      "active": 1
+    },
+    {
+      "at": "2026-10-22T13:24:38.778188+00:00",
+      "event": "finish",
+      "point": "T_0001",
+      "active": 0,
+      "status": "failed"
+    },
+    {
+      "at": "2026-10-22T13:24:38.784851+00:00",
+      "event": "start",
+      "point": "T_0001",
+      "active": 1
+    },
+    {
+      "at": "2026-10-22T13:24:43.372351+00:00",
+      "event": "finish",
+      "point": "T_0001",
+      "active": 0,
+      "status": "failed"
+    }
+  ],
+  "peakActive": 1,
+  "durationSeconds": 14.480398699999569
+}

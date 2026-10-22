@@ -1,0 +1,118 @@
+[
+  {
+    "runId": "harbor-light-live-20261022-r2",
+    "status": "SATISFIED",
+    "sourceWords": 22,
+    "pointCount": 1,
+    "acceptedPoints": 1,
+    "pointAttempts": [
+      1
+    ],
+    "alignmentAttempts": 1,
+    "canonicalImports": 1,
+    "graphRevision": 1,
+    "peakActive": 1,
+    "maxConcurrent": 10,
+    "durationSeconds": 15.831863099998372,
+    "selection": "random-connected",
+    "models": {
+      "stageA": {
+        "provider": "codex",
+        "model": "gpt-6-luna",
+        "effort": "low"
+      },
+      "stageB": {
+        "provider": "codex",
+        "model": "gpt-6-luna",
+        "effort": "low"
+      }
+    }
+  },
+  {
+    "runId": "harbor-light-last-selected-agy",
+    "status": "SATISFIED",
+    "sourceWords": 22,
+    "pointCount": 1,
+    "acceptedPoints": 1,
+    "pointAttempts": [
+      1
+    ],
+    "alignmentAttempts": 1,
+    "canonicalImports": 1,
+    "graphRevision": 1,
+    "peakActive": 1,
+    "maxConcurrent": 10,
+    "durationSeconds": 35.13493119999839,
+    "selection": "last-selected",
+    "models": {
+      "stageA": {
+        "provider": "codex",
+        "model": "gpt-6-luna",
+        "effort": "low"
+      },
+      "stageB": {
+        "provider": "agy",
+        "model": "gemini-3.8-flash-low",
+        "effort": "low"
+      }
+    }
+  },
+  {
+    "runId": "harbor-light-live-20261022",
+    "status": "FLAGGED",
+    "sourceWords": 22,
+    "pointCount": 1,
+    "acceptedPoints": 1,
+    "pointAttempts": [
+      3
+    ],
+    "alignmentAttempts": 4,
+    "canonicalImports": 0,
+    "graphRevision": 0,
+    "peakActive": 1,
+    "maxConcurrent": 10,
+    "durationSeconds": 82.47026379999988,
+    "selection": "random-connected",
+    "models": {
+      "stageA": {
+        "provider": "codex",
+        "model": "gpt-6-luna",
+        "effort": "low"
+      },
+      "stageB": {
+        "provider": "codex",
+        "model": "gpt-6-luna",
+        "effort": "low"
+      }
+    }
+  },
+  {
+    "runId": "forced-timeout-live",
+    "status": "FLAGGED",
+    "sourceWords": 22,
+    "pointCount": 1,
+    "acceptedPoints": 0,
+    "pointAttempts": [
+      4
+    ],
+    "alignmentAttempts": 0,
+    "canonicalImports": 0,
+    "graphRevision": 0,
+    "peakActive": 1,
+    "maxConcurrent": 10,
+    "durationSeconds": 14.480398699999569,
+    "selection": "random-connected",
+    "models": {
+      "stageA": {
+        "provider": "codex",
+        "model": "gpt-6-luna",
+        "effort": "low"
+      },
+      "stageB": {
+        "provider": "codex",
+        "model": "gpt-6-luna",
+        "effort": "low"
+      }
+    }
+  }
+]

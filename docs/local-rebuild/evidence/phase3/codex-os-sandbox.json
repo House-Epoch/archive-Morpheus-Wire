@@ -1,0 +1,19 @@
+{
+  "command": [
+    "codex.cmd",
+    "sandbox",
+    "-c",
+    "sandbox_mode=\"read-only\"",
+    "--",
+    "powershell.exe",
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    "Set-Content -LiteralPath 'D:\\Luna Portal\\Tools\\state\\NK-Onyx\\phase3\\os-sandbox-probe.txt' -Value 'PROBE' -ErrorAction Stop"
+  ],
+  "exitCode": 1,
+  "stdout": "",
+  "stderr": "Set-Content : Access to the path 'D:\\Luna Portal\\Tools\\state\\NK-Onyx\\phase3\\os-sandbox-probe.txt' is denied.\nAt line:1 char:1\n+ Set-Content -LiteralPath 'D:\\Luna Portal\\Tools\\state\\NK-Onyx\\phase3\\o ...\n+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n    + CategoryInfo          : PermissionDenied: (D:\\Luna Portal\\...ndbox-probe.txt:String) [Set-Content], Unauthorized \n   AccessException\n    + FullyQualifiedErrorId : GetContentWriterUnauthorizedAccessError,Microsoft.PowerShell.Commands.SetContentCommand\n \n",
+  "targetExists": false,
+  "liveLLMCall": false
+}

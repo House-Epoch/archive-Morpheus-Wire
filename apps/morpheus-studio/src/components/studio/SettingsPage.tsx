@@ -406,6 +406,14 @@ function EngineSection({ settings, save, saved }: { settings: Settings | null; s
             onBlur={() => void save((s) => ({ ...s, servers: { ...(s.servers || {}), pythonPath: python.trim() || 'auto' } })).then(check)} />
           <small className="studio-faint">Leave on auto to use the studio environment once it is set up.</small>
         </label>
+        <label className="studio-field">
+          <span>Pregraph concurrent agents</span>
+          <select value={settings?.pregraph?.maxConcurrent ?? 10} data-testid="pregraph-concurrency"
+            onChange={(e) => { const maxConcurrent = Number(e.target.value); void save((s) => ({ ...s, pregraph: { ...(s.pregraph || {}), maxConcurrent } })); }}>
+            {Array.from({ length: 10 }, (_, i) => i + 1).map((cap) => <option key={cap} value={cap}>{cap}</option>)}
+          </select>
+          <small className="studio-faint">Limits simultaneous source-reading agents. Lower this if your connected CLI has a smaller limit.</small>
+        </label>
         {saved ? <p className="studio-good" role="status"><Check size={13} /> {saved}</p> : null}
       </section>
     </div>

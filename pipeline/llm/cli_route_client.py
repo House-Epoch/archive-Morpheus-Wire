@@ -24,13 +24,21 @@ const {CliRouter}=require(process.env.MORPHEUS_CLI_ROUTE_SDK);
 (async()=>{
  const q=JSON.parse(fs.readFileSync(0,"utf8"));
  const r=new CliRouter({autoMaintainOnFirstUse:false});
+ const abort=new AbortController();
+ const timer=q.abortPath?setInterval(()=>{if(fs.existsSync(q.abortPath)) abort.abort();},100):null;
  try {
   const x=await r.call({id:"morpheus-"+Date.now(),provider:q.provider,mode:"single-call",
    model:q.model||undefined,reasoningEffort:q.effort||undefined,cwd:q.cwd,cd:q.cwd,
-   autoGrantPermissions:false,timeoutMs:q.timeoutMs||60000,
-   systemInstruction:q.system||undefined,allowedDirs:q.allowedDirs||[]}, {userInput:q.prompt,cwd:q.cwd,media:q.media||[]});
-  process.stdout.write(JSON.stringify({text:x.text,provider:q.provider,processKilled:x.processKilled,argv:x.commandSpec.args}));
- } finally { await r.closeAllSessions(); }
+   autoGrantPermissions:false,timeoutMs:q.timeoutMs||60000,extraArgs:q.extraArgs||[],
+   systemInstruction:q.system||undefined,allowedDirs:q.allowedDirs||[]}, {userInput:q.prompt,cwd:q.cwd,media:q.media||[],signal:abort.signal});
+  const lines=(x.rawStdout||'').split('\n').flatMap(line=>{try{return [JSON.parse(line)];}catch{return [];}});
+  const agyResult=q.provider==='agy'?lines.findLast(e=>e.event==='result')?.result:undefined;
+  const observedModel=q.provider==='agy'?lines.find(e=>e.event==='init')?.init?.model:undefined;
+  if(agyResult?.status && agyResult.status!=='SUCCESS') throw new Error('Agy returned '+agyResult.status);
+  const text=agyResult?agyResult.response:x.text;
+  const policy=q.provider==='agy'?{deniedActions:agyResult?.denied_actions||[],mode:lines.find(e=>e.event==='init')?.init?.permission_mode}:undefined;
+  process.stdout.write(JSON.stringify({text,provider:q.provider,model:observedModel||x.model||q.model,effort:x.reasoningEffort||q.effort,modelReceiptSource:observedModel?'provider-init':x.model?'sdk':'explicit-provider-argv',processId:x.processId,sessionId:x.providerSessionId,exitCode:x.exitCode,durationMs:x.durationMs,processKilled:x.processKilled,argv:x.commandSpec.args,policy,toolEvents:q.readOnly?x.events.filter(e=>e.type==='tool_use').map(e=>e.raw):undefined,auditStdout:q.auditEvents?x.rawStdout:undefined}));
+ } finally { if(timer) clearInterval(timer); await r.closeAllSessions(); }
 })().catch(e=>{process.stderr.write(String(e&&e.message||e));process.exitCode=1;});'''
 
 def validate_local_request(*, token: str | None, expected_token: str | None,
@@ -62,7 +70,9 @@ def validate_provider_argv(argv: list[str]) -> None:
 def call(provider: str, prompt: str, *, cwd: str | Path, model: str = "",
          effort: str = "", system: str = "", media: list[str] | None = None,
          allowed_dirs: list[str] | None = None,
-         timeout: float = 60, env: dict[str, str] | None = None) -> dict[str, Any]:
+         timeout: float = 60, env: dict[str, str] | None = None,
+         read_only: bool = False, abort_path: str | Path | None = None,
+         audit_events: bool = False) -> dict[str, Any]:
     if not SDK_ENTRY.is_file():
         raise RuntimeError("Existing cli-route SDK build is unavailable")
     from core import cli_credentials
@@ -70,10 +80,24 @@ def call(provider: str, prompt: str, *, cwd: str | Path, model: str = "",
     child_env.update(env or {})
     child_env["MORPHEUS_CLI_ROUTE_SDK"] = str(SDK_ENTRY)
     child_env["NO_COLOR"] = "1"
+    extra_args = []
+    if read_only:
+        if provider == "codex":
+            extra_args = ["--sandbox", "read-only", "--ignore-user-config", "--ignore-rules", "-c", "approval_policy=\"never\"", "-c", "mcp_servers={}"]
+        elif provider == "claude":
+            extra_args = ["--tools", "", "--safe-mode", "--restricted", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--effort", effort]
+        elif provider == "grok":
+            extra_args = ["--tools", "", "--deny", "*", "--no-subagents", "--disable-web-search", "--permission-mode", "plan", "--reasoning-effort", effort]
+        elif provider == "agy":
+            extra_args = ["--mode", "plan", "--sandbox", "--disable-slash-commands", "--effort", effort]
+        else:
+            raise PermissionError("provider has no verified read-only PREGRAPH policy")
     payload = json.dumps({"provider": provider, "prompt": prompt, "cwd": str(Path(cwd).resolve()),
                           "model": model, "effort": effort, "system": system,
                           "media": media or [], "allowedDirs": allowed_dirs or [],
-                          "timeoutMs": int(timeout * 1000)})
+                          "timeoutMs": int(timeout * 1000), "extraArgs": extra_args,
+                          "abortPath": str(abort_path) if abort_path else None, "readOnly": read_only,
+                          "auditEvents": audit_events})
     bearer = secrets.token_urlsafe(32)
     outcome: dict[str, Any] = {}
 
@@ -89,10 +113,14 @@ def call(provider: str, prompt: str, *, cwd: str | Path, model: str = "",
                 if self.path != "/call":
                     raise PermissionError("unknown cli-route path")
                 request_body = self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode("utf-8")
-                proc = subprocess.run(["node", "-e", _JS], input=request_body, text=True,
-                                      capture_output=True, encoding="utf-8", errors="replace",
-                                      timeout=timeout + 15, env=child_env,
-                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                if read_only:
+                    from pipeline.llm.process_tree import run_owned
+                    proc = run_owned(["node", "-e", _JS], input=request_body, timeout=timeout+15, env=child_env)
+                else:
+                    proc = subprocess.run(["node", "-e", _JS], input=request_body, text=True,
+                                          capture_output=True, encoding="utf-8", errors="replace",
+                                          timeout=timeout + 15, env=child_env,
+                                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 if proc.returncode:
                     outcome["error"] = (proc.stderr or f"cli-route exited {proc.returncode}").strip()[:500]
                     self.send_response(502)
@@ -107,6 +135,13 @@ def call(provider: str, prompt: str, *, cwd: str | Path, model: str = "",
             except PermissionError as exc:
                 self.send_response(403)
                 body = json.dumps({"error": str(exc)}).encode()
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except Exception as exc:
+                outcome["error"] = str(exc)[:500]
+                self.send_response(502)
+                body = json.dumps({"error": outcome["error"]}).encode()
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)

@@ -1,0 +1,38 @@
+{
+  "contractVersion": "local-mcp/v1",
+  "runId": "harbor-light-last-selected-agy",
+  "projectId": "project_pregraph_1666d1b822744de8a739f73fd74b2482",
+  "sourceRevision": 0,
+  "status": "satisfied",
+  "timepoints": [
+    {
+      "timepointId": "T_0001",
+      "status": "succeeded",
+      "successfulAttemptId": "0a0d596044674846a3d707b3518cbaec",
+      "outputSha256": "b54505036c7fe94c92ce76ebd73898f79ffb16ec2b9ab8c1bb28f56aab3c0d0f"
+    }
+  ],
+  "attempts": [
+    {
+      "attemptId": "0a0d596044674846a3d707b3518cbaec",
+      "timepointId": "T_0001",
+      "provider": "codex",
+      "modelId": "gpt-6-luna",
+      "effort": "low",
+      "attemptNumber": 1,
+      "status": "succeeded",
+      "startedAt": "2026-10-22T13:26:35.706674+00:00",
+      "finishedAt": "2026-10-22T13:26:57.213822+00:00",
+      "outputSha256": "b54505036c7fe94c92ce76ebd73898f79ffb16ec2b9ab8c1bb28f56aab3c0d0f"
+    }
+  ],
+  "createdAt": "2026-10-22T13:26:35.615903+00:00",
+  "updatedAt": "2026-10-22T13:27:10.802980+00:00",
+  "coordinatorImport": {
+    "idempotencyKey": "pregraph-harbor-light-last-selected-agy",
+    "expectedRevision": 0,
+    "status": "committed",
+    "requestSha256": "3cff91026a2ee61f618ce06073af898004e030610bd9905d4ffa3f1204ca6e0f",
+    "resultRevision": 1
+  }
+}

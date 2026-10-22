@@ -1,0 +1,22 @@
+{
+  "agy-contract.json": "b83362f85d43ce7a6718813ece3547dffa76e6e1cae1d9219ab22007786d4280",
+  "agy-graph.json": "a8ef1c66def22b277568ea5d002d24a36eaabf518def71364c3c0338a1acf4cd",
+  "agy-manifest.json": "edd4b21da31e6c949beaf3c829e09381ef2da4f08489e15551dfd1cfbc2ab46c",
+  "codex-contract.json": "698e70b0df2de093451672be7f67b27d7c6229cdc7838a0a2a1c06d56bf68fcb",
+  "codex-graph.json": "39e8e982e1625a35857e0ed0065a6932668ed17fa573bc124da68cf5a3b77a14",
+  "codex-manifest.json": "3c05d1faaa29b4e2558dc7529d559c620c22df4fb92e82140f9e9cf24820ecce",
+  "codex-os-sandbox.json": "d3bc3af2fc82af6b3ac93a0f8c77c1432d467daac04c8f1846ec63bbc7c28c6a",
+  "forced-timeout-manifest.json": "b6ed6429106434f67d24c9c0d1a9da581fc26f4e95ae7b79b6700a561b2c8084",
+  "forced-timeout-receipt.json": "10fca1fe9417f6badbb9a4a70c94e9f50fbcc43bc5548e5d136fcee7a5621800",
+  "gates.json": "5644aba65089abe467e0d2da25d1f713923f654a204b5772444b7b6f79efb3ba",
+  "initial-failed-manifest.json": "2429475106d059b11b9a0269eb5193789c3b8bc370b556f6a7676d7d6bbf352a",
+  "live-readback.json": "3135d9213feae8fbcad58e31bb334cbc76a31f201494ac6c3a07e6c1934f2fa1",
+  "live-summary.json": "4416614cd05a8d3b61460cf0343c165098e33c03baed6ec60529480243246da1",
+  "npm-test.log": "5264fc9658c9277bb51c3ed70d06bd569e519da01afb555d7c8f41fd71776d27",
+  "provider-policy-receipts.json": "f9d8134519db9db912b5915abfa9c4271968682a88e9bac247190c8c628faf60",
+  "pytest.log": "18f19419e089648275d0fa9e7610769b96e0fcdccc6f527b6a7f3b1df48fe73b",
+  "source-provenance.json": "aa7bc3bb99c04f6cf6c3c3e9e1408d6f3773e7bd34528e26368f69c4b96ec7b8",
+  "tsc-app.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "tsc-node.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "vite-build.log": "b01624b5c89e4335922ee58a0522475d1bd3fe1c3e5b384a633fe719f9c08971"
+}

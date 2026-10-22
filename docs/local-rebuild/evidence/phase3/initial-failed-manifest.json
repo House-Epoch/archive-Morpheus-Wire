@@ -1,0 +1,562 @@
+{
+  "format": 1,
+  "runId": "harbor-light-live-20261022",
+  "projectId": "pregraph_4fbc0dfd3930499dadb54bd45835b408",
+  "sourceRevision": 0,
+  "sourceSha256": "550d602344a352f530f85d2e9142ed505ba9b40bf30b5977fe401a2109f61fa1",
+  "sourceName": "Harbor Light / raw_prompt.txt",
+  "sourceText": "At dusk on a small stone harbor, lighthouse keeper Mara lights an old brass lantern and raises it toward the dark sea.",
+  "sourceCommit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+  "createdAt": "2026-10-22T13:08:52.199379+00:00",
+  "status": "FLAGGED",
+  "stageA": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "low",
+    "lowestEffort": "low",
+    "light": true,
+    "costRank": 0,
+    "connected": true,
+    "evidence": "Live codex debug models lists low; authenticated Phase1 client probe returned PING_OK, exact model and effort, exit0 and processKilled true.",
+    "costBasis": "Affordable Luna CLI model; no metered provider pricing returned by CLI catalog."
+  },
+  "stageB": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "low",
+    "lowestEffort": "low",
+    "light": true,
+    "costRank": 0,
+    "connected": true,
+    "evidence": "Live codex debug models lists low; authenticated Phase1 client probe returned PING_OK, exact model and effort, exit0 and processKilled true.",
+    "costBasis": "Affordable Luna CLI model; no metered provider pricing returned by CLI catalog."
+  },
+  "selection": "random-connected",
+  "maxConcurrent": 10,
+  "timeout": 120,
+  "points": [
+    {
+      "id": "T_0001",
+      "text": "At dusk on a small stone harbor, lighthouse keeper Mara lights an old brass lantern and raises it toward the dark sea.",
+      "status": "accepted",
+      "attempts": [
+        {
+          "id": "a27af9b77542449584f4d6252f7cf5d9",
+          "status": "failed",
+          "startedAt": "2026-10-22T13:08:52.262500+00:00",
+          "model": {
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "lowestEffort": "low",
+            "light": true,
+            "costRank": 0,
+            "connected": true,
+            "evidence": "Live codex debug models lists low; authenticated Phase1 client probe returned PING_OK, exact model and effort, exit0 and processKilled true.",
+            "costBasis": "Affordable Luna CLI model; no metered provider pricing returned by CLI catalog."
+          },
+          "promptSha256": "c4401d962c7fbc14a21239749594ec756e88ae39fcfc7d988f78b415f5efe6b0",
+          "inputSha256": "ab74632ae84229831787223e5b47abddf00905a1fd77fe25c92d42d97dcc1803",
+          "idempotencyKey": "7da3fec67403eaddea1940fe4444ff343d24a804762023536a6362d165af5c5d",
+          "receipt": {
+            "text": "{\"nodes\":[{\"id\":\"location_small_stone_harbor\",\"type\":\"location\",\"label\":\"small stone harbor\",\"at\":[\"T_0001\"]},{\"id\":\"character_lighthouse_keeper_mara\",\"type\":\"character\",\"label\":\"lighthouse keeper Mara\",\"at\":[\"T_0001\"],\"kind\":\"cast\"},{\"id\":\"prop_old_brass_lantern\",\"type\":\"prop\",\"label\":\"old brass lantern\",\"at\":[\"T_0001\"],\"state\":\"held\"},{\"id\":\"location_dark_sea\",\"type\":\"location\",\"label\":\"dark sea\",\"at\":[\"T_0001\"]},{\"id\":\"action_mara_lights_lantern\",\"type\":\"action\",\"label\":\"Mara lights lantern\",\"at\":[\"T_0001\"]},{\"id\":\"action_mara_raises_lantern\",\"type\":\"action\",\"label\":\"Mara raises lantern toward sea\",\"at\":[\"T_0001\"]}],\"edges\":[{\"from\":\"action_mara_lights_lantern\",\"to\":\"character_lighthouse_keeper_mara\",\"relation\":\"done_by\"},{\"from\":\"action_mara_lights_lantern\",\"to\":\"prop_old_brass_lantern\",\"relation\":\"involves\"},{\"from\":\"action_mara_raises_lantern\",\"to\":\"character_lighthouse_keeper_mara\",\"relation\":\"done_by\"},{\"from\":\"action_mara_raises_lantern\",\"to\":\"prop_old_brass_lantern\",\"relation\":\"involves\"},{\"from\":\"action_mara_raises_lantern\",\"to\":\"location_dark_sea\",\"relation\":\"involves\"},{\"from\":\"prop_old_brass_lantern\",\"to\":\"character_lighthouse_keeper_mara\",\"relation\":\"held_by\"}]}",
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "modelReceiptSource": "sdk",
+            "processId": 8652,
+            "sessionId": "01a163ba-a635-71b1-81c4-7b811dae6b5d",
+            "exitCode": 0,
+            "durationMs": 18740,
+            "processKilled": true,
+            "argv": [
+              "exec",
+              "--ephemeral",
+              "--json",
+              "--skip-git-repo-check",
+              "-m",
+              "gpt-6-luna",
+              "--strict-config",
+              "-c",
+              "model_reasoning_effort=\"low\"",
+              "-C",
+              "D:\\UE_Cache\\Temp\\morpheus-pregraph-18_ufjel",
+              "--add-dir",
+              "D:\\UE_Cache\\Temp\\morpheus-pregraph-18_ufjel",
+              "--sandbox",
+              "read-only",
+              "--ignore-user-config",
+              "--ignore-rules",
+              "-c",
+              "approval_policy=\"never\"",
+              "-c",
+              "mcp_servers={}",
+              "-"
+            ]
+          },
+          "error": "exactly one location required",
+          "endedAt": "2026-10-22T13:09:12.397377+00:00"
+        },
+        {
+          "id": "080fd2a8203048a0b2f4b770649eb16f",
+          "status": "failed",
+          "startedAt": "2026-10-22T13:09:12.403341+00:00",
+          "model": {
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "lowestEffort": "low",
+            "light": true,
+            "costRank": 0,
+            "connected": true,
+            "evidence": "Live codex debug models lists low; authenticated Phase1 client probe returned PING_OK, exact model and effort, exit0 and processKilled true.",
+            "costBasis": "Affordable Luna CLI model; no metered provider pricing returned by CLI catalog."
+          },
+          "promptSha256": "a642e0f422babdf9a0287baac41605b41f591046743000c48c27a9731e08da7d",
+          "inputSha256": "ab74632ae84229831787223e5b47abddf00905a1fd77fe25c92d42d97dcc1803",
+          "idempotencyKey": "7da3fec67403eaddea1940fe4444ff343d24a804762023536a6362d165af5c5d",
+          "receipt": {
+            "text": "{\"nodes\":[{\"id\":\"location_small_stone_harbor\",\"type\":\"location\",\"label\":\"small stone harbor\",\"at\":[\"T_0001\"]},{\"id\":\"character_lighthouse_keeper_mara\",\"type\":\"character\",\"label\":\"lighthouse keeper Mara\",\"kind\":\"cast\",\"at\":[\"T_0001\"]},{\"id\":\"prop_old_brass_lantern\",\"type\":\"prop\",\"label\":\"old brass lantern\",\"state\":\"held\",\"at\":[\"T_0001\"]},{\"id\":\"location_dark_sea\",\"type\":\"location\",\"label\":\"dark sea\",\"at\":[\"T_0001\"]},{\"id\":\"action_mara_lights_lantern\",\"type\":\"action\",\"label\":\"Mara lights lantern\",\"at\":[\"T_0001\"]},{\"id\":\"action_mara_raises_lantern\",\"type\":\"action\",\"label\":\"Mara raises lantern toward dark sea\",\"at\":[\"T_0001\"]}],\"edges\":[{\"from\":\"action_mara_lights_lantern\",\"to\":\"character_lighthouse_keeper_mara\",\"relation\":\"done_by\"},{\"from\":\"action_mara_lights_lantern\",\"to\":\"prop_old_brass_lantern\",\"relation\":\"involves\"},{\"from\":\"action_mara_raises_lantern\",\"to\":\"character_lighthouse_keeper_mara\",\"relation\":\"done_by\"},{\"from\":\"action_mara_raises_lantern\",\"to\":\"prop_old_brass_lantern\",\"relation\":\"involves\"},{\"from\":\"action_mara_raises_lantern\",\"to\":\"location_dark_sea\",\"relation\":\"involves\"},{\"from\":\"prop_old_brass_lantern\",\"to\":\"character_lighthouse_keeper_mara\",\"relation\":\"held_by\"}]}",
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "modelReceiptSource": "sdk",
+            "processId": 17628,
+            "sessionId": "01a163ba-dfce-75d2-bc6a-dbc5f01cce86",
+            "exitCode": 0,
+            "durationMs": 5928,
+            "processKilled": true,
+            "argv": [
+              "exec",
+              "--ephemeral",
+              "--json",
+              "--skip-git-repo-check",
+              "-m",
+              "gpt-6-luna",
+              "--strict-config",
+              "-c",
+              "model_reasoning_effort=\"low\"",
+              "-C",
+              "D:\\UE_Cache\\Temp\\morpheus-pregraph-eiktc9yk",
+              "--add-dir",
+              "D:\\UE_Cache\\Temp\\morpheus-pregraph-eiktc9yk",
+              "--sandbox",
+              "read-only",
+              "--ignore-user-config",
+              "--ignore-rules",
+              "-c",
+              "approval_policy=\"never\"",
+              "-c",
+              "mcp_servers={}",
+              "-"
+            ]
+          },
+          "error": "exactly one location required",
+          "endedAt": "2026-10-22T13:09:19.580932+00:00"
+        },
+        {
+          "id": "ca4a7a1abcaa4ee580803c9dddbf942a",
+          "status": "accepted",
+          "startedAt": "2026-10-22T13:09:19.584006+00:00",
+          "model": {
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "lowestEffort": "low",
+            "light": true,
+            "costRank": 0,
+            "connected": true,
+            "evidence": "Live codex debug models lists low; authenticated Phase1 client probe returned PING_OK, exact model and effort, exit0 and processKilled true.",
+            "costBasis": "Affordable Luna CLI model; no metered provider pricing returned by CLI catalog."
+          },
+          "promptSha256": "a642e0f422babdf9a0287baac41605b41f591046743000c48c27a9731e08da7d",
+          "inputSha256": "ab74632ae84229831787223e5b47abddf00905a1fd77fe25c92d42d97dcc1803",
+          "idempotencyKey": "7da3fec67403eaddea1940fe4444ff343d24a804762023536a6362d165af5c5d",
+          "receipt": {
+            "text": "{\n  \"nodes\": [\n    {\"id\": \"location_small_stone_harbor\", \"type\": \"location\", \"label\": \"small stone harbor\", \"at\": [\"T_0001\"]},\n    {\"id\": \"character_lighthouse_keeper_mara\", \"type\": \"character\", \"label\": \"lighthouse keeper Mara\", \"at\": [\"T_0001\"], \"kind\": \"cast\"},\n    {\"id\": \"prop_old_brass_lantern\", \"type\": \"prop\", \"label\": \"old brass lantern\", \"at\": [\"T_0001\"], \"state\": \"held\"},\n    {\"id\": \"action_mara_lights_lantern\", \"type\": \"action\", \"label\": \"Mara lights lantern\", \"at\": [\"T_0001\"]},\n    {\"id\": \"action_mara_raises_lantern\", \"type\": \"action\", \"label\": \"Mara raises lantern toward dark sea\", \"at\": [\"T_0001\"]}\n  ],\n  \"edges\": [\n    {\"from\": \"action_mara_lights_lantern\", \"to\": \"character_lighthouse_keeper_mara\", \"relation\": \"done_by\"},\n    {\"from\": \"action_mara_lights_lantern\", \"to\": \"prop_old_brass_lantern\", \"relation\": \"involves\"},\n    {\"from\": \"action_mara_raises_lantern\", \"to\": \"character_lighthouse_keeper_mara\", \"relation\": \"done_by\"},\n    {\"from\": \"action_mara_raises_lantern\", \"to\": \"prop_old_brass_lantern\", \"relation\": \"involves\"},\n    {\"from\": \"action_mara_raises_lantern\", \"to\": \"location_small_stone_harbor\", \"relation\": \"involves\"},\n    {\"from\": \"prop_old_brass_lantern\", \"to\": \"character_lighthouse_keeper_mara\", \"relation\": \"held_by\"}\n  ]\n}",
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "modelReceiptSource": "sdk",
+            "processId": 6864,
+            "sessionId": "01a163bb-069b-7f10-a65d-786f8a41ef01",
+            "exitCode": 0,
+            "durationMs": 11577,
+            "processKilled": true,
+            "argv": [
+              "exec",
+              "--ephemeral",
+              "--json",
+              "--skip-git-repo-check",
+              "-m",
+              "gpt-6-luna",
+              "--strict-config",
+              "-c",
+              "model_reasoning_effort=\"low\"",
+              "-C",
+              "D:\\UE_Cache\\Temp\\morpheus-pregraph-17w45y_g",
+              "--add-dir",
+              "D:\\UE_Cache\\Temp\\morpheus-pregraph-17w45y_g",
+              "--sandbox",
+              "read-only",
+              "--ignore-user-config",
+              "--ignore-rules",
+              "-c",
+              "approval_policy=\"never\"",
+              "-c",
+              "mcp_servers={}",
+              "-"
+            ]
+          },
+          "endedAt": "2026-10-22T13:09:32.871701+00:00"
+        }
+      ],
+      "answer": {
+        "nodes": [
+          {
+            "id": "location_small_stone_harbor",
+            "type": "location",
+            "label": "small stone harbor",
+            "at": [
+              "T_0001"
+            ]
+          },
+          {
+            "id": "character_lighthouse_keeper_mara",
+            "type": "character",
+            "label": "lighthouse keeper Mara",
+            "at": [
+              "T_0001"
+            ],
+            "kind": "cast"
+          },
+          {
+            "id": "prop_old_brass_lantern",
+            "type": "prop",
+            "label": "old brass lantern",
+            "at": [
+              "T_0001"
+            ],
+            "state": "held"
+          },
+          {
+            "id": "action_mara_lights_lantern",
+            "type": "action",
+            "label": "Mara lights lantern",
+            "at": [
+              "T_0001"
+            ]
+          },
+          {
+            "id": "action_mara_raises_lantern",
+            "type": "action",
+            "label": "Mara raises lantern toward dark sea",
+            "at": [
+              "T_0001"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "action_mara_lights_lantern",
+            "to": "character_lighthouse_keeper_mara",
+            "relation": "done_by"
+          },
+          {
+            "from": "action_mara_lights_lantern",
+            "to": "prop_old_brass_lantern",
+            "relation": "involves"
+          },
+          {
+            "from": "action_mara_raises_lantern",
+            "to": "character_lighthouse_keeper_mara",
+            "relation": "done_by"
+          },
+          {
+            "from": "action_mara_raises_lantern",
+            "to": "prop_old_brass_lantern",
+            "relation": "involves"
+          },
+          {
+            "from": "action_mara_raises_lantern",
+            "to": "location_small_stone_harbor",
+            "relation": "involves"
+          },
+          {
+            "from": "prop_old_brass_lantern",
+            "to": "character_lighthouse_keeper_mara",
+            "relation": "held_by"
+          }
+        ]
+      },
+      "resultSha256": "b8f7523581b4bbb9b835a26043ea20b3f73bf82ea3654cd0e3ba8d845c5d69c5"
+    }
+  ],
+  "alignment": {
+    "attempts": [
+      {
+        "id": "c4215117244249fab99f6a6294af5632",
+        "status": "failed",
+        "startedAt": "2026-10-22T13:09:32.920365+00:00",
+        "model": {
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "lowestEffort": "low",
+          "light": true,
+          "costRank": 0,
+          "connected": true,
+          "evidence": "Live codex debug models lists low; authenticated Phase1 client probe returned PING_OK, exact model and effort, exit0 and processKilled true.",
+          "costBasis": "Affordable Luna CLI model; no metered provider pricing returned by CLI catalog."
+        },
+        "promptSha256": "194af457d8d04337648b06683089719ee77911a4e9ec20dfe99ac3c11a076c83",
+        "receipt": {
+          "text": "{\"run\":null,\"answer\":{\"merges\":[],\"inside\":[],\"splits\":[],\"speakers\":[]}}",
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "modelReceiptSource": "sdk",
+          "processId": 9300,
+          "sessionId": "01a163bb-37bd-7771-a467-716ee66744f8",
+          "exitCode": 0,
+          "durationMs": 10660,
+          "processKilled": true,
+          "argv": [
+            "exec",
+            "--ephemeral",
+            "--json",
+            "--skip-git-repo-check",
+            "-m",
+            "gpt-6-luna",
+            "--strict-config",
+            "-c",
+            "model_reasoning_effort=\"low\"",
+            "-C",
+            "D:\\UE_Cache\\Temp\\morpheus-pregraph-59s4g92h",
+            "--add-dir",
+            "D:\\UE_Cache\\Temp\\morpheus-pregraph-59s4g92h",
+            "--sandbox",
+            "read-only",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "-c",
+            "approval_policy=\"never\"",
+            "-c",
+            "mcp_servers={}",
+            "-"
+          ]
+        },
+        "error": "all cleanup arrays required",
+        "endedAt": "2026-10-22T13:09:44.729842+00:00"
+      },
+      {
+        "id": "5415ec0412b14802a6cfe02b2214c764",
+        "status": "failed",
+        "startedAt": "2026-10-22T13:09:44.732697+00:00",
+        "model": {
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "lowestEffort": "low",
+          "light": true,
+          "costRank": 0,
+          "connected": true,
+          "evidence": "Live codex debug models lists low; authenticated Phase1 client probe returned PING_OK, exact model and effort, exit0 and processKilled true.",
+          "costBasis": "Affordable Luna CLI model; no metered provider pricing returned by CLI catalog."
+        },
+        "promptSha256": "ffe176192318a25f68cc40b5eb05b7575a07dc7adbbc892acbbfaa9ecd6033ad",
+        "receipt": {
+          "text": "{\"run\":\"\",\"answer\":{\"merges\":[],\"inside\":[],\"splits\":[],\"speakers\":[]}}",
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "modelReceiptSource": "sdk",
+          "processId": 38756,
+          "sessionId": "01a163bb-6115-7192-a6f1-ddf073171ebb",
+          "exitCode": 0,
+          "durationMs": 5103,
+          "processKilled": true,
+          "argv": [
+            "exec",
+            "--ephemeral",
+            "--json",
+            "--skip-git-repo-check",
+            "-m",
+            "gpt-6-luna",
+            "--strict-config",
+            "-c",
+            "model_reasoning_effort=\"low\"",
+            "-C",
+            "D:\\UE_Cache\\Temp\\morpheus-pregraph-_eoxg0ax",
+            "--add-dir",
+            "D:\\UE_Cache\\Temp\\morpheus-pregraph-_eoxg0ax",
+            "--sandbox",
+            "read-only",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "-c",
+            "approval_policy=\"never\"",
+            "-c",
+            "mcp_servers={}",
+            "-"
+          ]
+        },
+        "error": "all cleanup arrays required",
+        "endedAt": "2026-10-22T13:09:50.882299+00:00"
+      },
+      {
+        "id": "23014261dda34673899f84f571378458",
+        "status": "failed",
+        "startedAt": "2026-10-22T13:09:50.886361+00:00",
+        "model": {
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "lowestEffort": "low",
+          "light": true,
+          "costRank": 0,
+          "connected": true,
+          "evidence": "Live codex debug models lists low; authenticated Phase1 client probe returned PING_OK, exact model and effort, exit0 and processKilled true.",
+          "costBasis": "Affordable Luna CLI model; no metered provider pricing returned by CLI catalog."
+        },
+        "promptSha256": "ffe176192318a25f68cc40b5eb05b7575a07dc7adbbc892acbbfaa9ecd6033ad",
+        "receipt": {
+          "text": "{\"run\":\"\",\"answer\":{\"merges\":[],\"inside\":[],\"splits\":[],\"speakers\":[]}}",
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "modelReceiptSource": "sdk",
+          "processId": 45364,
+          "sessionId": "01a163bb-7d24-7713-9c2a-62ee31c9276b",
+          "exitCode": 0,
+          "durationMs": 16773,
+          "processKilled": true,
+          "argv": [
+            "exec",
+            "--ephemeral",
+            "--json",
+            "--skip-git-repo-check",
+            "-m",
+            "gpt-6-luna",
+            "--strict-config",
+            "-c",
+            "model_reasoning_effort=\"low\"",
+            "-C",
+            "D:\\UE_Cache\\Temp\\morpheus-pregraph-m23f_ttr",
+            "--add-dir",
+            "D:\\UE_Cache\\Temp\\morpheus-pregraph-m23f_ttr",
+            "--sandbox",
+            "read-only",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "-c",
+            "approval_policy=\"never\"",
+            "-c",
+            "mcp_servers={}",
+            "-"
+          ]
+        },
+        "error": "all cleanup arrays required",
+        "endedAt": "2026-10-22T13:10:08.794490+00:00"
+      },
+      {
+        "id": "0a6470fdd89b417daa2087b352141207",
+        "status": "failed",
+        "startedAt": "2026-10-22T13:10:08.797124+00:00",
+        "model": {
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "lowestEffort": "low",
+          "light": true,
+          "costRank": 0,
+          "connected": true,
+          "evidence": "Live codex debug models lists low; authenticated Phase1 client probe returned PING_OK, exact model and effort, exit0 and processKilled true.",
+          "costBasis": "Affordable Luna CLI model; no metered provider pricing returned by CLI catalog."
+        },
+        "promptSha256": "ffe176192318a25f68cc40b5eb05b7575a07dc7adbbc892acbbfaa9ecd6033ad",
+        "receipt": {
+          "text": "{\"run\":null,\"answer\":{\"merges\":[],\"inside\":[],\"splits\":[],\"speakers\":[]}}",
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "modelReceiptSource": "sdk",
+          "processId": 12936,
+          "sessionId": "01a163bb-bd5d-73e2-ae0b-e873bbea8782",
+          "exitCode": 0,
+          "durationMs": 4741,
+          "processKilled": true,
+          "argv": [
+            "exec",
+            "--ephemeral",
+            "--json",
+            "--skip-git-repo-check",
+            "-m",
+            "gpt-6-luna",
+            "--strict-config",
+            "-c",
+            "model_reasoning_effort=\"low\"",
+            "-C",
+            "D:\\UE_Cache\\Temp\\morpheus-pregraph-_knocijw",
+            "--add-dir",
+            "D:\\UE_Cache\\Temp\\morpheus-pregraph-_knocijw",
+            "--sandbox",
+            "read-only",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "-c",
+            "approval_policy=\"never\"",
+            "-c",
+            "mcp_servers={}",
+            "-"
+          ]
+        },
+        "error": "all cleanup arrays required",
+        "endedAt": "2026-10-22T13:10:14.677675+00:00"
+      }
+    ]
+  },
+  "events": [
+    {
+      "at": "2026-10-22T13:08:52.264594+00:00",
+      "event": "start",
+      "point": "T_0001",
+      "active": 1
+    },
+    {
+      "at": "2026-10-22T13:09:12.397389+00:00",
+      "event": "finish",
+      "point": "T_0001",
+      "active": 0,
+      "status": "failed"
+    },
+    {
+      "at": "2026-10-22T13:09:12.407728+00:00",
+      "event": "start",
+      "point": "T_0001",
+      "active": 1
+    },
+    {
+      "at": "2026-10-22T13:09:19.580946+00:00",
+      "event": "finish",
+      "point": "T_0001",
+      "active": 0,
+      "status": "failed"
+    },
+    {
+      "at": "2026-10-22T13:09:19.586297+00:00",
+      "event": "start",
+      "point": "T_0001",
+      "active": 1
+    },
+    {
+      "at": "2026-10-22T13:09:32.871712+00:00",
+      "event": "finish",
+      "point": "T_0001",
+      "active": 0,
+      "status": "accepted"
+    }
+  ],
+  "peakActive": 1,
+  "durationSeconds": 82.47026379999988
+}

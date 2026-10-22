@@ -1,0 +1,1512 @@
+{
+  "format": 1,
+  "runId": "harbor-light-live-20261022-r2",
+  "projectId": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+  "sourceRevision": 0,
+  "sourceSha256": "550d602344a352f530f85d2e9142ed505ba9b40bf30b5977fe401a2109f61fa1",
+  "sourceName": "Harbor Light / raw_prompt.txt",
+  "sourceText": "At dusk on a small stone harbor, lighthouse keeper Mara lights an old brass lantern and raises it toward the dark sea.",
+  "sourceCommit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+  "createdAt": "2026-10-22T13:10:58.953946+00:00",
+  "status": "SATISFIED",
+  "stageA": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "low",
+    "lowestEffort": "low",
+    "light": true,
+    "costRank": 0,
+    "connected": true,
+    "evidence": "Live codex debug models lists low; authenticated Phase1 client probe returned PING_OK, exact model and effort, exit0 and processKilled true.",
+    "costBasis": "Affordable Luna CLI model; no metered provider pricing returned by CLI catalog."
+  },
+  "stageB": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "low",
+    "lowestEffort": "low",
+    "light": true,
+    "costRank": 0,
+    "connected": true,
+    "evidence": "Live codex debug models lists low; authenticated Phase1 client probe returned PING_OK, exact model and effort, exit0 and processKilled true.",
+    "costBasis": "Affordable Luna CLI model; no metered provider pricing returned by CLI catalog."
+  },
+  "selection": "random-connected",
+  "maxConcurrent": 10,
+  "timeout": 120,
+  "points": [
+    {
+      "id": "T_0001",
+      "text": "At dusk on a small stone harbor, lighthouse keeper Mara lights an old brass lantern and raises it toward the dark sea.",
+      "status": "accepted",
+      "attempts": [
+        {
+          "id": "85680dfb40ed4ca7b09d16b00c5c08d6",
+          "status": "accepted",
+          "startedAt": "2026-10-22T13:10:59.058823+00:00",
+          "model": {
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "lowestEffort": "low",
+            "light": true,
+            "costRank": 0,
+            "connected": true,
+            "evidence": "Live codex debug models lists low; authenticated Phase1 client probe returned PING_OK, exact model and effort, exit0 and processKilled true.",
+            "costBasis": "Affordable Luna CLI model; no metered provider pricing returned by CLI catalog."
+          },
+          "promptSha256": "6d06bbf072173dc2ed37e30fd7d34fd2581cb8c93e8ba1c90800dbe06058b10a",
+          "inputSha256": "ab74632ae84229831787223e5b47abddf00905a1fd77fe25c92d42d97dcc1803",
+          "idempotencyKey": "57e5cba16bb23bc860723e0882847e387189fc120245cf75641327e090952b9e",
+          "receipt": {
+            "text": "{\"nodes\":[{\"id\":\"location_small_stone_harbor\",\"type\":\"location\",\"label\":\"small stone harbor\",\"at\":[\"T_0001\"]},{\"id\":\"character_mara\",\"type\":\"character\",\"label\":\"Mara\",\"at\":[\"T_0001\"],\"kind\":\"cast\"},{\"id\":\"prop_old_brass_lantern\",\"type\":\"prop\",\"label\":\"old brass lantern\",\"at\":[\"T_0001\"],\"state\":\"held\"},{\"id\":\"action_mara_lights_lantern\",\"type\":\"action\",\"label\":\"lights lantern\",\"at\":[\"T_0001\"]},{\"id\":\"action_mara_raises_lantern\",\"type\":\"action\",\"label\":\"raises lantern toward the dark sea\",\"at\":[\"T_0001\"]}],\"edges\":[{\"from\":\"action_mara_lights_lantern\",\"to\":\"character_mara\",\"relation\":\"done_by\"},{\"from\":\"action_mara_lights_lantern\",\"to\":\"prop_old_brass_lantern\",\"relation\":\"involves\"},{\"from\":\"action_mara_raises_lantern\",\"to\":\"character_mara\",\"relation\":\"done_by\"},{\"from\":\"action_mara_raises_lantern\",\"to\":\"prop_old_brass_lantern\",\"relation\":\"involves\"},{\"from\":\"prop_old_brass_lantern\",\"to\":\"character_mara\",\"relation\":\"held_by\"}]}",
+            "provider": "codex",
+            "model": "gpt-6-luna",
+            "effort": "low",
+            "modelReceiptSource": "sdk",
+            "processId": 45164,
+            "sessionId": "01a163bc-8702-7e60-ba54-8426f0a6a66e",
+            "exitCode": 0,
+            "durationMs": 8066,
+            "processKilled": true,
+            "argv": [
+              "exec",
+              "--ephemeral",
+              "--json",
+              "--skip-git-repo-check",
+              "-m",
+              "gpt-6-luna",
+              "--strict-config",
+              "-c",
+              "model_reasoning_effort=\"low\"",
+              "-C",
+              "D:\\UE_Cache\\Temp\\morpheus-pregraph-7u8ryqjm",
+              "--add-dir",
+              "D:\\UE_Cache\\Temp\\morpheus-pregraph-7u8ryqjm",
+              "--sandbox",
+              "read-only",
+              "--ignore-user-config",
+              "--ignore-rules",
+              "-c",
+              "approval_policy=\"never\"",
+              "-c",
+              "mcp_servers={}",
+              "-"
+            ]
+          },
+          "endedAt": "2026-10-22T13:11:08.383514+00:00"
+        }
+      ],
+      "answer": {
+        "nodes": [
+          {
+            "id": "location_small_stone_harbor",
+            "type": "location",
+            "label": "small stone harbor",
+            "at": [
+              "T_0001"
+            ]
+          },
+          {
+            "id": "character_mara",
+            "type": "character",
+            "label": "Mara",
+            "at": [
+              "T_0001"
+            ],
+            "kind": "cast"
+          },
+          {
+            "id": "prop_old_brass_lantern",
+            "type": "prop",
+            "label": "old brass lantern",
+            "at": [
+              "T_0001"
+            ],
+            "state": "held"
+          },
+          {
+            "id": "action_mara_lights_lantern",
+            "type": "action",
+            "label": "lights lantern",
+            "at": [
+              "T_0001"
+            ]
+          },
+          {
+            "id": "action_mara_raises_lantern",
+            "type": "action",
+            "label": "raises lantern toward the dark sea",
+            "at": [
+              "T_0001"
+            ]
+          }
+        ],
+        "edges": [
+          {
+            "from": "action_mara_lights_lantern",
+            "to": "character_mara",
+            "relation": "done_by"
+          },
+          {
+            "from": "action_mara_lights_lantern",
+            "to": "prop_old_brass_lantern",
+            "relation": "involves"
+          },
+          {
+            "from": "action_mara_raises_lantern",
+            "to": "character_mara",
+            "relation": "done_by"
+          },
+          {
+            "from": "action_mara_raises_lantern",
+            "to": "prop_old_brass_lantern",
+            "relation": "involves"
+          },
+          {
+            "from": "prop_old_brass_lantern",
+            "to": "character_mara",
+            "relation": "held_by"
+          }
+        ]
+      },
+      "resultSha256": "897db5a16f4b4051bc1126066a439c50d4bcef5f84926242e2f0d9a1fe1cb3c8"
+    }
+  ],
+  "alignment": {
+    "attempts": [
+      {
+        "id": "b6bbcb5c6e0c4be2ad5a830cb5476dac",
+        "status": "accepted",
+        "startedAt": "2026-10-22T13:11:08.461257+00:00",
+        "model": {
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "lowestEffort": "low",
+          "light": true,
+          "costRank": 0,
+          "connected": true,
+          "evidence": "Live codex debug models lists low; authenticated Phase1 client probe returned PING_OK, exact model and effort, exit0 and processKilled true.",
+          "costBasis": "Affordable Luna CLI model; no metered provider pricing returned by CLI catalog."
+        },
+        "promptSha256": "beb468e53071db9d21af036be5336c3ac127b435cc4a343fe6448747a4d35667",
+        "receipt": {
+          "text": "{\"merges\":[],\"inside\":[],\"splits\":[],\"speakers\":[]}",
+          "provider": "codex",
+          "model": "gpt-6-luna",
+          "effort": "low",
+          "modelReceiptSource": "sdk",
+          "processId": 40876,
+          "sessionId": "01a163bc-a775-7b43-8277-c711551e9d94",
+          "exitCode": 0,
+          "durationMs": 5253,
+          "processKilled": true,
+          "argv": [
+            "exec",
+            "--ephemeral",
+            "--json",
+            "--skip-git-repo-check",
+            "-m",
+            "gpt-6-luna",
+            "--strict-config",
+            "-c",
+            "model_reasoning_effort=\"low\"",
+            "-C",
+            "D:\\UE_Cache\\Temp\\morpheus-pregraph-ahjtn565",
+            "--add-dir",
+            "D:\\UE_Cache\\Temp\\morpheus-pregraph-ahjtn565",
+            "--sandbox",
+            "read-only",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "-c",
+            "approval_policy=\"never\"",
+            "-c",
+            "mcp_servers={}",
+            "-"
+          ]
+        },
+        "endedAt": "2026-10-22T13:11:14.648485+00:00"
+      }
+    ],
+    "graph": {
+      "nodes": [
+        {
+          "id": "location_small_stone_harbor",
+          "type": "location",
+          "label": "small stone harbor",
+          "fields": {
+            "id": "location_small_stone_harbor",
+            "type": "location",
+            "label": "small stone harbor",
+            "at": [
+              "T_0001"
+            ],
+            "aliases": [
+              "location_small_stone_harbor"
+            ],
+            "observations": [
+              {
+                "id": "location_small_stone_harbor",
+                "type": "location",
+                "label": "small stone harbor",
+                "at": [
+                  "T_0001"
+                ]
+              }
+            ],
+            "details": {},
+            "state": {},
+            "members": [],
+            "merge_evidence": []
+          }
+        },
+        {
+          "id": "character_mara",
+          "type": "character",
+          "label": "Mara",
+          "fields": {
+            "id": "character_mara",
+            "type": "character",
+            "label": "Mara",
+            "at": [
+              "T_0001"
+            ],
+            "kind": "cast",
+            "aliases": [
+              "character_mara"
+            ],
+            "observations": [
+              {
+                "id": "character_mara",
+                "type": "character",
+                "label": "Mara",
+                "at": [
+                  "T_0001"
+                ],
+                "kind": "cast"
+              }
+            ],
+            "details": {},
+            "state": {},
+            "members": [],
+            "merge_evidence": []
+          }
+        },
+        {
+          "id": "prop_old_brass_lantern",
+          "type": "prop",
+          "label": "old brass lantern",
+          "fields": {
+            "id": "prop_old_brass_lantern",
+            "type": "prop",
+            "label": "old brass lantern",
+            "at": [
+              "T_0001"
+            ],
+            "state": {
+              "T_0001": "held"
+            },
+            "aliases": [
+              "prop_old_brass_lantern"
+            ],
+            "observations": [
+              {
+                "id": "prop_old_brass_lantern",
+                "type": "prop",
+                "label": "old brass lantern",
+                "at": [
+                  "T_0001"
+                ],
+                "state": {
+                  "T_0001": "held"
+                }
+              }
+            ],
+            "details": {},
+            "members": [],
+            "merge_evidence": []
+          }
+        },
+        {
+          "id": "action_mara_lights_lantern",
+          "type": "action",
+          "label": "lights lantern",
+          "fields": {
+            "id": "action_mara_lights_lantern",
+            "type": "action",
+            "label": "lights lantern",
+            "at": [
+              "T_0001"
+            ],
+            "aliases": [
+              "action_mara_lights_lantern"
+            ],
+            "observations": [
+              {
+                "id": "action_mara_lights_lantern",
+                "type": "action",
+                "label": "lights lantern",
+                "at": [
+                  "T_0001"
+                ]
+              }
+            ],
+            "details": {},
+            "state": {},
+            "members": [],
+            "merge_evidence": []
+          }
+        },
+        {
+          "id": "action_mara_raises_lantern",
+          "type": "action",
+          "label": "raises lantern toward the dark sea",
+          "fields": {
+            "id": "action_mara_raises_lantern",
+            "type": "action",
+            "label": "raises lantern toward the dark sea",
+            "at": [
+              "T_0001"
+            ],
+            "aliases": [
+              "action_mara_raises_lantern"
+            ],
+            "observations": [
+              {
+                "id": "action_mara_raises_lantern",
+                "type": "action",
+                "label": "raises lantern toward the dark sea",
+                "at": [
+                  "T_0001"
+                ]
+              }
+            ],
+            "details": {},
+            "state": {},
+            "members": [],
+            "merge_evidence": []
+          }
+        },
+        {
+          "id": "T_0001",
+          "type": "time_point",
+          "fields": {
+            "text": "At dusk on a small stone harbor, lighthouse keeper Mara lights an old brass lantern and raises it toward the dark sea.",
+            "order": 1
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "action_mara_lights_lantern",
+          "to": "character_mara",
+          "relation": "done_by",
+          "evidence": [
+            "T_0001"
+          ]
+        },
+        {
+          "from": "action_mara_lights_lantern",
+          "to": "prop_old_brass_lantern",
+          "relation": "involves",
+          "evidence": [
+            "T_0001"
+          ]
+        },
+        {
+          "from": "action_mara_raises_lantern",
+          "to": "character_mara",
+          "relation": "done_by",
+          "evidence": [
+            "T_0001"
+          ]
+        },
+        {
+          "from": "action_mara_raises_lantern",
+          "to": "prop_old_brass_lantern",
+          "relation": "involves",
+          "evidence": [
+            "T_0001"
+          ]
+        },
+        {
+          "from": "prop_old_brass_lantern",
+          "to": "character_mara",
+          "relation": "held_by",
+          "evidence": [
+            "T_0001"
+          ]
+        },
+        {
+          "from": "location_small_stone_harbor",
+          "to": "T_0001",
+          "relation": "present_at"
+        },
+        {
+          "from": "character_mara",
+          "to": "T_0001",
+          "relation": "present_at"
+        },
+        {
+          "from": "prop_old_brass_lantern",
+          "to": "T_0001",
+          "relation": "present_at"
+        },
+        {
+          "from": "action_mara_lights_lantern",
+          "to": "T_0001",
+          "relation": "present_at"
+        },
+        {
+          "from": "action_mara_raises_lantern",
+          "to": "T_0001",
+          "relation": "present_at"
+        }
+      ],
+      "cleanup": {
+        "merges": 0,
+        "inside": 0,
+        "splits": 0,
+        "speakers": 0,
+        "refused": 0
+      }
+    },
+    "answer": {
+      "merges": [],
+      "inside": [],
+      "splits": [],
+      "speakers": []
+    },
+    "idMap": {
+      "T_0001": "time_point_0001",
+      "location_small_stone_harbor": "location_small_stone_harbor",
+      "character_mara": "character_mara",
+      "prop_old_brass_lantern": "prop_old_brass_lantern",
+      "action_mara_lights_lantern": "action_lights_lantern",
+      "action_mara_raises_lantern": "action_raises_lantern_toward_the_dark_sea"
+    },
+    "request": {
+      "contractVersion": "local-mcp/v1",
+      "projectId": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+      "expectedRevision": 0,
+      "sourceRevision": 0,
+      "idempotencyKey": "pregraph-harbor-light-live-20261022-r2",
+      "writer": {
+        "kind": "coordinator",
+        "runId": "harbor-light-live-20261022-r2",
+        "attemptId": "b6bbcb5c6e0c4be2ad5a830cb5476dac",
+        "leaseId": "pregraph-harbor-light-live-20261022-r2"
+      },
+      "nodes": [
+        {
+          "id": "location_small_stone_harbor",
+          "type": "locations",
+          "fields": {
+            "created_at": "2026-10-22T13:11:14.733Z",
+            "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+            "id": "location_small_stone_harbor",
+            "kind": "locations",
+            "level": 4,
+            "name": "small stone harbor",
+            "description": "small stone harbor",
+            "fields": {
+              "_pregraph": {
+                "id": "location_small_stone_harbor",
+                "type": "location",
+                "label": "small stone harbor",
+                "at": [
+                  "T_0001"
+                ],
+                "aliases": [
+                  "location_small_stone_harbor"
+                ],
+                "observations": [
+                  {
+                    "id": "location_small_stone_harbor",
+                    "type": "location",
+                    "label": "small stone harbor",
+                    "at": [
+                      "T_0001"
+                    ]
+                  }
+                ],
+                "details": {},
+                "state": {},
+                "members": [],
+                "merge_evidence": []
+              },
+              "_semantic_relations": []
+            },
+            "time_points": [
+              "time_point_0001"
+            ],
+            "confidence": null,
+            "version": 1,
+            "stale": false,
+            "stale_reason": null,
+            "stale_from": null,
+            "media": [],
+            "updated_at": "2026-10-22T13:11:14.733Z",
+            "_storyAtomProjection": true
+          }
+        },
+        {
+          "id": "character_mara",
+          "type": "characters",
+          "fields": {
+            "created_at": "2026-10-22T13:11:14.733Z",
+            "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+            "id": "character_mara",
+            "kind": "characters",
+            "level": 4,
+            "name": "Mara",
+            "description": "Mara",
+            "fields": {
+              "_pregraph": {
+                "id": "character_mara",
+                "type": "character",
+                "label": "Mara",
+                "at": [
+                  "T_0001"
+                ],
+                "kind": "cast",
+                "aliases": [
+                  "character_mara"
+                ],
+                "observations": [
+                  {
+                    "id": "character_mara",
+                    "type": "character",
+                    "label": "Mara",
+                    "at": [
+                      "T_0001"
+                    ],
+                    "kind": "cast"
+                  }
+                ],
+                "details": {},
+                "state": {},
+                "members": [],
+                "merge_evidence": []
+              },
+              "_semantic_relations": []
+            },
+            "time_points": [
+              "time_point_0001"
+            ],
+            "confidence": null,
+            "version": 1,
+            "stale": false,
+            "stale_reason": null,
+            "stale_from": null,
+            "media": [],
+            "updated_at": "2026-10-22T13:11:14.733Z",
+            "_storyAtomProjection": true
+          }
+        },
+        {
+          "id": "prop_old_brass_lantern",
+          "type": "props",
+          "fields": {
+            "created_at": "2026-10-22T13:11:14.733Z",
+            "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+            "id": "prop_old_brass_lantern",
+            "kind": "props",
+            "level": 4,
+            "name": "old brass lantern",
+            "description": "old brass lantern",
+            "fields": {
+              "_pregraph": {
+                "id": "prop_old_brass_lantern",
+                "type": "prop",
+                "label": "old brass lantern",
+                "at": [
+                  "T_0001"
+                ],
+                "state": {
+                  "T_0001": "held"
+                },
+                "aliases": [
+                  "prop_old_brass_lantern"
+                ],
+                "observations": [
+                  {
+                    "id": "prop_old_brass_lantern",
+                    "type": "prop",
+                    "label": "old brass lantern",
+                    "at": [
+                      "T_0001"
+                    ],
+                    "state": {
+                      "T_0001": "held"
+                    }
+                  }
+                ],
+                "details": {},
+                "members": [],
+                "merge_evidence": []
+              },
+              "_semantic_relations": [
+                {
+                  "relation": "held_by",
+                  "target": "character_mara",
+                  "time_points": [
+                    "time_point_0001"
+                  ]
+                }
+              ]
+            },
+            "time_points": [
+              "time_point_0001"
+            ],
+            "confidence": null,
+            "version": 1,
+            "stale": false,
+            "stale_reason": null,
+            "stale_from": null,
+            "media": [],
+            "updated_at": "2026-10-22T13:11:14.733Z",
+            "_storyAtomProjection": true
+          }
+        },
+        {
+          "id": "action_lights_lantern",
+          "type": "action",
+          "fields": {
+            "created_at": "2026-10-22T13:11:14.734Z",
+            "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+            "id": "action_lights_lantern",
+            "kind": "action",
+            "level": 6,
+            "name": "lights lantern",
+            "description": "lights lantern",
+            "fields": {
+              "_pregraph": {
+                "id": "action_mara_lights_lantern",
+                "type": "action",
+                "label": "lights lantern",
+                "at": [
+                  "T_0001"
+                ],
+                "aliases": [
+                  "action_mara_lights_lantern"
+                ],
+                "observations": [
+                  {
+                    "id": "action_mara_lights_lantern",
+                    "type": "action",
+                    "label": "lights lantern",
+                    "at": [
+                      "T_0001"
+                    ]
+                  }
+                ],
+                "details": {},
+                "state": {},
+                "members": [],
+                "merge_evidence": []
+              },
+              "_semantic_relations": [
+                {
+                  "relation": "done_by",
+                  "target": "character_mara",
+                  "time_points": [
+                    "time_point_0001"
+                  ]
+                },
+                {
+                  "relation": "involves",
+                  "target": "prop_old_brass_lantern",
+                  "time_points": [
+                    "time_point_0001"
+                  ]
+                }
+              ]
+            },
+            "time_points": [
+              "time_point_0001"
+            ],
+            "confidence": null,
+            "version": 1,
+            "stale": false,
+            "stale_reason": null,
+            "stale_from": null,
+            "media": [],
+            "updated_at": "2026-10-22T13:11:14.734Z",
+            "_storyAtomProjection": true
+          }
+        },
+        {
+          "id": "action_raises_lantern_toward_the_dark_sea",
+          "type": "action",
+          "fields": {
+            "created_at": "2026-10-22T13:11:14.734Z",
+            "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+            "id": "action_raises_lantern_toward_the_dark_sea",
+            "kind": "action",
+            "level": 6,
+            "name": "raises lantern toward the dark sea",
+            "description": "raises lantern toward the dark sea",
+            "fields": {
+              "_pregraph": {
+                "id": "action_mara_raises_lantern",
+                "type": "action",
+                "label": "raises lantern toward the dark sea",
+                "at": [
+                  "T_0001"
+                ],
+                "aliases": [
+                  "action_mara_raises_lantern"
+                ],
+                "observations": [
+                  {
+                    "id": "action_mara_raises_lantern",
+                    "type": "action",
+                    "label": "raises lantern toward the dark sea",
+                    "at": [
+                      "T_0001"
+                    ]
+                  }
+                ],
+                "details": {},
+                "state": {},
+                "members": [],
+                "merge_evidence": []
+              },
+              "_semantic_relations": [
+                {
+                  "relation": "done_by",
+                  "target": "character_mara",
+                  "time_points": [
+                    "time_point_0001"
+                  ]
+                },
+                {
+                  "relation": "involves",
+                  "target": "prop_old_brass_lantern",
+                  "time_points": [
+                    "time_point_0001"
+                  ]
+                }
+              ]
+            },
+            "time_points": [
+              "time_point_0001"
+            ],
+            "confidence": null,
+            "version": 1,
+            "stale": false,
+            "stale_reason": null,
+            "stale_from": null,
+            "media": [],
+            "updated_at": "2026-10-22T13:11:14.734Z",
+            "_storyAtomProjection": true
+          }
+        },
+        {
+          "id": "time_point_0001",
+          "type": "time_point",
+          "fields": {
+            "created_at": "2026-10-22T13:11:14.733Z",
+            "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+            "id": "time_point_0001",
+            "order": 1,
+            "text": "At dusk on a small stone harbor, lighthouse keeper Mara lights an old brass lantern and raises it toward the dark sea.",
+            "source_span": {
+              "source_id": "source_0001",
+              "word_start": 0,
+              "word_end": 21
+            },
+            "location": "location_small_stone_harbor",
+            "cast": [
+              "character_mara"
+            ],
+            "props": [
+              "prop_old_brass_lantern"
+            ],
+            "action": "lights lantern; raises lantern toward the dark sea",
+            "dialogue": [],
+            "time_of_day": null,
+            "media": [],
+            "_storyAtomProjection": true
+          }
+        },
+        {
+          "id": "source_0001",
+          "type": "source",
+          "fields": {
+            "created_at": "2026-10-22T13:11:14.733Z",
+            "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+            "id": "source_0001",
+            "file_name": "Harbor Light / raw_prompt.txt",
+            "format": "text",
+            "text": "At dusk on a small stone harbor, lighthouse keeper Mara lights an old brass lantern and raises it toward the dark sea.",
+            "sha256": "550d602344a352f530f85d2e9142ed505ba9b40bf30b5977fe401a2109f61fa1",
+            "word_count": 22,
+            "created_by": "pregraph",
+            "_storyAtomProjection": true
+          }
+        },
+        {
+          "id": "__story_atom_core__",
+          "type": "story_atom_core_state",
+          "fields": {
+            "format": 1,
+            "tables": {
+              "sa_projects": [
+                {
+                  "created_at": "2026-10-22T13:11:14.732Z",
+                  "id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+                  "owner_id": "local-project-owner",
+                  "name": "Harbor Light / raw_prompt.txt",
+                  "living_stage_completed_at": null,
+                  "current_workspace_id": null,
+                  "graph_pass": {
+                    "extract_through": 1,
+                    "cleanup_through": 1,
+                    "l5_through": 0,
+                    "rehydrate": false
+                  },
+                  "pregraph": {
+                    "runId": "harbor-light-live-20261022-r2",
+                    "status": "SATISFIED"
+                  },
+                  "updated_at": "2026-10-22T13:11:14.732Z"
+                }
+              ],
+              "sa_sources": [
+                {
+                  "created_at": "2026-10-22T13:11:14.733Z",
+                  "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+                  "id": "source_0001",
+                  "file_name": "Harbor Light / raw_prompt.txt",
+                  "format": "text",
+                  "text": "At dusk on a small stone harbor, lighthouse keeper Mara lights an old brass lantern and raises it toward the dark sea.",
+                  "sha256": "550d602344a352f530f85d2e9142ed505ba9b40bf30b5977fe401a2109f61fa1",
+                  "word_count": 22,
+                  "created_by": "pregraph"
+                }
+              ],
+              "sa_time_points": [
+                {
+                  "created_at": "2026-10-22T13:11:14.733Z",
+                  "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+                  "id": "time_point_0001",
+                  "order": 1,
+                  "text": "At dusk on a small stone harbor, lighthouse keeper Mara lights an old brass lantern and raises it toward the dark sea.",
+                  "source_span": {
+                    "source_id": "source_0001",
+                    "word_start": 0,
+                    "word_end": 21
+                  },
+                  "location": "location_small_stone_harbor",
+                  "cast": [
+                    "character_mara"
+                  ],
+                  "props": [
+                    "prop_old_brass_lantern"
+                  ],
+                  "action": "lights lantern; raises lantern toward the dark sea",
+                  "dialogue": [],
+                  "time_of_day": null,
+                  "media": []
+                }
+              ],
+              "sa_nodes": [
+                {
+                  "created_at": "2026-10-22T13:11:14.733Z",
+                  "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+                  "id": "location_small_stone_harbor",
+                  "kind": "locations",
+                  "level": 4,
+                  "name": "small stone harbor",
+                  "description": "small stone harbor",
+                  "fields": {
+                    "_pregraph": {
+                      "id": "location_small_stone_harbor",
+                      "type": "location",
+                      "label": "small stone harbor",
+                      "at": [
+                        "T_0001"
+                      ],
+                      "aliases": [
+                        "location_small_stone_harbor"
+                      ],
+                      "observations": [
+                        {
+                          "id": "location_small_stone_harbor",
+                          "type": "location",
+                          "label": "small stone harbor",
+                          "at": [
+                            "T_0001"
+                          ]
+                        }
+                      ],
+                      "details": {},
+                      "state": {},
+                      "members": [],
+                      "merge_evidence": []
+                    },
+                    "_semantic_relations": []
+                  },
+                  "time_points": [
+                    "time_point_0001"
+                  ],
+                  "confidence": null,
+                  "version": 1,
+                  "stale": false,
+                  "stale_reason": null,
+                  "stale_from": null,
+                  "media": [],
+                  "updated_at": "2026-10-22T13:11:14.733Z"
+                },
+                {
+                  "created_at": "2026-10-22T13:11:14.733Z",
+                  "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+                  "id": "character_mara",
+                  "kind": "characters",
+                  "level": 4,
+                  "name": "Mara",
+                  "description": "Mara",
+                  "fields": {
+                    "_pregraph": {
+                      "id": "character_mara",
+                      "type": "character",
+                      "label": "Mara",
+                      "at": [
+                        "T_0001"
+                      ],
+                      "kind": "cast",
+                      "aliases": [
+                        "character_mara"
+                      ],
+                      "observations": [
+                        {
+                          "id": "character_mara",
+                          "type": "character",
+                          "label": "Mara",
+                          "at": [
+                            "T_0001"
+                          ],
+                          "kind": "cast"
+                        }
+                      ],
+                      "details": {},
+                      "state": {},
+                      "members": [],
+                      "merge_evidence": []
+                    },
+                    "_semantic_relations": []
+                  },
+                  "time_points": [
+                    "time_point_0001"
+                  ],
+                  "confidence": null,
+                  "version": 1,
+                  "stale": false,
+                  "stale_reason": null,
+                  "stale_from": null,
+                  "media": [],
+                  "updated_at": "2026-10-22T13:11:14.733Z"
+                },
+                {
+                  "created_at": "2026-10-22T13:11:14.733Z",
+                  "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+                  "id": "prop_old_brass_lantern",
+                  "kind": "props",
+                  "level": 4,
+                  "name": "old brass lantern",
+                  "description": "old brass lantern",
+                  "fields": {
+                    "_pregraph": {
+                      "id": "prop_old_brass_lantern",
+                      "type": "prop",
+                      "label": "old brass lantern",
+                      "at": [
+                        "T_0001"
+                      ],
+                      "state": {
+                        "T_0001": "held"
+                      },
+                      "aliases": [
+                        "prop_old_brass_lantern"
+                      ],
+                      "observations": [
+                        {
+                          "id": "prop_old_brass_lantern",
+                          "type": "prop",
+                          "label": "old brass lantern",
+                          "at": [
+                            "T_0001"
+                          ],
+                          "state": {
+                            "T_0001": "held"
+                          }
+                        }
+                      ],
+                      "details": {},
+                      "members": [],
+                      "merge_evidence": []
+                    },
+                    "_semantic_relations": [
+                      {
+                        "relation": "held_by",
+                        "target": "character_mara",
+                        "time_points": [
+                          "time_point_0001"
+                        ]
+                      }
+                    ]
+                  },
+                  "time_points": [
+                    "time_point_0001"
+                  ],
+                  "confidence": null,
+                  "version": 1,
+                  "stale": false,
+                  "stale_reason": null,
+                  "stale_from": null,
+                  "media": [],
+                  "updated_at": "2026-10-22T13:11:14.733Z"
+                },
+                {
+                  "created_at": "2026-10-22T13:11:14.734Z",
+                  "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+                  "id": "action_lights_lantern",
+                  "kind": "action",
+                  "level": 6,
+                  "name": "lights lantern",
+                  "description": "lights lantern",
+                  "fields": {
+                    "_pregraph": {
+                      "id": "action_mara_lights_lantern",
+                      "type": "action",
+                      "label": "lights lantern",
+                      "at": [
+                        "T_0001"
+                      ],
+                      "aliases": [
+                        "action_mara_lights_lantern"
+                      ],
+                      "observations": [
+                        {
+                          "id": "action_mara_lights_lantern",
+                          "type": "action",
+                          "label": "lights lantern",
+                          "at": [
+                            "T_0001"
+                          ]
+                        }
+                      ],
+                      "details": {},
+                      "state": {},
+                      "members": [],
+                      "merge_evidence": []
+                    },
+                    "_semantic_relations": [
+                      {
+                        "relation": "done_by",
+                        "target": "character_mara",
+                        "time_points": [
+                          "time_point_0001"
+                        ]
+                      },
+                      {
+                        "relation": "involves",
+                        "target": "prop_old_brass_lantern",
+                        "time_points": [
+                          "time_point_0001"
+                        ]
+                      }
+                    ]
+                  },
+                  "time_points": [
+                    "time_point_0001"
+                  ],
+                  "confidence": null,
+                  "version": 1,
+                  "stale": false,
+                  "stale_reason": null,
+                  "stale_from": null,
+                  "media": [],
+                  "updated_at": "2026-10-22T13:11:14.734Z"
+                },
+                {
+                  "created_at": "2026-10-22T13:11:14.734Z",
+                  "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+                  "id": "action_raises_lantern_toward_the_dark_sea",
+                  "kind": "action",
+                  "level": 6,
+                  "name": "raises lantern toward the dark sea",
+                  "description": "raises lantern toward the dark sea",
+                  "fields": {
+                    "_pregraph": {
+                      "id": "action_mara_raises_lantern",
+                      "type": "action",
+                      "label": "raises lantern toward the dark sea",
+                      "at": [
+                        "T_0001"
+                      ],
+                      "aliases": [
+                        "action_mara_raises_lantern"
+                      ],
+                      "observations": [
+                        {
+                          "id": "action_mara_raises_lantern",
+                          "type": "action",
+                          "label": "raises lantern toward the dark sea",
+                          "at": [
+                            "T_0001"
+                          ]
+                        }
+                      ],
+                      "details": {},
+                      "state": {},
+                      "members": [],
+                      "merge_evidence": []
+                    },
+                    "_semantic_relations": [
+                      {
+                        "relation": "done_by",
+                        "target": "character_mara",
+                        "time_points": [
+                          "time_point_0001"
+                        ]
+                      },
+                      {
+                        "relation": "involves",
+                        "target": "prop_old_brass_lantern",
+                        "time_points": [
+                          "time_point_0001"
+                        ]
+                      }
+                    ]
+                  },
+                  "time_points": [
+                    "time_point_0001"
+                  ],
+                  "confidence": null,
+                  "version": 1,
+                  "stale": false,
+                  "stale_reason": null,
+                  "stale_from": null,
+                  "media": [],
+                  "updated_at": "2026-10-22T13:11:14.734Z"
+                }
+              ],
+              "sa_node_versions": [
+                {
+                  "created_at": "2026-10-22T13:11:14.733Z",
+                  "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+                  "node_id": "location_small_stone_harbor",
+                  "version": 1,
+                  "data": {
+                    "id": "location_small_stone_harbor",
+                    "kind": "locations",
+                    "level": 4,
+                    "name": "small stone harbor",
+                    "description": "small stone harbor",
+                    "fields": {
+                      "_pregraph": {
+                        "id": "location_small_stone_harbor",
+                        "type": "location",
+                        "label": "small stone harbor",
+                        "at": [
+                          "T_0001"
+                        ],
+                        "aliases": [
+                          "location_small_stone_harbor"
+                        ],
+                        "observations": [
+                          {
+                            "id": "location_small_stone_harbor",
+                            "type": "location",
+                            "label": "small stone harbor",
+                            "at": [
+                              "T_0001"
+                            ]
+                          }
+                        ],
+                        "details": {},
+                        "state": {},
+                        "members": [],
+                        "merge_evidence": []
+                      },
+                      "_semantic_relations": []
+                    },
+                    "time_points": [
+                      "time_point_0001"
+                    ],
+                    "confidence": null,
+                    "version": 1
+                  },
+                  "written_by": "pregraph-coordinator"
+                },
+                {
+                  "created_at": "2026-10-22T13:11:14.733Z",
+                  "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+                  "node_id": "character_mara",
+                  "version": 1,
+                  "data": {
+                    "id": "character_mara",
+                    "kind": "characters",
+                    "level": 4,
+                    "name": "Mara",
+                    "description": "Mara",
+                    "fields": {
+                      "_pregraph": {
+                        "id": "character_mara",
+                        "type": "character",
+                        "label": "Mara",
+                        "at": [
+                          "T_0001"
+                        ],
+                        "kind": "cast",
+                        "aliases": [
+                          "character_mara"
+                        ],
+                        "observations": [
+                          {
+                            "id": "character_mara",
+                            "type": "character",
+                            "label": "Mara",
+                            "at": [
+                              "T_0001"
+                            ],
+                            "kind": "cast"
+                          }
+                        ],
+                        "details": {},
+                        "state": {},
+                        "members": [],
+                        "merge_evidence": []
+                      },
+                      "_semantic_relations": []
+                    },
+                    "time_points": [
+                      "time_point_0001"
+                    ],
+                    "confidence": null,
+                    "version": 1
+                  },
+                  "written_by": "pregraph-coordinator"
+                },
+                {
+                  "created_at": "2026-10-22T13:11:14.733Z",
+                  "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+                  "node_id": "prop_old_brass_lantern",
+                  "version": 1,
+                  "data": {
+                    "id": "prop_old_brass_lantern",
+                    "kind": "props",
+                    "level": 4,
+                    "name": "old brass lantern",
+                    "description": "old brass lantern",
+                    "fields": {
+                      "_pregraph": {
+                        "id": "prop_old_brass_lantern",
+                        "type": "prop",
+                        "label": "old brass lantern",
+                        "at": [
+                          "T_0001"
+                        ],
+                        "state": {
+                          "T_0001": "held"
+                        },
+                        "aliases": [
+                          "prop_old_brass_lantern"
+                        ],
+                        "observations": [
+                          {
+                            "id": "prop_old_brass_lantern",
+                            "type": "prop",
+                            "label": "old brass lantern",
+                            "at": [
+                              "T_0001"
+                            ],
+                            "state": {
+                              "T_0001": "held"
+                            }
+                          }
+                        ],
+                        "details": {},
+                        "members": [],
+                        "merge_evidence": []
+                      },
+                      "_semantic_relations": [
+                        {
+                          "relation": "held_by",
+                          "target": "character_mara",
+                          "time_points": [
+                            "time_point_0001"
+                          ]
+                        }
+                      ]
+                    },
+                    "time_points": [
+                      "time_point_0001"
+                    ],
+                    "confidence": null,
+                    "version": 1
+                  },
+                  "written_by": "pregraph-coordinator"
+                },
+                {
+                  "created_at": "2026-10-22T13:11:14.734Z",
+                  "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+                  "node_id": "action_lights_lantern",
+                  "version": 1,
+                  "data": {
+                    "id": "action_lights_lantern",
+                    "kind": "action",
+                    "level": 6,
+                    "name": "lights lantern",
+                    "description": "lights lantern",
+                    "fields": {
+                      "_pregraph": {
+                        "id": "action_mara_lights_lantern",
+                        "type": "action",
+                        "label": "lights lantern",
+                        "at": [
+                          "T_0001"
+                        ],
+                        "aliases": [
+                          "action_mara_lights_lantern"
+                        ],
+                        "observations": [
+                          {
+                            "id": "action_mara_lights_lantern",
+                            "type": "action",
+                            "label": "lights lantern",
+                            "at": [
+                              "T_0001"
+                            ]
+                          }
+                        ],
+                        "details": {},
+                        "state": {},
+                        "members": [],
+                        "merge_evidence": []
+                      },
+                      "_semantic_relations": [
+                        {
+                          "relation": "done_by",
+                          "target": "character_mara",
+                          "time_points": [
+                            "time_point_0001"
+                          ]
+                        },
+                        {
+                          "relation": "involves",
+                          "target": "prop_old_brass_lantern",
+                          "time_points": [
+                            "time_point_0001"
+                          ]
+                        }
+                      ]
+                    },
+                    "time_points": [
+                      "time_point_0001"
+                    ],
+                    "confidence": null,
+                    "version": 1
+                  },
+                  "written_by": "pregraph-coordinator"
+                },
+                {
+                  "created_at": "2026-10-22T13:11:14.734Z",
+                  "project_id": "project_pregraph_d1eb8fd881624d00ae8b3d01e9279cfc",
+                  "node_id": "action_raises_lantern_toward_the_dark_sea",
+                  "version": 1,
+                  "data": {
+                    "id": "action_raises_lantern_toward_the_dark_sea",
+                    "kind": "action",
+                    "level": 6,
+                    "name": "raises lantern toward the dark sea",
+                    "description": "raises lantern toward the dark sea",
+                    "fields": {
+                      "_pregraph": {
+                        "id": "action_mara_raises_lantern",
+                        "type": "action",
+                        "label": "raises lantern toward the dark sea",
+                        "at": [
+                          "T_0001"
+                        ],
+                        "aliases": [
+                          "action_mara_raises_lantern"
+                        ],
+                        "observations": [
+                          {
+                            "id": "action_mara_raises_lantern",
+                            "type": "action",
+                            "label": "raises lantern toward the dark sea",
+                            "at": [
+                              "T_0001"
+                            ]
+                          }
+                        ],
+                        "details": {},
+                        "state": {},
+                        "members": [],
+                        "merge_evidence": []
+                      },
+                      "_semantic_relations": [
+                        {
+                          "relation": "done_by",
+                          "target": "character_mara",
+                          "time_points": [
+                            "time_point_0001"
+                          ]
+                        },
+                        {
+                          "relation": "involves",
+                          "target": "prop_old_brass_lantern",
+                          "time_points": [
+                            "time_point_0001"
+                          ]
+                        }
+                      ]
+                    },
+                    "time_points": [
+                      "time_point_0001"
+                    ],
+                    "confidence": null,
+                    "version": 1
+                  },
+                  "written_by": "pregraph-coordinator"
+                }
+              ]
+            },
+            "jobLease": null
+          }
+        }
+      ],
+      "edges": []
+    },
+    "receipt": {
+      "revision": 1,
+      "requestSha256": "2ab9c86dced2482ea6a99b4e0ce63290c5eae6a5b71d340478a686733244b4eb",
+      "replayed": false
+    }
+  },
+  "events": [
+    {
+      "at": "2026-10-22T13:10:59.060616+00:00",
+      "event": "start",
+      "point": "T_0001",
+      "active": 1
+    },
+    {
+      "at": "2026-10-22T13:11:08.383526+00:00",
+      "event": "finish",
+      "point": "T_0001",
+      "active": 0,
+      "status": "accepted"
+    }
+  ],
+  "peakActive": 1,
+  "durationSeconds": 15.831863099998372,
+  "completedAt": "2026-10-22T13:11:14.848260+00:00"
+}

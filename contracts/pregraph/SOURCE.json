@@ -1,0 +1,18 @@
+{
+  "repository": "House-Epoch/storyatom-cloud-mcp",
+  "commit": "7daa83ce17c476923e1b1dbf39bd0765e1af859b",
+  "freeze": "docs/local-rebuild/r0/SOURCE_FREEZE.json",
+  "copies": [
+    {
+      "upstreamPath": "service/schema_mode.mjs",
+      "localPath": "contracts/pregraph/schema_mode.mjs",
+      "sha256": "5d24f2f6699c22b95f789757d09de44785ebb82cb4717f48ba2c7a6b0187ce37",
+      "modifications": "None; exact bytes preserved with -text Git attribute."
+    }
+  ],
+  "localAdapters": {
+    "evaluate.mjs": "Pure temporal validation and canonical cleanup with evidence preservation; no graph writes.",
+    "native.mjs": "Projects accepted temporal evidence into the pinned native Story Atom schema, source spans and semantic relationships for one bulk import."
+  },
+  "segmentation": "Pinned timepoint step is 25 whitespace-delimited words, not a provider tokenizer."
+}

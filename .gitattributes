@@ -11,3 +11,6 @@ vendors/STORY_ATOM_REF text eol=lf
 agent_prompts/agents/frame_director_agent/*.md text eol=lf
 agent_prompts/agents/video_director_agent/*.md text eol=lf
 docs/02-redesign/ms-handoff/** text eol=lf
+# Preserve the exact SOURCE_FREEZE pregraph bytes and their SHA-256 on every OS.
+contracts/pregraph/schema_mode.mjs -text -whitespace
+docs/local-rebuild/evidence/phase3/** -text -whitespace
