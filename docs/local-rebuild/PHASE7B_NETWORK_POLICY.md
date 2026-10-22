@@ -1,8 +1,8 @@
 # Local runtime MCP network boundary
 
 Every call through `pipeline.llm.cli_route_client` applies the run-scoped policy
-in `local_mcp_policy.py` before launching cli-route. User CLI configuration files
-are never rewritten.
+in `local_mcp_policy.py` before launching cli-route. Morpheus does not rewrite user CLI configuration files; CLI-managed changes
+are checked separately in replay evidence.
 
 | CLI | Runtime behavior |
 | --- | --- |
@@ -18,8 +18,8 @@ Loopback HTTP MCP and the project-bound Python stdio server remain supported.
 
 The installed cli-route SDK can already add isolation switches. The Morpheus
 adapter deduplicates those switches at the final command boundary for single
-calls and conversations. Nonzero CLI exits raise an error; an empty reply is
-not treated as successful execution.
+calls and conversations. Nonzero CLI exits raise an error. Claude initialization with no tools raises
+an error when the caller explicitly requested tools.
 
 ## Observing a replay
 
