@@ -26,17 +26,26 @@ export function GraphTab({ data, progress }: { data: GraphPayload | null; progre
     else nav.current.sync(g);   // live: keeps the person's camera, window and selection
   }, [data]);
 
-  const pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
+  void progress;
   return (
     <div className="mw-graph">
       <div className="mw-graph-host" ref={host} />
       {data && !data.graph.timepoints.length && <div className="mw-graph-empty">No source yet. Attach a script in the chat to start the graph.</div>}
-      {progress.total > 0 && (
-        <div className="mw-storyatom" title="Story Atom extract progress">
-          <div><b><i className="mw-dot" />Story Atom</b><span>{progress.stage === 'extract' ? (progress.running ? 'Extracting' : 'Extract') : progress.stage ?? ''} · {progress.done}/{progress.total}</span></div>
-          <svg viewBox="0 0 64 64" className="mw-ring"><circle cx="32" cy="32" r="27" /><circle cx="32" cy="32" r="27" style={{ strokeDasharray: `${(pct / 100) * 169.6} 169.6` }} /><text x="32" y="37">{pct}%</text></svg>
-        </div>
-      )}
+    </div>
+  );
+}
+
+const STAGE_LABEL: Record<string, string> = { extract: 'Extract', cleanup: 'Align', l5_pass: 'Structure', living_stage: 'Living stage', rehydrate: 'Rehydrate', repair: 'Repair', satisfied: 'Satisfied' };
+
+/** Story Atom progress, compact, for the tab bar (never on top of the graph). */
+export function StoryAtomBadge({ done, total, stage, running }: { done: number; total: number; stage?: string; running: boolean }) {
+  if (!total) return null;
+  const pct = Math.round((done / total) * 100);
+  const label = stage === 'extract' ? (running ? 'Extracting' : 'Extract') : STAGE_LABEL[stage ?? ''] ?? stage ?? '';
+  return (
+    <div className="mw-storyatom" title="Story Atom">
+      <svg viewBox="0 0 64 64" className="mw-ring"><circle cx="32" cy="32" r="27" /><circle cx="32" cy="32" r="27" style={{ strokeDasharray: `${(pct / 100) * 169.6} 169.6` }} /><text x="32" y="38">{pct}%</text></svg>
+      <div><b><i className="mw-dot" />Story Atom</b><span>{label} · {done}/{total}</span></div>
     </div>
   );
 }

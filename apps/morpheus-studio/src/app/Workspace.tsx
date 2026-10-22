@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { engine, type EngineEvent, type GraphPayload, type Project, type Provider } from '../lib/engine';
 import { Chat } from './Chat';
-import { GraphTab } from './GraphTab';
+import { GraphTab, StoryAtomBadge } from './GraphTab';
 import { VideoTab } from './VideoTab';
 
 /** The project: the director chat on the left, the Graph Navigator and the Video editor on the right. */
@@ -26,8 +26,10 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
   }, [lastEvent, project.id, load]);
 
   const total = data?.graph.timepoints.length ?? 0;
-  const extracted = data?.job?.stage === 'extract' ? Math.max(0, (data.job.time_points?.[0] ? Number(data.job.time_points[0].replace(/\D+/g, '')) - 1 : 0)) : total;
-  const progress = stage1.running ? stage1.applied : extracted;
+  // the current stage's cursor: extract / align (cleanup) / structure (L5) walk the time points; later stages are whole-story
+  const windowed = ['extract', 'cleanup', 'l5_pass'].includes(data?.job?.stage ?? '');
+  const cursor = windowed ? Math.max(0, (data?.job?.time_points?.[0] ? Number(data.job.time_points[0].replace(/\D+/g, '')) - 1 : 0)) : total;
+  const progress = stage1.running ? stage1.applied : cursor;
 
   const drag = (ev: React.PointerEvent) => {
     const x0 = ev.clientX, w0 = chatWidth;
@@ -45,6 +47,7 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
           <button className={tab === 'graph' ? 'is-on' : ''} onClick={() => setTab('graph')}>Graph <span className="mw-count">{data?.graph.nodes.length ?? 0}</span></button>
           <button className={tab === 'video' ? 'is-on' : ''} onClick={() => setTab('video')}>Video</button>
           <div className="mw-tabs-right">
+            <StoryAtomBadge done={progress} total={total} stage={data?.job?.stage} running={stage1.running} />
             <PregraphControls project={project} total={total} extracted={progress} stage={data?.job?.stage} running={stage1.running} />
           </div>
         </nav>
