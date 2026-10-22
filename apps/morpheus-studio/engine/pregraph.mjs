@@ -82,8 +82,13 @@ export async function runStage2(rt, { provider, model, effort, router, emit = ()
   const timer = setInterval(async () => { try { const j = await rt.pass.currentJob(rt.store, pid); emit({ type: 'stage2_progress', stage: j.stage, job: j.job, graph_changed: true }); } catch {} }, 5000);
   try {
     const r = await router.call({ id: 'stage2-' + provider, provider, mode: 'single-call', model, reasoningEffort: effort, isolated: true, mcpServers, cwd: rt.dir, timeoutMs: 4 * 3600 * 1000,
-      systemInstruction: 'You are running the Story Atom graph workflow for one local project. Use only the story-atom tools. Follow the Story Atom skill exactly (read story_atom_skill first).' },
-      `Continue project ${pid} with story_atom_next and story_atom_submit until the graph returns done:true, or stop at a real blocker. The extract stage is already complete. Report the final counts and open flags.`);
+      systemInstruction: 'You are running the Story Atom graph workflow for one local project. Use only the story-atom tools. Follow the Story Atom skill exactly (read story_atom_skill first). '
+        + 'Every write must be supported by the source text of the time points it names: read the source before linking. '
+        + 'A parent (born_from), speaker, owner or merge must be the one the text shows. Never assign a default or catch-all parent, '
+        + 'never credit lines to a speaker the text does not show, and never link everything to one node to satisfy the validator: '
+        + 'an unsupported link is worse than an open flag. When the text cannot settle it, leave the node flagged and say so.' },
+      `Continue project ${pid} with story_atom_next and story_atom_submit until the graph returns done:true, or stop at a real blocker. The extract stage is already complete. `
+      + 'In CLEANUP, merge true duplicates (the same person or place under different names) and fill parents from the text. Report the final counts, what you merged, and any flags you left open.');
     const j = await rt.pass.currentJob(rt.store, pid);
     const out = { type: 'stage2_done', status: r.status, stage: j.stage, done: Boolean(j.done), text: r.text?.slice(0, 4000), error: r.error };
     emit(out);

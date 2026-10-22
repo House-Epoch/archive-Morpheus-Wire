@@ -16,12 +16,18 @@ export default function App() {
   const [engineUp, setEngineUp] = useState<boolean | null>(null);
   const [lastEvent, setLastEvent] = useState<EngineEvent | null>(null);
 
-  const refreshProviders = useCallback(async () => { try { setProviders((await engine.providers()).providers); } catch { /* engine down: shown in the top bar */ } }, []);
+  const refreshProviders = useCallback(async () => { try { setProviders((await engine.providers()).providers); } catch { setProviders(null); } }, []);
   const refreshProjects = useCallback(async () => {
     try { const r = await engine.projects(); setProjects(r.projects); setRoot(r.root); setEngineUp(true); } catch { setEngineUp(false); }
   }, []);
 
   useEffect(() => { refreshProjects(); refreshProviders(); }, [refreshProjects, refreshProviders]);
+  // the engine may start after the page or restart under it: keep asking until it answers, then load everything again
+  useEffect(() => {
+    if (engineUp === true && providers) return;
+    const t = window.setInterval(() => { refreshProjects(); refreshProviders(); }, 3000);
+    return () => window.clearInterval(t);
+  }, [engineUp, providers, refreshProjects, refreshProviders]);
   useEffect(() => engine.events(e => {
     setLastEvent(e);
     if (e.type === 'provider_progress') refreshProviders();

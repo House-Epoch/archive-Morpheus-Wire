@@ -52,7 +52,9 @@ export function Chat({ project, providers, lastEvent, hasSource, onSourceAdded }
   };
   const choose = async (provider: string, effort?: string) => {
     const next = { provider, model: provider === 'codex' ? 'gpt-6-luna' : undefined, effort: effort ?? sel?.effort ?? 'medium' };
-    await engine.select(project.id, next); setSel(next);
+    const prev = sel;
+    setSel(next);   // show the choice at once; roll back if the engine refuses it
+    try { await engine.select(project.id, next); } catch (e: any) { setSel(prev); add({ role: 'error', text: e.message }); }
   };
   const attach = async (f: File) => {
     add({ role: 'activity', text: `Reading ${f.name}…` });
