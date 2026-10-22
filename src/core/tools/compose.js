@@ -1,0 +1,98 @@
+import { z } from 'zod';
+import { assembleWorkspace, composeBoardSheets, directorBoard, splitBoards } from '../compose/service.js';
+import { renderAssembly } from '../compose/assembly.js';
+import { styleTransferRequests } from '../compose/style-transfer.js';
+import { prepareProviderJob } from '../execution/jobs.js';
+import { mediaId, nodeId, projectId, timePoint, waveId, workspaceId } from '../ids.js';
+
+// The compositors and code jobs Morpheus owns (01 §2, 12 MEDIA WIRING, MOVED TO CODE): board planning, the shot layout and
+// reference sheets, the director board, style transfer and assembly. No prompts are written here by the agent and nothing
+// here is paid, except style transfer, which prepares route-table jobs under the references wave's APPROVE.
+const scope = { project_id: projectId, workspace_id: workspaceId };
+const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+const name = z.string().trim().min(1).max(100);
+const timePoints = z.array(timePoint).max(600);
+const castImages = z.object({ front: mediaId.optional(), back: mediaId.optional(), icon: mediaId.optional(), back_of_head: mediaId.optional(),
+  eyes: mediaId.optional(), rest: z.array(mediaId).max(4).optional() }).strict();
+// A time point's graph details as read from Story Atom (TIME POINT form): entity ids, never source text.
+const graphTimePoint = z.object({ time_point: timePoint, location: nodeId.optional(), parent_location: nodeId.optional(), time_of_day: z.string().max(60).optional(),
+  cast: z.array(nodeId).max(30).default([]), props: z.array(nodeId).max(30).default([]), action: z.string().max(2000).optional() }).strict();
+const boardText = z.object({ time_point: timePoint, verbatim: z.string().max(4000).default(''),
+  dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict();
+const sidebarCast = z.object({ node: nodeId, front: mediaId.optional(), back: mediaId.optional(), icon: mediaId.optional(), eyes: mediaId.optional(),
+  strip: mediaId.optional(), sheet: mediaId.optional() }).strict();
+const read = { bucket: 'media_drive', scope: ['projects:read', 'media:read'], readOnly: true, render: 'json' };
+const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, render: 'json' };
+
+export const composeTools = [
+  {
+    ...read, name: 'plan_boards', title: 'Plan storyboards',
+    description: 'One board per 6 workspace time points in workspace order, ONE LOCATION PER BOARD: a location change splits the board, so a board may hold fewer than 6; ' +
+      'a sublocation (parent_location given) stays on its parent location\'s board. Writes nothing.',
+    input: z.object({ ...scope, time_points: z.array(z.object({ time_point: timePoint, location: nodeId.optional(), parent_location: nodeId.optional() }).strict()).min(1).max(600) }).strict(),
+    run: async (_ctx, p) => {
+      const boards = splitBoards(p.time_points);
+      return { data: { project_id: p.project_id, workspace_id: p.workspace_id, boards }, summary: plural(boards.length, 'storyboard') + ' for ' + plural(p.time_points.length, 'time point') + '.' };
+    },
+  },
+  {
+    ...write, name: 'compose_board_sheets', title: 'Build storyboard inputs',
+    description: 'Program-built inputs of one storyboard (layout shots), one regenerated frame (single, one time point, 16:9) or one comic page (panels, 2:3): the layout sheet ' +
+      '(each cell only that time point\'s graph details, auto-fit) and the location, cast (cap 9, billing order) and prop sheets holding only what appears in these time points, ' +
+      'each entity resolved to its state at the time point, priority-drop when crowded. Returns provider_inputs ready for prepare_provider_job.inputs, ' +
+      'plus generation_inputs media ids in the same decided order (layout → location → cast → prop → style ref) ' +
+      'and the sheets for the video (after the director board). Sheets are working files: never listed to the person.',
+    input: z.object({ ...scope, node: nodeId, layout: z.enum(['shots', 'single', 'panels']).default('shots'), time_points: z.array(graphTimePoint).min(1).max(6),
+      cast: z.array(z.object({ node: nodeId, name: name.optional(), billing: z.number().int().min(1).max(999).optional(), images: castImages,
+        states: z.array(z.object({ node: nodeId, time_points: timePoints, images: castImages }).strict()).max(20).default([]) }).strict()).max(60).default([]),
+      location: z.object({ node: nodeId, name: name.optional(), topdown: mediaId.optional(), icon: mediaId.optional(),
+        states: z.array(z.object({ node: nodeId, time_points: timePoints, images: z.object({ topdown: mediaId.optional(), icon: mediaId.optional() }).strict() }).strict()).max(20).default([]),
+        sublocations: z.array(z.object({ node: nodeId, icon: mediaId, connections: z.number().int().min(0).default(0) }).strict()).max(30).default([]) }).strict().optional(),
+      props: z.array(z.object({ node: nodeId, name: name.optional(), connections: z.number().int().min(0).default(0), cell: mediaId,
+        states: z.array(z.object({ node: nodeId, time_points: timePoints, cell: mediaId }).strict()).max(20).default([]) }).strict()).max(60).default([]),
+      style_ref: mediaId.optional() }).strict().refine(v => v.layout !== 'single' || v.time_points.length === 1, 'single takes one time point'),
+    run: async (ctx, p) => {
+      const data = await composeBoardSheets(ctx, p);
+      return { data, summary: 'Built the ' + p.layout + ' layout sheet and ' + plural(Object.keys(data.sheets).length - 1, 'reference sheet') + ' for ' + p.node + '.' };
+    },
+  },
+  {
+    ...write, name: 'compose_director_board', title: 'Compose the director board',
+    description: 'Recompose a board\'s internal 5040×2160 director board from its current frames (after a frame was edited or regenerated): six frames 1088×612 with dialogue, ' +
+      'verbatim source and time point under each, the cast sidebar by tier and the location top-down. Linked to the board node (role board, slot director_board); never shown to the person.',
+    input: z.object({ ...scope, node: nodeId, frames: z.array(boardText.extend({ media_id: mediaId })).min(1).max(6), cast: z.array(sidebarCast).max(18).default([]),
+      location_topdown: mediaId.optional() }).strict(),
+    run: async (ctx, p) => {
+      const data = await directorBoard(ctx, p);
+      return { data: { project_id: p.project_id, workspace_id: p.workspace_id, node: p.node, ...data }, summary: 'Recomposed the storyboard of ' + p.node + '.' };
+    },
+  },
+  {
+    ...write, name: 'prepare_style_transfer', title: 'Prepare style transfer', openWorld: true,
+    description: 'Style transfer for a workspace whose media style differs from the core default: one image edit per core reference (the reference as image 1, the workspace ' +
+      'style reference sheet as image 2) on the style_transfer route, stored as that workspace\'s style variant of the node; a turnaround sheet is cut again at its known lines. ' +
+      'With wave_id (an approved references wave) each job is admitted under it; otherwise each waits for APPROVE. Does not submit paid work.',
+    input: z.object({ ...scope, style_ref: mediaId, references: z.array(z.object({ node: nodeId, media_id: mediaId, role: z.enum(['reference', 'icon', 'state']).default('reference'),
+      label: name.optional(), turnaround: z.boolean().default(false) }).strict()).min(1).max(100), wave_id: waveId.optional(), idempotency_key: z.string().min(8).max(80) }).strict(),
+    run: async (ctx, p) => {
+      const jobs = [];
+      for (const req of styleTransferRequests(p)) jobs.push((await prepareProviderJob(ctx, req)).data);
+      return { data: { project_id: p.project_id, workspace_id: p.workspace_id, jobs: jobs.map(j => ({ job_id: j.job_id, state: j.state, node: j.association?.node, item_key: j.item_key })) },
+        summary: 'Prepared ' + plural(jobs.length, 'style transfer') + (p.wave_id ? ' under the approved wave.' : '; each waits for APPROVE.') };
+    },
+  },
+  {
+    ...write, name: 'assemble_workspace', title: 'Assemble the cut',
+    description: 'ASSEMBLY, a code job (stitch and render only): the clips in cut order, A1 (the master song) under them, voiceover lines over them at their start seconds; ' +
+      'a clip muted with set_clip_audio plays silent. Stored as the workspace\'s assembled cut (shown and downloadable) and linked to the workspace (role assembly). Not paid.',
+    input: z.object({ ...scope, clips: z.array(mediaId).min(1).max(200), voiceovers: z.array(z.object({ media_id: mediaId, at_seconds: z.number().min(0).max(7200) }).strict()).max(100).default([]),
+      frame: z.enum(['16:9', '9:16', '1:1']).default('16:9'), idempotency_key: z.string().min(8).max(100) }).strict(),
+    run: async (ctx, p) => {
+      const size = { '16:9': { width: 854, height: 480 }, '9:16': { width: 480, height: 854 }, '1:1': { width: 480, height: 480 } }[p.frame];
+      const data = await assembleWorkspace(ctx, { ...p, size }, input => renderAssembly(ctx.runFfmpeg, input));
+      return { data: { project_id: p.project_id, ...data }, summary: 'Assembled ' + plural(data.clips.length, 'clip') + (data.a1 ? ' with A1' : '') +
+        (data.voiceovers.length ? ' and ' + plural(data.voiceovers.length, 'voiceover line') : '') + '.' };
+    },
+  },
+];
+

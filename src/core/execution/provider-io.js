@@ -2,7 +2,7 @@
 // Morpheus after it. Both run through the owner's own provider session; neither can submit paid work.
 //
 // Inputs. A provider's generate_* tools take a provider media id or a prior provider job id in params.medias[].value,
-// never a Morpheus asset_id. A prepared job freezes its Morpheus inputs (spec.inputs); when an approved job is executed,
+// never a Morpheus media_id. A prepared job freezes its Morpheus inputs (spec.inputs); when an approved job is executed,
 // each input is bound to a provider value before the claim: the provider job id that made it, when the asset was itself
 // ingested from a job on that provider, otherwise a media id from importing a fresh five-minute signed URL. Import spends
 // no credits and needs no approval of its own: it only runs inside execute_provider_job for an approved, unexpired job,
@@ -57,11 +57,11 @@ export async function bridgeInputs(ctx, session, tools, job, execute) {
   for (const [ordinal, input] of inputs.entries()) {
     const known = (job.inputs_bound || []).find(b => b.ordinal === ordinal);
     if (known) { bindings.push(known); continue; }
-    const asset = await ctx.ws.gateway('media_capability', { project_id: job.project_id, asset_id: input.asset_id });
+    const asset = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: job.project_id, media_id: input.media_id });
     if (asset.status !== 'ready') throw fail('media_not_ready', 409);
     // Made by a recorded job on this provider: the provider already holds it under that job id.
     if (asset.provider === job.spec.provider && asset.provider_job_id && UUID.test(asset.provider_job_id)) {
-      bindings.push({ role: input.role, asset_id: input.asset_id, value: asset.provider_job_id, source: 'provider_job' });
+      bindings.push({ role: input.role, media_id: input.media_id, value: asset.provider_job_id, source: 'provider_job' });
       continue;
     }
     const tool = tools.find(t => t.name === io.importTool);
@@ -71,9 +71,9 @@ export async function bridgeInputs(ctx, session, tools, job, execute) {
     const args = { url, type: kindOf(asset.mime_type) };
     validateProviderArguments(tool, args);
     const value = importedId(await session.call(io.importTool, args));
-    bindings.push({ role: input.role, asset_id: input.asset_id, value, source: 'imported' });
+    bindings.push({ role: input.role, media_id: input.media_id, value, source: 'imported' });
   }
-  const bound = await execute(ctx, 'bind_inputs', { project_id: job.project_id, job_id: job.id, bindings });
+  const bound = await execute(ctx, 'bind_inputs', { project_id: job.project_id, job_id: job.job_id, bindings });
   return bound.inputs_bound;
 }
 
