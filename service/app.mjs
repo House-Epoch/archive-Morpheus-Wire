@@ -99,7 +99,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
       } catch (e) {
         const c = code(e);
         await observe({ ...base, ok: false, latency_ms: Date.now() - t0, error_code: c });
-        log({ at: new Date().toISOString(), cid, tool: name, stage: stage(c), code: c });   // never the arguments
+        log({ at: new Date().toISOString(), cid, tool: name, stage: stage(c), code: c, ...(c === 'INTERNAL_ERROR' && env.SA_LOG_STACKS ? { stack: String(e?.stack||e).split('\n').slice(0,12).join(' | ') } : {}) });   // never the arguments
         return { isError: true, content: [{ type: 'text', text: human(c, e) }], structuredContent: { code: c, stage: stage(c), cid, ...(e.problems ? { problems: e.problems } : {}) } };
       }
     }

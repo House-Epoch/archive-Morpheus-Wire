@@ -43,7 +43,7 @@ export function createGraphStream({store,secret,getGraph,interval=1000,now=Date.
         }
         h.revision=revision;h.refreshed=now();
       } catch(e) {
-        for(const c of h.clients){emit(c,'unavailable',{retry:true});c.res.end();}
+        for(const c of [...h.clients]){emit(c,'unavailable',{retry:true});c.res.end();h.clients.delete(c);}
       }
     })().finally(()=>{h.loading=null;});
     return h.loading;
@@ -56,13 +56,13 @@ export function createGraphStream({store,secret,getGraph,interval=1000,now=Date.
       const queue=[...hubs.values()];
       // Bounded snapshots, one revision read per replica, shared by all viewers.
       for(let i=0;i<queue.length;i+=4)await Promise.all(queue.slice(i,i+4).map(async h=>{
-        for(const c of h.clients)if(c.exp<=now()){emit(c,'renew',{});c.res.end();}
+        for(const c of [...h.clients])if(c.exp<=now()){emit(c,'renew',{});c.res.end();h.clients.delete(c);}
         if(!h.clients.size)return;
         const revision=revisions.get(h.project)||'0';
         if(h.revision!==revision||now()-h.refreshed>=30000)await update(h,revision);
-        if(now()-h.heartbeat>=10000){h.heartbeat=now();for(const c of h.clients)c.res.write(': heartbeat\n\n');}
+        if(now()-h.heartbeat>=10000){h.heartbeat=now();for(const c of h.clients)if(!c.res.writableEnded)c.res.write(': heartbeat\n\n');}
       }));
-    }catch{for(const h of hubs.values())for(const c of h.clients){emit(c,'unavailable',{retry:true});c.res.end();}}
+    }catch{for(const h of hubs.values())for(const c of [...h.clients]){emit(c,'unavailable',{retry:true});c.res.end();h.clients.delete(c);}}
     finally{running=false;schedule();}
   }
   async function handle(req,res) {
