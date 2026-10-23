@@ -64,7 +64,7 @@ export function stage1Prompt(n = 1) {
 // Story Atom's own jobs after Stage 1: one call each.
 // The host (this file) runs Story Atom's tools: it fetched this job and submits the reply as the job's forms. The job's
 // instructions describe Story Atom's tool loop; this line only tells the model that the loop is run for it (transport).
-const JOB_SYSTEM = 'You answer one Story Atom graph job. Follow its instructions exactly. You have no tools and need none: the host already called story_atom_next for this project and will submit your reply as the forms of this job with story_atom_submit. Never report a blocker or missing tools; answer the forms. Reply with one JSON object only, keyed by the form kinds listed, each an array of entries.';
+export const JOB_SYSTEM = 'You answer one Story Atom graph job. Follow its instructions exactly. You have no tools and need none: the host already called story_atom_next for this project and will submit your reply as the forms of this job with story_atom_submit. Never report a blocker or missing tools; answer the forms. Reply with one JSON object only, keyed by the form kinds listed, each an array of entries.';
 
 class TransportError extends Error { constructor(m) { super(m); this.transport = true; } }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
