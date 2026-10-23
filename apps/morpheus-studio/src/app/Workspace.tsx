@@ -90,7 +90,7 @@ function PregraphControls({ planKey, project, total, extracted, stage, running, 
   const [plan, setPlan] = useState<{ provider: string; model?: string; effort?: string; source: string } | null>(null);
   useEffect(() => { engine.stage1Plan(project.id).then(setPlan).catch(() => setPlan(null)); }, [project.id, planKey]);
   const planLabel = plan ? `Time points: ${shortName(plan.provider)}${plan.model ? ' ' + plan.model.replace(/^./, c => c.toUpperCase()) : ''} · ${plan.effort ?? 'default'}` : '';
-  const planNote = plan ? `Time points run on ${planLabel.replace('Time points: ', '')} (${plan.source === 'chat_selection' ? 'the chat's provider' : 'first connected provider'}, lightest model, lowest effort)` : undefined;
+  const planNote = plan ? `Time points run on ${planLabel.replace('Time points: ', '')} (${plan.source === 'chat_selection' ? "the chat's provider" : 'first connected provider'}, lightest model, lowest effort)` : undefined;
   const run = async (which: 1 | 2) => {
     setBusy('Starting…');
     try { which === 1 ? await engine.stage1(project.id, { cap: Number(localStorage.getItem('mw.stage1Cap')) || undefined }) : await engine.stage2(project.id); }
