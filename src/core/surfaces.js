@@ -105,7 +105,10 @@ export function render({ tool, result, profile, config }) {
       _meta: { ...(result.meta || {}), returnDisplay: body },
     };
   }
-  return { content: [text(JSON.stringify(receipt(tool, result, config)))], ...(result.meta ? { _meta: result.meta } : {}) };
+  // Local app: the CLI agent is the only reader and must act on the data (durations, wave items, ids), so it gets the same
+  // bounded LLM digest the inline-app surface returns as structuredContent, not the id-only receipt.
+  const body = config?.local ? digest(tool, result) : receipt(tool, result, config);
+  return { content: [text(JSON.stringify(body))], ...(result.meta ? { _meta: result.meta } : {}) };
 }
 
 // Error envelope (docs/contracts/README.md). Contract codes carry details and a sentence for people.
