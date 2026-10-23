@@ -6,10 +6,12 @@ import { STAGE1_PROMPT, stage1Prompt, stage1Forms, stage1Call, stage1Windows, st
 const TP = 'time_point_0001';
 
 test('STAGE1_PROMPT is lean, names all seven aspects and the snake_case naming rule', () => {
-  assert.ok(countTokens(STAGE1_PROMPT) < 250, 'prompt has ' + countTokens(STAGE1_PROMPT) + ' tokens');
+  assert.ok(countTokens(STAGE1_PROMPT) < 330, 'prompt has ' + countTokens(STAGE1_PROMPT) + ' tokens');
   for (const k of ['characters', 'wardrobe', 'locations', 'props', 'dialogue', 'action', 'time_of_day']) assert.ok(STAGE1_PROMPT.includes(k + ':'), k);
   assert.match(STAGE1_PROMPT, /snake_case/);
   assert.match(STAGE1_PROMPT, /character_evan_mercer/);
+  assert.ok(STAGE1_PROMPT.includes('owners: who speaks each line, who does the action, who holds a prop, who wears an outfit, only when the text shows who.'));
+  assert.ok(STAGE1_PROMPT.includes('"owners":[{"of":"the exact dialogue line, action, prop or outfit","rel":"spoken_by|done_by|held_by|worn_by","who":"character name as written"}]'));
 });
 
 test('stage1Forms: a known node is referenced by name, not created again; duplicates collapse', () => {

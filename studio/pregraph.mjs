@@ -14,6 +14,7 @@
 // failed call or a refused write is logged, and whatever Story Atom's validator reports at the end is information only
 // (Nik 21:01). Every model call is recorded with its measured tokens.
 import { normName, countTokens, timePointsOf } from './windows.mjs';
+import { writeOwners } from './time-graph-owners.mjs';
 
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
@@ -50,8 +51,8 @@ export function providerReady(config = CONFIG) {
 
 /** Stage 1's system prompt: one Story Atom time point in, one JSON form out. */
 export const STAGE1_PROMPT = `Go through this text extraction: one Story Atom time point. Use the exact source words, verbatim as stated. Identify these aspects only if seen, and fill the form as one JSON object (leave out empty keys):
-{"characters":[{"name":"","appearance":""}],"wardrobe":[{"name":"","appearance":""}],"locations":[{"name":"","interior_exterior":"interior|exterior"}],"props":[{"name":""}],"dialogue":["exact words spoken"],"action":"what happens","time_of_day":"dawn|morning|midday|afternoon|late_afternoon|dusk|evening|night"}
-characters: the cast present or speaking, each by full name as written, titles attached. wardrobe: an outfit worn. locations: the literal place of this moment. props: objects present or used. dialogue: spoken words exactly as written. action: what happens on screen. time_of_day: only when stated.
+{"characters":[{"name":"","appearance":""}],"wardrobe":[{"name":"","appearance":""}],"locations":[{"name":"","interior_exterior":"interior|exterior"}],"props":[{"name":""}],"dialogue":["exact words spoken"],"action":"what happens","time_of_day":"dawn|morning|midday|afternoon|late_afternoon|dusk|evening|night","owners":[{"of":"the exact dialogue line, action, prop or outfit","rel":"spoken_by|done_by|held_by|worn_by","who":"character name as written"}]}
+characters: the cast present or speaking, each by full name as written, titles attached. wardrobe: an outfit worn. locations: the literal place of this moment. props: objects present or used. dialogue: spoken words exactly as written. action: what happens on screen. time_of_day: only when stated. owners: who speaks each line, who does the action, who holds a prop, who wears an outfit, only when the text shows who.
 Naming: names in plain words; code builds each id as full-word lowercase snake_case with its kind prefix (character_evan_mercer, time_point_0001); never write ids or short names.`;
 /**
  * The Stage 1 prompt for a call of `n` time points: STAGE1_PROMPT as is for one; for more, only the two phrases batching
@@ -453,6 +454,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
 
   let job = await next();
   let summary = null;
+  const ownersSeen = [];
 
   if (!done(job) && job.stage === 'extract') {
     // ---- Stage 1 ------------------------------------------------------------------------------------------------
@@ -497,6 +499,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
       for (const k of KINDS) if (job.forms?.[k]) known[k] = job.forms[k].known_nodes || [];
       const forms = {};
       for (const row of answered) {
+        if (Array.isArray(row.answer?.owners)) for (const o of row.answer.owners) if (o && typeof o === 'object') ownersSeen.push({ time_point: row.time_point, of: o.of, rel: o.rel, who: o.who });
         const f = stage1Forms(row.answer, row.time_point, known, offered);
         for (const [kind, list] of Object.entries(f)) {
           if (kind === 'time_point') forms.time_point = [...(forms.time_point || []), ...list];
@@ -527,6 +530,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
     await record({ kind: 'stage1_summary', ...summary });
     if (summary.failed) report({ type: 'windows_failed', failed: summary.failed, of: summary.calls });
   }
+  try { await writeOwners({ client, project, owners: ownersSeen, record, report }); } catch (e) { report({ type: 'time_graph_owners_failed', error: String(e?.message ?? e) }); }
   if (stage1Only) { report({ type: 'stage1_done', ...tally }); return result({ stage1_done: true }, summary); }
 
   const mode = stage2Mode ?? config.stage2Mode ?? 'cloud';

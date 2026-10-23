@@ -1,0 +1,142 @@
+// Time Graph owners: who speaks, does, holds, wears. Story Atom refuses semantic_relation during extract, so the owners
+// Stage 1 saw are written here AFTER the extract loop, through story_atom_change. Level updates (wardrobe worn_by) go in
+// a separate earlier call, then versions are re-read; semantic entries for one source node share that node's version and
+// one call. A failed write is recorded, never thrown.
+import { normName } from './windows.mjs';
+
+const RELS = { spoken_by: 'dialogue', done_by: 'action', held_by: 'props', worn_by: 'wardrobe' };
+const CHUNK = 150;
+
+const text = v => (typeof v === 'string' ? v : v == null ? '' : String(v));
+const idOf = v => (typeof v === 'string' ? v : v?.id ?? null);
+
+async function readGraph(client, project) {
+  const reply = await client.call('story_atom_graph', { project_id: project });
+  return reply?.structuredContent ?? {};
+}
+
+function indexOf(graph) {
+  const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
+  const byKind = {};
+  for (const n of nodes) (byKind[n.kind] ||= []).push(n);
+  return { nodes, byKind, byId: new Map(nodes.map(n => [n.id, n])) };
+}
+const at = (n, tp) => Array.isArray(n.time_points) && n.time_points.includes(tp);
+
+function pickCharacter(idx, who, tp) {
+  const w = normName(text(who));
+  if (!w) return null;
+  const named = (idx.byKind.characters || []).filter(n => normName(n.name) === w);
+  return named.find(n => at(n, tp)) || named[0] || null;
+}
+
+function pickItem(idx, kind, of, tp) {
+  const here = (idx.byKind[kind] || []).filter(n => at(n, tp));
+  const o = normName(text(of));
+  if (o) {
+    const exact = here.find(n => normName(n.name) === o);
+    if (exact) return exact;
+    const part = here.find(n => { const m = normName(n.name); return m && (m.includes(o) || o.includes(m)); });
+    if (part) return part;
+  }
+  if (kind === 'action' && here.length === 1) return here[0];
+  return null;
+}
+
+async function change(client, project, forms) {
+  const count = Object.values(forms).reduce((n, l) => n + l.length, 0);
+  try {
+    const reply = await client.call('story_atom_change', { project_id: project, forms });
+    const sc = reply?.structuredContent ?? {};
+    const rejected = [...(sc.rejected ?? []), ...(sc.rejected_kinds ?? [])].length;
+    if (reply?.isError) return { written: 0, rejected: rejected || count, error: text(reply.content?.[0]?.text).slice(0, 600) };
+    return { written: sc.written ?? Math.max(0, count - rejected), rejected };
+  } catch (e) {
+    return { written: 0, rejected: count, error: text(e?.message ?? e).slice(0, 600) };
+  }
+}
+
+export async function writeOwners({ client, project, owners, record = async () => {}, report = () => {} }) {
+  const list = Array.isArray(owners) ? owners : [];
+  if (!list.length) return { given: 0, resolved: 0, unresolved: 0, written: 0, rejected: 0, by_relation: {} };
+  const t0 = Date.now();
+  const by_relation = {};
+  let resolved = 0, written = 0, rejected = 0;
+  const errors = [];
+  const bump = (rel, key, n = 1) => { const r = (by_relation[rel] ||= { given: 0, resolved: 0, written: 0, rejected: 0 }); r[key] += n; };
+  const finish = async () => {
+    const out = { given: list.length, resolved, unresolved: list.length - resolved, written, rejected, by_relation };
+    const note = errors.length ? { errors } : {};
+    try { await record({ kind: 'time_graph_owners', project, ...out, ...note, ms: Date.now() - t0 }); } catch { /* recording never blocks */ }
+    try { report({ type: 'time_graph_owners', ...out, ...note }); } catch { /* ignore */ }
+    return out;
+  };
+
+  try {
+    let idx = indexOf(await readGraph(client, project));
+    const resolvedItems = [];
+    for (const o of list) {
+      const rel = o?.rel;
+      if (!RELS[rel]) continue;
+      bump(rel, 'given');
+      const tp = text(o.time_point);
+      const owner = pickCharacter(idx, o.who, tp);
+      const item = owner && pickItem(idx, RELS[rel], o.of, tp);
+      if (!owner || !item) continue;
+      resolved++; bump(rel, 'resolved');
+      resolvedItems.push({ rel, tp, owner: owner.id, item: item.id });
+    }
+
+    // (a) level updates first: wardrobe worn_by
+    const worn = new Map();
+    for (const r of resolvedItems) if (r.rel === 'worn_by') {
+      if (!worn.has(r.item)) worn.set(r.item, { node: idx.byId.get(r.item), ids: new Set() });
+      worn.get(r.item).ids.add(r.owner);
+    }
+    if (worn.size) {
+      const entries = [];
+      for (const [id, w] of worn) {
+        const existing = w.node.fields?.worn_by;
+        const ids = new Set((Array.isArray(existing) ? existing : []).map(idOf).filter(Boolean));
+        for (const x of w.ids) ids.add(x);
+        entries.push({ node: id, expected_version: w.node.version, worn_by: [...ids] });
+      }
+      const res = await change(client, project, { wardrobe: entries });
+      written += res.written; rejected += res.rejected;
+      bump('worn_by', 'written', res.written); bump('worn_by', 'rejected', res.rejected);
+      if (res.error) errors.push(res.error);
+      idx = indexOf(await readGraph(client, project)); // (b) versions moved
+    }
+
+    // (c) semantic relations, grouped per source node
+    const seen = new Set(), groups = new Map();
+    for (const r of resolvedItems) {
+      if (r.rel === 'worn_by') continue;
+      const key = r.item + '|' + r.rel + '|' + r.owner;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const node = idx.byId.get(r.item);
+      if (!node) continue;
+      if (!groups.has(r.item)) groups.set(r.item, []);
+      groups.get(r.item).push({ rel: r.rel, entry: { node: r.item, expected_version: node.version, operation: 'add', relation: r.rel, target: r.owner, time_points: [r.tp] } });
+    }
+    const chunks = [];
+    let cur = [];
+    for (const g of groups.values()) {
+      if (cur.length && cur.length + g.length > CHUNK) { chunks.push(cur); cur = []; }
+      cur.push(...g);
+    }
+    if (cur.length) chunks.push(cur);
+    for (const c of chunks) {
+      const res = await change(client, project, { semantic_relation: c.map(x => x.entry) });
+      written += res.written; rejected += res.rejected;
+      if (res.error) errors.push(res.error);
+      // by_relation: a clean call credits every entry; a wholly failed call rejects every entry; a partial call credits written entries in order.
+      let left = res.written;
+      for (const x of c) { if (left > 0) { bump(x.rel, 'written'); left--; } else bump(x.rel, 'rejected'); }
+    }
+  } catch (e) {
+    errors.push(text(e?.message ?? e).slice(0, 600));
+  }
+  return finish();
+}
