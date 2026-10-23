@@ -9,8 +9,8 @@ import { useId, type ReactNode } from 'react';
 const W = 200;
 const H = 300;
 
-/** Brand hues only (indigo, violet, orchid, blue, cyan, mint, rose), so no cover drifts into mud or orange. */
-const HUES = [228, 252, 276, 300, 324, 204, 182, 160];
+/** Cool brand hues only (indigo, violet, orchid, blues, cyan, mint), so no cover drifts warm or muddy. */
+const HUES = [228, 252, 276, 300, 216, 204, 182, 160];
 
 /** A well-mixed 32-bit hash of the title. */
 function hash(text: string): number {
@@ -38,7 +38,7 @@ type Draw = (rand: () => number, ink: string) => ReactNode;
 
 /** Concentric rings from a point near the top. */
 const rings: Draw = (rand, ink) => {
-  const cx = 30 + rand() * 140, cy = 40 + rand() * 90, step = 12 + rand() * 10;
+  const cx = W * (0.25 + rand() * 0.5), cy = H * (0.2 + rand() * 0.25), step = 12 + rand() * 10;
   return Array.from({ length: 16 }, (_, i) => (
     <circle key={i} cx={r1(cx)} cy={r1(cy)} r={r1(step * (i + 1))} fill="none" stroke={ink} strokeWidth={i % 3 === 0 ? 1.4 : 0.7} opacity={r1(0.9 - i * 0.045)} />
   ));
@@ -59,10 +59,10 @@ const stripes: Draw = (rand, ink) => {
 
 /** A dot grid that swells toward a focal point. */
 const dots: Draw = (rand, ink) => {
-  const fx = rand() * W, fy = rand() * H * 0.6, gap = 14 + Math.floor(rand() * 5), out: ReactNode[] = [];
+  const fx = W * (0.25 + rand() * 0.5), fy = H * (0.15 + rand() * 0.3), gap = 14 + Math.floor(rand() * 5), out: ReactNode[] = [];
   for (let y = gap / 2; y < H; y += gap) for (let x = gap / 2; x < W; x += gap) {
     const d = Math.hypot(x - fx, y - fy), r = Math.max(0.9, 2.2 - d / 90);
-    out.push(<circle key={x + ':' + y} cx={r1(x)} cy={r1(y)} r={r1(r)} fill={ink} opacity={r1(Math.max(0.32, 0.65 - d / 320))} />);
+    out.push(<circle key={x + ':' + y} cx={r1(x)} cy={r1(y)} r={r1(r)} fill={ink} opacity={r1(Math.max(0.4, 0.68 - d / 320))} />);
   }
   return out;
 };
