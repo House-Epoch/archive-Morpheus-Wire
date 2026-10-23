@@ -79,21 +79,60 @@ export async function runStage2(rt, { provider, model, effort, router, emit = ()
   if (!pid) throw Object.assign(new Error('NO_SOURCE'), { status: 409 });
   const mcpServers = { 'story-atom': localMcpServers({ projectDir: rt.dir, storyAtomRoot: ROOTS.storyAtom, morpheusRoot: ROOTS.morpheus })['story-atom'] };
   emit({ type: 'stage2_start', provider, model: model || null });
-  const timer = setInterval(async () => { try { const j = await rt.pass.currentJob(rt.store, pid); emit({ type: 'stage2_progress', stage: j.stage, job: j.job, graph_changed: true }); } catch {} }, 5000);
-  try {
-    const r = await router.call({ id: 'stage2-' + provider, provider, mode: 'single-call', model, reasoningEffort: effort, isolated: true, mcpServers, cwd: rt.dir, timeoutMs: 4 * 3600 * 1000,
+  // A model session can hang on its provider stream with no output and no graph writes. Work runs in bounded rounds:
+  // a round is aborted after IDLE_MS with neither CLI output nor a change in the job, and the next round resumes from
+  // the saved graph. The loop ends at done, after two rounds in a row without progress, or after MAX_ROUNDS.
+  const IDLE_MS = 12 * 60 * 1000, ROUND_MS = 90 * 60 * 1000, MAX_ROUNDS = 12;
+  const mark = async () => {
+    const j = await rt.pass.currentJob(rt.store, pid);
+    let v = j.validation; try { if (typeof v === 'string') v = JSON.parse(v); } catch {}
+    return { j, key: JSON.stringify([j.stage, Boolean(j.done), j.job?.id ?? j.job?.job_id ?? null, v?.rejects ?? null, v?.checked ?? null]) };
+  };
+  let last = (await mark()).key, lastActivity = Date.now(), ctl = null;
+  const timer = setInterval(async () => {
+    try {
+      const { j, key } = await mark();
+      if (key !== last) { last = key; lastActivity = Date.now(); }
+      emit({ type: 'stage2_progress', stage: j.stage, job: j.job, graph_changed: true });
+      if (ctl && !ctl.signal.aborted && Date.now() - lastActivity > IDLE_MS) { emit({ type: 'stage2_idle_abort', idle_min: IDLE_MS / 60000 }); ctl.abort(); }
+    } catch {}
+  }, 5000);
+  const build = { id: 'stage2-' + provider, provider, mode: 'single-call', model, reasoningEffort: effort, isolated: true, mcpServers, cwd: rt.dir, timeoutMs: ROUND_MS,
       systemInstruction: 'You are running the Story Atom graph workflow for one local project. Use only the story-atom tools. Follow the Story Atom skill exactly (read story_atom_skill first). '
         + 'Every write must be supported by the source text of the time points it names: read the source before linking. '
         + 'A parent (born_from), speaker, owner or merge must be the one the text shows. Never assign a default or catch-all parent, '
         + 'never credit lines to a speaker the text does not show, and never link everything to one node to satisfy the validator: '
-        + 'an unsupported link is worse than an open flag. When the text cannot settle it, leave the node flagged and say so.' },
-      `Continue project ${pid} with story_atom_next and story_atom_submit until the graph returns done:true, or stop at a real blocker. The extract stage is already complete. `
+        + 'an unsupported link is worse than an open flag. When the text cannot settle it, leave the node flagged and say so.' };
+  const prompt = `Continue project ${pid} with story_atom_next and story_atom_submit until the graph returns done:true, or stop at a real blocker. The extract stage is already complete. `
       + 'Do each job exactly as its own instructions say, window by window. Story Atom has no merge operation, and none is needed: when two nodes are the same person, place '
       + 'or thing under different names, keep the fuller one, point the references the text supports at it through the normal forms, then retire the other with node_retire '
       + '(naming the kept node as its replacement). A duplicate you cannot resolve from the text stays as an open flag and the loop continues; it is never a reason to stop. '
-      + 'Report the final counts, which nodes you retired as duplicates, and the flags you left open.');
+      + 'Some nodes are extraction errors rather than story elements: placeholders (unknown, unspecified, here, below), a body part or a group of characters filed as a prop or location, '
+      + 'or the same object filed under the wrong kind (a desk as a location when a desk prop exists). Do not give such a node a parent to clear its flag. Remove it from the time points '
+      + 'that reference it through the time_point form, then retire it with node_retire, naming the correct node as replacement when one exists. '
+      + 'Report the final counts, which nodes you retired as duplicates, and the flags you left open.';
+  const resume = ' An earlier session already did part of this work and was stopped. Call story_atom_next for the current job and continue from it; do not redo accepted work.';
+  const rounds = [];
+  let r = null, stale = 0;
+  try {
+    for (let round = 1; round <= MAX_ROUNDS; round++) {
+      const before = (await mark()).key;
+      ctl = new AbortController(); lastActivity = Date.now();
+      try {
+        r = await router.call(build, { userInput: prompt + (round > 1 ? resume : ''), signal: ctl.signal, onStdoutChunk: () => { lastActivity = Date.now(); } });
+      } catch (err) { r = { status: ctl.signal.aborted ? 'aborted_idle' : 'failed', error: String(err?.message || err) }; }
+      if (ctl.signal.aborted && r.status !== 'aborted_idle') r = { ...r, status: 'aborted_idle' };
+      ctl = null;
+      const { j, key } = await mark();
+      const progressed = key !== before;
+      rounds.push({ round, status: r.status, progressed });
+      emit({ type: 'stage2_round', round, status: r.status, stage: j.stage, done: Boolean(j.done), progressed });
+      if (j.done) break;
+      stale = progressed ? 0 : stale + 1;
+      if (stale >= 2) break;
+    }
     const j = await rt.pass.currentJob(rt.store, pid);
-    const out = { type: 'stage2_done', status: r.status, stage: j.stage, done: Boolean(j.done), text: r.text?.slice(0, 4000), error: r.error };
+    const out = { type: 'stage2_done', status: r?.status, stage: j.stage, done: Boolean(j.done), rounds, text: r?.text?.slice(0, 4000), error: r?.error };
     emit(out);
     return out;
   } finally { clearInterval(timer); }

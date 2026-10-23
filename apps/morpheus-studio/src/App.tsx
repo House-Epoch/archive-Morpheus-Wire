@@ -50,7 +50,8 @@ export default function App() {
     refreshMedia();
   }, [refreshMedia]);
 
-  const openProject = async (p: Project) => { await engine.openProject(p.id); setCurrent(p); refreshProjects(); };
+  // the engine says which pregraph jobs are already running (started earlier, or by the chat), so the workspace shows them
+  const openProject = async (p: Project) => { const o = await engine.openProject(p.id); setCurrent({ ...p, running: o.running }); refreshProjects(); };
   const leaveProject = () => { setCurrent(null); refreshProjects(); };
 
   return (

@@ -6,11 +6,18 @@ export interface Provider { provider: string; name: string; state: ProviderState
 export interface Project {
   id: string; name: string; kind: string; dir: string; created_at: string; opened_at: string | null;
   sa_project_id: string | null; sources: { file: string; added_at: string }[]; open?: boolean;
+  running?: string[];   // pregraph jobs the engine is already running for this project (from POST /open)
 }
 export interface GraphPayload {
   graph: { project?: { id: string | null; name?: string }; timepoints: any[]; nodes: any[]; edges: any[] };
-  job: { stage: string; job: string | null; done?: boolean; time_points?: string[]; last?: number } | null;
+  job: { stage: string; job: string | null; done?: boolean; time_points?: string[]; last?: number; validation?: string | { rejects?: number; checked?: number } } | null;
 }
+/** Nodes the validator still rejects (the repair stage's remaining work), when the job reports it. */
+export const openIssues = (job: GraphPayload['job']): number | null => {
+  let v = job?.validation;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return null; } }
+  return typeof (v as any)?.rejects === 'number' ? (v as any).rejects : null;
+};
 export interface ChatTurn { role: 'user' | 'assistant'; content: string; at?: string }
 export interface MediaProvider { id: string; name: string; about: string; connected: boolean }
 export interface EngineEvent { project: string | null; at: number; type: string; [k: string]: any }
