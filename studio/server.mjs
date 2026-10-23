@@ -402,7 +402,8 @@ const graphNoteView = (loop, project) => ({ ...loop.status(), events: (graphNote
 app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   const person = await personFor(req);
   const loop = await graphNoteFor(person, projectParam(req.params.project));
-  res.json(graphNoteView(await loop.start(), req.params.project));
+  await loop.start();
+  res.json(graphNoteView(loop, req.params.project));
 }));
 app.get('/studio-api/graph-note/:project', route(async (req, res) => {
   const person = await personFor(req);
