@@ -19,7 +19,8 @@ test('born_from in the config equals the LEVEL DAG arrows on the board, exactly'
   const arrows = [...section.matchAll(/^- ARROW: (.+?) → (.+)$/gm)].map(m => [m[1].trim(), m[2].trim()]);
   const root = arrows.filter(([, to]) => to.startsWith('TIME POINTS'));
   const edges = arrows.filter(([, to]) => !to.startsWith('TIME POINTS')).map(([c, p]) => `${slug(c)}->${slug(p)}`).sort();
-  const config = KINDS.flatMap(k => DAG.kinds[k].born_from.map(p => `${k}->${p}`)).sort();
+  // Q23 option B adds characters->characters (not a board arrow); everything else must match the board exactly
+  const config = KINDS.flatMap(k => DAG.kinds[k].born_from.filter(p => p !== k).map(p => `${k}->${p}`)).sort();
   assert.deepEqual(config, edges);
   assert.deepEqual(root.map(([c]) => slug(c)).sort(), ['genre', 'space', 'theme', 'time']);
   assert.deepEqual(KINDS.filter(isRootKind).sort(), ['genre', 'space', 'theme', 'time']);
@@ -27,17 +28,20 @@ test('born_from in the config equals the LEVEL DAG arrows on the board, exactly'
 
 test('kind DAG is acyclic, every parent is a kind, parents never sit above the child', () => {
   const sameLevel = [];
+  const selfKind = [];
   for (const k of KINDS) for (const p of DAG.kinds[k].born_from) {
     assert.ok(KINDS.includes(p), `${k} -> ${p}`);
     assert.ok(levelOf(p) <= levelOf(k), `${k} -> ${p} points up`);
-    if (levelOf(p) === levelOf(k)) sameLevel.push(`${k}->${p}`);
+    if (p === k) selfKind.push(k); else if (levelOf(p) === levelOf(k)) sameLevel.push(`${k}->${p}`);
   }
   // The board's arrows contain these same-level edges although its rule text says "no same-level parents".
   // The arrows are encoded exactly (job SA-1); the conflict is an open question in BUILD_NOTES.md.
   assert.deepEqual(sameLevel.sort(), ['advancements->world', 'culture->world', 'events->world', 'existence->world']);
+  // Q23 option B: characters -> characters (appearance/state/AKA nodes sit under the canonical full-name node); node cycles stay refused by the validator
+  assert.deepEqual(selfKind, ['characters']);
   const seen = new Set(), onPath = new Set();
   const visit = k => { if (onPath.has(k)) throw new Error('cycle at ' + k); if (seen.has(k)) return;
-    onPath.add(k); DAG.kinds[k].born_from.forEach(visit); onPath.delete(k); seen.add(k); };
+    onPath.add(k); DAG.kinds[k].born_from.filter(p => p !== k).forEach(visit); onPath.delete(k); seen.add(k); };
   KINDS.forEach(visit);
 });
 

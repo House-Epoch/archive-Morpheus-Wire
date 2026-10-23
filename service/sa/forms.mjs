@@ -27,7 +27,7 @@ const KIND_FIELDS = {
   characters: {
     appearance: text('How they look as stated: age, hair, clothing, face, condition, marks.'),
     marks: texts('Lasting marks stated in the source (scar over left eye, tattoo).'),
-    identity_of: ref(['characters'], 'The canonical identity (full-name node) this reference, appearance, alias or state belongs to; empty if none or unknown.'),
+    identity_of: ref(['characters'], 'Legacy field, the cleanup prompt no longer asks for it (use born_from). The canonical identity (full-name node) this reference, appearance, alias or state belongs to; empty if none or unknown.'),
   },
   locations: {
     interior_exterior: { type: 'enum', enum: ['interior', 'exterior'], description: 'Interior or exterior, when the text shows it.' },
@@ -68,7 +68,7 @@ export function buildForm(kind, graph = null) {
   for (const [name, f] of Object.entries(fieldsOf(kind))) {
     const out = { ...f };
     if (name === 'time_points') { out.required = needsTimePoints(kind); delete out.kinds; if (graph) out.options = [...graph.timePoints].sort(); }
-    else if (name === 'born_from') { out.parent_kinds = allowedParents(kind); delete out.kinds; if (graph) out.options = byKind(allowedParents(kind)); }
+    else if (name === 'born_from') { out.parent_kinds = allowedParents(kind); if (kind === 'characters') out.description += ' For a reference, appearance, alias, age or state of the same identity, include the canonical full-name character node here (kept alongside its other parents).'; delete out.kinds; if (graph) out.options = byKind(allowedParents(kind)); }
     else if (f.kinds && graph) out.options = byKind(f.kinds);
     fields[name] = out;
   }

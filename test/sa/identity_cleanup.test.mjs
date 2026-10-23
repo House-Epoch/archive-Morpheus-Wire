@@ -12,16 +12,18 @@ const cleanup = readFileSync(new URL('../../skill/prompts/cleanup.md', import.me
 test('cleanup prompt: same identity points at one canonical full-name node, keeps every node', () => {
   for (const text of [cleanup, INSTR_B]) {
     assert.match(text, /canonical identity node/);
-    assert.match(text, /identity_of/);
+    assert.match(text, /born_from parent/);
+    assert.doesNotMatch(text, /identity_of/);
     assert.match(text, /Keep EVERY node/);
     assert.match(text, /character_<full_name>/);
     assert.doesNotMatch(text, /MERGE characters/);
     assert.doesNotMatch(text, /into: the id with the fullest name/);
   }
-  assert.equal((cleanup.match(/identity_of/g) || []).length, 1, 'field name appears in one place');
+  assert.equal((cleanup.match(/born_from/g) || []).length >= 2, true, 'born_from named');
 });
 
-test('characters identity_of description names the canonical identity', () => {
+test('characters identity_of (legacy) and born_from descriptions name the canonical identity', () => {
+  assert.match(buildForm('characters').fields.born_from.description, /canonical full-name character node/);
   const d = buildForm('characters').fields.identity_of.description;
   assert.match(d, /canonical identity \(full-name node\)/);
   assert.doesNotMatch(d, /age variant/);
@@ -41,16 +43,30 @@ test('cleanup submit creating Marvin Crane and pointing three references at it i
   let r = await applyForms(store, { project_id, stage: 'cleanup', forms: { characters: [{ name: 'Marvin Crane', time_points: at }] } });
   assert.equal(r.results.characters.rejected?.length || 0, 0, JSON.stringify(r.results.characters));
   assert.ok(await store.get('sa_nodes', { project_id, id: 'character_marvin_crane' }));
-  r = await applyForms(store, { project_id, stage: 'cleanup', forms: { characters: ids.map(node => ({ node, expected_version: 1, identity_of: 'character_marvin_crane' })) } });
+  r = await applyForms(store, { project_id, stage: 'cleanup', forms: { characters: ids.map(node => ({ node, expected_version: 1, born_from: ['character_marvin_crane'] })) } });
   assert.equal(r.results.characters.rejected?.length || 0, 0, JSON.stringify(r.results.characters));
   assert.equal(r.results.characters.written.length, 3);
   const after = await store.list('sa_nodes', { project_id });
+  const edges = await store.list('sa_edges', { project_id });
   for (const id of ids) {
     const n = after.find(x => x.id === id);
     assert.ok(n, `${id} kept`);
     assert.ok(!n.fields?._retired, `${id} not retired`);
-    assert.equal(JSON.stringify(n).includes('character_marvin_crane'), true, `${id} points at canonical`);
+    assert.ok(edges.some(e => e.child_id === id && e.parent_id === 'character_marvin_crane' && e.status === 'resolved'), `${id} born_from canonical`);
   }
   assert.equal(after.length, before.length + 1);
   assert.equal(after.filter(n => n.fields?._retired).length, 0);
+});
+
+test('char->char born_from: cycle and self-parent still refused, nothing retired', async () => {
+  const { store, project_id } = await projectWithTimePoints(2);
+  await submitForm(store, { project_id, kind: 'characters', entries: ['Marvin Crane', 'Teenage Marvin'].map(name => ({ name, time_points: at })) });
+  let r = await applyForms(store, { project_id, stage: 'cleanup', forms: { characters: [{ node: 'character_teenage_marvin', expected_version: 1, born_from: ['character_marvin_crane'] }] } });
+  assert.equal(r.results.characters.rejected?.length || 0, 0, JSON.stringify(r.results.characters));
+  r = await applyForms(store, { project_id, stage: 'cleanup', forms: { characters: [{ node: 'character_marvin_crane', expected_version: 1, born_from: ['character_teenage_marvin'] }] } });
+  assert.equal(r.results.characters.rejected?.length, 1, 'cycle refused');
+  assert.match(JSON.stringify(r.results.characters.rejected), /cycle/);
+  r = await applyForms(store, { project_id, stage: 'cleanup', forms: { characters: [{ node: 'character_marvin_crane', expected_version: 1, born_from: ['character_marvin_crane'] }] } });
+  assert.equal(r.results.characters.rejected?.length, 1, 'self-parent refused');
+  assert.equal((await store.list('sa_nodes', { project_id })).filter(n => n.fields?._retired).length, 0);
 });
