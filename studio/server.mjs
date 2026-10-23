@@ -51,7 +51,12 @@ if (SA_TOKENLESS) {
   if (!['localhost', '127.0.0.1', '[::1]', '::1'].includes(host)) throw new Error('STUDIO_SA_DEV_TOKENLESS needs a local STORY_ATOM_ORIGIN');
   console.log(JSON.stringify({ studio_sa: 'dev-tokenless' }));
 }
-const tokenless = service => SA_TOKENLESS && service === 'sa';
+// sdk follows the same dev path only when its origin is local too; the local Story Atom serves its MCP at /internal/sdk/mcp.
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
+const isLocalOrigin = origin => { try { return LOCAL_HOSTS.includes(new URL(origin).hostname); } catch { return false; } };
+const SDK_TOKENLESS = SA_TOKENLESS && isLocalOrigin(SERVICES.sdk);
+if (SDK_TOKENLESS) console.log(JSON.stringify({ studio_sdk: 'dev-tokenless' }));
+const tokenless = service => SA_TOKENLESS && (service === 'sa' || (service === 'sdk' && SDK_TOKENLESS));
 if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
 
 const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -105,7 +110,8 @@ async function cloudToken(person) {
 const sessions = new Map();
 let rpcSeq = 0;
 async function rpc(service, token, method, params, sessionId) {
-  const r = await fetch(SERVICES[service].replace(/\/+$/, '') + '/mcp', {
+  const mcpPath = service === 'sdk' && tokenless(service) ? '/internal/sdk/mcp' : '/mcp';
+  const r = await fetch(SERVICES[service].replace(/\/+$/, '') + mcpPath, {
     method: 'POST', signal: AbortSignal.timeout(120000),
     headers: {
       ...(tokenless(service) ? {} : { Authorization: 'Bearer ' + token }), 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
