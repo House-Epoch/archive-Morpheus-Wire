@@ -3,7 +3,7 @@ import { GraphNavigator, type Graph } from '../vendor/graph-navigator/graph-navi
 import '../vendor/graph-navigator/graph-navigator.css';
 import { callTool, readEvents } from './api';
 
-type ToolChip = { id: string; name: string; state: 'running' | 'ok' | 'failed'; text?: string };
+type ToolChip = { id: string; name: string; state: 'running' | 'ok' | 'failed'; text?: string; structured?: { run_id?: string; project_id?: string; status?: string } | null };
 type Message = { role: 'user' | 'assistant'; content: string; tools: ToolChip[] };
 type Change<T> = { upsert: T[]; remove: string[] };
 type Patch = { project: Graph['project']; base: string; revision: string; nodes: Change<Graph['nodes'][number]>; timepoints: Change<Graph['timepoints'][number]>; edges: Change<Graph['edges'][number]> };
@@ -98,6 +98,29 @@ function OutputPanel({ token, project, kind }: { token: string; project: string;
   );
 }
 
+/** The person's approval for a graph build the Morpheus agent asked for: nothing spends until Approve. */
+function ApproveRun({ token, run }: { token: string; run: string }) {
+  const [state, setState] = useState<'waiting' | 'busy' | 'approved' | 'declined' | string>('waiting');
+  const act = (approve: boolean) => {
+    setState('busy');
+    fetch('/studio-api/pregraph/' + encodeURIComponent(run) + (approve ? '/approve' : ''), { method: approve ? 'POST' : 'DELETE', headers: { Authorization: 'Bearer ' + token } })
+      .then(async r => { const b = await r.json().catch(() => ({})) as { error?: string }; if (!r.ok) throw Error(b.error || 'It did not go through.'); setState(approve ? 'approved' : 'declined'); })
+      .catch(e => setState(e.message));
+  };
+  return (
+    <div className="st-approve" role="group" aria-label="Approve the graph build">
+      <strong>Build the graph</strong>
+      <p>Runs the Story Atom pregraph on Replicate with your credit: every time point extracted in parallel, then the cleanup windows.</p>
+      {state === 'waiting' || state === 'busy' ? (
+        <div className="cc-actions">
+          <button type="button" className="cc-btn-quiet" disabled={state === 'busy'} onClick={() => act(false)}>Not yet</button>
+          <button type="button" className="splash-button" disabled={state === 'busy'} onClick={() => act(true)} data-testid="approve-build">Approve</button>
+        </div>
+      ) : <p role="status" className={state === 'approved' || state === 'declined' ? 'st-approve-done' : 'splash-error'}>{state === 'approved' ? 'Approved. The graph is building.' : state === 'declined' ? 'Not started.' : state}</p>}
+    </div>
+  );
+}
+
 /** One project: the operator chat beside the Graph Navigator, the Video Editor and the Comic output. */
 export function StudioRoom({ token, project }: { token: string; project: string }) {
   const [tab, setTab] = useState<'graph' | 'video' | 'comic'>('graph');
@@ -124,10 +147,10 @@ export function StudioRoom({ token, project }: { token: string; project: string 
     const stop = new AbortController();
     readEvents('/studio-api/chat', { token, method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ project, messages: history.map(m => ({ role: m.role, content: m.content })) }) }, (event, data) => {
-      const d = data as { delta?: string; id?: string; name?: string; ok?: boolean; text?: string; message?: string };
+      const d = data as { delta?: string; id?: string; name?: string; ok?: boolean; text?: string; message?: string; structured?: ToolChip['structured'] };
       if (event === 'text') update(m => ({ ...m, content: m.content + (d.delta ?? '') }));
       else if (event === 'tool') update(m => ({ ...m, tools: [...m.tools, { id: d.id ?? '', name: d.name ?? '', state: 'running' }] }));
-      else if (event === 'tool_result') update(m => ({ ...m, tools: m.tools.map(t => t.id === d.id ? { ...t, state: d.ok ? 'ok' : 'failed', text: d.text } : t) }));
+      else if (event === 'tool_result') update(m => ({ ...m, tools: m.tools.map(t => t.id === d.id ? { ...t, state: d.ok ? 'ok' : 'failed', text: d.text, structured: d.structured } : t) }));
       else if (event === 'error') setError(d.message ?? 'The Morpheus agent stopped.');
     }, stop.signal).catch(err => setError(err.message)).finally(() => setBusy(false));
   };
@@ -142,6 +165,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
             <div key={i} className={'st-msg is-' + m.role}>
               {m.content ? <p>{m.content}</p> : null}
               {m.tools.length ? <div className="st-tools">{m.tools.map(t => <span key={t.id} className={'st-tool is-' + t.state} title={t.text}>{t.name}</span>)}</div> : null}
+              {m.tools.filter(t => t.structured?.status === 'awaiting_approval' && t.structured.run_id).map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id!} />)}
             </div>
           ))}
           {error ? <p role="alert" className="splash-error">{error}</p> : null}

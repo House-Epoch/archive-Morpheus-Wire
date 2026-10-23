@@ -178,7 +178,13 @@ const PREGRAPH_MAX_CHARS = Number(env.STUDIO_PREGRAPH_MAX_CHARS) || 600000;
 // People with a run starting or running: reserved before any await, so two quick requests can't both start one.
 const pregraphActive = new Set();
 const samplesActive = new Set();
-setInterval(() => { for (const [id, st] of pregraphs) if (st.finished && Date.now() - Date.parse(st.finished) > 3600000) pregraphs.delete(id); }, 600000).unref();
+setInterval(() => {
+  for (const [id, st] of pregraphs) {
+    // An unapproved run lapses after 30 minutes and frees the person's slot.
+    if (st.status === 'awaiting_approval' && Date.now() - Date.parse(st.requested) > 1800000) { st.status = 'expired'; st.finished = new Date().toISOString(); delete st.launch; pregraphActive.delete(st.user); }
+    if (st.finished && Date.now() - Date.parse(st.finished) > 3600000) pregraphs.delete(id);
+  }
+}, 60000).unref();
 app.get('/studio-api/samples', route(async (req, res) => {
   await personFor(req);
   if (!SAMPLES) return res.json({ samples: [] });
@@ -189,7 +195,7 @@ app.get('/studio-api/samples', route(async (req, res) => {
  * sample), or an existing project by id (its pregraph continues from Story Atom's current job). Shared by the endpoint
  * and the Morpheus agent's studio_build_graph tool, with the same allowlist and limits.
  */
-async function startPregraph(person, { name, text, sample, project_id, stage1_model, stage1_only }) {
+async function startPregraph(person, { name, text, sample, project_id, stage1_model, stage1_only }, { approved = true } = {}) {
   if (!env.REPLICATE_API_TOKEN) throw fail(503, 'REPLICATE_API_TOKEN is not set.');
   if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
   if (pregraphActive.has(person.id)) throw fail(409, 'pregraph_already_running');
@@ -198,7 +204,12 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_mo
     if (stage1_model !== undefined && !STAGE1_MODELS.has(stage1_model)) throw fail(400, 'invalid_stage1_model');
     let project = null, words = null;
     if (project_id !== undefined) {
-      if (!/^project_[a-z0-9_]{1,160}$/.test(String(project_id))) throw fail(400, 'invalid_project');
+      if (typeof project_id !== 'string' || !/^project_[a-z0-9_]{1,160}$/.test(project_id)) throw fail(400, 'invalid_project');
+      // An existing project is held to the same cap, counted from Story Atom's overview (25 words per time point).
+      const overview = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id }))?.structuredContent ?? {};
+      if (!overview.project_id) throw fail(404, 'not_found');
+      words = (Number(overview.time_points) || 0) * 25;
+      if (words > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
       project = project_id;
     } else {
       if (typeof name !== 'string' || !name.trim() || name.length > 160) throw fail(400, 'invalid_name');
@@ -212,25 +223,32 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_mo
       if (!project) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
     }
     const id = 'pg_' + randomUUID();
-    const state = { id, user: person.id, project, stage1_model: stage1_model ?? null, stage1_only: Boolean(stage1_only), name: name?.trim() ?? null, sample: sample ?? null, words, status: 'running', started: new Date().toISOString(), events: [], result: null };
+    const state = { id, user: person.id, project, stage1_model: stage1_model ?? null, stage1_only: Boolean(stage1_only), name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], result: null };
     pregraphs.set(id, state);
-    const stop = new AbortController();
-    state.stop = stop;
-    const record = entry => recordCost({ user: person.id, ...entry });
-    runPregraph({ client: { call: (n, a) => mcp(person, 'sa').then(c => c.call(n, a)) }, replicateToken: env.REPLICATE_API_TOKEN, project,
-      stage1Model: stage1_model, stage1Only: Boolean(stage1_only), signal: stop.signal,
-      report: e => { state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); }, record })
-      .then(r => { state.result = r; state.status = r.done ? 'done' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString(); })
-      .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); })
-      .finally(() => pregraphActive.delete(person.id));
-    return { id, project };
+    // Spending waits for the person: a run the Morpheus agent asks for starts only from their Approve press.
+    state.launch = () => launchPregraph(person, state);
+    if (approved) state.launch();
+    return { id, project, status: state.status };
   } catch (error) { pregraphActive.delete(person.id); throw error; }
+}
+/** Starts an approved run: the pregraph in the background, its progress and outcome kept on its state. */
+function launchPregraph(person, state) {
+  state.status = 'running'; state.started = new Date().toISOString(); delete state.launch;
+  const stop = new AbortController();
+  state.stop = stop;
+  const record = entry => recordCost({ user: person.id, ...entry });
+  runPregraph({ client: { call: (n, a) => mcp(person, 'sa').then(c => c.call(n, a)) }, replicateToken: env.REPLICATE_API_TOKEN, project: state.project,
+    stage1Model: state.stage1_model ?? undefined, stage1Only: state.stage1_only, signal: stop.signal,
+    report: e => { state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); }, record })
+    .then(r => { state.result = r; state.status = r.done ? 'done' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString(); })
+    .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); })
+    .finally(() => pregraphActive.delete(person.id));
 }
 /** A run as its owner sees it: status, counts and the latest events. */
 function pregraphView(person, id) {
   const state = pregraphs.get(id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
-  const { stop: _stop, ...shown } = state;
+  const { stop: _stop, launch: _launch, ...shown } = state;
   return { ...shown, events: state.events.slice(-8) };
 }
 app.post('/studio-api/pregraph', route(async (req, res) => {
@@ -256,10 +274,19 @@ app.post('/studio-api/pregraph/sample', route(async (req, res) => {
 app.get('/studio-api/pregraph/:id', route(async (req, res) => {
   res.json(pregraphView(await personFor(req), req.params.id));
 }));
+app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
+  const person = await personFor(req);
+  const state = pregraphs.get(req.params.id);
+  if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  if (state.status !== 'awaiting_approval' || !state.launch) throw fail(409, 'not_awaiting_approval');
+  state.launch();
+  res.json({ id: state.id, project: state.project, status: state.status });
+}));
 app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
   const person = await personFor(req);
   const state = pregraphs.get(req.params.id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  if (state.status === 'awaiting_approval') { state.status = 'declined'; state.finished = new Date().toISOString(); delete state.launch; pregraphActive.delete(person.id); }
   state.stop?.abort();
   res.json({ id: state.id, cancelling: state.status === 'running' });
 }));
@@ -274,8 +301,8 @@ const STUDIO_TOOLS = [
 async function studioTool(person, name, args) {
   const answer = data => ({ content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data });
   if (name === 'studio_build_graph') {
-    const { id, project } = await startPregraph(person, args.project_id ? { project_id: args.project_id } : { name: args.name, text: args.text });
-    return answer({ run_id: id, project_id: project, status: 'running', note: 'The graph builds in the background. Check it with studio_graph_status; keep talking with the person meanwhile.' });
+    const { id, project, status } = await startPregraph(person, args.project_id !== undefined ? { project_id: args.project_id } : { name: args.name, text: args.text }, { approved: false });
+    return answer({ run_id: id, project_id: project, status, note: 'The person sees an Approve button for this run; it starts only when they press it. Tell them it is waiting for their approval, then keep talking; check it with studio_graph_status.' });
   }
   if (name === 'studio_graph_status') {
     const { id, project, status, result, events, started, finished } = pregraphView(person, String(args.run_id || ''));

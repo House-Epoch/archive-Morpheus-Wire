@@ -70,3 +70,9 @@
 .st-outputs li div { display: flex; flex-direction: column; }
 .st-outputs small { font-size: 11px; color: #94a0c0; }
 .st-outputs pre { flex: 1 1 100%; margin: 0; padding: 10px; border-radius: 8px; background: #070b16; font: 11.5px 'Cascadia Mono', Consolas, monospace; color: #b9c6ff; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+.st-approve { margin-top: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.2); background: rgba(6, 9, 16, 0.55); display: flex; flex-direction: column; gap: 8px; }
+.st-approve strong { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(170, 186, 230, 0.6); }
+.st-approve p { margin: 0; font-size: 12.5px; color: #d6e2ff; }
+.st-approve .cc-actions { justify-content: flex-end; }
+.st-approve .splash-button { height: 36px; }
+.st-approve-done { color: #b5f1d1 !important; }
