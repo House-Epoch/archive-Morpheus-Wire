@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildForm, allForms, submitForm } from '../../service/sa/forms.mjs';
 import { loadGraph } from '../../service/sa/validator.mjs';
 import { nodeVersions } from '../../service/sa/nodes.mjs';
-import { openFlags, answerFlag } from '../../service/sa/flags.mjs';
+import { openFlags, answerFlag, raiseFlag } from '../../service/sa/flags.mjs';
 import { markLivingStageComplete } from '../../service/sa/projects.mjs';
 import { KINDS } from '../../service/sa/level_dag.mjs';
 import { isId } from '../../service/sa/ids.mjs';
@@ -100,15 +100,12 @@ test('pending born_from resolves when the parent is written; after the living st
   assert.deepEqual(late.rejected.map(x => x.problems[0].kind), ['missing_born_from', 'missing_born_from']);
 });
 
-test('empty optional fields write the node and raise a flag (never a failed write)', async () => {
+test('empty optional fields write the node as given and raise no flag (13d)', async () => {
   const { store, project_id } = await projectWithTimePoints(1);
   const r = await submitForm(store, { project_id, kind: 'props', entries: [{ name: 'Lighter', time_points: ['time_point_0001'] }] });
   assert.equal(r.written.length, 1);
-  const flags = await openFlags(store, project_id);
-  assert.equal(flags.length, 1);
-  assert.equal(flags[0].kind, 'empty_optional_field');
-  assert.equal(flags[0].node, 'prop_lighter');
-  assert.match(flags[0].message, /description, confidence, appearance, owner/);
+  assert.deepEqual(await openFlags(store, project_id), []);
+  assert.deepEqual(r.flags, []);
 });
 
 test('first write wins via node version; the losing write is rejected with a flag; versions are kept', async () => {
@@ -141,7 +138,8 @@ test('updates need a known node of the same kind and an expected_version', async
 
 test('flag form: YES resolves, NO dismisses; answered flags leave the bucket', async () => {
   const { store, project_id } = await projectWithTimePoints(1);
-  await submitForm(store, { project_id, kind: 'props', entries: [{ name: 'Lighter', time_points: ['time_point_0001'] }, { name: 'Cup', time_points: ['time_point_0001'] }] });
+  await raiseFlag(store, { project_id, kind: 'other', node: 'prop_lighter', message: 'first' });
+  await raiseFlag(store, { project_id, kind: 'other', node: 'prop_cup', message: 'second' });
   const [a, b] = await openFlags(store, project_id);
   assert.equal((await answerFlag(store, project_id, a.id, 'yes')).status, 'resolved');
   assert.equal((await answerFlag(store, project_id, b.id, 'no')).status, 'dismissed');

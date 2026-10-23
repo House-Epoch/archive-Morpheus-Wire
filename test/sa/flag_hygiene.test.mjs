@@ -33,18 +33,13 @@ test('a partial repair leaves the rejection open, and other time points are unaf
   assert.deepEqual(open.map(f => f.node).sort(), ['time_point_0001', 'time_point_0002']);
 });
 
-test('a node keeps one open optional-field notice: a changed missing set supersedes the older one', async () => {
+test('updating a node with empty optional fields raises no notice (13d)', async () => {
   const { store, project_id } = await projectWithTimePoints(2);
   const first = await submitForm(store, { project_id, kind: 'props', entries: [{ name: 'Lacquered box', time_points: ['time_point_0001'] }] });
   const id = first.written[0].node;
   const node = async () => (await store.list('sa_nodes', { project_id, id }))[0];
   await submitForm(store, { project_id, kind: 'props', entries: [{ node: id, expected_version: (await node()).version, appearance: 'red lacquer' }] });
-  await submitForm(store, { project_id, kind: 'props', entries: [{ node: id, expected_version: (await node()).version, description: 'Holds the hidden silver.' }] });
-  const open = await flagsOf(store, project_id, 'empty_optional_field', 'open');
-  assert.equal(open.filter(f => f.node === id).length, 1);
-  assert.doesNotMatch(open.find(f => f.node === id).message, /appearance|description/);
-  const all = (await flagsOf(store, project_id, 'empty_optional_field')).filter(f => f.node === id);
-  assert.equal(all.filter(f => f.status === 'resolved').length, 2);   // history kept, not deleted
+  assert.deepEqual(await flagsOf(store, project_id, 'empty_optional_field'), []);
 });
 
 test('born_from accepts the exact name of an allowed parent written earlier in the same submit', async () => {

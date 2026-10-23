@@ -1,12 +1,12 @@
 // NODE FORMS - contract rule 7: node writes are forms. Flat fields, enums for kinds, one-line glossary
 // description per field, one node per entry, batched. CODE BUILDS EVERY ID; the agent fills text and picks
 // references from the option lists the form gives. Code validates and rejects mismatches (rejection = flag);
-// an empty optional field is a flag, never a failed write.
+// an empty optional field is written as given (directive 13d: no checks on semantic output).
 import { KINDS, kindOf, allowedParents, needsTimePoints } from './level_dag.mjs';
 import { nodeId } from './ids.mjs';
 import { validateNode, loadGraph } from './validator.mjs';
 import { createNode, updateNode } from './nodes.mjs';
-import { raiseFlag, raiseFlagOnce } from './flags.mjs';
+import { raiseFlag } from './flags.mjs';
 import { getProject, bornFromMayBePending } from './projects.mjs';
 
 const text = description => ({ type: 'text', description });
@@ -188,22 +188,7 @@ export async function submitForm(store, { project_id, kind, entries, written_by 
     }
     graph.nodes.set(id, node);
     if (values.born_from || !current) graph.parents.set(id, v.edges.map(e => e.parent_id));
-    // rule 7: empty optional field = flag, never a failed write (born_from is pending, not empty, before the living stage)
-    const optional = Object.entries(fieldsOf(kind)).filter(([f, spec]) => !spec.required && f !== 'born_from' && !(f === 'time_points' && needsTimePoints(kind))).map(([f]) => f);
-    const merged = { ...node.fields, description: node.description, confidence: node.confidence, time_points: node.time_points };
-    const empty = optional.filter(f => isEmpty(merged[f]));
-    if (empty.length) {
-      const notice = { project_id, kind: 'empty_optional_field', node: id, message: `${id}: optional fields left empty: ${empty.join(', ')}` };
-      // NO means this exact notice never returns. A changed missing-field set is a new notice;
-      // resolved conditions may recur. Rejection flags above still record every failed write.
-      const dismissed = await store.list('sa_flags', { project_id, kind: notice.kind, node: id, status: 'dismissed' });
-      if (!dismissed.some(f => f.message === notice.message)) {
-        // A node has one current notice: an open notice for an older missing-field set is superseded, not stacked.
-        const superseded = (await store.list('sa_flags', { project_id, kind: notice.kind, node: id, status: 'open' })).filter(f => f.message !== notice.message);
-        for (const f of superseded) await store.update('sa_flags', { project_id, id: f.id }, { status: 'resolved', resolved_at: new Date().toISOString() }, { status: 'open' });
-        flags.push((await raiseFlagOnce(store, notice)).id);
-      }
-    }
+    // directive 13d: no check on semantic output. Empty optional fields are written as given and never flagged.
     written.push({ index, node: id, version: node.version, created: !current, pending_born_from: v.edges.filter(e => e.status === 'pending').map(e => e.parent_id), ...(stale.length ? { stale } : {}) });
   }
   return { written, rejected, flags };

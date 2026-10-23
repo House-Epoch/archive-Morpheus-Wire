@@ -40,16 +40,14 @@ test('TIME POINT FORM: options from the graph; code owns id, order and source_sp
   assert.deepEqual([row.location, row.cast, row.time_of_day, row.order], ['location_last_light_bar', ['character_evan_mercer'], 'night', 1]);
 });
 
-test('TIME POINT FORM: a field left out is flagged as not captured; an explicit empty means none', async () => {
+test('TIME POINT FORM: a field left out is left as it was and never flagged (13d); an explicit empty means none', async () => {
   const { store, project_id } = await castAndPlaces();
   const r = await submitTimePointForm(store, { project_id, entries: [
     { time_point: 'time_point_0001', location: 'location_last_light_bar', cast: [], props: [], action: '', dialogue: [] },
     { time_point: 'time_point_0002', location: 'location_last_light_bar' },
   ] });
   assert.equal(r.written.length, 2);
-  const flags = (await openFlags(store, project_id)).filter(f => f.kind === 'empty_optional_field' && f.node?.startsWith('time_point_'));
-  assert.deepEqual(flags.map(f => f.node), ['time_point_0002']);
-  assert.match(flags[0].message, /cast, props, action, dialogue/);
+  assert.deepEqual(await openFlags(store, project_id), []);
 });
 
 test('time of day holds until the next stated change', () => {

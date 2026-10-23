@@ -19,8 +19,6 @@ export const TIME_POINT_FIELDS = Object.freeze({
   dialogue: { type: 'text[]', description: 'Each line spoken or shown in this moment, exact words as written.' },
   time_of_day: { type: 'enum', enum: TIME_OF_DAY, description: 'Only when the text states or plainly shows it; empty = carries over from the last stated one.' },
 });
-// time_of_day empty is the normal "carries over" case, never an empty-field flag
-const FLAGGED_WHEN_MISSING = ['location', 'cast', 'props', 'action', 'dialogue'];
 
 export function buildTimePointForm(graph = null) {
   const byKind = kinds => graph ? [...graph.nodes.values()].filter(n => kinds.includes(n.kind)).map(n => n.id).sort() : undefined;
@@ -31,13 +29,13 @@ export function buildTimePointForm(graph = null) {
     time_points: graph ? [...graph.timePoints].sort() : undefined,
     how: 'One entry per time point: give time_point (its id) and the fields you can fill from its text. id, order and source_span are set by code. ' +
       'location, cast and props take ids from the options, or the exact names of nodes written in this same submit (they are written before time points). ' +
-      'An empty list or empty text means "none here"; a field left out is flagged as not yet captured.',
+      'An empty list or empty text means "none here"; a field left out is left as it was.',
   };
 }
 
 /**
  * Submit TIME POINT FORM entries: [{time_point, location?, cast?, props?, action?, dialogue?, time_of_day?}].
- * Only the fields given are written. Rejections and fields left out raise flags. Returns {written, rejected, flags}.
+ * Only the fields given are written. Rejections raise flags; fields left out are not judged. Returns {written, rejected, flags}.
  */
 export async function submitTimePointForm(store, { project_id, entries }) {
   if (!Array.isArray(entries)) throw new Error('ENTRIES_MUST_BE_A_LIST');
@@ -56,10 +54,8 @@ export async function submitTimePointForm(store, { project_id, entries }) {
     }
     const patch = {};
     for (const [k, v] of Object.entries(values)) patch[k] = k === 'location' || k === 'action' || k === 'time_of_day' ? (isEmpty(v) ? null : v) : (v ?? []);
-    const row = await store.update('sa_time_points', { project_id, id: tp }, patch);
+    await store.update('sa_time_points', { project_id, id: tp }, patch);
     await resolveRepairedRejections(store, project_id, tp, Object.keys(values));
-    const missing = FLAGGED_WHEN_MISSING.filter(f => !(f in values) && isEmpty(row[f]));
-    if (missing.length) await flag('empty_optional_field', tp, `${tp}: not yet captured: ${missing.join(', ')}`);
     written.push({ index, time_point: tp });
   }
   return { written, rejected, flags };
