@@ -14,12 +14,14 @@
     "start": "node server.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "dev:studio": "vite --mode studio",
-    "studio": "node --env-file=.env studio/server.mjs"
+    "studio": "node --env-file=.env studio/server.mjs",
+    "test:studio": "node --test \"studio/*.test.mjs\""
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.3",
     "d3-force": "^3.0.0",
     "express": "^5.3.0",
+    "gpt-tokenizer": "^4.1.0",
     "motion": "^14.6.0",
     "pixi.js": "^8.22.0",
     "react": "^19.2.0",
