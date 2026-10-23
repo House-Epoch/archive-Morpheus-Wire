@@ -7,7 +7,7 @@ test('normName matches Story Atom normalisation; config and helpers', () => {
   assert.equal(normName('  Evan   MERCER '), 'evan mercer');
   assert.equal(normName('Ｅvan'), 'evan');
   assert.equal(CONFIG.stage1Effort, process.env.PREGRAPH_STAGE1_EFFORT || 'low');
-  assert.equal(CONFIG.stage1MaxTokens, 400);
+  assert.equal(CONFIG.stage1MaxTokens, 700);
   assert.equal(CONFIG.repairMaxTokens, 32768);
   assert.ok(!('stage2Parallel' in CONFIG) && !('windowTokens' in CONFIG));
   assert.equal(providerReady({ provider: 'openai', openaiKey: '' }).missing_key_name, 'OPENAI_API_KEY');
@@ -183,6 +183,47 @@ test('runPregraph: a refused Story Atom job submit is recorded as given and neve
   const row = rows.find(x => x.job === 'cleanup_1');
   assert.equal(row.refused, true);
   assert.match(row.refusal, /FORMS_MUST_BE_AN_OBJECT/);
+});
+
+// INTERNAL_ERROR on submit = transport recovery: cursor moved -> write landed; unmoved -> same forms once; twice -> blocked.
+const internalError = () => ({ isError: true, structuredContent: { accepted: false, code: 'INTERNAL_ERROR' }, content: [{ text: 'The document could not be processed...' }] });
+const recoveryRun = async (nexts, submitReplies) => {
+  const j1 = { stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: { characters: { fields: { name: {} } } } };
+  const submits = [], events = [], rows = [];
+  let n = 0, s = 0;
+  const client = { call: async (name, a) => {
+    if (name === 'story_atom_next') return sc(nexts[Math.min(n++, nexts.length - 1)] ?? j1);
+    if (name === 'story_atom_submit') { submits.push(a); return submitReplies[Math.min(s++, submitReplies.length - 1)]; }
+    throw new Error('unexpected ' + name);
+  } };
+  const config = { ...CONFIG, replicateToken: 'k', callModel: async () => ({ text: '{"characters":[{"name":"Z"}]}', input: 5, output: 5 }) };
+  const r = await runPregraph({ client, project: 'p', report: e => events.push(e), record: e => rows.push(e), config });
+  return { r, submits, events, rows };
+};
+
+test('runPregraph: INTERNAL_ERROR then next moved on -> write landed, run continues and ends done', async () => {
+  const j1 = { stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: { characters: { fields: { name: {} } } } };
+  const j2 = { stage: 'cleanup', job: 'cleanup_2', instructions: 'C', forms: { characters: { fields: { name: {} } } } };
+  const { r, submits, events, rows } = await recoveryRun([j1, j2, { done: true, stage: 'satisfied' }], [internalError(), sc({ accepted: true, next: { done: true } })]);
+  assert.equal(r.done, true);
+  assert.deepEqual(submits.map(x => x.job), ['cleanup_1', 'cleanup_2'], 'no resubmit of the landed job');
+  assert.ok(events.some(e => e.type === 'internal_error_recovered' && e.job === 'cleanup_1'));
+  assert.equal(rows.find(x => x.job === 'cleanup_1').recovered, true);
+});
+
+test('runPregraph: INTERNAL_ERROR, cursor unchanged -> same forms resubmitted once and the run continues', async () => {
+  const j1 = { stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: { characters: { fields: { name: {} } } } };
+  const { r, submits } = await recoveryRun([j1, j1, { done: true, stage: 'satisfied' }], [internalError(), sc({ accepted: true })]);
+  assert.equal(r.done, true);
+  assert.equal(submits.length, 2);
+  assert.deepEqual(submits[1], submits[0], 'identical forms');
+});
+
+test('runPregraph: INTERNAL_ERROR twice -> blocked, no third submit', async () => {
+  const j1 = { stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: { characters: { fields: { name: {} } } } };
+  const { r, submits } = await recoveryRun([j1], [internalError()]);
+  assert.equal(r.blocked, true);
+  assert.equal(submits.length, 2);
 });
 
 test('fit keeps the time point form key time_point (not one of its fields)', async () => {

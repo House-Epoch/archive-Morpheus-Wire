@@ -43,6 +43,15 @@ const COSTS = path.resolve(fileURLToPath(new URL('..', import.meta.url)), env.FI
 // whose open_workspace carries the Graph Navigator's data. The chat uses sa and mw; the views read sdk too.
 const SERVICES = { sa: env.STORY_ATOM_ORIGIN, mw: env.MORPHEUS_CLOUD_ORIGIN, sdk: env.MORPHEUS_SDK_ORIGIN };
 for (const [key, name] of Object.entries({ sa: 'STORY_ATOM_ORIGIN', mw: 'MORPHEUS_CLOUD_ORIGIN', sdk: 'MORPHEUS_SDK_ORIGIN' })) if (!SERVICES[key]) throw new Error('Set ' + name + '.');
+// Dev only: a local Story Atom (its SA_DEV_USER mode) takes token-less calls, so the cloud token exchange is skipped for 'sa'.
+const SA_TOKENLESS = env.STUDIO_SA_DEV_TOKENLESS === '1';
+if (SA_TOKENLESS) {
+  let host = '';
+  try { host = new URL(SERVICES.sa).hostname; } catch { /* not a URL: refused below */ }
+  if (!['localhost', '127.0.0.1', '[::1]', '::1'].includes(host)) throw new Error('STUDIO_SA_DEV_TOKENLESS needs a local STORY_ATOM_ORIGIN');
+  console.log(JSON.stringify({ studio_sa: 'dev-tokenless' }));
+}
+const tokenless = service => SA_TOKENLESS && service === 'sa';
 if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new Error('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.');
 
 const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -99,7 +108,7 @@ async function rpc(service, token, method, params, sessionId) {
   const r = await fetch(SERVICES[service].replace(/\/+$/, '') + '/mcp', {
     method: 'POST', signal: AbortSignal.timeout(120000),
     headers: {
-      Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+      ...(tokenless(service) ? {} : { Authorization: 'Bearer ' + token }), 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
       'MCP-Protocol-Version': '2025-06-18', ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
     },
     body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcSeq, method, params }),
@@ -113,7 +122,7 @@ async function rpc(service, token, method, params, sessionId) {
   return { result: json?.result, sessionId: r.headers.get('mcp-session-id') || sessionId };
 }
 async function mcp(person, service, retried = false) {
-  const token = await cloudToken(person);
+  const token = tokenless(service) ? 'dev-tokenless' : await cloudToken(person);
   const key = person.id + ':' + service;
   let s = sessions.get(key);
   if (!s || s.token !== token) {

@@ -27,7 +27,8 @@ export const CONFIG = {
   stage1Effort: env.PREGRAPH_STAGE1_EFFORT || 'low',
   repairEffort: env.PREGRAPH_REPAIR_EFFORT || 'high',
   parallel: num(env.PREGRAPH_PARALLEL, 24),
-  stage1MaxTokens: num(env.PREGRAPH_STAGE1_MAX_TOKENS, 400),
+  // 700 output (reasoning included) + ~290 input keeps a call near the ~1,000 goal; at 400, 10 of 184 LOW calls spent it all on reasoning and answered nothing.
+  stage1MaxTokens: num(env.PREGRAPH_STAGE1_MAX_TOKENS, 700),
   repairMaxTokens: num(env.PREGRAPH_REPAIR_MAX_TOKENS, 32768),
   replicateToken: env.REPLICATE_API_TOKEN || '',
   openaiKey: env.OPENAI_API_KEY || '',
@@ -326,6 +327,21 @@ export async function runPregraph({ client, project, report = () => {}, record =
   const done = job => job.done || job.graph_done;
   // Each accepted submit returns the next job; use it when it is complete, else ask.
   const after = async reply => { const n = reply?.structuredContent?.next; return n && n.job && n.forms ? n : next(); };
+  // Transport recovery, not a validator: Story Atom can answer a submit INTERNAL_ERROR after its writes landed. Ask next:
+  // a moved cursor means the write landed (go on with that job, empty receipt); an unmoved one gets the SAME forms once more
+  // (Story Atom's already_applied guard makes that safe). A second failure stays a refusal. Forms are never changed.
+  const submit = async (job, forms) => {
+    const args = { project_id: project, job: job.job, forms };
+    let reply = await client.call('story_atom_submit', args);
+    if (reply?.structuredContent?.code !== 'INTERNAL_ERROR') return { reply };
+    const moved = await next();
+    if (done(moved) || moved.job !== job.job) {
+      report({ type: 'internal_error_recovered', job: job.job });
+      return { reply: { structuredContent: { accepted: true } }, recovered: true, moved };
+    }
+    reply = await client.call('story_atom_submit', args);
+    return { reply };
+  };
   const blockedBy = (job, reply, summary) => {
     const reason = textOf(reply).slice(0, 600) || 'submit refused';
     report({ type: 'blocked', job: job.job, reason, ...tally });
@@ -388,13 +404,13 @@ export async function runPregraph({ client, project, report = () => {}, record =
           }
         }
       }
-      const reply = await client.call('story_atom_submit', { project_id: project, job: job.job, forms });
+      const { reply, recovered, moved } = await submit(job, forms);
       if (refused(reply)) { const r = blockedBy(job, reply); ctl.abort(); return r; }
       tally.flagged += countOf(reply); tally.jobs++; tally.time_points += ids.length;
       await record({ kind: 'stage1_submit', project, job: job.job, sent: Object.fromEntries(Object.entries(forms).map(([k, v]) => [k, v.length])), written: receiptOf(reply).written, rejected: countOf(reply),
-        offered: Object.keys(job.forms || {}), forms, receipt: jsonSafe(receiptOf(reply)) });
+        offered: Object.keys(job.forms || {}), forms, receipt: jsonSafe(receiptOf(reply)), ...(recovered ? { recovered: true } : {}) });
       report({ type: 'progress', job: job.job, stage: 'stage1', ...tally });
-      job = await after(reply);
+      job = recovered ? moved : await after(reply);
     }
     await fan;
     summary = summarise(rows, config, started);
@@ -419,7 +435,8 @@ export async function runPregraph({ client, project, report = () => {}, record =
         row.outcome = 'answered'; row.entries = Object.values(forms).reduce((n, v) => n + v.length, 0);
       } catch (error) { row.outcome = 'unparsed'; row.reason = error.message.slice(0, 300); }
     } catch (error) { row.outcome = 'failed'; row.reason = error.message.slice(0, 300); row.ms = Date.now() - t0; }
-    const reply = await client.call('story_atom_submit', { project_id: project, job: job.job, forms });
+    const { reply, recovered, moved } = await submit(job, forms);
+    if (recovered) row.recovered = true;
     if (refused(reply)) { row.refused = true; row.refusal = textOf(reply).slice(0, 600); }
     row.written = receiptOf(reply).written; row.rejected = countOf(reply);
     row.sent = Object.fromEntries(Object.entries(forms).map(([k, v]) => [k, v.length]));
@@ -430,7 +447,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
     if (refused(reply)) return blockedBy(job, reply, summary);
     tally.jobs++; tally.flagged += countOf(reply);
     report({ type: 'progress', job: job.job, stage: job.stage, ...tally });
-    job = await after(reply);
+    job = recovered ? moved : await after(reply);
   }
 
   // Story Atom ends either done:true (stage 'satisfied', validation problems as information) or the old 'repair' stop.
