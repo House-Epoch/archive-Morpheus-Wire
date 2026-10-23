@@ -1575,6 +1575,111 @@
     "score": 0.832
   },
   {
+    "variant": "e2e-w4-proposed4",
+    "script": "power-rangers-s1",
+    "model": "codex/gpt-6-luna/medium",
+    "runs": 3,
+    "errors": 0,
+    "f1": {
+      "mean": 0.909,
+      "sd": 0.079
+    },
+    "precision": {
+      "mean": 0.903,
+      "sd": 0.1
+    },
+    "recall": {
+      "mean": 0.919,
+      "sd": 0.084
+    },
+    "complete": {
+      "mean": 9,
+      "sd": 1
+    },
+    "groups": {
+      "mean": 10.667,
+      "sd": 0.577
+    },
+    "grouped": {
+      "mean": 17,
+      "sd": 1.732
+    },
+    "ungrouped_chars": {
+      "mean": 37.667,
+      "sd": 2.517
+    },
+    "floating": {
+      "mean": 920.333,
+      "sd": 9.292
+    },
+    "relationship_nodes": {
+      "mean": 19,
+      "sd": 3.606
+    },
+    "semantic_facts": {
+      "mean": 446.333,
+      "sd": 40.054
+    },
+    "dialogue_speaker": {
+      "mean": 332,
+      "sd": 6.557
+    },
+    "dialogue_exact_pct": {
+      "mean": 84.3,
+      "sd": 1.808
+    },
+    "dialogue_changed": {
+      "mean": 8.333,
+      "sd": 0.577
+    },
+    "retired": {
+      "mean": 0,
+      "sd": 0
+    },
+    "locations_nested": {
+      "mean": 40.333,
+      "sd": 1.155
+    },
+    "l1_l3": {
+      "mean": 29.333,
+      "sd": 3.512
+    },
+    "l5": {
+      "mean": 49.333,
+      "sd": 4.041
+    },
+    "fragments": {
+      "mean": 4.667,
+      "sd": 0.577
+    },
+    "props_owned": {
+      "mean": 6.333,
+      "sd": 5.508
+    },
+    "tokens_in": {
+      "mean": 1574777,
+      "sd": 8215.224
+    },
+    "tokens_out": {
+      "mean": 123527.667,
+      "sd": 8351.651
+    },
+    "calls": {
+      "mean": 145,
+      "sd": 1
+    },
+    "failed_calls": {
+      "mean": 4,
+      "sd": 1
+    },
+    "wall_min": {
+      "mean": 48.113,
+      "sd": 0.457
+    },
+    "consistency_jaccard": 0.49,
+    "score": 0.83
+  },
+  {
     "variant": "charslice-v6x2",
     "script": "power-rangers",
     "model": "codex/gpt-6-luna/medium",
