@@ -53,7 +53,7 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
     const nav = new GraphNavigator(box.current, {});
     navRef.current = nav;
     const el = box.current;
-    // Local dev only: lets the browser checks find a node's screen position.
+    // Local dev only: browser checks read node positions and counts, and can add a relation to the loaded graph (__inject).
     if (import.meta.env.DEV) (el as HTMLDivElement & { __nav?: GraphNavigator }).__nav = nav;
     // Double-click opens the details of the node the navigator just selected (never a time point).
     const onDouble = () => setTimeout(() => {
@@ -65,6 +65,14 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
     const stop = new AbortController();
     let graph: Graph | null = null, revision = '', wait = 1000;
     let attempt: AbortController | null = null, wake: (() => void) | null = null, skip = false;
+    // One node per identity: the navigator gets the shaped graph; the panel keeps the raw one for every name's evidence.
+    const show = (g: Graph, keepView: boolean) => {
+      const shaped = shapeIdentities(g);
+      rawRef.current = g; shapedRef.current = shaped; setNodes(shaped.graph.nodes.length); setRev(x => x + 1);
+      setDetail(d => d && shaped.graph.nodes.some(n => n.id === d) ? d : null);
+      if (import.meta.env.DEV) Object.assign(el, { __shaped: shaped, __inject: (edit: (g: Graph) => Graph) => { if (graph) show(graph = edit(structuredClone(graph)), true); } });
+      void nav.load(shaped.graph, keepView ? nav.captureView() : undefined);
+    };
     retry.current = () => { wait = 1000; skip = true; setInflight(true); setNextAt(null); attempt?.abort(); wake?.(); };
     const run = async () => {
       while (!stop.signal.aborted) {
@@ -78,16 +86,14 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
             if (event === 'snapshot') {
               const d = data as { revision: string; graph: Graph };
               graph = d.graph; revision = d.revision; wait = 1000; setPhase('live');
-              rawRef.current = graph; shapedRef.current = shapeIdentities(graph); if (import.meta.env.DEV) (el as HTMLDivElement & { __shaped?: Shaped }).__shaped = shapedRef.current; setNodes(shapedRef.current.graph.nodes.length); setRev(x => x + 1); { const keep = shapedRef.current; setDetail(d => d && keep.graph.nodes.some(n => n.id === d) ? d : null); }
-              void nav.load(shapedRef.current.graph, undefined);
+              show(graph, false);
             } else if (event === 'patch') {
               const d = data as Patch;
               if (!graph || d.base !== revision) throw Error('revision gap');
               graph = { ...graph, project: d.project, nodes: apply(graph.nodes, d.nodes, x => x.id),
                 timepoints: apply(graph.timepoints, d.timepoints, x => x.id).sort((a, b) => a.index - b.index), edges: apply(graph.edges, d.edges, edgeKey) };
               revision = d.revision;
-              rawRef.current = graph; shapedRef.current = shapeIdentities(graph); if (import.meta.env.DEV) (el as HTMLDivElement & { __shaped?: Shaped }).__shaped = shapedRef.current; setNodes(shapedRef.current.graph.nodes.length); setRev(x => x + 1); { const keep = shapedRef.current; setDetail(d => d && keep.graph.nodes.some(n => n.id === d) ? d : null); }
-              void nav.load(shapedRef.current.graph, nav.captureView());
+              show(graph, true);
             }
           }, cur.signal);
         } catch (e) {
