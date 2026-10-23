@@ -1,7 +1,7 @@
 // LEVEL DAG VALIDATOR (code) - docs/samo/02 "Validator" + contract rules 10 and 15.
 // Rejects: DAG-disallowed born_from edge · cycle · missing time point link (except genre / theme).
-// born_from may be PENDING (parent not written yet, or born_from still empty) until the living stage has run;
-// after it, a missing parent is a rejection. The caller turns every problem into a flag; nothing is fixed silently.
+// born_from may be PENDING (a parent not written yet) until the living stage has run; after it, a parent that is given but
+// does not exist is a rejection. An EMPTY born_from is never a rejection (13f): a node without a parent is written and stays. The caller turns every problem into a flag; nothing is fixed silently.
 import * as LEVEL_DAG from './level_dag.mjs';
 import { raiseFlagOnce } from './flags.mjs';
 import {isActiveNode} from './store/tables.mjs';
@@ -77,8 +77,6 @@ export function validateNode(entry, graph, { pendingAllowed, dag = LEVEL_DAG } =
 
   if (isState && bornFrom.length !== 1)
     problems.push({ kind: 'missing_born_from', message: `${id}: a state is born from exactly one base node (of_node)` });
-  else if (!isState && !pendingAllowed && !dag.isRootKind(kind) && bornFrom.length === 0)
-    problems.push({ kind: 'missing_born_from', message: `${id}: born_from is empty; a ${kind} node needs parents from: ${allowed.join(', ')}` });
 
   const others = new Map(graph.parents); others.delete(id);
   if (closesCycle(id, edges.map(e => e.parent_id), others))

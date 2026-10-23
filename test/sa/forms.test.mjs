@@ -97,7 +97,9 @@ test('pending born_from resolves when the parent is written; after the living st
     { name: 'Wry', born_from: ['theme_lost_trust'], time_points: ['time_point_0002'] },
     { name: 'Dry', time_points: ['time_point_0002'] },
   ] });
-  assert.deepEqual(late.rejected.map(x => x.problems[0].kind), ['missing_born_from', 'missing_born_from']);
+  // 13f: a parent that is given but does not exist is refused; no parent at all is written and stays
+  assert.deepEqual(late.rejected.map(x => x.problems[0].kind), ['missing_born_from']);
+  assert.deepEqual(late.written.map(x => x.node), ['tone_dry']);
 });
 
 test('empty optional fields write the node as given and raise no flag (13d)', async () => {

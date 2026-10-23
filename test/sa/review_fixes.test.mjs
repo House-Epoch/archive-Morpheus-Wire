@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { submitForm, buildForm } from '../../service/sa/forms.mjs';
-import { validateNode, loadGraph } from '../../service/sa/validator.mjs';
+import { validateNode, validateProject, loadGraph } from '../../service/sa/validator.mjs';
 import { markLivingStageComplete } from '../../service/sa/projects.mjs';
 import { openFlags, raiseFlag } from '../../service/sa/flags.mjs';
 import { nodeId, isId } from '../../service/sa/ids.mjs';
@@ -17,28 +17,26 @@ import { tokenText } from '../helpers/token_text.mjs';
 
 const at = ['time_point_0001'];
 
-test('fix 1: marking the living stage complete re-validates nodes written earlier and flags each problem once', async () => {
+test('fix 1 (13f): marking the living stage complete runs no sweep: no flags, no gate; validateProject still reports shape problems on request', async () => {
   const { store, project_id } = await projectWithTimePoints(2);
   await submitForm(store, { project_id, kind: 'goals', entries: [{ name: 'Escape', time_points: at }] });                       // empty born_from
   await submitForm(store, { project_id, kind: 'era', entries: [{ name: 'Gilded', born_from: ['time_story'], time_points: at }] }); // pending parent
   const before = (await openFlags(store, project_id)).length;
-  const { validation } = await markLivingStageComplete(store, project_id);
-  assert.deepEqual(validation.problems.map(p => [p.node, p.kind]).sort(), [['era_gilded', 'missing_born_from'], ['goal_escape', 'missing_born_from']]);
-  const after = await openFlags(store, project_id);
-  assert.equal(after.length, before + 2);
-  assert.ok(after.some(f => f.kind === 'missing_born_from' && f.node === 'goal_escape'));
-  // re-running (REHYDRATE / migration) does not raise the same open flag twice
-  await markLivingStageComplete(store, project_id);
-  assert.equal((await openFlags(store, project_id)).length, before + 2);
+  const done = await markLivingStageComplete(store, project_id);
+  assert.equal(done.validation, undefined);
+  assert.equal((await openFlags(store, project_id)).length, before);
+  // an empty born_from is no problem at all; only the given-but-missing parent is reported
+  const v = await validateProject(store, project_id, { raiseFlags: false });
+  assert.deepEqual(v.problems.map(p => [p.node, p.kind]), [['era_gilded', 'missing_born_from']]);
 });
 
-test('fix 1: a clean graph passes the living stage with zero rejects', async () => {
+test('fix 1 (13f): a clean graph completes the living stage', async () => {
   const { store, project_id } = await projectWithTimePoints(1);
   await submitForm(store, { project_id, kind: 'time', entries: [{ name: 'Story', time_points: at }] });
   await submitForm(store, { project_id, kind: 'era', entries: [{ name: 'Gilded', born_from: ['time_story'], time_points: at }] });
-  const { validation } = await markLivingStageComplete(store, project_id);
-  assert.deepEqual(validation.problems, []);
-  assert.equal(validation.checked, 2);
+  const { project } = await markLivingStageComplete(store, project_id);
+  assert.ok(project.living_stage_completed_at);
+  assert.deepEqual((await validateProject(store, project_id, { raiseFlags: false })).problems, []);
 });
 
 test('fix 2: node ids never read as another kind or as a time point', () => {

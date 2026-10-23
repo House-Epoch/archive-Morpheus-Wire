@@ -20,6 +20,7 @@ const conflictReads = (rejected, project_id) => {
     ...(nodes.length > MAX_CONFLICT_READS ? { read_before_write_more: nodes.length - MAX_CONFLICT_READS } : {}),
   };
 };
+// story_atom_change only: a rejected entry was not written; correct and resend it only if still wanted. Not a gate on done.
 function repairContinuation(rejected, project_id) {
   const scope = project_id ? { project_id } : {};
   const next_action = {
@@ -29,8 +30,8 @@ function repairContinuation(rejected, project_id) {
     after: { tool: 'story_atom_next', arguments: scope },
   };
   let instruction = rejected.length
-    ? 'NOT SATISFIED — repair only the rejected entries from this submission with story_atom_change; preserve accepted writes. Then call story_atom_next on the same project. Rejections are not completion, even when the remaining graph currently validates.'
-    : 'NOT SATISFIED — continue the Story Atom skill loop. Repair the listed validation problems with story_atom_change, then call story_atom_next. An accepted write is not completion.';
+    ? 'Some entries in this change were rejected and not written; accepted writes stand. Resend a corrected entry with story_atom_change only if it is still wanted from the source, then call story_atom_next on the same project.'
+    : 'Call story_atom_next on the same project.';
   if (next_action.read_before_write?.length) {
     instruction += ' Before any corrected write, perform read_before_write and inspect each returned node\'s current version and facts. Use the current returned version only after reconciling your intended change; never increment a stale version, overwrite blindly or replay a rejected batch unchanged.';
     if (next_action.read_before_write_more) instruction += ' The read list is bounded: ' + next_action.read_before_write_more + ' additional unique conflict nodes remain in the returned rejections. Read each before writing it.';
@@ -81,11 +82,9 @@ export function withContinuation(result) {
     const wait = Number.isFinite(current.poll_after_ms) ? Math.max(0, current.poll_after_ms) : 1500;
     next_action = action('poll', 'story_atom_next', scope, { after_ms: wait });
     instruction = 'NOT SATISFIED — continue the Story Atom skill loop. Ingestion is running; wait poll_after_ms (default 1500 ms), then call story_atom_next with this project_id. Do not start or ingest this source again.';
-  } else if (rejected.length || current.stage === 'repair') {
-    ({ next_action, instruction } = repairContinuation(rejected, project_id));
   } else if (graphDone) {
     next_action = action('complete');
-    instruction = 'SATISFIED. The server returned done: true after graph validation. The graphing loop is complete; open review flags and media readiness still require their own checks.';
+    instruction = 'SATISFIED. The server returned done: true: the last stage windows are complete. The graphing loop is complete; open review flags and media readiness still require their own checks.';
   } else if (job) {
     next_action = action('submit_forms', 'story_atom_submit', { ...scope, job }, { requires: ['filled_forms'] });
     instruction = 'NOT SATISFIED — continue the Story Atom skill loop now. Fill the returned job forms and call story_atom_submit with its project_id and job; use each returned next job directly until done: true. Do not restart ingestion, skip jobs, request a user nudge or end with a progress summary.';
@@ -94,7 +93,7 @@ export function withContinuation(result) {
     next_action = action('inspect_state', 'story_atom_next', scope, { reason: 'no_actionable_job' });
     instruction = 'NOT SATISFIED — no actionable job was returned. Inspect the same project with story_atom_next once; if no job or recovery is available, report the actual blocker and saved resume point. Do not invent a job, re-ingest or poll without progress forever.';
   }
-  const done = graphDone && !rejected.length && !blocked && next_action.kind === 'complete';
+  const done = graphDone && !blocked && next_action.kind === 'complete';
   if (!done && !blocked) instruction += ' Honor an explicit user pause or cancellation. On an actual access, transport or host execution limit, report the blocker and resume point without claiming completion; otherwise execute the next action without another user nudge.';
   // Do not let a top-level done or caller-supplied envelope override the current job.
   const { loop_status: _loop, continuation: _instruction, next_action: _action, resume: _resume,

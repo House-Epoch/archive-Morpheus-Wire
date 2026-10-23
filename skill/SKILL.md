@@ -1,6 +1,6 @@
 ---
 name: story-atom
-description: Run Story Atom graph jobs to validated completion, resume saved projects, repair rejected forms and grow the living graph.
+description: Run Story Atom graph jobs to completion, resume saved projects and grow the living graph.
 ---
 
 # Story Atom
@@ -31,7 +31,7 @@ While the graph workflow is NOT SATISFIED, execute the returned next_action in t
 
 next_action.arguments contains only known values. Its requires list identifies the source or filled forms you must supply; never submit placeholders or invent IDs. On ingestion `poll`, wait after_ms and call the indicated tool. A failed ingest requires the returned recovery, not another graph submission. A background run's done flag is scoped to ingestion.
 
-If entries are rejected and the job advanced, repair only the rejected entries using `story_atom_change`; preserve accepted writes, then call `story_atom_next`. If the same job remains current, correct that job and resubmit it. For validator repair, use the listed problems, forms, node IDs and versions, then re-read. An accepted repair write is not completion.
+If entries are rejected and the job advanced, the accepted writes stand and the loop moves on; resend a rejected entry with `story_atom_change` only if it is still wanted from the source. If the same job remains current, correct that job and resubmit it. A missing parent stays missing; never invent a parent or other content to get an entry accepted.
 
 Stop for an explicit user pause/cancellation, a missing user decision or approval, or an actual access, transport or host execution limit. Report the exact blocker and saved project/job without claiming a background continuation. If the skill is missing, read `story_atom_skill` and resume this same project. Otherwise continue without asking the user to say "continue".
 
@@ -42,8 +42,8 @@ For attached source, follow the actual `file` parameter shown by the host. When 
 1. New project: after the person authorizes a new project/source, call `story_atom_start` with `file` through the host's explicitly supported upload interface and an optional `name`, or with complete plain `text`. Both start and add-source advertise the same file-upload annotation. If the displayed tool declaration asks for an absolute local file path, the host handles that upload; otherwise the server-side `file` value must be the actual object with `download_url` and `file_id`. Do not assume an arbitrary path string will be transformed. If upload is unavailable or returns `INVALID_FILE`, use an authorized host document reader/converter and submit the entire extracted document in `text`. `source_path` accepts a reachable HTTPS download URL; local paths work only when the file exists on the service's own filesystem and that deployment permits reading it. Preserve the complete source without paraphrasing. It returns `{project_id, run}` at once; the source is cut into 25-token time points in the background.
 2. Call `story_atom_next {project_id}`. While the source is still being cut it returns `{status: "running"}`; call it again after `poll_after_ms`.
 3. A job returns `instructions` (the stage prompt), the verbatim `source` and the `forms` you may fill. Fill them and call `story_atom_submit {project_id, job, forms: {<form kind>: [entries]}}`. One entry per node. Never write ids.
-4. The reply lists what was written, every rejection (each is also a flag in the bucket) and the next job. Continue with the next job directly. Repair rejected entries with `story_atom_change` before continuing; preserve accepted writes.
-5. Stages, in order: EXTRACT (one time point per job) → CLEANUP (30 time points) → L5 PASS (same window) → LIVING STAGE (whole story). Submitting the living stage marks it complete and runs the validator over the whole graph; every mismatch becomes a flag. `done: true` = SATISFIED only when the current validator has zero rejections. A `repair` reply includes forms and problems: fix them with `story_atom_change`, then call `story_atom_next` again.
+4. The reply lists what was written, every rejection (each is also a flag in the bucket) and the next job. Continue with the next job directly. Rejected entries are reported only; continue with the next job (resend one with `story_atom_change` only if it is still wanted from the source).
+5. Stages, in order: EXTRACT (one time point per job) → CLEANUP (30 time points) → L5 PASS (same window) → LIVING STAGE (whole story). Submitting the living stage marks it complete. `done: true` = SATISFIED when the last stage's windows are complete; there is no validator gate and no repair stage.
 6. Existing project: `story_atom_projects {action: "open", project_id}`, then `story_atom_next`. New story text: `story_atom_add_source`; its time points go through the same stages and end in REHYDRATE.
 
 ## Source normalization and recovery
@@ -58,7 +58,7 @@ Retry in the existing project with `story_atom_add_source {project_id, file}` or
 
 ## Forms
 
-- LEVEL FORM for each of the 40 LEVEL DAG kinds: name, description, born_from[] (parents from the LEVEL DAG; may stay empty until the living stage), time_points[], confidence, plus the kind fields (CAST, LOCATION, PROP, FACTION, WARDROBE, RELATIONSHIP).
+- LEVEL FORM for each of the 40 LEVEL DAG kinds: name, description, born_from[] (parents from the LEVEL DAG; may stay empty, a missing parent stays missing), time_points[], confidence, plus the kind fields (CAST, LOCATION, PROP, FACTION, WARDROBE, RELATIONSHIP).
 - TIME POINT FORM (`time_point`): give `time_point` and fill location, cast[], props[], action, dialogue[], time_of_day. An empty list or text means "none here".
 - SEMANTIC RELATION FORM (`semantic_relation`, from CLEANUP onward): source-supported done_by, spoken_by, involves, held_by and positioned_at facts cite existing source/target ids and time points. EXTRACT creates nodes first; defer these facts until CLEANUP supplies their code-assigned ids. To change both a source node's LEVEL fields and semantic facts, submit LEVEL updates first, read `story_atom_node`, then submit semantic facts separately through `story_atom_change` with the returned current version. Never guess the version increment. On `semantic_source_update_requires_reread`, preserve accepted writes and perform the supplied recovery read before retrying only the rejected semantic facts.
 - STATE FORM (`state`, through `story_atom_change` only, after the person confirms states): of_node, differences, time_points[].

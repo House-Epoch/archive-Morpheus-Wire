@@ -35,10 +35,11 @@ test('the whole SA-1 flow runs on the Supabase store: ingest -> forms -> pending
 
   await markLivingStageComplete(store, project_id);
   const late = await submitForm(store, { project_id, kind: 'props', entries: [{ name: 'Lighter', time_points: at }] });
-  assert.equal(late.rejected[0].problems[0].kind, 'missing_born_from');
+  assert.equal(late.written.length, 1);   // 13f: no parent is written and stays
+  assert.deepEqual(late.rejected, []);
 
   const kinds = (await openFlags(store, project_id)).map(f => f.kind);
-  assert.ok(kinds.includes('write_conflict') && kinds.includes('missing_born_from'));
+  assert.ok(kinds.includes('write_conflict') && !kinds.includes('missing_born_from'));
   assert.deepEqual(fake.db.get('sa_node_versions').filter(v => v.node_id === 'character_evan_mercer').map(v => v.version), [1, 2]);
   assert.ok(fake.calls.every(c => c.headers.apikey === 'sb_secret_test'));
 });
@@ -57,16 +58,15 @@ test('the served loop and the Morpheus handoffs run the same over the Supabase a
     const project_id = start.project_id;
     let job = await sa.call(nik.token, 'story_atom_next', { project_id });
     const stages = [];
-    for (let step=0; step<20 && !job.done && job.stage!=='repair'; step++) {
+    for (let step=0; step<20 && !job.done; step++) {
       stages.push(job.stage);
       const forms = job.stage === 'extract' && job.job === 'extract_time_point_0001'
         ? { characters: [{ name: 'Julie', time_points: ['time_point_0001'] }], time_point: [{ time_point: 'time_point_0001', cast: ['character_julie'] }] } : {};
       job = (await sa.call(nik.token, 'story_atom_submit', { project_id, job: job.job, forms })).next;
     }
     assert.deepEqual(stages, ['extract', 'extract', 'cleanup', 'l5_pass', 'living_stage']);
-    assert.equal(job.done,false);
-    assert.equal(job.stage,'repair');
-    assert.ok(job.validation.rejects>0);
+    assert.equal(job.done,true);
+    assert.equal(job.stage,'satisfied');
     const ws = await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'create', name: 'Trailer', output: 'trailer' });
     const user = nik.user;
     const req = await sa.internal('/internal/required_media', { project_id, workspace_id: ws.id }, { user });

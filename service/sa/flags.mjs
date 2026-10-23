@@ -9,7 +9,7 @@ export const FLAG_KINDS = Object.freeze([
   'disallowed_born_from',     // parent kind not allowed by the LEVEL DAG
   'born_from_cycle',          // edge would close a cycle
   'missing_time_point_link',  // no time point link, or a link to a time point that does not exist
-  'missing_born_from',        // after the living stage: born_from empty or a parent that does not exist
+  'missing_born_from',        // after the living stage: a given parent that does not exist or is retired (an empty born_from is allowed)
   'write_conflict',           // first write wins: write against a stale node version
   'run_failed',               // a background run failed
   'run_interrupted',          // a run was still `running` when the service restarted
