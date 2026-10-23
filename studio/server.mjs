@@ -5,10 +5,11 @@
 // two services' own tools, discovered with tools/list, and its instructions are the services' own instructions.
 // Every model call and tool call is appended to the job cost log (FILE_DIR/studio-costs.jsonl); no credits are tracked.
 import express from 'express';
-import { appendFile, mkdir } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
+import { STAGE1_MODELS, runPregraph, sampleExtract } from './pregraph.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3100;
@@ -161,6 +162,55 @@ app.get('/studio-api/stream', route(async (req, res) => {
     res.write(Buffer.from(value));
   }
   res.end();
+}));
+
+// The fast pregraph, in the background: a new project from text, its pregraph filled on Replicate (studio/pregraph.mjs).
+// Validation sources live in STUDIO_SAMPLES_DIR (local runs only); every run starts a fresh, separately named project.
+const SAMPLES = env.STUDIO_SAMPLES_DIR ? path.resolve(env.STUDIO_SAMPLES_DIR) : null;
+const pregraphs = new Map();
+app.get('/studio-api/samples', route(async (req, res) => {
+  await personFor(req);
+  if (!SAMPLES) return res.json({ samples: [] });
+  res.json({ samples: (await readdir(SAMPLES)).filter(f => /^[a-z0-9-]+\.txt$/.test(f)).map(f => f.slice(0, -4)) });
+}));
+app.post('/studio-api/pregraph', route(async (req, res) => {
+  const person = await personFor(req);
+  if (!env.REPLICATE_API_TOKEN) throw fail(503, 'REPLICATE_API_TOKEN is not set.');
+  const { name, text, sample, stage1_model, stage1_only } = req.body || {};
+  if (stage1_model !== undefined && !STAGE1_MODELS.has(stage1_model)) throw fail(400, 'invalid_stage1_model');
+  if (typeof name !== 'string' || !name.trim() || name.length > 160) throw fail(400, 'invalid_name');
+  let source = typeof text === 'string' ? text : '';
+  if (!source && typeof sample === 'string' && SAMPLES && /^[a-z0-9-]+$/.test(sample)) source = await readFile(path.join(SAMPLES, sample + '.txt'), 'utf8');
+  if (!source.trim()) throw fail(400, 'text_required');
+  const sa = await mcp(person, 'sa');
+  const started = await sa.call('story_atom_start', { text: source, name: name.trim() });
+  const project = started?.structuredContent?.project_id;
+  if (!project) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
+  const id = 'pg_' + Date.now().toString(36);
+  const state = { id, user: person.id, project, stage1_model: stage1_model ?? null, stage1_only: Boolean(stage1_only), name: name.trim(), sample: sample ?? null, words: source.split(/\s+/).filter(Boolean).length, status: 'running', started: new Date().toISOString(), events: [], result: null };
+  pregraphs.set(id, state);
+  const record = entry => recordCost({ user: person.id, ...entry });
+  runPregraph({ client: { call: (n, a) => mcp(person, 'sa').then(c => c.call(n, a)) }, replicateToken: env.REPLICATE_API_TOKEN, project,
+    stage1Model: stage1_model, stage1Only: Boolean(stage1_only),
+    report: e => { state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); }, record })
+    .then(r => { state.result = r; state.status = r.done ? 'done' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString(); })
+    .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); });
+  res.json({ id, project });
+}));
+// Stage 1 samples, written nowhere: the exact slices, raw replies and forms for up to 6 time points.
+app.post('/studio-api/pregraph/sample', route(async (req, res) => {
+  const person = await personFor(req);
+  const { project, time_points, model, variant } = req.body || {};
+  if (!/^project_[a-z0-9_]{1,160}$/.test(String(project)) || !Array.isArray(time_points) || !time_points.length || time_points.length > 6
+    || !time_points.every(t => /^time_point_\d{4}$/.test(t)) || (model !== undefined && !STAGE1_MODELS.has(model))) throw fail(400, 'invalid_request');
+  const sa = await mcp(person, 'sa');
+  res.json({ samples: await sampleExtract({ client: sa, replicateToken: env.REPLICATE_API_TOKEN, project, ids: time_points, model, variant: variant === 'full' ? 'full' : 'lean' }) });
+}));
+app.get('/studio-api/pregraph/:id', route(async (req, res) => {
+  const person = await personFor(req);
+  const state = pregraphs.get(req.params.id);
+  if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  res.json({ ...state, events: state.events.slice(-8) });
 }));
 
 // The chat: Grok with both services' tools, streamed to the page as server-sent events.
