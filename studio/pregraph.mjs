@@ -108,20 +108,31 @@ async function http(url, init, signal) {
  * One model call on the configured provider, waited for. Returns {text, input, output, reasoning, id, metrics}.
  * Replicate: create + poll, system_prompt + prompt. OpenAI: chat/completions (not live-tested: needs OPENAI_API_KEY).
  */
-export async function callModel({ model, system, prompt, effort, maxTokens, verbosity, signal, config = CONFIG }) {
+// Phase 2 (directive 43): structured output. A call may carry `messages` (the three cache tiers, studio/skill/schema.mjs),
+// `responseFormat` ({type:'json_schema', json_schema:{name, strict:true, schema}}) and `cacheKey` (prompt_cache_key). When
+// the endpoint refuses json_schema (a 400 naming response_format / json_schema), the SAME call is sent once more with
+// json_object and every later call of the process uses json_object (logged once through config.onFormatFallback); a
+// refused prompt_cache_key is dropped the same way. The answer is still parsed by answerOf, so a fallback loses nothing.
+export const FORMAT_STATE = { jsonSchema: true, cacheKey: true, fallbackReason: null };
+const formatRefused = (status, body) => status === 400 && /response_format|json_schema|strict/i.test(String(body?.error?.message ?? '') + String(body?.error?.param ?? ''));
+const cacheKeyRefused = (status, body) => status === 400 && /prompt_cache_key/i.test(String(body?.error?.message ?? '') + String(body?.error?.param ?? ''));
+export async function callModel({ model, system, prompt, messages, responseFormat, cacheKey, effort, maxTokens, verbosity, signal, config = CONFIG }) {
   if (config.provider === 'openai') {
-    const init = {
-      method: 'POST', headers: { Authorization: 'Bearer ' + config.openaiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: model.replace(/^openai\//, ''), messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
-        ...(effort ? { reasoning_effort: effort } : {}), max_completion_tokens: maxTokens, ...(verbosity ? { verbosity } : {}) }),
+    const state = config.formatState ?? FORMAT_STATE;
+    const bodyFor = () => {
+      const fmt = !responseFormat ? null : state.jsonSchema ? responseFormat : { type: 'json_object' };
+      return JSON.stringify({ model: model.replace(/^openai\//, ''), messages: messages ?? [{ role: 'system', content: system }, { role: 'user', content: prompt }],
+        ...(effort ? { reasoning_effort: effort } : {}), max_completion_tokens: maxTokens, ...(verbosity ? { verbosity } : {}),
+        ...(fmt ? { response_format: fmt } : {}), ...(cacheKey && state.cacheKey ? { prompt_cache_key: cacheKey } : {}) });
     };
+    const headers = { Authorization: 'Bearer ' + config.openaiKey, 'Content-Type': 'application/json' };
     // Directive 20: a 429 (rate limit or slow_down) is waited out and the SAME call retried until it goes through; it is
     // never dropped. Only an empty quota (insufficient_quota) is final. Rate-limit headers come back with every answer.
     const doFetch = config.fetch ?? fetch;
     let limited = 0, waited = 0;
     for (;;) {
       let res;
-      try { res = await doFetch(`${config.openaiBase}/chat/completions`, { ...init, signal }); }
+      try { res = await doFetch(`${config.openaiBase}/chat/completions`, { method: 'POST', headers, body: bodyFor(), signal }); }
       catch (e) { if (signal?.aborted) throw e; throw new TransportError('network: ' + e.message); }
       const body = await res.json().catch(() => ({}));
       const limits = limitsOf(res.headers);
@@ -132,12 +143,23 @@ export async function callModel({ model, system, prompt, effort, maxTokens, verb
         if (signal?.aborted) throw new Error('aborted');
         continue;
       }
+      if (responseFormat && state.jsonSchema && formatRefused(res.status, body)) {
+        state.jsonSchema = false; state.fallbackReason = String(body.error?.message ?? 'refused').slice(0, 300);
+        config.onFormatFallback?.({ from: 'json_schema', to: 'json_object', reason: state.fallbackReason });
+        continue;
+      }
+      if (cacheKey && state.cacheKey && cacheKeyRefused(res.status, body)) { state.cacheKey = false; config.onFormatFallback?.({ dropped: 'prompt_cache_key', reason: String(body.error?.message ?? '').slice(0, 300) }); continue; }
       if (!res.ok) throw Object.assign(new TransportError(`http ${res.status}: ${String(body.error?.message || body.error || '').slice(0, 300)}`), { limited, waited });
       const u = body.usage || {};
+      const cached = nz(u.prompt_tokens_details?.cached_tokens);
       return { text: String(body.choices?.[0]?.message?.content ?? ''), input: nz(u.prompt_tokens), output: nz(u.completion_tokens),
-        reasoning: nz(u.completion_tokens_details?.reasoning_tokens), id: body.id, metrics: u, limits, rate_limited: limited, rate_wait_ms: waited };
+        reasoning: nz(u.completion_tokens_details?.reasoning_tokens), cached: cached ?? 0,
+        uncached: nz(u.prompt_tokens) !== undefined ? nz(u.prompt_tokens) - (cached ?? 0) : undefined,
+        format: !responseFormat ? 'none' : state.jsonSchema ? 'json_schema' : 'json_object', cache_key: cacheKey && state.cacheKey ? cacheKey : null,
+        id: body.id, metrics: u, limits, rate_limited: limited, rate_wait_ms: waited };
     }
   }
+  if (messages?.length) { system = messages[0].content; prompt = messages.slice(1).map(m => m.content).join('\n\n'); }   // Replicate: tiers flattened, same order
   const auth = { Authorization: 'Bearer ' + config.replicateToken };
   let p = await http(`${REPLICATE}/models/${model}/predictions`, {
     method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', Prefer: 'wait=60' },
