@@ -57,6 +57,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
   const hostOf = new Map();
   const pressSecret = ticketSecret(env);
   const sdkBridge = createSdkBridge({store,env,morpheus,deps,pressSecret});
+  if (store.commit) store.onCommit = () => sdkBridge.stream.notify();
   const publicUrl = (env.SA_PUBLIC_URL || '').replace(/\/+$/, '');
   const metadataUrl = (publicUrl || '') + '/.well-known/oauth-protected-resource';
   const challenge = { 'WWW-Authenticate': `Bearer resource_metadata="${metadataUrl}"` };
@@ -89,7 +90,10 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
         args_size: Buffer.byteLength(JSON.stringify(args)) };
       try {
         if (WRITE_TOOLS.has(name) && !who.scopes.includes('projects:write')) throw new Error('FORBIDDEN_SCOPE');
-        const out = await callTool({ store, morpheus, deps, pressSecret,scopes:who.scopes }, who.user_id, name, args);
+        const run = () => callTool({ store, morpheus, deps, pressSecret,scopes:who.scopes }, who.user_id, name, args);
+        const out = store.transaction && WRITE_TOOLS.has(name) && typeof args.project_id === 'string'
+          ? await store.transaction(args.project_id, run)
+          : await run();
         if(WRITE_TOOLS.has(name))sdkBridge.stream.notify();
         await observe({ ...base, ok: true, latency_ms: Date.now() - t0 });
         // _meta is widget-only (HOST CONTRACT §5): the widget ticket rides there, never in the model's text or structuredContent

@@ -2,7 +2,7 @@
 // plus the project navigator, workspaces, flag bucket, rebase form and run status). Every tool runs as the signed-in
 // user (the shared token or API key) and every project-scoped call checks that the project is theirs.
 // All state is in the store (Supabase sa_* in production, memory in tests): nothing here touches the filesystem store.
-import { readFileSync } from 'node:fs';
+import { readFileSync, appendFileSync } from 'node:fs';
 import { OPENAI_FILE_SCHEMA, getUploadedDocument, extractDocument, validateUploadedFile } from '../upload.mjs';
 import { createProject, ownedProject, listProjects } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
@@ -180,7 +180,17 @@ export async function callTool(ctx, user, name, a = {}) {
       if (latestIngest?.status === 'failed') return withContinuation({ project_id: a.project_id, done: false, stage: 'ingest_failed', job: null, run: latestIngest.run, error: latestIngest.error, recovery: latestIngest.recovery });
       return issueJob(store, a.project_id);
     }
-    case 'story_atom_submit': await owned(); return submitJob(store, { project_id: a.project_id, job: a.job, forms: a.forms, written_by: user });
+    case 'story_atom_submit': {
+      await owned();
+      const t0 = Date.now();
+      const result = await submitJob(store, { project_id: a.project_id, job: a.job, forms: a.forms, written_by: user });
+      if (process.env.SA_RECORD_SUBMITS) {   // proof recorder: one JSON line per submit; never throws
+        try {
+          appendFileSync(process.env.SA_RECORD_SUBMITS, JSON.stringify({ at: new Date().toISOString(), project_id: a.project_id, job: a.job, ms: Date.now() - t0, accepted: result?.accepted, forms: a.forms }) + '\n');
+        } catch { /* recorder must never break a submit */ }
+      }
+      return result;
+    }
     case 'story_atom_change': await owned(); return withRejectedChange({ project_id: a.project_id, ...(await changeGraph(store, { project_id: a.project_id, forms: a.forms, written_by: user })) });
     case 'story_atom_find': await owned(); return find(store, a.project_id, a);
     case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node);

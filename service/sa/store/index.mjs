@@ -1,10 +1,19 @@
 // Store selection: Supabase when SUPABASE_URL + SUPABASE_SECRET_KEY are set, otherwise in-memory.
 import { createMemoryStore } from './memory.mjs';
 import { createSupabaseStore } from './supabase.mjs';
+import { createCommitStore } from './commit.mjs';
 export { TABLES } from './tables.mjs';
-export { createMemoryStore, createSupabaseStore };
+export { createMemoryStore, createSupabaseStore, createCommitStore };
 
 export function createStore(env = process.env) {
-  if (env.SUPABASE_URL && env.SUPABASE_SECRET_KEY) return createSupabaseStore({ url: env.SUPABASE_URL, key: env.SUPABASE_SECRET_KEY });
-  return createMemoryStore();
+  const base = env.SUPABASE_URL && env.SUPABASE_SECRET_KEY
+    ? createSupabaseStore({ url: env.SUPABASE_URL, key: env.SUPABASE_SECRET_KEY })
+    : createMemoryStore();
+  if (env.SA_COMMIT_SAVE === '1')
+    return createCommitStore({
+      base,
+      enabled: p => !(env.SA_COMMIT_SAVE_EXCLUDE && new RegExp(env.SA_COMMIT_SAVE_EXCLUDE).test(p)),
+      log: rec => console.error(JSON.stringify(rec)),
+    });
+  return base;
 }

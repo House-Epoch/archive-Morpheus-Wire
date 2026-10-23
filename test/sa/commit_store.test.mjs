@@ -1,0 +1,281 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createCommitStore } from '../../service/sa/store/commit.mjs';
+import { createMemoryStore, createSupabaseStore } from '../../service/sa/store/index.mjs';
+import { createFakePostgrest } from '../helpers/fake_postgrest.mjs';
+import { projectWithTimePoints } from '../helpers/project.mjs';
+import { submitForm } from '../../service/sa/forms.mjs';
+import { markLivingStageComplete } from '../../service/sa/projects.mjs';
+
+const P = 'project_commit';
+const PROJECT_ROWS = ['sa_projects', 'sa_sources', 'sa_time_points', 'sa_nodes', 'sa_edges', 'sa_node_versions', 'sa_workspaces', 'sa_flags'];
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const TIMESTAMPS = new Set(['created_at', 'updated_at', 'finished_at']);
+// Drops wall-clock columns so rows from two stores can be compared.
+const strip = v => {
+  if (Array.isArray(v)) return v.map(strip);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k]) => !TIMESTAMPS.has(k)).map(([k, x]) => [k, strip(x)]));
+  return v;
+};
+const sortRows = rows => rows.slice().sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+const projectRows = (store, t) => (t === 'sa_projects'
+  ? store.list(t, { id: P }, { includeRetired: true })
+  : store.list(t, { project_id: P }, { includeRetired: true }));
+const graphRuns = base => base.list('sa_runs', { kind: 'graph_commit' });
+
+// Store-only fixture: a base that stops applying (every bulk/update write throws), so commits stay job 0.
+function crashingBase(raw) {
+  const down = async () => { throw new Error('DB_DOWN'); };
+  return { ...raw, bulkUpsert: down, bulkRemove: down, updateWhere: down };
+}
+
+// The same sequence of calls, run once per store. Results are compared after stripping timestamps.
+async function scenario(s) {
+  const out = [];
+  const step = async (label, fn) => {
+    try { out.push([label, strip(await fn())]); }
+    catch (e) { out.push([label, 'ERR:' + e.message]); }
+  };
+  const node = (id, name, version, extra = {}) => ({ project_id: P, id, kind: 'props', name, version, ...extra });
+  await step('insert project', () => s.insert('sa_projects', { id: P, name: 'Commit', owner_id: 'user_a' }));
+  await step('insert project again', () => s.insert('sa_projects', { id: P, name: 'Again', owner_id: 'user_a' }));
+  await step('get project', () => s.get('sa_projects', { id: P }));
+  await step('get missing project', () => s.get('sa_projects', { id: 'nope' }));
+  await step('insert alpha', () => s.insert('sa_nodes', node('node_alpha', 'alpha', 1)));
+  await step('insert alpha again', () => s.insert('sa_nodes', node('node_alpha', 'alpha', 1)));
+  await step('insert bravo', () => s.insert('sa_nodes', node('node_bravo', 'bravo', 2)));
+  await step('insert charlie', () => s.insert('sa_nodes', node('node_charlie', 'charlie', 3)));
+  await step('insert delta', () => s.insert('sa_nodes', node('node_delta', 'delta', 4)));
+  await step('insert retired', () => s.insert('sa_nodes', node('node_retired', 'zulu', 9, { fields: { _retired: true } })));
+  await step('list by name', () => s.list('sa_nodes', { project_id: P }, { order: 'name.asc' }));
+  await step('list by version desc limit 2', () => s.list('sa_nodes', { project_id: P }, { order: 'version.desc', limit: 2 }));
+  await step('list retired by name desc', () => s.list('sa_nodes', { project_id: P }, { order: 'name.desc', includeRetired: true }));
+  await step('list with one of', () => s.list('sa_nodes', { project_id: P, id: ['node_bravo', 'node_delta'] }, { order: 'name.asc' }));
+  await step('update matching version', () => s.update('sa_nodes', { project_id: P, id: 'node_alpha' }, { name: 'alpha2', version: 2 }, { version: 1 }));
+  await step('update refused version', () => s.update('sa_nodes', { project_id: P, id: 'node_alpha' }, { name: 'nope' }, { version: 99 }));
+  await step('remove delta', () => s.remove('sa_nodes', { project_id: P, id: 'node_delta' }));
+  await step('bulk upsert', () => s.bulkUpsert('sa_nodes', [node('node_echo', 'echo', 5), node('node_bravo', 'bravo2', 2)]));
+  await step('bulk remove', () => s.bulkRemove('sa_nodes', [{ project_id: P, id: 'node_charlie' }, { project_id: P, id: 'nothing' }]));
+  await step('update where', () => s.updateWhere('sa_nodes', { project_id: P, kind: 'props' }, { kind: 'props' }));
+  await step('list all by name (no project id)', () => s.list('sa_nodes', { kind: 'props' }, { order: 'name.asc' }));
+  await step('list nodes by name', () => s.list('sa_nodes', { project_id: P }, { order: 'name.asc' }));
+  await step('get alpha', () => s.get('sa_nodes', { project_id: P, id: 'node_alpha' }));
+  await step('insert time points', () => s.bulkUpsert('sa_time_points', [
+    { project_id: P, id: 'time_point_0002', order: 2, text: 'b', source_span: {} },
+    { project_id: P, id: 'time_point_0001', order: 1, text: 'a', source_span: {} },
+  ]));
+  await step('list time points', () => s.list('sa_time_points', { project_id: P }, { order: 'order.asc' }));
+  await step('list projects by owner', () => s.list('sa_projects', { owner_id: 'user_a' }, { order: 'name.asc' }));
+  await step('list sources columns', () => s.list('sa_sources', { project_id: P }, { columns: ['id'] }));
+  await step('list bad columns', () => s.list('sa_nodes', { project_id: P }, { columns: ['id'] }));
+  return out;
+}
+
+test('contract parity: the commit store over memory gives the same results as the memory store', async () => {
+  const plain = await scenario(createMemoryStore());
+  const commit = await scenario(createCommitStore({ base: createMemoryStore() }));
+  assert.deepEqual(commit, plain);
+  assert.ok(plain.some(([label, v]) => label === 'insert project again' && v === 'ERR:CONFLICT'));
+});
+
+test('one transaction stores one graph_commit row; a throwing transaction changes nothing and stores nothing', async () => {
+  const base = createMemoryStore();
+  const store = createCommitStore({ base });
+  await store.insert('sa_projects', { id: P, name: 'Tx', owner_id: 'user_t' });
+  assert.equal((await graphRuns(base)).length, 1);
+
+  await store.transaction(P, async () => {
+    await store.insert('sa_nodes', { project_id: P, id: 'node_a', kind: 'props', name: 'A', version: 1 });
+    await store.insert('sa_flags', { project_id: P, id: 'flag_000001', source: 'system', kind: 't', message: 'm', status: 'open' });
+  });
+  assert.equal((await graphRuns(base)).length, 2, 'two writes in one transaction = one commit');
+
+  await store.transaction(P, async () => store.get('sa_nodes', { project_id: P, id: 'node_a' }));
+  assert.equal((await graphRuns(base)).length, 2, 'a transaction with an empty delta stores nothing');
+
+  await assert.rejects(store.transaction(P, async () => {
+    await store.insert('sa_nodes', { project_id: P, id: 'node_b', kind: 'props', name: 'B', version: 1 });
+    await store.update('sa_nodes', { project_id: P, id: 'node_a' }, { name: 'changed' });
+    throw new Error('BOOM');
+  }), /BOOM/);
+  assert.equal((await graphRuns(base)).length, 2);
+  assert.equal((await store.get('sa_nodes', { project_id: P, id: 'node_a' })).name, 'A');
+  assert.equal(await store.get('sa_nodes', { project_id: P, id: 'node_b' }), null);
+  await store.flush();
+  assert.equal((await base.list('sa_nodes', { project_id: P })).length, 1);
+});
+
+test('after flush the base tables equal the memory copy and every graph_commit record is job 1', async () => {
+  const base = createMemoryStore();
+  const store = createCommitStore({ base });
+  await store.insert('sa_projects', { id: P, name: 'Flush', owner_id: 'user_f' });
+  await store.insert('sa_sources', { project_id: P, id: 'source_0001', text: 'x' });
+  await store.insert('sa_time_points', { project_id: P, id: 'time_point_0001', order: 1, text: 't', source_span: {} });
+  await store.bulkUpsert('sa_nodes', [
+    { project_id: P, id: 'node_a', kind: 'props', name: 'a', version: 1 },
+    { project_id: P, id: 'node_b', kind: 'props', name: 'b', version: 1 },
+  ]);
+  await store.insert('sa_node_versions', { project_id: P, node_id: 'node_a', version: 1, fields: {} });
+  await store.insert('sa_edges', { project_id: P, child_id: 'node_a', parent_id: 'node_b', status: 'resolved' });
+  await store.insert('sa_workspaces', { project_id: P, id: 'workspace_main', name: 'Main' });
+  await store.insert('sa_flags', { project_id: P, id: 'flag_000001', source: 'system', kind: 't', message: 'm', status: 'open' });
+  await store.update('sa_nodes', { project_id: P, id: 'node_a' }, { version: 2 });
+  await store.bulkRemove('sa_edges', [{ project_id: P, child_id: 'node_a', parent_id: 'node_b' }]);
+  await store.flush();
+
+  for (const t of PROJECT_ROWS) {
+    const want = sortRows(strip(await projectRows(store, t)));
+    const got = sortRows(strip(await projectRows(base, t)));
+    assert.deepEqual(got, want, `table ${t}`);
+  }
+  const runs = await graphRuns(base);
+  assert.ok(runs.length >= 1);
+  assert.ok(runs.every(r => r.job === 1), 'every record applied');
+});
+
+test('group commit: concurrent transactions share sa_runs rows and all resolve with the right rows', async () => {
+  const base = createMemoryStore();
+  const slow = { ...base, insert: async (t, r) => { if (t === 'sa_runs') await sleep(40); return base.insert(t, r); } };
+  const store = createCommitStore({ base: slow });
+  await store.insert('sa_projects', { id: P, name: 'Group', owner_id: 'user_g' });
+  const before = (await graphRuns(base)).length;
+
+  const results = await Promise.all([1, 2, 3, 4, 5].map(i =>
+    store.insert('sa_nodes', { project_id: P, id: `node_${i}`, kind: 'props', name: `n${i}`, version: 1 })));
+  assert.equal(results.length, 5);
+  assert.deepEqual(results.map(r => r.id).sort(), ['node_1', 'node_2', 'node_3', 'node_4', 'node_5']);
+  const added = (await graphRuns(base)).length - before;
+  assert.ok(added >= 1 && added < 5, `5 commits in ${added} sa_runs rows`);
+
+  await store.flush();
+  assert.deepEqual(sortRows(strip(await base.list('sa_nodes', { project_id: P }))), sortRows(strip(await store.list('sa_nodes', { project_id: P }))));
+  assert.equal((await base.list('sa_nodes', { project_id: P })).length, 5);
+});
+
+test('crash: stored commits that were never applied are recovered by a new store, idempotently', async () => {
+  const raw = createMemoryStore();
+  const dying = createCommitStore({ base: crashingBase(raw) });
+  await dying.insert('sa_projects', { id: P, name: 'Crash', owner_id: 'user_k' });
+  await dying.insert('sa_nodes', { project_id: P, id: 'node_a', kind: 'props', name: 'a', version: 1 });
+  await dying.transaction(P, async () => {
+    await dying.insert('sa_nodes', { project_id: P, id: 'node_b', kind: 'props', name: 'b', version: 1 });
+    await dying.insert('sa_node_versions', { project_id: P, node_id: 'node_a', version: 1, fields: {} });
+    await dying.update('sa_nodes', { project_id: P, id: 'node_a' }, { version: 2 });
+    await dying.insert('sa_node_versions', { project_id: P, node_id: 'node_a', version: 2, fields: {} });
+  });
+  const pending = await graphRuns(raw);
+  assert.ok(pending.length >= 2 && pending.every(r => r.job === 0), 'durable, not applied');
+  assert.equal((await raw.list('sa_nodes', { project_id: P })).length, 0);
+
+  const expected = {};
+  for (const t of PROJECT_ROWS) expected[t] = sortRows(strip(await projectRows(dying, t)));
+
+  const alive = createCommitStore({ base: raw });
+  const first = await alive.recover();
+  assert.equal(first.records, pending.length);
+  for (const t of PROJECT_ROWS) assert.deepEqual(sortRows(strip(await projectRows(alive, t))), expected[t], `table ${t}`);
+  assert.equal((await projectRows(alive, 'sa_node_versions')).length, 2, 'versions not doubled');
+
+  const second = await alive.recover();
+  assert.equal(second.records, 0, 'second recover finds nothing to do');
+  for (const t of PROJECT_ROWS) assert.deepEqual(sortRows(strip(await projectRows(alive, t))), expected[t], `table ${t} after second recover`);
+  assert.ok((await graphRuns(raw)).every(r => r.job === 1));
+});
+
+test('overlay: unapplied project rows are seen by no-project-id reads, and revisions rise per commit', async () => {
+  const raw = createMemoryStore();
+  const store = createCommitStore({ base: crashingBase(raw) });
+  await store.insert('sa_projects', { id: P, name: 'Before', owner_id: 'user_o' });
+  const rev = async () => (await store.list('sa_graph_revisions', { project_id: [P] }))[0]?.revision;
+  assert.equal(await rev(), 1);
+  await store.insert('sa_nodes', { project_id: P, id: 'node_a', kind: 'props', name: 'a', version: 1 });
+  assert.equal(await rev(), 2);
+
+  await store.update('sa_projects', { id: P }, { name: 'After' });
+  const owned = await store.list('sa_projects', { owner_id: 'user_o' });
+  assert.equal(owned.length, 1);
+  assert.equal(owned[0].name, 'After');
+  assert.equal(await rev(), 3);
+  assert.equal((await raw.list('sa_projects', { owner_id: 'user_o' })).length, 0, 'base has not received the commit');
+  assert.equal((await store.list('sa_nodes', { kind: 'props' })).map(n => n.id).join(), 'node_a');
+  assert.equal((await raw.list('sa_graph_revisions', { project_id: P })).length, 0, 'revisions are never written to the base');
+});
+
+test('ordering and limits through the commit store match supabase.mjs over the same database', async () => {
+  const fake = createFakePostgrest();
+  const sb = createSupabaseStore({ url: 'https://example.supabase.co', key: 'sb_secret_test', fetchImpl: fake.fetchImpl });
+  await sb.insert('sa_projects', { id: P, name: 'Order', owner_id: 'user_x' });
+  await sb.bulkUpsert('sa_nodes', [
+    { project_id: P, id: 'node_a', kind: 'props', name: 'delta', version: 2 },
+    { project_id: P, id: 'node_b', kind: 'props', name: 'alpha', version: 3 },
+    { project_id: P, id: 'node_c', kind: 'props', name: 'charlie', version: 2 },
+    { project_id: P, id: 'node_d', kind: 'props', name: 'bravo', version: 1 },
+  ]);
+  await sb.insert('sa_sources', { project_id: P, id: 'source_0001', text: 'x' });
+  const cs = createCommitStore({ base: sb });
+  const queries = [
+    ['sa_nodes', { project_id: P }, { order: 'version.desc' }],
+    ['sa_nodes', { project_id: P }, { order: 'name.asc', limit: 2 }],
+    ['sa_nodes', { project_id: P }, { order: 'name.desc,id.asc' }],
+    ['sa_nodes', { project_id: P, kind: 'props' }, { order: 'version.asc' }],
+  ];
+  for (const [t, where, o] of queries.slice(0, 4)) assert.deepEqual(await cs.list(t, where, o), await sb.list(t, where, o), `${t} ${JSON.stringify(o)}`);
+  // the fake ignores select, so only the commit side is checked for columns (PostgREST returns just the picked columns)
+  assert.deepEqual(await cs.list('sa_sources', { project_id: P }, { columns: ['id'], order: 'id.desc' }), [{ id: 'source_0001' }]);
+  await assert.rejects(cs.list('sa_nodes', { project_id: P }, { limit: -1 }), /STORE_INVALID_LIMIT/);
+  assert.deepEqual(await cs.list('sa_nodes', { project_id: P }, { limit: 0 }), []);
+});
+
+test('onCommit fires once per durable commit; an excluded project goes straight to base with no sa_runs rows', async () => {
+  const base = createMemoryStore();
+  const X = 'project_excluded';
+  const store = createCommitStore({ base, enabled: p => p !== X });
+  const calls = [];
+  store.onCommit = p => calls.push(p);
+  await store.insert('sa_projects', { id: P, name: 'On', owner_id: 'user_c' });
+  await store.insert('sa_nodes', { project_id: P, id: 'node_a', kind: 'props', name: 'a', version: 1 });
+  await store.transaction(P, async () => {
+    await store.insert('sa_nodes', { project_id: P, id: 'node_b', kind: 'props', name: 'b', version: 1 });
+    await store.insert('sa_nodes', { project_id: P, id: 'node_c', kind: 'props', name: 'c', version: 1 });
+  });
+  await store.transaction(P, async () => {});
+  assert.deepEqual(calls, [P, P, P]);
+
+  const runsBefore = (await graphRuns(base)).length;
+  await store.insert('sa_projects', { id: X, name: 'Ex', owner_id: 'user_c' });
+  await store.insert('sa_nodes', { project_id: X, id: 'node_x', kind: 'props', name: 'x', version: 1 });
+  assert.equal(calls.length, 3);
+  assert.equal((await graphRuns(base)).length, runsBefore);
+  assert.equal((await base.list('sa_nodes', { project_id: X })).length, 1);
+  assert.equal((await store.get('sa_nodes', { project_id: X, id: 'node_x' })).name, 'x');
+});
+
+test('full flow: the plain store and the commit store leave identical project rows in the base', async () => {
+  async function flow(store, wrap) {
+    const tx = (project_id, fn) => (wrap ? store.transaction(project_id, fn) : fn());
+    const { project_id } = await projectWithTimePoints(6, store);
+    const at = ['time_point_0001'];
+    await tx(project_id, () => submitForm(store, { project_id, kind: 'characters', entries: [{ name: 'Evan Mercer', description: 'bartender', confidence: 1, appearance: 'black hair', marks: [], time_points: at }] }));
+    await tx(project_id, () => submitForm(store, { project_id, kind: 'goals', entries: [{ name: 'Escape', born_from: ['character_evan_mercer'], time_points: at }] }));
+    await tx(project_id, () => submitForm(store, { project_id, kind: 'tone', entries: [{ name: 'Bleak', born_from: ['genre_noir'], time_points: at }] }));
+    await tx(project_id, () => submitForm(store, { project_id, kind: 'genre', entries: [{ name: 'Noir' }] }));
+    await tx(project_id, () => submitForm(store, { project_id, kind: 'characters', entries: [{ node: 'character_evan_mercer', expected_version: 1, appearance: 'red hair' }] }));
+    await tx(project_id, () => submitForm(store, { project_id, kind: 'characters', entries: [{ node: 'character_evan_mercer', expected_version: 1, appearance: 'blond' }] }));
+    await tx(project_id, () => markLivingStageComplete(store, project_id));
+    await tx(project_id, () => submitForm(store, { project_id, kind: 'props', entries: [{ name: 'Lighter', time_points: at }] }));
+    return project_id;
+  }
+  const plain = createMemoryStore();
+  const plainId = await flow(plain, false);
+
+  const base = createMemoryStore();
+  const commit = createCommitStore({ base });
+  const commitId = await flow(commit, true);
+  await commit.flush();
+  assert.equal(commitId, plainId);
+
+  for (const t of PROJECT_ROWS) {
+    assert.deepEqual(sortRows(strip(await projectRows(base, t))), sortRows(strip(await projectRows(plain, t))), `table ${t}`);
+  }
+  assert.ok((await plain.list('sa_nodes', { project_id: plainId })).length >= 4);
+});

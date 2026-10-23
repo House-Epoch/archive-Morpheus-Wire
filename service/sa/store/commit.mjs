@@ -1,0 +1,470 @@
+// COMMIT STORE - directive 23 (SA_COMMIT_SAVE=1). Wraps the base store (Supabase or memory).
+// Project rows are served from one in-memory copy per project (loaded once at first touch). A write tool call
+// runs as one transaction on that copy; its net delta is stored as ONE sa_runs row (kind 'graph_commit', job 0)
+// before the call returns. A per-project applier then writes the delta to the project tables and marks the
+// record job 1. recover() applies every stored-but-unapplied record at start-up.
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { isDeepStrictEqual } from 'node:util';
+import { keyCols, visibleRow } from './tables.mjs';
+import { createMemoryStore } from './memory.mjs';
+import { runId } from '../ids.mjs';
+
+const REVISION = 'sa_graph_revisions';
+const APPLY_ORDER = ['sa_projects', 'sa_sources', 'sa_time_points', 'sa_nodes', 'sa_edges', 'sa_node_versions', 'sa_workspaces', 'sa_flags'];
+const LOAD_TABLES = APPLY_ORDER.filter(t => t !== 'sa_projects');
+const PROJECT_TABLES = new Set([...APPLY_ORDER, REVISION]);
+const ALL = Symbol('all');
+const als = new AsyncLocalStorage();
+
+const idCol = t => (t === 'sa_projects' ? 'id' : 'project_id');
+const keyString = (t, row) => JSON.stringify(keyCols(t).map(c => row[c]));
+const keyObject = (t, ks) => { const v = JSON.parse(ks); return Object.fromEntries(keyCols(t).map((c, i) => [c, v[i]])); };
+const affectedOf = v => (v === undefined ? ALL : Array.isArray(v) ? new Set(v) : new Set([v]));
+const sleep = ms => new Promise(resolve => { const t = setTimeout(resolve, ms); t.unref?.(); });
+const errText = e => String(e?.message || e);
+
+// Same validation errors as memory.mjs / supabase.mjs.
+function checkOptions(table, o) {
+  if (o.limit !== undefined && (!Number.isInteger(o.limit) || o.limit < 0)) throw new Error('STORE_INVALID_LIMIT');
+  if (o.columns && (table !== 'sa_sources' || !Array.isArray(o.columns) || !o.columns.length
+    || o.columns.some(c => typeof c !== 'string' || !/^[a-z_][a-z0-9_]*$/.test(c)))) throw new Error('STORE_INVALID_COLUMNS');
+}
+
+// Postgres-like ordering: NULL is the largest value (last on asc, first on desc); numbers numeric; others by code unit.
+function compareValues(a, b) {
+  const an = a === null || a === undefined, bn = b === null || b === undefined;
+  if (an || bn) return an && bn ? 0 : an ? 1 : -1;
+  if (typeof a === 'boolean') a = Number(a);
+  if (typeof b === 'boolean') b = Number(b);
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  const x = String(a), y = String(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+// Caller's order ("col.asc,col.desc"), then the key columns ascending (as supabase.mjs appends them).
+function sortRows(table, rows, order) {
+  const spec = (order || '').split(',').filter(Boolean).map(part => {
+    const [col, dir = 'asc'] = part.split('.');
+    return { col, dir: dir === 'desc' ? -1 : 1 };
+  });
+  for (const c of keyCols(table)) if (!spec.some(s => s.col === c)) spec.push({ col: c, dir: 1 });
+  return rows.slice().sort((a, b) => {
+    for (const { col, dir } of spec) {
+      const n = compareValues(a[col], b[col]) * dir;
+      if (n) return n;
+    }
+    return 0;
+  });
+}
+
+function finalize(table, rows, o) {
+  let out = rows.filter(r => visibleRow(table, r, !!o.includeRetired));
+  out = sortRows(table, out, o.order);
+  if (o.limit !== undefined) out = out.slice(0, o.limit);
+  if (o.columns) return out.map(r => Object.fromEntries(o.columns.map(c => [c, r[c]])));
+  return out;
+}
+
+// Applies one batch of durable records to the base tables: upserts in table order, deletes in reverse, then mark job 1.
+async function applyRecords(base, recs) {
+  const merged = new Map();
+  let ops = 0;
+  for (const rec of recs) for (const op of rec.ops) {
+    ops++;
+    if (op.t === REVISION) continue;
+    merged.set(op.t + '\n' + keyString(op.t, op.k), op);   // last op per key wins
+  }
+  const upserts = new Map(APPLY_ORDER.map(t => [t, []]));
+  const removes = new Map(APPLY_ORDER.map(t => [t, []]));
+  for (const op of merged.values()) (op.r ? upserts : removes).get(op.t).push(op.r ?? op.k);
+  for (const t of APPLY_ORDER) if (upserts.get(t).length) await base.bulkUpsert(t, upserts.get(t));
+  for (const t of [...APPLY_ORDER].reverse()) if (removes.get(t).length) await base.bulkRemove(t, removes.get(t));
+  await base.updateWhere('sa_runs', { id: recs.map(r => r.id) }, { job: 1, finished_at: new Date().toISOString() });
+  return { ops };
+}
+
+export function createCommitStore({ base, enabled = () => true, log = () => {} }) {
+  const copies = new Map();       // project id -> Promise<entry>; entry = { store, active, epoch }
+  const proj = new Map();         // project id -> { queue, writing, pending, applying, seq, epoch, failure }
+  const tails = new Map();        // project id -> mutex tail
+  const lastRevision = new Map(); // project id -> highest revision this process has committed
+  const totals = { commits: 0, groups: 0, applied: 0 };
+  const isOn = p => typeof p === 'string' && enabled(p);
+
+  const stateOf = p => {
+    let st = proj.get(p);
+    if (!st) proj.set(p, st = { queue: [], writing: null, pending: [], applying: null, seq: 0, epoch: 0, failure: null });
+    return st;
+  };
+
+  // One mutex per project. acquire() resolves to the release function.
+  function acquire(p) {
+    const prev = tails.get(p) ?? Promise.resolve();
+    let release;
+    const mine = new Promise(resolve => { release = resolve; });
+    tails.set(p, prev.then(() => mine));
+    return prev.then(() => release);
+  }
+
+  const keyOf = (t, ks) => keyObject(t, ks);
+
+  function newEntry() {
+    const entry = { store: null, active: null, epoch: 0 };
+    entry.store = createMemoryStore({
+      onChange: (t, ks, before) => {
+        const tx = entry.active;
+        if (!tx) return;
+        const id = t + '\n' + ks;
+        if (!tx.touched.has(id)) tx.touched.set(id, { t, ks, key: keyOf(t, ks), before });
+      },
+    });
+    return entry;
+  }
+
+  // Waits until the project has no queued/running durable write and no running applier.
+  async function settle(p) {
+    const st = proj.get(p);
+    if (!st) return;
+    while (st.writing || st.applying) await (st.writing || st.applying);
+  }
+
+  async function loadCopy(p) {
+    for (;;) {
+      await settle(p);
+      const st = stateOf(p);
+      const startEpoch = st.epoch;
+      const entry = newEntry();
+      const now = new Date().toISOString();
+      const pr = await base.get('sa_projects', { id: p }, { includeRetired: true });
+      if (pr) entry.store._put('sa_projects', keyString('sa_projects', pr), pr);
+      for (const t of LOAD_TABLES) {
+        for (const row of await base.list(t, { project_id: p }, { includeRetired: true })) entry.store._put(t, keyString(t, row), row);
+      }
+      const rev = (await base.list(REVISION, { project_id: p }))[0];
+      const revision = Math.max(rev?.revision ?? 0, lastRevision.get(p) ?? 0);
+      entry.store._put(REVISION, keyString(REVISION, { project_id: p }),
+        { ...(rev ?? {}), project_id: p, revision, updated_at: rev?.updated_at ?? now });
+      if (st.epoch === startEpoch) { entry.epoch = st.epoch; return entry; }
+    }
+  }
+
+  function ensureLoaded(p) {
+    let pr = copies.get(p);
+    if (!pr) {
+      pr = loadCopy(p).catch(error => { if (copies.get(p) === pr) copies.delete(p); throw error; });
+      copies.set(p, pr);
+    }
+    return pr;
+  }
+
+  // Net delta of a transaction: final raw row per touched key, only where it differs from the before-image.
+  async function delta(entry, tx) {
+    const ops = [];
+    for (const t of tx.touched.values()) {
+      if (t.t === REVISION) continue;
+      const cur = (await entry.store.get(t.t, t.key, { includeRetired: true })) ?? null;
+      if (!isDeepStrictEqual(t.before ?? null, cur)) ops.push({ t: t.t, k: t.key, r: cur });
+    }
+    return ops;
+  }
+
+  function undo(entry, tx) {
+    for (const t of tx.touched.values()) entry.store._put(t.t, t.ks, t.before);
+  }
+
+  async function insertRun(record) {
+    for (let attempt = 0; ; attempt++) {
+      const id = runId();
+      try { await base.insert('sa_runs', { id, ...record }); return id; }
+      catch (error) { if (error.message !== 'CONFLICT' || attempt >= 5) throw error; }
+    }
+  }
+
+  // Durable writer: takes everything queued, stores it as one sa_runs row (group commit).
+  function enqueue(p, st, epoch, seq, ops) {
+    return new Promise((resolve, reject) => {
+      if (epoch !== st.epoch) return reject(st.failure ?? new Error('COMMIT_STORE_RESET'));
+      st.queue.push({ epoch, seq, ops, resolve, reject });
+      if (!st.writing) st.writing = writeLoop(p, st);
+    });
+  }
+
+  async function writeLoop(p, st) {
+    while (st.queue.length) await writeBatch(p, st, st.queue.splice(0));
+    st.writing = null;
+  }
+
+  async function writeBatch(p, st, batch) {
+    const live = [];
+    for (const item of batch) {
+      if (item.epoch === st.epoch) live.push(item);
+      else item.reject(st.failure ?? new Error('COMMIT_STORE_RESET'));
+    }
+    if (!live.length) return;
+    const record = {
+      project_id: null, kind: 'graph_commit', status: 'done', job: 0, jobs: live.length,
+      result: { project_id: p, seq_from: live[0].seq, seq_to: live[live.length - 1].seq, ops: live.flatMap(i => i.ops) },
+      error: null, finished_at: null,
+    };
+    let id;
+    try {
+      id = await insertRun(record);
+    } catch (error) {
+      // Later commits were built on this one: drop the copy, reject this batch and everything queued after it.
+      st.failure = error;
+      st.epoch++;
+      copies.delete(p);
+      for (const item of live) item.reject(error);
+      log({ event: 'commit_store_failed', project_id: p, error: errText(error) });
+      return;
+    }
+    totals.groups++;
+    totals.commits += live.length;
+    for (const item of live) item.resolve();
+    st.pending.push({ id, ops: record.result.ops, n: live.length });
+    if (!st.applying) st.applying = applyLoop(p, st);
+  }
+
+  async function applyLoop(p, st) {
+    while (st.pending.length) await applyWithRetry(p, st.pending.splice(0));
+    st.applying = null;
+  }
+
+  async function applyWithRetry(p, recs) {
+    const ops = recs.reduce((n, r) => n + r.ops.length, 0);
+    for (let attempt = 0; ; attempt++) {
+      const t0 = Date.now();
+      try {
+        await applyRecords(base, recs);
+        totals.applied += recs.length;
+        log({ event: 'commit_applied', project_id: p, records: recs.length, ops, ms: Date.now() - t0 });
+        return;
+      } catch (error) {
+        log({ event: 'commit_apply_failed', project_id: p, attempt, error: errText(error) });
+        await sleep(Math.min(30000, 1000 * 2 ** attempt));
+      }
+    }
+  }
+
+  // One transaction on project p: fn runs against the memory copy; the delta is durable before this resolves.
+  async function runTx(p, fn) {
+    const release = await acquire(p);
+    let durable = null, result;
+    try {
+      const entry = await ensureLoaded(p);
+      const st = stateOf(p);
+      const tx = { touched: new Map() };
+      let ops;
+      entry.active = tx;
+      try {
+        result = await als.run({ project_id: p, entry }, fn);
+        ops = await delta(entry, tx);
+      } catch (error) {
+        undo(entry, tx);
+        throw error;
+      } finally {
+        entry.active = null;
+      }
+      if (ops.length) {
+        const seq = ++st.seq;
+        const rev = await entry.store.get(REVISION, { project_id: p });
+        const revision = (rev?.revision ?? 0) + 1;
+        entry.store._put(REVISION, keyString(REVISION, { project_id: p }),
+          { ...(rev ?? {}), project_id: p, revision, updated_at: new Date().toISOString() });
+        lastRevision.set(p, revision);
+        durable = enqueue(p, st, entry.epoch, seq, ops);   // synchronous push, so queue order = seq order
+      }
+    } finally {
+      release();
+    }
+    if (durable) {
+      await durable;
+      try { api.onCommit?.(p); } catch { /* listeners never fail a commit */ }
+    }
+    return result;
+  }
+
+  async function writeProject(p, op) {
+    const ctx = als.getStore();
+    if (ctx?.project_id === p) return op(ctx.entry);
+    return runTx(p, () => op(als.getStore().entry));
+  }
+
+  async function readProject(p, fn) {
+    const ctx = als.getStore();
+    if (ctx?.project_id === p) return fn(ctx.entry);
+    const release = await acquire(p);
+    try { return await fn(await ensureLoaded(p)); }
+    finally { release(); }
+  }
+
+  // Base write that can touch loaded projects: wait for them to settle, write, then drop their copies.
+  async function baseWrite(table, affected, op) {
+    const ctx = als.getStore();
+    const targets = [...copies.keys()].filter(p => affected === ALL || affected.has(p)).sort();
+    if (ctx && targets.includes(ctx.project_id)) throw new Error('COMMIT_STORE_BASE_WRITE_IN_TRANSACTION');
+    const releases = [];
+    try {
+      for (const p of targets) releases.push(await acquire(p));
+      for (const p of targets) await settle(p);
+      const out = await op();
+      for (const p of targets) copies.delete(p);
+      if (targets.length) log({ event: 'commit_store_base_write', table, projects: targets });
+      return out;
+    } finally {
+      releases.forEach(r => r());
+    }
+  }
+
+  // Reads with no single project id (or an array): base rows, with every loaded project replaced by its memory rows.
+  async function overlayList(table, where, o) {
+    const idc = idCol(table), pv = where[idc], ctx = als.getStore();
+    const cands = [...copies.keys()].filter(p => pv === undefined || (Array.isArray(pv) ? pv.includes(p) : pv === p)).sort();
+    const candSet = new Set(cands);
+    const releases = [];
+    try {
+      for (const p of cands) if (p !== ctx?.project_id) releases.push(await acquire(p));
+      const kept = (await base.list(table, where, { includeRetired: true })).filter(r => !candSet.has(r[idc]));
+      const mem = [];
+      for (const p of cands) {
+        const entry = ctx?.project_id === p ? ctx.entry : await ensureLoaded(p);
+        mem.push(...await entry.store.list(table, where, { includeRetired: true }));
+      }
+      return finalize(table, [...kept, ...mem], o);
+    } finally {
+      releases.forEach(r => r());
+    }
+  }
+
+  // Bulk upsert / remove: rows of enabled projects go to memory transactions, the rest to base.
+  async function bulkWrite(table, rows, method) {
+    if (!rows.length) return 0;
+    const idc = idCol(table), groups = new Map(), rest = [];
+    for (const r of rows) {
+      const p = r?.[idc];
+      if (isOn(p)) { if (!groups.has(p)) groups.set(p, []); groups.get(p).push(r); }
+      else rest.push(r);
+    }
+    let n = 0;
+    for (const [p, g] of groups) n += await writeProject(p, e => e.store[method](table, g));
+    if (rest.length) {
+      const affected = rest.some(r => r?.[idc] === undefined) ? ALL : new Set(rest.map(r => r[idc]));
+      n += await baseWrite(table, affected, () => base[method](table, rest));
+    }
+    return n;
+  }
+
+  const api = {
+    kind: 'commit',
+    commit: true,
+    onCommit: null,
+
+    async transaction(p, fn) {
+      if (!isOn(p)) return fn();
+      if (als.getStore()?.project_id === p) return fn();
+      return runTx(p, fn);
+    },
+
+    async insert(table, row) {
+      if (!PROJECT_TABLES.has(table)) return base.insert(table, row);
+      const p = row?.[idCol(table)];
+      if (isOn(p)) return writeProject(p, e => e.store.insert(table, row));
+      return baseWrite(table, affectedOf(p), () => base.insert(table, row));
+    },
+
+    async get(table, key, opts) {
+      if (!PROJECT_TABLES.has(table)) return base.get(table, key, opts);
+      const p = key?.[idCol(table)];
+      if (isOn(p)) return readProject(p, e => e.store.get(table, key, opts));
+      return base.get(table, key, opts);
+    },
+
+    async list(table, where = {}, opts = {}) {
+      if (!PROJECT_TABLES.has(table)) return base.list(table, where, opts);
+      const o = opts ?? {};
+      checkOptions(table, o);
+      if (o.limit === 0) return [];
+      const p = where?.[idCol(table)];
+      if (typeof p === 'string') {
+        if (!enabled(p)) return base.list(table, where, opts);
+        return readProject(p, async e => finalize(table, await e.store.list(table, where, { includeRetired: true }), o));
+      }
+      return overlayList(table, where, o);
+    },
+
+    async update(table, key, patch, match) {
+      if (!PROJECT_TABLES.has(table)) return base.update(table, key, patch, match);
+      const p = key?.[idCol(table)];
+      if (isOn(p)) return writeProject(p, e => e.store.update(table, key, patch, match));
+      return base.update(table, key, patch, match);
+    },
+
+    async remove(table, where) {
+      if (!PROJECT_TABLES.has(table)) return base.remove(table, where);
+      const p = where?.[idCol(table)];
+      if (isOn(p)) return writeProject(p, e => e.store.remove(table, where));
+      return baseWrite(table, affectedOf(p), () => base.remove(table, where));
+    },
+
+    async updateWhere(table, where, patch) {
+      if (!PROJECT_TABLES.has(table)) return base.updateWhere(table, where, patch);
+      if (!where || !Object.keys(where).length) throw new Error('STORE_UPDATE_NEEDS_FILTER');
+      const p = where[idCol(table)];
+      if (isOn(p)) return writeProject(p, e => e.store.updateWhere(table, where, patch));
+      return baseWrite(table, affectedOf(p), () => base.updateWhere(table, where, patch));
+    },
+
+    async bulkUpsert(table, rows) {
+      if (!PROJECT_TABLES.has(table)) return base.bulkUpsert(table, rows);
+      return bulkWrite(table, rows, 'bulkUpsert');
+    },
+
+    async bulkRemove(table, keys) {
+      if (!PROJECT_TABLES.has(table)) return base.bulkRemove(table, keys);
+      return bulkWrite(table, keys, 'bulkRemove');
+    },
+
+    // Start-up: apply every stored graph_commit record that is not applied yet, in creation order.
+    async recover() {
+      const rows = await base.list('sa_runs', { kind: 'graph_commit', job: 0 }, { order: 'created_at.asc' });
+      rows.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0)
+        || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      const groups = new Map();
+      let ops = 0;
+      for (const row of rows) {
+        const p = row.result?.project_id;
+        if (!groups.has(p)) groups.set(p, []);
+        groups.get(p).push({ id: row.id, ops: row.result?.ops ?? [] });
+        ops += row.result?.ops?.length ?? 0;
+      }
+      for (const [p, recs] of groups) {
+        await applyRecords(base, recs);
+        copies.delete(p);
+        log({ event: 'commit_recovered', project_id: p, records: recs.length });
+      }
+      return { records: rows.length, projects: groups.size, ops };
+    },
+
+    // Resolves when every queued commit of every project is durable and applied.
+    async flush() {
+      for (;;) {
+        const ps = new Set([...copies.keys(), ...proj.keys()]);
+        for (const p of ps) (await acquire(p))();   // let in-flight transactions finish and enqueue
+        const busy = [...ps].filter(p => { const st = proj.get(p); return st && (st.writing || st.applying); });
+        if (!busy.length) return;
+        await Promise.all(busy.map(settle));
+      }
+    },
+
+    stats() {
+      return { loaded: [...copies.keys()], commits: totals.commits, groups: totals.groups, applied: totals.applied };
+    },
+  };
+
+  // Every other base method (e.g. verifyLegacySdkToken) is forwarded, bound to the base.
+  for (const k of Object.keys(base)) {
+    if (k in api || typeof base[k] !== 'function') continue;
+    api[k] = (...args) => base[k](...args);
+  }
+  return api;
+}
