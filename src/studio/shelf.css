@@ -17,10 +17,11 @@
 /* Generated cover (no image yet): the art fills the tape, the title sits on its shaded foot. */
 /* Bleeds 1px past the tape and takes no text colour, so no light hairline shows at a fractional edge. */
 .st-shelf-page .st-cover-art { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); display: block; color: transparent; }
-.st-shelf-page .st-standin .st-cover-title { position: relative; font-size: 16px; -webkit-line-clamp: 4; line-clamp: 4; }
-.st-shelf-page .st-cover-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; max-width: 100%; overflow-wrap: break-word; word-break: normal; hyphens: none; font-size: 18px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; color: rgba(244, 246, 250, 0.96); text-shadow: 0 2px 14px rgba(0, 0, 0, 0.45); }
-.st-shelf-page .st-cover-strip { position: absolute; left: 0; right: 0; bottom: 0; padding: 36px 12px 12px; background: linear-gradient(180deg, transparent, rgba(5, 7, 13, 0.88) 70%); font-family: inherit; text-align: left; }
-.st-shelf-page .st-cover-strip .st-cover-title { -webkit-line-clamp: 3; line-clamp: 3; font-size: 18px; }
+/* The title foot, the same on real and generated covers: a dark scrim of constant height that holds contrast on light, busy or plain art, */
+/* an optional small label (the group in "Group - Part" names), then the title in up to three balanced lines with a tight shadow for crisp edges. */
+.st-shelf-page .st-cover-strip { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; box-sizing: border-box; min-height: 40%; padding: 40px 12px 13px; background: linear-gradient(180deg, rgba(5, 7, 13, 0) 0, rgba(5, 7, 13, 0.62) 30%, rgba(5, 7, 13, 0.9) 58%, rgba(5, 7, 13, 0.95) 100%); font-family: inherit; text-align: left; pointer-events: none; }
+.st-shelf-page .st-cover-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10px; font-weight: 600; line-height: 1.3; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(222, 228, 248, 0.86); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); }
+.st-shelf-page .st-cover-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; max-width: 100%; overflow-wrap: break-word; word-break: normal; hyphens: none; font-size: 15px; font-weight: 650; line-height: 1.25; letter-spacing: -0.005em; text-wrap: balance; color: #f6f8fc; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); }
 .st-shelf-page .st-tag { position: absolute; z-index: 2; top: 8px; left: 8px; padding: 2px 7px; border-radius: 999px; background: rgba(8, 11, 22, 0.72); color: #e9edf8; font-size: 10.5px; line-height: 1.4; pointer-events: none; }
 .st-shelf-page .st-label-btn { position: absolute; z-index: 2; top: 6px; right: 6px; transform: none; width: 28px; height: 28px; border-radius: 50%; background: rgba(8, 11, 22, 0.72); color: #f4f6fa; font-size: 16px; }
 .st-shelf-page .st-label-btn:hover, .st-shelf-page .st-label-btn:focus-visible { color: #fff; background: rgba(60, 70, 130, 0.9); }
