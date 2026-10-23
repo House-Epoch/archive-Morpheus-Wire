@@ -12,7 +12,7 @@ import { runStage1, runStage2, lightestFor } from './pregraph.mjs';
 const { models: modelsFor } = await cr('models.js');
 import { openChat } from './chat.mjs';
 import { listApprovals, previewApproval, forwardSdkTool, closeSession, serveWidget } from './approval.mjs';
-import { importConnections, mediaStatus, startConnect, finishConnect, checkConnection, disconnect } from './media.mjs';
+import { importConnections, mediaStatus, startConnect, finishConnect, checkConnection, listModels, disconnect } from './media.mjs';
 import { renderTimeline } from './render.mjs';
 import { resolveRenderPlan } from './render-plan.mjs';
 
@@ -117,6 +117,7 @@ const anyRuntime = async projectId => {
 route('GET', '/api/media', async (_p, _b, _req, url) => mediaStatus(await anyRuntime(url.searchParams.get('project'))));
 route('POST', '/api/media/:provider/connect', async ({ provider }, body, req) => startConnect(await anyRuntime(body.project), provider, req.headers.origin || body.return_origin));
 route('POST', '/api/media/:provider/check', async ({ provider }, body) => checkConnection(await anyRuntime(body.project), provider));
+route('GET', '/api/media/:provider/models', async ({ provider }, _b, _req, url) => listModels(await anyRuntime(url.searchParams.get('project')), provider));
 route('POST', '/api/media/:provider/disconnect', async ({ provider }, body) => disconnect(await anyRuntime(body.project), provider));
 // the provider sends the browser back here (loopback redirect); the sign-in was started in one of the open projects
 route('GET', '/api/media/:provider/callback', async ({ provider }, _b, _req, url, res) => {

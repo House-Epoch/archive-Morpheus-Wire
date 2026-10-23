@@ -134,6 +134,27 @@ export async function checkConnection(rt, providerId) {
   return providers.check(p, LOCAL_USER);   // token() is hooked: syncs in first, exports a refresh after
 }
 
+/** The provider's own model catalog (Higgsfield models_explore {action:'list'}): free and read-only, same connection path as checkConnection. */
+const CATALOG_TOOL = { higgsfield: 'models_explore' };
+export async function listModels(rt, providerId) {
+  const { providers, providerById } = rt.mwLocal;
+  const p = providerById(providerId);
+  if (!p || !visible(p)) throw Object.assign(new Error('NO_SUCH_PROVIDER'), { status: 404 });
+  const name = CATALOG_TOOL[p.id];
+  if (!name) throw Object.assign(new Error('NO_MODEL_CATALOG'), { status: 404 });
+  hookProviders(rt);
+  await syncSafe(rt);
+  return providers.session(p, LOCAL_USER, async session => {   // token() is hooked: syncs in first, exports a refresh after
+    const tool = (await session.tools()).find(t => t.name === name);
+    if (!tool) throw Object.assign(new Error('provider_tool_not_found'), { status: 404 });
+    const res = await session.call(name, { action: 'list' });   // read-only listing; never a generate_* tool
+    const text = (res.content || []).map(c => c.text || '').join('\n');
+    let parsed = res.structuredContent ?? null;
+    if (!parsed) { try { parsed = JSON.parse(text); } catch { /* keep text */ } }
+    return { provider: p.id, tool: name, isError: !!res.isError, models: parsed, text: parsed ? undefined : text.slice(0, 20000), input_schema: tool.inputSchema };
+  });
+}
+
 export async function disconnect(rt, providerId) {
   const { providers, providerById } = rt.mwLocal;
   const r = await providers.disconnect(providerById(providerId), LOCAL_USER);
