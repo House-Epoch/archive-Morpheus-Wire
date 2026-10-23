@@ -134,7 +134,7 @@ test('updates are append only, inferred is marked, no node_retire is ever sent',
   assert.ok(changes.every(keys => !(keys.includes('semantic_relation') && keys.length > 1)));
 });
 
-test('an inbox note during a level is triaged at the boundary and its levels run ahead of the rest', async () => {
+test('an inbox note during a level is triaged at the boundary and its levels join the upward walk (lowest level first)', async () => {
   let loopRef;
   const t = make({ script: async ({ level, body }) => {
     if (Number.isNaN(level)) return reply({ items: [{ inbox: 'inbox_1', levels: [4, 2, 4, 9], about: [], why: 'w' }], placements: [] });
@@ -153,7 +153,7 @@ test('an inbox note during a level is triaged at the boundary and its levels run
   assert.equal(t.overlap(), 1);
   const reasons = t.loop.status().completed.map(c => c.level + ':' + c.reason);
   assert.ok(reasons.includes('2:inbox:inbox_1'));
-  assert.ok(reasons.includes('4:inbox:inbox_1'));
+  assert.ok(reasons.includes('4:mvg_full_pass;inbox:inbox_1'));
 });
 
 test('added source: time points are filled, dialogue and actions are written with their owners', async () => {
