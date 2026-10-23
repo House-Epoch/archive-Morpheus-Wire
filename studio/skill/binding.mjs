@@ -4,8 +4,11 @@
 // with identical input and a third tie-break call settles only what the two answers disagree on. Everything is written through
 // story_atom_change. Nothing is ever retired, deleted, renamed or split: identities are expressed as born_from (characters) and
 // same_as (every other kind), owners as spoken_by / done_by / involves / worn_by.
-import { readFileSync } from 'node:fs';
 import { answerOf } from '../pregraph.mjs';
+import {
+  loadDefs, schemaBlock, rosterBlock, tieredCall, usageFields, S, idField, newVsReused, nameKey, loadPrompt, tier1Text,
+  identityConflict, IDENTITY_REASON, prepareWrite, ENUM_BUDGET,
+} from './schema.mjs';
 
 export const CHUNK = 60;            // nodes per round 1 / wardrobe call
 export const STRETCH = 40;          // time points per dialogue / action call
@@ -17,25 +20,123 @@ export const READINGS = ['dawn', 'morning', 'midday', 'afternoon', 'late_afterno
 const ATTEMPTS = 3;
 const STOP = new Set(['the', 'a', 'an', 'of', 'int', 'ext', 'day', 'night', 'continuous', 'v', 'o', 's', 'cont', 'd']);
 const ONE = { characters: 'person', locations: 'place', props: 'object', wardrobe: 'outfit' };
-const TOD_TIEBREAK_SHAPE = '{"readings":[{"time_point":"time point id","reading":"night"}],"groups":[{"canonical":"FULLEST NAME AS WRITTEN","members":["time of day node ids, at least two"],"why":"one short line"}]}';
 
-// ---------------------------------------------------------------- prompts
-const promptFile = name => readFileSync(new URL(`./prompts/binding_${name}.md`, import.meta.url), 'utf8').trim();
+// ---------------------------------------------------------------- call types, schema options, answer forms
+// callType = binding_<kind> | binding_tiebreak_<kind> | binding_reconcile_<kind> (reconcile: characters, locations, props, wardrobe).
+const BASE_KINDS = ['characters', 'locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe'];
+const SCHEMA_OPTS = {
+  characters: { kinds: ['characters'], relations: [] },
+  locations: { kinds: ['locations'], relations: ['same_as'] },
+  props: { kinds: ['props'], relations: ['same_as'] },
+  time_of_day: { kinds: ['time_of_day'], relations: ['same_as'], timePoint: true },
+  dialogue: { kinds: ['dialogue', 'characters'], relations: ['spoken_by', 'same_as'] },
+  action: { kinds: ['action', 'characters', 'props', 'locations'], relations: ['done_by', 'involves', 'same_as'] },
+  wardrobe: { kinds: ['wardrobe', 'characters'], relations: ['same_as'] },
+};
+const OWNER_KINDS = { dialogue: ['characters'], action: ['characters', 'props', 'locations'], wardrobe: ['characters'] };
 const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (whole, k) => (k in vars ? vars[k] : whole));
-const shapeOf = system => system.split('\n').find(l => l.startsWith('{"')) ?? '';
-const tiebreakSystem = (kind, system) => fill(promptFile('tiebreak'), { KIND: kind, SHAPE: kind === 'time_of_day' ? TOD_TIEBREAK_SHAPE : shapeOf(system) });
-const reconcileSystem = kind => fill(promptFile('reconcile'), { KIND: kind, ONE: ONE[kind] });
+const parseCallType = callType => {
+  const m = /^binding_(?:(tiebreak|reconcile)_)?(.+)$/.exec(callType);
+  if (!m || !SCHEMA_OPTS[m[2]]) throw new Error('unknown binding call type ' + callType);
+  return { variant: m[1] ?? '', kind: m[2] };
+};
 
-/** {name: exact system text} for every call type (used to post the prompts to the board). */
-export function bindingPrompts() {
-  const out = {};
-  for (const kind of ['characters', 'locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe']) {
-    const system = promptFile(kind);
-    out[`binding_${kind}`] = system;
-    out[`binding_tiebreak_${kind}`] = tiebreakSystem(kind, system);
+/**
+ * The answer form (strict JSON schema) of one call type. ids = null -> every id field is a plain string (formatStatic, only used to
+ * render Tier 1); ids = {of(kinds) -> snapshot ids, tps} -> id fields are enums of snapshot ids while they fit the budget (formatSent).
+ */
+export function answerFormat(defs, callType, ids = null) {
+  const { variant, kind } = parseCallType(callType);
+  const budget = { left: ENUM_BUDGET };
+  const id = (kinds, d, nullable = false) => (ids ? idField(ids.of(kinds), d, budget, nullable) : nullable ? S.nstr(d) : S.str(d));
+  const tp = d => (ids ? idField(ids.tps, d, budget) : S.str(d));
+  const evidence = () => S.arr(S.str('time point id'));
+  const group = (members, withEvidence) => S.obj({
+    canonical: S.str('FULLEST NAME AS WRITTEN'), members: S.arr(members),
+    ...(withEvidence ? { evidence: evidence() } : {}), why: S.str('one short line'),
+  });
+  const groups = (withEvidence = true) => S.arr(group(variant === 'reconcile' ? S.str('id of an item you join') : id([kind], `${kind} node id`), withEvidence));
+  const own = () => id([kind], `${kind} node id`);
+  const owners = d => S.arr(id(OWNER_KINDS[kind] ?? [], d));
+  const continuations = () => S.arr(S.obj({ members: S.arr(own()) }));
+  if (variant === 'reconcile') return S.obj({ groups: groups() });
+  switch (kind) {
+    case 'characters': case 'locations': case 'props': return S.obj({ groups: groups() });
+    case 'time_of_day': {
+      const reading = () => S.enum(defs.timeOfDay, 'time of day reading');
+      return variant === 'tiebreak'
+        ? S.obj({ readings: S.arr(S.obj({ time_point: tp('time point id'), reading: reading() })), groups: groups(false) })
+        : S.obj({ changes: S.arr(S.obj({ from: tp('time point id where this reading starts'), reading: reading(), evidence: S.str('the exact source words that signal it') })), groups: groups(false) });
+    }
+    case 'dialogue': return S.obj({
+      lines: S.arr(S.obj({ node: own(), speaker: id(['characters'], 'canonical character id', true), off_screen: S.bool(), evidence: evidence() })), continuations: continuations(),
+    });
+    case 'action': return S.obj({
+      actions: S.arr(S.obj({ node: own(), done_by: owners('canonical character, prop or location id'), involves: owners('canonical id'), evidence: evidence() })), continuations: continuations(),
+    });
+    case 'wardrobe': return S.obj({
+      wardrobe: S.arr(S.obj({ node: own(), worn_by: owners('canonical character id'), evidence: evidence() })), groups: groups(false),
+    });
+    default: throw new Error('no answer form for ' + callType);
   }
-  for (const kind of Object.keys(ONE)) out[`binding_reconcile_${kind}`] = reconcileSystem(kind);
-  return out;
+}
+
+const tier1Cache = new WeakMap();
+/** Tier 1 of one call type: schema block, the prompt with its static placeholders filled, the answer form. Identical on every call of that type. */
+export function tier1For(defs, callType) {
+  if (!tier1Cache.has(defs)) tier1Cache.set(defs, new Map());
+  const cache = tier1Cache.get(defs);
+  if (!cache.has(callType)) {
+    const { variant, kind } = parseCallType(callType);
+    const prompt = fill(loadPrompt(variant ? `binding_${variant}` : `binding_${kind}`), { KIND: kind, ONE: ONE[kind] });
+    cache.set(callType, tier1Text({ schema: schemaBlock(defs, SCHEMA_OPTS[kind]), prompt, format: answerFormat(defs, callType, null) }));
+  }
+  return cache.get(callType);
+}
+
+const callTypesOf = () => [
+  ...BASE_KINDS.flatMap(kind => [`binding_${kind}`, `binding_tiebreak_${kind}`]),
+  ...Object.keys(ONE).map(kind => `binding_reconcile_${kind}`),
+];
+
+/** {callType: Tier 1 text} for every call type. */
+export function bindingTier1s(defs) {
+  if (!defs) throw new Error('bindingTier1s needs the Story Atom definitions (await loadDefs())');
+  return Object.fromEntries(callTypesOf().map(t => [t, tier1For(defs, t)]));
+}
+/** Same texts as bindingTier1s (the exact system message of each call type). */
+export const bindingPrompts = defs => bindingTier1s(defs);
+
+// ---------------------------------------------------------------- Tier 2: one snapshot per round
+/** The round's snapshot read: roster text (Tier 2), ids by kind for the enums, existing ids / names for new-vs-reused. */
+function makeSnap(defs, g) {
+  const nodes = [...g.nodes.values()].map(({ id, kind, name }) => ({ id, kind, name }));
+  const byKind = new Map();
+  for (const n of nodes) { if (!byKind.has(n.kind)) byKind.set(n.kind, []); byKind.get(n.kind).push(n.id); }
+  const formats = new Map();
+  const snap = {
+    tier2: rosterBlock(nodes, { canonOf: canonicalMap(g), defs }),
+    ids: new Set(nodes.map(n => n.id)), names: new Set(nodes.map(n => nameKey(n.name)).filter(Boolean)),
+    idsFor: { of: kinds => uniq(kinds.flatMap(k => byKind.get(k) ?? [])), tps: g.tps.map(t => t.id) },
+    format: callType => { if (!formats.has(callType)) formats.set(callType, answerFormat(defs, callType, snap.idsFor)); return formats.get(callType); },
+  };
+  return snap;
+}
+
+/** What an answer pointed at (refs) and the canonical names it asks for that match no existing node (news), for new-vs-reused counts. */
+function refsNews(decision, snap) {
+  const refs = [], news = [];
+  const d = decision ?? {};
+  for (const gr of Array.isArray(d.groups) ? d.groups : []) {
+    refs.push(...(Array.isArray(gr?.members) ? gr.members : []));
+    if (typeof gr?.canonical === 'string' && !snap.names.has(nameKey(gr.canonical))) news.push(gr.canonical);
+  }
+  for (const e of [d.lines, d.actions, d.wardrobe].flatMap(l => (Array.isArray(l) ? l : []))) {
+    if (!e || typeof e !== 'object') continue;
+    refs.push(e.node, e.speaker, ...(Array.isArray(e.done_by) ? e.done_by : []), ...(Array.isArray(e.involves) ? e.involves : []), ...(Array.isArray(e.worn_by) ? e.worn_by : []));
+  }
+  for (const c of Array.isArray(d.continuations) ? d.continuations : []) refs.push(...(Array.isArray(c?.members) ? c.members : []));
+  return { refs, news };
 }
 
 // ---------------------------------------------------------------- pure helpers
@@ -188,7 +289,7 @@ export function indexGraph(sc) {
   }
   const byKind = kind => [...nodes.values()].filter(n => n.kind === kind)
     .sort((a, b) => (a.idx[0] ?? Infinity) - (b.idx[0] ?? Infinity) || String(a.id).localeCompare(String(b.id)));
-  return { tps, tpIdx, nodes, byKind, parents: sc?.parents ?? {}, semantic: sc?.semantic ?? [] };
+  return { tps, tpIdx, nodes, byKind, parents: sc?.parents ?? {}, semantic: sc?.semantic ?? [], raw: sc };
 }
 
 export const charParents = (g, id) => (g.parents[id] ?? []).filter(p => g.nodes.get(p)?.kind === 'characters');
@@ -252,54 +353,100 @@ async function readGraph(ctx) {
 // ---------------------------------------------------------------- model + write plumbing
 const FORBIDDEN = /retire|delete|remove|rename|split/i;
 
-async function change(ctx, forms) {
+const countsOf = forms => Object.fromEntries(Object.entries(forms ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.length : 1]));
+const total = counts => Object.values(counts).reduce((n, x) => n + x, 0);
+
+/**
+ * Pre-validate (repair + Story Atom's own checks, schema.mjs prepareWrite) against the current graph, send only what would be
+ * accepted, record one 'prevalidate' row. read = {sc} holding a story_atom_graph structuredContent just read by the caller (used
+ * once, then dropped because the graph changes with every write); without it the graph is read here. Returns the write result
+ * plus prevalidate_skipped.
+ */
+async function change(ctx, forms, { tally = null, read = null } = {}) {
   for (const key of Object.keys(forms)) if (FORBIDDEN.test(key)) throw new Error('binding never sends ' + key);
+  let payload = forms, skippedN = 0;
   try {
-    const reply = await ctx.client.call('story_atom_change', { project_id: ctx.project, forms });
+    const defs = ctx.defs ??= await loadDefs();
+    let sc = read?.sc;
+    if (read) read.sc = null;
+    if (!sc) {
+      const r = await ctx.client.call('story_atom_graph', { project_id: ctx.project });
+      sc = r?.structuredContent;
+      if (!sc || r?.isError) throw new Error('story_atom_graph returned no graph');
+    }
+    const prep = prepareWrite(defs, sc, forms);
+    payload = prep.forms; skippedN = prep.skipped.length;
+    await ctx.record({
+      kind: 'prevalidate', stage: tally?.stage ?? 'binding', mode: 'binding', project: ctx.project,
+      sent: countsOf(forms), kept: countsOf(payload), skipped: skippedN, reasons: prep.reasons, repairs: prep.repairs,
+      skipped_sample: prep.skipped.slice(0, 8), at: new Date().toISOString(),
+    });
+    if (!total(countsOf(payload))) return { written: 0, rejected: [], prevalidate_skipped: skippedN };
+  } catch (error) {
+    await ctx.record({ kind: 'binding_error', mode: 'binding', project: ctx.project, label: 'prevalidate', error: String(error.message).slice(0, 600) });
+    payload = forms; skippedN = 0;
+  }
+  try {
+    const reply = await ctx.client.call('story_atom_change', { project_id: ctx.project, forms: payload });
     const sc = reply?.structuredContent ?? {};
     return {
-      written: sc.written ?? 0,
+      written: sc.written ?? 0, prevalidate_skipped: skippedN,
       rejected: [...(Array.isArray(sc.rejected) ? sc.rejected : []), ...(Array.isArray(sc.rejected_kinds) ? sc.rejected_kinds : [])],
       ...(reply?.isError ? { error: String(reply.content?.[0]?.text ?? 'refused').slice(0, 600) } : {}),
     };
   } catch (error) {
-    return { written: 0, rejected: [], error: String(error.message).slice(0, 600) };
+    return { written: 0, rejected: [], prevalidate_skipped: skippedN, error: String(error.message).slice(0, 600) };
   }
 }
 
-const newTally = () => ({ written: 0, rejected: 0, sample: [], errors: [], skipped: 0, unresolved: 0 });
+const newTally = stage => ({ stage, written: 0, rejected: 0, sample: [], errors: [], skipped: 0, unresolved: 0, identity: 0, prevalidate_skipped: 0, reasons: {} });
 function add(t, r) {
   t.written += r.written; t.rejected += r.rejected.length;
+  t.prevalidate_skipped += r.prevalidate_skipped ?? 0;
   t.sample.push(...r.rejected.slice(0, 4));
   if (r.error) t.errors.push(r.error);
 }
+/** change() + add() into the tally. read: optional {sc} (see change). */
+const send = async (ctx, tally, forms, read = null) => add(tally, await change(ctx, forms, { tally, read }));
 
 async function recordWrite(ctx, round, name, tally, decision) {
   const row = {
     kind: 'binding_write', stage: `binding_${round}_${name}`, mode: 'binding', round, project: ctx.project,
     written: tally.written, rejected: tally.rejected, rejected_sample: tally.sample.slice(0, 8), errors: tally.errors.slice(0, 4),
-    skipped: tally.skipped, unresolved: tally.unresolved, decision, at: new Date().toISOString(),
+    skipped: tally.skipped, identity: tally.identity, prevalidate_skipped: tally.prevalidate_skipped, reasons: tally.reasons,
+    unresolved: tally.unresolved, decision, at: new Date().toISOString(),
   };
   ctx.report?.({ type: 'binding_write', mode: 'binding', round, phase: name, written: tally.written, rejected: tally.rejected, unresolved: tally.unresolved });
   await ctx.record(row);
 }
 
-/** One direct model call, up to 3 attempts while the answer does not parse to an object. */
-async function callBinding(ctx, { round, kind, job, system, body }) {
+/**
+ * One direct tiered model call, up to 3 attempts while the answer does not parse to an object.
+ * variant: '' | 'tiebreak' | 'reconcile'. Tier 1 = schema + instructions + answer form (static per call type), Tier 2 = the round's
+ * snapshot roster (ctx.snap), Tier 3 = the call's body. The model row carries the cost fields of the LAST attempt (call_type,
+ * response_format, cache_key, tier1_hash, tier2_hash); cached_tokens / uncached_tokens are summed over all attempts.
+ */
+async function callBinding(ctx, { round, kind, job, variant = '', body }) {
   const { config, ask, record, project, signal } = ctx;
+  const defs = ctx.defs ??= await loadDefs();
+  const snap = ctx.snap ??= makeSnap(defs, indexGraph({}));
+  const callType = variant ? `binding_${variant}_${kind}` : `binding_${kind}`;
+  const tier1 = tier1For(defs, callType), tier2 = snap.tier2, tier3 = JSON.stringify(body), format = snap.format(callType);
   const effort = config.bindingEffort ?? 'high';
-  const prompt = JSON.stringify(body);
   const started = new Date(), t0 = Date.now();
-  let attempts = 0, input = 0, output = 0, reasoning = 0, text = '', decision = null, outcome = 'unparsed';
+  let attempts = 0, input = 0, output = 0, reasoning = 0, cached = 0, uncached = 0, text = '', decision = null, outcome = 'unparsed';
+  let fields = usageFields(null, callType, tier1, tier2);
   for (let i = 0; i < ATTEMPTS && !signal?.aborted; i++) {
     attempts++;
-    let out;
+    let res;
     try {
-      out = await ask({ model: config.repairModel, system, prompt, effort, maxTokens: config.repairMaxTokens, signal, config });
+      res = await tieredCall(ask, { callType, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens: config.repairMaxTokens, signal, config });
     } catch {
       outcome = 'failed';
       continue;
     }
+    const out = res.out;
+    fields = res.fields; cached += res.fields.cached_tokens; uncached += res.fields.uncached_tokens;
     input += out?.input ?? 0; output += out?.output ?? 0; reasoning += out?.reasoning ?? 0;
     text = String(out?.text ?? '');
     try {
@@ -310,10 +457,12 @@ async function callBinding(ctx, { round, kind, job, system, body }) {
       outcome = 'unparsed';
     }
   }
+  const { refs, news } = refsNews(decision, snap);
   await record({
     kind: 'model', stage: `binding_${round}_${kind}`, mode: 'binding', round, job,
     provider: config.provider, model: config.repairModel, effort, project,
     input_tokens: input, output_tokens: output, total_tokens: input + output, reasoning_tokens: reasoning,
+    ...fields, cached_tokens: cached, uncached_tokens: uncached, ...newVsReused({ refs, news }, snap.ids, snap.names),
     ms: Date.now() - t0, attempts, outcome, raw: text.slice(0, 4000), decision,
     started_at: started.toISOString(), ended_at: new Date().toISOString(),
   });
@@ -330,7 +479,7 @@ async function guard(ctx, label, fn, fallback) {
 // ---------------------------------------------------------------- doubled call + tie-break
 /**
  * Run one binding call twice with identical input, compare, tie-break only what differs.
- * o: {round, kind, job, system, tbSystem, body, valid:Set, nameOf, evidenceOf, groupKeys:[], itemSpecs:{key: sig}, extra}
+ * o: {round, kind, job, body, valid:Set, nameOf, evidenceOf, groupKeys:[], itemSpecs:{key: sig}, extra}
  * Returns {merged: {<groupKey>: [...], <itemKey>: [...]}, disputed, tiebreak, doubled}.
  */
 async function resolveDoubled(ctx, o) {
@@ -343,7 +492,7 @@ async function resolveDoubled(ctx, o) {
     };
   };
   const emit = n => ({ ...Object.fromEntries(groupKeys.map(k => [k, n.groups[k]])), ...Object.fromEntries(Object.keys(itemSpecs).map(k => [k, [...n.items[k].values()]])) });
-  const [A, B] = (await Promise.all(['a', 'b'].map(s => callBinding(ctx, { round: o.round, kind: o.kind, job: `${o.job}_${s}`, system: o.system, body: o.body })))).map(norm);
+  const [A, B] = (await Promise.all(['a', 'b'].map(s => callBinding(ctx, { round: o.round, kind: o.kind, job: `${o.job}_${s}`, body: o.body })))).map(norm);
   if (!A && !B) return { merged: emit(norm({})), disputed: 0, tiebreak: false, doubled: false, failed: true };
   if (!A || !B) return { merged: emit(A ?? B), disputed: 0, tiebreak: false, doubled: false };
 
@@ -367,7 +516,7 @@ async function resolveDoubled(ctx, o) {
   });
   const ids = [...disputed];
   const decision = await callBinding(ctx, {
-    round: o.round, kind: o.kind, job: `${o.job}_tiebreak`, system: o.tbSystem,
+    round: o.round, kind: o.kind, job: `${o.job}_tiebreak`, variant: 'tiebreak',
     body: { disputed: ids.map(id => o.evidenceOf(id)), answer_a: touching(A), answer_b: touching(B), ...(o.extra ?? {}) },
   });
   const T = norm(decision);
@@ -380,15 +529,14 @@ async function resolveDoubled(ctx, o) {
 
 // ---------------------------------------------------------------- round 1: identity groups per kind
 /** Chunk a row in story order (<= CHUNK), doubled calls per chunk, then one reconcile when chunked. Returns {groups, ...extra merged lists}. */
-async function runChunkedRow(ctx, g, ev, { round, kind, nodes, system, rowSpec, itemKeys = [] }) {
+async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys = [] }) {
   if (!nodes.length) return { groups: [], stats: { chunks: 0, disputed: 0 } };
-  const tbSystem = tiebreakSystem(kind, system);
   const nameOf = id => g.nodes.get(id)?.name ?? id;
   const chunks = chunkOf(nodes, CHUNK);
   const results = await Promise.all(chunks.map((chunk, i) => {
     const spec = rowSpec(chunk, i);
     return resolveDoubled(ctx, {
-      round, kind, job: chunks.length > 1 ? `${kind}_chunk${i + 1}` : kind, system, tbSystem,
+      round, kind, job: chunks.length > 1 ? `${kind}_chunk${i + 1}` : kind,
       body: spec.body, valid: new Set(chunk.map(n => n.id)), nameOf, evidenceOf: ev,
       groupKeys: ['groups'], itemSpecs: spec.itemSpecs ?? {}, extra: spec.extra,
     });
@@ -409,7 +557,7 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, system, rowSpec, 
   }));
   for (const n of nodes) if (!grouped.has(n.id)) { rItems.push({ id: n.id, name: n.name, evidence: ev(n.id).evidence }); byId.set(n.id, { canonical: n.name, members: [n.id] }); }
   const candidates = candidatesOf(rItems.map(it => ({ id: it.id, name: it.canonical ?? it.name, time_points: uniq((it.members ?? [it.id]).flatMap(m => g.nodes.get(m)?.time_points ?? [])) })));
-  const decision = await callBinding(ctx, { round, kind, job: `${kind}_reconcile`, system: reconcileSystem(kind), body: { items: rItems, candidates } });
+  const decision = await callBinding(ctx, { round, kind, job: `${kind}_reconcile`, variant: 'reconcile', body: { items: rItems, candidates } });
   const joins = normGroups(decision?.groups, new Set(byId.keys()), id => byId.get(id)?.canonical ?? id);
   const joinedItems = new Set(joins.flatMap(j => j.members));
   const groups = [];
@@ -426,7 +574,7 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, system, rowSpec, 
 }
 
 const kindRow = (ctx, g, ev, kind) => runChunkedRow(ctx, g, ev, {
-  round: 1, kind, nodes: g.byKind(kind), system: promptFile(kind),
+  round: 1, kind, nodes: g.byKind(kind),
   rowSpec: chunk => ({ body: { nodes: chunk.map(n => ev(n.id)), candidates: candidatesOf(chunk) } }),
 });
 
@@ -434,14 +582,13 @@ const kindRow = (ctx, g, ev, kind) => runChunkedRow(ctx, g, ev, {
 async function todRow(ctx, g, ev) {
   const nodes = g.byKind('time_of_day');
   if (!g.tps.length) return { readings: new Map(), groups: [], stats: {} };
-  const system = promptFile('time_of_day'), tbSystem = tiebreakSystem('time_of_day', system);
   const citing = new Map();
   for (const n of nodes) for (const t of n.time_points) if (!citing.has(t)) citing.set(t, n.name);
   const current = t => t.time_of_day ?? t.fields?.time_of_day ?? citing.get(t.id);
   const tpView = t => ({ id: t.id, text: t.text, ...(current(t) ? { time_of_day: current(t) } : {}) });
   const body = { time_points: g.tps.map(tpView), nodes: nodes.map(n => { const e = ev(n.id); return { node: n.id, name: n.name, appears_in: e.appears_in, first: e.first, last: e.last }; }) };
   const valid = new Set(nodes.map(n => n.id)), nameOf = id => g.nodes.get(id)?.name ?? id, tpIds = g.tps.map(t => t.id);
-  const [A, B] = (await Promise.all(['a', 'b'].map(s => callBinding(ctx, { round: 1, kind: 'time_of_day', job: `time_of_day_${s}`, system, body })))).map(d =>
+  const [A, B] = (await Promise.all(['a', 'b'].map(s => callBinding(ctx, { round: 1, kind: 'time_of_day', job: `time_of_day_${s}`, body })))).map(d =>
     d ? { readings: expandReadings(d.changes, tpIds), groups: normGroups(d.groups, valid, nameOf) } : null);
   if (!A && !B) return { readings: new Map(), groups: [], stats: { failed: true } };
   if (!A || !B) { const S = A ?? B; return { readings: S.readings, groups: S.groups, stats: { doubled: false } }; }
@@ -461,7 +608,7 @@ async function todRow(ctx, g, ev) {
       groups: S.groups.filter(gr => gr.members.some(id => cg.disputed.has(id))).map(({ canonical, members, evidence }) => ({ canonical, members, evidence })),
     });
     const decision = await callBinding(ctx, {
-      round: 1, kind: 'time_of_day', job: 'time_of_day_tiebreak', system: tbSystem,
+      round: 1, kind: 'time_of_day', job: 'time_of_day_tiebreak', variant: 'tiebreak',
       body: {
         disputed_time_points: disputedTps.map(id => tpView(g.tps[g.tpIdx.get(id)])),
         disputed_nodes: [...cg.disputed].map(id => ev(id)),
@@ -517,7 +664,8 @@ async function writeFacts(ctx, tally, build) {
     if (entries.length) perNode.push(entries);
   }
   let batch = [];
-  const flush = async () => { if (batch.length) { add(tally, await change(ctx, { semantic_relation: batch })); batch = []; } };
+  const read = { sc: g.raw };   // the first batch reuses the read above; later batches read fresh
+  const flush = async () => { if (batch.length) { await send(ctx, tally, { semantic_relation: batch }, read); batch = []; } };
   for (const entries of perNode) {
     if (batch.length && batch.length + entries.length > WRITE_CHUNK) await flush();
     batch.push(...entries);
@@ -532,7 +680,14 @@ async function writeCharacterGroups(ctx, tally, groups) {
   const plan = [];
   const fresh = [];
   for (const gr of groups) {
-    const members = gr.members.filter(id => g.nodes.get(id)?.kind === 'characters');
+    let members = gr.members.filter(id => g.nodes.get(id)?.kind === 'characters');
+    // two differently named personas are never one node (identity rule): drop the members that conflict with the canonical name
+    const conflicting = members.filter(id => identityConflict(g.nodes.get(id).name, gr.canonical));
+    if (conflicting.length) {
+      members = members.filter(id => !conflicting.includes(id));
+      tally.identity += conflicting.length; tally.skipped += conflicting.length;
+      tally.reasons[IDENTITY_REASON] = (tally.reasons[IDENTITY_REASON] ?? 0) + conflicting.length;
+    }
     if (members.length < 2) continue;
     const cn = normName(gr.canonical);
     let parent = members.find(id => normName(g.nodes.get(id).name) === cn && !charParents(g, id).length);
@@ -546,7 +701,7 @@ async function writeCharacterGroups(ctx, tally, groups) {
   }
   if (fresh.length) {
     const before = new Set(g.nodes.keys());
-    add(tally, await change(ctx, { characters: fresh }));
+    await send(ctx, tally, { characters: fresh }, { sc: g.raw });
     g = await readGraph(ctx);
     for (const p of plan) {
       if (!p.needsNew) continue;
@@ -564,12 +719,15 @@ async function writeCharacterGroups(ctx, tally, groups) {
       updates.push({ node: id, expected_version: n.version, born_from: [...parents.filter(x => g.nodes.get(x)?.kind !== 'characters'), p.parent] });
     }
   }
-  for (const part of chunkOf(updates, WRITE_CHUNK)) add(tally, await change(ctx, { characters: part }));
+  const read = { sc: g.raw };
+  for (const part of chunkOf(updates, WRITE_CHUNK)) await send(ctx, tally, { characters: part }, read);
 }
 
 // ---------------------------------------------------------------- round 1
 async function runRound1(ctx) {
   const g = await readGraph(ctx);
+  ctx.defs ??= await loadDefs();
+  ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 1 call (including tie-breaks and reconciles)
   const ev = makeEvidence(g);
   const out = {};
   const [chars, locs, props, tod] = await Promise.all([
@@ -581,22 +739,22 @@ async function runRound1(ctx) {
   if (ctx.signal?.aborted) return out;
   const brief = groups => groups.map(({ canonical, members }) => ({ canonical, members }));
 
-  let t = newTally();
+  let t = newTally('binding_1_characters');
   await guard(ctx, 'write characters', () => writeCharacterGroups(ctx, t, chars.groups));
   await recordWrite(ctx, 1, 'characters', t, { groups: brief(chars.groups), stats: chars.stats });
   out.characters = { groups: chars.groups.length, written: t.written, rejected: t.rejected, stats: chars.stats };
 
   for (const [kind, row] of [['locations', locs], ['props', props]]) {
-    t = newTally();
+    t = newTally(`binding_1_${kind}`);
     await guard(ctx, 'write ' + kind, () => writeFacts(ctx, t, gg => sameAsFacts(gg, row.groups)));
     await recordWrite(ctx, 1, kind, t, { groups: brief(row.groups), stats: row.stats });
     out[kind] = { groups: row.groups.length, written: t.written, rejected: t.rejected, stats: row.stats };
   }
 
-  t = newTally();
+  t = newTally('binding_1_time_of_day');
   const entries = [...tod.readings].map(([time_point, time_of_day]) => ({ time_point, time_of_day }));
   await guard(ctx, 'write time_point', async () => {
-    for (const part of chunkOf(entries, TOD_CHUNK)) add(t, await change(ctx, { time_point: part }));
+    for (const part of chunkOf(entries, TOD_CHUNK)) await send(ctx, t, { time_point: part });
   });
   await guard(ctx, 'write time_of_day', () => writeFacts(ctx, t, gg => sameAsFacts(gg, tod.groups)));
   await recordWrite(ctx, 1, 'time_of_day', t, { readings: entries.length, groups: brief(tod.groups), stats: tod.stats });
@@ -668,7 +826,6 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
   const nodes = g.byKind(cfg.kind);
   const facts = new Map(), stats = { stretches: 0, disputed: 0, unresolved: 0, lines: 0, inherited: 0, skipped_by_reason: {} };
   if (!nodes.length) return { facts, stats };
-  const system = promptFile(cfg.kind), tbSystem = tiebreakSystem(cfg.kind, system);
   const entities = canonicalEntities(g, canon, cfg.rosterKinds);
   const nameOf = id => g.nodes.get(id)?.name ?? id;
   const spans = stretches(g.tps.length, STRETCH, (s, e) => nodes.some(n => n.idx.some(i => i >= s && i <= e)));
@@ -681,7 +838,7 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
     const sig = cfg.sig(owners);
     const atOf = n => n.time_points.filter(t => { const i = g.tpIdx.get(t); return i >= s && i <= e; });
     const res = await resolveDoubled(ctx, {
-      round: 2, kind: cfg.kind, job: `${cfg.kind}_${k + 1}`, system, tbSystem,
+      round: 2, kind: cfg.kind, job: `${cfg.kind}_${k + 1}`,
       body: { source, [cfg.bodyKey]: inside.map(n => ({ node: n.id, text: n.name, at: atOf(n) })), [cfg.rosterKey]: roster },
       valid: new Set(inside.map(n => n.id)), nameOf,
       evidenceOf: id => { const n = g.nodes.get(id); return { node: id, text: n.name, at: atOf(n), source: atOf(n).map(t => ({ id: t, text: g.tps[g.tpIdx.get(t)].text })) }; },
@@ -764,7 +921,7 @@ async function wardrobeRow(ctx, g, ev, canon) {
   };
   const rosters = new Map();
   const res = await runChunkedRow(ctx, g, ev, {
-    round: 2, kind: 'wardrobe', nodes, system: promptFile('wardrobe'), itemKeys: ['wardrobe'],
+    round: 2, kind: 'wardrobe', nodes, itemKeys: ['wardrobe'],
     rowSpec: (chunk, i) => {
       const roster = rosterOf(chunk), set = new Set(roster.map(r => r.node));
       rosters.set(i, set);
@@ -788,6 +945,8 @@ async function wardrobeRow(ctx, g, ev, canon) {
 
 async function runRound2(ctx) {
   const g = await readGraph(ctx);
+  ctx.defs ??= await loadDefs();
+  ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 2 call (including tie-breaks and reconciles)
   const ev = makeEvidence(g), canon = canonicalMap(g);
   const [dlg, act, ward] = await Promise.all([
     guard(ctx, 'dialogue', () => stretchRow(ctx, g, ev, canon, DIALOGUE), { facts: new Map(), stats: { error: true } }),
@@ -798,17 +957,18 @@ async function runRound2(ctx) {
   if (ctx.signal?.aborted) return out;
 
   // level updates first (a level update must land in an earlier call than the semantic facts of the same node)
-  let t = newTally();
+  let t = newTally('binding_2_levels');
   await guard(ctx, 'write worn_by', async () => {
     const fresh = await readGraph(ctx);
     const entries = ward.updates.filter(u => fresh.nodes.has(u.node)).map(u => ({ node: u.node, expected_version: fresh.nodes.get(u.node).version, worn_by: u.worn_by }));
-    for (const part of chunkOf(entries, WRITE_CHUNK)) add(t, await change(ctx, { wardrobe: part }));
+    const read = { sc: fresh.raw };
+    for (const part of chunkOf(entries, WRITE_CHUNK)) await send(ctx, t, { wardrobe: part }, read);
   });
   await recordWrite(ctx, 2, 'levels', t, { worn_by: ward.updates.length });
   out.levels = { worn_by: ward.updates.length, written: t.written, rejected: t.rejected };
 
   // then semantic facts from a fresh read (new versions)
-  t = newTally();
+  t = newTally('binding_2_semantic');
   t.unresolved = (dlg.stats.unresolved ?? 0) + (act.stats.unresolved ?? 0) + (ward.stats.unresolved ?? 0);
   await guard(ctx, 'write semantic', () => writeFacts(ctx, t, gg => {
     const all = new Map();

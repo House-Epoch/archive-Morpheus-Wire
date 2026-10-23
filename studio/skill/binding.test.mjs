@@ -1,15 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
 import {
-  runBinding, bindingPrompts, candidatesOf, compareGroups, compareItems, normGroups, expandReadings, stretches,
+  runBinding, bindingPrompts, bindingTier1s, candidatesOf, compareGroups, compareItems, normGroups, expandReadings, stretches,
   indexGraph, canonicalMap, makeEvidence, pickCanonical,
 } from './binding.mjs';
 import { STAGE2_MODES, runStage2Mode } from '../stage2-modes.mjs';
+import { loadDefs, IDENTITY_REASON } from './schema.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+if (!process.env.STAGE2_SA_ROOT) {
+  const guess = path.resolve(here, '../../../../storyatom/storyatom-cloud-mcp-commit');
+  if (fs.existsSync(guess)) process.env.STAGE2_SA_ROOT = guess;
+}
+const defs = await loadDefs();
 
 const CONFIG = { provider: 'test', repairModel: 'm-test', repairEffort: 'low', repairMaxTokens: 1000 };
 const SAME_KIND = ['locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe'];
@@ -64,23 +70,23 @@ function fakeSA({ tps, nodes, parents = {} }) {
   return { st, client, calls, tpId };
 }
 
-function typeOf(system) {
-  const head = system.slice(0, 120);
-  if (head.includes('TIE-BREAK')) return 'tiebreak:' + head.match(/TIE-BREAK (\w+)/)[1];
-  if (head.includes('RECONCILE')) return 'reconcile:' + head.match(/RECONCILE (\w+)/)[1];
-  return head.match(/ROUND [12]: ([A-Z ]+)\./)[1].toLowerCase().replace(/ /g, '_');
+// the call type is the prefix of the prompt_cache_key (callType_tier1hash_tier2hash)
+function typeOf(cacheKey) {
+  const callType = cacheKey.replace(/_[0-9a-f]{8}_[0-9a-f]{8}$/, '');
+  const m = /^binding_(tiebreak|reconcile)_(.+)$/.exec(callType);
+  return m ? `${m[1]}:${m[2]}` : callType.replace(/^binding_/, '');
 }
 
 /** Fake ask: respond({type, body, system, n}) returns an object (JSON) or string. n counts calls of that type. */
 function fakeAsk(respond) {
   const log = [], counts = new Map();
-  const ask = async ({ system, prompt, effort, model }) => {
-    const type = typeOf(system), n = (counts.get(type) ?? 0) + 1;
+  const ask = async ({ system, prompt, messages, responseFormat, cacheKey, effort, model }) => {
+    const type = typeOf(cacheKey), n = (counts.get(type) ?? 0) + 1;
     counts.set(type, n);
-    const body = JSON.parse(prompt);
-    log.push({ type, body, system, effort, model });
+    const body = JSON.parse(messages.at(-1).content);
+    log.push({ type, body, system, messages, responseFormat, cacheKey, prompt, effort, model });
     const out = respond({ type, body, system, n });
-    return { text: typeof out === 'string' ? out : JSON.stringify(out ?? {}), input: 10, output: 5, reasoning: 1 };
+    return { text: typeof out === 'string' ? out : JSON.stringify(out ?? {}), input: 10, output: 5, reasoning: 1, cached: 4, format: 'json_schema', cache_key: cacheKey };
   };
   return { ask, log, count: t => log.filter(l => l.type === t).length };
 }
@@ -305,7 +311,7 @@ test('characters: a NEW identity parent is created when no member carries the ca
 
 test('a member keeps its non-character parents when attached under an identity', async () => {
   const sa = scenario();
-  sa.st.nodes.set('x1', { id: 'x1', kind: 'wardrobe', name: 'COAT', version: 1, description: '', fields: {}, time_points: [] });
+  sa.st.nodes.set('x1', { id: 'x1', kind: 'events', name: 'DINNER', version: 1, description: '', fields: {}, time_points: [] });
   sa.st.parents.c1 = ['x1'];
   const a = fakeAsk(({ type }) => type === 'characters' ? { groups: [grp('JULIE MERCER', ['c1', 'c3'])] } : {});
   await run(sa, a.ask).go();
@@ -337,8 +343,8 @@ test('disagreement: only disputed nodes go to ONE tie-break; its answer replaces
 test('tie-break groups that reuse an agreed node are ignored', async () => {
   const sa = scenario();
   const a = fakeAsk(({ type, n }) => {
-    if (type === 'characters') return n === 1 ? { groups: [grp('JULIE MERCER', ['c1', 'c3']), grp('EVAN', ['c4', 'c5'])] } : { groups: [grp('JULIE MERCER', ['c1', 'c3']), grp('EVAN', ['c4'])] };
-    if (type === 'tiebreak:characters') return { groups: [grp('JULIE MERCER', ['c1', 'c2', 'c3']), grp('EVAN', ['c4', 'c5'])] };
+    if (type === 'characters') return n === 1 ? { groups: [grp('JULIE MERCER', ['c1', 'c3']), grp('EVAN MERCER', ['c4', 'c5'])] } : { groups: [grp('JULIE MERCER', ['c1', 'c3']), grp('EVAN MERCER', ['c4'])] };
+    if (type === 'tiebreak:characters') return { groups: [grp('JULIE MERCER', ['c1', 'c2', 'c3']), grp('EVAN MERCER', ['c4', 'c5'])] };
     return {};
   });
   await run(sa, a.ask).go();
@@ -483,15 +489,21 @@ test('pickCanonical and canonicalMap', () => {
   assert.equal(canon('c'), 'p');
 });
 
-test('bindingPrompts: every call type, placeholders filled; dump script writes them', () => {
-  const p = bindingPrompts();
+test('bindingPrompts: every call type, placeholders filled, schema block first, answer form last', () => {
+  const p = bindingPrompts(defs);
   assert.equal(Object.keys(p).length, 18);
-  for (const [name, text] of Object.entries(p)) assert.ok(!text.includes('{{'), name);
+  assert.deepEqual(p, bindingTier1s(defs));
+  for (const [name, text] of Object.entries(p)) {
+    assert.ok(!text.includes('{{'), name);
+    assert.ok(text.startsWith('STORY ATOM SCHEMA'), name);
+    assert.ok(text.includes('Reply with one JSON object only, in the ANSWER FORM below'), name);
+    assert.ok(!text.includes('Reply with one JSON object only:'), name);
+    assert.ok(text.includes('\n\nANSWER FORM (one JSON object, enforced by the API): {'), name);
+  }
   assert.ok(p.binding_tiebreak_characters.includes('{"groups":[{"canonical"'));
   assert.ok(p.binding_reconcile_characters.includes('same person'));
-  const dir = mkdtempSync(path.join(tmpdir(), 'bp-'));
-  execFileSync(process.execPath, [fileURLToPath(new URL('./dump-binding-prompts.mjs', import.meta.url)), dir]);
-  assert.equal(readdirSync(dir).length, 18);
+  assert.ok(p.binding_characters.includes('TWO DIFFERENT PERSONAL NAMES ARE NEVER ONE NODE'));
+  assert.ok(p.binding_tiebreak_time_of_day.includes('"readings":[{"time_point"'));
 });
 
 // ---- binding fixes: rosters, owner resolution, continuation pieces, missing-answer agreement
@@ -560,7 +572,120 @@ test('continuation pieces without their own owner take the first piece owner (di
 });
 
 test('prompts: job 2 asks for one entry per piece with the same speaker / doer', () => {
-  const p = bindingPrompts();
+  const p = bindingPrompts(defs);
   assert.ok(p.binding_dialogue.includes('Never join two different lines, even from the same speaker. Give every piece its own entry in lines with the same speaker.'));
   assert.ok(p.binding_action.includes('Never join two different actions. Give every piece its own entry in actions with the same doer.'));
+});
+
+// ---- tiered prompts, cost rows, identity rule, pre-validation
+const modelRows = r => r.records.filter(x => x.kind === 'model');
+
+test('tier 1 is static per call type (no graph data); tier 2 follows the graph; schema block first', async () => {
+  assert.deepEqual(bindingTier1s(defs), bindingTier1s(defs));
+  const captured = [];
+  for (const extra of [[], [{ id: 'c9', kind: 'characters', name: 'NEW PERSON', time_points: ['time_point_0001'] }]]) {
+    const sa = scenario();
+    for (const n of extra) sa.st.nodes.set(n.id, { version: 1, description: '', fields: {}, ...n });
+    const a = fakeAsk(() => ({}));
+    await run(sa, a.ask).go();
+    captured.push(a.log);
+  }
+  for (const type of ['characters', 'props', 'dialogue', 'wardrobe']) {
+    const [x, y] = captured.map(l => l.find(e => e.type === type));
+    assert.ok(x && y, type);
+    assert.equal(x.messages[0].role, 'system');
+    assert.equal(x.messages[0].content, y.messages[0].content, type + ' tier 1 identical across graphs');
+    assert.ok(x.messages[0].content.startsWith('STORY ATOM SCHEMA'), type);
+    assert.equal(x.messages[0].content, bindingTier1s(defs)['binding_' + type]);
+    assert.notEqual(x.messages[1].content, y.messages[1].content, type + ' tier 2 differs');
+    assert.ok(x.messages[1].content.startsWith('EXISTING NODES'));
+    assert.equal(x.messages.at(-1).content, JSON.stringify(x.body));
+    assert.equal(x.responseFormat.type, 'json_schema');
+    assert.equal(x.responseFormat.json_schema.strict, true);
+  }
+  // tier 2 is built once per round: every call of round 1 carries the same roster
+  const round1 = captured[0].filter(e => ['characters', 'locations', 'props', 'time_of_day'].includes(e.type));
+  assert.equal(new Set(round1.map(e => e.messages[1].content)).size, 1);
+  // the sent form enumerates snapshot ids; the static form in tier 1 does not
+  const props = captured[0].find(e => e.type === 'props');
+  assert.deepEqual(props.responseFormat.json_schema.schema.properties.groups.items.properties.members.items.enum, ['p1', 'p2']);
+  assert.ok(!props.messages[0].content.includes('"p1"'));
+});
+
+test('model cost row carries call type, cache fields, hashes and new / reused counts', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type }) => type === 'props' ? { groups: [grp('A BRAND NEW PHONE', ['p1', 'p2'])] } : {});
+  const r = run(sa, a.ask);
+  await r.go();
+  const row = modelRows(r).find(x => x.job === 'props_a');
+  assert.equal(row.call_type, 'binding_props');
+  assert.equal(row.cached_tokens, 4);
+  assert.equal(row.uncached_tokens, 6);
+  assert.equal(row.response_format, 'json_schema');
+  assert.ok(row.cache_key.startsWith('binding_props_'));
+  assert.match(row.tier1_hash, /^[0-9a-f]{12}$/);
+  assert.match(row.tier2_hash, /^[0-9a-f]{12}$/);
+  assert.equal(row.new_nodes, 1);
+  assert.equal(row.reused_nodes, 2);
+  assert.ok(modelRows(r).every(m => m.call_type.startsWith('binding_') && m.tier1_hash && 'new_nodes' in m && 'reused_nodes' in m));
+  const chars = modelRows(r).filter(x => x.call_type === 'binding_characters');
+  assert.equal(chars[0].tier1_hash, chars[1].tier1_hash);
+});
+
+test('identity filter: differently named members are dropped from a character group, counted, never written', async () => {
+  const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
+  const sa = fakeSA({
+    tps: baseTps,
+    nodes: [
+      { id: 'julie', kind: 'characters', name: 'JULIE', time_points: [t(0)] },
+      { id: 'june', kind: 'characters', name: 'JUNE', time_points: [t(1)] },
+      { id: 'june_bell', kind: 'characters', name: 'JUNE BELL', time_points: [t(2)] },
+      { id: 'older_woman', kind: 'characters', name: 'older woman', time_points: [t(3)] },
+    ],
+  });
+  const a = fakeAsk(({ type }) => type === 'characters' ? { groups: [grp('JUNE BELL', ['julie', 'june', 'june_bell', 'older_woman'])] } : {});
+  const r = run(sa, a.ask);
+  await r.go();
+  assert.equal(sa.st.parents.julie, undefined);
+  assert.deepEqual(sa.st.parents.june, ['june_bell']);
+  assert.deepEqual(sa.st.parents.older_woman, ['june_bell']);
+  const row = r.records.find(x => x.kind === 'binding_write' && x.stage === 'binding_1_characters');
+  assert.equal(row.identity, 1);
+  assert.equal(row.reasons[IDENTITY_REASON], 1);
+  assert.ok(row.skipped >= 1);
+  // a group left with fewer than two members is skipped entirely
+  const sb = fakeSA({ tps: baseTps, nodes: [{ id: 'julie', kind: 'characters', name: 'JULIE', time_points: [t(0)] }, { id: 'reed', kind: 'characters', name: 'OFFICER REED', time_points: [t(1)] }] });
+  const rb = run(sb, fakeAsk(({ type }) => type === 'characters' ? { groups: [grp('OFFICER REED', ['julie', 'reed'])] } : {}).ask);
+  await rb.go();
+  assert.deepEqual(sb.st.parents, {});
+  assert.equal(sb.calls.filter(c => c.name === 'story_atom_change' && c.args.forms.characters).length, 0);
+});
+
+test('prevalidate: one row per write, an entry Story Atom would refuse is not sent, counts reach the write row', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type }) => type === 'locations' ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] }
+    : type === 'props' ? { groups: [grp("JULIE'S PHONE", ['p1', 'p2'])] } : {});
+  const r = run(sa, a.ask);
+  r.ctx.defs = { ...defs, semanticProblems: (node, e, graph) => (e.node === 'l2' ? ['blocked by test rule'] : defs.semanticProblems(node, e, graph)) };
+  await r.go();
+  const rows = r.records.filter(x => x.kind === 'prevalidate');
+  const loc = rows.find(x => x.stage === 'binding_1_locations');
+  assert.ok(loc, 'prevalidate row for locations');
+  assert.equal(loc.mode, 'binding');
+  assert.equal(loc.project, 'p1');
+  assert.deepEqual(loc.sent, { semantic_relation: 1 });
+  assert.deepEqual(loc.kept, {});
+  assert.equal(loc.skipped, 1);
+  assert.equal(loc.skipped_sample[0].node, 'l2');
+  assert.ok(Object.keys(loc.reasons).some(k => k.includes('blocked by test rule')));
+  assert.ok('repairs' in loc);
+  // not sent: no semantic write mentions l2; the valid props entry went through
+  assert.ok(!sa.calls.some(c => c.name === 'story_atom_change' && c.args.forms.semantic_relation?.some(e => e.node === 'l2')));
+  assert.ok(sa.calls.some(c => c.name === 'story_atom_change' && c.args.forms.semantic_relation?.some(e => e.node === 'p1')));
+  const wrow = r.records.find(x => x.kind === 'binding_write' && x.stage === 'binding_1_locations');
+  assert.equal(wrow.prevalidate_skipped, 1);
+  assert.equal(wrow.written, 0);
+  const prow = rows.find(x => x.stage === 'binding_1_props');
+  assert.deepEqual(prow.kept, { semantic_relation: 1 });
+  assert.equal(prow.skipped, 0);
 });

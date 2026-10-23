@@ -52,6 +52,7 @@ test('refused / countOf / receiptOf: rejected entries are counted, never success
 });
 
 const sc = x => ({ structuredContent: x });
+const isStage1 = a => /^Go through|STORY ATOM SCHEMA - TIME GRAPH/.test(a.system);
 
 test('runPregraph (fake Story Atom, fake model): fan-out Stage 1 written in job order, then each Story Atom job once at high effort', async () => {
   const tps = [1, 2, 3].map(i => ({ time_point: 'time_point_000' + i, order: i, text: `text of point ${i}` }));
@@ -78,7 +79,7 @@ test('runPregraph (fake Story Atom, fake model): fan-out Stage 1 written in job 
   const calls = [];
   const config = { ...CONFIG, replicateToken: 'k', provider: 'replicate', parallel: 8, stage1Batch: 1, callModel: async a => {
     calls.push(a);
-    if (a.system.startsWith('Go through')) {
+    if (isStage1(a)) {
       const n = Number(a.prompt.match(/time_point_000(\d)/)[1]);
       await new Promise(r => setTimeout(r, (4 - n) * 25));   // later points answer first
       return { text: JSON.stringify({ characters: ['Ann'], action: 'act ' + n }), input: 100, output: 12 };
@@ -98,12 +99,12 @@ test('runPregraph (fake Story Atom, fake model): fan-out Stage 1 written in job 
   assert.deepEqual(submits.slice(0, 3).map(s => s.forms.time_point[0].action), ['act 1', 'act 2', 'act 3']);
   assert.ok(!('action' in submits[0].forms), 'action form not offered by the job');
   // Story Atom's remaining jobs: one call each, high effort, the job's own instructions in the prompt
-  const jobCalls = calls.filter(c => !c.system.startsWith('Go through'));
+  const jobCalls = calls.filter(c => !isStage1(c));
   assert.equal(jobCalls.length, 3);
   assert.ok(jobCalls.every(c => c.effort === 'high' && c.maxTokens === 32768));
   assert.ok(jobCalls[0].prompt.includes('CLEANUP-INSTRUCTIONS-XYZ'));
   assert.ok(jobCalls[1].prompt.includes('L5-INSTRUCTIONS') && jobCalls[2].prompt.includes('LIVING-INSTRUCTIONS'));
-  assert.equal(calls.filter(c => c.system.startsWith('Go through')).length, 3);
+  assert.equal(calls.filter(c => isStage1(c)).length, 3);
   assert.ok(!names.includes('story_atom_change') && !names.includes('story_atom_window'));
   assert.equal(rows.filter(x => x.stage === 'stage1').length, 3);
   assert.equal(rows.filter(x => x.kind === 'stage1_submit').length, 3);

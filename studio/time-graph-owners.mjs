@@ -3,6 +3,7 @@
 // a separate earlier call, then versions are re-read; semantic entries for one source node share that node's version and
 // one call. A failed write is recorded, never thrown.
 import { normName } from './windows.mjs';
+import { loadDefs, prepareWrite } from './skill/schema.mjs';
 
 const RELS = { spoken_by: 'dialogue', done_by: 'action', held_by: 'props', worn_by: 'wardrobe' };
 const CHUNK = 150;
@@ -20,7 +21,7 @@ function indexOf(graph) {
   const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
   const byKind = {};
   for (const n of nodes) (byKind[n.kind] ||= []).push(n);
-  return { nodes, byKind, byId: new Map(nodes.map(n => [n.id, n])) };
+  return { nodes, byKind, byId: new Map(nodes.map(n => [n.id, n])), raw: graph };
 }
 const at = (n, tp) => Array.isArray(n.time_points) && n.time_points.includes(tp);
 
@@ -48,16 +49,38 @@ function pickItem(idx, kind, of, tp) {
   return null;
 }
 
-async function change(client, project, forms) {
-  const count = Object.values(forms).reduce((n, l) => n + l.length, 0);
+// Story Atom's definitions for pre-validation: given, else the cached checkout; null when none is readable.
+async function defsOf(given) {
+  if (given !== undefined) return given;
+  try { return await loadDefs(); } catch { return null; }
+}
+
+// One story_atom_change. With defs, the forms are first run through prepareWrite against the graph just read (`read`):
+// refused entries are skipped, the rest is sent, and one prevalidate row is recorded. Without defs they are sent as before.
+async function change(client, project, forms, ctx = {}) {
+  let send = forms;
+  let skippedCount = 0;
+  const { defs, read, stage, record } = ctx;
+  if (stage && record) {
+    const row = { kind: 'prevalidate', stage, project };
+    if (defs) {
+      const p = prepareWrite(defs, read, forms);
+      const sent = Object.values(forms).reduce((n, l) => n + l.length, 0), kept = Object.values(p.forms).reduce((n, l) => n + l.length, 0);
+      send = p.forms; skippedCount = p.skipped.length;
+      Object.assign(row, { sent, kept, skipped: p.skipped.length, reasons: p.reasons, repairs: p.repairs, skipped_sample: p.skipped.slice(0, 8) });
+    } else Object.assign(row, { unavailable: true, note: 'Story Atom definitions not loaded; sent without prevalidation' });
+    try { await record(row); } catch { /* recording never blocks */ }
+  }
+  const count = Object.values(send).reduce((n, l) => n + l.length, 0);
+  if (!count) return { written: 0, rejected: skippedCount, skipped: skippedCount };
   try {
-    const reply = await client.call('story_atom_change', { project_id: project, forms });
+    const reply = await client.call('story_atom_change', { project_id: project, forms: send });
     const sc = reply?.structuredContent ?? {};
     const rejected = [...(sc.rejected ?? []), ...(sc.rejected_kinds ?? [])].length;
-    if (reply?.isError) return { written: 0, rejected: rejected || count, error: text(reply.content?.[0]?.text).slice(0, 600) };
-    return { written: sc.written ?? Math.max(0, count - rejected), rejected };
+    if (reply?.isError) return { written: 0, rejected: (rejected || count) + skippedCount, skipped: skippedCount, error: text(reply.content?.[0]?.text).slice(0, 600) };
+    return { written: sc.written ?? Math.max(0, count - rejected), rejected: rejected + skippedCount, skipped: skippedCount };
   } catch (e) {
-    return { written: 0, rejected: count, error: text(e?.message ?? e).slice(0, 600) };
+    return { written: 0, rejected: count + skippedCount, skipped: skippedCount, error: text(e?.message ?? e).slice(0, 600) };
   }
 }
 
@@ -67,7 +90,7 @@ async function change(client, project, forms) {
  * listed it at. Story Atom replaces time_points on an update (forms.mjs: values.time_points ?? current), so the union is sent.
  * Bookkeeping of the model's own answer; nothing is filtered. A failed write is recorded, never thrown.
  */
-export async function writePresence({ client, project, presence, record = async () => {}, report = () => {} }) {
+export async function writePresence({ client, project, presence, record = async () => {}, report = () => {}, defs }) {
   const list = Array.isArray(presence) ? presence : [];
   if (!list.length) return { nodes_extended: 0, time_points_added: 0, unresolved: 0, written: 0, rejected: 0 };
   const t0 = Date.now();
@@ -82,6 +105,7 @@ export async function writePresence({ client, project, presence, record = async 
   };
   try {
     const idx = indexOf(await readGraph(client, project));
+    const defsLoaded = await defsOf(defs);
     const seen = new Map();   // kind|normName -> Set(time points)
     for (const p of list) {
       const key = p?.kind + '|' + normName(text(p?.name));
@@ -110,7 +134,7 @@ export async function writePresence({ client, project, presence, record = async 
     for (let i = 0; i < updates.length; i += CHUNK) {
       const forms = {};
       for (const u of updates.slice(i, i + CHUNK)) (forms[u.kind] ||= []).push(u.entry);
-      const res = await change(client, project, forms);
+      const res = await change(client, project, forms, { defs: defsLoaded, read: idx.raw, stage: 'time_graph_presence', record });
       written += res.written; rejected += res.rejected;
       if (res.error) errors.push(res.error);
     }
@@ -120,7 +144,7 @@ export async function writePresence({ client, project, presence, record = async 
   return finish();
 }
 
-export async function writeOwners({ client, project, owners, record = async () => {}, report = () => {} }) {
+export async function writeOwners({ client, project, owners, record = async () => {}, report = () => {}, defs }) {
   const list = Array.isArray(owners) ? owners : [];
   if (!list.length) return { given: 0, resolved: 0, unresolved: 0, written: 0, rejected: 0, by_relation: {} };
   const t0 = Date.now();
@@ -138,6 +162,8 @@ export async function writeOwners({ client, project, owners, record = async () =
 
   try {
     let idx = indexOf(await readGraph(client, project));
+    const defsLoaded = await defsOf(defs);
+    const ctx = () => ({ defs: defsLoaded, read: idx.raw, stage: 'time_graph_owners', record });
     const resolvedItems = [];
     for (const o of list) {
       const rel = o?.rel;
@@ -165,7 +191,7 @@ export async function writeOwners({ client, project, owners, record = async () =
         for (const x of w.ids) ids.add(x);
         entries.push({ node: id, expected_version: w.node.version, worn_by: [...ids] });
       }
-      const res = await change(client, project, { wardrobe: entries });
+      const res = await change(client, project, { wardrobe: entries }, ctx());
       written += res.written; rejected += res.rejected;
       bump('worn_by', 'written', res.written); bump('worn_by', 'rejected', res.rejected);
       if (res.error) errors.push(res.error);
@@ -192,7 +218,7 @@ export async function writeOwners({ client, project, owners, record = async () =
     }
     if (cur.length) chunks.push(cur);
     for (const c of chunks) {
-      const res = await change(client, project, { semantic_relation: c.map(x => x.entry) });
+      const res = await change(client, project, { semantic_relation: c.map(x => x.entry) }, ctx());
       written += res.written; rejected += res.rejected;
       if (res.error) errors.push(res.error);
       // by_relation: a clean call credits every entry; a wholly failed call rejects every entry; a partial call credits written entries in order.

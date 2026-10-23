@@ -31,7 +31,7 @@ function fake(graph = mkGraph(), opts = {}) {
 }
 const run = (client, owners) => {
   const rec = [], rep = [];
-  return writeOwners({ client, project: 'p', owners, record: async r => rec.push(r), report: r => rep.push(r) }).then(out => ({ out, rec, rep }));
+  return writeOwners({ client, project: 'p', owners, defs: null, record: async r => rec.push(r), report: r => rep.push(r) }).then(out => ({ out, rec, rep }));
 };
 
 test('resolves, writes level first, re-reads, then semantic with current versions', async () => {
@@ -52,7 +52,7 @@ test('resolves, writes level first, re-reads, then semantic with current version
   assert.equal(sem.find(e => e.node === 'dialogue_b').target, 'character_bob');
   assert.equal(out.given, 5); assert.equal(out.resolved, 5); assert.equal(out.unresolved, 0); assert.equal(out.written, 5);
   assert.equal(out.by_relation.spoken_by.written, 2);
-  assert.equal(rec[0].kind, 'time_graph_owners'); assert.equal(rep[0].type, 'time_graph_owners');
+  assert.ok(rec.some(r => r.kind === 'time_graph_owners')); assert.equal(rep[0].type, 'time_graph_owners');
 });
 
 test('wardrobe version moves after the level write and is re-read', async () => {
@@ -114,7 +114,7 @@ test('a failed write is recorded, not thrown', async () => {
   const c = fake(mkGraph(), { fail: true });
   const { out, rec } = await run(c, [{ time_point: 'time_point_0001', of: 'Hello there.', rel: 'spoken_by', who: 'Ann' }]);
   assert.equal(out.written, 0); assert.equal(out.rejected, 1);
-  assert.deepEqual(rec[0].errors, ['boom']);
+  assert.deepEqual(rec.find(r => r.kind === 'time_graph_owners').errors, ['boom']);
 });
 
 test('empty owners: nothing called', async () => {
@@ -135,7 +135,7 @@ test('presence: union of current and seen time points, one change call, names ma
   };
   const rec = [], rep = [];
   const out = await writePresence({
-    client, project: 'p', record: async r => rec.push(r), report: r => rep.push(r),
+    client, project: 'p', defs: null, record: async r => rec.push(r), report: r => rep.push(r),
     presence: [
       { time_point: 'time_point_0003', kind: 'characters', name: 'ANN' },
       { time_point: 'time_point_0002', kind: 'characters', name: 'Ann' },
@@ -150,18 +150,50 @@ test('presence: union of current and seen time points, one change call, names ma
   assert.deepEqual(changes[0][1].forms.characters, [{ node: 'character_ann', expected_version: 1, time_points: ['time_point_0001', 'time_point_0002', 'time_point_0003'] }]);
   assert.deepEqual(changes[0][1].forms.props, [{ node: 'props_k', expected_version: 1, time_points: ['time_point_0001', 'time_point_0004'] }]);
   assert.equal(out.nodes_extended, 2); assert.equal(out.time_points_added, 2); assert.equal(out.unresolved, 2); assert.equal(out.written, 2);
-  assert.equal(rec[0].kind, 'time_graph_presence'); assert.equal(rep[0].type, 'time_graph_presence'); assert.equal(typeof rec[0].ms, 'number');
+  const prow = rec.find(r => r.kind === 'time_graph_presence');
+  assert.ok(prow); assert.equal(rep[0].type, 'time_graph_presence'); assert.equal(typeof prow.ms, 'number');
+  assert.equal(rec.find(r => r.kind === 'prevalidate').unavailable, true, 'no defs: sent as before, prevalidate recorded as unavailable');
 });
 
 test('presence: nothing to add means no write; more than 150 entries are chunked; a failed write is recorded not thrown', async () => {
   const nodes = Array.from({ length: 160 }, (_, i) => ({ id: 'character_' + i, kind: 'characters', name: 'C' + i, version: 1, time_points: ['time_point_0001'] }));
   const calls = [];
   const mk = fail => ({ async call(name, args) { calls.push(name); if (name === 'story_atom_graph') return { structuredContent: { nodes } }; if (fail) throw new Error('boom'); return { structuredContent: { written: Object.values(args.forms).flat().length } }; } });
-  const quiet = await writePresence({ client: mk(false), project: 'p', presence: [{ time_point: 'time_point_0001', kind: 'characters', name: 'C1' }] });
+  const quiet = await writePresence({ client: mk(false), project: 'p', defs: null, presence: [{ time_point: 'time_point_0001', kind: 'characters', name: 'C1' }] });
   assert.equal(quiet.nodes_extended, 0); assert.equal(calls.filter(c => c === 'story_atom_change').length, 0);
   calls.length = 0;
-  const big = await writePresence({ client: mk(false), project: 'p', presence: nodes.map(n => ({ time_point: 'time_point_0002', kind: 'characters', name: n.name })) });
+  const big = await writePresence({ client: mk(false), project: 'p', defs: null, presence: nodes.map(n => ({ time_point: 'time_point_0002', kind: 'characters', name: n.name })) });
   assert.equal(big.nodes_extended, 160); assert.equal(calls.filter(c => c === 'story_atom_change').length, 2);
-  const bad = await writePresence({ client: mk(true), project: 'p', presence: [{ time_point: 'time_point_0002', kind: 'characters', name: 'C1' }] });
+  const bad = await writePresence({ client: mk(true), project: 'p', defs: null, presence: [{ time_point: 'time_point_0002', kind: 'characters', name: 'C1' }] });
   assert.equal(bad.written, 0); assert.equal(bad.rejected, 1);
+});
+
+// Prevalidate (stub definitions: dialogue -> characters spoken_by is the only relation; a target other than Bob is refused).
+const stubDefs = {
+  kinds: {}, timePointFields: {}, rules: { spoken_by: { from: ['dialogue'], to: ['characters'] } },
+  semanticProblems: (node, e) => (e.target === 'character_bob' ? [] : ['target is not allowed']),
+};
+test('prevalidate: an entry prepareWrite refuses is skipped, the rest is sent, one prevalidate row is recorded', async () => {
+  const c = fake();
+  const rec = [];
+  const out = await writeOwners({ client: c, project: 'p', defs: stubDefs, record: async r => rec.push(r), owners: [
+    { time_point: 'time_point_0001', of: 'Hello there.', rel: 'spoken_by', who: 'Ann' },
+    { time_point: 'time_point_0001', of: 'goodbye', rel: 'spoken_by', who: 'Bob' },
+  ] });
+  const sem = c.calls.find(x => x[0] === 'story_atom_change')[1].forms.semantic_relation;
+  assert.deepEqual(sem.map(e => e.target), ['character_bob']);
+  const row = rec.find(r => r.kind === 'prevalidate');
+  assert.equal(row.stage, 'time_graph_owners'); assert.equal(row.project, 'p');
+  assert.equal(row.sent, 2); assert.equal(row.kept, 1); assert.equal(row.skipped, 1);
+  assert.deepEqual(row.reasons, { 'target is not allowed': 1 });
+  assert.equal(row.skipped_sample.length, 1);
+  assert.equal(out.written, 1); assert.equal(out.rejected, 1);
+});
+
+test('prevalidate: when every entry is refused nothing is sent', async () => {
+  const c = fake();
+  const rec = [];
+  await writeOwners({ client: c, project: 'p', defs: stubDefs, record: async r => rec.push(r), owners: [{ time_point: 'time_point_0001', of: 'Hello there.', rel: 'spoken_by', who: 'Ann' }] });
+  assert.equal(c.calls.filter(x => x[0] === 'story_atom_change').length, 0);
+  assert.equal(rec.find(r => r.kind === 'prevalidate').kept, 0);
 });

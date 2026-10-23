@@ -15,6 +15,7 @@
 // (Nik 21:01). Every model call is recorded with its measured tokens.
 import { normName, countTokens, timePointsOf } from './windows.mjs';
 import { writePresence, writeOwners } from './time-graph-owners.mjs';
+import { loadDefs, schemaBlock, tier1Text, loadPrompt, tieredCall, usageFields, newVsReused, S } from './skill/schema.mjs';
 
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
@@ -64,6 +65,48 @@ export function stage1Prompt(n = 1) {
     .replace('one Story Atom time point.', `${n} Story Atom time points, each marked [time_point_id].`)
     .replace('fill the form as one JSON object (leave out empty keys):', 'fill the form for each time point, as one JSON object keyed by its time point id ({"time_point_0001":{...},"time_point_0002":{...}}), leave out empty keys. The form:');
 }
+
+// ---------------------------------------------------------------- Time Graph (Stage 1) tiered call
+const TG_KINDS = ['characters', 'wardrobe', 'locations', 'props', 'action', 'dialogue', 'time_of_day'];
+const TG_RELATIONS = ['spoken_by', 'done_by', 'held_by', 'involves', 'positioned_at'];
+/** The Time Graph answer form (strict JSON schema), from Story Atom's own definitions. No snapshot, so no id enums. */
+export function timeGraphFormat(defs) {
+  const look = S.obj({ name: S.str(), appearance: S.nstr() });
+  return S.obj({ time_points: S.arr(S.obj({
+    time_point: S.str(),
+    characters: S.arr(look),
+    wardrobe: S.arr(look),
+    locations: S.arr(S.obj({ name: S.str(), interior_exterior: S.enum(['interior', 'exterior'], undefined, true) })),
+    props: S.arr(S.obj({ name: S.str() })),
+    dialogue: S.arr(S.str()),
+    action: S.nstr(),
+    time_of_day: S.enum(defs.timeOfDay, undefined, true),
+    owners: S.arr(S.obj({ of: S.str(), rel: S.enum(['spoken_by', 'done_by', 'held_by', 'worn_by']), who: S.str() })),
+  })) });
+}
+/** Time Graph Tier 1: identical for every call (no ids, no counts, no graph data). */
+export function timeGraphTier1(defs) {
+  return tier1Text({ schema: schemaBlock(defs, { title: 'STORY ATOM SCHEMA - TIME GRAPH', kinds: TG_KINDS, relations: TG_RELATIONS }), prompt: loadPrompt('time_graph'), format: timeGraphFormat(defs) });
+}
+/** {time_points:[{time_point,...}]} -> {[time_point]: form}; any other shape (old keyed object) is returned as is. */
+export function keyedAnswer(answer, tps) {
+  if (!answer || !Array.isArray(answer.time_points)) return answer;
+  const ids = new Set(tps.map(t => t.time_point)), keyed = {};
+  answer.time_points.forEach((entry, i) => {
+    if (!entry || typeof entry !== 'object') return;
+    const { time_point, ...form } = entry;
+    const key = ids.has(time_point) ? time_point : [...ids].find(id => digitsOf(id) && Number(digitsOf(id)) === Number(digitsOf(time_point))) ?? tps[i]?.time_point;
+    if (key && !(key in keyed)) keyed[key] = form;
+  });
+  return keyed;
+}
+// Defs for the call: config.defs, else the cached Story Atom definitions; null when no Story Atom checkout is readable.
+async function defsFor(config, given) {
+  if (given !== undefined) return given;
+  if (config.defs !== undefined) return config.defs;
+  try { return await loadDefs(); } catch (e) { console.warn('time graph: Story Atom definitions unavailable, using the legacy prompt: ' + e.message); return null; }
+}
+
 // Story Atom's own jobs after Stage 1: one call each.
 // The host (this file) runs Story Atom's tools: it fetched this job and submits the reply as the job's forms. The job's
 // instructions describe Story Atom's tool loop; this line only tells the model that the loop is run for it (transport).
@@ -258,7 +301,8 @@ const text1 = v => typeof v === 'string' ? v.trim() : '';
 // An item the model gave as a plain string or an object with a name: [name, rest-of-the-object-as-given].
 const itemOf = it => {
   if (typeof it === 'string') return [text1(it), {}];
-  if (it && typeof it === 'object') { const { name, ...rest } = it; const out = {}; for (const [k, v] of Object.entries(rest)) out[k] = typeof v === 'string' ? v.trim() : v; return [text1(name), out]; }
+  // null = not seen (strict form): left out
+  if (it && typeof it === 'object') { const { name, ...rest } = it; const out = {}; for (const [k, v] of Object.entries(rest)) if (v != null) out[k] = typeof v === 'string' ? v.trim() : v;   return [text1(name), out]; }
   return ['', {}];
 };
 const listOf = v => v == null || v === '' ? [] : Array.isArray(v) ? v : [v];
@@ -354,29 +398,41 @@ export function answerFor(answer, tp, n) {
  * one more try on any other transport failure. An unparsed reply is an empty answer ('unparsed'). One cost row per call.
  * Returns {time_points, tokens, ms, started, ended, rate_limited, limits, error?, rows: [{time_point, text, answer}]}.
  */
-export async function stage1Call({ tp, tps = [tp], config = CONFIG, signal, record = async () => {} }) {
+export async function stage1Call({ tp, tps = [tp], config = CONFIG, signal, record = async () => {}, defs }) {
   const ask = config.callModel ?? callModel;
-  const n = tps.length, system = stage1Prompt(n);
+  const n = tps.length;
   const prompt = tps.map(t => `[${t.time_point}] ${t.text}`).join('\n');
+  const d = await defsFor(config, defs);
+  // Tiered path (Time Graph Tier 1 is the same for every call); legacy system prompt only when no Story Atom checkout is readable.
+  const tier1 = d ? timeGraphTier1(d) : stage1Prompt(n), format = d ? timeGraphFormat(d) : null;
+  const system = tier1;
   const t0 = Date.now();
-  let out = null, error = '', limited = 0, waited = 0;
+  let out = null, error = '', limited = 0, waited = 0, fields = { call_type: 'time_graph', response_format: 'none' };
   for (let attempt = 1; attempt <= 2 && !out; attempt++) {
     if (signal?.aborted) { error = 'aborted'; break; }
-    try { out = await ask({ model: config.stage1Model, system, prompt, effort: config.stage1Effort, maxTokens: config.stage1MaxTokens * n, verbosity: 'low', signal, config }); }
+    try {
+      const r = d
+        ? await tieredCall(ask, { callType: 'time_graph', tier1, tier2: '', tier3: prompt, format, model: config.stage1Model, effort: config.stage1Effort, maxTokens: config.stage1MaxTokens * n, verbosity: 'low', signal, config })
+        : { out: await ask({ model: config.stage1Model, system, prompt, effort: config.stage1Effort, maxTokens: config.stage1MaxTokens * n, verbosity: 'low', signal, config }) };
+      out = r.out; if (r.fields) fields = r.fields;
+    }
     catch (e) { error = e.message; limited += e.limited || 0; waited += e.waited || 0; if (!e.transport || signal?.aborted) break; }
   }
+  if (!d) fields = { ...usageFields(out, 'time_graph', tier1, ''), response_format: 'none' };
   const ended = Date.now(), ms = ended - t0;
   limited += out?.rate_limited || 0; waited += out?.rate_wait_ms || 0;
   let answer = {}, outcome = out ? 'answered' : 'failed', estimated = false, input = out?.input, output = out?.output;
   if (out) {
-    try { answer = answerOf(out.text); } catch { answer = {}; outcome = 'unparsed'; }
+    try { answer = keyedAnswer(answerOf(out.text), tps); } catch { answer = {}; outcome = 'unparsed'; }
     if (input === undefined) { input = countTokens(system) + countTokens(prompt); estimated = true; }
     if (output === undefined) { output = countTokens(out.text); estimated = true; }
   }
   const tokens = { input: input ?? 0, output: output ?? 0, total: (input ?? 0) + (output ?? 0) };
   const rows = tps.map(t => ({ time_point: t.time_point, text: t.text, answer: answerFor(answer, t.time_point, n) }));
+  // Time Graph has no snapshot (no existing nodes), so every name in the answer is new by definition.
+  const news = rows.flatMap(r => ['characters', 'locations', 'props', 'wardrobe'].flatMap(k => listOf(r.answer?.[k]).map(x => itemOf(x)[0])));
   await record({ kind: 'model', stage: 'stage1', provider: config.provider, model: config.stage1Model, effort: config.stage1Effort, time_point: tps[0]?.time_point,
-    time_points: tps.map(t => t.time_point), batch: n,
+    time_points: tps.map(t => t.time_point), batch: n, ...fields, ...newVsReused({ news }, new Set(), new Set()),
     input_tokens: tokens.input, output_tokens: tokens.output, total_tokens: tokens.total, ...(estimated ? { tokens_estimated: true } : {}),
     ...(out?.reasoning !== undefined ? { reasoning_tokens: out.reasoning } : {}), ms, started_at: new Date(t0).toISOString(), outcome, ...(out ? {} : { reason: error || 'failed' }),
     ...(limited ? { rate_limited: limited, rate_wait_ms: waited } : {}), ...(out?.limits && Object.keys(out.limits).length ? { limits: out.limits } : {}),
@@ -553,8 +609,8 @@ export async function runPregraph({ client, project, report = () => {}, record =
     await record({ kind: 'stage1_summary', ...summary });
     if (summary.failed) report({ type: 'windows_failed', failed: summary.failed, of: summary.calls });
   }
-  try { await writePresence({ client, project, presence: presenceSeen, record, report }); } catch (e) { report({ type: 'time_graph_presence_failed', error: String(e?.message ?? e) }); }
-  try { await writeOwners({ client, project, owners: ownersSeen, record, report }); } catch (e) { report({ type: 'time_graph_owners_failed', error: String(e?.message ?? e) }); }
+  try { await writePresence({ client, project, presence: presenceSeen, record, report, defs: config.defs }); } catch (e) { report({ type: 'time_graph_presence_failed', error: String(e?.message ?? e) }); }
+  try { await writeOwners({ client, project, owners: ownersSeen, record, report, defs: config.defs }); } catch (e) { report({ type: 'time_graph_owners_failed', error: String(e?.message ?? e) }); }
   if (stage1Only) { report({ type: 'stage1_done', ...tally }); return result({ stage1_done: true }, summary); }
 
   const mode = stage2Mode ?? config.stage2Mode ?? 'cloud';

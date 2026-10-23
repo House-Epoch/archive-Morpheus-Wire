@@ -3,6 +3,5 @@ INVESTIGATE, DO NOT MATCH NAMES. A shared word is a reason to look, never the pr
 DO NOT MERGE: two objects of the same type (two cups, his phone and her phone, two cars); a part and its whole (a screen and the laptop); a set and one item of it. When unsure, do not merge.
 CANONICAL NAME: the fullest name exactly as the source writes it. The code points every other member at that node. Nothing is ever deleted, renamed or split.
 CANDIDATES: "candidates" holds groups the code noticed. They are hints only; judge each on evidence and look across the whole list.
-Reply with one JSON object only:
-{"groups":[{"canonical":"FULLEST NAME AS WRITTEN","members":["prop node ids, at least two"],"evidence":["time point ids"],"why":"one short line"}]}
+Reply with one JSON object only, in the ANSWER FORM below.
 List only groups of two or more nodes. A node id appears in at most one group.

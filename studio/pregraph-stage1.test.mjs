@@ -1,7 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { countTokens, timePointsOf } from './windows.mjs';
-import { STAGE1_PROMPT, stage1Prompt, stage1Forms, stage1Call, stage1Windows, stage1TimePoints, answerFor, callModel, resetMs, retryWaitMs, CONFIG } from './pregraph.mjs';
+import { STAGE1_PROMPT, stage1Prompt, timeGraphTier1, timeGraphFormat, keyedAnswer, stage1Forms, stage1Call, stage1Windows, stage1TimePoints, answerFor, callModel, resetMs, retryWaitMs, CONFIG } from './pregraph.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+if (!process.env.STAGE2_SA_ROOT) {
+  const guess = path.resolve(here, '../../../storyatom/storyatom-cloud-mcp-commit');
+  if (fs.existsSync(guess)) process.env.STAGE2_SA_ROOT = guess;
+}
+const { loadDefs } = await import('./skill/schema.mjs');
+const defs = await loadDefs();
+const TITLE = 'STORY ATOM SCHEMA - TIME GRAPH';
 
 const TP = 'time_point_0001';
 
@@ -75,7 +87,7 @@ test('stage1Call and stage1Windows (fake model): one call per point, tokens reco
   assert.equal(r.summary.calls, 3);
   assert.deepEqual(r.windows[1].answer, {});
   assert.deepEqual(r.windows[0].answer.characters, ['Ann']);
-  assert.ok(seen.every(a => a.effort === 'low' && a.verbosity === 'low' && a.maxTokens === 700 && a.system === STAGE1_PROMPT));
+  assert.ok(seen.every(a => a.effort === 'low' && a.verbosity === 'low' && a.maxTokens === 700 && a.system === timeGraphTier1(defs) && a.responseFormat.type === 'json_schema'));
   assert.equal(rows.filter(x => x.kind === 'model').length, 3);
   assert.equal(rows.find(x => x.time_point === 'time_point_0002').outcome, 'unparsed');
   assert.equal(rows.find(x => x.time_point === 'time_point_0001').items.characters, 1);
@@ -124,7 +136,7 @@ test('stage1Windows batch 2: half the calls, all at once, each point gets its ow
   const r = await stage1Windows({ text, config });
   assert.equal(seen.length, 3);
   assert.equal(peak, 3, 'one wave: every call in flight together');
-  assert.ok(seen.every(a => a.system === stage1Prompt(a.prompt.split('\n').length) && a.maxTokens === CONFIG.stage1MaxTokens * a.prompt.split('\n').length));
+  assert.ok(seen.every(a => a.system === timeGraphTier1(defs) && a.maxTokens === CONFIG.stage1MaxTokens * a.prompt.split('\n').length));
   assert.equal(seen[0].prompt.split('\n')[1].startsWith('[time_point_0002] '), true);
   assert.deepEqual(r.windows.map(w => w.answer.dialogue[0]), [1, 2, 3, 4, 5].map(n => 'line time_point_000' + n));
   assert.equal(r.summary.calls, 3);
@@ -170,4 +182,71 @@ test('resetMs and retryWaitMs read OpenAI spellings', () => {
   assert.equal(resetMs(null), undefined);
   assert.equal(retryWaitMs(new Headers({ 'retry-after': '2' }), 0, { retryJitterMs: 0 }), 2000);
   assert.equal(retryWaitMs(new Headers({}), 3, { retryJitterMs: 0 }), 8000);
+});
+
+// ---------------------------------------------------------------- Time Graph tiered call
+const tgConfig = (callModel, extra = {}) => ({ ...CONFIG, stage1Batch: 2, callModel, ...extra });
+
+test('Time Graph Tier 1 is byte-identical whatever the time points (n=2 and n=1), schema first, strict json_schema', async () => {
+  const seen = [];
+  const config = tgConfig(async a => { seen.push(a); return { text: '{"time_points":[]}', input: 10, output: 2 }; });
+  await stage1Call({ tps: [{ time_point: 'time_point_0001', text: 'one' }, { time_point: 'time_point_0002', text: 'two' }], config });
+  await stage1Call({ tps: [{ time_point: 'time_point_0009', text: 'nine' }], config });
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].messages[0].content, seen[1].messages[0].content);
+  assert.ok(seen[0].messages[0].content.startsWith(TITLE));
+  assert.equal(seen[0].messages[0].role, 'system');
+  assert.equal(seen[0].messages.length, 2, 'tier 2 is empty: system + tagged source');
+  assert.equal(seen[0].messages[1].content, '[time_point_0001] one\n[time_point_0002] two');
+  for (const a of seen) { assert.equal(a.responseFormat.type, 'json_schema'); assert.equal(a.responseFormat.json_schema.strict, true); }
+  assert.equal(seen[0].cacheKey, seen[1].cacheKey);
+  assert.deepEqual(seen[0].responseFormat, seen[1].responseFormat);
+  assert.deepEqual(timeGraphFormat(defs).properties.time_points.items.properties.time_of_day.enum.slice(0, -1), defs.timeOfDay);
+});
+
+test('array answer {time_points:[...]} maps to one row per time point; the old keyed answer still maps; nulls are harmless', async () => {
+  const tps = [{ time_point: 'time_point_0001', text: 'a' }, { time_point: 'time_point_0002', text: 'b' }];
+  const arrayShape = { time_points: [
+    { time_point: 'time_point_0002', characters: [{ name: 'Bob', appearance: null }], wardrobe: [], locations: [{ name: 'Bar', interior_exterior: null }], props: [], dialogue: [], action: null, time_of_day: null, owners: [] },
+    { time_point: 'time_point_0001', characters: [{ name: 'Ann', appearance: 'tall' }], wardrobe: [], locations: [], props: [], dialogue: ['Hi.'], action: 'Waves.', time_of_day: 'night', owners: [{ of: 'Hi.', rel: 'spoken_by', who: 'Ann' }] },
+  ] };
+  const a = await stage1Call({ tps, config: tgConfig(async () => ({ text: JSON.stringify(arrayShape), input: 1, output: 1 })) });
+  assert.equal(a.rows[0].answer.action, 'Waves.');
+  assert.equal(a.rows[0].answer.characters[0].name, 'Ann');
+  assert.equal(a.rows[1].answer.characters[0].name, 'Bob');
+  assert.equal(a.rows[1].answer.action, null);
+  const f = stage1Forms(a.rows[1].answer, 'time_point_0002', {});
+  assert.deepEqual(f.characters, [{ name: 'Bob', time_points: ['time_point_0002'] }], 'null appearance left out');
+  assert.deepEqual(f.locations, [{ name: 'Bar', time_points: ['time_point_0002'] }]);
+  assert.deepEqual(f.time_point, [{ time_point: 'time_point_0002', location: 'Bar', cast: ['Bob'] }]);
+  const keyed = await stage1Call({ tps, config: tgConfig(async () => ({ text: '{"time_point_0001":{"action":"x"},"time_point_0002":{"action":"y"}}', input: 1, output: 1 })) });
+  assert.deepEqual(keyed.rows.map(r => r.answer.action), ['x', 'y']);
+  // an unknown time_point value falls back to the entry's position
+  assert.deepEqual(Object.keys(keyedAnswer({ time_points: [{ time_point: 'zzz', action: 'q' }] }, tps)), ['time_point_0001']);
+});
+
+test('the cost row carries the usage fields and new_nodes / reused_nodes (no snapshot: every name is new)', async () => {
+  const rows = [];
+  const tps = [{ time_point: 'time_point_0001', text: 'a' }, { time_point: 'time_point_0002', text: 'b' }];
+  const answer = { time_points: [
+    { time_point: 'time_point_0001', characters: [{ name: 'Ann', appearance: null }], wardrobe: [{ name: 'Red coat', appearance: null }], locations: [{ name: 'Bar', interior_exterior: 'interior' }], props: [{ name: 'Key' }], dialogue: [], action: null, time_of_day: null, owners: [] },
+    { time_point: 'time_point_0002', characters: [{ name: 'Bob', appearance: null }], wardrobe: [], locations: [], props: [], dialogue: [], action: null, time_of_day: null, owners: [] },
+  ] };
+  await stage1Call({ tps, record: e => rows.push(e), config: tgConfig(async () => ({ text: JSON.stringify(answer), input: 1000, cached: 400, output: 20, format: 'json_schema', cache_key: 'k1' })) });
+  const row = rows[0];
+  assert.equal(row.call_type, 'time_graph');
+  assert.equal(row.cached_tokens, 400); assert.equal(row.uncached_tokens, 600);
+  assert.equal(row.response_format, 'json_schema'); assert.equal(row.cache_key, 'k1');
+  assert.match(row.tier1_hash, /^[0-9a-f]{12}$/); assert.match(row.tier2_hash, /^[0-9a-f]{12}$/);
+  assert.equal(row.new_nodes, 5); assert.equal(row.reused_nodes, 0);
+});
+
+test('no Story Atom definitions: the legacy system prompt is used, response_format none, the run does not crash', async () => {
+  const rows = [], seen = [];
+  const config = tgConfig(async a => { seen.push(a); return { text: '{"action":"x"}', input: 1, output: 1 }; }, { defs: null });
+  const r = await stage1Call({ tps: [{ time_point: TP, text: 'a' }], record: e => rows.push(e), config });
+  assert.equal(seen[0].system, stage1Prompt(1));
+  assert.equal(seen[0].responseFormat, undefined);
+  assert.equal(rows[0].response_format, 'none'); assert.equal(rows[0].call_type, 'time_graph');
+  assert.equal(r.rows[0].answer.action, 'x');
 });

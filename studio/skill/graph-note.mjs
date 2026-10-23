@@ -4,14 +4,13 @@
 // next level boundary and the levels they touch are re-queued AHEAD of the rest. State is a JSON file, so a restart resumes.
 // Append only: the loop never sends node_retire and never deletes, renames or rewrites anything.
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { answerOf } from '../pregraph.mjs';
 import { countTokens } from '../windows.mjs';
+import { loadDefs, schemaBlock, rosterBlock, tieredCall, usageFields, S, idField, fieldSchema, ENUM_BUDGET, renderShape, newVsReused, nameKey, loadPrompt, tier1Text,
+  identityConflict, IDENTITY_REASON, prepareWrite, kindFieldNames } from './schema.mjs';
 
-const PROMPTS = new URL('./prompts/', import.meta.url);
-const prompt = name => readFileSync(new URL(name + '.md', PROMPTS), 'utf8').trim();
 export const LEVEL_NAMES = { 1: 'Root Atoms', 2: 'Story Foundations', 3: 'World and Events', 4: 'Entities and Narratives', 5: 'Narrative Development', 6: 'Expression' };
 export const RELATIONS = ['done_by', 'involves', 'held_by', 'positioned_at', 'spoken_by'];
 export const PART_SIZE = 120;
@@ -19,6 +18,10 @@ const TIMES_OF_DAY = ['dawn', 'morning', 'midday', 'afternoon', 'late_afternoon'
 const PLACE_KINDS = ['characters', 'locations', 'props', 'wardrobe'];
 const RESERVED = new Set(['name', 'description', 'born_from', 'time_points', 'confidence', 'id', 'node', 'expected_version', 'kind', 'inferred', 'based_on']);
 const DEFAULT_SA_ROOT = fileURLToPath(new URL('../../../wt-sa', import.meta.url));
+
+const PLACE_KIND_LIST = PLACE_KINDS;
+const INBOX_KINDS = ['characters', 'locations', 'props', 'wardrobe', 'dialogue', 'action', 'time_of_day'];
+const INBOX_RELATIONS = ['spoken_by', 'done_by'];
 
 const arr = v => Array.isArray(v) ? v : [];
 const str = v => typeof v === 'string' ? v : '';
@@ -67,6 +70,76 @@ function fitFields(dag, kind, fields) {
   return { keep, extra: extra.join('; ') };
 }
 
+
+// ---------------------------------------------------------------- level kinds, relations and answer forms (generated from Story Atom's defs)
+export const levelKinds = (defs, L) => Object.entries(defs.kinds).filter(([, k]) => k.level === L).map(([k]) => k);
+export const levelRelations = (defs, L) => {
+  const ks = levelKinds(defs, L);
+  return Object.entries(defs.rules).filter(([, x]) => arr(x.from).some(k => ks.includes(k))).map(([r]) => r);
+};
+function unionFields(defs, kinds) {
+  const out = {};
+  for (const k of kinds) for (const f of kindFieldNames(defs, k)) if (!out[f]) out[f] = fieldSchema(defs.fieldsOf(k)[f], { nullable: true });
+  return out;
+}
+/** The level answer form. ids = snapshot ids (id fields become enums while within budget) or null (static: plain strings, for the Tier 1 text). */
+export function levelFormat(defs, L, ids = null) {
+  const budget = { left: ENUM_BUDGET }, kinds = levelKinds(defs, L), rels = levelRelations(defs, L);
+  const id = d => ids ? idField(ids, d, budget) : S.str(d);
+  const idList = d => S.arr(ids ? idField(ids, undefined, budget) : S.str(), d);
+  const fields = () => S.obj(unionFields(defs, kinds), 'only the own fields listed for the kind in the schema; null for the others');
+  const node = id('existing node id');
+  const target = id('existing target node id');
+  const linkNode = id('source node id');
+  return S.obj({
+    add: S.arr(S.obj({
+      kind: S.enum(kinds, 'one of the kinds of this level'), name: S.str('node name as the source writes it'), description: S.str('what this node is, from the evidence'),
+      time_points: S.arr(S.str(), 'time point ids'), born_from: S.arr(S.str(), 'existing node ids, or names of nodes added earlier in this reply'),
+      fields: fields(), inferred: S.bool('true when inferred, not stated'), based_on: S.arr(S.str(), 'node ids, time point ids, inbox ids'),
+    })),
+    update: S.arr(S.obj({
+      node, add_description: S.nstr('one line to append'), add_born_from: idList('parent node ids to add'),
+      fields: fields(), inferred: S.bool('true when inferred, not stated'), based_on: S.arr(S.str(), 'node ids, time point ids, inbox ids'),
+    })),
+    links: S.arr(S.obj({
+      node: linkNode, relation: rels.length ? S.enum(rels, 'relation') : S.str('relation (none exists at this level; leave links empty)'), target,
+      time_points: S.arr(S.str(), 'time point ids of the source node'), position: S.nstr('source wording, for positioned_at and spoken_by'),
+      inferred: S.bool('true when inferred, not stated'), based_on: S.arr(S.str(), 'node ids, time point ids, inbox ids'),
+    })),
+    notes: S.str('one or two plain lines on what this level still lacks'),
+  });
+}
+export function inboxFormat(defs, ids = null) {
+  const budget = { left: ENUM_BUDGET };
+  const idList = d => S.arr(ids ? idField(ids, undefined, budget) : S.str(), d);
+  return S.obj({
+    items: S.arr(S.obj({ inbox: S.str('inbox id'), levels: S.arr(S.int(), 'schema levels 1-6 it touches'), about: idList('existing node ids it is about'), why: S.str('one line') })),
+    placements: S.arr(S.obj({
+      time_point: S.str('new time point id'), characters: idList('existing character ids'), locations: idList('existing location ids'), props: idList('existing prop ids'),
+      new_nodes: S.arr(S.obj({ kind: S.enum(PLACE_KIND_LIST, 'node kind'), name: S.str('as written') })),
+      dialogue: S.arr(S.obj({ text: S.str('exact words'), speaker: ids ? idField(ids, 'speaker character id', budget, true) : S.nstr('speaker character id'), off_screen: S.bool('speaker not seen') })),
+      action: S.arr(S.obj({ text: S.str('what happens'), done_by: idList('doer ids') })),
+      time_of_day: S.enum(defs.timeOfDay, 'time of day', true), inferred: S.bool('true when inferred, not stated'), based_on: S.arr(S.str(), 'node ids, time point ids'),
+    })),
+  });
+}
+/** Tier 1 text of one level call type: schema block first, then the instructions, then the answer form. Byte-identical for the same defs. */
+export function levelTier1(defs, L) {
+  const prompt = loadPrompt('graph_note_level').replaceAll('{{LEVEL}}', String(L)).replaceAll('{{LEVEL_NAME}}', LEVEL_NAMES[L]);
+  return tier1Text({ schema: schemaBlock(defs, { title: 'STORY ATOM SCHEMA - LEVEL ' + L, kinds: levelKinds(defs, L), relations: levelRelations(defs, L) }), prompt, format: levelFormat(defs, L) });
+}
+export function inboxTier1(defs) {
+  return tier1Text({ schema: schemaBlock(defs, { title: 'STORY ATOM SCHEMA - INBOX', kinds: INBOX_KINDS.filter(k => defs.kinds[k]), relations: INBOX_RELATIONS }),
+    prompt: loadPrompt('graph_note_inbox'), format: inboxFormat(defs) });
+}
+/** {graph_note_L1 .. graph_note_L6, graph_note_inbox: tier 1 text}. */
+export function graphNoteTier1s(defs) {
+  const out = {};
+  for (let L = 1; L <= 6; L++) out['graph_note_L' + L] = levelTier1(defs, L);
+  out.graph_note_inbox = inboxTier1(defs);
+  return out;
+}
+
 function indexOf(graph) {
   const byId = new Map(), byKindName = new Map(), byName = new Map();
   for (const n of arr(graph?.nodes)) {
@@ -83,17 +156,22 @@ const resolveNode = (ix, ref) => ix.byId.get(ref) ?? ix.byName.get(norm(ref)) ??
  * A model decision as Story Atom writes, against the graph as read: new nodes by kind (forms), updates (raw, merged later
  * against fresh versions) and links (raw, resolved later). A "new" node whose name already exists in its kind becomes an update.
  */
-export function toForms(decision, graph, { kinds, dag } = {}) {
+export function toForms(decision, graph, { kinds, dag, relations } = {}) {
+  const okRelations = relations ? new Set(relations) : new Set(RELATIONS);
   const d = decision && typeof decision === 'object' ? decision : {};
   const ix = indexOf(graph), tpIds = new Set(arr(graph?.time_points).map(t => t.id));
   const forms = {}, updates = [], links = [], skipped = { add: 0, update: 0, link: 0 };
+  let identity = 0;
   let inferred = 0, added = 0;
-  const earlier = new Map(); // normalised name of a node added earlier in this reply -> exact name
-  const bornFrom = list => uniq(arr(list).map(x => {
-    if (ix.byId.has(x)) return x;
-    const hit = ix.byName.get(norm(x));
-    if (hit) return hit.id;
-    return earlier.get(norm(x)) ?? null;
+  const earlier = new Map(), earlierKind = new Map(); // normalised name of a node added earlier in this reply -> exact name / kind
+  // parents of a new node; a character never descends from a differently named persona (counted as an identity skip)
+  const bornFrom = (list, kind, childName) => uniq(arr(list).map(x => {
+    if (typeof x !== 'string') return null;
+    const hit = ix.byId.get(x) ?? ix.byName.get(norm(x));
+    const parent = hit ? { id: hit.id, kind: hit.kind, name: hit.name } : earlier.has(norm(x)) ? { id: earlier.get(norm(x)), kind: earlierKind.get(norm(x)), name: earlier.get(norm(x)) } : null;
+    if (!parent) return null;
+    if (kind === 'characters' && parent.kind === 'characters' && identityConflict(childName, parent.name)) { identity++; return null; }
+    return parent.id;
   }).filter(Boolean));
   for (const a of arr(d.add)) {
     const kind = str(a?.kind), name = str(a?.name).trim();
@@ -103,12 +181,12 @@ export function toForms(decision, graph, { kinds, dag } = {}) {
     if (dup) { updates.push({ node: dup.id, add_description: str(a.description), add_born_from: arr(a.born_from), fields: a.fields, inferred: a.inferred, based_on: a.based_on, converted: true }); continue; }
     if (earlier.has(norm(name))) { skipped.add++; continue; }
     const { keep, extra } = fitFields(dag, kind, a.fields);
-    const entry = { name, description: inferredPrefix(a) + str(a.description) + (extra ? ' (' + extra + ')' : ''), time_points: arr(a.time_points).filter(t => tpIds.has(t)), born_from: bornFrom(a.born_from) };
+    const entry = { name, description: inferredPrefix(a) + str(a.description) + (extra ? ' (' + extra + ')' : ''), time_points: arr(a.time_points).filter(t => tpIds.has(t)), born_from: bornFrom(a.born_from, kind, name) };
     if (a.inferred === true) entry.confidence = 0.5;
     else if (typeof a.confidence === 'number' && a.confidence >= 0 && a.confidence <= 1) entry.confidence = a.confidence;
     Object.assign(entry, keep);
     (forms[kind] ||= []).push(entry);
-    earlier.set(norm(name), name);
+    earlier.set(norm(name), name); earlierKind.set(norm(name), kind);
     added++;
   }
   for (const u of arr(d.update)) {
@@ -118,18 +196,18 @@ export function toForms(decision, graph, { kinds, dag } = {}) {
     updates.push({ ...u, node: node.id });
   }
   for (const l of arr(d.links)) {
-    if (!RELATIONS.includes(l?.relation) || !str(l.node) || !str(l.target)) { skipped.link++; continue; }
+    if (!okRelations.has(l?.relation) || !str(l.node) || !str(l.target)) { skipped.link++; continue; }
     if (l.inferred === true) inferred++;
     links.push({ node: l.node, relation: l.relation, target: l.target, time_points: arr(l.time_points), position: l.position, inferred: l.inferred === true });
   }
-  return { forms, updates, links, skipped, inferred, added };
+  return { forms, updates, links, skipped, inferred, added, identity };
 }
 
 /**
  * Append-only update entry for a node as read ({id, version, description, fields, born_from}): the description gets the new
  * line appended, born_from is unioned, fields are filled only where empty and list fields unioned. null when nothing changes.
  */
-export function mergeUpdate(existing, update, valid = null, dag = null) {
+export function mergeUpdate(existing, update, valid = null, dag = null, { nameOf = null, counts = null } = {}) {
   const entry = { node: existing.id, expected_version: existing.version };
   let changed = false;
   const { keep, extra } = fitFields(dag, existing.kind, update.fields);
@@ -139,7 +217,11 @@ export function mergeUpdate(existing, update, valid = null, dag = null) {
     if (!have.includes(add)) { entry.description = have ? have + ' ' + text : text; changed = true; }
   }
   const have = arr(existing.born_from);
-  const more = uniq(arr(update.add_born_from).filter(x => typeof x === 'string' && (!valid || valid.has(x)) && x !== existing.id));
+  const more = uniq(arr(update.add_born_from).filter(x => typeof x === 'string' && (!valid || valid.has(x)) && x !== existing.id)).filter(x => {
+    const p = nameOf?.(x);
+    if (existing.kind === 'characters' && p?.kind === 'characters' && !have.includes(x) && identityConflict(existing.name, p.name)) { if (counts) counts.identity = (counts.identity ?? 0) + 1; return false; }
+    return true;
+  });
   const union = uniq([...have, ...more]);
   if (union.length > have.length) { entry.born_from = union; changed = true; }
   for (const [k, v] of Object.entries(keep)) {
@@ -190,9 +272,12 @@ export function fileStateStore(dir, project) {
 const freshState = project => ({ project, started: false, queue: [], inbox: [], inbox_seq: 0, completed: [], failed: [], current: null, runs: 0, last_error: null });
 
 export class GraphNoteLoop {
-  constructor({ project, client, ask, config = {}, record = async () => {}, report = () => {}, store, levelDag = null, signal }) {
+  constructor({ project, client, ask, config = {}, record = async () => {}, report = () => {}, store, levelDag = null, defs = null, signal }) {
     Object.assign(this, { project, client, ask, config, record, report, store, signal });
-    this.levelDag = levelDag;
+    this.levelDag = levelDag;   // kept for compatibility; Story Atom's own definitions (defs) drive kinds, fields and relations
+    this.defs = defs;
+    this._snap = null;
+    this._ctx = { stage: null, level: null, stats: null };
     this.state = freshState(project);
     this.running = false;
     this._saving = Promise.resolve();
@@ -282,31 +367,60 @@ export class GraphNoteLoop {
     const parents = g.parents ?? {};
     return { time_points: arr(g.time_points), nodes: arr(g.nodes).map(n => ({ ...n, born_from: arr(parents[n.id]) })), parents, semantic: arr(g.semantic), counts: g.counts ?? {} };
   }
-  /** One story_atom_change; node_retire is never sent. Returns {written, rejected}. */
-  async _change(forms) {
+  /**
+   * One story_atom_change; node_retire is never sent. The forms are repaired and pre-validated against the graph first
+   * (Story Atom's own checks); only the kept entries are sent and the skipped ones are counted with their reasons.
+   * graph: a read taken after the last write (reused), else it is read here. Returns {written, rejected}.
+   */
+  async _change(forms, graph = null) {
     if ('node_retire' in forms) throw new Error('node_retire is never sent');
-    const total = Object.values(forms).reduce((n, l) => n + arr(l).length, 0);
+    const count = f => Object.values(f).reduce((n, l) => n + arr(l).length, 0);
+    const total = count(forms);
     if (!total) return { written: 0, rejected: 0 };
-    const sc = await this._call('story_atom_change', { forms });
+    const defs = await this._dag();
+    const read = graph ?? await this._graph();
+    const prep = prepareWrite(defs, read, forms);
+    const kept = count(prep.forms), skipped = prep.skipped.length, identity = prep.reasons[IDENTITY_REASON] ?? 0;
+    const { stage, level, stats } = this._ctx;
+    if (stats) { stats.prevalidate_skipped = (stats.prevalidate_skipped ?? 0) + skipped; stats.identity_skipped = (stats.identity_skipped ?? 0) + identity; }
+    try {
+      await this.record({ kind: 'prevalidate', stage, project: this.project, ...(level ? { level } : {}), sent: total, kept, skipped, reasons: prep.reasons, repairs: prep.repairs, skipped_sample: prep.skipped.slice(0, 8) });
+    } catch { /* recording never blocks */ }
+    if (!kept) return { written: 0, rejected: 0 };
+    const sc = await this._call('story_atom_change', { forms: prep.forms });
     return { written: Number(sc.written) || 0, rejected: arr(sc.rejected).length };
   }
-  async _dag() { return this.levelDag ??= await loadLevelDag(); }
+  async _dag() { return this.defs ??= await loadDefs(); }
+  _tier1(defs, stage) { return (this._tier1s ??= graphNoteTier1s(defs))[stage]; }
 
-  async _model(stage, system, body) {
-    const config = this.config;
-    const prompt = JSON.stringify(body);
+  /**
+   * One tiered model call (Tier 1 static per call type, Tier 2 the snapshot, Tier 3 this call's input). The cost row carries the
+   * call type, cached/uncached tokens, response format, cache key, tier hashes and new vs reused node counts.
+   */
+  async _model(stage, { tier1, tier2, tier3, format, snap = null }) {
+    const config = this.config, effort = config.graphNoteEffort ?? 'xhigh';
     const t0 = Date.now();
-    let out = null, error = '';
-    for (let attempt = 1; attempt <= 2 && !out; attempt++) {
-      try { out = await this.ask({ model: config.repairModel, system, prompt, effort: config.graphNoteEffort ?? 'xhigh', maxTokens: config.repairMaxTokens, signal: this.signal, config }); }
+    let res = null, error = '';
+    for (let attempt = 1; attempt <= 2 && !res; attempt++) {
+      try { res = await tieredCall(this.ask, { callType: stage, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens: config.repairMaxTokens, signal: this.signal, config }); }
       catch (e) { error = String(e?.message ?? e); if (!e?.transport || this._stopped()) break; } // one retry, on transport failure only
     }
+    const out = res?.out ?? null;
     const ms = Date.now() - t0;
+    let decision = null, parseError = null;
+    if (out) { try { decision = answerOf(out.text); } catch (e) { parseError = e; } }
+    const system = tier1, prompt = [tier2, tier3].filter(Boolean).join('\n\n');
     const input = out?.input ?? countTokens(system) + countTokens(prompt), output = out?.output ?? (out ? countTokens(out.text) : 0);
-    await this.record({ kind: 'model', stage, project: this.project, provider: config.provider, model: config.repairModel, effort: config.graphNoteEffort ?? 'xhigh',
-      input_tokens: input, output_tokens: output, total_tokens: input + output, ...(out?.reasoning !== undefined ? { reasoning_tokens: out.reasoning } : {}), ms, outcome: out ? 'answered' : 'failed', ...(out ? {} : { reason: error.slice(0, 300) }) });
+    const d = decision && typeof decision === 'object' ? decision : {};
+    const refs = [...arr(d.update).flatMap(u => [u?.node, ...arr(u?.add_born_from)]), ...arr(d.links).flatMap(l => [l?.node, l?.target]), ...arr(d.add).flatMap(a => arr(a?.born_from)), ...arr(d.items).flatMap(i => arr(i?.about))];
+    const news = [...arr(d.add).map(a => a?.name), ...arr(d.placements).flatMap(p => arr(p?.new_nodes).map(n => n?.name))];
+    const counts = newVsReused({ refs, news }, snap?.idSet ?? new Set(), snap?.names ?? new Set());
+    await this.record({ kind: 'model', stage, project: this.project, provider: config.provider, model: config.repairModel, effort,
+      input_tokens: input, output_tokens: output, total_tokens: input + output, ...(out?.reasoning !== undefined ? { reasoning_tokens: out.reasoning } : {}), ms,
+      outcome: out ? 'answered' : 'failed', ...(out ? {} : { reason: error.slice(0, 300) }), ...(res?.fields ?? usageFields(null, stage, tier1, tier2)), ...counts });
     if (!out) throw new Error('model call failed: ' + error);
-    return { decision: answerOf(out.text), tokens: input + output, ms };
+    if (parseError) throw parseError;
+    return { decision, tokens: input + output, ms };
   }
 
   // ---------------------------------------------------------------- one level
@@ -314,15 +428,41 @@ export class GraphNoteLoop {
     const tps = arr(n.time_points);
     return { id: n.id, kind: n.kind, name: n.name, description: str(n.description).slice(0, 200), time_points: { count: tps.length, first: tps[0] ?? null, last: tps[tps.length - 1] ?? null } };
   }
-  _levelBody(L, graph, dag, partIds, inbox) {
-    const levelOf = n => n.level ?? dag.kinds?.[n.kind]?.level;
-    const below = graph.nodes.filter(n => levelOf(n) < L).map(n => this._compact(n));
-    const here = graph.nodes.filter(n => levelOf(n) === L && (!partIds[n.kind] || partIds[n.kind].has(n.id)));
+  _levelOf(defs, n) { return n.level ?? defs.kinds?.[n.kind]?.level; }
+  /**
+   * Tier 2: the graph snapshot (roster, source, graph below the level). Built once at a level start and reused by every part
+   * of the level and by inbox calls; rebuilt only when the graph is rewritten (inbox source add).
+   */
+  _snapshot(L, graph, defs) {
+    const byId = new Map(graph.nodes.map(n => [n.id, n]));
+    const canonOf = id => {
+      let cur = id;
+      for (let i = 0; i < 10; i++) {
+        const n = byId.get(cur);
+        if (!n) break;
+        let next = n.kind === 'characters' ? arr(n.born_from).find(p => byId.get(p)?.kind === 'characters') : null;
+        next ??= graph.semantic.find(x => x.node === cur && x.relation === 'same_as')?.target;
+        if (!next || next === cur || !byId.has(next)) break;
+        cur = next;
+      }
+      return cur;
+    };
+    const below = graph.nodes.filter(n => this._levelOf(defs, n) < L).map(n => this._compact(n));
     const canonical = {};
     for (const n of graph.nodes.filter(n => n.kind === 'characters')) {
-      canonical[n.id] = { born_from: arr(n.born_from), same_as: graph.semantic.filter(s => s.node === n.id && s.relation === 'same_as').map(s => s.target) };
+      canonical[n.id] = { born_from: arr(n.born_from), same_as: graph.semantic.filter(x => x.node === n.id && x.relation === 'same_as').map(x => x.target) };
     }
-    return { level: L, schema: buildSchemaLines(dag, L), graph: { below, level_nodes: here }, canonical, source: graph.time_points.map(t => `[${t.id}] ${t.text}`),
+    const text = rosterBlock(graph.nodes.map(n => ({ id: n.id, kind: n.kind, name: n.name })), { defs, canonOf })
+      + '\n\nSOURCE (time points of the story):\n' + graph.time_points.map(t => `[${t.id}] ${t.text}`).join('\n')
+      + '\n\nGRAPH BELOW THIS LEVEL (as of the snapshot):\n' + JSON.stringify({ nodes: below, canonical });
+    const ids = graph.nodes.map(n => n.id);
+    return this._snap = { level: L, text, versions: new Map(graph.nodes.map(n => [n.id, n.version])), ids, idSet: new Set(ids), names: new Set(graph.nodes.map(n => nameKey(n.name))) };
+  }
+  /** Tier 3 of a level call: this part's nodes as they are now, what changed since the snapshot, the inbox items. */
+  _levelBody(L, graph, defs, partIds, inbox, snap) {
+    const here = graph.nodes.filter(n => this._levelOf(defs, n) === L && (!partIds[n.kind] || partIds[n.kind].has(n.id)));
+    const changes = graph.nodes.filter(n => snap.versions.get(n.id) !== n.version).map(n => this._compact(n));
+    return { level: L, level_nodes: here, changes_since_snapshot: changes,
       inbox: inbox.map(i => i.kind === 'source' ? { id: i.id, kind: 'source', name: i.name ?? null, note: 'added source, see the later time points' } : { id: i.id, kind: 'note', text: i.text.slice(0, 8000) }) };
   }
 
@@ -332,13 +472,15 @@ export class GraphNoteLoop {
     await this._save();
     this._emit('level_start', { level: L, reason: item.reason });
     const t0 = Date.now();
-    const stats = { tokens: 0, added: 0, updated: 0, links: 0, rejected: 0, inferred: 0, skipped: 0, notes: [] };
+    const stats = { tokens: 0, added: 0, updated: 0, links: 0, rejected: 0, inferred: 0, skipped: 0, prevalidate_skipped: 0, identity_skipped: 0, notes: [] };
+    this._ctx = { stage: 'graph_note_L' + L, level: L, stats };
     let error = null;
     try {
       const dag = await this._dag();
       const first = await this._graph();
+      this._snapshot(L, first, dag);   // Tier 2, built once for the whole level
       const size = this.config.graphNotePartSize ?? PART_SIZE;
-      const kindsHere = Object.entries(dag.kinds ?? {}).filter(([, k]) => k.level === L).map(([k]) => k);
+      const kindsHere = levelKinds(dag, L);
       const idsByKind = {};
       for (const k of kindsHere) idsByKind[k] = first.nodes.filter(n => n.kind === k).map(n => n.id);
       const parts = Math.max(1, ...kindsHere.map(k => Math.ceil(idsByKind[k].length / size)));
@@ -361,37 +503,40 @@ export class GraphNoteLoop {
     await this._save();
     try {
       await this.record({ kind: 'graph_note_level', level: L, project: this.project, tokens: stats.tokens, ms: Date.now() - t0, added: stats.added, updated: stats.updated, links: stats.links,
-        rejected: stats.rejected, inferred: stats.inferred, notes: stats.notes.join(' ').slice(0, 1000), ...(error ? { error } : {}) });
+        rejected: stats.rejected, inferred: stats.inferred, skipped: stats.skipped, prevalidate_skipped: stats.prevalidate_skipped, identity_skipped: stats.identity_skipped, notes: stats.notes.join(' ').slice(0, 1000), ...(error ? { error } : {}) });
     } catch { /* recording never blocks */ }
   }
 
-  async _part(L, dag, partIds, kinds, stats, partInfo) {
+  async _part(L, defs, partIds, kinds, stats, partInfo) {
     let graph = await this._graph();
     const inbox = this.state.inbox.filter(i => i.status === 'triaged' && arr(i.pending_levels).includes(L));
-    const system = prompt('graph_note_level').replaceAll('{{LEVEL}}', String(L)).replaceAll('{{LEVEL_NAME}}', LEVEL_NAMES[L]).replaceAll('{{SCHEMA}}', buildSchemaLines(dag, L));
-    const body = this._levelBody(L, graph, dag, partIds, inbox);
+    const snap = this._snap;
+    const body = this._levelBody(L, graph, defs, partIds, inbox, snap);
     if (partInfo) body.part = partInfo;
-    const { decision, tokens } = await this._model('graph_note_L' + L, system, body);
+    const stage = 'graph_note_L' + L;
+    const { decision, tokens } = await this._model(stage, { tier1: this._tier1(defs, stage), tier2: snap.text, tier3: JSON.stringify(body), format: levelFormat(defs, L, snap.ids), snap });
     stats.tokens += tokens;
     if (decision.notes) stats.notes.push(String(decision.notes).slice(0, 400));
-    const plan = toForms(decision, graph, { kinds, dag });
-    stats.inferred += plan.inferred; stats.skipped += plan.skipped.add + plan.skipped.update + plan.skipped.link;
+    const plan = toForms(decision, graph, { kinds, dag: defs, relations: levelRelations(defs, L) });
+    stats.inferred += plan.inferred; stats.skipped += plan.skipped.add + plan.skipped.update + plan.skipped.link + plan.identity;
+    stats.identity_skipped += plan.identity;
     // (1) new nodes
-    const w1 = await this._change(plan.forms);
+    const w1 = await this._change(plan.forms, graph);
     stats.added += w1.written; stats.rejected += w1.rejected;
     // (2) updates, against fresh versions
     graph = await this._graph();
     const ix = indexOf(graph), valid = new Set(graph.nodes.map(n => n.id));
-    const upd = [];
+    const upd = [], counts = {};
     for (const u of plan.updates) {
       const node = ix.byId.get(u.node);
-      const entry = node && mergeUpdate(node, u, valid, dag);
+      const entry = node && mergeUpdate(node, u, valid, defs, { nameOf: id => ix.byId.get(id), counts });
       if (entry) upd.push(entry); else stats.skipped++;
     }
+    stats.skipped += counts.identity ?? 0; stats.identity_skipped += counts.identity ?? 0;
     if (upd.length) {
       const byKind = {};
       for (const e of upd) (byKind[ix.byId.get(e.node).kind] ||= []).push(e);
-      const w2 = await this._change(byKind);
+      const w2 = await this._change(byKind, graph);
       stats.updated += w2.written; stats.rejected += w2.rejected;
     }
     // (3) links, against fresh versions, one link per source node per call
@@ -406,7 +551,7 @@ export class GraphNoteLoop {
       const now = [], later = [], seen = new Set();
       for (const e of entries) (seen.has(e.node) ? later : now).push(e), seen.add(e.node);
       if (!now.length) break;
-      const w = await this._change({ semantic_relation: now });
+      const w = await this._change({ semantic_relation: now }, graph);
       stats.links += w.written; stats.rejected += w.rejected;
       rest = later.map(e => ({ node: e.node, relation: e.relation, target: e.target, time_points: e.time_points, position: e.position }));
     }
@@ -427,17 +572,19 @@ export class GraphNoteLoop {
       const ids = items.map(i => i.id);
       let newTps = [];
       for (const it of items.filter(i => i.kind === 'source')) newTps.push(...await this._addSource(it));
-      let graph = await this._graph();
-      const dag = await this._dag();
-      const people = graph.nodes.filter(n => ['characters', 'locations', 'props', 'wardrobe'].includes(n.kind)).map(n => ({ id: n.id, kind: n.kind, name: n.name }));
+      const defs = await this._dag();
+      const stats = { prevalidate_skipped: 0, identity_skipped: 0 };
+      this._ctx = { stage: 'graph_note_inbox', level: null, stats };
+      const graph = await this._graph();
+      // Tier 2 is reused from the running level until the graph is rewritten by an added source (then rebuilt)
+      const snap = items.some(i => i.kind === 'source') || !this._snap ? this._snapshot(7, graph, defs) : this._snap;
       const tpSet = new Set(newTps.map(t => t.id));
       const body = {
         inbox: items.map(i => i.kind === 'source' ? { id: i.id, kind: 'source', name: i.name ?? null, time_points: i.time_points ?? [] } : { id: i.id, kind: 'note', text: i.text.slice(0, 8000) }),
         new_time_points: newTps.map(t => ({ id: t.id, order: t.order, text: t.text })),
-        graph: { counts: graph.counts, nodes: people, levels: Object.fromEntries(Object.entries(LEVEL_NAMES)) },
+        counts: graph.counts,
       };
-      void dag;
-      const { decision } = await this._model('graph_note_inbox', prompt('graph_note_inbox'), body);
+      const { decision } = await this._model('graph_note_inbox', { tier1: this._tier1(defs, 'graph_note_inbox'), tier2: snap.text, tier3: JSON.stringify(body), format: inboxFormat(defs, snap.ids), snap });
       const levels = new Set();
       for (const it of items) {
         const row = arr(decision.items).find(r => r?.inbox === it.id);
@@ -509,7 +656,7 @@ export class GraphNoteLoop {
       seen.add(kind + '|' + norm(name));
       (forms[kind] ||= []).push({ name, description: inferredPrefix(p) + 'Added with new source.', time_points: [p.time_point], born_from: [] });
     }
-    await this._change(forms);
+    await this._change(forms, graph);
     graph = await this._graph(); ix = indexOf(graph);
     const idOf = (kind, name) => ix.byKindName.get(kind + '|' + norm(name))?.id;
     const ok = id => typeof id === 'string' && ix.byId.has(id);
@@ -539,7 +686,7 @@ export class GraphNoteLoop {
         for (const who of doers) pendingLinks.push({ kind: 'action', name, tp, relation: 'done_by', target: who });
       }
     }
-    await this._change({ ...(dialogue.length ? { dialogue } : {}), ...(action.length ? { action } : {}) });
+    await this._change({ ...(dialogue.length ? { dialogue } : {}), ...(action.length ? { action } : {}) }, graph);
     if (tpEntries.length) await this._change({ time_point: tpEntries });
     graph = await this._graph(); ix = indexOf(graph);
     const raw = pendingLinks.map(l => {

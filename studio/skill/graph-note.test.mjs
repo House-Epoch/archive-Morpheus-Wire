@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GraphNoteLoop, buildSchemaLines, toForms, mergeUpdate, linkEntries } from './graph-note.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+if (!process.env.STAGE2_SA_ROOT) {
+  const guess = path.resolve(here, '../../../../storyatom/storyatom-cloud-mcp-commit');
+  if (fs.existsSync(guess)) process.env.STAGE2_SA_ROOT = guess;
+}
+const { GraphNoteLoop, buildSchemaLines, toForms, mergeUpdate, linkEntries, graphNoteTier1s } = await import('./graph-note.mjs');
+const { loadDefs, hash } = await import('./schema.mjs');
+const defs = await loadDefs();
 
 const DAG = { kinds: {
   time: { level: 1, born_from: [], description: 'When.' }, theme: { level: 1, born_from: [], description: 'Meaning.' },
@@ -80,10 +91,10 @@ function make({ sa = fakeSA(), script, store = memStore(), config = CONFIG } = {
     try {
       const level = levelOf(args.system);
       asks.push(Number.isNaN(level) ? 'inbox' : level);
-      return await script({ ...args, level, body: JSON.parse(args.prompt) });
+      return await script({ ...args, level, body: JSON.parse(args.messages.at(-1).content) });
     } finally { active--; }
   };
-  const loop = new GraphNoteLoop({ project: 'project_x', client: sa, ask, config, record: async r => { rows.push(r); }, report: e => events.push(e), store, levelDag: DAG });
+  const loop = new GraphNoteLoop({ project: 'project_x', client: sa, ask, config, record: async r => { rows.push(r); }, report: e => events.push(e), store, levelDag: DAG, defs });
   return { loop, sa, rows, events, asks, store, overlap: () => overlap };
 }
 
@@ -110,17 +121,17 @@ test('updates are append only, inferred is marked, no node_retire is ever sent',
   const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'], set: { fields: { appearance: '', marks: ['scar'] } } }] });
   const mara = sa.g.nodes[0].id;
   const t = make({ sa, script: async ({ level }) => level !== 4 ? reply({}) : reply({
-    add: [{ kind: 'characters', name: 'Old Pilot', description: 'Mara later.', time_points: ['time_point_0002'], born_from: ['Mara', mara, 'unknown thing'], inferred: true, based_on: [mara, 'time_point_0002'] },
+    add: [{ kind: 'characters', name: 'Mara Later', description: 'Mara later.', time_points: ['time_point_0002'], born_from: ['Mara', mara, 'unknown thing'], inferred: true, based_on: [mara, 'time_point_0002'] },
       { kind: 'locations', name: 'Hangar', description: 'Big.', time_points: ['time_point_0001'], confidence: 0.9 }],
     update: [{ node: mara, add_description: 'Flies at night.', add_born_from: [], fields: { appearance: 'tall', marks: ['scar', 'tattoo'] }, inferred: true, based_on: ['time_point_0003'] }],
-    links: [{ node: mara, relation: 'involves', target: 'Hangar', time_points: ['time_point_0001'] }, { node: mara, relation: 'involves', target: 'nobody', time_points: [] }],
+    links: [{ node: mara, relation: 'positioned_at', target: 'Hangar', time_points: ['time_point_0001'] }, { node: mara, relation: 'positioned_at', target: 'nobody', time_points: [] }],
   }) });
   await t.loop.start(); await t.loop.idle();
   const n = id => t.sa.g.nodes.find(x => x.id === id);
   assert.equal(n(mara).description, 'A pilot. [inferred from: time_point_0003] Flies at night.');
   assert.deepEqual(n(mara).fields.marks, ['scar', 'tattoo']);
   assert.equal(n(mara).fields.appearance, 'tall');
-  const old = t.sa.g.nodes.find(x => x.name === 'Old Pilot');
+  const old = t.sa.g.nodes.find(x => x.name === 'Mara Later');
   assert.ok(old.description.startsWith('[inferred from: ' + mara + ', time_point_0002] '));
   assert.equal(old.confidence, 0.5);
   assert.deepEqual(t.sa.g.parents[old.id], [mara]); // unknown thing dropped, Mara by name and id deduped
@@ -212,7 +223,7 @@ test('a kind with more than the part size of existing nodes runs in sequential p
   const nodes = Array.from({ length: 5 }, (_, i) => ({ kind: 'characters', name: 'C' + i, time_points: ['time_point_0001'] }));
   const sa = fakeSA({ nodes });
   const seen = [];
-  const t = make({ sa, config: { ...CONFIG, graphNotePartSize: 2 }, script: async ({ level, body }) => { if (level === 4) seen.push(body.graph.level_nodes.map(n => n.name)); return reply({}); } });
+  const t = make({ sa, config: { ...CONFIG, graphNotePartSize: 2 }, script: async ({ level, body }) => { if (level === 4) seen.push(body.level_nodes.map(n => n.name)); return reply({}); } });
   await t.loop.start(); await t.loop.idle();
   assert.deepEqual(seen, [['C0', 'C1'], ['C2', 'C3'], ['C4']]);
   assert.equal(t.overlap(), 1);
@@ -228,9 +239,93 @@ test('helpers: schema lines, mergeUpdate, toForms, linkEntries', () => {
   assert.equal(mergeUpdate(ex, { add_description: 'A.', add_born_from: ['p1'], fields: { list: ['a'] } }), null);
   assert.equal(mergeUpdate({ ...ex, fields: { x: 'set' } }, { fields: { x: 'other' } }), null); // never overwrites a filled field
   const graph = { time_points: [{ id: 'tp1' }], nodes: [{ id: 'c1', kind: 'characters', name: 'Mara', version: 1, time_points: ['tp1'] }], semantic: [] };
-  const f = toForms({ add: [{ kind: 'characters', name: 'mara', description: 'dup' }, { kind: 'characters', name: 'Kay', born_from: ['Mara'] }, { kind: 'characters', name: 'Kay2', born_from: ['Kay'] }, { kind: 'goals', name: 'g' }] }, graph, { kinds: new Set(['characters']) });
-  assert.equal(f.forms.characters.length, 2); assert.deepEqual(f.forms.characters[0].born_from, ['c1']); assert.deepEqual(f.forms.characters[1].born_from, ['Kay']);
+  const f = toForms({ add: [{ kind: 'characters', name: 'mara', description: 'dup' }, { kind: 'characters', name: 'Mara Kay', born_from: ['Mara'] }, { kind: 'characters', name: 'Mara Kay Jr', born_from: ['Mara Kay'] }, { kind: 'goals', name: 'g' }] }, graph, { kinds: new Set(['characters']) });
+  assert.equal(f.forms.characters.length, 2); assert.deepEqual(f.forms.characters[0].born_from, ['c1']); assert.deepEqual(f.forms.characters[1].born_from, ['Mara Kay']);
   assert.equal(f.updates.length, 1); assert.equal(f.updates[0].node, 'c1'); assert.equal(f.skipped.add, 1);
   const l = linkEntries([{ node: 'c1', relation: 'involves', target: 'c1' }, { node: 'c1', relation: 'involves', target: 'zzz' }], graph);
   assert.equal(l.entries.length, 0); assert.equal(l.skipped, 2);
+});
+
+// ---------------------------------------------------------------- tiered prompts, cost fields, identity, prevalidate
+const cap = () => { const calls = []; return { calls, script: async a => { calls.push(a); return reply({}); } }; };
+const L4 = calls => calls.filter(c => c.level === 4);
+
+test('tier 1 is static per call type and starts with the schema block; tier 2 differs with the graph', async () => {
+  const a = graphNoteTier1s(defs), b = graphNoteTier1s(defs);
+  assert.deepEqual(a, b);
+  assert.deepEqual(Object.keys(a), ['graph_note_L1', 'graph_note_L2', 'graph_note_L3', 'graph_note_L4', 'graph_note_L5', 'graph_note_L6', 'graph_note_inbox']);
+  for (const t of Object.values(a)) assert.ok(t.startsWith('STORY ATOM SCHEMA'));
+  assert.ok(a.graph_note_L4.includes('held_by') && a.graph_note_L4.includes('same_as') && !a.graph_note_L4.includes('spoken_by:'));
+  assert.ok(a.graph_note_L6.includes('spoken_by'));
+  const run = async nodes => { const c = cap(), t = make({ sa: fakeSA({ nodes }), script: c.script }); await t.loop.start(); await t.loop.idle(); return L4(c.calls)[0]; };
+  const x = await run([{ kind: 'characters', name: 'Mara', time_points: ['time_point_0001'] }]);
+  const y = await run([{ kind: 'locations', name: 'Hangar', time_points: ['time_point_0001'] }, { kind: 'characters', name: 'Kell', time_points: ['time_point_0001'] }]);
+  assert.equal(x.messages[0].content, y.messages[0].content);
+  assert.equal(x.messages[0].content, a.graph_note_L4);
+  assert.notEqual(x.messages[1].content, y.messages[1].content);
+  assert.ok(x.messages[1].content.startsWith('EXISTING NODES'));
+  assert.ok(x.responseFormat.json_schema.strict);
+  assert.ok(x.cacheKey.startsWith('graph_note_L4_'));
+});
+
+test('tier 2 is built once per level; tier 3 carries the changes since the snapshot', async () => {
+  const nodes = Array.from({ length: 3 }, (_, i) => ({ kind: 'characters', name: 'C' + i, time_points: ['time_point_0001'] }));
+  const sa = fakeSA({ nodes });
+  const t = make({ sa, config: { ...CONFIG, graphNotePartSize: 2 }, script: async ({ level }) => level !== 4 ? reply({}) : reply({ add: [{ kind: 'locations', name: 'Hangar' + sa.g.seq, description: 'd', time_points: ['time_point_0001'], born_from: [] }] }) });
+  const seen = [];
+  const ask = t.loop.ask;
+  t.loop.ask = async a => { if (a.messages[0].content.includes('LEVEL 4')) seen.push(a.messages); return ask(a); };
+  await t.loop.start(); await t.loop.idle();
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0][1].content, seen[1][1].content);
+  assert.equal(JSON.parse(seen[0][2].content).changes_since_snapshot.length, 0);
+  assert.equal(JSON.parse(seen[0][2].content).part.part, 1);
+  const second = JSON.parse(seen[1][2].content);
+  assert.equal(second.part.part, 2);
+  assert.ok(second.changes_since_snapshot.some(n => n.kind === 'locations'));
+});
+
+test('the cost row carries call type, cache fields, response format, tier hashes and new vs reused counts', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', time_points: ['time_point_0001'] }] });
+  const mara = sa.g.nodes[0].id;
+  const t = make({ sa, script: async ({ level }) => level !== 4 ? reply({}) : ({ ...reply({ add: [{ kind: 'locations', name: 'Hangar', description: 'd', time_points: ['time_point_0001'] }, { kind: 'characters', name: 'Mara', description: 'dup' }],
+    update: [{ node: mara, add_description: 'x' }], links: [] }), cached: 40, format: 'json_schema', cache_key: 'k' }) });
+  await t.loop.start(); await t.loop.idle();
+  const row = t.rows.find(r => r.kind === 'model' && r.stage === 'graph_note_L4');
+  assert.equal(row.call_type, 'graph_note_L4'); assert.equal(row.cached_tokens, 40); assert.equal(row.uncached_tokens, 60);
+  assert.equal(row.response_format, 'json_schema'); assert.equal(row.cache_key, 'k');
+  assert.equal(row.tier1_hash, hash(graphNoteTier1s(defs).graph_note_L4)); assert.match(row.tier2_hash, /^[0-9a-f]{12}$/);
+  assert.equal(row.new_nodes, 1); assert.equal(row.reused_nodes, 2);   // Hangar new; Mara by name + the update node
+});
+
+test('identity: a differently named persona never becomes a born_from parent; a descriptor may', async () => {
+  const sa = fakeSA({ nodes: [
+    { kind: 'characters', name: 'Julie', time_points: ['time_point_0001'] }, { kind: 'characters', name: 'June', time_points: ['time_point_0001'] },
+    { kind: 'characters', name: 'June Bell', time_points: ['time_point_0001'] }, { kind: 'characters', name: 'An older woman', time_points: ['time_point_0001'] }] });
+  const [julie, june, bell, older] = sa.g.nodes.map(n => n.id);
+  const t = make({ sa, script: async ({ level }) => level !== 4 ? reply({}) : reply({
+    add: [{ kind: 'characters', name: 'Officer Reed', description: 'Julie as a cop.', time_points: ['time_point_0001'], born_from: ['Julie'] }],
+    update: [{ node: june, add_description: 'Julie in disguise.', add_born_from: [julie] }, { node: older, add_description: 'Is June Bell.', add_born_from: [bell] }] }) });
+  await t.loop.start(); await t.loop.idle();
+  assert.deepEqual(sa.g.parents[june], []);
+  const reed = sa.g.nodes.find(n => n.name === 'Officer Reed');
+  assert.deepEqual(sa.g.parents[reed.id], []);
+  assert.deepEqual(sa.g.parents[older], [bell]);
+  const lvl = t.rows.find(r => r.kind === 'graph_note_level' && r.level === 4);
+  assert.equal(lvl.identity_skipped, 2);
+});
+
+test('prevalidate: a row is recorded and an entry Story Atom would refuse is not sent', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', time_points: ['time_point_0001'] }] });
+  const t = make({ sa, script: async ({ level }) => level !== 4 ? reply({}) : reply({ add: [{ kind: 'locations', name: 'Hangar', description: 'ok', time_points: ['time_point_0001'], born_from: [] },
+    { kind: 'locations', name: 'Pier', description: 'no time points', time_points: ['time_point_9999'], born_from: [] }] }) });
+  await t.loop.start(); await t.loop.idle();
+  const rowsPv = t.rows.filter(r => r.kind === 'prevalidate' && r.stage === 'graph_note_L4');
+  assert.ok(rowsPv.length >= 1);
+  const first = rowsPv[0];
+  assert.equal(first.sent, 2); assert.equal(first.kept, 1); assert.equal(first.skipped, 1);
+  assert.equal(first.level, 4); assert.equal(first.skipped_sample.length, 1);
+  const sent = sa.calls.filter(c => c.name === 'story_atom_change').flatMap(c => Object.values(c.args.forms).flat());
+  assert.ok(!sent.some(e => e.name === 'Pier'));
+  assert.equal(t.rows.find(r => r.kind === 'graph_note_level' && r.level === 4).prevalidate_skipped, 1);
 });

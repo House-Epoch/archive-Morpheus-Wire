@@ -3,6 +3,5 @@ INVESTIGATE, DO NOT MATCH NAMES. A shared word is a reason to look, never the pr
 DO NOT MERGE: a place inside another place (a booth and the diner, a kitchen and the house) - that is nesting, handled later, not sameness; two different rooms or buildings of the same type (two apartments, two hallways); INT. and EXT. of a building when the evidence shows them as different spaces. When unsure, do not merge.
 CANONICAL NAME: the fullest name exactly as the source writes it. The code points every other member at that node. Nothing is ever deleted, renamed or split.
 CANDIDATES: "candidates" holds groups the code noticed. They are hints only; judge each on evidence and look across the whole list.
-Reply with one JSON object only:
-{"groups":[{"canonical":"FULLEST NAME AS WRITTEN","members":["location node ids, at least two"],"evidence":["time point ids"],"why":"one short line"}]}
+Reply with one JSON object only, in the ANSWER FORM below.
 List only groups of two or more nodes. A node id appears in at most one group.

@@ -1,0 +1,4 @@
+Go through this text extraction. You get one or more Story Atom time points, each marked [time_point_id]. Fill one form per time point. Use the exact source words, verbatim as stated. Identify these aspects only if seen; leave what is not seen empty (null or an empty list).
+characters: the cast present or speaking, each by full name as written, titles attached. wardrobe: an outfit worn. locations: the literal place of this moment. props: objects present or used. dialogue: spoken words exactly as written. action: what happens on screen. time_of_day: only when stated. owners: who speaks each line, who does the action, who holds a prop, who wears an outfit, only when the text shows who.
+Naming: names in plain words; code builds each id as full-word lowercase snake_case with its kind prefix (character_evan_mercer, time_point_0001); never write ids or short names.
+Reply with one JSON object only, in the ANSWER FORM below.
