@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createHash } from 'node:crypto';
 
 const fail = message => Object.assign(Error(message), { status: 502 });
@@ -36,7 +37,10 @@ export async function withProviderSession({ url, token, version, fetchImpl = fet
         }
         throw fail('provider_catalog_too_large');
       },
-      call: (name, args) => client.callTool({ name, arguments: args }, undefined,
+      // tools/call without the SDK's client-side output-schema check: the provider's reply is the receipt of a submitted
+      // generation even when its structuredContent carries fields its own outputSchema does not list (Higgsfield
+      // generate_video did: "data must NOT have additional properties"); throwing there lost a job the provider had accepted.
+      call: (name, args) => client.request({ method: 'tools/call', params: { name, arguments: args } }, CallToolResultSchema,
         { timeout: 20000, maxTotalTimeout: 20000, resetTimeoutOnProgress: false }),
     });
   } finally {
