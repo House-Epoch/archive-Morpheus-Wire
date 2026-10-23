@@ -80,3 +80,18 @@ No mechanical validation or repair loops on the graph; the LLM output is truth. 
 
 - 13j addendum (23:37, Nik): Every way the source refers to a character is evidence and is kept. 'Merge' means: keep the node, attach it under the canonical identity node, which is named by Story Atom's canonical naming (full name, character_<full_name>). Nothing referred to in the source is ever removed.
 
+
+- Headless only (Nik): EJ-Nashville is someone else's working machine. Never open visible windows: run every terminal, server and script hidden or in the background, and use headless browsers only (Playwright/Chromium with headless on). No pop-ups, no focus stealing, nothing that interrupts the user.
+
+
+- API spend limit (Nik, 00:10): graph runs bill Nik's API credits (OpenAI gpt-6-luna, Higgsfield). Do NOT start new graph runs or new projects. Work only from the graphs already made: resume or continue them from their current state, and only while each run shows continuous progress. If a run stalls or fails, stop it and report in ORCH_QUESTIONS.md instead of rerunning from scratch. Proof of fixes (e.g. dialogue nodes) must come from continuing an existing graph, not a fresh one.
+
+
+- (Nik, 00:15) Do NOT run a fresh full Julie graph for the 13j proof. Prove 13j by continuing the existing Julie graph (Stage 2 cleanup on the new prompt over it). No new graphs.
+
+
+- PRIORITY (Nik, 00:16): connect Higgsfield now using Earl's Higgsfield account (earljared@gmail.com), signed in through Chrome on this machine. Nik authorizes opening Chrome for this sign-in only (exception to the no-windows rule); close it when done. Connect through the Studio's Morpheus Wire OAuth flow and prove it survives an operator restart. If it is blocked (e.g. the unapplied owner-bridge SQL / 401 on sa_provider_auth_owner, or a login wall), do NOT force it: get everything else in place so the connect is one step, write exactly what blocks it in ORCH_QUESTIONS.md, and keep validating everything else you can. No new graphs. Expect a stop in about 2 hours; commit and push to the handoff branch as you go so nothing is lost.
+
+
+- CORRECTION (Nik, 00:16): the Higgsfield sign-in must be HEADLESS too. No visible Chrome window; the no-windows rule has no exception. Use headless Chrome (playwright-core in _tools/). If headless sign-in is blocked, stop there and report.
+

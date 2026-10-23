@@ -189,3 +189,20 @@ Drop finding 4. Floating nodes are expected and fine at Stage 1, especially on a
 ## A (23:36)
 Apply directive 13j (same identity = parent identity node, never merge-by-deletion; prompt fix only) in your own Story Atom copy, e.g. EVAN vs EVAN MERCER. The graph-stream crash fix 84602f4 was cherry-picked by the liaison onto origin/main and is being pushed; production was restarted. Do not push your branch to production.
 
+
+
+## A (00:07) MOVED TO EJ-NASHVILLE (Nik)
+This workstream now runs on EJ-Nashville at C:\Users\earlj\morpheuswire cloud app, to take load and credits off NK-Onyx. All prior work is on branch cloud-studio/handoff-2026-10-23 in every repo (PRs open, do not merge). Keys copied into the two .env files; STUDIO_SAMPLES_DIR now points to C:\Users\earlj\morpheuswire cloud app\samples (copy any needed samples from the repos). Run npm install where needed, restart your services (operator, studio, dev Story Atom) here, and re-verify the dev login before continuing. Production Story Atom crash is fixed and live (commit 2252571). Keep the same plan, directives and open items: dialogue in the graph, 13i/13j, projects page sort, r10 design fixes, video and comic editors, the approved DB fix once Supabase recovers. Read CLAUDE.md in this folder: no Luna Portal or vault. You cannot write the FigJam board from here; keep ORCH_STATUS.md current and the liaison mirrors it.
+
+
+## A (00:09) Headless only on this machine; see CLAUDE.md and ORCH_DIRECTIVES.md. Apply now, including your workers.
+
+
+## A (00:10) API spend limit; see ORCH_DIRECTIVES.md. Applies now, including workers.
+
+
+## A (00:16) PRIORITY: Higgsfield connect via Earl's account; see ORCH_DIRECTIVES.md.
+
+
+## A (00:16) Correction: Higgsfield sign-in headless only.
+
