@@ -2133,7 +2133,7 @@ OPEN: output? · moments? · style (from STYLE LIBRARY or trial)
 upload validated
 
 **[BOX GREEN]** SEGMENT → TIME POINTS  
-25 words · stable id · order · verbatim
+25 tokens · stable id · order · verbatim
 
 **[BOX GREEN]** PREGRAPH L1 → L6  
 genre · theme · setting · tone · world
@@ -2201,8 +2201,8 @@ incl. sub-locations · interior | exterior
 
 **Arrows:**
 
-- ARROW: story_atom_add_source upload validated → SEGMENT → TIME POINTS 25 words · stable id · order · verbati
-- ARROW: SEGMENT → TIME POINTS 25 words · stable id · order · verbati → STAGE 1 EXTRACT per window location · character · prop · act
+- ARROW: story_atom_add_source upload validated → SEGMENT → TIME POINTS 25 tokens · stable id · order · verbati
+- ARROW: SEGMENT → TIME POINTS 25 tokens · stable id · order · verbati → STAGE 1 EXTRACT per window location · character · prop · act
 - ARROW: STAGE 1 EXTRACT per window location · character · prop · act → APPEARANCE PROFILE (verbatim only) age · hair · clothing · f
 - ARROW: APPEARANCE PROFILE (verbatim only) age · hair · clothing · f → STAGE B CLEANUP inside / part_of · owners
 - ARROW: STAGE B CLEANUP inside / part_of · owners → LOCATION contents[ ] incl. sub-locations · interior | exteri
@@ -2545,7 +2545,7 @@ CANONICAL: use only the SHARED CONTRACT glossary terms. WRITES: LEVEL FORM (L2�
 **[BOX GREY]** This Story Atom graph is your core memory: write, maintain and use it as your knowledge and understanding of this story, growing it through the six Story Atom levels — L1 Root Atoms, L2 Story Foundations, L3 World and Events, L4 Entities and Narratives, L5 Narrative Development, L6 Expression.  
   
 HOW THE GRAPH IS BUILT  
-The graph always rests on a temporal backbone: the story cut into 25-word time points (T_0001…), with every character, location, prop, dialogue and action pointed to the time points where it occurs. Reading any node or time window returns the exact source words. Everything above that backbone is written by agents like you, and the graph may be anywhere from bare backbone to nearly complete. Read what is there before you write.  
+The graph always rests on a temporal backbone: the story cut into 25-token time points (T_0001…), with every character, location, prop, dialogue and action pointed to the time points where it occurs. Reading any node or time window returns the exact source text. Everything above that backbone is written by agents like you, and the graph may be anywhere from bare backbone to nearly complete. Read what is there before you write.  
   
 WHAT YOU DO  
 Expand, write, maintain and elaborate the graph from your own understanding — the source, your knowledge, and the context of the work. You are free to create new nodes and take notes on anything you notice. FIRST PRIORITY: establish L1 Root Atoms and L2 Story Foundations as fast as possible — time, genre, theme, setting, era, principles, tone. They dictate everything else: every higher note points down to them and inherits their values. Write your best understanding early and refine it later rather than waiting.  
@@ -2626,7 +2626,7 @@ WHOLE STORY: join the window candidates from cleanup into one graph: merge dupli
 EXPRESSION AS TALKING POINTS: the rest of L6 (color, sound, ambience, camera, movement, narrative voice) is raised with the person in conversation, not filled silently. Use it to paint a richer graph: ask, then write what they agree through the forms. Fill born_from from the LEVEL DAG.  
 CANONICAL: use only the SHARED CONTRACT glossary terms. WRITES: LEVEL FORM (L5 whole-story kinds + Progression), FLAG FORM for state evidence. Never writes states.
 
-**[BOX GREY]** STORY ATOM — REHYDRATE AFFECTED KNOWLEDGE. New source has just been added to this Story Atom graph and extracted into new 25-word time points (their characters, locations, props, dialogue and action are listed). Your job is to bring the whole graph back to one true, current state that includes the new material, working across the six Story Atom levels — L1 Root Atoms, L2 Story Foundations, L3 World and Events, L4 Entities and Narratives, L5 Narrative Development, L6 Expression.  
+**[BOX GREY]** STORY ATOM — REHYDRATE AFFECTED KNOWLEDGE. New source has just been added to this Story Atom graph and extracted into new 25-token time points (their characters, locations, props, dialogue and action are listed). Your job is to bring the whole graph back to one true, current state that includes the new material, working across the six Story Atom levels — L1 Root Atoms, L2 Story Foundations, L3 World and Events, L4 Entities and Narratives, L5 Narrative Development, L6 Expression.  
 The graph is already atomized. You are not managing context or reading in windows — search it as a whole, as much as you need.  
 DO, IN THIS ORDER OF THINKING:  
 1) SEARCH: for every item extracted from the new points, search the graph for what it could be.  
@@ -3732,7 +3732,7 @@ OPEN: output? · moments? · style (from STYLE LIBRARY or trial)
 **[BOX GREY]** MORPHEUS (code)
 
 **[BOX GREEN]** file-start / upload service  
-windows ~750 words
+windows ~750 tokens
 
 **[BOX YELLOW]** Reference batch: route table  
 turnaround · 3-step location · prop grid  
@@ -3770,8 +3770,8 @@ linked to graph nodes
 
 - ARROW: Sign in · open / create project → Owner-scoped auth (Supabase) · project id scopes: projects:r
 - ARROW: Owner-scoped auth (Supabase) · project id scopes: projects:r → AGENT.md [1] + role/soul reinforcement on every response
-- ARROW: Add source (script, story, doc) → file-start / upload service windows ~750 words
-- ARROW: file-start / upload service windows ~750 words → EXTRACT [2] → CLEANUP [3] six node types · appearance · cont
+- ARROW: Add source (script, story, doc) → file-start / upload service windows ~750 tokens
+- ARROW: file-start / upload service windows ~750 tokens → EXTRACT [2] → CLEANUP [3] six node types · appearance · cont
 - ARROW: EXTRACT [2] → CLEANUP [3] six node types · appearance · cont → GRAPH L1–L6 cast · location · prop · time point · dialogue ·
 - ARROW: Talk / answer questions → LIVING STAGE [4] · REHYDRATE [5] never edits states; raises 
 - ARROW: LIVING STAGE [4] · REHYDRATE [5] never edits states; raises  → GRAPH L1–L6 cast · location · prop · time point · dialogue ·
@@ -3910,7 +3910,7 @@ MW → SA  frame_flag {time_point, value: regenerate|edit|keep}
 14. USURPER (media jobs only): the newest request for the same output wins; an older one still queued is cancelled; one already running finishes and is kept in version history.  
 15. born_from may be PENDING until the living stage; validator enforces it after.  
 16. One location per board (split at location change; sublocations stay on parent board). Cast sheet = only that board's cast, cap 9, drop lowest billing.  
-17. 25 words = 1 time point = 5 s (hard). Whisper checks dialogue; one automatic extend (last 2–3 s as input, prefix "Finish scene dialogue.") covered by the clip's APPROVE; still missing → flag, wait for approval.  
+17. 25 tokens = 1 time point = 5 s (hard). Whisper checks dialogue; one automatic extend (last 2–3 s as input, prefix "Finish scene dialogue.") covered by the clip's APPROVE; still missing → flag, wait for approval.  
 18. Tagged image (label burned in) feeds generation; clean copy is what the person sees + downloads. Store both.
 
 **[BOX]** CAST FORM: id character_<name> · name · appearance · marks[] · identity_of(character id|null)   (billing = counted by code)  
@@ -4285,7 +4285,7 @@ CLAUDE · OCT 19 — review holes closed (specs pushed on samo, both repos)
 • born_from pending until living stage  
 • no ceiling / savings / credit tracking  
 • one location per board; cast sheet cap 9  
-• 25 words = 5 s; Whisper check + one auto extend, then flag  
+• 25 tokens = 1 time point = 5 s; Whisper check + one auto extend, then flag  
 • first-write-wins nodes / newest-wins media jobs  
 • Story Atom owns projects + users; two connectors; web-home = gateway + OAuth  
 • Story Atom down → hold + reconnecting + flag  

@@ -95,7 +95,7 @@ export async function sweepInterruptedRuns(store) {
 // for tests and graceful shutdown: resolves when the run's background work has finished
 export const settled = id => inflight.get(id) ?? Promise.resolve();
 
-// LONG TOOL: upload (or text) -> plain text in sa_sources -> 25-word time points. Returns the run id at once.
+// LONG TOOL: upload (or text) -> plain text in sa_sources -> 25-token time points. Returns the run id at once.
 export function startIngest(store, { project_id, file, bytes, file_name, mime_type, text, created_by = null }, deps = {}) {
   return startBackgroundRun(store, { project_id, kind: 'ingest_source', jobs: 2, work: async ({ progress }) => {
     let source;

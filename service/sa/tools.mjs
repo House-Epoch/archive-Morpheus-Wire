@@ -69,7 +69,7 @@ export const CONTINUATION_OUTPUT_SCHEMA = {
 
 export const TOOLS = [
   { name: 'story_atom_start', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] },
-    description: 'Start a user-approved new source in a new project or the explicitly chosen project_id. Do not create an empty project just to open the plugin; show the Project Picker first. Use the host upload interface for file when it explicitly requests a local path; the service receives the resulting uploaded-file object. Otherwise supply that object, a reachable HTTPS source_path, or complete extracted text. The service cannot read an untransformed host path. Converts the upload to plain text and cuts it into 25-word time points in the background. Returns {project_id, run}; then call story_atom_next {project_id}.',
+    description: 'Start a user-approved new source in a new project or the explicitly chosen project_id. Do not create an empty project just to open the plugin; show the Project Picker first. Use the host upload interface for file when it explicitly requests a local path; the service receives the resulting uploaded-file object. Otherwise supply that object, a reachable HTTPS source_path, or complete extracted text. The service cannot read an untransformed host path. Converts the upload to plain text and cuts it into 25-token time points in the background. Returns {project_id, run}; then call story_atom_next {project_id}.',
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { ...sourceProps, name: s('Project name.'), project_id: project },
       anyOf: [{ required: ['file'] }, { required: ['source_path'] }, { required: ['text'] }] } },
   { name: 'story_atom_next', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: READ, description: 'The current job for a project: the prompt, the verbatim source and the forms to fill. While the source is still being cut, it returns the run status; poll again. {done:true} = graph SATISFIED.',
@@ -84,7 +84,7 @@ export const TOOLS = [
     inputSchema: obj({ project_id: project, node: s('Node id.') }, ['project_id', 'node']) },
   { name: 'story_atom_window', annotations: READ, description: 'Read the time points from..to with verbatim source text, their TIME POINT fields and the nodes touching them.',
     inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.') }, ['project_id', 'from', 'to']) },
-  { name: 'story_atom_source', annotations: READ, description: 'The verbatim 25-word source slices for the given time point ids.',
+  { name: 'story_atom_source', annotations: READ, description: 'The verbatim 25-token source slices for the given time point ids.',
     inputSchema: obj({ project_id: project, time_points: { type: 'array', items: { type: 'string' } } }, ['project_id', 'time_points']) },
   { name: 'story_atom_add_source', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] }, description: ADD_SOURCE_PROMPT,
     inputSchema: { type: 'object', $defs: { OpenAIFile: OPENAI_FILE_SCHEMA }, properties: { project_id: project, ...sourceProps }, required: ['project_id'] } },

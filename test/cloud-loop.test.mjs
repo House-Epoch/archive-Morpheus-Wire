@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { tokenText } from './helpers/token_text.mjs';
 
 // Boots the real entry point (service/server.mjs) as its own process, in-memory store, local dev user, and runs the
 // whole served loop over HTTP: start (background ingest) → poll next → submit every job → SATISFIED.
@@ -26,7 +27,7 @@ test('server.mjs boots on the store-backed core and completes the loop over HTTP
     assert.deepEqual(startTool.inputSchema.$defs.OpenAIFile.required, ['download_url', 'file_id']);
     // isolated mode: inline text only
     assert.equal((await call('story_atom_start', { source_path: '/etc/passwd' })).structuredContent.code, 'SOURCE_PATH_DISABLED');
-    const text = Array.from({ length: 50 }, (_, i) => `w${i}`).join(' ');
+    const text = tokenText(50);
     const start = await call('story_atom_start', { text, name: 'Loop' });
     assert.equal(start.project_id, 'project_loop');
     let job;

@@ -11,7 +11,7 @@ Owner-scoped auth (Supabase, Morpheus OAuth). One chat = one project + one activ
 Identify intent + scope → gather materials ("is that everything?") → develop source (idea → co-write; outline → fill; finished → confirm) → CONFIRM SOURCE → `story_atom_add_source`. Show PROJECT NAVIGATOR.
 
 ## 2 Ingest (Story Atom, code-orchestrated)
-Segment into 25-word time points (stable id, order, verbatim) → STAGE 1 EXTRACT [2] per time point → STAGE 2 CLEANUP [3] per 30-time-point window (~750 words) → STAGE 2B L5 PASS [3B] same window → LEVEL DAG VALIDATOR → STAGE 3 LIVING STAGE [4] → graph SATISFIED. New source later → REHYDRATE [5].
+Segment into 25-token time points (stable id, order, verbatim) → STAGE 1 EXTRACT [2] per time point → STAGE 2 CLEANUP [3] per 30-time-point window (~750 tokens) → STAGE 2B L5 PASS [3B] same window → LEVEL DAG VALIDATOR → STAGE 3 LIVING STAGE [4] → graph SATISFIED. New source later → REHYDRATE [5].
 State hints (code): setting / location change, time skip, appearance evidence, actions → score per possible state; ≥50% → flag in bucket. States are touched LAST, once the graph is mature.
 
 ## 3 Flags every contact
@@ -44,7 +44,7 @@ Video: per approved board, Seedance omni_reference, ≤30 s, native audio; input
 ASK → SCOPE (code resolver walks downstream) → PATH A local (timeline FFmpeg/Whisper, image edit, clip window rerun; approx cost, paid as run, no form) or PATH B slice (write base → STALE along born_from → rebuild ALL stale in order refs → storyboards → video/comic → audio). Cost "about X" (estimate only). REBASE FORM per changed node: REBASE · EDIT ONLY · KEEP OLD; other workspaces: DO IT NOW · LATER. Review → KEEP/REDO → version history (never delete) → DOWNLOAD.
 
 ## Dialogue overrun recovery (decided with Nik)
-- 25 source words = 1 time point = 5 s is a HARD rule. Dialogue is not pre-split or pre-stretched.
+- 25 source tokens = 1 time point = 5 s is a HARD rule. Dialogue is not pre-split or pre-stretched.
 - After each clip renders, code (no agent) transcribes the clip audio with Whisper (Morpheus Wire already had automatic Whisper transcription) and compares it word for word to the dialogue nodes of the clip's time points.
 - Every time point whose dialogue is fully present in the transcript is struck out on the board = succeeded.
 - At the first time point whose dialogue is missing or cut off: code clips the last 2-3 seconds of the original clip and uses it as the input video for a Seedance edit/extend video job (same matching settings as the original clip). Prompt = the prefix "Finish scene dialogue." followed by the remaining (unstruck) dialogue and the same tag details used for the original clip. Then compare again with Whisper.

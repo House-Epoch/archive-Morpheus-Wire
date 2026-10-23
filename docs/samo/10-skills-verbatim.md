@@ -100,7 +100,7 @@ SEAMS: truth lives only in the CORE (graph, references, all media). A workspace 
 OPENING A WORKSPACE — three answers, code does the rest: 1 what is the output? 2 which moments? 3 media style + style reference (pick from the project's STYLE LIBRARY of every style already used, or run the media style trial for a new one).
 
 ---
-## SLOT 2 · Stage 1 EXTRACT (INSTR_A) ✅ FROZEN — activates: 1 INGEST (one call per 25-word time point)
+## SLOT 2 · Stage 1 EXTRACT (INSTR_A) ✅ FROZEN — activates: 1 INGEST (one call per 25-token time point)
 
 STORY ATOM — TEMPORAL PASS (minimum viable graph). Read the time point below and list only these six node types:
 location — where this moment takes place. EVERY time point MUST have exactly one location. Nothing on screen = location_black. Before the story begins (titles, opening text) = location_intro_screen. Add "setting": "interior" or "exterior" when the text shows it. Add "contents": short phrases for the fixed things the text says are in this place (crooked floorboards, a jukebox, side stairs). Add "condition": short phrases for any physical change to the place stated in THIS moment (smashed window, flooded floor). Only what is written; never invent. None stated = omit.
@@ -150,7 +150,7 @@ BUILD NOTES: CANONICAL glossary only · WRITES: LEVEL FORM (L5 kinds), RELATIONS
 This Story Atom graph is your core memory: write, maintain and use it as your knowledge and understanding of this story, growing it through the six Story Atom levels — L1 Root Atoms, L2 Story Foundations, L3 World and Events, L4 Entities and Narratives, L5 Narrative Development, L6 Expression.
 
 HOW THE GRAPH IS BUILT
-The graph always rests on a temporal backbone: the story cut into 25-word time points (time_point_0001…), with every character, location, prop, dialogue and action pointed to the time points where it occurs. Reading any node or time window returns the exact source words. Everything above that backbone is written by agents like you, and the graph may be anywhere from bare backbone to nearly complete. Read what is there before you write.
+The graph always rests on a temporal backbone: the story cut into 25-token time points (time_point_0001…), with every character, location, prop, dialogue and action pointed to the time points where it occurs. Reading any node or time window returns the exact source text. Everything above that backbone is written by agents like you, and the graph may be anywhere from bare backbone to nearly complete. Read what is there before you write.
 
 WHAT YOU DO
 Expand, write, maintain and elaborate the graph from your own understanding — the source, your knowledge, and the context of the work. You are free to create new nodes and take notes on anything you notice. FIRST PRIORITY: establish L1 Root Atoms and L2 Story Foundations as fast as possible — time, genre, theme, setting, era, principles, tone. They dictate everything else: every higher note points down to them and inherits their values. Write your best understanding early and refine it later rather than waiting.
@@ -243,7 +243,7 @@ BUILD NOTES: CANONICAL glossary only · WRITES: LEVEL FORM (L5 whole-story kinds
 ---
 ## SLOT 5 · REHYDRATE ✅ FROZEN — activates: new source
 
-STORY ATOM — REHYDRATE AFFECTED KNOWLEDGE. New source has just been added to this Story Atom graph and extracted into new 25-word time points (their characters, locations, props, dialogue and action are listed). Your job is to bring the whole graph back to one true, current state that includes the new material, working across the six Story Atom levels — L1 Root Atoms, L2 Story Foundations, L3 World and Events, L4 Entities and Narratives, L5 Narrative Development, L6 Expression.
+STORY ATOM — REHYDRATE AFFECTED KNOWLEDGE. New source has just been added to this Story Atom graph and extracted into new 25-token time points (their characters, locations, props, dialogue and action are listed). Your job is to bring the whole graph back to one true, current state that includes the new material, working across the six Story Atom levels — L1 Root Atoms, L2 Story Foundations, L3 World and Events, L4 Entities and Narratives, L5 Narrative Development, L6 Expression.
 The graph is already atomized. You are not managing context or reading in windows — search it as a whole, as much as you need.
 DO, IN THIS ORDER OF THINKING:
 1) SEARCH: for every item extracted from the new points, search the graph for what it could be.

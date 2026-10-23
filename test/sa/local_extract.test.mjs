@@ -10,8 +10,9 @@ import { callTool } from '../../service/sa/tools.mjs';
 import { currentJob } from '../../service/sa/pass.mjs';
 import { extractJobsFor, applyInOrder } from '../../service/sa/local-extract.mjs';
 import { loadGraph } from '../../service/sa/validator.mjs';
+import { tokenText } from '../helpers/token_text.mjs';
 
-const words = n => Array.from({ length: n }, (_, i) => 'word' + i).join(' ');
+const words = n => tokenText(n);
 async function project() {
   const store = await createLocalStore({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sa-px-')) });
   await store.insert('sa_users', { id: 'user_local', email: null, display_name: 'local', auth_subject: null });

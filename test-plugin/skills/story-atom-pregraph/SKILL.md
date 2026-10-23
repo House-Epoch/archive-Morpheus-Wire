@@ -40,7 +40,7 @@ Record explicit character details, cast/extra/group classification, prop state, 
 
 ## Stage B: evidence-backed cleanup
 
-The default window is 30 time points, or 750 words. Follow the returned cleanup prompt and schema. Reconcile evidenced character/location/prop identities, location containment, group-member splits, and missing dialogue/action owners. Cite supplied evidence IDs. Empty correction arrays are valid when nothing is supported. Do not invent genre, theme, world rules, or style; those can grow through later authoring.
+The default window is 30 time points, or 750 tokens. Follow the returned cleanup prompt and schema. Reconcile evidenced character/location/prop identities, location containment, group-member splits, and missing dialogue/action owners. Cite supplied evidence IDs. Empty correction arrays are valid when nothing is supported. Do not invent genre, theme, world rules, or style; those can grow through later authoring.
 
 ## Isolated cloud test
 

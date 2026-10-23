@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { startSourceRun } from '../service/file-start.mjs';
+import { tokenText } from './helpers/token_text.mjs';
 
 // Unit: startSourceRun — URL branch (host attachment-path-to-URL transformation)
 test('startSourceRun fetches a URL attachment through the guarded downloader', async () => {
@@ -42,7 +43,7 @@ test('served start reads a local source_path, refuses paths when text-only, rout
   const { openFlags } = await import('../service/sa/flags.mjs');
   const dir = mkdtempSync(join(tmpdir(), 'storyatom-srcpath-srv-'));
   const p = join(dir, 'script.txt');
-  writeFileSync(p, Array.from({ length: 60 }, (_, i) => `w${i}`).join(' '));
+  writeFileSync(p, tokenText(60));
   const failDownload = async () => { throw new Error('FILE_DOWNLOAD_FAILED'); };
   const open = await startStoryAtom({ deps: { textOnly: false, getDocument: failDownload } });
   const closed = await startStoryAtom({ deps: { textOnly: true, getDocument: failDownload } });

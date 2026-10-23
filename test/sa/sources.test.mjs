@@ -5,6 +5,8 @@ import { extractDocument } from '../../service/upload.mjs';
 import { docxToText } from '../../service/docx.mjs';
 import { makePdf, makeDocx, makeZip } from '../helpers/documents.mjs';
 import { projectWithTimePoints } from '../helpers/project.mjs';
+import { countTokens } from '../../service/sa/tokens.mjs';
+import { tokenText } from '../helpers/token_text.mjs';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -54,16 +56,16 @@ test('host file objects go through the guarded downloader (injected here)', asyn
   assert.equal(s.format, 'docx'); assert.equal(s.file_name, 'host.docx');
 });
 
-test('segmentSource cuts 25-word time points, numbered after existing ones, with source spans', async () => {
+test('segmentSource cuts exact 25-token time points, numbered after existing ones, with source spans', async () => {
   const { store, project_id } = await projectWithTimePoints(2);
-  const src = await addSource(store, { project_id, text: Array.from({ length: 60 }, (_, i) => `w${i}`).join(' ') });
+  const src = await addSource(store, { project_id, text: tokenText(60) });
   const ids = await segmentSource(store, project_id, src.id);
   assert.deepEqual(ids, ['time_point_0003', 'time_point_0004', 'time_point_0005']);
   const last = await store.get('sa_time_points', { project_id, id: 'time_point_0005' });
-  assert.equal(last.order, 5); assert.equal(last.text.split(' ').length, 10);
-  assert.deepEqual(last.source_span, { source_id: src.id, word_start: 50, word_end: 59 });
+  assert.equal(last.order, 5); assert.equal(countTokens(last.text), 10);
+  assert.deepEqual(last.source_span, { source_id: src.id, word_start: 50, word_end: 59, token_start: 50, token_end: 60 });
   const first = await store.get('sa_time_points', { project_id, id: 'time_point_0003' });
-  assert.equal(first.text.split(' ').length, 25);
+  assert.equal(countTokens(first.text), 25);
   await assert.rejects(segmentSource(store, project_id, 'source_0099'), /NO_SUCH_SOURCE/);
 });
 

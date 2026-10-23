@@ -6,6 +6,7 @@ import { openFlags } from '../../service/sa/flags.mjs';
 import { isId } from '../../service/sa/ids.mjs';
 import { makeDocx } from '../helpers/documents.mjs';
 import { projectWithTimePoints } from '../helpers/project.mjs';
+import { tokenText } from '../helpers/token_text.mjs';
 
 test('a long tool returns a run id at once; the work finishes in the background; polling sees progress then done', async () => {
   const { store, project_id } = await projectWithTimePoints(0);
@@ -39,9 +40,9 @@ test('a failed run is marked failed with a code (never raw text) and raises a fl
   await assert.rejects(readRun(store, 'run_missing'), /NO_SUCH_RUN/);
 });
 
-test('ingest upload: run id back at once, then DOCX text in sa_sources and 25-word time points', async () => {
+test('ingest upload: run id back at once, then DOCX text in sa_sources and 25-token time points', async () => {
   const { store, project_id } = await projectWithTimePoints(0);
-  const words = Array.from({ length: 30 }, (_, i) => `word${i}`).join(' ');
+  const words = tokenText(30);
   const r = await startIngest(store, { project_id, bytes: makeDocx([words]), file_name: 'julie.docx',
     mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
   assert.equal((await store.list('sa_sources', { project_id })).length, 0);

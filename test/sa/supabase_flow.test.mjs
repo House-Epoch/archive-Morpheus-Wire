@@ -6,6 +6,7 @@ import { submitForm } from '../../service/sa/forms.mjs';
 import { startIngest, settled, readRun } from '../../service/sa/runs.mjs';
 import { openFlags } from '../../service/sa/flags.mjs';
 import { createFakePostgrest } from '../helpers/fake_postgrest.mjs';
+import { tokenText } from '../helpers/token_text.mjs';
 
 test('the whole SA-1 flow runs on the Supabase store: ingest -> forms -> pending -> conflict -> stale -> flags', async () => {
   const fake = createFakePostgrest();
@@ -14,7 +15,7 @@ test('the whole SA-1 flow runs on the Supabase store: ingest -> forms -> pending
   const { id: project_id } = await createProject(store, { owner_id: user.id, name: 'Julie' });
   assert.equal(project_id, 'project_julie');
 
-  const run = await startIngest(store, { project_id, text: Array.from({ length: 50 }, (_, i) => `w${i}`).join(' ') });
+  const run = await startIngest(store, { project_id, text: tokenText(50) });
   await settled(run.run);
   assert.equal((await readRun(store, run.run)).result.time_points, 2);
 
@@ -51,7 +52,7 @@ test('the served loop and the Morpheus handoffs run the same over the Supabase a
   const sa = await startStoryAtom({ store: createSupabaseStore({ url: 'https://db.example', key: 'sb_secret_test', fetchImpl: fake.fetchImpl }) });
   try {
     const nik = await sa.signIn('Nik');
-    const start = await sa.call(nik.token, 'story_atom_start', { text: Array.from({ length: 30 }, (_, i) => `w${i}`).join(' '), name: 'Julie' });
+    const start = await sa.call(nik.token, 'story_atom_start', { text: tokenText(30), name: 'Julie' });
     await settled(start.run);
     const project_id = start.project_id;
     let job = await sa.call(nik.token, 'story_atom_next', { project_id });

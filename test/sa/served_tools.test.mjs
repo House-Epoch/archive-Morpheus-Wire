@@ -6,8 +6,9 @@ import assert from 'node:assert/strict';
 import { startStoryAtom } from '../helpers/sa_server.mjs';
 import { issueToken } from '../../service/sa/auth.mjs';
 import { settled } from '../../service/sa/runs.mjs';
+import { tokenText } from '../helpers/token_text.mjs';
 
-const words = (n, w = 'word') => Array.from({ length: n }, (_, i) => `${w}${i}`).join(' ');
+const words = (n, w = 'word') => tokenText(n, w === 'word' ? 0 : 1000);
 const tp = n => `time_point_${String(n).padStart(4, '0')}`;
 
 async function pollJob(sa, token, project_id) {
@@ -52,7 +53,7 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.deepEqual([job.stage, job.job, job.time_points], ['extract', 'extract_time_point_0001', 'time_point_0001..time_point_0001']);
     assert.equal(job.loop_status, 'NOT SATISFIED');
     assert.match(job.continuation, /story_atom_submit/);
-    assert.match(job.source, /^\[time_point_0001\] word0 /);
+    assert.match(job.source, /^\[time_point_0001\] one void /);
     assert.match(job.instructions, /STORY ATOM — TEMPORAL PASS/);
     assert.ok(job.forms.characters && job.forms.time_point && !job.forms.goals);
     // a submit for another job is refused and the current job comes back
@@ -97,13 +98,13 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     // reads
     const found = await sa.call(nik.token, 'story_atom_find', { project_id, query: 'julie' });
     assert.deepEqual(found.nodes.map(n => n.node), ['character_julie', 'character_julie_2']);
-    assert.match(found.source[0].text, /^word0/);
+    assert.match(found.source[0].text, /^one void/);
     const node = await sa.call(nik.token, 'story_atom_node', { project_id, node: 'goal_get_out' });
     assert.deepEqual(node.born_from, [{ node: 'character_julie', kind: 'characters', status: 'resolved' }]);
     const win = await sa.call(nik.token, 'story_atom_window', { project_id, from: tp(1), to: tp(2) });
     assert.deepEqual([win.time_points.length, win.time_points[0].location], [2, 'location_last_light_bar']);
     const src = await sa.call(nik.token, 'story_atom_source', { project_id, time_points: [tp(3)] });
-    assert.equal(src.source[0].text, words(60).split(' ').slice(50).join(' '));
+    assert.equal(src.source[0].text, ' ' + words(60).split(' ').slice(50).join(' '));
     // living stage writes through the same forms: born_from is now enforced, and first write wins
     const unparented = await sa.call(nik.token, 'story_atom_change', { project_id, forms: { characters: [{ node: 'character_julie', expected_version: 1, appearance: 'green coat' }] } });
     assert.equal(unparented.rejected[0].problems[0].kind, 'missing_born_from');

@@ -1,11 +1,12 @@
 // SOURCES - DECIDED WITH NIK (uploads): Story Atom owns source conversion. PDF, DOCX, TXT and MD are converted to
 // plain text on upload and stored as the sa_sources text, before EXTRACT runs. Then the text is cut into
-// 25-word time points (rule 17: 25 words = 1 time point = 5 s), numbered after any existing ones.
+// exact 25-token time points (o200k_base; 25 tokens = 1 time point, 5 s each), numbered after any existing ones.
 import { createHash } from 'node:crypto';
 import { extractDocument, getUploadedDocument } from '../upload.mjs';
+import { cutTokens } from './tokens.mjs';
 import { sourceId, timePointId } from './ids.mjs';
 
-export const TIME_POINT_WORDS = 25;
+export { TIME_POINT_TOKENS } from './tokens.mjs';
 const words = text => text.split(/\s+/).filter(Boolean);
 
 export function sourceFormat(format, fileName) {
@@ -48,8 +49,8 @@ function withProjectLock(project_id, fn) {
 }
 
 /**
- * Cut a source into 25-word time points (rule 17), numbered after the project's last time point.
- * Idempotent: a source that already has time points returns those ids and adds nothing (each source word maps to
+ * Cut a source into exact 25-token time points (o200k_base, lossless: window texts concatenate to the source), numbered after the project's last time point.
+ * Idempotent: a source that already has time points returns those ids and adds nothing (each source token maps to
  * exactly one time point). All-or-nothing: if any insert fails, the time points written for this source are removed
  * again; a numbering CONFLICT (another process took the number) retries from a fresh count.
  */
@@ -61,12 +62,13 @@ export function segmentSource(store, project_id, source_id) {
       const existing = await store.list('sa_time_points', { project_id }, { order: 'order.asc' });
       const mine = existing.filter(t => t.source_span?.source_id === source_id);
       if (mine.length) return mine.map(t => t.id);
-      const w = words(src.text), start = existing.reduce((m, t) => Math.max(m, t.order), 0), ids = [];
+      const w = cutTokens(src.text), start = existing.reduce((m, t) => Math.max(m, t.order), 0), ids = [];
       try {
-        for (let i = 0; i < w.length; i += TIME_POINT_WORDS) {
+        for (const win of w) {
           const order = start + ids.length + 1, id = timePointId(order);
-          await store.insert('sa_time_points', { project_id, id, order, text: w.slice(i, i + TIME_POINT_WORDS).join(' '),
-            source_span: { source_id, word_start: i, word_end: Math.min(i + TIME_POINT_WORDS, w.length) - 1 },
+          // word_start/word_end are the legacy key names (the sa_core unique index reads word_start); they now hold TOKEN offsets
+          await store.insert('sa_time_points', { project_id, id, order, text: win.text,
+            source_span: { source_id, word_start: win.token_start, word_end: win.token_end - 1, token_start: win.token_start, token_end: win.token_end },
             location: null, cast: [], props: [], action: null, dialogue: [], time_of_day: null, media: [] });
           ids.push(id);
         }

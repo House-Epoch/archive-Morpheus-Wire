@@ -5,7 +5,7 @@
 - **project** — container: one core, many workspaces. Has a 2:3 project cover.
 - **core** — graph + all references + all media; the only place truth lives.
 - **workspace** — ordered time point IDs + output type + media style + style ref + media pointers; scopes generate, cost, stale. Deleting it removes nothing from core.
-- **time point** (`time_point_0001`) — one 25-word moment = one frame = 5 s.
+- **time point** (`time_point_0001`) — one 25-token moment = one frame = 5 s.
 - **board** — 6 consecutive time points (workspace order). User word: "storyboard". Code word: director board (internal only).
 - **identity** — base look of a cast member; age variant = new identity edited from base.
 - **state** — differences only, pinned to time point IDs; edited from its own identity/base, never state-from-state.

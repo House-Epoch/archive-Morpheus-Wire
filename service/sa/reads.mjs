@@ -1,4 +1,4 @@
-// READS - story_atom_find / node / window / source over the store. Every read returns the verbatim 25-word source
+// READS - story_atom_find / node / window / source over the store. Every read returns the verbatim 25-token source
 // slices of the time points it touches (capped), so the agent always works from the source words.
 import { levelOf } from './level_dag.mjs';
 import { isTimePoint } from './ids.mjs';
@@ -76,7 +76,7 @@ export async function readWindow(store, project_id, from, to) {
   };
 }
 
-/** source: the verbatim 25-word slices for the given time point ids, in story order. */
+/** source: the verbatim 25-token slices for the given time point ids, in story order. */
 export async function readSource(store, project_id, ids) {
   if (!Array.isArray(ids) || !ids.length) fail('TIME_POINTS_REQUIRED');
   if (ids.length > MAX_SLICES * 4) fail('WINDOW_TOO_LARGE');

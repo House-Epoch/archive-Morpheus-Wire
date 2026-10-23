@@ -13,11 +13,11 @@ Implements `docs/LIVING_STAGE_SPEC.md` (FigJam "Story House", approved by Nik, O
 - **Status gate**: every living-stage call refuses with `Pregraph not finished — continue with story_atom_next.` until the run is SATISFIED. During add-source, reads and `story_atom_change` open up again once the REHYDRATE job is issued.
 - **First contact**: the first living-stage call on a SATISFIED run attaches `welcome` (the overview) + `prompt` (PROMPT C); the greeting happens once.
 - **overview()**: run id, title, time point count, counts per level and per type, main characters/locations with appearance counts, location nesting tree (from `inside`/`part_of` edges), the L1–L6 schema, and PROMPT C.
-- **Reads** (`find`, `node`, `win`, `source`): every read returns the verbatim 25-word source slices of the time points it touches. `find` filters by query/type/level/from-to.
+- **Reads** (`find`, `node`, `win`, `source`): every read returns the verbatim 25-token source slices of the time points it touches. `find` filters by query/type/level/from-to.
 - **change()**: structure checks only, replying with the spec's exact messages — `Unknown type: … Use a type from the schema.`, `… already exists. Extend it instead.`, `Edge points to a node that does not exist: …`, `Merge needs a reason.`, `No L1/L2 notes yet. Establish Root Atoms and Story Foundations first.` (L3–L6 gated until ≥1 L1 and ≥1 L2 node), plus unknown time point / basis guards. Accepted changes return `{changed: [...], revision}`.
 - Living graph stored in `graph.json` under `live` (`nodes`, `edges`, `rev`, `overlay`, `suppressed`, `merges`). Pregraph-created nodes stay valid: they can be read everywhere, updated via `overlay`, suppressed via `remove_nodes`, and merged into living nodes.
 - **Hidden append-only change log** `<run>/change-log.jsonl`: every accepted change logged with full args, revision, and before-snapshots of affected nodes/edges (never returned to agents; a bad scrub can be undone).
-- **addSource()** (spec §6): flips status to UNSATISFIED, cuts the text into 25-word time points with fresh ids (existing ids never change; order lives in the array position, adjustable via `place_time_points`), and queues the two stages. Refuses while the pregraph is unfinished or an add is already in flight.
+- **addSource()** (spec §6): flips status to UNSATISFIED, cuts the text into 25-token time points with fresh ids (existing ids never change; order lives in the array position, adjustable via `place_time_points`), and queues the two stages. Refuses while the pregraph is unfinished or an add is already in flight.
 
 ### service/core.mjs — minimal integration, pregraph behaviour untouched
 - `state.json` gains `preLen` (original time point count) and `liveGreeted` on new runs.

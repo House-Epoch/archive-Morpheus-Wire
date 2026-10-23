@@ -39,7 +39,7 @@ For attached source, follow the actual `file` parameter shown by the host. When 
 
 ## Tool arguments and stages
 
-1. New project: after the person authorizes a new project/source, call `story_atom_start` with `file` through the host's explicitly supported upload interface and an optional `name`, or with complete plain `text`. Both start and add-source advertise the same file-upload annotation. If the displayed tool declaration asks for an absolute local file path, the host handles that upload; otherwise the server-side `file` value must be the actual object with `download_url` and `file_id`. Do not assume an arbitrary path string will be transformed. If upload is unavailable or returns `INVALID_FILE`, use an authorized host document reader/converter and submit the entire extracted document in `text`. `source_path` accepts a reachable HTTPS download URL; local paths work only when the file exists on the service's own filesystem and that deployment permits reading it. Preserve the complete source without paraphrasing. It returns `{project_id, run}` at once; the source is cut into 25-word time points in the background.
+1. New project: after the person authorizes a new project/source, call `story_atom_start` with `file` through the host's explicitly supported upload interface and an optional `name`, or with complete plain `text`. Both start and add-source advertise the same file-upload annotation. If the displayed tool declaration asks for an absolute local file path, the host handles that upload; otherwise the server-side `file` value must be the actual object with `download_url` and `file_id`. Do not assume an arbitrary path string will be transformed. If upload is unavailable or returns `INVALID_FILE`, use an authorized host document reader/converter and submit the entire extracted document in `text`. `source_path` accepts a reachable HTTPS download URL; local paths work only when the file exists on the service's own filesystem and that deployment permits reading it. Preserve the complete source without paraphrasing. It returns `{project_id, run}` at once; the source is cut into 25-token time points in the background.
 2. Call `story_atom_next {project_id}`. While the source is still being cut it returns `{status: "running"}`; call it again after `poll_after_ms`.
 3. A job returns `instructions` (the stage prompt), the verbatim `source` and the `forms` you may fill. Fill them and call `story_atom_submit {project_id, job, forms: {<form kind>: [entries]}}`. One entry per node. Never write ids.
 4. The reply lists what was written, every rejection (each is also a flag in the bucket) and the next job. Continue with the next job directly. Repair rejected entries with `story_atom_change` before continuing; preserve accepted writes.
@@ -67,7 +67,7 @@ Retry in the existing project with `story_atom_add_source {project_id, file}` or
 
 ## Reading
 
-`story_atom_find`, `story_atom_node`, `story_atom_window` and `story_atom_source` return the verbatim 25-word source slices of the time points they touch.
+`story_atom_find`, `story_atom_node`, `story_atom_window` and `story_atom_source` return the verbatim 25-token source slices of the time points they touch.
 
 ## Every contact
 

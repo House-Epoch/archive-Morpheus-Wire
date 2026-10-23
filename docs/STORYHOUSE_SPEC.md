@@ -24,7 +24,7 @@ PROJECT → **CORE** (graph + all references + all media, the residual pool) →
 - **Style library:** every media style used in the project is selectable when opening a workspace. Core keeps a default (first pick).
 
 ### 2.2 Graph (Story Atom)
-- [EXISTS] time points (~25 words, stable id, verbatim), dialogue, action, location/cast links, location parent, node kinds.
+- [EXISTS] time points (~25 tokens, stable id, verbatim), dialogue, action, location/cast links, location parent, node kinds.
 - [CHANGED] six node types incl. **time_of_day** (L2, tied to setting, only when stated, holds until next change).
 - [CHANGED] character `details` → **`appearance {age, hair, clothing, face, condition, mark}`**, verbatim only. Code-side rename; Stage B + all readers must update.
 - [MISSING] location `setting` (interior|exterior), `contents[]` (children listed in parent), `condition`; prop `condition`.

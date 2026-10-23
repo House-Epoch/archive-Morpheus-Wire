@@ -5,7 +5,7 @@ Derived from the Master Plan board + `STORYHOUSE_CONTRACT.md`. Board wins on con
 Memory, database, primary UI. Owns graph, core, workspaces, forms, validator, flags, stale/rebase, flag form, rebase form, download, navigator. Never calls a media provider.
 
 ## B. Today (audited)
-[KEEP] 25-word time points, form-based job loop (`story_atom_start / submit / next / runs / skill`), living-stage tools (`find / node / window / source / change / add_source`), windows of 30.
+[KEEP] 25-token time points, form-based job loop (`story_atom_start / submit / next / runs / skill`), living-stage tools (`find / node / window / source / change / add_source`), windows of 30.
 [CHANGE] `details` freeform; wardrobe as a kind; billing; loose time-of-day/style nodes.
 [BUILD] everything below.
 

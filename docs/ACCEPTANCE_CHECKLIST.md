@@ -46,7 +46,7 @@ Attach a real screenplay PDF and ask for the pregraph. Do not paste the screenpl
 
 **Verify complete ingestion:**
 
-- Stage A: one job per 25-word time point; every submission is accepted (rejections are normal during correction — the job is only done when accepted).
+- Stage A: one job per 25-token time point; every submission is accepted (rejections are normal during correction — the job is only done when accepted).
 - Stage B: all `B_window` jobs accepted after Stage A.
 - The loop ends with `done: true`.
 

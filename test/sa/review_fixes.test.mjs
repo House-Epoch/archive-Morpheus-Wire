@@ -13,6 +13,7 @@ import { docxToText } from '../../service/docx.mjs';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { makeDocx } from '../helpers/documents.mjs';
 import { projectWithTimePoints } from '../helpers/project.mjs';
+import { tokenText } from '../helpers/token_text.mjs';
 
 const at = ['time_point_0001'];
 
@@ -107,7 +108,7 @@ test('fix 4: the sweep leaves runs this process is still running alone', async (
 
 test('fix 5: segmenting the same source twice adds nothing; two sources at once get distinct numbers', async () => {
   const { store, project_id } = await projectWithTimePoints(0);
-  const fifty = Array.from({ length: 50 }, (_, i) => `w${i}`).join(' ');
+  const fifty = tokenText(50);
   const a = await addSource(store, { project_id, text: fifty }), b = await addSource(store, { project_id, text: fifty + ' more' });
   const first = await segmentSource(store, project_id, a.id);
   assert.deepEqual(await segmentSource(store, project_id, a.id), first);
@@ -119,7 +120,7 @@ test('fix 5: segmenting the same source twice adds nothing; two sources at once 
 
 test('fix 5: a failed segmentation leaves no half-cut source behind', async () => {
   const { store, project_id } = await projectWithTimePoints(0);
-  const src = await addSource(store, { project_id, text: Array.from({ length: 75 }, (_, i) => `w${i}`).join(' ') });
+  const src = await addSource(store, { project_id, text: tokenText(75) });
   let n = 0;
   const failing = { ...store, insert: (t, row) => (t === 'sa_time_points' && ++n === 3 ? Promise.reject(new Error('STORE_ERROR')) : store.insert(t, row)) };
   await assert.rejects(segmentSource(failing, project_id, src.id), /STORE_ERROR/);
