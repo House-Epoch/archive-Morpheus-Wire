@@ -111,8 +111,38 @@ test('wave: no approve action; request_approval injects the idempotency key', as
   const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'output', workspace_id: 'ws_1' }));
   assert.equal(r.ok, true);
   assert.deepEqual(ctx.calls[0], ['morpheus', 'request_wave_approval', { wave: 'output', workspace_id: 'ws_1', project_id: P, idempotency_key: 'studio_fixed' }]);
-  assert.match(r.data.note, /APPROVE page/);
-  assert.equal(r.data.approval_url, 'https://x.invalid/a');
+  assert.ok(!('approval_url' in r.data));
+});
+
+test('wave: request_approval returns a compact card binding for the chat card, never a ticket', async () => {
+  const approve = { project_id: P, workspace_id: 'ws_1', wave_id: 'wave_' + 'a'.repeat(32), manifest_hash: 'f'.repeat(64), expected_version: 2, estimate_credits: 6 };
+  const ctx = stubCtx({ async morpheus(native, args) { ctx.calls.push(['morpheus', native, args]);
+    return ok({ ...approve, version: 2, state: 'pending_approval', title: 'Storyboards', items: Array.from({ length: 300 }, (_, i) => ({ label: 'frame ' + i, credits: 0.02 })), approve }); } });
+  const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data.approve, approve);
+  assert.equal(r.data.items, 300);
+  assert.match(r.data.note, /card/);
+  assert.ok(JSON.stringify(r.data).length < 4000, 'small enough to be stored with the message');
+  assert.ok(!/ticket/i.test(JSON.stringify(r.data)));
+  const read = await runTool(ctx, 'wave', JSON.stringify({ action: 'read', wave_id: approve.wave_id, workspace_id: 'ws_1' }));
+  assert.deepEqual(read.data.approve, approve);
+});
+
+test('generate_image only creates a pending request: no hold, no submit, no approval reachable', async () => {
+  const requests = [];
+  const ctx = stubCtx({ async requestImage(args) { requests.push(args); return { image_id: 'img_' + '0'.repeat(32), status: 'awaiting_approval', estimate_credits: 0.5, resolution: '1k', quality: 'medium' }; } });
+  const r = await runTool(ctx, 'generate_image', JSON.stringify({ prompt: 'a lighthouse at dusk', resolution: '1k', quality: 'medium' }));
+  assert.equal(r.ok, true);
+  assert.equal(r.data.status, 'awaiting_approval');
+  assert.match(r.data.note, /Approve/);
+  assert.deepEqual(requests, [{ prompt: 'a lighthouse at dusk', resolution: '1k', quality: 'medium', project_id: P }]);
+  assert.equal(ctx.calls.length, 0, 'no service call at request time');
+  for (const bad of [{ prompt: 'x', resolution: '4k' }, { prompt: 'x', quality: 'max' }, { prompt: '' }, { prompt: 'x', approve: true }, { prompt: 'x', reference_media_ids: ['nope'] }]) {
+    assert.equal((await runTool(ctx, 'generate_image', JSON.stringify(bad))).ok, false, JSON.stringify(bad));
+  }
+  assert.equal(requests.length, 1);
+  for (const t of TOOLS) assert.ok(!/approve|press/i.test(t.name), t.name);
 });
 
 test('guarded ctx throws forbidden_tool for sa and morpheus', async () => {

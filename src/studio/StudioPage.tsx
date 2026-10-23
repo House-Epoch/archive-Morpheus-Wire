@@ -1,11 +1,12 @@
 import '../cloud-connectors.css';
 import './studio.css';
+import { Balances } from './Balances';
 import { StudioRoom } from './StudioRoom';
 import { StudioShelf } from './StudioShelf';
 
 /**
  * The Studio, full window: the shelf of projects, or one project's room. The top bar goes back (room to shelf, shelf
- * to home) and shows the two balances; they are stubs until credit tracking exists.
+ * to home) and shows the two balances: the credit wallet and the Higgsfield connection.
  */
 export function StudioPage({ token, project, onGo }: { token: string; project: string | null; onGo: (route: string) => void }) {
   return (
@@ -18,10 +19,7 @@ export function StudioPage({ token, project, onGo }: { token: string; project: s
           <span className="mobile-bar-mark">MORPHEUS <em>WIRE</em></span>
           <span className="st-crumb">Studio</span>
         </div>
-        <div className="st-balances" title="Balances are not tracked yet">
-          <span>Wallet <b>—</b></span>
-          <span>Higgsfield <b>—</b></span>
-        </div>
+        <Balances token={token} />
       </header>
       {project ? <StudioRoom token={token} project={project} /> : <StudioShelf token={token} onOpen={id => onGo('studio/' + id)} />}
     </div>

@@ -119,7 +119,8 @@ test('SYSTEM is compact and carries the rules', () => {
   assert.match(s, new RegExp(P));
   assert.match(s, /story-atom, morpheus-agents/);
   assert.match(s, /verbatim/);
-  assert.match(s, /APPROVE/);
+  assert.match(s, /Approve button on the card/);
+  assert.match(s, /generate_image/);
   assert.match(SYSTEM(null, []), /No project is open/);
 });
 

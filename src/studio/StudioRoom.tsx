@@ -2,11 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { GraphNavigator, type Graph } from '../vendor/graph-navigator/graph-navigator.js';
 import '../vendor/graph-navigator/graph-navigator.css';
 import { ComicPanel } from './ComicPanel';
+import { ImageCard, WaveCard } from './SpendCards';
 import { readEvents, studio, type ChatMessage, type ChatTool, type StudioProject } from './api';
 
 type ToolChip = Omit<ChatTool, 'state'> & { state: 'running' | 'ok' | 'failed' };
 type Message = Omit<ChatMessage, 'tools'> & { tools: ToolChip[] };
-const TOOL_LABELS: Record<string, string> = { projects: 'Projects', add_source: 'Add source', graph_find: 'Search graph', graph_node: 'Read node', graph_window: 'Read time points', graph_flags: 'Flags', build_graph: 'Build graph', build_graph_status: 'Build status', workspace: 'Workspaces', media: 'Media', wave: 'Spending estimate', read_skill: 'Read guide' };
+const TOOL_LABELS: Record<string, string> = { projects: 'Projects', add_source: 'Add source', graph_find: 'Search graph', graph_node: 'Read node', graph_window: 'Read time points', graph_flags: 'Flags', build_graph: 'Build graph', build_graph_status: 'Build status', workspace: 'Workspaces', media: 'Media', wave: 'Spending', generate_image: 'Image', read_skill: 'Read guide' };
 const toolLabel = (name: string) => TOOL_LABELS[name] ?? name;
 type Attached = { name: string; text: string; words: number };
 // A paste this long is a script, not a message: it is attached and sent exactly as pasted.
@@ -92,19 +93,6 @@ function ApproveRun({ token, run }: { token: string; run: string }) {
     </div>
   );
 }
-
-/** A wave spend the agent asked for: the person approves on Morpheus Wire's own page; the chat can never approve. */
-function ApproveSpend({ url, estimate }: { url: string; estimate?: number }) {
-  return (
-    <div className="st-approve" role="group" aria-label="Approve spending">
-      <strong>Approve spending</strong>
-      {typeof estimate === 'number' ? <p>Estimate: {estimate} credits</p> : null}
-      <a className="splash-button st-approve-link" href={url} target="_blank" rel="noopener noreferrer" data-testid="approve-spend">Review and approve</a>
-      <small>Nothing is spent until you approve.</small>
-    </div>
-  );
-}
-const approvalUrl = (t: ToolChip) => { const u = t.structured?.approval_url; return typeof u === 'string' && /^https:\/\//i.test(u) ? u : null; };
 
 /** One project: the operator chat beside the Graph Navigator, the Video Editor and the Comic output. */
 export function StudioRoom({ token, project }: { token: string; project: string }) {
@@ -196,7 +184,10 @@ export function StudioRoom({ token, project }: { token: string; project: string 
               {m.content ? <p>{m.content}</p> : null}
               {m.tools.length ? <div className="st-tools">{m.tools.map(t => <span key={t.id} className={'st-tool is-' + t.state} title={t.text}>{toolLabel(t.name)}</span>)}</div> : null}
               {m.tools.filter(t => t.structured?.status === 'awaiting_approval' && typeof t.structured.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} />)}
-              {m.tools.filter(approvalUrl).map(t => <ApproveSpend key={t.id} url={approvalUrl(t)!} estimate={typeof t.structured?.estimate_credits === 'number' ? t.structured.estimate_credits : undefined} />)}
+              {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
+                return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
+                  ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}
+              {m.tools.map(t => t.name === 'generate_image' && typeof t.structured?.image_id === 'string' ? <ImageCard key={t.id} token={token} imageId={t.structured.image_id} /> : null)}
             </div>
           ))}
           {error ? <p role="alert" className="splash-error">{error}</p> : null}

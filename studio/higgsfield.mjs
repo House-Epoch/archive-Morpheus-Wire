@@ -1,0 +1,80 @@
+// Higgsfield client. Exactly two provider paths are ever called:
+//   POST {base}/marketing-studio/image/flare   (submitFlare)
+//   GET  {base}/requests/{request_id}/status   (status, request_id validated as a uuid)
+// The key is 'id:secret' and is only ever sent in the Authorization header; it is never logged or put in errors.
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+export const FLARE_ENDPOINT = 'marketing-studio/image/flare';
+
+const REQUEST_ID = /^[0-9a-f-]{36}$/i;
+const USER = /^[A-Za-z0-9_-]{1,80}$/;
+const bad = message => Object.assign(new Error(message), { status: 400 });
+
+function providerError(status, detail) {
+  return Object.assign(new Error('higgsfield_' + status), {
+    status,
+    retryable: status >= 500 || status === 408 || status === 429,
+    detail: typeof detail === 'string' ? detail.slice(0, 300) : '',
+  });
+}
+
+export function higgsfieldClient({ key, fetchImpl = fetch, base = 'https://api.higgsfield.ai' } = {}) {
+  const headers = () => ({ Authorization: `Key ${key}`, Accept: 'application/json', 'Content-Type': 'application/json' });
+
+  async function call(url, init) {
+    let res, text;
+    try {
+      res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(30000) });
+      text = await res.text();
+    } catch {
+      throw Object.assign(new Error('higgsfield_network'), { status: 0, retryable: true, detail: '' });
+    }
+    let body = null;
+    try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+    if (!res.ok) throw providerError(res.status, body && typeof body === 'object' ? body.detail : '');
+    return body;
+  }
+
+  return {
+    submitFlare(body, idempotencyKey) {
+      return call(base + '/' + FLARE_ENDPOINT, {
+        method: 'POST',
+        headers: { ...headers(), 'Idempotency-Key': String(idempotencyKey) },
+        body: JSON.stringify(body),
+      });
+    },
+    status(request_id) {
+      if (typeof request_id !== 'string' || !REQUEST_ID.test(request_id)) throw bad('invalid_request_id');
+      return call(base + '/requests/' + request_id + '/status', { method: 'GET', headers: headers() });
+    },
+  };
+}
+
+/** Per-user preferences: { use_subscription: boolean }, default false. */
+export function createPrefs(dir) {
+  const file = user => {
+    if (typeof user !== 'string' || !USER.test(user)) throw bad('invalid_user');
+    return path.join(dir, 'prefs', user + '.json');
+  };
+  return {
+    async get(user) {
+      try {
+        const v = JSON.parse(await readFile(file(user), 'utf8'));
+        return { use_subscription: v?.use_subscription === true };
+      } catch (error) {
+        if (error.code === 'ENOENT' || error instanceof SyntaxError) return { use_subscription: false };
+        throw error;
+      }
+    },
+    async set(user, { use_subscription } = {}) {
+      const f = file(user);
+      if (typeof use_subscription !== 'boolean') throw bad('invalid_use_subscription');
+      await mkdir(path.dirname(f), { recursive: true });
+      const tmp = f + '.tmp';
+      await writeFile(tmp, JSON.stringify({ use_subscription }));
+      await rename(tmp, f);
+      return { use_subscription };
+    },
+  };
+}

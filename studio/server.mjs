@@ -25,6 +25,11 @@ import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
 import { runChatTurn, transcript, xaiCaller } from './chat.mjs';
 import { mediaTools } from './media.mjs';
 import { registerComic } from './comic.mjs';
+import { createFileWallet } from './wallet.mjs';
+import { createPrefs, higgsfieldClient } from './higgsfield.mjs';
+import { createImages, sendImageFile } from './images.mjs';
+import { createWaveApprovals } from './waves.mjs';
+import { callAllowed } from './allow.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3100;
@@ -153,11 +158,13 @@ app.get('/studio-api/tools', route(async (req, res) => {
   res.json(out);
 }));
 
-// One tool on one service, called as the person (the shelf, the navigator and the outputs read through this).
+// One read-only tool on one service, called as the person. Only the allowlist in studio/allow.mjs passes; approvals,
+// presses and anything that writes or spends answer 404 here (spend approval has its own routes below).
 app.post('/studio-api/call', route(async (req, res) => {
   const person = await personFor(req);
   const { service, name, args } = req.body || {};
   if (!SERVICES[service] || typeof name !== 'string') throw fail(400, 'invalid_request');
+  if (!callAllowed(service, name)) throw fail(404, 'unknown_tool');
   const client = await mcp(person, service);
   if (!client.tools.some(t => t.name === name)) throw fail(404, 'unknown_tool');
   const started = Date.now();
@@ -366,6 +373,7 @@ function chatCtx(person, project) {
       }
     },
     idempotencyKey: () => 'studio_' + randomUUID(),
+    requestImage: args => images.request(person.id, args),
   };
 }
 const projectParam = value => { if (typeof value !== 'string' || !PROJECT_RE.test(value)) throw fail(400, 'invalid_project'); return value; };
@@ -468,5 +476,97 @@ app.get('/studio-api/projects/:id/cover', route(async (req, res) => {
 }));
 
 registerComic(app, { personFor, mcp, recordCost, route, fail, env });
+
+// ---------------------------------------------------------------- Phase 5: wallet, Higgsfield, spend approval, images
+// Dev wallet: an append-only ledger per person (studio/wallet.mjs, .data/wallet). Test credits only; no payment provider.
+const DATA = path.dirname(COSTS);
+const wallet = createFileWallet(DATA);
+const prefs = createPrefs(DATA);
+app.get('/studio-api/wallet', route(async (req, res) => {
+  const person = await personFor(req);
+  const s = await wallet.summary(person.id);
+  res.json({ balance: s.balance, available: s.available, held: s.held, entries: s.entries.map(({ seq, at, type, label, amount }) => ({ seq, at, type, label, amount })) });
+}));
+
+// Higgsfield connection: Morpheus Wire owns the person's OAuth connection (/providers/*); the Studio only reads its
+// status and starts its sign-in, as the person (their cloud token), from the homepage origin Morpheus allows.
+async function providersCall(person, method, pathname) {
+  const r = await fetch(SERVICES.mw.replace(/\/+$/, '') + '/providers' + pathname, {
+    method, signal: AbortSignal.timeout(20000),
+    headers: { Authorization: 'Bearer ' + await cloudToken(person), Origin: HOMEPAGE, ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
+    ...(method === 'POST' ? { body: '{}' } : {}),
+  });
+  const data = await r.json().catch(() => ({}));
+  // Morpheus's own failure is reported as unavailable (502), never as the person's session ending (401).
+  if (!r.ok) throw fail(502, 'providers_unavailable');
+  return data;
+}
+const higgsfieldStatus = async person => {
+  const [list, pref] = await Promise.all([providersCall(person, 'GET', '/connections'), prefs.get(person.id)]);
+  const hf = (list.providers || []).find(p => p.id === 'higgsfield');
+  return { configured: Boolean(list.configured && hf), connected: Boolean(hf?.connection), available: true, use_subscription: pref.use_subscription };
+};
+// Status reads degrade to "unavailable" (200) when Morpheus /providers is down, so the page load logs no 502.
+const higgsfieldStatusSafe = async person => {
+  try { return await higgsfieldStatus(person); } catch (e) {
+    if (e?.status !== 502 || e?.message !== 'providers_unavailable') throw e;
+    const pref = await prefs.get(person.id);
+    return { configured: false, connected: false, available: false, use_subscription: pref.use_subscription };
+  }
+};
+app.get('/studio-api/higgsfield', route(async (req, res) => { res.json(await higgsfieldStatusSafe(await personFor(req))); }));
+app.post('/studio-api/higgsfield/connect', route(async (req, res) => {
+  const person = await personFor(req);
+  const { url } = await providersCall(person, 'POST', '/higgsfield/start');
+  if (typeof url !== 'string' || !/^https:\/\//.test(url)) throw fail(502, 'connect_unavailable');
+  res.json({ url });
+}));
+app.post('/studio-api/higgsfield/preference', route(async (req, res) => {
+  const person = await personFor(req);
+  await prefs.set(person.id, { use_subscription: req.body?.use_subscription });
+  res.json(await higgsfieldStatusSafe(person));
+}));
+
+// Wave spend approval (studio/waves.mjs): the press ticket is minted and kept here, keyed by person + wave, and pressed
+// only from the person's own click on the chat card. The chat model has no path to these routes.
+const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 'sdk').then(c => c.call(name, args)) });
+app.post('/studio-api/waves/preview', route(async (req, res) => {
+  res.json(await waves.preview(await personFor(req), req.body || {}));
+}));
+app.post('/studio-api/waves/approve', route(async (req, res) => {
+  const person = await personFor(req);
+  const started = Date.now();
+  const out = await waves.approve(person, req.body || {});
+  await recordCost({ kind: 'approval', user: person.id, wave_id: out.wave_id, outcome: out.outcome, estimate_credits: out.estimate_credits, ms: Date.now() - started });
+  res.json(out);
+}));
+
+// Chat images (studio/images.mjs): GPT Image 2.5 Flare on the Studio's Higgsfield key, held and settled in the wallet.
+// The chat only creates a pending request; hold and submit happen on the person's Approve press.
+const resolveRefs = async (person, project, ids) => Promise.all(ids.map(async media_id => {
+  const result = await mediaTools(person, mcp).call('get_media_delivery', { project_id: project, media_id });
+  const url = result?._meta?.delivery_url || firstHttps(result?.structuredContent) || firstHttps(result?._meta);
+  if (!url) throw fail(502, 'reference_unavailable');
+  return url;
+}));
+const images = createImages({
+  dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry),
+  higgsfield: higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
+});
+app.get('/studio-api/images/:id', route(async (req, res) => {
+  res.json(await images.get((await personFor(req)).id, req.params.id));
+}));
+app.post('/studio-api/images/:id/approve', route(async (req, res) => {
+  const person = await personFor(req);
+  if (!env.HIGGSFIELD_API_KEY) throw fail(503, 'images_unavailable');
+  res.json(await images.approve(person.id, req.params.id, { person: livePerson(person) }));
+}));
+app.post('/studio-api/images/:id/decline', route(async (req, res) => {
+  res.json(await images.decline((await personFor(req)).id, req.params.id));
+}));
+app.get('/studio-api/images/:id/file', route(async (req, res) => {
+  const file = await images.filePath((await personFor(req)).id, req.params.id);
+  await sendImageFile(res, file);
+}));
 
 app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: XAI_MODEL })));

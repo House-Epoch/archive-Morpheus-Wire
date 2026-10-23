@@ -1,0 +1,261 @@
+// Studio image generation (GPT Image 2.5 Flare via the Studio key, billed to the dev wallet).
+//   request(user, opts) -> view          creates an 'awaiting_approval' record; holds and submits nothing
+//   get(user, id) -> view, decline(user, id) -> view, approve(user, id, { person }) -> view (job runs in the background)
+//   jobOf(id) -> Promise | null, filePath(user, id) -> { path, contentType }
+//   sendImageFile(res, file) -> Promise  streams a filePath() result; dotfiles allowed because storage lives under <repo>/.data
+// Views never include hold ids, provider request ids or file paths.
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { FLARE_ENDPOINT } from './higgsfield.mjs';
+
+export function sendImageFile(res, file) {
+  res.set({ 'Cache-Control': 'private, no-store', 'Content-Type': file.contentType || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
+  return new Promise((resolve, reject) => {
+    res.sendFile(file.path, { dotfiles: 'allow' }, err => {
+      if (!err) return resolve();
+      if (res.headersSent) return resolve();
+      reject(Object.assign(new Error('not_found'), { status: 404 }));
+    });
+  });
+}
+
+const USER = /^[A-Za-z0-9_-]{1,80}$/;
+const IMAGE_ID = /^img_[0-9a-f]{32}$/;
+const MEDIA_ID = /^media_[0-9a-f]{32}$/;
+const ASPECTS = ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'];
+const EXT = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
+const MAX_BYTES = 25 * 1024 * 1024;
+const TERMINAL = ['completed', 'failed', 'nsfw', 'canceled'];
+
+const fail = (status, message) => Object.assign(new Error(message), { status });
+const bad = message => fail(400, message);
+const okUser = user => { if (typeof user !== 'string' || !USER.test(user)) throw bad('invalid_user'); return user; };
+
+/**
+ * Credits per image, copied from Morpheus Wire's PRICE_TABLE
+ * (morpheus-cloud-mcp/src/core/execution/routes.js, checked 2026-10-19).
+ */
+export function imagePrice({ quality, resolution } = {}) {
+  if (resolution !== '1k' && resolution !== '2k') throw bad('unsupported_option');
+  if (quality === 'medium') return 0.5; // any resolution
+  if (quality === 'high') return 2.75; // '2k' is a table row; 'high' + '1k' has no row and is billed at the next tier up (2.75)
+  throw bad('unsupported_option');
+}
+
+const MSG = {
+  unconfirmed: 'The result could not be confirmed. Nothing more will be charged without you.',
+  refs: 'A reference image could not be read.',
+  refused: 'The image service refused the request.',
+  failed: 'The image could not be made. Your credits were returned.',
+  nsfw: 'The image was blocked by the content filter. Your credits were returned.',
+  canceled: 'The image was canceled. Your credits were returned.',
+  unsaved: 'The image was made but could not be saved.',
+};
+
+export function createImages({
+  dir, wallet, higgsfield, resolveRefs = async () => [], record = async () => {},
+  reserve = 5, pollMs = 3000, timeoutMs = 600000, fetchImpl = fetch,
+  sleep = ms => new Promise(r => setTimeout(r, ms)),
+}) {
+  const cache = new Map(); // `${user}/${id}` -> record
+  const jobs = new Map(); // id -> promise
+  const people = new Map(); // id -> the approving person (memory only: it carries their session, never written to disk)
+  const chains = new Map();
+  const serial = (key, task) => {
+    const run = (chains.get(key) || Promise.resolve()).catch(() => undefined).then(task);
+    chains.set(key, run);
+    run.finally(() => { if (chains.get(key) === run) chains.delete(key); }).catch(() => undefined);
+    return run;
+  };
+  const userDir = user => path.join(dir, 'images', okUser(user));
+  const recFile = (user, id) => path.join(userDir(user), id + '.json');
+  const note = async entry => { try { await record(entry); } catch { /* telemetry never breaks a job */ } };
+
+  const persist = rec => {
+    const file = recFile(rec.user, rec.id);
+    return serial(file, async () => {
+      await mkdir(path.dirname(file), { recursive: true });
+      const tmp = file + '.tmp';
+      await writeFile(tmp, JSON.stringify(rec));
+      await rename(tmp, file);
+    });
+  };
+
+  const view = r => ({
+    image_id: r.id, project_id: r.project_id, status: r.status, prompt: r.prompt,
+    aspect_ratio: r.aspect_ratio, resolution: r.resolution, quality: r.quality,
+    estimate_credits: imagePrice(r), credits_spent: typeof r.credits_spent === 'number' ? r.credits_spent : null,
+    error: r.error || null, has_file: Boolean(r.file), created: r.created, finished: r.finished || null,
+  });
+
+  async function load(user, id) {
+    okUser(user);
+    if (typeof id !== 'string' || !IMAGE_ID.test(id)) throw fail(404, 'not_found');
+    const key = user + '/' + id;
+    if (cache.has(key)) return cache.get(key);
+    let rec;
+    try { rec = JSON.parse(await readFile(recFile(user, id), 'utf8')); }
+    catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) throw fail(404, 'not_found'); throw error; }
+    if (!rec || rec.id !== id || rec.user !== user) throw fail(404, 'not_found');
+    if (cache.has(key)) return cache.get(key); // another caller loaded it while we were reading
+    if (rec.status === 'running' && !jobs.has(id)) {
+      rec.status = 'unconfirmed';
+      rec.error = MSG.unconfirmed;
+      await persist(rec);
+    }
+    cache.set(key, rec);
+    return rec;
+  }
+
+  const finish = async (rec, status, error, extra = {}) => {
+    Object.assign(rec, extra, { status, error: error || null, finished: new Date().toISOString() });
+    await persist(rec);
+  };
+  const releaseHold = async rec => { try { await wallet.release(rec.user, rec.hold_id); } catch { /* the hold stays visible in the wallet */ } };
+
+  async function download(url) {
+    if (typeof url !== 'string' || !url.startsWith('https://')) throw new Error('bad_url');
+    let last;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await fetchImpl(url, { signal: AbortSignal.timeout(60000) });
+        if (!res.ok) throw new Error('download_' + res.status);
+        const type = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        if (!type.startsWith('image/') || !EXT[type]) throw new Error('bad_content_type');
+        const declared = Number(res.headers.get('content-length'));
+        if (declared > MAX_BYTES) throw new Error('too_large');
+        const bytes = Buffer.from(await res.arrayBuffer());
+        if (!bytes.length || bytes.length > MAX_BYTES) throw new Error('bad_size');
+        return { bytes, type, ext: EXT[type] };
+      } catch (error) { last = error; if (attempt < 2) await sleep(pollMs); }
+    }
+    throw last;
+  }
+
+  async function submit(rec) {
+    const body = {
+      prompt: rec.prompt, aspect_ratio: rec.aspect_ratio, resolution: rec.resolution, quality: rec.quality,
+      ...(rec.image_urls.length ? { image_urls: rec.image_urls } : {}),
+    };
+    for (let attempt = 0; ; attempt++) {
+      try { return await higgsfield.submitFlare(body, rec.id); }
+      catch (error) {
+        if (!error?.retryable) throw Object.assign(error || new Error('submit'), { retryable: false });
+        if (attempt >= 2) throw error;
+        await sleep(pollMs);
+      }
+    }
+  }
+
+  async function run(rec) {
+    // b) references
+    rec.image_urls = [];
+    if (rec.reference_media_ids.length) {
+      try { rec.image_urls = await resolveRefs(people.get(rec.id), rec.project_id, rec.reference_media_ids); }
+      catch { await releaseHold(rec); return finish(rec, 'failed', MSG.refs); }
+    }
+    // c) submit
+    const t0 = Date.now();
+    let sub;
+    try { sub = await submit(rec); }
+    catch (error) {
+      if (error?.retryable === false) { await releaseHold(rec); return finish(rec, 'failed', MSG.refused); }
+      return finish(rec, 'unconfirmed', MSG.unconfirmed);
+    }
+    rec.request_id = sub?.request_id;
+    delete rec.image_urls;
+    await persist(rec);
+    if (typeof rec.request_id !== 'string') return finish(rec, 'unconfirmed', MSG.unconfirmed);
+    await note({ kind: 'provider', user: rec.user, provider: 'higgsfield', endpoint: FLARE_ENDPOINT, image_id: rec.id, request_id: rec.request_id, quality: rec.quality, resolution: rec.resolution, ms: Date.now() - t0 });
+    // d) poll
+    let result = null;
+    const step = Math.max(pollMs, 1);
+    for (let attempts = 0; attempts * step <= timeoutMs; attempts++) {
+      try {
+        const s = await higgsfield.status(rec.request_id);
+        if (s && TERMINAL.includes(s.status)) { result = s; break; }
+      } catch { /* tolerated until the timeout */ }
+      await sleep(pollMs);
+    }
+    if (!result) return finish(rec, 'unconfirmed', MSG.unconfirmed);
+    // e) provider-side failure
+    if (result.status !== 'completed') {
+      await releaseHold(rec);
+      return finish(rec, 'failed', MSG[result.status] || MSG.failed);
+    }
+    // f) completed
+    const price = imagePrice(rec);
+    let saved = null;
+    try {
+      const got = await download(result.images?.[0]?.url);
+      const file = path.join(userDir(rec.user), rec.id + got.ext);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file + '.tmp', got.bytes);
+      await rename(file + '.tmp', file);
+      saved = got;
+    } catch { saved = null; }
+    await wallet.settle(rec.user, rec.hold_id, price);
+    await note({ kind: 'provider_result', user: rec.user, provider: 'higgsfield', image_id: rec.id, status: 'completed', credits: price });
+    return finish(rec, 'done', saved ? null : MSG.unsaved, {
+      credits_spent: price, file: saved ? rec.id + saved.ext : null, content_type: saved ? saved.type : null,
+    });
+  }
+
+  return {
+    async request(user, opts = {}) {
+      okUser(user);
+      const { project_id, prompt, aspect_ratio = '1:1', resolution = '1k', quality = 'medium', reference_media_ids = [] } = opts;
+      if (typeof project_id !== 'string' || !project_id || project_id.length > 200) throw bad('invalid_project');
+      if (typeof prompt !== 'string' || prompt.length < 1 || prompt.length > 5000) throw bad('invalid_prompt');
+      if (!ASPECTS.includes(aspect_ratio)) throw bad('invalid_aspect_ratio');
+      if (resolution !== '1k' && resolution !== '2k') throw bad('invalid_resolution');
+      if (quality !== 'medium' && quality !== 'high') throw bad('invalid_quality');
+      if (!Array.isArray(reference_media_ids) || reference_media_ids.length > 4 || !reference_media_ids.every(m => typeof m === 'string' && MEDIA_ID.test(m))) throw bad('invalid_references');
+      const id = 'img_' + randomUUID().replace(/-/g, '');
+      const rec = {
+        id, user, project_id, status: 'awaiting_approval', prompt, aspect_ratio, resolution, quality,
+        reference_media_ids: [...reference_media_ids], credits_spent: null, error: null, file: null,
+        created: new Date().toISOString(), finished: null,
+      };
+      cache.set(user + '/' + id, rec);
+      await persist(rec);
+      return view(rec);
+    },
+    async get(user, id) { return view(await load(user, id)); },
+    async decline(user, id) {
+      const rec = await load(user, id);
+      if (rec.status !== 'awaiting_approval') throw fail(409, 'not_awaiting_approval');
+      rec.status = 'declined';
+      rec.finished = new Date().toISOString();
+      await persist(rec);
+      return view(rec);
+    },
+    async approve(user, id, { person } = {}) {
+      const rec = await load(user, id);
+      if (rec.status !== 'awaiting_approval') throw fail(409, 'not_awaiting_approval');
+      rec.status = 'running'; // synchronous with the check above: a second approve cannot slip in
+      people.set(id, person);
+      try {
+        const hold = await wallet.hold(user, reserve, id);
+        rec.hold_id = hold.hold_id;
+      } catch (error) {
+        rec.status = 'awaiting_approval';
+        people.delete(id);
+        throw error;
+      }
+      await persist(rec);
+      const job = run(rec).catch(async () => {
+        try { await finish(rec, 'unconfirmed', MSG.unconfirmed); } catch { /* nothing more to do */ }
+      }).finally(() => { people.delete(id); });
+      jobs.set(id, job);
+      return view(rec);
+    },
+    jobOf(id) { return jobs.get(id) || null; },
+    async filePath(user, id) {
+      const rec = await load(user, id);
+      if (rec.status !== 'done' || !rec.file) throw fail(404, 'not_found');
+      return { path: path.join(userDir(user), rec.file), contentType: rec.content_type };
+    },
+  };
+}

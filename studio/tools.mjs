@@ -1,8 +1,9 @@
 // The Studio chat's own tool registry. The model sees only these tools (small schemas, short descriptions); each one maps
 // to fixed Story Atom / Morpheus calls built here. Nothing that approves, executes or deletes is reachable: the person
-// approves spending on the APPROVE page, and a pregraph waits for their Approve button.
+// approves spending on the approval card in the chat (their own click, server routes the model cannot call), and a
+// pregraph waits for their Approve button.
 //   ctx: { person, project, sa(name,args), morpheus(native,args), startPregraph(args), pregraphView(run_id), store,
-//          readSkill(name, offset, length), idempotencyKey() }
+//          readSkill(name, offset, length), idempotencyKey(), requestImage(args) }
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +48,7 @@ export function readSkillFile(name, offset = 0, length = 8000) {
 // ---------------------------------------------------------------- guard
 /** Service tools the registry may never reach: approvals, manual pregraph steps, paid execution, graph writes, reopen. */
 export const FORBIDDEN = new Set([
-  'story_atom_approval', 'story_atom_approve', 'story_atom_press', 'story_atom_submit', 'story_atom_next', 'story_atom_start',
+  'story_atom_approval', 'story_atom_approve', 'story_atom_press', 'get_approval_state', 'story_atom_submit', 'story_atom_next', 'story_atom_start',
   'execute_provider_job', 'prepare_provider_job', 'morpheus_execute_provider_job', 'morpheus_prepare_provider_job',
   'save_graph', 'write_document', 'reopen_stage',
   'approve_wave', 'morpheus_approve_wave', 'confirm_wave', 'morpheus_confirm_wave', 'execute_wave', 'morpheus_execute_wave',
@@ -138,6 +139,22 @@ async function attachedSource(ctx) {
   const source = ctx.project ? await ctx.store.getSource(ctx.person.id, ctx.project) : null;
   if (!source?.text) throw new Error('no_attached_script');
   return source;
+}
+/**
+ * A wave as the chat sees it: compact (so it is stored with the message and the card survives a reload) with the
+ * binding the approval card needs. The ticket that approves it never exists here: the server mints it on the card.
+ */
+export function waveCard(out) {
+  const d = out && typeof out === 'object' ? out : { result: out };
+  const a = d.approve && typeof d.approve === 'object' ? d.approve : null;
+  const items = Array.isArray(d.items) ? d.items : null;
+  return clean({
+    wave_id: d.wave_id ?? a?.wave_id, workspace_id: d.workspace_id ?? a?.workspace_id, wave: d.wave, title: d.title, state: d.state ?? d.status,
+    estimate_credits: d.estimate_credits ?? a?.estimate_credits, unit: d.unit, unrouted: d.unrouted, items: items ? items.length : undefined,
+    approve: a ? { project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id, manifest_hash: a.manifest_hash, expected_version: a.expected_version, estimate_credits: a.estimate_credits } : undefined,
+    result: d.result,
+    note: a ? 'The person approves on the card shown in the chat. You cannot approve, and a chat reply is not approval.' : undefined,
+  });
 }
 const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
 
@@ -255,7 +272,7 @@ export const TOOLS = [
   },
   {
     name: 'wave',
-    description: 'Estimate a generation wave, request the person\'s approval for it, or read it. Approval itself happens only on the APPROVE page.',
+    description: 'Estimate a generation wave, request the person\'s approval for it, or read it. The person approves on the card shown in the chat.',
     params: obj({ action: { type: 'string', enum: ['estimate', 'request_approval', 'read'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 } }, ['action']),
@@ -263,11 +280,8 @@ export const TOOLS = [
       const { action, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
       if (action === 'estimate') return mw(ctx, 'estimate_wave', args);
-      if (action === 'read') return mw(ctx, 'read_wave', args);
-      const out = await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
-      const data = out && typeof out === 'object' ? out : { result: out };
-      return { ...data, approval_url: data.approval_url ?? data.approve_url ?? data.url ?? null,
-        note: 'Only the person can approve, on the APPROVE page. You cannot approve and a chat reply is not approval.' };
+      const out = action === 'read' ? await mw(ctx, 'read_wave', args) : await mw(ctx, 'request_wave_approval', { ...args, idempotency_key: ctx.idempotencyKey() });
+      return waveCard(out);
     },
   },
   {
@@ -275,6 +289,19 @@ export const TOOLS = [
     description: 'Load a procedure guide before using it. Load only what the task needs.',
     params: obj({ name: SKILL_NAME_SCHEMA(), offset: { type: 'integer', minimum: 0 }, length: { type: 'integer', minimum: 1, maximum: 12000 } }, ['name']),
     handler: (ctx, a) => ctx.readSkill(a.name, a.offset, a.length),
+  },
+  {
+    name: 'generate_image',
+    description: 'Ask to make one image (GPT Image 2.5) from a prompt, optionally from reference media. It shows a card with the cost; nothing is made or spent until the person presses Approve on it.',
+    params: obj({ project_id: PID_NOTE, prompt: { type: 'string', minLength: 1, maxLength: 5000 },
+      aspect_ratio: { type: 'string', enum: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'] },
+      resolution: { type: 'string', enum: ['1k', '2k'] }, quality: { type: 'string', enum: ['medium', 'high'] },
+      reference_media_ids: { type: 'array', items: { type: 'string', pattern: '^media_[0-9a-f]{32}$' }, maxItems: 4 } }, ['prompt']),
+    async handler(ctx, a) {
+      const v = await ctx.requestImage({ ...a, project_id: needProject(ctx, a) });
+      return { image_id: v.image_id, status: v.status, estimate_credits: v.estimate_credits, resolution: v.resolution, quality: v.quality,
+        note: 'Waiting for the person to press Approve on the image card. Nothing is made or spent until they do; you cannot approve.' };
+    },
   },
   // TODO(editor/comic): studio/editor.mjs only exposes HTTP routes and askOpus, and studio/comic.mjs only HTTP routes;
   // no chat-callable functions exist yet. Add editor/comic tools here once they export them.
