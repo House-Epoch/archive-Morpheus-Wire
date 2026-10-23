@@ -193,10 +193,10 @@ const recoveryRun = async (nexts, submitReplies) => {
   let n = 0, s = 0;
   const client = { call: async (name, a) => {
     if (name === 'story_atom_next') return sc(typeof nexts === 'function' ? nexts(submits) : nexts[Math.min(n++, nexts.length - 1)] ?? j1);
-    if (name === 'story_atom_submit') { submits.push(a); return submitReplies[Math.min(s++, submitReplies.length - 1)]; }
+    if (name === 'story_atom_submit') { submits.push(a); const x = submitReplies[Math.min(s++, submitReplies.length - 1)]; if (x instanceof Error) throw x; return x; }
     throw new Error('unexpected ' + name);
   } };
-  const config = { ...CONFIG, replicateToken: 'k', recoverWaitMs: 30, recoverPollMs: 10, callModel: async () => ({ text: '{"characters":[{"name":"Z"}]}', input: 5, output: 5 }) };
+  const config = { ...CONFIG, replicateToken: 'k', recoverWaitMs: 30, recoverLostWaitMs: 30, recoverPollMs: 10, callModel: async () => ({ text: '{"characters":[{"name":"Z"}]}', input: 5, output: 5 }) };
   const r = await runPregraph({ client, project: 'p', report: e => events.push(e), record: e => rows.push(e), config });
   return { r, submits, events, rows };
 };
@@ -240,4 +240,16 @@ test('fit keeps the time point form key time_point (not one of its fields)', asy
   assert.equal(e.time_point, 'time_point_0003');
   assert.deepEqual(e.cast, ['Evan']);
   assert.equal(e.extra, undefined);
+});
+
+test('runPregraph: submit answer lost to a timeout, the write landed -> no resubmit, run continues', async () => {
+  const j1 = { stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: { characters: { fields: { name: {} } } } };
+  const { r, submits, events } = await recoveryRun([j1, j1, { done: true, stage: 'satisfied' }], [new Error('The operation was aborted due to timeout')]);
+  assert.equal(r.done, true);
+  assert.equal(submits.length, 1, 'never written twice');
+  assert.ok(events.some(e => e.type === 'submit_answer_lost') && events.some(e => e.type === 'internal_error_recovered'));
+});
+
+test('runPregraph: a submit error that is not a lost answer still fails the run', async () => {
+  await assert.rejects(recoveryRun([{ stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: {} }], [new Error('boom')]), /boom/);
 });

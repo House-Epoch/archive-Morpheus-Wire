@@ -417,11 +417,20 @@ export async function runPregraph({ client, project, report = () => {}, record =
   // (Story Atom's already_applied guard makes that safe). A second failure stays a refusal. Forms are never changed.
   const submit = async (job, forms) => {
     const args = { project_id: project, job: job.job, forms };
-    let reply = await client.call('story_atom_submit', args);
-    if (reply?.structuredContent?.code !== 'INTERNAL_ERROR') return { reply };
+    // Seen live (directive 20 run): a large save outlasted the operator's 120 s wait for Story Atom's answer while Story
+    // Atom kept writing. A timed-out or dropped answer is the same case as INTERNAL_ERROR, with a longer watch: the write
+    // may still be running, and a resubmit while it runs would write the forms twice.
+    let reply, lost = false;
+    try { reply = await client.call('story_atom_submit', args); }
+    catch (error) {
+      if (aborted() || !/timeout|timed out|network|fetch failed|socket|ECONNRESET/i.test(String(error?.message))) throw error;
+      lost = true;
+      report({ type: 'submit_answer_lost', job: job.job, reason: String(error.message).slice(0, 200) });
+    }
+    if (!lost && reply?.structuredContent?.code !== 'INTERNAL_ERROR') return { reply };
     // Seen live: Story Atom's store call timed out at 15 s while the database still finished the write; resubmitting at
     // once raced that write and timed out too. So watch the cursor for a while before the one resubmit.
-    const waitMs = config.recoverWaitMs ?? 90000, pollMs = config.recoverPollMs ?? 5000, t0 = Date.now();
+    const waitMs = lost ? config.recoverLostWaitMs ?? 900000 : config.recoverWaitMs ?? 90000, pollMs = config.recoverPollMs ?? 5000, t0 = Date.now();
     for (;;) {
       const moved = await next();
       if (done(moved) || moved.job !== job.job) {
