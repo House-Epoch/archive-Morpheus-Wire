@@ -14,7 +14,7 @@ import { propagateStale, markMediaStale, currentLinks, clearStale, staleSet } fr
 import { STATE_KIND } from './validator.mjs';
 
 // Morpheus media roles (src/core/tools/schemas.js role enum)
-export const MEDIA_ROLES = Object.freeze(['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover']);
+export const MEDIA_ROLES = Object.freeze(['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly']);   // assembly: Morpheus Wire's durable cut, linked on its workspace (MW schemas.js role enum)
 // outputs that hang on time points: these snap back to their original time point
 export const TIME_POINT_ROLES = Object.freeze(['frame', 'board', 'clip', 'comic_page']);
 export const FRAME_VALUES = Object.freeze(['regenerate', 'edit', 'keep']);
