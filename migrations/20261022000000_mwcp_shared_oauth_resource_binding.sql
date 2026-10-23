@@ -1,9 +1,13 @@
 -- Bind shared OAuth records and token rotation to the requested MCP resource.
-CREATE OR REPLACE FUNCTION public.mwcp_oauth(action text, p jsonb)
- RETURNS jsonb
- LANGUAGE plpgsql
- SET search_path TO 'pg_catalog'
-AS $function$
+-- Chain-aware: the owner column type decides how mwcp_oauth reads p->>'owner'.
+--  * text owners (fresh chain, after v15): Story Atom ids (user_<name>) are compared as text; Story Atom owns users,
+--    so no auth-user provisioning call is made.
+--  * uuid owners (legacy upgrade chain): the original uuid casts are kept. deployment/upgrade_story_atom_owner_bridge.sql
+--    then maps canonical owners to those uuids.
+do $mig$
+declare body text;
+begin
+ body:=$body$
 declare
   req public.mwcp_requests;
   code public.mwcp_codes;
@@ -157,6 +161,11 @@ begin
   insert into public.mwcp_tokens values (p->>'access_hash', con.id, family, 'access', now() + interval '60 minutes', null, null);
   insert into public.mwcp_tokens values (p->>'refresh_hash', con.id, family, 'refresh', now() + interval '30 days', null, null);
   return jsonb_build_object('scope', array_to_string(con.scopes, ' '));
-end $function$
-;
+end $body$;
+ if (select data_type from information_schema.columns where table_schema='public' and table_name='mwcp_connections' and column_name='owner_user_id')='text' then
+  body:=regexp_replace(body,'\s*perform public\.sa_ensure_user\(\(p->>''owner''\)::uuid\);\s*',' ');
+  body:=replace(body,'(p->>''owner'')::uuid','(p->>''owner'')');
+ end if;
+ execute 'CREATE OR REPLACE FUNCTION public.mwcp_oauth(action text, p jsonb) RETURNS jsonb LANGUAGE plpgsql SET search_path TO ''pg_catalog'' AS $function$'||body||'$function$';
+end $mig$;
 GRANT EXECUTE ON FUNCTION public.mwcp_oauth(text, jsonb) TO service_role;

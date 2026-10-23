@@ -10,6 +10,12 @@ in legacy_mwcp (no anon/authenticated access) instead of deleting them. Story At
 projects and graphs are untouched. It also maps canonical Story Atom users to
 their existing provider-auth UUIDs at the SQL boundary.
 
+upgrade_story_atom_owner_bridge.sql: apply after upgrade_legacy_media.sql (and after
+20261022000000_mwcp_shared_oauth_resource_binding.sql if it is present). Story Atom
+records the auth uuid in sa_users.auth_subject, which upgrade_legacy_media.sql's owner
+lookup did not read; the bridge makes sa_provider_auth_owner fall back to it and gives
+mwcp_oauth the same owner mapping. Idempotent; works with or without the auth_subject column.
+
 Apply v16 and v17 after this upgrade when their functions/tables are absent.
 Do not apply v15: its truncation would invalidate installed connections.
 
