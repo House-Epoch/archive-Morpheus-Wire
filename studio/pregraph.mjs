@@ -26,6 +26,8 @@ export const CONFIG = {
   // Stage 1 runs at 'low' by default (live reasoning_effort enum: none|low|medium|high|xhigh); override with PREGRAPH_STAGE1_EFFORT.
   stage1Effort: env.PREGRAPH_STAGE1_EFFORT || 'low',
   repairEffort: env.PREGRAPH_REPAIR_EFFORT || 'high',
+  // Stage 2 mode after Stage 1: 'cloud' (this file's sequential loop), 'cloud-parallel' or 'proposed4' (studio/stage2-modes.mjs).
+  stage2Mode: env.PREGRAPH_STAGE2_MODE || 'cloud',
   // Directive 20: the whole script in one wave. 0 = every Stage 1 call at once; a positive number caps the pool.
   parallel: num(env.PREGRAPH_PARALLEL, 0),
   // Directive 20: time points per Stage 1 call (each still tagged with its own id, as in an SA_EXTRACT_WINDOW job).
@@ -64,7 +66,7 @@ export function stage1Prompt(n = 1) {
 // Story Atom's own jobs after Stage 1: one call each.
 // The host (this file) runs Story Atom's tools: it fetched this job and submits the reply as the job's forms. The job's
 // instructions describe Story Atom's tool loop; this line only tells the model that the loop is run for it (transport).
-const JOB_SYSTEM = 'You answer one Story Atom graph job. Follow its instructions exactly. You have no tools and need none: the host already called story_atom_next for this project and will submit your reply as the forms of this job with story_atom_submit. Never report a blocker or missing tools; answer the forms. Reply with one JSON object only, keyed by the form kinds listed, each an array of entries.';
+export const JOB_SYSTEM = 'You answer one Story Atom graph job. Follow its instructions exactly. You have no tools and need none: the host already called story_atom_next for this project and will submit your reply as the forms of this job with story_atom_submit. Never report a blocker or missing tools; answer the forms. Reply with one JSON object only, keyed by the form kinds listed, each an array of entries.';
 
 class TransportError extends Error { constructor(m) { super(m); this.transport = true; } }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -391,7 +393,7 @@ export const stage1TimePoints = stage1Windows;
  * stage; Story Atom's validator findings at that point are returned as information (`validator`), never acted on.
  * `source` is accepted for compatibility; the time point texts are always read from Story Atom.
  */
-export async function runPregraph({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, replicateToken, config: given }) {
+export async function runPregraph({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, stage2Mode, replicateToken, config: given }) {
   const config = given ?? (replicateToken ? { ...CONFIG, replicateToken } : CONFIG);
   const ready = providerReady(config);
   if (!ready.ok) throw new Error('missing ' + ready.missing_key_name);
@@ -526,6 +528,24 @@ export async function runPregraph({ client, project, report = () => {}, record =
     if (summary.failed) report({ type: 'windows_failed', failed: summary.failed, of: summary.calls });
   }
   if (stage1Only) { report({ type: 'stage1_done', ...tally }); return result({ stage1_done: true }, summary); }
+
+  const mode = stage2Mode ?? config.stage2Mode ?? 'cloud';
+  if (mode !== 'cloud' && !done(job)) {
+    const { runStage2Mode } = await import('./stage2-modes.mjs');
+    const t2 = Date.now();
+    report({ type: 'stage2_mode', mode });
+    await runStage2Mode({ mode, client, project, ask, config, record, report, signal });
+    await record({ kind: 'stage2_mode_done', mode, project, ms: Date.now() - t2 });
+    // Close-out: the passes wrote through story_atom_change, which does not move Story Atom's cursor. Walk the cursor
+    // to the end with EMPTY submits (no model calls, nothing written) so the project ends done like any run.
+    while (!done(job) && job.stage !== 'repair') {
+      if (aborted()) return result({ stopped: true }, summary);
+      const { reply, recovered, moved } = await submit(job, {});
+      await record({ kind: 'stage2_closeout', job: job.job, stage: job.stage, project, ...(refused(reply) ? { refused: true } : {}) });
+      if (refused(reply)) return blockedBy(job, reply, summary);
+      job = recovered ? moved : await after(reply);
+    }
+  }
 
   // ---- Story Atom's remaining jobs, in its order: one call each ------------------------------------------------------
   while (!done(job) && job.stage !== 'repair') {
