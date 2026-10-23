@@ -240,7 +240,7 @@ function launchPregraph(person, state) {
   runPregraph({ client: { call: (n, a) => mcp(person, 'sa').then(c => c.call(n, a)) }, replicateToken: env.REPLICATE_API_TOKEN, project: state.project,
     stage1Model: state.stage1_model ?? undefined, stage1Only: state.stage1_only, signal: stop.signal,
     report: e => { state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); }, record })
-    .then(r => { state.result = r; state.status = r.done ? 'done' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString(); })
+    .then(r => { state.result = r; state.status = r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString(); })
     .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); })
     .finally(() => pregraphActive.delete(person.id));
 }

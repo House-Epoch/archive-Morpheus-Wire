@@ -112,6 +112,21 @@ function leanTask(job, id, slice) {
 const stamp = (forms, id) => Object.fromEntries(Object.entries(forms).map(([kind, entries]) =>
   [kind, (Array.isArray(entries) ? entries : []).map(e => (kind === 'time_point' || !e || typeof e !== 'object' || e.time_points) ? e : { ...e, time_points: [id] })]));
 
+// An entry shaped to its form: Story Atom's rules say "at" for time points and describe appearance as an object,
+// while the forms take time_points and text. Fields a form doesn't have are dropped rather than flagged.
+const asText = v => v && typeof v === 'object' ? (Array.isArray(v) ? v.map(asText).join(', ') : Object.entries(v).filter(([, x]) => x != null && x !== '').map(([k, x]) => k + ': ' + asText(x)).join('; ')) : v;
+function fit(entry, fields) {
+  if (!entry || typeof entry !== 'object' || !fields) return entry;
+  const e = { ...entry };
+  if (e.at !== undefined && fields.time_points) e.time_points = [...new Set([...(e.time_points || []), ...[].concat(e.at)])];
+  delete e.at;
+  for (const [k, v] of Object.entries(e)) {
+    if (!fields[k]) { delete e[k]; continue; }
+    if (fields[k].type === 'text' && typeof v === 'object' && v !== null) e[k] = asText(v);
+  }
+  return e;
+}
+
 /** Runs `work` over `items`, at most `limit` at a time. */
 async function pool(items, limit, work) {
   let at = 0;
@@ -127,7 +142,7 @@ export async function runPregraph({ client, replicateToken, project, report, rec
   const next = async () => {
     for (;;) {
       const job = jobOf(await client.call('story_atom_next', { project_id: project }));
-      if (job.done || job.graph_done || (job.job && job.forms)) return job;
+      if (job.done || job.graph_done || job.stage === 'repair' || (job.job && job.forms)) return job;
       // While the source is still being cut, next answers with the run's status.
       report({ type: 'waiting', status: job.loop_status ?? null });
       await new Promise(r => setTimeout(r, 3000));
@@ -148,6 +163,7 @@ export async function runPregraph({ client, replicateToken, project, report, rec
       const kept = {};
       for (const k of given) if (allowed.includes(kindOf(k))) kept[kindOf(k)] = [...(kept[kindOf(k)] || []), ...(Array.isArray(forms[k]) ? forms[k] : [])];
       if (given.length && !Object.keys(kept).length) throw new Error('wrong form kinds (' + given.join(', ') + '); use only: ' + allowed.join(', '));
+      for (const kind of Object.keys(kept)) kept[kind] = kept[kind].map(e => fit(e, task.forms[kind]?.fields));
       const entries = Object.values(kept).reduce((n, v) => n + (Array.isArray(v) ? v.length : 0), 0);
       await record({ kind: 'model', provider: 'replicate', model, prediction: out.id, metrics: out.metrics, project, ...meta, outcome: 'answered', entries, dropped_kinds: given.filter(k => !allowed.includes(kindOf(k))), ms: Date.now() - started });
       return kept;
@@ -206,8 +222,8 @@ export async function runPregraph({ client, replicateToken, project, report, rec
     }
   }
   if (stage1Only) { report({ type: 'stage1_done', ...tally }); return { stage1_done: true, ...tally }; }
-  // Stage 2: the cleanup windows, one R1 call each.
-  while (!done(job)) {
+  // Stage 2: the cleanup windows, one call each.
+  while (!done(job) && job.stage !== 'repair') {
     if (signal?.aborted) return { stopped: true, ...tally };
     const task = { stage: job.stage, job: job.job, instructions: job.instructions, time_points: job.time_points, source: job.source, forms: job.forms, option_lists: job.option_lists };
     let note = '', reply = null;
@@ -222,6 +238,13 @@ export async function runPregraph({ client, replicateToken, project, report, rec
     tally.stage2++; tally.jobs++; tally.flagged += countOf(reply);
     report({ type: 'progress', job: job.job, stage: 'stage2', ...tally });
     job = await next();
+  }
+  // After cleanup Story Atom validates the whole graph; anything it rejects is repaired through story_atom_change, which
+  // is the Morpheus agent's work in conversation, not form filling. The run hands it over with the validator's list.
+  if (job.stage === 'repair') {
+    const problems = job.validation?.problems ?? [];
+    report({ type: 'needs_repair', problems: problems.slice(0, 20), ...tally });
+    return { needs_repair: true, problems, ...tally };
   }
   report({ type: 'done', ...tally });
   return { done: true, ...tally };
