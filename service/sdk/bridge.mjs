@@ -5,7 +5,7 @@ import {projectPicker} from './project-picker.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { TOOLS, callTool, SKILL } from '../sa/tools.mjs';
-import { bearerOf, verifyToken } from '../sa/auth.mjs';
+import { bearerOf, verifyToken, SCOPES } from '../sa/auth.mjs';
 import { serviceTokenMatches } from '../sa/internal.mjs';
 import { ownedProject } from '../sa/projects.mjs';
 import { overview } from '../sa/reads.mjs';
@@ -55,7 +55,10 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
   let widget;
   const nativeMedia=createNativeMediaBridge({store,env,fetchImpl:deps.fetchImpl||fetch});
   const streamSecret=pressSecret||env.SERVICE_TOKEN||randomUUID();
-  const streamUrl=env.SA_PUBLIC_URL?.startsWith('https://')?new URL('/sdk/graph-stream',env.SA_PUBLIC_URL).href:null;
+  // DEV MODE (same rule as app.mjs identify): a local SA_DEV_USER with no SERVICE_TOKEN. Only then may the stream be local http.
+  const devMode=Boolean(env.SA_DEV_USER&&!env.SERVICE_TOKEN);
+  const localHttp=devMode&&(env.SA_PUBLIC_URL?.startsWith('http://localhost:')||env.SA_PUBLIC_URL?.startsWith('http://127.0.0.1:'));
+  const streamUrl=(env.SA_PUBLIC_URL?.startsWith('https://')||localHttp)?new URL('/sdk/graph-stream',env.SA_PUBLIC_URL).href:null;
   const mediaCache=new Map();
   const html = () => widget ??= deps.widgetHtml ?? readFileSync(new URL('../../dist/graph-widget.html',import.meta.url),'utf8');
   const uri = () => 'ui://morpheus-wire/workspace-'+createHash('sha256').update(html()).digest('hex').slice(0,12)+'.html';
@@ -66,7 +69,10 @@ export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {
     'openai/ui':{availableDisplayModes:['inline','fullscreen'],preferredDisplayMode:'inline'},
   });
   async function identify(headers) {
-    if (!serviceTokenMatches(bearerOf(headers.authorization),env.SERVICE_TOKEN)) throw error('UNAUTHORIZED_ADAPTER');
+    if (!serviceTokenMatches(bearerOf(headers.authorization),env.SERVICE_TOKEN)) {
+      if (devMode) return {user_id:env.SA_DEV_USER,scopes:[...SCOPES],dev:true};
+      throw error('UNAUTHORIZED_ADAPTER');
+    }
     const token=bearerOf(headers['x-storyatom-authorization']);
     if (!token) throw error('UNAUTHORIZED');
     const native=await verifyToken(store,token);
