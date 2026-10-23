@@ -24,7 +24,7 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const origins = useMemo(() => ({ mcp: services.mcp.pluginOrigin, sdk: services.sdk?.pluginOrigin ?? null }), [services]);
+  const origins = useMemo(() => ({ mcp: import.meta.env.MODE === 'studio' ? '/cloud-mcp' : services.mcp.pluginOrigin, sdk: services.sdk?.pluginOrigin ?? null }), [services]);
   // ChatGPT plugin directory listing, once published (CHATGPT_PLUGIN_URL on the homepage service).
   const listing = services.sdk?.installUrl ?? null;
   const chatGPTEndpoint = services.sdk?.mcpUrl ?? services.mcp.mcpUrl;
