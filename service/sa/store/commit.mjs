@@ -513,16 +513,18 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
       let ops = 0;
       for (const row of rows) {
         const p = row.project_id ?? row.result?.project_id;
+        if (!enabled(p)) continue;   // another instance's project (SA_COMMIT_SAVE_INCLUDE / _EXCLUDE)
         if (!groups.has(p)) groups.set(p, []);
         groups.get(p).push({ id: row.id, ops: row.result?.ops ?? [] });
         ops += row.result?.ops?.length ?? 0;
       }
+      const records = [...groups.values()].reduce((n, r) => n + r.length, 0);
       for (const [p, recs] of groups) {
         await applyRecords(base, recs);
         copies.delete(p);
         log({ event: 'commit_recovered', project_id: p, records: recs.length });
       }
-      return { records: rows.length, projects: groups.size, ops };
+      return { records, projects: groups.size, ops };
     },
 
     // Resolves when every queued commit of every project is durable and applied.

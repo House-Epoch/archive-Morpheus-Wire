@@ -12,7 +12,10 @@ export function createStore(env = process.env) {
   if (env.SA_COMMIT_SAVE === '1')
     return createCommitStore({
       base,
-      enabled: p => !(env.SA_COMMIT_SAVE_EXCLUDE && new RegExp(env.SA_COMMIT_SAVE_EXCLUDE).test(p)),
+      // SA_COMMIT_SAVE_INCLUDE (optional regex): only these projects use commit saving, so two instances on one database
+      // never apply each other's records at start-up.
+      enabled: p => !(env.SA_COMMIT_SAVE_EXCLUDE && new RegExp(env.SA_COMMIT_SAVE_EXCLUDE).test(p))
+        && !(env.SA_COMMIT_SAVE_INCLUDE && !new RegExp(env.SA_COMMIT_SAVE_INCLUDE).test(p)),
       log: rec => console.error(JSON.stringify(rec)),
     });
   return base;
