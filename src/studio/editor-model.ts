@@ -164,3 +164,8 @@ export function snapPoints(t: Timeline, skip: string, playhead: number): number[
   for (const o of t.overlays) if (o.id !== skip) pts.push(o.start, o.end);
   return pts;
 }
+
+/** A file name without its trailing extension (2-5 letters or digits), for display. */
+export function displayName(name: string): string {
+  return name.replace(/\.[A-Za-z0-9]{2,5}$/, '');
+}

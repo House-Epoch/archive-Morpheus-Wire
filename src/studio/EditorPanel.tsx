@@ -1,21 +1,43 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent as RKeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import './editor.css';
 import {
   EditorError, editorErrorText, getJob, importWorkspace, listRenders, listWorkspaces, loadEditor, planEdit, saveTimeline, startRender, transcribeClip, uploadMedia,
   type Job, type MediaItem, type Overlay, type OverlayType, type Position, type Render, type Timeline,
 } from './editor-api';
 import {
-  MAX_TRACKS, addClip, addTrack, clipEnd, compatibleTracks, fadeOpacity, findClip, fmtClock, fmtDur, mergeDialogue, newOverlay, removeItem, splitClip, timelineEnd, videoTracks, r3,
+  MAX_TRACKS, addClip, addTrack, clipEnd, compatibleTracks, displayName, fadeOpacity, findClip, fmtClock, fmtDur, mergeDialogue, newOverlay, removeItem, splitClip, timelineEnd, videoTracks, r3,
 } from './editor-model';
 import { EditorTimeline } from './EditorTimeline';
 
-const TRAY: { type: OverlayType; label: string }[] = [
-  { type: 'title', label: 'Title' }, { type: 'lower_third', label: 'Lower third' }, { type: 'caption', label: 'Caption' },
+const TRAY_TEXT: { type: OverlayType; label: string }[] = [
+  { type: 'title', label: 'Title' }, { type: 'lower_third', label: 'Name caption' }, { type: 'caption', label: 'Caption' },
+];
+const TRAY_FADES: { type: OverlayType; label: string }[] = [
   { type: 'fade_black', label: 'Fade to black' }, { type: 'fade_white', label: 'Fade to white' },
 ];
+const LIB_COLLAPSED = 4;
 const POSITIONS: { id: Position; label: string }[] = [{ id: 'center', label: 'Center' }, { id: 'top', label: 'Top' }, { id: 'bottom', label: 'Bottom' }, { id: 'lower_left', label: 'Lower left' }];
 const SAVE_MS = 800;
-const INTERRUPTED = 'The render was interrupted. Try again.';
+const POLL_MS = 1000;
+const RECONNECT_MS = 60000;
+type Quality = 'preview' | 'final';
+type Active = { id: string; quality: Quality };
+type RenderFail = 'failed' | 'interrupted';
+const FAIL_TEXT: Record<RenderFail, { title: string; body: string }> = {
+  failed: { title: "The video didn't finish rendering", body: 'Something went wrong while rendering. Your edit is saved, so you can try again.' },
+  interrupted: { title: 'The render stopped', body: 'The Studio restarted while your video was rendering. Your edit is saved, so you can start it again.' },
+};
+const jobKey = (project: string) => 'ed-job:' + project;
+const readJob = (project: string): Active | null => {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(jobKey(project)) || 'null') as Active | null;
+    return v && typeof v.id === 'string' && (v.quality === 'preview' || v.quality === 'final') ? v : null;
+  } catch { return null; }
+};
+const writeJob = (project: string, a: Active | null) => {
+  try { if (a) sessionStorage.setItem(jobKey(project), JSON.stringify(a)); else sessionStorage.removeItem(jobKey(project)); } catch { /* storage unavailable */ }
+};
 
 type Status = { text: string; bad?: boolean };
 
@@ -37,12 +59,20 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
   const [mode, setMode] = useState<'timeline' | 'render'>('timeline');
   const [renders, setRenders] = useState<Render[]>([]);
   const [job, setJob] = useState<Job | null>(null);
+  const [active, setActive] = useState<Active | null>(null);
+  const [rq, setRq] = useState<Quality>('final');
+  const [fail, setFail] = useState<RenderFail | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [plan, setPlan] = useState<{ summary: string; timeline: Timeline } | null>(null);
   const [undo, setUndo] = useState<Timeline | null>(null);
   const [playing, setPlaying] = useState(false);
   const [vtime, setVtime] = useState(0);
   const [vdur, setVdur] = useState(0);
+  const [mid, setMid] = useState(false);
+  const [stacked, setStacked] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const rootEl = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; up: boolean } | null>(null);
 
   const dirty = useRef(false);
@@ -196,7 +226,19 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
     return () => ro.disconnect();
   }, [listReady]);
 
+  // A pane 560-800px wide (the Studio at 1024px, next to the chat) gets a compact layout; this matches the container queries in editor.css.
+  const ready = !!timeline && !loadError;
+  useLayoutEffect(() => {
+    const el = rootEl.current;
+    if (!el) return;
+    const ro = new ResizeObserver(entries => { const w = entries[0]?.contentRect.width ?? 0; setMid(w >= 560 && w <= 800); setStacked(w > 0 && w < 560); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ready]);
+
   const total = timeline ? timelineEnd(timeline) : 0;
+  const noClips = !timeline || !timeline.tracks.some(t => t.kind !== 'dialogue' && t.clips.length > 0);
+  const tlEmpty = !timeline || (!timeline.tracks.some(t => t.clips.length > 0) && timeline.overlays.length === 0);
   const canPlay = mode === 'render' ? !!latestRender : total > 0;
   const togglePlay = () => {
     const v = video.current;
@@ -321,50 +363,73 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
     dirty.current = true; setTimeline(undo); setUndo(null); setSelected(null); say('Edit undone.');
   };
 
-  // Rendering.
-  const jobId = job && (job.status === 'queued' || job.status === 'running') ? job.id : '';
+  // Rendering. The active job is kept in sessionStorage so a reload resumes polling it.
   useEffect(() => {
-    if (!jobId) return;
+    const a = readJob(project);
+    setJob(null); setFail(null); setReconnecting(false); setActive(a);
+    if (a) setRq(a.quality);
+  }, [project]);
+  const activeId = active?.id ?? '';
+  useEffect(() => {
+    if (!activeId) return;
     let off = false;
-    let misses = 0;
-    const stop = () => { off = true; clearInterval(t); setJob(null); say(INTERRUPTED, true); };
-    const t = setInterval(() => {
-      getJob(token, jobId).then(({ job: j }) => {
+    let inflight = false;
+    let downSince = 0;
+    const end = (f: RenderFail | null) => { off = true; clearInterval(t); writeJob(project, null); setActive(null); setReconnecting(false); if (f) { setJob(null); setFail(f); } };
+    const tick = () => {
+      if (inflight || off) return;
+      inflight = true;
+      getJob(token, activeId).then(({ job: j }) => {
+        inflight = false;
         if (off || !alive.current) return;
-        misses = 0;
-        if (j.status === 'failed') { stop(); return; }
+        downSince = 0; setReconnecting(false);
+        if (j.status === 'failed') { end('failed'); return; }
         setJob(j);
-        if (j.status === 'done' && j.render) {
-          const r = j.render;
-          setRenders(list => [r, ...list.filter(x => x.id !== r.id)]);
+        if (j.status === 'done') {
+          if (!j.render) { end('failed'); return; }
+          const rd = j.render;
+          setRenders(list => [rd, ...list.filter(x => x.id !== rd.id)]);
           setMode('render'); say('');
+          end(null);
         }
       }).catch(e => {
+        inflight = false;
         if (off || !alive.current) return;
-        misses += 1;
-        if ((e instanceof EditorError && e.status === 404) || misses >= 3) stop();
+        if (e instanceof EditorError && e.status === 404) { end('interrupted'); return; }
+        if (!downSince) downSince = Date.now();
+        setReconnecting(true);
+        if (Date.now() - downSince >= RECONNECT_MS) end('interrupted');
       });
-    }, 1000);
+    };
+    const t = setInterval(tick, POLL_MS);
+    tick();
     return () => { off = true; clearInterval(t); };
-  }, [jobId, token, say]);
+  }, [activeId, token, project, say]);
 
-  const render = async (quality: 'preview' | 'final') => {
-    if (!timeline || jobId || busy === 'render') return;
-    setBusy('render'); say('Starting the render...');
+  const render = async (quality: Quality) => {
+    if (!timeline || active || busy === 'render') return;
+    setBusy('render'); setRq(quality); setFail(null); setJob(null); say('Starting the render...');
     try {
       const r = await startRender(token, project, timeline, quality);
-      if (alive.current) { setJob(r.job); say(''); }
+      if (alive.current) { const a = { id: r.job.id, quality }; writeJob(project, a); setJob(r.job); setActive(a); say(''); }
     } catch (err) { if (alive.current) say(editorErrorText(err), true); }
     finally { if (alive.current) setBusy(''); }
   };
-  const rendering = !!jobId;
+  const dismissFail = () => { setFail(null); setJob(null); writeJob(project, null); };
+  const playFinal = () => { wantPlay.current = true; if (mode === 'render') kick(); else setMode('render'); };
+  const rendering = !!active || busy === 'render';
   const pct = job ? Math.round(job.progress * 100) : 0;
-  const progressText = !job ? '' : job.status === 'queued' ? 'Waiting in line' + (job.position ? ' (' + job.position + ')' : '')
-    : job.status === 'running' ? 'Rendering ' + pct + '%' : job.status === 'done' ? 'Done' : 'Stopped';
+  const noun = rq === 'preview' ? 'quick preview' : 'video';
+  const waiting = !job || job.status === 'queued';
+  const progressText = reconnecting ? 'Reconnecting…'
+    : waiting ? 'Waiting to start' + (job?.position ? ' · ' + job.position + ' ahead' : '')
+    : 'Rendering your ' + noun + ' · ' + pct + '%';
+  const barPct = waiting ? 0 : pct;
+  const busyLabel = (q: Quality, idle: string) => rendering && rq === q ? <><span className="ed-spin" aria-hidden="true" />Rendering…</> : idle;
 
   if (loadError) return (
     <div className="ed-root" data-testid="editor-root"><div className="ed-empty ed-fail" role="alert"><strong>The editor couldn't open</strong><p>{loadError}</p>
-      <button type="button" className="ed-btn is-primary" data-testid="editor-retry" onClick={() => setAttempt(n => n + 1)}>Retry</button></div></div>
+      <button type="button" className="splash-button" data-testid="editor-retry" onClick={() => setAttempt(n => n + 1)}>Retry</button></div></div>
   );
   if (!timeline) return (
     <div className="ed-root is-loading" data-testid="editor-root" aria-busy="true">
@@ -378,13 +443,14 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
   );
 
   const hasClips = media.length > 0;
+  const shownMedia = stacked && !showAll ? media.slice(0, LIB_COLLAPSED) : media;
   const menuItem = menu ? mediaMap.get(menu.id) : undefined;
   const uploadDisabled = !localMedia || busy === 'upload';
 
   const uploadButton = (
     <>
       <input ref={fileInput} type="file" multiple accept="video/*,audio/*,image/*" hidden data-testid="editor-upload-input" onChange={onFiles} />
-      <button type="button" className="ed-btn is-primary" disabled={uploadDisabled} onClick={() => fileInput.current?.click()}>{busy === 'upload' ? 'Adding...' : 'Upload'}</button>
+      <button type="button" className="cc-btn-quiet ed-mini" disabled={uploadDisabled} onClick={() => fileInput.current?.click()}>{busy === 'upload' ? 'Adding...' : 'Upload'}</button>
     </>
   );
   const importRow = workspaces.length ? (
@@ -393,24 +459,48 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
         <select value={wsId} onChange={e => setWsId(e.target.value)} aria-label="From workspace">
           {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
         </select></label>
-      <button type="button" className="ed-btn" disabled={!wsId || !!busy} onClick={doImport}>{busy === 'import' ? 'Importing...' : 'Import'}</button>
+      <button type="button" className="cc-btn-quiet ed-mini" disabled={!wsId || !!busy} onClick={doImport}>{busy === 'import' ? 'Importing...' : 'Import'}</button>
     </div>
   ) : null;
 
+  const aiCard = (
+          <section className="ed-card ed-ai" aria-label="Edit with AI">
+            <div className="ed-card-head"><h3>Edit with AI</h3>{undo ? <button type="button" className="cc-btn-quiet ed-mini" data-testid="editor-ai-undo" onClick={undoPlan}>Undo</button> : null}</div>
+            <label className="ed-sr" htmlFor="ed-ai-input">Describe the edit</label>
+            <div className="ed-ai-row">
+              <textarea id="ed-ai-input" data-testid="editor-ai-input" rows={2} value={prompt} placeholder="For example: trim the first clip to five seconds." onChange={e => setPrompt(e.target.value)} />
+              <button type="button" className="cc-btn-quiet" data-testid="editor-ai-submit" disabled={!prompt.trim() || !!busy} title={prompt.trim() ? undefined : 'Type an edit first'} onClick={suggest}>{busy === 'plan' ? 'Working...' : 'Suggest edit'}</button>
+            </div>
+            {plan ? (
+              <div className="ed-plan">
+                <p data-testid="editor-ai-summary">{plan.summary}</p>
+                <div className="ed-actions">
+                  <button type="button" className="splash-button" data-testid="editor-ai-apply" onClick={applyPlan}>Apply</button>
+                  <button type="button" className="cc-btn-quiet" data-testid="editor-ai-discard" onClick={() => setPlan(null)}>Discard</button>
+                </div>
+              </div>
+            ) : null}
+          </section>
+  );
   return (
-    <div className="ed-root" data-testid="editor-root" tabIndex={-1} onKeyDown={onKey}>
+    <div className={'ed-root' + (mid ? ' is-mid' : '') + (stacked ? ' is-stacked' : '')} ref={rootEl} data-testid="editor-root" tabIndex={-1} onKeyDown={onKey}>
       <div className="ed-top">
         <section className="ed-player-col" aria-label="Preview">
           <div className="ed-stage-wrap">
             <div className="ed-stage">
               <video ref={video} className="ed-video" data-testid="editor-player" playsInline preload="metadata" onLoadedMetadata={onMeta} onDurationChange={onMeta} onTimeUpdate={sync}
                 onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} aria-label="Preview player" />
-              {mode === 'timeline' && under?.item.kind === 'image' ? <img className="ed-still" src={under.item.url} alt={under.item.name} /> : null}
-              {!playUrl && mode === 'timeline' && !(under?.item.kind === 'image') ? <p className="ed-stage-note">Nothing under the playhead.</p> : null}
-              {mode === 'render' && !latestRender ? (
+              {mode === 'timeline' && under?.item.kind === 'image' ? <img className="ed-still" src={under.item.url} alt={displayName(under.item.name)} /> : null}
+              {!playUrl && mode === 'timeline' && !(under?.item.kind === 'image') ? <p className="ed-stage-note">{noClips ? 'Add a clip from your library to start.' : 'Nothing at this point. Move the playhead onto a clip.'}</p> : null}
+              {mode === 'render' && rendering ? (
+                <div className="ed-stage-empty" data-testid="editor-stage-progress">
+                  <strong>{progressText}</strong>
+                  <div className="ed-bar ed-stage-bar"><span style={{ width: barPct + '%' }} /></div>
+                </div>
+              ) : mode === 'render' && !latestRender ? (
                 <div className="ed-stage-empty">
                   <strong>No final video yet</strong>
-                  <button type="button" className="ed-btn is-primary" disabled={rendering || busy === 'render'} onClick={() => render('preview')}>{rendering ? 'Rendering...' : 'Make a quick preview'}</button>
+                  <button type="button" className="splash-button" onClick={() => render('preview')}>Make a quick preview</button>
                 </div>
               ) : null}
               {activeOverlays.map(o => o.type === 'fade_black' || o.type === 'fade_white'
@@ -440,11 +530,11 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
             {importRow}
             {hasClips ? (
               <div className="ed-list-wrap" ref={listWrap}><ul className="ed-list">
-                {media.map(m => (
-                  <li key={m.id} className="ed-item" data-testid="editor-library-item" data-id={m.id}>
-                    <div className="ed-item-main"><span className="ed-item-name" title={m.name}>{m.name}</span><span className="ed-item-meta" title={m.name}>{m.kind.charAt(0).toUpperCase() + m.kind.slice(1)}{fmtDur(m.duration) ? ' · ' + fmtDur(m.duration) : ''}</span></div>
+                {shownMedia.map(m => (
+                  <li key={m.id} className="ed-item" data-testid="editor-library-item" data-id={m.id} data-name={m.name}>
+                    <div className="ed-item-main"><span className="ed-item-name" title={m.name}>{displayName(m.name)}</span><span className="ed-item-meta" title={m.name}>{m.kind.charAt(0).toUpperCase() + m.kind.slice(1)}{fmtDur(m.duration) ? ' · ' + fmtDur(m.duration) : ''}</span></div>
                     <div className="ed-item-add">
-                      <button type="button" className="ed-btn is-mini" aria-haspopup="menu" aria-expanded={menu?.id === m.id} aria-label={'Add ' + m.name + ' to a track'} title="Add to a track"
+                      <button type="button" className="cc-btn-quiet ed-mini" aria-haspopup="menu" aria-expanded={menu?.id === m.id} aria-label={'Add ' + displayName(m.name) + ' to a track'} title="Add to a track"
                         onClick={e => {
                           if (menu?.id === m.id) { setMenu(null); return; }
                           const r = e.currentTarget.getBoundingClientRect();
@@ -455,28 +545,14 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
                     </div>
                   </li>
                 ))}
-              </ul></div>
+              </ul>
+              {stacked && media.length > LIB_COLLAPSED ? (
+                <button type="button" className="cc-btn-quiet ed-mini ed-show-all" aria-expanded={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? 'Show fewer' : 'Show all ' + media.length}</button>
+              ) : null}</div>
             ) : <div className="ed-empty"><strong>Add clips to start editing</strong><p>Upload video, audio or images{workspaces.length ? ', or import from a workspace' : ''}.</p></div>}
           </section>
 
-          <section className="ed-card ed-ai" aria-label="Edit with AI">
-            <div className="ed-card-head"><h3>Edit with AI</h3>{undo ? <button type="button" className="ed-btn is-mini" data-testid="editor-ai-undo" onClick={undoPlan}>Undo</button> : null}</div>
-            <label className="ed-sr" htmlFor="ed-ai-input">Describe the edit</label>
-            <div className="ed-ai-row">
-              <textarea id="ed-ai-input" data-testid="editor-ai-input" rows={2} value={prompt} placeholder="For example: trim the first clip to five seconds." onChange={e => setPrompt(e.target.value)} />
-              <button type="button" className="ed-btn" data-testid="editor-ai-submit" disabled={!prompt.trim() || !!busy} aria-describedby="ed-ai-help" onClick={suggest}>{busy === 'plan' ? 'Working...' : 'Suggest edit'}</button>
-            </div>
-            <p id="ed-ai-help" className={'ed-hint ed-ai-help' + (prompt.trim() ? ' is-off' : '')}>Describe an edit to enable</p>
-            {plan ? (
-              <div className="ed-plan">
-                <p data-testid="editor-ai-summary">{plan.summary}</p>
-                <div className="ed-actions">
-                  <button type="button" className="ed-btn is-primary" data-testid="editor-ai-apply" onClick={applyPlan}>Apply</button>
-                  <button type="button" className="ed-btn" data-testid="editor-ai-discard" onClick={() => setPlan(null)}>Discard</button>
-                </div>
-              </div>
-            ) : null}
-          </section>
+          {!mid ? aiCard : null}
         </aside>
       </div>
 
@@ -484,63 +560,74 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
 
       <section className="ed-timeline" aria-label="Timeline editor">
         <div className="ed-tl-tools">
-          <div className="ed-chips" role="group" aria-label="Add graphics">
-            <span className="ed-tl-label">Add graphics:</span>
-            {TRAY.map(t => <button key={t.type} type="button" className="ed-btn is-chip" data-testid={'editor-tray-' + t.type} onClick={() => addOverlay(t.type)}><span aria-hidden="true">+</span> {t.label}</button>)}
-          </div>
-          <div className="ed-tl-right">
-            <label className="ed-check"><input type="checkbox" checked={timeline.captions} onChange={e => edit(t => ({ ...t, captions: e.target.checked }))} /><span>Show dialogue as captions</span></label>
-            <span className="ed-zoom" role="group" aria-label="Zoom">
-              <span className="ed-tl-label" aria-hidden="true">Zoom</span>
-              <button type="button" className="ed-btn is-mini is-square" aria-label="Zoom out" title="Zoom out" onClick={() => setZoom(z => Math.max(10, Math.round(z / 1.5)))}>&minus;</button>
-              <button type="button" className="ed-btn is-mini is-square" aria-label="Zoom in" title="Zoom in" onClick={() => setZoom(z => Math.min(300, Math.round(z * 1.5)))}>+</button>
-            </span>
+          <div className="ed-chips">
+            <div className="ed-chip-group" role="group" aria-label="Text">
+              <span className="ed-tl-label" aria-hidden="true">Text</span>
+              {TRAY_TEXT.map(t => <button key={t.type} type="button" className="cc-btn-quiet ed-mini ed-chip" data-testid={'editor-tray-' + t.type} onClick={() => addOverlay(t.type)}><span aria-hidden="true">+</span> {t.label}</button>)}
+            </div>
+            <span className="ed-chip-div" aria-hidden="true" />
+            <div className="ed-chip-group" role="group" aria-label="Transitions">
+              <span className="ed-tl-label" aria-hidden="true">Transitions</span>
+              {TRAY_FADES.map(t => <button key={t.type} type="button" className="cc-btn-quiet ed-mini ed-chip" data-testid={'editor-tray-' + t.type} onClick={() => addOverlay(t.type)}><span aria-hidden="true">+</span> {t.label}</button>)}
+            </div>
           </div>
         </div>
         <div className="ed-tl-bar">
           <div className="ed-actions">
-            <button type="button" className="ed-btn is-mini" data-testid="editor-add-video-track" onClick={() => addTrackOf('video')}>Add video track</button>
-            <button type="button" className="ed-btn is-mini" data-testid="editor-add-audio-track" onClick={() => addTrackOf('audio')}>Add audio track</button>
+            <button type="button" className="cc-btn-quiet ed-mini" data-testid="editor-add-video-track" onClick={() => addTrackOf('video')}>Add video track</button>
+            <button type="button" className="cc-btn-quiet ed-mini" data-testid="editor-add-audio-track" onClick={() => addTrackOf('audio')}>Add audio track</button>
           </div>
-          <p className="ed-hint ed-tl-hint">{!selected ? 'Select a clip to split, delete or transcribe.' : selClip && !canTranscribe && !busy ? 'This clip has no sound to transcribe.' : ''}</p>
-          <div className="ed-actions ed-quiet-group" role="group" aria-label="Clip tools">
-            <button type="button" className="ed-btn is-mini is-quiet" disabled={!selClip} onClick={split} title={selClip ? 'Split at the playhead (S)' : 'Select a clip to split it'}>Split</button>
-            <button type="button" className="ed-btn is-mini is-quiet" disabled={!selected || !(selClip || selOverlay || selDialogue)} data-testid="editor-delete" onClick={deleteSelected} title={selected ? 'Delete (Delete key)' : 'Select a clip to delete it'}>Delete</button>
-            <button type="button" className="ed-btn is-mini is-quiet" data-testid="editor-transcribe" disabled={!canTranscribe} onClick={transcribe} title={canTranscribe ? "Turn the selected clip's speech into dialogue" : 'Select a clip with sound to transcribe it'}>{busy === 'transcribe' ? 'Transcribing...' : 'Transcribe'}</button>
-          </div>
+          {!tlEmpty ? <p className="ed-hint ed-tl-hint">{!selected ? 'Select a clip to split, delete or transcribe.' : selClip && !canTranscribe && !busy ? 'This clip has no sound to transcribe.' : ''}</p> : null}
+          {!tlEmpty ? <div className="ed-actions ed-quiet-group" role="group" aria-label="Clip tools">
+            <button type="button" className="cc-btn-quiet ed-mini ed-muted" disabled={!selClip} onClick={split} title={selClip ? 'Split at the playhead (S)' : 'Select a clip to split it'}>Split</button>
+            <button type="button" className="cc-btn-quiet ed-mini ed-muted" disabled={!selected || !(selClip || selOverlay || selDialogue)} data-testid="editor-delete" onClick={deleteSelected} title={selected ? 'Delete (Delete key)' : 'Select a clip to delete it'}>Delete</button>
+            <button type="button" className="cc-btn-quiet ed-mini ed-muted" data-testid="editor-transcribe" disabled={!canTranscribe} onClick={transcribe} title={canTranscribe ? "Turn the selected clip's speech into dialogue" : 'Select a clip with sound to transcribe it'}>{busy === 'transcribe' ? 'Transcribing...' : 'Transcribe'}</button>
+          </div> : null}
         </div>
-        <EditorTimeline timeline={timeline} media={mediaMap} zoom={zoom} playhead={playhead} selected={selected} onSelect={setSelected} onSeek={setPlayhead} onEdit={edit} />
+        <EditorTimeline onZoom={d => setZoom(z => d > 0 ? Math.min(300, Math.round(z * 1.5)) : Math.max(10, Math.round(z / 1.5)))} empty={tlEmpty} timeline={timeline} media={mediaMap} zoom={zoom} playhead={playhead} selected={selected} onSelect={setSelected} onSeek={setPlayhead} onEdit={edit} />
       </section>
 
       <section className="ed-render" aria-label="Render">
-        <div className="ed-actions">
-          <button type="button" className="ed-btn" data-testid="editor-render-preview" disabled={rendering || busy === 'render'} onClick={() => render('preview')}>Quick preview</button>
-          <button type="button" className="ed-btn is-primary" data-testid="editor-render-final" disabled={rendering || busy === 'render'} onClick={() => render('final')}>Render video</button>
-          {onAsk ? <button type="button" className="ed-btn is-ghost" onClick={() => onAsk('What can you make for the video so far?')}>Ask Morpheus</button> : null}
+        <div className="ed-actions ed-render-actions">
+          <button type="button" className="cc-btn-quiet" data-testid="editor-render-preview" disabled={rendering} onClick={() => render('preview')}>{busyLabel('preview', 'Quick preview')}</button>
+          <button type="button" className="splash-button" data-testid="editor-render-final" disabled={rendering} onClick={() => render('final')}>{busyLabel('final', 'Render video')}</button>
+          {onAsk ? <button type="button" className="cc-btn-quiet ed-ask" onClick={() => onAsk('What can you make for the video so far?')}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 2.5h10a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 13 11.5H7.5L4.5 14v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg>Ask Morpheus</button> : null}
         </div>
-        {job && job.status !== 'failed' ? (
-          <div className="ed-progress" data-testid="editor-render-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={job.status === 'done' ? 100 : pct} aria-label="Render progress">
-            <div className="ed-bar"><span style={{ width: (job.status === 'done' ? 100 : pct) + '%' }} /></div>
+        <p className="ed-hint ed-render-note">Makes a video file from this timeline. No credits used.</p>
+        {rendering && !fail ? (
+          <div className="ed-progress" data-testid="editor-render-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={barPct} aria-valuetext={progressText} aria-label="Render progress">
+            <div className="ed-bar"><span style={{ width: barPct + '%' }} /></div>
             <span className="ed-progress-text">{progressText}</span>
           </div>
         ) : null}
-        {job?.status === 'done' && job.render ? (
+        {fail ? (
+          <div className="ed-rfail" data-testid="editor-render-failed" data-reason={fail} role="alert">
+            <div className="ed-rfail-text"><strong>{FAIL_TEXT[fail].title}</strong><p>{FAIL_TEXT[fail].body}</p></div>
+            <div className="ed-actions">
+              <button type="button" className="splash-button" data-testid="editor-render-retry" disabled={rendering} onClick={() => render(rq)}>Try again</button>
+              <button type="button" className="cc-btn-quiet" data-testid="editor-render-dismiss" onClick={dismissFail}>Dismiss</button>
+            </div>
+          </div>
+        ) : null}
+        {!active && job?.status === 'done' && job.render ? (
           <div className="ed-done" data-testid="editor-render-done">
             <span>Your video is ready.</span>
-            <a className="ed-btn is-primary" data-testid="editor-download" href={job.render.download_url} download>Download</a>
+            <a className="splash-button" data-testid="editor-download" href={job.render.download_url} download>Download</a>
+            <button type="button" className="cc-btn-quiet" onClick={playFinal}>Play it</button>
           </div>
         ) : null}
         <p className={'ed-status' + (status.bad ? ' is-bad' : '')} data-testid="editor-status" aria-live="polite">{status.text}</p>
         <span className="ed-save" aria-hidden="true">{saving === 'saving' ? 'Saving...' : saving === 'saved' ? 'Saved' : ''}</span>
       </section>
 
-      {menu && menuItem ? (
-        <div className="ed-menu" role="menu" aria-label={'Add ' + menuItem.name + ' to'} style={{ left: menu.x, top: menu.y, transform: 'translate(-100%, ' + (menu.up ? '-100%' : '0') + ')' }}>
+      {mid ? aiCard : null}
+
+      {menu && menuItem ? createPortal(
+        <div className="ed-menu" role="menu" aria-label={'Add ' + displayName(menuItem.name) + ' to'} style={{ left: menu.x, top: menu.y, transform: 'translate(-100%, ' + (menu.up ? '-100%' : '0') + ')' }}>
           {compatibleTracks(timeline, menuItem).map(tr => (
             <button key={tr.id} type="button" role="menuitem" className="ed-menu-item" data-testid={'editor-add-to-' + tr.id} onClick={() => { addToTrack(menuItem, tr.id); setMenu(null); }}>Add to {tr.name}</button>
           ))}
-        </div>
-      ) : null}
+        </div>, document.body) : null}
     </div>
   );
 }
@@ -549,7 +636,7 @@ function Inspector({ o, onChange, onDelete }: { o: Overlay; onChange: (p: Partia
   const isFade = o.type === 'fade_black' || o.type === 'fade_white';
   const num = (v: string, fallback: number) => { const n = parseFloat(v); return isFinite(n) ? n : fallback; };
   return (
-    <section className="ed-inspector" aria-label="Selected overlay" data-testid="editor-inspector">
+    <section className="ed-inspector" aria-label="Selected text" data-testid="editor-inspector">
       {isFade ? <strong className="ed-insp-title">{o.type === 'fade_black' ? 'Fade to black' : 'Fade to white'}</strong> : (
         <label><span>Text</span><input type="text" maxLength={500} value={o.text} data-testid="editor-overlay-text" onChange={e => onChange({ text: e.target.value })} /></label>
       )}
@@ -559,7 +646,7 @@ function Inspector({ o, onChange, onDelete }: { o: Overlay; onChange: (p: Partia
         <label><span>Position</span>
           <select value={o.position} onChange={e => onChange({ position: e.target.value as Position })}>{POSITIONS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
       )}
-      <button type="button" className="ed-btn" onClick={onDelete}>Delete overlay</button>
+      <button type="button" className="cc-btn-quiet" onClick={onDelete}>Delete</button>
     </section>
   );
 }

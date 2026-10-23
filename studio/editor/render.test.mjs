@@ -153,3 +153,15 @@ test('queue keeps at most 200 jobs, dropping the oldest finished', async () => {
   assert.equal(q.get(ids[0], 'alice'), null);
   assert.equal(q.get(ids.at(-1), 'alice').status, 'done');
 });
+
+test('queue keeps a failed job readable as failed (not missing) for 10 minutes, across repeated reads', async () => {
+  let clock = 1000;
+  const q = createQueue({ now: () => clock });
+  const j = q.enqueue('alice', async () => { throw new Error('render_failed: boom'); });
+  await q.settled(j.id);
+  for (let i = 0; i < 3; i++) assert.equal(q.get(j.id, 'alice').status, 'failed');
+  clock += 9 * 60 * 1000;
+  assert.equal(q.get(j.id, 'alice').status, 'failed');
+  clock += 2 * 60 * 1000;
+  assert.equal(q.get(j.id, 'alice'), null);
+});

@@ -14,6 +14,8 @@ import { buildRender, ffmpegArgs } from './filtergraph.mjs';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const MAX_JOBS = 200;
+/** Finished and failed jobs stay readable this long, so a page that reloads after a restart or a slow poll still sees the real outcome. */
+const JOB_KEEP_MS = 10 * 60 * 1000;
 const STDERR_TAIL = 4096;
 
 export function runFfmpeg({ args, duration, onProgress, signal, bin = process.env.FFMPEG_BIN || 'ffmpeg' }) {
@@ -87,7 +89,7 @@ export async function probe(file, { bin = process.env.FFPROBE_BIN || 'ffprobe' }
   };
 }
 
-export function createQueue({ concurrency = 1 } = {}) {
+export function createQueue({ concurrency = 1, keepMs = JOB_KEEP_MS, now = Date.now } = {}) {
   const jobs = new Map(); // id -> record (insertion order = age)
   const waiting = [];
   let running = 0;
@@ -99,11 +101,15 @@ export function createQueue({ concurrency = 1 } = {}) {
     if (job.render) v.render = job.render;
     return v;
   };
+  const finished = job => job.status === 'done' || job.status === 'failed';
   const prune = () => {
+    // Reading a job never removes it. Finished jobs expire after keepMs; the cap drops the oldest finished first.
+    const t = now();
+    for (const [id, job] of jobs) if (finished(job) && job.finishedAt && t - job.finishedAt > keepMs) jobs.delete(id);
     if (jobs.size <= MAX_JOBS) return;
     for (const [id, job] of jobs) {
       if (jobs.size <= MAX_JOBS) break;
-      if (job.status === 'done' || job.status === 'failed') jobs.delete(id);
+      if (finished(job)) jobs.delete(id);
     }
   };
   const pump = () => {
@@ -122,6 +128,7 @@ export function createQueue({ concurrency = 1 } = {}) {
           job.status = 'failed';
         } finally {
           running--;
+          job.finishedAt = now();
           job.finish(view(job));
           prune();
           pump();
@@ -141,6 +148,7 @@ export function createQueue({ concurrency = 1 } = {}) {
       return view(job);
     },
     get(id, owner) {
+      prune();
       const job = jobs.get(id);
       return job && job.owner === owner ? view(job) : null;
     },
