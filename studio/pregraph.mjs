@@ -23,8 +23,8 @@ export const CONFIG = {
   // mean Story Atom's remaining jobs after Stage 1 (cleanup, l5_pass, living stage), at high effort.
   stage1Model: env.PREGRAPH_STAGE1_MODEL || 'gpt-6-luna',
   repairModel: env.PREGRAPH_REPAIR_MODEL || 'gpt-6-luna',
-  // 'none' is the lightest value of the live reasoning_effort enum (none|low|medium|high|xhigh).
-  stage1Effort: env.PREGRAPH_STAGE1_EFFORT || 'none',
+  // Stage 1 runs at 'low' by default (live reasoning_effort enum: none|low|medium|high|xhigh); override with PREGRAPH_STAGE1_EFFORT.
+  stage1Effort: env.PREGRAPH_STAGE1_EFFORT || 'low',
   repairEffort: env.PREGRAPH_REPAIR_EFFORT || 'high',
   parallel: num(env.PREGRAPH_PARALLEL, 24),
   stage1MaxTokens: num(env.PREGRAPH_STAGE1_MAX_TOKENS, 400),
@@ -132,6 +132,8 @@ export const countOf = reply => {
   return Number(r.rejected_total ?? (Array.isArray(r.rejected) ? r.rejected.length : 0)) || 0;
 };
 export const refused = reply => reply?.isError || reply?.structuredContent?.accepted === false;
+// A copy of a value that is safe to log: plain JSON; too long to keep whole -> its first 50000 characters as text.
+const jsonSafe = v => { try { const t = JSON.stringify(v ?? null); return t.length > 50000 ? { truncated: t.slice(0, 50000) } : JSON.parse(t); } catch { return { unserialisable: true }; } };
 const pad = n => 'time_point_' + String(n).padStart(4, '0');
 // The time points a job covers: its "time_point_0001..time_point_0008" range, else the ids tagged in its source.
 export const idsIn = job => {
@@ -213,11 +215,11 @@ export function stage1Forms(answer, tp, known = {}, offered = null) {
     return name;
   };
   const action = single('action', a.action);
-  const seenLine = new Set();
+  // Dialogue is evidence per utterance: every line is its own node entry, even a repeat or a known node's words.
   for (const raw of listOf(a.dialogue)) {
-    const line = text1(raw), key = normName(line);
-    if (!key || seenLine.has(key)) continue;
-    seenLine.add(key); lines.push(line); single('dialogue', line);
+    const line = text1(raw);
+    if (!normName(line)) continue;
+    lines.push(line); create('dialogue', { name: line, time_points: [tp] });
   }
   const tod = single('time_of_day', a.time_of_day);
   if (has('time_point')) {
@@ -271,7 +273,8 @@ export async function stage1Call({ tp, config = CONFIG, signal, record = async (
   const tokens = { input: input ?? 0, output: output ?? 0, total: (input ?? 0) + (output ?? 0) };
   await record({ kind: 'model', stage: 'stage1', provider: config.provider, model: config.stage1Model, effort: config.stage1Effort, time_point: tp.time_point,
     input_tokens: tokens.input, output_tokens: tokens.output, total_tokens: tokens.total, ...(estimated ? { tokens_estimated: true } : {}),
-    ...(out?.reasoning !== undefined ? { reasoning_tokens: out.reasoning } : {}), ms, outcome, ...(out ? {} : { reason: error || 'failed' }), items: countsOf(answer) });
+    ...(out?.reasoning !== undefined ? { reasoning_tokens: out.reasoning } : {}), ms, outcome, ...(out ? {} : { reason: error || 'failed' }), items: countsOf(answer),
+    answer, raw: String(out?.text ?? '').slice(0, 2000) });
   return { time_point: tp.time_point, text: tp.text, answer, tokens, ms, ...(out ? {} : { error: error || 'failed' }) };
 }
 
@@ -370,13 +373,23 @@ export async function runPregraph({ client, project, report = () => {}, record =
         const f = stage1Forms(row.answer, row.time_point, known, offered);
         for (const [kind, list] of Object.entries(f)) {
           if (kind === 'time_point') forms.time_point = [...(forms.time_point || []), ...list];
-          else { const have = new Set((forms[kind] || []).map(e => normName(e.name))); forms[kind] = [...(forms[kind] || []), ...list.filter(e => !have.has(normName(e.name)))]; }
+          else if (kind === 'dialogue') forms.dialogue = [...(forms.dialogue || []), ...list];
+          else {
+            // Same name from another time point of this job: merge its time_points into the first entry (each keeps its tag).
+            const mine = forms[kind] || (forms[kind] = []);
+            for (const e of list) {
+              const first = mine.find(m => normName(m.name) === normName(e.name));
+              if (first) first.time_points = [...new Set([...(first.time_points || []), ...(e.time_points || [])])];
+              else mine.push(e);
+            }
+          }
         }
       }
       const reply = await client.call('story_atom_submit', { project_id: project, job: job.job, forms });
       if (refused(reply)) { const r = blockedBy(job, reply); ctl.abort(); return r; }
       tally.flagged += countOf(reply); tally.jobs++; tally.time_points += ids.length;
-      await record({ kind: 'stage1_submit', project, job: job.job, sent: Object.fromEntries(Object.entries(forms).map(([k, v]) => [k, v.length])), written: receiptOf(reply).written, rejected: countOf(reply) });
+      await record({ kind: 'stage1_submit', project, job: job.job, sent: Object.fromEntries(Object.entries(forms).map(([k, v]) => [k, v.length])), written: receiptOf(reply).written, rejected: countOf(reply),
+        offered: Object.keys(job.forms || {}), forms, receipt: jsonSafe(receiptOf(reply)) });
       report({ type: 'progress', job: job.job, stage: 'stage1', ...tally });
       job = await after(reply);
     }
@@ -406,6 +419,10 @@ export async function runPregraph({ client, project, report = () => {}, record =
     const reply = await client.call('story_atom_submit', { project_id: project, job: job.job, forms });
     if (refused(reply)) { row.refused = true; row.refusal = textOf(reply).slice(0, 600); }
     row.written = receiptOf(reply).written; row.rejected = countOf(reply);
+    row.sent = Object.fromEntries(Object.entries(forms).map(([k, v]) => [k, v.length]));
+    row.offered = Object.keys(job.forms || {});
+    row.rejected_list = jsonSafe(receiptOf(reply).rejected ?? []);
+    row.raw = String(out?.text ?? '').slice(0, 4000);
     await record(row);
     if (refused(reply)) return blockedBy(job, reply, summary);
     tally.jobs++; tally.flagged += countOf(reply);
@@ -413,6 +430,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
     job = await after(reply);
   }
 
+  // Story Atom ends either done:true (stage 'satisfied', validation problems as information) or the old 'repair' stop.
   // Story Atom's validator findings after the pass: counted by kind, reported, never repaired here.
   const validator = {};
   for (const p of job.validation?.problems ?? []) validator[p.kind] = (validator[p.kind] || 0) + 1;

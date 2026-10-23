@@ -6,7 +6,7 @@ import { CONFIG, providerReady, usageFromMetrics, idsIn, answerOf, fit, normalis
 test('normName matches Story Atom normalisation; config and helpers', () => {
   assert.equal(normName('  Evan   MERCER '), 'evan mercer');
   assert.equal(normName('Ｅvan'), 'evan');
-  assert.equal(CONFIG.stage1Effort, 'none');
+  assert.equal(CONFIG.stage1Effort, process.env.PREGRAPH_STAGE1_EFFORT || 'low');
   assert.equal(CONFIG.stage1MaxTokens, 400);
   assert.equal(CONFIG.repairMaxTokens, 32768);
   assert.ok(!('stage2Parallel' in CONFIG) && !('windowTokens' in CONFIG));
@@ -112,6 +112,38 @@ test('runPregraph (fake Story Atom, fake model): fan-out Stage 1 written in job 
   assert.equal(l5.rejected, 1);
   assert.equal(l5.outcome, 'answered');
   assert.equal(l5.reasoning_tokens, 20);
+  assert.deepEqual(l5.offered, ['characters']);
+  assert.deepEqual(l5.sent, { characters: 1 });
+  assert.deepEqual(l5.rejected_list, []);
+  assert.ok(l5.raw.includes('"Z"'));
+  const sub = rows.find(x => x.kind === 'stage1_submit');
+  assert.deepEqual(sub.offered, Object.keys(extractJob(1).forms));
+  assert.ok(sub.forms.time_point && sub.receipt.written === 1);
+});
+
+test('runPregraph: repeated dialogue = one node each; same character in two time points of a job merges time_points; done:true satisfied ends the run; receipt keeps rejected reasons', async () => {
+  const tps = [1, 2].map(n => ({ time_point: 'time_point_000' + n, order: n, text: 't' + n }));
+  const job = { stage: 'extract', job: 'extract_1', time_points: 'time_point_0001..time_point_0002',
+    forms: { characters: { known_nodes: [] }, dialogue: { known_nodes: [{ name: 'Go.' }] }, time_point: {} } };
+  const submits = [];
+  const client = { call: async (name, a) => {
+    if (name === 'story_atom_next') return sc(submits.length ? { done: true, stage: 'satisfied', validation: { problems: [{ kind: 'x' }] } } : job);
+    if (name === 'story_atom_projects') return sc({ time_points: 2 });
+    if (name === 'story_atom_source') return sc({ source: tps });
+    if (name === 'story_atom_submit') { submits.push(a); return sc({ accepted: true, last_submit: { written: 3, rejected: [{ kind: 'dialogue', reason: 'BAD' }] } }); }
+    throw new Error('unexpected ' + name);
+  } };
+  const config = { ...CONFIG, replicateToken: 'k', callModel: async () => ({ text: '{"characters":["Ann"],"dialogue":["Go.","Go."]}', input: 1, output: 1 }) };
+  const rows = [];
+  const r = await runPregraph({ client, project: 'p', record: e => rows.push(e), config });
+  assert.equal(r.done, true);
+  assert.equal(r.story_atom_stage, 'satisfied');
+  assert.deepEqual(r.validator, { x: 1 });
+  assert.deepEqual(submits[0].forms.characters, [{ name: 'Ann', time_points: ['time_point_0001', 'time_point_0002'] }]);
+  assert.equal(submits[0].forms.dialogue.length, 4);
+  const sub = rows.find(x => x.kind === 'stage1_submit');
+  assert.equal(sub.receipt.rejected[0].reason, 'BAD');
+  assert.deepEqual(sub.offered, ['characters', 'dialogue', 'time_point']);
 });
 
 test('runPregraph: stage1Only stops after the extract jobs; a refused extract submit blocks', async () => {

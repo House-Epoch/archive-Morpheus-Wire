@@ -33,11 +33,11 @@ test('stage1Forms passes values through verbatim: no checks (dialogue not in sou
   ]);
 });
 
-test('stage1Forms: no location key when none; known action/dialogue/time_of_day are not recreated; empty kinds dropped', () => {
+test('stage1Forms: no location key when none; known action/time_of_day are not recreated; dialogue always is; empty kinds dropped', () => {
   const known = { action: [{ name: 'He leaves.' }], dialogue: [{ name: 'Hi.' }], time_of_day: [{ name: 'night' }] };
   const f = stage1Forms({ action: 'He leaves.', dialogue: ['Hi.', 'Bye.'], time_of_day: 'night', characters: [] }, TP, known);
   assert.deepEqual(Object.keys(f).sort(), ['dialogue', 'time_point']);
-  assert.deepEqual(f.dialogue, [{ name: 'Bye.', time_points: [TP] }]);
+  assert.deepEqual(f.dialogue, [{ name: 'Hi.', time_points: [TP] }, { name: 'Bye.', time_points: [TP] }]);
   assert.ok(!('location' in f.time_point[0]));
   assert.deepEqual(stage1Forms({}, TP, {}), {});
 });
@@ -73,11 +73,27 @@ test('stage1Call and stage1Windows (fake model): one call per point, tokens reco
   assert.equal(r.summary.calls, 3);
   assert.deepEqual(r.windows[1].answer, {});
   assert.deepEqual(r.windows[0].answer.characters, ['Ann']);
-  assert.ok(seen.every(a => a.effort === 'none' && a.verbosity === 'low' && a.maxTokens === 400 && a.system === STAGE1_PROMPT));
+  assert.ok(seen.every(a => a.effort === 'low' && a.verbosity === 'low' && a.maxTokens === 400 && a.system === STAGE1_PROMPT));
   assert.equal(rows.filter(x => x.kind === 'model').length, 3);
   assert.equal(rows.find(x => x.time_point === 'time_point_0002').outcome, 'unparsed');
   assert.equal(rows.find(x => x.time_point === 'time_point_0001').items.characters, 1);
   assert.equal(stage1TimePoints, stage1Windows);
   const one = await stage1Call({ tp: { time_point: TP, text: 'a b' }, config: { ...config, callModel: async () => { throw new Error('boom'); } } });
   assert.equal(one.error, 'boom');
+});
+
+test('CONFIG default stage1 effort is low', () => { assert.equal(CONFIG.stage1Effort, process.env.PREGRAPH_STAGE1_EFFORT || 'low'); });
+
+test('stage1Forms: repeated dialogue lines each become a node entry and stay in time_point dialogue', () => {
+  const f = stage1Forms({ dialogue: ['Go.', 'Go.', 'Stay.'] }, TP, { dialogue: [{ name: 'Go.' }] });
+  assert.deepEqual(f.dialogue, [{ name: 'Go.', time_points: [TP] }, { name: 'Go.', time_points: [TP] }, { name: 'Stay.', time_points: [TP] }]);
+  assert.deepEqual(f.time_point[0].dialogue, ['Go.', 'Go.', 'Stay.']);
+});
+
+test('stage1Call records the parsed answer and raw text', async () => {
+  const rows = [];
+  const config = { ...CONFIG, callModel: async () => ({ text: '{"action":"x"}' + 'z'.repeat(3000), input: 1, output: 1 }) };
+  await stage1Call({ tp: { time_point: TP, text: 'a' }, config, record: e => rows.push(e) });
+  assert.deepEqual(rows[0].answer, { action: 'x' });
+  assert.equal(rows[0].raw.length, 2000);
 });
