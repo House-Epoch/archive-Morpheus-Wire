@@ -118,9 +118,9 @@ export async function bridgeInputs(ctx, session, tools, job, execute) {
       value = importedId(await session.call(io.importTool, args)); source = 'imported';
     } else {
       // Local mode: the preview is a loopback address the provider cannot fetch, so the bytes are uploaded instead.
-      value = await uploadInput(ctx, session, tools, io, asset); source = 'uploaded';
+      value = await uploadInput(ctx, session, tools, io, asset); source = 'imported';   // the stored binding source set is provider_job | imported (mwcp_execution bind_inputs)
     }
-    console.log(JSON.stringify({ event: 'provider_input_bound', job_id: job.job_id, ordinal, source }));
+    console.log(JSON.stringify({ event: 'provider_input_bound', job_id: job.job_id, ordinal, source, via: publicHttps(preview) ? 'import_url' : 'upload' }));
     bindings.push({ role: input.role, media_id: input.media_id, value, source });
   }
   const bound = await execute(ctx, 'bind_inputs', { project_id: job.project_id, job_id: job.job_id, bindings });

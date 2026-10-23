@@ -41,7 +41,7 @@ async function putServer(t, status = 200) {
   return { got, port: srv.address().port };
 }
 
-test('loopback preview: bytes go through media_upload, PUT and media_confirm, bound as uploaded', async t => {
+test('loopback preview: bytes go through media_upload, PUT and media_confirm, bound as imported (stored binding source)', async t => {
   const { got, port } = await putServer(t);
   const s = setup({ preview: 'http://127.0.0.1:7711/local-media/p1/x/tagged.png', uploadResponse: () => json({ uploads: [{ upload_url: 'https://upload.test/slot', media_id: 'hf-up-1' }] }) });
   // The presigned URL must be https; the fake fetch redirects it to the loopback server.
@@ -51,7 +51,7 @@ test('loopback preview: bytes go through media_upload, PUT and media_confirm, bo
   assert.deepEqual(s.calls[0].args, { filename: 'tagged.png', content_type: 'image/png' });
   assert.deepEqual(s.calls[1].args, { type: 'image', media_id: 'hf-up-1' });
   assert.equal(got.length, 1); assert.equal(got[0].method, 'PUT'); assert.equal(got[0].type, 'image/png'); assert.deepEqual(got[0].body, BYTES);
-  assert.deepEqual(bindings.map(b => [b.media_id, b.value, b.source]), [[MEDIA, 'hf-up-1', 'uploaded']]);
+  assert.deepEqual(bindings.map(b => [b.media_id, b.value, b.source]), [[MEDIA, 'hf-up-1', 'imported']]);
 });
 
 test('https preview: media_import_url path unchanged', async () => {

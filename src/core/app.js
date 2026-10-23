@@ -216,7 +216,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
         if (!config.test) console.log(JSON.stringify({ event: 'tool', request_id: requestId, tool: tool.name, host: profile.host, surface: profile.surface, outcome: 'ok' }));
         return render({ tool, result, profile, config });
       } catch (error) {
-        if (!config.test) console.log(JSON.stringify({ event: 'tool_failed', request_id: requestId, tool: tool.name, host: profile.host, category: error.category || 'internal', code: error.code }));
+        if (!config.test) console.log(JSON.stringify({ event: 'tool_failed', request_id: requestId, tool: tool.name, host: profile.host, category: error.category || 'internal', code: error.code, message: String(error.message || '').slice(0, 160) }));
         if (error.status === 401 || error.code === '28000') return renderError({ tool, profile, message: 'Authorization expired or was revoked.', challenge: challengeHeader('invalid_token') });
         return renderError({ tool, profile, message: safeError(error), error });
       }
