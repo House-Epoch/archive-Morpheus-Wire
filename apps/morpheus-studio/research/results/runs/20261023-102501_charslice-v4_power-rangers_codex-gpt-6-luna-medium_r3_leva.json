@@ -1,0 +1,267 @@
+{
+  "harness": 2,
+  "runId": "20261023-102501_charslice-v4_power-rangers_codex-gpt-6-luna-medium_r3_leva",
+  "variant": "charslice-v4",
+  "desc": "v2 procedure, no \"empty lists are valid\" line, read-whole-list-first, invented-name example of the reply shape.",
+  "steps": [
+    [
+      "slice",
+      "characters",
+      {
+        "prompt": "slice_characters_v4.md",
+        "max": 4,
+        "radius": 1
+      }
+    ]
+  ],
+  "script": "power-rangers",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle4",
+  "rep": 3,
+  "started_at": "2026-10-23T10:25:02.057Z",
+  "step_ms": [
+    {
+      "step": "slice:characters",
+      "ms": 14640
+    }
+  ],
+  "error": null,
+  "wall_ms": 14642,
+  "cursor": {
+    "stage": "cleanup",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 1185,
+    "nodes_by_kind": {
+      "locations": 120,
+      "dialogue": 410,
+      "props": 113,
+      "action": 422,
+      "characters": 105,
+      "time_of_day": 6,
+      "wardrobe": 9
+    },
+    "born_from_edges": 27,
+    "identity": {
+      "characters": 105,
+      "groups": 13,
+      "grouped_nodes": 26,
+      "floating_characters": 67,
+      "ungrouped_characters": 67,
+      "clusters": [
+        {
+          "identity": "Gregory",
+          "members": [
+            "Greg",
+            "ory",
+            "Red",
+            "Regory",
+            "the boy",
+            "Unnamed person being chased"
+          ]
+        },
+        {
+          "identity": "ALPHA 5",
+          "members": [
+            "AL",
+            "Alpha",
+            "PHA 5"
+          ]
+        },
+        {
+          "identity": "Zoe \"Sweets\" Price",
+          "members": [
+            "unnamed scientist",
+            "Z",
+            "ZOE"
+          ]
+        },
+        {
+          "identity": "ANDROS",
+          "members": [
+            "ANDROS, ZANE",
+            "ROS"
+          ]
+        },
+        {
+          "identity": "Ava Taylor",
+          "members": [
+            "Ava",
+            "Unnamed woman"
+          ]
+        },
+        {
+          "identity": "Rita Repulsa",
+          "members": [
+            "Rita",
+            "She (unnamed)"
+          ]
+        },
+        {
+          "identity": "Tommy Oliver",
+          "members": [
+            "OMMY",
+            "Tommy"
+          ]
+        },
+        {
+          "identity": "Koa",
+          "members": [
+            "A"
+          ]
+        },
+        {
+          "identity": "Zane",
+          "members": [
+            "ANDROS, ZANE"
+          ]
+        },
+        {
+          "identity": "Interviewer",
+          "members": [
+            "Reporter"
+          ]
+        },
+        {
+          "identity": "Marvin",
+          "members": [
+            "Teenage Marvin"
+          ]
+        },
+        {
+          "identity": "Trini Taylor",
+          "members": [
+            "Trini"
+          ]
+        },
+        {
+          "identity": "AK Taylor",
+          "members": [
+            "Zak"
+          ]
+        }
+      ]
+    },
+    "floating": {
+      "total": 1146,
+      "by_kind": {
+        "locations": 120,
+        "dialogue": 410,
+        "props": 113,
+        "action": 421,
+        "characters": 67,
+        "time_of_day": 6,
+        "wardrobe": 9
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 410,
+      "byte_exact": 350,
+      "byte_exact_pct": 85.4,
+      "ws_exact": 407,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "extra": {
+      "locations_nested": 4,
+      "props_owned": 10,
+      "wardrobe_worn": 8
+    },
+    "calls": {
+      "by_stage": {
+        "slice_characters": {
+          "calls": 1,
+          "failed": 0,
+          "input": 33863,
+          "cached": 2688,
+          "output": 548,
+          "ms": 9874
+        }
+      },
+      "total": {
+        "calls": 1,
+        "failed": 0,
+        "input": 33863,
+        "cached": 2688,
+        "output": 548,
+        "ms": 9874
+      }
+    },
+    "applies": {
+      "slice_characters": {
+        "jobs": 1,
+        "written": 25,
+        "rejected": 0,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 61,
+      "predicted_pairs": 41,
+      "correct_pairs": 40,
+      "precision": 0.976,
+      "recall": 0.656,
+      "f1": 0.784,
+      "gold_identities": 11,
+      "gold_identities_complete": 5,
+      "wrong_pairs": [
+        "character_interviewer|character_reporter"
+      ],
+      "pairs": [
+        "character_ak_taylor|character_zak",
+        "character_alpha_5|character_pha_5",
+        "character_alpha|character_alpha_5",
+        "character_alpha|character_pha_5",
+        "character_al|character_alpha",
+        "character_al|character_alpha_5",
+        "character_al|character_pha_5",
+        "character_andros|character_ros",
+        "character_ava|character_ava_taylor",
+        "character_a|character_koa",
+        "character_gregory|character_ory",
+        "character_gregory|character_red",
+        "character_gregory|character_regory",
+        "character_gregory|character_the_boy",
+        "character_gregory|character_unnamed_person_being_chased",
+        "character_greg|character_gregory",
+        "character_greg|character_ory",
+        "character_greg|character_red",
+        "character_greg|character_regory",
+        "character_greg|character_the_boy",
+        "character_greg|character_unnamed_person_being_chased",
+        "character_interviewer|character_reporter",
+        "character_marvin|character_teenage_marvin",
+        "character_ommy|character_tommy",
+        "character_ommy|character_tommy_oliver",
+        "character_ory|character_red",
+        "character_ory|character_regory",
+        "character_ory|character_the_boy",
+        "character_ory|character_unnamed_person_being_chased",
+        "character_red|character_regory",
+        "character_red|character_the_boy",
+        "character_red|character_unnamed_person_being_chased",
+        "character_regory|character_the_boy",
+        "character_regory|character_unnamed_person_being_chased",
+        "character_rita|character_rita_repulsa",
+        "character_the_boy|character_unnamed_person_being_chased",
+        "character_tommy|character_tommy_oliver",
+        "character_trini|character_trini_taylor",
+        "character_zoe|character_zoe_sweets_price",
+        "character_z|character_zoe",
+        "character_z|character_zoe_sweets_price"
+      ]
+    }
+  }
+}

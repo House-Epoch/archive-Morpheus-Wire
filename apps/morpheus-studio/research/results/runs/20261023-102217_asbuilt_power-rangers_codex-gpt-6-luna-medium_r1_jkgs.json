@@ -1,0 +1,227 @@
+{
+  "runId": "20261023-102217_asbuilt_power-rangers_codex-gpt-6-luna-medium_r1_jkgs",
+  "variant": "asbuilt",
+  "desc": "Current Stage 2 order as built: cleanup -> L5 per 30-time-point window, then living. One tool-free call per Story Atom job.",
+  "steps": [
+    [
+      "sweep"
+    ],
+    [
+      "living"
+    ]
+  ],
+  "script": "power-rangers",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle2",
+  "rep": 1,
+  "started_at": "2026-10-23T10:22:17.144Z",
+  "step_ms": [
+    {
+      "step": "sweep",
+      "ms": 580574
+    },
+    {
+      "step": "living",
+      "ms": 9150
+    }
+  ],
+  "error": null,
+  "wall_ms": 589753,
+  "cursor": {
+    "stage": "satisfied",
+    "done": true
+  },
+  "metrics": {
+    "nodes": 1401,
+    "nodes_by_kind": {
+      "locations": 123,
+      "dialogue": 410,
+      "props": 113,
+      "action": 422,
+      "characters": 105,
+      "time_of_day": 6,
+      "wardrobe": 10,
+      "goals": 28,
+      "conflicts": 24,
+      "arcs": 21,
+      "plot": 24,
+      "perspective": 12,
+      "narrator": 12,
+      "relationships": 27,
+      "motifs": 26,
+      "character_interior": 29,
+      "factions": 3,
+      "narratives": 2,
+      "theme": 1,
+      "tone": 1,
+      "events": 1,
+      "information": 1
+    },
+    "born_from_edges": 271,
+    "identity": {
+      "characters": 105,
+      "groups": 6,
+      "grouped_nodes": 7,
+      "floating_characters": 82,
+      "ungrouped_characters": 92,
+      "clusters": [
+        {
+          "identity": "Zoe \"Sweets\" Price",
+          "members": [
+            "Z",
+            "Zoe"
+          ]
+        },
+        {
+          "identity": "Marvin",
+          "members": [
+            "MARVIN CRANE"
+          ]
+        },
+        {
+          "identity": "Gregory",
+          "members": [
+            "Red"
+          ]
+        },
+        {
+          "identity": "Rita Repulsa",
+          "members": [
+            "Rita"
+          ]
+        },
+        {
+          "identity": "Tommy Oliver",
+          "members": [
+            "Tommy"
+          ]
+        },
+        {
+          "identity": "Ava Taylor",
+          "members": [
+            "Ava"
+          ]
+        }
+      ]
+    },
+    "floating": {
+      "total": 1187,
+      "by_kind": {
+        "locations": 123,
+        "dialogue": 410,
+        "props": 113,
+        "action": 421,
+        "characters": 82,
+        "time_of_day": 6,
+        "wardrobe": 10,
+        "plot": 4,
+        "perspective": 4,
+        "narrator": 5,
+        "motifs": 5,
+        "factions": 2,
+        "goals": 2
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 27,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 410,
+      "byte_exact": 350,
+      "byte_exact_pct": 85.4,
+      "ws_exact": 407,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "extra": {
+      "locations_nested": 12,
+      "props_owned": 10,
+      "wardrobe_worn": 9
+    },
+    "calls": {
+      "by_stage": {
+        "cleanup": {
+          "calls": 16,
+          "failed": 0,
+          "input": 1531005,
+          "cached": 47616,
+          "output": 18829,
+          "ms": 206895
+        },
+        "l5_pass": {
+          "calls": 21,
+          "failed": 6,
+          "input": 325887,
+          "cached": 62592,
+          "output": 33314,
+          "ms": 350455
+        },
+        "living_stage": {
+          "calls": 1,
+          "failed": 0,
+          "input": 143674,
+          "cached": 2688,
+          "output": 272,
+          "ms": 8897
+        }
+      },
+      "total": {
+        "calls": 38,
+        "failed": 6,
+        "input": 2000566,
+        "cached": 112896,
+        "output": 52415,
+        "ms": 566247
+      }
+    },
+    "applies": {
+      "cleanup": {
+        "jobs": 16,
+        "written": 274,
+        "rejected": 4,
+        "empty_jobs": 0
+      },
+      "l5_pass": {
+        "jobs": 16,
+        "written": 204,
+        "rejected": 0,
+        "empty_jobs": 1
+      },
+      "living_stage": {
+        "jobs": 1,
+        "written": 0,
+        "rejected": 0,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 61,
+      "predicted_pairs": 8,
+      "correct_pairs": 8,
+      "precision": 1,
+      "recall": 0.131,
+      "f1": 0.232,
+      "gold_identities": 11,
+      "gold_identities_complete": 2,
+      "wrong_pairs": [],
+      "pairs": [
+        "character_ava|character_ava_taylor",
+        "character_gregory|character_red",
+        "character_marvin|character_marvin_crane",
+        "character_rita|character_rita_repulsa",
+        "character_tommy|character_tommy_oliver",
+        "character_zoe|character_zoe_sweets_price",
+        "character_z|character_zoe",
+        "character_z|character_zoe_sweets_price"
+      ]
+    }
+  }
+}

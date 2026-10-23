@@ -1,0 +1,131 @@
+{
+  "harness": 2,
+  "runId": "20261023-103327_locslice-v2_power-rangers_codex-gpt-6-luna-medium_r2_nal0",
+  "variant": "locslice-v2",
+  "desc": "Locations slice alone (nesting over the whole story), explicit reply shape.",
+  "steps": [
+    [
+      "slice",
+      "locations",
+      {
+        "prompt": "slice_locations_v2.md",
+        "max": 3,
+        "radius": 1
+      }
+    ]
+  ],
+  "script": "power-rangers",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle7",
+  "rep": 2,
+  "started_at": "2026-10-23T10:33:27.584Z",
+  "step_ms": [
+    {
+      "step": "slice:locations",
+      "ms": 15228
+    }
+  ],
+  "error": null,
+  "wall_ms": 15228,
+  "cursor": {
+    "stage": "cleanup",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 1185,
+    "nodes_by_kind": {
+      "locations": 120,
+      "dialogue": 410,
+      "props": 113,
+      "action": 422,
+      "characters": 105,
+      "time_of_day": 6,
+      "wardrobe": 9
+    },
+    "born_from_edges": 1,
+    "identity": {
+      "characters": 105,
+      "groups": 0,
+      "grouped_nodes": 0,
+      "floating_characters": 104,
+      "ungrouped_characters": 105,
+      "clusters": []
+    },
+    "floating": {
+      "total": 1183,
+      "by_kind": {
+        "locations": 120,
+        "dialogue": 410,
+        "props": 113,
+        "action": 421,
+        "characters": 104,
+        "time_of_day": 6,
+        "wardrobe": 9
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 410,
+      "byte_exact": 350,
+      "byte_exact_pct": 85.4,
+      "ws_exact": 407,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "extra": {
+      "locations_nested": 59,
+      "props_owned": 10,
+      "wardrobe_worn": 8
+    },
+    "calls": {
+      "by_stage": {
+        "slice_locations": {
+          "calls": 1,
+          "failed": 0,
+          "input": 31739,
+          "cached": 2688,
+          "output": 1235,
+          "ms": 13853
+        }
+      },
+      "total": {
+        "calls": 1,
+        "failed": 0,
+        "input": 31739,
+        "cached": 2688,
+        "output": 1235,
+        "ms": 13853
+      }
+    },
+    "applies": {
+      "slice_locations": {
+        "jobs": 1,
+        "written": 58,
+        "rejected": 0,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 61,
+      "predicted_pairs": 0,
+      "correct_pairs": 0,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0,
+      "gold_identities": 11,
+      "gold_identities_complete": 0,
+      "wrong_pairs": [],
+      "pairs": []
+    }
+  }
+}

@@ -1,0 +1,101 @@
+{
+  "script": "power-rangers",
+  "note": "Hand-checked same-identity clusters for the Power Rangers Stage 1 baseline (105 characters), read from the source text. Used to SCORE runs only; never shown to the model and never written to a graph. 'neutral' nodes are ambiguous (unnamed figures, role titles, groups) and are left out of pair scoring either way.",
+  "identities": {
+    "Marvin Crane": [
+      "character_marvin_crane",
+      "character_marvelous_marvin_crane",
+      "character_marvin",
+      "character_teenage_marvin"
+    ],
+    "Koa Villet": [
+      "character_koa",
+      "character_a_villet",
+      "character_a"
+    ],
+    "Zak Taylor": [
+      "character_zak",
+      "character_ak",
+      "character_ak_taylor"
+    ],
+    "Trini Taylor": [
+      "character_trini_taylor",
+      "character_trini"
+    ],
+    "Ava Taylor": [
+      "character_ava_taylor",
+      "character_ava"
+    ],
+    "Tommy Oliver": [
+      "character_tommy_oliver",
+      "character_tommy",
+      "character_ommy",
+      "character_unnamed_person_getting_out"
+    ],
+    "Gregory": [
+      "character_gregory",
+      "character_regory",
+      "character_greg",
+      "character_ory",
+      "character_red",
+      "character_unnamed_person_being_chased",
+      "character_the_boy"
+    ],
+    "Rita Repulsa": [
+      "character_rita_repulsa",
+      "character_rita"
+    ],
+    "Zoe Price": [
+      "character_zoe_sweets_price",
+      "character_zoe",
+      "character_oe",
+      "character_zoe_pink_ranger",
+      "character_z"
+    ],
+    "Andros": [
+      "character_andros",
+      "character_ros",
+      "character_red_space_ranger"
+    ],
+    "Alpha 5": [
+      "character_alpha_5",
+      "character_al",
+      "character_pha_5",
+      "character_alpha"
+    ]
+  },
+  "evidence": {
+    "character_a": "KO | A split across time points 0178/0179",
+    "character_z": "Z | OE split across time points 0428/0429",
+    "character_ory": "Greg | ory split across time points 0396/0397",
+    "character_red": "Zoe calls Gregory 'Red' (0213, 0371)",
+    "character_red_space_ranger": "Andros transforms into his Red Space Ranger form (0131)",
+    "character_ros": "AND | ROS split across 0176/0177",
+    "character_unnamed_person_being_chased": "'Five TEENAGE BULLIES chase someone ... A figure darts past Tommy - it's GREGORY' (0081-0082)",
+    "character_the_boy": "'Gregory disappears into the urban maze, leaving Tommy ... surprised by the boy's skill' (0100)",
+    "character_unnamed_person_getting_out": "'Tommy pulls his car into the station and gets out to pump gas' (0080)"
+  },
+  "neutral": [
+    "character_bandaged_man",
+    "character_unnamed_trainee",
+    "character_unnamed_male_trainee",
+    "character_she_unnamed",
+    "character_andros_zane",
+    "character_red_ranger",
+    "character_white",
+    "character_time_force_commander",
+    "character_unnamed_woman",
+    "character_unnamed_speaker",
+    "character_unnamed_scientist",
+    "character_unnamed_man",
+    "character_bully_1",
+    "character_the_first_bully"
+  ],
+  "neutral_groups": "Every group node (bullies, rangers, candidates, storm shadows, reporters) is neutral: grouping group nodes is neither rewarded nor penalised.",
+  "revisions": [
+    {
+      "at": "2026-10-23 03:30 PDT",
+      "change": "Added chased person + the boy to Gregory, person getting out to Tommy (source evidence above); Bully 1 / The first bully made neutral (plausible, not certain). Found while reviewing cycle 1 wrong pairs; every run is re-measured after a gold change."
+    }
+  ]
+}

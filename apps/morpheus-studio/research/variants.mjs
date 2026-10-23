@@ -1,0 +1,55 @@
+// Named variants. A variant is an ORDER of Stage 2 passes plus the prompt/evidence options each pass gets.
+// Steps: ['sweep'] Story Atom's own cleanup+L5 windows | ['living'] Story Atom's living stage | ['finish'] close the
+// cursor | ['slice', kind, opts] horizontal slice | ['relationships', opts] wider-branch relationships.
+const CH = v => ['slice', 'characters', { prompt: `slice_characters_${v}.md`, max: 4, radius: 1 }];
+const LOC = ['slice', 'locations', { prompt: 'slice_locations_v1.md', max: 3, radius: 1 }];
+const PROP = ['slice', 'props', { prompt: 'slice_props_v1.md', max: 3, radius: 1 }];
+const REL = ['relationships', { prompt: 'relationships_v1.md', batch: 12, max: 12, radius: 1 }];
+const LOC2 = ['slice', 'locations', { prompt: 'slice_locations_v2.md', max: 3, radius: 1 }];
+const PROP2 = ['slice', 'props', { prompt: 'slice_props_v2.md', max: 3, radius: 1 }];
+const REL2 = ['relationships', { prompt: 'relationships_v2.md', batch: 12, max: 8, radius: 1, inView: true }];
+
+export const VARIANTS = {
+  // --- the current order, as built ---
+  asbuilt: { desc: 'Current Stage 2 order as built: cleanup -> L5 per 30-time-point window, then living. One tool-free call per Story Atom job.',
+    steps: [['sweep'], ['living']] },
+
+  // --- identity probes: the character slice alone (fast, one call) ---
+  'charslice-v1': { desc: 'Character slice only, Story Atom cleanup SAME IDENTITY text verbatim, whole cast at once.', steps: [CH('v1')] },
+  'charslice-v2': { desc: 'Character slice only, explicit procedure (name parts, split-cue fragments, address/nicknames, ages/forms).', steps: [CH('v2')] },
+  'charslice-v3': { desc: 'Character slice only, analysis-first: model lists identities with evidence, then the forms.', steps: [CH('v3')] },
+
+  'charslice-v4': { desc: 'v2 procedure, no "empty lists are valid" line, read-whole-list-first, invented-name example of the reply shape.', steps: [CH('v4')] },
+  'charslice-v5': { desc: 'v1 (Story Atom text verbatim) minus the "empty lists are valid" line, plus read-the-whole-list-first.', steps: [CH('v5')] },
+  'charslice-v4-wide': { desc: 'v4 with more evidence per node: up to 8 excerpts, radius 2 time points.', steps: [['slice', 'characters', { prompt: 'slice_characters_v4.md', max: 8, radius: 2 }]] },
+  'charslice-v4-lean': { desc: 'v4 with less evidence per node: up to 2 excerpts, radius 1.', steps: [['slice', 'characters', { prompt: 'slice_characters_v4.md', max: 2, radius: 1 }]] },
+  'charslice-v4-batch40': { desc: 'v4 in name-sorted batches of 40 nodes, each batch with the full name roster.', steps: [['slice', 'characters', { prompt: 'slice_characters_v4.md', max: 4, radius: 1, batch: 40 }]] },
+  'charslice-v6': { desc: 'v4 + analysis first: the reply lists identities (canonical, members, why) before the forms.', steps: [CH('v6')] },
+  'charslice-v4x2': { desc: 'v4 slice run twice: the second call sees the identity parents the first wrote and adds what is missing.', steps: [CH('v4'), CH('v4')] },
+
+  'charslice-v6x2': { desc: 'v6 slice run twice (second call sees the identity parents already written).', steps: [CH('v6'), CH('v6')] },
+  'locslice-v2': { desc: 'Locations slice alone (nesting over the whole story), explicit reply shape.', steps: [LOC2] },
+  'propslice-v2': { desc: 'Props slice alone (owners over the whole story), explicit reply shape.', steps: [PROP2] },
+  'rel-v2': { desc: 'Relationships pass alone, with in_view nodes per excerpt.', steps: [REL2] },
+
+  // --- the experimental order (Nik, directive 14) ---
+  'slices-rel-sweep-living': { desc: 'Experimental: slices (characters x2 with v6, props, locations) -> relationships -> 30-point sweep -> living last.',
+    steps: [CH('v6'), CH('v6'), PROP, LOC, REL, ['sweep'], ['living']] },
+  'slices-rel-living-sweep': { desc: 'Experimental, living before the sweep: slices -> relationships -> living -> 30-point sweep.',
+    steps: [CH('v6'), CH('v6'), PROP, LOC, REL, ['living'], ['sweep'], ['finish']] },
+  'slices2-rel2-sweep-living': { desc: 'Experimental v2: char slice v6 x2, props v2, locations v2, relationships v2 (in_view) -> 30-point sweep -> living last.',
+    steps: [CH('v6'), CH('v6'), PROP2, LOC2, REL2, ['sweep'], ['living']] },
+  'slices2-rel2-living-sweep': { desc: 'Experimental v2 with living before the sweep.',
+    steps: [CH('v6'), CH('v6'), PROP2, LOC2, REL2, ['living'], ['sweep'], ['finish']] },
+  'slices2-rel2-only': { desc: 'Experimental v2 without the time sweep or living: slices + relationships only.',
+    steps: [CH('v6'), CH('v6'), PROP2, LOC2, REL2] },
+  'asbuilt-plus-charslice': { desc: 'Current order, then the character slice (v6 x2) at the end.', steps: [['sweep'], ['living'], CH('v6'), CH('v6')] },
+};
+
+/** Variants can be extended without code: research/variants.local.json {name: {desc, steps}}. */
+export async function loadVariants() {
+  const fs = await import('node:fs');
+  const f = new URL('./variants.local.json', import.meta.url);
+  if (fs.existsSync(f)) Object.assign(VARIANTS, JSON.parse(fs.readFileSync(f, 'utf8')));
+  return VARIANTS;
+}

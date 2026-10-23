@@ -1,0 +1,125 @@
+{
+  "harness": 2,
+  "runId": "20261023-103036_charslice-v1_julie_codex-gpt-6-luna-medium_r2_f2o5",
+  "variant": "charslice-v1",
+  "desc": "Character slice only, Story Atom cleanup SAME IDENTITY text verbatim, whole cast at once.",
+  "steps": [
+    [
+      "slice",
+      "characters",
+      {
+        "prompt": "slice_characters_v1.md",
+        "max": 4,
+        "radius": 1
+      }
+    ]
+  ],
+  "script": "julie",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle6-julie",
+  "rep": 2,
+  "started_at": "2026-10-23T10:30:39.544Z",
+  "step_ms": [
+    {
+      "step": "slice:characters",
+      "ms": 7725
+    }
+  ],
+  "error": null,
+  "wall_ms": 7727,
+  "cursor": {
+    "stage": "cleanup",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 2286,
+    "nodes_by_kind": {
+      "characters": 125,
+      "props": 449,
+      "dialogue": 1504,
+      "locations": 208
+    },
+    "born_from_edges": 700,
+    "identity": {
+      "characters": 125,
+      "groups": 0,
+      "grouped_nodes": 0,
+      "floating_characters": 88,
+      "ungrouped_characters": 125,
+      "clusters": []
+    },
+    "floating": {
+      "total": 1549,
+      "by_kind": {
+        "characters": 88,
+        "props": 449,
+        "dialogue": 804,
+        "locations": 208
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 1504,
+      "byte_exact": 1504,
+      "byte_exact_pct": 100,
+      "ws_exact": 1504,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "extra": {
+      "locations_nested": 0,
+      "props_owned": 0,
+      "wardrobe_worn": 0
+    },
+    "calls": {
+      "by_stage": {
+        "slice_characters": {
+          "calls": 1,
+          "failed": 0,
+          "input": 41056,
+          "cached": 2688,
+          "output": 10,
+          "ms": 5416
+        }
+      },
+      "total": {
+        "calls": 1,
+        "failed": 0,
+        "input": 41056,
+        "cached": 2688,
+        "output": 10,
+        "ms": 5416
+      }
+    },
+    "applies": {
+      "slice_characters": {
+        "jobs": 1,
+        "written": 0,
+        "rejected": 0,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 146,
+      "predicted_pairs": 0,
+      "correct_pairs": 0,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0,
+      "gold_identities": 12,
+      "gold_identities_complete": 0,
+      "wrong_pairs": [],
+      "pairs": []
+    }
+  }
+}

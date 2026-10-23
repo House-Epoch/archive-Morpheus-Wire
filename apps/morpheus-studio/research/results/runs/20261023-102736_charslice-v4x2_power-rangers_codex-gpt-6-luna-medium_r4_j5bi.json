@@ -1,0 +1,300 @@
+{
+  "harness": 2,
+  "runId": "20261023-102736_charslice-v4x2_power-rangers_codex-gpt-6-luna-medium_r4_j5bi",
+  "variant": "charslice-v4x2",
+  "desc": "v4 slice run twice: the second call sees the identity parents the first wrote and adds what is missing.",
+  "steps": [
+    [
+      "slice",
+      "characters",
+      {
+        "prompt": "slice_characters_v4.md",
+        "max": 4,
+        "radius": 1
+      }
+    ],
+    [
+      "slice",
+      "characters",
+      {
+        "prompt": "slice_characters_v4.md",
+        "max": 4,
+        "radius": 1
+      }
+    ]
+  ],
+  "script": "power-rangers",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle5",
+  "rep": 4,
+  "started_at": "2026-10-23T10:27:36.663Z",
+  "step_ms": [
+    {
+      "step": "slice:characters",
+      "ms": 32419
+    },
+    {
+      "step": "slice:characters",
+      "ms": 17379
+    }
+  ],
+  "error": null,
+  "wall_ms": 49798,
+  "cursor": {
+    "stage": "cleanup",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 1202,
+    "nodes_by_kind": {
+      "locations": 120,
+      "dialogue": 410,
+      "props": 113,
+      "action": 422,
+      "characters": 122,
+      "time_of_day": 6,
+      "wardrobe": 9
+    },
+    "born_from_edges": 42,
+    "identity": {
+      "characters": 122,
+      "groups": 12,
+      "grouped_nodes": 41,
+      "floating_characters": 69,
+      "ungrouped_characters": 69,
+      "clusters": [
+        {
+          "identity": "Gregory",
+          "members": [
+            "Greg",
+            "Gregory",
+            "ory",
+            "Red",
+            "Red Ranger",
+            "Regory",
+            "the boy",
+            "Unnamed person being chased"
+          ]
+        },
+        {
+          "identity": "Marvin Crane",
+          "members": [
+            "Marvelous Marvin Crane",
+            "Marvin",
+            "MARVIN CRANE",
+            "Marvin Crane",
+            "Marvin Crane",
+            "Teenage Marvin"
+          ]
+        },
+        {
+          "identity": "Zoe Price",
+          "members": [
+            "OE",
+            "unnamed scientist",
+            "Z",
+            "ZOE",
+            "Zoe, Pink Ranger",
+            "Zoe \"Sweets\" Price"
+          ]
+        },
+        {
+          "identity": "Alpha 5",
+          "members": [
+            "AL",
+            "Alpha",
+            "ALPHA 5",
+            "Alpha 5",
+            "PHA 5"
+          ]
+        },
+        {
+          "identity": "Koa Villet",
+          "members": [
+            "A",
+            "A VILLET",
+            "Koa"
+          ]
+        },
+        {
+          "identity": "Zak Taylor",
+          "members": [
+            "AK",
+            "AK Taylor",
+            "Zak"
+          ]
+        },
+        {
+          "identity": "Ava Taylor",
+          "members": [
+            "Ava",
+            "Ava Taylor"
+          ]
+        },
+        {
+          "identity": "Tommy Oliver",
+          "members": [
+            "OMMY",
+            "Tommy"
+          ]
+        },
+        {
+          "identity": "Rita Repulsa",
+          "members": [
+            "Rita",
+            "Rita Repulsa"
+          ]
+        },
+        {
+          "identity": "Trini Taylor",
+          "members": [
+            "Trini",
+            "Trini Taylor"
+          ]
+        },
+        {
+          "identity": "Andros",
+          "members": [
+            "ANDROS"
+          ]
+        },
+        {
+          "identity": "Zane",
+          "members": [
+            "Zane"
+          ]
+        }
+      ]
+    },
+    "floating": {
+      "total": 1148,
+      "by_kind": {
+        "locations": 120,
+        "dialogue": 410,
+        "props": 113,
+        "action": 421,
+        "characters": 69,
+        "time_of_day": 6,
+        "wardrobe": 9
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 410,
+      "byte_exact": 350,
+      "byte_exact_pct": 85.4,
+      "ws_exact": 407,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "extra": {
+      "locations_nested": 4,
+      "props_owned": 10,
+      "wardrobe_worn": 8
+    },
+    "calls": {
+      "by_stage": {
+        "slice_characters": {
+          "calls": 2,
+          "failed": 0,
+          "input": 74908,
+          "cached": 5376,
+          "output": 5560,
+          "ms": 48649
+        }
+      },
+      "total": {
+        "calls": 2,
+        "failed": 0,
+        "input": 74908,
+        "cached": 5376,
+        "output": 5560,
+        "ms": 48649
+      }
+    },
+    "applies": {
+      "slice_characters": {
+        "jobs": 2,
+        "written": 70,
+        "rejected": 29,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 61,
+      "predicted_pairs": 53,
+      "correct_pairs": 53,
+      "precision": 1,
+      "recall": 0.869,
+      "f1": 0.93,
+      "gold_identities": 11,
+      "gold_identities_complete": 9,
+      "wrong_pairs": [],
+      "pairs": [
+        "character_a_villet|character_koa",
+        "character_ak_taylor|character_zak",
+        "character_ak|character_ak_taylor",
+        "character_ak|character_zak",
+        "character_alpha_5|character_pha_5",
+        "character_alpha|character_alpha_5",
+        "character_alpha|character_pha_5",
+        "character_al|character_alpha",
+        "character_al|character_alpha_5",
+        "character_al|character_pha_5",
+        "character_ava|character_ava_taylor",
+        "character_a|character_a_villet",
+        "character_a|character_koa",
+        "character_gregory|character_ory",
+        "character_gregory|character_red",
+        "character_gregory|character_regory",
+        "character_gregory|character_the_boy",
+        "character_gregory|character_unnamed_person_being_chased",
+        "character_greg|character_gregory",
+        "character_greg|character_ory",
+        "character_greg|character_red",
+        "character_greg|character_regory",
+        "character_greg|character_the_boy",
+        "character_greg|character_unnamed_person_being_chased",
+        "character_marvelous_marvin_crane|character_marvin",
+        "character_marvelous_marvin_crane|character_marvin_crane",
+        "character_marvelous_marvin_crane|character_teenage_marvin",
+        "character_marvin_crane|character_teenage_marvin",
+        "character_marvin|character_marvin_crane",
+        "character_marvin|character_teenage_marvin",
+        "character_oe|character_z",
+        "character_oe|character_zoe",
+        "character_oe|character_zoe_pink_ranger",
+        "character_oe|character_zoe_sweets_price",
+        "character_ommy|character_tommy",
+        "character_ory|character_red",
+        "character_ory|character_regory",
+        "character_ory|character_the_boy",
+        "character_ory|character_unnamed_person_being_chased",
+        "character_red|character_regory",
+        "character_red|character_the_boy",
+        "character_red|character_unnamed_person_being_chased",
+        "character_regory|character_the_boy",
+        "character_regory|character_unnamed_person_being_chased",
+        "character_rita|character_rita_repulsa",
+        "character_the_boy|character_unnamed_person_being_chased",
+        "character_trini|character_trini_taylor",
+        "character_zoe_pink_ranger|character_zoe_sweets_price",
+        "character_zoe|character_zoe_pink_ranger",
+        "character_zoe|character_zoe_sweets_price",
+        "character_z|character_zoe",
+        "character_z|character_zoe_pink_ranger",
+        "character_z|character_zoe_sweets_price"
+      ]
+    }
+  }
+}

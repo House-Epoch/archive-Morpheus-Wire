@@ -1,0 +1,130 @@
+{
+  "runId": "20261023-102259_charslice-v4_power-rangers_codex-gpt-6-luna-medium_r4_jeeo",
+  "variant": "charslice-v4",
+  "desc": "v2 procedure, no \"empty lists are valid\" line, read-whole-list-first, invented-name example of the reply shape.",
+  "steps": [
+    [
+      "slice",
+      "characters",
+      {
+        "prompt": "slice_characters_v4.md",
+        "max": 4,
+        "radius": 1
+      }
+    ]
+  ],
+  "script": "power-rangers",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle3",
+  "rep": 4,
+  "started_at": "2026-10-23T10:23:00.310Z",
+  "step_ms": [
+    {
+      "step": "slice:characters",
+      "ms": 57914
+    }
+  ],
+  "error": null,
+  "wall_ms": 57914,
+  "cursor": {
+    "stage": "cleanup",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 1185,
+    "nodes_by_kind": {
+      "locations": 120,
+      "dialogue": 410,
+      "props": 113,
+      "action": 422,
+      "characters": 105,
+      "time_of_day": 6,
+      "wardrobe": 9
+    },
+    "born_from_edges": 1,
+    "identity": {
+      "characters": 105,
+      "groups": 0,
+      "grouped_nodes": 0,
+      "floating_characters": 104,
+      "ungrouped_characters": 105,
+      "clusters": []
+    },
+    "floating": {
+      "total": 1183,
+      "by_kind": {
+        "locations": 120,
+        "dialogue": 410,
+        "props": 113,
+        "action": 421,
+        "characters": 104,
+        "time_of_day": 6,
+        "wardrobe": 9
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 410,
+      "byte_exact": 350,
+      "byte_exact_pct": 85.4,
+      "ws_exact": 407,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "extra": {
+      "locations_nested": 4,
+      "props_owned": 10,
+      "wardrobe_worn": 8
+    },
+    "calls": {
+      "by_stage": {
+        "slice_characters": {
+          "calls": 3,
+          "failed": 2,
+          "input": 101589,
+          "cached": 70016,
+          "output": 6382,
+          "ms": 57671
+        }
+      },
+      "total": {
+        "calls": 3,
+        "failed": 2,
+        "input": 101589,
+        "cached": 70016,
+        "output": 6382,
+        "ms": 57671
+      }
+    },
+    "applies": {
+      "slice_characters": {
+        "jobs": 1,
+        "written": 0,
+        "rejected": 0,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 61,
+      "predicted_pairs": 0,
+      "correct_pairs": 0,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0,
+      "gold_identities": 11,
+      "gold_identities_complete": 0,
+      "wrong_pairs": [],
+      "pairs": []
+    }
+  }
+}

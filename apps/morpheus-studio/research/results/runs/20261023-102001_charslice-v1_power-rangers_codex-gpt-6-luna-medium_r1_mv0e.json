@@ -1,0 +1,224 @@
+{
+  "runId": "20261023-102001_charslice-v1_power-rangers_codex-gpt-6-luna-medium_r1_mv0e",
+  "variant": "charslice-v1",
+  "desc": "Character slice only, Story Atom cleanup SAME IDENTITY text verbatim, whole cast at once.",
+  "steps": [
+    [
+      "slice",
+      "characters",
+      {
+        "prompt": "slice_characters_v1.md",
+        "max": 4,
+        "radius": 1
+      }
+    ]
+  ],
+  "script": "power-rangers",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "smoke",
+  "rep": 1,
+  "started_at": "2026-10-23T10:20:01.444Z",
+  "step_ms": [
+    {
+      "step": "slice:characters",
+      "ms": 19470
+    }
+  ],
+  "error": null,
+  "wall_ms": 19476,
+  "cursor": {
+    "stage": "cleanup",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 1186,
+    "nodes_by_kind": {
+      "locations": 120,
+      "dialogue": 410,
+      "props": 113,
+      "action": 422,
+      "characters": 106,
+      "time_of_day": 6,
+      "wardrobe": 9
+    },
+    "born_from_edges": 18,
+    "identity": {
+      "characters": 106,
+      "groups": 10,
+      "grouped_nodes": 17,
+      "floating_characters": 79,
+      "ungrouped_characters": 79,
+      "clusters": [
+        {
+          "identity": "MARVIN CRANE",
+          "members": [
+            "Marvelous Marvin Crane",
+            "Marvin",
+            "Teenage Marvin"
+          ]
+        },
+        {
+          "identity": "Zoe \"Sweets\" Price",
+          "members": [
+            "OE",
+            "ZOE",
+            "Zoe, Pink Ranger"
+          ]
+        },
+        {
+          "identity": "Tommy Oliver",
+          "members": [
+            "OMMY",
+            "Tommy"
+          ]
+        },
+        {
+          "identity": "ANDROS",
+          "members": [
+            "Red Space Ranger",
+            "ROS"
+          ]
+        },
+        {
+          "identity": "Gregory",
+          "members": [
+            "Greg",
+            "Regory"
+          ]
+        },
+        {
+          "identity": "Koa Villet",
+          "members": [
+            "Koa"
+          ]
+        },
+        {
+          "identity": "Ava Taylor",
+          "members": [
+            "Ava"
+          ]
+        },
+        {
+          "identity": "Trini Taylor",
+          "members": [
+            "Trini"
+          ]
+        },
+        {
+          "identity": "Rita Repulsa",
+          "members": [
+            "Rita"
+          ]
+        },
+        {
+          "identity": "ALPHA 5",
+          "members": [
+            "Alpha"
+          ]
+        }
+      ]
+    },
+    "floating": {
+      "total": 1158,
+      "by_kind": {
+        "locations": 120,
+        "dialogue": 410,
+        "props": 113,
+        "action": 421,
+        "characters": 79,
+        "time_of_day": 6,
+        "wardrobe": 9
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 410,
+      "byte_exact": 350,
+      "byte_exact_pct": 85.4,
+      "ws_exact": 407,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "extra": {
+      "locations_nested": 4,
+      "props_owned": 10,
+      "wardrobe_worn": 8
+    },
+    "calls": {
+      "by_stage": {
+        "slice_characters": {
+          "calls": 1,
+          "failed": 0,
+          "input": 33885,
+          "cached": 2688,
+          "output": 1300,
+          "ms": 18930
+        }
+      },
+      "total": {
+        "calls": 1,
+        "failed": 0,
+        "input": 33885,
+        "cached": 2688,
+        "output": 1300,
+        "ms": 18930
+      }
+    },
+    "applies": {
+      "slice_characters": {
+        "jobs": 1,
+        "written": 18,
+        "rejected": 5,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 61,
+      "predicted_pairs": 25,
+      "correct_pairs": 25,
+      "precision": 1,
+      "recall": 0.41,
+      "f1": 0.581,
+      "gold_identities": 11,
+      "gold_identities_complete": 5,
+      "wrong_pairs": [],
+      "pairs": [
+        "character_alpha|character_alpha_5",
+        "character_andros|character_red_space_ranger",
+        "character_andros|character_ros",
+        "character_ava|character_ava_taylor",
+        "character_gregory|character_regory",
+        "character_greg|character_gregory",
+        "character_greg|character_regory",
+        "character_marvelous_marvin_crane|character_marvin",
+        "character_marvelous_marvin_crane|character_marvin_crane",
+        "character_marvelous_marvin_crane|character_teenage_marvin",
+        "character_marvin_crane|character_teenage_marvin",
+        "character_marvin|character_marvin_crane",
+        "character_marvin|character_teenage_marvin",
+        "character_oe|character_zoe",
+        "character_oe|character_zoe_pink_ranger",
+        "character_oe|character_zoe_sweets_price",
+        "character_ommy|character_tommy",
+        "character_ommy|character_tommy_oliver",
+        "character_red_space_ranger|character_ros",
+        "character_rita|character_rita_repulsa",
+        "character_tommy|character_tommy_oliver",
+        "character_trini|character_trini_taylor",
+        "character_zoe_pink_ranger|character_zoe_sweets_price",
+        "character_zoe|character_zoe_pink_ranger",
+        "character_zoe|character_zoe_sweets_price"
+      ]
+    }
+  }
+}
