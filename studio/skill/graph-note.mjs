@@ -308,6 +308,16 @@ export class GraphNoteLoop {
       s.started = true;
       for (let level = 1; level <= 6; level++) if (!s.queue.some(q => q.level === level)) s.queue.push({ level, reason: 'mvg_full_pass', inbox: [] });
       await this._save();
+    } else {
+      // A failed level with no later completion goes back on the queue (start() is the retry; completed levels never re-run).
+      const lastDone = L => Math.max(0, ...s.completed.filter(c => c.level === L).map(c => Date.parse(c.at) || 0));
+      const retry = [...new Set(s.failed.filter(f => (Date.parse(f.at) || 0) > lastDone(f.level)).map(f => f.level))]
+        .filter(L => !s.queue.some(q => q.level === L) && s.current?.level !== L);
+      if (retry.length) {
+        for (const level of retry) s.queue.push({ level, reason: 'retry_failed', inbox: [] });
+        s.queue.sort((a, b) => a.level - b.level);
+        await this._save();
+      }
     }
     this._kick();
     return this.status();

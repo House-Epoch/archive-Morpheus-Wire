@@ -347,3 +347,18 @@ test('a level whose reasoning spends the whole budget retries once at the same e
   assert.equal(l4[1].budget_retry, true);
   assert.equal(l4[1].effort, l4[0].effort);
 });
+
+test('start() again re-queues a failed level once; completed levels never re-run', async () => {
+  let fail = true;
+  const t = make({ script: async ({ level }) => {
+    if (level === 4 && fail) { fail = false; return { text: 'no json here', input: 10, output: 5 }; }
+    return reply({ notes: 'n' + level });
+  } });
+  await t.loop.start(); await t.loop.idle();
+  assert.deepEqual(t.loop.status().failed.map(f => f.level), [4]);
+  await t.loop.start(); await t.loop.idle();
+  assert.deepEqual(t.asks, [1, 2, 3, 4, 5, 6, 4]);
+  assert.deepEqual(t.loop.status().completed.map(c => [c.level, c.reason]).at(-1), [4, 'retry_failed']);
+  await t.loop.start(); await t.loop.idle();
+  assert.equal(t.asks.length, 7);
+});
