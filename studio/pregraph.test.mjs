@@ -192,11 +192,11 @@ const recoveryRun = async (nexts, submitReplies) => {
   const submits = [], events = [], rows = [];
   let n = 0, s = 0;
   const client = { call: async (name, a) => {
-    if (name === 'story_atom_next') return sc(nexts[Math.min(n++, nexts.length - 1)] ?? j1);
+    if (name === 'story_atom_next') return sc(typeof nexts === 'function' ? nexts(submits) : nexts[Math.min(n++, nexts.length - 1)] ?? j1);
     if (name === 'story_atom_submit') { submits.push(a); return submitReplies[Math.min(s++, submitReplies.length - 1)]; }
     throw new Error('unexpected ' + name);
   } };
-  const config = { ...CONFIG, replicateToken: 'k', callModel: async () => ({ text: '{"characters":[{"name":"Z"}]}', input: 5, output: 5 }) };
+  const config = { ...CONFIG, replicateToken: 'k', recoverWaitMs: 30, recoverPollMs: 10, callModel: async () => ({ text: '{"characters":[{"name":"Z"}]}', input: 5, output: 5 }) };
   const r = await runPregraph({ client, project: 'p', report: e => events.push(e), record: e => rows.push(e), config });
   return { r, submits, events, rows };
 };
@@ -213,10 +213,18 @@ test('runPregraph: INTERNAL_ERROR then next moved on -> write landed, run contin
 
 test('runPregraph: INTERNAL_ERROR, cursor unchanged -> same forms resubmitted once and the run continues', async () => {
   const j1 = { stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: { characters: { fields: { name: {} } } } };
-  const { r, submits } = await recoveryRun([j1, j1, { done: true, stage: 'satisfied' }], [internalError(), sc({ accepted: true })]);
+  const { r, submits } = await recoveryRun(sub => (sub.length >= 2 ? { done: true, stage: 'satisfied' } : j1), [internalError(), sc({ accepted: true })]);
   assert.equal(r.done, true);
   assert.equal(submits.length, 2);
   assert.deepEqual(submits[1], submits[0], 'identical forms');
+});
+
+test('runPregraph: INTERNAL_ERROR, the late write lands while waiting -> no resubmit', async () => {
+  const j1 = { stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: { characters: { fields: { name: {} } } } };
+  const { r, submits, events } = await recoveryRun([j1, j1, j1, { done: true, stage: 'satisfied' }], [internalError()]);
+  assert.equal(r.done, true);
+  assert.equal(submits.length, 1, 'the landed job is not submitted again');
+  assert.ok(events.some(e => e.type === 'internal_error_recovered'));
 });
 
 test('runPregraph: INTERNAL_ERROR twice -> blocked, no third submit', async () => {

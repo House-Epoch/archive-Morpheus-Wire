@@ -334,10 +334,17 @@ export async function runPregraph({ client, project, report = () => {}, record =
     const args = { project_id: project, job: job.job, forms };
     let reply = await client.call('story_atom_submit', args);
     if (reply?.structuredContent?.code !== 'INTERNAL_ERROR') return { reply };
-    const moved = await next();
-    if (done(moved) || moved.job !== job.job) {
-      report({ type: 'internal_error_recovered', job: job.job });
-      return { reply: { structuredContent: { accepted: true } }, recovered: true, moved };
+    // Seen live: Story Atom's store call timed out at 15 s while the database still finished the write; resubmitting at
+    // once raced that write and timed out too. So watch the cursor for a while before the one resubmit.
+    const waitMs = config.recoverWaitMs ?? 90000, pollMs = config.recoverPollMs ?? 5000, t0 = Date.now();
+    for (;;) {
+      const moved = await next();
+      if (done(moved) || moved.job !== job.job) {
+        report({ type: 'internal_error_recovered', job: job.job, waited_ms: Date.now() - t0 });
+        return { reply: { structuredContent: { accepted: true } }, recovered: true, moved };
+      }
+      if (Date.now() - t0 >= waitMs || aborted()) break;
+      await sleep(pollMs);
     }
     reply = await client.call('story_atom_submit', args);
     return { reply };
