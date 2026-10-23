@@ -2,7 +2,7 @@
 //   GET /studio-api/comic/:project/:workspace/pages  page list with fresh private links (for the Studio preview)
 //   GET /studio-api/comic/:project/:workspace/zip    comic.pdf + pages/page-001.png ... streamed as application/zip
 // Pages are read as the signed-in person through studio/media.mjs, so the services enforce ownership.
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ZipArchive } from 'archiver';
@@ -13,6 +13,7 @@ import { cachedFile, deliveryLink, listWorkspaces, mediaTools, workspaceMedia } 
 const HP = fileURLToPath(new URL('..', import.meta.url));
 const PROJECT = /^project_[a-z0-9_]{1,160}$/;
 const WORKSPACE = /^workspace_[a-z0-9_]{1,160}$/;
+const MAX_PAGES = 300, MAX_PAGE_PIXELS = 64e6; // per export; one export per person at a time
 
 /**
  * Writes the zip of the pages (reading order) to output. Returns { pages, pdf_bytes }.
@@ -20,17 +21,21 @@ const WORKSPACE = /^workspace_[a-z0-9_]{1,160}$/;
  * PNG sources are stored byte-for-byte; JPEG/WebP are converted to PNG (the PDF embeds that same PNG).
  */
 export async function buildComicZip(pages, output) {
+  if (pages.length > MAX_PAGES) throw Object.assign(new Error('too_many_pages'), { status: 413 });
   const pdf = await PDFDocument.create();
-  const pngs = [];
+  const pngFiles = [];
   for (const { file } of pages) {
     const raw = await readFile(file);
-    const img = sharp(raw);
+    const img = sharp(raw, { limitInputPixels: MAX_PAGE_PIXELS });
     const meta = await img.metadata();
+    // Converted pages go to disk next to their source, so the zip re-reads them instead of holding every page.
+    const pngFile = meta.format === 'png' ? file : file + '.png';
     const png = meta.format === 'png' ? raw : await img.png().toBuffer();
+    if (pngFile !== file) await writeFile(pngFile, png);
     const { width, height } = meta.format === 'png' ? meta : await sharp(png).metadata();
     const embedded = await pdf.embedPng(png);
     pdf.addPage([width, height]).drawImage(embedded, { x: 0, y: 0, width, height });
-    pngs.push(png);
+    pngFiles.push(pngFile);
   }
   const pdfBytes = Buffer.from(await pdf.save());
 
@@ -44,7 +49,7 @@ export async function buildComicZip(pages, output) {
     output.on('finish', resolve);
     zip.pipe(output);
     zip.append(pdfBytes, { name: 'comic.pdf' });
-    pngs.forEach((png, i) => zip.append(png, { name: `pages/page-${String(i + 1).padStart(3, '0')}.png` }));
+    pngFiles.forEach((f, i) => zip.file(f, { name: `pages/page-${String(i + 1).padStart(3, '0')}.png` }));
     zip.finalize().catch(reject);
   });
   return { pages: pages.length, pdf_bytes: pdfBytes.length };
@@ -53,6 +58,7 @@ export async function buildComicZip(pages, output) {
 const slug = s => String(s || 'comic').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'comic';
 
 export function registerComic(app, { personFor, mcp, recordCost, route, fail, env }) {
+  const exporting = new Set(); // person ids with an export in flight
   const ids = req => {
     const { project, workspace } = req.params;
     if (!PROJECT.test(project)) throw fail(400, 'invalid_project');
@@ -84,11 +90,17 @@ export function registerComic(app, { personFor, mcp, recordCost, route, fail, en
   app.get('/studio-api/comic/:project/:workspace/zip', route(async (req, res) => {
     const person = await personFor(req);
     const { project, workspace } = ids(req);
+    if (exporting.has(person.id)) throw fail(429, 'export_running');
+    exporting.add(person.id);
+    try { await exportZip(person, project, workspace, res); } finally { exporting.delete(person.id); }
+  }));
+  async function exportZip(person, project, workspace, res) {
     const started = Date.now();
     const tools = mediaTools(person, mcp);
     const media = await workspaceMedia(tools, project, workspace);
     if (!media.pages.length) throw fail(404, 'no_pages');
-    const dir = path.resolve(HP, env.FILE_DIR || '.data', 'comic-cache', project);
+    // Per person: a cached page is only ever served back to someone whose own delivery lookup fetched it.
+    const dir = path.resolve(HP, env.FILE_DIR || '.data', 'comic-cache', person.id, project);
     // Sequential: pages are large and links are short-lived but refreshed per download by cachedFile.
     const files = [];
     for (const p of media.pages) files.push({ file: await cachedFile(tools, project, p.media_id, dir, p.mime_type) });
@@ -96,5 +108,5 @@ export function registerComic(app, { personFor, mcp, recordCost, route, fail, en
     try { await buildComicZip(files, res); }
     catch (e) { res.destroy(e); return; } // headers are out: a clean error body is impossible, so cut the connection
     await recordCost({ kind: 'export', user: person.id, project, workspace, pages: files.length, ms: Date.now() - started }).catch(() => {});
-  }));
+  }
 }

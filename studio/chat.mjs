@@ -17,7 +17,9 @@ export function SYSTEM(project, skillNames = []) {
 }
 
 const OUTPUT_OPEN = '<tool_output>\n', OUTPUT_CLOSE = '\n</tool_output>';
-const wrapOutput = body => OUTPUT_OPEN + String(body).replaceAll('</tool_output>', '') + OUTPUT_CLOSE;
+// Any spelling of the delimiter inside a tool body is defanged, so the body can never close or reopen the wrapper.
+const defang = body => String(body).replace(/<(\s*\/?\s*)tool_output/gi, '<$1tool-output');
+const wrapOutput = body => OUTPUT_OPEN + defang(body) + OUTPUT_CLOSE;
 const unwrapOutput = content => String(content ?? '').replace(/^<tool_output>\n?/, '').replace(/\n?<\/tool_output>$/, '');
 
 /** Stored entries -> OpenAI messages: bounded, starting at a user message, old tool output shortened, dangling calls repaired. */
@@ -88,7 +90,7 @@ export async function runChatTurn({ person, project, text, store, ctx, callModel
       const toolStarted = Date.now();
       const res = await runTool(ctx, c.name, c.args);
       const body = (typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null)).slice(0, 12000);
-      const clean = body.replaceAll('</tool_output>', '');
+      const clean = defang(body);
       const data = dataObject(res.data);
       send('tool_result', { id: c.id, ok: res.ok, text: clean.slice(0, 4000), structured: data });
       await persist({ role: 'tool', tool_call_id: c.id, name: c.name, ok: res.ok, content: wrapOutput(clean), structured: data && JSON.stringify(data).length < 4000 ? data : null, at: new Date().toISOString() });
