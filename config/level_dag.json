@@ -22,7 +22,7 @@
     "advancements":       { "level": 3, "label": "Advancements",       "id_prefix": "advancement",        "born_from": ["era", "world"], "description": "Development of technologies, crafts, infrastructure and capabilities." },
     "events":             { "level": 3, "label": "Events",             "id_prefix": "event",              "born_from": ["story_time", "world"], "description": "Occurrences and changes anchored to time." },
 
-    "characters":         { "level": 4, "label": "Characters",         "id_prefix": "character",          "born_from": ["culture", "events"], "description": "Individuals or collective beings who act, speak, want or are acted upon." },
+    "characters":         { "level": 4, "label": "Characters",         "id_prefix": "character",          "born_from": ["culture", "events", "characters"], "description": "Individuals or collective beings who act, speak, want or are acted upon." },
     "locations":          { "level": 4, "label": "Locations",          "id_prefix": "location",           "born_from": ["setting", "world"], "description": "The places where story moments occur, including places nested inside other places." },
     "props":              { "level": 4, "label": "Props",              "id_prefix": "prop",               "born_from": ["advancements", "culture"], "description": "Physical objects that are seen, held, used or matter to the story." },
     "factions":           { "level": 4, "label": "Factions",           "id_prefix": "faction",            "born_from": ["culture", "world"], "description": "Groups, organizations, families or alliances bound by shared identity, loyalty or purpose." },

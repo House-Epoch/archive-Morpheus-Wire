@@ -1,7 +1,5 @@
 // Public form repairs. Retirement preserves the full node/version history and refuses referenced or media-bearing nodes.
-// node_retire WITH `replacement` is the merge: incoming references are repointed to the replacement and the retired node's
-// time points are added to it before the retire. No generic split/retype and no cross-node transaction (writes are ordered,
-// not atomic). One project writer remains required.
+// This deliberately does not claim generic merge/split/retype or a cross-node transaction. One project writer remains required.
 import {loadGraph} from './validator.mjs';
 import {updateNode} from './nodes.mjs';
 import {raiseFlag} from './flags.mjs';
@@ -10,14 +8,6 @@ import {SEMANTIC_RULES,semanticProblems,semanticKey} from './semantics.mjs';
 const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const contains=(v,id)=>v===id || (Array.isArray(v)?v.some(x=>contains(x,id)):object(v)?Object.entries(v).some(([key,x])=>key===id||key.startsWith(id+':')||contains(x,id)):false);
-const swap=(v,id,rep)=>{
-  if(v===id)return rep;
-  if(Array.isArray(v)){const out=v.map(x=>swap(x,id,rep));return out.every(x=>x===null||typeof x!=='object')?[...new Set(out)]:out;}
-  if(object(v))return Object.fromEntries(Object.entries(v).map(([k,x])=>[k===id?rep:k.startsWith(id+':')?rep+k.slice(id.length):k,swap(x,id,rep)]));
-  return v;
-};
-const swapPatch=(row,keys,id,rep)=>Object.fromEntries(keys.filter(k=>row[k]!==undefined&&contains(row[k],id)).map(k=>[k,swap(row[k],id,rep)]));
-const ancestors=(graph,start)=>{const seen=new Set(),stack=[start];while(stack.length){const x=stack.pop();if(seen.has(x))continue;seen.add(x);stack.push(...(graph.parents.get(x)||[]));}return seen;};
 const canonical=relations=>relations.map(r=>({...r,time_points:[...new Set(r.time_points)].sort()})).sort((a,b)=>semanticKey(a).localeCompare(semanticKey(b)));
 async function reject(store,project_id,index,node,messages,kind='invalid_form') {
   const problems=messages.map(message=>({kind,message}));
@@ -31,9 +21,9 @@ export function buildRetireForm(graph) {
     expected_version:{type:'integer',minimum:1,required:true,description:'Current node version; stale writes are refused.'},
     reason:{type:'text',required:true,description:'Why this node is erroneous. Retirement is audited, not physical deletion.'},
     time_points:{type:'ref[]',required:true,options:[...graph.timePoints].sort(),description:'Source evidence for the correction, selected from this node time points.'},
-    replacement:{type:'ref',options:[...graph.nodes.keys()].sort(),description:'Merge: the fullest-named active node of the same kind. Every incoming reference of the retired node is repointed to it and the retired node time points are added to it. Without it the node is simply retired.'},
+    replacement:{type:'ref',options:[...graph.nodes.keys()].sort(),description:'Correct existing node, if one was separately created; records provenance only and rewrites no references.'},
   },known_nodes:[...graph.nodes.values()].map(n=>({node:n.id,kind:n.kind,version:n.version})),
-  how:'Without replacement: retire only an unreferenced node without media (correct references first). With replacement: merge the duplicate into that same-kind node. A node with linked media is refused. History remains readable by its original id. Generic split/retype is unsupported.'};
+  how:'Retire only an unreferenced node without media. Correct time points and all incoming references first using their own forms. Refusal lists blockers. History remains readable by its original id. Generic merge/split/retype is unsupported.'};
 }
 export async function submitSemanticForm(store,{project_id,entries,written_by='system',deferredSources=new Set()}) {
   const graph=await loadGraph(store,project_id),written=[],rejected=[],flags=[],groups=new Map();
@@ -96,65 +86,23 @@ export async function submitRetireForm(store,{project_id,entries,written_by='sys
       if(!node)problems.push('node must be an active same-project node');
       if(!Number.isInteger(e.expected_version)||e.expected_version<1)problems.push('expected_version is required');
       if(typeof e.reason!=='string'||!e.reason.trim()||e.reason.length>1000)problems.push('reason must be nonempty text of at most 1000 characters');
-      // A merge (replacement given) cites evidence anywhere in the project: the duplicate's own time points are not required.
-      if(!Array.isArray(e.time_points)||!e.time_points.length||e.time_points.some(t=>!graph.timePoints.has(t)||(e.replacement===undefined&&!(node?.time_points||[]).includes(t))))problems.push('time_points must cite existing source-node evidence');
+      if(!Array.isArray(e.time_points)||!e.time_points.length||e.time_points.some(t=>!graph.timePoints.has(t)||!(node?.time_points||[]).includes(t)))problems.push('time_points must cite existing source-node evidence');
       if(e.replacement!==undefined&&(!graph.nodes.has(e.replacement)||e.replacement===e.node))problems.push('replacement must be a different active same-project node');
-      else if(e.replacement!==undefined&&node&&graph.nodes.get(e.replacement).kind!==node.kind)problems.push('replacement must be an active node of the same kind ('+node.kind+')');
     }
     if(node && Number.isInteger(e?.expected_version)&&node.version!==e.expected_version){
       const r=await reject(store,project_id,index,node.id,['Node version changed; re-read before retiring.'],'write_conflict');rejected.push(r.entry);flags.push(...r.flags);continue;
     }
     if(!problems.length){
-      const refsOf=async()=>{
-        const [edges,tps,workspaces,project]=await Promise.all([store.list('sa_edges',{project_id,parent_id:node.id}),store.list('sa_time_points',{project_id}),store.list('sa_workspaces',{project_id}),store.get('sa_projects',{id:project_id})]);
-        return {edges,tps,workspaces,project,refs:[
-          ...edges.filter(x=>graph.nodes.has(x.child_id)).map(x=>'born_from:'+x.child_id),
-          ...[...graph.nodes.values()].filter(n=>n.id!==node.id&&contains(n.fields,node.id)).map(n=>'node:'+n.id),
-          ...tps.filter(t=>contains({location:t.location,cast:t.cast,props:t.props,media:t.media,frame_review:t.frame_review},node.id)).map(t=>'time_point:'+t.id),
-          ...workspaces.filter(w=>contains(w,node.id)).map(w=>'workspace:'+w.id),
-          ...(contains(project,node.id)?['project']:[]),
-        ]};
-      };
-      let found=await refsOf();
+      const [edges,tps,workspaces,project]=await Promise.all([store.list('sa_edges',{project_id,parent_id:node.id}),store.list('sa_time_points',{project_id}),store.list('sa_workspaces',{project_id}),store.get('sa_projects',{id:project_id})]);
+      const refs=[
+        ...edges.filter(x=>graph.nodes.has(x.child_id)).map(x=>'born_from:'+x.child_id),
+        ...[...graph.nodes.values()].filter(n=>n.id!==node.id&&contains(n.fields,node.id)).map(n=>'node:'+n.id),
+        ...tps.filter(t=>contains({location:t.location,cast:t.cast,props:t.props,media:t.media,frame_review:t.frame_review},node.id)).map(t=>'time_point:'+t.id),
+        ...workspaces.filter(w=>contains(w,node.id)).map(w=>'workspace:'+w.id),
+        ...(contains(project,node.id)?['project']:[]),
+      ];
+      if(refs.length)problems.push('Incoming references remain: '+refs.join(', '));
       if((node.media||[]).length)problems.push('Linked media remains; retirement cannot detach or orphan assets');
-      else if(e.replacement!==undefined&&found.refs.length){
-        // MERGE: repoint every incoming reference to the replacement, then fall through to the normal retire.
-        const rep=graph.nodes.get(e.replacement),plan=new Map();
-        const planOf=id=>{if(!plan.has(id))plan.set(id,{});return plan.get(id);};
-        const childIds=[...new Set(found.edges.filter(x=>graph.nodes.has(x.child_id)).map(x=>x.child_id))];
-        const upstream=ancestors(graph,rep.id);
-        for(const c of childIds)if(c!==rep.id&&upstream.has(c))problems.push('Merging would close a born_from cycle through '+c);
-        if(!problems.length){
-          for(const c of childIds){
-            const cur=await store.list('sa_edges',{project_id,child_id:c}),seen=new Set(),next=[];
-            for(const x of cur){
-              const pid=x.parent_id===node.id?rep.id:x.parent_id;
-              if(pid===c||seen.has(pid))continue;seen.add(pid);
-              next.push(x.parent_id===node.id?{parent_id:pid,parent_kind:rep.kind,status:'resolved'}:{parent_id:x.parent_id,parent_kind:x.parent_kind,status:x.status});
-            }
-            planOf(c).edges=next;
-          }
-          for(const n of graph.nodes.values())if(n.id!==node.id&&contains(n.fields,node.id))planOf(n.id).fields=swap(n.fields,node.id,rep.id);
-          const mergedTps=[...new Set([...(rep.time_points||[]),...(node.time_points||[])])];
-          if(mergedTps.length!==(rep.time_points||[]).length)planOf(rep.id).time_points=mergedTps;
-          let conflict=false;
-          for(const [id,change] of plan){
-            const cur=graph.nodes.get(id),patch={};
-            if(change.fields)patch.fields=change.fields;
-            if(change.time_points)patch.time_points=change.time_points;
-            const w=await updateNode(store,{project_id,id,expected_version:cur.version,patch,edges:change.edges,written_by,reason:'merged duplicate '+node.id+' into '+rep.id});
-            if(w.conflict!==undefined){conflict=true;problems.push('Node '+id+' changed during the merge; re-read and resubmit');break;}
-          }
-          if(!conflict){
-            for(const t of found.tps){const patch=swapPatch(t,['location','cast','props','media','frame_review'],node.id,rep.id);if(Object.keys(patch).length)await store.update('sa_time_points',{project_id,id:t.id},patch);}
-            for(const w of found.workspaces){const patch=swapPatch(w,Object.keys(w).filter(k=>k!=='id'&&k!=='project_id'),node.id,rep.id);if(Object.keys(patch).length)await store.update('sa_workspaces',{project_id,id:w.id},patch);}
-            const pp=swapPatch(found.project,Object.keys(found.project||{}).filter(k=>k!=='id'),node.id,rep.id);
-            if(Object.keys(pp).length)await store.update('sa_projects',{id:project_id},pp);
-            found=await refsOf();
-          }
-        }
-      }
-      if(!problems.length&&found.refs.length)problems.push('Incoming references remain: '+found.refs.join(', '));
     }
     if(problems.length){const r=await reject(store,project_id,index,node?.id||null,problems);rejected.push(r.entry);flags.push(...r.flags);continue;}
     const retired={at:new Date().toISOString(),reason:e.reason.trim(),time_points:[...new Set(e.time_points)].sort(),written_by,...(e.replacement?{replacement:e.replacement}:{})};

@@ -19,7 +19,8 @@ test('born_from in the config equals the LEVEL DAG arrows on the board, exactly'
   const arrows = [...section.matchAll(/^- ARROW: (.+?) → (.+)$/gm)].map(m => [m[1].trim(), m[2].trim()]);
   const root = arrows.filter(([, to]) => to.startsWith('TIME POINTS'));
   const edges = arrows.filter(([, to]) => !to.startsWith('TIME POINTS')).map(([c, p]) => `${slug(c)}->${slug(p)}`).sort();
-  const config = KINDS.flatMap(k => DAG.kinds[k].born_from.map(p => `${k}->${p}`)).sort();
+  // 13j (Nik 23:36): same identity = identity parent, characters born_from the canonical character node; instance cycles stay refused by the validator
+  const config = KINDS.flatMap(k => DAG.kinds[k].born_from.map(p => `${k}->${p}`)).filter(e => e !== 'characters->characters').sort();
   assert.deepEqual(config, edges);
   assert.deepEqual(root.map(([c]) => slug(c)).sort(), ['genre', 'space', 'theme', 'time']);
   assert.deepEqual(KINDS.filter(isRootKind).sort(), ['genre', 'space', 'theme', 'time']);
@@ -27,7 +28,10 @@ test('born_from in the config equals the LEVEL DAG arrows on the board, exactly'
 
 test('kind DAG is acyclic, every parent is a kind, parents never sit above the child', () => {
   const sameLevel = [];
+  // 13j (Nik 23:36): same identity = identity parent, characters born_from the canonical character node; instance cycles stay refused by the validator
+  assert.ok(DAG.kinds.characters.born_from.includes('characters'));
   for (const k of KINDS) for (const p of DAG.kinds[k].born_from) {
+    if (k === 'characters' && p === 'characters') continue;
     assert.ok(KINDS.includes(p), `${k} -> ${p}`);
     assert.ok(levelOf(p) <= levelOf(k), `${k} -> ${p} points up`);
     if (levelOf(p) === levelOf(k)) sameLevel.push(`${k}->${p}`);
@@ -37,12 +41,13 @@ test('kind DAG is acyclic, every parent is a kind, parents never sit above the c
   assert.deepEqual(sameLevel.sort(), ['advancements->world', 'culture->world', 'events->world', 'existence->world']);
   const seen = new Set(), onPath = new Set();
   const visit = k => { if (onPath.has(k)) throw new Error('cycle at ' + k); if (seen.has(k)) return;
-    onPath.add(k); DAG.kinds[k].born_from.forEach(visit); onPath.delete(k); seen.add(k); };
+    onPath.add(k); DAG.kinds[k].born_from.filter(p => !(k === 'characters' && p === 'characters')).forEach(visit); onPath.delete(k); seen.add(k); };
   KINDS.forEach(visit);
 });
 
 test('edge checks, time point rule and id-prefix lookup', () => {
   assert.ok(isAllowedEdge('arcs', 'characters'));
+  assert.ok(isAllowedEdge('characters', 'characters'));   // 13j identity edge (the one documented exception)
   assert.ok(isAllowedEdge('progression', 'perspective'));
   assert.ok(!isAllowedEdge('characters', 'arcs'));
   assert.ok(!isAllowedEdge('time_of_day', 'setting'));   // board arrow is Time of Day -> Time only

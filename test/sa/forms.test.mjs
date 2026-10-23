@@ -167,3 +167,20 @@ test('kind-specific reference fields: wardrobe worn_by, faction members, relatio
   const bad = await submitForm(store, { project_id, kind: 'wardrobe', entries: [{ name: 'Hat', worn_by: ['location_bar'], time_points: at }] });
   assert.match(bad.rejected[0].problems[0].message, /worn_by must list existing characters nodes/);
 });
+
+test('13j identity edge: character_evan born_from character_evan_mercer is stored; self and 2-node cycles are refused', async () => {
+  const { store, project_id } = await projectWithTimePoints(1);
+  const at = ['time_point_0001'];
+  await submitForm(store, { project_id, kind: 'characters', entries: [{ name: 'Evan Mercer', time_points: at }, { name: 'Evan', time_points: at }] });
+  const ok = await submitForm(store, { project_id, kind: 'characters', entries: [{ node: 'character_evan', expected_version: 1, born_from: ['character_evan_mercer'] }] });
+  assert.deepEqual(ok.rejected, []);
+  const edges = await store.list('sa_edges', { project_id, child_id: 'character_evan' });
+  assert.deepEqual(edges.map(e => [e.parent_id, e.parent_kind, e.status]), [['character_evan_mercer', 'characters', 'resolved']]);
+  const cycle = await submitForm(store, { project_id, kind: 'characters', entries: [{ node: 'character_evan_mercer', expected_version: 1, born_from: ['character_evan'] }] });
+  assert.equal(cycle.rejected.length, 1);
+  assert.match(JSON.stringify(cycle.rejected), /cycle/);
+  const self = await submitForm(store, { project_id, kind: 'characters', entries: [{ node: 'character_evan_mercer', expected_version: 1, born_from: ['character_evan_mercer'] }] });
+  assert.equal(self.rejected.length, 1);
+  assert.match(JSON.stringify(self.rejected), /itself/);
+  assert.deepEqual(await store.list('sa_edges', { project_id, child_id: 'character_evan_mercer' }), []);
+});
