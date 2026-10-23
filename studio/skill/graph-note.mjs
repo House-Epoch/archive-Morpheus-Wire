@@ -400,10 +400,21 @@ export class GraphNoteLoop {
   async _model(stage, { tier1, tier2, tier3, format, snap = null }) {
     const config = this.config, effort = config.graphNoteEffort ?? 'xhigh';
     const t0 = Date.now();
-    let res = null, error = '';
+    let res = null, error = '', maxTokens = config.repairMaxTokens, budgetRetry = false;
     for (let attempt = 1; attempt <= 2 && !res; attempt++) {
-      try { res = await tieredCall(this.ask, { callType: stage, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens: config.repairMaxTokens, signal: this.signal, config }); }
+      try { res = await tieredCall(this.ask, { callType: stage, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens, signal: this.signal, config }); }
       catch (e) { error = String(e?.message ?? e); if (!e?.transport || this._stopped()) break; } // one retry, on transport failure only
+    }
+    // Reasoning spent the whole output budget and no answer came out (live Julie L4: 32768/32768 reasoning): one retry at
+    // the same effort with twice the budget. The spent call is recorded on its own row.
+    const spent = o => o && !/\{/.test(String(o.text ?? '')) && Number(o.reasoning) > 0 && Number(o.reasoning) >= Number(o.output) * 0.98;
+    if (spent(res?.out) && !this._stopped()) {
+      await this.record({ kind: 'model', stage, project: this.project, provider: config.provider, model: config.repairModel, effort,
+        input_tokens: res.out.input, output_tokens: res.out.output, total_tokens: res.out.input + res.out.output, reasoning_tokens: res.out.reasoning,
+        ms: Date.now() - t0, outcome: 'budget_spent', max_tokens: maxTokens, ...(res.fields ?? {}) });
+      maxTokens = maxTokens * 2; budgetRetry = true; res = null;
+      try { res = await tieredCall(this.ask, { callType: stage, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens, signal: this.signal, config }); }
+      catch (e) { error = String(e?.message ?? e); }
     }
     const out = res?.out ?? null;
     const ms = Date.now() - t0;
@@ -417,7 +428,7 @@ export class GraphNoteLoop {
     const counts = newVsReused({ refs, news }, snap?.idSet ?? new Set(), snap?.names ?? new Set());
     await this.record({ kind: 'model', stage, project: this.project, provider: config.provider, model: config.repairModel, effort,
       input_tokens: input, output_tokens: output, total_tokens: input + output, ...(out?.reasoning !== undefined ? { reasoning_tokens: out.reasoning } : {}), ms,
-      outcome: out ? 'answered' : 'failed', ...(out ? {} : { reason: error.slice(0, 300) }), ...(res?.fields ?? usageFields(null, stage, tier1, tier2)), ...counts });
+      outcome: out ? 'answered' : 'failed', ...(out ? {} : { reason: error.slice(0, 300) }), ...(budgetRetry ? { budget_retry: true, max_tokens: maxTokens } : {}), ...(res?.fields ?? usageFields(null, stage, tier1, tier2)), ...counts });
     if (!out) throw new Error('model call failed: ' + error);
     if (parseError) throw parseError;
     return { decision, tokens: input + output, ms };

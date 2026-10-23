@@ -329,3 +329,21 @@ test('prevalidate: a row is recorded and an entry Story Atom would refuse is not
   assert.ok(!sent.some(e => e.name === 'Pier'));
   assert.equal(t.rows.find(r => r.kind === 'graph_note_level' && r.level === 4).prevalidate_skipped, 1);
 });
+
+test('a level whose reasoning spends the whole budget retries once at the same effort with twice the budget', async () => {
+  const budgets = [];
+  let spent = false;
+  const t = make({ script: async ({ level, maxTokens }) => {
+    budgets.push([level, maxTokens]);
+    if (level === 4 && !spent) { spent = true; return { text: '', input: 100, output: 1000, reasoning: 1000 }; }
+    return reply({ notes: 'n' + level });
+  } });
+  await t.loop.start(); await t.loop.idle();
+  assert.deepEqual(t.loop.status().completed.map(c => c.level), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(t.loop.status().failed, []);
+  assert.deepEqual(budgets.filter(([l]) => l === 4), [[4, 1000], [4, 2000]]);
+  const l4 = t.rows.filter(r => r.kind === 'model' && r.stage === 'graph_note_L4');
+  assert.deepEqual(l4.map(r => r.outcome), ['budget_spent', 'answered']);
+  assert.equal(l4[1].budget_retry, true);
+  assert.equal(l4[1].effort, l4[0].effort);
+});
