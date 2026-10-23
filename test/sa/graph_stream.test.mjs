@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {EventEmitter} from 'node:events';
 import {createGraphStream,streamTicket,verifyStreamTicket,graphPatch} from '../../service/sdk/graph-stream.mjs';
 import {createMemoryStore} from '../../service/sa/store/memory.mjs';
 const secret='test-stream-secret-only';
@@ -63,4 +64,28 @@ test('SSE rejects unauthorized viewers, streams revisions shared across replicas
   assert.match(first,/event: snapshot/);assert.match(first,/character_generic/);
   await r.cancel();
  }finally{for(const c of controllers)c.abort();stream.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
+});
+test('an expired viewer is renewed, ended and dropped; later ticks never write to the ended response',async()=>{
+ const store=createMemoryStore();
+ await store.insert('sa_users',{id:'user_owner'});
+ await store.insert('sa_projects',{id:'project_a',owner_id:'user_owner',name:'Generic'});
+ await store.insert('sa_graph_revisions',{project_id:'project_a',revision:0});
+ const graph={project:{id:'project_a',name:'Generic'},nodes:[],timepoints:[],edges:[]};
+ let t=1000000;
+ const stream=createGraphStream({store,secret,interval:60000,now:()=>t,getGraph:async()=>({_meta:{graph:structuredClone(graph)}})});
+ const fake=()=>{const w=[],res=new EventEmitter();Object.assign(res,{w,destroyed:false,writableEnded:false,writableLength:0,
+  writeHead(){},flushHeaders(){},write(x){if(res.writableEnded)throw Object.assign(new Error('write after end'),{code:'ERR_STREAM_WRITE_AFTER_END'});w.push(x);return true;},
+  end(){res.writableEnded=true;}});return res;};
+ const a=fake(),b=fake();
+ await stream.handle({headers:{authorization:'Bearer '+streamTicket(secret,'user_owner','project_a',t)}},a);
+ t+=20000;
+ await stream.handle({headers:{authorization:'Bearer '+streamTicket(secret,'user_owner','project_a',t)}},b);
+ t=1000000+300001;const written=a.w.length;
+ await stream.tick();
+ assert.ok(a.w.slice(written).join('').includes('event: renew'));assert.ok(a.writableEnded);
+ const after=a.w.length;t+=11000;
+ await stream.tick();
+ assert.equal(a.w.length,after,'no write to the ended response');
+ assert.ok(b.w.join('').includes('heartbeat'));
+ stream.close();
 });
