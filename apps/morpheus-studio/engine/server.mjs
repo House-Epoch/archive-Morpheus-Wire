@@ -239,7 +239,7 @@ route('GET', '/api/projects/:id/timeline', async ({ id }) => {
     try {
       const r = await e.rt.local.repo.media('user_local', 'list_media', { project_id: pid });
       media = (r.media || r.items || (Array.isArray(r) ? r : [])).filter(m => m.status === 'ready').map(m => ({
-        media_id: m.media_id, mime_type: m.mime_type, filename: m.filename, role: m.role ?? null, time_point: m.time_point ?? null,
+        media_id: m.media_id, mime_type: m.mime_type, filename: m.filename ?? String(m.object_path).split("/").pop(), role: m.role ?? null, time_point: m.time_point ?? null,
         url: `/api/projects/${id}/media/${String(m.object_path).split('/').map(encodeURIComponent).join('/')}`, duration_ms: m.duration_ms ?? null, time_point_ids: [] }));
     } catch (err) { log('timeline', { error: err.message }); }
   }

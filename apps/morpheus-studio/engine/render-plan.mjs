@@ -59,7 +59,11 @@ export async function resolveRenderPlan(rt, projectId) {
   try { timepoints = (await rt.graph()).graph.timepoints || []; } catch {}
   const saved = await savedAudio(rt.local.db, projectId);
   const muted = new Set(Array.isArray(saved?.muted) ? saved.muted : []);
-  const pics = orderByTimePoint(all.filter(m => /^(image|video)\//.test(m.mime_type)), timepoints);
+  const story = await storyOrder(rt, projectId, timepoints);
+  // pictures the person made (not the code-made crops of a sheet), each placed at its story time point: its own time point
+  // link, else the earliest time point of the graph node it is linked to (a character / location reference)
+  const pics = orderByTimePoint(all.filter(m => /^(image|video)\//.test(m.mime_type) && !story.derived.has(m.media_id))
+    .map(m => ({ ...m, time_point: story.at.get(m.media_id) ?? m.time_point ?? null })), timepoints);
   const clips = pics.map(m => clipFor(m, muted.has(m.media_id))).filter(Boolean);
   let a1 = audioClip(idOf(saved?.a1));
   if (!a1) {
