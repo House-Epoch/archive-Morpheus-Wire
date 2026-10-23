@@ -38,8 +38,12 @@ function pickItem(idx, kind, of, tp) {
     if (exact) return exact;
     const part = here.find(n => { const m = normName(n.name); return m && (m.includes(o) || o.includes(m)); });
     if (part) return part;
+    // Seen live (Julie): the Time Graph often names an outfit after its wearer ({name: "Milo", appearance: "shirt"}),
+    // so the outfit text is in appearance, not in the name.
+    const look = here.find(n => { const m = normName(text(n.fields?.appearance)); return m && (m === o || m.includes(o) || o.includes(m)); });
+    if (look) return look;
   }
-  if (kind === 'action' && here.length === 1) return here[0];
+  if ((kind === 'action' || kind === 'wardrobe') && here.length === 1) return here[0];
   return null;
 }
 

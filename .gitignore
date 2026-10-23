@@ -4,3 +4,4 @@ dist/
 .data/
 supabase/.temp/
 logs/
+.data-loop/
