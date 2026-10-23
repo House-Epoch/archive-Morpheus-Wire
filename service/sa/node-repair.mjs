@@ -96,7 +96,8 @@ export async function submitRetireForm(store,{project_id,entries,written_by='sys
       if(!node)problems.push('node must be an active same-project node');
       if(!Number.isInteger(e.expected_version)||e.expected_version<1)problems.push('expected_version is required');
       if(typeof e.reason!=='string'||!e.reason.trim()||e.reason.length>1000)problems.push('reason must be nonempty text of at most 1000 characters');
-      if(!Array.isArray(e.time_points)||!e.time_points.length||e.time_points.some(t=>!graph.timePoints.has(t)||!(node?.time_points||[]).includes(t)))problems.push('time_points must cite existing source-node evidence');
+      // A merge (replacement given) cites evidence anywhere in the project: the duplicate's own time points are not required.
+      if(!Array.isArray(e.time_points)||!e.time_points.length||e.time_points.some(t=>!graph.timePoints.has(t)||(e.replacement===undefined&&!(node?.time_points||[]).includes(t))))problems.push('time_points must cite existing source-node evidence');
       if(e.replacement!==undefined&&(!graph.nodes.has(e.replacement)||e.replacement===e.node))problems.push('replacement must be a different active same-project node');
       else if(e.replacement!==undefined&&node&&graph.nodes.get(e.replacement).kind!==node.kind)problems.push('replacement must be an active node of the same kind ('+node.kind+')');
     }

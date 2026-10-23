@@ -275,3 +275,14 @@ test('node_retire with replacement merges: references repoint, time points join,
   assert.ok((await loadGraph(store,project_id)).reservedIds.has(dup));
   assert.equal((await readNode(store,project_id,dup)).node.fields._retired.replacement,keep);
 });
+
+test('a merge may cite any existing project time point as evidence; a plain retire still needs the node own time points',async()=>{
+  const {store,project_id}=await fixture();
+  const dup='character_ivo',keep='character_ren';
+  await store.update('sa_nodes',{project_id,id:dup},{time_points:[at[0]]});
+  const dupNode=await store.get('sa_nodes',{project_id,id:dup});
+  const r=await applyForms(store,{project_id,stage:'change',forms:{node_retire:[{node:dup,expected_version:dupNode.version,replacement:keep,reason:'Same person',time_points:[at[1]]}]}});
+  assert.deepEqual(r.results.node_retire.rejected,[]);
+  const plain=await applyForms(store,{project_id,stage:'change',forms:{node_retire:[{node:'prop_lantern',expected_version:1,reason:'x',time_points:['time_point_9999']}]}});
+  assert.match(JSON.stringify(plain.results.node_retire.rejected),/source-node evidence/);
+});
