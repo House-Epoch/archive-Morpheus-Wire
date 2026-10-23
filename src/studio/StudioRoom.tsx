@@ -128,16 +128,16 @@ export function StudioRoom({ token, project }: { token: string; project: string 
       if (event === 'text') update(m => ({ ...m, content: m.content + (d.delta ?? '') }));
       else if (event === 'tool') update(m => ({ ...m, tools: [...m.tools, { id: d.id ?? '', name: d.name ?? '', state: 'running' }] }));
       else if (event === 'tool_result') update(m => ({ ...m, tools: m.tools.map(t => t.id === d.id ? { ...t, state: d.ok ? 'ok' : 'failed', text: d.text } : t) }));
-      else if (event === 'error') setError(d.message ?? 'The operator stopped.');
+      else if (event === 'error') setError(d.message ?? 'The Morpheus agent stopped.');
     }, stop.signal).catch(err => setError(err.message)).finally(() => setBusy(false));
   };
 
   return (
     <div className="st-room" data-testid="studio-room">
       <section className="st-chat" aria-label="Chat">
-        <header className="st-chat-head"><strong>{name}</strong><small>Operator · Grok on xAI · Story Atom + Morpheus Wire tools</small></header>
+        <header className="st-chat-head"><strong>{name}</strong><small>Morpheus agent · Grok on xAI · Story Atom + Morpheus Wire tools</small></header>
         <div className="st-messages">
-          {messages.length ? null : <p className="splash-hint">Tell the operator what you're making, add a source, or ask where the project stands.</p>}
+          {messages.length ? null : <p className="splash-hint">Tell the Morpheus agent what you're making, add a source, or ask where the project stands.</p>}
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
               {m.content ? <p>{m.content}</p> : null}
@@ -148,7 +148,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
           <div ref={end} />
         </div>
         <form className="splash-field st-composer" onSubmit={send}>
-          <input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Message the operator" aria-label="Message the operator" disabled={busy} data-testid="studio-input" />
+          <input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Message the Morpheus agent" aria-label="Message the Morpheus agent" disabled={busy} data-testid="studio-input" />
           <button aria-label="Send" disabled={busy || !draft.trim()} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>
         </form>
       </section>
