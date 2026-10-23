@@ -8,7 +8,7 @@
 //   text2speech_v2        voiceover (Higgsfield, ElevenLabs engine)
 // Provider model ids can drift from the catalog (models_explore); MW_MODEL_SEEDREAM / MW_MODEL_NANO / MW_MODEL_GPT / MW_MODEL_SEEDANCE override them.
 const modelId = (name, fallback) => /^[a-z0-9][a-z0-9_.-]{1,63}$/i.test(process.env[name] || '') ? process.env[name] : fallback;
-export const SEEDREAM = modelId('MW_MODEL_SEEDREAM', 'seedream_5_flash'), NANO = 'nano_banana_2_1', GPT = 'gpt_image_2_5', SEEDANCE = 'seedance_2_5', SPEECH = 'text2speech_v2';
+export const SEEDREAM = modelId('MW_MODEL_SEEDREAM', 'seedream_5_0_flash'), NANO = 'nano_banana_2_1', GPT = 'gpt_image_2_5', SEEDANCE = 'seedance_2_5', SPEECH = 'text2speech_v2';
 export const VIDEO_RESOLUTION = '480p';
 export const CLIP_MAX_SECONDS = 30, SECONDS_PER_TIME_POINT = 5, EXTEND_TAIL_SECONDS = 3;
 

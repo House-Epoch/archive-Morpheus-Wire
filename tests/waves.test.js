@@ -22,8 +22,8 @@ const payload = r => r._meta['mw/payload'];
 
 test('route table prices: Seedream 1, Nano Banana 1.5, comic GPT flare high, a clip by its time points plus its one extension', () => {
   const price = (slot, extra = {}) => priceSlot(WS, { node: 'character_julie', slot, kind: 'cast', ...extra });
-  assert.deepEqual([price('cast_turnaround').model, price('cast_turnaround').credits], ['seedream_5_flash', 1]);
-  assert.deepEqual([price('prop_grid').model, price('prop_grid').credits], ['seedream_5_flash', 1]);
+  assert.deepEqual([price('cast_turnaround').model, price('cast_turnaround').credits], ['seedream_5_0_flash', 1]);
+  assert.deepEqual([price('prop_grid').model, price('prop_grid').credits], ['seedream_5_0_flash', 1]);
   assert.deepEqual([price('cast_state').model, price('cast_state').credits, price('cast_state').fallback], ['nano_banana_2_1', 1.5, 'gpt_image_2_5']);
   assert.equal(price('cast_state').fallback_params.quality, 'medium');
   assert.equal(price('storyboard').credits, 3);
@@ -37,7 +37,7 @@ test('route table prices: Seedream 1, Nano Banana 1.5, comic GPT flare high, a c
   assert.equal(price('media_style_sample'), null);
   // Every route has a price; no old model names remain in the table.
   for (const name of Object.keys(ROUTES)) if (ROUTES[name].wave) assert.ok(price(name, { node: 'board_0001' }).credits > 0, name);
-  assert.deepEqual([...new Set(PRICE_TABLE.entries.map(e => e.model))].sort(), ['gpt_image_2_5', 'nano_banana_2_1', 'seedance_2_5', 'seedream_5_flash', 'text2speech_v2']);
+  assert.deepEqual([...new Set(PRICE_TABLE.entries.map(e => e.model))].sort(), ['gpt_image_2_5', 'nano_banana_2_1', 'seedance_2_5', 'seedream_5_0_flash', 'text2speech_v2']);
 });
 
 test('required_media of one workspace: estimate, APPROVE through Story Atom, then jobs admitted per item without a ceiling', async t => {
@@ -65,7 +65,7 @@ test('required_media of one workspace: estimate, APPROVE through Story Atom, the
   assert.match(req.wave_id, /^wave_[0-9a-f]{32}$/);
   assert.deepEqual([req.state, req.workspace_id, Number(req.estimate_credits)], ['pending_approval', WS, 3.5]);
   assert.deepEqual(Object.keys(req.approve).sort(), ['estimate_credits', 'expected_version', 'manifest_hash', 'project_id', 'wave_id', 'workspace_id']);
-  const spec = (model = 'seedream_5_flash') => ({ provider: 'higgsfield', route: 'cast_turnaround', tool: 'generate_image', arguments: { params: { model, prompt: 'x', aspect_ratio: '16:9' } }, schema_hash: 'a'.repeat(64) });
+  const spec = (model = 'seedream_5_0_flash') => ({ provider: 'higgsfield', route: 'cast_turnaround', tool: 'generate_image', arguments: { params: { model, prompt: 'x', aspect_ratio: '16:9' } }, schema_hash: 'a'.repeat(64) });
   const prepare = (k, extra = {}) => s.repo.execution(users[0], 'prepare', { project_id: PROJECT, idempotency_key: k, wave_id: req.wave_id, item_key: 'character_julie:cast_turnaround', spec: spec(), ...extra });
   await assert.rejects(prepare('wave-job-0000'), /WAVE_NOT_APPROVED/);
   // A chat yes is not approval: there is no MCP approval tool. The APPROVE press arrives from Story Atom.

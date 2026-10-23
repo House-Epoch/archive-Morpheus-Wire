@@ -44,7 +44,7 @@ async function wired(t, { transcripts = [] } = {}) {
   return { sa, remote, s, clock, approve, read, trimmed, queue: s.app.locals.queue };
 }
 const image = (key, node) => ({ project_id: PROJECT, workspace_id: WS, provider: 'higgsfield', route: 'cast_turnaround', tool: 'generate_image', prompt: 'Character turnaround sheet of ' + node,
-  arguments: { params: { model: 'seedream_5_flash' } }, association: { role: 'reference', node, slot: 'cast_turnaround', workspace_id: WS }, output_key: WS + ':' + node + '_cast_turnaround', idempotency_key: key });
+  arguments: { params: { model: 'seedream_5_0_flash' } }, association: { role: 'reference', node, slot: 'cast_turnaround', workspace_id: WS }, output_key: WS + ':' + node + '_cast_turnaround', idempotency_key: key });
 
 test('dialogue comparison: word for word, in order, struck time points, the first missing one and the extension prompt', () => {
   assert.deepEqual(words('Where were you? — I\'m “here”, at 9!'), ['where', 'were', 'you', "i'm", 'here', 'at', '9']);

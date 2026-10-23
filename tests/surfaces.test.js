@@ -30,8 +30,8 @@ test('chat exposed: directive, escaped tables and returnDisplay', () => {
   assert.match(text, /\| character_julie \| reference \| cast_turnaround \| workspace_trailer \| — \| media_b+ \| yes \| — \|/);
   assert.equal(out._meta.returnDisplay, markdown('links', data));
   assert.equal(out.structuredContent, undefined);
-  const wave = markdown('wave', { items: [{ key: 'character_julie:cast_turnaround', label: 'Julie turnaround', route: 'cast_turnaround', model: 'seedream_5_flash', credits: 1 }], estimate_credits: 1 });
-  assert.match(wave, /Julie turnaround \| cast_turnaround \| seedream_5_flash \| 1 \|/); assert.match(wave, /about 1 credits/);
+  const wave = markdown('wave', { items: [{ key: 'character_julie:cast_turnaround', label: 'Julie turnaround', route: 'cast_turnaround', model: 'seedream_5_0_flash', credits: 1 }], estimate_credits: 1 });
+  assert.match(wave, /Julie turnaround \| cast_turnaround \| seedream_5_0_flash \| 1 \|/); assert.match(wave, /about 1 credits/);
   assert.equal(render({ tool: { name: 'get_skill', render: 'document' }, result: { data: { path: 'a', content: 'x' }, summary: 's' }, profile: { surface: 'chat_exposed' }, config }).content[0].text.includes(DIRECTIVE), false);
 });
 
@@ -58,9 +58,9 @@ test('helpers and the digest budget', () => {
 
 test('errors carry the contract envelope', () => {
   const out = renderError({ tool: { name: 'prepare_provider_job' }, message: 'WAVE_ITEM_MISMATCH', profile: { surface: 'chat_exposed' },
-    error: { details: { item_key: 'character_julie:cast_turnaround', route: 'cast_turnaround', models: ['seedream_5_flash', null], job_model: 'soul_2' } } });
+    error: { details: { item_key: 'character_julie:cast_turnaround', route: 'cast_turnaround', models: ['seedream_5_0_flash', null], job_model: 'soul_2' } } });
   assert.equal(out.isError, true);
-  assert.equal(out.content[0].text, 'WAVE_ITEM_MISMATCH: character_julie:cast_turnaround was approved for seedream_5_flash on route cast_turnaround; the job asked for soul_2.');
+  assert.equal(out.content[0].text, 'WAVE_ITEM_MISMATCH: character_julie:cast_turnaround was approved for seedream_5_0_flash on route cast_turnaround; the job asked for soul_2.');
   assert.equal(out.structuredContent.code, 'WAVE_ITEM_MISMATCH');
   assert.deepEqual(envelope('story_atom_unavailable'), { kind: 'morpheus.error/v1', code: 'story_atom_unavailable', message: 'story_atom_unavailable', retryable: false });
   const compact = JSON.parse(renderError({ tool: { name: 'prepare_provider_job' }, message: 'WAVE_ITEM_USED', profile: { surface: 'compact_receipt' }, error: { details: { item_key: 'k', max_jobs: 2 } } }).content[0].text);

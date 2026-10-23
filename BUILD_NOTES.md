@@ -326,7 +326,7 @@ Baseline before the job: 3 failing tests (route/price drift); those tests were r
 4. **Tag label** = `label` sent with the link, else derived from the node id (`character_evan_mercer` → "Evan Mercer").
 5. **Verify-token response** `{active, user_id, scopes?}`; missing scopes → all four Morpheus scopes.
 6. **Prices** not in the board: Nano Banana 4K storyboard 3, Seedance video_edit 3/s (from the existing dated table); a clip's estimate
-   includes its 3 s extension; unknown clip length prices 30 s. Seedream model id assumed `seedream_5_flash`.
+   includes its 3 s extension; unknown clip length prices 30 s. Seedream model id `seedream_5_0_flash` (live Higgsfield catalog, models_explore list 2026-10-22; `seedream_5_flash` was refused as unknown).
 7. **Owner of a project:** Morpheus scopes every row to (project id, owner); it does not ask Story Atom who owns a project id.
 8. Retry after a failed automatic check is allowed by `max_jobs` but not counted in the estimate.
 

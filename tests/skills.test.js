@@ -27,7 +27,7 @@ test('the provider skill route table is exactly the code routes', () => {
 });
 
 test('route table per file 12 MEDIA WIRING: Seedream for turnaround and prop grid, Nano Banana for every edit, GPT flare high comic, Seedance 480p clips', () => {
-  assert.equal(ROUTES.cast_turnaround.model, 'seedream_5_flash'); assert.equal(ROUTES.prop_grid.model, 'seedream_5_flash');
+  assert.equal(ROUTES.cast_turnaround.model, 'seedream_5_0_flash'); assert.equal(ROUTES.prop_grid.model, 'seedream_5_0_flash');
   for (const name of ['identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition', 'prop_mode', 'location_draft', 'location_icon', 'location_final', 'location_state',
     'place_landmark', 'sublocation', 'tour', 'style_transfer', 'cover_edit', 'storyboard', 'frame_edit', 'frame_regenerate']) {
     assert.equal(ROUTES[name].model, 'nano_banana_2_1', name);

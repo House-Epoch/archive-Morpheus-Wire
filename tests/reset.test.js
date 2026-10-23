@@ -16,12 +16,12 @@ async function seed(db, project_id, owner, tag) {
   const m = await readyMedia(db, { project_id, owner, key: 'reserve-' + tag });
   await media(db, 'node_link', { project_id, media_id: m.media_id, node: 'character_julie', role: 'reference', workspace_id: WS, idempotency_key: 'link-' + tag }, owner);
   await media(db, 'rebase_choices', { project_id, workspace_id: WS, rebase: [{ node: 'character_julie', choice: 'rebase' }], idempotency_key: 'rebase-' + tag }, owner);
-  const item = { key: 'character_julie:cast_turnaround', node: 'character_julie', route: 'cast_turnaround', model: 'seedream_5_flash', credits: 1, max_jobs: 2, output_key: WS + ':character_julie_cast_turnaround',
-    tool: 'generate_image', params: { model: 'seedream_5_flash', aspect_ratio: '16:9' } };
+  const item = { key: 'character_julie:cast_turnaround', node: 'character_julie', route: 'cast_turnaround', model: 'seedream_5_0_flash', credits: 1, max_jobs: 2, output_key: WS + ':character_julie_cast_turnaround',
+    tool: 'generate_image', params: { model: 'seedream_5_0_flash', aspect_ratio: '16:9' } };
   const w = await waves(db, 'request', { project_id, workspace_id: WS, wave: 'references', items: [item], idempotency_key: 'wave-' + tag }, owner);
   await db.query("select public.mwcp_wave_approve($1,$2,$3,$4)", [owner, w.wave_id, w.manifest_hash, w.version]);
   await execution(db, 'prepare', { project_id, idempotency_key: 'job-' + tag, wave_id: w.wave_id, item_key: item.key,
-    spec: { provider: 'higgsfield', route: 'cast_turnaround', tool: 'generate_image', arguments: { params: { model: 'seedream_5_flash', aspect_ratio: '16:9', prompt: 'x' } }, schema_hash: 'a'.repeat(64) } }, owner);
+    spec: { provider: 'higgsfield', route: 'cast_turnaround', tool: 'generate_image', arguments: { params: { model: 'seedream_5_0_flash', aspect_ratio: '16:9', prompt: 'x' } }, schema_hash: 'a'.repeat(64) } }, owner);
   await db.query("select public.mwcp_outbox_gateway('hold',$1::jsonb)", [JSON.stringify({ owner_user_id: owner, project_id, kind: 'raise_flag', payload: { project_id, kind: 'provider_failure', message: 'x' } })]);
   return m;
 }
