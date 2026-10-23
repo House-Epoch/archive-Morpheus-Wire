@@ -35,7 +35,12 @@ export function Settings({ providers, onClose, onChanged }: { providers: Provide
         </ul>
         <h3>Story extraction</h3>
         <label className="mw-inline">Workers at once
-          <input type="number" min={1} max={40} value={cap} onChange={e => { const v = Math.max(1, Math.min(40, Number(e.target.value) || 10)); setCap(v); localStorage.setItem('mw.stage1Cap', String(v)); }} />
+          <input type="number" min={1} max={40} value={cap} onChange={e => {
+            // the field shows exactly what is typed; only a whole number from 1 to 40 is saved
+            setCap(e.target.value as unknown as number);
+            const v = Number(e.target.value);
+            if (Number.isInteger(v) && v >= 1 && v <= 40) localStorage.setItem('mw.stage1Cap', String(v));
+          }} onBlur={() => setCap(Number(localStorage.getItem('mw.stage1Cap')) || 10)} />
         </label>
         <p className="mw-muted">Each 25-word moment is read by one short-lived worker. More workers finish sooner and use your plan's limits faster.</p>
         <div className="mw-actions"><button className="mw-btn" onClick={onClose}>Done</button></div>

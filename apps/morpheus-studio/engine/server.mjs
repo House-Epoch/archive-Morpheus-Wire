@@ -32,7 +32,8 @@ async function ensureOpen(id) {
   return entry;
 }
 /** Connected CLIs that can drive the project's tools (chat, Stage 2): signed in AND able to load the local MCP per call. */
-async function connected() { const s = await router.statusAll(); return Object.values(s).filter(p => p.state === 'connected' && p.mcp).map(p => p.provider); }
+// the chat and Stage 2 need a connected CLI that can load the project's tools (MCP_CAPABLE, below)
+async function connected() { const s = await router.statusAll(); return Object.values(s).filter(p => p.state === 'connected' && MCP_CAPABLE.has(p.provider)).map(p => p.provider); }
 async function chatOf(id) {
   const e = await ensureOpen(id);
   if (!e.chat) e.chat = await openChat(e.rt, { connectedProviders: await connected(), router });
@@ -62,7 +63,9 @@ const route = (method, pattern, fn) => routes.push({ method, re: new RegExp('^' 
 route('GET', '/api/health', async () => ({ ok: true, engine: 'morpheus-wire-local', projects_root: PROJECTS_ROOT, deps: ROOTS, open: [...open.keys()] }));
 
 // providers: the INSTALL -> AUTHORIZE -> CONNECTED button
-route('GET', '/api/providers', async () => ({ providers: Object.values(await router.statusAll()), stage1_defaults: STAGE1_DEFAULTS }));
+// mcp: this CLI can load the project's local Story Atom + Morpheus Wire tools through cli-route (process/isolation.ts mcpArgs)
+const MCP_CAPABLE = new Set(['claude', 'codex']);
+route('GET', '/api/providers', async () => ({ providers: Object.values(await router.statusAll()).map(p => ({ ...p, mcp: MCP_CAPABLE.has(p.provider) })), stage1_defaults: STAGE1_DEFAULTS }));
 route('POST', '/api/providers/:id/install', async ({ id }) => router.install(id, { onProgress: m => emit(null, { type: 'provider_progress', provider: id, message: m }) }));
 route('POST', '/api/providers/:id/authorize', async ({ id }) => router.authorize(id, { onProgress: m => emit(null, { type: 'provider_progress', provider: id, message: m }) }));
 

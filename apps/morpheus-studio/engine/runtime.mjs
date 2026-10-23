@@ -18,7 +18,7 @@ const freePort = () => new Promise((resolve, reject) => {
 
 /** Per-machine secrets that must survive restarts (sealed media-provider tokens). Never leaves this machine. */
 function machineKeys() {
-  const dir = path.join(os.homedir(), '.morpheus-wire');
+  const dir = process.env.MORPHEUS_HOME || path.join(os.homedir(), '.morpheus-wire');   // MORPHEUS_HOME keeps a sandboxed run self-contained
   const file = path.join(dir, 'local-keys.json');
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
   fs.mkdirSync(dir, { recursive: true });

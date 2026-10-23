@@ -29,9 +29,13 @@ export function Chat({ project, providers, lastEvent, hasSource, onSourceAdded }
     }).catch(() => {});
   }, [project.id]);
 
+  const seen = useRef(new Set<string>());
   useEffect(() => {
     const e = lastEvent;
     if (!e || e.project !== project.id) return;
+    const key = e.type + ':' + e.at;   // each engine event is shown once, however often React re-runs this effect
+    if (seen.current.has(key)) return;
+    seen.current.add(key);
     if (e.type === 'chat_reply') { setBusy(false); add({ role: e.status === 'ok' ? 'director' : 'error', text: e.text || e.error?.message || 'No reply.' }); }
     if (e.type === 'chat_error') { setBusy(false); add({ role: 'error', text: e.error }); }
     if (e.type === 'chat_resume') add({ role: 'activity', text: `Picking up ${e.queued} queued task${e.queued === 1 ? '' : 's'}` });
