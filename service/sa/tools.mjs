@@ -15,7 +15,7 @@ import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceStyle,
 import {conversationApproval} from './approval-confirmation.mjs';
 import { previewApprove, previewFrameReview, previewRebase, press } from './widgets.mjs';
 
-const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8').trim();
+const read = rel => readFileSync(new URL(rel, import.meta.url), 'utf8').trim().replace(/^(?:<!--.*?-->[ \t]*\r?\n)+/, '');   // leading <!-- --> audit notes are not part of the text
 export const SKILL = () => read('../../skill/SKILL.md');
 export const REINFORCEMENT = read('../../skill/prompts/reinforcement.md');
 const ADD_SOURCE_PROMPT = read('../../skill/ADD-SOURCE.md');

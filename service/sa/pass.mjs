@@ -19,7 +19,9 @@ import { buildStateForm, submitStateForm } from './states.mjs';
 import { FLAG_FORM, submitFlagForm } from './flags.mjs';
 import { getProject, markLivingStageComplete } from './projects.mjs';
 
-const prompt = name => readFileSync(new URL(`../../skill/prompts/${name}.md`, import.meta.url), 'utf8').trim();
+// leading <!-- ... --> lines are audit notes for people (e.g. NOT USED by the Studio pipeline); never part of the prompt text
+const stripNotes = t => t.replace(/^(?:<!--.*?-->[ \t]*\r?\n)+/, '');
+const prompt = name => stripNotes(readFileSync(new URL(`../../skill/prompts/${name}.md`, import.meta.url), 'utf8').trim());
 const loop = readFileSync(new URL('../../skill/LOOP.md', import.meta.url), 'utf8').trim();
 const withLoop = text => { const i=text.indexOf('\n'); return i<0?text+'\n\n'+loop:text.slice(0,i)+'\n\n'+loop+'\n\n'+text.slice(i+1); };
 export const PROMPTS = Object.freeze(Object.fromEntries(['extract', 'cleanup', 'l5_pass', 'living_stage', 'rehydrate'].map(n => [n, withLoop(prompt(n))])));
