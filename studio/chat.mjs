@@ -18,6 +18,7 @@ export function SYSTEM(project, skillNames = []) {
     'When a card appears (image, spending, graph build), mention it in a few words; the card shows its own status, so never say whether it is waiting, approved or done.',
     'Lead-ins name what you are doing in plain words ("Looking through your story."); never mention nodes, ids, data quality or internal checks.',
     'Use light Markdown only: short paragraphs, bold for names, simple lists.',
+    'The graph, video and comic are tabs beside the chat; call them "the Graph view", "the Video tab" and "the Comic tab", never "on the right".',
   ].join('\n');
 }
 
