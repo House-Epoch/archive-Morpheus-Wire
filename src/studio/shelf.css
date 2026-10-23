@@ -35,7 +35,10 @@
 .st-shelf-page .st-shelf-head { gap: 10px 12px; min-height: 40px; }
 .st-shelf-page .st-shelf-head h1 { margin-right: auto; }
 .st-shelf-page .st-shelf-tools { gap: 10px; }
-.st-shelf-page .st-search input:disabled, .st-shelf-page .st-sort-btn:disabled { opacity: 0.5; cursor: default; }
+.st-shelf-page .st-search input:disabled, .st-shelf-page .st-sort-btn:disabled, .st-shelf-page .st-shelf-new:disabled { opacity: 0.5; cursor: default; }
+.st-shelf-page .st-shelf-new:disabled:hover { transform: none; box-shadow: none; }
+.st-shelf-page .st-empty-shelf .st-retry-line { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 14px; }
+.st-shelf-page .st-empty-shelf .cc-btn-quiet:disabled { opacity: 0.55; cursor: default; }
 
 /* Sort: a quiet text trigger left of the search; opaque popover like .st-menu. */
 .st-shelf-page .st-sort { position: relative; flex: none; }

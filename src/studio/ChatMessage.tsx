@@ -4,6 +4,18 @@ import type { ChatMessage, ChatSegment, ChatTool } from './api';
 import { dropCardStatus } from './chat-text';
 import './chat.css';
 
+/** A live line counting down to the next automatic attempt. Hidden from screen readers so it does not chatter. */
+export function Countdown({ at }: { at: number }) {
+  const left = () => Math.max(1, Math.ceil((at - Date.now()) / 1000));
+  const [n, setN] = useState(left);
+  useEffect(() => {
+    setN(left());
+    const t = setInterval(() => setN(left()), 500);
+    return () => clearInterval(t);
+  }, [at]);
+  return <p className="st-retry-line" aria-hidden="true">Trying again in {n} {n === 1 ? 'second' : 'seconds'}…</p>;
+}
+
 export type ToolChip = Omit<ChatTool, 'state'> & { state: 'running' | 'ok' | 'failed' };
 export type Message = Omit<ChatMessage, 'tools'> & { tools: ToolChip[] };
 

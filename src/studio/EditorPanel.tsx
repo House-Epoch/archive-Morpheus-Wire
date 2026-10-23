@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from 'react-dom';
 import './editor.css';
 import {
-  EditorError, editorErrorText, getJob, importWorkspace, listRenders, listWorkspaces, loadEditor, planEdit, saveTimeline, startRender, transcribeClip, uploadMedia,
+  EditorError, editorErrorText, getJob, getVideoPaused, importWorkspace, listRenders, listWorkspaces, loadEditor, planEdit, saveTimeline, startRender, transcribeClip, uploadMedia,
   type Job, type MediaItem, type Overlay, type OverlayType, type Position, type Render, type Timeline,
 } from './editor-api';
 import {
@@ -16,8 +16,8 @@ const TRAY_TEXT: { type: OverlayType; label: string }[] = [
 const TRAY_FADES: { type: OverlayType; label: string }[] = [
   { type: 'fade_black', label: 'Fade to black' }, { type: 'fade_white', label: 'Fade to white' },
 ];
-const LIB_COLLAPSED = 4;
 const POSITIONS: { id: Position; label: string }[] = [{ id: 'center', label: 'Center' }, { id: 'top', label: 'Top' }, { id: 'bottom', label: 'Bottom' }, { id: 'lower_left', label: 'Lower left' }];
+const CLIP_HINT = 'Select a clip to split, delete or transcribe.';
 const SAVE_MS = 800;
 const POLL_MS = 1000;
 const RECONNECT_MS = 60000;
@@ -71,7 +71,9 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
   const [vdur, setVdur] = useState(0);
   const [mid, setMid] = useState(false);
   const [stacked, setStacked] = useState(false);
-  const [showAll, setShowAll] = useState(false);
+  const [side, setSide] = useState<'library' | 'ai'>('library');
+  const [sheet, setSheet] = useState(false);
+  const [paused, setPaused] = useState(false);
   const rootEl = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; up: boolean } | null>(null);
 
@@ -87,6 +89,21 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
 
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const say = useCallback((text: string, bad = false) => setStatus({ text, bad }), []);
+
+  // The same provider status the header's Video pill shows; checked again when the window regains focus.
+  useEffect(() => {
+    const check = () => { getVideoPaused(token).then(p => { if (alive.current) setPaused(p); }); };
+    check();
+    window.addEventListener('focus', check);
+    return () => window.removeEventListener('focus', check);
+  }, [token]);
+  useEffect(() => {
+    if (!sheet) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setSheet(false); };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [sheet]);
+  useEffect(() => { if (!stacked) setSheet(false); }, [stacked]);
 
   // Load the timeline, library, renders and workspaces.
   useEffect(() => {
@@ -224,7 +241,7 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
     const ro = new ResizeObserver(apply);
     ro.observe(w);
     return () => ro.disconnect();
-  }, [listReady]);
+  }, [listReady, side, stacked]);
 
   // A pane 560-800px wide (the Studio at 1024px, next to the chat) gets a compact layout; this matches the container queries in editor.css.
   const ready = !!timeline && !loadError;
@@ -316,6 +333,8 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
   const selItem = selClip ? mediaMap.get(selClip.clip.media_id) : undefined;
   const canTranscribe = !!selClip && !!selItem && selItem.kind !== 'image' && selItem.has_audio && !busy;
 
+  // The hint sits on its own line: always on phones, elsewhere only when it explains something (the buttons carry it as their title).
+  const hintText = selected ? (selClip && !canTranscribe && !busy ? 'This clip has no sound to transcribe.' : '') : stacked ? CLIP_HINT : '';
   const deleteSelected = () => { if (!selected) return; edit(t => removeItem(t, selected)); setSelected(null); };
   const split = () => {
     if (!timeline || !selClip) return;
@@ -443,7 +462,6 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
   );
 
   const hasClips = media.length > 0;
-  const shownMedia = stacked && !showAll ? media.slice(0, LIB_COLLAPSED) : media;
   const menuItem = menu ? mediaMap.get(menu.id) : undefined;
   const uploadDisabled = !localMedia || busy === 'upload';
 
@@ -462,6 +480,33 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
       <button type="button" className="cc-btn-quiet ed-mini" disabled={!wsId || !!busy} onClick={doImport}>{busy === 'import' ? 'Importing...' : 'Import'}</button>
     </div>
   ) : null;
+
+  const libraryBody = (
+    <>
+      <div className="ed-card-head"><span className="ed-count">{hasClips ? media.length + (media.length === 1 ? ' item' : ' items') : 'No items yet'}</span><div className="ed-actions">{uploadButton}</div></div>
+      {!localMedia ? <p className="ed-note">Uploads are only available in the dev Studio.</p> : null}
+      {importRow}
+      {hasClips ? (
+        <div className="ed-list-wrap" ref={listWrap}><ul className="ed-list">
+          {media.map(m => (
+            <li key={m.id} className="ed-item" data-testid="editor-library-item" data-id={m.id} data-name={m.name}>
+              <div className="ed-item-main"><span className="ed-item-name" title={m.name}>{displayName(m.name)}</span><span className="ed-item-meta" title={m.name}>{m.kind.charAt(0).toUpperCase() + m.kind.slice(1)}{fmtDur(m.duration) ? ' · ' + fmtDur(m.duration) : ''}</span></div>
+              <div className="ed-item-add">
+                <button type="button" className="cc-btn-quiet ed-mini" aria-haspopup="menu" aria-expanded={menu?.id === m.id} aria-label={'Add ' + displayName(m.name) + ' to a track'} title="Add to a track"
+                  onClick={e => {
+                    if (menu?.id === m.id) { setMenu(null); return; }
+                    const r = e.currentTarget.getBoundingClientRect();
+                    const n = compatibleTracks(timeline, m).length;
+                    const up = r.bottom + n * 32 + 16 > window.innerHeight;
+                    setMenu({ id: m.id, x: Math.max(8, Math.min(r.right, window.innerWidth - 8)), y: up ? r.top - 4 : r.bottom + 4, up });
+                  }}>Add <span aria-hidden="true">▾</span></button>
+              </div>
+            </li>
+          ))}
+        </ul></div>
+      ) : <div className="ed-empty"><strong>Add clips to start editing</strong><p>Upload video, audio or images{workspaces.length ? ', or import from a workspace' : ''}.</p></div>}
+    </>
+  );
 
   const aiCard = (
           <section className="ed-card ed-ai" aria-label="Edit with AI">
@@ -484,6 +529,7 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
   );
   return (
     <div className={'ed-root' + (mid ? ' is-mid' : '') + (stacked ? ' is-stacked' : '')} ref={rootEl} data-testid="editor-root" tabIndex={-1} onKeyDown={onKey}>
+      {paused ? <p className="ed-paused" data-testid="editor-paused" role="status">New video clips are paused. Editing and making videos still work.</p> : null}
       <div className="ed-top">
         <section className="ed-player-col" aria-label="Preview">
           <div className="ed-stage-wrap">
@@ -517,80 +563,55 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
             <input type="range" className="ed-seek" aria-label="Seek" min={0} step={0.05} disabled={!canPlay} max={seekMax}
               value={Math.min(mode === 'render' ? vtime : playhead, seekMax)} onChange={e => onSeekBar(parseFloat(e.target.value))} />
             <div className="ed-seg" role="group" aria-label="Preview source">
-              <button type="button" aria-pressed={mode === 'timeline'} onClick={() => setMode('timeline')}>Edit preview</button>
+              <button type="button" aria-pressed={mode === 'timeline'} onClick={() => setMode('timeline')}>Timeline</button>
               <button type="button" aria-pressed={mode === 'render'} onClick={() => setMode('render')}>Final video</button>
             </div>
           </div>
         </section>
 
         <aside className="ed-side">
-          <section className="ed-card ed-library" aria-label="Library">
-            <div className="ed-card-head"><h3>Library</h3><div className="ed-actions">{uploadButton}</div></div>
-            {!localMedia ? <p className="ed-note">Uploads are only available in the dev Studio.</p> : null}
-            {importRow}
-            {hasClips ? (
-              <div className="ed-list-wrap" ref={listWrap}><ul className="ed-list">
-                {shownMedia.map(m => (
-                  <li key={m.id} className="ed-item" data-testid="editor-library-item" data-id={m.id} data-name={m.name}>
-                    <div className="ed-item-main"><span className="ed-item-name" title={m.name}>{displayName(m.name)}</span><span className="ed-item-meta" title={m.name}>{m.kind.charAt(0).toUpperCase() + m.kind.slice(1)}{fmtDur(m.duration) ? ' · ' + fmtDur(m.duration) : ''}</span></div>
-                    <div className="ed-item-add">
-                      <button type="button" className="cc-btn-quiet ed-mini" aria-haspopup="menu" aria-expanded={menu?.id === m.id} aria-label={'Add ' + displayName(m.name) + ' to a track'} title="Add to a track"
-                        onClick={e => {
-                          if (menu?.id === m.id) { setMenu(null); return; }
-                          const r = e.currentTarget.getBoundingClientRect();
-                          const n = compatibleTracks(timeline, m).length;
-                          const up = r.bottom + n * 32 + 16 > window.innerHeight;
-                          setMenu({ id: m.id, x: Math.max(8, Math.min(r.right, window.innerWidth - 8)), y: up ? r.top - 4 : r.bottom + 4, up });
-                        }}>Add <span aria-hidden="true">▾</span></button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              {stacked && media.length > LIB_COLLAPSED ? (
-                <button type="button" className="cc-btn-quiet ed-mini ed-show-all" aria-expanded={showAll} onClick={() => setShowAll(v => !v)}>{showAll ? 'Show fewer' : 'Show all ' + media.length}</button>
-              ) : null}</div>
-            ) : <div className="ed-empty"><strong>Add clips to start editing</strong><p>Upload video, audio or images{workspaces.length ? ', or import from a workspace' : ''}.</p></div>}
-          </section>
-
-          {!mid ? aiCard : null}
+          {stacked ? null : <>
+          <div className="ed-side-tabs" role="tablist" aria-label="Library and editing help">
+            <button type="button" role="tab" id="ed-tab-library" aria-selected={side === 'library'} aria-controls="ed-panel-library" tabIndex={side === 'library' ? 0 : -1} onClick={() => setSide('library')}>Library</button>
+            <button type="button" role="tab" id="ed-tab-ai" aria-selected={side === 'ai'} aria-controls="ed-panel-ai" tabIndex={side === 'ai' ? 0 : -1} onClick={() => setSide('ai')}>Edit with AI</button>
+          </div>
+          <section className="ed-card ed-library" id="ed-panel-library" role="tabpanel" aria-labelledby="ed-tab-library" hidden={side !== 'library'}>{libraryBody}</section>
+          <div className="ed-side-ai" id="ed-panel-ai" role="tabpanel" aria-labelledby="ed-tab-ai" hidden={side !== 'ai'}>{aiCard}</div>
+          </>}
         </aside>
       </div>
+
+      {stacked ? <button type="button" className="cc-btn-quiet ed-libbtn" data-testid="editor-library-open" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}>Library ({media.length})<span aria-hidden="true">▴</span></button> : null}
 
       {selOverlay ? <Inspector o={selOverlay} onChange={patch => edit(t => ({ ...t, overlays: t.overlays.map(o => o.id === selOverlay.id ? { ...o, ...patch } : o) }))} onDelete={deleteSelected} /> : null}
 
       <section className="ed-timeline" aria-label="Timeline editor">
-        <div className="ed-tl-tools">
+        <div className="ed-tl-tools" role="toolbar" aria-label="Timeline tools">
           <div className="ed-chips">
-            <div className="ed-chip-group" role="group" aria-label="Text">
+            <div className="ed-chip-group" role="group" aria-label="Text" title="Text">
               <span className="ed-tl-label" aria-hidden="true">Text</span>
               {TRAY_TEXT.map(t => <button key={t.type} type="button" className="cc-btn-quiet ed-mini ed-chip" data-testid={'editor-tray-' + t.type} onClick={() => addOverlay(t.type)}><span aria-hidden="true">+</span> {t.label}</button>)}
             </div>
             <span className="ed-chip-div" aria-hidden="true" />
-            <div className="ed-chip-group" role="group" aria-label="Transitions">
+            <div className="ed-chip-group" role="group" aria-label="Transitions" title="Transitions">
               <span className="ed-tl-label" aria-hidden="true">Transitions</span>
               {TRAY_FADES.map(t => <button key={t.type} type="button" className="cc-btn-quiet ed-mini ed-chip" data-testid={'editor-tray-' + t.type} onClick={() => addOverlay(t.type)}><span aria-hidden="true">+</span> {t.label}</button>)}
             </div>
           </div>
-        </div>
-        <div className="ed-tl-bar">
-          <div className="ed-actions">
-            <button type="button" className="cc-btn-quiet ed-mini" data-testid="editor-add-video-track" onClick={() => addTrackOf('video')}>Add video track</button>
-            <button type="button" className="cc-btn-quiet ed-mini" data-testid="editor-add-audio-track" onClick={() => addTrackOf('audio')}>Add audio track</button>
-          </div>
-          {!tlEmpty ? <p className="ed-hint ed-tl-hint">{!selected ? 'Select a clip to split, delete or transcribe.' : selClip && !canTranscribe && !busy ? 'This clip has no sound to transcribe.' : ''}</p> : null}
           {!tlEmpty ? <div className="ed-actions ed-quiet-group" role="group" aria-label="Clip tools">
-            <button type="button" className="cc-btn-quiet ed-mini ed-muted" disabled={!selClip} onClick={split} title={selClip ? 'Split at the playhead (S)' : 'Select a clip to split it'}>Split</button>
-            <button type="button" className="cc-btn-quiet ed-mini ed-muted" disabled={!selected || !(selClip || selOverlay || selDialogue)} data-testid="editor-delete" onClick={deleteSelected} title={selected ? 'Delete (Delete key)' : 'Select a clip to delete it'}>Delete</button>
-            <button type="button" className="cc-btn-quiet ed-mini ed-muted" data-testid="editor-transcribe" disabled={!canTranscribe} onClick={transcribe} title={canTranscribe ? "Turn the selected clip's speech into dialogue" : 'Select a clip with sound to transcribe it'}>{busy === 'transcribe' ? 'Transcribing...' : 'Transcribe'}</button>
+            <button type="button" className="cc-btn-quiet ed-mini ed-muted" disabled={!selClip} onClick={split} title={selClip ? 'Split at the playhead (S)' : CLIP_HINT}>Split</button>
+            <button type="button" className="cc-btn-quiet ed-mini ed-muted" disabled={!selected || !(selClip || selOverlay || selDialogue)} data-testid="editor-delete" onClick={deleteSelected} title={selected ? 'Delete (Delete key)' : CLIP_HINT}>Delete</button>
+            <button type="button" className="cc-btn-quiet ed-mini ed-muted" data-testid="editor-transcribe" disabled={!canTranscribe} onClick={transcribe} title={canTranscribe ? "Turn the selected clip's speech into dialogue" : selClip ? 'This clip has no sound to transcribe.' : CLIP_HINT}>{busy === 'transcribe' ? 'Transcribing...' : 'Transcribe'}</button>
           </div> : null}
         </div>
-        <EditorTimeline onZoom={d => setZoom(z => d > 0 ? Math.min(300, Math.round(z * 1.5)) : Math.max(10, Math.round(z / 1.5)))} empty={tlEmpty} timeline={timeline} media={mediaMap} zoom={zoom} playhead={playhead} selected={selected} onSelect={setSelected} onSeek={setPlayhead} onEdit={edit} />
+        {!tlEmpty && hintText ? <p className="ed-hint ed-tl-hint">{hintText}</p> : null}
+        <EditorTimeline onZoom={d => setZoom(z => d > 0 ? Math.min(300, Math.round(z * 1.5)) : Math.max(10, Math.round(z / 1.5)))} empty={tlEmpty} timeline={timeline} media={mediaMap} zoom={zoom} playhead={playhead} selected={selected} onSelect={setSelected} onSeek={setPlayhead} onEdit={edit} onAddTrack={addTrackOf} />
       </section>
 
       <section className="ed-render" aria-label="Render">
         <div className="ed-actions ed-render-actions">
-          <button type="button" className="cc-btn-quiet" data-testid="editor-render-preview" disabled={rendering} onClick={() => render('preview')}>{busyLabel('preview', 'Quick preview')}</button>
-          <button type="button" className="splash-button" data-testid="editor-render-final" disabled={rendering} onClick={() => render('final')}>{busyLabel('final', 'Render video')}</button>
+          <button type="button" className="splash-button" data-testid="editor-render-final" disabled={rendering} onClick={() => render('final')}>{busyLabel('final', 'Make final video')}</button>
+          <button type="button" className="cc-btn-quiet" data-testid="editor-render-preview" disabled={rendering} onClick={() => render('preview')}>{busyLabel('preview', 'Make quick preview')}</button>
           {onAsk ? <button type="button" className="cc-btn-quiet ed-ask" onClick={() => onAsk('What can you make for the video so far?')}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 2.5h10a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 13 11.5H7.5L4.5 14v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg>Ask Morpheus</button> : null}
         </div>
         <p className="ed-hint ed-render-note">Makes a video file from this timeline. No credits used.</p>
@@ -620,12 +641,21 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
         <span className="ed-save" aria-hidden="true">{saving === 'saving' ? 'Saving...' : saving === 'saved' ? 'Saved' : ''}</span>
       </section>
 
-      {mid ? aiCard : null}
+      {stacked ? aiCard : null}
+
+      {sheet && stacked ? createPortal(
+        <div className="ed-root ed-sheet-host">
+          <div className="ed-sheet-backdrop" data-testid="editor-library-backdrop" onClick={() => setSheet(false)} />
+          <div className="ed-sheet" role="dialog" aria-label="Library" data-testid="editor-library-sheet">
+            <div className="ed-sheet-head"><h3>Library ({media.length})</h3><button type="button" className="cc-btn-quiet ed-mini" onClick={() => setSheet(false)}>Done</button></div>
+            <div className="ed-sheet-body ed-library">{libraryBody}</div>
+          </div>
+        </div>, document.body) : null}
 
       {menu && menuItem ? createPortal(
         <div className="ed-menu" role="menu" aria-label={'Add ' + displayName(menuItem.name) + ' to'} style={{ left: menu.x, top: menu.y, transform: 'translate(-100%, ' + (menu.up ? '-100%' : '0') + ')' }}>
           {compatibleTracks(timeline, menuItem).map(tr => (
-            <button key={tr.id} type="button" role="menuitem" className="ed-menu-item" data-testid={'editor-add-to-' + tr.id} onClick={() => { addToTrack(menuItem, tr.id); setMenu(null); }}>Add to {tr.name}</button>
+            <button key={tr.id} type="button" role="menuitem" className="ed-menu-item" data-testid={'editor-add-to-' + tr.id} onClick={() => { addToTrack(menuItem, tr.id); setMenu(null); setSheet(false); }}>Add to {tr.name}</button>
           ))}
         </div>, document.body) : null}
     </div>

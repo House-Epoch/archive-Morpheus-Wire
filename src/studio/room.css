@@ -90,3 +90,9 @@
   .st-room .st-who-name { display: none; }
   .st-room .st-who-chat { display: block; }
 }
+
+/* Stop replaces Send while a reply runs: a quiet outlined circle with a filled square, never the accent gradient. */
+.st-room .st-composer button.st-send.st-stop:not(:disabled) { background: transparent; color: #f4f6fa; border: 1.5px solid rgba(185, 198, 255, 0.55); box-shadow: none; transform: none; }
+.st-room .st-composer button.st-send.st-stop:not(:disabled):hover { background: rgba(155, 170, 255, 0.16); filter: none; box-shadow: none; transform: none; }
+.st-room .st-composer button.st-send.st-stop svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
+.st-room .st-composer textarea::placeholder { transition: color 0.15s; }

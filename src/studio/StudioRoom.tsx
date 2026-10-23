@@ -6,7 +6,7 @@ import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
 import { ImageCard, WaveCard } from './SpendCards';
 import { readEvents, studio, type ChatMessage, type StudioProject } from './api';
-import { CopyReply, MessageView, StateBadge, addText, addTool, type Message, type ToolChip } from './ChatMessage';
+import { Countdown, CopyReply, MessageView, StateBadge, addText, addTool, type Message, type ToolChip } from './ChatMessage';
 
 type Attached = { name: string; text: string; words: number };
 // A paste this long is a script, not a message: it is attached and sent exactly as pasted.
@@ -22,18 +22,6 @@ function apply<T>(items: T[], change: Change<T>, key: (x: T) => string): T[] {
   for (const id of change.remove) map.delete(id);
   for (const item of change.upsert) map.set(key(item), item);
   return [...map.values()];
-}
-
-/** A live line counting down to the next automatic attempt. Hidden from screen readers so it does not chatter. */
-function Countdown({ at }: { at: number }) {
-  const left = () => Math.max(1, Math.ceil((at - Date.now()) / 1000));
-  const [n, setN] = useState(left);
-  useEffect(() => {
-    setN(left());
-    const t = setInterval(() => setN(left()), 500);
-    return () => clearInterval(t);
-  }, [at]);
-  return <p className="st-retry-line" aria-hidden="true">Trying again in {n} {n === 1 ? 'second' : 'seconds'}…</p>;
 }
 
 /** The Story Atom Graph Navigator on the project's live graph: the snapshot, then each revision-checked patch. */
@@ -308,6 +296,15 @@ export function StudioRoom({ token, project }: { token: string; project: string 
     if (busy || loading || !last || last.role !== 'user') return;
     submit(last.content, null, messages.slice(0, -1));
   };
+  // Stop the running reply: end the stream (the server then stops the model), keep the person's message, drop an empty reply.
+  const stopReply = () => {
+    const t = turn.current;
+    if (!t) return;
+    t.abort(); turn.current = null;
+    setMessages(all => all.length && all[all.length - 1].role === 'assistant' && !all[all.length - 1].content.trim() ? all.slice(0, -1)
+      : all.map((m, i) => i === all.length - 1 ? { ...m, tools: m.tools.map(x => x.state === 'running' ? { ...x, state: 'failed' as const } : x) } : m));
+    setBusy(false);
+  };
   const submit = (text: string, source: Attached | null, prior: Message[]) => {
     const shown = text || (source ? 'Here is my script.' : '');
     setFailed(null);
@@ -374,8 +371,8 @@ export function StudioRoom({ token, project }: { token: string; project: string 
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}
               {m.tools.map(t => t.name === 'generate_image' && typeof t.structured?.image_id === 'string' ? <ImageCard key={t.id} token={token} imageId={t.structured.image_id} onRetry={() => ask('Try making that image again.')} /> : null)}
               </MessageView>
-              {busy && i === messages.length - 1 && m.role === 'assistant' && !m.content.trim() && !m.tools.length
-                ? <span className="st-typing" role="status"><i /><i /><i /><span className="st-typing-label">Working on it…</span></span> : null}
+              {busy && i === messages.length - 1 && m.role === 'assistant' && !m.content.trim() && !m.tools.some(t => t.state === 'running')
+                ? <span className="st-typing" role="status"><i /><i /><i /><span className="st-typing-label">{m.tools.length ? 'Working on it…' : 'Thinking…'}</span></span> : null}
             </div>
           ))}
           {!loading && !busy && !failed && messages.length && messages[messages.length - 1].role === 'user' ? (
@@ -409,11 +406,13 @@ export function StudioRoom({ token, project }: { token: string; project: string 
           <button type="button" className="st-attach-btn is-quiet" aria-label="Attach a script" title="Attach a script (.txt)" disabled={busy} onClick={() => picker.current?.click()} data-testid="attach-script">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.5 19a5 5 0 0 1-7-7l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3" /></svg>
           </button>
-          <textarea ref={box} rows={1} value={draft} placeholder="Message Morpheus" aria-label="Message Morpheus" disabled={busy} data-testid="studio-input"
+          <textarea ref={box} rows={1} value={draft} placeholder={busy ? 'Write your next message…' : 'Message Morpheus'} aria-label="Message Morpheus" data-testid="studio-input"
             onChange={e => { setDraft(e.target.value); const t = e.currentTarget; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px'; }}
             onPaste={e => { const t = e.clipboardData.getData('text/plain'); if (t.length >= PASTE_AS_SCRIPT) { e.preventDefault(); attachText('Pasted script', t); } }}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
-          <button type="submit" className="st-send" aria-label="Send" title="Send" disabled={busy || (!draft.trim() && !attached)} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>
+          {busy
+            ? <button key="stop" type="button" className="st-send st-stop" aria-label="Stop reply" title="Stop" onClick={stopReply} data-testid="studio-stop"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" /></svg></button>
+            : <button key="send" type="submit" className="st-send" aria-label="Send" title="Send" disabled={!draft.trim() && !attached} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>}
         </form>
       </section>
       <section className="st-panel" aria-label="Project views">

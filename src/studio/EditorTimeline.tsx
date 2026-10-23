@@ -24,20 +24,25 @@ function placeClip(t: Timeline, id: string, trackId: string, patch: Partial<Clip
 }
 
 export function EditorTimeline(props: {
-  onZoom: (dir: 1 | -1) => void; empty?: boolean; timeline: Timeline; media: Map<string, MediaItem>; zoom: number; playhead: number; selected: string | null;
+  onZoom: (dir: 1 | -1) => void; onAddTrack: (kind: 'video' | 'audio') => void; empty?: boolean; timeline: Timeline; media: Map<string, MediaItem>; zoom: number; playhead: number; selected: string | null;
   onSelect: (id: string | null) => void; onSeek: (t: number) => void; onEdit: (fn: (t: Timeline) => Timeline) => void;
 }) {
-  const { onZoom, empty, timeline, media, zoom, playhead, selected, onSelect, onSeek, onEdit } = props;
+  const { onZoom, onAddTrack, empty, timeline, media, zoom, playhead, selected, onSelect, onSeek, onEdit } = props;
   const drag = useRef<Drag | null>(null);
   const live = useRef({ timeline, playhead, zoom });
   live.current = { timeline, playhead, zoom };
   const rulerRef = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
+  const [view, setView] = useState({ left: 0, width: 0, head: 150 });
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const check = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    const check = () => {
+      setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+      const head = el.querySelector('.ed-head')?.getBoundingClientRect().width ?? 150;
+      setView(v => v.left === el.scrollLeft && v.width === el.clientWidth && v.head === head ? v : { left: el.scrollLeft, width: el.clientWidth, head });
+    };
     check();
     el.addEventListener('scroll', check, { passive: true });
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(check) : null;
@@ -51,6 +56,9 @@ export function EditorTimeline(props: {
   const step = [1, 2, 5, 10, 30, 60, 120].find(s => s * zoom >= 56) ?? 120;
   const ticks: number[] = [];
   for (let s = 0; s <= total; s += step) ticks.push(s);
+
+  // A block running past the right edge of the visible area keeps its label inside it, ending in an ellipsis rather than being cut mid-word.
+  const labelMax = (x: number): number | undefined => view.width ? Math.max(24, view.left + view.width - (view.head + x) - 44) : undefined;
 
   const begin = (e: RPointerEvent<HTMLElement>, id: string, kind: 'clip' | 'overlay', start0: number, in0: number, out0: number, end0: number, track0: string, max: number) => {
     if (e.button !== 0) return;
@@ -124,13 +132,13 @@ export function EditorTimeline(props: {
     const name = m ? displayName(m.name) : 'Clip';
     return (
       <div key={c.id} className={'ed-clip is-' + tr.kind + (selected === c.id ? ' is-selected' : '') + (tr.muted ? ' is-muted' : '')} role="button" tabIndex={0}
-        aria-label={name + ', ' + fmt(clipLen(c)) + (selected === c.id ? ', selected' : '')} aria-pressed={selected === c.id}
+        title={name} aria-label={name + ', ' + fmt(clipLen(c)) + (selected === c.id ? ', selected' : '')} aria-pressed={selected === c.id}
         data-testid="editor-clip" data-id={c.id} data-track={tr.id}
         style={{ left: c.start * zoom, width: Math.max(clipLen(c) * zoom, 8) }}
         onPointerDown={e => begin(e, c.id, 'clip', c.start, c.in, c.out, clipEnd(c), tr.id, maxOut(m))} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(c.id); } }}>
         <span className="ed-grip is-in" data-edge="in" aria-hidden="true" />
-        <span className="ed-clip-label">{name}</span>
+        <span className="ed-clip-label" style={{ maxWidth: labelMax(c.start * zoom) }}>{name}</span>
         <span className="ed-grip is-out" data-edge="out" aria-hidden="true" />
       </div>
     );
@@ -167,13 +175,13 @@ export function EditorTimeline(props: {
         <div className="ed-rows">
           <div className="ed-playhead" style={{ left: 'calc(var(--ed-head) + ' + playhead * zoom + 'px)' }} aria-hidden="true" data-testid="editor-playhead" />
           {lane('overlays', 'overlay', 'overlays', 'Text and titles', timeline.overlays.map(o => (
-            <div key={o.id} className={'ed-overlay' + (selected === o.id ? ' is-selected' : '')} role="button" tabIndex={0} data-testid="editor-overlay" data-id={o.id} data-type={o.type}
+            <div key={o.id} className={'ed-overlay' + (selected === o.id ? ' is-selected' : '')} role="button" tabIndex={0} data-testid="editor-overlay" title={o.text || OV_NAME[o.type] || 'text'} data-id={o.id} data-type={o.type}
               aria-label={(o.text || OV_NAME[o.type] || 'text') + ', text' + (selected === o.id ? ', selected' : '')} aria-pressed={selected === o.id}
               style={{ left: o.start * zoom, width: Math.max((o.end - o.start) * zoom, 8) }}
               onPointerDown={e => begin(e, o.id, 'overlay', o.start, 0, 0, o.end, 'overlays', Infinity)} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
               onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(o.id); } }}>
               <span className="ed-grip is-in" data-edge="in" aria-hidden="true" />
-              <span className="ed-clip-label">{o.text || OV_NAME[o.type] || 'text'}</span>
+              <span className="ed-clip-label" style={{ maxWidth: labelMax(o.start * zoom) }}>{o.text || OV_NAME[o.type] || 'text'}</span>
               <span className="ed-grip is-out" data-edge="out" aria-hidden="true" />
             </div>
           )))}
@@ -183,9 +191,15 @@ export function EditorTimeline(props: {
             <div key={c.id} className={'ed-dialogue' + (selected === c.id ? ' is-selected' : '')} role="button" tabIndex={0} data-testid="editor-dialogue-clip" data-id={c.id} aria-label={'Dialogue: ' + c.text}
               aria-pressed={selected === c.id} title={c.text} style={{ left: c.start * zoom, width: Math.max((c.end - c.start) * zoom, 8) }}
               onPointerDown={e => { if (e.button === 0) onSelect(c.id); }} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(c.id); } }}>
-              <span className="ed-clip-label">{c.text}</span>
+              <span className="ed-clip-label" style={{ maxWidth: labelMax(c.start * zoom) }}>{c.text}</span>
             </div>
           )), 'editor-track-' + dlg.id, capsBtn) : null}
+          <div className="ed-row ed-add-row">
+            <div className="ed-add-track" role="group" aria-label="Add a track">
+              <button type="button" className="cc-btn-quiet ed-mini ed-ghost" data-testid="editor-add-video-track" onClick={() => onAddTrack('video')}>+ Video track</button>
+              <button type="button" className="cc-btn-quiet ed-mini ed-ghost" data-testid="editor-add-audio-track" onClick={() => onAddTrack('audio')}>+ Audio track</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

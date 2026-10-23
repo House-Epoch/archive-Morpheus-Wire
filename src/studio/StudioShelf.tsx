@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { studio, type StudioProject } from './api';
+import { Countdown } from './ChatMessage';
 import './shelf.css';
 
 /** Optional fields the project data may carry; read defensively because the type does not promise them. */
@@ -146,6 +147,9 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
   const [projects, setProjects] = useState<StudioProject[] | null>(null);
   const [error, setError] = useState('');
   const [loadFailed, setLoadFailed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [failures, setFailures] = useState(0);
+  const [retryAt, setRetryAt] = useState<number | null>(null);
   const [cols, setCols] = useState(0);
   const caseRef = useRef<HTMLElement>(null);
   const [query, setQuery] = useState('');
@@ -159,11 +163,21 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
   const [sort, setSort] = useState<SortKey>(readSort);
 
   const load = useCallback(() => {
-    setLoadFailed(false);
+    setRetrying(true);
     studio<{ projects?: StudioProject[] }>(token, '/projects')
-      .then(r => setProjects(r.projects ?? [])).catch(() => setLoadFailed(true));
+      .then(r => { setProjects(r.projects ?? []); setLoadFailed(false); setFailures(0); })
+      .catch(() => { setLoadFailed(true); setFailures(n => n + 1); })
+      .finally(() => setRetrying(false));
   }, [token]);
   useEffect(() => { load(); }, [load]);
+  // After a failed load, try again on its own: 3 s, then doubling to 30 s. A manual try pauses the wait.
+  useEffect(() => {
+    if (!failures || retrying) { setRetryAt(null); return; }
+    const wait = Math.min(3000 * 2 ** (failures - 1), 30000);
+    setRetryAt(Date.now() + wait);
+    const t = setTimeout(load, wait);
+    return () => clearTimeout(t);
+  }, [failures, retrying, load]);
 
   // Planks are drawn per row, so rows are chunked by the number of columns the grid really has.
   useLayoutEffect(() => {
@@ -212,16 +226,16 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
   const shown = sortProjects((projects ?? []).filter(p => (showArchived || !p.archived) && (!q || p.name.toLowerCase().includes(q))), projects ?? [], sort);
   const chooseSort = (v: SortKey) => { setSort(v); try { localStorage.setItem(SORT_KEY, v); } catch { /* storage unavailable */ } };
   const loading = projects === null && !loadFailed;
-  const hasTools = loading || (projects !== null && projects.length > 0 && !loadFailed);
+  const hasTools = loading || loadFailed || (projects !== null && projects.length > 0 && !loadFailed);
   return (
     <div className="st-shelf-page" data-testid="studio-shelf">
       <div className="st-shelf-head">
         <h1>PROJECTS</h1>
         {hasTools ? (
           <div className="st-shelf-tools">
-            <SortControl value={sort} onChange={chooseSort} disabled={loading} />
+            <SortControl value={sort} onChange={chooseSort} disabled={loading || loadFailed} />
             <label className="st-search"><span className="cc-sr">Find a project</span>
-              <input type="search" placeholder="Find a project" value={query} disabled={loading} onChange={e => setQuery(e.target.value)} /></label>
+              <input type="search" placeholder="Find a project" value={query} disabled={loading || loadFailed} onChange={e => setQuery(e.target.value)} /></label>
             {archivedCount > 0 ? (
               <label className="st-shelf-archived">
                 <input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} data-testid="shelf-show-archived" />
@@ -230,7 +244,7 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
             ) : null}
           </div>
         ) : null}
-        {loadFailed || (projects !== null && !projects.length) ? null : <button type="button" className="splash-button st-shelf-new" onClick={() => setNaming(true)} data-testid="studio-new">New project</button>}
+        {projects !== null && !projects.length && !loadFailed ? null : <button type="button" className="splash-button st-shelf-new" disabled={loadFailed} onClick={() => setNaming(true)} data-testid="studio-new">New project</button>}
       </div>
       {error ? <p role="alert" className="splash-error">{error}</p> : null}
       <section className="st-case" aria-label="Your projects" aria-busy={projects === null && !loadFailed} ref={caseRef}>
@@ -244,10 +258,12 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
             <p className="st-loading-line" aria-hidden="true">Loading projects…</p>
           </>
         ) : loadFailed ? (
-          <div className="st-empty st-empty-shelf" data-testid="shelf-error">
+          <div className="st-empty st-empty-shelf" data-testid="shelf-error" role="alert">
             <strong>Couldn't load your projects</strong>
-            <p>Something went wrong. Try again.</p>
-            <button type="button" className="splash-button" onClick={load}>Try again</button>
+            <p>Your projects are safe. Check your connection and try again.</p>
+            {retrying ? <p className="st-retry-line"><span className="st-spin" aria-hidden="true" />Trying…</p>
+              : retryAt ? <Countdown at={retryAt} /> : null}
+            <button type="button" className="cc-btn-quiet" disabled={retrying} onClick={() => { setFailures(0); load(); }}>Try again</button>
           </div>
         ) : projects !== null && !projects.length && !naming ? (
           <div className="st-empty st-empty-shelf">
