@@ -6,8 +6,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { answerOf, JOB_SYSTEM } from './pregraph.mjs';
 import { runProposed4 } from './stage2/proposed4.mjs';
+import { runBinding } from './skill/binding.mjs';
 
-export const STAGE2_MODES = ['cloud', 'cloud-parallel', 'proposed4'];
+export const STAGE2_MODES = ['cloud', 'cloud-parallel', 'proposed4', 'binding'];
 
 const DEFAULT_SA_ROOT = fileURLToPath(new URL('../../wt-sa', import.meta.url));
 const libs = new Map();
@@ -195,6 +196,7 @@ async function runCloudParallel(ctx) {
 
 export async function runStage2Mode(ctx) {
   if (ctx.mode === 'cloud-parallel') return runCloudParallel(ctx);
+  if (ctx.mode === 'binding') return runBinding(ctx);
   if (ctx.mode === 'proposed4') {
     const lib = await saLib();
     const base = ctx.store ?? lib.supabase.createSupabaseStore({ url: process.env.SUPABASE_URL, key: process.env.SUPABASE_SECRET_KEY });

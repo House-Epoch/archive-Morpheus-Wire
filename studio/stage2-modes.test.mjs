@@ -33,8 +33,8 @@ function ctxWith({ ask, reply }) {
   };
 }
 
-test('STAGE2_MODES lists the three modes', () => {
-  assert.deepEqual(STAGE2_MODES, ['cloud', 'cloud-parallel', 'proposed4']);
+test('STAGE2_MODES lists the four modes', () => {
+  assert.deepEqual(STAGE2_MODES, ['cloud', 'cloud-parallel', 'proposed4', 'binding']);
 });
 
 test('saLib loads Story Atom library exports and caches per root', async () => {
