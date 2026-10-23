@@ -13,6 +13,7 @@
 // prompt_cache_key = call type + hash(Tier 1) + hash(Tier 2).
 // Every call also sends response_format json_schema (strict) generated from the same definitions.
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -308,3 +309,195 @@ export function prevalidate(defs, read, forms) {
 }
 /** A refusal reason without its ids, so the same reason groups together. */
 export const reasonKey = r => String(r).replace(/\b(?:time_point|character|location|prop|wardrobe|dialogue|action)[a-z0-9_]*\b/g, '<id>').replace(/"[^"]*"/g, '"..."').replace(/\d+/g, 'N').slice(0, 160);
+
+// ---------------------------------------------------------------- prompt files + Tier 1 text
+const promptCache = new Map();
+/** The call type's instructions: studio/skill/prompts/<name>.md, trimmed, read once. */
+export function loadPrompt(name) {
+  if (!promptCache.has(name)) promptCache.set(name, readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), 'utf8').trim());
+  return promptCache.get(name);
+}
+/** Tier 1 system text: schema block first, then the instructions, then the answer form rendered from the enforced JSON schema. Pure. */
+export function tier1Text({ schema, prompt, format }) {
+  return [schema, prompt, format ? 'ANSWER FORM (one JSON object, enforced by the API): ' + renderShape(format) : null].filter(Boolean).join('\n\n');
+}
+
+// ---------------------------------------------------------------- identity rule (a persona is never born from a differently named persona)
+export const IDENTITY_REASON = 'identity link between differently named personas';
+const TITLES = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'doctor', 'officer', 'detective', 'det', 'sgt', 'sergeant', 'captain', 'capt', 'lt', 'lieutenant', 'agent',
+  'professor', 'prof', 'sir', 'madam', 'lady', 'lord', 'aunt', 'uncle', 'father', 'mother']);
+const ARTICLES = new Set(['a', 'an', 'the', 'his', 'her', 'their', 'my', 'your', 'our', 'its']);
+const GENERIC = new Set(['man', 'woman', 'men', 'women', 'older', 'old', 'young', 'younger', 'elderly', 'girl', 'boy', 'guy', 'lady', 'kid', 'child', 'person', 'someone',
+  'stranger', 'figure', 'voice', 'cop', 'officer', 'bartender', 'waitress', 'waiter', 'customer', 'driver', 'nurse', 'doctor', 'regular', 'regulars', 'patron', 'clerk',
+  'guard', 'crowd', 'people', 'wife', 'husband', 'mom', 'dad', 'friend', 'neighbor', 'neighbour', 'tall', 'short', 'blonde', 'brunette', 'masked', 'hooded', 'female',
+  'male', 'small', 'big', 'other', 'second', 'first', 'two', 'three']);
+const words = s => s.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** {descriptor, tokens}: descriptor = a role/description ("older woman", "the bartender"), not a personal name; tokens = the name words without titles. */
+export function personalName(name) {
+  const base = String(name ?? '').normalize('NFKC').trim().toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/['’]s\b/g, '');
+  const raw = words(base);
+  let tokens = raw.filter(t => !ARTICLES.has(t));
+  while (tokens.length && TITLES.has(tokens[0])) tokens = tokens.slice(1);   // leading titles; a lone title leaves nothing
+  const descriptor = ['a', 'an', 'the', 'his', 'her', 'their', 'some'].includes(raw[0]) || !tokens.length || tokens.every(t => GENERIC.has(t));
+  return { descriptor, tokens };
+}
+const tokenMatch = (a, b, loose) => a === b || (loose && Math.min(a.length, b.length) >= 2 && (a.startsWith(b) || b.startsWith(a) || a.endsWith(b) || b.endsWith(a)));
+/** True when two names are different personas (so neither may descend from, or be an age variant of, the other). */
+export function identityConflict(nameA, nameB) {
+  const a = personalName(nameA), b = personalName(nameB);
+  if (a.descriptor || b.descriptor) return false;
+  const [s, l] = a.tokens.length <= b.tokens.length ? [a.tokens, b.tokens] : [b.tokens, a.tokens];
+  return !s.every(t => l.some(u => tokenMatch(t, u, s.length === 1)));
+}
+
+// ---------------------------------------------------------------- repair in code, before prevalidate
+const normEnum = v => String(v).trim().toLowerCase().replace(/[\s-]+/g, '_');
+const asText = v => Array.isArray(v) ? v.map(x => typeof x === 'object' && x ? asText(x) : String(x)).join('; ')
+  : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${typeof x === 'object' && x ? asText(x) : x}`).join('; ') : String(v);
+const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+
+/**
+ * Repairs in code what can be repaired before prevalidate; never mutates the input. read = story_atom_graph structuredContent.
+ * Returns {forms, repairs: {reason: count}, identity: [{kind, node?, name?, parent, reason}]}.
+ */
+export function repairForms(defs, read, forms) {
+  const graph = saGraph(read), repairs = {}, identity = [], out = {};
+  const bump = r => { repairs[r] = (repairs[r] ?? 0) + 1; };
+  const existing = [...graph.nodes.values()];
+  const created = [];   // {kind, name} written earlier in these forms
+  const sameName = (list, name) => list.filter(n => nameKey(n.name) === nameKey(name));
+  const enumFix = (f, v) => {
+    if (f.type !== 'enum' || typeof v !== 'string' || f.enum.includes(v)) return { ok: true, v };
+    const hit = f.enum.find(x => normEnum(x) === normEnum(v));
+    return hit !== undefined ? { ok: true, v: hit } : { ok: false };
+  };
+  for (const [kind, list] of Object.entries(forms ?? {})) {
+    if (!Array.isArray(list)) { out[kind] = list; continue; }
+    if (kind === 'semantic_relation') {
+      out[kind] = [];
+      for (const e0 of list) {
+        const src = e0 && graph.nodes.get(e0.node);
+        if (!src) { out[kind].push(e0); continue; }
+        const rule = defs.rules[e0.relation];
+        const tgt = graph.nodes.get(e0.target);
+        if (!rule || !rule.from.includes(src.kind) || (tgt && !rule.to.includes(tgt.kind))) { bump('relation not supported for source/target kind'); continue; }
+        const e = { ...e0 };
+        if (!tgt && typeof e.target === 'string') {
+          const hit = sameName(existing.filter(n => rule.to.includes(n.kind)), e.target);
+          if (hit.length === 1) { e.target = hit[0].id; bump('target resolved by name'); }
+        }
+        if (Array.isArray(e.time_points)) {
+          let tps = e.time_points.filter(t => src.time_points.includes(t));
+          if (!tps.length) tps = [...src.time_points];
+          if (tps.length !== e.time_points.length || tps.some((t, i) => t !== e.time_points[i])) { e.time_points = tps; bump('time_points intersected with source node'); }
+        }
+        if (!Number.isInteger(e.expected_version)) { e.expected_version = src.version; bump('expected_version filled'); }
+        out[kind].push(e);
+      }
+      continue;
+    }
+    if (kind === 'time_point') {
+      out[kind] = list.map(e0 => {
+        if (!e0 || typeof e0 !== 'object') return e0;
+        const e = { ...e0 };
+        for (const [k, v] of Object.entries(e)) {
+          const f = defs.timePointFields[k];
+          if (!f || f.type !== 'enum') continue;
+          const r = enumFix(f, v);
+          if (!r.ok) { delete e[k]; bump('enum value not allowed removed'); } else if (r.v !== v) { e[k] = r.v; bump('enum value normalised'); }
+        }
+        return e;
+      });
+      continue;
+    }
+    if (!defs.kinds[kind]) { out[kind] = list; continue; }
+    const fields = defs.fieldsOf(kind), allowed = defs.allowedParents(kind);
+    out[kind] = [];
+    for (const e0 of list) {
+      if (!e0 || typeof e0 !== 'object') { out[kind].push(e0); continue; }
+      const e = { ...e0 }, current = e.node !== undefined ? graph.nodes.get(e.node) : null;
+      const fold = [];
+      // field coercion + unknown fields
+      for (const [k, v] of Object.entries(e0)) {
+        if (k === 'node' || k === 'expected_version') continue;
+        const f = fields[k];
+        if (!f) {
+          delete e[k];
+          if (v !== null && v !== undefined && v !== '') fold.push(`${k}: ${asText(v)}`);
+          bump('unknown field folded into description');
+          continue;
+        }
+        if (k === 'born_from' || k === 'time_points') continue;
+        if (f.type === 'text[]' && typeof v === 'string') { e[k] = [v]; bump('field coerced to declared type'); }
+        else if (f.type === 'text' && v && typeof v === 'object') { e[k] = asText(v); bump('field coerced to declared type'); }
+        else if (f.type === 'number') {
+          let n = typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : v;
+          if (typeof n === 'number') { if (f.min !== undefined) n = Math.max(f.min, n); if (f.max !== undefined) n = Math.min(f.max, n); }
+          if (n !== v) { e[k] = n; bump('field coerced to declared type'); }
+        } else if (f.type === 'enum') {
+          const r = enumFix(f, v);
+          if (!r.ok) { delete e[k]; bump('enum value not allowed removed'); } else if (r.v !== v) { e[k] = r.v; bump('enum value normalised'); }
+        }
+      }
+      if (fold.length) e.description = [typeof e.description === 'string' && e.description ? e.description : null, ...fold].filter(Boolean).join('; ');
+      if (e.node !== undefined && current && !Number.isInteger(e.expected_version)) { e.expected_version = current.version; bump('expected_version filled'); }
+      if (Array.isArray(e.time_points)) {
+        const keep = e.time_points.filter(t => graph.timePoints.has(t));
+        for (let i = keep.length; i < e.time_points.length; i++) bump('unknown time_points dropped');
+        e.time_points = keep;
+      }
+      // parents + identity
+      const entryName = e.name ?? current?.name;
+      let filtered = false;
+      const isChar = kind === 'characters';
+      const charName = v => {   // name of the character the value points at (existing id, existing name or created earlier), else null
+        const n = graph.nodes.get(v);
+        if (n) return n.kind === 'characters' ? n.name : null;
+        const hit = sameName(existing.filter(x => x.kind === 'characters'), v)[0] ?? created.find(c => c.kind === 'characters' && nameKey(c.name) === nameKey(v));
+        return hit ? hit.name : null;
+      };
+      const had = current ? graph.parents.get(current.id) ?? [] : [];
+      const conflict = v => {
+        if (had.includes(v)) return false;   // append-only: a parent already in the graph is never removed here, only new links are refused
+        const pn = charName(v);
+        if (pn === null || !entryName || !identityConflict(entryName, pn)) return false;
+        identity.push({ kind, ...(e.node ? { node: e.node } : {}), name: String(entryName), parent: v, reason: IDENTITY_REASON });
+        bump(IDENTITY_REASON); filtered = true;
+        return true;
+      };
+      if (Array.isArray(e.born_from)) {
+        const keep = [];
+        for (const v of e.born_from) {
+          let val = v;
+          const n = typeof v === 'string' ? graph.nodes.get(v) : null;
+          if (n) { if (!allowed.includes(n.kind)) { bump('parent of disallowed kind dropped'); continue; } }
+          else {
+            const hits = [...existing.filter(x => allowed.includes(x.kind)), ...created.filter(c => allowed.includes(c.kind))].filter(x => nameKey(x.name) === nameKey(v));
+            if (hits.length !== 1) { bump('unresolvable parent dropped'); continue; }
+            if (hits[0].id) val = hits[0].id;
+            bump('parent resolved by name');
+          }
+          if (isChar && conflict(val)) continue;
+          keep.push(val);
+        }
+        e.born_from = keep;
+      }
+      if (isChar && typeof e.identity_of === 'string' && e.identity_of && conflict(e.identity_of)) delete e.identity_of;
+      if (filtered && current) {
+        const rest = Object.keys(e).filter(k => k !== 'node' && k !== 'expected_version' && !(k === 'born_from' && sameSet(e.born_from, graph.parents.get(current.id) ?? [])));
+        if (!rest.length) continue;
+      }
+      if (e.node === undefined && e.name) created.push({ kind, name: e.name });
+      out[kind].push(e);
+    }
+  }
+  return { forms: out, repairs, identity };
+}
+
+/** repairForms, then prevalidate. skipped lists identity refusals first; reasons merges both counts. */
+export function prepareWrite(defs, read, forms) {
+  const r = repairForms(defs, read, forms), p = prevalidate(defs, read, r.forms);
+  const reasons = { ...p.reasons };
+  if (r.identity.length) reasons[IDENTITY_REASON] = (reasons[IDENTITY_REASON] ?? 0) + r.identity.length;
+  return { forms: p.forms, skipped: [...r.identity.map(x => ({ ...x, reasons: [IDENTITY_REASON] })), ...p.skipped], reasons, repairs: r.repairs };
+}
