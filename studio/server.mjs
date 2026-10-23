@@ -7,6 +7,7 @@
 import express from 'express';
 import { appendFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { STAGE1_MODELS, runPregraph, sampleExtract } from './pregraph.mjs';
@@ -172,6 +173,10 @@ const pregraphs = new Map();
 // each, sources up to STUDIO_PREGRAPH_MAX_WORDS; any run can be cancelled; finished runs are dropped after an hour.
 const PREGRAPH_USERS = new Set(String(env.STUDIO_PREGRAPH_USERS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean));
 const PREGRAPH_MAX_WORDS = Number(env.STUDIO_PREGRAPH_MAX_WORDS) || 60000;
+// Cost follows tokens, so characters are capped too (a word count alone can be dodged with few spaces).
+const PREGRAPH_MAX_CHARS = Number(env.STUDIO_PREGRAPH_MAX_CHARS) || 600000;
+// People with a run starting or running: reserved before any await, so two quick requests can't both start one.
+const pregraphActive = new Set();
 setInterval(() => { for (const [id, st] of pregraphs) if (st.finished && Date.now() - Date.parse(st.finished) > 3600000) pregraphs.delete(id); }, 600000).unref();
 app.get('/studio-api/samples', route(async (req, res) => {
   await personFor(req);
@@ -182,19 +187,21 @@ app.post('/studio-api/pregraph', route(async (req, res) => {
   const person = await personFor(req);
   if (!env.REPLICATE_API_TOKEN) throw fail(503, 'REPLICATE_API_TOKEN is not set.');
   if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
-  if ([...pregraphs.values()].some(st => st.user === person.id && st.status === 'running')) throw fail(409, 'pregraph_already_running');
+  if (pregraphActive.has(person.id)) throw fail(409, 'pregraph_already_running');
+  pregraphActive.add(person.id);
+  try {
   const { name, text, sample, stage1_model, stage1_only } = req.body || {};
   if (stage1_model !== undefined && !STAGE1_MODELS.has(stage1_model)) throw fail(400, 'invalid_stage1_model');
   if (typeof name !== 'string' || !name.trim() || name.length > 160) throw fail(400, 'invalid_name');
   let source = typeof text === 'string' ? text : '';
   if (!source && typeof sample === 'string' && SAMPLES && /^[a-z0-9-]+$/.test(sample)) source = await readFile(path.join(SAMPLES, sample + '.txt'), 'utf8');
   if (!source.trim()) throw fail(400, 'text_required');
-  if (source.split(/\s+/).filter(Boolean).length > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
+  if (source.length > PREGRAPH_MAX_CHARS || source.split(/\s+/).filter(Boolean).length > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
   const sa = await mcp(person, 'sa');
   const started = await sa.call('story_atom_start', { text: source, name: name.trim() });
   const project = started?.structuredContent?.project_id;
   if (!project) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
-  const id = 'pg_' + Date.now().toString(36);
+  const id = 'pg_' + randomUUID();
   const state = { id, user: person.id, project, stage1_model: stage1_model ?? null, stage1_only: Boolean(stage1_only), name: name.trim(), sample: sample ?? null, words: source.split(/\s+/).filter(Boolean).length, status: 'running', started: new Date().toISOString(), events: [], result: null };
   pregraphs.set(id, state);
   const stop = new AbortController();
@@ -204,8 +211,10 @@ app.post('/studio-api/pregraph', route(async (req, res) => {
     stage1Model: stage1_model, stage1Only: Boolean(stage1_only), signal: stop.signal,
     report: e => { state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); }, record })
     .then(r => { state.result = r; state.status = r.done ? 'done' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString(); })
-    .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); });
+    .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); })
+    .finally(() => pregraphActive.delete(person.id));
   res.json({ id, project });
+  } catch (error) { pregraphActive.delete(person.id); throw error; }
 }));
 // Stage 1 samples, written nowhere: the exact slices, raw replies and forms for up to 6 time points.
 app.post('/studio-api/pregraph/sample', route(async (req, res) => {
