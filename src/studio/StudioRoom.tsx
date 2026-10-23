@@ -6,6 +6,8 @@ import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
 import { ImageCard, WaveCard } from './SpendCards';
 import { readEvents, studio, type ChatMessage, type StudioProject } from './api';
+import { shapeIdentities, type Shaped } from './identity';
+import { IdentityPanel } from './IdentityPanel';
 import { Countdown, CopyReply, MessageView, StateBadge, addText, addTool, type Message, type ToolChip } from './ChatMessage';
 
 type Attached = { name: string; text: string; words: number };
@@ -32,6 +34,11 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
   const [inflight, setInflight] = useState(false);
   const [nextAt, setNextAt] = useState<number | null>(null);
   const retry = useRef<() => void>(() => {});
+  const navRef = useRef<GraphNavigator | null>(null);
+  const rawRef = useRef<Graph | null>(null);
+  const shapedRef = useRef<Shaped | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
+  const [, setRev] = useState(0);
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     setSlow(false);
@@ -41,11 +48,31 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
   }, [phase, project]);
   useEffect(() => {
     if (!box.current) return;
-    setPhase('loading'); setNodes(-1); setInflight(false); setNextAt(null);
+    setPhase('loading'); setNodes(-1); setInflight(false); setNextAt(null); setDetail(null);
+    shapedRef.current = null; rawRef.current = null;
     const nav = new GraphNavigator(box.current, {});
+    navRef.current = nav;
+    const el = box.current;
+    // Local dev only: browser checks read node positions and counts, and can add a relation to the loaded graph (__inject).
+    if (import.meta.env.DEV) (el as HTMLDivElement & { __nav?: GraphNavigator }).__nav = nav;
+    // Double-click opens the details of the node the navigator just selected (never a time point).
+    const onDouble = () => setTimeout(() => {
+      const sel = nav.snapshot().selected;
+      if (!sel || sel.type === 'TIME_POINT' || rawRef.current?.timepoints.some(t => t.id === sel.id)) return;
+      setDetail(sel.id);
+    }, 0);
+    el.addEventListener('dblclick', onDouble);
     const stop = new AbortController();
     let graph: Graph | null = null, revision = '', wait = 1000;
     let attempt: AbortController | null = null, wake: (() => void) | null = null, skip = false;
+    // One node per identity: the navigator gets the shaped graph; the panel keeps the raw one for every name's evidence.
+    const show = (g: Graph, keepView: boolean) => {
+      const shaped = shapeIdentities(g);
+      rawRef.current = g; shapedRef.current = shaped; setNodes(shaped.graph.nodes.length); setRev(x => x + 1);
+      setDetail(d => d && shaped.graph.nodes.some(n => n.id === d) ? d : null);
+      if (import.meta.env.DEV) Object.assign(el, { __shaped: shaped, __inject: (edit: (g: Graph) => Graph) => { if (graph) show(graph = edit(structuredClone(graph)), true); } });
+      void nav.load(shaped.graph, keepView ? nav.captureView() : undefined);
+    };
     retry.current = () => { wait = 1000; skip = true; setInflight(true); setNextAt(null); attempt?.abort(); wake?.(); };
     const run = async () => {
       while (!stop.signal.aborted) {
@@ -58,15 +85,15 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
           await readEvents('/studio-api/stream?project=' + encodeURIComponent(project), { token, idleMs: 35000 }, (event, data) => {
             if (event === 'snapshot') {
               const d = data as { revision: string; graph: Graph };
-              graph = d.graph; revision = d.revision; wait = 1000; setPhase('live'); setNodes(d.graph.nodes.length);
-              void nav.load(graph, undefined);
+              graph = d.graph; revision = d.revision; wait = 1000; setPhase('live');
+              show(graph, false);
             } else if (event === 'patch') {
               const d = data as Patch;
               if (!graph || d.base !== revision) throw Error('revision gap');
               graph = { ...graph, project: d.project, nodes: apply(graph.nodes, d.nodes, x => x.id),
                 timepoints: apply(graph.timepoints, d.timepoints, x => x.id).sort((a, b) => a.index - b.index), edges: apply(graph.edges, d.edges, edgeKey) };
-              revision = d.revision; setNodes(graph.nodes.length);
-              void nav.load(graph, nav.captureView());
+              revision = d.revision;
+              show(graph, true);
             }
           }, cur.signal);
         } catch (e) {
@@ -85,11 +112,15 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
       }
     };
     void run();
-    return () => { stop.abort(); retry.current = () => {}; if (box.current) box.current.replaceChildren(); };
+    return () => { stop.abort(); retry.current = () => {}; el.removeEventListener('dblclick', onDouble); navRef.current = null; if (box.current) box.current.replaceChildren(); };
   }, [token, project]);
   return (
     <div className="st-graph">
       <div ref={box} className="st-graph-root" />
+      {detail && navRef.current && rawRef.current && shapedRef.current && shapedRef.current.graph.nodes.some(n => n.id === detail) ? (
+        <IdentityPanel token={token} project={project} graph={rawRef.current} shaped={shapedRef.current} nodeId={detail} nav={navRef.current}
+          onClose={() => setDetail(null)} onOpen={setDetail} />
+      ) : null}
       {phase === 'loading' ? (
         <div className="st-fill st-graph-overlay"><div role="status"><p className="st-wait"><span className="st-spin" aria-hidden="true" />Opening your story graph…</p>{slow ? <p className="st-wait-slow">This is taking longer than usual.</p> : null}</div></div>
       ) : phase === 'error' ? (
