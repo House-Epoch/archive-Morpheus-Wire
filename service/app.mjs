@@ -91,9 +91,10 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
       try {
         if (WRITE_TOOLS.has(name) && !who.scopes.includes('projects:write')) throw new Error('FORBIDDEN_SCOPE');
         const run = () => callTool({ store, morpheus, deps, pressSecret,scopes:who.scopes }, who.user_id, name, args);
-        const out = store.transaction && WRITE_TOOLS.has(name) && typeof args.project_id === 'string'
-          ? await store.transaction(args.project_id, run)
-          : await run();
+        // Only an owner's write runs as a transaction (loading the project's copy); anyone else goes straight to run(), which rejects them as before.
+        const txable = !!store.transaction && WRITE_TOOLS.has(name) && typeof args.project_id === 'string';
+        const owner = txable && !!store.ownerOf && (await store.ownerOf(args.project_id)) === who.user_id;
+        const out = owner ? await store.transaction(args.project_id, run) : await run();
         if(WRITE_TOOLS.has(name))sdkBridge.stream.notify();
         await observe({ ...base, ok: true, latency_ms: Date.now() - t0 });
         // _meta is widget-only (HOST CONTRACT §5): the widget ticket rides there, never in the model's text or structuredContent

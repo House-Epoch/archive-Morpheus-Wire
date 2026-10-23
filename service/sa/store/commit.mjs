@@ -83,13 +83,16 @@ async function applyRecords(base, recs) {
   return { ops };
 }
 
-export function createCommitStore({ base, enabled = () => true, log = () => {} }) {
+export function createCommitStore({ base, enabled = () => true, log = () => {}, idleMs = 30 * 60 * 1000 }) {
   const copies = new Map();       // project id -> Promise<entry>; entry = { store, active, epoch }
   const proj = new Map();         // project id -> { queue, writing, pending, applying, seq, epoch, failure }
   const tails = new Map();        // project id -> mutex tail
+  const held = new Map();         // project id -> lock holders + waiters (a project is idle only when absent)
+  const lastUsed = new Map();     // project id -> time of its last transaction (or of its load)
   const lastRevision = new Map(); // project id -> highest revision this process has committed
   const totals = { commits: 0, groups: 0, applied: 0 };
   const isOn = p => typeof p === 'string' && enabled(p);
+  let sweeper = null;
 
   const stateOf = p => {
     let st = proj.get(p);
@@ -103,7 +106,15 @@ export function createCommitStore({ base, enabled = () => true, log = () => {} }
     let release;
     const mine = new Promise(resolve => { release = resolve; });
     tails.set(p, prev.then(() => mine));
-    return prev.then(() => release);
+    held.set(p, (held.get(p) ?? 0) + 1);
+    let done = false;
+    return prev.then(() => () => {
+      if (done) return;
+      done = true;
+      const n = held.get(p) - 1;
+      if (n) held.set(p, n); else held.delete(p);
+      release();
+    });
   }
 
   const keyOf = (t, ks) => keyObject(t, ks);
@@ -153,8 +164,33 @@ export function createCommitStore({ base, enabled = () => true, log = () => {} }
     if (!pr) {
       pr = loadCopy(p).catch(error => { if (copies.get(p) === pr) copies.delete(p); throw error; });
       copies.set(p, pr);
+      lastUsed.set(p, Date.now());
+      if (!sweeper) { sweeper = setInterval(evictIdle, Math.min(idleMs, 60000)); sweeper.unref?.(); }
     }
     return pr;
+  }
+
+  // The loaded memory copy of p, or null when none is loaded (or its load failed). Never starts a load.
+  async function loadedCopy(p) {
+    const pr = copies.get(p);
+    if (!pr) return null;
+    try { return await pr; } catch { return null; }
+  }
+
+  // Drops the copy of every project with no transaction for idleMs and no lock holder, queued write or applier.
+  // lastRevision is kept: the base never stores revisions, so a reload would restart them at 0.
+  function evictIdle() {
+    const cutoff = Date.now() - idleMs;
+    for (const p of [...copies.keys()]) {
+      if ((lastUsed.get(p) ?? 0) > cutoff || held.has(p)) continue;
+      const st = proj.get(p);
+      if (st && (st.writing || st.applying || st.queue.length || st.pending.length)) continue;
+      copies.delete(p);
+      tails.delete(p);
+      lastUsed.delete(p);
+      proj.delete(p);
+      log({ event: 'commit_store_evicted', project_id: p });
+    }
   }
 
   // Net delta of a transaction: final raw row per touched key, only where it differs from the before-image.
@@ -252,6 +288,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {} }
     let durable = null, result;
     try {
       const entry = await ensureLoaded(p);
+      lastUsed.set(p, Date.now());
       const st = stateOf(p);
       const tx = { touched: new Map() };
       let ops;
@@ -320,20 +357,34 @@ export function createCommitStore({ base, enabled = () => true, log = () => {} }
   async function overlayList(table, where, o) {
     const idc = idCol(table), pv = where[idc], ctx = als.getStore();
     const cands = [...copies.keys()].filter(p => pv === undefined || (Array.isArray(pv) ? pv.includes(p) : pv === p)).sort();
-    const candSet = new Set(cands);
     const releases = [];
     try {
-      for (const p of cands) if (p !== ctx?.project_id) releases.push(await acquire(p));
-      const kept = (await base.list(table, where, { includeRetired: true })).filter(r => !candSet.has(r[idc]));
-      const mem = [];
+      // Outside a transaction every candidate is locked. Inside one, other projects are NOT locked (two transactions
+      // that each read the other's project would deadlock): their loaded copies are read as they are.
+      if (!ctx) for (const p of cands) releases.push(await acquire(p));
+      const rows = await base.list(table, where, { includeRetired: true });
+      const mem = [], used = new Set();
       for (const p of cands) {
-        const entry = ctx?.project_id === p ? ctx.entry : await ensureLoaded(p);
+        let entry;
+        if (ctx?.project_id === p) entry = ctx.entry;
+        else if (ctx) entry = await loadedCopy(p);
+        else entry = await ensureLoaded(p);
+        if (!entry) continue;   // load failed: keep this project's base rows
+        used.add(p);
         mem.push(...await entry.store.list(table, where, { includeRetired: true }));
       }
-      return finalize(table, [...kept, ...mem], o);
+      return finalize(table, [...rows.filter(r => !used.has(r[idc])), ...mem], o);
     } finally {
       releases.forEach(r => r());
     }
+  }
+
+  // Owner of project p without loading it: from the memory copy when one is loaded, else from the base row.
+  async function ownerOf(p) {
+    if (typeof p !== 'string') return null;
+    const entry = await loadedCopy(p);
+    const row = entry ? await entry.store.get('sa_projects', { id: p }) : await base.get('sa_projects', { id: p });
+    return row?.owner_id ?? null;
   }
 
   // Bulk upsert / remove: rows of enabled projects go to memory transactions, the rest to base.
@@ -455,6 +506,8 @@ export function createCommitStore({ base, enabled = () => true, log = () => {} }
         await Promise.all(busy.map(settle));
       }
     },
+
+    ownerOf,
 
     stats() {
       return { loaded: [...copies.keys()], commits: totals.commits, groups: totals.groups, applied: totals.applied };

@@ -279,3 +279,50 @@ test('full flow: the plain store and the commit store leave identical project ro
   }
   assert.ok((await plain.list('sa_nodes', { project_id: plainId })).length >= 4);
 });
+
+test('two transactions on different projects can each list across projects without deadlock', async () => {
+  const store = createCommitStore({ base: createMemoryStore() });
+  const A = 'project_dl_a', B = 'project_dl_b';
+  await store.insert('sa_projects', { id: A, name: 'A', owner_id: 'user_dl' });
+  await store.insert('sa_projects', { id: B, name: 'B', owner_id: 'user_dl' });
+  // Both transactions hold their own project before either lists, so a cross-project lock would hang here.
+  let inside = 0, open;
+  const bothInside = new Promise(resolve => { open = resolve; });
+  const run = p => store.transaction(p, async () => {
+    if (++inside === 2) open();
+    await bothInside;
+    await sleep(0);
+    return store.list('sa_projects', { owner_id: 'user_dl' }, { order: 'id.asc' });
+  });
+  const timeout = new Promise((_, reject) => { const t = setTimeout(() => reject(new Error('DEADLOCK')), 2000); t.unref?.(); });
+  const [ra, rb] = await Promise.race([Promise.all([run(A), run(B)]), timeout]);
+  assert.deepEqual(ra.map(r => r.id), [A, B]);
+  assert.deepEqual(rb.map(r => r.id), [A, B]);
+});
+
+test('ownerOf reads the owner without loading a copy, and is null for a missing project', async () => {
+  const base = createMemoryStore();
+  await base.insert('sa_projects', { id: P, name: 'Owner', owner_id: 'user_own' });
+  const store = createCommitStore({ base });
+  assert.equal(await store.ownerOf(P), 'user_own');
+  assert.equal(await store.ownerOf('project_missing'), null);
+  assert.deepEqual(store.stats().loaded, [], 'no copy loaded by ownerOf');
+  await store.insert('sa_nodes', { project_id: P, id: 'node_a', kind: 'props', name: 'a', version: 1 });
+  assert.deepEqual(store.stats().loaded, [P]);
+  assert.equal(await store.ownerOf(P), 'user_own');
+});
+
+test('idle eviction: a project with no transaction for idleMs leaves stats().loaded and reloads correct rows', async () => {
+  const base = createMemoryStore();
+  const store = createCommitStore({ base, idleMs: 50 });
+  await store.insert('sa_projects', { id: P, name: 'Idle', owner_id: 'user_i' });
+  await store.insert('sa_nodes', { project_id: P, id: 'node_a', kind: 'props', name: 'a', version: 1 });
+  await store.flush();
+  assert.deepEqual(store.stats().loaded, [P]);
+  await sleep(150);
+  assert.deepEqual(store.stats().loaded, [], 'evicted after idle');
+  assert.equal((await store.get('sa_nodes', { project_id: P, id: 'node_a' })).name, 'a');
+  assert.deepEqual(store.stats().loaded, [P], 'reloaded on read');
+  assert.deepEqual(sortRows(strip(await store.list('sa_nodes', { project_id: P }))), sortRows(strip(await base.list('sa_nodes', { project_id: P }))));
+  assert.equal((await store.list('sa_graph_revisions', { project_id: [P] }))[0].revision, 2, 'revision survives the reload');
+});
