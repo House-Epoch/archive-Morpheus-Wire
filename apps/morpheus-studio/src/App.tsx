@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import './app/app.css';
-import { engine, type EngineEvent, type Project, type Provider } from './lib/engine';
+import { toast } from 'sonner';
+import { engine, type EngineEvent, type MediaProvider, type Project, type Provider } from './lib/engine';
+import { MediaAccounts } from './app/MediaAccounts';
 import { TopBar } from './app/TopBar';
 import { Shelf } from './app/Shelf';
 import { Workspace } from './app/Workspace';
@@ -34,18 +36,34 @@ export default function App() {
     if (e.type === 'source_added' || e.type === 'stage1_done') refreshProjects();
   }), [refreshProjects, refreshProviders]);
 
+  // media accounts (Higgsfield): status for the top bar; the provider's sign-in returns to ?media=<id>&status=<connected|error>
+  const [media, setMedia] = useState<MediaProvider[]>([]);
+  const [mediaOpen, setMediaOpen] = useState(false);
+  const refreshMedia = useCallback(async () => { try { setMedia((await engine.media(current?.id)).providers); } catch { /* no project yet */ } }, [current?.id]);
+  useEffect(() => { if (engineUp && projects.length) refreshMedia(); }, [engineUp, projects.length, refreshMedia]);
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (!q.get('media')) return;
+    const ok = q.get('status') === 'connected';
+    (ok ? toast.success : toast.error)(ok ? `${q.get('media')} connected` : `Could not connect ${q.get('media')}: ${q.get('reason') || 'try again'}`);
+    history.replaceState(null, '', location.pathname);
+    refreshMedia();
+  }, [refreshMedia]);
+
   const openProject = async (p: Project) => { await engine.openProject(p.id); setCurrent(p); refreshProjects(); };
   const leaveProject = () => { setCurrent(null); refreshProjects(); };
 
   return (
     <div className="mw-app" data-morpheus-app-rendered>
-      <TopBar project={current} providers={providers} engineUp={engineUp} onHome={leaveProject} onSettings={() => setSettingsOpen(true)} />
+      <TopBar project={current} providers={providers} engineUp={engineUp} onHome={leaveProject} onSettings={() => setSettingsOpen(true)}
+        media={media} onMedia={() => setMediaOpen(true)} />
       <main className="mw-main">
         {current
           ? <Workspace key={current.id} project={current} providers={providers ?? []} lastEvent={lastEvent} />
           : <Shelf projects={projects} root={root} onOpen={openProject} onCreated={async p => { await refreshProjects(); await openProject(p); }} />}
       </main>
       {settingsOpen && <Settings providers={providers ?? []} onClose={() => setSettingsOpen(false)} onChanged={refreshProviders} />}
+      {mediaOpen && <MediaAccounts project={current?.id} onClose={() => setMediaOpen(false)} onChanged={refreshMedia} />}
     </div>
   );
 }

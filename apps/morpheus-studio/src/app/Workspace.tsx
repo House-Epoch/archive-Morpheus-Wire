@@ -3,6 +3,7 @@ import { engine, type EngineEvent, type GraphPayload, type Project, type Provide
 import { Chat } from './Chat';
 import { GraphTab, StoryAtomBadge } from './GraphTab';
 import { VideoTab } from './VideoTab';
+import { ConnectApps } from './ConnectApps';
 
 /** The project: the director chat on the left, the Graph Navigator and the Video editor on the right. */
 export function Workspace({ project, providers, lastEvent }: { project: Project; providers: Provider[]; lastEvent: EngineEvent | null }) {
@@ -11,8 +12,13 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
   const [stage1, setStage1] = useState<{ applied: number; total: number; running: boolean; written?: number; rejected?: number }>({ applied: 0, total: 0, running: false });
   const [chatWidth, setChatWidth] = useState(() => Number(localStorage.getItem('mw.chatWidth')) || 520);
   const pending = useRef<number | null>(null);
+  const [connectOpen, setConnectOpen] = useState(false);
 
-  const load = useCallback(async () => { try { setData(await engine.graph(project.id)); } catch { /* shown as empty */ } }, [project.id]);
+  const [sourceCount, setSourceCount] = useState(project.sources?.length ?? 0);   // scripts AND songs/clips the person added
+  const load = useCallback(async () => {
+    try { setData(await engine.graph(project.id)); } catch { /* shown as empty */ }
+    try { setSourceCount((await engine.projects()).projects.find(p => p.id === project.id)?.sources?.length ?? 0); } catch { /* keep the last count */ }
+  }, [project.id]);
   useEffect(() => { load(); }, [load]);
 
   // live: progress events and graph changes from the engine (debounced reloads keep the navigator smooth)
@@ -40,7 +46,7 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
 
   return (
     <div className="mw-workspace" style={{ gridTemplateColumns: `${chatWidth}px 8px minmax(0,1fr)` }}>
-      <Chat project={project} providers={providers} lastEvent={lastEvent} hasSource={Boolean(data?.graph.timepoints.length)} onSourceAdded={load} />
+      <Chat project={project} providers={providers} lastEvent={lastEvent} hasSource={Boolean(data?.graph.timepoints.length) || sourceCount > 0} onSourceAdded={load} />
       <div className="mw-splitter" onPointerDown={drag} role="separator" aria-orientation="vertical"><span /></div>
       <section className="mw-right">
         <nav className="mw-tabs">
@@ -49,12 +55,14 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
           <div className="mw-tabs-right">
             <StoryAtomBadge done={progress} total={total} stage={data?.job?.stage} running={stage1.running} />
             <PregraphControls project={project} total={total} extracted={progress} stage={data?.job?.stage} running={stage1.running} />
+            <button className="mw-icon-btn" title="Use this project from another AI app" aria-label="Use from another AI app" onClick={() => setConnectOpen(true)}>⧉</button>
           </div>
         </nav>
         <div className="mw-tab-body">
-          {tab === 'graph' ? <GraphTab data={data} progress={{ done: progress, total, stage: data?.job?.stage, running: stage1.running }} /> : <VideoTab project={project} />}
+          {tab === 'graph' ? <GraphTab data={data} progress={{ done: progress, total, stage: data?.job?.stage, running: stage1.running }} /> : <VideoTab project={project} lastEvent={lastEvent} />}
         </div>
       </section>
+      {connectOpen && <ConnectApps project={project} onClose={() => setConnectOpen(false)} />}
     </div>
   );
 }

@@ -10,6 +10,8 @@ import { PROJECTS_ROOT, listProjects, createProject, projectDir, addSourceFile, 
 import { openRuntime } from './runtime.mjs';
 import { runStage1, runStage2, STAGE1_DEFAULTS } from './pregraph.mjs';
 import { openChat } from './chat.mjs';
+import { importConnections, mediaStatus, startConnect, finishConnect, checkConnection, disconnect } from './media.mjs';
+import { renderTimeline } from './render.mjs';
 
 const PORT = Number(process.argv.includes('--port') ? process.argv[process.argv.indexOf('--port') + 1] : process.env.MORPHEUS_ENGINE_PORT || 7700);
 const { CliRouter } = await cr('router.js');
@@ -18,14 +20,20 @@ const router = new CliRouter();
 // ---------- events (SSE) ----------
 const clients = new Set();
 let seq = 0;
-const emit = (project, ev) => { const msg = `id: ${++seq}\ndata: ${JSON.stringify({ project, at: Date.now(), ...ev })}\n\n`; for (const c of clients) c.write(msg); };
 const log = (src, rec) => console.log(JSON.stringify({ src, ...rec }));
+const QUIET = new Set(['stage1_progress', 'stage1_pool', 'stage2_progress', 'provider_progress', 'render_progress']);   // frequent; UI only
+const emit = (project, ev) => {
+  const msg = `id: ${++seq}\ndata: ${JSON.stringify({ project, at: Date.now(), ...ev })}\n\n`;
+  for (const c of clients) c.write(msg);
+  if (!QUIET.has(ev.type)) log('event', { project, ...ev, text: ev.text ? String(ev.text).slice(0, 600) : undefined });
+};
 
 // ---------- open projects ----------
 const open = new Map();   // id -> { rt, chat, jobs: {stage1?, stage2?, chat?} }
 async function ensureOpen(id) {
   if (open.has(id)) return open.get(id);
-  const rt = await openRuntime(projectDir(id), { log });
+  const rt = await openRuntime(projectDir(id), { log, enginePort: PORT });
+  await importConnections(rt).catch(e => log('media', { event: 'import_failed', error: e.message }));
   const entry = { rt, chat: null, jobs: {} };
   open.set(id, entry);
   emit(id, { type: 'project_opened', storyatom: rt.saUrl, morpheus: rt.mwUrl });
@@ -68,6 +76,32 @@ const MCP_CAPABLE = new Set(['claude', 'codex']);
 route('GET', '/api/providers', async () => ({ providers: Object.values(await router.statusAll()).map(p => ({ ...p, mcp: MCP_CAPABLE.has(p.provider) })), stage1_defaults: STAGE1_DEFAULTS }));
 route('POST', '/api/providers/:id/install', async ({ id }) => router.install(id, { onProgress: m => emit(null, { type: 'provider_progress', provider: id, message: m }) }));
 route('POST', '/api/providers/:id/authorize', async ({ id }) => router.authorize(id, { onProgress: m => emit(null, { type: 'provider_progress', provider: id, message: m }) }));
+
+// media providers (the person's own Higgsfield / Runway account). The provider client runs inside a project's runtime.
+const anyRuntime = async projectId => {
+  if (projectId) return (await ensureOpen(projectId)).rt;
+  const first = open.values().next().value;
+  if (first) return first.rt;
+  const p = listProjects()[0];
+  if (!p) throw Object.assign(new Error('Create a project first'), { status: 409 });
+  return (await ensureOpen(p.id)).rt;
+};
+route('GET', '/api/media', async (_p, _b, _req, url) => mediaStatus(await anyRuntime(url.searchParams.get('project'))));
+route('POST', '/api/media/:provider/connect', async ({ provider }, body, req) => startConnect(await anyRuntime(body.project), provider, req.headers.origin || body.return_origin));
+route('POST', '/api/media/:provider/check', async ({ provider }, body) => checkConnection(await anyRuntime(body.project), provider));
+route('POST', '/api/media/:provider/disconnect', async ({ provider }, body) => disconnect(await anyRuntime(body.project), provider));
+// the provider sends the browser back here (loopback redirect); the sign-in was started in one of the open projects
+route('GET', '/api/media/:provider/callback', async ({ provider }, _b, _req, url, res) => {
+  const q = Object.fromEntries(url.searchParams);
+  let result = { ok: false, reason: 'not_started_here', back: null };
+  for (const [, e] of open) {
+    try { result = await finishConnect(e.rt, provider, q); if (result.ok || result.back) break; } catch (err) { result = { ok: false, reason: err.message, back: null }; }
+  }
+  emit(null, { type: 'media_connection', provider, ok: result.ok, reason: result.reason });
+  const back = (result.back || `http://127.0.0.1:${PORT}`) + `/?media=${provider}&status=${result.ok ? 'connected' : 'error'}${result.reason ? '&reason=' + encodeURIComponent(result.reason) : ''}`;
+  res.writeHead(302, { location: back }); res.end();
+  return undefined;
+});
 
 // projects
 route('GET', '/api/projects', async () => ({ root: PROJECTS_ROOT, projects: listProjects().map(p => ({ ...p, open: open.has(p.id) })) }));
@@ -131,6 +165,12 @@ route('POST', '/api/projects/:id/chat', async ({ id }, body) => {
   });
 });
 route('POST', '/api/projects/:id/tasks', async ({ id }, body) => ({ task: (await chatOf(id)).enqueue(String(body.prompt || '')) }));
+// access point A: the MCP config another AI app pastes to use this project's local Story Atom + Morpheus Wire (stdio; while
+// the app has the project open, those processes forward to it, so there is still one writer)
+route('GET', '/api/projects/:id/mcp-config', async ({ id }) => {
+  const { localMcpServers } = await cr('project/local-mcp.js');
+  return { mcpServers: localMcpServers({ projectDir: projectDir(id), storyAtomRoot: ROOTS.storyAtom, morpheusRoot: ROOTS.morpheus }) };
+});
 
 // the timeline's material: Morpheus Wire media (ready items, with their node links) + audio/video the person added as source
 route('GET', '/api/projects/:id/timeline', async ({ id }) => {
@@ -160,6 +200,30 @@ route('GET', '/api/projects/:id/file/source/:name', async ({ id, name }, _b, req
     res.writeHead(206, { 'content-type': type, 'content-range': `bytes ${start}-${end}/${size}`, 'accept-ranges': 'bytes', 'content-length': end - start + 1 });
     fs.createReadStream(f, { start, end }).pipe(res);
   } else { res.writeHead(200, { 'content-type': type, 'accept-ranges': 'bytes', 'content-length': size }); fs.createReadStream(f).pipe(res); }
+  return undefined;
+});
+
+// render the timeline (same order as the Video tab) to <project>/renders/*.mp4 with this machine's FFmpeg
+route('POST', '/api/projects/:id/render', async ({ id }) => {
+  const e = await ensureOpen(id);
+  const pid = e.rt.saProjectId();
+  const media = pid ? ((await e.rt.local.repo.media('user_local', 'list_media', { project_id: pid })).media || []).filter(m => m.status === 'ready') : [];
+  const fileOf = m => path.join(e.rt.local.mediaDir, ...String(m.object_path).split('/'));
+  const clips = media.filter(m => /^(image|video)\//.test(m.mime_type)).map(m => ({ kind: m.mime_type.startsWith('video') ? 'video' : 'image', file: fileOf(m) })).filter(c => fs.existsSync(c.file));
+  const srcDir = path.join(e.rt.dir, 'source');
+  const audio = [...media.filter(m => m.mime_type.startsWith('audio/')).map(fileOf),
+    ...(fs.existsSync(srcDir) ? fs.readdirSync(srcDir).filter(f => /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(f)).map(f => path.join(srcDir, f)) : [])].filter(f => fs.existsSync(f)).map(file => ({ file }));
+  return background(id, 'render', async () => {
+    emit(id, { type: 'render_start', clips: clips.length, audio: audio.length });
+    const r = await renderTimeline(e.rt.dir, { clips, audio }, s => emit(id, { type: 'render_progress', seconds: s }));
+    emit(id, { type: 'render_done', file: path.relative(e.rt.dir, r.file), seconds: r.seconds, url: `/api/projects/${id}/file/renders/${encodeURIComponent(path.basename(r.file))}` });
+  });
+});
+route('GET', '/api/projects/:id/file/renders/:name', async ({ id, name }, _b, req, _url, res) => {
+  const dir = path.join(projectDir(id), 'renders'), f = path.join(dir, decodeURIComponent(name));
+  if (path.dirname(f) !== dir || !fs.existsSync(f)) throw Object.assign(new Error('not_found'), { status: 404 });
+  res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': fs.statSync(f).size, 'accept-ranges': 'bytes' });
+  fs.createReadStream(f).pipe(res);
   return undefined;
 });
 

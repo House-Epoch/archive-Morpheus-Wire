@@ -27,7 +27,7 @@ function machineKeys() {
   return keys;
 }
 
-export async function openRuntime(dir, { log = () => {} } = {}) {
+export async function openRuntime(dir, { log = () => {}, enginePort = 7700 } = {}) {
   const [{ createLocalStore }, { createApp: createSaApp }, { morpheusClient }, { sweepInterruptedRuns }, { callTool }, { navigatorGraph }, pass] = await Promise.all([
     sa('service/sa/store/local.mjs'), sa('service/app.mjs'), sa('service/sa/morpheus.mjs'), sa('service/sa/runs.mjs'), sa('service/sa/tools.mjs'),
     sa('service/sdk/navigator-graph.mjs'), sa('service/sa/pass.mjs')]);
@@ -51,7 +51,9 @@ export async function openRuntime(dir, { log = () => {} } = {}) {
   const mwEnv = { ...process.env, PUBLIC_ORIGIN: 'https://localhost', SA_INTERNAL_URL: saUrl, SERVICE_TOKEN: serviceToken, QUEUE_RUNNER_ENABLED: 'true',
     PROVIDER_TOKEN_KEY: keys.provider_token_key, SUPABASE_URL: '', SUPABASE_SECRET_KEY: '', NODE_ENV: 'production' };
   const local = await openLocal(mwDir, () => mwUrl);
-  const mwApp = createMwApp({ env: mwEnv, service: { ...mwService, ui: null }, repo: local.repo, local: { user: LOCAL_USER, mediaDir: local.mediaDir } });
+  // media-provider sign-in returns to the engine's fixed loopback address (the per-project ports change every launch)
+  const mwApp = createMwApp({ env: mwEnv, service: { ...mwService, ui: null }, repo: local.repo,
+    local: { user: LOCAL_USER, mediaDir: local.mediaDir, providerRedirectBase: `http://127.0.0.1:${enginePort}/api/media` } });
 
   await new Promise(r => saServer.listen(saPort, '127.0.0.1', r));
   const mwServer = await new Promise(r => { const s = mwApp.listen(mwPort, '127.0.0.1', () => r(s)); });
@@ -72,7 +74,7 @@ export async function openRuntime(dir, { log = () => {} } = {}) {
   };
 
   return {
-    dir, store, saUrl, mwUrl, morpheus, local,
+    dir, store, saUrl, mwUrl, morpheus, local, mwLocal: mwApp.locals.local,
     meta: () => readMeta(dir),
     setMeta: patch => writeMeta(dir, { ...readMeta(dir), ...patch }),
     saCall, mwCall, pass,

@@ -12,6 +12,7 @@ export interface GraphPayload {
   job: { stage: string; job: string | null; done?: boolean; time_points?: string[]; last?: number } | null;
 }
 export interface ChatTurn { role: 'user' | 'assistant'; content: string; at?: string }
+export interface MediaProvider { id: string; name: string; about: string; connected: boolean }
 export interface EngineEvent { project: string | null; at: number; type: string; [k: string]: any }
 
 const BASE = '/api';
@@ -47,6 +48,12 @@ export const engine = {
   chat: (id: string) => req<{ selection: { provider: string; model?: string; reasoningEffort?: string } | null; history: ChatTurn[] }>('GET', `/projects/${id}/chat`),
   select: (id: string, s: { provider: string; model?: string; effort?: string }) => req('POST', `/projects/${id}/chat/select`, s),
   send: (id: string, text: string) => req('POST', `/projects/${id}/chat`, { text }),
+
+  mcpConfig: (id: string) => req<{ mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> }>('GET', `/projects/${id}/mcp-config`),
+  media: (project?: string) => req<{ ready: boolean; providers: MediaProvider[] }>('GET', '/media' + (project ? `?project=${encodeURIComponent(project)}` : '')),
+  mediaConnect: (provider: string, project?: string) => req<{ url: string }>('POST', `/media/${provider}/connect`, { project, return_origin: location.origin }),
+  mediaCheck: (provider: string, project?: string) => req<{ provider: string; server: string | null; tools: string[] }>('POST', `/media/${provider}/check`, { project }),
+  mediaDisconnect: (provider: string, project?: string) => req('POST', `/media/${provider}/disconnect`, { project }),
 
   /** Live engine events (progress, replies, graph changes). Returns an unsubscribe. */
   events(on: (e: EngineEvent) => void): () => void {

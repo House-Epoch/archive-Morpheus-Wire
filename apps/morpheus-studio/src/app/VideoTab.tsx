@@ -1,16 +1,30 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Player } from '@remotion/player';
 import { AbsoluteFill, Audio, Img, OffthreadVideo, Sequence } from 'remotion';
-import type { Project } from '../lib/engine';
+import type { EngineEvent, Project } from '../lib/engine';
 
 type Clip = { id: string; kind: 'video' | 'image' | 'audio'; url: string; name: string; from: number; frames: number; track: number };
 type Timeline = { media: { media_id: string; mime_type: string; filename: string; url: string; duration_ms: number | null }[]; sources: { filename: string; mime_type: string; url: string }[] };
 const FPS = 30, STILL = 3 * FPS;
 
 /** Multi-track video + audio, previewed with Remotion. Picture clips in story order on V1; audio on A1. */
-export function VideoTab({ project }: { project: Project }) {
+export function VideoTab({ project, lastEvent }: { project: Project; lastEvent?: EngineEvent | null }) {
   const [tl, setTl] = useState<Timeline | null>(null);
   const [durations, setDurations] = useState<Record<string, number>>({});
+  const [render, setRender] = useState<{ state: 'idle' | 'running' | 'done' | 'error'; seconds?: number; url?: string; file?: string; error?: string }>({ state: 'idle' });
+  useEffect(() => {
+    const e = lastEvent;
+    if (!e || e.project !== project.id) return;
+    if (e.type === 'render_start') setRender({ state: 'running', seconds: 0 });
+    if (e.type === 'render_progress') setRender(r => ({ ...r, state: 'running', seconds: e.seconds }));
+    if (e.type === 'render_done') setRender({ state: 'done', url: e.url, file: e.file, seconds: e.seconds });
+    if (e.type === 'render_error') setRender({ state: 'error', error: e.error });
+  }, [lastEvent, project.id]);
+  const startRender = async () => {
+    setRender({ state: 'running', seconds: 0 });
+    const r = await fetch(`/api/projects/${project.id}/render`, { method: 'POST' });
+    if (!r.ok) setRender({ state: 'error', error: (await r.json().catch(() => ({}))).error || `HTTP ${r.status}` });
+  };
   useEffect(() => { fetch(`/api/projects/${project.id}/timeline`).then(r => r.json()).then(setTl).catch(() => setTl({ media: [], sources: [] })); }, [project.id]);
 
   // real lengths of audio / video, read from the files themselves
@@ -62,7 +76,13 @@ export function VideoTab({ project }: { project: Project }) {
             </div>
           </div>
         ))}
-        <div className="mw-track-time mw-muted">{(total / FPS).toFixed(1)}s · {clips.length} clip{clips.length === 1 ? '' : 's'}</div>
+        <div className="mw-render-row">
+          <span className="mw-muted">{(total / FPS).toFixed(1)}s · {clips.length} clip{clips.length === 1 ? '' : 's'}</span>
+          {render.state === 'running' && <span className="mw-muted">Rendering… {render.seconds ? render.seconds.toFixed(1) + 's' : ''}</span>}
+          {render.state === 'done' && <a className="mw-link" href={render.url} target="_blank" rel="noreferrer">Rendered {render.seconds ? render.seconds.toFixed(1) + 's' : ''} · {render.file}</a>}
+          {render.state === 'error' && <span className="mw-error">{render.error}</span>}
+          <button className="mw-btn mw-btn-sm mw-btn-primary" disabled={render.state === 'running' || !clips.some(c => c.track === 0)} onClick={startRender}>Render video</button>
+        </div>
       </div>
     </div>
   );

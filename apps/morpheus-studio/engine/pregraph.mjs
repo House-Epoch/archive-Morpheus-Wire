@@ -88,7 +88,10 @@ export async function runStage2(rt, { provider, model, effort, router, emit = ()
         + 'never credit lines to a speaker the text does not show, and never link everything to one node to satisfy the validator: '
         + 'an unsupported link is worse than an open flag. When the text cannot settle it, leave the node flagged and say so.' },
       `Continue project ${pid} with story_atom_next and story_atom_submit until the graph returns done:true, or stop at a real blocker. The extract stage is already complete. `
-      + 'In CLEANUP, merge true duplicates (the same person or place under different names) and fill parents from the text. Report the final counts, what you merged, and any flags you left open.');
+      + 'Do each job exactly as its own instructions say, window by window. Story Atom has no merge operation, and none is needed: when two nodes are the same person, place '
+      + 'or thing under different names, keep the fuller one, point the references the text supports at it through the normal forms, then retire the other with node_retire '
+      + '(naming the kept node as its replacement). A duplicate you cannot resolve from the text stays as an open flag and the loop continues; it is never a reason to stop. '
+      + 'Report the final counts, which nodes you retired as duplicates, and the flags you left open.');
     const j = await rt.pass.currentJob(rt.store, pid);
     const out = { type: 'stage2_done', status: r.status, stage: j.stage, done: Boolean(j.done), text: r.text?.slice(0, 4000), error: r.error };
     emit(out);

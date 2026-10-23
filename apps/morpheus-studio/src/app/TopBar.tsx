@@ -1,12 +1,14 @@
 import { BrandMark } from '../components/studio/BrandMark';
-import type { Project, Provider } from '../lib/engine';
+import type { MediaProvider, Project, Provider } from '../lib/engine';
 import { shortName } from '../lib/names';
 
 /** Logo + project crumb | the connected CLIs + engine state + settings | media provider. */
-export function TopBar({ project, providers, engineUp, onHome, onSettings }: {
+export function TopBar({ project, providers, engineUp, onHome, onSettings, media, onMedia }: {
   project: Project | null; providers: Provider[] | null; engineUp: boolean | null; onHome: () => void; onSettings: () => void;
+  media: MediaProvider[]; onMedia: () => void;
 }) {
   const connected = (providers ?? []).filter(p => p.state === 'connected');
+  const higgs = media.find(m => m.id === 'higgsfield');
   return (
     <header className="mw-topbar">
       <div className="mw-topbar-left">
@@ -27,7 +29,9 @@ export function TopBar({ project, providers, engineUp, onHome, onSettings }: {
         <button className="mw-icon-btn" onClick={onSettings} aria-label="Settings">⚙</button>
       </div>
       <div className="mw-topbar-right">
-        <span className="mw-pill"><i className="mw-dot is-idle" />Higgsfield</span>
+        <button className="mw-pill mw-pill-media" onClick={onMedia} title="Media accounts">
+          <i className={'mw-dot' + (higgs?.connected ? '' : ' is-idle')} />Higgsfield<span className="mw-muted">{higgs?.connected ? 'connected' : 'connect'}</span>
+        </button>
       </div>
     </header>
   );
