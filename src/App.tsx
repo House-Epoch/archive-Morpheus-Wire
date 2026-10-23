@@ -7,6 +7,7 @@ import { CloudConnectors, type Services } from './CloudConnectors';
 import { useCloudToken } from './cloudToken';
 import { Consent } from './Consent';
 import { SiteMenu, type MenuItem } from './SiteMenu';
+import { STUDIO_RETURN } from './studio/Balances';
 import { StudioPage } from './studio/StudioPage';
 import { WaveApproval } from './WaveApproval';
 import { Workspace } from './Workspace';
@@ -34,9 +35,25 @@ export function Splash({ compact = false, wide = false, xwide = false, line, chi
   );
 }
 
+/**
+ * A provider sign-in started from the Studio's payer picker returns to #/connectors?tab=media&provider=…&status=…
+ * (the one Morpheus sign-in return). If this tab started it in the Studio, go back to that Studio page with the result.
+ */
+function studioReturn() {
+  const back = sessionStorage.getItem(STUDIO_RETURN);
+  const [page, q] = window.location.hash.replace(/^#\/?/, '').split('?');
+  if (!back || page !== 'connectors' || !q) return;
+  const query = new URLSearchParams(q);
+  if (!query.get('provider') || !query.get('status')) return;
+  sessionStorage.removeItem(STUDIO_RETURN);
+  if (!/^#\/studio(\/project_[a-z0-9_]{1,160})?$/.test(back)) return;
+  query.delete('tab');
+  history.replaceState(null, '', window.location.pathname + window.location.search + back + '?' + query.toString());
+}
+
 /** Which view the card shows: the flow, the person's settings, or the team console. */
 function useRoute() {
-  const read = () => window.location.hash.replace(/^#\/?/, '');
+  const read = () => { studioReturn(); return window.location.hash.replace(/^#\/?/, ''); };
   const [route, setRoute] = useState(read);
   useEffect(() => {
     const onHash = () => setRoute(read());
