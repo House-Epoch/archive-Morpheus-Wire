@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { studio, type StudioProject } from './api';
 import { Countdown } from './ChatMessage';
+import { CoverArt } from './CoverArt';
 import './shelf.css';
 
 /** Optional fields the project data may carry; read defensively because the type does not promise them. */
@@ -14,7 +15,7 @@ function directCover(p: StudioProject): string | null {
   const v = extra(p, ['cover_url', 'latest_image_url', 'image_url', 'thumbnail_url']);
   return typeof v === 'string' && /^https:\/\//.test(v) ? v : null;
 }
-/** One project's 2:3 cover, delivered from Morpheus Wire; until it has one, its title stands in. */
+/** One project's 2:3 cover, delivered from Morpheus Wire; until it has one, a cover generated from its title stands in. */
 function Cover({ token, project }: { token: string; project: StudioProject }) {
   const direct = directCover(project);
   const [src, setSrc] = useState<string | null>(direct);
@@ -29,18 +30,9 @@ function Cover({ token, project }: { token: string; project: StudioProject }) {
   const title = <span className="st-cover-title">{project.name}</span>;
   return src
     ? <><img src={src} alt="" loading="lazy" /><span className="st-cover-strip" aria-hidden="true">{title}</span></>
-    : <span className="st-standin" aria-hidden="true" style={{ background: tint(project.project_id + '|' + project.name) }}>{title}</span>;
+    : <span className="st-standin" aria-hidden="true"><CoverArt title={project.name} />{title}</span>;
 }
 
-/** A dark, desaturated gradient whose hue comes from a well-mixed hash of the project's name and id. */
-function tint(key: string): string {
-  let h = 2166136261;
-  for (const c of key) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
-  h ^= h >>> 16; h = Math.imul(h, 2246822507) >>> 0; h ^= h >>> 13; h = Math.imul(h, 3266489909) >>> 0; h ^= h >>> 16;
-  const hue = (h >>> 0) % 360;
-  const spread = 20 + ((h >>> 9) % 40);
-  return `radial-gradient(80% 60% at 30% 25%, hsl(${hue} 50% 26%) 0%, hsl(${(hue + spread) % 360} 44% 16%) 60%, hsl(${hue} 40% 10%) 100%)`;
-}
 type SortKey = 'added' | 'opened' | 'az' | 'za';
 const SORTS: { value: SortKey; label: string }[] = [
   { value: 'added', label: 'Recently added' }, { value: 'opened', label: 'Recently opened' },
