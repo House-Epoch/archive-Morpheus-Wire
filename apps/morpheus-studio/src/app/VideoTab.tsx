@@ -4,7 +4,7 @@ import { SECONDS_PER_TIME_POINT } from '../lib/duration';
 
 type Clip = { id: string; kind: 'video' | 'image' | 'audio'; url: string; name: string; from: number; seconds: number; track: number };
 type Timeline = {
-  media: { media_id: string; mime_type: string; filename: string; url: string; duration_ms: number | null; time_point_ids?: string[] }[];
+  media: { media_id: string; mime_type: string; filename: string; url: string; duration_ms: number | null; time_point_ids?: string[]; story_time_point?: string | null }[];
   sources: { filename: string; mime_type: string; url: string }[];
   time_points?: { id: string; index: number }[];
 };
@@ -53,7 +53,7 @@ export function VideoTab({ project, lastEvent }: { project: Project; lastEvent?:
     if (!tl) return [];
     const out: Clip[] = [];
     // V1: by earliest linked time point, unlinked after, stable by creation (the engine lists media oldest first)
-    const first = (m: Timeline['media'][number]) => Math.min(Infinity, ...(m.time_point_ids ?? []).map(id => order.get(id) ?? Infinity));
+    const first = (m: Timeline['media'][number]) => Math.min(Infinity, ...[...(m.time_point_ids ?? []), ...(m.story_time_point ? [m.story_time_point] : [])].map(id => order.get(id) ?? Infinity));
     const pics = tl.media.map((m, i) => ({ m, i, k: first(m) })).filter(x => /^(image|video)\//.test(x.m.mime_type))
       .sort((a, b) => (a.k === b.k ? a.i - b.i : a.k - b.k));
     let t = 0;

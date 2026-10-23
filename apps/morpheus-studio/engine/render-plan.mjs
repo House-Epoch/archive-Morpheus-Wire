@@ -69,3 +69,27 @@ export async function resolveRenderPlan(rt, projectId) {
   }
   return { mode: 'fallback', assembly: null, clips, a1, voiceovers: [] };
 }
+
+/** Story placement of each media item from its current clean links (read-only on the local Morpheus Wire db + Story Atom store). */
+export async function storyOrder(rt, projectId, timepoints = []) {
+  const at = new Map(), derived = new Set();
+  const index = new Map(timepoints.map(t => [t.id, Number(t.index)]));
+  try {
+    for (const r of (await rt.local.db.query("select media_id from public.mwcp_media where project_id=$1 and source='derived'", [projectId])).rows) derived.add(r.media_id);
+    const links = (await rt.local.db.query("select media_id, node, time_point from public.mwcp_node_media where project_id=$1 and is_current and variant='clean'", [projectId])).rows;
+    const nodeFirst = new Map();
+    for (const l of links) {
+      let tp = l.time_point && index.has(l.time_point) ? l.time_point : index.has(l.node) ? l.node : null;
+      if (!tp && l.node) {
+        if (!nodeFirst.has(l.node)) {
+          const n = await rt.store.get('sa_nodes', { project_id: projectId, id: l.node }).catch(() => null);
+          const tps = (n?.time_points || []).filter(t => index.has(t)).sort((a, b) => index.get(a) - index.get(b));
+          nodeFirst.set(l.node, tps[0] ?? null);
+        }
+        tp = nodeFirst.get(l.node);
+      }
+      if (tp && (!at.has(l.media_id) || index.get(tp) < index.get(at.get(l.media_id)))) at.set(l.media_id, tp);
+    }
+  } catch { /* an older Morpheus Wire db: fall back to list order */ }
+  return { at, derived };
+}

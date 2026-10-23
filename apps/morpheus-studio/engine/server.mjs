@@ -14,7 +14,7 @@ import { openChat } from './chat.mjs';
 import { listApprovals, previewApproval, forwardSdkTool, closeSession, serveWidget } from './approval.mjs';
 import { importConnections, mediaStatus, startConnect, finishConnect, checkConnection, listModels, readAccount, disconnect } from './media.mjs';
 import { renderTimeline } from './render.mjs';
-import { resolveRenderPlan } from './render-plan.mjs';
+import { resolveRenderPlan, storyOrder } from './render-plan.mjs';
 
 const PORT = Number(process.argv.includes('--port') ? process.argv[process.argv.indexOf('--port') + 1] : process.env.MORPHEUS_ENGINE_PORT || 7700);
 const { CliRouter } = await cr('router.js');
@@ -261,7 +261,13 @@ route('GET', '/api/projects/:id/timeline', async ({ id }) => {
   const srcDir = path.join(e.rt.dir, 'source');
   const sources = fs.existsSync(srcDir) ? fs.readdirSync(srcDir).filter(f => /\.(mp3|wav|m4a|aac|ogg|flac|mp4|mov|webm)$/i.test(f))
     .map(f => ({ filename: f, mime_type: /\.(mp4|mov|webm)$/i.test(f) ? 'video/' + f.split('.').pop().toLowerCase() : 'audio/' + f.split('.').pop().toLowerCase(), url: `/api/projects/${id}/file/source/${encodeURIComponent(f)}` })) : [];
-  return { media, sources, time_points };
+  // same picture set and story placement as the engine render: no code-made crops; story_time_point = own link, else the linked node's first time point
+  let shown = media;
+  if (pid && media.length) {
+    const story = await storyOrder(e.rt, pid, time_points);
+    shown = media.filter(m => !story.derived.has(m.media_id)).map(m => ({ ...m, story_time_point: story.at.get(m.media_id) ?? null }));
+  }
+  return { media: shown, sources, time_points };
 });
 route('GET', '/api/projects/:id/file/source/:name', async ({ id, name }, _b, req, _url, res) => {
   const dir = path.join(projectDir(id), 'source'), f = path.join(dir, decodeURIComponent(name));
