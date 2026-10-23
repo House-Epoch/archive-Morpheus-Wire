@@ -38,3 +38,17 @@ export async function readEvents(url: string, init: RequestInit & { token: strin
     }
   }
 }
+
+export type StudioProject = { project_id: string; name: string; source_name: string; cover_media_id: string | null; archived: boolean };
+export type ChatTool = { id: string; name: string; state: 'ok' | 'failed'; text?: string; structured?: Record<string, unknown> | null };
+export type ChatMessage = { role: 'user' | 'assistant'; content: string; tools: ChatTool[] };
+
+/** A JSON call to the Studio's own API as the signed-in person; a failed answer throws its error message. */
+export async function studio<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = { ...auth(token) };
+  if (init.body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = await fetch('/studio-api' + path, { ...init, headers: { ...headers, ...(init.headers as Record<string, string> | undefined) }, cache: 'no-store' });
+  const body = await r.json().catch(() => ({})) as { error?: string } & Record<string, unknown>;
+  if (!r.ok) throw Error(body.error || 'The Studio did not answer.');
+  return body as T;
+}

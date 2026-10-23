@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { GraphNavigator, type Graph } from '../vendor/graph-navigator/graph-navigator.js';
 import '../vendor/graph-navigator/graph-navigator.css';
-import { callTool, readEvents } from './api';
+import { ComicPanel } from './ComicPanel';
+import { readEvents, studio, type ChatMessage, type ChatTool, type StudioProject } from './api';
 
-type ToolChip = { id: string; name: string; state: 'running' | 'ok' | 'failed'; text?: string; structured?: { run_id?: string; project_id?: string; status?: string } | null };
-type Message = { role: 'user' | 'assistant'; content: string; tools: ToolChip[] };
+type ToolChip = Omit<ChatTool, 'state'> & { state: 'running' | 'ok' | 'failed' };
+type Message = Omit<ChatMessage, 'tools'> & { tools: ToolChip[] };
+const TOOL_LABELS: Record<string, string> = { projects: 'Projects', add_source: 'Add source', graph_find: 'Search graph', graph_node: 'Read node', graph_window: 'Read time points', graph_flags: 'Flags', build_graph: 'Build graph', build_graph_status: 'Build status', workspace: 'Workspaces', media: 'Media', wave: 'Spending estimate', read_skill: 'Read guide' };
+const toolLabel = (name: string) => TOOL_LABELS[name] ?? name;
 type Change<T> = { upsert: T[]; remove: string[] };
 type Patch = { project: Graph['project']; base: string; revision: string; nodes: Change<Graph['nodes'][number]>; timepoints: Change<Graph['timepoints'][number]>; edges: Change<Graph['edges'][number]> };
-type Workspace = { workspace_id?: string; id?: string; name?: string; output?: string };
 
 const edgeKey = (e: Graph['edges'][number]) => JSON.stringify([e.source, e.target, e.kind || '']);
 function apply<T>(items: T[], change: Change<T>, key: (x: T) => string): T[] {
@@ -62,42 +64,6 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
   );
 }
 
-/** A project's workspaces of one kind, read live; each output shows its own state from the service. */
-function OutputPanel({ token, project, kind }: { token: string; project: string; kind: 'video' | 'comic' }) {
-  const [workspaces, setWorkspaces] = useState<Workspace[] | null>(null);
-  const [error, setError] = useState('');
-  const [state, setState] = useState<Record<string, string>>({});
-  useEffect(() => {
-    callTool<{ workspaces?: Workspace[] }>(token, 'sa', 'story_atom_workspace', { project_id: project, action: 'list' })
-      .then(r => setWorkspaces((r.data.workspaces ?? []).filter(w => (kind === 'comic') === (w.output === 'comic'))))
-      .catch(e => setError(e.message));
-  }, [token, project, kind]);
-  const read = (w: Workspace) => {
-    const id = w.workspace_id ?? w.id ?? '';
-    setState(s => ({ ...s, [id]: 'Reading…' }));
-    callTool(token, 'sdk', 'morpheus_read_assembly', { project_id: project, workspace_id: id })
-      .then(r => setState(s => ({ ...s, [id]: r.text || JSON.stringify(r.data) })))
-      .catch(e => setState(s => ({ ...s, [id]: e.message })));
-  };
-  if (error) return <p role="alert" className="splash-error st-pad">{error}</p>;
-  if (!workspaces) return <p role="status" className="splash-hint st-pad">Reading workspaces…</p>;
-  if (!workspaces.length) return <p className="splash-hint st-pad">No {kind === 'comic' ? 'comic' : 'video'} workspace yet. Ask the operator to create one.</p>;
-  return (
-    <ul className="st-outputs">
-      {workspaces.map(w => {
-        const id = w.workspace_id ?? w.id ?? '';
-        return (
-          <li key={id}>
-            <div><strong>{w.name || id}</strong><small>{w.output}</small></div>
-            <button type="button" className="cc-btn-quiet" onClick={() => read(w)}>{kind === 'comic' ? 'Pages and export' : 'Assembly'}</button>
-            {state[id] ? <pre>{state[id]}</pre> : null}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
 /** The person's approval for a graph build the Morpheus agent asked for: nothing spends until Approve. */
 function ApproveRun({ token, run }: { token: string; run: string }) {
   const [state, setState] = useState<'waiting' | 'busy' | 'approved' | 'declined' | string>('waiting');
@@ -110,7 +76,7 @@ function ApproveRun({ token, run }: { token: string; run: string }) {
   return (
     <div className="st-approve" role="group" aria-label="Approve the graph build">
       <strong>Build the graph</strong>
-      <p>Runs the Story Atom pregraph on Replicate with your credit: every time point extracted in parallel, then the cleanup windows.</p>
+      <p>Reads your script in small pieces at the same time, then connects everything into the graph. This uses credit.</p>
       {state === 'waiting' || state === 'busy' ? (
         <div className="cc-actions">
           <button type="button" className="cc-btn-quiet" disabled={state === 'busy'} onClick={() => act(false)}>Not yet</button>
@@ -121,6 +87,19 @@ function ApproveRun({ token, run }: { token: string; run: string }) {
   );
 }
 
+/** A wave spend the agent asked for: the person approves on Morpheus Wire's own page; the chat can never approve. */
+function ApproveSpend({ url, estimate }: { url: string; estimate?: number }) {
+  return (
+    <div className="st-approve" role="group" aria-label="Approve spending">
+      <strong>Approve spending</strong>
+      {typeof estimate === 'number' ? <p>Estimate: {estimate} credits</p> : null}
+      <a className="splash-button st-approve-link" href={url} target="_blank" rel="noopener noreferrer" data-testid="approve-spend">Review and approve</a>
+      <small>Nothing is spent until you approve.</small>
+    </div>
+  );
+}
+const approvalUrl = (t: ToolChip) => { const u = t.structured?.approval_url; return typeof u === 'string' && /^https:\/\//i.test(u) ? u : null; };
+
 /** One project: the operator chat beside the Graph Navigator, the Video Editor and the Comic output. */
 export function StudioRoom({ token, project }: { token: string; project: string }) {
   const [tab, setTab] = useState<'graph' | 'video' | 'comic'>('graph');
@@ -129,43 +108,71 @@ export function StudioRoom({ token, project }: { token: string; project: string 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [name, setName] = useState(project);
+  const [loading, setLoading] = useState(true);
   const end = useRef<HTMLDivElement>(null);
+  const turn = useRef<AbortController | null>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [messages]);
   useEffect(() => {
-    callTool<{ name?: string }>(token, 'sa', 'story_atom_projects', { action: 'open', project_id: project })
-      .then(r => { if (r.data.name) setName(r.data.name); }).catch(() => undefined);
+    let live = true;
+    setName(project); setMessages([]); setError(''); setBusy(false); setLoading(true);
+    studio<StudioProject>(token, '/projects/' + encodeURIComponent(project))
+      .then(p => { if (live && p.name) setName(p.name); }).catch(() => undefined);
+    studio<{ messages?: ChatMessage[] }>(token, '/chat?project=' + encodeURIComponent(project))
+      .then(r => { if (live) setMessages((r.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] }))); })
+      .catch(() => { if (live) setError('The earlier conversation could not be loaded.'); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; turn.current?.abort(); turn.current = null; };
   }, [token, project]);
+
+  const reset = () => {
+    if (busy || !window.confirm('Start a new conversation? The current one will be cleared.')) return;
+    setError('');
+    studio<{ ok: boolean }>(token, '/chat?project=' + encodeURIComponent(project), { method: 'DELETE' })
+      .then(() => setMessages([])).catch(e => setError(e.message));
+  };
 
   const send = (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || busy) return;
+    if (!text || busy || loading) return;
     const history = [...messages, { role: 'user' as const, content: text, tools: [] }];
     setMessages([...history, { role: 'assistant', content: '', tools: [] }]);
     setDraft(''); setBusy(true); setError('');
-    const update = (fn: (m: Message) => Message) => setMessages(all => [...all.slice(0, -1), fn(all[all.length - 1])]);
+    const update = (fn: (m: Message) => Message) => setMessages(all => all.length ? [...all.slice(0, -1), fn(all[all.length - 1])] : all);
     const stop = new AbortController();
+    turn.current = stop;
     readEvents('/studio-api/chat', { token, method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project, messages: history.map(m => ({ role: m.role, content: m.content })) }) }, (event, data) => {
+      body: JSON.stringify({ project, text }) }, (event, data) => {
+      if (stop.signal.aborted) return;
       const d = data as { delta?: string; id?: string; name?: string; ok?: boolean; text?: string; message?: string; structured?: ToolChip['structured'] };
       if (event === 'text') update(m => ({ ...m, content: m.content + (d.delta ?? '') }));
       else if (event === 'tool') update(m => ({ ...m, tools: [...m.tools, { id: d.id ?? '', name: d.name ?? '', state: 'running' }] }));
       else if (event === 'tool_result') update(m => ({ ...m, tools: m.tools.map(t => t.id === d.id ? { ...t, state: d.ok ? 'ok' : 'failed', text: d.text, structured: d.structured } : t) }));
       else if (event === 'error') setError(d.message ?? 'The Morpheus agent stopped.');
-    }, stop.signal).catch(err => setError(err.message)).finally(() => setBusy(false));
+    }, stop.signal)
+      .catch(err => {
+        if (stop.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
+        const msg = err instanceof Error ? err.message : '';
+        if (msg === 'chat_busy') { setMessages(all => all.slice(0, -2)); setDraft(text); setError('The agent is still answering. Try again in a moment.'); }
+        else setError(msg || 'The Morpheus agent stopped.');
+      })
+      .finally(() => { if (!stop.signal.aborted) setBusy(false); if (turn.current === stop) turn.current = null; });
   };
 
   return (
     <div className="st-room" data-testid="studio-room">
       <section className="st-chat" aria-label="Chat">
-        <header className="st-chat-head"><strong>{name}</strong><small>Morpheus agent · Grok on xAI · Story Atom + Morpheus Wire tools</small></header>
+        <header className="st-chat-head"><strong>{name}</strong><small>Morpheus agent · Grok on xAI</small>
+          <button type="button" className="cc-btn-quiet st-chat-new" onClick={reset} disabled={busy || loading} data-testid="studio-new-conversation">New conversation</button></header>
         <div className="st-messages">
-          {messages.length ? null : <p className="splash-hint">Tell the Morpheus agent what you're making, add a source, or ask where the project stands.</p>}
+          {loading ? <p role="status" className="splash-hint">Loading the conversation…</p> : null}
+          {messages.length || loading ? null : <p className="splash-hint">Tell the Morpheus agent what you're making, add a source, or ask where the project stands.</p>}
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
               {m.content ? <p>{m.content}</p> : null}
-              {m.tools.length ? <div className="st-tools">{m.tools.map(t => <span key={t.id} className={'st-tool is-' + t.state} title={t.text}>{t.name}</span>)}</div> : null}
-              {m.tools.filter(t => t.structured?.status === 'awaiting_approval' && t.structured.run_id).map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id!} />)}
+              {m.tools.length ? <div className="st-tools">{m.tools.map(t => <span key={t.id} className={'st-tool is-' + t.state} title={t.text}>{toolLabel(t.name)}</span>)}</div> : null}
+              {m.tools.filter(t => t.structured?.status === 'awaiting_approval' && typeof t.structured.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} />)}
+              {m.tools.filter(approvalUrl).map(t => <ApproveSpend key={t.id} url={approvalUrl(t)!} estimate={typeof t.structured?.estimate_credits === 'number' ? t.structured.estimate_credits : undefined} />)}
             </div>
           ))}
           {error ? <p role="alert" className="splash-error">{error}</p> : null}
@@ -183,7 +190,9 @@ export function StudioRoom({ token, project }: { token: string; project: string 
           ))}
         </div>
         <div className="st-panel-body">
-          {tab === 'graph' ? <GraphPanel token={token} project={project} /> : <OutputPanel token={token} project={project} kind={tab} />}
+          {tab === 'graph' ? <GraphPanel token={token} project={project} />
+            : tab === 'comic' ? <ComicPanel token={token} project={project} />
+            : <p className="splash-hint st-pad">The video editor arrives in a later update.</p>}
         </div>
       </section>
     </div>

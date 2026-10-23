@@ -1,0 +1,171 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FORBIDDEN, SKILLS, TOOLS, listMerged, mergeProjects, modelTools, readSkillFile, runTool, validateArgs } from './tools.mjs';
+import { createMemoryStore } from './store.mjs';
+
+const P = 'project_julie_opening';
+const MEDIA = 'media_' + 'a'.repeat(32);
+const WAVE = 'wave_' + 'b'.repeat(32);
+const ok = data => ({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] });
+
+function stubCtx(extra = {}) {
+  const calls = [];
+  const store = createMemoryStore();
+  const ctx = {
+    person: { id: 'u1', email: 'x@example.invalid' }, project: P, store, calls,
+    async sa(name, args) {
+      calls.push(['sa', name, args]);
+      if (name === 'story_atom_projects' && args.action === 'list') return ok({ projects: [{ project_id: P, name: 'Julie Opening', source_name: 'julie.txt', cover_media_id: null }] });
+      return ok({ stub: name });
+    },
+    async morpheus(native, args) { calls.push(['morpheus', native, args]); return ok({ stub: native, url: 'https://x.invalid/a' }); },
+    async startPregraph(args) { calls.push(['startPregraph', args]); return { run_id: 'pg_1', project_id: P, status: 'awaiting_approval' }; },
+    async pregraphView(id) { calls.push(['pregraphView', id]); return { id, project: P, status: 'running', events: [1, 2, 3, 4], result: null }; },
+    async readSkill(name, offset, length) { calls.push(['readSkill', name]); return { name, offset, length }; },
+    idempotencyKey: () => 'studio_fixed',
+    ...extra,
+  };
+  return ctx;
+}
+
+test('validateArgs: required, enum, pattern, additionalProperties, types', () => {
+  const schema = { type: 'object', properties: { a: { type: 'string', enum: ['x', 'y'] }, p: { type: 'string', pattern: '^p_[0-9]+$', maxLength: 5 }, n: { type: 'integer', minimum: 1, maximum: 3 },
+    b: { type: 'boolean' }, l: { type: 'array', items: { type: 'string' } } }, required: ['a'], additionalProperties: false };
+  assert.equal(validateArgs(schema, { a: 'x' }).ok, true);
+  assert.equal(validateArgs(schema, {}).ok, false);
+  assert.equal(validateArgs(schema, { a: 'z' }).ok, false);
+  assert.equal(validateArgs(schema, { a: 'x', p: 'nope' }).ok, false);
+  assert.equal(validateArgs(schema, { a: 'x', p: 'p_1234' }).ok, false);
+  assert.equal(validateArgs(schema, { a: 'x', extra: 1 }).ok, false);
+  assert.equal(validateArgs(schema, { a: 'x', n: 1.5 }).ok, false);
+  assert.equal(validateArgs(schema, { a: 'x', n: 4 }).ok, false);
+  assert.equal(validateArgs(schema, { a: 'x', b: 'true' }).ok, false);
+  assert.equal(validateArgs(schema, { a: 'x', l: ['s', 2] }).ok, false);
+  assert.equal(validateArgs(schema, { a: 'x', l: ['s'] }).ok, true);
+  assert.equal(validateArgs(schema, []).ok, false);
+});
+
+test('every tool schema is a closed object and the model-tools JSON is small', () => {
+  for (const t of TOOLS) {
+    assert.equal(t.params.type, 'object', t.name);
+    assert.equal(t.params.additionalProperties, false, t.name);
+    assert.ok(t.description.length < 260, t.name);
+    assert.equal(typeof t.handler, 'function');
+  }
+  const json = JSON.stringify(modelTools());
+  assert.ok(json.length < 9000, 'model tools are ' + json.length + ' chars');
+  assert.equal(modelTools()[0].type, 'function');
+});
+
+test('approval gate: no tool or action reaches a forbidden name', async () => {
+  const ctx = stubCtx();
+  const sample = { project_id: P, text: 'hello', name: 'N', node: 'n1', from: 0, to: 3, query: 'q', run_id: 'pg_1', media_id: MEDIA, wave_id: WAVE, workspace_id: 'ws_1', output: 'film', wave: 'output' };
+  let ran = 0;
+  for (const t of TOOLS) {
+    const actions = t.params.properties.action?.enum || [undefined];
+    for (const action of actions) {
+      const args = {};
+      for (const key of Object.keys(t.params.properties)) if (key in sample) args[key] = sample[key];
+      if (action) args.action = action;
+      if (t.name === 'read_skill') args.name = Object.keys(SKILLS)[0];
+      await runTool(ctx, t.name, JSON.stringify(args));
+      ran++;
+    }
+  }
+  assert.ok(ran > 20);
+  for (const [kind, name] of ctx.calls) {
+    if (kind === 'sa') assert.ok(!FORBIDDEN.has(name), name);
+    if (kind === 'morpheus') assert.ok(!FORBIDDEN.has(name) && !FORBIDDEN.has('morpheus_' + name), name);
+  }
+  assert.ok(ctx.calls.some(c => c[0] === 'morpheus'));
+});
+
+test('build_graph: approved or extra args rejected; always startPregraph, never sa or morpheus', async () => {
+  const ctx = stubCtx();
+  for (const bad of [{ approved: true, project_id: P }, { project_id: P, extra: 1 }, { name: 'n', text: 't', approved: false }]) {
+    const r = await runTool(ctx, 'build_graph', JSON.stringify(bad));
+    assert.equal(r.ok, false);
+    assert.equal(r.data.error, 'invalid_arguments');
+  }
+  assert.equal(ctx.calls.length, 0);
+  const a = await runTool(ctx, 'build_graph', JSON.stringify({ name: 'Night', text: 'INT. FERRY' }));
+  assert.equal(a.ok, true);
+  assert.equal(a.data.status, 'awaiting_approval');
+  assert.equal(a.data.run_id, 'pg_1');
+  const b = await runTool(ctx, 'build_graph', '{}');
+  assert.equal(b.ok, true);
+  assert.deepEqual(ctx.calls.map(c => c[0]), ['startPregraph', 'startPregraph']);
+  assert.deepEqual(ctx.calls[1][1], { project_id: P });
+  const s = await runTool(ctx, 'build_graph_status', '{"run_id":"pg_1"}');
+  assert.equal(s.data.latest.length, 3);
+});
+
+test('wave: no approve action; request_approval injects the idempotency key', async () => {
+  const wave = TOOLS.find(t => t.name === 'wave');
+  assert.deepEqual(wave.params.properties.action.enum, ['estimate', 'request_approval', 'read']);
+  assert.ok(!('idempotency_key' in wave.params.properties));
+  const ctx = stubCtx();
+  for (const action of ['approve', 'confirm', 'execute']) assert.equal((await runTool(ctx, 'wave', JSON.stringify({ action }))).ok, false);
+  assert.equal((await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', idempotency_key: 'mine' }))).ok, false);
+  assert.equal(ctx.calls.length, 0);
+  const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'output', workspace_id: 'ws_1' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(ctx.calls[0], ['morpheus', 'request_wave_approval', { wave: 'output', workspace_id: 'ws_1', project_id: P, idempotency_key: 'studio_fixed' }]);
+  assert.match(r.data.note, /APPROVE page/);
+  assert.equal(r.data.approval_url, 'https://x.invalid/a');
+});
+
+test('guarded ctx throws forbidden_tool for sa and morpheus', async () => {
+  const ctx = stubCtx();
+  const sneaky = [
+    { name: 'a', params: { type: 'object', additionalProperties: false, properties: {} }, handler: c => c.sa('story_atom_approval', {}) },
+    { name: 'b', params: { type: 'object', additionalProperties: false, properties: {} }, handler: c => c.morpheus('execute_provider_job', {}) },
+    { name: 'c', params: { type: 'object', additionalProperties: false, properties: {} }, handler: c => c.morpheus('prepare_provider_job', {}) },
+  ];
+  for (const name of ['a', 'b', 'c']) {
+    const r = await runTool(ctx, name, '{}', sneaky);
+    assert.equal(r.ok, false);
+    assert.equal(r.data.error, 'forbidden_tool');
+  }
+  assert.equal(ctx.calls.length, 0);
+});
+
+test('runTool: unknown tool, bad json, handler error, isError unwrap', async () => {
+  const ctx = stubCtx({ sa: async () => ({ isError: true, content: [{ type: 'text', text: 'boom' }] }) });
+  assert.equal((await runTool(ctx, 'nope', '{}')).ok, false);
+  assert.equal((await runTool(ctx, 'graph_flags', '{bad')).ok, false);
+  const r = await runTool(ctx, 'graph_flags', '{}');
+  assert.equal(r.ok, false);
+  assert.equal(r.data.error, 'boom');
+  const noProject = await runTool(stubCtx({ project: null }), 'graph_flags', '{}');
+  assert.equal(noProject.ok, false);
+});
+
+test('projects: list merge, hide archived, rename and archive ownership', async () => {
+  const ctx = stubCtx();
+  let r = await runTool(ctx, 'projects', '{"action":"list"}');
+  assert.equal(r.data.projects[0].name, 'Julie Opening');
+  assert.equal(r.data.projects[0].source_name, 'julie.txt');
+  assert.equal((await runTool(ctx, 'projects', JSON.stringify({ action: 'rename', project_id: P, name: 'Julie 2' }))).ok, true);
+  r = await runTool(ctx, 'projects', '{"action":"list"}');
+  assert.equal(r.data.projects[0].name, 'Julie 2');
+  assert.equal(r.data.projects[0].source_name, 'julie.txt');
+  await runTool(ctx, 'projects', JSON.stringify({ action: 'archive', project_id: P }));
+  assert.equal((await runTool(ctx, 'projects', '{"action":"list"}')).data.projects.length, 0);
+  assert.equal((await runTool(ctx, 'projects', '{"action":"list","include_archived":true}')).data.projects[0].archived, true);
+  const foreign = await runTool(ctx, 'projects', JSON.stringify({ action: 'archive', project_id: 'project_not_mine' }));
+  assert.equal(foreign.ok, false);
+  assert.equal(foreign.data.error, 'not_found');
+  assert.equal((await listMerged(ctx))[0].archived, true);
+  assert.deepEqual(mergeProjects([{ project_id: P, name: 'N' }], {})[0], { project_id: P, name: 'N', source_name: 'N', cover_media_id: null, archived: false });
+});
+
+test('skills: registry and slices', () => {
+  assert.ok(SKILLS['story-atom'] && SKILLS['story-atom-loop'] && SKILLS['story-atom-add-source'] && SKILLS['morpheus-agents']);
+  assert.ok(Object.keys(SKILLS).every(n => !n.includes('_')));
+  assert.ok(!Object.values(SKILLS).some(f => f.replaceAll('\\', '/').includes('/prompts/')));
+  const a = readSkillFile('story-atom', 0, 100);
+  assert.equal(a.content.length, 100);
+  assert.ok(a.next_offset === 100 && a.total_characters > 100);
+  assert.throws(() => readSkillFile('nope'), /skill_unavailable/);
+});

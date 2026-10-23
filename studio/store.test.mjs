@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, appendFile, readdir } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createFileStore, createMemoryStore } from './store.mjs';
+
+const P = 'project_julie_opening';
+const withStores = async fn => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'studio-store-'));
+  try { await fn(createFileStore(dir), dir); } finally { await rm(dir, { recursive: true, force: true }); }
+};
+
+for (const kind of ['file', 'memory']) {
+  test(kind + ' store: append, read, clear', async () => {
+    const run = async s => {
+      assert.deepEqual(await s.readChat('u1', P), []);
+      await s.appendChat('u1', P, [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }]);
+      await s.appendChat('u1', P, [{ role: 'user', content: 'c' }]);
+      assert.deepEqual((await s.readChat('u1', P)).map(e => e.content), ['a', 'b', 'c']);
+      assert.deepEqual(await s.readChat('u2', P), []);
+      await s.clearChat('u1', P);
+      assert.deepEqual(await s.readChat('u1', P), []);
+    };
+    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+  });
+
+  test(kind + ' store: validation rejects traversal', async () => {
+    const run = async s => {
+      for (const [u, p] of [['u1', '../x'], ['../u', P], ['u1', 'project_../x'], ['', P], ['u1', 'Project_a'], ['a/b', P]]) {
+        await assert.rejects(() => s.appendChat(u, p, [{ role: 'user' }]), e => e.status === 400);
+        await assert.rejects(() => s.readChat(u, p), e => e.status === 400);
+      }
+      await assert.rejects(() => s.setProject('u1', '../x', { name: 'n' }), e => e.status === 400);
+    };
+    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+  });
+
+  test(kind + ' store: project rename, archive, clear name', async () => {
+    const run = async s => {
+      assert.deepEqual(await s.getProjects('u1'), {});
+      const a = await s.setProject('u1', P, { name: '  Julie  ' });
+      assert.equal(a.name, 'Julie');
+      assert.ok(a.updated);
+      await s.setProject('u1', P, { archived: true });
+      let all = await s.getProjects('u1');
+      assert.equal(all[P].name, 'Julie');
+      assert.equal(all[P].archived, true);
+      await s.setProject('u1', P, { name: null, archived: false });
+      all = await s.getProjects('u1');
+      assert.equal('name' in all[P], false);
+      assert.ok(!all[P].archived);
+      await s.setProject('u1', P, { name: 'x' });
+      await s.setProject('u1', P, { name: '' });
+      assert.equal('name' in (await s.getProjects('u1'))[P], false);
+      await assert.rejects(() => s.setProject('u1', P, { name: 'x'.repeat(121) }), e => e.status === 400);
+      assert.deepEqual(await s.getProjects('u2'), {});
+    };
+    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+  });
+}
+
+test('file store: corrupt or partial last line is tolerated; writes serialize', async () => {
+  await withStores(async (s, dir) => {
+    await Promise.all(Array.from({ length: 20 }, (_, i) => s.appendChat('u1', P, [{ role: 'user', content: String(i) }])));
+    assert.equal((await s.readChat('u1', P)).length, 20);
+    await appendFile(path.join(dir, 'chats', 'u1', P + '.jsonl'), '{"role":"assistant","content":"cut o');
+    const got = await s.readChat('u1', P);
+    assert.equal(got.length, 20);
+    await Promise.all(Array.from({ length: 10 }, (_, i) => s.setProject('u1', 'project_p' + i, { name: 'n' + i })));
+    assert.equal(Object.keys(await s.getProjects('u1')).length, 10);
+    assert.deepEqual((await readdir(path.join(dir, 'projects'))).sort(), ['u1.json']);
+  });
+});

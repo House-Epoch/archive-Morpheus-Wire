@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SYSTEM, buildModelHistory, runChatTurn, transcript } from './chat.mjs';
+import { createMemoryStore } from './store.mjs';
+
+const P = 'project_julie_opening';
+const person = { id: 'u1', email: 'x@example.invalid' };
+const ok = data => ({ structuredContent: data, content: [] });
+const mkCtx = store => ({
+  person, project: P, store,
+  sa: async (name, args) => (name === 'story_atom_projects' ? ok({ projects: [{ project_id: P, name: 'Julie Opening' }] }) : ok({})),
+  morpheus: async () => ok({}), startPregraph: async () => ({ run_id: 'pg_1', project_id: P, status: 'awaiting_approval' }),
+  pregraphView: async () => ({}), readSkill: async () => ({}), idempotencyKey: () => 'k',
+});
+const toolCall = (id, name, args) => ({ id, name, args: JSON.stringify(args) });
+
+test('runChatTurn: tool call then text, persisted and kept across turns', async () => {
+  const store = createMemoryStore();
+  const seen = [], sent = [], recorded = [];
+  const script = [
+    { text: 'Let me look.', calls: [toolCall('c1', 'projects', { action: 'list' })], usage: { prompt_tokens: 100, completion_tokens: 5 } },
+    { text: 'You have Julie Opening.', calls: [], usage: { prompt_tokens: 150, completion_tokens: 8 } },
+    { text: 'Second answer.', calls: [], usage: { prompt_tokens: 200, completion_tokens: 3 } },
+  ];
+  const callModel = async ({ messages, tools, onText }) => { seen.push(messages); onText('x'); assert.ok(tools.length > 5); return script.shift(); };
+  const base = { person, project: P, store, ctx: mkCtx(store), callModel, send: (e, d) => sent.push([e, d]), record: async r => recorded.push(r), model: 'grok-test' };
+  await runChatTurn({ ...base, text: 'Which projects?' });
+  const entries = await store.readChat('u1', P);
+  assert.deepEqual(entries.map(e => e.role), ['user', 'assistant', 'tool', 'assistant']);
+  assert.equal(entries[1].tool_calls[0].function.name, 'projects');
+  assert.equal(entries[2].tool_call_id, 'c1');
+  assert.equal(entries[2].ok, true);
+  assert.match(entries[2].content, /^<tool_output>\n/);
+  assert.equal(entries[2].structured.projects[0].project_id, P);
+  assert.deepEqual(sent.map(s => s[0]).filter(e => e !== 'text'), ['tool', 'tool_result']);
+  const modelRec = recorded.filter(r => r.kind === 'model');
+  assert.equal(modelRec.length, 2);
+  assert.equal(modelRec[0].prompt_tokens, 100);
+  assert.equal(modelRec[0].chat, true);
+  assert.equal(recorded.find(r => r.kind === 'tool').tool, 'projects');
+  assert.equal(seen[0][0].role, 'system');
+  await runChatTurn({ ...base, text: 'And then?' });
+  const roles = seen[2].map(m => m.role);
+  assert.deepEqual(roles, ['system', 'user', 'assistant', 'tool', 'assistant', 'user']);
+  assert.equal(seen[2][2].tool_calls[0].id, 'c1');
+  assert.equal(seen[2][3].tool_call_id, 'c1');
+});
+
+test('runChatTurn: abort stops the loop without error and keeps entries', async () => {
+  const store = createMemoryStore();
+  const ac = new AbortController();
+  let modelCalls = 0;
+  const callModel = async () => { modelCalls++; return { text: '', calls: [toolCall('c1', 'projects', { action: 'list' }), toolCall('c2', 'projects', { action: 'list' })], usage: {} }; };
+  const send = (e) => { if (e === 'tool_result') ac.abort(); };
+  const r = await runChatTurn({ person, project: P, text: 'go', store, ctx: mkCtx(store), callModel, send, signal: ac.signal, model: 'm' });
+  assert.equal(r.aborted, true);
+  assert.equal(modelCalls, 1);
+  const entries = await store.readChat('u1', P);
+  assert.deepEqual(entries.map(e => e.role), ['user', 'assistant', 'tool']);
+  // the dangling second call is repaired for the next model call
+  const hist = buildModelHistory(entries);
+  assert.equal(hist.filter(m => m.role === 'tool').length, 2);
+  assert.match(hist.at(-1).content, /interrupted/);
+});
+
+test('runChatTurn: maxTurns bounds the loop', async () => {
+  const store = createMemoryStore();
+  let n = 0;
+  const callModel = async () => { n++; return { text: '', calls: [toolCall('c' + n, 'projects', { action: 'list' })] }; };
+  await runChatTurn({ person, project: P, text: 'go', store, ctx: mkCtx(store), callModel, model: 'm', maxTurns: 3 });
+  assert.equal(n, 3);
+});
+
+test('buildModelHistory: starts at user, truncates old tool output, repairs dangling calls', () => {
+  const call = id => ({ id, type: 'function', function: { name: 'projects', arguments: '{}' } });
+  const big = '<tool_output>\n' + 'z'.repeat(5000) + '\n</tool_output>';
+  const entries = [
+    { role: 'tool', tool_call_id: 'orphan', content: 'x' },
+    { role: 'user', content: 'one' },
+    { role: 'assistant', content: '', tool_calls: [call('a')] },
+    { role: 'tool', tool_call_id: 'a', content: big },
+    { role: 'assistant', content: 'done' },
+    { role: 'user', content: 'two' },
+    { role: 'assistant', content: '', tool_calls: [call('b')] },
+    { role: 'tool', tool_call_id: 'b', content: big },
+    { role: 'assistant', content: '', tool_calls: [call('c')] },
+  ];
+  const h = buildModelHistory(entries);
+  assert.equal(h[0].role, 'user');
+  assert.ok(h.find(m => m.tool_call_id === 'a').content.length < 1700);
+  assert.equal(h.find(m => m.tool_call_id === 'b').content.length, big.length);
+  assert.match(h.find(m => m.tool_call_id === 'c').content, /Error: interrupted/);
+  assert.ok(!h.some(m => m.tool_call_id === 'orphan'));
+  const cut = buildModelHistory(entries, { maxEntries: 4 });
+  assert.equal(cut[0].role, 'user');
+});
+
+test('transcript: merges one reply and runStatus overrides build_graph status', () => {
+  const call = (id, name) => ({ id, type: 'function', function: { name, arguments: '{}' } });
+  const entries = [
+    { role: 'user', content: 'build it' },
+    { role: 'assistant', content: 'Asking.', tool_calls: [call('g1', 'build_graph'), call('p1', 'projects')] },
+    { role: 'tool', tool_call_id: 'g1', name: 'build_graph', ok: true, content: '<tool_output>\n{}\n</tool_output>', structured: { run_id: 'pg_1', status: 'awaiting_approval' } },
+    { role: 'tool', tool_call_id: 'p1', name: 'projects', ok: false, content: '<tool_output>\n{"error":"x"}\n</tool_output>', structured: null },
+    { role: 'assistant', content: 'Waiting for you.' },
+  ];
+  const t = transcript(entries, { runStatus: id => (id === 'pg_1' ? 'running' : null) });
+  assert.equal(t.length, 2);
+  assert.equal(t[1].content, 'Asking.\n\nWaiting for you.');
+  assert.equal(t[1].tools[0].structured.status, 'running');
+  assert.equal(t[1].tools[1].state, 'failed');
+  assert.equal(t[1].tools[1].text, '{"error":"x"}');
+  assert.equal(transcript(entries, { runStatus: () => null })[1].tools[0].structured.status, 'expired');
+});
+
+test('SYSTEM is compact and carries the rules', () => {
+  const s = SYSTEM(P, ['story-atom', 'morpheus-agents']);
+  assert.ok(s.length < 2500, 'length ' + s.length);
+  assert.match(s, new RegExp(P));
+  assert.match(s, /story-atom, morpheus-agents/);
+  assert.match(s, /verbatim/);
+  assert.match(s, /APPROVE/);
+  assert.match(SYSTEM(null, []), /No project is open/);
+});

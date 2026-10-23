@@ -76,3 +76,24 @@
 .st-approve .cc-actions { justify-content: flex-end; }
 .st-approve .splash-button { height: 36px; }
 .st-approve-done { color: #b5f1d1 !important; }
+
+/* ---- Chat column and project shelf additions (project options, archive, approvals, chat header) ---- */
+.st-chat-head { position: relative; }
+.st-chat-new { position: absolute; top: 10px; right: 14px; padding: 4px 10px; font-size: 11px; }
+.st-approve .st-approve-link { align-self: flex-start; display: inline-flex; align-items: center; height: 36px; text-decoration: none; }
+.st-approve small { font-size: 11px; color: rgba(170, 186, 230, 0.6); }
+.st-shelf-archived { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: rgba(214, 226, 255, 0.8); cursor: pointer; }
+.st-item.is-archived .st-tape { opacity: 0.45; filter: grayscale(0.6); }
+.st-tag { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; background: rgba(11, 14, 20, 0.14); font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.st-label.has-options { padding-right: 28px; }
+.st-label-btn { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #0b0e14; font-size: 15px; line-height: 1; cursor: pointer; }
+.st-label-btn:hover, .st-label-btn:focus-visible { background: rgba(11, 14, 20, 0.12); outline: none; }
+.st-label-btn:focus-visible { box-shadow: 0 0 0 2px #7b5cff; }
+.st-menu { position: absolute; z-index: 6; top: calc(100% + 4px); right: 0; min-width: 150px; padding: 4px; border-radius: 8px; border: 1px solid rgba(155, 170, 255, 0.3); background: #10141f; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6); display: flex; flex-direction: column; text-align: left; }
+.st-menu button { padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: #f4f6fa; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.st-menu button:hover, .st-menu button:focus-visible { background: rgba(123, 92, 255, 0.28); outline: none; }
+.st-rename { display: flex; flex-direction: column; gap: 4px; }
+.st-rename input { width: 100%; box-sizing: border-box; height: 26px; padding: 0 6px; border-radius: 4px; border: 1px solid rgba(11, 14, 20, 0.35); font: inherit; font-size: 12px; color: #0b0e14; background: #fff; }
+.st-rename-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.st-rename-row button { padding: 0; border: 0; background: transparent; color: #2b2f8f; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; text-decoration: underline; }
+.st-rename-row button:disabled { opacity: 0.5; cursor: default; }

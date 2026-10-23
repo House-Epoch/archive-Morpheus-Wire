@@ -1,0 +1,100 @@
+// Comic export (operator side): a workspace's comic pages as one PDF plus the page PNGs, in a single zip.
+//   GET /studio-api/comic/:project/:workspace/pages  page list with fresh private links (for the Studio preview)
+//   GET /studio-api/comic/:project/:workspace/zip    comic.pdf + pages/page-001.png ... streamed as application/zip
+// Pages are read as the signed-in person through studio/media.mjs, so the services enforce ownership.
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ZipArchive } from 'archiver';
+import { PDFDocument } from 'pdf-lib';
+import sharp from 'sharp';
+import { cachedFile, deliveryLink, listWorkspaces, mediaTools, workspaceMedia } from './media.mjs';
+
+const HP = fileURLToPath(new URL('..', import.meta.url));
+const PROJECT = /^project_[a-z0-9_]{1,160}$/;
+const WORKSPACE = /^workspace_[a-z0-9_]{1,160}$/;
+
+/**
+ * Writes the zip of the pages (reading order) to output. Returns { pages, pdf_bytes }.
+ * The PDF page is exactly the image's pixel size in points with the image at 0,0, so nothing is rescaled or cropped.
+ * PNG sources are stored byte-for-byte; JPEG/WebP are converted to PNG (the PDF embeds that same PNG).
+ */
+export async function buildComicZip(pages, output) {
+  const pdf = await PDFDocument.create();
+  const pngs = [];
+  for (const { file } of pages) {
+    const raw = await readFile(file);
+    const img = sharp(raw);
+    const meta = await img.metadata();
+    const png = meta.format === 'png' ? raw : await img.png().toBuffer();
+    const { width, height } = meta.format === 'png' ? meta : await sharp(png).metadata();
+    const embedded = await pdf.embedPng(png);
+    pdf.addPage([width, height]).drawImage(embedded, { x: 0, y: 0, width, height });
+    pngs.push(png);
+  }
+  const pdfBytes = Buffer.from(await pdf.save());
+
+  // Only the PDF and one page at a time sit in memory; the zip itself streams to output.
+  await new Promise((resolve, reject) => {
+    const zip = new ZipArchive({ zlib: { level: 6 } });
+    zip.on('error', reject);
+    zip.on('warning', reject);
+    output.on('error', reject);
+    output.on('close', resolve);
+    output.on('finish', resolve);
+    zip.pipe(output);
+    zip.append(pdfBytes, { name: 'comic.pdf' });
+    pngs.forEach((png, i) => zip.append(png, { name: `pages/page-${String(i + 1).padStart(3, '0')}.png` }));
+    zip.finalize().catch(reject);
+  });
+  return { pages: pages.length, pdf_bytes: pdfBytes.length };
+}
+
+const slug = s => String(s || 'comic').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'comic';
+
+export function registerComic(app, { personFor, mcp, recordCost, route, fail, env }) {
+  const ids = req => {
+    const { project, workspace } = req.params;
+    if (!PROJECT.test(project)) throw fail(400, 'invalid_project');
+    if (!WORKSPACE.test(workspace)) throw fail(400, 'invalid_workspace');
+    return { project, workspace };
+  };
+
+  // The project's output workspaces (the Comic tab keeps the comic ones).
+  app.get('/studio-api/outputs/:project/workspaces', route(async (req, res) => {
+    const person = await personFor(req);
+    if (!PROJECT.test(req.params.project)) throw fail(400, 'invalid_project');
+    const list = await listWorkspaces(mediaTools(person, mcp), req.params.project);
+    res.json({ workspaces: list.map(({ id, name, output }) => ({ id, name, output })) });
+  }));
+
+  app.get('/studio-api/comic/:project/:workspace/pages', route(async (req, res) => {
+    const person = await personFor(req);
+    const { project, workspace } = ids(req);
+    const tools = mediaTools(person, mcp);
+    const media = await workspaceMedia(tools, project, workspace);
+    const links = await Promise.all(media.pages.map(p => deliveryLink(tools, project, p.media_id).catch(() => null)));
+    res.json({
+      workspace: { id: media.workspace.id, name: media.workspace.name, output: media.workspace.output },
+      pages: media.pages.map((p, i) => ({ media_id: p.media_id, index: i + 1, width: p.width, height: p.height, mime_type: p.mime_type, url: links[i]?.url ?? null })),
+      expires_at: links.some(Boolean) ? Math.min(...links.filter(Boolean).map(l => l.expires_at)) : null, // earliest lapse
+    });
+  }));
+
+  app.get('/studio-api/comic/:project/:workspace/zip', route(async (req, res) => {
+    const person = await personFor(req);
+    const { project, workspace } = ids(req);
+    const started = Date.now();
+    const tools = mediaTools(person, mcp);
+    const media = await workspaceMedia(tools, project, workspace);
+    if (!media.pages.length) throw fail(404, 'no_pages');
+    const dir = path.resolve(HP, env.FILE_DIR || '.data', 'comic-cache', project);
+    // Sequential: pages are large and links are short-lived but refreshed per download by cachedFile.
+    const files = [];
+    for (const p of media.pages) files.push({ file: await cachedFile(tools, project, p.media_id, dir, p.mime_type) });
+    res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${slug(media.workspace.name)}-comic.zip"` });
+    try { await buildComicZip(files, res); }
+    catch (e) { res.destroy(e); return; } // headers are out: a clean error body is impossible, so cut the connection
+    await recordCost({ kind: 'export', user: person.id, project, workspace, pages: files.length, ms: Date.now() - started }).catch(() => {});
+  }));
+}
