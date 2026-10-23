@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
-import { users, PROJECT } from './helpers.js';
+import { users, PROJECT, readyMedia } from './helpers.js';
 import { stack } from './stack.js';
 import { fakeStoryAtom } from './fake-story-atom.js';
 import { higgsfield } from './fake-higgsfield.js';
@@ -115,6 +115,8 @@ test('queue: an approved job that cannot be submitted is cancelled (nothing spen
   assert.deepEqual(sa.state.flags.map(f => [f.kind, f.project_id]), [['provider_failure', PROJECT]]);
 });
 
+// A clip in omni_reference mode needs at least one bound reference (a plate of the storyboard).
+const plate = async s => ({ inputs: [{ role: 'image_references', media_id: (await readyMedia(s.db)).media_id }] });
 const clip = (key, extra = {}) => ({ project_id: PROJECT, workspace_id: WS, provider: 'higgsfield', route: 'clip', tool: 'generate_video', prompt: 'GENRE: drama. One continuous shot sequence following the director board, frames 1→2.',
   arguments: { params: { model: 'seedance_2_5', mode: 'omni_reference', resolution: '480p', bitrate_mode: 'standard', generate_audio: true } },
   association: { role: 'clip', targets: [{ node: 'time_point_0001', time_point: 'time_point_0001' }, { node: 'time_point_0002', time_point: 'time_point_0002' }], workspace_id: WS },
@@ -124,7 +126,7 @@ const clip = (key, extra = {}) => ({ project_id: PROJECT, workspace_id: WS, prov
 test('Whisper check: a clip whose dialogue is cut off gets ONE automatic extension from its last seconds, then a flag', async t => {
   const { sa, remote, s, approve, read, trimmed, queue } = await wired(t, { transcripts: ['Where were you?', 'nothing useful'] });
   remote.state.url = 'https://cdn.higgsfield.ai/out/clip.mp4';
-  const job = jobOf(await s.call('prepare_provider_job', clip('clip-0001')));
+  const job = jobOf(await s.call('prepare_provider_job', clip('clip-0001', await plate(s))));
   assert.deepEqual(job.spec.dialogue.map(d => d.time_point), ['time_point_0001', 'time_point_0002']);
   await approve(job);
   await queue.tick();                       // submit the clip
@@ -161,17 +163,26 @@ test('Whisper check: a clip whose dialogue is cut off gets ONE automatic extensi
 test('Whisper check: complete dialogue strikes every time point; no Whisper means a flag, never a guess', async t => {
   const { sa, remote, s, approve, read, queue } = await wired(t, { transcripts: ['Where were you? At the station.'] });
   remote.state.url = 'https://cdn.higgsfield.ai/out/clip.mp4';
-  const a = jobOf(await s.call('prepare_provider_job', clip('clip-full-01', { output_key: WS + ':board_0002_clip' })));
+  const a = jobOf(await s.call('prepare_provider_job', clip('clip-full-01', { ...(await plate(s)), output_key: WS + ':board_0002_clip' })));
   await approve(a); await queue.tick(); remote.state.status = 'completed'; await queue.tick();
   assert.equal((await read(a.job_id)).state, 'ingested');
   assert.deepEqual((await s.db.query('select outcome,struck from public.mwcp_dialogue_checks where job_id=$1', [a.job_id])).rows.map(c => [c.outcome, c.struck]), [['complete', ['time_point_0001', 'time_point_0002']]]);
   assert.equal((await s.db.query('select count(*)::int n from public.mwcp_execution_jobs where extension_of is not null')).rows[0].n, 0);
   // The next clip: Whisper unavailable.
   remote.state.status = 'in_progress';
-  const b = jobOf(await s.call('prepare_provider_job', clip('clip-none-01', { output_key: WS + ':board_0003_clip' })));
+  const b = jobOf(await s.call('prepare_provider_job', clip('clip-none-01', { ...(await plate(s)), output_key: WS + ':board_0003_clip' })));
   await approve(b); await queue.tick(); remote.state.status = 'completed'; await queue.tick();
   assert.deepEqual((await s.db.query('select outcome from public.mwcp_dialogue_checks where job_id=$1', [b.job_id])).rows.map(c => c.outcome), ['unavailable']);
   assert.ok(sa.state.flags.some(f => f.kind === 'dialogue_check_unavailable'));
+});
+
+test('prepare: an omni_reference clip with no reference media is refused (PLAN_REFUSED), nothing is prepared', async t => {
+  const { s, remote } = await wired(t);
+  const r = await s.call('prepare_provider_job', clip('clip-noref-01'));
+  assert.equal(r.isError, true);
+  assert.match(JSON.stringify(r), /PLAN_REFUSED|reference media/);
+  assert.equal((await s.db.query('select count(*)::int n from public.mwcp_execution_jobs')).rows[0].n, 0);
+  assert.equal(remote.count('generate_video'), 0);
 });
 
 test('queue: with dispatch switched off the runner touches nothing', async () => {

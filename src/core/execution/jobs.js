@@ -84,6 +84,10 @@ export async function prepareProviderJob(ctx, p) {
   if (!tool) throw fail('provider_tool_not_found', 404);
   if (promptSchema(tool.inputSchema, p.prompt_field)?.type !== 'string') throw fail('provider_prompt_field_invalid');
   let args = applyVideoDefaults(tool, setPath(p.arguments, p.prompt_field, p.prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
+  // Seedance omni_reference / video_edit need reference media: refuse now so no wave item is approved and burnt on a 422.
+  const mode = args?.params?.mode ?? args?.mode;
+  if (['omni_reference', 'video_edit'].includes(mode) && !(p.inputs || []).length)
+    throw Object.assign(Error('PLAN_REFUSED'), { status: 409, category: 'invalid_input', details: { reason: 'Mode ' + mode + ' needs at least one reference media item; none is bound to this ' + p.route, missing: ['inputs'] } });
   const inputs = [];
   for (const i of p.inputs || []) inputs.push({ role: i.role, media_id: await generationInput(ctx, p.project_id, i.media_id) });
   const medias_field = inputs.length ? mediasField(p.prompt_field) : null;
