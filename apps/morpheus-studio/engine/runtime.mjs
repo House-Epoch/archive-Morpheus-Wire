@@ -61,6 +61,8 @@ export async function openRuntime(dir, { log = () => {}, enginePort = 7700 } = {
   // Morpheus Wire (embedded Postgres + media files in the project folder)
   const keys = machineKeys();
   const mwEnv = { ...process.env, PUBLIC_ORIGIN: 'https://localhost', SA_INTERNAL_URL: saUrl, SERVICE_TOKEN: serviceToken, QUEUE_RUNNER_ENABLED: 'true',
+    // the person's own media account: Morpheus Wire still dispatches ONLY jobs whose wave the person approved in the SDK card
+    PROVIDER_DISPATCH_ENABLED: 'true',
     PROVIDER_TOKEN_KEY: keys.provider_token_key, SUPABASE_URL: '', SUPABASE_SECRET_KEY: '', NODE_ENV: 'production' };
   const local = await openLocal(mwDir, () => mwUrl);
   // media-provider sign-in returns to the engine's fixed loopback address (the per-project ports change every launch)
