@@ -75,3 +75,16 @@ export async function studio<T>(token: string, path: string, init: RequestInit =
   if (!r.ok) throw Error(body.error || 'The Studio did not answer.');
   return body as T;
 }
+
+/** Last known project names (kept in this browser), so a slow or failed name read never shows a placeholder or an id. */
+const NAMES_KEY = 'studio.names';
+const readNames = (): Record<string, string> => {
+  try { const v = JSON.parse(localStorage.getItem(NAMES_KEY) || '{}'); return v && typeof v === 'object' ? v as Record<string, string> : {}; } catch { return {}; }
+};
+export const knownName = (id: string): string => { const n = readNames()[id]; return typeof n === 'string' ? n : ''; };
+export function rememberNames(list: { project_id: string; name?: string }[]) {
+  const all = readNames();
+  let changed = false;
+  for (const p of list) if (p.name && all[p.project_id] !== p.name) { all[p.project_id] = p.name; changed = true; }
+  if (changed) try { localStorage.setItem(NAMES_KEY, JSON.stringify(all)); } catch { /* storage unavailable */ }
+}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AssistantText, UserText } from './ChatText';
 import type { ChatMessage, ChatSegment, ChatTool } from './api';
-import { dropCardStatus } from './chat-text';
+import { dropCardStatus, imageLead } from './chat-text';
 import './chat.css';
 
 /** A live line counting down to the next automatic attempt. Hidden from screen readers so it does not chatter. */
@@ -110,7 +110,7 @@ export function CopyReply({ text, label = 'Copy this reply', word = 'Copy' }: { 
 const plain = (t: string) => t.replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/^#{1,3}\s+/gm, '').trim();
 
 /** One message: the person's words as typed, or the agent's segments in order with cards after them. */
-export function MessageView({ m, projectId, projectName, children }: { m: Message; projectId?: string; projectName?: string; children?: ReactNode }) {
+export function MessageView({ m, projectId, projectName, imageStatus, children }: { m: Message; projectId?: string; projectName?: string; imageStatus?: string; children?: ReactNode }) {
   if (m.role === 'user') {
     return (
       <>
@@ -126,7 +126,15 @@ export function MessageView({ m, projectId, projectName, children }: { m: Messag
     return (t.name === 'generate_image' && typeof st.image_id === 'string') || !!st.approve || st.status === 'awaiting_approval';
   });
   const raw: ChatSegment[] = m.segments ?? [...(m.content ? [{ text: m.content }] : []), ...(m.tools.length ? [{ tools: m.tools.map(t => t.id) }] : [])];
-  const segments: ChatSegment[] = hasCard ? raw.map(s => (typeof s.text === 'string' ? { ...s, text: dropCardStatus(s.text) } : s)) : raw;
+  const carded: ChatSegment[] = hasCard ? raw.map(s => (typeof s.text === 'string' ? { ...s, text: dropCardStatus(s.text) } : s)) : raw;
+  // While a picture is being made, or when it failed, the words never speak as if it exists: one plain line instead.
+  const pending = imageStatus === 'running' || imageStatus === 'failed' || imageStatus === 'stopped';
+  const firstWords = carded.findIndex(s => typeof s.text === 'string' && !!s.text.trim());
+  const segments: ChatSegment[] = pending && firstWords < 0 && imageStatus !== 'running'
+    ? [{ text: imageLead('', imageStatus ?? '') }, ...carded]
+    : pending
+    ? carded.flatMap((s, i): ChatSegment[] => typeof s.text !== 'string' ? [s] : i === firstWords ? [{ text: imageLead(s.text, imageStatus ?? '') }] : [])
+    : carded;
   const lastText = segments.reduce((at, s, i) => (typeof s.text === 'string' && s.text.trim() ? i : at), -1);
   const lastToolSeg = segments.reduce((at, s, i) => (s.tools ? i : at), -1);
   const running = m.tools.some(t => t.state === 'running');

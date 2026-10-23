@@ -4,7 +4,7 @@ import './studio.css';
 import { Balances } from './Balances';
 import { StudioRoom } from './StudioRoom';
 import { StudioShelf } from './StudioShelf';
-import { studio, type StudioProject } from './api';
+import { knownName, rememberNames, studio, type StudioProject } from './api';
 
 /**
  * The Studio, full window: the shelf of projects, or one project's room. The top bar goes back (room to shelf, shelf
@@ -14,12 +14,13 @@ export function StudioPage({ token, project, onGo }: { token: string; project: s
   const [name, setName] = useState('');
   const [nameState, setNameState] = useState<'loading' | 'ready' | 'failed'>('loading');
   useEffect(() => {
-    setName(''); setNameState('loading');
+    const last = project ? knownName(project) : '';
+    setName(last); setNameState(last ? 'ready' : 'loading');
     if (!project) return;
     let live = true;
     studio<StudioProject>(token, '/projects/' + encodeURIComponent(project))
-      .then(p => { if (!live) return; if (p.name) { setName(p.name); setNameState('ready'); } else setNameState('failed'); })
-      .catch(() => { if (live) setNameState('failed'); });
+      .then(p => { if (p.name) rememberNames([p]); if (!live) return; if (p.name) { setName(p.name); setNameState('ready'); } else if (!last) setNameState('failed'); })
+      .catch(() => { if (live && !last) setNameState('failed'); });
     return () => { live = false; };
   }, [token, project]);
   const back = project ? 'Projects' : 'Homepage';

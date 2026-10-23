@@ -8,6 +8,8 @@ const OV_NAME: Record<string, string> = { title: 'title', lower_third: 'name cap
 type AVTrack = Extract<Track, { kind: 'video' | 'audio' }>;
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+/** A block shows its label only when a readable part of it fits; a narrower block keeps the name as its tooltip. */
+const fits = (px: number, text: string) => px - 20 >= Math.min(text.length * 6.5, 48);
 
 /** Moves a clip to another track of the same kind with new values. */
 function placeClip(t: Timeline, id: string, trackId: string, patch: Partial<Clip>): Timeline {
@@ -24,10 +26,10 @@ function placeClip(t: Timeline, id: string, trackId: string, patch: Partial<Clip
 }
 
 export function EditorTimeline(props: {
-  onZoom: (dir: 1 | -1) => void; onAddTrack: (kind: 'video' | 'audio') => void; empty?: boolean; timeline: Timeline; media: Map<string, MediaItem>; zoom: number; playhead: number; selected: string | null;
+  onZoom: (dir: 1 | -1) => void; onFit?: (zoom: number) => void; onAddTrack: (kind: 'video' | 'audio') => void; empty?: boolean; timeline: Timeline; media: Map<string, MediaItem>; zoom: number; playhead: number; selected: string | null;
   onSelect: (id: string | null) => void; onSeek: (t: number) => void; onEdit: (fn: (t: Timeline) => Timeline) => void;
 }) {
-  const { onZoom, onAddTrack, empty, timeline, media, zoom, playhead, selected, onSelect, onSeek, onEdit } = props;
+  const { onZoom, onFit, onAddTrack, empty, timeline, media, zoom, playhead, selected, onSelect, onSeek, onEdit } = props;
   const drag = useRef<Drag | null>(null);
   const live = useRef({ timeline, playhead, zoom });
   live.current = { timeline, playhead, zoom };
@@ -39,7 +41,9 @@ export function EditorTimeline(props: {
     const el = scroller.current;
     if (!el) return;
     const check = () => {
-      setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+      // Only clips past the right edge count as "more": the empty lane after the last clip is not a reason to scroll.
+      const z = live.current.zoom, head0 = el.querySelector('.ed-head')?.getBoundingClientRect().width ?? 150;
+      setMore(el.scrollLeft + el.clientWidth < head0 + timelineEnd(live.current.timeline) * z - 4);
       const head = el.querySelector('.ed-head')?.getBoundingClientRect().width ?? 150;
       setView(v => v.left === el.scrollLeft && v.width === el.clientWidth && v.head === head ? v : { left: el.scrollLeft, width: el.clientWidth, head });
     };
@@ -51,7 +55,20 @@ export function EditorTimeline(props: {
     return () => { el.removeEventListener('scroll', check); ro?.disconnect(); };
   }, []);
 
-  const total = Math.max(30, Math.ceil(timelineEnd(timeline)) + 10);
+  // Fit the whole edit to the visible width once, when the timeline is first measured, so nothing starts off-screen.
+  const end0 = timelineEnd(timeline);
+  const fitRef = useRef(onFit);
+  fitRef.current = onFit;
+  useEffect(() => {
+    if (!view.width || end0 <= 0) return;
+    const lane = view.width - view.head - 24;
+    if (lane > 40) fitRef.current?.(clamp(Math.floor(lane / end0), 12, 120));
+  }, [view.width, view.head, end0]);
+  useEffect(() => {
+    const el = scroller.current;
+    if (el) setMore(el.scrollLeft + el.clientWidth < view.head + end0 * zoom - 4);
+  }, [zoom, end0, view.head]);
+  const total = Math.max(30, Math.ceil(end0) + 10, view.width ? Math.ceil((view.width - view.head) / zoom) : 0);
   const width = total * zoom;
   const step = [1, 2, 5, 10, 30, 60, 120].find(s => s * zoom >= 56) ?? 120;
   const ticks: number[] = [];
@@ -138,7 +155,7 @@ export function EditorTimeline(props: {
         onPointerDown={e => begin(e, c.id, 'clip', c.start, c.in, c.out, clipEnd(c), tr.id, maxOut(m))} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(c.id); } }}>
         <span className="ed-grip is-in" data-edge="in" aria-hidden="true" />
-        <span className="ed-clip-label" style={{ maxWidth: labelMax(c.start * zoom) }}>{name}</span>
+        {fits(clipLen(c) * zoom, name) ? <span className="ed-clip-label" style={{ maxWidth: labelMax(c.start * zoom) }}>{name}</span> : null}
         <span className="ed-grip is-out" data-edge="out" aria-hidden="true" />
       </div>
     );
@@ -181,7 +198,7 @@ export function EditorTimeline(props: {
               onPointerDown={e => begin(e, o.id, 'overlay', o.start, 0, 0, o.end, 'overlays', Infinity)} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
               onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(o.id); } }}>
               <span className="ed-grip is-in" data-edge="in" aria-hidden="true" />
-              <span className="ed-clip-label" style={{ maxWidth: labelMax(o.start * zoom) }}>{o.text || OV_NAME[o.type] || 'text'}</span>
+              {fits((o.end - o.start) * zoom, o.text || OV_NAME[o.type] || 'text') ? <span className="ed-clip-label" style={{ maxWidth: labelMax(o.start * zoom) }}>{o.text || OV_NAME[o.type] || 'text'}</span> : null}
               <span className="ed-grip is-out" data-edge="out" aria-hidden="true" />
             </div>
           )))}
@@ -191,7 +208,7 @@ export function EditorTimeline(props: {
             <div key={c.id} className={'ed-dialogue' + (selected === c.id ? ' is-selected' : '')} role="button" tabIndex={0} data-testid="editor-dialogue-clip" data-id={c.id} aria-label={'Dialogue: ' + c.text}
               aria-pressed={selected === c.id} title={c.text} style={{ left: c.start * zoom, width: Math.max((c.end - c.start) * zoom, 8) }}
               onPointerDown={e => { if (e.button === 0) onSelect(c.id); }} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(c.id); } }}>
-              <span className="ed-clip-label" style={{ maxWidth: labelMax(c.start * zoom) }}>{c.text}</span>
+              {fits((c.end - c.start) * zoom, c.text) ? <span className="ed-clip-label" style={{ maxWidth: labelMax(c.start * zoom) }}>{c.text}</span> : null}
             </div>
           )), 'editor-track-' + dlg.id, capsBtn) : null}
           <div className="ed-row ed-add-row">

@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { GraphNavigator, type Graph } from '../vendor/graph-navigator/graph-navigator.js';
 import '../vendor/graph-navigator/graph-navigator.css';
 import './room.css';
 import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
 import { ImageCard, WaveCard } from './SpendCards';
-import { readEvents, studio, type ChatMessage, type StudioProject } from './api';
+import { knownName, readEvents, rememberNames, studio, type ChatMessage, type StudioProject } from './api';
 import { Countdown, CopyReply, MessageView, StateBadge, addText, addTool, type Message, type ToolChip } from './ChatMessage';
+import { nextSteps } from './chat-text';
 
 type Attached = { name: string; text: string; words: number };
 // A paste this long is a script, not a message: it is attached and sent exactly as pasted.
@@ -25,7 +26,7 @@ function apply<T>(items: T[], change: Change<T>, key: (x: T) => string): T[] {
 }
 
 /** The Story Atom Graph Navigator on the project's live graph: the snapshot, then each revision-checked patch. */
-function GraphPanel({ token, project }: { token: string; project: string }) {
+function GraphPanel({ token, project, onNodes }: { token: string; project: string; onNodes?: (n: number) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<'loading' | 'error' | 'live' | 'reconnecting'>('loading');
   const [nodes, setNodes] = useState(-1);
@@ -33,6 +34,9 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
   const [nextAt, setNextAt] = useState<number | null>(null);
   const retry = useRef<() => void>(() => {});
   const [slow, setSlow] = useState(false);
+  const report = useRef(onNodes);
+  report.current = onNodes;
+  useEffect(() => { if (nodes >= 0) report.current?.(nodes); }, [nodes]);
   useEffect(() => {
     setSlow(false);
     if (phase !== 'loading') return;
@@ -175,9 +179,6 @@ function useMobile() {
   return m;
 }
 
-/** Last known project names, so a failed or slow name fetch never falls back to an id. */
-const knownNames = new Map<string, string>();
-
 /** One project: the operator chat beside the Graph Navigator, the Video Editor and the Comic output. */
 export function StudioRoom({ token, project }: { token: string; project: string }) {
   const [tab, setTab] = useState<'graph' | 'video' | 'comic'>('graph');
@@ -201,7 +202,13 @@ export function StudioRoom({ token, project }: { token: string; project: string 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [failed, setFailed] = useState<{ text: string; source: Attached | null } | null>(null);
-  const [name, setName] = useState(() => knownNames.get(project) ?? '');
+  const [name, setName] = useState(() => knownName(project));
+  // Whether the project already has a story, a timeline or a comic: the empty chat then offers what fits, not "start with your story".
+  const [hasContent, setHasContent] = useState(false);
+  const [imgStatus, setImgStatus] = useState<Record<string, string>>({});
+  const onImageStatus = useCallback((id: string, st: string) => setImgStatus(m => m[id] === st ? m : { ...m, [id]: st }), []);
+  const onContent = useCallback(() => setHasContent(true), []);
+  const onNodes = useCallback((n: number) => { if (n > 0) setHasContent(true); }, []);
   const [loading, setLoading] = useState(true);
   const scroller = useRef<HTMLDivElement>(null);
   const chatBox = useRef<HTMLElement>(null);
@@ -229,10 +236,10 @@ export function StudioRoom({ token, project }: { token: string; project: string 
   }, []);
   useEffect(() => {
     let live = true;
-    stick.current = true; setName(knownNames.get(project) ?? ''); setMessages([]); setError(''); setFailed(null); setBusy(false); setLoading(true);
+    stick.current = true; setName(knownName(project)); setHasContent(false); setImgStatus({}); setMessages([]); setError(''); setFailed(null); setBusy(false); setLoading(true);
     studio<StudioProject>(token, '/projects/' + encodeURIComponent(project))
-      .then(p => { if (p.name) knownNames.set(project, p.name); if (live) setName(p.name || knownNames.get(project) || 'Untitled project'); })
-      .catch(() => { if (live) setName(knownNames.get(project) || 'Untitled project'); });
+      .then(p => { if (p.name) rememberNames([p]); if (!live) return; setName(p.name || knownName(project) || 'Untitled project'); if (p.source_name) setHasContent(true); })
+      .catch(() => { if (live) setName(knownName(project) || 'Untitled project'); });
     studio<{ messages?: ChatMessage[] }>(token, '/chat?project=' + encodeURIComponent(project))
       .then(r => { if (live) setMessages((r.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] }))); })
       .catch(() => { if (live) setError('The earlier conversation could not be loaded.'); })
@@ -359,26 +366,36 @@ export function StudioRoom({ token, project }: { token: string; project: string 
           }}
           onScroll={e => { const s = e.currentTarget, d = s.scrollHeight - s.scrollTop - s.clientHeight; stick.current = d < 80; setScrolled(s.scrollTop > 4); setAboveEnd(d > 8); }}>
           {loading ? <p role="status" className="st-wait st-chat-wait"><span className="st-spin" aria-hidden="true" />Loading the conversation…</p> : null}
-          {messages.length || loading ? null : <div className="st-empty st-empty-chat" data-testid="chat-empty"><strong>Start with your story</strong><p>Attach a script, or ask Morpheus where the project stands.</p>
-            <div className="st-suggest"><button type="button" className="cc-btn-quiet" onClick={() => ask('Where does my story stand?')}>Where does my story stand?</button>
-              <button type="button" className="cc-btn-quiet" onClick={() => ask('Make a picture of the opening scene')}>Make a picture of the opening scene</button></div></div>}
+          {messages.length || loading ? null : hasContent ? (
+            <div className="st-empty st-empty-chat" data-testid="chat-empty" data-content="yes"><strong>Ask Morpheus about this project</strong><p>Ask where the story stands, or what to make next.</p>
+              <div className="st-suggest"><button type="button" className="cc-btn-quiet" onClick={() => ask('Where does my story stand?')}>Where does my story stand?</button>
+                <button type="button" className="cc-btn-quiet" onClick={() => ask('What can you make for the video so far?')}>What can you make for the video?</button>
+                <button type="button" className="cc-btn-quiet" onClick={() => ask('Make a picture of the opening scene')}>Make a picture of the opening scene</button></div></div>
+          ) : <div className="st-empty st-empty-chat" data-testid="chat-empty"><strong>Start with your story</strong><p>Attach a script, or ask Morpheus where the project stands.</p>
+            <div className="st-suggest"><button type="button" className="cc-btn-quiet" onClick={() => picker.current?.click()}>Attach a script</button>
+              <button type="button" className="cc-btn-quiet" onClick={() => ask('Where does my story stand?')}>Where does my story stand?</button></div></div>}
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
-              <MessageView m={m} projectId={project} projectName={name || 'this project'}>
+              <MessageView m={m} projectId={project} projectName={name || 'this project'}
+                imageStatus={m.tools.map(t => t.name === 'generate_image' && typeof t.structured?.image_id === 'string' ? imgStatus[t.structured.image_id] : undefined).find(Boolean)}>
               {m.tools.filter(t => t.structured?.status === 'awaiting_approval' && typeof t.structured.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} />)}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}
-              {m.tools.map(t => t.name === 'generate_image' && typeof t.structured?.image_id === 'string' ? <ImageCard key={t.id} token={token} imageId={t.structured.image_id} onRetry={() => ask('Try making that image again.')} /> : null)}
+              {m.tools.map(t => t.name === 'generate_image' && typeof t.structured?.image_id === 'string' ? <ImageCard key={t.id} token={token} imageId={t.structured.image_id} onStatus={onImageStatus} onRetry={() => ask('Try making that picture again.')} onEdit={p => ask('Make a picture of ' + p.charAt(0).toLowerCase() + p.slice(1))} /> : null)}
               </MessageView>
               {busy && i === messages.length - 1 && m.role === 'assistant' && !m.content.trim() && !m.tools.some(t => t.state === 'running')
                 ? <span className="st-typing" role="status"><i /><i /><i /><span className="st-typing-label">{m.tools.length ? 'Working on it…' : 'Thinking…'}</span></span> : null}
+              {!busy && !loading && i === messages.length - 1 && m.role === 'assistant' && !m.tools.some(t => t.state === 'running') ? (steps => steps.length ? (
+                <div className="st-next" role="group" aria-label="Suggested next steps" data-testid="chat-next">
+                  {steps.map(s => <button key={s} type="button" className="cc-btn-quiet" onClick={() => ask(s)}>{s}</button>)}
+                </div>) : null)(nextSteps(m.segments ? m.segments.filter(x => typeof x.text === 'string').map(x => x.text).join('\n\n') : m.content)) : null}
             </div>
           ))}
           {!loading && !busy && !failed && messages.length && messages[messages.length - 1].role === 'user' ? (
             <div className="st-msg is-assistant st-failed is-neutral" role="status" data-testid="chat-dangling">
-              <p>No reply yet</p>
-              <p className="st-failed-sub">This message didn't get an answer.</p>
+              <p>Morpheus didn't answer this one.</p>
+              <p className="st-failed-sub">Your message is kept.</p>
               {messages[messages.length - 1].attachment ? null : <div className="st-failed-row"><button type="button" className="cc-btn-quiet st-copy" onClick={resendLast}>Try again</button></div>}
             </div>
           ) : null}
@@ -418,13 +435,13 @@ export function StudioRoom({ token, project }: { token: string; project: string 
       <section className="st-panel" aria-label="Project views">
         <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
         <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
-          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} /></div>
+          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onNodes={onNodes} /></div>
           {seen.video ? (
             <div className="st-pane" hidden={!showing('video')}>
-              <EditorPanel token={token} project={project} onAsk={ask} />
+              <EditorPanel token={token} project={project} onAsk={ask} onContent={onContent} />
             </div>
           ) : null}
-          {seen.comic ? <div className="st-pane" hidden={!showing('comic')}><ComicPanel token={token} project={project} onAsk={ask} /></div> : null}
+          {seen.comic ? <div className="st-pane" hidden={!showing('comic')}><ComicPanel token={token} project={project} onAsk={ask} onContent={onContent} /></div> : null}
         </div>
       </section>
     </div>

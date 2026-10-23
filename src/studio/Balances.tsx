@@ -8,6 +8,18 @@ type Higgs = { configured: boolean; connected: boolean; use_subscription: boolea
 
 export const refreshWallet = () => window.dispatchEvent(new Event('studio:wallet'));
 
+/** The one Higgsfield status the page shows: the header pill reads it, and every other view (the video editor) follows it. */
+let higgsShared: Higgs | null = null;
+const higgsSubs = new Set<(h: Higgs | null) => void>();
+const publishHiggs = (h: Higgs | null) => { higgsShared = h; higgsSubs.forEach(f => f(h)); };
+export type VideoStatus = 'unknown' | 'paused' | 'disconnected' | 'ready';
+const videoStatusOf = (h: Higgs | null): VideoStatus => !h ? 'unknown' : !h.configured ? 'paused' : h.connected ? 'ready' : 'disconnected';
+export function useVideoStatus(): VideoStatus {
+  const [h, setH] = useState<Higgs | null>(higgsShared);
+  useEffect(() => { higgsSubs.add(setH); setH(higgsShared); return () => { higgsSubs.delete(setH); }; }, []);
+  return videoStatusOf(h);
+}
+
 const num = (n: number) => String(Number(n.toFixed(2)));
 const when = (at: number | string) => {
   const d = new Date(typeof at === 'number' && at < 1e12 ? at * 1000 : at);
@@ -93,7 +105,8 @@ function useDismiss(open: boolean, close: (refocus: boolean) => void) {
 export function Balances({ token, showVideo = false }: { token: string; showVideo?: boolean }) {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [walletOpen, setWalletOpen] = useState(false);
-  const [higgs, setHiggs] = useState<Higgs | null>(null);
+  const [higgs, setHiggsLocal] = useState<Higgs | null>(higgsShared);
+  const setHiggs = useCallback((h: Higgs | null) => { setHiggsLocal(h); publishHiggs(h); }, []);
   const [higgsOpen, setHiggsOpen] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [note, setNote] = useState('');
@@ -111,7 +124,7 @@ export function Balances({ token, showVideo = false }: { token: string; showVide
     // A failed status read means connections are unavailable right now, not that the person is disconnected.
     studio<Higgs>(token, '/higgsfield').then(setHiggs).catch(() => setHiggs({ configured: false, connected: false, use_subscription: false }))
       .finally(() => setCheckedAt(new Date()));
-  }, [token]);
+  }, [token, setHiggs]);
 
   useEffect(() => {
     loadWallet();
@@ -190,9 +203,9 @@ export function Balances({ token, showVideo = false }: { token: string; showVide
   return (
     <div className="st-balances" data-testid="balances">
       <span className="st-pop" ref={walletRef}>
-        <button type="button" className="st-pill" data-testid="wallet-pill" ref={walletPill} aria-expanded={walletOpen}
+        <button type="button" className="st-pill" data-testid="wallet-pill" ref={walletPill} aria-expanded={walletOpen} aria-label={wallet ? 'Wallet: ' + num(wallet.balance) + ' credits' : 'Wallet'}
           onClick={() => { const next = !walletOpen; setWalletOpen(next); if (next) loadWallet(); }}>
-          {wallet ? <b>{num(wallet.balance) + ' credits'}</b> : <><span className="st-pill-skel" aria-hidden="true" /><span className="cc-sr">Loading credits</span></>}
+          {wallet ? <b>{num(wallet.balance)}<span className="st-cr-word"> credits</span></b> : <><span className="st-pill-skel" aria-hidden="true" /><span className="cc-sr">Loading credits</span></>}
           <span className="cc-sr">Wallet</span>
         </button>
         {walletOpen ? <div className="st-backdrop" data-testid="wallet-backdrop" onClick={() => closeWallet()} /> : null}
@@ -245,14 +258,15 @@ export function Balances({ token, showVideo = false }: { token: string; showVide
             <p className={'st-muted st-hstatus is-' + hState}>{hState === 'unknown' ? <i className="st-spin" aria-hidden="true" /> : <i className={'st-dot is-' + hState} aria-hidden="true" />}<b>{hText}</b></p>
             {higgs && !higgs.configured ? (
               <>
-                <p>Video creation is paused. Our provider isn't responding.</p>
-                <p className="st-muted st-pop-note">Chat images still work. New video requests wait until it's back, and nothing is charged meanwhile.</p>
+                <p>Making new video clips is paused. Our video service (Higgsfield) isn't responding.</p>
+                <p className="st-muted st-pop-note">Pictures in the chat still work, and you can still edit and export videos. Nothing is charged meanwhile.</p>
                 <div className="cc-actions"><button type="button" className="cc-btn-quiet" disabled={checking} onClick={retry}>{checking ? <><i className="st-spin" aria-hidden="true" /> Checking…</> : 'Check again'}</button></div>
               </>
             ) : null}
             {higgs && higgs.configured && !higgs.connected ? (
               <>
-                <p>Connect your account to make images and video.</p>
+                <p>Connect your Higgsfield account to make new video clips.</p>
+                <p className="st-muted st-pop-note">Pictures in the chat still work without it.</p>
                 <div className="cc-actions">
                   <button type="button" className="splash-button" disabled={busy} onClick={connect}>Connect</button>
                   {waiting ? <button type="button" className="cc-btn-quiet" onClick={loadHiggs}>Check again</button> : null}
@@ -262,7 +276,7 @@ export function Balances({ token, showVideo = false }: { token: string; showVide
             ) : null}
             {higgs && higgs.configured && higgs.connected ? (
               <>
-                <p>Images and video can be made now.</p>
+                <p>Your Higgsfield account is connected. New video clips can be made now.</p>
                 <label className="st-check">
                   <input type="checkbox" checked={higgs.use_subscription} disabled={busy} onChange={e => prefer(e.target.checked)} />
                   Use my own subscription

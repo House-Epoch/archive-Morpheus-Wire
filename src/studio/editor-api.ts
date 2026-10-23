@@ -1,5 +1,4 @@
 // The video editor's calls to the Studio operator, and the timeline shapes (see the Phase 6 contract).
-import { studio } from './api';
 export type Transition = { type: 'fade' | 'dissolve'; duration: number } | null;
 export type Clip = { id: string; media_id: string; start: number; in: number; out: number; volume: number; transition_in?: Transition; transition_out?: Transition; fade_in?: number; fade_out?: number };
 export type Word = { text: string; start: number; end: number };
@@ -43,9 +42,6 @@ export const getJob = (token: string, id: string) => editorCall<{ job: Job }>(to
 export const listRenders = (token: string, project: string) => editorCall<{ renders: Render[] }>(token, base(project) + '/renders');
 export const uploadMedia = (token: string, project: string, file: File) => editorCall<{ item: MediaItem }>(token, base(project) + '/media/upload', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': /^[\x20-\x7e]*$/.test(file.name) ? file.name : encodeURIComponent(file.name) }, body: file });
 
-/** True when new video generation is paused: the same check the header's Video pill makes (an unconfigured or unreachable provider reads as paused). */
-export const getVideoPaused = (token: string): Promise<boolean> =>
-  studio<{ configured: boolean }>(token, '/higgsfield').then(h => !h.configured, () => true);
 
 /** Plain words for a server code. */
 export function editorErrorText(e: unknown): string {

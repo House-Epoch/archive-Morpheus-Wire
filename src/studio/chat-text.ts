@@ -123,3 +123,43 @@ export function dropCardStatus(text: string): string {
   });
   return lines.filter((l): l is string => l !== null).join('\n').replace(/\n{3,}/g, '\n\n');
 }
+
+const RIGHT = /\bon the right(?:[- ]hand side| side)?(?: of (?:the|your) screen)?/i;
+/**
+ * Layout-neutral wording: on a phone the graph is its own tab, not "on the right". A sentence about the story graph
+ * that points right is pointed at the Graph view instead, which is correct at every screen size.
+ */
+export function layoutNeutral(text: string): string {
+  return String(text ?? '').replace(/[^.!?\n]*\bon the right[^.!?\n]*/gi, s => /graph|character|place|dialogue|lines?\b|nodes?\b/i.test(s) ? s.replace(RIGHT, 'in the Graph view') : s);
+}
+
+const OFFER = /^(?:(?:next|from here|if you(?:'d)? like|or)\s*,?\s*)?(?:I can(?: also)?|I could(?: also)?|want me to|would you like me to|shall I|should I)\s+(.+?)\s*[.?!]*$/i;
+/**
+ * The next steps a reply offers in its closing sentence ("Next, I can make a picture of the opening scene or start a
+ * short video."), as short action labels. Empty when the reply ends without an offer.
+ */
+export function nextSteps(text: string): string[] {
+  const paras = String(text ?? '').replace(/\*\*|__|`/g, '').trim().split(/\n\s*\n/);
+  const last = (paras[paras.length - 1] ?? '').trim();
+  if (!last || /^\s*(?:[-*]|\d+\.)\s/m.test(last)) return [];
+  const sentences = last.replace(/\n/g, ' ').split(/(?<=[.!?])\s+/);
+  const m = OFFER.exec((sentences[sentences.length - 1] ?? '').trim());
+  if (!m) return [];
+  const parts = m[1].split(/\s*,\s*(?:or\s+|and\s+)?|\s+or\s+/).map(s => s.trim().replace(/[.?!,;:]+$/, '')).filter(Boolean);
+  if (!parts.length || parts.length > 3 || parts.some(s => s.length < 4 || s.length > 60 || s.split(/\s+/).length < 2)) return [];
+  return parts.map(s => s.charAt(0).toUpperCase() + s.slice(1));
+}
+
+/**
+ * What the agent's words around a picture say while the picture is not there: "Making a picture of ..." while it is
+ * being made, a plain failure line when it failed. Words for a finished (or not yet approved) picture are left alone.
+ */
+export function imageLead(text: string, status: string): string {
+  if (status === 'failed') return "I couldn't make that picture. No credits were used.";
+  if (status === 'stopped') return 'I stopped waiting for that picture.';
+  if (status !== 'running') return text;
+  const t = String(text ?? '').trim();
+  const m = /^here(?:'s| is)\s+([\s\S]+)$/i.exec(t);
+  if (m) return 'Making a picture of ' + m[1].replace(/[.!]+\s*$/, '') + '…';
+  return /\bhere(?:'s| is)\b|\b(?:done|ready|finished)\b/i.test(t) ? 'Making your picture…' : t;
+}

@@ -143,3 +143,12 @@
 @media (max-width: 480px) {
   .st-ce-dl { width: 100%; }
 }
+
+/* Touch and narrow screens have no hover tooltip: the move buttons on the selected page carry their word ("Earlier", "Later"). */
+.st-ce-mv-txt { display: none; }
+@media (hover: none), (max-width: 480px) {
+  .st-ce-card.is-on .st-ce-mv { width: auto; height: 28px; padding: 0 10px 0 8px; gap: 4px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+  .st-ce-card.is-on .st-ce-mv-r { padding: 0 8px 0 10px; }
+  .st-ce-card.is-on .st-ce-mv-txt { display: inline; }
+  .st-ce-card.is-on .st-ce-mv::after { display: none; }
+}

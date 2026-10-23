@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { studio, type StudioProject } from './api';
+import { rememberNames, studio, type StudioProject } from './api';
 import { Countdown } from './ChatMessage';
 import './shelf.css';
 
@@ -165,7 +165,7 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
   const load = useCallback(() => {
     setRetrying(true);
     studio<{ projects?: StudioProject[] }>(token, '/projects')
-      .then(r => { setProjects(r.projects ?? []); setLoadFailed(false); setFailures(0); })
+      .then(r => { setProjects(r.projects ?? []); rememberNames(r.projects ?? []); setLoadFailed(false); setFailures(0); })
       .catch(() => { setLoadFailed(true); setFailures(n => n + 1); })
       .finally(() => setRetrying(false));
   }, [token]);
@@ -216,7 +216,7 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
   const patch = (id: string, body: { name?: string | null; archived?: boolean }) => {
     setSaving(true); setError('');
     return studio<StudioProject>(token, '/projects/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(body) })
-      .then(updated => { setProjects(all => (all ?? []).map(p => p.project_id === id ? { ...p, ...updated } : p)); return true; })
+      .then(updated => { rememberNames([updated]); setProjects(all => (all ?? []).map(p => p.project_id === id ? { ...p, ...updated } : p)); return true; })
       .catch(err => { setError(err.message); return false; })
       .finally(() => setSaving(false));
   };

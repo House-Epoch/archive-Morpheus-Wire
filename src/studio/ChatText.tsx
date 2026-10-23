@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { parseMarkdown, scrubIds, type Block, type Inline } from './chat-text';
+import { layoutNeutral, parseMarkdown, scrubIds, type Block, type Inline } from './chat-text';
 import './chat.css';
 
 function inlines(list: Inline[], prefix: string): ReactNode[] {
@@ -24,7 +24,7 @@ function blocks(list: Block[]): ReactNode[] {
 
 /** The agent's words, made safe: ids hidden, light Markdown drawn as React elements (never raw HTML). */
 export function AssistantText({ text, projectId, projectName }: { text: string; projectId?: string; projectName?: string }) {
-  return <div className="st-md">{blocks(parseMarkdown(scrubIds(text, { projectId, projectName })))}</div>;
+  return <div className="st-md">{blocks(parseMarkdown(layoutNeutral(scrubIds(text, { projectId, projectName }))))}</div>;
 }
 
 /** The person's own words: plain, exactly as typed. */

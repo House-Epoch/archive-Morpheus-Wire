@@ -2,13 +2,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from 'react-dom';
 import './editor.css';
 import {
-  EditorError, editorErrorText, getJob, getVideoPaused, importWorkspace, listRenders, listWorkspaces, loadEditor, planEdit, saveTimeline, startRender, transcribeClip, uploadMedia,
+  EditorError, editorErrorText, getJob, importWorkspace, listRenders, listWorkspaces, loadEditor, planEdit, saveTimeline, startRender, transcribeClip, uploadMedia,
   type Job, type MediaItem, type Overlay, type OverlayType, type Position, type Render, type Timeline,
 } from './editor-api';
 import {
   MAX_TRACKS, addClip, addTrack, clipEnd, compatibleTracks, displayName, fadeOpacity, findClip, fmtClock, fmtDur, mergeDialogue, newOverlay, removeItem, splitClip, timelineEnd, videoTracks, r3,
 } from './editor-model';
 import { EditorTimeline } from './EditorTimeline';
+import { useVideoStatus } from './Balances';
 
 const TRAY_TEXT: { type: OverlayType; label: string }[] = [
   { type: 'title', label: 'Title' }, { type: 'lower_third', label: 'Name caption' }, { type: 'caption', label: 'Caption' },
@@ -42,7 +43,7 @@ const writeJob = (project: string, a: Active | null) => {
 type Status = { text: string; bad?: boolean };
 
 /** The Studio's video editor: library, preview, effects tray and a multi-track timeline. */
-export function EditorPanel({ token, project, onAsk }: { token: string; project: string; onAsk?: (text: string) => void }) {
+export function EditorPanel({ token, project, onAsk, onContent }: { token: string; project: string; onAsk?: (text: string) => void; onContent?: () => void }) {
   const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [media, setMedia] = useState<MediaItem[]>([]);
   const [localMedia, setLocalMedia] = useState(true);
@@ -73,7 +74,10 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
   const [stacked, setStacked] = useState(false);
   const [side, setSide] = useState<'library' | 'ai'>('library');
   const [sheet, setSheet] = useState(false);
-  const [paused, setPaused] = useState(false);
+  // The same Higgsfield status the header's Video pill shows (one source for the whole page).
+  const video_status = useVideoStatus();
+  const [below, setBelow] = useState(0);
+  const fitted = useRef('');
   const rootEl = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; up: boolean } | null>(null);
 
@@ -90,13 +94,6 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const say = useCallback((text: string, bad = false) => setStatus({ text, bad }), []);
 
-  // The same provider status the header's Video pill shows; checked again when the window regains focus.
-  useEffect(() => {
-    const check = () => { getVideoPaused(token).then(p => { if (alive.current) setPaused(p); }); };
-    check();
-    window.addEventListener('focus', check);
-    return () => window.removeEventListener('focus', check);
-  }, [token]);
   useEffect(() => {
     if (!sheet) return;
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setSheet(false); };
@@ -112,6 +109,7 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
     loadEditor(token, project).then(s => {
       if (off) return;
       setTimeline(s.timeline); setMedia(s.media); setLocalMedia(s.local_media);
+      if (s.media.length || s.timeline.tracks.some(t => t.clips.length) || s.timeline.overlays.length) onContent?.();
     }).catch(e => { if (!off) setLoadError(editorErrorText(e)); });
     listRenders(token, project).then(r => {
       if (off) return;
@@ -242,6 +240,20 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
     ro.observe(w);
     return () => ro.disconnect();
   }, [listReady, side, stacked]);
+  // Rows of the library hidden below the list's edge, so the panel can say so ("2 more below").
+  useEffect(() => {
+    const list = listWrap.current?.querySelector<HTMLElement>('.ed-list');
+    if (!list) { setBelow(0); return; }
+    const count = () => {
+      const edge = list.getBoundingClientRect().bottom + 2;
+      setBelow(Array.from(list.children).filter(li => li.getBoundingClientRect().bottom > edge).length);
+    };
+    count();
+    list.addEventListener('scroll', count, { passive: true });
+    const ro = new ResizeObserver(count);
+    ro.observe(list);
+    return () => { list.removeEventListener('scroll', count); ro.disconnect(); };
+  }, [listReady, side, stacked, media.length]);
 
   // A pane 560-800px wide (the Studio at 1024px, next to the chat) gets a compact layout; this matches the container queries in editor.css.
   const ready = !!timeline && !loadError;
@@ -333,8 +345,8 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
   const selItem = selClip ? mediaMap.get(selClip.clip.media_id) : undefined;
   const canTranscribe = !!selClip && !!selItem && selItem.kind !== 'image' && selItem.has_audio && !busy;
 
-  // The hint sits on its own line: always on phones, elsewhere only when it explains something (the buttons carry it as their title).
-  const hintText = selected ? (selClip && !canTranscribe && !busy ? 'This clip has no sound to transcribe.' : '') : stacked ? CLIP_HINT : '';
+  // The hint sits on its own line at every size, so the dimmed clip tools always say why they are dimmed.
+  const hintText = selected ? (selClip && !canTranscribe && !busy ? 'This clip has no sound to transcribe.' : '') : CLIP_HINT;
   const deleteSelected = () => { if (!selected) return; edit(t => removeItem(t, selected)); setSelected(null); };
   const split = () => {
     if (!timeline || !selClip) return;
@@ -487,7 +499,7 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
       {!localMedia ? <p className="ed-note">Uploads are only available in the dev Studio.</p> : null}
       {importRow}
       {hasClips ? (
-        <div className="ed-list-wrap" ref={listWrap}><ul className="ed-list">
+        <><div className="ed-list-wrap" ref={listWrap}><ul className="ed-list">
           {media.map(m => (
             <li key={m.id} className="ed-item" data-testid="editor-library-item" data-id={m.id} data-name={m.name}>
               <div className="ed-item-main"><span className="ed-item-name" title={m.name}>{displayName(m.name)}</span><span className="ed-item-meta" title={m.name}>{m.kind.charAt(0).toUpperCase() + m.kind.slice(1)}{fmtDur(m.duration) ? ' · ' + fmtDur(m.duration) : ''}</span></div>
@@ -503,7 +515,9 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
               </div>
             </li>
           ))}
-        </ul></div>
+        </ul></div>{below > 0 ? (
+          <button type="button" className="ed-more" data-testid="editor-library-more" onClick={() => { const l = listWrap.current?.querySelector('.ed-list'); l?.scrollBy({ top: 88, behavior: 'smooth' }); }}>
+            {below} more below <span aria-hidden="true">▾</span></button>) : null}</>
       ) : <div className="ed-empty"><strong>Add clips to start editing</strong><p>Upload video, audio or images{workspaces.length ? ', or import from a workspace' : ''}.</p></div>}
     </>
   );
@@ -529,7 +543,8 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
   );
   return (
     <div className={'ed-root' + (mid ? ' is-mid' : '') + (stacked ? ' is-stacked' : '')} ref={rootEl} data-testid="editor-root" tabIndex={-1} onKeyDown={onKey}>
-      {paused ? <p className="ed-paused" data-testid="editor-paused" role="status">New video clips are paused. Editing and making videos still work.</p> : null}
+      {video_status === 'paused' ? <p className="ed-paused" data-testid="editor-paused" role="status">Making new AI clips is paused. You can still edit and export.</p>
+        : video_status === 'disconnected' ? <p className="ed-paused" data-testid="editor-paused" role="status">Connect your Higgsfield account to make new AI clips. You can still edit and export.</p> : null}
       <div className="ed-top">
         <section className="ed-player-col" aria-label="Preview">
           <div className="ed-stage-wrap">
@@ -545,8 +560,8 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
                 </div>
               ) : mode === 'render' && !latestRender ? (
                 <div className="ed-stage-empty">
-                  <strong>No final video yet</strong>
-                  <button type="button" className="splash-button" onClick={() => render('preview')}>Make a quick preview</button>
+                  <strong>No exported video yet</strong>
+                  <button type="button" className="cc-btn-quiet" onClick={() => setMode('timeline')}>Back to the timeline</button>
                 </div>
               ) : null}
               {activeOverlays.map(o => o.type === 'fade_black' || o.type === 'fade_white'
@@ -562,10 +577,12 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
             <span className="ed-time" data-testid="editor-time" title={mode === 'render' ? 'Time in the final video' : 'Playhead'}>{mode === 'render' ? fmtClock(vtime) + ' / ' + fmtClock(vdur || latestRender?.duration || 0) : fmtClock(playhead) + ' / ' + fmtClock(total)}</span>
             <input type="range" className="ed-seek" aria-label="Seek" min={0} step={0.05} disabled={!canPlay} max={seekMax}
               value={Math.min(mode === 'render' ? vtime : playhead, seekMax)} onChange={e => onSeekBar(parseFloat(e.target.value))} />
-            <div className="ed-seg" role="group" aria-label="Preview source">
-              <button type="button" aria-pressed={mode === 'timeline'} onClick={() => setMode('timeline')}>Timeline</button>
-              <button type="button" aria-pressed={mode === 'render'} onClick={() => setMode('render')}>Final video</button>
-            </div>
+            {latestRender || rendering ? (
+              <div className="ed-seg" role="group" aria-label="What the player shows">
+                <button type="button" aria-pressed={mode === 'timeline'} onClick={() => setMode('timeline')}>Timeline</button>
+                <button type="button" aria-pressed={mode === 'render'} onClick={() => setMode('render')}>Last export</button>
+              </div>
+            ) : null}
           </div>
         </section>
 
@@ -605,16 +622,17 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
           </div> : null}
         </div>
         {!tlEmpty && hintText ? <p className="ed-hint ed-tl-hint">{hintText}</p> : null}
-        <EditorTimeline onZoom={d => setZoom(z => d > 0 ? Math.min(300, Math.round(z * 1.5)) : Math.max(10, Math.round(z / 1.5)))} empty={tlEmpty} timeline={timeline} media={mediaMap} zoom={zoom} playhead={playhead} selected={selected} onSelect={setSelected} onSeek={setPlayhead} onEdit={edit} onAddTrack={addTrackOf} />
+        <EditorTimeline onFit={z => { if (fitted.current !== project) { fitted.current = project; setZoom(z); } }} onZoom={d => setZoom(z => d > 0 ? Math.min(300, Math.round(z * 1.5)) : Math.max(10, Math.round(z / 1.5)))} empty={tlEmpty} timeline={timeline} media={mediaMap} zoom={zoom} playhead={playhead} selected={selected} onSelect={setSelected} onSeek={setPlayhead} onEdit={edit} onAddTrack={addTrackOf} />
       </section>
 
       <section className="ed-render" aria-label="Render">
         <div className="ed-actions ed-render-actions">
           <button type="button" className="splash-button" data-testid="editor-render-final" disabled={rendering} onClick={() => render('final')}>{busyLabel('final', 'Make final video')}</button>
-          <button type="button" className="cc-btn-quiet" data-testid="editor-render-preview" disabled={rendering} onClick={() => render('preview')}>{busyLabel('preview', 'Make quick preview')}</button>
           {onAsk ? <button type="button" className="cc-btn-quiet ed-ask" onClick={() => onAsk('What can you make for the video so far?')}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 2.5h10a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 13 11.5H7.5L4.5 14v-2.5H3A1.5 1.5 0 0 1 1.5 10V4A1.5 1.5 0 0 1 3 2.5z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg>Ask Morpheus</button> : null}
         </div>
-        <p className="ed-hint ed-render-note">Makes a video file from this timeline. No credits used.</p>
+        <p className="ed-hint ed-render-note">Makes a video file from this timeline. No credits used.{' '}
+          {rendering && rq === 'preview' ? <span>Making a quick preview…</span>
+            : <button type="button" className="ed-link" data-testid="editor-render-preview" disabled={rendering} onClick={() => render('preview')}>Quick preview instead</button>}</p>
         {rendering && !fail ? (
           <div className="ed-progress" data-testid="editor-render-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={barPct} aria-valuetext={progressText} aria-label="Render progress">
             <div className="ed-bar"><span style={{ width: barPct + '%' }} /></div>

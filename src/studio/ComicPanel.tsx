@@ -38,7 +38,7 @@ function Skeleton() {
 }
 
 /** The comic as an editor: pages in reading order, reorder them, preview one large, download the finished comic. */
-export function ComicPanel({ token, project, onAsk }: { token: string; project: string; onAsk?: (text: string) => void }) {
+export function ComicPanel({ token, project, onAsk, onContent }: { token: string; project: string; onAsk?: (text: string) => void; onContent?: () => void }) {
   const [workspaces, setWorkspaces] = useState<OutputWorkspace[] | null>(null);
   const [wsId, setWsId] = useState('');
   const [items, setItems] = useState<ComicPage[] | null>(null);
@@ -93,6 +93,7 @@ export function ComicPanel({ token, project, onAsk }: { token: string; project: 
         if (c.signal.aborted) return;
         const comics = list.filter(w => w.output === 'comic');
         setWorkspaces(comics);
+        if (comics.length) onContent?.();
         setWsId(id => comics.some(w => w.id === id) ? id : comics[0]?.id ?? '');
       })
       .catch(() => { if (!c.signal.aborted) { setLoadFailed(true); setWorkspaces([]); } });
@@ -374,9 +375,9 @@ export function ComicPanel({ token, project, onAsk }: { token: string; project: 
                       <span className="st-cm-num st-ce-num">{n}</span>
                       <span className="st-ce-grip" aria-hidden="true" title="Drag to reorder"><Grip /></span>
                       <button type="button" className="st-ce-icon st-ce-mv st-ce-mv-l" data-tip="Move earlier" data-move="earlier" data-testid={`comic-move-earlier-${n}`} aria-label={`Move page ${n} earlier`} disabled={i === 0}
-                        onClick={e => { e.stopPropagation(); move(i, i - 1, `earlier:${p.media_id}`); }}><Shift dir="left" /></button>
+                        onClick={e => { e.stopPropagation(); move(i, i - 1, `earlier:${p.media_id}`); }}><Shift dir="left" /><span className="st-ce-mv-txt" aria-hidden="true">Earlier</span></button>
                       <button type="button" className="st-ce-icon st-ce-mv st-ce-mv-r" data-tip="Move later" data-move="later" data-testid={`comic-move-later-${n}`} aria-label={`Move page ${n} later`} disabled={i === count - 1}
-                        onClick={e => { e.stopPropagation(); move(i, i + 1, `later:${p.media_id}`); }}><Shift dir="right" /></button>
+                        onClick={e => { e.stopPropagation(); move(i, i + 1, `later:${p.media_id}`); }}><span className="st-ce-mv-txt" aria-hidden="true">Later</span><Shift dir="right" /></button>
                     </div>
                   </div>
                 </li>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { studio } from './api';
 import { refreshWallet } from './Balances';
 import { StateBadge } from './ChatMessage';
@@ -109,8 +109,12 @@ type ImageView = {
 };
 
 /** One image the agent proposed: approve it, wait while it is made, then see it. */
-export function ImageCard({ token, imageId, onRetry }: { token: string; imageId: string; onRetry?: () => void }) {
+export function ImageCard({ token, imageId, onRetry, onEdit, onStatus }: { token: string; imageId: string; onRetry?: () => void; onEdit?: (prompt: string) => void; onStatus?: (id: string, status: string) => void }) {
   const [view, setView] = useState<ImageView | null>(null);
+  const [stopped, setStopped] = useState(false);
+  const [more, setMore] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  const capRef = useRef<HTMLParagraphElement>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [src, setSrc] = useState('');
@@ -122,13 +126,17 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
   useEffect(() => { load().catch(() => setMessage('We could not load this image.')); }, [load]);
 
   const status = view?.status;
+  // Cancel only stops waiting here: the Studio has no route to stop a picture already being made.
+  const shown = status === 'running' && stopped ? 'stopped' : status;
+  useEffect(() => { if (shown) onStatus?.(imageId, shown); }, [shown, imageId, onStatus]);
   useEffect(() => {
-    if (status !== 'running') return;
+    if (status !== 'running' || stopped) return;
     const t = setInterval(() => { load().catch(() => undefined); }, 3000);
     return () => clearInterval(t);
-  }, [status, load]);
+  }, [status, stopped, load]);
   useEffect(() => {
-    if (was.current === 'running' && status && status !== 'running') refreshWallet();
+    // A finished or failed picture settles its credits: refresh the wallet so the header balance matches this card.
+    if (status && status !== 'running' && status !== was.current && (was.current === 'running' || status === 'done')) refreshWallet();
     was.current = status ?? '';
   }, [status]);
 
@@ -142,6 +150,17 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
       .catch(() => { if (live) setMessage('We could not show the image.'); });
     return () => { live = false; if (url) URL.revokeObjectURL(url); setSrc(''); };
   }, [hasFile, token, path]);
+
+  // "More" only when the two-line caption actually hides words.
+  useLayoutEffect(() => {
+    const el = capRef.current;
+    if (!el || more) return;
+    const check = () => setClipped(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(check) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [src, more, view?.prompt]);
 
   const openFull = () => { if (src) window.open(src, '_blank', 'noopener'); };
   const approve = () => {
@@ -165,7 +184,10 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
 
   return (
     <div className="st-approve st-image-card" data-testid="image-card">
-      <div className="st-card-head"><strong>Your image</strong>{(b => b ? <StateBadge tone={b.tone} label={b.label} /> : null)(imageBadge(status))}</div>
+      <div className="st-card-head"><strong>Your picture</strong>
+        {shown === 'stopped' ? <StateBadge tone="muted" label="Stopped waiting" />
+          : <span className="st-card-badges">{(b => b ? <StateBadge tone={b.tone} label={b.label} /> : null)(imageBadge(status))}
+            {status === 'running' ? <button type="button" className="st-link st-card-cancel" onClick={() => setStopped(true)} title="Stop waiting for this picture">Cancel</button> : null}</span>}</div>
       {!view && !message ? <p role="status">Loading…</p> : null}
       {view && status === 'awaiting_approval' ? (
         <>
@@ -179,11 +201,22 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
           </div>
         </>
       ) : null}
-      {status === 'running' ? <p role="status" className="st-wait"><span className="st-spin" aria-hidden="true" />Usually under a minute.</p> : null}
+      {shown === 'running' ? <p role="status" className="st-wait"><span className="st-spin" aria-hidden="true" />Usually under a minute.</p> : null}
+      {shown === 'stopped' ? (
+        <>
+          <p role="status">Stopped waiting. If the picture still finishes, it will show here next time you open this chat.</p>
+          <div className="st-image-actions"><button type="button" className="cc-btn-quiet" onClick={() => { setStopped(false); load().catch(() => undefined); }}>Keep waiting</button></div>
+        </>
+      ) : null}
       {status === 'done' ? (
         <>
           {src ? <img src={src} alt={view?.prompt} data-testid="chat-image" style={{ maxWidth: '100%' }} onClick={openFull} /> : null}
-          {src && caption(view?.prompt) ? <p className="st-image-caption" title={caption(view?.prompt, 400)}>{caption(view?.prompt)}</p> : null}
+          {src && caption(view?.prompt) ? (
+            <div className={'st-image-caption' + (more ? ' is-open' : '')}>
+              <p ref={capRef}>{caption(view?.prompt, 400)}</p>
+              {clipped || more ? <button type="button" className="st-link" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Less' : 'More'}</button> : null}
+            </div>
+          ) : null}
           {src ? (
             <div className="st-image-actions">
               <button type="button" className="cc-btn-quiet" onClick={openFull}>Open full size</button>
@@ -196,10 +229,13 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
       ) : null}
       {status === 'failed' ? (
         <>
-          <p role="status" className="st-image-fail"><strong>Couldn't make this image.</strong></p>
-          <p>Something went wrong while making it, and no credits were used.</p>
-          {onRetry ? null : <p>Ask Morpheus to try again.</p>}
-          {onRetry ? <div className="st-image-actions"><button type="button" className="cc-btn-quiet" onClick={onRetry}>Try again</button></div> : null}
+          <p role="status" className="st-image-fail"><strong>Couldn't make this picture.</strong></p>
+          {onRetry || onEdit ? (
+            <div className="st-image-actions">
+              {onRetry ? <button type="button" className="cc-btn-quiet" onClick={onRetry}>Try again</button> : null}
+              {onEdit && view?.prompt ? <button type="button" className="cc-btn-quiet" onClick={() => onEdit(caption(view.prompt, 400))}>Change the description</button> : null}
+            </div>
+          ) : <p>Ask Morpheus to try again.</p>}
         </>
       ) : null}
       {status === 'unconfirmed' ? <p role="status">We could not confirm it yet.</p> : null}

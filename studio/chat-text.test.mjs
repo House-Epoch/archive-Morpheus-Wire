@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMarkdown, scrubIds, dropCardStatus } from '../src/studio/chat-text.ts';
+import { parseMarkdown, scrubIds, dropCardStatus, layoutNeutral, nextSteps, imageLead } from '../src/studio/chat-text.ts';
 
 const inl = text => parseMarkdown(text)[0].inlines;
 
@@ -106,4 +106,30 @@ test('a raw tool-name prefix at the start of text is hidden', () => {
   assert.equal(scrubIds('  graph_window:\nHello'), 'Hello');
   assert.equal(scrubIds('Note: keep snake_case_name: as is'), 'Note: keep snake_case_name: as is');
   assert.equal(scrubIds('Hello: world'), 'Hello: world');
+});
+
+test('layoutNeutral points graph sentences at the Graph view, leaves other uses alone', () => {
+  assert.equal(layoutNeutral("You'll see characters and lines of dialogue appear on the right as it is read."), "You'll see characters and lines of dialogue appear in the Graph view as it is read.");
+  assert.equal(layoutNeutral('The graph grows on the right-hand side of the screen.'), 'The graph grows in the Graph view.');
+  assert.equal(layoutNeutral('You are on the right track.'), 'You are on the right track.');
+  assert.equal(layoutNeutral('Plain text.'), 'Plain text.');
+});
+
+test('nextSteps turns a closing offer into short action labels', () => {
+  const reply = 'The opening is fully mapped.\n\n**Dialogue:** 16 lines.\n\nNext, I can make a picture of the opening scene or start a short video.';
+  assert.deepEqual(nextSteps(reply), ['Make a picture of the opening scene', 'Start a short video']);
+  assert.deepEqual(nextSteps('Done. Want me to plan comic pages, make a picture of Julie, or start a short video?'), ['Plan comic pages', 'Make a picture of Julie', 'Start a short video']);
+  assert.deepEqual(nextSteps('The opening is fully mapped.'), []);
+  assert.deepEqual(nextSteps('Next steps:\n\n- I can do this\n- or that'), []);
+  assert.deepEqual(nextSteps(''), []);
+});
+
+test('imageLead never speaks of a picture that is not there', () => {
+  const said = 'Here is the opening scene: Julie on the platform at dusk, the city behind her.';
+  assert.equal(imageLead(said, 'running'), 'Making a picture of the opening scene: Julie on the platform at dusk, the city behind her…');
+  assert.equal(imageLead(said, 'failed'), "I couldn't make that picture. No credits were used.");
+  assert.equal(imageLead(said, 'stopped'), 'I stopped waiting for that picture.');
+  assert.equal(imageLead(said, 'done'), said);
+  assert.equal(imageLead("Done! It's ready.", 'running'), 'Making your picture…');
+  assert.equal(imageLead('Sure, one moment.', 'running'), 'Sure, one moment.');
 });

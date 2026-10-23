@@ -105,3 +105,15 @@
 /* Neutral variant of the failed-reply card (no reply yet). */
 .st-msg.st-failed.is-neutral { border-color: rgba(155, 170, 255, 0.2); background: rgba(155, 170, 255, 0.06); color: rgba(214, 226, 255, 0.92); }
 .st-msg.st-failed.is-neutral .st-failed-sub { color: rgba(190, 204, 240, 0.78); }
+
+/* Picture caption: two lines with More, the full text when opened. */
+.st-image-card .st-image-caption { white-space: normal; overflow: visible; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.st-image-card .st-image-caption p { margin: 0; font-size: 12px; line-height: 1.4; color: rgba(200, 210, 240, 0.85); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.st-image-card .st-image-caption.is-open p { display: block; -webkit-line-clamp: unset; line-clamp: none; }
+.st-image-card .st-image-caption .st-link, .st-image-card .st-card-cancel { padding: 2px 0; font-size: 12px; font-weight: 600; color: #8df0ff; }
+.st-card-badges { display: inline-flex; align-items: center; gap: 10px; }
+.st-image-actions { flex-wrap: wrap; }
+
+/* Next steps offered at the end of a reply: chips that fill the composer (never send on their own). */
+.st-room .st-next { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+.st-room .st-next .cc-btn-quiet { min-height: 0; height: 32px; padding: 0 14px; border-radius: 999px; font: 600 12px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; }
