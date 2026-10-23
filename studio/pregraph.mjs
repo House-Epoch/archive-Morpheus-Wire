@@ -47,7 +47,9 @@ export const STAGE1_PROMPT = `Go through this text extraction: one Story Atom ti
 characters: the cast present or speaking, each by full name as written, titles attached. wardrobe: an outfit worn. locations: the literal place of this moment. props: objects present or used. dialogue: spoken words exactly as written. action: what happens on screen. time_of_day: only when stated.
 Naming: names in plain words; code builds each id as full-word lowercase snake_case with its kind prefix (character_evan_mercer, time_point_0001); never write ids or short names.`;
 // Story Atom's own jobs after Stage 1: one call each.
-const JOB_SYSTEM = 'You answer one Story Atom graph job. Follow its instructions exactly. Reply with one JSON object only, keyed by the form kinds listed, each an array of entries.';
+// The host (this file) runs Story Atom's tools: it fetched this job and submits the reply as the job's forms. The job's
+// instructions describe Story Atom's tool loop; this line only tells the model that the loop is run for it (transport).
+const JOB_SYSTEM = 'You answer one Story Atom graph job. Follow its instructions exactly. You have no tools and need none: the host already called story_atom_next for this project and will submit your reply as the forms of this job with story_atom_submit. Never report a blocker or missing tools; answer the forms. Reply with one JSON object only, keyed by the form kinds listed, each an array of entries.';
 
 class TransportError extends Error { constructor(m) { super(m); this.transport = true; } }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -147,7 +149,8 @@ export const idsIn = job => {
 const asText = v => v && typeof v === 'object' ? (Array.isArray(v) ? v.map(asText).join(', ') : Object.entries(v).filter(([, x]) => x != null && x !== '').map(([k, x]) => k + ': ' + asText(x)).join('; ')) : v;
 // node + expected_version are not form fields but the keys that make an entry CHANGE a known node; dropping them turned
 // every change into a new (or nameless, rejected) node (RC1). Merges are updates and depend on them.
-const UPDATE_KEYS = new Set(['node', 'expected_version']);
+// time_point is the time point form's own key (not listed among its fields); dropping it made every entry "time_point undefined".
+const UPDATE_KEYS = new Set(['node', 'expected_version', 'time_point']);
 export function fit(entry, fields) {
   if (!entry || typeof entry !== 'object' || !fields) return entry;
   const e = { ...entry };

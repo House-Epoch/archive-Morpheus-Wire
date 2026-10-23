@@ -184,3 +184,11 @@ test('runPregraph: a refused Story Atom job submit is recorded as given and neve
   assert.equal(row.refused, true);
   assert.match(row.refusal, /FORMS_MUST_BE_AN_OBJECT/);
 });
+
+test('fit keeps the time point form key time_point (not one of its fields)', async () => {
+  const { fit } = await import('./pregraph.mjs');
+  const e = fit({ time_point: 'time_point_0003', cast: ['Evan'], extra: 1 }, { cast: { type: 'ref[]' }, location: { type: 'ref' } });
+  assert.equal(e.time_point, 'time_point_0003');
+  assert.deepEqual(e.cast, ['Evan']);
+  assert.equal(e.extra, undefined);
+});
