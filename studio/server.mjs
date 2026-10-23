@@ -177,6 +177,7 @@ const PREGRAPH_MAX_WORDS = Number(env.STUDIO_PREGRAPH_MAX_WORDS) || 60000;
 const PREGRAPH_MAX_CHARS = Number(env.STUDIO_PREGRAPH_MAX_CHARS) || 600000;
 // People with a run starting or running: reserved before any await, so two quick requests can't both start one.
 const pregraphActive = new Set();
+const samplesActive = new Set();
 setInterval(() => { for (const [id, st] of pregraphs) if (st.finished && Date.now() - Date.parse(st.finished) > 3600000) pregraphs.delete(id); }, 600000).unref();
 app.get('/studio-api/samples', route(async (req, res) => {
   await personFor(req);
@@ -219,11 +220,18 @@ app.post('/studio-api/pregraph', route(async (req, res) => {
 // Stage 1 samples, written nowhere: the exact slices, raw replies and forms for up to 6 time points.
 app.post('/studio-api/pregraph/sample', route(async (req, res) => {
   const person = await personFor(req);
+  // Samples spend Replicate credit too: the same allowlist as runs, one sample at a time per person.
+  if (!env.REPLICATE_API_TOKEN) throw fail(503, 'REPLICATE_API_TOKEN is not set.');
+  if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+  if (samplesActive.has(person.id)) throw fail(409, 'sample_already_running');
   const { project, time_points, model, variant } = req.body || {};
   if (!/^project_[a-z0-9_]{1,160}$/.test(String(project)) || !Array.isArray(time_points) || !time_points.length || time_points.length > 6
     || !time_points.every(t => /^time_point_\d{4}$/.test(t)) || (model !== undefined && !STAGE1_MODELS.has(model))) throw fail(400, 'invalid_request');
+  samplesActive.add(person.id);
+  try {
   const sa = await mcp(person, 'sa');
   res.json({ samples: await sampleExtract({ client: sa, replicateToken: env.REPLICATE_API_TOKEN, project, ids: time_points, model, variant: variant === 'full' ? 'full' : 'lean' }) });
+  } finally { samplesActive.delete(person.id); }
 }));
 app.get('/studio-api/pregraph/:id', route(async (req, res) => {
   const person = await personFor(req);
