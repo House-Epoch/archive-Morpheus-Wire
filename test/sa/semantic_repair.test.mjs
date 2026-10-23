@@ -68,13 +68,16 @@ test('cross-project semantic sources/targets and retirement replacements are ref
   const retired=await submitRetireForm(store,{project_id,entries:[{node:'prop_lantern',expected_version:1,reason:'Wrong type',time_points:[at[0]],replacement:'character_foreign'}]});
   assert.equal(retired.written.length,0);
 });
-test('wrong-kind duplicate retirement refuses references; corrected time points then retire through public forms and retain history',async()=>{
+test('wrong-kind replacement is refused; plain retirement refuses references; corrected time points then retire through public forms and retain history',async()=>{
   const {store,project_id}=await fixture();
   await submitForm(store,{project_id,kind:'props',entries:[{name:'Lantern room',time_points:at}]});
   await submitForm(store,{project_id,kind:'locations',entries:[{name:'Lantern room',parent:'location_lighthouse',time_points:at}]});
   await applyForms(store,{project_id,stage:'change',forms:{time_point:[{time_point:at[0],location:'location_lighthouse',cast:[],props:['prop_lantern_room'],action:'Ren enters',dialogue:[]}]}});
-  const entry={node:'prop_lantern_room',expected_version:1,reason:'Room incorrectly extracted as an object',time_points:at,replacement:'location_lantern_room'};
-  let r=await applyForms(store,{project_id,stage:'change',forms:{node_retire:[entry]}});
+  const entry={node:'prop_lantern_room',expected_version:1,reason:'Room incorrectly extracted as an object',time_points:at};
+  let r=await applyForms(store,{project_id,stage:'change',forms:{node_retire:[{...entry,replacement:'location_lantern_room'}]}});
+  assert.equal(r.results.node_retire.written.length,0);
+  assert.match(r.results.node_retire.rejected[0].problems[0].message,/same kind/);
+  r=await applyForms(store,{project_id,stage:'change',forms:{node_retire:[entry]}});
   assert.equal(r.results.node_retire.written.length,0);
   assert.match(r.results.node_retire.rejected[0].problems[0].message,/Incoming references/);
   r=await applyForms(store,{project_id,stage:'cleanup',forms:{
@@ -84,7 +87,7 @@ test('wrong-kind duplicate retirement refuses references; corrected time points 
   assert.equal(await store.get('sa_nodes',{project_id,id:entry.node}),null);
   const audit=await readNode(store,project_id,entry.node);
   assert.equal(audit.node.retired,true);assert.equal(audit.versions,2);
-  assert.equal(audit.node.fields._retired.replacement,'location_lantern_room');
+  assert.equal(audit.node.fields._retired.replacement,undefined);
   assert.equal((await find(store,project_id,{query:'lantern room'})).nodes.some(n=>n.node===entry.node),false);
   const graph=await loadGraph(store,project_id);
   assert.equal(graph.nodes.has(entry.node),false);assert.ok(graph.reservedIds.has(entry.node));
@@ -246,4 +249,29 @@ test('mixed LEVEL and semantic source writes defer only overlapping facts with a
   assert.equal(stale.results.semantic_relation.written.length,0);
   assert.equal(stale.results.semantic_relation.rejected[0].problems[0].kind,'write_conflict');
   assert.equal((await readNode(store,project_id,action)).node.version,3);
+});
+test('node_retire with replacement merges: references repoint, time points join, the duplicate is retired',async()=>{
+  const {store,project_id}=await fixture();
+  // character_ivo is the duplicate (first time point only); character_ren is the fuller name (second time point only)
+  const dup='character_ivo',keep='character_ren';
+  await store.update('sa_nodes',{project_id,id:dup},{time_points:[at[0]]});
+  await store.update('sa_nodes',{project_id,id:keep},{time_points:[at[1]]});
+  await applyForms(store,{project_id,stage:'change',forms:{time_point:[{time_point:at[0],location:'location_lighthouse',cast:[dup,'character_ren'],props:[],action:'They talk',dialogue:[]}]}});
+  const made=await submitForm(store,{project_id,kind:'goals',entries:[{name:'Keep it lit',born_from:[dup],time_points:[at[0]]}]});
+  assert.deepEqual(made.rejected,[]);
+  const before=await store.get('sa_nodes',{project_id,id:keep}),child=await store.get('sa_nodes',{project_id,id:'goal_keep_it_lit'});
+  const dupNode=await store.get('sa_nodes',{project_id,id:dup});
+  const r=await applyForms(store,{project_id,stage:'change',forms:{node_retire:[{node:dup,expected_version:dupNode.version,replacement:keep,reason:'Same person, fuller name',time_points:[at[0]]}]}});
+  assert.deepEqual(r.results.node_retire.rejected,[]);
+  assert.equal(r.results.node_retire.written[0].retired,true);
+  const tp=await store.get('sa_time_points',{project_id,id:at[0]});
+  assert.deepEqual(tp.cast,[keep],'cast ref repointed and deduplicated');
+  const edges=await store.list('sa_edges',{project_id,child_id:child.id});
+  assert.deepEqual(edges.map(e=>[e.parent_id,e.status,e.parent_kind]),[[keep,'resolved','characters']]);
+  assert.equal((await store.get('sa_nodes',{project_id,id:child.id})).version,child.version+1);
+  const merged=await store.get('sa_nodes',{project_id,id:keep});
+  assert.deepEqual([...merged.time_points].sort(),at);assert.equal(merged.version,before.version+1);
+  assert.equal(await store.get('sa_nodes',{project_id,id:dup}),null);
+  assert.ok((await loadGraph(store,project_id)).reservedIds.has(dup));
+  assert.equal((await readNode(store,project_id,dup)).node.fields._retired.replacement,keep);
 });

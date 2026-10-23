@@ -1,10 +1,10 @@
 // GRAPH PASS - the code-orchestrated ingest loop (03 §2), now over the store and the node forms:
 //   segment (background run) → STAGE 1 EXTRACT per time point [2] → STAGE 2 CLEANUP per 30-time-point window [3]
-//   → STAGE 2B L5 PASS on the same window [3B] → LIVING STAGE [4] (validator enforces born_from after it).
+//   → STAGE 2B L5 PASS on the same window [3B] → LIVING STAGE [4] (validator findings are information only).
 //   New source later → its time points go through extract / cleanup / L5, then REHYDRATE [5] instead of the living stage.
 // Each job hands the agent the frozen prompt, the verbatim source and the forms (with option lists from the graph).
 // The agent fills forms only; code builds every id. Rejections are flags (rule 10) and listed in the reply; the loop
-// moves on, and the agent fixes rejected entries through story_atom_change.
+// moves on; rejected entries are reported, never a gate.
 // Progress lives on the project (sa_projects.graph_pass): the highest time point order each stage has covered.
 import { readFileSync } from 'node:fs';
 import { withContinuation } from './continuation.mjs';
@@ -56,11 +56,10 @@ export async function currentJob(store, project_id) {
   else if (p.cleanup_through < last) { stage = 'cleanup'; window = span(tps, p.cleanup_through, CLEANUP_WINDOW); }
   else if (!project.living_stage_completed_at) { stage = p.rehydrate ? 'rehydrate' : 'living_stage'; window = []; }
   else {
-    // A completed pass is not a valid graph. Recheck after living-stage changes
-    // without mutating flags during a read.
+    // The pass is done when the living stage finishes. Validator findings are information only (no gate, no repair loop);
+    // read without mutating flags.
     const validation = await validateProject(store, project_id, { raiseFlags: false });
-    if (validation.problems.length) return { done:false,stage:'repair',job:null,validation:{checked:validation.checked,rejects:validation.problems.length,problems:validation.problems} };
-    return { done: true, stage: 'satisfied', job: null };
+    return { done: true, stage: 'satisfied', job: null, validation: { checked: validation.checked, rejects: validation.problems.length, problems: validation.problems } };
   }
   const job = window.length ? `${stage}_${window[0].id}` : stage;
   return { done: false, stage, job, time_points: window.map(t => t.id), window, last };
@@ -103,8 +102,7 @@ async function withCheckpoint(store, project_id, job, { includeLast }) {
   const [pending, project] = await Promise.all([pendingRepairs(store, project_id), getProject(store, project_id)]);
   const last = passOf(project).last_submit;
   return { ...job,
-    ...(pending ? { pending_repairs: pending,
-      instructions: job.instructions + `\n\nREPAIRS OWED: ${pending.count} rejected entr${pending.count === 1 ? 'y' : 'ies'} from earlier submits ${pending.count === 1 ? 'is' : 'are'} still open (pending_repairs). Repair them with story_atom_change using current ids, then continue this job. A repaired time point closes its flag automatically; answer any other repaired flag with the flag form (status resolved).` } : {}),
+    ...(pending ? { pending_repairs: pending } : {}),
     ...(includeLast && last ? { last_submit: last } : {}) };
 }
 function receiptOf(job, stage, { written, rejected, rejected_kinds }) {
@@ -117,17 +115,12 @@ function receiptOf(job, stage, { written, rejected, rejected_kinds }) {
 
 async function issueJobBody(store, project_id) {
   const j = await currentJob(store, project_id);
-  if (j.stage === 'repair') return compactJobOptions({
-    project_id,done:false,stage:'repair',job:null,validation:j.validation,
-    instructions:'The living-stage pass finished, but the graph has validator rejections. Read the flag bucket. Repair the listed nodes using story_atom_change with these forms, node and expected_version; then call story_atom_next. Only zero current validator rejections is SATISFIED.',
-    forms:formsFor('change',await loadGraph(store,project_id)),
-  });
   if (j.done) {
     const graph=await loadGraph(store,project_id);
     const discover=form=>({...form,fields:Object.fromEntries(Object.entries(form.fields).map(([name,{options,...field}])=>[name,field])),known_nodes:undefined,
       discovery:'This completed-project schema omits potentially large option lists. Use story_atom_find and story_atom_node for active same-project ids, current versions and source time-point ids before writing.'});
-    return compactJobOptions({project_id,done:true,stage:j.stage,job:null,validation_scope:'Structural DAG, supplied references and recorded semantic evidence; not source completeness, review approval or media readiness.',
-      instructions:'The graph is SATISFIED structurally. Read the flag bucket and source before production. The supplied semantic_relation and node_retire forms support explicit corrections through story_atom_change; do not submit a completed job. Correct references through their own forms before retiring an erroneous node. Generic merge/split/retype is unsupported.',
+    return compactJobOptions({project_id,done:true,stage:j.stage,job:null,validation:j.validation,validation_scope:'Structural DAG, supplied references and recorded semantic evidence; not source completeness, review approval or media readiness.',
+      instructions:'The pass is complete. Validator findings (validation) are information only. Read the flag bucket and source before production. The supplied semantic_relation and node_retire forms support explicit corrections through story_atom_change; do not submit a completed job. Correct references through their own forms before retiring an erroneous node. Generic merge/split/retype is unsupported.',
       forms:{semantic_relation:discover(buildSemanticForm(graph)),node_retire:discover(buildRetireForm(graph))}});
   }
   if (!j.job) return {project_id,done:false,stage:j.stage,job:null,

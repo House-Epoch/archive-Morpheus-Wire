@@ -83,7 +83,7 @@ test('validator rejections raise one flag each: disallowed edge, missing time po
   assert.equal(await store.get('sa_nodes', { project_id, id: 'tone_bleak' }), null);
 });
 
-test('pending born_from resolves when the parent is written; after the living stage pending is refused', async () => {
+test('pending born_from resolves when the parent is written; after the living stage pending is still accepted', async () => {
   const { store, project_id } = await projectWithTimePoints(2);
   const tone = await submitForm(store, { project_id, kind: 'tone', entries: [{ name: 'Bleak', born_from: ['genre_noir'], time_points: ['time_point_0001'] }] });
   assert.deepEqual(tone.written[0].pending_born_from, ['genre_noir']);
@@ -97,7 +97,8 @@ test('pending born_from resolves when the parent is written; after the living st
     { name: 'Wry', born_from: ['theme_lost_trust'], time_points: ['time_point_0002'] },
     { name: 'Dry', time_points: ['time_point_0002'] },
   ] });
-  assert.deepEqual(late.rejected.map(x => x.problems[0].kind), ['missing_born_from', 'missing_born_from']);
+  assert.deepEqual(late.rejected, []);
+  assert.equal(late.written.length, 2);   // missing parents are never rejected, even after the living stage
 });
 
 test('empty optional fields write the node and raise a flag (never a failed write)', async () => {

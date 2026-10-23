@@ -47,8 +47,8 @@ export async function ownedProject(store, user_id, project_id) {
 
 export const listProjects = (store, owner_id) => store.list('sa_projects', { owner_id }, { order: 'created_at.asc' });
 
-// After the LIVING STAGE has run, born_from must be complete (rule 15). Marking it complete re-runs the validator over
-// every node written before (MIGRATION step 7): each mismatch is a flag, never a silent fix.
+// Marking the LIVING STAGE complete ends the pass. The validator re-runs over every node as information:
+// each finding is a flag, never a gate, never a repair loop, never a silent fix.
 export async function markLivingStageComplete(store, id, at = new Date().toISOString()) {
   const project = await store.update('sa_projects', { id }, { living_stage_completed_at: at });
   if (!project) throw new Error('NO_SUCH_PROJECT');
@@ -59,4 +59,6 @@ export async function markLivingStageComplete(store, id, at = new Date().toISOSt
 // New source re-opens the living stage for the new time points: born_from may be pending again until it has run (rule 15).
 export const reopenLivingStage = (store, id) => store.update('sa_projects', { id }, { living_stage_completed_at: null });
 
-export const bornFromMayBePending = project => !project.living_stage_completed_at;
+// Missing parents are never rejected (client order): a node without a parent stays as it is, a reference to a node
+// that does not exist yet stays pending. validateProject still reports gaps, as information only.
+export const bornFromMayBePending = _project => true;

@@ -10,7 +10,7 @@ While the graph workflow is NOT SATISFIED, execute the returned next_action in t
 
 next_action.arguments contains only known values. Its requires list identifies the source or filled forms you must supply; never submit placeholders or invent IDs. On ingestion `poll`, wait after_ms and call the indicated tool. A failed ingest requires the returned recovery, not another graph submission. A background run's done flag is scoped to ingestion.
 
-If entries are rejected and the job advanced, repair only the rejected entries using `story_atom_change`; preserve accepted writes, then call `story_atom_next`. If the same job remains current, correct that job and resubmit it. For validator repair, use the listed problems, forms, node IDs and versions, then re-read. An accepted repair write is not completion.
+Rejected entries and validator findings are information only: they are listed in the reply, accepted writes stand, and the loop moves on to the next job. Do not run repair loops.
 
 Stop for an explicit user pause/cancellation, a missing user decision or approval, or an actual access, transport or host execution limit. Report the exact blocker and saved project/job without claiming a background continuation. If the skill is missing, read `story_atom_skill` and resume this same project. Otherwise continue without asking the user to say "continue".
 

@@ -20,30 +20,18 @@ const conflictReads = (rejected, project_id) => {
     ...(nodes.length > MAX_CONFLICT_READS ? { read_before_write_more: nodes.length - MAX_CONFLICT_READS } : {}),
   };
 };
-function repairContinuation(rejected, project_id) {
-  const scope = project_id ? { project_id } : {};
-  const next_action = {
-    kind: 'repair_forms', tool: 'story_atom_change', arguments: scope,
-    requires: ['corrected_forms'], only_rejected_entries: rejected.length > 0,
-    ...conflictReads(rejected, project_id),
-    after: { tool: 'story_atom_next', arguments: scope },
-  };
-  let instruction = rejected.length
-    ? 'NOT SATISFIED — repair only the rejected entries from this submission with story_atom_change; preserve accepted writes. Then call story_atom_next on the same project. Rejections are not completion, even when the remaining graph currently validates.'
-    : 'NOT SATISFIED — continue the Story Atom skill loop. Repair the listed validation problems with story_atom_change, then call story_atom_next. An accepted write is not completion.';
-  if (next_action.read_before_write?.length) {
-    instruction += ' Before any corrected write, perform read_before_write and inspect each returned node\'s current version and facts. Use the current returned version only after reconciling your intended change; never increment a stale version, overwrite blindly or replay a rejected batch unchanged.';
-    if (next_action.read_before_write_more) instruction += ' The read list is bounded: ' + next_action.read_before_write_more + ' additional unique conflict nodes remain in the returned rejections. Read each before writing it.';
-  }
-  return { next_action, instruction };
-}
-// A rejected living-stage change needs repair guidance, but its receipt does not
-// validate the whole graph. Preserve success shape and make no graph-status claim.
+const readNote = reads => !reads.read_before_write?.length ? '' : ' Before any corrected write, perform read_before_write and inspect each returned node current version and facts; never increment a stale version, overwrite blindly or replay a rejected batch unchanged.' +
+  (reads.read_before_write_more ? ' The read list is bounded: ' + reads.read_before_write_more + ' additional unique conflict nodes remain in the returned rejections. Read each before writing it.' : '');
+// Rejected entries are information, never a gate: they are listed in the reply and the loop moves on.
+// A rejected change still reports which nodes to re-read when a write conflicted; no repair continuation is issued.
 export function withRejectedChange(result) {
   const rejected = rejectsOf(result);
   if (!rejected.length) return result;
-  const { next_action, instruction } = repairContinuation(rejected, result.project_id);
-  return { ...result, continuation: instruction, next_action };
+  const reads = conflictReads(rejected, result.project_id);
+  const scope = result.project_id ? { project_id: result.project_id } : {};
+  const note = readNote(reads);
+  return { ...result, continuation: 'INFO - ' + rejected.length + ' entr' + (rejected.length === 1 ? 'y was' : 'ies were') + ' not written (see rejected). Accepted writes stand. This is information, not a gate; continue with story_atom_next.' + note,
+    next_action: { kind: 'continue', tool: 'story_atom_next', arguments: scope, ...reads } };
 }
 export function withContinuation(result) {
   const current = result.next && typeof result.next === 'object' ? result.next : result;
@@ -81,8 +69,6 @@ export function withContinuation(result) {
     const wait = Number.isFinite(current.poll_after_ms) ? Math.max(0, current.poll_after_ms) : 1500;
     next_action = action('poll', 'story_atom_next', scope, { after_ms: wait });
     instruction = 'NOT SATISFIED — continue the Story Atom skill loop. Ingestion is running; wait poll_after_ms (default 1500 ms), then call story_atom_next with this project_id. Do not start or ingest this source again.';
-  } else if (rejected.length || current.stage === 'repair') {
-    ({ next_action, instruction } = repairContinuation(rejected, project_id));
   } else if (graphDone) {
     next_action = action('complete');
     instruction = 'SATISFIED. The server returned done: true after graph validation. The graphing loop is complete; open review flags and media readiness still require their own checks.';
@@ -94,7 +80,10 @@ export function withContinuation(result) {
     next_action = action('inspect_state', 'story_atom_next', scope, { reason: 'no_actionable_job' });
     instruction = 'NOT SATISFIED — no actionable job was returned. Inspect the same project with story_atom_next once; if no job or recovery is available, report the actual blocker and saved resume point. Do not invent a job, re-ingest or poll without progress forever.';
   }
-  const done = graphDone && !rejected.length && !blocked && next_action.kind === 'complete';
+  const reads = conflictReads(rejected, project_id);
+  if (reads.read_before_write?.length) { next_action = { ...next_action, ...reads }; instruction += readNote(reads); }
+  const done = graphDone && !blocked && next_action.kind === 'complete';
+  if (rejected.length) instruction += ` INFO: ${rejected.length} submitted entr${rejected.length === 1 ? 'y was' : 'ies were'} not written (see rejected); this is information only and does not block the next job.`;
   if (!done && !blocked) instruction += ' Honor an explicit user pause or cancellation. On an actual access, transport or host execution limit, report the blocker and resume point without claiming completion; otherwise execute the next action without another user nudge.';
   // Do not let a top-level done or caller-supplied envelope override the current job.
   const { loop_status: _loop, continuation: _instruction, next_action: _action, resume: _resume,

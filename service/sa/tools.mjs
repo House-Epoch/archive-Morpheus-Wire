@@ -43,7 +43,7 @@ export const CONTINUATION_OUTPUT_SCHEMA = {
     done: { type: 'boolean' }, graph_done: { type: 'boolean' }, blocked: { type: 'boolean' },
     next_action: {
       type: 'object', properties: {
-        kind: { type: 'string', enum: ['submit_forms', 'poll', 'repair_forms', 'recover_source', 'provide_source', 'paused', 'inspect_state', 'complete'] },
+        kind: { type: 'string', enum: ['submit_forms', 'poll', 'continue', 'recover_source', 'provide_source', 'paused', 'inspect_state', 'complete'] },
         tool: { type: ['string', 'null'] }, arguments: { type: 'object' },
         requires: { type: 'array', items: { type: 'string' } },
         after_ms: { type: 'number', minimum: 0 },

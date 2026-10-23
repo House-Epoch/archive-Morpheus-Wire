@@ -70,7 +70,7 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.equal(r.done, false);
     assert.equal(r.loop_status, 'NOT SATISFIED');
     assert.match(r.continuation, /^NOT SATISFIED/);
-    assert.match(r.continuation, /repair only the rejected entries/);
+    assert.match(r.continuation, /information only/);
     assert.equal(r.rejected_kinds[0].kind, 'goals');            // the extract stage does not write goals
     assert.ok(r.written >= 3);
     r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: r.next.job, forms: { characters: [{ name: 'Julie', time_points: [tp(2)] }] } });
@@ -90,9 +90,10 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.equal(r.accepted, true);
     // characters / locations / the duplicate Julie have empty born_from: the living stage validator flags them
     assert.ok(r.validation.rejects >= 3);
-    assert.equal(r.next.done, false);
-    assert.equal(r.next.stage, 'repair');
-    assert.match(r.continuation, /Repair the listed validation problems/);
+    assert.equal(r.next.done, true);
+    assert.equal(r.next.stage, 'satisfied');
+    assert.equal(r.done, true);
+    assert.doesNotMatch(r.continuation, /[Rr]epair/);
     assert.ok(r.next.validation.rejects >= 3);
     // reads
     const found = await sa.call(nik.token, 'story_atom_find', { project_id, query: 'julie' });
@@ -106,7 +107,8 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.equal(src.source[0].text, words(60).split(' ').slice(50).join(' '));
     // living stage writes through the same forms: born_from is now enforced, and first write wins
     const unparented = await sa.call(nik.token, 'story_atom_change', { project_id, forms: { characters: [{ node: 'character_julie', expected_version: 1, appearance: 'green coat' }] } });
-    assert.equal(unparented.rejected[0].problems[0].kind, 'missing_born_from');
+    assert.equal(unparented.written, 1);
+    assert.deepEqual(unparented.rejected, []);
     const ch = await sa.call(nik.token, 'story_atom_change', { project_id, forms: { goals: [{ node: 'goal_get_out', expected_version: 1, description: 'Leave before the storm.' }] } });
     assert.equal(ch.written, 1);
     const late = await sa.call(nik.token, 'story_atom_change', { project_id, forms: { goals: [{ node: 'goal_get_out', expected_version: 1, description: 'Stay.' }] } });

@@ -22,12 +22,11 @@ test('a returning agent sees repairs still owed from an earlier submit', async (
   const resumed = await issueJob(store, project_id);
   assert.equal(resumed.pending_repairs.count, 1);
   assert.equal(resumed.pending_repairs.flags[0].node, 'time_point_0001');
-  assert.match(resumed.instructions, /REPAIRS OWED: 1 rejected entry/);
+  assert.doesNotMatch(resumed.instructions, /REPAIRS OWED/);
   // repair it: the flag closes and the owed list disappears
   await changeGraph(store, { project_id, forms: { locations: [{ name: 'Lane', time_points: ['time_point_0001'] }], time_point: [{ time_point: 'time_point_0001', location: 'Lane', cast: ['Mei'] }] } });
   const after = await issueJob(store, project_id);
   assert.equal(after.pending_repairs, undefined);
-  assert.doesNotMatch(after.instructions, /REPAIRS OWED/);
 });
 
 test('the last submit receipt survives a lost reply, and a resubmit gets it back instead of a bare refusal', async () => {

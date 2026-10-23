@@ -53,16 +53,16 @@ test('failed ingestion preserves recovery and cannot become a graph submission o
 });
 test('rejected entries require change without replaying accepted entries, including after validation',()=>{
  const r=withContinuation({accepted:true,rejected:[{kind:'characters',entry:2,problem:'invalid ref'}],next:{project_id,done:false,stage:'cleanup',job:'cleanup_time_point_0001'}});
- assert.equal(r.next_action.kind,'repair_forms');
- assert.equal(r.next_action.only_rejected_entries,true);
- assert.equal(r.next_action.tool,'story_atom_change');
- assert.deepEqual(r.next_action.after,{tool:'story_atom_next',arguments:{project_id}});
+ assert.equal(r.next_action.kind,'submit_forms');
+ assert.equal(r.next_action.tool,'story_atom_submit');
+ assert.match(r.continuation,/information only/);
+ assert.doesNotMatch(r.continuation,/repair|NOT SATISFIED — repair/i);
  assert.equal(r.resume.job,'cleanup_time_point_0001');
  const rejectedAtEnd=withContinuation({rejected_kinds:[{kind:'unknown'}],next:{project_id,done:true,stage:'satisfied',job:null}});
  assert.equal(rejectedAtEnd.graph_done,true);
- assert.equal(rejectedAtEnd.done,false);
- assert.equal(rejectedAtEnd.loop_status,'NOT SATISFIED');
- assert.equal(rejectedAtEnd.next_action.kind,'repair_forms');
+ assert.equal(rejectedAtEnd.done,true);
+ assert.equal(rejectedAtEnd.loop_status,'SATISFIED');
+ assert.equal(rejectedAtEnd.next_action.kind,'complete');
 });
 test('a paused or nonactionable response cannot invent a submission',()=>{
  const pause=withContinuation({project_id,status:'paused',done:false,job:'extract_time_point_0002'});
@@ -119,11 +119,11 @@ test('server completion, stale submissions and later invalidation have accurate 
  assert.equal(stale.done,true);
  assert.equal(stale.next_action.kind,'complete');
  await store.insert('sa_nodes',{project_id:p.id,id:'time_opening',kind:'time',level:1,name:'Opening',fields:{},version:1,time_points:[]});
- const repair=await issueJob(store,p.id);
- assert.equal(repair.done,false);
- assert.equal(repair.next_action.kind,'repair_forms');
- assert.equal(repair.next_action.only_rejected_entries,false);
- assert.match(repair.continuation,/story_atom_change/);
+ const info=await issueJob(store,p.id);
+ assert.equal(info.done,true);
+ assert.equal(info.stage,'satisfied');
+ assert.equal(info.next_action.kind,'complete');
+ assert.ok(info.validation.problems.length>0,'validator findings stay visible as information');
 });
 test('the highest-priority loop contract is inside the first 512 skill/agent characters',()=>{
  for(const path of ['../../AGENTS.md','../../skill/SKILL.md']){
@@ -186,7 +186,7 @@ test('actual stale node submission returns an exact refresh read before correcte
  }});
  assert.equal(reply.rejected[0].node,'character_ren');
  assert.equal(reply.rejected[0].problems[0].kind,'write_conflict');
- assert.equal(reply.next_action.kind,'repair_forms');
+ assert.equal(reply.next_action.kind,'submit_forms');
  assert.deepEqual(reply.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id:p.id,node:'character_ren'}}]);
  assert.match(reply.continuation,/Before any corrected write/);
  assert.match(reply.continuation,/never increment a stale version/);
@@ -235,7 +235,7 @@ test('rejected direct changes receive exact conflict reads without asserting unc
   }});
   assert.equal(failed.written,0);
   assert.equal(failed.rejected[0].problems[0].kind,'write_conflict');
-  assert.equal(failed.next_action.kind,'repair_forms');
+  assert.equal(failed.next_action.kind,'continue');
   assert.deepEqual(failed.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id:start.project_id,node:'character_ren'}}]);
   assert.match(failed.continuation,/never increment a stale version/);
   for(const key of ['done','graph_done','completion_scope'])assert.equal(Object.hasOwn(failed,key),false,key);
@@ -291,7 +291,7 @@ test('actual mixed-source change emits a fresh read before semantic retry and pr
   assert.equal(failed.written,1);
   assert.equal(failed.rejected[0].problems[0].code,'semantic_source_update_requires_reread');
   assert.equal(failed.rejected[0].current_version,2);
-  assert.equal(failed.next_action.kind,'repair_forms');
+  assert.equal(failed.next_action.kind,'continue');
   assert.deepEqual(failed.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id:start.project_id,node:fact.node}}]);
   assert.deepEqual(failed.rejected[0].recovery.arguments,failed.next_action.read_before_write[0].arguments);
   for(const key of ['done','graph_done','completion_scope'])assert.equal(Object.hasOwn(failed,key),false,key);
