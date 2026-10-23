@@ -253,7 +253,7 @@ export function Balances({ token }: { token: string }) {
         {menuOpen ? (
           <div className="st-popover st-payer-menu" role="menu" aria-label="Pay with" data-testid="payer-menu"
             onKeyDown={e => {
-              if (e.key === 'Tab') { closeMenu(false); return; }
+              if (e.key === 'Tab') { e.preventDefault(); closeMenu(true); return; }
               if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
               e.preventDefault();
               const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"],[role="menuitem"]'));
@@ -267,7 +267,7 @@ export function Balances({ token }: { token: string }) {
               const on = id === 'wallet' || !!media(id)?.connected;
               return (
                 <button key={id} type="button" role="menuitemradio" aria-checked={payer === id} className={'st-payer-item' + (payer === id ? ' is-chosen' : '')}
-                  ref={i === 0 ? firstItem : undefined} data-testid={'payer-' + id} onClick={() => pick(id)}>
+                  ref={i === 0 ? firstItem : undefined} tabIndex={payer === id ? 0 : -1} data-testid={'payer-' + id} onClick={() => pick(id)}>
                   <img className="st-payer-logo" src={logo(id)} alt="" aria-hidden="true" />
                   <span className="st-payer-text"><b>{NAMES[id]}</b><small className={on ? 'is-on' : ''}>{s || 'Checking…'}</small></span>
                   {payer === id ? <svg className="st-payer-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>
