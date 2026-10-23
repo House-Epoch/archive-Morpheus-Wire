@@ -66,6 +66,9 @@ export const VARIANTS = {
   's1-context1': { desc: 'Stage 1 + the neighbouring time point before and after as read-only context (to read cut-off names and cues).', steps: [['extract', { limit: 120, concurrency: 10, context: 1 }]] },
   's1-context1-strict': { desc: 'Stage 1 + neighbour context, with a stricter note: never copy neighbour text into any field; dialogue only from this time point.',
     steps: [['extract', { limit: 120, concurrency: 10, context: 1, contextNote: 'Never copy words from the context into any field: dialogue text, action text and every quote come only from source, exactly as written there, even when a line continues into the next time point. A name may be completed from the context only to name a character or speaker.' }]] },
+  's1-kindline': { desc: 'Stage 1 (first 120 points) + one added line: what a character is (Q29, research only).',
+    steps: [['extract', { limit: 120, concurrency: 10, note: 'CHARACTERS: a character is a person, creature or group that acts, speaks or is spoken to. Objects, places, ideas, feelings, powers and events are never characters; file them as props, locations or action, or leave them out.' }]] },
+
   // --- end to end (use with --script power-rangers-s1 / julie-s1): the whole pre-graph on one model ---
   'e2e-proposed3': { desc: 'Whole pre-graph: Stage 1 as the app runs it on every time point, then proposed3-nosweep.',
     steps: [['extract', { concurrency: 10 }], CH('v6'), CH('v6'), CH('v6'), PROP2, LOC2, LOC2, REL2, WHOLE_L13, WHOLE_L5] },

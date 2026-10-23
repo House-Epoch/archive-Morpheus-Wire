@@ -202,7 +202,7 @@ export async function extract(ctx, opts = {}) {
       const order = ctx.tp.byId.get(job.time_point).order;
       const near = d => { const out = []; for (let k = 1; k <= opts.context; k++) { const t = ctx.tp.byOrder.get(order + d * k); if (t) out.push(t.text); } return (d < 0 ? out.reverse() : out).join(' '); };
       const user = { project_id: pid, job: job.job, time_point: job.time_point, source: job.source, forms: job.forms, ...(opts.context ? { context: { before: near(-1), after: near(1) } } : {}) };
-      const r = await callForms(ctx, { stage: 'extract', job: job.job, system: job.instructions + note, user });
+      const r = await callForms(ctx, { stage: 'extract', job: job.job, system: job.instructions + note + (opts.note ? '\n\n' + opts.note : ''), user });
       filled.set(job.time_point, r.forms || null);
     }
   };

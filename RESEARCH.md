@@ -162,6 +162,10 @@ Ranger → Zoe, ITA → Rita, ANE → Zane). But **Luna's Stage 1 files non-peop
 character nodes vs 105 in the older baseline, 16–17 fragment names. Dialogue 92–94% byte-exact (whitespace aside: exact).
 Speaker links 71–107. Stage 1 output quality is now the limit of a Luna-only pipeline. It is Story Atom's own extract
 prompt, kept unchanged under 13c, so this is reported, not changed.
+**Cycle 21: Stage 1 kind line (Q29, research only), first 120 points ×2.** Inconclusive. Both versions write a few
+non-people as characters in this stretch ("Running Footsteps", "Screaming" as built; "Rita's powerless state" and two action
+ids with the line). Most of the junk in cycle 20 came from later in the script. Not pursued further without Nik's go-ahead.
+
 Scoring note: for runs that start before Stage 1, only nodes whose ids the gold knows are scored (new ids are counted as
 `unscored_grouped`). The first scoring treated every unseen node as a separate person and showed a misleading 0.37–0.43.
 
