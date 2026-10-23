@@ -191,13 +191,18 @@ async function stage1Plan(id) {
   const sel = chat.state?.selection;   // the stored choice only: reading it must not pick (and save) a random provider
   const provider = sel && conn.includes(sel.provider) ? sel.provider : conn[0];
   if (!provider) throw Object.assign(new Error('NO_CONNECTED_PROVIDER'), { status: 409 });
-  return { provider, ...lightestFor(provider), source: provider === sel?.provider ? 'chat_selection' : 'first_connected' };
+  // client directive 00:14: the conversation's selection (provider, model, effort) runs ALL graph work, time points included.
+  // Only with nothing selected does the floor apply: the first connected provider at its lowest-effort default.
+  if (provider === sel?.provider) return { provider, model: sel.model ?? null, effort: sel.reasoningEffort ?? null, source: 'chat_selection' };
+  return { provider, ...lightestFor(provider), source: 'default_floor' };
 }
 route('GET', '/api/projects/:id/stage1/plan', async ({ id }) => stage1Plan(id));
 route('POST', '/api/projects/:id/stage1', async ({ id }, body) => {
   const e = await ensureOpen(id);
-  const providers = body.providers?.length ? body.providers : [(await stage1Plan(id)).provider];
-  return background(id, 'stage1', signal => runStage1(e.rt, { ...body, providers, router, emit: ev => emit(id, ev), signal }));
+  const plan = body.providers?.length ? null : await stage1Plan(id);
+  const providers = plan ? [plan.provider] : body.providers;
+  const model = body.model ?? plan?.model ?? undefined, effort = body.effort ?? plan?.effort ?? undefined;
+  return background(id, 'stage1', signal => runStage1(e.rt, { ...body, providers, model, effort, source: plan?.source ?? 'explicit', router, emit: ev => emit(id, ev), signal }));
 });
 route('POST', '/api/projects/:id/stage2', async ({ id }, body) => {
   const e = await ensureOpen(id);

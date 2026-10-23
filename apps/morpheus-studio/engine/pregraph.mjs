@@ -29,17 +29,19 @@ export function parseForms(text) {
   return o.forms && typeof o.forms === 'object' && !Array.isArray(o.forms) ? o.forms : o;
 }
 
-export async function runStage1(rt, { providers, model, effort, cap, limit, router, emit = () => {}, signal } = {}) {
+export async function runStage1(rt, { providers, model, effort, source = 'explicit', cap, limit, router, emit = () => {}, signal } = {}) {
   const { extractJobsFor, applyInOrder } = await sa('service/sa/local-extract.mjs');
   const { WorkerPool } = await cr('scheduler/worker-pool.js');
   const pid = rt.saProjectId();
   if (!pid) throw Object.assign(new Error('NO_SOURCE'), { status: 409 });
   if (!providers?.length) throw Object.assign(new Error('NO_PROVIDER'), { status: 409 });   // the caller derives it (chat selection) or passes an explicit override
   const prov = providers;
-  // an explicit model/effort override applies to the first provider only; otherwise every provider runs its lightest setting
+  // the conversation's selection runs the time points as given (null model/effort = that CLI's own default); only the
+  // default floor (nothing selected) or an extra provider uses the lowest-effort default
   const pick = p => {
     const l = lightestFor(p);
-    return p === prov[0] ? { model: model || l.model, effort: effort || l.effort } : l;
+    if (p !== prov[0]) return l;
+    return source === 'default_floor' ? { model: model || l.model, effort: effort || l.effort } : { model: model ?? undefined, effort: effort ?? undefined };
   };
   const outDir = path.join(rt.dir, '.morpheus', 'stage1');
   fs.mkdirSync(outDir, { recursive: true });
@@ -63,7 +65,7 @@ export async function runStage1(rt, { providers, model, effort, cap, limit, rout
   }
   const todo = jobs.filter(j => !filled.has(j.time_point));
   const pc = pick(prov[0]);
-  emit({ type: 'stage1_start', total, remaining: jobs.length, from_saved: jobs.length - todo.length, cap: cap || STAGE1_CAP, provider: prov[0], providers: prov, model: pc.model ?? null, effort: pc.effort ?? null });
+  emit({ type: 'stage1_start', total, remaining: jobs.length, from_saved: jobs.length - todo.length, cap: cap || STAGE1_CAP, provider: prov[0], providers: prov, model: pc.model ?? null, effort: pc.effort ?? null, source });
 
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'morpheus-stage1-'));   // empty working folder for workers
   const calls = [];
