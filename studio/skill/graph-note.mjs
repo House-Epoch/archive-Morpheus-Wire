@@ -199,6 +199,7 @@ export class GraphNoteLoop {
     const text = str(item?.text);
     if (!kind || !text.trim()) throw new Error('invalid_inbox_item');
     const s = this.state;
+    if (s.inbox.filter(i => i.status === 'pending' || i.status === 'triaged').length >= (this.config.inboxMax ?? 50)) throw new Error('inbox_full');
     const id = 'inbox_' + (++s.inbox_seq);
     s.inbox.push({ id, kind, text, ...(item.name ? { name: String(item.name).slice(0, 200) } : {}), status: 'pending', levels: [], pending_levels: [], at: new Date().toISOString() });
     await this._save();
