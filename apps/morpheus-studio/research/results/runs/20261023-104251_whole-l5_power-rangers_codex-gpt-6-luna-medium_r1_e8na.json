@@ -1,0 +1,191 @@
+{
+  "harness": 2,
+  "runId": "20261023-104251_whole-l5_power-rangers_codex-gpt-6-luna-medium_r1_e8na",
+  "variant": "whole-l5",
+  "desc": "Whole-story pass for L5 (goals, conflicts, arcs, plot, perspective, narrator, motifs, character interior) with the entire source.",
+  "steps": [
+    [
+      "whole",
+      {
+        "label": "l5",
+        "prompt": "whole_story_v1.md",
+        "kinds": [
+          "goals",
+          "conflicts",
+          "arcs",
+          "plot",
+          "perspective",
+          "narrator",
+          "motifs",
+          "character_interior"
+        ]
+      }
+    ]
+  ],
+  "script": "power-rangers",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle10",
+  "rep": 1,
+  "started_at": "2026-10-23T10:42:52.172Z",
+  "step_ms": [
+    {
+      "step": "whole:l5",
+      "ms": 110084
+    }
+  ],
+  "error": null,
+  "wall_ms": 110092,
+  "cursor": {
+    "stage": "cleanup",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 1215,
+    "nodes_by_kind": {
+      "locations": 120,
+      "dialogue": 410,
+      "props": 113,
+      "action": 422,
+      "characters": 105,
+      "time_of_day": 6,
+      "wardrobe": 9,
+      "goals": 7,
+      "conflicts": 5,
+      "arcs": 5,
+      "plot": 1,
+      "perspective": 1,
+      "narrator": 1,
+      "motifs": 4,
+      "character_interior": 6
+    },
+    "born_from_edges": 30,
+    "identity": {
+      "characters": 105,
+      "groups": 0,
+      "grouped_nodes": 0,
+      "floating_characters": 97,
+      "ungrouped_characters": 105,
+      "clusters": []
+    },
+    "floating": {
+      "total": 1183,
+      "by_kind": {
+        "locations": 120,
+        "dialogue": 410,
+        "props": 113,
+        "action": 421,
+        "characters": 97,
+        "time_of_day": 6,
+        "wardrobe": 9,
+        "plot": 1,
+        "perspective": 1,
+        "narrator": 1,
+        "motifs": 4
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 410,
+      "byte_exact": 350,
+      "byte_exact_pct": 85.4,
+      "ws_exact": 407,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "speaker_cues": {
+      "checked": 0,
+      "agree": 0,
+      "differ": 0,
+      "no_cue": 0,
+      "agree_pct": null
+    },
+    "stage1": {
+      "dialogue": 410,
+      "dialogue_chars": 16225,
+      "dialogue_tag_ok_pct": 99.3,
+      "nodes": 1215,
+      "characters": 105,
+      "fragment_characters": 17,
+      "fragment_pct": 16.2,
+      "fragment_names": [
+        "AK Taylor",
+        "AK",
+        "unnamed person getting out",
+        "Unnamed person being chased",
+        "Regory",
+        "OMMY",
+        "Unnamed woman",
+        "Greg",
+        "Unnamed Speaker",
+        "OE",
+        "AL",
+        "PHA 5",
+        "ROS",
+        "unnamed male trainee",
+        "Unnamed trainee",
+        "ory",
+        "Z"
+      ],
+      "time_points_covered": 460,
+      "nodes_per_time_point": 2.64
+    },
+    "extra": {
+      "l1_l3_nodes": 0,
+      "l5_nodes": 30,
+      "locations_nested": 4,
+      "props_owned": 10,
+      "location_parent_loops": 0,
+      "wardrobe_worn": 8
+    },
+    "calls": {
+      "by_stage": {
+        "whole_l5": {
+          "calls": 1,
+          "failed": 0,
+          "input": 29866,
+          "cached": 2688,
+          "output": 15728,
+          "ms": 107341
+        }
+      },
+      "total": {
+        "calls": 1,
+        "failed": 0,
+        "input": 29866,
+        "cached": 2688,
+        "output": 15728,
+        "ms": 107341
+      }
+    },
+    "applies": {
+      "whole_l5": {
+        "jobs": 1,
+        "written": 30,
+        "rejected": 0,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 61,
+      "predicted_pairs": 0,
+      "correct_pairs": 0,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0,
+      "gold_identities": 11,
+      "gold_identities_complete": 0,
+      "wrong_pairs": [],
+      "pairs": []
+    }
+  }
+}

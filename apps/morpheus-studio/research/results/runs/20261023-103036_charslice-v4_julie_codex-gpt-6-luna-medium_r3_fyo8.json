@@ -1,0 +1,160 @@
+{
+  "harness": 2,
+  "runId": "20261023-103036_charslice-v4_julie_codex-gpt-6-luna-medium_r3_fyo8",
+  "variant": "charslice-v4",
+  "desc": "v2 procedure, no \"empty lists are valid\" line, read-whole-list-first, invented-name example of the reply shape.",
+  "steps": [
+    [
+      "slice",
+      "characters",
+      {
+        "prompt": "slice_characters_v4.md",
+        "max": 4,
+        "radius": 1
+      }
+    ]
+  ],
+  "script": "julie",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle6-julie",
+  "rep": 3,
+  "started_at": "2026-10-23T10:30:37.595Z",
+  "step_ms": [
+    {
+      "step": "slice:characters",
+      "ms": 7322
+    }
+  ],
+  "error": null,
+  "wall_ms": 7330,
+  "cursor": {
+    "stage": "cleanup",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 2286,
+    "nodes_by_kind": {
+      "characters": 125,
+      "props": 449,
+      "dialogue": 1504,
+      "locations": 208
+    },
+    "born_from_edges": 700,
+    "identity": {
+      "characters": 125,
+      "groups": 0,
+      "grouped_nodes": 0,
+      "floating_characters": 88,
+      "ungrouped_characters": 125,
+      "clusters": []
+    },
+    "floating": {
+      "total": 1549,
+      "by_kind": {
+        "characters": 88,
+        "props": 449,
+        "dialogue": 804,
+        "locations": 208
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 1504,
+      "byte_exact": 1504,
+      "byte_exact_pct": 100,
+      "ws_exact": 1504,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "stage1": {
+      "dialogue": 1504,
+      "dialogue_chars": 59818,
+      "dialogue_tag_ok_pct": 97.7,
+      "nodes": 2286,
+      "characters": 125,
+      "fragment_characters": 19,
+      "fragment_pct": 15.2,
+      "fragment_names": [
+        "UNE",
+        "R",
+        "osa",
+        "E",
+        "JUL",
+        "IE",
+        "EV",
+        "ULIE",
+        "J",
+        "ILO",
+        "M",
+        "ORA",
+        "ADRI",
+        "SA",
+        "Bene",
+        "ONDE POLICE OFFICER",
+        "ER",
+        "AH",
+        "RO"
+      ],
+      "time_points_covered": 934,
+      "nodes_per_time_point": 2.45
+    },
+    "extra": {
+      "l1_l3_nodes": 0,
+      "l5_nodes": 0,
+      "locations_nested": 0,
+      "props_owned": 0,
+      "location_parent_loops": 0,
+      "wardrobe_worn": 0
+    },
+    "calls": {
+      "by_stage": {
+        "slice_characters": {
+          "calls": 1,
+          "failed": 0,
+          "input": 41034,
+          "cached": 2688,
+          "output": 10,
+          "ms": 6275
+        }
+      },
+      "total": {
+        "calls": 1,
+        "failed": 0,
+        "input": 41034,
+        "cached": 2688,
+        "output": 10,
+        "ms": 6275
+      }
+    },
+    "applies": {
+      "slice_characters": {
+        "jobs": 1,
+        "written": 0,
+        "rejected": 0,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 148,
+      "predicted_pairs": 0,
+      "correct_pairs": 0,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0,
+      "gold_identities": 14,
+      "gold_identities_complete": 0,
+      "wrong_pairs": [],
+      "pairs": []
+    }
+  }
+}

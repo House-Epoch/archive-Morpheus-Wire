@@ -1,0 +1,330 @@
+{
+  "harness": 2,
+  "runId": "20261023-102711_charslice-v6x2_power-rangers_codex-gpt-6-luna-medium_r1_qhoz",
+  "variant": "charslice-v6x2",
+  "desc": "v6 slice run twice (second call sees the identity parents already written).",
+  "steps": [
+    [
+      "slice",
+      "characters",
+      {
+        "prompt": "slice_characters_v6.md",
+        "max": 4,
+        "radius": 1
+      }
+    ],
+    [
+      "slice",
+      "characters",
+      {
+        "prompt": "slice_characters_v6.md",
+        "max": 4,
+        "radius": 1
+      }
+    ]
+  ],
+  "script": "power-rangers",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle5",
+  "rep": 1,
+  "started_at": "2026-10-23T10:27:12.298Z",
+  "step_ms": [
+    {
+      "step": "slice:characters",
+      "ms": 28841
+    },
+    {
+      "step": "slice:characters",
+      "ms": 12222
+    }
+  ],
+  "error": null,
+  "wall_ms": 41085,
+  "cursor": {
+    "stage": "cleanup",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 1199,
+    "nodes_by_kind": {
+      "locations": 120,
+      "dialogue": 410,
+      "props": 113,
+      "action": 422,
+      "characters": 119,
+      "time_of_day": 6,
+      "wardrobe": 9
+    },
+    "born_from_edges": 41,
+    "identity": {
+      "characters": 119,
+      "groups": 12,
+      "grouped_nodes": 40,
+      "floating_characters": 67,
+      "ungrouped_characters": 67,
+      "clusters": [
+        {
+          "identity": "Gregory",
+          "members": [
+            "Bandaged man",
+            "Greg",
+            "Gregory",
+            "ory",
+            "Regory",
+            "the boy"
+          ]
+        },
+        {
+          "identity": "Zoe Price",
+          "members": [
+            "OE",
+            "unnamed scientist",
+            "Z",
+            "ZOE",
+            "Zoe, Pink Ranger",
+            "Zoe \"Sweets\" Price"
+          ]
+        },
+        {
+          "identity": "Marvin Crane",
+          "members": [
+            "Marvelous Marvin Crane",
+            "Marvin",
+            "MARVIN CRANE",
+            "Teenage Marvin"
+          ]
+        },
+        {
+          "identity": "Tommy Oliver",
+          "members": [
+            "OMMY",
+            "Tommy",
+            "Tommy Oliver",
+            "Tommy Oliver"
+          ]
+        },
+        {
+          "identity": "Alpha 5",
+          "members": [
+            "AL",
+            "Alpha",
+            "ALPHA 5",
+            "PHA 5"
+          ]
+        },
+        {
+          "identity": "Koa Villet",
+          "members": [
+            "A",
+            "A VILLET",
+            "Koa"
+          ]
+        },
+        {
+          "identity": "Zak Taylor",
+          "members": [
+            "AK",
+            "AK Taylor",
+            "Zak"
+          ]
+        },
+        {
+          "identity": "Rita Repulsa",
+          "members": [
+            "Rita",
+            "Rita Repulsa",
+            "She (unnamed)"
+          ]
+        },
+        {
+          "identity": "Ava Taylor",
+          "members": [
+            "Ava",
+            "Ava Taylor"
+          ]
+        },
+        {
+          "identity": "Trini Taylor",
+          "members": [
+            "Trini",
+            "Trini Taylor"
+          ]
+        },
+        {
+          "identity": "ANDROS",
+          "members": [
+            "Andros",
+            "ANDROS, ZANE"
+          ]
+        },
+        {
+          "identity": "Zane",
+          "members": [
+            "Zane"
+          ]
+        }
+      ]
+    },
+    "floating": {
+      "total": 1146,
+      "by_kind": {
+        "locations": 120,
+        "dialogue": 410,
+        "props": 113,
+        "action": 421,
+        "characters": 67,
+        "time_of_day": 6,
+        "wardrobe": 9
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 410,
+      "byte_exact": 350,
+      "byte_exact_pct": 85.4,
+      "ws_exact": 407,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "speaker_cues": {
+      "checked": 0,
+      "agree": 0,
+      "differ": 0,
+      "no_cue": 0,
+      "agree_pct": null
+    },
+    "stage1": {
+      "dialogue": 410,
+      "dialogue_chars": 16225,
+      "dialogue_tag_ok_pct": 99.3,
+      "nodes": 1199,
+      "characters": 119,
+      "fragment_characters": 17,
+      "fragment_pct": 14.3,
+      "fragment_names": [
+        "AK Taylor",
+        "AK",
+        "unnamed person getting out",
+        "Unnamed person being chased",
+        "Regory",
+        "OMMY",
+        "Unnamed woman",
+        "Greg",
+        "Unnamed Speaker",
+        "OE",
+        "AL",
+        "PHA 5",
+        "ROS",
+        "unnamed male trainee",
+        "Unnamed trainee",
+        "ory",
+        "Z"
+      ],
+      "time_points_covered": 460,
+      "nodes_per_time_point": 2.61
+    },
+    "extra": {
+      "l1_l3_nodes": 0,
+      "l5_nodes": 0,
+      "locations_nested": 4,
+      "props_owned": 10,
+      "location_parent_loops": 0,
+      "wardrobe_worn": 8
+    },
+    "calls": {
+      "by_stage": {
+        "slice_characters": {
+          "calls": 2,
+          "failed": 0,
+          "input": 74553,
+          "cached": 5376,
+          "output": 3196,
+          "ms": 37759
+        }
+      },
+      "total": {
+        "calls": 2,
+        "failed": 0,
+        "input": 74553,
+        "cached": 5376,
+        "output": 3196,
+        "ms": 37759
+      }
+    },
+    "applies": {
+      "slice_characters": {
+        "jobs": 2,
+        "written": 97,
+        "rejected": 21,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 61,
+      "predicted_pairs": 44,
+      "correct_pairs": 44,
+      "precision": 1,
+      "recall": 0.721,
+      "f1": 0.838,
+      "gold_identities": 11,
+      "gold_identities_complete": 8,
+      "wrong_pairs": [],
+      "pairs": [
+        "character_a_villet|character_koa",
+        "character_ak_taylor|character_zak",
+        "character_ak|character_ak_taylor",
+        "character_ak|character_zak",
+        "character_alpha_5|character_pha_5",
+        "character_alpha|character_alpha_5",
+        "character_alpha|character_pha_5",
+        "character_al|character_alpha",
+        "character_al|character_alpha_5",
+        "character_al|character_pha_5",
+        "character_ava|character_ava_taylor",
+        "character_a|character_a_villet",
+        "character_a|character_koa",
+        "character_gregory|character_ory",
+        "character_gregory|character_regory",
+        "character_gregory|character_the_boy",
+        "character_greg|character_gregory",
+        "character_greg|character_ory",
+        "character_greg|character_regory",
+        "character_greg|character_the_boy",
+        "character_marvelous_marvin_crane|character_marvin",
+        "character_marvelous_marvin_crane|character_marvin_crane",
+        "character_marvelous_marvin_crane|character_teenage_marvin",
+        "character_marvin_crane|character_teenage_marvin",
+        "character_marvin|character_marvin_crane",
+        "character_marvin|character_teenage_marvin",
+        "character_oe|character_z",
+        "character_oe|character_zoe",
+        "character_oe|character_zoe_pink_ranger",
+        "character_oe|character_zoe_sweets_price",
+        "character_ommy|character_tommy",
+        "character_ommy|character_tommy_oliver",
+        "character_ory|character_regory",
+        "character_ory|character_the_boy",
+        "character_regory|character_the_boy",
+        "character_rita|character_rita_repulsa",
+        "character_tommy|character_tommy_oliver",
+        "character_trini|character_trini_taylor",
+        "character_zoe_pink_ranger|character_zoe_sweets_price",
+        "character_zoe|character_zoe_pink_ranger",
+        "character_zoe|character_zoe_sweets_price",
+        "character_z|character_zoe",
+        "character_z|character_zoe_pink_ranger",
+        "character_z|character_zoe_sweets_price"
+      ]
+    }
+  }
+}

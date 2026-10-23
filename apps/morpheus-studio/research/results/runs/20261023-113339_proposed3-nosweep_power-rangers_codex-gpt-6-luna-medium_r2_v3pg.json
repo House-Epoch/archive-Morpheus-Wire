@@ -1,0 +1,533 @@
+{
+  "harness": 2,
+  "runId": "20261023-113339_proposed3-nosweep_power-rangers_codex-gpt-6-luna-medium_r2_v3pg",
+  "variant": "proposed3-nosweep",
+  "desc": "Recommended candidate: characters v6 x3 -> props -> locations x2 -> relationships (in_view) -> whole-story L1-L3 -> whole-story L5.",
+  "steps": [
+    [
+      "slice",
+      "characters",
+      {
+        "prompt": "slice_characters_v6.md",
+        "max": 4,
+        "radius": 1
+      }
+    ],
+    [
+      "slice",
+      "characters",
+      {
+        "prompt": "slice_characters_v6.md",
+        "max": 4,
+        "radius": 1
+      }
+    ],
+    [
+      "slice",
+      "characters",
+      {
+        "prompt": "slice_characters_v6.md",
+        "max": 4,
+        "radius": 1
+      }
+    ],
+    [
+      "slice",
+      "props",
+      {
+        "prompt": "slice_props_v2.md",
+        "max": 3,
+        "radius": 1
+      }
+    ],
+    [
+      "slice",
+      "locations",
+      {
+        "prompt": "slice_locations_v2.md",
+        "max": 3,
+        "radius": 1
+      }
+    ],
+    [
+      "slice",
+      "locations",
+      {
+        "prompt": "slice_locations_v2.md",
+        "max": 3,
+        "radius": 1
+      }
+    ],
+    [
+      "relationships",
+      {
+        "prompt": "relationships_v2.md",
+        "batch": 12,
+        "max": 8,
+        "radius": 1,
+        "inView": true
+      }
+    ],
+    [
+      "whole",
+      {
+        "label": "foundations",
+        "prompt": "whole_story_v1.md",
+        "kinds": [
+          "time",
+          "space",
+          "genre",
+          "theme",
+          "setting",
+          "era",
+          "principles",
+          "tone",
+          "story_time",
+          "world",
+          "culture",
+          "existence",
+          "advancements",
+          "events"
+        ]
+      }
+    ],
+    [
+      "whole",
+      {
+        "label": "l5",
+        "prompt": "whole_story_v1.md",
+        "kinds": [
+          "goals",
+          "conflicts",
+          "arcs",
+          "plot",
+          "perspective",
+          "narrator",
+          "motifs",
+          "character_interior"
+        ]
+      }
+    ]
+  ],
+  "script": "power-rangers",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle19",
+  "rep": 2,
+  "started_at": "2026-10-23T11:33:40.113Z",
+  "step_ms": [
+    {
+      "step": "slice:characters",
+      "ms": 15315
+    },
+    {
+      "step": "slice:characters",
+      "ms": 9896
+    },
+    {
+      "step": "slice:characters",
+      "ms": 11061
+    },
+    {
+      "step": "slice:props",
+      "ms": 4071
+    },
+    {
+      "step": "slice:locations",
+      "ms": 16874
+    },
+    {
+      "step": "slice:locations",
+      "ms": 12722
+    },
+    {
+      "step": "relationships",
+      "ms": 453210
+    },
+    {
+      "step": "whole:foundations",
+      "ms": 28682
+    },
+    {
+      "step": "whole:l5",
+      "ms": 77238
+    }
+  ],
+  "error": null,
+  "wall_ms": 629073,
+  "cursor": {
+    "stage": "cleanup",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 1258,
+    "nodes_by_kind": {
+      "locations": 120,
+      "dialogue": 410,
+      "props": 113,
+      "action": 422,
+      "characters": 107,
+      "time_of_day": 6,
+      "wardrobe": 9,
+      "relationships": 22,
+      "time": 1,
+      "space": 1,
+      "genre": 1,
+      "theme": 1,
+      "setting": 1,
+      "era": 1,
+      "principles": 1,
+      "tone": 1,
+      "story_time": 1,
+      "world": 1,
+      "culture": 1,
+      "existence": 1,
+      "advancements": 1,
+      "events": 7,
+      "goals": 7,
+      "conflicts": 6,
+      "arcs": 3,
+      "plot": 1,
+      "perspective": 2,
+      "narrator": 1,
+      "motifs": 4,
+      "character_interior": 5
+    },
+    "born_from_edges": 145,
+    "identity": {
+      "characters": 107,
+      "groups": 11,
+      "grouped_nodes": 27,
+      "floating_characters": 59,
+      "ungrouped_characters": 69,
+      "clusters": [
+        {
+          "identity": "Gregory",
+          "members": [
+            "Greg",
+            "ory",
+            "Red",
+            "Regory",
+            "the boy",
+            "Unnamed person being chased"
+          ]
+        },
+        {
+          "identity": "Zoe \"Sweets\" Price",
+          "members": [
+            "OE",
+            "unnamed scientist",
+            "Z",
+            "ZOE",
+            "Zoe, Pink Ranger"
+          ]
+        },
+        {
+          "identity": "MARVIN CRANE",
+          "members": [
+            "Marvelous Marvin Crane",
+            "Marvin",
+            "Teenage Marvin"
+          ]
+        },
+        {
+          "identity": "ALPHA 5",
+          "members": [
+            "AL",
+            "Alpha",
+            "PHA 5"
+          ]
+        },
+        {
+          "identity": "Koa Villet",
+          "members": [
+            "A VILLET",
+            "Koa"
+          ]
+        },
+        {
+          "identity": "Tommy Oliver",
+          "members": [
+            "OMMY",
+            "Tommy"
+          ]
+        },
+        {
+          "identity": "Rita Repulsa",
+          "members": [
+            "Rita",
+            "Unnamed woman"
+          ]
+        },
+        {
+          "identity": "AK Taylor",
+          "members": [
+            "AK"
+          ]
+        },
+        {
+          "identity": "Ava Taylor",
+          "members": [
+            "Ava"
+          ]
+        },
+        {
+          "identity": "Trini Taylor",
+          "members": [
+            "Trini"
+          ]
+        },
+        {
+          "identity": "Zak Taylor",
+          "members": [
+            "Zak"
+          ]
+        }
+      ]
+    },
+    "floating": {
+      "total": 1140,
+      "by_kind": {
+        "locations": 120,
+        "dialogue": 410,
+        "props": 113,
+        "action": 421,
+        "characters": 59,
+        "time_of_day": 6,
+        "wardrobe": 9,
+        "perspective": 1,
+        "narrator": 1
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 22,
+      "semantic_facts": 326,
+      "by_relation": {
+        "spoken_by": 164,
+        "done_by": 147,
+        "involves": 14,
+        "held_by": 1
+      },
+      "dialogue_with_speaker": 162
+    },
+    "dialogue": {
+      "total": 410,
+      "byte_exact": 350,
+      "byte_exact_pct": 85.4,
+      "ws_exact": 407,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "speaker_cues": {
+      "checked": 127,
+      "agree": 119,
+      "differ": 8,
+      "no_cue": 35,
+      "agree_pct": 93.7
+    },
+    "stage1": {
+      "dialogue": 410,
+      "dialogue_chars": 16225,
+      "dialogue_tag_ok_pct": 99.3,
+      "nodes": 1258,
+      "characters": 107,
+      "fragment_characters": 17,
+      "fragment_pct": 15.9,
+      "fragment_names": [
+        "AK Taylor",
+        "AK",
+        "unnamed person getting out",
+        "Unnamed person being chased",
+        "Regory",
+        "OMMY",
+        "Unnamed woman",
+        "Greg",
+        "Unnamed Speaker",
+        "OE",
+        "AL",
+        "PHA 5",
+        "ROS",
+        "unnamed male trainee",
+        "Unnamed trainee",
+        "ory",
+        "Z"
+      ],
+      "time_points_covered": 460,
+      "nodes_per_time_point": 2.73
+    },
+    "extra": {
+      "l1_l3_nodes": 20,
+      "l5_nodes": 51,
+      "locations_nested": 73,
+      "props_owned": 10,
+      "location_parent_loops": 6,
+      "wardrobe_worn": 8
+    },
+    "calls": {
+      "by_stage": {
+        "slice_characters": {
+          "calls": 3,
+          "failed": 0,
+          "input": 104262,
+          "cached": 10112,
+          "output": 2194,
+          "ms": 34123
+        },
+        "slice_props": {
+          "calls": 1,
+          "failed": 0,
+          "input": 29254,
+          "cached": 2688,
+          "output": 10,
+          "ms": 4035
+        },
+        "slice_locations": {
+          "calls": 2,
+          "failed": 0,
+          "input": 63478,
+          "cached": 5376,
+          "output": 2641,
+          "ms": 26794
+        },
+        "relationships": {
+          "calls": 9,
+          "failed": 0,
+          "input": 248003,
+          "cached": 24192,
+          "output": 19919,
+          "ms": 428593
+        },
+        "whole_foundations": {
+          "calls": 1,
+          "failed": 0,
+          "input": 30245,
+          "cached": 2688,
+          "output": 2362,
+          "ms": 28063
+        },
+        "whole_l5": {
+          "calls": 1,
+          "failed": 0,
+          "input": 29444,
+          "cached": 5376,
+          "output": 12879,
+          "ms": 76854
+        }
+      },
+      "total": {
+        "calls": 17,
+        "failed": 0,
+        "input": 504686,
+        "cached": 50432,
+        "output": 40005,
+        "ms": 598462
+      }
+    },
+    "applies": {
+      "slice_characters": {
+        "jobs": 3,
+        "written": 73,
+        "rejected": 3,
+        "empty_jobs": 0
+      },
+      "slice_props": {
+        "jobs": 1,
+        "written": 0,
+        "rejected": 0,
+        "empty_jobs": 0
+      },
+      "slice_locations": {
+        "jobs": 2,
+        "written": 120,
+        "rejected": 4,
+        "empty_jobs": 0
+      },
+      "relationships": {
+        "jobs": 9,
+        "written": 427,
+        "rejected": 7,
+        "empty_jobs": 0
+      },
+      "whole_foundations": {
+        "jobs": 1,
+        "written": 20,
+        "rejected": 0,
+        "empty_jobs": 0
+      },
+      "whole_l5": {
+        "jobs": 1,
+        "written": 29,
+        "rejected": 0,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 61,
+      "predicted_pairs": 51,
+      "correct_pairs": 51,
+      "precision": 1,
+      "recall": 0.836,
+      "f1": 0.911,
+      "gold_identities": 11,
+      "gold_identities_complete": 7,
+      "wrong_pairs": [],
+      "pairs": [
+        "character_a_villet|character_koa",
+        "character_ak|character_ak_taylor",
+        "character_alpha_5|character_pha_5",
+        "character_alpha|character_alpha_5",
+        "character_alpha|character_pha_5",
+        "character_al|character_alpha",
+        "character_al|character_alpha_5",
+        "character_al|character_pha_5",
+        "character_ava|character_ava_taylor",
+        "character_gregory|character_ory",
+        "character_gregory|character_red",
+        "character_gregory|character_regory",
+        "character_gregory|character_the_boy",
+        "character_gregory|character_unnamed_person_being_chased",
+        "character_greg|character_gregory",
+        "character_greg|character_ory",
+        "character_greg|character_red",
+        "character_greg|character_regory",
+        "character_greg|character_the_boy",
+        "character_greg|character_unnamed_person_being_chased",
+        "character_marvelous_marvin_crane|character_marvin",
+        "character_marvelous_marvin_crane|character_marvin_crane",
+        "character_marvelous_marvin_crane|character_teenage_marvin",
+        "character_marvin_crane|character_teenage_marvin",
+        "character_marvin|character_marvin_crane",
+        "character_marvin|character_teenage_marvin",
+        "character_oe|character_z",
+        "character_oe|character_zoe",
+        "character_oe|character_zoe_pink_ranger",
+        "character_oe|character_zoe_sweets_price",
+        "character_ommy|character_tommy",
+        "character_ommy|character_tommy_oliver",
+        "character_ory|character_red",
+        "character_ory|character_regory",
+        "character_ory|character_the_boy",
+        "character_ory|character_unnamed_person_being_chased",
+        "character_red|character_regory",
+        "character_red|character_the_boy",
+        "character_red|character_unnamed_person_being_chased",
+        "character_regory|character_the_boy",
+        "character_regory|character_unnamed_person_being_chased",
+        "character_rita|character_rita_repulsa",
+        "character_the_boy|character_unnamed_person_being_chased",
+        "character_tommy|character_tommy_oliver",
+        "character_trini|character_trini_taylor",
+        "character_zoe_pink_ranger|character_zoe_sweets_price",
+        "character_zoe|character_zoe_pink_ranger",
+        "character_zoe|character_zoe_sweets_price",
+        "character_z|character_zoe",
+        "character_z|character_zoe_pink_ranger",
+        "character_z|character_zoe_sweets_price"
+      ]
+    }
+  }
+}

@@ -1,0 +1,199 @@
+{
+  "harness": 2,
+  "runId": "20261023-104251_whole-foundations_power-rangers_codex-gpt-6-luna-medium_r1_k205",
+  "variant": "whole-foundations",
+  "desc": "Whole-story pass for L1-L3 (time, space, genre, theme, setting, era, principles, tone, story time, world, culture, existence, advancements, events) with the entire source.",
+  "steps": [
+    [
+      "whole",
+      {
+        "label": "foundations",
+        "prompt": "whole_story_v1.md",
+        "kinds": [
+          "time",
+          "space",
+          "genre",
+          "theme",
+          "setting",
+          "era",
+          "principles",
+          "tone",
+          "story_time",
+          "world",
+          "culture",
+          "existence",
+          "advancements",
+          "events"
+        ]
+      }
+    ]
+  ],
+  "script": "power-rangers",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle10",
+  "rep": 1,
+  "started_at": "2026-10-23T10:42:52.172Z",
+  "step_ms": [
+    {
+      "step": "whole:foundations",
+      "ms": 79299
+    }
+  ],
+  "error": null,
+  "wall_ms": 79351,
+  "cursor": {
+    "stage": "cleanup",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 1208,
+    "nodes_by_kind": {
+      "locations": 120,
+      "dialogue": 410,
+      "props": 113,
+      "action": 422,
+      "characters": 105,
+      "time_of_day": 6,
+      "wardrobe": 9,
+      "time": 1,
+      "space": 1,
+      "genre": 1,
+      "theme": 1,
+      "setting": 1,
+      "era": 1,
+      "principles": 2,
+      "tone": 1,
+      "story_time": 1,
+      "world": 1,
+      "culture": 1,
+      "existence": 1,
+      "advancements": 1,
+      "events": 9
+    },
+    "born_from_edges": 37,
+    "identity": {
+      "characters": 105,
+      "groups": 0,
+      "grouped_nodes": 0,
+      "floating_characters": 104,
+      "ungrouped_characters": 105,
+      "clusters": []
+    },
+    "floating": {
+      "total": 1183,
+      "by_kind": {
+        "locations": 120,
+        "dialogue": 410,
+        "props": 113,
+        "action": 421,
+        "characters": 104,
+        "time_of_day": 6,
+        "wardrobe": 9
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 410,
+      "byte_exact": 350,
+      "byte_exact_pct": 85.4,
+      "ws_exact": 407,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "speaker_cues": {
+      "checked": 0,
+      "agree": 0,
+      "differ": 0,
+      "no_cue": 0,
+      "agree_pct": null
+    },
+    "stage1": {
+      "dialogue": 410,
+      "dialogue_chars": 16225,
+      "dialogue_tag_ok_pct": 99.3,
+      "nodes": 1208,
+      "characters": 105,
+      "fragment_characters": 17,
+      "fragment_pct": 16.2,
+      "fragment_names": [
+        "AK Taylor",
+        "AK",
+        "unnamed person getting out",
+        "Unnamed person being chased",
+        "Regory",
+        "OMMY",
+        "Unnamed woman",
+        "Greg",
+        "Unnamed Speaker",
+        "OE",
+        "AL",
+        "PHA 5",
+        "ROS",
+        "unnamed male trainee",
+        "Unnamed trainee",
+        "ory",
+        "Z"
+      ],
+      "time_points_covered": 460,
+      "nodes_per_time_point": 2.63
+    },
+    "extra": {
+      "l1_l3_nodes": 23,
+      "l5_nodes": 0,
+      "locations_nested": 4,
+      "props_owned": 10,
+      "location_parent_loops": 0,
+      "wardrobe_worn": 8
+    },
+    "calls": {
+      "by_stage": {
+        "whole_foundations": {
+          "calls": 1,
+          "failed": 0,
+          "input": 30796,
+          "cached": 2688,
+          "output": 6724,
+          "ms": 63270
+        }
+      },
+      "total": {
+        "calls": 1,
+        "failed": 0,
+        "input": 30796,
+        "cached": 2688,
+        "output": 6724,
+        "ms": 63270
+      }
+    },
+    "applies": {
+      "whole_foundations": {
+        "jobs": 1,
+        "written": 23,
+        "rejected": 0,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 61,
+      "predicted_pairs": 0,
+      "correct_pairs": 0,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0,
+      "gold_identities": 11,
+      "gold_identities_complete": 0,
+      "wrong_pairs": [],
+      "pairs": []
+    }
+  }
+}

@@ -15,7 +15,23 @@ export const lightestFor = provider => { const l = lightest(provider); return { 
 const pct = (sorted, q) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)] : 0);
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
-/** Reply -> forms. Accepts {forms:{...}} or a bare {<kind>: [...]}; tolerates a code fence or surrounding prose. Null when unreadable. */
+/** The first complete JSON object in t (string-aware brace matching), or null. Transport only: trailing text such as a
+ *  stray extra '}' (gpt-6-luna often ends a full reply with one) is ignored; the object's content is untouched. */
+function firstObject(t) {
+  const a = t.indexOf('{');
+  if (a < 0) return null;
+  let depth = 0, inStr = false, esc = false;
+  for (let i = a; i < t.length; i++) {
+    const c = t[i];
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) { try { return JSON.parse(t.slice(a, i + 1)); } catch { return null; } }
+  }
+  return null;
+}
+
+/** Reply -> forms. Accepts {forms:{...}} or a bare {<kind>: [...]}; tolerates a code fence, surrounding prose or trailing characters. Null when unreadable. */
 export function parseForms(text) {
   let t = String(text ?? '').trim();
   const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -23,7 +39,7 @@ export function parseForms(text) {
   let o = null;
   try { o = JSON.parse(t); } catch {
     const a = t.indexOf('{'), z = t.lastIndexOf('}');
-    if (a >= 0 && z > a) { try { o = JSON.parse(t.slice(a, z + 1)); } catch { /* unreadable */ } }
+    if (a >= 0 && z > a) { try { o = JSON.parse(t.slice(a, z + 1)); } catch { o = firstObject(t); } }
   }
   if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
   return o.forms && typeof o.forms === 'object' && !Array.isArray(o.forms) ? o.forms : o;

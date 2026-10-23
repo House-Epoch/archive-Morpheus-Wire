@@ -1,0 +1,159 @@
+{
+  "harness": 2,
+  "runId": "20261023-110859_s1-context1-strict_power-rangers-s1_codex-gpt-6-luna-medium_r1_084g",
+  "variant": "s1-context1-strict",
+  "desc": "Stage 1 + neighbour context, with a stricter note: never copy neighbour text into any field; dialogue only from this time point.",
+  "steps": [
+    [
+      "extract",
+      {
+        "limit": 120,
+        "concurrency": 10,
+        "context": 1,
+        "contextNote": "Never copy words from the context into any field: dialogue text, action text and every quote come only from source, exactly as written there, even when a line continues into the next time point. A name may be completed from the context only to name a character or speaker."
+      }
+    ]
+  ],
+  "script": "power-rangers-s1",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle13",
+  "rep": 1,
+  "started_at": "2026-10-23T11:08:59.402Z",
+  "step_ms": [
+    {
+      "step": "extract",
+      "ms": 148415
+    }
+  ],
+  "error": null,
+  "wall_ms": 148444,
+  "cursor": {
+    "stage": "extract",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 311,
+    "nodes_by_kind": {
+      "dialogue": 94,
+      "locations": 28,
+      "props": 19,
+      "action": 118,
+      "characters": 47,
+      "time_of_day": 4,
+      "wardrobe": 1
+    },
+    "born_from_edges": 17,
+    "identity": {
+      "characters": 47,
+      "groups": 0,
+      "grouped_nodes": 0,
+      "floating_characters": 41,
+      "ungrouped_characters": 47,
+      "clusters": []
+    },
+    "floating": {
+      "total": 290,
+      "by_kind": {
+        "dialogue": 91,
+        "locations": 28,
+        "props": 19,
+        "action": 106,
+        "characters": 41,
+        "time_of_day": 4,
+        "wardrobe": 1
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 94,
+      "byte_exact": 88,
+      "byte_exact_pct": 93.6,
+      "ws_exact": 94,
+      "changed_since_stage1": 4
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "speaker_cues": {
+      "checked": 0,
+      "agree": 0,
+      "differ": 0,
+      "no_cue": 0,
+      "agree_pct": null
+    },
+    "stage1": {
+      "dialogue": 94,
+      "dialogue_chars": 3772,
+      "dialogue_tag_ok_pct": 100,
+      "nodes": 311,
+      "characters": 47,
+      "fragment_characters": 5,
+      "fragment_pct": 10.6,
+      "fragment_names": [
+        "AK TAYLOR",
+        "AK",
+        "ory",
+        "OMMY",
+        "Greg"
+      ],
+      "time_points_covered": 119,
+      "nodes_per_time_point": 2.61
+    },
+    "extra": {
+      "l1_l3_nodes": 0,
+      "l5_nodes": 0,
+      "locations_nested": 0,
+      "props_owned": 0,
+      "location_parent_loops": 0,
+      "wardrobe_worn": 0
+    },
+    "calls": {
+      "by_stage": {
+        "extract": {
+          "calls": 120,
+          "failed": 0,
+          "input": 1116713,
+          "cached": 597120,
+          "output": 23737,
+          "ms": 1230429
+        }
+      },
+      "total": {
+        "calls": 120,
+        "failed": 0,
+        "input": 1116713,
+        "cached": 597120,
+        "output": 23737,
+        "ms": 1230429
+      }
+    },
+    "applies": {
+      "extract": {
+        "jobs": 120,
+        "written": 560,
+        "rejected": 8,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 19,
+      "predicted_pairs": 0,
+      "correct_pairs": 0,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0,
+      "gold_identities": 11,
+      "gold_identities_complete": 0,
+      "wrong_pairs": [],
+      "pairs": []
+    }
+  }
+}

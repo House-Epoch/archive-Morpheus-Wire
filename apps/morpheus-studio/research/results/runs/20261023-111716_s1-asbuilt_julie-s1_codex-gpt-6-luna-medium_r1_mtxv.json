@@ -1,0 +1,147 @@
+{
+  "harness": 2,
+  "runId": "20261023-111716_s1-asbuilt_julie-s1_codex-gpt-6-luna-medium_r1_mtxv",
+  "variant": "s1-asbuilt",
+  "desc": "Stage 1 as the app runs it: Story Atom extract per time point, tool-free single calls, 10 at a time (first 120 time points).",
+  "steps": [
+    [
+      "extract",
+      {
+        "limit": 120,
+        "concurrency": 10
+      }
+    ]
+  ],
+  "script": "julie-s1",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle16",
+  "rep": 1,
+  "started_at": "2026-10-23T11:17:16.531Z",
+  "step_ms": [
+    {
+      "step": "extract",
+      "ms": 195291
+    }
+  ],
+  "error": null,
+  "wall_ms": 195364,
+  "cursor": {
+    "stage": "extract",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 421,
+    "nodes_by_kind": {
+      "dialogue": 132,
+      "characters": 29,
+      "props": 73,
+      "action": 150,
+      "time_of_day": 6,
+      "locations": 24,
+      "wardrobe": 7
+    },
+    "born_from_edges": 5,
+    "identity": {
+      "characters": 29,
+      "groups": 0,
+      "grouped_nodes": 0,
+      "floating_characters": 27,
+      "ungrouped_characters": 29,
+      "clusters": []
+    },
+    "floating": {
+      "total": 414,
+      "by_kind": {
+        "dialogue": 131,
+        "props": 73,
+        "action": 147,
+        "time_of_day": 6,
+        "locations": 23,
+        "characters": 27,
+        "wardrobe": 7
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 132,
+      "byte_exact": 132,
+      "byte_exact_pct": 100,
+      "ws_exact": 132,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "stage1": {
+      "dialogue": 132,
+      "dialogue_chars": 3405,
+      "dialogue_tag_ok_pct": 100,
+      "nodes": 421,
+      "characters": 29,
+      "fragment_characters": 2,
+      "fragment_pct": 6.9,
+      "fragment_names": [
+        "Unnamed fifth-grade teacher",
+        "Ilo"
+      ],
+      "time_points_covered": 119,
+      "nodes_per_time_point": 3.54
+    },
+    "extra": {
+      "l1_l3_nodes": 0,
+      "l5_nodes": 0,
+      "locations_nested": 0,
+      "props_owned": 0,
+      "location_parent_loops": 0,
+      "wardrobe_worn": 1
+    },
+    "calls": {
+      "by_stage": {
+        "extract": {
+          "calls": 121,
+          "failed": 1,
+          "input": 1105766,
+          "cached": 592512,
+          "output": 28001,
+          "ms": 1377904
+        }
+      },
+      "total": {
+        "calls": 121,
+        "failed": 1,
+        "input": 1105766,
+        "cached": 592512,
+        "output": 28001,
+        "ms": 1377904
+      }
+    },
+    "applies": {
+      "extract": {
+        "jobs": 120,
+        "written": 733,
+        "rejected": 8,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 14,
+      "predicted_pairs": 0,
+      "correct_pairs": 0,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0,
+      "gold_identities": 14,
+      "gold_identities_complete": 0,
+      "wrong_pairs": [],
+      "pairs": []
+    }
+  }
+}

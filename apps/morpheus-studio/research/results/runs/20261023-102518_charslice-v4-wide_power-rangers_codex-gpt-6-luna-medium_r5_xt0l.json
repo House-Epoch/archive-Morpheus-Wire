@@ -1,0 +1,244 @@
+{
+  "harness": 2,
+  "runId": "20261023-102518_charslice-v4-wide_power-rangers_codex-gpt-6-luna-medium_r5_xt0l",
+  "variant": "charslice-v4-wide",
+  "desc": "v4 with more evidence per node: up to 8 excerpts, radius 2 time points.",
+  "steps": [
+    [
+      "slice",
+      "characters",
+      {
+        "prompt": "slice_characters_v4.md",
+        "max": 8,
+        "radius": 2
+      }
+    ]
+  ],
+  "script": "power-rangers",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle4",
+  "rep": 5,
+  "started_at": "2026-10-23T10:25:19.192Z",
+  "step_ms": [
+    {
+      "step": "slice:characters",
+      "ms": 22915
+    }
+  ],
+  "error": null,
+  "wall_ms": 22915,
+  "cursor": {
+    "stage": "cleanup",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 1194,
+    "nodes_by_kind": {
+      "locations": 120,
+      "dialogue": 410,
+      "props": 113,
+      "action": 422,
+      "characters": 114,
+      "time_of_day": 6,
+      "wardrobe": 9
+    },
+    "born_from_edges": 18,
+    "identity": {
+      "characters": 114,
+      "groups": 5,
+      "grouped_nodes": 17,
+      "floating_characters": 91,
+      "ungrouped_characters": 92,
+      "clusters": [
+        {
+          "identity": "Zoe Price",
+          "members": [
+            "OE",
+            "unnamed scientist",
+            "Z",
+            "ZOE",
+            "Zoe, Pink Ranger",
+            "Zoe \"Sweets\" Price"
+          ]
+        },
+        {
+          "identity": "Koa Villet",
+          "members": [
+            "A",
+            "A VILLET",
+            "Koa",
+            "ROS"
+          ]
+        },
+        {
+          "identity": "Zak Taylor",
+          "members": [
+            "AK",
+            "AK Taylor",
+            "Zak"
+          ]
+        },
+        {
+          "identity": "ALPHA 5",
+          "members": [
+            "AL",
+            "Alpha",
+            "PHA 5"
+          ]
+        },
+        {
+          "identity": "ANDROS",
+          "members": [
+            "ANDROS, ZANE"
+          ]
+        }
+      ]
+    },
+    "floating": {
+      "total": 1170,
+      "by_kind": {
+        "locations": 120,
+        "dialogue": 410,
+        "props": 113,
+        "action": 421,
+        "characters": 91,
+        "time_of_day": 6,
+        "wardrobe": 9
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 410,
+      "byte_exact": 350,
+      "byte_exact_pct": 85.4,
+      "ws_exact": 407,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "speaker_cues": {
+      "checked": 0,
+      "agree": 0,
+      "differ": 0,
+      "no_cue": 0,
+      "agree_pct": null
+    },
+    "stage1": {
+      "dialogue": 410,
+      "dialogue_chars": 16225,
+      "dialogue_tag_ok_pct": 99.3,
+      "nodes": 1194,
+      "characters": 114,
+      "fragment_characters": 17,
+      "fragment_pct": 14.9,
+      "fragment_names": [
+        "AK Taylor",
+        "AK",
+        "unnamed person getting out",
+        "Unnamed person being chased",
+        "Regory",
+        "OMMY",
+        "Unnamed woman",
+        "Greg",
+        "Unnamed Speaker",
+        "OE",
+        "AL",
+        "PHA 5",
+        "ROS",
+        "unnamed male trainee",
+        "Unnamed trainee",
+        "ory",
+        "Z"
+      ],
+      "time_points_covered": 460,
+      "nodes_per_time_point": 2.6
+    },
+    "extra": {
+      "l1_l3_nodes": 0,
+      "l5_nodes": 0,
+      "locations_nested": 4,
+      "props_owned": 10,
+      "location_parent_loops": 0,
+      "wardrobe_worn": 8
+    },
+    "calls": {
+      "by_stage": {
+        "slice_characters": {
+          "calls": 1,
+          "failed": 0,
+          "input": 50386,
+          "cached": 2688,
+          "output": 1299,
+          "ms": 21746
+        }
+      },
+      "total": {
+        "calls": 1,
+        "failed": 0,
+        "input": 50386,
+        "cached": 2688,
+        "output": 1299,
+        "ms": 21746
+      }
+    },
+    "applies": {
+      "slice_characters": {
+        "jobs": 1,
+        "written": 26,
+        "rejected": 23,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 61,
+      "predicted_pairs": 25,
+      "correct_pairs": 22,
+      "precision": 0.88,
+      "recall": 0.361,
+      "f1": 0.512,
+      "gold_identities": 11,
+      "gold_identities_complete": 4,
+      "wrong_pairs": [
+        "character_a|character_ros",
+        "character_a_villet|character_ros",
+        "character_koa|character_ros"
+      ],
+      "pairs": [
+        "character_a_villet|character_koa",
+        "character_a_villet|character_ros",
+        "character_ak_taylor|character_zak",
+        "character_ak|character_ak_taylor",
+        "character_ak|character_zak",
+        "character_alpha_5|character_pha_5",
+        "character_alpha|character_alpha_5",
+        "character_alpha|character_pha_5",
+        "character_al|character_alpha",
+        "character_al|character_alpha_5",
+        "character_al|character_pha_5",
+        "character_a|character_a_villet",
+        "character_a|character_koa",
+        "character_a|character_ros",
+        "character_koa|character_ros",
+        "character_oe|character_z",
+        "character_oe|character_zoe",
+        "character_oe|character_zoe_pink_ranger",
+        "character_oe|character_zoe_sweets_price",
+        "character_zoe_pink_ranger|character_zoe_sweets_price",
+        "character_zoe|character_zoe_pink_ranger",
+        "character_zoe|character_zoe_sweets_price",
+        "character_z|character_zoe",
+        "character_z|character_zoe_pink_ranger",
+        "character_z|character_zoe_sweets_price"
+      ]
+    }
+  }
+}

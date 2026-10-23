@@ -1,0 +1,423 @@
+{
+  "harness": 2,
+  "runId": "20261023-152005_asbuilt_julie_codex-gpt-6-luna-medium_r3_y6xe",
+  "variant": "asbuilt",
+  "desc": "Current Stage 2 order as built: cleanup -> L5 per 30-time-point window, then living. One tool-free call per Story Atom job.",
+  "steps": [
+    [
+      "sweep"
+    ],
+    [
+      "living"
+    ]
+  ],
+  "script": "julie",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle24",
+  "rep": 3,
+  "started_at": "2026-10-23T15:20:05.897Z",
+  "step_ms": [
+    {
+      "step": "sweep",
+      "ms": 1081552
+    },
+    {
+      "step": "living",
+      "ms": 9417
+    }
+  ],
+  "error": null,
+  "wall_ms": 1090986,
+  "cursor": {
+    "stage": "satisfied",
+    "done": true
+  },
+  "metrics": {
+    "nodes": 2653,
+    "nodes_by_kind": {
+      "characters": 159,
+      "props": 493,
+      "dialogue": 1504,
+      "locations": 230,
+      "conflicts": 19,
+      "plot": 20,
+      "perspective": 17,
+      "narrator": 5,
+      "relationships": 27,
+      "motifs": 30,
+      "character_interior": 35,
+      "goals": 22,
+      "arcs": 14,
+      "wardrobe": 15,
+      "space": 5,
+      "genre": 2,
+      "theme": 2,
+      "setting": 7,
+      "time_of_day": 6,
+      "tone": 6,
+      "events": 9,
+      "narratives": 8,
+      "time": 2,
+      "era": 4,
+      "story_time": 4,
+      "information": 7,
+      "principles": 1
+    },
+    "born_from_edges": 1076,
+    "identity": {
+      "characters": 159,
+      "groups": 15,
+      "grouped_nodes": 55,
+      "floating_characters": 68,
+      "ungrouped_characters": 89,
+      "clusters": [
+        {
+          "identity": "EVAN MERCER",
+          "members": [
+            "AN (V.O.)",
+            "EV",
+            "EVAN",
+            "Evan",
+            "EVAN",
+            "EVAN",
+            "Evan",
+            "Evan",
+            "EVAN",
+            "EVAN (V.O.)",
+            "EVAN (V.O.)",
+            "He",
+            "he",
+            "van"
+          ]
+        },
+        {
+          "identity": "JUNE BELL",
+          "members": [
+            "JUNE",
+            "June",
+            "JUNE",
+            "June",
+            "June",
+            "Mrs. Bell",
+            "Mrs. Bell",
+            "UNE"
+          ]
+        },
+        {
+          "identity": "JULIE HART",
+          "members": [
+            "JULIE",
+            "Julie",
+            "JULIE",
+            "JULIE",
+            "Julie",
+            "Julie",
+            "JULIE"
+          ]
+        },
+        {
+          "identity": "MILO GRANT",
+          "members": [
+            "MILO",
+            "Milo",
+            "MILO",
+            "Milo",
+            "Milo"
+          ]
+        },
+        {
+          "identity": "ROSA VEGA",
+          "members": [
+            "osa",
+            "R",
+            "ROSA",
+            "Rosa"
+          ]
+        },
+        {
+          "identity": "ADRIAN VOSS",
+          "members": [
+            "ADRI",
+            "ADRIAN",
+            "Adrian",
+            "AN VOSS"
+          ]
+        },
+        {
+          "identity": "BEN RUSSO",
+          "members": [
+            "BEN",
+            "Ben",
+            "BEN (PHONE)"
+          ]
+        },
+        {
+          "identity": "Nora",
+          "members": [
+            "NORA",
+            "ORA"
+          ]
+        },
+        {
+          "identity": "DR. LEENA SHAH",
+          "members": [
+            "DR. SHAH",
+            "Dr. Shah"
+          ]
+        },
+        {
+          "identity": "INEZ",
+          "members": [
+            "INEZ"
+          ]
+        },
+        {
+          "identity": "NORA",
+          "members": [
+            "Nora"
+          ]
+        },
+        {
+          "identity": "OFFICER REED",
+          "members": [
+            "Reed"
+          ]
+        },
+        {
+          "identity": "DANIEL",
+          "members": [
+            "Daniel"
+          ]
+        },
+        {
+          "identity": "ATTENDANT",
+          "members": [
+            "attendant"
+          ]
+        },
+        {
+          "identity": "NURSE",
+          "members": [
+            "nurse"
+          ]
+        }
+      ]
+    },
+    "floating": {
+      "total": 1609,
+      "by_kind": {
+        "characters": 68,
+        "props": 493,
+        "dialogue": 804,
+        "locations": 217,
+        "plot": 4,
+        "motifs": 3,
+        "wardrobe": 10,
+        "tone": 2,
+        "relationships": 2,
+        "space": 3,
+        "goals": 1,
+        "time": 1,
+        "time_of_day": 1
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 27,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 1504,
+      "byte_exact": 1504,
+      "byte_exact_pct": 100,
+      "ws_exact": 1504,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "stage1": {
+      "dialogue": 1504,
+      "dialogue_chars": 59818,
+      "dialogue_tag_ok_pct": 97.7,
+      "nodes": 2653,
+      "characters": 159,
+      "fragment_characters": 20,
+      "fragment_pct": 12.6,
+      "fragment_names": [
+        "UNE",
+        "R",
+        "osa",
+        "E",
+        "JUL",
+        "IE",
+        "EV",
+        "ULIE",
+        "J",
+        "ILO",
+        "M",
+        "ORA",
+        "ADRI",
+        "SA",
+        "Bene",
+        "ONDE POLICE OFFICER",
+        "ER",
+        "AH",
+        "RO",
+        "ORA"
+      ],
+      "time_points_covered": 934,
+      "nodes_per_time_point": 2.84
+    },
+    "extra": {
+      "l1_l3_nodes": 42,
+      "l5_nodes": 189,
+      "locations_nested": 37,
+      "props_owned": 6,
+      "location_parent_loops": 0,
+      "wardrobe_worn": 15
+    },
+    "calls": {
+      "by_stage": {
+        "cleanup": {
+          "calls": 32,
+          "failed": 0,
+          "input": 5702847,
+          "cached": 122496,
+          "output": 56501,
+          "ms": 605903
+        },
+        "l5_pass": {
+          "calls": 32,
+          "failed": 0,
+          "input": 495497,
+          "cached": 86016,
+          "output": 36172,
+          "ms": 438122
+        },
+        "living_stage": {
+          "calls": 1,
+          "failed": 0,
+          "input": 266160,
+          "cached": 2688,
+          "output": 331,
+          "ms": 9233
+        }
+      },
+      "total": {
+        "calls": 65,
+        "failed": 0,
+        "input": 6464504,
+        "cached": 211200,
+        "output": 93004,
+        "ms": 1053258
+      }
+    },
+    "applies": {
+      "cleanup": {
+        "jobs": 32,
+        "written": 792,
+        "rejected": 47,
+        "empty_jobs": 0
+      },
+      "l5_pass": {
+        "jobs": 32,
+        "written": 201,
+        "rejected": 1,
+        "empty_jobs": 0
+      },
+      "living_stage": {
+        "jobs": 1,
+        "written": 0,
+        "rejected": 0,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 148,
+      "predicted_pairs": 69,
+      "correct_pairs": 69,
+      "precision": 1,
+      "recall": 0.466,
+      "f1": 0.636,
+      "gold_identities": 14,
+      "gold_identities_complete": 6,
+      "wrong_pairs": [],
+      "pairs": [
+        "character_adrian_2|character_adrian_voss",
+        "character_adrian_2|character_an_voss",
+        "character_adrian_voss|character_an_voss",
+        "character_adrian|character_adrian_2",
+        "character_adrian|character_adrian_voss",
+        "character_adrian|character_an_voss",
+        "character_adri|character_adrian",
+        "character_adri|character_adrian_2",
+        "character_adri|character_adrian_voss",
+        "character_adri|character_an_voss",
+        "character_an_v_o|character_ev",
+        "character_an_v_o|character_evan",
+        "character_an_v_o|character_evan_2",
+        "character_an_v_o|character_evan_mercer",
+        "character_an_v_o|character_evan_v_o",
+        "character_an_v_o|character_evan_v_o_2",
+        "character_an_v_o|character_van",
+        "character_attendant|character_attendant_2",
+        "character_ben_2|character_ben_phone",
+        "character_ben_2|character_ben_russo",
+        "character_ben_phone|character_ben_russo",
+        "character_ben|character_ben_2",
+        "character_ben|character_ben_phone",
+        "character_ben|character_ben_russo",
+        "character_dr_leena_shah|character_dr_shah",
+        "character_dr_leena_shah|character_dr_shah_2",
+        "character_dr_shah|character_dr_shah_2",
+        "character_evan_2|character_evan_mercer",
+        "character_evan_2|character_evan_v_o",
+        "character_evan_2|character_evan_v_o_2",
+        "character_evan_2|character_van",
+        "character_evan_mercer|character_evan_v_o",
+        "character_evan_mercer|character_evan_v_o_2",
+        "character_evan_mercer|character_van",
+        "character_evan_v_o_2|character_van",
+        "character_evan_v_o|character_evan_v_o_2",
+        "character_evan_v_o|character_van",
+        "character_evan|character_evan_2",
+        "character_evan|character_evan_mercer",
+        "character_evan|character_evan_v_o",
+        "character_evan|character_evan_v_o_2",
+        "character_evan|character_van",
+        "character_ev|character_evan",
+        "character_ev|character_evan_2",
+        "character_ev|character_evan_mercer",
+        "character_ev|character_evan_v_o",
+        "character_ev|character_evan_v_o_2",
+        "character_ev|character_van",
+        "character_julie_2|character_julie_hart",
+        "character_julie|character_julie_2",
+        "character_julie|character_julie_hart",
+        "character_june_2|character_june_bell",
+        "character_june_2|character_mrs_bell",
+        "character_june_2|character_une",
+        "character_june_bell|character_mrs_bell",
+        "character_june_bell|character_une",
+        "character_june|character_june_2",
+        "character_june|character_june_bell",
+        "character_june|character_mrs_bell",
+        "character_june|character_une",
+        "character_milo_2|character_milo_grant",
+        "character_milo|character_milo_2",
+        "character_milo|character_milo_grant",
+        "character_mrs_bell|character_une",
+        "character_nurse|character_nurse_2",
+        "character_officer_reed|character_reed",
+        "character_osa|character_r",
+        "character_osa|character_rosa_vega",
+        "character_r|character_rosa_vega"
+      ]
+    }
+  }
+}

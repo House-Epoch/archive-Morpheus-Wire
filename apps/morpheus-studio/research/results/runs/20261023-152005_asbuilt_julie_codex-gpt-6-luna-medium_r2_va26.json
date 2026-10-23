@@ -1,0 +1,501 @@
+{
+  "harness": 2,
+  "runId": "20261023-152005_asbuilt_julie_codex-gpt-6-luna-medium_r2_va26",
+  "variant": "asbuilt",
+  "desc": "Current Stage 2 order as built: cleanup -> L5 per 30-time-point window, then living. One tool-free call per Story Atom job.",
+  "steps": [
+    [
+      "sweep"
+    ],
+    [
+      "living"
+    ]
+  ],
+  "script": "julie",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle24",
+  "rep": 2,
+  "started_at": "2026-10-23T15:20:05.897Z",
+  "step_ms": [
+    {
+      "step": "sweep",
+      "ms": 1195880
+    },
+    {
+      "step": "living",
+      "ms": 4799
+    }
+  ],
+  "error": null,
+  "wall_ms": 1200683,
+  "cursor": {
+    "stage": "satisfied",
+    "done": true
+  },
+  "metrics": {
+    "nodes": 2531,
+    "nodes_by_kind": {
+      "characters": 128,
+      "props": 488,
+      "dialogue": 1504,
+      "locations": 219,
+      "goals": 17,
+      "conflicts": 16,
+      "plot": 18,
+      "perspective": 13,
+      "narrator": 4,
+      "relationships": 22,
+      "motifs": 18,
+      "character_interior": 23,
+      "information": 15,
+      "wardrobe": 7,
+      "arcs": 10,
+      "genre": 1,
+      "theme": 1,
+      "setting": 3,
+      "era": 2,
+      "tone": 2,
+      "story_time": 2,
+      "events": 5,
+      "factions": 1,
+      "narratives": 3,
+      "time": 2,
+      "space": 4,
+      "world": 2,
+      "culture": 1
+    },
+    "born_from_edges": 995,
+    "identity": {
+      "characters": 128,
+      "groups": 10,
+      "grouped_nodes": 49,
+      "floating_characters": 52,
+      "ungrouped_characters": 69,
+      "clusters": [
+        {
+          "identity": "JULIE HART",
+          "members": [
+            "AN (V.O.)",
+            "her",
+            "IE",
+            "J",
+            "JUL",
+            "JULIE",
+            "Julie",
+            "Julie",
+            "Julie Hart",
+            "JULIE (O.S.)",
+            "June",
+            "June",
+            "JUNE BELL",
+            "Mrs. Bell",
+            "She",
+            "she",
+            "UNE"
+          ]
+        },
+        {
+          "identity": "EVAN MERCER",
+          "members": [
+            "AN",
+            "E",
+            "EV",
+            "EVAN",
+            "Evan",
+            "EVAN (V.O.)",
+            "EVAN (V.O",
+            "he",
+            "He",
+            "him",
+            "van"
+          ]
+        },
+        {
+          "identity": "ROSA VEGA",
+          "members": [
+            "osa",
+            "R",
+            "ROSA",
+            "Rosa"
+          ]
+        },
+        {
+          "identity": "MILO GRANT",
+          "members": [
+            "ILO",
+            "M",
+            "MILO",
+            "Milo"
+          ]
+        },
+        {
+          "identity": "ADRIAN VOSS",
+          "members": [
+            "ADRI",
+            "ADRIAN",
+            "Adrian",
+            "AN VOSS"
+          ]
+        },
+        {
+          "identity": "BEN RUSSO",
+          "members": [
+            "BEN",
+            "Ben"
+          ]
+        },
+        {
+          "identity": "DR. LEENA SHAH",
+          "members": [
+            "DR. SHAH",
+            "Dr. Shah"
+          ]
+        },
+        {
+          "identity": "NURSE",
+          "members": [
+            "Elise",
+            "nurse"
+          ]
+        },
+        {
+          "identity": "ATTENDANT",
+          "members": [
+            "attendant",
+            "Martin"
+          ]
+        },
+        {
+          "identity": "INTERVIEWER",
+          "members": [
+            "INTERVIEWER (O.S.)"
+          ]
+        }
+      ]
+    },
+    "floating": {
+      "total": 1578,
+      "by_kind": {
+        "characters": 52,
+        "props": 488,
+        "dialogue": 804,
+        "locations": 203,
+        "narrator": 1,
+        "motifs": 10,
+        "information": 3,
+        "wardrobe": 5,
+        "genre": 1,
+        "space": 2,
+        "goals": 2,
+        "conflicts": 2,
+        "perspective": 1,
+        "relationships": 1,
+        "time": 1,
+        "era": 1,
+        "tone": 1
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 22,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 1504,
+      "byte_exact": 1504,
+      "byte_exact_pct": 100,
+      "ws_exact": 1504,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "stage1": {
+      "dialogue": 1504,
+      "dialogue_chars": 59818,
+      "dialogue_tag_ok_pct": 97.7,
+      "nodes": 2531,
+      "characters": 128,
+      "fragment_characters": 19,
+      "fragment_pct": 14.8,
+      "fragment_names": [
+        "UNE",
+        "R",
+        "osa",
+        "E",
+        "JUL",
+        "IE",
+        "EV",
+        "ULIE",
+        "J",
+        "ILO",
+        "M",
+        "ORA",
+        "ADRI",
+        "SA",
+        "Bene",
+        "ONDE POLICE OFFICER",
+        "ER",
+        "AH",
+        "RO"
+      ],
+      "time_points_covered": 931,
+      "nodes_per_time_point": 2.72
+    },
+    "extra": {
+      "l1_l3_nodes": 25,
+      "l5_nodes": 141,
+      "locations_nested": 51,
+      "props_owned": 16,
+      "location_parent_loops": 0,
+      "wardrobe_worn": 7
+    },
+    "calls": {
+      "by_stage": {
+        "cleanup": {
+          "calls": 34,
+          "failed": 2,
+          "input": 5922021,
+          "cached": 139264,
+          "output": 76078,
+          "ms": 748237
+        },
+        "l5_pass": {
+          "calls": 33,
+          "failed": 1,
+          "input": 488454,
+          "cached": 88704,
+          "output": 31160,
+          "ms": 396376
+        },
+        "living_stage": {
+          "calls": 1,
+          "failed": 0,
+          "input": 252452,
+          "cached": 2688,
+          "output": 9,
+          "ms": 4636
+        }
+      },
+      "total": {
+        "calls": 68,
+        "failed": 3,
+        "input": 6662927,
+        "cached": 230656,
+        "output": 107247,
+        "ms": 1149249
+      }
+    },
+    "applies": {
+      "cleanup": {
+        "jobs": 32,
+        "written": 697,
+        "rejected": 15,
+        "empty_jobs": 0
+      },
+      "l5_pass": {
+        "jobs": 32,
+        "written": 166,
+        "rejected": 1,
+        "empty_jobs": 0
+      },
+      "living_stage": {
+        "jobs": 1,
+        "written": 0,
+        "rejected": 0,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 148,
+      "predicted_pairs": 153,
+      "correct_pairs": 100,
+      "precision": 0.654,
+      "recall": 0.676,
+      "f1": 0.664,
+      "gold_identities": 14,
+      "gold_identities_complete": 5,
+      "wrong_pairs": [
+        "character_an_v_o|character_julie_hart",
+        "character_julie_hart|character_june",
+        "character_julie_hart|character_june_2",
+        "character_julie_hart|character_june_bell",
+        "character_julie_hart|character_mrs_bell",
+        "character_julie_hart|character_une",
+        "character_an_v_o|character_ie",
+        "character_an_v_o|character_j",
+        "character_an_v_o|character_jul",
+        "character_an_v_o|character_julie",
+        "character_an_v_o|character_julie_2",
+        "character_an_v_o|character_julie_hart_2",
+        "character_an_v_o|character_julie_o_s",
+        "character_an_v_o|character_june",
+        "character_an_v_o|character_june_2",
+        "character_an_v_o|character_june_bell",
+        "character_an_v_o|character_mrs_bell",
+        "character_an_v_o|character_une",
+        "character_ie|character_june",
+        "character_ie|character_june_2"
+      ],
+      "pairs": [
+        "character_adrian_2|character_adrian_voss",
+        "character_adrian_2|character_an_voss",
+        "character_adrian_voss|character_an_voss",
+        "character_adrian|character_adrian_2",
+        "character_adrian|character_adrian_voss",
+        "character_adrian|character_an_voss",
+        "character_adri|character_adrian",
+        "character_adri|character_adrian_2",
+        "character_adri|character_adrian_voss",
+        "character_adri|character_an_voss",
+        "character_an_v_o|character_ie",
+        "character_an_v_o|character_j",
+        "character_an_v_o|character_jul",
+        "character_an_v_o|character_julie",
+        "character_an_v_o|character_julie_2",
+        "character_an_v_o|character_julie_hart",
+        "character_an_v_o|character_julie_hart_2",
+        "character_an_v_o|character_julie_o_s",
+        "character_an_v_o|character_june",
+        "character_an_v_o|character_june_2",
+        "character_an_v_o|character_june_bell",
+        "character_an_v_o|character_mrs_bell",
+        "character_an_v_o|character_une",
+        "character_an|character_ev",
+        "character_an|character_evan",
+        "character_an|character_evan_2",
+        "character_an|character_evan_mercer",
+        "character_an|character_evan_v_o",
+        "character_an|character_evan_v_o_2",
+        "character_an|character_van",
+        "character_attendant|character_attendant_2",
+        "character_ben_2|character_ben_russo",
+        "character_ben|character_ben_2",
+        "character_ben|character_ben_russo",
+        "character_dr_leena_shah|character_dr_shah",
+        "character_dr_leena_shah|character_dr_shah_2",
+        "character_dr_shah|character_dr_shah_2",
+        "character_evan_2|character_evan_mercer",
+        "character_evan_2|character_evan_v_o",
+        "character_evan_2|character_evan_v_o_2",
+        "character_evan_2|character_van",
+        "character_evan_mercer|character_evan_v_o",
+        "character_evan_mercer|character_evan_v_o_2",
+        "character_evan_mercer|character_van",
+        "character_evan_v_o_2|character_van",
+        "character_evan_v_o|character_evan_v_o_2",
+        "character_evan_v_o|character_van",
+        "character_evan|character_evan_2",
+        "character_evan|character_evan_mercer",
+        "character_evan|character_evan_v_o",
+        "character_evan|character_evan_v_o_2",
+        "character_evan|character_van",
+        "character_ev|character_evan",
+        "character_ev|character_evan_2",
+        "character_ev|character_evan_mercer",
+        "character_ev|character_evan_v_o",
+        "character_ev|character_evan_v_o_2",
+        "character_ev|character_van",
+        "character_ie|character_j",
+        "character_ie|character_jul",
+        "character_ie|character_julie",
+        "character_ie|character_julie_2",
+        "character_ie|character_julie_hart",
+        "character_ie|character_julie_hart_2",
+        "character_ie|character_julie_o_s",
+        "character_ie|character_june",
+        "character_ie|character_june_2",
+        "character_ie|character_june_bell",
+        "character_ie|character_mrs_bell",
+        "character_ie|character_une",
+        "character_ilo|character_milo",
+        "character_ilo|character_milo_2",
+        "character_ilo|character_milo_grant",
+        "character_julie_2|character_julie_hart",
+        "character_julie_2|character_julie_hart_2",
+        "character_julie_2|character_julie_o_s",
+        "character_julie_2|character_june",
+        "character_julie_2|character_june_2",
+        "character_julie_2|character_june_bell",
+        "character_julie_2|character_mrs_bell",
+        "character_julie_2|character_une",
+        "character_julie_hart_2|character_julie_o_s",
+        "character_julie_hart_2|character_june",
+        "character_julie_hart_2|character_june_2",
+        "character_julie_hart_2|character_june_bell",
+        "character_julie_hart_2|character_mrs_bell",
+        "character_julie_hart_2|character_une",
+        "character_julie_hart|character_julie_hart_2",
+        "character_julie_hart|character_julie_o_s",
+        "character_julie_hart|character_june",
+        "character_julie_hart|character_june_2",
+        "character_julie_hart|character_june_bell",
+        "character_julie_hart|character_mrs_bell",
+        "character_julie_hart|character_une",
+        "character_julie_o_s|character_june",
+        "character_julie_o_s|character_june_2",
+        "character_julie_o_s|character_june_bell",
+        "character_julie_o_s|character_mrs_bell",
+        "character_julie_o_s|character_une",
+        "character_julie|character_julie_2",
+        "character_julie|character_julie_hart",
+        "character_julie|character_julie_hart_2",
+        "character_julie|character_julie_o_s",
+        "character_julie|character_june",
+        "character_julie|character_june_2",
+        "character_julie|character_june_bell",
+        "character_julie|character_mrs_bell",
+        "character_julie|character_une",
+        "character_jul|character_julie",
+        "character_jul|character_julie_2",
+        "character_jul|character_julie_hart",
+        "character_jul|character_julie_hart_2",
+        "character_jul|character_julie_o_s",
+        "character_jul|character_june",
+        "character_jul|character_june_2",
+        "character_jul|character_june_bell",
+        "character_jul|character_mrs_bell",
+        "character_jul|character_une",
+        "character_june_2|character_june_bell",
+        "character_june_2|character_mrs_bell",
+        "character_june_2|character_une",
+        "character_june_bell|character_mrs_bell",
+        "character_june_bell|character_une",
+        "character_june|character_june_2",
+        "character_june|character_june_bell",
+        "character_june|character_mrs_bell",
+        "character_june|character_une",
+        "character_j|character_jul",
+        "character_j|character_julie",
+        "character_j|character_julie_2",
+        "character_j|character_julie_hart",
+        "character_j|character_julie_hart_2",
+        "character_j|character_julie_o_s",
+        "character_j|character_june",
+        "character_j|character_june_2",
+        "character_j|character_june_bell",
+        "character_j|character_mrs_bell",
+        "character_j|character_une",
+        "character_milo_2|character_milo_grant",
+        "character_milo|character_milo_2",
+        "character_milo|character_milo_grant",
+        "character_mrs_bell|character_une",
+        "character_nurse|character_nurse_2",
+        "character_osa|character_r",
+        "character_osa|character_rosa",
+        "character_osa|character_rosa_2",
+        "character_osa|character_rosa_vega",
+        "character_rosa_2|character_rosa_vega",
+        "character_rosa|character_rosa_2",
+        "character_rosa|character_rosa_vega",
+        "character_r|character_rosa",
+        "character_r|character_rosa_2",
+        "character_r|character_rosa_vega"
+      ]
+    }
+  }
+}

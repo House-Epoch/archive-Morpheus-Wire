@@ -1,0 +1,358 @@
+{
+  "harness": 2,
+  "runId": "20261023-152005_asbuilt_julie_codex-gpt-6-luna-medium_r1_qepw",
+  "variant": "asbuilt",
+  "desc": "Current Stage 2 order as built: cleanup -> L5 per 30-time-point window, then living. One tool-free call per Story Atom job.",
+  "steps": [
+    [
+      "sweep"
+    ],
+    [
+      "living"
+    ]
+  ],
+  "script": "julie",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle24",
+  "rep": 1,
+  "started_at": "2026-10-23T15:20:05.860Z",
+  "step_ms": [
+    {
+      "step": "sweep",
+      "ms": 987477
+    },
+    {
+      "step": "living",
+      "ms": 9738
+    }
+  ],
+  "error": null,
+  "wall_ms": 997272,
+  "cursor": {
+    "stage": "satisfied",
+    "done": true
+  },
+  "metrics": {
+    "nodes": 2604,
+    "nodes_by_kind": {
+      "characters": 157,
+      "props": 480,
+      "dialogue": 1504,
+      "locations": 224,
+      "goals": 13,
+      "conflicts": 18,
+      "plot": 26,
+      "narrator": 6,
+      "relationships": 24,
+      "motifs": 16,
+      "character_interior": 27,
+      "arcs": 18,
+      "perspective": 20,
+      "time": 8,
+      "space": 6,
+      "genre": 1,
+      "theme": 1,
+      "setting": 5,
+      "era": 2,
+      "tone": 3,
+      "story_time": 5,
+      "time_of_day": 4,
+      "world": 1,
+      "culture": 1,
+      "existence": 1,
+      "events": 14,
+      "narratives": 7,
+      "wardrobe": 4,
+      "information": 8
+    },
+    "born_from_edges": 1042,
+    "identity": {
+      "characters": 157,
+      "groups": 8,
+      "grouped_nodes": 45,
+      "floating_characters": 77,
+      "ungrouped_characters": 104,
+      "clusters": [
+        {
+          "identity": "JULIE HART",
+          "members": [
+            "blonde",
+            "JULIE",
+            "Julie",
+            "JULIE",
+            "Julie Hart",
+            "Julie Hart",
+            "JULIE (O.S.)",
+            "June",
+            "OFFICER",
+            "OFFICER LANE",
+            "ONDE POLICE OFFICER",
+            "The officer"
+          ]
+        },
+        {
+          "identity": "EVAN MERCER",
+          "members": [
+            "AN",
+            "EV",
+            "EVAN",
+            "Evan",
+            "EVAN",
+            "Evan",
+            "Evan Mercer",
+            "EVAN (V.O.)",
+            "EVAN (V.O.)",
+            "he",
+            "Owen"
+          ]
+        },
+        {
+          "identity": "MILO GRANT",
+          "members": [
+            "ILO",
+            "M",
+            "MILO",
+            "Milo",
+            "Milo",
+            "MILO"
+          ]
+        },
+        {
+          "identity": "DR. LEENA SHAH",
+          "members": [
+            "AH",
+            "DR.",
+            "DR",
+            "DR. SHAH",
+            "Dr. Shah",
+            "SHAH"
+          ]
+        },
+        {
+          "identity": "BEN RUSSO",
+          "members": [
+            "BEN",
+            "Ben",
+            "Ben",
+            "BEN (O.S.)"
+          ]
+        },
+        {
+          "identity": "JUNE BELL",
+          "members": [
+            "JUNE",
+            "June",
+            "Mrs. Bell"
+          ]
+        },
+        {
+          "identity": "ROSA VEGA",
+          "members": [
+            "ROSA",
+            "Rosa"
+          ]
+        },
+        {
+          "identity": "Inez",
+          "members": [
+            "INEZ"
+          ]
+        }
+      ]
+    },
+    "floating": {
+      "total": 1612,
+      "by_kind": {
+        "characters": 77,
+        "props": 480,
+        "dialogue": 804,
+        "locations": 221,
+        "plot": 2,
+        "narrator": 2,
+        "motifs": 3,
+        "arcs": 1,
+        "perspective": 2,
+        "time": 3,
+        "era": 1,
+        "time_of_day": 2,
+        "culture": 1,
+        "existence": 1,
+        "space": 2,
+        "goals": 3,
+        "information": 4,
+        "conflicts": 2,
+        "tone": 1
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 24,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 1504,
+      "byte_exact": 1504,
+      "byte_exact_pct": 100,
+      "ws_exact": 1504,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "stage1": {
+      "dialogue": 1504,
+      "dialogue_chars": 59818,
+      "dialogue_tag_ok_pct": 97.7,
+      "nodes": 2604,
+      "characters": 157,
+      "fragment_characters": 21,
+      "fragment_pct": 13.4,
+      "fragment_names": [
+        "UNE",
+        "R",
+        "osa",
+        "E",
+        "JUL",
+        "IE",
+        "EV",
+        "ULIE",
+        "J",
+        "ILO",
+        "M",
+        "ORA",
+        "ADRI",
+        "SA",
+        "Bene",
+        "ONDE POLICE OFFICER",
+        "ER",
+        "AH",
+        "RO",
+        "EV",
+        "AH"
+      ],
+      "time_points_covered": 934,
+      "nodes_per_time_point": 2.79
+    },
+    "extra": {
+      "l1_l3_nodes": 48,
+      "l5_nodes": 168,
+      "locations_nested": 25,
+      "props_owned": 8,
+      "location_parent_loops": 0,
+      "wardrobe_worn": 4
+    },
+    "calls": {
+      "by_stage": {
+        "cleanup": {
+          "calls": 32,
+          "failed": 0,
+          "input": 5642325,
+          "cached": 120320,
+          "output": 45276,
+          "ms": 537428
+        },
+        "l5_pass": {
+          "calls": 32,
+          "failed": 0,
+          "input": 466429,
+          "cached": 86016,
+          "output": 31877,
+          "ms": 416902
+        },
+        "living_stage": {
+          "calls": 1,
+          "failed": 0,
+          "input": 261530,
+          "cached": 2688,
+          "output": 174,
+          "ms": 9515
+        }
+      },
+      "total": {
+        "calls": 65,
+        "failed": 0,
+        "input": 6370284,
+        "cached": 209024,
+        "output": 77327,
+        "ms": 963845
+      }
+    },
+    "applies": {
+      "cleanup": {
+        "jobs": 32,
+        "written": 503,
+        "rejected": 51,
+        "empty_jobs": 0
+      },
+      "l5_pass": {
+        "jobs": 32,
+        "written": 182,
+        "rejected": 0,
+        "empty_jobs": 0
+      },
+      "living_stage": {
+        "jobs": 1,
+        "written": 0,
+        "rejected": 0,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 148,
+      "predicted_pairs": 34,
+      "correct_pairs": 29,
+      "precision": 0.853,
+      "recall": 0.196,
+      "f1": 0.319,
+      "gold_identities": 14,
+      "gold_identities_complete": 2,
+      "wrong_pairs": [
+        "character_julie_hart|character_officer_2",
+        "character_julie|character_officer_2",
+        "character_julie_2|character_officer_2",
+        "character_julie_hart_2|character_officer_2",
+        "character_julie_o_s|character_officer_2"
+      ],
+      "pairs": [
+        "character_ben_2|character_ben_russo",
+        "character_ben|character_ben_2",
+        "character_ben|character_ben_russo",
+        "character_evan_2|character_evan_mercer",
+        "character_evan_2|character_evan_v_o",
+        "character_evan_mercer|character_evan_v_o",
+        "character_evan|character_evan_2",
+        "character_evan|character_evan_mercer",
+        "character_evan|character_evan_v_o",
+        "character_ilo|character_milo",
+        "character_ilo|character_milo_2",
+        "character_ilo|character_milo_grant",
+        "character_inez|character_inez_2",
+        "character_julie_2|character_julie_hart",
+        "character_julie_2|character_julie_hart_2",
+        "character_julie_2|character_julie_o_s",
+        "character_julie_2|character_officer_2",
+        "character_julie_hart_2|character_julie_o_s",
+        "character_julie_hart_2|character_officer_2",
+        "character_julie_hart|character_julie_hart_2",
+        "character_julie_hart|character_julie_o_s",
+        "character_julie_hart|character_officer_2",
+        "character_julie_o_s|character_officer_2",
+        "character_julie|character_julie_2",
+        "character_julie|character_julie_hart",
+        "character_julie|character_julie_hart_2",
+        "character_julie|character_julie_o_s",
+        "character_julie|character_officer_2",
+        "character_milo_2|character_milo_grant",
+        "character_milo|character_milo_2",
+        "character_milo|character_milo_grant",
+        "character_rosa_2|character_rosa_vega",
+        "character_rosa|character_rosa_2",
+        "character_rosa|character_rosa_vega"
+      ]
+    }
+  }
+}
