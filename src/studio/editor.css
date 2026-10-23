@@ -378,3 +378,43 @@
 /* The pinned render bar never covers the last track when a lane is focused or scrolled to. */
 .st-pane:has(> .ed-root.is-stacked) { scroll-padding-bottom: 96px; }
 .ed-root.is-stacked .ed-timeline { padding-bottom: 4px; }
+
+/* r13: a narrow block's label runs on past the block onto the empty track, so every block shows at least its first word. */
+.ed-clip.has-over, .ed-overlay.has-over, .ed-dialogue.has-over { overflow: visible; }
+.ed-clip-label.is-over { flex: none; overflow: visible; padding: 0 0 0 7px; text-overflow: clip; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85); z-index: 1; }
+/* Fades sit on the titles track as transitions: a dark (or light) ramp, never a text block. */
+.ed-overlay.is-fade { background: linear-gradient(90deg, rgba(192, 80, 127, 0.55), #1b1530); border-style: dashed; border-color: rgba(255, 255, 255, 0.35); }
+.ed-overlay.is-fade_white { background: linear-gradient(90deg, rgba(192, 80, 127, 0.55), #d9d6e6); }
+.ed-overlay.is-fade .ed-clip-label:not(.is-over) { color: #fff; }
+
+/* Tracks hidden below the visible edge: a fade and a "2 more tracks below" button pinned just above the render bar. */
+.ed-below { position: sticky; bottom: var(--ed-foot-h, 0px); height: 0; z-index: 7; pointer-events: none; }
+.ed-below-fade { position: absolute; left: 1px; right: 1px; bottom: 1px; height: 30px; border-radius: 0 0 9px 9px; background: linear-gradient(180deg, rgba(5, 7, 11, 0), rgba(5, 7, 11, 0.9)); }
+.ed-below-btn { position: absolute; right: 10px; bottom: 3px; pointer-events: auto; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--ed-line-2); background: #151b34; color: #dfe5fb; font-size: 11.5px; font-weight: 600; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
+.ed-below-btn:hover { background: #1d2547; }
+.ed-root.is-mid { scroll-padding-bottom: calc(var(--ed-foot-h, 0px) + 8px); }
+.st-pane:has(> .ed-root.is-stacked) { scroll-padding-bottom: calc(var(--ed-foot-h, 96px) + 8px); }
+
+/* Tray: a "More" chip at the right edge whenever more options are scrolled out of view. */
+.ed-chips-box { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
+.ed-chips-box > .ed-chips { flex: 1 1 auto; min-width: 0; }
+.ed-chips-more { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 2; display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 9px 0 22px; border: 0; border-radius: 0 999px 999px 0; background: linear-gradient(90deg, rgba(10, 14, 28, 0), #0d1226 40%); color: #c4a6ff; font-size: 11.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.ed-chips-more span { font-size: 13px; line-height: 1; }
+.ed-root.is-stacked .ed-chips-box .ed-chips { -webkit-mask-image: none; mask-image: none; padding-right: 0; }
+.ed-root.is-stacked .ed-chips-box.has-more .ed-chips { padding-right: 64px; }
+
+/* Compact pane (the Studio at 1024px): a shorter preview and Library so at least five tracks show under them. */
+.ed-root.is-mid { --ed-top-h: clamp(176px, calc(100dvh - 570px), 210px); }
+.ed-root.is-mid .ed-top { height: var(--ed-top-h); }
+.ed-root.is-mid .ed-player-col { height: 100%; gap: 6px; }
+.ed-root.is-mid .ed-stage-wrap { flex: 1 1 auto; min-height: 0; align-items: center; container-type: size; }
+.ed-root.is-mid .ed-stage { width: min(100cqw, calc(100cqh * 16 / 9)); }
+.ed-root.is-mid .ed-controls { flex-wrap: wrap; row-gap: 4px; width: 100%; }
+.ed-root.is-mid .ed-seek { order: 5; flex: 1 1 100%; height: 16px; }
+.ed-root.is-mid .ed-seg { margin-left: auto; }
+.ed-root.is-mid .ed-side { height: 100%; min-height: 0; overflow: hidden; gap: 6px; }
+.ed-root.is-mid .ed-library { flex: 1 1 0; min-height: 0; padding: 6px 10px; gap: 4px; }
+.ed-root.is-mid .ed-library .ed-card-head { min-height: 28px; }
+.ed-root.is-mid .ed-list-wrap { flex: 1 1 0; min-height: 0; overflow: hidden; }
+.ed-root.is-mid .ed-list { height: var(--ed-list-h, auto); max-height: 100%; }
+.ed-root.is-mid .ed-more { margin-top: 0; }

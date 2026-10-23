@@ -77,6 +77,8 @@ export function EditorPanel({ token, project, onAsk, onContent }: { token: strin
   // The same Higgsfield status the header's Video pill shows (one source for the whole page).
   const video_status = useVideoStatus();
   const [below, setBelow] = useState(0);
+  const chipsRef = useRef<HTMLDivElement>(null);
+  const [chipsMore, setChipsMore] = useState(false);
   const fitted = useRef('');
   const rootEl = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; up: boolean } | null>(null);
@@ -264,6 +266,29 @@ export function EditorPanel({ token, project, onAsk, onContent }: { token: strin
     ro.observe(el);
     return () => ro.disconnect();
   }, [ready]);
+
+  // The pinned render bar's height, so the timeline's "more tracks below" cue and scroll-into-view stop just above it.
+  useLayoutEffect(() => {
+    const root = rootEl.current;
+    const foot = root?.querySelector<HTMLElement>('.ed-render');
+    if (!root || !foot) return;
+    const apply = () => root.style.setProperty('--ed-foot-h', (mid || stacked ? foot.offsetHeight : 0) + 'px');
+    apply();
+    const ro = new ResizeObserver(apply);
+    ro.observe(foot);
+    return () => ro.disconnect();
+  }, [ready, mid, stacked]);
+  // The add-text/transition tray scrolls sideways when it doesn't fit: a "More" chip says so until the end is reached.
+  useEffect(() => {
+    const el = chipsRef.current;
+    if (!el) return;
+    const check = () => setChipsMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    check();
+    el.addEventListener('scroll', check, { passive: true });
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => { el.removeEventListener('scroll', check); ro.disconnect(); };
+  }, [ready, mid, stacked]);
 
   const total = timeline ? timelineEnd(timeline) : 0;
   const noClips = !timeline || !timeline.tracks.some(t => t.kind !== 'dialogue' && t.clips.length > 0);
@@ -616,7 +641,8 @@ export function EditorPanel({ token, project, onAsk, onContent }: { token: strin
       <section className="ed-timeline" aria-label="Timeline editor">
         <div className="ed-tl-tools" role="toolbar" aria-label="Timeline tools">
           {stacked ? <button type="button" className="cc-btn-quiet ed-mini ed-libbtn" data-testid="editor-library-open" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}>Library ({media.length})<span aria-hidden="true">▴</span></button> : null}
-          <div className="ed-chips">
+          <div className={'ed-chips-box' + (chipsMore ? ' has-more' : '')}>
+          <div className="ed-chips" ref={chipsRef}>
             <div className="ed-chip-group" role="group" aria-label="Text" title="Text">
               <span className="ed-tl-label" aria-hidden="true">Text</span>
               {TRAY_TEXT.map(t => <button key={t.type} type="button" className="cc-btn-quiet ed-mini ed-chip" data-testid={'editor-tray-' + t.type} onClick={() => addOverlay(t.type)}><span aria-hidden="true">+</span> {t.label}</button>)}
@@ -627,9 +653,11 @@ export function EditorPanel({ token, project, onAsk, onContent }: { token: strin
               {TRAY_FADES.map(t => <button key={t.type} type="button" className="cc-btn-quiet ed-mini ed-chip" data-testid={'editor-tray-' + t.type} onClick={() => addOverlay(t.type)}><span aria-hidden="true">+</span> {t.label}</button>)}
             </div>
           </div>
+          {chipsMore ? <button type="button" className="ed-chips-more" data-testid="editor-tray-more" aria-label="Show more text and transition options" onClick={() => chipsRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}>More <span aria-hidden="true">›</span></button> : null}
+          </div>
           {stacked || mid ? null : clipTools}
         </div>
-        {(stacked || mid) && clipTools ? <div className="ed-tl-sub">{hintText ? <p className="ed-hint ed-tl-hint">{selected || !stacked ? hintText : 'Select a clip to edit it.'}</p> : <span />}{clipTools}</div>
+        {(stacked || mid) && clipTools ? <div className="ed-tl-sub">{hintText ? <p className="ed-hint ed-tl-hint">{hintText}</p> : <span />}{clipTools}</div>
           : !tlEmpty && hintText ? <p className="ed-hint ed-tl-hint">{hintText}</p> : null}
         <EditorTimeline onFit={z => { if (fitted.current !== project) { fitted.current = project; setZoom(z); } }} onZoom={d => setZoom(z => d > 0 ? Math.min(300, Math.round(z * 1.5)) : Math.max(10, Math.round(z / 1.5)))} empty={tlEmpty} timeline={timeline} media={mediaMap} zoom={zoom} playhead={playhead} selected={selected} onSelect={setSelected} onSeek={setPlayhead} onEdit={edit} onAddTrack={addTrackOf} />
       </section>
