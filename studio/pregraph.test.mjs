@@ -1,84 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { cutWindows, countTokens, timePointRanges, assign, locate, checkDialogue, parseReply, mergeWindows, normName, wordSpans } from './windows.mjs';
-import { CONFIG, providerReady, usageFromMetrics, idsIn } from './pregraph.mjs';
-
-const sample = readFileSync(new URL('../../../samples/julie-opening.txt', import.meta.url), 'utf8');
-
-test('cutWindows covers the sample exactly in windows of at most 25 tokens', () => {
-  const windows = cutWindows(sample, 25);
-  assert.ok(windows.length > 20);
-  assert.equal(windows.map(w => w.text).join(''), sample);
-  windows.forEach((w, i) => {
-    assert.ok(countTokens(w.text) <= 25, `window ${i} has ${countTokens(w.text)} tokens`);
-    assert.equal(sample.slice(w.start, w.end), w.text);
-  });
-});
-
-test('cutWindows keeps multi-byte characters whole', () => {
-  const text = 'Café \u{1F600}\u{1F600}\u{1F600} naïve 日本語のテキスト '.repeat(8);
-  const windows = cutWindows(text, 3);
-  assert.equal(windows.map(w => w.text).join(''), text);
-  assert.ok(windows.every(w => !w.text.includes('�')));
-});
-
-const words = Array.from({ length: 75 }, (_, i) => 'w' + (i + 1));
-words[3] = 'EVAN'; words[5] = 'Bar'; words[24] = 'hello'; words[25] = 'there'; words[60] = 'MAYA'; words[30] = 'lamp';
-const text = words.join(' ');
-const tps = [0, 1, 2].map(i => ({ time_point: 'time_point_000' + (i + 1), source_span: { word_start: i * 25, word_end: i * 25 + 24 } }));
-
-test('timePointRanges follows the 25-word rule and rejects a word-count mismatch', () => {
-  const r = timePointRanges(text, tps);
-  assert.equal(r.length, 3);
-  assert.equal(text.slice(r[0].start, r[0].end).split(' ').length, 25);
-  assert.equal(r[1].start, wordSpans(text)[25].start);
-  assert.throws(() => timePointRanges(text + ' extra', tps), /75 words|76 words/);
-});
-
-test('window straddling a tp boundary: dialogue owned by its start tp, location continuity', () => {
-  const ranges = timePointRanges(text, tps);
-  const a = text.indexOf('w20'), b = text.indexOf('w40');
-  const win = { index: 0, start: a, end: b, text: text.slice(a, b) };
-  assert.deepEqual(assign(a, b, ranges), ['time_point_0001', 'time_point_0002']);
-  assert.deepEqual(locate('hello there', win), { start: text.indexOf('hello there'), end: text.indexOf('hello there') + 11 });
-  assert.equal(locate('nowhere', win), null);
-  const first = { index: 1, start: 0, end: text.indexOf('w10'), text: text.slice(0, text.indexOf('w10')), items: { characters: ['EVAN'], dialogue: [], props: [], locations: ['Bar'] } };
-  const w2 = { ...win, items: { characters: [], dialogue: ['hello there'], props: ['lamp'], locations: [] } };
-  const c = text.indexOf('w58'), d = text.length;
-  const w3 = { index: 2, start: c, end: d, text: text.slice(c), items: { characters: ['MAYA', 'Ghost'], dialogue: [], props: [], locations: [] } };
-  const out = mergeWindows([first, w2, w3], ranges);
-  assert.deepEqual(out[0].dialogue, ['hello there']);
-  assert.deepEqual(out[1].dialogue, []);
-  assert.deepEqual(out[1].props, ['lamp']);
-  assert.equal(out[0].location, 'Bar');
-  assert.equal(out[1].location, 'Bar');
-  assert.equal(out[2].location, 'Bar');
-  assert.deepEqual(out[0].cast, ['EVAN']);
-  assert.deepEqual(out[2].cast.sort(), ['Ghost', 'MAYA']);
-  // `only` and `previous` give the same answer for a single point resumed with its carried location.
-  assert.equal(mergeWindows([w3], ranges, { only: new Set(['time_point_0003']), previous: 'Bar' })[0].location, 'Bar');
-});
-
-test('checkDialogue keeps exact substrings and rejects rewrites', () => {
-  const w = 'EVAN\nEverybody wants to know how we met. Which is funny.';
-  const { kept, rejected } = checkDialogue(['Everybody wants to know how we met.', 'everybody wants to know how we met.', 'Everybody wants to know how we met!', 'Everybody wants to know, how we met.', 'Which is funny.', ''], w);
-  assert.deepEqual(kept, ['Everybody wants to know how we met.', 'Which is funny.']);
-  assert.equal(rejected.length, 4);
-});
-
-test('parseReply reads the C|D|P|L line format', () => {
-  const r = parseReply('C|EVAN\nD|Everybody wants to know how we met.\nP | three drinks\nL|THE LAST LIGHT BAR\nC|the bartender\nnoise line');
-  assert.deepEqual(r, { characters: ['EVAN', 'the bartender'], dialogue: ['Everybody wants to know how we met.'], props: ['three drinks'], locations: ['THE LAST LIGHT BAR'] });
-  assert.deepEqual(parseReply('-'), { characters: [], dialogue: [], props: [], locations: [] });
-  assert.deepEqual(parseReply('```\nC|Ann\n-\n```').characters, ['Ann']);
-});
+import { normName } from './windows.mjs';
+import { CONFIG, providerReady, usageFromMetrics, idsIn, answerOf, fit, normaliseForms, refused, countOf, receiptOf, runPregraph } from './pregraph.mjs';
 
 test('normName matches Story Atom normalisation; config and helpers', () => {
   assert.equal(normName('  Evan   MERCER '), 'evan mercer');
   assert.equal(normName('Ｅvan'), 'evan');
-  assert.equal(CONFIG.windowTokens, 25);
   assert.equal(CONFIG.stage1Effort, 'none');
+  assert.equal(CONFIG.stage1MaxTokens, 400);
+  assert.equal(CONFIG.repairMaxTokens, 32768);
+  assert.ok(!('stage2Parallel' in CONFIG) && !('windowTokens' in CONFIG));
   assert.equal(providerReady({ provider: 'openai', openaiKey: '' }).missing_key_name, 'OPENAI_API_KEY');
   assert.equal(providerReady({ provider: 'replicate', replicateToken: 'x' }).ok, true);
   assert.deepEqual(usageFromMetrics({ input_token_count: 5, output_token_count: 2 }), { input: 5, output: 2 });
@@ -86,56 +17,138 @@ test('normName matches Story Atom normalisation; config and helpers', () => {
   assert.deepEqual(idsIn({ time_points: 'time_point_0002..time_point_0003' }), ['time_point_0002', 'time_point_0003']);
 });
 
-test('runPregraph (fake Story Atom, fake Replicate): extract jobs in order, nodes created once, stage1Only', async () => {
-  const { runPregraph } = await import('./pregraph.mjs');
-  const src = 'EVAN\nHello there friend. ' + 'The room is quiet and Evan waits by the old lamp near the door. '.repeat(8) + 'MAYA enters.';
-  const n = src.split(/\s+/).filter(Boolean).length;
-  const tp = [];
-  for (let i = 0; i * 25 < n; i++) tp.push({ time_point: 'time_point_' + String(i + 1).padStart(4, '0'), order: i + 1, text: '', source_span: { word_start: i * 25, word_end: Math.min(i * 25 + 25, n) - 1 } });
-  const submits = [];
-  let at = 0;
-  const client = { call: async (name, a) => {
-    const sc = x => ({ structuredContent: x });
-    if (name === 'story_atom_next') return at < tp.length ? sc({ stage: 'extract', job: 'extract_' + tp[at].time_point, time_points: `${tp[at].time_point}..${tp[at].time_point}`, forms: { characters: {}, locations: {}, props: {}, time_point: {} } }) : sc({ stage: 'l5_pass', job: 'l5', forms: {} });
-    if (name === 'story_atom_projects') return sc({ time_points: tp.length });
-    if (name === 'story_atom_source') return sc({ source: tp });
-    if (name === 'story_atom_submit') { submits.push(a); at++; return sc({ accepted: true }); }
-    throw new Error('unexpected ' + name);
-  } };
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ status: 'succeeded', id: 'p1', output: ['C|Evan\nL|the room\nP|old lamp'], metrics: { input_token_count: 90, output_token_count: 8 } }), { status: 201 });
-  const costs = [];
-  try {
-    const r = await runPregraph({ client, project: 'p', source: src, stage1Only: true, record: e => costs.push(e), config: { ...CONFIG, replicateToken: 'k', provider: 'replicate' } });
-    assert.equal(r.stage1_done, true);
-    assert.equal(submits.length, tp.length);
-    assert.deepEqual(submits.map(s => s.job), tp.map(t => 'extract_' + t.time_point));
-    assert.equal(submits.filter(s => s.forms.characters).length, 1);
-    assert.equal(submits[0].forms.characters[0].name, 'Evan');
-    assert.ok(submits.every(s => s.forms.time_point[0].location === 'the room' || s.forms.time_point[0].location === undefined));
-    assert.equal(r.stage1.failed, 0);
-    assert.ok(costs.some(c => c.kind === 'stage1_summary'));
-    assert.equal(costs.filter(c => c.kind === 'stage1_submit').length, tp.length);
-    assert.equal(costs[0].total_tokens, 98);
-  } finally { globalThis.fetch = realFetch; }
+test('answerOf reads the first JSON object, ignoring fences and reasoning', () => {
+  assert.deepEqual(answerOf('<think>x {</think>```json\n{"a":[1,{"b":"}"}]}\n``` trailing {"c":1}'), { a: [1, { b: '}' }] });
+  assert.throws(() => answerOf('nothing'), /no JSON/);
+  assert.throws(() => answerOf('{"a":'), /not closed/);
 });
 
-test('runPregraph: Story Atom validator findings end the run done, reported as information; nothing is changed or retried', async () => {
-  const { runPregraph } = await import('./pregraph.mjs');
-  const calls = [];
+test('fit keeps node and expected_version (updates stay updates); at becomes time_points', () => {
+  const fields = { name: { type: 'text' }, time_points: { type: 'ref[]' }, appearance: { type: 'text' } };
+  const e = fit({ node: 'character_a', expected_version: 3, name: 'A', at: 'time_point_0002', bogus: 1, appearance: { hair: 'red' } }, fields);
+  assert.equal(e.node, 'character_a');
+  assert.equal(e.expected_version, 3);
+  assert.deepEqual(e.time_points, ['time_point_0002']);
+  assert.equal(e.appearance, 'hair: red');
+  assert.ok(!('bogus' in e) && !('at' in e));
+});
+
+test('normaliseForms maps singular/plural kinds and refuses wrong kinds', () => {
+  const allowed = { characters: { fields: { name: {} } }, time_point: { fields: { time_point: {} } } };
+  const { kept, dropped } = normaliseForms({ character: [{ name: 'A', x: 1 }], time_point: [], nope: [] }, allowed);
+  assert.deepEqual(kept.characters, [{ name: 'A' }]);
+  assert.deepEqual(dropped, ['nope']);
+  assert.throws(() => normaliseForms({ nope: [] }, allowed), /wrong form kinds/);
+});
+
+test('refused / countOf / receiptOf: rejected entries are counted, never success', () => {
+  assert.equal(refused({ isError: true }), true);
+  assert.equal(refused({ structuredContent: { accepted: false } }), true);
+  assert.equal(refused({ structuredContent: { accepted: true } }), false);
+  assert.equal(countOf({ structuredContent: { last_submit: { rejected_total: 3 } } }), 3);
+  assert.equal(countOf({ structuredContent: { rejected: [1, 2] } }), 2);
+  assert.equal(countOf({ structuredContent: {} }), 0);
+  assert.deepEqual(receiptOf({ structuredContent: { last_submit: { written: 4 } } }), { written: 4 });
+});
+
+const sc = x => ({ structuredContent: x });
+
+test('runPregraph (fake Story Atom, fake model): fan-out Stage 1 written in job order, then each Story Atom job once at high effort', async () => {
+  const tps = [1, 2, 3].map(i => ({ time_point: 'time_point_000' + i, order: i, text: `text of point ${i}` }));
+  const extractJob = i => ({ stage: 'extract', job: 'extract_' + i, time_points: `time_point_000${i}..time_point_000${i}`, instructions: 'extract it', forms: { characters: { fields: { name: {} }, known_nodes: i > 1 ? [{ node: 'character_ann', name: 'Ann', version: 1 }] : [] }, time_point: { fields: {} } } });
+  const later = [
+    { stage: 'cleanup', job: 'cleanup_1', time_points: 'time_point_0001..time_point_0003', instructions: 'CLEANUP-INSTRUCTIONS-XYZ', source: 'src', forms: { characters: { fields: { name: {} } } }, option_lists: {} },
+    { stage: 'l5_pass', job: 'l5_1', instructions: 'L5-INSTRUCTIONS', forms: { characters: { fields: { name: {} } } } },
+    { stage: 'living_stage', job: 'living_1', instructions: 'LIVING-INSTRUCTIONS', forms: { characters: { fields: { name: {} } } } },
+  ];
+  const queue = [extractJob(1), extractJob(2), extractJob(3), ...later];
+  let cursor = 0;
+  const submits = [], names = [];
   const client = { call: async (name, a) => {
-    calls.push(name);
-    const sc = x => ({ structuredContent: x });
-    if (name === 'story_atom_next') return sc({ stage: 'repair', instructions: 'fix', forms: {}, validation: { problems: [
-      { node: 'character_36', kind: 'invalid_form', message: 'not a character' }, { node: 'character_evan', kind: 'missing_born_from', message: 'x' }, { node: 'prop_a', kind: 'missing_born_from', message: 'y' }] } });
+    names.push(name);
+    if (name === 'story_atom_next') return cursor < queue.length ? sc(queue[cursor]) : sc({ stage: 'repair', forms: {}, validation: { problems: [{ kind: 'missing_born_from' }, { kind: 'missing_born_from' }, { kind: 'invalid_form' }] } });
+    if (name === 'story_atom_projects') return sc({ time_points: 3 });
+    if (name === 'story_atom_source') return sc({ source: [...tps].reverse() });
+    if (name === 'story_atom_submit') {
+      submits.push(a); cursor++;
+      return sc({ accepted: true, last_submit: { written: 1, rejected_total: a.job === 'l5_1' ? 1 : 0 } });
+    }
     throw new Error('unexpected ' + name);
   } };
-  const events = [];
-  const r = await runPregraph({ client, project: 'p', report: e => events.push(e), config: { ...CONFIG, replicateToken: 'k', provider: 'replicate' } });
+  const calls = [];
+  const config = { ...CONFIG, replicateToken: 'k', provider: 'replicate', parallel: 8, callModel: async a => {
+    calls.push(a);
+    if (a.system.startsWith('Go through')) {
+      const n = Number(a.prompt.match(/time_point_000(\d)/)[1]);
+      await new Promise(r => setTimeout(r, (4 - n) * 25));   // later points answer first
+      return { text: JSON.stringify({ characters: ['Ann'], action: 'act ' + n }), input: 100, output: 12 };
+    }
+    return { text: JSON.stringify({ forms: { characters: [{ name: 'Z' }] } }), input: 500, output: 40, reasoning: 20 };
+  } };
+  const rows = [];
+  const r = await runPregraph({ client, project: 'p', record: e => rows.push(e), config });
   assert.equal(r.done, true);
   assert.equal(r.story_atom_stage, 'repair');
-  assert.deepEqual(r.validator, { invalid_form: 1, missing_born_from: 2 });
-  assert.deepEqual(calls, ['story_atom_next'], 'no change, no retry, no repair round');
-  assert.ok(events.some(e => e.type === 'done'));
-  assert.ok(!events.some(e => /repair/.test(e.type)));
+  assert.deepEqual(r.validator, { missing_born_from: 2, invalid_form: 1 });
+  assert.equal(r.flagged, 1, 'the rejected entry is counted as flagged');
+  assert.deepEqual(submits.map(s => s.job), ['extract_1', 'extract_2', 'extract_3', 'cleanup_1', 'l5_1', 'living_1']);
+  // Ann is created once (first job), referenced by name afterwards; actions written per point
+  assert.equal(submits[0].forms.characters.length, 1);
+  assert.ok(!submits[1].forms.characters && !submits[2].forms.characters);
+  assert.deepEqual(submits.slice(0, 3).map(s => s.forms.time_point[0].action), ['act 1', 'act 2', 'act 3']);
+  assert.ok(!('action' in submits[0].forms), 'action form not offered by the job');
+  // Story Atom's remaining jobs: one call each, high effort, the job's own instructions in the prompt
+  const jobCalls = calls.filter(c => !c.system.startsWith('Go through'));
+  assert.equal(jobCalls.length, 3);
+  assert.ok(jobCalls.every(c => c.effort === 'high' && c.maxTokens === 32768));
+  assert.ok(jobCalls[0].prompt.includes('CLEANUP-INSTRUCTIONS-XYZ'));
+  assert.ok(jobCalls[1].prompt.includes('L5-INSTRUCTIONS') && jobCalls[2].prompt.includes('LIVING-INSTRUCTIONS'));
+  assert.equal(calls.filter(c => c.system.startsWith('Go through')).length, 3);
+  assert.ok(!names.includes('story_atom_change') && !names.includes('story_atom_window'));
+  assert.equal(rows.filter(x => x.stage === 'stage1').length, 3);
+  assert.equal(rows.filter(x => x.kind === 'stage1_submit').length, 3);
+  assert.ok(rows.some(x => x.kind === 'stage1_summary'));
+  const l5 = rows.find(x => x.job === 'l5_1');
+  assert.equal(l5.rejected, 1);
+  assert.equal(l5.outcome, 'answered');
+  assert.equal(l5.reasoning_tokens, 20);
+});
+
+test('runPregraph: stage1Only stops after the extract jobs; a refused extract submit blocks', async () => {
+  const tps = [{ time_point: 'time_point_0001', order: 1, text: 'hello' }];
+  const job = { stage: 'extract', job: 'extract_1', time_points: 'time_point_0001..time_point_0001', forms: { characters: { known_nodes: [] }, time_point: {} } };
+  let refuse = false, at = 0;
+  const client = { call: async name => {
+    if (name === 'story_atom_next') return sc(at ? { stage: 'cleanup', job: 'c', forms: {} } : job);
+    if (name === 'story_atom_projects') return sc({ time_points: 1 });
+    if (name === 'story_atom_source') return sc({ source: tps });
+    if (name === 'story_atom_submit') { at++; return refuse ? { isError: true, content: [{ text: 'bad' }] } : sc({ accepted: true }); }
+    throw new Error('unexpected ' + name);
+  } };
+  const config = { ...CONFIG, replicateToken: 'k', callModel: async () => ({ text: '{"characters":["Ann"]}', input: 1, output: 1 }) };
+  const ok = await runPregraph({ client, project: 'p', stage1Only: true, config });
+  assert.equal(ok.stage1_done, true);
+  assert.equal(ok.stage1.calls, 1);
+  at = 0; refuse = true;
+  const bad = await runPregraph({ client, project: 'p', config });
+  assert.equal(bad.blocked, true);
+});
+
+test('runPregraph: a refused Story Atom job submit is recorded as given and never re-submitted (13d)', async () => {
+  const job = { stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: { characters: { fields: { name: {} } } } };
+  const submits = [];
+  const client = { call: async (name, a) => {
+    if (name === 'story_atom_next') return sc(job);
+    if (name === 'story_atom_submit') { submits.push(a); return { isError: true, content: [{ text: 'FORMS_MUST_BE_AN_OBJECT' }] }; }
+    throw new Error('unexpected ' + name);
+  } };
+  const config = { ...CONFIG, replicateToken: 'k', callModel: async () => ({ text: '{"characters":[{"name":"Z"}]}', input: 5, output: 5 }) };
+  const rows = [];
+  const r = await runPregraph({ client, project: 'p', record: e => rows.push(e), config });
+  assert.equal(r.blocked, true);
+  assert.equal(submits.length, 1, 'exactly one submit, no empty retry');
+  assert.deepEqual(submits[0].forms, { characters: [{ name: 'Z' }] });
+  const row = rows.find(x => x.job === 'cleanup_1');
+  assert.equal(row.refused, true);
+  assert.match(row.refusal, /FORMS_MUST_BE_AN_OBJECT/);
 });

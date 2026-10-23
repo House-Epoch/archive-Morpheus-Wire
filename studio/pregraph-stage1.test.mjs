@@ -1,87 +1,83 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dialogueRegions, cueNames, filterStage1, STAGE1_RULES, countTokens } from './windows.mjs';
+import { countTokens, timePointsOf } from './windows.mjs';
+import { STAGE1_PROMPT, stage1Forms, stage1Call, stage1Windows, stage1TimePoints, CONFIG } from './pregraph.mjs';
 
-const text = readFileSync(new URL('../../../samples/julie-opening.txt', import.meta.url), 'utf8');
-const regions = dialogueRegions(text), cues = cueNames(text);
-const inside = s => {
-  const start = text.indexOf(s);
-  assert.ok(start >= 0, s);
-  return regions.some(r => start >= r.start && start + s.length <= r.end);
-};
-const wholeWindow = { start: 0, end: text.length, text };
+const TP = 'time_point_0001';
 
-test('regions include real dialogue and exclude description and cues', () => {
-  assert.ok(inside('Everybody wants to know how we met.'));
-  assert.ok(!inside('A small, almost embarrassed laugh.'));
-  assert.ok(!inside('EVAN (V.O.)'));
-  assert.ok(!inside('FADE IN:'));
+test('STAGE1_PROMPT is lean, names all seven aspects and the snake_case naming rule', () => {
+  assert.ok(countTokens(STAGE1_PROMPT) < 250, 'prompt has ' + countTokens(STAGE1_PROMPT) + ' tokens');
+  for (const k of ['characters', 'wardrobe', 'locations', 'props', 'dialogue', 'action', 'time_of_day']) assert.ok(STAGE1_PROMPT.includes(k + ':'), k);
+  assert.match(STAGE1_PROMPT, /snake_case/);
+  assert.match(STAGE1_PROMPT, /character_evan_mercer/);
 });
 
-test('cueNames', () => {
-  for (const n of ['evan', 'milo', 'ben', 'rosa', 'customer']) assert.ok(cues.has(n), n);
-  assert.ok(!cues.has('black') && !cues.has("there's something about julie"));
+test('stage1Forms: a known node is referenced by name, not created again; duplicates collapse', () => {
+  const known = { characters: [{ node: 'character_evan_mercer', name: 'Evan Mercer' }], locations: [], props: [], time_point: [] };
+  const f = stage1Forms({ characters: [{ name: ' evan   MERCER ' }, { name: 'Maya Cole', appearance: 'tall' }, 'Maya  Cole'], props: ['lamp', 'Lamp'] }, TP, known);
+  assert.deepEqual(f.characters, [{ name: 'Maya Cole', appearance: 'tall', time_points: [TP] }]);
+  assert.deepEqual(f.props, [{ name: 'lamp', time_points: [TP] }]);
+  assert.deepEqual(f.time_point, [{ time_point: TP, cast: ['evan   MERCER', 'Maya Cole'], props: ['lamp'] }]);
 });
 
-test('filterStage1 on the Julie opening', () => {
-  const items = {
-    dialogue: ['A small, almost embarrassed laugh.', 'Everybody wants to know how we met.', 'EVAN (V.O.)', '(V.O.)'],
-    characters: ['a guy', '36', 'customer', 'everyman', 'Boyishly handsome', 'school-fundraiser T', 'A MAN', 'he',
-      'EVAN MERCER', 'MILO', 'the tourists', 'Julie', 'CUSTOMER'],
-    props: ['a jukebox', '36'],
-    locations: ['a table', 'THE LAST LIGHT BAR', 'BLACK', '12'],
-  };
-  const { items: kept, dropped } = filterStage1(items, wholeWindow, { regions, cues });
-  assert.deepEqual(kept.dialogue, ['Everybody wants to know how we met.']);
-  assert.equal(dropped.dialogue.length, 3);
-  assert.deepEqual(kept.characters, ['EVAN MERCER', 'MILO', 'the tourists', 'Julie', 'CUSTOMER']);
-  assert.deepEqual(kept.props, ['a jukebox']);
-  assert.deepEqual(kept.locations, ['THE LAST LIGHT BAR', 'BLACK']);
-  assert.deepEqual(dropped.locations, ['a table', '12']);
+test('stage1Forms passes values through verbatim: no checks (dialogue not in source, odd time_of_day)', () => {
+  const f = stage1Forms({ dialogue: ['Not anywhere in the source.'], action: 'He leaves.', time_of_day: 'late night', locations: [{ name: 'Bar', interior_exterior: 'interior' }] }, TP, {});
+  assert.deepEqual(f.dialogue, [{ name: 'Not anywhere in the source.', time_points: [TP] }]);
+  assert.deepEqual(f.action, [{ name: 'He leaves.', time_points: [TP] }]);
+  assert.deepEqual(f.time_of_day, [{ name: 'late night', time_points: [TP] }]);
+  assert.deepEqual(f.locations, [{ name: 'Bar', interior_exterior: 'interior', time_points: [TP] }]);
+  // time_of_day rides in its own time_point entry
+  assert.deepEqual(f.time_point, [
+    { time_point: TP, location: 'Bar', action: 'He leaves.', dialogue: ['Not anywhere in the source.'] },
+    { time_point: TP, time_of_day: 'late night' },
+  ]);
 });
 
-test('windowed dialogue uses absolute offsets', () => {
-  const line = 'Which is funny.';
-  const start = text.indexOf(line) - 20;
-  const w = { start, end: start + 80, text: text.slice(start, start + 80) };
-  assert.deepEqual(filterStage1({ dialogue: [line, 'At the time'] }, w, { regions, cues }).items.dialogue, [line, 'At the time']);
-  assert.deepEqual(filterStage1({ dialogue: ['EVAN (V.O.)'] }, w, { regions, cues }).items.dialogue, []);
+test('stage1Forms: no location key when none; known action/dialogue/time_of_day are not recreated; empty kinds dropped', () => {
+  const known = { action: [{ name: 'He leaves.' }], dialogue: [{ name: 'Hi.' }], time_of_day: [{ name: 'night' }] };
+  const f = stage1Forms({ action: 'He leaves.', dialogue: ['Hi.', 'Bye.'], time_of_day: 'night', characters: [] }, TP, known);
+  assert.deepEqual(Object.keys(f).sort(), ['dialogue', 'time_point']);
+  assert.deepEqual(f.dialogue, [{ name: 'Bye.', time_points: [TP] }]);
+  assert.ok(!('location' in f.time_point[0]));
+  assert.deepEqual(stage1Forms({}, TP, {}), {});
 });
 
-test('no cues, no quotes: no restriction, substring only', () => {
-  const prose = 'The rain kept falling over the harbour all night.';
-  assert.deepEqual(dialogueRegions(prose), []);
-  assert.equal(cueNames(prose).size, 0);
-  const w = { start: 0, end: prose.length, text: prose };
-  const { items } = filterStage1({ dialogue: ['kept falling', 'not in text'] }, w, { regions: [], cues: new Set() });
-  assert.deepEqual(items.dialogue, ['kept falling']);
+test('stage1Forms emits only the kinds the job offers', () => {
+  const f = stage1Forms({ characters: ['Ann'], props: ['cup'], dialogue: ['Hi.'], action: 'Waves.' }, TP, {}, ['characters', 'time_point']);
+  assert.deepEqual(Object.keys(f).sort(), ['characters', 'time_point']);
+  assert.deepEqual(f.time_point[0].cast, ['Ann']);
 });
 
-test('quoted prose dialogue is kept, narration around it is not', () => {
-  const prose = 'He turned away slowly. "We should go now," she said, “before it rains.” The street was empty.';
-  const r = dialogueRegions(prose);
-  assert.equal(r.length, 2);
-  const w = { start: 0, end: prose.length, text: prose };
-  const { items } = filterStage1({ dialogue: ['We should go now,', 'before it rains.', 'The street was empty.'] }, w, { regions: r, cues: new Set() });
-  assert.deepEqual(items.dialogue, ['We should go now,', 'before it rains.']);
+test('timePointsOf matches Story Atom segmentation', () => {
+  const crlf = timePointsOf('  one two\r\nthree\rfour  ');
+  assert.deepEqual(crlf, [{ time_point: 'time_point_0001', order: 1, text: 'one two three four' }]);
+  const words = Array.from({ length: 26 }, (_, i) => 'w' + (i + 1));
+  const two = timePointsOf(words.join('\n'));
+  assert.equal(two.length, 2);
+  assert.equal(two[0].text.split(' ').length, 25);
+  assert.equal(two[1].text, 'w26');
+  assert.equal(two[1].time_point, 'time_point_0002');
+  assert.deepEqual(timePointsOf('   '), []);
 });
 
-test('STAGE1_RULES is compact', () => {
-  assert.ok(countTokens(STAGE1_RULES) < 200, String(countTokens(STAGE1_RULES)));
-});
-
-test('bodyStart: a screenplay title page is never story evidence; prose starts at 0', async () => {
-  const { bodyStart } = await import('./windows.mjs');
-  const t = 'MY TITLE\nStory by Nik\n\nFADE IN:\nBLACK.\nEVAN\nHi.';
-  assert.equal(bodyStart(t), t.indexOf('FADE IN:'));
-  assert.equal(bodyStart('INT. BAR - NIGHT\nEVAN\nHi.'), 0);
-  assert.equal(bodyStart('She said "hi" and left.'), 0);
-});
-
-test('parseReply: "None" written inside a category line means nothing', async () => {
-  const { parseReply } = await import('./windows.mjs');
-  assert.deepEqual(parseReply('C|None: -\nP|None\nL|-\nD|Nonetheless, yes.\nP|cup').props, ['cup']);
-  assert.deepEqual(parseReply('C|None: -').characters, []);
-  assert.deepEqual(parseReply('D|Nonetheless, yes.').dialogue, ['Nonetheless, yes.']);
+test('stage1Call and stage1Windows (fake model): one call per point, tokens recorded, unparsed -> empty answer', async () => {
+  const seen = [], rows = [];
+  const config = { ...CONFIG, parallel: 4, callModel: async a => {
+    seen.push(a);
+    if (a.prompt.startsWith('[time_point_0002]')) return { text: 'no json here', input: 50, output: 3 };
+    return { text: '{"characters":["Ann"],"action":"x"}', input: 60, output: 10, reasoning: 0 };
+  } };
+  const text = Array.from({ length: 60 }, (_, i) => 'w' + i).join(' ');
+  const r = await stage1Windows({ text, record: e => rows.push(e), config });
+  assert.equal(r.windows.length, 3);
+  assert.equal(r.summary.calls, 3);
+  assert.deepEqual(r.windows[1].answer, {});
+  assert.deepEqual(r.windows[0].answer.characters, ['Ann']);
+  assert.ok(seen.every(a => a.effort === 'none' && a.verbosity === 'low' && a.maxTokens === 400 && a.system === STAGE1_PROMPT));
+  assert.equal(rows.filter(x => x.kind === 'model').length, 3);
+  assert.equal(rows.find(x => x.time_point === 'time_point_0002').outcome, 'unparsed');
+  assert.equal(rows.find(x => x.time_point === 'time_point_0001').items.characters, 1);
+  assert.equal(stage1TimePoints, stage1Windows);
+  const one = await stage1Call({ tp: { time_point: TP, text: 'a b' }, config: { ...config, callModel: async () => { throw new Error('boom'); } } });
+  assert.equal(one.error, 'boom');
 });
