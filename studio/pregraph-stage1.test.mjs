@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { countTokens, timePointsOf } from './windows.mjs';
-import { STAGE1_PROMPT, stage1Forms, stage1Call, stage1Windows, stage1TimePoints, CONFIG } from './pregraph.mjs';
+import { STAGE1_PROMPT, stage1Prompt, stage1Forms, stage1Call, stage1Windows, stage1TimePoints, answerFor, callModel, resetMs, retryWaitMs, CONFIG } from './pregraph.mjs';
 
 const TP = 'time_point_0001';
 
@@ -62,7 +62,7 @@ test('timePointsOf matches Story Atom segmentation', () => {
 
 test('stage1Call and stage1Windows (fake model): one call per point, tokens recorded, unparsed -> empty answer', async () => {
   const seen = [], rows = [];
-  const config = { ...CONFIG, parallel: 4, callModel: async a => {
+  const config = { ...CONFIG, parallel: 4, stage1Batch: 1, callModel: async a => {
     seen.push(a);
     if (a.prompt.startsWith('[time_point_0002]')) return { text: 'no json here', input: 50, output: 3 };
     return { text: '{"characters":["Ann"],"action":"x"}', input: 60, output: 10, reasoning: 0 };
@@ -96,4 +96,76 @@ test('stage1Call records the parsed answer and raw text', async () => {
   await stage1Call({ tp: { time_point: TP, text: 'a' }, config, record: e => rows.push(e) });
   assert.deepEqual(rows[0].answer, { action: 'x' });
   assert.equal(rows[0].raw.length, 2000);
+});
+
+// Directive 20: two time points per call, every call in one wave, 429s waited out and the same call retried.
+test('stage1Prompt: one point = STAGE1_PROMPT unchanged; two points change only the batching phrases', () => {
+  assert.equal(stage1Prompt(1), STAGE1_PROMPT);
+  const two = stage1Prompt(2);
+  assert.notEqual(two, STAGE1_PROMPT);
+  assert.match(two, /2 Story Atom time points, each marked \[time_point_id\]/);
+  assert.match(two, /keyed by its time point id/);
+  // the form line and the rules are word for word
+  for (const line of STAGE1_PROMPT.split('\n').slice(1)) assert.ok(two.includes(line), line.slice(0, 40));
+});
+
+test('stage1Windows batch 2: half the calls, all at once, each point gets its own keyed answer', async () => {
+  let running = 0, peak = 0;
+  const seen = [];
+  const config = { ...CONFIG, parallel: 0, stage1Batch: 2, callModel: async a => {
+    seen.push(a); running++; peak = Math.max(peak, running);
+    await new Promise(r => setTimeout(r, 20)); running--;
+    const ids = [...a.prompt.matchAll(/\[(time_point_\d+)\]/g)].map(m => m[1]);
+    return { text: JSON.stringify(Object.fromEntries(ids.map(id => [id, { dialogue: ['line ' + id] }]))), input: 300, output: 100 };
+  } };
+  const text = Array.from({ length: 125 }, (_, i) => 'w' + i).join(' ');   // 5 time points -> 3 calls
+  const r = await stage1Windows({ text, config });
+  assert.equal(seen.length, 3);
+  assert.equal(peak, 3, 'one wave: every call in flight together');
+  assert.ok(seen.every(a => a.system === stage1Prompt(a.prompt.split('\n').length) && a.maxTokens === CONFIG.stage1MaxTokens * a.prompt.split('\n').length));
+  assert.equal(seen[0].prompt.split('\n')[1].startsWith('[time_point_0002] '), true);
+  assert.deepEqual(r.windows.map(w => w.answer.dialogue[0]), [1, 2, 3, 4, 5].map(n => 'line time_point_000' + n));
+  assert.equal(r.summary.calls, 3);
+  assert.equal(r.summary.time_points, 5);
+  assert.equal(r.summary.cost_usd, Number(((900 * 0.10 + 300 * 0.50) / 1e6).toFixed(6)));
+});
+
+test('answerFor: keyed by id or bare number; a missing key is an empty answer', () => {
+  const a = { time_point_0007: { action: 'a' }, '8': { action: 'b' } };
+  assert.deepEqual(answerFor(a, 'time_point_0007', 2), { action: 'a' });
+  assert.deepEqual(answerFor(a, 'time_point_0008', 2), { action: 'b' });
+  assert.deepEqual(answerFor(a, 'time_point_0009', 2), {});
+  assert.deepEqual(answerFor(a, 'time_point_0007', 1), { action: 'a' }, 'a one-point call keyed anyway is unwrapped');
+  const plain = { action: 'c', dialogue: ['x'] };
+  assert.equal(answerFor(plain, 'time_point_0007', 1), plain);
+});
+
+test('callModel openai: a 429 is waited out and the same call retried until it answers; headers logged', async () => {
+  const h = o => new Headers(o);
+  const replies = [
+    { status: 429, headers: h({ 'retry-after-ms': '5' }), body: { error: { code: 'rate_limit_exceeded' } } },
+    { status: 429, headers: h({ 'x-ratelimit-reset-requests': '10ms' }), body: { error: { code: 'slow_down' } } },
+    { status: 200, headers: h({ 'x-ratelimit-limit-requests': '10000', 'x-ratelimit-remaining-tokens': '999000' }),
+      body: { id: 'c1', choices: [{ message: { content: '{}' } }], usage: { prompt_tokens: 3, completion_tokens: 2 } } },
+  ];
+  const bodies = [], hits = [];
+  const config = { ...CONFIG, provider: 'openai', openaiKey: 'k', retryJitterMs: 0, onRateLimit: e => hits.push(e),
+    fetch: async (url, init) => { bodies.push(init.body); const r = replies.shift(); return { status: r.status, ok: r.status < 400, headers: r.headers, json: async () => r.body }; } };
+  const out = await callModel({ model: 'gpt-6-luna', system: 's', prompt: 'p', maxTokens: 10, config });
+  assert.equal(out.rate_limited, 2);
+  assert.equal(new Set(bodies).size, 1, 'the same request each time');
+  assert.deepEqual(hits.map(x => x.code), ['rate_limit_exceeded', 'slow_down']);
+  assert.deepEqual(out.limits, { 'limit-requests': '10000', 'remaining-tokens': '999000' });
+  // an empty quota is final, not retried forever
+  const quota = { ...config, fetch: async () => ({ status: 429, ok: false, headers: h({}), json: async () => ({ error: { code: 'insufficient_quota', message: 'quota' } }) }) };
+  await assert.rejects(callModel({ model: 'm', system: 's', prompt: 'p', maxTokens: 1, config: quota }), /http 429/);
+});
+
+test('resetMs and retryWaitMs read OpenAI spellings', () => {
+  assert.equal(resetMs('6m0s'), 360000);
+  assert.equal(resetMs('1.5s'), 1500);
+  assert.equal(resetMs('20ms'), 20);
+  assert.equal(resetMs(null), undefined);
+  assert.equal(retryWaitMs(new Headers({ 'retry-after': '2' }), 0, { retryJitterMs: 0 }), 2000);
+  assert.equal(retryWaitMs(new Headers({}), 3, { retryJitterMs: 0 }), 8000);
 });

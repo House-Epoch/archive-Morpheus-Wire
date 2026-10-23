@@ -76,7 +76,7 @@ test('runPregraph (fake Story Atom, fake model): fan-out Stage 1 written in job 
     throw new Error('unexpected ' + name);
   } };
   const calls = [];
-  const config = { ...CONFIG, replicateToken: 'k', provider: 'replicate', parallel: 8, callModel: async a => {
+  const config = { ...CONFIG, replicateToken: 'k', provider: 'replicate', parallel: 8, stage1Batch: 1, callModel: async a => {
     calls.push(a);
     if (a.system.startsWith('Go through')) {
       const n = Number(a.prompt.match(/time_point_000(\d)/)[1]);
@@ -133,7 +133,7 @@ test('runPregraph: repeated dialogue = one node each; same character in two time
     if (name === 'story_atom_submit') { submits.push(a); return sc({ accepted: true, last_submit: { written: 3, rejected: [{ kind: 'dialogue', reason: 'BAD' }] } }); }
     throw new Error('unexpected ' + name);
   } };
-  const config = { ...CONFIG, replicateToken: 'k', callModel: async () => ({ text: '{"characters":["Ann"],"dialogue":["Go.","Go."]}', input: 1, output: 1 }) };
+  const config = { ...CONFIG, replicateToken: 'k', stage1Batch: 1, callModel: async () => ({ text: '{"characters":["Ann"],"dialogue":["Go.","Go."]}', input: 1, output: 1 }) };
   const rows = [];
   const r = await runPregraph({ client, project: 'p', record: e => rows.push(e), config });
   assert.equal(r.done, true);

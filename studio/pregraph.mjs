@@ -26,8 +26,12 @@ export const CONFIG = {
   // Stage 1 runs at 'low' by default (live reasoning_effort enum: none|low|medium|high|xhigh); override with PREGRAPH_STAGE1_EFFORT.
   stage1Effort: env.PREGRAPH_STAGE1_EFFORT || 'low',
   repairEffort: env.PREGRAPH_REPAIR_EFFORT || 'high',
-  parallel: num(env.PREGRAPH_PARALLEL, 24),
+  // Directive 20: the whole script in one wave. 0 = every Stage 1 call at once; a positive number caps the pool.
+  parallel: num(env.PREGRAPH_PARALLEL, 0),
+  // Directive 20: time points per Stage 1 call (each still tagged with its own id, as in an SA_EXTRACT_WINDOW job).
+  stage1Batch: Math.max(1, num(env.PREGRAPH_STAGE1_BATCH, 2)),
   // 700 output (reasoning included) + ~290 input keeps a call near the ~1,000 goal; at 400, 10 of 184 LOW calls spent it all on reasoning and answered nothing.
+  // Per time point; a batched call gets stage1MaxTokens x its time points.
   stage1MaxTokens: num(env.PREGRAPH_STAGE1_MAX_TOKENS, 700),
   repairMaxTokens: num(env.PREGRAPH_REPAIR_MAX_TOKENS, 32768),
   replicateToken: env.REPLICATE_API_TOKEN || '',
@@ -47,6 +51,16 @@ export const STAGE1_PROMPT = `Go through this text extraction: one Story Atom ti
 {"characters":[{"name":"","appearance":""}],"wardrobe":[{"name":"","appearance":""}],"locations":[{"name":"","interior_exterior":"interior|exterior"}],"props":[{"name":""}],"dialogue":["exact words spoken"],"action":"what happens","time_of_day":"dawn|morning|midday|afternoon|late_afternoon|dusk|evening|night"}
 characters: the cast present or speaking, each by full name as written, titles attached. wardrobe: an outfit worn. locations: the literal place of this moment. props: objects present or used. dialogue: spoken words exactly as written. action: what happens on screen. time_of_day: only when stated.
 Naming: names in plain words; code builds each id as full-word lowercase snake_case with its kind prefix (character_evan_mercer, time_point_0001); never write ids or short names.`;
+/**
+ * The Stage 1 prompt for a call of `n` time points: STAGE1_PROMPT as is for one; for more, only the two phrases batching
+ * needs change (how many points, and one form per point keyed by its id). The form and the rules stay word for word.
+ */
+export function stage1Prompt(n = 1) {
+  if (n <= 1) return STAGE1_PROMPT;
+  return STAGE1_PROMPT
+    .replace('one Story Atom time point.', `${n} Story Atom time points, each marked [time_point_id].`)
+    .replace('fill the form as one JSON object (leave out empty keys):', 'fill the form for each time point, as one JSON object keyed by its time point id ({"time_point_0001":{...},"time_point_0002":{...}}), leave out empty keys. The form:');
+}
 // Story Atom's own jobs after Stage 1: one call each.
 // The host (this file) runs Story Atom's tools: it fetched this job and submits the reply as the job's forms. The job's
 // instructions describe Story Atom's tool loop; this line only tells the model that the loop is run for it (transport).
@@ -54,6 +68,23 @@ const JOB_SYSTEM = 'You answer one Story Atom graph job. Follow its instructions
 
 class TransportError extends Error { constructor(m) { super(m); this.transport = true; } }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// OpenAI's rate-limit headers, without the "x-ratelimit-" prefix (limit/remaining/reset for requests and tokens).
+const RATE_HEADERS = ['limit-requests', 'limit-tokens', 'remaining-requests', 'remaining-tokens', 'reset-requests', 'reset-tokens'];
+export const limitsOf = h => Object.fromEntries(RATE_HEADERS.map(k => [k, h?.get?.('x-ratelimit-' + k)]).filter(([, v]) => v != null));
+/** OpenAI's reset spelling ("20ms", "1s", "6m0s", "1h2m3.5s") in ms; undefined when it can't be read. */
+export function resetMs(v) {
+  let ms = 0, any = false;
+  for (const [, n, u] of String(v ?? '').matchAll(/(\d+(?:\.\d+)?)(ms|h|m|s)/g)) { any = true; ms += Number(n) * { ms: 1, s: 1e3, m: 6e4, h: 36e5 }[u]; }
+  return any ? ms : undefined;
+}
+/** How long to wait after a 429: the server's retry-after, else its reset time, else exponential; plus jitter. */
+export function retryWaitMs(h, attempt = 0, config = {}) {
+  const ra = Number(h?.get?.('retry-after-ms')) || (Number(h?.get?.('retry-after')) * 1000) || 0;
+  const reset = Math.max(resetMs(h?.get?.('x-ratelimit-reset-requests')) ?? 0, resetMs(h?.get?.('x-ratelimit-reset-tokens')) ?? 0);
+  const base = ra || reset || Math.min(30000, 1000 * 2 ** attempt);
+  return Math.round(Math.min(config.maxRetryWaitMs ?? 60000, base) + Math.random() * (config.retryJitterMs ?? 1000));
+}
 const nz = v => Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : undefined;
 
 /** Token usage from either of Replicate's metric spellings (token_input_count or input_token_count). */
@@ -76,14 +107,33 @@ async function http(url, init, signal) {
  */
 export async function callModel({ model, system, prompt, effort, maxTokens, verbosity, signal, config = CONFIG }) {
   if (config.provider === 'openai') {
-    const body = await http(`${config.openaiBase}/chat/completions`, {
+    const init = {
       method: 'POST', headers: { Authorization: 'Bearer ' + config.openaiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: model.replace(/^openai\//, ''), messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }],
         ...(effort ? { reasoning_effort: effort } : {}), max_completion_tokens: maxTokens, ...(verbosity ? { verbosity } : {}) }),
-    }, signal);
-    const u = body.usage || {};
-    return { text: String(body.choices?.[0]?.message?.content ?? ''), input: nz(u.prompt_tokens), output: nz(u.completion_tokens),
-      reasoning: nz(u.completion_tokens_details?.reasoning_tokens), id: body.id, metrics: u };
+    };
+    // Directive 20: a 429 (rate limit or slow_down) is waited out and the SAME call retried until it goes through; it is
+    // never dropped. Only an empty quota (insufficient_quota) is final. Rate-limit headers come back with every answer.
+    const doFetch = config.fetch ?? fetch;
+    let limited = 0, waited = 0;
+    for (;;) {
+      let res;
+      try { res = await doFetch(`${config.openaiBase}/chat/completions`, { ...init, signal }); }
+      catch (e) { if (signal?.aborted) throw e; throw new TransportError('network: ' + e.message); }
+      const body = await res.json().catch(() => ({}));
+      const limits = limitsOf(res.headers);
+      if (res.status === 429 && body.error?.code !== 'insufficient_quota') {
+        const ms = retryWaitMs(res.headers, limited++, config);
+        config.onRateLimit?.({ attempt: limited, wait_ms: ms, code: body.error?.code ?? body.error?.type ?? null, limits });
+        waited += ms; await sleep(ms);
+        if (signal?.aborted) throw new Error('aborted');
+        continue;
+      }
+      if (!res.ok) throw Object.assign(new TransportError(`http ${res.status}: ${String(body.error?.message || body.error || '').slice(0, 300)}`), { limited, waited });
+      const u = body.usage || {};
+      return { text: String(body.choices?.[0]?.message?.content ?? ''), input: nz(u.prompt_tokens), output: nz(u.completion_tokens),
+        reasoning: nz(u.completion_tokens_details?.reasoning_tokens), id: body.id, metrics: u, limits, rate_limited: limited, rate_wait_ms: waited };
+    }
   }
   const auth = { Authorization: 'Bearer ' + config.replicateToken };
   let p = await http(`${REPLICATE}/models/${model}/predictions`, {
@@ -242,61 +292,96 @@ export function stage1Forms(answer, tp, known = {}, offered = null) {
   return forms;
 }
 
-const summarise = (rows, config, started) => {
-  const ok = rows.filter(r => !r.error), totals = ok.map(r => r.tokens.total);
+// gpt-6-luna list prices (Nik, directive 20), USD per million tokens; the cost line is an estimate from measured tokens.
+const PRICE = { input: num(env.PREGRAPH_STAGE1_PRICE_IN, 0.10), output: num(env.PREGRAPH_STAGE1_PRICE_OUT, 0.50) };
+/** Stage 1 numbers over its CALLS (one call = up to stage1Batch time points). */
+const summarise = (calls, config, started, extra = {}) => {
+  const ok = calls.filter(r => !r.error), totals = ok.map(r => r.tokens.total);
+  const sum = k => ok.reduce((x, r) => x + (r.tokens[k] || 0), 0);
+  const starts = calls.map(r => r.started).filter(Number.isFinite), ends = calls.map(r => r.ended).filter(Number.isFinite);
   return {
-    calls: rows.length, failed: rows.length - ok.length,
+    calls: calls.length, failed: calls.length - ok.length, time_points: calls.reduce((n, r) => n + r.time_points.length, 0), batch: config.stage1Batch ?? 1,
     tokens: { median: stat(totals, 0.5), p95: stat(totals, 0.95), max: Math.max(0, ...totals), total: totals.reduce((x, y) => x + y, 0) },
-    input: { median: stat(ok.map(r => r.tokens.input), 0.5), max: Math.max(0, ...ok.map(r => r.tokens.input)) },
-    output: { median: stat(ok.map(r => r.tokens.output), 0.5), max: Math.max(0, ...ok.map(r => r.tokens.output)) },
-    wall_ms: Date.now() - started, model: config.stage1Model, provider: config.provider, effort: config.stage1Effort,
+    input: { median: stat(ok.map(r => r.tokens.input), 0.5), max: Math.max(0, ...ok.map(r => r.tokens.input)), total: sum('input') },
+    output: { median: stat(ok.map(r => r.tokens.output), 0.5), max: Math.max(0, ...ok.map(r => r.tokens.output)), total: sum('output') },
+    cost_usd: Number(((sum('input') * PRICE.input + sum('output') * PRICE.output) / 1e6).toFixed(6)),
+    call_ms: { median: stat(ok.map(r => r.ms), 0.5), max: Math.max(0, ...ok.map(r => r.ms)) },
+    // wave_ms: first call sent -> last call answered (the model side only); wall_ms: all of Stage 1 incl. Story Atom writes.
+    wave_ms: starts.length && ends.length ? Math.max(...ends) - Math.min(...starts) : 0,
+    rate_limited: calls.reduce((n, r) => n + (r.rate_limited || 0), 0), rate_limited_calls: calls.filter(r => r.rate_limited).length,
+    rate_wait_ms: calls.reduce((n, r) => n + (r.rate_wait_ms || 0), 0),
+    limits_first: calls.find(r => r.limits && Object.keys(r.limits).length)?.limits ?? null,
+    wall_ms: Date.now() - started, model: config.stage1Model, provider: config.provider, effort: config.stage1Effort, parallel: config.parallel || 'all', ...extra,
   };
 };
 
-/**
- * One Stage 1 call: one Story Atom time point `tp` ({time_point, text}) in, one answer out. One retry on a transport
- * failure only. An unparsed reply is an empty answer (outcome 'unparsed'). Records one cost row.
- */
-export async function stage1Call({ tp, config = CONFIG, signal, record = async () => {} }) {
-  const ask = config.callModel ?? callModel;
-  const prompt = `[${tp.time_point}] ${tp.text}`;
-  const t0 = Date.now();
-  let out = null, error = '';
-  for (let attempt = 1; attempt <= 2 && !out; attempt++) {
-    if (signal?.aborted) { error = 'aborted'; break; }
-    try { out = await ask({ model: config.stage1Model, system: STAGE1_PROMPT, prompt, effort: config.stage1Effort, maxTokens: config.stage1MaxTokens, verbosity: 'low', signal, config }); }
-    catch (e) { error = e.message; if (!e.transport || signal?.aborted) break; }
-  }
-  const ms = Date.now() - t0;
-  let answer = {}, outcome = out ? 'answered' : 'failed', estimated = false, input = out?.input, output = out?.output;
-  if (out) {
-    try { answer = answerOf(out.text); } catch { answer = {}; outcome = 'unparsed'; }
-    if (input === undefined) { input = countTokens(STAGE1_PROMPT) + countTokens(prompt); estimated = true; }
-    if (output === undefined) { output = countTokens(out.text); estimated = true; }
-  }
-  const tokens = { input: input ?? 0, output: output ?? 0, total: (input ?? 0) + (output ?? 0) };
-  await record({ kind: 'model', stage: 'stage1', provider: config.provider, model: config.stage1Model, effort: config.stage1Effort, time_point: tp.time_point,
-    input_tokens: tokens.input, output_tokens: tokens.output, total_tokens: tokens.total, ...(estimated ? { tokens_estimated: true } : {}),
-    ...(out?.reasoning !== undefined ? { reasoning_tokens: out.reasoning } : {}), ms, outcome, ...(out ? {} : { reason: error || 'failed' }), items: countsOf(answer),
-    answer, raw: String(out?.text ?? '').slice(0, 2000) });
-  return { time_point: tp.time_point, text: tp.text, answer, tokens, ms, ...(out ? {} : { error: error || 'failed' }) };
+// A batched answer's part for one time point: keyed by its id (or just its number); a one-point call is the answer itself.
+const digitsOf = k => String(k).match(/(\d+)\s*\]?\s*$/)?.[1];
+export function answerFor(answer, tp, n) {
+  const want = Number(digitsOf(tp));
+  for (const [k, v] of Object.entries(answer || {})) if (/^\W*(time_point_)?\d+\W*$/.test(k) && v && typeof v === 'object' && !Array.isArray(v) && Number(digitsOf(k)) === want) return v;
+  return n <= 1 ? answer : {};
 }
 
 /**
- * Offline measurement: the text cut into Story Atom's time points, one Stage 1 call each in a bounded pool.
- * Returns {windows: [{time_point, text, answer, tokens, ms, error?}], summary}.
+ * One Stage 1 call: `tps` (Story Atom time points [{time_point, text}], stage1Batch of them; `tp` = one) in, one answer
+ * per point out. Source as Story Atom tags it ("[time_point_0001] text" per line). 429s are waited out inside callModel;
+ * one more try on any other transport failure. An unparsed reply is an empty answer ('unparsed'). One cost row per call.
+ * Returns {time_points, tokens, ms, started, ended, rate_limited, limits, error?, rows: [{time_point, text, answer}]}.
+ */
+export async function stage1Call({ tp, tps = [tp], config = CONFIG, signal, record = async () => {} }) {
+  const ask = config.callModel ?? callModel;
+  const n = tps.length, system = stage1Prompt(n);
+  const prompt = tps.map(t => `[${t.time_point}] ${t.text}`).join('\n');
+  const t0 = Date.now();
+  let out = null, error = '', limited = 0, waited = 0;
+  for (let attempt = 1; attempt <= 2 && !out; attempt++) {
+    if (signal?.aborted) { error = 'aborted'; break; }
+    try { out = await ask({ model: config.stage1Model, system, prompt, effort: config.stage1Effort, maxTokens: config.stage1MaxTokens * n, verbosity: 'low', signal, config }); }
+    catch (e) { error = e.message; limited += e.limited || 0; waited += e.waited || 0; if (!e.transport || signal?.aborted) break; }
+  }
+  const ended = Date.now(), ms = ended - t0;
+  limited += out?.rate_limited || 0; waited += out?.rate_wait_ms || 0;
+  let answer = {}, outcome = out ? 'answered' : 'failed', estimated = false, input = out?.input, output = out?.output;
+  if (out) {
+    try { answer = answerOf(out.text); } catch { answer = {}; outcome = 'unparsed'; }
+    if (input === undefined) { input = countTokens(system) + countTokens(prompt); estimated = true; }
+    if (output === undefined) { output = countTokens(out.text); estimated = true; }
+  }
+  const tokens = { input: input ?? 0, output: output ?? 0, total: (input ?? 0) + (output ?? 0) };
+  const rows = tps.map(t => ({ time_point: t.time_point, text: t.text, answer: answerFor(answer, t.time_point, n) }));
+  await record({ kind: 'model', stage: 'stage1', provider: config.provider, model: config.stage1Model, effort: config.stage1Effort, time_point: tps[0]?.time_point,
+    time_points: tps.map(t => t.time_point), batch: n,
+    input_tokens: tokens.input, output_tokens: tokens.output, total_tokens: tokens.total, ...(estimated ? { tokens_estimated: true } : {}),
+    ...(out?.reasoning !== undefined ? { reasoning_tokens: out.reasoning } : {}), ms, started_at: new Date(t0).toISOString(), outcome, ...(out ? {} : { reason: error || 'failed' }),
+    ...(limited ? { rate_limited: limited, rate_wait_ms: waited } : {}), ...(out?.limits && Object.keys(out.limits).length ? { limits: out.limits } : {}),
+    items: n <= 1 ? countsOf(answer) : Object.fromEntries(rows.map(r => [r.time_point, countsOf(r.answer)])),
+    answer, raw: String(out?.text ?? '').slice(0, 2000 * n) });
+  return { time_points: tps.map(t => t.time_point), tokens, ms, started: t0, ended, rate_limited: limited, rate_wait_ms: waited, limits: out?.limits ?? null,
+    ...(out ? {} : { error: error || 'failed' }), rows,
+    // the one-point shape, kept for callers of a single time point
+    ...(n === 1 ? { time_point: tps[0].time_point, text: tps[0].text, answer } : {}) };
+}
+/** Story Atom time points cut into Stage 1 calls of `size` consecutive points. */
+export const batchesOf = (tps, size = 1) => Array.from({ length: Math.ceil(tps.length / size) }, (_, i) => tps.slice(i * size, i * size + size));
+const limitOf = (config, n) => config.parallel > 0 ? config.parallel : n;
+
+/**
+ * Offline measurement: the text cut into Story Atom's time points, stage1Batch per call, all calls in one wave
+ * (or a pool of `parallel`). Returns {windows: [{time_point, text, answer, tokens, ms, error?}], calls, summary}.
  */
 export async function stage1Windows({ text, report = () => {}, record = async () => {}, signal, config = CONFIG }) {
-  const points = timePointsOf(text), started = Date.now(), windows = new Array(points.length);
-  report({ type: 'stage1', windows: points.length, parallel: config.parallel });
+  const points = timePointsOf(text), started = Date.now(), batches = batchesOf(points, config.stage1Batch ?? 1), calls = new Array(batches.length);
+  report({ type: 'stage1', windows: points.length, calls: batches.length, parallel: limitOf(config, batches.length) });
   let finished = 0;
-  await pool(points.map((tp, i) => [tp, i]), config.parallel, async ([tp, i]) => {
-    windows[i] = await stage1Call({ tp, config, signal, record });
-    report({ type: 'windows_done', done: ++finished, of: points.length });
+  await pool(batches.map((b, i) => [b, i]), limitOf(config, batches.length), async ([b, i]) => {
+    calls[i] = await stage1Call({ tps: b, config, signal, record });
+    report({ type: 'windows_done', done: ++finished, of: batches.length });
   });
-  const summary = summarise(windows, config, started);
+  const windows = calls.flatMap(c => c.rows.map(r => ({ ...r, tokens: c.tokens, ms: c.ms, ...(c.error ? { error: c.error } : {}) })));
+  const summary = summarise(calls, config, started);
   await record({ kind: 'stage1_summary', ...summary });
-  return { windows, summary };
+  return { windows, calls, summary };
 }
 export const stage1TimePoints = stage1Windows;
 
@@ -374,11 +459,16 @@ export async function runPregraph({ client, project, report = () => {}, record =
     const ctl = new AbortController();
     signal?.addEventListener('abort', () => ctl.abort());
     const started = Date.now(), rows = [], waiting = new Map();
+    let submitMs = 0;
     for (const t of texts) { let resolve; const promise = new Promise(r => { resolve = r; }); waiting.set(t.time_point, { promise, resolve }); }
-    report({ type: 'stage1', windows: texts.length, parallel: config.parallel });
-    const fan = pool(texts, config.parallel, async t => {
-      const row = await stage1Call({ tp: t, config, signal: ctl.signal, record });
-      rows.push(row); waiting.get(t.time_point).resolve(row);
+    // Directive 20: stage1Batch time points per call, every call in one wave (parallel 0 = all at once).
+    const batches = batchesOf(texts, config.stage1Batch ?? 1), limit = limitOf(config, batches.length);
+    report({ type: 'stage1', windows: texts.length, calls: batches.length, batch: config.stage1Batch ?? 1, parallel: limit });
+    const fan = pool(batches, limit, async b => {
+      const call = await stage1Call({ tps: b, config, signal: ctl.signal, record });
+      rows.push(call);
+      for (const row of call.rows) waiting.get(row.time_point).resolve(row);
+      if (rows.length === batches.length) report({ type: 'stage1_wave_done', calls: rows.length, wave_ms: Date.now() - started });
     });
     fan.catch(() => {});
     const bail = extra => { ctl.abort(); return result(extra); };
@@ -411,7 +501,9 @@ export async function runPregraph({ client, project, report = () => {}, record =
           }
         }
       }
+      const s0 = Date.now();
       const { reply, recovered, moved } = await submit(job, forms);
+      submitMs += Date.now() - s0;
       if (refused(reply)) { const r = blockedBy(job, reply); ctl.abort(); return r; }
       tally.flagged += countOf(reply); tally.jobs++; tally.time_points += ids.length;
       await record({ kind: 'stage1_submit', project, job: job.job, sent: Object.fromEntries(Object.entries(forms).map(([k, v]) => [k, v.length])), written: receiptOf(reply).written, rejected: countOf(reply),
@@ -420,7 +512,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
       job = recovered ? moved : await after(reply);
     }
     await fan;
-    summary = summarise(rows, config, started);
+    summary = summarise(rows, config, started, { submits: tally.jobs, submit_ms: submitMs });
     await record({ kind: 'stage1_summary', ...summary });
     if (summary.failed) report({ type: 'windows_failed', failed: summary.failed, of: summary.calls });
   }
