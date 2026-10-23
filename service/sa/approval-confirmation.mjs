@@ -85,6 +85,8 @@ async function forwardDecision(ctx,user,a,reserved,w){
 }
 export async function conversationApproval(ctx,user,a){
   if(!SCOPES.every(s=>ctx.scopes?.includes(s)))fail('FORBIDDEN_SCOPE');
+  // Local app: only the widget's Approve press grants approval. A chat/voice answer is never consent here.
+  if(ctx.local&&['confirm','retry_delivery'].includes(a.action))fail('WIDGET_APPROVAL_ONLY_LOCAL');
   const project=await ownedProject(ctx.store,user,a.project_id),ws=await getWorkspace(ctx.store,a.project_id,a.workspace_id);
   if(!/^wave_[a-f0-9]{32}$/.test(a.wave_id||''))fail('INVALID_APPROVAL');
   const w=validWave(await ctx.morpheus.reviewWave(user,{project_id:a.project_id,workspace_id:ws.id,wave_id:a.wave_id}),a);

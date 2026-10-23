@@ -48,3 +48,15 @@ test('invalid or missing previews cannot enter graph metadata',()=>{
    links:[{media_id:'media_x',node:'character_test',role:'icon'}],previews:{'media_x':'javascript:alert(1)'}},[],[{id:'character_test',kind:'characters',fields:{}}],[]);
  assert.equal(graph.nodes[0].thumbnail_url,undefined);assert.deepEqual(graph.nodes[0].media,[]);
 });
+
+test('preview URLs: https and same-origin /api/ paths are accepted; other schemes and origins are rejected',()=>{
+ const run=url=>{
+  const graph={nodes:[{id:'character_ren',type:'L4.CAST',label:'Ren'}],timepoints:[],edges:[]};
+  const media=[{media_id:'media_a',status:'ready',variant:'clean',mime_type:'image/png',width:10,height:10}];
+  const links=[{media_id:'media_a',node:'character_ren',role:'icon',slot:'icon',variant:'clean'}];
+  return decorateGraphMedia(graph,{media,links,previews:{media_a:url}},[],[{id:'character_ren',kind:'characters',time_points:[],fields:{}}],[]).nodes[0].thumbnail_url;
+ };
+ assert.equal(run('https://cdn.invalid/a.webp'),'https://cdn.invalid/a.webp');
+ assert.equal(run('/api/projects/p1/media/x/a.png.chat-preview.webp'),'/api/projects/p1/media/x/a.png.chat-preview.webp');
+ for(const bad of ['http://evil/a.webp','//evil/a.webp','javascript:alert(1)','/apix/a','api/a','/\evil'])assert.equal(run(bad),undefined,bad);
+});

@@ -6,7 +6,7 @@
 // State lives only in the store (Supabase sa_* in production). The old filesystem run store is not on this path.
 import { createSdkBridge } from './sdk/bridge.mjs';
 import { randomUUID } from 'node:crypto';
-import { TOOLS, callTool, SKILL, REINFORCEMENT } from './sa/tools.mjs';
+import { TOOLS, PERSON_ONLY, callTool, SKILL, REINFORCEMENT } from './sa/tools.mjs';
 import { handleInternal } from './sa/internal.mjs';
 import { verifyToken, bearerOf, SCOPES } from './sa/auth.mjs';
 import { morpheusClient } from './sa/morpheus.mjs';
@@ -33,6 +33,7 @@ const MESSAGES = {
   MORPHEUS_NOT_CONFIGURED: 'Morpheus Wire is not connected to this Story Atom service.',
   MORPHEUS_REJECTED: 'Morpheus Wire refused this handoff. Read saved approval/job state before deciding whether another action is safe.',
   PRESS_NOT_FROM_WIDGET: 'Only the person can press this, in the widget. Show the widget instead.',
+  WIDGET_APPROVAL_ONLY_LOCAL: 'In the local app a chat or voice answer cannot approve a paid wave. The person must press Approve in the approval widget.',
   PRESS_REQUIRED: 'This widget action needs a real person press. A saved wave also supports the separate story_atom_approval contextual chat/voice confirmation flow.',
 };
 const code = e => (typeof e?.message === 'string' && /^[A-Z][A-Z0-9_]*$/.test(e.message) ? e.message : 'INTERNAL_ERROR');
@@ -83,15 +84,17 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
       return { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'story-atom', version: '0.3.0' },
         instructions: 'You are connected to Story Atom. Follow this skill exactly. Begin with story_atom_projects or story_atom_start.\n\n' + SKILL() + '\n\n' + REINFORCEMENT };
     }
-    if (m.method === 'tools/list') return { tools: TOOLS };
+    if (m.method === 'tools/list') return { tools: env.SA_LOCAL_USER ? TOOLS.filter(t => !PERSON_ONLY.has(t.name)) : TOOLS };   // local: the person's press is never offered to a CLI/agent
     if (m.method === 'ping') return {};
     if (m.method === 'tools/call') {
       const name = m.params?.name, args = m.params?.arguments || {}, t0 = Date.now();
       const base = { tool: name, user_id: who?.user_id, project_id: typeof args.project_id === 'string' ? args.project_id : null, host: hostOf.get(sid) ?? null,
         args_size: Buffer.byteLength(JSON.stringify(args)) };
       try {
+        // local mode: a press (approve / regenerate / rebase) only reaches Story Atom through the SDK bridge (/internal/sdk/mcp: service token + the person's token), never this agent-facing endpoint
+        if (env.SA_LOCAL_USER && PERSON_ONLY.has(name)) throw new Error('PRESS_NOT_FROM_WIDGET');
         if (WRITE_TOOLS.has(name) && !who.scopes.includes('projects:write')) throw new Error('FORBIDDEN_SCOPE');
-        const out = await callTool({ store, morpheus, deps, pressSecret,scopes:who.scopes }, who.user_id, name, args);
+        const out = await callTool({ store, morpheus, deps, pressSecret,scopes:who.scopes, local: Boolean(env.SA_LOCAL_USER) }, who.user_id, name, args);
         if(WRITE_TOOLS.has(name))sdkBridge.stream.notify();
         await observe({ ...base, ok: true, latency_ms: Date.now() - t0 });
         // _meta is widget-only (HOST CONTRACT §5): the widget ticket rides there, never in the model's text or structuredContent

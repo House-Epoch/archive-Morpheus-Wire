@@ -3,6 +3,8 @@
 // Only short-lived private WebP thumbnail URLs returned by Morpheus are accepted.
 const IMAGE=/^image\/(?:webp|png|jpeg)$/;
 const isId=v=>typeof v==='string'&&/^[a-z][a-z0-9_]*$/.test(v);
+// https:// URLs, or a same-origin relative path under /api/ (local mode); never http://, protocol-relative or script schemes.
+const previewUrlOk=u=>u.startsWith('https://')||(u.startsWith('/api/')&&!u.includes('\\')&&!/[\u0000-\u001f]/.test(u));
 const number=v=>Number.isFinite(Number(v))?Number(v):null;
 const isCurrent=l=>l.is_current!==false&&!l.stale&&!l.is_stale&&l.variant!=='tagged';
 const asIds=value=>Array.isArray(value)?value.filter(isId):typeof value==='string'&&isId(value)?[value]:[];
@@ -25,7 +27,7 @@ export function decorateGraphMedia(graph,{media=[],links=[],previews={}}={},work
  for(const link of links){
    if(!isCurrent(link))continue;
    const asset=assets.get(link.media_id),url=previews[link.media_id];
-   if(!asset||typeof url!=='string'||!url.startsWith('https://'))continue;
+   if(!asset||typeof url!=='string'||!previewUrlOk(url))continue;
    // The SDK only consumes Morpheus-signed image thumbnails, never arbitrary graph text.
    let target=link.time_point&&['frame','board','clip','comic_page'].includes(link.role)?link.time_point:link.node;
    if(link.role==='style_ref'&&workspaceById.has(target))target=workspaceById.get(target).media_style;

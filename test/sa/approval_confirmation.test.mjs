@@ -165,3 +165,21 @@ test('native authenticated MCP exposes and operates the same model-visible tool 
  assert.equal(x.state.forwards.length,1);
  assert.ok(!JSON.stringify(logs).includes('Yep!'));assert.ok(!JSON.stringify(await x.store.list('sh_observations')).includes('Yep!'));
 });
+test('local mode: chat/voice confirm and retry_delivery are refused, only the widget press can approve; present/status still work',async()=>{
+ const x=await fixture();
+ const local=createSdkBridge({store:x.store,env:{...x.env,SA_LOCAL_USER:'user_local'},morpheus:x.morpheus,deps:x.deps});
+ const lcall=async(name,args)=>(await local(x.headers,{id:1,method:'tools/call',params:{name,arguments:args}})).body.result;
+ const p=(await lcall('story_atom_approval',{...x.base,action:'present'})).structuredContent;
+ assert.equal(p.outcome,'awaiting_person');
+ for(const action of ['confirm','retry_delivery']){
+  const out=await lcall('story_atom_approval',{...x.base,action,presentation_id:p.presentation_id,channel:'chat',person_quote:'yes',in_reply_to_presented_estimate:true});
+  assert.equal(out.isError,true);assert.equal(out.structuredContent.code,'WIDGET_APPROVAL_ONLY_LOCAL');
+ }
+ assert.equal(x.state.forwards.length,0,'nothing was delivered to Morpheus Wire');
+ assert.equal(x.state.wave.state,'pending_approval');
+ const s=(await lcall('story_atom_approval',{...x.base,action:'status',presentation_id:p.presentation_id})).structuredContent;
+ assert.equal(s.outcome,'awaiting_person');
+ assert.equal((await x.store.list('sa_runs'))[0].result.decision,null,'no decision was recorded');
+ // the cloud-mode bridge is unchanged
+ assert.equal((await x.confirm(p,'yes')).structuredContent.outcome,'approved');
+});
