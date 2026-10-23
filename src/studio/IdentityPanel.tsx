@@ -19,6 +19,12 @@ const lines = new Map<string, string>();
 const lineKey = (project: string, id: string) => project + '\u0000' + id;
 const SHOWN = 3;
 
+/** Slices are cut at a fixed word count: mark a cut start or end with an ellipsis. */
+function passageText(parts: string[]): string {
+  const t = parts.map(x => x.trim()).filter(Boolean).join(' ');
+  return (/^[A-Z"'“‘(\d]/.test(t) ? '' : '…') + t + (/[.!?"'”’):]$/.test(t) ? '' : '…');
+}
+
 type Entry = { key: string; label: string; timepoints: string[] };
 
 /** The right-side details for a node: every name it goes by, where each appears, and the source lines behind them. */
@@ -51,25 +57,25 @@ export function IdentityPanel({ token, project, graph, shaped, nodeId, nav, onCl
     return out.sort((a, b) => (index.get(a) ?? 0) - (index.get(b) ?? 0));
   }, [group, shaped.graph.edges, nodeId, index]);
   const entries: Entry[] = useMemo(() => {
-    if (!group) return [];
-    return [{ key: nodeId, label: node?.label ?? group.label, timepoints: group.timepoints },
-      ...group.members.filter(m => m.id !== nodeId).map(m => ({ key: m.id, label: m.label, timepoints: m.timepoints }))];
-  }, [group, node, nodeId]);
+    const main = { key: nodeId, label: node?.label ?? group?.label ?? '', timepoints: own };
+    return [...(own.length ? [main] : []),
+      ...(group ? group.members.filter(m => m.id !== nodeId && m.label !== main.label).map(m => ({ key: m.id, label: m.label, timepoints: m.timepoints })) : [])];
+  }, [group, node, nodeId, own]);
   const total = useMemo(() => {
     const u = new Set(own);
     for (const e of entries) for (const t of e.timepoints) u.add(t);
     return u.size;
   }, [own, entries]);
   const disguises = shaped.disguises.filter(d => d.node === nodeId || d.of === nodeId);
-  const hasAka = !!group && group.members.some(m => m.id !== nodeId);
+  const others = entries.filter(e => e.key !== nodeId);
+  const hasAka = others.length > 0;
 
   // Which time points' lines are on screen right now.
   const wanted = useMemo(() => {
-    if (!hasAka) return [];
     const ids: string[] = [];
     for (const e of entries) for (const t of all[e.key] ? e.timepoints : e.timepoints.slice(0, SHOWN)) if (!ids.includes(t)) ids.push(t);
     return ids;
-  }, [entries, all, hasAka]);
+  }, [entries, all]);
   const missing = wanted.filter(id => !lines.has(lineKey(project, id)));
   const missingKey = missing.join(',');
   useEffect(() => {
@@ -102,16 +108,22 @@ export function IdentityPanel({ token, project, graph, shaped, nodeId, nav, onCl
   const go = (id: string) => { nav.selectById(shaped.canonicalOf.get(id) ?? id); onOpen(shaped.canonicalOf.get(id) ?? id); };
   const chips = (tps: string[]) => (
     <span className="st-id-chips">
-      {tps.map(t => <button key={t} type="button" className="st-id-chip" aria-label={'Go to time point ' + ((index.get(t) ?? 0) + 1)} onClick={() => nav.selectById(t)}>{(index.get(t) ?? 0) + 1}</button>)}
+      {tps.map(t => <button key={t} type="button" className="st-id-chip" aria-label={'Time point ' + ((index.get(t) ?? 0) + 1)} title={'Time point ' + ((index.get(t) ?? 0) + 1)} onClick={() => nav.selectById(t)}>{(index.get(t) ?? 0) + 1}</button>)}
     </span>
   );
   const nameButton = (id: string) => <button type="button" className="st-id-link" onClick={() => go(id)}>{nameOf.get(id) ?? id}</button>;
   const evidence = (e: Entry) => {
     const open = all[e.key], list = open ? e.timepoints : e.timepoints.slice(0, SHOWN);
-    const shown = list.filter(t => lines.get(lineKey(project, t)));
+    const have = list.filter(t => lines.get(lineKey(project, t)));
+    // Consecutive time points read as one passage.
+    const passages: string[][] = [];
+    for (const t of have) {
+      const last = passages[passages.length - 1];
+      if (last && (index.get(t) ?? -2) === (index.get(last[last.length - 1]) ?? -9) + 1) last.push(t); else passages.push([t]);
+    }
     return (
       <>
-        {shown.length ? <ul className="st-id-lines">{shown.map(t => <li key={t}>{lines.get(lineKey(project, t))}</li>)}</ul>
+        {passages.length ? <ul className="st-id-lines">{passages.map(p => <li key={p[0]}>{passageText(p.map(t => lines.get(lineKey(project, t)) as string))}</li>)}</ul>
           : pending && missing.some(id => list.includes(id)) ? <p className="st-id-quiet" role="status">Loading…</p> : null}
         {e.timepoints.length > SHOWN && !open ? <button type="button" className="st-id-more" onClick={() => setAll(a => ({ ...a, [e.key]: true }))}>Show all</button> : null}
       </>
@@ -126,10 +138,11 @@ export function IdentityPanel({ token, project, graph, shaped, nodeId, nav, onCl
       <div className="st-id-body">
         <p className="st-id-kind">{kindLabel(node.type)}</p>
         <h3 id="st-id-title" className="st-id-title" tabIndex={-1} ref={heading}>{node.label}</h3>
+        {hasAka ? <p className="st-id-aka">Also known as {others.map(e => e.label).join(' · ')}</p> : null}
         {total ? <p className="st-id-count">Appears in {total} time point{total === 1 ? '' : 's'}</p> : null}
-        {hasAka ? (
-          <section aria-label="Also known as">
-            <h4 className="st-id-sec">Also known as</h4>
+        {entries.length ? (
+          <section aria-label={hasAka ? 'Where each name appears' : 'Appears in'}>
+            <h4 className="st-id-sec">{hasAka ? 'Where each name appears' : 'Appears in'}</h4>
             {entries.map(e => (
               <div key={e.key} className="st-id-name">
                 <div className="st-id-name-head"><strong>{e.label}</strong>{chips(e.timepoints)}</div>
@@ -139,7 +152,6 @@ export function IdentityPanel({ token, project, graph, shaped, nodeId, nav, onCl
             {failed ? <p className="st-id-quiet" role="alert">The source lines could not be loaded.</p> : null}
           </section>
         ) : null}
-        {!hasAka && own.length ? <div className="st-id-name"><div className="st-id-name-head">{chips(own)}</div></div> : null}
         {disguises.length ? (
           <section aria-label="Disguises">
             <h4 className="st-id-sec">Disguises</h4>

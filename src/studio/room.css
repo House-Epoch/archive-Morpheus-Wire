@@ -125,3 +125,5 @@
 .st-room .st-id-disguise { margin: 0 0 6px; color: rgba(214, 224, 250, 0.92); }
 .st-room .st-id-panel button:focus-visible { outline: 2px solid #8df0ff; outline-offset: 2px; }
 @media (max-width: 640px) { .st-room .st-id-panel { width: 100%; border-left: 0; } }
+.st-room .st-id-aka { margin: 0 34px 6px 0; font-size: 12.5px; color: rgba(170, 186, 230, 0.75); overflow-wrap: anywhere; }
+.st-room .st-id-sec:first-of-type { margin-top: 14px; }

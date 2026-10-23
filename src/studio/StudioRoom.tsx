@@ -78,7 +78,7 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
             if (event === 'snapshot') {
               const d = data as { revision: string; graph: Graph };
               graph = d.graph; revision = d.revision; wait = 1000; setPhase('live');
-              rawRef.current = graph; shapedRef.current = shapeIdentities(graph); setNodes(shapedRef.current.graph.nodes.length); setRev(x => x + 1); { const keep = shapedRef.current; setDetail(d => d && keep.graph.nodes.some(n => n.id === d) ? d : null); }
+              rawRef.current = graph; shapedRef.current = shapeIdentities(graph); if (import.meta.env.DEV) (el as HTMLDivElement & { __shaped?: Shaped }).__shaped = shapedRef.current; setNodes(shapedRef.current.graph.nodes.length); setRev(x => x + 1); { const keep = shapedRef.current; setDetail(d => d && keep.graph.nodes.some(n => n.id === d) ? d : null); }
               void nav.load(shapedRef.current.graph, undefined);
             } else if (event === 'patch') {
               const d = data as Patch;
@@ -86,7 +86,7 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
               graph = { ...graph, project: d.project, nodes: apply(graph.nodes, d.nodes, x => x.id),
                 timepoints: apply(graph.timepoints, d.timepoints, x => x.id).sort((a, b) => a.index - b.index), edges: apply(graph.edges, d.edges, edgeKey) };
               revision = d.revision;
-              rawRef.current = graph; shapedRef.current = shapeIdentities(graph); setNodes(shapedRef.current.graph.nodes.length); setRev(x => x + 1); { const keep = shapedRef.current; setDetail(d => d && keep.graph.nodes.some(n => n.id === d) ? d : null); }
+              rawRef.current = graph; shapedRef.current = shapeIdentities(graph); if (import.meta.env.DEV) (el as HTMLDivElement & { __shaped?: Shaped }).__shaped = shapedRef.current; setNodes(shapedRef.current.graph.nodes.length); setRev(x => x + 1); { const keep = shapedRef.current; setDetail(d => d && keep.graph.nodes.some(n => n.id === d) ? d : null); }
               void nav.load(shapedRef.current.graph, nav.captureView());
             }
           }, cur.signal);
