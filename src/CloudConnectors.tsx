@@ -104,9 +104,6 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
           {catalog?.hosts.map(host => (
             <Tile key={host.id} name={host.name} logo={logoFor(host.id)} on={connected(host.id)} onOpen={() => start(host)} testId={'host-' + host.id} />
           ))}
-          {services.storyAtom ? (
-            <Tile name="Story Atom" logo={null} on={false} onOpen={() => { void copy(services.storyAtom!.mcpUrl, 'story-atom'); setOpen('story-atom'); }} testId="host-story-atom" />
-          ) : null}
         </div>
       </section>
 
@@ -145,21 +142,6 @@ export function CloudConnectors({ services, token, initialTab, notice }: {
               </div>
             </>
           )}
-        </SetupDialog>
-      ) : null}
-
-      {open === 'story-atom' && services.storyAtom ? (
-        <SetupDialog title="Connect Story Atom" logo={null} onClose={() => setOpen(null)}
-          status={copied === 'story-atom' ? <span className="cc-status is-on"><i aria-hidden="true" />Link copied</span> : null}>
-          <ol className="cc-steps">
-            <li>In your agent, add a custom MCP connector named Story Atom.</li>
-            <li>Paste the link. It's already copied.</li>
-            <li>Sign in to Morpheus Wire once and approve.</li>
-          </ol>
-          <div className="cc-copy">
-            <input aria-label="Story Atom MCP link" value={services.storyAtom.mcpUrl} readOnly onFocus={e => e.currentTarget.select()} spellCheck={false} />
-            <button type="button" className="cc-btn-quiet" onClick={() => void copy(services.storyAtom!.mcpUrl, 'story-atom')}>{copied === 'story-atom' ? 'Copied' : 'Copy link'}</button>
-          </div>
         </SetupDialog>
       ) : null}
     </div>
