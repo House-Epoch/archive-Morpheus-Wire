@@ -10,7 +10,7 @@ const W = 200;
 const H = 300;
 
 /** Brand hues only (indigo, violet, orchid, blue, cyan, mint, rose), so no cover drifts into mud or orange. */
-const HUES = [232, 248, 264, 282, 300, 214, 196, 168, 334];
+const HUES = [228, 252, 276, 300, 324, 204, 182, 160];
 
 /** A well-mixed 32-bit hash of the title. */
 function hash(text: string): number {
@@ -61,8 +61,8 @@ const stripes: Draw = (rand, ink) => {
 const dots: Draw = (rand, ink) => {
   const fx = rand() * W, fy = rand() * H * 0.6, gap = 14 + Math.floor(rand() * 5), out: ReactNode[] = [];
   for (let y = gap / 2; y < H; y += gap) for (let x = gap / 2; x < W; x += gap) {
-    const d = Math.hypot(x - fx, y - fy), r = Math.max(0.5, 2.6 - d / 60);
-    out.push(<circle key={x + ':' + y} cx={r1(x)} cy={r1(y)} r={r1(r)} fill={ink} opacity={r1(Math.max(0.2, 0.8 - d / 240))} />);
+    const d = Math.hypot(x - fx, y - fy), r = Math.max(0.9, 2.2 - d / 90);
+    out.push(<circle key={x + ':' + y} cx={r1(x)} cy={r1(y)} r={r1(r)} fill={ink} opacity={r1(Math.max(0.32, 0.65 - d / 320))} />);
   }
   return out;
 };
@@ -84,7 +84,7 @@ const arcs: Draw = (rand, ink) => {
     const d = rand() < 0.5
       ? `M${x + s / 2},${y} A${s / 2},${s / 2} 0 0 1 ${x},${y + s / 2} M${x + s},${y + s / 2} A${s / 2},${s / 2} 0 0 0 ${x + s / 2},${y + s}`
       : `M${x + s / 2},${y} A${s / 2},${s / 2} 0 0 0 ${x + s},${y + s / 2} M${x},${y + s / 2} A${s / 2},${s / 2} 0 0 1 ${x + s / 2},${y + s}`;
-    out.push(<path key={x + ':' + y} d={d} fill="none" stroke={ink} strokeWidth={1} opacity={0.6} />);
+    out.push(<path key={x + ':' + y} d={d} fill="none" stroke={ink} strokeWidth={1.2} opacity={0.75} />);
   }
   return out;
 };
@@ -100,7 +100,7 @@ const bars: Draw = (rand, ink) => {
 
 /** Nested frames drifting off-centre, like stacked film frames. */
 const frames: Draw = (rand, ink) => {
-  const dx = (rand() - 0.5) * 10, dy = (rand() - 0.5) * 10 - 4, rot = (rand() - 0.5) * 16;
+  const dx = (rand() - 0.5) * 12, dy = (rand() - 0.5) * 10 - 4, rot = (rand() - 0.5) * 40;
   return (
     <g transform={`rotate(${r1(rot)} ${W / 2} ${H * 0.38})`}>
       {Array.from({ length: 9 }, (_, i) => {
@@ -111,7 +111,8 @@ const frames: Draw = (rand, ink) => {
   );
 };
 
-const MOTIFS = [rings, stripes, dots, waves, arcs, bars, frames];
+/** Arcs read busiest at shelf size, so they come up half as often as the others. */
+const MOTIFS = [rings, rings, stripes, stripes, dots, dots, waves, waves, arcs, bars, bars, frames, frames];
 
 /** The cover art for one title: a background, one motif fading out toward the foot, a soft glow, and a foot shade so the title reads. */
 export function CoverArt({ title }: { title: string }) {
@@ -119,7 +120,9 @@ export function CoverArt({ title }: { title: string }) {
   const seed = hash(title || 'Untitled');
   const rand = seeded(seed);
   const hue = HUES[seed % HUES.length];
-  const hue2 = HUES[(seed >>> 8) % HUES.length];
+  // The accent sits two to four steps round the brand wheel, never on top of the base colour.
+  const hue2 = HUES[(seed % HUES.length + 2 + ((seed >>> 8) % 3)) % HUES.length];
+  const light = 18 + ((seed >>> 20) % 11);
   const motif = MOTIFS[(seed >>> 4) % MOTIFS.length];
   const ink = `hsl(${hue2} 80% 78% / 0.38)`;
   const glowX = r1(20 + rand() * 60), glowY = r1(10 + rand() * 35);
@@ -127,7 +130,7 @@ export function CoverArt({ title }: { title: string }) {
     <svg className="st-cover-art" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
       <defs>
         <linearGradient id={id + 'bg'} x1="0" y1="0" x2="0.35" y2="1">
-          <stop offset="0" stopColor={`hsl(${hue} 46% 22%)`} />
+          <stop offset="0" stopColor={`hsl(${hue} 46% ${light}%)`} />
           <stop offset="1" stopColor={`hsl(${(hue + 12) % 360} 40% 8%)`} />
         </linearGradient>
         <radialGradient id={id + 'glow'} cx={glowX + '%'} cy={glowY + '%'} r="60%">
