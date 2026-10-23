@@ -1289,6 +1289,10 @@
     "retired": 0,
     "retired_source_nodes": 0,
     "stage1": {
+      "dialogue": 379,
+      "dialogue_chars": 14109,
+      "dialogue_tag_ok_pct": 99.7,
+      "nodes": 1318,
       "characters": 123,
       "fragment_characters": 14,
       "fragment_pct": 11.4,
@@ -1390,16 +1394,17 @@
       }
     },
     "gold": {
-      "gold_pairs": 33,
-      "predicted_pairs": 10,
-      "correct_pairs": 10,
+      "gold_pairs": 37,
+      "predicted_pairs": 11,
+      "correct_pairs": 11,
       "precision": 1,
-      "recall": 0.303,
-      "f1": 0.465,
+      "recall": 0.297,
+      "f1": 0.458,
       "gold_identities": 11,
       "gold_identities_complete": 3,
       "wrong_pairs": [],
       "pairs": [
+        "character_koa|character_koa_villet",
         "character_marvelous_marvin_crane|character_marvin",
         "character_marvelous_marvin_crane|character_marvin_crane",
         "character_marvelous_marvin_crane|character_teenage_marvin",
@@ -1411,7 +1416,7 @@
         "character_rita|character_rita_repulsa",
         "character_tommy|character_tommy_oliver"
       ],
-      "unscored_grouped": 10
+      "unscored_grouped": 9
     }
   }
 }

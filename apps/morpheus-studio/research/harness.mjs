@@ -50,6 +50,7 @@ async function runOnce({ variant, vdef, script, model, tag, rep }) {
       else if (name === 'relationships') await P.relationships(ctx, a || {});
       else if (name === 'extract') { await P.extract(ctx, a || {}); run.stage1_node_ids = (await store.list('sa_nodes', { project_id: pid })).map(n => n.id); }   // the source nodes gold scoring uses for runs that start before Stage 1
       else if (name === 'whole') await P.whole(ctx, a || {});
+      else if (name === 'speakers') await P.speakers(ctx, a || {});
       else throw new Error('unknown step ' + name);
       run.step_ms.push({ step: name + (name === 'slice' ? ':' + a : name === 'whole' ? ':' + (a.label || a.kinds[0]) : ''), ms: Date.now() - s0 });
       console.log(`[${runId}] ${name}${name === 'slice' ? ':' + a : name === 'whole' ? ':' + (a.label || a.kinds[0]) : ''} ${((Date.now() - s0) / 1000).toFixed(0)}s`);

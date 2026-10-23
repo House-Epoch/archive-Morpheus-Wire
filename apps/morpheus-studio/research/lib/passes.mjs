@@ -186,6 +186,9 @@ export { approxTokens, getProject };
  * tool-free single calls (concurrency opts.concurrency, default 10), applied in order by Story Atom's single writer.
  * opts.limit: first N time points. opts.context: N neighbouring time points before/after shown as read-only context
  * (research variant; Story Atom's prompt is unchanged, one note is added).
+ * opts.window: N time points per job, Story Atom's own extract window (SA_EXTRACT_WINDOW, read by pass.mjs at import,
+ * so the harness process must be started with it set). Jobs are dispatched only at window starts, the same windows
+ * Story Atom's own cursor walks; the prompt and forms are Story Atom's job for that window, unchanged.
  */
 export async function extract(ctx, opts = {}) {
   const { store, pid } = ctx;
@@ -193,6 +196,9 @@ export async function extract(ctx, opts = {}) {
   await timePoints(ctx);
   let jobs = await extractJobsFor(store, pid);
   if (opts.limit > 0) jobs = jobs.slice(0, opts.limit);
+  const win = opts.window || 1;
+  if (pass.EXTRACT_WINDOW !== win) throw new Error(`extract window ${win} needs SA_EXTRACT_WINDOW=${win} (process has ${pass.EXTRACT_WINDOW})`);
+  if (win > 1) jobs = jobs.filter((_, i) => i % win === 0);
   const filled = new Map();
   const note = opts.context ? '\n\nCONTEXT (read only): context.before and context.after hold the neighbouring time points. Use them only to read a name or speaker cue that is cut off at the edge of this time point; extract evidence only from source, tagged with this time point.' + (opts.contextNote ? ' ' + opts.contextNote : '') : '';
   const queue = [...jobs];
@@ -228,4 +234,38 @@ export async function whole(ctx, opts = {}) {
   const job = 'whole_' + (opts.label || opts.kinds[0]);
   const r = await callForms(ctx, { stage: job, job, system: instructions, user: compactJobOptions({ project_id: pid, stage: 'living_stage', job, roster, source, forms }) });
   logApply(ctx, job, job, await pass.applyForms(store, { project_id: pid, stage: 'living_stage', forms: r.forms || {}, written_by: 'research-' + job }));
+}
+
+/**
+ * SPEAKERS: the source in consecutive chunks of opts.span time points ([time_point id] text, in order) with the dialogue
+ * nodes of that chunk and the characters (those in the chunk plus every identity parent). One call per chunk writes
+ * spoken_by facts through Story Atom's semantic_relation form. In a screenplay the speaker cue sits just above the line,
+ * which the excerpt-based relationships pass often does not show.
+ */
+export async function speakers(ctx, opts = {}) {
+  const { store, pid } = ctx;
+  await timePoints(ctx);
+  const span = opts.span || 40;
+  const orders = [...ctx.tp.byOrder.keys()].sort((a, b) => a - b);
+  const instructions = loadPrompt(opts.prompt || 'speakers_v1.md');
+  for (let i = 0; i < orders.length; i += span) {
+    const graph = await loadGraph(store, pid);
+    const tps = orders.slice(i, i + span).map(o => ctx.tp.byOrder.get(o)), tpSet = new Set(tps.map(t => t.id));
+    const inChunk = n => (n.time_points || []).some(t => tpSet.has(t));
+    const dialogue = [...graph.nodes.values()].filter(n => n.kind === 'dialogue' && inChunk(n));
+    if (!dialogue.length) continue;
+    const isIdentity = n => [...graph.nodes.values()].some(c => c.kind === 'characters' && (graph.parents.get(c.id) || []).includes(n.id));
+    const chars = [...graph.nodes.values()].filter(n => n.kind === 'characters' && (inChunk(n) || isIdentity(n)));
+    const sub = { ...graph, nodes: new Map([...dialogue, ...chars].map(n => [n.id, n])), timePoints: tpSet };
+    const form = buildSemanticForm(sub);
+    form.fields.relation = { ...form.fields.relation, enum: ['spoken_by'] };
+    const job = `speakers_${i / span + 1}`;
+    const body = { project_id: pid, stage: 'speakers', job,
+      source: tps.map(t => `[${t.id}] ${t.text}`).join('\n'),
+      dialogue: dialogue.map(n => ({ node: n.id, version: n.version, text: n.name, at: (n.time_points || []).filter(t => tpSet.has(t)) })),
+      characters: chars.map(n => ({ node: n.id, name: n.name, ...((graph.parents.get(n.id) || []).length ? { born_from: graph.parents.get(n.id) } : {}) })),
+      forms: { semantic_relation: { ...form, known_nodes: undefined, relation_rules: { spoken_by: form.relation_rules?.spoken_by } } } };
+    const r = await callForms(ctx, { stage: 'speakers', job, system: instructions, user: body });
+    logApply(ctx, 'speakers', job, await pass.applyForms(store, { project_id: pid, stage: 'living_stage', forms: r.forms || {}, written_by: 'research-speakers' }));
+  }
 }

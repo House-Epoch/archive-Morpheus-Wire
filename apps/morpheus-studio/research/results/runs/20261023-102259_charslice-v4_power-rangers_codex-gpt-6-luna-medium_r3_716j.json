@@ -203,6 +203,10 @@
     "retired": 0,
     "retired_source_nodes": 0,
     "stage1": {
+      "dialogue": 410,
+      "dialogue_chars": 16225,
+      "dialogue_tag_ok_pct": 99.3,
+      "nodes": 1185,
       "characters": 105,
       "fragment_characters": 17,
       "fragment_pct": 16.2,

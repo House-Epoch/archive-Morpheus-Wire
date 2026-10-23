@@ -47,6 +47,29 @@ forms and writers. Nothing is validated, repaired, retired or deleted by code. H
    lines outside the source in 3 runs). The plain context note once stitched a line across a time-point edge. Small gain,
    low priority: the Stage 2 character slice resolves the fragments anyway.
 
+9. **Stage 1 can be 2–4× cheaper with Story Atom's own setting (cycles 25–26).** Story Atom's extract window
+   (`SA_EXTRACT_WINDOW`, N time points per job) keeps its prompt and forms unchanged. Each Luna Stage 1 call is about 2k tokens of
+   instructions + 3.3k of forms + about 35 tokens of text. First 120 Power Rangers points, 3 runs each:
+
+   | per job | input | fragment names | dialogue tagged right | dialogue chars | actions | characters |
+   |---|---|---|---|---|---|---|
+   | 1 (as built) | 1.10M | 8 | 99.7% | 3,697 | 117 | 54 |
+   | 2 | 0.55M | 4.7 | 99.0% | 3,972 | 113 | 42 |
+   | 4 | 0.28M | 2.3 | 97.5% | 3,956 | 102 | 35 |
+   | 8 | 0.14M | 1 | 93.4% | 3,957 | 82 | 34 |
+   | 16 | 0.09M | 0.3 | 86.1% | 4,040 | 71 | 31 |
+
+   Julie at 4: 0.29M vs 1.10M, dialogue 100% byte-exact, 99.2% tagged right, more dialogue text (lines are no longer cut at a
+   time-point edge). The characters that disappear are mostly fragments and pronouns ("OMMY", "REGORY", "He", "she", "AN"),
+   plus a few minor extras (Mom, Dad, Coaches). End to end with proposed3: Power Rangers **0.93 ± 0.05** (1 per job: 0.95 ±
+   0.05) for **1.44M tokens and 23 min** (4.73M, 47 min); Julie 0.82 ± 0.10 (0.87 ± 0.03) for 2.8M tokens and 21 min (9.3M, 65 min).
+10. **A speaker pass fixes dialogue attribution (cycle 27).** The source in chunks of 40 time points, with the dialogue nodes and
+    characters there; writes `spoken_by` only, through Story Atom's semantic form. Added after relationships (`proposed4-nosweep`):
+    Power Rangers **363 ± 7 of 410 lines** with a speaker (proposed3: 138 ± 18), Julie **814 ± 19 of 1,504** (168 ± 27). Agreement
+    with the cue line printed above each line in the source (read-only heuristic, lines of 12+ characters): **96.9% / 98.5%**,
+    against 96.6% / 94.3% for proposed3. Extra cost 0.12M (Power Rangers) to 0.30M (Julie) tokens. Identity is not affected (the pass
+    runs after the character slices; F1 differences are run-to-run noise).
+
 ## Ranked table (Power Rangers unless noted; mean ± sd over repeats; variants with < 3 runs ranked last)
 
 Identity columns use the hand-checked gold (`research/gold/*.json`, scoring only). The Opus reference
@@ -194,11 +217,27 @@ Scoring note: for runs that start before Stage 1, only nodes whose ids the gold 
 
 ## Recommendation (for Nik's review; nothing merged)
 
+- **Updated after cycles 25–27:** Stage 2 = `proposed4-nosweep` (proposed3 + the speaker pass). Stage 1 = Story Atom's extract
+  window 2 (half the tokens, nothing measurable lost) or 4 (a quarter of the tokens, slightly fewer actions and minor extras).
+  Adopting the window in the app needs one dispatch change in Story Atom's `local-extract` (build jobs only at window starts)
+  plus the setting. Q30.
+
 - Stage 2 order (`proposed3-nosweep`): **character slice (v6) ×3 → props slice → locations slice ×2 → relationships (in_view) → whole-story
   foundations (L1–L3) → whole-story L5**. Add Story Atom's 30-point sweep only when window-level L5 detail is wanted;
   it costs about 6× and lowers identity precision. Living as one big call adds nothing on Luna. If kept, it goes **last**.
 - Everything stays Story Atom's own forms and writers. Only prompts, pass order and what each call is shown change.
 - Take the `parseForms` fix (Q27) regardless of the order decision.
+
+**Cycle 25: Stage 1 extract window (first 120 points, ×3 per setting; Julie ×3 at 4).** See bottom line 9. New Stage 1 metrics:
+`dialogue_tag_ok_pct` (the line occurs in its own time points ±1) and `dialogue_chars`.
+
+**Cycle 26: end to end with window 4 (`e2e-w4-proposed3`, ×3 per script).** See bottom line 9. Gold revision (Power Rangers): ids this
+Stage 1 writes, each quoted from the source, were added (`zak_taylor`, `koa_villet`, the cut cue `ko`, `andros_v_o`). The scorer now
+counts any Stage 1 id the gold names, not only baseline ids. Every run re-measured. With fewer fragment nodes there are fewer pairs to
+score (Power Rangers 13 vs 37, Julie 20 vs 50), so one miss weighs more. Remaining "wrong" pairs: "Ava's parents" under both parents
+(true), Interviewer under Reporter (plausible), the fragment "AN" under Ben Russo (Julie, one run).
+
+**Cycle 27: speaker pass (`speakers-v1` ×1, `proposed4-nosweep` ×3 per script).** See bottom line 10. New metric `speaker_cues`.
 
 ## Open items / next experiments
 

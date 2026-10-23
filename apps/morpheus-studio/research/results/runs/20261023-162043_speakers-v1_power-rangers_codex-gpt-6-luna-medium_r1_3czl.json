@@ -1,0 +1,171 @@
+{
+  "harness": 2,
+  "runId": "20261023-162043_speakers-v1_power-rangers_codex-gpt-6-luna-medium_r1_3czl",
+  "variant": "speakers-v1",
+  "desc": "Speaker pass alone: the source in chunks of 40 time points with the dialogue and characters there; writes spoken_by only.",
+  "steps": [
+    [
+      "speakers",
+      {
+        "prompt": "speakers_v1.md",
+        "span": 40
+      }
+    ]
+  ],
+  "script": "power-rangers",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle27",
+  "rep": 1,
+  "started_at": "2026-10-23T16:20:43.117Z",
+  "step_ms": [
+    {
+      "step": "speakers",
+      "ms": 172875
+    }
+  ],
+  "error": null,
+  "wall_ms": 172932,
+  "cursor": {
+    "stage": "cleanup",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 1185,
+    "nodes_by_kind": {
+      "locations": 120,
+      "dialogue": 410,
+      "props": 113,
+      "action": 422,
+      "characters": 105,
+      "time_of_day": 6,
+      "wardrobe": 9
+    },
+    "born_from_edges": 1,
+    "identity": {
+      "characters": 105,
+      "groups": 0,
+      "grouped_nodes": 0,
+      "floating_characters": 104,
+      "ungrouped_characters": 105,
+      "clusters": []
+    },
+    "floating": {
+      "total": 1183,
+      "by_kind": {
+        "locations": 120,
+        "dialogue": 410,
+        "props": 113,
+        "action": 421,
+        "characters": 104,
+        "time_of_day": 6,
+        "wardrobe": 9
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 347,
+      "by_relation": {
+        "spoken_by": 347
+      },
+      "dialogue_with_speaker": 345
+    },
+    "dialogue": {
+      "total": 410,
+      "byte_exact": 350,
+      "byte_exact_pct": 85.4,
+      "ws_exact": 407,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "speaker_cues": {
+      "checked": 261,
+      "agree": 255,
+      "differ": 6,
+      "no_cue": 84,
+      "agree_pct": 97.7
+    },
+    "stage1": {
+      "dialogue": 410,
+      "dialogue_chars": 16225,
+      "dialogue_tag_ok_pct": 99.3,
+      "nodes": 1185,
+      "characters": 105,
+      "fragment_characters": 17,
+      "fragment_pct": 16.2,
+      "fragment_names": [
+        "AK Taylor",
+        "AK",
+        "unnamed person getting out",
+        "Unnamed person being chased",
+        "Regory",
+        "OMMY",
+        "Unnamed woman",
+        "Greg",
+        "Unnamed Speaker",
+        "OE",
+        "AL",
+        "PHA 5",
+        "ROS",
+        "unnamed male trainee",
+        "Unnamed trainee",
+        "ory",
+        "Z"
+      ],
+      "time_points_covered": 460,
+      "nodes_per_time_point": 2.58
+    },
+    "extra": {
+      "l1_l3_nodes": 0,
+      "l5_nodes": 0,
+      "locations_nested": 4,
+      "props_owned": 10,
+      "location_parent_loops": 0,
+      "wardrobe_worn": 8
+    },
+    "calls": {
+      "by_stage": {
+        "speakers": {
+          "calls": 12,
+          "failed": 0,
+          "input": 117431,
+          "cached": 32256,
+          "output": 15082,
+          "ms": 165275
+        }
+      },
+      "total": {
+        "calls": 12,
+        "failed": 0,
+        "input": 117431,
+        "cached": 32256,
+        "output": 15082,
+        "ms": 165275
+      }
+    },
+    "applies": {
+      "speakers": {
+        "jobs": 12,
+        "written": 347,
+        "rejected": 1,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 61,
+      "predicted_pairs": 0,
+      "correct_pairs": 0,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0,
+      "gold_identities": 11,
+      "gold_identities_complete": 0,
+      "wrong_pairs": [],
+      "pairs": []
+    }
+  }
+}

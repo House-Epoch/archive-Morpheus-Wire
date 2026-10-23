@@ -349,6 +349,10 @@
     "retired": 0,
     "retired_source_nodes": 0,
     "stage1": {
+      "dialogue": 1504,
+      "dialogue_chars": 59818,
+      "dialogue_tag_ok_pct": 97.7,
+      "nodes": 2342,
       "characters": 125,
       "fragment_characters": 19,
       "fragment_pct": 15.2,

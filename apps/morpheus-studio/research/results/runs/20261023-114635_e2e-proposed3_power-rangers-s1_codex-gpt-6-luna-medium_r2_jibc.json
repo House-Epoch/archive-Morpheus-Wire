@@ -1471,6 +1471,10 @@
     "retired": 0,
     "retired_source_nodes": 0,
     "stage1": {
+      "dialogue": 393,
+      "dialogue_chars": 14538,
+      "dialogue_tag_ok_pct": 99.5,
+      "nodes": 1172,
       "characters": 118,
       "fragment_characters": 17,
       "fragment_pct": 14.4,
@@ -1617,9 +1621,9 @@
       }
     },
     "gold": {
-      "gold_pairs": 33,
-      "predicted_pairs": 33,
-      "correct_pairs": 33,
+      "gold_pairs": 35,
+      "predicted_pairs": 35,
+      "correct_pairs": 35,
       "precision": 1,
       "recall": 1,
       "f1": 1,
@@ -1636,6 +1640,7 @@
         "character_andros|character_red_space_ranger",
         "character_ava|character_ava_taylor",
         "character_a|character_koa",
+        "character_a|character_koa_villet",
         "character_gregory|character_ory",
         "character_gregory|character_red",
         "character_gregory|character_regory",
@@ -1643,6 +1648,7 @@
         "character_greg|character_ory",
         "character_greg|character_red",
         "character_greg|character_regory",
+        "character_koa|character_koa_villet",
         "character_marvelous_marvin_crane|character_marvin",
         "character_marvelous_marvin_crane|character_marvin_crane",
         "character_marvelous_marvin_crane|character_teenage_marvin",
@@ -1661,7 +1667,7 @@
         "character_trini|character_trini_taylor",
         "character_zoe|character_zoe_sweets_price"
       ],
-      "unscored_grouped": 27
+      "unscored_grouped": 26
     }
   }
 }

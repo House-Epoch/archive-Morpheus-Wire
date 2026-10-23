@@ -82,6 +82,10 @@
     "retired": 0,
     "retired_source_nodes": 0,
     "stage1": {
+      "dialogue": 100,
+      "dialogue_chars": 3661,
+      "dialogue_tag_ok_pct": 100,
+      "nodes": 314,
       "characters": 46,
       "fragment_characters": 7,
       "fragment_pct": 15.2,
@@ -132,6 +136,18 @@
         "rejected": 10,
         "empty_jobs": 0
       }
+    },
+    "gold": {
+      "gold_pairs": 22,
+      "predicted_pairs": 0,
+      "correct_pairs": 0,
+      "precision": 0,
+      "recall": 0,
+      "f1": 0,
+      "gold_identities": 11,
+      "gold_identities_complete": 0,
+      "wrong_pairs": [],
+      "pairs": []
     }
   }
 }

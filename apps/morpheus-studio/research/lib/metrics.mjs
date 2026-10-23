@@ -116,6 +116,7 @@ export function measure(runDir, { baselineDir, goldFile, sourceIds } = {}) {
     dialogue: { total: dialogue.length, byte_exact: exact, byte_exact_pct: dialogue.length ? +(100 * exact / dialogue.length).toFixed(1) : null,
       ws_exact: exactWs, changed_since_stage1: changed },
     retired, retired_source_nodes: removedFromSource,
+    speaker_cues: speakerCueAgreement(t, active),
     stage1: stage1Metrics(t, active),
     extra: { l1_l3_nodes: active.filter(n => (LEVELS[n.kind] ?? 9) <= 3 && n.kind !== 'time_of_day').length, l5_nodes: active.filter(n => LEVELS[n.kind] === 5).length,
       locations_nested: active.filter(n => n.kind === 'locations' && n.fields?.parent).length, props_owned: active.filter(n => n.kind === 'props' && n.fields?.owner).length,
@@ -128,7 +129,9 @@ export function measure(runDir, { baselineDir, goldFile, sourceIds } = {}) {
     const { clusters: cl, chars: ch } = identityClusters(t);
     // scored nodes: the hand-checked baseline cast; for runs that start before Stage 1, only those of its nodes that this run's Stage 1 also wrote (new ids the gold never saw are not scored, and are counted below)
     const baseIds = base ? new Set(base.sa_nodes.map(n => n.id)) : null;
-    const scoredIds = sourceIds ? new Set(sourceIds.filter(id => !baseIds || baseIds.has(id))) : baseIds;
+    // a Stage 1 id is scored when the baseline has it or the gold names it (gold ids are each read from the source)
+    const goldIds = new Set([...Object.values(gold.identities).flat(), ...(gold.neutral || [])]);
+    const scoredIds = sourceIds ? new Set(sourceIds.filter(id => !baseIds || baseIds.has(id) || goldIds.has(id))) : baseIds;
     out.gold = scoreGold(cl, ch, gold, scoredIds);
     if (sourceIds) out.gold.unscored_grouped = cl.flatMap(c => [c.identity, ...c.members]).filter(id => !scoredIds.has(id) && sourceIds.includes(id)).length;
   }
@@ -151,6 +154,39 @@ export function stage1Metrics(t, active) {
   const chars = active.filter(n => n.kind === 'characters');
   const fragments = chars.filter(c => (String(c.name).toLowerCase().match(/[\p{L}\p{N}']+/gu) || []).some(w => !words.has(w) && w !== 'unnamed'));   // 'unnamed' is the model's own label, not a source word
   const tps = new Set(); for (const n of active) for (const x of n.time_points || []) tps.add(x);
-  return { characters: chars.length, fragment_characters: fragments.length, fragment_pct: chars.length ? +(100 * fragments.length / chars.length).toFixed(1) : null,
+  // dialogue tagged right: its text (whitespace-normalised) occurs in the text of its own time points, each widened by one
+  // neighbour on either side (a line may cross a time-point edge). Measures time-point attribution when one job covers several points.
+  const tpRows = [...(t.sa_time_points || [])].sort((a, b) => a.order - b.order), at = new Map(tpRows.map((r, i) => [r.id, i]));
+  const dlg = active.filter(n => n.kind === 'dialogue');
+  const tagOk = dlg.filter(d => (d.time_points || []).some(id => at.has(id) && ws(tpRows.slice(Math.max(0, at.get(id) - 1), at.get(id) + 2).map(r => r.text || '').join(' ')).includes(ws(d.name)))).length;
+  return { dialogue: dlg.length, dialogue_chars: dlg.reduce((n, d) => n + ws(d.name).length, 0), dialogue_tag_ok_pct: dlg.length ? +(100 * tagOk / dlg.length).toFixed(1) : null,
+    nodes: active.length, characters: chars.length, fragment_characters: fragments.length, fragment_pct: chars.length ? +(100 * fragments.length / chars.length).toFixed(1) : null,
     fragment_names: fragments.map(c => c.name).slice(0, 40), time_points_covered: tps.size, nodes_per_time_point: tps.size ? +(active.length / tps.size).toFixed(2) : null };
+}
+
+
+/**
+ * Speaker estimate (read-only, screenplays): for each spoken_by fact, the nearest cue line (short, all caps, not a scene
+ * heading) above the line's first occurrence in the source, against the target's name, its identity parents and its
+ * members. A heuristic: lines under 12 characters (they can match elsewhere in the source) and lines with no cue found
+ * are not counted.
+ */
+export function speakerCueAgreement(t, active) {
+  const src = (t.sa_sources || []).map(s => s.text || '').join('\n');
+  const byId = new Map(active.map(n => [n.id, n]));
+  const par = new Map(), kid = new Map();
+  for (const e of t.sa_edges || []) { (par.get(e.child_id) ?? par.set(e.child_id, []).get(e.child_id)).push(e.parent_id); (kid.get(e.parent_id) ?? kid.set(e.parent_id, []).get(e.parent_id)).push(e.child_id); }
+  const norm = s => String(s).toUpperCase().replace(/\(.*?\)/g, '').replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  let agree = 0, differ = 0, noCue = 0;
+  for (const d of active) {
+    if (d.kind !== 'dialogue') continue;
+    const f = (d.fields?._semantic_relations || []).find(r => r.relation === 'spoken_by'); if (!f) continue;
+    const at = src.indexOf(d.name); if (at < 0 || String(d.name).trim().length < 12) { noCue++; continue; }
+    const cue = src.slice(Math.max(0, at - 400), at).split('\n').reverse().map(l => l.trim()).filter(Boolean)
+      .find(l => /^[A-Z0-9 .'\-]+(\s*\(.*\))?$/.test(l) && /[A-Z]{2}/.test(l) && !/^(INT|EXT)\b/.test(l) && l.length < 40);
+    if (!cue) { noCue++; continue; }
+    const c = norm(cue), names = [f.target, ...(par.get(f.target) || []), ...(kid.get(f.target) || [])].map(id => byId.get(id)).filter(Boolean).map(n => norm(n.name));
+    if (names.some(n => n && (n === c || n.split(' ').includes(c) || c.split(' ').every(w => n.split(' ').includes(w))))) agree++; else differ++;
+  }
+  return { checked: agree + differ, agree, differ, no_cue: noCue, agree_pct: agree + differ ? +(100 * agree / (agree + differ)).toFixed(1) : null };
 }

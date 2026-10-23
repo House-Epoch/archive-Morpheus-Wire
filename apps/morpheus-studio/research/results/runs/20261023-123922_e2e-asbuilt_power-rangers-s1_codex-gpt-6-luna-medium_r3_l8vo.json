@@ -1325,6 +1325,10 @@
     "retired": 0,
     "retired_source_nodes": 0,
     "stage1": {
+      "dialogue": 389,
+      "dialogue_chars": 14293,
+      "dialogue_tag_ok_pct": 99.2,
+      "nodes": 1328,
       "characters": 122,
       "fragment_characters": 15,
       "fragment_pct": 12.3,
@@ -1427,12 +1431,12 @@
       }
     },
     "gold": {
-      "gold_pairs": 31,
-      "predicted_pairs": 20,
-      "correct_pairs": 9,
-      "precision": 0.45,
-      "recall": 0.29,
-      "f1": 0.353,
+      "gold_pairs": 34,
+      "predicted_pairs": 23,
+      "correct_pairs": 11,
+      "precision": 0.478,
+      "recall": 0.324,
+      "f1": 0.386,
       "gold_identities": 11,
       "gold_identities_complete": 1,
       "wrong_pairs": [
@@ -1442,6 +1446,7 @@
         "character_marvelous_marvin_crane|character_they",
         "character_marvin|character_they",
         "character_teenage_marvin|character_they",
+        "character_koa_villet|character_they",
         "character_a_villet|character_they",
         "character_koa|character_they",
         "character_they|character_zoe_sweets_price",
@@ -1450,10 +1455,13 @@
       ],
       "pairs": [
         "character_a_villet|character_koa",
+        "character_a_villet|character_koa_villet",
         "character_a_villet|character_they",
         "character_ava|character_they",
         "character_gregory|character_red",
         "character_gregory|character_they",
+        "character_koa_villet|character_they",
+        "character_koa|character_koa_villet",
         "character_koa|character_they",
         "character_marvelous_marvin_crane|character_marvin",
         "character_marvelous_marvin_crane|character_marvin_crane",
@@ -1470,7 +1478,7 @@
         "character_they|character_zoe_sweets_price",
         "character_zoe|character_zoe_sweets_price"
       ],
-      "unscored_grouped": 7
+      "unscored_grouped": 6
     }
   }
 }

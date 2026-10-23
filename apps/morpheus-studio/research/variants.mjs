@@ -9,6 +9,7 @@ const WHOLE_L5 = ['whole', { label: 'l5', prompt: 'whole_story_v1.md', kinds: ['
 const REL = ['relationships', { prompt: 'relationships_v1.md', batch: 12, max: 12, radius: 1 }];
 const LOC2 = ['slice', 'locations', { prompt: 'slice_locations_v2.md', max: 3, radius: 1 }];
 const PROP2 = ['slice', 'props', { prompt: 'slice_props_v2.md', max: 3, radius: 1 }];
+const SPK = ['speakers', { prompt: 'speakers_v1.md', span: 40 }];
 const REL2 = ['relationships', { prompt: 'relationships_v2.md', batch: 12, max: 8, radius: 1, inView: true }];
 
 export const VARIANTS = {
@@ -61,6 +62,10 @@ export const VARIANTS = {
   'proposed3-nosweep': { desc: 'Recommended candidate: characters v6 x3 -> props -> locations x2 -> relationships (in_view) -> whole-story L1-L3 -> whole-story L5.',
     steps: [CH('v6'), CH('v6'), CH('v6'), PROP2, LOC2, LOC2, REL2, WHOLE_L13, WHOLE_L5] },
 
+  'speakers-v1': { desc: 'Speaker pass alone: the source in chunks of 40 time points with the dialogue and characters there; writes spoken_by only.', steps: [SPK] },
+  'proposed4-nosweep': { desc: 'proposed3-nosweep plus the speaker pass after relationships.',
+    steps: [CH('v6'), CH('v6'), CH('v6'), PROP2, LOC2, LOC2, REL2, SPK, WHOLE_L13, WHOLE_L5] },
+
   // --- Stage 1 (use with --script power-rangers-s1 / julie-s1): the first 120 time points ---
   's1-asbuilt': { desc: 'Stage 1 as the app runs it: Story Atom extract per time point, tool-free single calls, 10 at a time (first 120 time points).', steps: [['extract', { limit: 120, concurrency: 10 }]] },
   's1-context1': { desc: 'Stage 1 + the neighbouring time point before and after as read-only context (to read cut-off names and cues).', steps: [['extract', { limit: 120, concurrency: 10, context: 1 }]] },
@@ -69,9 +74,22 @@ export const VARIANTS = {
   's1-kindline': { desc: 'Stage 1 (first 120 points) + one added line: what a character is (Q29, research only).',
     steps: [['extract', { limit: 120, concurrency: 10, note: 'CHARACTERS: a character is a person, creature or group that acts, speaks or is spoken to. Objects, places, ideas, feelings, powers and events are never characters; file them as props, locations or action, or leave them out.' }]] },
 
+  // Stage 1 batching (run the harness with SA_EXTRACT_WINDOW=N): Story Atom's own extract window, N time points per job,
+  // prompt and forms unchanged. The fixed part of a job (prompt ~2k + forms ~3.3k tokens) is shared by N time points.
+  's1-w4': { desc: 'Stage 1 (first 120 points), Story Atom extract window 4: one job per 4 time points (SA_EXTRACT_WINDOW=4).', steps: [['extract', { limit: 120, concurrency: 10, window: 4 }]] },
+  's1-w2': { desc: 'Stage 1 (first 120 points), Story Atom extract window 2 (SA_EXTRACT_WINDOW=2).', steps: [['extract', { limit: 120, concurrency: 10, window: 2 }]] },
+  's1-w8': { desc: 'Stage 1 (first 120 points), Story Atom extract window 8 (SA_EXTRACT_WINDOW=8).', steps: [['extract', { limit: 120, concurrency: 10, window: 8 }]] },
+  's1-w16': { desc: 'Stage 1 (first 120 points), Story Atom extract window 16 (SA_EXTRACT_WINDOW=16).', steps: [['extract', { limit: 120, concurrency: 10, window: 16 }]] },
+
   // --- end to end (use with --script power-rangers-s1 / julie-s1): the whole pre-graph on one model ---
   'e2e-proposed3': { desc: 'Whole pre-graph: Stage 1 as the app runs it on every time point, then proposed3-nosweep.',
     steps: [['extract', { concurrency: 10 }], CH('v6'), CH('v6'), CH('v6'), PROP2, LOC2, LOC2, REL2, WHOLE_L13, WHOLE_L5] },
+  'e2e-w4-proposed3': { desc: 'Whole pre-graph: Stage 1 with Story Atom extract window 4 (SA_EXTRACT_WINDOW=4) on every time point, then proposed3-nosweep.',
+    steps: [['extract', { concurrency: 10, window: 4 }], CH('v6'), CH('v6'), CH('v6'), PROP2, LOC2, LOC2, REL2, WHOLE_L13, WHOLE_L5] },
+  'e2e-w2-proposed4': { desc: 'Whole pre-graph: Stage 1 with extract window 2 (SA_EXTRACT_WINDOW=2), then proposed4-nosweep (proposed3 + speaker pass).',
+    steps: [['extract', { concurrency: 10, window: 2 }], CH('v6'), CH('v6'), CH('v6'), PROP2, LOC2, LOC2, REL2, SPK, WHOLE_L13, WHOLE_L5] },
+  'e2e-w4-proposed4': { desc: 'Whole pre-graph: Stage 1 with extract window 4 (SA_EXTRACT_WINDOW=4), then proposed4-nosweep.',
+    steps: [['extract', { concurrency: 10, window: 4 }], CH('v6'), CH('v6'), CH('v6'), PROP2, LOC2, LOC2, REL2, SPK, WHOLE_L13, WHOLE_L5] },
   'e2e-asbuilt': { desc: 'Whole pre-graph as built: Stage 1 on every time point, then Story Atom sweep and living.',
     steps: [['extract', { concurrency: 10 }], ['sweep'], ['living']] },
 };

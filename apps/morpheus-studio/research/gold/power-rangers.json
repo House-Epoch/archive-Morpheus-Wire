@@ -11,12 +11,15 @@
     "Koa Villet": [
       "character_koa",
       "character_a_villet",
-      "character_a"
+      "character_a",
+      "character_koa_villet",
+      "character_ko"
     ],
     "Zak Taylor": [
       "character_zak",
       "character_ak",
-      "character_ak_taylor"
+      "character_ak_taylor",
+      "character_zak_taylor"
     ],
     "Trini Taylor": [
       "character_trini_taylor",
@@ -55,7 +58,8 @@
     "Andros": [
       "character_andros",
       "character_ros",
-      "character_red_space_ranger"
+      "character_red_space_ranger",
+      "character_andros_v_o"
     ],
     "Alpha 5": [
       "character_alpha_5",
@@ -96,6 +100,10 @@
     {
       "at": "2026-10-23 03:30 PDT",
       "change": "Added chased person + the boy to Gregory, person getting out to Tommy (source evidence above); Bully 1 / The first bully made neutral (plausible, not certain). Found while reviewing cycle 1 wrong pairs; every run is re-measured after a gold change."
+    },
+    {
+      "at": "2026-10-23 09:45 PDT",
+      "change": "Added ids that Stage 1 at 4 time points per job writes (cycle 26), each read from the source: character_zak_taylor (\"ZAK TAYLOR (50s), former Black Ranger\"), character_koa_villet (\"KOA VILLET (25)\", \"Meet Koa Villet from Time Force\"), character_ko (the speaker cue KOA cut at the end of time points 0004, 0178, 0331, 0335), character_andros_v_o (\"ANDROS (V.O.)\"). Every run re-measured."
     }
   ]
 }

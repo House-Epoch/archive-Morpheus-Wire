@@ -1493,6 +1493,10 @@
     "retired": 0,
     "retired_source_nodes": 0,
     "stage1": {
+      "dialogue": 374,
+      "dialogue_chars": 13902,
+      "dialogue_tag_ok_pct": 99.5,
+      "nodes": 1181,
       "characters": 117,
       "fragment_characters": 16,
       "fragment_pct": 13.7,
@@ -1638,12 +1642,12 @@
       }
     },
     "gold": {
-      "gold_pairs": 38,
-      "predicted_pairs": 41,
-      "correct_pairs": 36,
-      "precision": 0.878,
-      "recall": 0.947,
-      "f1": 0.911,
+      "gold_pairs": 41,
+      "predicted_pairs": 42,
+      "correct_pairs": 37,
+      "precision": 0.881,
+      "recall": 0.902,
+      "f1": 0.892,
       "gold_identities": 11,
       "gold_identities_complete": 10,
       "wrong_pairs": [
@@ -1678,6 +1682,7 @@
         "character_greg|character_ory",
         "character_greg|character_red",
         "character_greg|character_regory",
+        "character_koa|character_koa_villet",
         "character_marvelous_marvin_crane|character_marvin",
         "character_marvelous_marvin_crane|character_marvin_crane",
         "character_marvelous_marvin_crane|character_teenage_marvin",
@@ -1696,7 +1701,7 @@
         "character_trini|character_trini_taylor",
         "character_zoe|character_zoe_sweets_price"
       ],
-      "unscored_grouped": 28
+      "unscored_grouped": 27
     }
   }
 }

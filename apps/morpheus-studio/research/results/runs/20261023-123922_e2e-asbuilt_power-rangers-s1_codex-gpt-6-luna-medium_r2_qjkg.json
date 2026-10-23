@@ -1314,6 +1314,10 @@
     "retired": 0,
     "retired_source_nodes": 0,
     "stage1": {
+      "dialogue": 376,
+      "dialogue_chars": 13966,
+      "dialogue_tag_ok_pct": 99.7,
+      "nodes": 1349,
       "characters": 126,
       "fragment_characters": 15,
       "fragment_pct": 11.9,
@@ -1416,12 +1420,12 @@
       }
     },
     "gold": {
-      "gold_pairs": 33,
+      "gold_pairs": 37,
       "predicted_pairs": 8,
       "correct_pairs": 8,
       "precision": 1,
-      "recall": 0.242,
-      "f1": 0.39,
+      "recall": 0.216,
+      "f1": 0.356,
       "gold_identities": 11,
       "gold_identities_complete": 2,
       "wrong_pairs": [],
@@ -1435,7 +1439,7 @@
         "character_marvin|character_teenage_marvin",
         "character_zoe|character_zoe_sweets_price"
       ],
-      "unscored_grouped": 9
+      "unscored_grouped": 8
     }
   }
 }

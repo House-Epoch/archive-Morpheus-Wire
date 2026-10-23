@@ -1487,6 +1487,10 @@
     "retired": 0,
     "retired_source_nodes": 0,
     "stage1": {
+      "dialogue": 380,
+      "dialogue_chars": 14373,
+      "dialogue_tag_ok_pct": 99.7,
+      "nodes": 1205,
       "characters": 118,
       "fragment_characters": 17,
       "fragment_pct": 14.4,
@@ -1633,17 +1637,18 @@
       }
     },
     "gold": {
-      "gold_pairs": 31,
-      "predicted_pairs": 29,
-      "correct_pairs": 29,
+      "gold_pairs": 34,
+      "predicted_pairs": 32,
+      "correct_pairs": 32,
       "precision": 1,
-      "recall": 0.935,
-      "f1": 0.967,
+      "recall": 0.941,
+      "f1": 0.97,
       "gold_identities": 11,
       "gold_identities_complete": 10,
       "wrong_pairs": [],
       "pairs": [
         "character_a_villet|character_koa",
+        "character_a_villet|character_koa_villet",
         "character_ak_taylor|character_zak",
         "character_ak|character_ak_taylor",
         "character_ak|character_zak",
@@ -1654,11 +1659,13 @@
         "character_ava|character_ava_taylor",
         "character_a|character_a_villet",
         "character_a|character_koa",
+        "character_a|character_koa_villet",
         "character_gregory|character_ory",
         "character_gregory|character_red",
         "character_greg|character_gregory",
         "character_greg|character_ory",
         "character_greg|character_red",
+        "character_koa|character_koa_villet",
         "character_marvelous_marvin_crane|character_marvin",
         "character_marvelous_marvin_crane|character_marvin_crane",
         "character_marvelous_marvin_crane|character_teenage_marvin",
@@ -1673,7 +1680,7 @@
         "character_tommy|character_tommy_oliver",
         "character_trini|character_trini_taylor"
       ],
-      "unscored_grouped": 26
+      "unscored_grouped": 25
     }
   }
 }
