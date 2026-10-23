@@ -1,0 +1,136 @@
+{
+  "harness": 2,
+  "runId": "20261023-104801_s1-asbuilt_power-rangers-s1_codex-gpt-6-luna-medium_r1_2syk",
+  "variant": "s1-asbuilt",
+  "desc": "Stage 1 as the app runs it: Story Atom extract per time point, tool-free single calls, 10 at a time (first 120 time points).",
+  "steps": [
+    [
+      "extract",
+      {
+        "limit": 120,
+        "concurrency": 10
+      }
+    ]
+  ],
+  "script": "power-rangers-s1",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle9",
+  "rep": 1,
+  "started_at": "2026-10-23T10:48:01.331Z",
+  "step_ms": [
+    {
+      "step": "extract",
+      "ms": 159699
+    }
+  ],
+  "error": null,
+  "wall_ms": 160047,
+  "cursor": {
+    "stage": "extract",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 313,
+    "nodes_by_kind": {
+      "dialogue": 97,
+      "locations": 26,
+      "props": 24,
+      "action": 109,
+      "time_of_day": 4,
+      "characters": 52,
+      "wardrobe": 1
+    },
+    "born_from_edges": 1,
+    "identity": {
+      "characters": 52,
+      "groups": 0,
+      "grouped_nodes": 0,
+      "floating_characters": 51,
+      "ungrouped_characters": 52,
+      "clusters": []
+    },
+    "floating": {
+      "total": 311,
+      "by_kind": {
+        "dialogue": 97,
+        "locations": 26,
+        "props": 24,
+        "action": 108,
+        "time_of_day": 4,
+        "characters": 51,
+        "wardrobe": 1
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 97,
+      "byte_exact": 89,
+      "byte_exact_pct": 91.8,
+      "ws_exact": 97,
+      "changed_since_stage1": 3
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "stage1": {
+      "characters": 52,
+      "fragment_characters": 8,
+      "fragment_pct": 15.4,
+      "fragment_names": [
+        "AK TAYLOR",
+        "Unnamed person",
+        "AK",
+        "REGORY",
+        "ory",
+        "OMMY",
+        "Greg",
+        "HS"
+      ],
+      "time_points_covered": 118,
+      "nodes_per_time_point": 2.65
+    },
+    "extra": {
+      "l1_l3_nodes": 0,
+      "l5_nodes": 0,
+      "locations_nested": 0,
+      "props_owned": 0,
+      "wardrobe_worn": 0
+    },
+    "calls": {
+      "by_stage": {
+        "extract": {
+          "calls": 120,
+          "failed": 0,
+          "input": 1096532,
+          "cached": 621568,
+          "output": 22903,
+          "ms": 1356682
+        }
+      },
+      "total": {
+        "calls": 120,
+        "failed": 0,
+        "input": 1096532,
+        "cached": 621568,
+        "output": 22903,
+        "ms": 1356682
+      }
+    },
+    "applies": {
+      "extract": {
+        "jobs": 120,
+        "written": 534,
+        "rejected": 15,
+        "empty_jobs": 0
+      }
+    }
+  }
+}

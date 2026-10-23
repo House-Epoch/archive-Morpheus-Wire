@@ -26,9 +26,10 @@ const { markLivingStageComplete, getProject } = await sa('service/sa/projects.mj
 export const PROMPTS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'prompts');
 const SA_PROMPTS = path.join((await import('../../engine/deps.mjs')).ROOTS.storyAtom, 'skill', 'prompts');
 
-/** Prompt file text. `{{sa:cleanup.md#N}}` includes line N (0-based) of Story Atom's own prompt verbatim; {{KIND}} is the slice kind. */
+/** Prompt file text. `{{sa:cleanup.md#N}}` includes line N (0-based) of Story Atom's own prompt verbatim, `{{sa:file.md}}` the whole file; {{KIND}} etc. are variables. */
 export function loadPrompt(name, vars = {}) {
   let t = fs.readFileSync(path.join(PROMPTS_DIR, name), 'utf8');
+  t = t.replace(/\{\{sa:([\w.]+)\}\}/g, (_, f) => fs.readFileSync(path.join(SA_PROMPTS, f), 'utf8').trim());
   t = t.replace(/\{\{sa:([\w.]+)#(\d+)\}\}/g, (_, f, n) => fs.readFileSync(path.join(SA_PROMPTS, f), 'utf8').split(/\r?\n/)[Number(n)] ?? '');
   for (const [k, v] of Object.entries(vars)) t = t.replaceAll(`{{${k}}}`, v);
   return t.trim();
@@ -179,3 +180,52 @@ export async function relationships(ctx, opts = {}) {
 }
 
 export { approxTokens, getProject };
+
+/**
+ * STAGE 1 EXTRACT as the app runs it: Story Atom's own extract job per time point (local-extract), fanned out as
+ * tool-free single calls (concurrency opts.concurrency, default 10), applied in order by Story Atom's single writer.
+ * opts.limit: first N time points. opts.context: N neighbouring time points before/after shown as read-only context
+ * (research variant; Story Atom's prompt is unchanged, one note is added).
+ */
+export async function extract(ctx, opts = {}) {
+  const { store, pid } = ctx;
+  const { extractJobsFor, applyInOrder } = await sa('service/sa/local-extract.mjs');
+  await timePoints(ctx);
+  let jobs = await extractJobsFor(store, pid);
+  if (opts.limit > 0) jobs = jobs.slice(0, opts.limit);
+  const filled = new Map();
+  const note = opts.context ? '\n\nCONTEXT (read only): context.before and context.after hold the neighbouring time points. Use them only to read a name or speaker cue that is cut off at the edge of this time point; extract evidence only from source, tagged with this time point.' + (opts.contextNote ? ' ' + opts.contextNote : '') : '';
+  const queue = [...jobs];
+  const worker = async () => {
+    while (queue.length) {
+      const job = queue.shift();
+      const order = ctx.tp.byId.get(job.time_point).order;
+      const near = d => { const out = []; for (let k = 1; k <= opts.context; k++) { const t = ctx.tp.byOrder.get(order + d * k); if (t) out.push(t.text); } return (d < 0 ? out.reverse() : out).join(' '); };
+      const user = { project_id: pid, job: job.job, time_point: job.time_point, source: job.source, forms: job.forms, ...(opts.context ? { context: { before: near(-1), after: near(1) } } : {}) };
+      const r = await callForms(ctx, { stage: 'extract', job: job.job, system: job.instructions + note, user });
+      filled.set(job.time_point, r.forms || null);
+    }
+  };
+  await Promise.all(Array.from({ length: opts.concurrency || 10 }, worker));
+  const ap = await applyInOrder(store, pid, filled, { written_by: 'research-stage1' });
+  for (const a of ap.applied) fs.appendFileSync(ctx.appliesFile, JSON.stringify({ at: new Date().toISOString(), stage: 'extract', job: 'extract_' + a.time_point, written: a.written, rejected: a.rejected, empty: a.empty }) + '\n');
+}
+
+/**
+ * WHOLE-STORY pass: the entire source ([time_point id] text, in order) plus Story Atom's forms for opts.kinds only, and
+ * a roster of the existing characters, locations and factions. Applied through Story Atom's living-stage writer.
+ */
+export async function whole(ctx, opts = {}) {
+  const { store, pid } = ctx;
+  await timePoints(ctx);
+  const graph = await loadGraph(store, pid);
+  const source = [...ctx.tp.byOrder.keys()].sort((a, b) => a - b).map(o => ctx.tp.byOrder.get(o)).map(t => `[${t.id}] ${t.text.replace(/\s+/g, ' ').trim()}`).join('\n');
+  const roster = [...graph.nodes.values()].filter(n => ['characters', 'locations', 'factions'].includes(n.kind) && !(graph.parents.get(n.id) || []).some(p => graph.nodes.get(p)?.kind === n.kind))
+    .map(n => ({ node: n.id, kind: n.kind, name: n.name, appears_in: (n.time_points || []).length }));
+  const forms = {};
+  for (const k of opts.kinds) { const f = buildForm(k, graph); if (f.fields?.time_points) f.fields.time_points.options = undefined; forms[k] = f; }
+  const instructions = loadPrompt(opts.prompt, { KINDS: opts.kinds.join(', ') }) + SAME_SUBMIT_NOTE;
+  const job = 'whole_' + (opts.label || opts.kinds[0]);
+  const r = await callForms(ctx, { stage: job, job, system: instructions, user: compactJobOptions({ project_id: pid, stage: 'living_stage', job, roster, source, forms }) });
+  logApply(ctx, job, job, await pass.applyForms(store, { project_id: pid, stage: 'living_stage', forms: r.forms || {}, written_by: 'research-' + job }));
+}

@@ -4,6 +4,8 @@
 const CH = v => ['slice', 'characters', { prompt: `slice_characters_${v}.md`, max: 4, radius: 1 }];
 const LOC = ['slice', 'locations', { prompt: 'slice_locations_v1.md', max: 3, radius: 1 }];
 const PROP = ['slice', 'props', { prompt: 'slice_props_v1.md', max: 3, radius: 1 }];
+const WHOLE_L13 = ['whole', { label: 'foundations', prompt: 'whole_story_v1.md', kinds: ['time', 'space', 'genre', 'theme', 'setting', 'era', 'principles', 'tone', 'story_time', 'world', 'culture', 'existence', 'advancements', 'events'] }];
+const WHOLE_L5 = ['whole', { label: 'l5', prompt: 'whole_story_v1.md', kinds: ['goals', 'conflicts', 'arcs', 'plot', 'perspective', 'narrator', 'motifs', 'character_interior'] }];
 const REL = ['relationships', { prompt: 'relationships_v1.md', batch: 12, max: 12, radius: 1 }];
 const LOC2 = ['slice', 'locations', { prompt: 'slice_locations_v2.md', max: 3, radius: 1 }];
 const PROP2 = ['slice', 'props', { prompt: 'slice_props_v2.md', max: 3, radius: 1 }];
@@ -44,6 +46,20 @@ export const VARIANTS = {
   'slices2-rel2-only': { desc: 'Experimental v2 without the time sweep or living: slices + relationships only.',
     steps: [CH('v6'), CH('v6'), PROP2, LOC2, REL2] },
   'asbuilt-plus-charslice': { desc: 'Current order, then the character slice (v6 x2) at the end.', steps: [['sweep'], ['living'], CH('v6'), CH('v6')] },
+  'whole-foundations': { desc: 'Whole-story pass for L1-L3 (time, space, genre, theme, setting, era, principles, tone, story time, world, culture, existence, advancements, events) with the entire source.', steps: [WHOLE_L13] },
+  'whole-l5': { desc: 'Whole-story pass for L5 (goals, conflicts, arcs, plot, perspective, narrator, motifs, character interior) with the entire source.', steps: [WHOLE_L5] },
+
+  // --- proposed pipelines: everything horizontal / whole-story, with and without Story Atom's 30-point sweep ---
+  'proposed-nosweep': { desc: 'Characters v6 x2 -> props -> locations -> relationships (in_view) -> whole-story foundations -> whole-story L5. No window sweep, no living call.',
+    steps: [CH('v6'), CH('v6'), PROP2, LOC2, REL2, WHOLE_L13, WHOLE_L5] },
+  'proposed-sweep': { desc: 'proposed-nosweep, then Story Atom 30-point sweep (cleanup + L5), then living.',
+    steps: [CH('v6'), CH('v6'), PROP2, LOC2, REL2, WHOLE_L13, WHOLE_L5, ['sweep'], ['living']] },
+
+  // --- Stage 1 (use with --script power-rangers-s1 / julie-s1): the first 120 time points ---
+  's1-asbuilt': { desc: 'Stage 1 as the app runs it: Story Atom extract per time point, tool-free single calls, 10 at a time (first 120 time points).', steps: [['extract', { limit: 120, concurrency: 10 }]] },
+  's1-context1': { desc: 'Stage 1 + the neighbouring time point before and after as read-only context (to read cut-off names and cues).', steps: [['extract', { limit: 120, concurrency: 10, context: 1 }]] },
+  's1-context1-strict': { desc: 'Stage 1 + neighbour context, with a stricter note: never copy neighbour text into any field; dialogue only from this time point.',
+    steps: [['extract', { limit: 120, concurrency: 10, context: 1, contextNote: 'Never copy words from the context into any field: dialogue text, action text and every quote come only from source, exactly as written there, even when a line continues into the next time point. A name may be completed from the context only to name a character or speaker.' }]] },
 };
 
 /** Variants can be extended without code: research/variants.local.json {name: {desc, steps}}. */

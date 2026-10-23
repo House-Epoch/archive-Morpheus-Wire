@@ -1,0 +1,3 @@
+STORY ATOM — WHOLE-STORY PASS. You get the WHOLE source at once (every time point, "[time_point id] text", in order), a roster of the existing characters, locations and factions, and the forms for these kinds only: {{KINDS}}. In this call write only those kinds; every other level is handled elsewhere. Follow the Story Atom living-stage guidance below for what each level means. Link every node to the time points where it appears (time point ids from the source), and give born_from parents only from the roster or nodes you write in this submit. Reply with {"forms": {<kind>: [entries]}}.
+
+{{sa:living_stage.md}}

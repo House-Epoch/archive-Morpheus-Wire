@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { readStore } from './store.mjs';
 
 const GOLD_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'gold');
+// Story Atom levels (config/level_dag.json), for counting what each level gained
+const LEVELS = Object.fromEntries([[1, 'time space genre theme'], [2, 'setting era principles tone story_time time_of_day'], [3, 'world culture existence advancements events'], [4, 'characters locations props factions narratives information'],
+  [5, 'goals conflicts arcs plot perspective narrator relationships motifs character_interior'], [6, 'color media_style sound ambience wardrobe camera action dialogue narrative_voice progression']].flatMap(([l, ks]) => ks.split(' ').map(k => [k, l])));
 const isGroupNode = n => /^(kind:\s*)?group\b/i.test(String(n.description || '').trim()) || /\bkind:\s*group\b/i.test(String(n.description || ''));
 const pairKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
 const ws = s => String(s).replace(/\s+/g, ' ').trim();
@@ -113,7 +116,9 @@ export function measure(runDir, { baselineDir, goldFile } = {}) {
     dialogue: { total: dialogue.length, byte_exact: exact, byte_exact_pct: dialogue.length ? +(100 * exact / dialogue.length).toFixed(1) : null,
       ws_exact: exactWs, changed_since_stage1: changed },
     retired, retired_source_nodes: removedFromSource,
-    extra: { locations_nested: active.filter(n => n.kind === 'locations' && n.fields?.parent).length, props_owned: active.filter(n => n.kind === 'props' && n.fields?.owner).length,
+    stage1: stage1Metrics(t, active),
+    extra: { l1_l3_nodes: active.filter(n => (LEVELS[n.kind] ?? 9) <= 3 && n.kind !== 'time_of_day').length, l5_nodes: active.filter(n => LEVELS[n.kind] === 5).length,
+      locations_nested: active.filter(n => n.kind === 'locations' && n.fields?.parent).length, props_owned: active.filter(n => n.kind === 'props' && n.fields?.owner).length,
       wardrobe_worn: active.filter(n => n.kind === 'wardrobe' && n.fields?.worn_by?.length).length },
     calls: callStats(path.join(runDir, 'calls.jsonl')), applies: applyStats(path.join(runDir, 'applies.jsonl')),
   };
@@ -132,4 +137,15 @@ export function measureStore(storeDir, goldFile, baselineDir = null) {
   const { clusters, chars } = identityClusters(t);
   const gold = goldFile ? scoreGold(clusters, chars, JSON.parse(fs.readFileSync(path.join(GOLD_DIR, goldFile), 'utf8')), baseIds) : null;
   return { groups: clusters.length, grouped_nodes: clusters.reduce((n, c) => n + c.members.length, 0), gold, clusters: clusters.map(c => ({ identity: c.name, members: c.member_names })) };
+}
+
+/** Stage 1 measures (read-only): fragment names = a character name with a word that never occurs as a whole word in the source (a split cue such as "OMMY"). */
+export function stage1Metrics(t, active) {
+  const src = (t.sa_sources || []).map(s => s.text || '').join('\n');
+  const words = new Set(src.toLowerCase().match(/[\p{L}\p{N}']+/gu) || []);
+  const chars = active.filter(n => n.kind === 'characters');
+  const fragments = chars.filter(c => (String(c.name).toLowerCase().match(/[\p{L}\p{N}']+/gu) || []).some(w => !words.has(w) && w !== 'unnamed'));   // 'unnamed' is the model's own label, not a source word
+  const tps = new Set(); for (const n of active) for (const x of n.time_points || []) tps.add(x);
+  return { characters: chars.length, fragment_characters: fragments.length, fragment_pct: chars.length ? +(100 * fragments.length / chars.length).toFixed(1) : null,
+    fragment_names: fragments.map(c => c.name).slice(0, 40), time_points_covered: tps.size, nodes_per_time_point: tps.size ? +(active.length / tps.size).toFixed(2) : null };
 }

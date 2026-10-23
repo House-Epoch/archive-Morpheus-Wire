@@ -1,0 +1,334 @@
+{
+  "harness": 2,
+  "runId": "20261023-103615_asbuilt_power-rangers_codex-gpt-6-luna-medium_r3_7zqk",
+  "variant": "asbuilt",
+  "desc": "Current Stage 2 order as built: cleanup -> L5 per 30-time-point window, then living. One tool-free call per Story Atom job.",
+  "steps": [
+    [
+      "sweep"
+    ],
+    [
+      "living"
+    ]
+  ],
+  "script": "power-rangers",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle8",
+  "rep": 3,
+  "started_at": "2026-10-23T10:36:15.383Z",
+  "step_ms": [
+    {
+      "step": "sweep",
+      "ms": 1025048
+    },
+    {
+      "step": "living",
+      "ms": 5153
+    }
+  ],
+  "error": null,
+  "wall_ms": 1030201,
+  "cursor": {
+    "stage": "satisfied",
+    "done": true
+  },
+  "metrics": {
+    "nodes": 1521,
+    "nodes_by_kind": {
+      "locations": 154,
+      "dialogue": 410,
+      "props": 145,
+      "action": 422,
+      "characters": 153,
+      "time_of_day": 9,
+      "wardrobe": 13,
+      "goals": 21,
+      "conflicts": 24,
+      "arcs": 20,
+      "plot": 19,
+      "perspective": 8,
+      "relationships": 27,
+      "motifs": 23,
+      "character_interior": 28,
+      "space": 3,
+      "era": 2,
+      "story_time": 2,
+      "tone": 4,
+      "principles": 3,
+      "events": 5,
+      "narratives": 4,
+      "information": 6,
+      "setting": 3,
+      "genre": 1,
+      "theme": 3,
+      "advancements": 2,
+      "factions": 1,
+      "narrator": 3,
+      "time": 3
+    },
+    "born_from_edges": 295,
+    "identity": {
+      "characters": 153,
+      "groups": 11,
+      "grouped_nodes": 33,
+      "floating_characters": 97,
+      "ungrouped_characters": 109,
+      "clusters": [
+        {
+          "identity": "Rita Repulsa",
+          "members": [
+            "Gregory",
+            "Gregory",
+            "Red",
+            "Red",
+            "Regory",
+            "Rita Repulsa",
+            "Unnamed person being chased"
+          ]
+        },
+        {
+          "identity": "TEENAGE BULLIES",
+          "members": [
+            "BULLY 1",
+            "BULLY 2",
+            "five bullies",
+            "The first bully",
+            "The other four bullies"
+          ]
+        },
+        {
+          "identity": "Marvin",
+          "members": [
+            "Marvelous Marvin Crane",
+            "Marvin",
+            "MARVIN CRANE",
+            "Teenage Marvin"
+          ]
+        },
+        {
+          "identity": "Tommy Oliver",
+          "members": [
+            "Tommy",
+            "Tommy",
+            "Unnamed person getting out",
+            "White Ranger"
+          ]
+        },
+        {
+          "identity": "ZOE",
+          "members": [
+            "Z",
+            "Zoe",
+            "Zoe \"Sweets\" Price"
+          ]
+        },
+        {
+          "identity": "ANDROS",
+          "members": [
+            "ALL SPACE RANGERS",
+            "Other Space Rangers",
+            "Red Space Ranger"
+          ]
+        },
+        {
+          "identity": "Zoe \"Sweets\" Price",
+          "members": [
+            "OE",
+            "ZOE"
+          ]
+        },
+        {
+          "identity": "Zoe",
+          "members": [
+            "Z",
+            "Zoe"
+          ]
+        },
+        {
+          "identity": "AK Taylor",
+          "members": [
+            "AK"
+          ]
+        },
+        {
+          "identity": "Trini Taylor",
+          "members": [
+            "Trini"
+          ]
+        },
+        {
+          "identity": "Ava Taylor",
+          "members": [
+            "Ava"
+          ]
+        }
+      ]
+    },
+    "floating": {
+      "total": 1272,
+      "by_kind": {
+        "locations": 149,
+        "dialogue": 410,
+        "props": 144,
+        "action": 421,
+        "characters": 97,
+        "time_of_day": 9,
+        "wardrobe": 11,
+        "plot": 5,
+        "perspective": 5,
+        "motifs": 7,
+        "era": 1,
+        "tone": 3,
+        "principles": 2,
+        "information": 3,
+        "goals": 1,
+        "time": 1,
+        "space": 1,
+        "theme": 1,
+        "narrator": 1
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 27,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 410,
+      "byte_exact": 350,
+      "byte_exact_pct": 85.4,
+      "ws_exact": 407,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "stage1": {
+      "characters": 153,
+      "fragment_characters": 23,
+      "fragment_pct": 15,
+      "fragment_names": [
+        "AK Taylor",
+        "AK",
+        "unnamed person getting out",
+        "Unnamed person being chased",
+        "Regory",
+        "OMMY",
+        "Unnamed woman",
+        "Greg",
+        "Unnamed Speaker",
+        "OE",
+        "AL",
+        "PHA 5",
+        "ROS",
+        "unnamed male trainee",
+        "Unnamed trainee",
+        "ory",
+        "Z",
+        "Regory",
+        "Unnamed person getting out",
+        "Unnamed person being chased",
+        "OE",
+        "Z",
+        "Z"
+      ],
+      "time_points_covered": 460,
+      "nodes_per_time_point": 3.31
+    },
+    "extra": {
+      "l1_l3_nodes": 31,
+      "l5_nodes": 173,
+      "locations_nested": 31,
+      "props_owned": 23,
+      "wardrobe_worn": 12
+    },
+    "calls": {
+      "by_stage": {
+        "cleanup": {
+          "calls": 16,
+          "failed": 0,
+          "input": 1618551,
+          "cached": 56448,
+          "output": 32643,
+          "ms": 566127
+        },
+        "l5_pass": {
+          "calls": 16,
+          "failed": 0,
+          "input": 261308,
+          "cached": 67584,
+          "output": 20472,
+          "ms": 339186
+        },
+        "living_stage": {
+          "calls": 1,
+          "failed": 0,
+          "input": 154530,
+          "cached": 2688,
+          "output": 9,
+          "ms": 4903
+        }
+      },
+      "total": {
+        "calls": 33,
+        "failed": 0,
+        "input": 2034389,
+        "cached": 126720,
+        "output": 53124,
+        "ms": 910216
+      }
+    },
+    "applies": {
+      "cleanup": {
+        "jobs": 16,
+        "written": 487,
+        "rejected": 51,
+        "empty_jobs": 0
+      },
+      "l5_pass": {
+        "jobs": 16,
+        "written": 170,
+        "rejected": 0,
+        "empty_jobs": 0
+      },
+      "living_stage": {
+        "jobs": 1,
+        "written": 0,
+        "rejected": 0,
+        "empty_jobs": 0
+      }
+    },
+    "gold": {
+      "gold_pairs": 61,
+      "predicted_pairs": 12,
+      "correct_pairs": 10,
+      "precision": 0.833,
+      "recall": 0.164,
+      "f1": 0.274,
+      "gold_identities": 11,
+      "gold_identities_complete": 3,
+      "wrong_pairs": [
+        "character_gregory|character_rita_repulsa",
+        "character_red|character_rita_repulsa"
+      ],
+      "pairs": [
+        "character_ak|character_ak_taylor",
+        "character_ava|character_ava_taylor",
+        "character_gregory|character_red",
+        "character_gregory|character_rita_repulsa",
+        "character_marvelous_marvin_crane|character_marvin",
+        "character_marvelous_marvin_crane|character_marvin_crane",
+        "character_marvelous_marvin_crane|character_teenage_marvin",
+        "character_marvin_crane|character_teenage_marvin",
+        "character_marvin|character_marvin_crane",
+        "character_marvin|character_teenage_marvin",
+        "character_red|character_rita_repulsa",
+        "character_trini|character_trini_taylor"
+      ]
+    }
+  }
+}

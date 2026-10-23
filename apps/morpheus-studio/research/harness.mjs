@@ -48,9 +48,11 @@ async function runOnce({ variant, vdef, script, model, tag, rep }) {
       else if (name === 'finish') await P.finish(ctx);
       else if (name === 'slice') await P.slice(ctx, a, b || {});
       else if (name === 'relationships') await P.relationships(ctx, a || {});
+      else if (name === 'extract') await P.extract(ctx, a || {});
+      else if (name === 'whole') await P.whole(ctx, a || {});
       else throw new Error('unknown step ' + name);
-      run.step_ms.push({ step: name + (name === 'slice' ? ':' + a : ''), ms: Date.now() - s0 });
-      console.log(`[${runId}] ${name}${name === 'slice' ? ':' + a : ''} ${((Date.now() - s0) / 1000).toFixed(0)}s`);
+      run.step_ms.push({ step: name + (name === 'slice' ? ':' + a : name === 'whole' ? ':' + (a.label || a.kinds[0]) : ''), ms: Date.now() - s0 });
+      console.log(`[${runId}] ${name}${name === 'slice' ? ':' + a : name === 'whole' ? ':' + (a.label || a.kinds[0]) : ''} ${((Date.now() - s0) / 1000).toFixed(0)}s`);
     }
   } catch (err) { run.error = String(err?.stack ?? err); console.error(`[${runId}] ERROR`, err); }
   run.wall_ms = Date.now() - t0;

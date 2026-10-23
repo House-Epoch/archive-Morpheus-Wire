@@ -12,6 +12,9 @@ export const RUNS_DIR = process.env.RESEARCH_RUNS || path.join(WORKSPACE, '_rese
 export const SCRIPTS = {
   'power-rangers': { baseline: path.join(WORKSPACE, '_local_state', 'p4d', 'baseline_pr'), gold: 'power-rangers.json' },
   julie: { baseline: path.join(WORKSPACE, '_local_state', 'p4d', 'baseline_julie'), gold: 'julie.json' },
+  // Stage 1 research: the same scripts before extract (time points only). Built per run from the baseline copy.
+  'power-rangers-s1': { baseline: path.join(WORKSPACE, '_local_state', 'p4d', 'baseline_pr'), gold: null, preExtract: true },
+  'julie-s1': { baseline: path.join(WORKSPACE, '_local_state', 'p4d', 'baseline_julie'), gold: null, preExtract: true },
 };
 
 export function prepareRun(script, runId) {
@@ -20,9 +23,16 @@ export function prepareRun(script, runId) {
   const runDir = path.join(RUNS_DIR, runId);
   const storeDir = path.join(runDir, 'store');
   fs.mkdirSync(storeDir, { recursive: true });
-  fs.copyFileSync(path.join(s.baseline, 'snapshot.json'), path.join(storeDir, 'snapshot.json'));
-  const j = path.join(s.baseline, 'journal.jsonl');
-  if (fs.existsSync(j) && fs.statSync(j).size) fs.copyFileSync(j, path.join(storeDir, 'journal.jsonl'));
+  if (s.preExtract) {   // the run's own copy: time points and source kept, every node removed, cursor at 0
+    const snap = JSON.parse(fs.readFileSync(path.join(s.baseline, 'snapshot.json'), 'utf8'));
+    for (const k of ['sa_nodes', 'sa_edges', 'sa_node_versions', 'sa_flags']) snap.tables[k] = [];
+    for (const p of snap.tables.sa_projects) p.graph_pass = { extract_through: 0, cleanup_through: 0, l5_through: 0, rehydrate: false };
+    fs.writeFileSync(path.join(storeDir, 'snapshot.json'), JSON.stringify(snap));
+  } else {
+    fs.copyFileSync(path.join(s.baseline, 'snapshot.json'), path.join(storeDir, 'snapshot.json'));
+    const j = path.join(s.baseline, 'journal.jsonl');
+    if (fs.existsSync(j) && fs.statSync(j).size) fs.copyFileSync(j, path.join(storeDir, 'journal.jsonl'));
+  }
   return { runDir, storeDir };
 }
 

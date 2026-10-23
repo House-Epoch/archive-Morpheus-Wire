@@ -180,7 +180,32 @@
     },
     "retired": 0,
     "retired_source_nodes": 0,
+    "stage1": {
+      "characters": 105,
+      "fragment_characters": 14,
+      "fragment_pct": 13.3,
+      "fragment_names": [
+        "AK Taylor",
+        "AK",
+        "unnamed person getting out",
+        "Unnamed person being chased",
+        "Regory",
+        "OMMY",
+        "Unnamed woman",
+        "Greg",
+        "Unnamed Speaker",
+        "AL",
+        "PHA 5",
+        "unnamed male trainee",
+        "Unnamed trainee",
+        "ory"
+      ],
+      "time_points_covered": 460,
+      "nodes_per_time_point": 2.58
+    },
     "extra": {
+      "l1_l3_nodes": 0,
+      "l5_nodes": 0,
       "locations_nested": 4,
       "props_owned": 10,
       "wardrobe_worn": 8
