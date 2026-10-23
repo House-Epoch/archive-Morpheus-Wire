@@ -270,6 +270,13 @@
     },
     "retired": 0,
     "retired_source_nodes": 0,
+    "speaker_cues": {
+      "checked": 126,
+      "agree": 120,
+      "differ": 6,
+      "no_cue": 33,
+      "agree_pct": 95.2
+    },
     "stage1": {
       "dialogue": 410,
       "dialogue_chars": 16225,

@@ -321,6 +321,13 @@
     },
     "retired": 0,
     "retired_source_nodes": 0,
+    "speaker_cues": {
+      "checked": 0,
+      "agree": 0,
+      "differ": 0,
+      "no_cue": 0,
+      "agree_pct": null
+    },
     "stage1": {
       "dialogue": 79,
       "dialogue_chars": 4078,
@@ -370,7 +377,7 @@
       }
     },
     "gold": {
-      "gold_pairs": 5,
+      "gold_pairs": 6,
       "predicted_pairs": 0,
       "correct_pairs": 0,
       "precision": 0,

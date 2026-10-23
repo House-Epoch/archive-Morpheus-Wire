@@ -61,8 +61,8 @@ forms and writers. Nothing is validated, repaired, retired or deleted by code. H
 
    Julie at 4: 0.29M vs 1.10M, dialogue 100% byte-exact, 99.2% tagged right, more dialogue text (lines are no longer cut at a
    time-point edge). The characters that disappear are mostly fragments and pronouns ("OMMY", "REGORY", "He", "she", "AN"),
-   plus a few minor extras (Mom, Dad, Coaches). End to end with proposed3: Power Rangers **0.93 ± 0.05** (1 per job: 0.95 ±
-   0.05) for **1.44M tokens and 23 min** (4.73M, 47 min); Julie 0.82 ± 0.10 (0.87 ± 0.03) for 2.8M tokens and 21 min (9.3M, 65 min).
+   plus a few minor extras (Mom, Dad, Coaches). End to end with proposed3: Power Rangers **0.98 ± 0.02** (1 per job: 0.97 ±
+   0.02; scores after the 11:05 gold revision) for **1.44M tokens and 23 min** (4.73M, 47 min); Julie 0.82 ± 0.10 (0.87 ± 0.03) for 2.8M tokens and 21 min (9.3M, 65 min).
 10. **A speaker pass fixes dialogue attribution (cycle 27).** The source in chunks of 40 time points, with the dialogue nodes and
     characters there; writes `spoken_by` only, through Story Atom's semantic form. Added after relationships (`proposed4-nosweep`):
     Power Rangers **363 ± 7 of 410 lines** with a speaker (proposed3: 138 ± 18), Julie **814 ± 19 of 1,504** (168 ± 27). Agreement
@@ -237,7 +237,15 @@ counts any Stage 1 id the gold names, not only baseline ids. Every run re-measur
 score (Power Rangers 13 vs 37, Julie 20 vs 50), so one miss weighs more. Remaining "wrong" pairs: "Ava's parents" under both parents
 (true), Interviewer under Reporter (plausible), the fragment "AN" under Ben Russo (Julie, one run).
 
+**Cycle 28: end to end, window 2 + proposed4 (`e2e-w2-proposed4`, Power Rangers ×3).** Identity 0.92 ± 0.07 (one run grouped
+"Opponent" under Marvin, a real error). **337 ± 10 of 370 lines with a speaker** (e2e-proposed3: 92), cue agreement 97–98.5%,
+2.65M tokens, 21 min. Gold revision 11:05: the group node "Ava's parents" made neutral (two people, not an alias; it sits under both
+parents in many runs). Every Power Rangers run re-measured; e2e-proposed3 now 0.97 ± 0.02, e2e-w4-proposed3 0.98 ± 0.02.
+
 **Cycle 27: speaker pass (`speakers-v1` ×1, `proposed4-nosweep` ×3 per script).** See bottom line 10. New metric `speaker_cues`.
+Julie's 690 lines without a speaker were sampled (every 25th): nearly all are action or description lines the Julie Stage 1
+baseline filed as dialogue ("He keeps walking.", "Rosa holds up the bottle.", a lone "J"). The pass rightly leaves them without a
+speaker, so 814/1,504 understates coverage of real speech.
 
 ## Open items / next experiments
 

@@ -93,7 +93,8 @@
     "character_unnamed_scientist",
     "character_unnamed_man",
     "character_bully_1",
-    "character_the_first_bully"
+    "character_the_first_bully",
+    "character_ava_s_parents"
   ],
   "neutral_groups": "Every group node (bullies, rangers, candidates, storm shadows, reporters) is neutral: grouping group nodes is neither rewarded nor penalised.",
   "revisions": [
@@ -104,6 +105,10 @@
     {
       "at": "2026-10-23 09:45 PDT",
       "change": "Added ids that Stage 1 at 4 time points per job writes (cycle 26), each read from the source: character_zak_taylor (\"ZAK TAYLOR (50s), former Black Ranger\"), character_koa_villet (\"KOA VILLET (25)\", \"Meet Koa Villet from Time Force\"), character_ko (the speaker cue KOA cut at the end of time points 0004, 0178, 0331, 0335), character_andros_v_o (\"ANDROS (V.O.)\"). Every run re-measured."
+    },
+    {
+      "at": "2026-10-23 11:05 PDT",
+      "change": "character_ava_s_parents made neutral: a group node for two people (Zak and Trini Taylor, Ava's parents), not a name for one identity. Many runs since cycle 20 place it under both parents, and it was scored as wrong pairs. Every run re-measured."
     }
   ]
 }

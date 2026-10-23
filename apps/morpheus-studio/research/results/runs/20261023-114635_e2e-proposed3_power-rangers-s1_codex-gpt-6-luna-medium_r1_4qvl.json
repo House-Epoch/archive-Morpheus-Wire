@@ -1492,6 +1492,13 @@
     },
     "retired": 0,
     "retired_source_nodes": 0,
+    "speaker_cues": {
+      "checked": 61,
+      "agree": 54,
+      "differ": 7,
+      "no_cue": 10,
+      "agree_pct": 88.5
+    },
     "stage1": {
       "dialogue": 374,
       "dialogue_chars": 13902,
@@ -1643,25 +1650,17 @@
     },
     "gold": {
       "gold_pairs": 41,
-      "predicted_pairs": 42,
+      "predicted_pairs": 37,
       "correct_pairs": 37,
-      "precision": 0.881,
+      "precision": 1,
       "recall": 0.902,
-      "f1": 0.892,
+      "f1": 0.949,
       "gold_identities": 11,
       "gold_identities_complete": 10,
-      "wrong_pairs": [
-        "character_ava_s_parents|character_trini_taylor",
-        "character_ava_s_parents|character_trini",
-        "character_ak_taylor|character_ava_s_parents",
-        "character_ak|character_ava_s_parents",
-        "character_ava_s_parents|character_zak"
-      ],
+      "wrong_pairs": [],
       "pairs": [
-        "character_ak_taylor|character_ava_s_parents",
         "character_ak_taylor|character_zak",
         "character_ak|character_ak_taylor",
-        "character_ak|character_ava_s_parents",
         "character_ak|character_zak",
         "character_alpha_5|character_pha_5",
         "character_alpha|character_alpha_5",
@@ -1670,9 +1669,6 @@
         "character_al|character_alpha_5",
         "character_al|character_pha_5",
         "character_andros|character_red_space_ranger",
-        "character_ava_s_parents|character_trini",
-        "character_ava_s_parents|character_trini_taylor",
-        "character_ava_s_parents|character_zak",
         "character_ava|character_ava_taylor",
         "character_a|character_a_villet",
         "character_gregory|character_ory",
