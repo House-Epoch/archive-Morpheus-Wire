@@ -1,4 +1,4 @@
-// MEDIA PROVIDERS (Higgsfield, Runway): the person's own account, connected once per machine.
+// MEDIA PROVIDERS (Higgsfield): the person's own account, connected once per machine.
 // Morpheus Wire's OAuth client (discovery, dynamic registration, PKCE, sealed tokens) does the work inside a project's
 // runtime. The resulting connection row (tokens still sealed with the machine key) is kept in MORPHEUS_HOME so every
 // project gets it on open. Nothing here spends credits: paid jobs stay behind Morpheus Wire's approval flow.
@@ -10,31 +10,88 @@ import { LOCAL_USER } from './runtime.mjs';
 const home = () => process.env.MORPHEUS_HOME || path.join(os.homedir(), '.morpheus-wire');
 const file = () => path.join(home(), 'media-connections.json');
 const readAll = () => { try { return JSON.parse(fs.readFileSync(file(), 'utf8')); } catch { return {}; } };
-const writeAll = all => { fs.mkdirSync(home(), { recursive: true }); fs.writeFileSync(file(), JSON.stringify(all, null, 2), { mode: 0o600 }); };
+const writeAll = all => {
+  fs.mkdirSync(home(), { recursive: true });
+  const tmp = file() + '.' + process.pid + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(all, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, file());
+};
 
-/** Put every saved connection into this project's database (on open). */
-export async function importConnections(rt) {
-  const all = readAll();
-  for (const row of Object.values(all)) {
-    try { await rt.local.repo.provider('conn_put', { ...row, owner: LOCAL_USER }); } catch { /* a stale row is replaced on the next sign-in */ }
-  }
-  return Object.keys(all);
-}
+// Runway is not offered in the local app.
+const HIDDEN = new Set(['runway']);
+const visible = p => !HIDDEN.has(String(p?.id ?? p));
 
-/** Save this project's connection for a provider so other projects get it too. */
+// ONE SOURCE OF TRUTH: MORPHEUS_HOME/media-connections.json. Every project runtime keeps a working copy of the row in its own
+// database (the Morpheus Wire client reads/rotates it there); the copy is synced FROM the store before any media call and written
+// BACK to the store after any exchange or refresh. All of it runs one at a time, because a refresh token is single use.
+let chain = Promise.resolve();
+const exclusive = fn => { const r = chain.then(fn, fn); chain = r.catch(() => {}); return r; };
+const stamp = r => (r?.expires_at ? new Date(r.expires_at).getTime() : 0) || 0;
+const same = (a, b) => !!a && !!b && a.access_enc === b.access_enc && a.refresh_enc === b.refresh_enc && stamp(a) === stamp(b);
+const slim = (provider, row) => ({ provider, authorization_server: row.authorization_server, client_id: row.client_id, access_enc: row.access_enc, refresh_enc: row.refresh_enc, expires_at: row.expires_at, scope: row.scope });
+
+/** Write this runtime's row for a provider to the store when it is newer or different. Returns true when the store changed. */
 async function exportConnection(rt, provider) {
+  if (!visible(provider)) return false;
   const row = await rt.local.repo.provider('conn_get', { owner: LOCAL_USER, provider });
   if (!row) return false;
   const all = readAll();
-  all[provider] = { provider, authorization_server: row.authorization_server, client_id: row.client_id, access_enc: row.access_enc, refresh_enc: row.refresh_enc, expires_at: row.expires_at, scope: row.scope };
+  if (same(all[provider], row)) return false;
+  all[provider] = slim(provider, row);
   writeAll(all);
   return true;
 }
 
+/** Bring this runtime's rows in line with the store (the store always wins; refreshes are exported right after they happen, inside the same lock). */
+async function syncFromStore(rt) {
+  const all = readAll();
+  const known = new Set(Object.keys(all).filter(visible));
+  for (const provider of known) {
+    const row = all[provider];
+    const mine = await rt.local.repo.provider('conn_get', { owner: LOCAL_USER, provider }).catch(() => null);
+    if (!same(mine, row)) await rt.local.repo.provider('conn_put', { ...row, owner: LOCAL_USER });
+  }
+  // a provider removed from the store (disconnect) must not linger in this runtime
+  const { connections = [] } = await rt.mwLocal.providers.list(LOCAL_USER).catch(() => ({ connections: [] }));
+  for (const c of connections) if (!known.has(c.provider)) await rt.local.repo.provider('conn_delete', { owner: LOCAL_USER, provider: c.provider }).catch(() => {});
+  return [...known];
+}
+const syncSafe = rt => exclusive(() => syncFromStore(rt)).catch(() => []);
+
+const hooked = new WeakSet();
+/** Wrap this runtime's provider client so every token use (check, job sessions) syncs in first and exports any refresh/exchange after. */
+function hookProviders(rt) {
+  const providers = rt.mwLocal?.providers;
+  if (!providers || hooked.has(providers)) return;
+  hooked.add(providers);
+  const { token, exchange, list } = providers;
+  providers.token = (provider, owner) => exclusive(async () => {
+    await syncFromStore(rt).catch(() => {});
+    try { return await token.call(providers, provider, owner); }
+    finally { await exportConnection(rt, provider.id).catch(() => {}); }
+  });
+  providers.exchange = (provider, auth, code) => exclusive(async () => {
+    const r = await exchange.call(providers, provider, auth, code);
+    await exportConnection(rt, provider.id).catch(() => {});
+    return r;
+  });
+  providers.list = owner => list.call(providers, owner).then(r => ({ ...r, connections: (r.connections || []).filter(c => visible(c.provider)) }));
+}
+
+/** On open: hook the runtime and put every saved connection into it. Later media calls sync again (see hookProviders). */
+export async function importConnections(rt) {
+  hookProviders(rt);
+  return syncSafe(rt);
+}
+
+/** Status reflects the store: connected = a row is saved and it can still be used (valid access token, or a refresh token to renew it). */
 export async function mediaStatus(rt) {
-  const { PROVIDERS, providers, sealedReady } = rt.mwLocal;
-  const { connections = [] } = await providers.list(LOCAL_USER).catch(() => ({ connections: [] }));
-  return { ready: sealedReady, providers: PROVIDERS.map(p => ({ id: p.id, name: p.name, about: p.about, connected: connections.some(c => c.provider === p.id) })) };
+  hookProviders(rt);
+  await syncSafe(rt);
+  const { PROVIDERS, sealedReady } = rt.mwLocal;
+  const all = readAll();
+  const usable = r => !!r && !!r.access_enc && (!!r.refresh_enc || !r.expires_at || stamp(r) > Date.now());
+  return { ready: sealedReady, providers: PROVIDERS.filter(visible).map(p => ({ id: p.id, name: p.name, about: p.about, connected: usable(all[p.id]) })) };
 }
 
 /** Step 1: the sign-in address on the provider's own site, for the person to open. */
@@ -46,7 +103,8 @@ const isLoopback = o => /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(String
 export async function startConnect(rt, providerId, returnOrigin) {
   const { providers, providerById } = rt.mwLocal;
   const p = providerById(providerId);
-  if (!p) throw Object.assign(new Error('NO_SUCH_PROVIDER'), { status: 404 });
+  if (!p || !visible(p)) throw Object.assign(new Error('NO_SUCH_PROVIDER'), { status: 404 });
+  hookProviders(rt);
   if (isLoopback(returnOrigin)) pendingBack.set(providerId, returnOrigin);
   return providers.start(p, LOCAL_USER, null);
 }
@@ -60,20 +118,25 @@ export async function finishConnect(rt, providerId, { code, state, error }) {
   const back = auth ? pendingBack.get(providerId) || null : null;
   if (error) return { ok: false, reason: String(error).slice(0, 60), back };
   if (!auth || !code) return { ok: false, reason: 'invalid_request', back };
-  await providers.exchange(p, auth, String(code));
-  await exportConnection(rt, providerId);
+  hookProviders(rt);
+  await providers.exchange(p, auth, String(code));   // hooked: exported to the store inside
+  await exclusive(() => exportConnection(rt, providerId));
   return { ok: true, back };
 }
 
 /** Live check: sign in to the provider's MCP server with the stored token and list its tools. */
 export async function checkConnection(rt, providerId) {
   const { providers, providerById } = rt.mwLocal;
-  return providers.check(providerById(providerId), LOCAL_USER);
+  const p = providerById(providerId);
+  if (!p || !visible(p)) throw Object.assign(new Error('NO_SUCH_PROVIDER'), { status: 404 });
+  hookProviders(rt);
+  await syncSafe(rt);
+  return providers.check(p, LOCAL_USER);   // token() is hooked: syncs in first, exports a refresh after
 }
 
 export async function disconnect(rt, providerId) {
   const { providers, providerById } = rt.mwLocal;
   const r = await providers.disconnect(providerById(providerId), LOCAL_USER);
-  const all = readAll(); delete all[providerId]; writeAll(all);
+  await exclusive(async () => { const all = readAll(); delete all[providerId]; writeAll(all); });
   return r;
 }

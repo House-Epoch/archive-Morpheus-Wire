@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { engine, type MediaProvider } from '../lib/engine';
 
-/** The person's own media accounts (Higgsfield, Runway). Sign-in happens on the provider's site; tokens stay sealed on this machine. */
+/** The person's own media accounts (Higgsfield). Sign-in happens on the provider's site; tokens stay sealed on this machine. */
 export function MediaAccounts({ project, onClose, onChanged }: { project?: string; onClose: () => void; onChanged: () => void }) {
   const [list, setList] = useState<MediaProvider[] | null>(null);
   const [note, setNote] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const load = () => engine.media(project).then(r => setList(r.providers)).catch(e => setNote({ _: e.message }));
+  const load = () => engine.media(project).then(r => setList(r.providers.filter(p => p.id !== 'runway'))).catch(e => setNote({ _: e.message }));
   useEffect(() => { load(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const connect = async (p: MediaProvider) => {
