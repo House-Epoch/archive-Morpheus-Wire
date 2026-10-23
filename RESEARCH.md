@@ -8,6 +8,11 @@ forms and writers. Nothing is validated, repaired, retired or deleted by code. H
 
 ## Bottom line
 
+0. **Whole pre-graph on Luna medium, end to end** (Stage 1 on all 460 Power Rangers time points, then Stage 2; 3 runs each):
+   the current pipeline scores **identity F1 0.40 ± 0.06**, 0 speaker links, 14 nested locations, **6.1M tokens**.
+   Stage 1 + `proposed3` scores **0.96 ± 0.05** (precision 0.96), 92 speaker links, 56 nested locations, **4.7M tokens**.
+   Dialogue byte-exact is the same in both (93–94%, the rest is whitespace), because Stage 2 never rewrites dialogue.
+
 1. **Nik's hypothesis holds.** Identity grouping fails today because the 30-time-point sweep never shows the model the
    whole cast with its evidence. Story Atom's *own* same-identity instruction, given **the whole cast at once** (each
    character with short source quotes), groups identities well on gpt-6-luna medium. Current order: **F1 0.29 ± 0.05**,
@@ -162,6 +167,11 @@ Ranger → Zoe, ITA → Rita, ANE → Zane). But **Luna's Stage 1 files non-peop
 character nodes vs 105 in the older baseline, 16–17 fragment names. Dialogue 92–94% byte-exact (whitespace aside: exact).
 Speaker links 71–107. Stage 1 output quality is now the limit of a Luna-only pipeline. It is Story Atom's own extract
 prompt, kept unchanged under 13c, so this is reported, not changed.
+**Cycle 22: the whole pre-graph as built (`e2e-asbuilt`, ×3).** Luna Stage 1 on all 460 points, then the current
+sweep and living. Identity 0.40 ± 0.06 (precision 0.82, recall 0.28), consistency 0.36, 0 speaker links, 14 nested locations, 163 window-level
+L5 nodes, 6.1M tokens, about 34 min. Against `e2e-proposed3`: 0.96 ± 0.05, 92 speaker links, 56 nested, 4.7M tokens. (proposed3's
+wall time, about 47 min, was measured while other runs shared Codex.)
+
 **Cycle 21: Stage 1 kind line (Q29, research only), first 120 points ×2.** Inconclusive. Both versions write a few
 non-people as characters in this stretch ("Running Footsteps", "Screaming" as built; "Rita's powerless state" and two action
 ids with the line). Most of the junk in cycle 20 came from later in the script. Not pursued further without Nik's go-ahead.
