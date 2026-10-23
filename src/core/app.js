@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, GetPromptRequestSchema, ListPromptsRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema, ReadResourceRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { SCOPES, loadConfig } from './config.js';
+import { SCOPES, callback, loadConfig } from './config.js';
 import { DOMAIN_CODES, database, hash, repository } from './db.js';
 import { listedHosts } from './hosts.js';
 import { oauthRoutes } from './oauth.js';
@@ -61,8 +61,9 @@ function instructions(profile) {
 // storyAtom, transcribe, trimTail, runFfmpeg: optional overrides of the Story Atom link, Whisper and FFmpeg (tests use fakes).
 export function createApp({ env = process.env, service, repo, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, local = null } = {}) {
   const config = loadConfig(env, service);
-  // local mode ({user, mediaDir}): one local person, loopback callers only, media served from the project folder
+  // local mode ({user, mediaDir, providerRedirectBase?}): one local person, loopback callers only, media from the project folder
   config.local = local;
+  if (local?.providerRedirectBase) config.providerRedirectBase = callback(local.providerRedirectBase, { loopback: true }).replace(/\/$/, '');
   repo ??= repository(database(env));
   const log = entry => { if (!config.test) console.log(JSON.stringify(entry)); };
   storyAtom ??= storyAtomLink({ url: config.storyAtomUrl, serviceToken: config.serviceToken, repo, log });
@@ -249,7 +250,9 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
       if (!file) return res.status(404).json({ error: 'not_found' });
       res.set('Cache-Control', 'private, max-age=300').sendFile(file);
     });
-    app.locals.local = { identity: localIdentity, mcpServer: (profile, requestId = 'stdio') => mcpServer({ profile, identity: localIdentity(), token: null, requestId }) };
+    // providers: the media-provider OAuth client (Higgsfield, Runway) the local app drives directly for its one person
+    app.locals.local = { identity: localIdentity, providers, PROVIDERS, providerById, sealedReady: sealed.ready,
+      mcpServer: (profile, requestId = 'stdio') => mcpServer({ profile, identity: localIdentity(), token: null, requestId }) };
   }
 
   app.all('/mcp', async (req, res) => {
