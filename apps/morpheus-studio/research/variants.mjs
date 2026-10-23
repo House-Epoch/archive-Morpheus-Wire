@@ -66,6 +66,11 @@ export const VARIANTS = {
   's1-context1': { desc: 'Stage 1 + the neighbouring time point before and after as read-only context (to read cut-off names and cues).', steps: [['extract', { limit: 120, concurrency: 10, context: 1 }]] },
   's1-context1-strict': { desc: 'Stage 1 + neighbour context, with a stricter note: never copy neighbour text into any field; dialogue only from this time point.',
     steps: [['extract', { limit: 120, concurrency: 10, context: 1, contextNote: 'Never copy words from the context into any field: dialogue text, action text and every quote come only from source, exactly as written there, even when a line continues into the next time point. A name may be completed from the context only to name a character or speaker.' }]] },
+  // --- end to end (use with --script power-rangers-s1 / julie-s1): the whole pre-graph on one model ---
+  'e2e-proposed3': { desc: 'Whole pre-graph: Stage 1 as the app runs it on every time point, then proposed3-nosweep.',
+    steps: [['extract', { concurrency: 10 }], CH('v6'), CH('v6'), CH('v6'), PROP2, LOC2, LOC2, REL2, WHOLE_L13, WHOLE_L5] },
+  'e2e-asbuilt': { desc: 'Whole pre-graph as built: Stage 1 on every time point, then Story Atom sweep and living.',
+    steps: [['extract', { concurrency: 10 }], ['sweep'], ['living']] },
 };
 
 /** Variants can be extended without code: research/variants.local.json {name: {desc, steps}}. */

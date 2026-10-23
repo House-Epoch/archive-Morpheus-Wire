@@ -152,6 +152,19 @@ Coins…" credited to Koa), 1 on a Stage 1 misfile (the cue "KOA" captured as a 
 
 **Cycle 19: `proposed3-nosweep` ×3 on both scripts.** The best and most consistent pipeline (see bottom line 5).
 
+**Cycle 20: the whole pre-graph end to end on Luna (`e2e-proposed3`, Power Rangers, ×3).** Stage 1 as the app runs it
+on all 460 time points (about 4.2M input tokens, about 40 min with three runs sharing Codex), then proposed3 (about 0.5M). Identity
+on the nodes the gold knows: **F1 0.911 / 1.000 / 0.967** (mean 0.96), 10–11 of 11 identities complete. The only "wrong"
+pairs put the group node "Ava's parents" under both Trini and Zak, which is literally true. Each run also grouped 26–28 nodes
+the gold never saw. They are mostly right (Black/Green Ranger → Koa, The White Ranger → Tommy, Blue Ranger → Marvin, Pink
+Ranger → Zoe, ITA → Rita, ANE → Zane). But **Luna's Stage 1 files non-people as characters** ("Coin", "His isolation",
+"His corporate upbringing", "Energy", "Big Bang"), and the character pass then hangs them under the nearest person. 117–118
+character nodes vs 105 in the older baseline, 16–17 fragment names. Dialogue 92–94% byte-exact (whitespace aside: exact).
+Speaker links 71–107. Stage 1 output quality is now the limit of a Luna-only pipeline. It is Story Atom's own extract
+prompt, kept unchanged under 13c, so this is reported, not changed.
+Scoring note: for runs that start before Stage 1, only nodes whose ids the gold knows are scored (new ids are counted as
+`unscored_grouped`). The first scoring treated every unseen node as a separate person and showed a misleading 0.37–0.43.
+
 ## Recommendation (for Nik's review; nothing merged)
 
 - Stage 2 order (`proposed3-nosweep`): **character slice (v6) ×3 → props slice → locations slice ×2 → relationships (in_view) → whole-story
@@ -161,6 +174,8 @@ Coins…" credited to Koa), 1 on a Stage 1 misfile (the cue "KOA" captured as a 
 - Take the `parseForms` fix (Q27) regardless of the order decision.
 
 ## Open items / next experiments
+
+- Stage 1 kind discipline on Luna (abstractions and objects filed as characters). Story Atom's extract prompt is fixed by 13c. Nik to decide whether a research variant may test one added line.
 
 - Stage 1 context note that forbids text from the neighbours in any field; a larger Stage 1 sample.
 - Props slice prompt (owners are rarely written). Q26 decision for prop/location identity.

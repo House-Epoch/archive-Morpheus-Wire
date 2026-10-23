@@ -48,7 +48,7 @@ async function runOnce({ variant, vdef, script, model, tag, rep }) {
       else if (name === 'finish') await P.finish(ctx);
       else if (name === 'slice') await P.slice(ctx, a, b || {});
       else if (name === 'relationships') await P.relationships(ctx, a || {});
-      else if (name === 'extract') await P.extract(ctx, a || {});
+      else if (name === 'extract') { await P.extract(ctx, a || {}); run.stage1_node_ids = (await store.list('sa_nodes', { project_id: pid })).map(n => n.id); }   // the source nodes gold scoring uses for runs that start before Stage 1
       else if (name === 'whole') await P.whole(ctx, a || {});
       else throw new Error('unknown step ' + name);
       run.step_ms.push({ step: name + (name === 'slice' ? ':' + a : name === 'whole' ? ':' + (a.label || a.kinds[0]) : ''), ms: Date.now() - s0 });
@@ -58,7 +58,7 @@ async function runOnce({ variant, vdef, script, model, tag, rep }) {
   run.wall_ms = Date.now() - t0;
   run.cursor = await (await sa('service/sa/pass.mjs')).currentJob(store, pid).then(j => ({ stage: j.stage, done: j.done })).catch(() => null);
   await store.close();
-  run.metrics = measure(runDir, { baselineDir: SCRIPTS[script].baseline, goldFile: SCRIPTS[script].gold });
+  run.metrics = measure(runDir, { baselineDir: SCRIPTS[script].baseline, goldFile: SCRIPTS[script].gold, sourceIds: run.stage1_node_ids });
   fs.writeFileSync(path.join(runDir, 'run.json'), JSON.stringify(run, null, 2));
   fs.mkdirSync(RESULTS, { recursive: true });
   fs.writeFileSync(path.join(RESULTS, runId + '.json'), JSON.stringify(run, null, 2));
@@ -89,7 +89,7 @@ if (cmd === 'list') {
 } else if (cmd === 'measure') {
   const runDir = a._[1];
   const run = JSON.parse(fs.readFileSync(path.join(runDir, 'run.json'), 'utf8'));
-  run.metrics = measure(runDir, { baselineDir: SCRIPTS[run.script].baseline, goldFile: SCRIPTS[run.script].gold });
+  run.metrics = measure(runDir, { baselineDir: SCRIPTS[run.script].baseline, goldFile: SCRIPTS[run.script].gold, sourceIds: run.stage1_node_ids });
   fs.writeFileSync(path.join(runDir, 'run.json'), JSON.stringify(run, null, 2));
   fs.writeFileSync(path.join(RESULTS, run.runId + '.json'), JSON.stringify(run, null, 2));
   console.log(JSON.stringify(run.metrics, null, 1).slice(0, 3000));

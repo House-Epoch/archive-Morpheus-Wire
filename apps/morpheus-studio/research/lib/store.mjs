@@ -13,8 +13,8 @@ export const SCRIPTS = {
   'power-rangers': { baseline: path.join(WORKSPACE, '_local_state', 'p4d', 'baseline_pr'), gold: 'power-rangers.json' },
   julie: { baseline: path.join(WORKSPACE, '_local_state', 'p4d', 'baseline_julie'), gold: 'julie.json' },
   // Stage 1 research: the same scripts before extract (time points only). Built per run from the baseline copy.
-  'power-rangers-s1': { baseline: path.join(WORKSPACE, '_local_state', 'p4d', 'baseline_pr'), gold: null, preExtract: true },
-  'julie-s1': { baseline: path.join(WORKSPACE, '_local_state', 'p4d', 'baseline_julie'), gold: null, preExtract: true },
+  'power-rangers-s1': { baseline: path.join(WORKSPACE, '_local_state', 'p4d', 'baseline_pr'), gold: 'power-rangers.json', preExtract: true },
+  'julie-s1': { baseline: path.join(WORKSPACE, '_local_state', 'p4d', 'baseline_julie'), gold: 'julie.json', preExtract: true },
 };
 
 export function prepareRun(script, runId) {

@@ -420,6 +420,111 @@
     "score": 0.92
   },
   {
+    "variant": "e2e-proposed3",
+    "script": "power-rangers-s1",
+    "model": "codex/gpt-6-luna/medium",
+    "runs": 3,
+    "errors": 0,
+    "f1": {
+      "mean": 0.959,
+      "sd": 0.045
+    },
+    "precision": {
+      "mean": 0.959,
+      "sd": 0.07
+    },
+    "recall": {
+      "mean": 0.961,
+      "sd": 0.035
+    },
+    "complete": {
+      "mean": 10.333,
+      "sd": 0.577
+    },
+    "groups": {
+      "mean": 14,
+      "sd": 1.732
+    },
+    "grouped": {
+      "mean": 47.667,
+      "sd": 1.155
+    },
+    "ungrouped_chars": {
+      "mean": 57.333,
+      "sd": 2.887
+    },
+    "floating": {
+      "mean": 1018,
+      "sd": 7.937
+    },
+    "relationship_nodes": {
+      "mean": 23,
+      "sd": 4
+    },
+    "semantic_facts": {
+      "mean": 226.333,
+      "sd": 41.356
+    },
+    "dialogue_speaker": {
+      "mean": 91.667,
+      "sd": 18.583
+    },
+    "dialogue_exact_pct": {
+      "mean": 93.367,
+      "sd": 1.102
+    },
+    "dialogue_changed": {
+      "mean": 15.667,
+      "sd": 1.155
+    },
+    "retired": {
+      "mean": 0,
+      "sd": 0
+    },
+    "locations_nested": {
+      "mean": 55.667,
+      "sd": 2.517
+    },
+    "l1_l3": {
+      "mean": 19.333,
+      "sd": 6.807
+    },
+    "l5": {
+      "mean": 52.667,
+      "sd": 4.933
+    },
+    "fragments": {
+      "mean": 16.667,
+      "sd": 0.577
+    },
+    "props_owned": {
+      "mean": 9.333,
+      "sd": 7.638
+    },
+    "tokens_in": {
+      "mean": 4732282.667,
+      "sd": 35600.403
+    },
+    "tokens_out": {
+      "mean": 132241.333,
+      "sd": 5969.504
+    },
+    "calls": {
+      "mean": 485.667,
+      "sd": 2.517
+    },
+    "failed_calls": {
+      "mean": 7.667,
+      "sd": 2.517
+    },
+    "wall_min": {
+      "mean": 47.202,
+      "sd": 0.482
+    },
+    "consistency_jaccard": 0.72,
+    "score": 0.914
+  },
+  {
     "variant": "proposed-nosweep",
     "script": "julie",
     "model": "codex/gpt-6-luna/medium",

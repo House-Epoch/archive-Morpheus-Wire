@@ -79,7 +79,7 @@ function applyStats(file) {
 }
 
 /** All metrics for a run dir ({store/, calls.jsonl, applies.jsonl, run.json}). baselineDir = the Stage 1 store the run started from. */
-export function measure(runDir, { baselineDir, goldFile } = {}) {
+export function measure(runDir, { baselineDir, goldFile, sourceIds } = {}) {
   const t = readStore(path.join(runDir, 'store'));
   const base = baselineDir ? readStore(baselineDir) : null;
   const active = t.sa_nodes.filter(n => !n.fields?._retired);
@@ -126,7 +126,11 @@ export function measure(runDir, { baselineDir, goldFile } = {}) {
   if (goldFile) {
     const gold = JSON.parse(fs.readFileSync(path.join(GOLD_DIR, goldFile), 'utf8'));
     const { clusters: cl, chars: ch } = identityClusters(t);
-    out.gold = scoreGold(cl, ch, gold, base ? new Set(base.sa_nodes.map(n => n.id)) : null);
+    // scored nodes: the hand-checked baseline cast; for runs that start before Stage 1, only those of its nodes that this run's Stage 1 also wrote (new ids the gold never saw are not scored, and are counted below)
+    const baseIds = base ? new Set(base.sa_nodes.map(n => n.id)) : null;
+    const scoredIds = sourceIds ? new Set(sourceIds.filter(id => !baseIds || baseIds.has(id))) : baseIds;
+    out.gold = scoreGold(cl, ch, gold, scoredIds);
+    if (sourceIds) out.gold.unscored_grouped = cl.flatMap(c => [c.identity, ...c.members]).filter(id => !scoredIds.has(id) && sourceIds.includes(id)).length;
   }
   return out;
 }
