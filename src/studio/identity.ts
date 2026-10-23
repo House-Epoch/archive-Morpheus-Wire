@@ -1,5 +1,6 @@
 // Identity shaping for the page graph: folds name variants of one entity
-// (born_from between same-type nodes, same_as) into a single canonical node.
+// (born_from between same-type nodes, same_as) into a single canonical node, and
+// nests "PLACE / AREA" places inside their parent place as sub-areas.
 // Pure: no DOM, no React, never mutates its input.
 import type { Graph } from '../vendor/graph-navigator/graph-navigator.js';
 
@@ -9,8 +10,11 @@ type GEdgeT = Graph['edges'][number];
 export type IdentityMember = { id: string; label: string; timepoints: string[] };
 export type IdentityGroup = { canonical: string; label: string; type: string; members: IdentityMember[]; timepoints: string[] };
 export type DisguiseLink = { node: string; of: string; timepoints: string[] };
-export type ShapeStats = { before: number; after: number; collapsed: Record<string, number> };
-export type Shaped = { graph: Graph; groups: Map<string, IdentityGroup>; disguises: DisguiseLink[]; stats: ShapeStats; canonicalOf: Map<string, string> };
+export type AreaPresence = { node: string; timepoints: string[] };
+/** A sub-area ("PLACE / AREA") keeps its own identity and is drawn inside its parent place. */
+export type Area = { id: string; label: string; timepoints: string[]; members: IdentityMember[]; present: AreaPresence[] };
+export type ShapeStats = { before: number; after: number; collapsed: Record<string, number>; nested: Record<string, number> };
+export type Shaped = { graph: Graph; groups: Map<string, IdentityGroup>; areas: Map<string, Area[]>; disguises: DisguiseLink[]; stats: ShapeStats; canonicalOf: Map<string, string> };
 
 export const NAMES_PROP = 'Also known as';
 
@@ -50,6 +54,9 @@ function cleanProps(props: Record<string, unknown> | undefined): Record<string, 
 const nameWords = (label: string) => label.replace(/\([^)]*\)/g, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 
 const pairKey = (a: string, b: string) => (a < b ? a + SEP + b : b + SEP + a);
+
+const isPlace = (type: string) => /(^|\.)LOCATION$/i.test(type);
+const placeKey = (name: string) => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 export function shapeIdentities(g: Graph): Shaped {
   const nodes = g.nodes;
@@ -174,7 +181,71 @@ export function shapeIdentities(g: Graph): Shaped {
     memberLabels.set(best, names);
   }
   for (const n of nodes) if (!canonicalOf.has(n.id)) canonicalOf.set(n.id, n.id);
+  const identityOf = new Map(canonicalOf);
+  const ident = (id: string) => identityOf.get(id) ?? id;
+
+  // Sub-areas: a place named "PLACE / AREA" nests under the place known by any name as PLACE (longest match first).
+  // It keeps its own identity (names, time points) but is drawn inside the parent place, which carries its links.
+  const placeByName = new Map<string, string>();
+  for (const n of nodes) {
+    if (!isPlace(n.type)) continue;
+    const k = placeKey(n.label), c = ident(n.id);
+    if (!k) continue;
+    const had = placeByName.get(k);
+    placeByName.set(k, had === undefined || had === c ? c : ''); // two places share the name: ambiguous, never a parent
+  }
+  const areaParent = new Map<string, string>();
+  for (const n of nodes) {
+    if (!isPlace(n.type) || ident(n.id) !== n.id) continue;
+    const names = [n.label, ...(groups.get(n.id)?.members.map((m) => m.label) ?? [])];
+    find: for (const name of names) {
+      const parts = name.split('/').map((x) => x.trim()).filter(Boolean);
+      for (let k = parts.length - 1; k >= 1; k--) {
+        const p = placeByName.get(placeKey(parts.slice(0, k).join(' ')));
+        if (p && p !== n.id) { areaParent.set(n.id, p); break find; }
+      }
+    }
+  }
+  const rootOf = (id: string) => {
+    const seen = new Set<string>([id]);
+    let r = id;
+    for (let p = areaParent.get(r); p !== undefined; p = areaParent.get(r)) {
+      if (seen.has(p)) return id; // sub-areas naming each other: leave them unnested
+      seen.add(p); r = p;
+    }
+    return r;
+  };
+  const nested: Record<string, number> = {};
+  const areas = new Map<string, Area[]>();
+  const areaById = new Map<string, Area>();
+  for (const c of areaParent.keys()) {
+    const r = rootOf(c);
+    if (r === c) continue;
+    const n = byId.get(c)!;
+    let list = areas.get(r);
+    if (!list) areas.set(r, (list = []));
+    const a: Area = { id: c, label: n.label, timepoints: [...(tpsOf.get(c) ?? [])], members: groups.get(c)?.members ?? [], present: [] };
+    list.push(a);
+    areaById.set(c, a);
+    nested[n.type] = (nested[n.type] ?? 0) + 1;
+  }
+  const firstIndex = (a: Area) => Math.min(Infinity, ...[...a.timepoints, ...a.members.flatMap((m) => m.timepoints)].map((t) => tpIndex.get(t) ?? Infinity));
+  for (const list of areas.values()) list.sort((a, b) => firstIndex(a) - firstIndex(b) || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
+  for (const [id, c] of canonicalOf) canonicalOf.set(id, rootOf(c));
   const canon = (id: string) => canonicalOf.get(id) ?? id;
+  // Who is positioned at each sub-area, exactly as linked (never deduced).
+  for (const n of nodes) {
+    for (const r of rels.get(n.id)!) {
+      if (r.relation !== 'positioned_at') continue;
+      const a = areaById.get(ident(r.target));
+      if (!a) continue;
+      const who = canon(n.id);
+      let p = a.present.find((x) => x.node === who);
+      if (!p) a.present.push((p = { node: who, timepoints: [] }));
+      for (const t of r.time_points) if (tpIndex.has(t) && !p.timepoints.includes(t)) p.timepoints.push(t);
+    }
+  }
+  for (const a of areaById.values()) for (const p of a.present) p.timepoints.sort(byIndex);
 
   // output nodes
   const outNodes: GNodeT[] = [];
@@ -228,6 +299,8 @@ export function shapeIdentities(g: Graph): Shaped {
     push(l.node, l.of, 'disguise_of');
   }
 
-  const graph: Graph = { ...g, nodes: outNodes, edges: outEdges };
-  return { graph, groups, disguises, stats: { before: nodes.length, after: outNodes.length, collapsed }, canonicalOf };
+  // The navigator numbers time points by position (0..N-1); Story Atom's order starts at 1, which left an empty first slot.
+  const timepoints = [...g.timepoints].sort((a, b) => a.index - b.index).map((t, i) => (t.index === i ? t : { ...t, index: i }));
+  const graph: Graph = { ...g, timepoints, nodes: outNodes, edges: outEdges };
+  return { graph, groups, areas, disguises, stats: { before: nodes.length, after: outNodes.length, collapsed, nested }, canonicalOf };
 }

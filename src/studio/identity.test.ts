@@ -43,7 +43,7 @@ test('name variants collapse onto the canonical parent', () => {
   const grp = s.groups.get('c_mercer')!;
   assert.deepEqual(grp.members.map((x) => x.id), ['c_evan_vo', 'c_evan']);
   assert.deepEqual(grp.timepoints, ['tp3', 'tp4']);
-  assert.deepEqual(s.stats, { before: 4, after: 2, collapsed: { 'L4.CAST': 2 } });
+  assert.deepEqual(s.stats, { before: 4, after: 2, collapsed: { 'L4.CAST': 2 }, nested: {} });
 });
 
 test('client-safe props on every node', () => {
@@ -96,7 +96,7 @@ test('disguise_of is never merged and wins over born_from', () => {
   assert.equal(s.graph.nodes.length, 2);
   assert.deepEqual(s.graph.edges, [{ source: 'x', target: 'y', kind: 'disguise_of' }]);
   assert.deepEqual(s.disguises, [{ node: 'x', of: 'y', timepoints: ['tp1', 'tp2'] }]);
-  assert.deepEqual(s.stats, { before: 2, after: 2, collapsed: {} });
+  assert.deepEqual(s.stats, { before: 2, after: 2, collapsed: {}, nested: {} });
 });
 
 test('input is not mutated and shaping is deterministic', () => {
@@ -131,7 +131,8 @@ test('real data: julie1', { skip: !fs.existsSync(DATA) }, () => {
   const s = shapeIdentities(g);
   const ms = performance.now() - t0;
   const sum = Object.values(s.stats.collapsed).reduce((a, b) => a + b, 0);
-  assert.equal(s.stats.after, s.stats.before - sum);
+  const nested = Object.values(s.stats.nested).reduce((a, b) => a + b, 0);
+  assert.equal(s.stats.after, s.stats.before - sum - nested);
   assert.equal(s.graph.nodes.length, s.stats.after);
 
   const evan = ['EVAN', 'EVAN (V.O.)', 'EVAN MERCER'].map((l) => g.nodes.find((n) => n.label === l));
@@ -158,7 +159,8 @@ test('real data: julie1', { skip: !fs.existsSync(DATA) }, () => {
     groupsPerType[gr.type] = (groupsPerType[gr.type] ?? 0) + 1;
     if (gr.type.endsWith('.CAST')) characters.push(gr.label + ' <- ' + gr.members.map((m) => m.label).join(' | '));
   }
-  const out = { stats: s.stats, groupsPerType, characterGroups: characters, disguises: s.disguises, edgesBefore: g.edges.length, edgesAfter: s.graph.edges.length, shapeMs: Math.round(ms * 10) / 10 };
+  const areas = Object.fromEntries([...s.areas].map(([id, list]) => [s.graph.nodes.find((n) => n.id === id)!.label, list.map((a) => a.label)]));
+  const out = { stats: s.stats, groupsPerType, areas, characterGroups: characters, disguises: s.disguises, edgesBefore: g.edges.length, edgesAfter: s.graph.edges.length, shapeMs: Math.round(ms * 10) / 10 };
   fs.writeFileSync(STATS_OUT, JSON.stringify(out, null, 2));
   console.log(JSON.stringify({ stats: s.stats, groupsPerType, shapeMs: out.shapeMs }));
   for (const c of characters) console.log('  ' + c);
@@ -186,4 +188,54 @@ test('fullest name is the canonical node, even when Binding pointed at a shorter
   assert.deepEqual(bar.members.map((m) => m.label), ['the room', 'THE LAST LIGHT']);
   assert.deepEqual(s.graph.edges.filter((e) => e.source === 'l_bar').map((e) => e.target).sort(), ['tp1', 'tp2']);
   assert.equal(s.canonicalOf.get('c_vo'), 'c_full');
+});
+
+test('PLACE / AREA nests under the place known as PLACE, keeping its own names and time points', () => {
+  const g: G = {
+    timepoints: [tp(1), tp(2), tp(3), tp(4), tp(5)],
+    nodes: [
+      node('l_bar', 'L4.LOCATION', 'THE LAST LIGHT BAR'),
+      node('l_short', 'L4.LOCATION', 'THE LAST LIGHT', { _semantic_relations: [{ relation: 'same_as', target: 'l_bar', time_points: [] }] }),
+      node('l_kitchen', 'L4.LOCATION', 'THE LAST LIGHT BAR / KITCHEN & BACK HALL'),
+      node('l_stairs', 'L4.LOCATION', 'THE LAST LIGHT / SIDE STAIRS'),
+      node('l_ext', 'L4.LOCATION', 'exterior stairs', { _semantic_relations: [{ relation: 'same_as', target: 'l_stairs', time_points: [] }] }),
+      node('l_nook', 'L4.LOCATION', 'THE LAST LIGHT BAR / KITCHEN & BACK HALL / PANTRY'),
+      node('l_lonely', 'L4.LOCATION', 'NOWHERE / LANDING'),
+      node('p_bar', 'L5.PROP', 'THE LAST LIGHT BAR / SIGN'),
+      node('c_evan', 'L4.CAST', 'EVAN MERCER', { _semantic_relations: [{ relation: 'positioned_at', target: 'l_ext', time_points: ['tp3'] }] }),
+    ],
+    edges: [tpe('l_bar', 1), tpe('l_short', 2), tpe('l_kitchen', 2), tpe('l_stairs', 4), tpe('l_ext', 3), tpe('l_nook', 5), tpe('c_evan', 3), tpe('l_lonely', 1), tpe('p_bar', 1),
+      { source: 'l_kitchen', target: 'l_bar', kind: 'involves' }],
+  };
+  const s = shapeIdentities(g);
+  assert.deepEqual(s.graph.nodes.map((n) => n.label).sort(), ['EVAN MERCER', 'NOWHERE / LANDING', 'THE LAST LIGHT BAR', 'THE LAST LIGHT BAR / SIGN']);
+  const areas = s.areas.get('l_bar')!;
+  assert.deepEqual(areas.map((a) => a.label), ['THE LAST LIGHT BAR / KITCHEN & BACK HALL', 'THE LAST LIGHT / SIDE STAIRS', 'THE LAST LIGHT BAR / KITCHEN & BACK HALL / PANTRY']);
+  const stairs = areas[1]!;
+  assert.deepEqual(stairs.timepoints, ['tp4']);
+  assert.deepEqual(stairs.members.map((m) => m.label), ['exterior stairs']);
+  assert.deepEqual(stairs.present, [{ node: 'c_evan', timepoints: ['tp3'] }]);
+  assert.deepEqual(s.groups.get('l_bar')!.members.map((m) => m.label), ['THE LAST LIGHT'], 'sub-areas are not names of the bar');
+  assert.deepEqual(s.graph.edges.filter((e) => e.source === 'l_bar' && e.kind === 'time_point').map((e) => e.target).sort(), ['tp1', 'tp2', 'tp3', 'tp4', 'tp5']);
+  assert.ok(!s.graph.edges.some((e) => e.source === e.target), 'no self loop');
+  assert.equal(s.canonicalOf.get('l_ext'), 'l_bar');
+  assert.deepEqual(s.stats.nested, { 'L4.LOCATION': 3 });
+});
+
+test('a sub-area never nests under an ambiguous place name', () => {
+  const g: G = {
+    timepoints: [tp(1)],
+    nodes: [node('a', 'L4.LOCATION', 'HOUSE'), node('b', 'L4.LOCATION', 'house'), node('c', 'L4.LOCATION', 'HOUSE / ATTIC')],
+    edges: [tpe('a', 1), tpe('b', 1), tpe('c', 1)],
+  };
+  const s = shapeIdentities(g);
+  assert.equal(s.graph.nodes.length, 3);
+  assert.equal(s.areas.size, 0);
+});
+
+test('time points are numbered by position for the navigator, input untouched', () => {
+  const g: G = { timepoints: [tp(3), tp(1), tp(2)], nodes: [node('a', 'L4.PROP', 'cup')], edges: [tpe('a', 1)] };
+  const s = shapeIdentities(g);
+  assert.deepEqual(s.graph.timepoints.map((t) => [t.id, t.index]), [['tp1', 0], ['tp2', 1], ['tp3', 2]]);
+  assert.deepEqual(g.timepoints.map((t) => t.index), [3, 1, 2]);
 });

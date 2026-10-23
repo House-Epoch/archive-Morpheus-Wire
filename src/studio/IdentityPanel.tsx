@@ -26,10 +26,12 @@ function passageText(parts: string[]): string {
 }
 
 type Entry = { key: string; label: string; timepoints: string[] };
+type AreaBlock = { id: string; label: string; entries: Entry[]; present: { node: string; timepoints: string[] }[] };
 
 /** The right-side details for a node: every name it goes by, where each appears, and the source lines behind them. */
-export function IdentityPanel({ token, project, graph, shaped, nodeId, nav, onClose, onOpen }: {
-  token: string; project: string; graph: Graph; shaped: Shaped; nodeId: string; nav: Nav; onClose: () => void; onOpen: (id: string) => void;
+/** range: the time points in view, as inclusive positions on the timeline (null = all). */
+export function IdentityPanel({ token, project, graph, shaped, nodeId, nav, range, onClose, onOpen }: {
+  token: string; project: string; graph: Graph; shaped: Shaped; nodeId: string; nav: Nav; range: [number, number] | null; onClose: () => void; onOpen: (id: string) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [, bump] = useState(0);
@@ -38,7 +40,11 @@ export function IdentityPanel({ token, project, graph, shaped, nodeId, nav, onCl
   const [all, setAll] = useState<Record<string, boolean>>({});
   const node = shaped.graph.nodes.find(n => n.id === nodeId);
   const group = shaped.groups.get(nodeId);
-  const index = useMemo(() => new Map(graph.timepoints.map(t => [t.id, t.index])), [graph.timepoints]);
+  // Position on the timeline (the navigator numbers time points 1..N in this order).
+  const index = useMemo(() => new Map([...graph.timepoints].sort((a, b) => a.index - b.index).map((t, i) => [t.id, i])), [graph.timepoints]);
+  const scoped = !!range && (range[0] > 0 || range[1] < graph.timepoints.length - 1);
+  const inView = (t: string) => { const i = index.get(t); return !scoped || (i !== undefined && i >= range![0] && i <= range![1]); };
+  const rangeKey = scoped ? range!.join('-') : '';
   const nameOf = useMemo(() => {
     const m = new Map<string, string>();
     for (const n of graph.nodes) m.set(n.id, n.label);
@@ -46,36 +52,45 @@ export function IdentityPanel({ token, project, graph, shaped, nodeId, nav, onCl
     return m;
   }, [graph.nodes, shaped.graph.nodes]);
 
-  // The node's own time points: its group when it has one, otherwise the time points it is linked to.
+  // The node's own time points: its group when it has one, otherwise the time points it is linked to in the story graph.
   const own = useMemo(() => {
     if (group) return group.timepoints;
     const out: string[] = [];
-    for (const e of shaped.graph.edges) {
+    for (const e of graph.edges) {
       const other = e.source === nodeId ? e.target : e.target === nodeId ? e.source : '';
       if (other && index.has(other) && !out.includes(other)) out.push(other);
     }
     return out.sort((a, b) => (index.get(a) ?? 0) - (index.get(b) ?? 0));
-  }, [group, shaped.graph.edges, nodeId, index]);
+  }, [group, graph.edges, nodeId, index]);
+  // Only what the time points in view touch; a name or area with none of them is left out.
   const entries: Entry[] = useMemo(() => {
     const main = { key: nodeId, label: node?.label ?? group?.label ?? '', timepoints: own };
-    return [...(own.length ? [main] : []),
-      ...(group ? group.members.filter(m => m.id !== nodeId && m.label !== main.label).map(m => ({ key: m.id, label: m.label, timepoints: m.timepoints })) : [])];
-  }, [group, node, nodeId, own]);
+    return [main, ...(group ? group.members.filter(m => m.id !== nodeId && m.label !== main.label).map(m => ({ key: m.id, label: m.label, timepoints: m.timepoints })) : [])]
+      .map(e => ({ ...e, timepoints: e.timepoints.filter(inView) })).filter(e => e.timepoints.length);
+  }, [group, node, nodeId, own, rangeKey, index]);
+  const areas: AreaBlock[] = useMemo(() => (shaped.areas.get(nodeId) ?? []).map(a => ({
+    id: a.id, label: a.label,
+    entries: [{ key: a.id, label: a.label, timepoints: a.timepoints }, ...a.members.map(m => ({ key: m.id, label: m.label, timepoints: m.timepoints }))]
+      .map(e => ({ ...e, timepoints: e.timepoints.filter(inView) })).filter(e => e.timepoints.length),
+    present: a.present.map(x => ({ ...x, timepoints: x.timepoints.filter(inView) })).filter(x => x.timepoints.length),
+  })).filter(a => a.entries.length || a.present.length), [shaped.areas, nodeId, rangeKey, index]);
   const total = useMemo(() => {
-    const u = new Set(own);
-    for (const e of entries) for (const t of e.timepoints) u.add(t);
+    const u = new Set<string>();
+    for (const e of [...entries, ...areas.flatMap(a => a.entries)]) for (const t of e.timepoints) u.add(t);
     return u.size;
-  }, [own, entries]);
+  }, [entries, areas]);
   const disguises = shaped.disguises.filter(d => d.node === nodeId || d.of === nodeId);
-  const others = entries.filter(e => e.key !== nodeId);
+  // Every other name, whether or not it is in view.
+  const others = group ? group.members.filter(m => m.id !== nodeId && m.label !== node?.label) : [];
   const hasAka = others.length > 0;
+  const named = entries.some(e => e.key !== nodeId);
 
   // Which time points' lines are on screen right now.
   const wanted = useMemo(() => {
     const ids: string[] = [];
-    for (const e of entries) for (const t of all[e.key] ? e.timepoints : e.timepoints.slice(0, SHOWN)) if (!ids.includes(t)) ids.push(t);
+    for (const e of [...entries, ...areas.flatMap(a => a.entries)]) for (const t of all[e.key] ? e.timepoints : e.timepoints.slice(0, SHOWN)) if (!ids.includes(t)) ids.push(t);
     return ids;
-  }, [entries, all]);
+  }, [entries, areas, all]);
   const missing = wanted.filter(id => !lines.has(lineKey(project, id)));
   const missingKey = missing.join(',');
   useEffect(() => {
@@ -105,6 +120,7 @@ export function IdentityPanel({ token, project, graph, shaped, nodeId, nav, onCl
   }, [onClose]);
 
   if (!node) return null;
+  const span = scoped ? 'time points ' + (range![0] + 1) + '–' + (range![1] + 1) : '';
   const go = (id: string) => { nav.selectById(shaped.canonicalOf.get(id) ?? id); onOpen(shaped.canonicalOf.get(id) ?? id); };
   const chips = (tps: string[]) => (
     <span className="st-id-chips">
@@ -139,19 +155,39 @@ export function IdentityPanel({ token, project, graph, shaped, nodeId, nav, onCl
         <p className="st-id-kind">{kindLabel(node.type)}</p>
         <h3 id="st-id-title" className="st-id-title" tabIndex={-1} ref={heading}>{node.label}</h3>
         {hasAka ? <p className="st-id-aka">Also known as {others.map(e => e.label).join(' · ')}</p> : null}
-        {total ? <p className="st-id-count">Appears in {total} time point{total === 1 ? '' : 's'}</p> : null}
+        {total ? <p className="st-id-count" data-testid="identity-count">Appears in {total} time point{total === 1 ? '' : 's'}{span ? ' of ' + span : ''}</p>
+          : span ? <p className="st-id-count" data-testid="identity-count">Not in {span}</p> : null}
         {entries.length ? (
-          <section aria-label={hasAka ? 'Where each name appears' : 'Appears in'}>
-            <h4 className="st-id-sec">{hasAka ? 'Where each name appears' : 'Appears in'}</h4>
+          <section aria-label={named ? 'Where each name appears' : 'Appears in'} data-testid="identity-names">
+            <h4 className="st-id-sec">{named ? 'Where each name appears' : 'Appears in'}</h4>
             {entries.map(e => (
               <div key={e.key} className="st-id-name">
                 <div className="st-id-name-head"><strong>{e.label}</strong>{chips(e.timepoints)}</div>
                 {evidence(e)}
               </div>
             ))}
-            {failed ? <p className="st-id-quiet" role="alert">The source lines could not be loaded.</p> : null}
           </section>
         ) : null}
+        {areas.length ? (
+          <section aria-label="Areas" data-testid="identity-areas">
+            <h4 className="st-id-sec">Areas</h4>
+            {areas.map(a => (
+              <div key={a.id} className="st-id-name" data-testid="identity-area">
+                <div className="st-id-name-head"><strong>{a.label}</strong>{chips(a.entries.find(e => e.key === a.id)?.timepoints ?? [])}</div>
+                {a.entries.map(e => (
+                  <div key={e.key}>
+                    {e.key === a.id ? null : <div className="st-id-name-head"><span>{e.label}</span>{chips(e.timepoints)}</div>}
+                    {evidence(e)}
+                  </div>
+                ))}
+                {a.present.map(x => (
+                  <div key={x.node} className="st-id-name-head">{nameButton(x.node)}{chips(x.timepoints)}</div>
+                ))}
+              </div>
+            ))}
+          </section>
+        ) : null}
+        {failed ? <p className="st-id-quiet" role="alert">The source lines could not be loaded.</p> : null}
         {disguises.length ? (
           <section aria-label="Disguises">
             <h4 className="st-id-sec">Disguises</h4>

@@ -38,6 +38,8 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
   const rawRef = useRef<Graph | null>(null);
   const shapedRef = useRef<Shaped | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
+  // The time points in view (timeline positions, inclusive); the details panel shows only what they touch.
+  const [range, setRange] = useState<[number, number] | null>(null);
   const [, setRev] = useState(0);
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -49,8 +51,14 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
   useEffect(() => {
     if (!box.current) return;
     setPhase('loading'); setNodes(-1); setInflight(false); setNextAt(null); setDetail(null);
-    shapedRef.current = null; rawRef.current = null;
-    const nav = new GraphNavigator(box.current, {});
+    shapedRef.current = null; rawRef.current = null; setRange(null);
+    let built: GraphNavigator | null = null; // the navigator reports view changes while it is still being built
+    const readWindow = () => {
+      if (!built) return;
+      const [lo, hi] = built.windowRange();
+      setRange(r => r && r[0] === lo && r[1] === hi ? r : [lo, hi]);
+    };
+    const nav = built = new GraphNavigator(box.current, { onWindow: readWindow, onViewChange: readWindow });
     navRef.current = nav;
     const el = box.current;
     // Local dev only: browser checks read node positions and counts, and can add a relation to the loaded graph (__inject).
@@ -71,7 +79,7 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
       rawRef.current = g; shapedRef.current = shaped; setNodes(shaped.graph.nodes.length); setRev(x => x + 1);
       setDetail(d => d && shaped.graph.nodes.some(n => n.id === d) ? d : null);
       if (import.meta.env.DEV) Object.assign(el, { __shaped: shaped, __inject: (edit: (g: Graph) => Graph) => { if (graph) show(graph = edit(structuredClone(graph)), true); } });
-      void nav.load(shaped.graph, keepView ? nav.captureView() : undefined);
+      void nav.load(shaped.graph, keepView ? nav.captureView() : undefined).then(readWindow);
     };
     retry.current = () => { wait = 1000; skip = true; setInflight(true); setNextAt(null); attempt?.abort(); wake?.(); };
     const run = async () => {
@@ -118,7 +126,7 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
     <div className="st-graph">
       <div ref={box} className="st-graph-root" />
       {detail && navRef.current && rawRef.current && shapedRef.current && shapedRef.current.graph.nodes.some(n => n.id === detail) ? (
-        <IdentityPanel token={token} project={project} graph={rawRef.current} shaped={shapedRef.current} nodeId={detail} nav={navRef.current}
+        <IdentityPanel token={token} project={project} graph={rawRef.current} shaped={shapedRef.current} nodeId={detail} nav={navRef.current} range={range}
           onClose={() => setDetail(null)} onOpen={setDetail} />
       ) : null}
       {phase === 'loading' ? (
