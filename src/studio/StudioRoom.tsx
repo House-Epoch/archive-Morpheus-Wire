@@ -112,7 +112,7 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
             <p>Your work is safe.</p>
             {inflight ? <p className="st-retry-line"><span className="st-spin" aria-hidden="true" />Trying…</p>
               : nextAt ? <Countdown at={nextAt} /> : null}
-            <button type="button" className="cc-btn-quiet" disabled={inflight} onClick={() => retry.current()}>Retry now</button>
+            <button type="button" className="cc-btn-quiet" disabled={inflight} onClick={() => retry.current()}>Try again</button>
           </div>
         </div>
       ) : phase === 'reconnecting' ? <p className="st-graph-status" role="status">Reconnecting…</p> : null}
@@ -350,7 +350,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
         controls={id => id === 'chat' ? 'st-chat' : 'st-tabpanel'} onChange={id => { setMview(id); if (id !== 'chat') setTab(id); }} />
       <section ref={chatBox} className="st-chat" id="st-chat" aria-label="Chat">
         <header className="st-chat-head">
-          <div className="st-chat-who">{name ? <strong title={name}>{name}</strong> : <><span className="st-skel-name" aria-hidden="true" /><span className="st-sr-only" role="status">Loading project name</span></>}</div>
+          <div className="st-chat-who">{name ? <><strong className="st-who-name" title={name}>{name}</strong><strong className="st-who-chat" aria-hidden="true">Chat</strong></> : <><span className="st-skel-name" aria-hidden="true" /><span className="st-sr-only" role="status">Loading project name</span></>}</div>
           <button type="button" className="cc-btn-quiet st-chat-new" onClick={reset} disabled={busy || loading || !messages.length} data-testid="studio-new-conversation">New chat</button></header>
         <div ref={scroller} className={'st-messages' + (scrolled ? ' is-scrolled' : '') + (aboveEnd ? ' is-above-end' : '')}
           onLoadCapture={e => {
@@ -361,7 +361,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
             if (at >= 0 && at >= items.length - 3) toEnd();
           }}
           onScroll={e => { const s = e.currentTarget, d = s.scrollHeight - s.scrollTop - s.clientHeight; stick.current = d < 80; setScrolled(s.scrollTop > 4); setAboveEnd(d > 8); }}>
-          {loading ? <p role="status" className="splash-hint">Loading the conversation…</p> : null}
+          {loading ? <p role="status" className="st-wait st-chat-wait"><span className="st-spin" aria-hidden="true" />Loading the conversation…</p> : null}
           {messages.length || loading ? null : <div className="st-empty st-empty-chat" data-testid="chat-empty"><strong>Start with your story</strong><p>Attach a script, or ask Morpheus where the project stands.</p>
             <div className="st-suggest"><button type="button" className="cc-btn-quiet" onClick={() => ask('Where does my story stand?')}>Where does my story stand?</button>
               <button type="button" className="cc-btn-quiet" onClick={() => ask('Make a picture of the opening scene')}>Make a picture of the opening scene</button></div></div>}
@@ -379,8 +379,11 @@ export function StudioRoom({ token, project }: { token: string; project: string 
             </div>
           ))}
           {!loading && !busy && !failed && messages.length && messages[messages.length - 1].role === 'user' ? (
-            <p className="st-dangling" data-testid="chat-dangling">This message didn't get a reply.
-              {messages[messages.length - 1].attachment ? null : <button type="button" className="cc-btn-quiet st-copy" onClick={resendLast}>Send again</button>}</p>
+            <div className="st-msg is-assistant st-failed is-neutral" role="status" data-testid="chat-dangling">
+              <p>No reply yet</p>
+              <p className="st-failed-sub">This message didn't get an answer.</p>
+              {messages[messages.length - 1].attachment ? null : <div className="st-failed-row"><button type="button" className="cc-btn-quiet st-copy" onClick={resendLast}>Try again</button></div>}
+            </div>
           ) : null}
           {failed ? (
             <div className="st-msg is-assistant st-failed" role="alert">

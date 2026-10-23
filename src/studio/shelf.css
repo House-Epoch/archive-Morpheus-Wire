@@ -39,7 +39,7 @@
 
 /* Sort: a quiet text trigger left of the search; opaque popover like .st-menu. */
 .st-shelf-page .st-sort { position: relative; flex: none; }
-.st-shelf-page .st-sort-btn { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: rgba(200, 210, 240, 0.7); font: inherit; font-size: 13.5px; white-space: nowrap; cursor: pointer; }
+.st-shelf-page .st-sort-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px; border: 0; border-radius: 8px; background: transparent; color: rgba(200, 210, 240, 0.7); font: inherit; font-size: 13.5px; white-space: nowrap; cursor: pointer; }
 .st-shelf-page .st-sort-label { opacity: 0.7; }
 .st-shelf-page .st-sort-value { color: rgba(220, 228, 248, 0.85); }
 .st-shelf-page .st-sort-chev { flex: none; opacity: 0.7; }
@@ -70,3 +70,9 @@
   .st-shelf-page .st-plank { left: -6px; right: -6px; }
 }
 .st-shelf-page .st-tape { -webkit-box-reflect: none; }
+
+/* Options button: on hover-capable pointers it appears on hover or focus within the cover; always visible on touch. */
+@media (hover: hover) and (pointer: fine) {
+  .st-shelf-page .st-label-btn { opacity: 0; transition: opacity 0.15s; }
+  .st-shelf-page .st-cover-wrap:hover .st-label-btn, .st-shelf-page .st-cover-wrap:focus-within .st-label-btn, .st-shelf-page .st-label-btn[aria-expanded="true"] { opacity: 1; }
+}

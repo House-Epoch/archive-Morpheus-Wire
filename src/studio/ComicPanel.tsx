@@ -13,6 +13,14 @@ const Chevron = ({ dir }: { dir: 'left' | 'right' }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d={dir === 'left' ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'} /></svg>
 );
 
+const Grip = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className="st-ce-gripsvg"><g stroke="none" fill="currentColor">{[8, 12, 16].map(y => [9, 15].map(x => <circle key={`${x}${y}`} cx={x} cy={y} r="1.5" />))}</g></svg>
+);
+
+const Shift = ({ dir }: { dir: 'left' | 'right' }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d={dir === 'left' ? 'M4 5v14M20 12H9m4-5l-5 5 5 5' : 'M20 5v14M4 12h11m-4-5l5 5-5 5'} /></svg>
+);
+
 const ratio = (p: ComicPage) => (p.width > 0 && p.height > 0 ? `${p.width} / ${p.height}` : '2 / 3');
 const comicName = (w: OutputWorkspace, i: number) => w.name?.trim() || `Comic ${i + 1}`;
 const pageWord = (n: number) => `${n} ${n === 1 ? 'page' : 'pages'}`;
@@ -289,6 +297,11 @@ export function ComicPanel({ token, project, onAsk }: { token: string; project: 
       {...(wide ? { 'aria-label': 'Page preview' } : { role: 'dialog', 'aria-modal': true, 'aria-label': 'Page preview' })}
     >
       {!wide ? (
+        <div className="st-ce-ohead">
+          <strong className="st-ce-oname">{wsIndex >= 0 ? comicName(workspaces[wsIndex], wsIndex) : 'Comic'}</strong>
+        </div>
+      ) : null}
+      {!wide ? (
         <button type="button" ref={closeBtn} className="st-ce-close" aria-label="Close preview" onClick={() => setOverlay(false)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
@@ -352,17 +365,18 @@ export function ComicPanel({ token, project, onAsk }: { token: string; project: 
                     onDrop={e => drop(e, i)}
                     onDragEnd={() => { setDragId(''); setOverId(''); }}
                   >
-                    <div className="st-cm-thumb st-ce-thumb" style={{ aspectRatio: ratio(p) }}>
-                      {broken.has(p.media_id)
-                        ? <span className="st-ce-broken">Page couldn&rsquo;t load</span>
-                        : <img key={p.url} src={p.url} alt={`Page ${n}`} loading="lazy" draggable={false} onError={() => onImgError(p.media_id)} />}
-                    </div>
-                    <div className="st-ce-foot">
-                      <button type="button" className="st-ce-icon" data-move="earlier" data-testid={`comic-move-earlier-${n}`} aria-label={`Move page ${n} earlier`} disabled={i === 0}
-                        onClick={e => { e.stopPropagation(); move(i, i - 1, `earlier:${p.media_id}`); }}><Chevron dir="left" /></button>
-                      <span className="st-cm-num">{n}</span>
-                      <button type="button" className="st-ce-icon" data-move="later" data-testid={`comic-move-later-${n}`} aria-label={`Move page ${n} later`} disabled={i === count - 1}
-                        onClick={e => { e.stopPropagation(); move(i, i + 1, `later:${p.media_id}`); }}><Chevron dir="right" /></button>
+                    <div className="st-ce-well">
+                      <div className="st-cm-thumb st-ce-thumb">
+                        {broken.has(p.media_id)
+                          ? <span className="st-ce-broken">Page couldn&rsquo;t load</span>
+                          : <img key={p.url} src={p.url} alt={`Page ${n}`} loading="lazy" draggable={false} onError={() => onImgError(p.media_id)} />}
+                      </div>
+                      <span className="st-cm-num st-ce-num">{n}</span>
+                      <span className="st-ce-grip" aria-hidden="true" title="Drag to reorder"><Grip /></span>
+                      <button type="button" className="st-ce-icon st-ce-mv st-ce-mv-l" data-tip="Move earlier" data-move="earlier" data-testid={`comic-move-earlier-${n}`} aria-label={`Move page ${n} earlier`} disabled={i === 0}
+                        onClick={e => { e.stopPropagation(); move(i, i - 1, `earlier:${p.media_id}`); }}><Shift dir="left" /></button>
+                      <button type="button" className="st-ce-icon st-ce-mv st-ce-mv-r" data-tip="Move later" data-move="later" data-testid={`comic-move-later-${n}`} aria-label={`Move page ${n} later`} disabled={i === count - 1}
+                        onClick={e => { e.stopPropagation(); move(i, i + 1, `later:${p.media_id}`); }}><Shift dir="right" /></button>
                     </div>
                   </div>
                 </li>

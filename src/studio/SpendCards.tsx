@@ -29,8 +29,6 @@ const waveBadge = (view: WaveView | null, failed: boolean, declined: boolean): B
 const imageBadge = (status: string | undefined): Badge | null => {
   if (status === 'awaiting_approval') return { tone: 'amber', label: 'Needs your approval' };
   if (status === 'running') return { tone: 'cyan', label: 'Making…' };
-  if (status === 'done') return { tone: 'mint', label: 'Ready' };
-  if (status === 'failed') return { tone: 'red', label: "Didn't finish" };
   if (status === 'declined') return { tone: 'muted', label: 'Not made' };
   if (status === 'unconfirmed') return { tone: 'muted', label: 'Checking' };
   return null;

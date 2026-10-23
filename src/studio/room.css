@@ -73,3 +73,20 @@
   .st-room .st-chat-who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .st-room .st-chat-head { flex-wrap: nowrap; justify-content: space-between; }
 }
+
+/* Tabs: inactive stays muted (hover lifts a little); only the active tab is white with the underline. */
+.st-room .st-tabs button:not([aria-selected='true']), .st-room .st-tabs button:not([aria-selected='true']):focus { color: rgba(170, 186, 230, 0.6); }
+.st-room .st-tabs button:not([aria-selected='true']):hover { color: rgba(190, 204, 240, 0.78); }
+.st-room .st-tabs button[aria-selected='true'], .st-room .st-tabs button[aria-selected='true']:hover { color: #f4f6fa; }
+.st-room .st-tabs button:focus-visible { outline: 2px solid #8df0ff; outline-offset: -2px; }
+
+/* Send arrow reads disabled while a reply is in progress. */
+.st-room .st-composer button.st-send:disabled svg { opacity: 0.6; }
+
+/* Chat loader and the phone chat title. */
+.st-room .st-chat-wait { padding: 8px 2px; }
+.st-room .st-who-chat { display: none; }
+@media (max-width: 560px) {
+  .st-room .st-who-name { display: none; }
+  .st-room .st-who-chat { display: block; }
+}

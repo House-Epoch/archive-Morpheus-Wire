@@ -74,3 +74,12 @@
 @media (max-width: 560px) {
   .st-balances .st-popover { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); }
 }
+
+/* Ledger: spend is a neutral muted grey (>= 4.5:1); credits added keep their green. */
+.st-balances .st-ledger .st-amt.is-spend { color: #aeb7cc; }
+
+/* Bottom sheet drag handle (visual only). */
+@media (max-width: 560px) {
+  .st-balances .st-wallet::before { content: ""; position: absolute; top: 6px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: rgba(200, 210, 240, 0.35); pointer-events: none; }
+  .st-balances .st-wallet { padding-top: 22px; }
+}

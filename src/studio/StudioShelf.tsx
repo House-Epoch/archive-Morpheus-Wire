@@ -246,13 +246,13 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
         ) : loadFailed ? (
           <div className="st-empty st-empty-shelf" data-testid="shelf-error">
             <strong>Couldn't load your projects</strong>
-            <p>Check your connection and try again.</p>
+            <p>Something went wrong. Try again.</p>
             <button type="button" className="splash-button" onClick={load}>Try again</button>
           </div>
         ) : projects !== null && !projects.length && !naming ? (
           <div className="st-empty st-empty-shelf">
             <strong>No projects yet</strong>
-            <p>Start a project to see it here.</p>
+            <p>A project holds one story: its script, graph, video and comic.</p>
             <button type="button" className="splash-button" onClick={() => setNaming(true)}>New project</button>
           </div>
         ) : projects !== null && projects.length && !shown.length && !naming ? (
