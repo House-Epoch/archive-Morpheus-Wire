@@ -61,7 +61,7 @@ function uploadSlot(result) {
   if (!result || result.isError) throw fail('provider_import_failed', 502, 'upload_error');
   const p = payloadOf(result) || {};
   const cands = [p, p.uploads?.[0], p.files?.[0]].filter(c => c && typeof c === 'object');
-  const url = cands.flatMap(c => [c.upload_url, c.url]).find(v => typeof v === 'string' && v.startsWith('https://'));
+  const url = cands.flatMap(c => [c.upload_url, c.url]).find(v => publicHttps(v));
   if (!url) throw fail('provider_import_failed', 502, 'upload_no_url');
   const id = cands.flatMap(c => [c.media_id, c.id]).find(v => typeof v === 'string' && ID.test(v));
   if (!id) throw fail('provider_import_failed', 502, 'upload_no_media_id');
@@ -80,7 +80,7 @@ async function uploadInput(ctx, session, tools, io, asset) {
   if (bytes.length > MAX_OUTPUT_BYTES) throw fail('provider_import_failed', 502, 'upload_too_large');
   let res;
   try {
-    res = await (ctx.fetch || globalThis.fetch)(slot.url, { method: 'PUT', headers: { 'content-type': mime }, body: bytes, signal: AbortSignal.timeout(30000) });
+    res = await (ctx.fetch || globalThis.fetch)(slot.url, { method: 'PUT', headers: { 'content-type': mime }, body: bytes, redirect: 'error', signal: AbortSignal.timeout(30000) });
   } catch { throw fail('provider_import_failed', 502, 'upload_put_failed'); }
   if (!res.ok) throw fail('provider_import_failed', 502, 'upload_put_' + res.status);
   const confirmArgs = { type: kindOf(mime), media_id: slot.id };
