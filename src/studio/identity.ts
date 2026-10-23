@@ -46,6 +46,9 @@ function cleanProps(props: Record<string, unknown> | undefined): Record<string, 
   return out;
 }
 
+// Words in a name, ignoring screenplay extensions such as (V.O.) or (CONT'D).
+const nameWords = (label: string) => label.replace(/\([^)]*\)/g, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
 const pairKey = (a: string, b: string) => (a < b ? a + SEP + b : b + SEP + a);
 
 export function shapeIdentities(g: Graph): Shaped {
@@ -140,14 +143,13 @@ export function shapeIdentities(g: Graph): Shaped {
   const memberLabels = new Map<string, string[]>();
 
   for (const ids of members.values()) {
-    let cands = ids.filter((i) => !isChild.has(i));
-    if (cands.length === 0) cands = ids;
-    const score = (i: string) => [incoming.get(i) ?? 0, tpsOf.get(i)?.length ?? 0, byId.get(i)!.label.length];
-    let best = cands[0];
-    for (const c of cands.slice(1)) {
+    // Fullest name wins (EVAN MERCER over EVAN (V.O.)); ties go to the Binding parent, then the most linked name.
+    const score = (i: string) => [nameWords(byId.get(i)!.label), isChild.has(i) ? 0 : 1, incoming.get(i) ?? 0, tpsOf.get(i)?.length ?? 0, byId.get(i)!.label.length];
+    let best = ids[0];
+    for (const c of ids.slice(1)) {
       const a = score(c), b = score(best);
       let better = c < best;
-      for (let k = 0; k < 3; k++) if (a[k] !== b[k]) { better = a[k] > b[k]; break; }
+      for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) { better = a[k] > b[k]; break; }
       if (better) best = c;
     }
     const cn = byId.get(best)!;

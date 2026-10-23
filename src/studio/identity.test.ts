@@ -163,3 +163,27 @@ test('real data: julie1', { skip: !fs.existsSync(DATA) }, () => {
   console.log(JSON.stringify({ stats: s.stats, groupsPerType, shapeMs: out.shapeMs }));
   for (const c of characters) console.log('  ' + c);
 });
+
+test('fullest name is the canonical node, even when Binding pointed at a shorter name', () => {
+  const g: G = {
+    timepoints: [tp(1), tp(2)],
+    nodes: [
+      node('l_room', 'L4.LOCATION', 'the room'),
+      node('l_bar', 'L4.LOCATION', 'THE LAST LIGHT BAR'),
+      node('l_short', 'L4.LOCATION', 'THE LAST LIGHT', { _semantic_relations: [{ relation: 'same_as', target: 'l_room', time_points: [] }] }),
+      node('c_vo', 'L4.CAST', 'EVAN (V.O.)'),
+      node('c_full', 'L4.CAST', 'EVAN MERCER'),
+    ],
+    edges: [
+      { source: 'l_bar', target: 'l_room', kind: 'born_from' },
+      { source: 'c_full', target: 'c_vo', kind: 'born_from' },
+      tpe('l_room', 1), tpe('l_short', 2), tpe('c_vo', 1),
+    ],
+  };
+  const s = shapeIdentities(g);
+  assert.deepEqual(s.graph.nodes.map((n) => n.label).sort(), ['EVAN MERCER', 'THE LAST LIGHT BAR']);
+  const bar = s.groups.get('l_bar')!;
+  assert.deepEqual(bar.members.map((m) => m.label), ['the room', 'THE LAST LIGHT']);
+  assert.deepEqual(s.graph.edges.filter((e) => e.source === 'l_bar').map((e) => e.target).sort(), ['tp1', 'tp2']);
+  assert.equal(s.canonicalOf.get('c_vo'), 'c_full');
+});

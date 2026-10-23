@@ -1,2 +1,4 @@
 Built from House-Epoch/storyatom-cloud-mcp display/graph-navigator at 165b087 (npm run build).
 Rebuild there and copy dist/ here to update. Do not edit by hand.
+
+MW patch (graph-behavior, 2026-10-23): drawLabels shows only the selected/hovered node title, on the node, with no leader lines. Re-apply after a rebuild.

@@ -858,13 +858,9 @@ var f = [
 			pinned: !0
 		});
 		let o = /* @__PURE__ */ new Set();
-		if (t) {
-			S(t.type) || o.add(t);
-			for (let e of n) {
-				let t = this.nodes.get(e);
-				t.type !== b && !S(t.type) && this.visible(t) && o.add(t);
-			}
-		} else for (let t of e.filter((e) => e.type !== b && !S(e.type) && e.act).sort((e, t) => t.r - e.r).slice(0, 16)) o.add(t);
+		// MW patch: a node's name is its own title, shown on the node when selected or hovered.
+		t && !S(t.type) && o.add(t);
+		this.hover && this.hover.type !== b && !S(this.hover.type) && o.add(this.hover);
 		for (let e of o) a.push({
 			n: e,
 			s: e.label.length > 30 ? e.label.slice(0, 29) + "…" : e.label,
@@ -916,7 +912,7 @@ var f = [
 				e.o.ox = n / a * 24 / r, e.o.oy = i / a * 24 / r;
 			}
 		}
-		let u = (t ? 8 : 4) / r, d = t ? 14 : 4;
+		let u = (t ? 8 : 4) / r, d = 0;
 		for (let e = 0; e < d; e++) for (let e = 0; e < s.length; e++) for (let n = e + 1; n < s.length; n++) {
 			let r = s[e], i = s[n], a = i.ax + i.o.ox - (r.ax + r.o.ox), o = i.ay + i.o.oy - (r.ay + r.o.oy), c = (r.w + i.w) / 2 + u - Math.abs(a), l = (r.h + i.h) / 2 + u - Math.abs(o);
 			if (c <= 0 || l <= 0) continue;
@@ -936,15 +932,11 @@ var f = [
 			let a = s[i];
 			if (e.visible = !!a, !a) return;
 			let o = this.keepLayout && this.stableIds.has(a.n.id) ? 1 : f;
-			a.o.ox = Math.max(-p, Math.min(p, a.o.ox * o)), a.o.oy = Math.max(-p, Math.min(p, a.o.oy * o));
+			a.o.ox = 0, a.o.oy = 0;
 			let c = Math.max(12 + a.w / 2, Math.min(this.W - 12 - a.w / 2, a.ax + a.o.ox)), l = Math.max(12 + a.h / 2, Math.min(this.H - 12 - a.h / 2, a.ay + a.o.oy));
 			a.o.ox = c - a.ax, a.o.oy = l - a.ay;
 			let u = c, d = l, h = t && a.n !== t && !n.has(a.n.id);
-			e.position.set(u, d), e.alpha = h ? .25 : a.pinned ? .8 : 1, a.pinned || (Math.hypot(a.o.ox, a.o.oy) > 6 / r && m.moveTo(a.n.x, a.n.y).lineTo(u, d + a.h / 2 - 2 / r).stroke({
-				width: 1 / r,
-				color: 9740480,
-				alpha: .35
-			}), t && m.roundRect(u - a.w / 2, d - a.h / 2, a.w, a.h, 4 / r).fill({
+			e.position.set(u, d), e.alpha = h ? .25 : a.pinned ? .8 : 1, a.pinned || (m.roundRect(u - a.w / 2, d - a.h / 2, a.w, a.h, 4 / r).fill({
 				color: 725024,
 				alpha: .78
 			}));
