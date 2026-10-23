@@ -8,9 +8,9 @@
 // Session renewal (long pregraph runs outlive the ~1 h Supabase JWT and the 900 s Story Atom token):
 //  - personFor() keeps the freshest JWT per person (latest exp); every page request (chat, /stream, calls) refreshes it,
 //    and a run reads it through a live handle, so it always uses the newest one.
-//  - cloudToken() re-exchanges at HOMEPAGE/oauth/session when under 120 s remain on the Story Atom token. If the JWT is
-//    expired and SERVICE_TOKEN + STORY_ATOM_INTERNAL_URL are set (Railway), the token is issued directly, as the oauth
-//    gateway does. A 401 from a service drops that person's cached token and MCP session and retries the call once.
+//  - cloudToken() re-exchanges that JWT at HOMEPAGE/oauth/session (same terms gate as the homepage) when under 120 s
+//    remain on the Story Atom token. Tokens are never minted server-side, so a sign-out or ban stops renewal. A 401
+//    from a service drops that person's cached token and MCP session and retries the call once.
 //  - With no valid token a run does not die: its client emits {type:'waiting_for_session'} once and retries every 15 s
 //    until a fresher JWT arrives or STUDIO_SESSION_WAIT_MS (default 6 h) passes, then throws 'session_expired'.
 import express from 'express';
@@ -67,39 +67,18 @@ async function personFor(req) {
 // A run's person: same identity, but jwt always reads the freshest one seen since the run began.
 const livePerson = person => ({ id: person.id, email: person.email, name: person.name, get jwt() { return freshJwt(person.id, person.jwt); } });
 
-// Optional server-side renewal (production): Story Atom's internal API, as oauth-gateway.mjs's /oauth/session does.
-const SCOPES = ['projects:read', 'projects:write', 'media:read', 'media:write'];
-const STORY_INTERNAL = (env.STORY_ATOM_INTERNAL_URL || '').replace(/\/+$/, '');
-const internalReady = Boolean(STORY_INTERNAL && env.SERVICE_TOKEN);
-const internalUsers = new Map();
-async function internal(path, body) {
-  const r = await fetch(STORY_INTERNAL + path, { method: 'POST', signal: AbortSignal.timeout(8000),
-    headers: { Authorization: 'Bearer ' + env.SERVICE_TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw fail(r.status >= 500 ? 503 : 400, data.error || 'story_atom_unavailable');
-  return data;
-}
-
 // The person's cloud token, reused until 120 s before it lapses.
 const cloudTokens = new Map();
 async function cloudToken(person) {
   const held = cloudTokens.get(person.id);
   if (held && held.until > Date.now()) return held.token;
   const jwt = person.jwt, exp = jwtExp(jwt);
-  let token, ttl;
-  if (exp && exp - Date.now() < 30000) {
-    // The JWT has lapsed (or is about to): only the server-side path can still renew; otherwise the caller waits for a fresher JWT.
-    if (!internalReady) throw fail(401, 'session_expired');
-    let userId = internalUsers.get(person.id);
-    if (!userId) { userId = (await internal('/internal/users', { name: person.name || person.email, email: person.email, auth_subject: person.id })).user_id; internalUsers.set(person.id, userId); }
-    const issued = await internal('/internal/issue_token', { user_id: userId, client_id: 'web_home', scopes: SCOPES, ttl_seconds: 900, refresh: false });
-    token = issued.access_token; ttl = Number(issued.expires_in) || 900;
-  } else {
-    const r = await fetch(HOMEPAGE + '/oauth/session', { method: 'POST', headers: { Authorization: 'Bearer ' + jwt }, signal: AbortSignal.timeout(15000) });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw fail([401, 403].includes(r.status) ? r.status : 502, data.error || 'cloud_session_unavailable');
-    token = data.access_token; ttl = Number(data.expires_in) || 900;
-  }
+  // A lapsed sign-in is never renewed server-side: the run waits for the person's next verified JWT (see header).
+  if (exp && exp - Date.now() < 30000) throw fail(401, 'session_expired');
+  const r = await fetch(HOMEPAGE + '/oauth/session', { method: 'POST', headers: { Authorization: 'Bearer ' + jwt }, signal: AbortSignal.timeout(15000) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw fail([401, 403].includes(r.status) ? r.status : 502, data.error || 'cloud_session_unavailable');
+  const token = data.access_token, ttl = Number(data.expires_in) || 900;
   cloudTokens.set(person.id, { token, until: Date.now() + (ttl - 120) * 1000 });
   return token;
 }
