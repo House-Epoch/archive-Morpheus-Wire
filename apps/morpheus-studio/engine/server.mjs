@@ -9,6 +9,7 @@ import { cr, mw, ROOTS, STUDIO } from './deps.mjs';
 import { PROJECTS_ROOT, listProjects, createProject, projectDir, addSourceFile, readMeta } from './projects.mjs';
 import { openRuntime } from './runtime.mjs';
 import { runStage1, runStage2, lightestFor } from './pregraph.mjs';
+const { models: modelsFor } = await cr('models.js');
 import { openChat } from './chat.mjs';
 import { importConnections, mediaStatus, startConnect, finishConnect, checkConnection, disconnect } from './media.mjs';
 import { renderTimeline } from './render.mjs';
@@ -98,7 +99,7 @@ route('GET', '/api/health', async () => ({ ok: true, engine: 'morpheus-wire-loca
 const MCP_CAPABLE = new Set(['claude', 'codex']);
 // grok and antigravity (agy) are not offered by the app
 const HIDDEN_PROVIDERS = new Set(['grok', 'agy', 'antigravity']);
-route('GET', '/api/providers', async () => ({ providers: Object.values(await router.statusAll()).filter(p => !HIDDEN_PROVIDERS.has(p.provider)).map(p => ({ ...p, mcp: MCP_CAPABLE.has(p.provider) })) }));
+route('GET', '/api/providers', async () => ({ providers: Object.values(await router.statusAll()).filter(p => !HIDDEN_PROVIDERS.has(p.provider)).map(p => ({ ...p, mcp: MCP_CAPABLE.has(p.provider), models: modelsFor(p.provider), defaultModel: null })) }));
 route('POST', '/api/providers/:id/install', async ({ id }) => router.install(id, { onProgress: m => emit(null, { type: 'provider_progress', provider: id, message: m }) }));
 route('POST', '/api/providers/:id/authorize', async ({ id }) => router.authorize(id, { onProgress: m => emit(null, { type: 'provider_progress', provider: id, message: m }) }));
 
@@ -196,9 +197,14 @@ route('POST', '/api/projects/:id/stage1', async ({ id }, body) => {
 });
 route('POST', '/api/projects/:id/stage2', async ({ id }, body) => {
   const e = await ensureOpen(id);
+  // Stage 2 keeps the person's regular chat selection; the body is only an explicit override.
   const sel = (await chatOf(id)).currentSelection?.() ?? null;
   const provider = body.provider || sel?.provider || (await connected())[0];
-  return background(id, 'stage2', signal => runStage2(e.rt, { provider, model: body.model || sel?.model, effort: body.effort, router, emit: ev => emit(id, ev), signal }));
+  const fromSel = !body.provider && sel?.provider === provider;
+  const source = body.provider ? 'explicit' : fromSel ? 'chat_selection' : 'first_connected';
+  const model = body.model || (fromSel ? sel?.model : undefined);
+  const effort = body.effort || (fromSel ? sel?.reasoningEffort : undefined);
+  return background(id, 'stage2', signal => runStage2(e.rt, { provider, model, effort, source, router, emit: ev => emit(id, ev), signal }));
 });
 
 // chat

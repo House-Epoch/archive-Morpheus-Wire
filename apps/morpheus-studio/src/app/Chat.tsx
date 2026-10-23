@@ -18,6 +18,19 @@ export function Chat({ project, providers, lastEvent, hasSource, onSourceAdded, 
   const add = (l: Omit<Line, 'id'>) => setLines(ls => [...ls, { ...l, id: Math.random().toString(36).slice(2) }]);
   const connected = providers.filter(p => p.state === 'connected' && p.mcp);   // the director needs a CLI that can load the project's tools
 
+  /** "Codex GPT-6 Sol" / "Codex" (no model chosen = the CLI's own default). */
+  const label = (provider: string, model?: string | null) => {
+    const p = providers.find(x => x.provider === provider);
+    const m = model ? p?.models?.find(x => x.id === model)?.label ?? model : '';
+    return shortName(provider, p?.name) + (m ? ' ' + m : '');
+  };
+  const effortsFor = (provider?: string, model?: string): string[] => {
+    const ms = providers.find(x => x.provider === provider)?.models ?? [];
+    const m = ms.find(x => x.id === model);
+    const set = new Set(m ? m.efforts : ms.flatMap(x => x.efforts));
+    return EFFORTS.filter(x => set.has(x));
+  };
+
   useEffect(() => {
     engine.chat(project.id).then(c => {
       setSel(c.selection ? { provider: c.selection.provider, model: c.selection.model, effort: c.selection.reasoningEffort } : null);
@@ -43,7 +56,7 @@ export function Chat({ project, providers, lastEvent, hasSource, onSourceAdded, 
     if (e.type === 'stage1_done') add({ role: 'activity', text: `Extracted ${e.this_run} moments · ${e.written} writes · ${e.rejected} rejected · ${e.flagged} flagged` });
     if (e.type === 'stage1_cancelled') add({ role: 'activity', text: `Extraction cancelled; ${e.judged} moments are saved and will be reused` });
     if (e.type === 'stage2_cancelled') add({ role: 'activity', text: 'Alignment cancelled' });
-    if (e.type === 'stage2_start') add({ role: 'activity', text: `Aligning the graph with ${e.provider}` });
+    if (e.type === 'stage2_start') add({ role: 'activity', text: `Aligning the graph with ${label(e.provider, e.model)}${e.effort ? ' · ' + e.effort : ''}` });
     if (e.type === 'stage2_done') add({ role: e.status === 'ok' ? 'director' : 'error', text: e.text || `Stage 2 ended at ${e.stage}` });
   }, [lastEvent, project.id]);
 
@@ -55,8 +68,10 @@ export function Chat({ project, providers, lastEvent, hasSource, onSourceAdded, 
     setText(''); add({ role: 'user', text: t }); setBusy(true);
     try { await engine.send(project.id, t); } catch (e: any) { setBusy(false); add({ role: 'error', text: e.message }); }
   };
-  const choose = async (provider: string, effort?: string) => {
-    const next = { provider, model: provider === 'codex' ? 'gpt-6-luna' : undefined, effort: effort ?? sel?.effort ?? 'medium' };
+  const choose = async (provider: string, model: string | undefined, effort?: string) => {
+    const ok = effortsFor(provider, model);
+    const want = effort ?? sel?.effort ?? 'medium';
+    const next = { provider, model, effort: ok.length ? (ok.includes(want) ? want : ok.includes('medium') ? 'medium' : ok[0]) : undefined };
     const prev = sel;
     setSel(next);   // show the choice at once; roll back if the engine refuses it
     try { await engine.select(project.id, next); onSelectionChanged?.(); } catch (e: any) { setSel(prev); add({ role: 'error', text: e.message }); }
@@ -86,13 +101,20 @@ export function Chat({ project, providers, lastEvent, hasSource, onSourceAdded, 
         <div className="mw-composer-row">
           <button className="mw-link" onClick={() => file.current?.click()}>⊕ Attach</button>
           <input ref={file} type="file" hidden onChange={e => { const f = e.target.files?.[0]; if (f) attach(f); e.target.value = ''; }} />
-          <select className="mw-select" value={sel?.provider ?? ''} onChange={e => choose(e.target.value)} title="Model for this project's chat">
+          <select className="mw-select" value={sel ? sel.provider + '|' + (sel.model ?? '') : ''} title="Provider and model for this project's chat"
+            onChange={e => { const [p, m] = e.target.value.split('|'); choose(p, m || undefined); }}>
             {!sel && <option value="">Model: auto</option>}
-            {connected.map(p => <option key={p.provider} value={p.provider}>{shortName(p.provider, p.name)}</option>)}
+            {connected.map(p => (
+              <optgroup key={p.provider} label={shortName(p.provider, p.name)}>
+                <option value={p.provider + '|'}>{shortName(p.provider, p.name)} default</option>
+                {(p.models ?? []).map(m => <option key={m.id} value={p.provider + '|' + m.id}>{m.label}</option>)}
+              </optgroup>
+            ))}
           </select>
-          <select className="mw-select" value={sel?.effort ?? 'medium'} disabled={!sel} onChange={e => sel && choose(sel.provider, e.target.value)} title="Reasoning effort">
-            {EFFORTS.map(x => <option key={x} value={x}>{x}</option>)}
+          <select className="mw-select" value={sel?.effort ?? 'medium'} disabled={!sel || !effortsFor(sel.provider, sel.model).length} onChange={e => sel && choose(sel.provider, sel.model, e.target.value)} title="Reasoning effort">
+            {(sel ? effortsFor(sel.provider, sel.model) : EFFORTS).map(x => <option key={x} value={x}>{x}</option>)}
           </select>
+          {sel && <span className="mw-activity" style={{ fontSize: 11.5 }} data-testid="chat-selection">{label(sel.provider, sel.model)}{sel.effort ? ' · ' + sel.effort : ''}</span>}
           <button className="mw-send" onClick={send} disabled={busy || !text.trim()} aria-label="Send">↑</button>
         </div>
       </div>

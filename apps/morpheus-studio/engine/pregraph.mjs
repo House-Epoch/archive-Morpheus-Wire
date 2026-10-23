@@ -142,12 +142,12 @@ export async function runStage1(rt, { providers, model, effort, cap, limit, rout
 }
 
 /** Stage 2: the chosen model runs Story Atom's own loop to SATISFIED (or a real blocker) through the local MCP. */
-export async function runStage2(rt, { provider, model, effort, router, emit = () => {}, signal } = {}) {
+export async function runStage2(rt, { provider, model, effort, source, router, emit = () => {}, signal } = {}) {
   const { localMcpServers } = await cr('project/local-mcp.js');
   const pid = rt.saProjectId();
   if (!pid) throw Object.assign(new Error('NO_SOURCE'), { status: 409 });
   const mcpServers = { 'story-atom': localMcpServers({ projectDir: rt.dir, storyAtomRoot: ROOTS.storyAtom, morpheusRoot: ROOTS.morpheus })['story-atom'] };
-  emit({ type: 'stage2_start', provider, model: model || null });
+  emit({ type: 'stage2_start', provider, model: model || null, effort: effort || null, source: source || 'explicit' });
   // A model session can hang on its provider stream with no output and no graph writes. Work runs in bounded rounds:
   // a round is aborted after IDLE_MS with neither CLI output nor a change in the job, and the next round resumes from
   // the saved graph. The loop ends at done, after two rounds in a row without progress, or after MAX_ROUNDS.
