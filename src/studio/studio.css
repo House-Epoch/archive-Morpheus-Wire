@@ -7,16 +7,14 @@
 .st-page .mobile-bar-mark { font-size: 12px; font-weight: 700; letter-spacing: 0.32em; white-space: nowrap; }
 .st-page .mobile-bar-mark em { font-style: normal; margin-left: 0.3em; background: linear-gradient(90deg, #c4a6ff, #b9c6ff, #8df0ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .st-balances { display: flex; gap: 6px; font-size: 12px; }
-.st-balances span { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(155, 170, 255, 0.16); color: rgba(196, 206, 236, 0.75); }
+.st-balances > .st-pop { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(155, 170, 255, 0.16); color: rgba(196, 206, 236, 0.75); }
 .st-balances b { font-weight: 600; color: #f4f6fa; }
-@media (max-width: 560px) { .st-balances, .st-crumb { display: none; } }
 
 /* Shelf: glass shelves, tapes with their 2:3 covers, the name on a label on the shelf edge. */
 .st-shelf-page { flex: 1; overflow-y: auto; padding: 28px 16px 48px; }
 .st-shelf-head, .st-case { width: min(1120px, 100%); margin: 0 auto; }
 .st-shelf-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 22px; }
 .st-shelf-head h1 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0.34em; }
-.st-shelf-head p { margin: 3px 0 0; font-size: 13px; color: rgba(214, 226, 255, 0.78); }
 .st-shelf-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .st-shelf-tools .splash-button { height: 40px; }
 .st-search input { width: 220px; max-width: 100%; height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(155, 170, 255, 0.22); background: rgba(6, 9, 16, 0.55); color: #f4f6fa; font: inherit; font-size: 13.5px; }
@@ -25,7 +23,7 @@
 .st-item { display: flex; flex-direction: column; align-items: center; padding-bottom: 26px; position: relative; }
 /* The shelf under each tape: a glass edge with a glow line, then the label strip. */
 .st-item::after { content: ''; position: absolute; left: -11px; right: -11px; top: 225px; height: 54px; background: linear-gradient(180deg, rgba(185, 198, 255, 0.16) 0, rgba(185, 198, 255, 0.04) 12px, rgba(20, 26, 48, 0.95) 13px, rgba(10, 13, 26, 0.95) 100%); border-top: 1px solid rgba(214, 226, 255, 0.35); box-shadow: 0 -1px 12px rgba(160, 180, 255, 0.35), 0 22px 36px rgba(0, 0, 0, 0.6); z-index: 0; }
-.st-tape { position: relative; z-index: 1; width: 150px; height: 225px; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: #10141f; color: #f4f6fa; cursor: pointer; box-shadow: 0 26px 40px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.08); transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s; -webkit-box-reflect: below 12px linear-gradient(transparent 84%, rgba(255, 255, 255, 0.14)); }
+.st-tape { position: relative; z-index: 1; width: 150px; height: 225px; padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: #10141f; color: #f4f6fa; cursor: pointer; box-shadow: 0 26px 40px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.08); transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s; }
 .st-tape:hover, .st-tape:focus-visible { transform: translateY(-12px) scale(1.02); box-shadow: 0 34px 50px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(185, 198, 255, 0.55), 0 0 40px rgba(123, 92, 255, 0.35); }
 .st-tape:focus-visible { outline: 2px solid #b4f0ce; outline-offset: 3px; }
 .st-tape img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -43,11 +41,12 @@
 .st-label.is-empty { visibility: hidden; }
 
 /* Room: the chat beside the project views. */
-.st-room { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; gap: 14px; padding: 14px; overflow-y: auto; }
-.st-chat { flex: 1 1 380px; max-width: 520px; min-width: 0; height: calc(100dvh - 84px); min-height: 520px; display: flex; flex-direction: column; border-radius: 22px; overflow: hidden; background: radial-gradient(90% 50% at 50% 0%, #1c1642 0%, #0d1326 55%, #060910 100%); box-shadow: inset 0 0 0 1px rgba(155, 170, 255, 0.16); }
-.st-chat-head { padding: 14px 18px 10px; border-bottom: 1px solid rgba(155, 170, 255, 0.1); display: flex; flex-direction: column; gap: 2px; }
-.st-chat-head strong { font-size: 14px; }
-.st-chat-head small { font-size: 11px; color: rgba(170, 186, 230, 0.6); }
+.st-room { flex: 1; min-height: 0; display: flex; flex-wrap: nowrap; gap: 14px; padding: 14px; overflow-y: auto; }
+.st-chat { flex: 1 1 380px; max-width: 520px; min-width: 320px; height: calc(100dvh - 84px); min-height: 520px; display: flex; flex-direction: column; border-radius: 22px; overflow: hidden; background: radial-gradient(90% 50% at 50% 0%, #1c1642 0%, #0d1326 55%, #060910 100%); box-shadow: inset 0 0 0 1px rgba(155, 170, 255, 0.16); }
+.st-chat-head { padding: 12px 14px 10px 18px; border-bottom: 1px solid rgba(155, 170, 255, 0.1); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.st-chat-who { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.st-chat-who strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-chat-who small { font-size: 11px; color: rgba(170, 186, 230, 0.6); }
 .st-messages { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; line-height: 1.55; }
 .st-msg p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .st-msg.is-user { align-self: flex-end; max-width: 84%; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: rgba(155, 170, 255, 0.12); border: 1px solid rgba(155, 170, 255, 0.16); }
@@ -71,9 +70,7 @@
 /* Multi-line so a pasted script keeps its line breaks; grows to 200px, then scrolls. */
 .st-composer textarea { flex: 1; min-width: 0; min-height: 36px; max-height: 200px; padding: 8px 0; resize: none; border: 0; outline: none; background: transparent; color: #f4f6fa; font: inherit; font-size: 14px; line-height: 20px; letter-spacing: 0.02em; }
 .st-composer textarea::placeholder { color: rgba(170, 186, 230, 0.5); }
-.st-panel { flex: 999 1 560px; min-width: 0; height: calc(100dvh - 84px); min-height: 520px; display: flex; flex-direction: column; border-radius: 22px; overflow: hidden; background: #0b1020; box-shadow: inset 0 0 0 1px rgba(155, 170, 255, 0.16); }
-.st-tabs { margin: 10px 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.st-tabs button { min-height: 40px; align-items: center; text-align: center; }
+.st-panel { flex: 999 1 0; min-width: 0; height: calc(100dvh - 84px); min-height: 520px; display: flex; flex-direction: column; border-radius: 22px; overflow: hidden; background: #0b1020; box-shadow: inset 0 0 0 1px rgba(155, 170, 255, 0.16); }
 .st-panel-body { flex: 1; min-height: 0; position: relative; overflow: auto; }
 .st-graph, .st-graph-root { position: absolute; inset: 0; }
 .st-graph-status { position: absolute; left: 12px; bottom: 12px; margin: 0; padding: 6px 10px; border-radius: 8px; background: rgba(5, 7, 11, 0.85); font-size: 12px; color: #9aa8cf; }
@@ -91,8 +88,7 @@
 .st-approve-done { color: #b5f1d1 !important; }
 
 /* ---- Chat column and project shelf additions (project options, archive, approvals, chat header) ---- */
-.st-chat-head { position: relative; }
-.st-chat-new { position: absolute; top: 10px; right: 14px; padding: 4px 10px; font-size: 11px; }
+.st-chat-new { flex: none; height: 28px; padding: 0 12px; font-size: 12px; white-space: nowrap; }
 .st-approve .st-approve-link { align-self: flex-start; display: inline-flex; align-items: center; height: 36px; text-decoration: none; }
 .st-approve small { font-size: 11px; color: rgba(170, 186, 230, 0.6); }
 .st-shelf-archived { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: rgba(214, 226, 255, 0.8); cursor: pointer; }
@@ -112,7 +108,7 @@
 .st-rename-row button:disabled { opacity: 0.5; cursor: default; }
 .st-balances .st-pop { position: relative; display: inline-flex; padding: 0; border: 0; min-height: 0; }
 .st-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(155, 170, 255, 0.16); background: transparent; font: inherit; color: rgba(196, 206, 236, 0.75); cursor: pointer; }
-.st-popover { position: absolute; top: 38px; right: 0; z-index: 20; width: 280px; max-height: 340px; overflow: auto; padding: 12px; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.2); background: rgba(6, 9, 16, 0.97); display: flex; flex-direction: column; gap: 8px; color: #d6e2ff; }
+.st-popover { position: absolute; top: 38px; right: 0; z-index: 20; width: 280px; max-height: 340px; overflow: auto; padding: 12px; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.18); background: #0d1224; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55); display: flex; flex-direction: column; gap: 8px; color: #d6e2ff; }
 .st-popover p { margin: 0; font-size: 12.5px; }
 .st-popover small { font-size: 11px; color: rgba(170, 186, 230, 0.6); display: block; }
 .st-ledger { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -120,5 +116,152 @@
 .st-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
 .st-items { margin: 0; padding-left: 18px; font-size: 12.5px; color: #d6e2ff; }
 .st-clamp { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.st-balances .st-popover span { display: block; min-height: 0; padding: 0; border: 0; border-radius: 0; color: inherit; }
 .st-balances .st-pill b { color: #f4f6fa; }
+
+/* ---- Design pass ---- */
+/* Tabs: one underline style for the panel header and the mobile room switcher. */
+.st-tabs { display: flex; gap: 2px; flex: none; padding: 0 10px; border-bottom: 1px solid rgba(155, 170, 255, 0.12); overflow-x: auto; }
+.st-tabs::-webkit-scrollbar { display: none; }
+@supports not selector(::-webkit-scrollbar) { .st-tabs { scrollbar-width: none; } }
+.st-tabs button { position: relative; flex: none; min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px 8px 0 0; background: transparent; color: rgba(170, 186, 230, 0.6); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color 0.15s; }
+.st-tabs button:hover { color: rgba(228, 234, 252, 0.9); }
+.st-tabs button[aria-selected='true'] { color: #f4f6fa; }
+.st-tabs button[aria-selected='true']::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #7b5cff, #8df0ff); }
+.st-tabs button:focus-visible { outline: 2px solid #8df0ff; outline-offset: 2px; }
+.st-mtabs { display: none; }
+
+@media (max-width: 760px) {
+  .st-room { flex-direction: column; gap: 8px; padding: 8px; overflow: hidden; }
+  .st-mtabs { display: flex; padding: 0; }
+  .st-mtabs button { flex: 1 1 0; padding: 0 6px; }
+  .st-mtabs button[aria-selected='true']::after { left: 6px; right: 6px; }
+  .st-ptabs { display: none; }
+  .st-chat, .st-panel { flex: 1 1 0; width: 100%; max-width: none; min-width: 0; height: auto; min-height: 0; border-radius: 16px; }
+  .st-room.is-m-chat .st-panel { display: none; }
+  .st-room.is-m-panel .st-chat { display: none; }
+}
+
+/* Scrollbars: thin and dark. */
+@supports not selector(::-webkit-scrollbar) {
+  .st-messages, .st-room, .st-shelf-page, .st-panel-body, .st-popover { scrollbar-width: thin; scrollbar-color: rgba(155, 170, 255, 0.25) transparent; }
+}
+.st-messages::-webkit-scrollbar-button, .st-room::-webkit-scrollbar-button, .st-shelf-page::-webkit-scrollbar-button, .st-panel-body::-webkit-scrollbar-button, .st-popover::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
+.st-messages::-webkit-scrollbar, .st-room::-webkit-scrollbar, .st-shelf-page::-webkit-scrollbar, .st-panel-body::-webkit-scrollbar, .st-popover::-webkit-scrollbar { width: 8px; height: 8px; }
+.st-messages::-webkit-scrollbar-thumb, .st-room::-webkit-scrollbar-thumb, .st-shelf-page::-webkit-scrollbar-thumb, .st-panel-body::-webkit-scrollbar-thumb, .st-popover::-webkit-scrollbar-thumb { background: rgba(155, 170, 255, 0.25); border-radius: 8px; }
+.st-messages::-webkit-scrollbar-track, .st-room::-webkit-scrollbar-track, .st-shelf-page::-webkit-scrollbar-track, .st-panel-body::-webkit-scrollbar-track, .st-popover::-webkit-scrollbar-track { background: transparent; }
+
+/* Empty states. */
+.st-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; max-width: 320px; min-height: 100%; margin: 0 auto; padding: 24px 16px; box-sizing: border-box; text-align: center; }
+.st-empty svg { width: 40px; height: 40px; margin-bottom: 4px; fill: none; stroke: rgba(170, 186, 230, 0.6); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.st-empty strong { font-size: 15px; font-weight: 600; color: #f4f6fa; }
+.st-empty p { margin: 0; font-size: 13px; line-height: 1.5; color: rgba(170, 186, 230, 0.6); }
+.st-empty-chat { min-height: 60%; flex: 1; }
+.st-empty-shelf { min-height: 260px; gap: 14px; }
+.st-empty-line { margin: 0; padding: 40px 0; text-align: center; font-size: 13px; color: rgba(170, 186, 230, 0.6); }
+
+/* Header pills. */
+.st-pill { white-space: nowrap; }
+.st-pill b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.st-dot { display: inline-block; width: 8px; height: 8px; flex: none; border-radius: 50%; background: #7d879f; }
+.st-dot.is-connected { background: #b5f1d1; }
+.st-dot.is-disconnected { background: #ffc46b; }
+.st-dot.is-unavailable { background: #ff9f9f; }
+.st-dot.is-unknown { background: #7d879f; }
+@media (max-width: 560px) {
+  .st-bar { padding: 0 10px; gap: 8px; }
+  .st-bar-left { gap: 8px; }
+  .st-crumb { display: none; }
+  .st-page .mobile-bar-mark { font-size: 10.5px; letter-spacing: 0.2em; }
+  .st-balances { gap: 4px; flex: none; }
+  .st-balances > .st-pop .st-pill { padding: 0 10px; }
+  .st-hname { display: none; }
+    .st-pill { min-height: 36px; }
+  .st-balances > .st-pop { position: static; }
+  .st-balances .st-backdrop { display: block; position: fixed; inset: 0; z-index: 19; background: rgba(3, 5, 10, 0.6); }
+  .st-balances .st-popover { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 80dvh; border-radius: 16px 16px 0 0; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); z-index: 21; }
+}
+@media (max-width: 420px) {
+  .st-page .mobile-bar-mark { font-size: 10px; letter-spacing: 0.14em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .st-bar-left { flex: 0 1 auto; min-width: 0; }
+  .st-balances > .st-pop .st-pill { padding: 0 9px; font-size: 11.5px; gap: 5px; }
+}
+.st-backdrop { display: none; }
+.st-hstate { font-weight: 400; color: rgba(214, 226, 255, 0.8); }
+.st-hsep { display: inline; }
+@media (max-width: 560px) { .st-hsep { display: none; } }
+.st-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.st-pop-close { width: 32px; height: 32px; flex: none; margin: -6px -6px -6px 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: rgba(196, 206, 236, 0.85); cursor: pointer; }
+.st-pop-close:hover { background: rgba(155, 170, 255, 0.12); }
+.st-pop-close:focus-visible { outline: 2px solid #8df0ff; outline-offset: 1px; }
+.st-pop-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.st-popover .st-pop-note { font-size: 12px; }
+
+/* Wallet and Higgsfield panels. */
+.st-popover { gap: 6px; padding: 14px; }
+.st-pop-title { margin: 0; font-size: 13px; font-weight: 600; color: #f4f6fa; }
+.st-balance { margin: 0 !important; font-size: 24px !important; font-weight: 600; line-height: 1.2; color: #f4f6fa; font-variant-numeric: tabular-nums; }
+.st-balance span { font-size: 13px; font-weight: 400; color: rgba(170, 186, 230, 0.6); }
+.st-pop-label { margin: 8px 0 0; font-size: 10.5px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(196, 206, 236, 0.8); }
+.st-muted { color: rgba(170, 186, 230, 0.6); }
+.st-popover .st-muted { display: flex; align-items: center; gap: 6px; }
+.st-ledger { gap: 0; }
+.st-ledger li { align-items: flex-start; padding: 8px 0; border-bottom: 1px solid rgba(155, 170, 255, 0.08); }
+.st-ledger li:last-child { border-bottom: 0; }
+.st-led-main { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.st-led-main small { margin-top: 2px; }
+.st-amt { flex: none; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.st-amt.is-seed, .st-amt.is-release { color: #b5f1d1; }
+.st-amt.is-debit { color: #f4f6fa; }
+.st-amt.is-hold { color: rgba(170, 186, 230, 0.6); font-weight: 400; }
+.st-amt.is-spend { color: #f4f6fa; }
+.st-amt.is-add { color: #b5f1d1; }
+.st-ledger li { align-items: flex-start; }
+.st-led-amt { flex: none; min-width: 64px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; font-variant-numeric: tabular-nums; }
+.st-led-amt small { margin-top: 2px; white-space: nowrap; color: rgba(170, 186, 230, 0.6); }
+.st-link { align-self: flex-start; padding: 4px 0; border: 0; background: transparent; color: rgba(170, 186, 230, 0.7); font: inherit; font-size: 11.5px; cursor: pointer; text-decoration: underline; }
+.st-link:hover { color: #f4f6fa; }
+.st-link:focus-visible { outline: 2px solid #8df0ff; outline-offset: 2px; }
+.st-add-row { display: flex; align-items: center; gap: 10px; }
+.st-add-row .cc-btn-quiet:disabled { opacity: 0.55; cursor: not-allowed; }
+.st-sub { font-weight: 400; color: rgba(170, 186, 230, 0.6); }
+.st-spin { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid rgba(170, 186, 230, 0.3); border-top-color: #8df0ff; animation: st-spin 0.8s linear infinite; }
+@keyframes st-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .st-spin { animation-duration: 2.4s; } }
+.st-back.has-label { width: auto; padding: 0 14px 0 10px; gap: 6px; display: inline-flex; align-items: center; border-radius: 999px; }
+.st-back.has-label .st-back-label { display: inline; font-size: 13px; white-space: nowrap; }
+.st-bar-name { display: none; }
+@media (max-width: 560px) {
+  .st-back.has-label { padding: 0 11px 0 8px; gap: 4px; }
+  .st-back.has-label .st-back-label { font-size: 12.5px; }
+  .st-page.in-room .mobile-bar-mark { display: none; }
+  .st-page.in-room .st-bar-name { display: block; min-width: 0; font-size: 13px; font-weight: 600; color: #f4f6fa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .st-page .st-bar-left { flex: 1 1 auto; min-width: 0; }
+}
+
+/* Shelf: stacked head on phones, skeleton tapes. */
+.st-shelf-archived input { accent-color: #7b5cff; }
+.st-skel { cursor: default; pointer-events: none; background: linear-gradient(100deg, #10141f 30%, #1a2038 50%, #10141f 70%); background-size: 220% 100%; animation: st-shimmer 1.6s ease-in-out infinite; }
+@keyframes st-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@media (prefers-reduced-motion: reduce) { .st-skel { animation: none; } }
+@media (max-width: 560px) {
+  .st-shelf-head { flex-direction: column; align-items: stretch; }
+  .st-shelf-tools { flex-direction: column; align-items: stretch; }
+  .st-search input { width: 100%; box-sizing: border-box; }
+  .st-shelf-tools .splash-button { width: 100%; }
+  .st-case { padding: 24px 14px 6px; }
+}
+
+/* Narrow header: no wordmark, arrow-only back, two-line project name. */
+@media (max-width: 479px) {
+  .st-page .mobile-bar-mark, .st-page .st-crumb { display: none; }
+  .st-page .st-back.has-label { width: 40px; padding: 0; gap: 0; justify-content: center; }
+  .st-page .st-back.has-label .st-back-label { display: none; }
+}
+@media (max-width: 560px) {
+  .st-page.in-room .st-bar-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; line-height: 1.2; text-overflow: clip; }
+}
+
+/* Top bar project name while it loads. */
+.st-name-skel { display: block; width: 110px; max-width: 100%; height: 12px; border-radius: 6px; background: linear-gradient(90deg, rgba(155, 170, 255, 0.12), rgba(155, 170, 255, 0.26), rgba(155, 170, 255, 0.12)); background-size: 200% 100%; animation: st-name-pulse 1.4s ease-in-out infinite; }
+@keyframes st-name-pulse { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .st-name-skel { animation: none; } }

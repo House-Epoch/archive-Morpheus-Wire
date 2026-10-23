@@ -1,0 +1,45 @@
+/* Project shelf: typographic covers on a plank. Specific enough to win over studio.css. */
+.st-shelf-page { --plank-h: 26px; }
+.st-shelf-page .st-case { height: auto; flex: none; padding-bottom: 6px; }
+.st-shelf-page .st-row { align-content: start; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 22px; }
+.st-shelf-page .st-item { padding-bottom: var(--plank-h); margin-bottom: 18px; }
+.st-shelf-page .st-item:has(.st-menu) { z-index: 5; }
+/* The plank is the item's last strip; the cover's foot rests on its top edge. */
+.st-shelf-page .st-row { position: relative; }
+.st-shelf-page .st-item::after { content: none; }
+/* One continuous plank per row, edge to edge, under every cover in it. */
+.st-shelf-page .st-plank { position: absolute; z-index: 0; left: -11px; right: -11px; bottom: 18px; height: var(--plank-h); pointer-events: none; background: linear-gradient(180deg, rgba(185, 198, 255, 0.16) 0, rgba(185, 198, 255, 0.04) 12px, rgba(20, 26, 48, 0.95) 13px, rgba(10, 13, 26, 0.95) 100%); border-top: 1px solid rgba(214, 226, 255, 0.35); box-shadow: 0 -1px 12px rgba(160, 180, 255, 0.35), 0 22px 36px rgba(0, 0, 0, 0.6); }
+.st-shelf-page .st-cover-wrap { position: relative; z-index: 1; width: min(150px, 100%); aspect-ratio: 2 / 3; transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
+.st-shelf-page .st-cover-wrap:hover, .st-shelf-page .st-cover-wrap:focus-within { transform: translateY(-8px); }
+.st-shelf-page .st-tape { position: absolute; inset: 0; width: 100%; height: 100%; font-family: inherit; }
+.st-shelf-page .st-tape:hover, .st-shelf-page .st-tape:focus-visible { transform: none; }
+.st-shelf-page .st-standin { align-items: flex-end; justify-content: flex-start; padding: 16px 14px; font-family: inherit; text-align: left; }
+.st-shelf-page .st-cover-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; max-width: 100%; overflow-wrap: break-word; word-break: normal; hyphens: none; font-size: 18px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; color: rgba(244, 246, 250, 0.96); text-shadow: 0 2px 14px rgba(0, 0, 0, 0.45); }
+.st-shelf-page .st-cover-strip { position: absolute; left: 0; right: 0; bottom: 0; padding: 36px 12px 12px; background: linear-gradient(180deg, transparent, rgba(5, 7, 13, 0.88) 70%); font-family: inherit; text-align: left; }
+.st-shelf-page .st-cover-strip .st-cover-title { -webkit-line-clamp: 3; line-clamp: 3; font-size: 18px; }
+.st-shelf-page .st-tag { position: absolute; z-index: 2; top: 8px; left: 8px; padding: 2px 7px; border-radius: 999px; background: rgba(8, 11, 22, 0.72); color: #e9edf8; font-size: 10.5px; line-height: 1.4; pointer-events: none; }
+.st-shelf-page .st-label-btn { position: absolute; z-index: 2; top: 6px; right: 6px; transform: none; width: 28px; height: 28px; border-radius: 50%; background: rgba(8, 11, 22, 0.72); color: #f4f6fa; font-size: 16px; }
+.st-shelf-page .st-label-btn:hover, .st-shelf-page .st-label-btn:focus-visible { color: #fff; background: rgba(60, 70, 130, 0.9); }
+.st-shelf-page .st-menu { top: 38px; right: 6px; min-width: 140px; }
+.st-shelf-page .st-rename { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; padding: 10px; box-sizing: border-box; border-radius: 0 0 6px 6px; background: rgba(8, 11, 22, 0.94); }
+.st-shelf-page .st-rename input { width: 100%; box-sizing: border-box; }
+.st-shelf-page .st-rename-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.st-shelf-page .st-new.is-form { overflow: hidden; box-sizing: border-box; }
+.st-shelf-page .st-empty-shelf p { margin: 4px 0 10px; font-size: 13px; color: rgba(200, 210, 240, 0.9); }
+.st-shelf-page .st-empty-line { padding: 28px 0 40px; font-size: 14px; color: rgba(200, 210, 240, 0.9); }
+.st-shelf-page .st-clear { margin-left: 8px; padding: 2px 4px; border: 0; background: transparent; color: rgba(170, 186, 230, 0.85); font: inherit; text-decoration: underline; cursor: pointer; }
+.st-shelf-page .st-clear:hover, .st-shelf-page .st-clear:focus-visible { color: #fff; }
+
+@media (max-width: 560px) {
+  .st-shelf-page { padding-top: 16px; padding-bottom: 24px; }
+  .st-shelf-page .st-shelf-head { flex-direction: column; align-items: stretch; gap: 10px; margin-bottom: 14px; }
+  .st-shelf-page .st-shelf-tools { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .st-shelf-page .st-search { flex: 1 1 0; min-width: 0; }
+  .st-shelf-page .st-search input { width: 100%; height: 40px; box-sizing: border-box; }
+  .st-shelf-page .st-shelf-tools .splash-button { width: auto; flex: none; height: 40px; padding-top: 0; padding-bottom: 0; }
+  .st-shelf-page .st-shelf-archived { order: 3; flex-basis: 100%; }
+  .st-shelf-page .st-case { padding: 18px 12px 4px; }
+  .st-shelf-page .st-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
+  .st-shelf-page .st-plank { left: -6px; right: -6px; }
+}
+.st-shelf-page .st-tape { -webkit-box-reflect: none; }

@@ -1,14 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { GraphNavigator, type Graph } from '../vendor/graph-navigator/graph-navigator.js';
 import '../vendor/graph-navigator/graph-navigator.css';
+import './room.css';
 import { ComicPanel } from './ComicPanel';
+import { EditorPanel } from './EditorPanel';
 import { ImageCard, WaveCard } from './SpendCards';
-import { readEvents, studio, type ChatMessage, type ChatTool, type StudioProject } from './api';
+import { readEvents, studio, type ChatMessage, type StudioProject } from './api';
+import { CopyReply, MessageView, StateBadge, addText, addTool, type Message, type ToolChip } from './ChatMessage';
 
-type ToolChip = Omit<ChatTool, 'state'> & { state: 'running' | 'ok' | 'failed' };
-type Message = Omit<ChatMessage, 'tools'> & { tools: ToolChip[] };
-const TOOL_LABELS: Record<string, string> = { projects: 'Projects', add_source: 'Add source', graph_find: 'Search graph', graph_node: 'Read node', graph_window: 'Read time points', graph_flags: 'Flags', build_graph: 'Build graph', build_graph_status: 'Build status', workspace: 'Workspaces', media: 'Media', wave: 'Spending', generate_image: 'Image', read_skill: 'Read guide' };
-const toolLabel = (name: string) => TOOL_LABELS[name] ?? name;
 type Attached = { name: string; text: string; words: number };
 // A paste this long is a script, not a message: it is attached and sent exactly as pasted.
 const PASTE_AS_SCRIPT = 3000;
@@ -25,48 +24,103 @@ function apply<T>(items: T[], change: Change<T>, key: (x: T) => string): T[] {
   return [...map.values()];
 }
 
+/** A live line counting down to the next automatic attempt. Hidden from screen readers so it does not chatter. */
+function Countdown({ at }: { at: number }) {
+  const left = () => Math.max(1, Math.ceil((at - Date.now()) / 1000));
+  const [n, setN] = useState(left);
+  useEffect(() => {
+    setN(left());
+    const t = setInterval(() => setN(left()), 500);
+    return () => clearInterval(t);
+  }, [at]);
+  return <p className="st-retry-line" aria-hidden="true">Trying again in {n}s…</p>;
+}
+
 /** The Story Atom Graph Navigator on the project's live graph: the snapshot, then each revision-checked patch. */
 function GraphPanel({ token, project }: { token: string; project: string }) {
   const box = useRef<HTMLDivElement>(null);
-  const [status, setStatus] = useState('Opening the graph…');
+  const [phase, setPhase] = useState<'loading' | 'error' | 'live' | 'reconnecting'>('loading');
+  const [nodes, setNodes] = useState(-1);
+  const [inflight, setInflight] = useState(false);
+  const [nextAt, setNextAt] = useState<number | null>(null);
+  const retry = useRef<() => void>(() => {});
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (phase !== 'loading') return;
+    const t = setTimeout(() => setSlow(true), 10000);
+    return () => clearTimeout(t);
+  }, [phase, project]);
   useEffect(() => {
     if (!box.current) return;
+    setPhase('loading'); setNodes(-1); setInflight(false); setNextAt(null);
     const nav = new GraphNavigator(box.current, {});
     const stop = new AbortController();
     let graph: Graph | null = null, revision = '', wait = 1000;
+    let attempt: AbortController | null = null, wake: (() => void) | null = null, skip = false;
+    retry.current = () => { wait = 1000; skip = true; setInflight(true); setNextAt(null); attempt?.abort(); wake?.(); };
     const run = async () => {
       while (!stop.signal.aborted) {
+        attempt = new AbortController(); setInflight(true); setNextAt(null);
+        const cur = attempt;
+        const onStop = () => cur.abort();
+        stop.signal.addEventListener('abort', onStop);
         try {
           // Story Atom sends a keep-alive about every 10 s, so 35 s of silence means the stream is dead.
           await readEvents('/studio-api/stream?project=' + encodeURIComponent(project), { token, idleMs: 35000 }, (event, data) => {
             if (event === 'snapshot') {
               const d = data as { revision: string; graph: Graph };
-              graph = d.graph; revision = d.revision; wait = 1000; setStatus('');
+              graph = d.graph; revision = d.revision; wait = 1000; setPhase('live'); setNodes(d.graph.nodes.length);
               void nav.load(graph, undefined);
             } else if (event === 'patch') {
               const d = data as Patch;
               if (!graph || d.base !== revision) throw Error('revision gap');
               graph = { ...graph, project: d.project, nodes: apply(graph.nodes, d.nodes, x => x.id),
                 timepoints: apply(graph.timepoints, d.timepoints, x => x.id).sort((a, b) => a.index - b.index), edges: apply(graph.edges, d.edges, edgeKey) };
-              revision = d.revision;
+              revision = d.revision; setNodes(graph.nodes.length);
               void nav.load(graph, nav.captureView());
             }
-          }, stop.signal);
+          }, cur.signal);
         } catch (e) {
           if (stop.signal.aborted) return;
-          setStatus(graph ? 'Live view reconnecting; showing the last graph.' : (e instanceof Error ? e.message : 'The graph did not open.'));
+          setInflight(false);
+          if (!skip) setPhase(graph ? 'reconnecting' : 'error');
+        } finally {
+          stop.signal.removeEventListener('abort', onStop);
         }
-        await new Promise(r => setTimeout(r, wait));
+        if (skip) { skip = false; continue; }
+        setNextAt(Date.now() + wait);
+        await new Promise<void>(r => { const t = setTimeout(r, wait); wake = () => { clearTimeout(t); r(); }; });
+        wake = null; setNextAt(null);
+        if (skip) { skip = false; continue; }
         wait = Math.min(wait * 2, 30000);
       }
     };
     void run();
-    return () => { stop.abort(); if (box.current) box.current.replaceChildren(); };
+    return () => { stop.abort(); retry.current = () => {}; if (box.current) box.current.replaceChildren(); };
   }, [token, project]);
   return (
     <div className="st-graph">
       <div ref={box} className="st-graph-root" />
-      {status ? <p className="st-graph-status" role="status">{status}</p> : null}
+      {phase === 'loading' ? (
+        <div className="st-fill st-graph-overlay"><div role="status"><p className="st-wait"><span className="st-spin" aria-hidden="true" />Opening your story graph…</p>{slow ? <p className="st-wait-slow">This is taking longer than usual.</p> : null}</div></div>
+      ) : phase === 'error' ? (
+        <div className="st-fill st-graph-overlay">
+          <div className="st-empty" role="alert">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18" /><path d="M7.6 7.9A5 5 0 0 0 7 17.5h10.5a3.5 3.5 0 0 0 1.6-.4" /><path d="M10.2 5.5A5 5 0 0 1 16.9 9.6a3.5 3.5 0 0 1 3.1 3.1" /></svg>
+            <strong>Couldn't load your story graph</strong>
+            <p>Your work is safe.</p>
+            {inflight ? <p className="st-retry-line"><span className="st-spin" aria-hidden="true" />Trying…</p>
+              : nextAt ? <Countdown at={nextAt} /> : null}
+            <button type="button" className="cc-btn-quiet" disabled={inflight} onClick={() => retry.current()}>Retry now</button>
+          </div>
+        </div>
+      ) : phase === 'reconnecting' ? <p className="st-graph-status" role="status">Reconnecting…</p> : null}
+      {phase === 'live' && nodes === 0 ? (
+        <div className="st-fill st-graph-overlay" data-testid="graph-empty">
+          <div className="st-empty"><strong>No story yet</strong><p>Send Morpheus a script in the chat and your graph appears here.</p></div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -82,8 +136,13 @@ function ApproveRun({ token, run }: { token: string; run: string }) {
   };
   return (
     <div className="st-approve" role="group" aria-label="Approve the graph build">
-      <strong>Build the graph</strong>
-      <p>Reads your script in small pieces at the same time, then connects everything into the graph. This uses credit.</p>
+      <div className="st-card-head"><strong>Build the graph</strong>
+        {state === 'waiting' ? <StateBadge tone="amber" label="Needs your approval" />
+          : state === 'busy' ? <StateBadge tone="cyan" label="Making…" />
+          : state === 'approved' ? <StateBadge tone="mint" label="Approved" />
+          : state === 'declined' ? <StateBadge tone="muted" label="Not approved" />
+          : <StateBadge tone="red" label="Didn't finish" />}</div>
+      <p>Reads your script and builds the story graph. Uses credits.</p>
       {state === 'waiting' || state === 'busy' ? (
         <div className="cc-actions">
           <button type="button" className="cc-btn-quiet" disabled={state === 'busy'} onClick={() => act(false)}>Not yet</button>
@@ -94,9 +153,58 @@ function ApproveRun({ token, run }: { token: string; run: string }) {
   );
 }
 
+type TabItem<T extends string> = { id: T; label: string; title?: string; soon?: boolean };
+/** An accessible tab row: roving tabIndex, Arrow/Home/End move focus and selection. */
+function Tabs<T extends string>({ items, value, onChange, prefix, label, className, controls }: { items: TabItem<T>[]; value: T; onChange: (id: T) => void; prefix: string; label: string; className: string; controls: (id: T) => string }) {
+  const row = useRef<HTMLDivElement>(null);
+  const key = (e: ReactKeyboardEvent) => {
+    const i = items.findIndex(x => x.id === value);
+    const next = e.key === 'ArrowRight' ? (i + 1) % items.length : e.key === 'ArrowLeft' ? (i - 1 + items.length) % items.length : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    onChange(items[next].id);
+    row.current?.querySelectorAll<HTMLButtonElement>('[role=tab]')[next]?.focus();
+  };
+  return (
+    <div ref={row} className={className} role="tablist" aria-label={label} onKeyDown={key}>
+      {items.map(t => (
+        <button key={t.id} type="button" role="tab" id={prefix + t.id} aria-selected={value === t.id} aria-controls={controls(t.id)} tabIndex={value === t.id ? 0 : -1} title={t.title} onClick={() => onChange(t.id)}>{t.label}{t.soon ? <span className="st-soon">Soon</span> : null}</button>
+      ))}
+    </div>
+  );
+}
+const PANEL_TABS: TabItem<'graph' | 'video' | 'comic'>[] = [{ id: 'graph', label: 'Graph', title: 'Graph Navigator' }, { id: 'video', label: 'Video', title: 'Video Editor' }, { id: 'comic', label: 'Comic' }];
+const MOBILE_TABS: TabItem<'chat' | 'graph' | 'video' | 'comic'>[] = [{ id: 'chat', label: 'Chat' }, { id: 'graph', label: 'Graph', title: 'Graph Navigator' }, { id: 'video', label: 'Video', title: 'Video Editor' }, { id: 'comic', label: 'Comic' }];
+function useMobile() {
+  const q = '(max-width: 760px)';
+  const [m, setM] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(q);
+    const on = () => setM(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return m;
+}
+
+/** Last known project names, so a failed or slow name fetch never falls back to an id. */
+const knownNames = new Map<string, string>();
+
 /** One project: the operator chat beside the Graph Navigator, the Video Editor and the Comic output. */
 export function StudioRoom({ token, project }: { token: string; project: string }) {
   const [tab, setTab] = useState<'graph' | 'video' | 'comic'>('graph');
+  const [mview, setMview] = useState<'chat' | 'graph' | 'video' | 'comic'>('chat');
+  const mobile = useMobile();
+  const [seen, setSeen] = useState({ video: false, comic: false });
+  const showing = (id: 'graph' | 'video' | 'comic') => tab === id && !(mobile && mview === 'chat');
+  const graphShown = showing('graph');
+  useEffect(() => { if (showing('video') && !seen.video) setSeen(x => ({ ...x, video: true })); if (showing('comic') && !seen.comic) setSeen(x => ({ ...x, comic: true })); });
+  // The graph stays mounted while hidden; nudge it to re-measure when it is shown again.
+  useEffect(() => {
+    if (!graphShown) return;
+    const f = requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    return () => cancelAnimationFrame(f);
+  }, [graphShown]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
@@ -104,22 +212,58 @@ export function StudioRoom({ token, project }: { token: string; project: string 
   const [attached, setAttached] = useState<Attached | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [name, setName] = useState(project);
+  const [failed, setFailed] = useState<{ text: string; source: Attached | null } | null>(null);
+  const [name, setName] = useState(() => knownNames.get(project) ?? '');
   const [loading, setLoading] = useState(true);
-  const end = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const chatBox = useRef<HTMLElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const stick = useRef(true);
+  const [scrolled, setScrolled] = useState(false);
+  const [aboveEnd, setAboveEnd] = useState(false);
   const turn = useRef<AbortController | null>(null);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [messages]);
+  const toEnd = () => { const s = scroller.current; if (s) s.scrollTop = s.scrollHeight; };
+  // Follow new messages only while the reader is near the bottom; a new project or a finished load opens at the newest.
+  useEffect(() => { if (stick.current) toEnd(); }, [messages, loading]);
+  useEffect(() => {
+    if (loading) return;
+    stick.current = true; toEnd();
+    const ts = [60, 250, 700].map(ms => setTimeout(() => { if (stick.current) toEnd(); }, ms));
+    return () => ts.forEach(clearTimeout);
+  }, [loading, project]);
+  // Keep the last reply clear of the composer on a phone: expose the composer's height to the scroller's padding.
+  useEffect(() => {
+    const f = form.current, c = chatBox.current;
+    if (!f || !c || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => c.style.setProperty('--st-composer-h', f.offsetHeight + 'px'));
+    ro.observe(f);
+    return () => ro.disconnect();
+  }, []);
   useEffect(() => {
     let live = true;
-    setName(project); setMessages([]); setError(''); setBusy(false); setLoading(true);
+    stick.current = true; setName(knownNames.get(project) ?? ''); setMessages([]); setError(''); setFailed(null); setBusy(false); setLoading(true);
     studio<StudioProject>(token, '/projects/' + encodeURIComponent(project))
-      .then(p => { if (live && p.name) setName(p.name); }).catch(() => undefined);
+      .then(p => { if (p.name) knownNames.set(project, p.name); if (live) setName(p.name || knownNames.get(project) || 'Untitled project'); })
+      .catch(() => { if (live) setName(knownNames.get(project) || 'Untitled project'); });
     studio<{ messages?: ChatMessage[] }>(token, '/chat?project=' + encodeURIComponent(project))
       .then(r => { if (live) setMessages((r.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] }))); })
       .catch(() => { if (live) setError('The earlier conversation could not be loaded.'); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; turn.current?.abort(); turn.current = null; };
   }, [token, project]);
+
+  // Pre-fill the composer from a panel's call to action, focus it, and on a phone show the chat.
+  const ask = (text: string) => {
+    setDraft(text);
+    if (mobile) setMview('chat');
+    setTimeout(() => {
+      const t = box.current;
+      if (!t) return;
+      t.focus();
+      t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px';
+      t.setSelectionRange(t.value.length, t.value.length);
+    }, 60);
+  };
 
   const reset = () => {
     if (busy || !window.confirm('Start a new conversation? The current one will be cleared.')) return;
@@ -142,56 +286,100 @@ export function StudioRoom({ token, project }: { token: string; project: string 
   const send = (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    const source = attached;
-    if ((!text && !source) || busy || loading) return;
+    if ((!text && !attached) || busy || loading) return;
+    submit(text, attached, messages);
+  };
+  const retrySend = () => {
+    if (!failed || busy || loading) return;
+    const f = failed;
+    setFailed(null);
+    // Drop the failed turn (a kept partial reply, then the user's message) so the resend does not repeat it.
+    let base = messages;
+    if (base.length && base[base.length - 1].role === 'assistant') base = base.slice(0, -1);
+    if (base.length && base[base.length - 1].role === 'user') base = base.slice(0, -1);
+    submit(f.text, f.source, base);
+  };
+  const submit = (text: string, source: Attached | null, prior: Message[]) => {
     const shown = text || (source ? 'Here is my script.' : '');
-    const history = [...messages, { role: 'user' as const, content: shown, tools: [], ...(source ? { attachment: { name: source.name, words: source.words } } : {}) }];
-    setMessages([...history, { role: 'assistant', content: '', tools: [] }]);
+    setFailed(null);
+    const history = [...prior, { role: 'user' as const, content: shown, tools: [], ...(source ? { attachment: { name: source.name, words: source.words } } : {}) }];
+    setMessages([...history, { role: 'assistant', content: '', tools: [], segments: [] }]);
+    stick.current = true;
     setDraft(''); setAttached(null); setBusy(true); setError('');
     if (box.current) box.current.style.height = '';
     const update = (fn: (m: Message) => Message) => setMessages(all => all.length ? [...all.slice(0, -1), fn(all[all.length - 1])] : all);
     const stop = new AbortController();
     turn.current = stop;
+    let gone = false;
+    // A reply that never started is dropped; one that began stays, and the person can resend the same text.
+    const fail = () => {
+      setError('');
+      setMessages(all => all.length && all[all.length - 1].role === 'assistant' && !all[all.length - 1].content && !all[all.length - 1].tools.length ? all.slice(0, -1) : all);
+      setFailed({ text, source });
+    };
     readEvents('/studio-api/chat', { token, method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ project, text, ...(source ? { source: { name: source.name, text: source.text } } : {}) }) }, (event, data) => {
       if (stop.signal.aborted) return;
       const d = data as { delta?: string; id?: string; name?: string; ok?: boolean; text?: string; message?: string; structured?: ToolChip['structured'] };
-      if (event === 'text') update(m => ({ ...m, content: m.content + (d.delta ?? '') }));
-      else if (event === 'tool') update(m => ({ ...m, tools: [...m.tools, { id: d.id ?? '', name: d.name ?? '', state: 'running' }] }));
+      if (event === 'text') update(m => addText(m, d.delta ?? ''));
+      else if (event === 'tool') update(m => addTool(m, { id: d.id ?? '', name: d.name ?? '', state: 'running' }));
       else if (event === 'tool_result') update(m => ({ ...m, tools: m.tools.map(t => t.id === d.id ? { ...t, state: d.ok ? 'ok' : 'failed', text: d.text, structured: d.structured } : t) }));
-      else if (event === 'error') setError(d.message ?? 'The Morpheus agent stopped.');
+      else if (event === 'error') { gone = true; fail(); }
     }, stop.signal)
       .catch(err => {
         if (stop.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
         const msg = err instanceof Error ? err.message : '';
         if (msg === 'chat_busy') { setMessages(all => all.slice(0, -2)); setDraft(text); setAttached(source); setError('The agent is still answering. Try again in a moment.'); }
-        else setError(msg || 'The Morpheus agent stopped.');
+        else if (!gone) fail();
       })
       .finally(() => { if (!stop.signal.aborted) setBusy(false); if (turn.current === stop) turn.current = null; });
   };
 
   return (
-    <div className="st-room" data-testid="studio-room">
-      <section className="st-chat" aria-label="Chat">
-        <header className="st-chat-head"><strong>{name}</strong><small>Morpheus agent · Grok on xAI</small>
-          <button type="button" className="cc-btn-quiet st-chat-new" onClick={reset} disabled={busy || loading} data-testid="studio-new-conversation">New conversation</button></header>
-        <div className="st-messages">
+    <div className={'st-room ' + (mview === 'chat' ? 'is-m-chat' : 'is-m-panel')} data-testid="studio-room">
+      <Tabs className="st-tabs st-mtabs" label="Room view" prefix="st-mtab-" items={MOBILE_TABS} value={mview}
+        controls={id => id === 'chat' ? 'st-chat' : 'st-tabpanel'} onChange={id => { setMview(id); if (id !== 'chat') setTab(id); }} />
+      <section ref={chatBox} className="st-chat" id="st-chat" aria-label="Chat">
+        <header className="st-chat-head">
+          <div className="st-chat-who">{name ? <strong title={name}>{name}</strong> : <><span className="st-skel-name" aria-hidden="true" /><span className="st-sr-only" role="status">Loading project name</span></>}</div>
+          <button type="button" className="cc-btn-quiet st-chat-new" onClick={reset} disabled={busy || loading} data-testid="studio-new-conversation">New chat</button></header>
+        <div ref={scroller} className={'st-messages' + (scrolled ? ' is-scrolled' : '') + (aboveEnd ? ' is-above-end' : '')}
+          onLoadCapture={e => {
+            // A picture finishing late grows the list; stay on the newest if the image is in one of the last three messages.
+            const s = scroller.current, t = e.target as HTMLElement;
+            if (!s || t.tagName !== 'IMG' || !stick.current) return;
+            const items = Array.from(s.querySelectorAll('.st-msg')), at = items.indexOf(t.closest('.st-msg') as Element);
+            if (at >= 0 && at >= items.length - 3) toEnd();
+          }}
+          onScroll={e => { const s = e.currentTarget, d = s.scrollHeight - s.scrollTop - s.clientHeight; stick.current = d < 80; setScrolled(s.scrollTop > 4); setAboveEnd(d > 8); }}>
           {loading ? <p role="status" className="splash-hint">Loading the conversation…</p> : null}
-          {messages.length || loading ? null : <p className="splash-hint">Tell the Morpheus agent what you're making, add a source, or ask where the project stands.</p>}
+          {messages.length || loading ? null : <div className="st-empty st-empty-chat" data-testid="chat-empty"><strong>Start with your story</strong><p>Attach a script, or ask Morpheus where the project stands.</p>
+            <div className="st-suggest"><button type="button" className="cc-btn-quiet" onClick={() => ask('Where does my story stand?')}>Where does my story stand?</button>
+              <button type="button" className="cc-btn-quiet" onClick={() => ask('Make a picture of the opening scene')}>Make a picture of the opening scene</button></div></div>}
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
-              {m.attachment ? <span className="st-attach is-sent" data-testid="chat-attachment">{m.attachment.name} · {m.attachment.words.toLocaleString()} words</span> : null}
-              {m.content ? <p>{m.content}</p> : null}
-              {m.tools.length ? <div className="st-tools">{m.tools.map(t => <span key={t.id} className={'st-tool is-' + t.state} title={t.text}>{toolLabel(t.name)}</span>)}</div> : null}
+              <MessageView m={m} projectId={project} projectName={name || 'this project'}>
               {m.tools.filter(t => t.structured?.status === 'awaiting_approval' && typeof t.structured.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} />)}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}
-              {m.tools.map(t => t.name === 'generate_image' && typeof t.structured?.image_id === 'string' ? <ImageCard key={t.id} token={token} imageId={t.structured.image_id} /> : null)}
+              {m.tools.map(t => t.name === 'generate_image' && typeof t.structured?.image_id === 'string' ? <ImageCard key={t.id} token={token} imageId={t.structured.image_id} onRetry={() => ask('Try making that image again.')} /> : null)}
+              </MessageView>
+              {busy && i === messages.length - 1 && m.role === 'assistant' && !m.content.trim() && !m.tools.length
+                ? <span className="st-typing" role="status" aria-label="Morpheus is replying"><i /><i /><i /></span> : null}
             </div>
           ))}
+          {failed ? (
+            <div className="st-msg is-assistant st-failed" role="alert">
+              <p>Morpheus couldn't reply just now.</p>
+              <p className="st-failed-sub">Your message is kept.</p>
+              <div className="st-failed-row">
+                <button type="button" className="cc-btn-quiet st-copy" onClick={retrySend} disabled={busy}>Try again</button>
+                {failed.text ? <CopyReply text={failed.text} label="Copy your message" /> : null}
+              </div>
+            </div>
+          ) : null}
           {error ? <p role="alert" className="splash-error">{error}</p> : null}
-          <div ref={end} />
         </div>
         {attached ? (
           <div className="st-attach" data-testid="composer-attachment">
@@ -199,29 +387,29 @@ export function StudioRoom({ token, project }: { token: string; project: string 
             <button type="button" aria-label="Remove the attached script" onClick={() => setAttached(null)} disabled={busy}>×</button>
           </div>
         ) : null}
-        <form className="splash-field st-composer" onSubmit={send}>
+        <form ref={form} className="splash-field st-composer" onSubmit={send}>
           <input ref={picker} type="file" accept=".txt,.fountain,.md,text/plain" hidden data-testid="attach-input"
             onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void attachFile(f); }} />
-          <button type="button" className="st-attach-btn" aria-label="Attach a script" title="Attach a script (.txt)" disabled={busy} onClick={() => picker.current?.click()} data-testid="attach-script">
+          <button type="button" className="st-attach-btn is-quiet" aria-label="Attach a script" title="Attach a script (.txt)" disabled={busy} onClick={() => picker.current?.click()} data-testid="attach-script">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.5 19a5 5 0 0 1-7-7l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3" /></svg>
           </button>
-          <textarea ref={box} rows={1} value={draft} placeholder="Message the Morpheus agent" aria-label="Message the Morpheus agent" disabled={busy} data-testid="studio-input"
+          <textarea ref={box} rows={1} value={draft} placeholder="Message Morpheus" aria-label="Message Morpheus" disabled={busy} data-testid="studio-input"
             onChange={e => { setDraft(e.target.value); const t = e.currentTarget; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px'; }}
             onPaste={e => { const t = e.clipboardData.getData('text/plain'); if (t.length >= PASTE_AS_SCRIPT) { e.preventDefault(); attachText('Pasted script', t); } }}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
-          <button aria-label="Send" disabled={busy || (!draft.trim() && !attached)} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>
+          <button type="submit" className="st-send" aria-label="Send" title="Send" disabled={busy || (!draft.trim() && !attached)} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>
         </form>
       </section>
       <section className="st-panel" aria-label="Project views">
-        <div className="cc-tabs st-tabs" role="tablist" aria-label="Project view">
-          {(['graph', 'video', 'comic'] as const).map(id => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{id === 'graph' ? 'Graph Navigator' : id === 'video' ? 'Video Editor' : 'Comic'}</button>
-          ))}
-        </div>
-        <div className="st-panel-body">
-          {tab === 'graph' ? <GraphPanel token={token} project={project} />
-            : tab === 'comic' ? <ComicPanel token={token} project={project} />
-            : <p className="splash-hint st-pad">The video editor arrives in a later update.</p>}
+        <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
+        <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
+          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} /></div>
+          {seen.video ? (
+            <div className="st-pane" hidden={!showing('video')}>
+              <EditorPanel token={token} project={project} onAsk={ask} />
+            </div>
+          ) : null}
+          {seen.comic ? <div className="st-pane" hidden={!showing('comic')}><ComicPanel token={token} project={project} onAsk={ask} /></div> : null}
         </div>
       </section>
     </div>

@@ -44,9 +44,9 @@
 .st-cm-card { display: flex; flex-direction: column; gap: 6px; align-items: center; min-width: 0; }
 .st-cm-thumb { width: 100%; aspect-ratio: 2 / 3; background: #0f1529; border: 1px solid #1f2944; border-radius: 12px; overflow: hidden; }
 .st-cm-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.st-cm-num { color: rgba(170, 186, 230, .6); font-size: 12px; }
+.st-cm-num { color: rgba(190, 204, 240, .85); font-size: 12px; }
 .st-cm-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.st-cm-note { color: rgba(170, 186, 230, .6); }
+.st-cm-note { color: rgba(190, 204, 240, .85); }
 
 @media (max-width: 480px) {
   .st-ed, .st-cm { padding: 12px; }

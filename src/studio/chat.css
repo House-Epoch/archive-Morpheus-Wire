@@ -1,0 +1,95 @@
+/* Chat message text, segments, tool chips and card state badges. */
+.st-md { font-size: 13.5px; line-height: 1.55; color: rgba(214, 226, 255, 0.92); overflow-wrap: anywhere; }
+.st-msg .st-md p { margin: 0 0 8px; white-space: normal; }
+.st-msg .st-md > :last-child { margin-bottom: 0; }
+.st-md strong { color: #f4f6fa; font-weight: 650; }
+.st-md em { font-style: italic; }
+.st-md ul, .st-md ol { margin: 0 0 8px; padding-left: 20px; }
+.st-md li { margin: 2px 0; }
+.st-md a { color: #8df0ff; text-decoration: underline; text-underline-offset: 2px; }
+.st-md a:hover { color: #f4f6fa; }
+.st-md code { font: 12px 'Cascadia Mono', Consolas, monospace; padding: 1px 5px; border-radius: 5px; background: rgba(155, 170, 255, 0.12); color: #f4f6fa; }
+.st-md .st-h { font-weight: 650; color: #f4f6fa; margin-top: 4px; }
+.st-md .st-h:not(:first-child) { margin-top: 12px; }
+.st-md .st-h1 { font-size: 15px; }
+.st-md .st-h2 { font-size: 14.5px; }
+.st-md .st-h3 { font-size: 13.5px; }
+
+.st-lead { margin: 0 0 8px; padding-bottom: 8px; border-bottom: 1px solid rgba(155, 170, 255, 0.1); }
+.st-lead .st-md { font-size: 12.5px; color: rgba(170, 186, 230, 0.6); }
+.st-lead .st-md strong { color: rgba(214, 226, 255, 0.8); }
+.st-messages { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 20px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 20px), transparent 100%); }
+
+.st-msg .st-activity { margin: 0 0 8px; }
+.st-msg .st-activity > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; font-size: 12px; color: rgba(200, 210, 240, 0.88); cursor: pointer; list-style: none; user-select: none; }
+.st-msg .st-activity > summary::-webkit-details-marker { display: none; }
+.st-msg .st-activity > summary:hover { color: rgba(214, 226, 255, 0.95); }
+.st-activity-ok { color: #b5f1d1; flex: none; }
+.st-activity-n { color: rgba(200, 210, 240, 0.88); margin-left: -3px; }
+.st-activity-chev { flex: none; transition: transform 0.15s ease; }
+.st-activity[open] .st-activity-chev { transform: rotate(90deg); }
+.st-activity-body { margin-left: 5px; padding: 4px 0 0 10px; border-left: 1px solid rgba(155, 170, 255, 0.12); }
+.st-activity-body .st-lead { border-bottom: 0; padding-bottom: 0; }
+@media (prefers-reduced-motion: reduce) { .st-activity-chev { transition: none; } }
+.st-image-caption { margin: 6px 0 0; font-size: 12px; line-height: 1.4; color: rgba(170, 186, 230, 0.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-msg .st-approve .st-image-used { margin: 8px 0 0; font-size: 12px; color: rgba(200, 210, 240, 0.88); }
+.st-answer.is-after-lead { margin-top: 12px; }
+
+.st-msg .st-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
+.st-msg .st-tool { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: 999px; border: 1px solid rgba(155, 170, 255, 0.16); font: 500 11.5px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; letter-spacing: 0; color: rgba(200, 210, 240, 0.88); background: rgba(11, 16, 32, 0.6); }
+.st-tool-ico { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; font-style: normal; font-size: 11px; font-weight: 700; line-height: 1; }
+.st-msg .st-tool.is-running { color: #8df0ff; border-color: rgba(141, 240, 255, 0.28); }
+.st-msg .st-tool.is-running .st-tool-ico { border: 1.5px solid rgba(141, 240, 255, 0.28); border-top-color: #8df0ff; border-radius: 50%; animation: st-chat-spin 0.8s linear infinite; }
+.st-msg .st-tool.is-ok { color: #b5f1d1; }
+.st-msg .st-tool.is-failed { color: #ffd58a; border-color: rgba(255, 213, 138, 0.35); }
+@keyframes st-chat-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .st-tool.is-running .st-tool-ico { animation-duration: 2.4s; } }
+
+.st-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.st-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font: 600 11px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif; letter-spacing: 0; text-transform: none; white-space: nowrap; border: 1px solid transparent; }
+.st-badge.is-amber { color: #ffd58a; background: rgba(255, 213, 138, 0.12); border-color: rgba(255, 213, 138, 0.28); }
+.st-badge.is-cyan { color: #8df0ff; background: rgba(141, 240, 255, 0.1); border-color: rgba(141, 240, 255, 0.26); }
+.st-badge.is-mint { color: #b5f1d1; background: rgba(181, 241, 209, 0.1); border-color: rgba(181, 241, 209, 0.26); }
+.st-badge.is-red { color: #ff9f9f; background: rgba(255, 159, 159, 0.1); border-color: rgba(255, 159, 159, 0.3); }
+.st-badge.is-muted { color: rgba(170, 186, 230, 0.75); background: rgba(155, 170, 255, 0.08); border-color: rgba(155, 170, 255, 0.16); }
+
+.st-msg .st-approve .st-card-head strong { font: 600 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; text-transform: none; letter-spacing: 0; color: #f4f6fa; }
+.st-msg .st-approve .st-approve-done.is-neutral { color: rgba(214, 226, 255, 0.75); }
+.st-image-card img { cursor: zoom-in; border-radius: 8px; }
+.st-image-actions { display: flex; gap: 8px; margin-top: 8px; }
+.st-image-actions .cc-btn-quiet { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 32px; min-height: 0; padding: 0 14px; border-radius: 999px; font: 600 12px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; text-decoration: none; }
+
+/* Top fade only once the list has scrolled; replaces the fixed mask above. */
+.st-room .st-messages, .st-messages { -webkit-mask-image: none; mask-image: none; }
+.st-room .st-messages.is-scrolled { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px); mask-image: linear-gradient(to bottom, transparent 0, #000 24px); }
+.st-room .st-messages.is-above-end { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent 100%); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent 100%); }
+.st-room .st-messages.is-scrolled.is-above-end { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 28px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 28px), transparent 100%); }
+
+/* Copy action and failed-send bubble. */
+.st-msg .st-copy { display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; height: 32px; min-height: 0; margin: 6px 0 0; padding: 0 14px; border-radius: 999px; font: 600 12px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; }
+.st-copy svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.st-msg.st-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 14px; border-radius: 16px 16px 16px 4px; border: 1px solid rgba(255, 159, 159, 0.3); background: rgba(255, 159, 159, 0.08); color: #ffd0d0; }
+.st-msg.st-failed p { margin: 0; }
+.st-msg.st-failed .cc-btn-quiet { height: 30px; min-height: 0; padding: 0 14px; border-radius: 999px; font: 600 12px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+
+/* Image card fills the same column as assistant text. */
+.st-msg .st-image-card { width: 100%; max-width: 100%; box-sizing: border-box; }
+.st-msg .st-image-card img { max-width: 100%; height: auto; display: block; }
+.st-msg .st-image-card .st-wait { color: rgba(214, 226, 255, 0.85); }
+.st-msg .st-image-card .st-image-fail strong { font: 600 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; text-transform: none; letter-spacing: 0; color: #ffb3b3; }
+.st-msg .st-image-card .st-image-used { font-size: 12px; color: rgba(200, 210, 240, 0.88); }
+.st-msg .st-approve small, .st-approve small { color: rgba(190, 204, 240, 0.78); }
+
+/* User bubbles never exceed ~75% of the message column. */
+.st-messages .st-msg.is-user { max-width: 75%; }
+
+/* Failed reply row, typing dots. */
+.st-msg.st-failed .st-failed-sub { font-size: 12px; color: rgba(255, 208, 208, 0.75); margin-top: -4px; }
+.st-msg.st-failed .st-failed-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.st-msg.st-failed .st-failed-row .st-copy { margin: 0; }
+.st-typing { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 2px; }
+.st-typing i { width: 6px; height: 6px; border-radius: 50%; background: rgba(170, 186, 230, 0.75); animation: st-typing 1.1s ease-in-out infinite; }
+.st-typing i:nth-child(2) { animation-delay: 0.15s; }
+.st-typing i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes st-typing { 0%, 70%, 100% { opacity: 0.3; transform: translateY(0); } 35% { opacity: 1; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .st-typing i { animation: none; opacity: 0.7; } }

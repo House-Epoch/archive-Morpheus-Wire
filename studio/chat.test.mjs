@@ -113,6 +113,22 @@ test('transcript: merges one reply and runStatus overrides build_graph status', 
   assert.equal(transcript(entries, { runStatus: () => null })[1].tools[0].structured.status, 'expired');
 });
 
+test('transcript: ordered segments keep the lead-in, the tools and the answer apart', () => {
+  const call = (id, name) => ({ id, type: 'function', function: { name, arguments: '{}' } });
+  const entries = [
+    { role: 'user', content: 'go' },
+    { role: 'assistant', content: 'Checking.', tool_calls: [call('a', 'projects')] },
+    { role: 'tool', tool_call_id: 'a', name: 'projects', ok: true, content: '<tool_output>\n{}\n</tool_output>', structured: null },
+    { role: 'assistant', content: '', tool_calls: [call('b', 'media')] },
+    { role: 'tool', tool_call_id: 'b', name: 'media', ok: true, content: '<tool_output>\n{}\n</tool_output>', structured: null },
+    { role: 'assistant', content: 'All done.' },
+  ];
+  const m = transcript(entries)[1];
+  assert.deepEqual(m.segments, [{ text: 'Checking.' }, { tools: ['a', 'b'] }, { text: 'All done.' }]);
+  assert.equal(m.content, 'Checking.\n\nAll done.');
+  assert.deepEqual(m.tools.map(t => t.id), ['a', 'b']);
+});
+
 test('SYSTEM is compact and carries the rules', () => {
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents']);
   assert.ok(s.length < 2500, 'length ' + s.length);

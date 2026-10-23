@@ -25,6 +25,7 @@ import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
 import { runChatTurn, transcript, xaiCaller } from './chat.mjs';
 import { mediaTools } from './media.mjs';
 import { registerComic } from './comic.mjs';
+import { registerEditor } from './editor/routes.mjs';
 import { createFileWallet } from './wallet.mjs';
 import { createPrefs, higgsfieldClient } from './higgsfield.mjs';
 import { createImages, sendImageFile } from './images.mjs';
@@ -476,6 +477,8 @@ app.get('/studio-api/projects/:id/cover', route(async (req, res) => {
 }));
 
 registerComic(app, { personFor, mcp, recordCost, route, fail, env });
+// Phase 6 video editor: /studio-api/editor/* (studio/editor/routes.mjs; contract logs/p6-editor-contract.md). Data under .data/editor.
+registerEditor(app, { personFor, mcp, recordCost, route, fail, env, dataDir: path.dirname(COSTS) });
 
 // ---------------------------------------------------------------- Phase 5: wallet, Higgsfield, spend approval, images
 // Dev wallet: an append-only ledger per person (studio/wallet.mjs, .data/wallet). Test credits only; no payment provider.
@@ -485,7 +488,11 @@ const prefs = createPrefs(DATA);
 app.get('/studio-api/wallet', route(async (req, res) => {
   const person = await personFor(req);
   const s = await wallet.summary(person.id);
-  res.json({ balance: s.balance, available: s.available, held: s.held, entries: s.entries.map(({ seq, at, type, label, amount }) => ({ seq, at, type, label, amount })) });
+  res.json({ balance: s.balance, available: s.available, held: s.held, entries: s.entries.map(({ seq, at, type, label, amount, hold_id }) => ({ seq, at, type, label, amount, ...(hold_id ? { hold_id } : {}) })), requested_at: await wallet.lastRequest(person.id) });
+}));
+app.post('/studio-api/wallet/request', route(async (req, res) => {
+  const person = await personFor(req);
+  res.json(await wallet.requestCredits(person.id));
 }));
 
 // Higgsfield connection: Morpheus Wire owns the person's OAuth connection (/providers/*); the Studio only reads its

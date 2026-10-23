@@ -63,7 +63,8 @@ async function readFrames(url: string, init: RequestInit & { token: string }, on
 
 export type StudioProject = { project_id: string; name: string; source_name: string; cover_media_id: string | null; archived: boolean };
 export type ChatTool = { id: string; name: string; state: 'ok' | 'failed'; text?: string; structured?: Record<string, unknown> | null };
-export type ChatMessage = { role: 'user' | 'assistant'; content: string; tools: ChatTool[]; attachment?: { name: string; words: number } };
+export type ChatSegment = { text: string; tools?: undefined } | { tools: string[]; text?: undefined };
+export type ChatMessage = { role: 'user' | 'assistant'; content: string; tools: ChatTool[]; segments?: ChatSegment[]; attachment?: { name: string; words: number } };
 
 /** A JSON call to the Studio's own API as the signed-in person; a failed answer throws its error message. */
 export async function studio<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {

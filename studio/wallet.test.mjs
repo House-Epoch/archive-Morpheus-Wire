@@ -150,6 +150,26 @@ test('file: state is recomputed by a new instance on the same dir', async () => 
   assert.equal(s3.entries[0].seq, 4);
 });
 
+test('file: requestCredits appends a line, lastRequest returns the latest per user', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'wallet-'));
+  const w = createFileWallet(dir);
+  assert.equal(await w.lastRequest('u1'), null);
+  const a = await w.requestCredits('u1');
+  assert.match(a.at, /^\d{4}-\d\d-\d\dT/);
+  assert.equal(await w.lastRequest('u1'), a.at);
+  assert.equal(await w.lastRequest('u2'), null);
+  const b = await w.requestCredits('u1');
+  await w.requestCredits('u2');
+  assert.equal(await createFileWallet(dir).lastRequest('u1'), b.at);
+  const lines = (await readFile(path.join(dir, 'wallet', '_requests.jsonl'), 'utf8')).trim().split('\n').map(l => JSON.parse(l));
+  assert.equal(lines.length, 3);
+  assert.deepEqual(Object.keys(lines[0]), ['at', 'user']);
+  assert.deepEqual(lines.map(l => l.user), ['u1', 'u1', 'u2']);
+  await rejects(w.requestCredits('../evil'), 400, 'invalid_user');
+  await rejects(w.lastRequest(''), 400, 'invalid_user');
+  assert.equal((await w.summary('u1')).balance, 0);
+});
+
 test('file: rows are JSON lines under wallet/<user>.jsonl and corrupt lines are skipped', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'wallet-'));
   const w = createFileWallet(dir);

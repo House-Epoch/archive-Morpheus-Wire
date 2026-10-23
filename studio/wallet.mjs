@@ -3,6 +3,7 @@
 //   seed(user, amount, ref) -> entry, hold(user, amount, ref) -> { hold_id, amount } (402 insufficient_credits),
 //   settle(user, hold_id, actual) -> { debited, returned }, release(user, hold_id) -> { returned } (409 hold_not_open),
 //   hasSeed(user, ref) -> boolean.
+//   File wallet only: requestCredits(user) -> { at } (appends {at, user} to wallet/_requests.jsonl), lastRequest(user) -> at | null.
 // All amounts in the API are credits. Two tiny backends (readRows/appendRows) share one core so Supabase can replace the file later.
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -139,7 +140,9 @@ function createWallet({ readRows, appendRows }) {
 
 export function createFileWallet(dir) {
   const file = user => path.join(dir, 'wallet', okUser(user) + '.jsonl');
-  return createWallet({
+  const requestsFile = path.join(dir, 'wallet', '_requests.jsonl');
+  const serial = serializer();
+  const core = createWallet({
     async readRows(user) {
       let text;
       try { text = await readFile(file(user), 'utf8'); }
@@ -160,6 +163,37 @@ export function createFileWallet(dir) {
       await appendFile(f, rows.map(r => JSON.stringify(r) + '\n').join(''));
     },
   });
+  return {
+    ...core,
+    /** Records that the person asked for credits (one JSON line {at, user} in wallet/_requests.jsonl) -> { at }. */
+    async requestCredits(user) {
+      okUser(user);
+      return serial(':requests', async () => {
+        const at = new Date().toISOString();
+        await mkdir(path.dirname(requestsFile), { recursive: true });
+        await appendFile(requestsFile, JSON.stringify({ at, user }) + '\n');
+        return { at };
+      });
+    },
+    /** Latest request time (ISO string) for the person, or null. */
+    async lastRequest(user) {
+      okUser(user);
+      return serial(':requests', async () => {
+        let text;
+        try { text = await readFile(requestsFile, 'utf8'); }
+        catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+        let latest = null;
+        for (const line of text.split('\n')) {
+          if (!line.trim()) continue;
+          try {
+            const r = JSON.parse(line);
+            if (r && r.user === user && typeof r.at === 'string' && (latest === null || r.at > latest)) latest = r.at;
+          } catch { /* a partial or corrupt line is skipped */ }
+        }
+        return latest;
+      });
+    },
+  };
 }
 
 export function createMemoryWallet() {
