@@ -8,6 +8,11 @@ type ToolChip = Omit<ChatTool, 'state'> & { state: 'running' | 'ok' | 'failed' }
 type Message = Omit<ChatMessage, 'tools'> & { tools: ToolChip[] };
 const TOOL_LABELS: Record<string, string> = { projects: 'Projects', add_source: 'Add source', graph_find: 'Search graph', graph_node: 'Read node', graph_window: 'Read time points', graph_flags: 'Flags', build_graph: 'Build graph', build_graph_status: 'Build status', workspace: 'Workspaces', media: 'Media', wave: 'Spending estimate', read_skill: 'Read guide' };
 const toolLabel = (name: string) => TOOL_LABELS[name] ?? name;
+type Attached = { name: string; text: string; words: number };
+// A paste this long is a script, not a message: it is attached and sent exactly as pasted.
+const PASTE_AS_SCRIPT = 3000;
+const MAX_SCRIPT = 600000;
+const countWords = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
 type Change<T> = { upsert: T[]; remove: string[] };
 type Patch = { project: Graph['project']; base: string; revision: string; nodes: Change<Graph['nodes'][number]>; timepoints: Change<Graph['timepoints'][number]>; edges: Change<Graph['edges'][number]> };
 
@@ -31,7 +36,8 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
     const run = async () => {
       while (!stop.signal.aborted) {
         try {
-          await readEvents('/studio-api/stream?project=' + encodeURIComponent(project), { token }, (event, data) => {
+          // Story Atom sends a keep-alive about every 10 s, so 35 s of silence means the stream is dead.
+          await readEvents('/studio-api/stream?project=' + encodeURIComponent(project), { token, idleMs: 35000 }, (event, data) => {
             if (event === 'snapshot') {
               const d = data as { revision: string; graph: Graph };
               graph = d.graph; revision = d.revision; wait = 1000; setStatus('');
@@ -105,6 +111,9 @@ export function StudioRoom({ token, project }: { token: string; project: string 
   const [tab, setTab] = useState<'graph' | 'video' | 'comic'>('graph');
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
+  const box = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const [attached, setAttached] = useState<Attached | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [name, setName] = useState(project);
@@ -131,18 +140,32 @@ export function StudioRoom({ token, project }: { token: string; project: string 
       .then(() => setMessages([])).catch(e => setError(e.message));
   };
 
+  const attachText = (name: string, text: string) => {
+    if (!text.trim()) { setError('That script is empty.'); return; }
+    if (text.length > MAX_SCRIPT) { setError('That script is too long to attach.'); return; }
+    setError('');
+    setAttached({ name, text, words: countWords(text) });
+  };
+  const attachFile = async (file: File) => {
+    if (file.size > MAX_SCRIPT * 4) { setError('That script is too long to attach.'); return; }
+    attachText(file.name, await file.text());
+  };
+
   const send = (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || busy || loading) return;
-    const history = [...messages, { role: 'user' as const, content: text, tools: [] }];
+    const source = attached;
+    if ((!text && !source) || busy || loading) return;
+    const shown = text || (source ? 'Here is my script.' : '');
+    const history = [...messages, { role: 'user' as const, content: shown, tools: [], ...(source ? { attachment: { name: source.name, words: source.words } } : {}) }];
     setMessages([...history, { role: 'assistant', content: '', tools: [] }]);
-    setDraft(''); setBusy(true); setError('');
+    setDraft(''); setAttached(null); setBusy(true); setError('');
+    if (box.current) box.current.style.height = '';
     const update = (fn: (m: Message) => Message) => setMessages(all => all.length ? [...all.slice(0, -1), fn(all[all.length - 1])] : all);
     const stop = new AbortController();
     turn.current = stop;
     readEvents('/studio-api/chat', { token, method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project, text }) }, (event, data) => {
+      body: JSON.stringify({ project, text, ...(source ? { source: { name: source.name, text: source.text } } : {}) }) }, (event, data) => {
       if (stop.signal.aborted) return;
       const d = data as { delta?: string; id?: string; name?: string; ok?: boolean; text?: string; message?: string; structured?: ToolChip['structured'] };
       if (event === 'text') update(m => ({ ...m, content: m.content + (d.delta ?? '') }));
@@ -153,7 +176,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
       .catch(err => {
         if (stop.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
         const msg = err instanceof Error ? err.message : '';
-        if (msg === 'chat_busy') { setMessages(all => all.slice(0, -2)); setDraft(text); setError('The agent is still answering. Try again in a moment.'); }
+        if (msg === 'chat_busy') { setMessages(all => all.slice(0, -2)); setDraft(text); setAttached(source); setError('The agent is still answering. Try again in a moment.'); }
         else setError(msg || 'The Morpheus agent stopped.');
       })
       .finally(() => { if (!stop.signal.aborted) setBusy(false); if (turn.current === stop) turn.current = null; });
@@ -169,6 +192,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
           {messages.length || loading ? null : <p className="splash-hint">Tell the Morpheus agent what you're making, add a source, or ask where the project stands.</p>}
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
+              {m.attachment ? <span className="st-attach is-sent" data-testid="chat-attachment">{m.attachment.name} · {m.attachment.words.toLocaleString()} words</span> : null}
               {m.content ? <p>{m.content}</p> : null}
               {m.tools.length ? <div className="st-tools">{m.tools.map(t => <span key={t.id} className={'st-tool is-' + t.state} title={t.text}>{toolLabel(t.name)}</span>)}</div> : null}
               {m.tools.filter(t => t.structured?.status === 'awaiting_approval' && typeof t.structured.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} />)}
@@ -178,9 +202,23 @@ export function StudioRoom({ token, project }: { token: string; project: string 
           {error ? <p role="alert" className="splash-error">{error}</p> : null}
           <div ref={end} />
         </div>
+        {attached ? (
+          <div className="st-attach" data-testid="composer-attachment">
+            <span>{attached.name} · {attached.words.toLocaleString()} words</span>
+            <button type="button" aria-label="Remove the attached script" onClick={() => setAttached(null)} disabled={busy}>×</button>
+          </div>
+        ) : null}
         <form className="splash-field st-composer" onSubmit={send}>
-          <input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Message the Morpheus agent" aria-label="Message the Morpheus agent" disabled={busy} data-testid="studio-input" />
-          <button aria-label="Send" disabled={busy || !draft.trim()} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>
+          <input ref={picker} type="file" accept=".txt,.fountain,.md,text/plain" hidden data-testid="attach-input"
+            onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void attachFile(f); }} />
+          <button type="button" className="st-attach-btn" aria-label="Attach a script" title="Attach a script (.txt)" disabled={busy} onClick={() => picker.current?.click()} data-testid="attach-script">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.5 19a5 5 0 0 1-7-7l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3" /></svg>
+          </button>
+          <textarea ref={box} rows={1} value={draft} placeholder="Message the Morpheus agent" aria-label="Message the Morpheus agent" disabled={busy} data-testid="studio-input"
+            onChange={e => { setDraft(e.target.value); const t = e.currentTarget; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 200) + 'px'; }}
+            onPaste={e => { const t = e.clipboardData.getData('text/plain'); if (t.length >= PASTE_AS_SCRIPT) { e.preventDefault(); attachText('Pasted script', t); } }}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
+          <button aria-label="Send" disabled={busy || (!draft.trim() && !attached)} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>
         </form>
       </section>
       <section className="st-panel" aria-label="Project views">

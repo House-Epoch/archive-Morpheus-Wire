@@ -14,8 +14,29 @@ export async function callTool<T = Record<string, unknown>>(token: string, servi
 }
 
 /** Reads a server-sent event stream with the person's token; resolves when it ends, rejects when it fails. */
-export async function readEvents(url: string, init: RequestInit & { token: string }, onEvent: (event: string, data: unknown) => void, signal: AbortSignal) {
-  const r = await fetch(url, { ...init, headers: { ...(init.headers || {}), ...auth(init.token) }, signal, cache: 'no-store' });
+/**
+ * Reads a server-sent event stream. With idleMs, a stream that goes silent that long (no bytes at all, keep-alives
+ * included) is treated as dead and the call throws, so the caller can reconnect; a proxy can hold a dead stream open.
+ */
+export async function readEvents(url: string, init: RequestInit & { token: string; idleMs?: number }, onEvent: (event: string, data: unknown) => void, signal: AbortSignal) {
+  const { idleMs, token, ...rest } = init;
+  const local = new AbortController();
+  const stop = () => local.abort();
+  signal.addEventListener('abort', stop);
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const touch = () => { if (!idleMs) return; clearTimeout(idle); idle = setTimeout(stop, idleMs); };
+  try {
+    touch();
+    return await readFrames(url, { ...rest, token }, onEvent, local.signal, touch);
+  } catch (error) {
+    if (local.signal.aborted && !signal.aborted) throw Error('The live view went quiet; reconnecting.');
+    throw error;
+  } finally { clearTimeout(idle); signal.removeEventListener('abort', stop); }
+}
+
+async function readFrames(url: string, init: RequestInit & { token: string }, onEvent: (event: string, data: unknown) => void, signal: AbortSignal, touch: () => void) {
+  const { token, ...rest } = init;
+  const r = await fetch(url, { ...rest, headers: { ...(rest.headers || {}), ...auth(token) }, signal, cache: 'no-store' });
   if (!r.ok || !r.body) {
     const body = await r.json().catch(() => ({})) as { error?: string };
     throw Error(body.error || 'The stream did not open.');
@@ -26,6 +47,7 @@ export async function readEvents(url: string, init: RequestInit & { token: strin
   for (;;) {
     const { done, value } = await reader.read();
     if (done) return;
+    touch();
     buffer += decoder.decode(value, { stream: true });
     let end;
     while ((end = buffer.indexOf('\n\n')) >= 0) {
@@ -41,7 +63,7 @@ export async function readEvents(url: string, init: RequestInit & { token: strin
 
 export type StudioProject = { project_id: string; name: string; source_name: string; cover_media_id: string | null; archived: boolean };
 export type ChatTool = { id: string; name: string; state: 'ok' | 'failed'; text?: string; structured?: Record<string, unknown> | null };
-export type ChatMessage = { role: 'user' | 'assistant'; content: string; tools: ChatTool[] };
+export type ChatMessage = { role: 'user' | 'assistant'; content: string; tools: ChatTool[]; attachment?: { name: string; words: number } };
 
 /** A JSON call to the Studio's own API as the signed-in person; a failed answer throws its error message. */
 export async function studio<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {

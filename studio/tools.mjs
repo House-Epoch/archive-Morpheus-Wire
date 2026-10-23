@@ -132,6 +132,13 @@ export async function listMerged(ctx) {
 
 const PID = { type: 'string', pattern: '^project_[a-z0-9_]{1,160}$' };
 const PID_NOTE = { ...PID, description: 'Defaults to the open project.' };
+const ATTACHED = { type: 'boolean', description: 'Use the script the person attached in this chat, exactly as attached.' };
+/** The person's attached script for the open project; the model never copies it. */
+async function attachedSource(ctx) {
+  const source = ctx.project ? await ctx.store.getSource(ctx.person.id, ctx.project) : null;
+  if (!source?.text) throw new Error('no_attached_script');
+  return source;
+}
 const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
 
 // ---------------------------------------------------------------- tools
@@ -164,11 +171,13 @@ export const TOOLS = [
   },
   {
     name: 'add_source',
-    description: 'Add source text to a project.',
-    params: obj({ project_id: PID_NOTE, text: { type: 'string', minLength: 1, maxLength: 600000 } }, ['text']),
+    description: 'Add source text to a project. For a script the person attached, pass attached: true instead of text.',
+    params: obj({ project_id: PID_NOTE, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED }),
     async handler(ctx, a) {
       const project_id = needProject(ctx, a);
-      const out = await sa(ctx, 'story_atom_add_source', { project_id, text: a.text });
+      const text = a.attached ? (await attachedSource(ctx)).text : a.text;
+      if (!text) throw new Error('text_or_attached_required');
+      const out = await sa(ctx, 'story_atom_add_source', { project_id, text });
       return { ...(out && typeof out === 'object' ? out : { result: out }), note: 'To graph it, call build_graph with project_id; the person must approve.' };
     },
   },
@@ -199,11 +208,14 @@ export const TOOLS = [
   },
   {
     name: 'build_graph',
-    description: 'Ask to build a graph: a new project from name and complete verbatim text, or project_id of an existing one. It waits for the person to press Approve.',
-    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, project_id: PID }),
+    description: "Ask to build a graph: a new project from name and complete verbatim text (or attached: true for the person's attached script), or project_id of an existing one. It waits for the person to press Approve.",
+    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, project_id: PID }),
     async handler(ctx, a) {
       let args;
-      if (a.text !== undefined || a.name !== undefined) {
+      if (a.attached) {
+        const source = await attachedSource(ctx);
+        args = { name: a.name || source.name, text: source.text };
+      } else if (a.text !== undefined || a.name !== undefined) {
         if (!a.name || !a.text) throw new Error('name_and_text_required');
         args = { name: a.name, text: a.text };
       } else args = { project_id: needProject(ctx, a) };

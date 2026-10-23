@@ -118,3 +118,28 @@ test('runPregraph (fake Story Atom, fake Replicate): extract jobs in order, node
     assert.equal(costs[0].total_tokens, 98);
   } finally { globalThis.fetch = realFetch; }
 });
+
+test('runPregraph: an accepted repair batch does not crash the run (repair apply returns nothing)', async () => {
+  const { runPregraph } = await import('./pregraph.mjs');
+  let calls = 0;
+  const changes = [];
+  const client = { call: async (name, a) => {
+    const sc = x => ({ structuredContent: x });
+    if (name === 'story_atom_next') return calls++ === 0
+      ? sc({ stage: 'repair', instructions: 'fix', forms: { node_change: {} }, validation: { problems: [{ node: 'character_36', problem: 'not a character' }] } })
+      : sc({ done: true });
+    if (name === 'story_atom_node') return sc({ node: { id: a.node }, born_from: [], source: [] });
+    if (name === 'story_atom_change') { changes.push(a); return sc({ accepted: true }); }
+    throw new Error('unexpected ' + name);
+  } };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ status: 'succeeded', id: 'p2', output: ['{"node_change":[{"node":"character_36","action":"remove"}]}'], metrics: { input_token_count: 50, output_token_count: 10 } }), { status: 201 });
+  const events = [];
+  try {
+    const r = await runPregraph({ client, project: 'p', report: e => events.push(e), config: { ...CONFIG, replicateToken: 'k', provider: 'replicate' } });
+    assert.equal(r.done, true);
+    assert.equal(changes.length, 1);
+    assert.equal(r.repaired, 1);
+    assert.ok(!events.some(e => e.type === 'repair_failed'));
+  } finally { globalThis.fetch = realFetch; }
+});

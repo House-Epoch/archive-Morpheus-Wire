@@ -265,10 +265,11 @@ export async function runPregraph({ client, project, source = null, report = () 
   const attempt = async (task, meta, apply) => {
     let note = '';
     for (let n = 1; n <= 2; n++) {
-      try { return await apply(await ask(task, note, { ...meta, attempt: n })); }
+      // Success is always { ok: true }: callers read r.failed, and apply callbacks need not return anything.
+      try { await apply(await ask(task, note, { ...meta, attempt: n })); return { ok: true }; }
       catch (error) { note = error.message.slice(0, 800); tally.retried++; if (aborted()) break; }
     }
-    return { failed: note };
+    return { ok: false, failed: note };
   };
 
   let job = await next();

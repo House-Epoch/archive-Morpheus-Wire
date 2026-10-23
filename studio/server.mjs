@@ -133,7 +133,7 @@ const resultText = result => (result?.content || []).map(c => c.type === 'text' 
   || JSON.stringify(result?.structuredContent ?? result ?? null);
 
 const app = express();
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '2mb' })); // room for a 600k-character attached script
 const route = handler => async (req, res) => {
   try { await handler(req, res); }
   catch (error) { if (!res.headersSent) res.status(error.status || 500).json({ error: error.message }); else res.end(); }
@@ -377,9 +377,13 @@ app.post('/studio-api/chat', route(async (req, res) => {
   // The legacy {messages} shape is accepted: the stored conversation is the history, so only the last user message counts.
   let text = body.text;
   if (typeof text !== 'string' && Array.isArray(body.messages)) text = [...body.messages].reverse().find(m => m?.role === 'user')?.content;
-  if (typeof text !== 'string' || !text.trim()) throw fail(400, 'invalid_request');
+  if (body.source !== undefined && typeof text !== 'string') text = '';
+  if (typeof text !== 'string' || (!text.trim() && body.source === undefined)) throw fail(400, 'invalid_request');
   if (text.length > 200000) throw fail(413, 'message_too_long');
   const project = projectParam(body.project);
+  // An attached script (a file or a long paste) is stored exactly as sent; the chat gets a note, the tools get the text.
+  const attachment = body.source !== undefined ? await store.putSource(person.id, project, body.source) : null;
+  text = text.trim() || (attachment ? 'Here is my script.' : text);
   const key = person.id + ':' + project;
   if (chatBusy.has(key)) throw fail(409, 'chat_busy');
   const stop = new AbortController();
@@ -391,7 +395,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
     res.on('close', () => { if (!res.writableEnded) stop.abort(); });
     const send = (event, data) => { if (!stop.signal.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); };
     await runChatTurn({
-      person, project, text, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL,
+      person, project, text, attachment, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL,
       callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });

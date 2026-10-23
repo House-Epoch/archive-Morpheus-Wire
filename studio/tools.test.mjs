@@ -169,3 +169,16 @@ test('skills: registry and slices', () => {
   assert.ok(a.next_offset === 100 && a.total_characters > 100);
   assert.throws(() => readSkillFile('nope'), /skill_unavailable/);
 });
+
+test('attached script: add_source and build_graph pass the stored text byte-for-byte; none attached fails', async () => {
+  const script = '  JULIE\n\t(quietly)\nIt’s fine.  Really.\r\n\nINT. KITCHEN - NIGHT\n';
+  const ctx = stubCtx();
+  assert.equal((await runTool(ctx, 'add_source', JSON.stringify({ attached: true }))).ok, false); // nothing attached yet
+  await ctx.store.putSource('u1', P, { name: 'julie.txt', text: script });
+  assert.equal((await runTool(ctx, 'add_source', JSON.stringify({ attached: true }))).ok, true);
+  assert.equal(ctx.calls.find(c => c[1] === 'story_atom_add_source')[2].text, script);
+  assert.equal((await runTool(ctx, 'build_graph', JSON.stringify({ attached: true }))).ok, true);
+  assert.deepEqual(ctx.calls.find(c => c[0] === 'startPregraph')[1], { name: 'julie.txt', text: script });
+  const other = stubCtx({ person: { id: 'u2', email: 'y@example.invalid' }, store: ctx.store });
+  assert.equal((await runTool(other, 'build_graph', JSON.stringify({ attached: true }))).ok, false); // another person's attachment is not visible
+});

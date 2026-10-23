@@ -58,10 +58,12 @@ const dataObject = data => (data && typeof data === 'object' ? data : null);
  * One user turn: persist the message, then loop model -> tools until the model answers without calls, turns run out or the
  * signal aborts. Every entry is persisted as soon as it exists, so an abort keeps what happened.
  */
-export async function runChatTurn({ person, project, text, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, skillNames = Object.keys(SKILLS) }) {
+export async function runChatTurn({ person, project, text, attachment = null, store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, skillNames = Object.keys(SKILLS) }) {
   const user = person.id;
   const stored = await store.readChat(user, project);
-  const userEntry = { role: 'user', content: text, at: new Date().toISOString() };
+  // An attached script is held by the store; the model reads one note about it, never the text itself.
+  const note = attachment ? `[Attached script "${attachment.name}", ${attachment.words} words. The Studio holds the exact text: pass attached: true to add_source or build_graph instead of copying it.]` : '';
+  const userEntry = { role: 'user', content: [text, note].filter(Boolean).join('\n\n'), ...(attachment ? { display: text, attachment } : {}), at: new Date().toISOString() };
   await store.appendChat(user, project, [userEntry]);
   const entries = [...stored, userEntry];
   const persist = async entry => { entries.push(entry); await store.appendChat(user, project, [entry]); };
@@ -105,7 +107,7 @@ export function transcript(entries, { runStatus } = {}) {
   const out = [];
   let current = null; // the assistant message being merged
   for (const e of entries || []) {
-    if (e?.role === 'user') { out.push({ role: 'user', content: String(e.content ?? ''), tools: [] }); current = null; continue; }
+    if (e?.role === 'user') { out.push({ role: 'user', content: String(e.display ?? e.content ?? ''), tools: [], ...(e.attachment ? { attachment: { name: e.attachment.name, words: e.attachment.words } } : {}) }); current = null; continue; }
     if (e?.role === 'assistant') {
       if (!current) { current = { role: 'assistant', content: '', tools: [] }; out.push(current); }
       if (e.content) current.content += (current.content ? '\n\n' : '') + e.content;

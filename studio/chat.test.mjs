@@ -122,3 +122,18 @@ test('SYSTEM is compact and carries the rules', () => {
   assert.match(s, /APPROVE/);
   assert.match(SYSTEM(null, []), /No project is open/);
 });
+
+test('attached script: the model sees a note, never the text; the transcript shows the message and a chip', async () => {
+  const store = createMemoryStore();
+  const secret = 'JULIE: a line only the attachment holds.';
+  await store.putSource('u1', P, { name: 'julie.txt', text: secret });
+  let seen;
+  const callModel = async ({ messages }) => { seen = messages; return { text: 'Got it.', calls: [], usage: {} }; };
+  await runChatTurn({ person, project: P, store, ctx: mkCtx(store), callModel, model: 'm', text: 'Graph this.', attachment: { name: 'julie.txt', words: 8 } });
+  const user = seen.find(m => m.role === 'user').content;
+  assert.match(user, /Attached script "julie.txt", 8 words/);
+  assert.ok(!JSON.stringify(seen).includes('only the attachment holds'));
+  const t = transcript(await store.readChat('u1', P));
+  assert.equal(t[0].content, 'Graph this.');
+  assert.deepEqual(t[0].attachment, { name: 'julie.txt', words: 8 });
+});

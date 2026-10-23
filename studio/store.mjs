@@ -1,6 +1,7 @@
 // Studio chat and project store. The interface is small so Supabase can replace the dev file backend later:
 //   appendChat(user, project, entries[]), readChat(user, project), clearChat(user, project),
-//   getProjects(user) -> { [project_id]: { name?, archived?, updated } }, setProject(user, project_id, { name?, archived? }).
+//   getProjects(user) -> { [project_id]: { name?, archived?, updated } }, setProject(user, project_id, { name?, archived? }),
+//   putSource(user, project, { name, text }), getSource(user, project) -> { name, text, words, at } | null (the attached script).
 import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -27,6 +28,15 @@ function patchEntry(current, patch) {
   return next;
 }
 
+/** A validated attached script: the text is kept exactly as given (no trim or normalization). */
+export function sourceEntry(source) {
+  const name = typeof source?.name === 'string' ? source.name.trim().slice(0, 160) : '';
+  const text = source?.text;
+  if (typeof text !== 'string' || !text.trim()) throw bad('invalid_source');
+  if (text.length > 600000) throw Object.assign(new Error('source_too_long'), { status: 413 });
+  return { name: name || 'Script', text, words: text.trim().split(/\s+/).length, at: new Date().toISOString() };
+}
+
 /** One promise chain per key: writes to the same file never interleave. */
 function serializer() {
   const chains = new Map();
@@ -42,6 +52,7 @@ export function createFileStore(dir) {
   const serial = serializer();
   const chatFile = (user, project) => path.join(dir, 'chats', okUser(user), okProject(project) + '.jsonl');
   const projectsFile = user => path.join(dir, 'projects', okUser(user) + '.json');
+  const sourceFile = (user, project) => path.join(dir, 'sources', okUser(user), okProject(project) + '.json');
   const readProjects = async user => {
     try { const v = JSON.parse(await readFile(projectsFile(user), 'utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
     catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return {}; throw error; }
@@ -69,6 +80,20 @@ export function createFileStore(dir) {
       const file = chatFile(user, project);
       await serial(file, () => rm(file, { force: true }));
     },
+    async putSource(user, project, source) {
+      const file = sourceFile(user, project), entry = sourceEntry(source);
+      await serial(file, async () => {
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file + '.tmp', JSON.stringify(entry));
+        await rename(file + '.tmp', file);
+      });
+      return { name: entry.name, words: entry.words };
+    },
+    async getSource(user, project) {
+      const file = sourceFile(user, project);
+      try { return JSON.parse(await serial(file, () => readFile(file, 'utf8'))); }
+      catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return null; throw error; }
+    },
     async getProjects(user) {
       const file = projectsFile(user);
       return serial(file, () => readProjects(user));
@@ -90,12 +115,14 @@ export function createFileStore(dir) {
 }
 
 export function createMemoryStore() {
-  const chats = new Map(), projects = new Map();
+  const chats = new Map(), projects = new Map(), sources = new Map();
   const key = (user, project) => okUser(user) + '/' + okProject(project);
   return {
     async appendChat(user, project, entries) { const k = key(user, project); chats.set(k, [...(chats.get(k) || []), ...structuredClone(entries || [])]); },
     async readChat(user, project) { return structuredClone(chats.get(key(user, project)) || []); },
     async clearChat(user, project) { chats.delete(key(user, project)); },
+    async putSource(user, project, source) { const e = sourceEntry(source); sources.set(key(user, project), e); return { name: e.name, words: e.words }; },
+    async getSource(user, project) { return structuredClone(sources.get(key(user, project)) || null); },
     async getProjects(user) { return structuredClone(projects.get(okUser(user)) || {}); },
     async setProject(user, project_id, patch) {
       okProject(project_id);
