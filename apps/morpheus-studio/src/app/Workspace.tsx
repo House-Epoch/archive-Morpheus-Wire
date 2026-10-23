@@ -5,6 +5,8 @@ import { Chat } from './Chat';
 import { GraphTab, StoryAtomBadge } from './GraphTab';
 import { VideoTab } from './VideoTab';
 import { ConnectApps } from './ConnectApps';
+import { ApprovalHost } from './ApprovalHost';
+import { formatDuration, SECONDS_PER_TIME_POINT } from '../lib/duration';
 
 /** The project: the director chat on the left, the Graph Navigator and the Video editor on the right. */
 export function Workspace({ project, providers, lastEvent }: { project: Project; providers: Provider[]; lastEvent: EngineEvent | null }) {
@@ -70,6 +72,7 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
           <button className={tab === 'graph' ? 'is-on' : ''} onClick={() => setTab('graph')}>Graph <span className="mw-count">{data?.graph.nodes.length ?? 0}</span></button>
           <button className={tab === 'video' ? 'is-on' : ''} onClick={() => setTab('video')}>Video</button>
           <div className="mw-tabs-right">
+            {total > 0 && <span className="mw-muted mw-est" title="1 time point = 5 s of calculated time">Est. {formatDuration(total * SECONDS_PER_TIME_POINT)} · {total.toLocaleString('en-US')} time points</span>}
             <StoryAtomBadge done={progress} total={total} stage={data?.job?.stage} running={stage1.running} />
             <PregraphControls planKey={planKey} project={project} total={total} extracted={progress} stage={data?.job?.stage} running={stage1.running} aligning={stage2.running} round={stage2.round} />
             <button className="mw-icon-btn" title="Use this project from another AI app" aria-label="Use from another AI app" onClick={() => setConnectOpen(true)}>⧉</button>
@@ -80,6 +83,7 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
         </div>
       </section>
       {connectOpen && <ConnectApps project={project} onClose={() => setConnectOpen(false)} />}
+      <ApprovalHost project={project} lastEvent={lastEvent} />
     </div>
   );
 }

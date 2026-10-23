@@ -155,3 +155,9 @@ input, select, textarea { font: inherit; color: var(--mw-text); }
 .mw-pill-media { cursor: pointer; } .mw-pill-media:hover { border-color: var(--mw-accent); } .mw-pill-media .mw-muted { font-size: 12px; }
 .mw-code { max-height: 320px; overflow: auto; background: var(--mw-bg); border: 1px solid var(--mw-line-2); border-radius: 10px; padding: 12px 14px; font-family: var(--mw-mono); font-size: 12px; line-height: 1.5; color: var(--mw-text-2); white-space: pre; }
 .mw-render-row { display: flex; align-items: center; gap: 14px; justify-content: flex-end; font-size: 12.5px; } .mw-render-row > .mw-muted:first-child { margin-right: auto; }
+.mw-video-player { max-width: 100%; max-height: 100%; background: #000; border-radius: 8px; }
+.mw-est { font-size: 12.5px; white-space: nowrap; }
+.mw-coverage { display: grid; gap: 5px; font-size: 12.5px; }
+.mw-coverage-strip { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--mw-panel); border: 1px solid var(--mw-line); }
+.mw-coverage-strip > i { flex: 1 1 0; min-width: 0; }
+.mw-coverage-strip > i.is-covered { background: var(--mw-accent); }

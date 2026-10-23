@@ -11,8 +11,10 @@ import { openRuntime } from './runtime.mjs';
 import { runStage1, runStage2, lightestFor } from './pregraph.mjs';
 const { models: modelsFor } = await cr('models.js');
 import { openChat } from './chat.mjs';
+import { listApprovals, previewApproval, forwardSdkTool, closeSession, serveWidget } from './approval.mjs';
 import { importConnections, mediaStatus, startConnect, finishConnect, checkConnection, disconnect } from './media.mjs';
 import { renderTimeline } from './render.mjs';
+import { resolveRenderPlan } from './render-plan.mjs';
 
 const PORT = Number(process.argv.includes('--port') ? process.argv[process.argv.indexOf('--port') + 1] : process.env.MORPHEUS_ENGINE_PORT || 7700);
 const { CliRouter } = await cr('router.js');
@@ -50,7 +52,7 @@ async function ensureOpen(id) {
 async function connected() { const s = await router.statusAll(); return Object.values(s).filter(p => p.state === 'connected' && MCP_CAPABLE.has(p.provider)).map(p => p.provider); }
 async function chatOf(id) {
   const e = await ensureOpen(id);
-  if (!e.chat) e.chat = await openChat(e.rt, { connectedProviders: await connected(), router });
+  if (!e.chat) e.chat = await openChat(e.rt, { connectedProviders: await connected(), router, enginePort: PORT });
   return e.chat;
 }
 /** Run a long job in the background, one per kind per project; progress and the end go out as events. */
@@ -236,13 +238,28 @@ route('GET', '/api/projects/:id/timeline', async ({ id }) => {
       const r = await e.rt.local.repo.media('user_local', 'list_media', { project_id: pid });
       media = (r.media || r.items || (Array.isArray(r) ? r : [])).filter(m => m.status === 'ready').map(m => ({
         media_id: m.media_id, mime_type: m.mime_type, filename: m.filename, role: m.role ?? null, time_point: m.time_point ?? null,
-        url: `/api/projects/${id}/media/${String(m.object_path).split('/').map(encodeURIComponent).join('/')}`, duration_ms: m.duration_ms ?? null }));
+        url: `/api/projects/${id}/media/${String(m.object_path).split('/').map(encodeURIComponent).join('/')}`, duration_ms: m.duration_ms ?? null, time_point_ids: [] }));
     } catch (err) { log('timeline', { error: err.message }); }
+  }
+  // time points (ordered) from Story Atom's navigator graph; 1 time point = 5 s of calculated time
+  let time_points = [];
+  try { time_points = ((await e.rt.graph()).graph.timepoints || []).map(t => ({ id: t.id, index: t.index })).sort((a, b) => a.index - b.index); }
+  catch (err) { log('timeline', { error: 'graph: ' + err.message }); }
+  // which time points each media item is linked to: current clean links, by link node or link time_point (read-only query on the local Morpheus Wire db)
+  if (pid && media.length && time_points.length) {
+    try {
+      const known = new Set(time_points.map(t => t.id)), byMedia = new Map(media.map(m => [m.media_id, m]));
+      const q = await e.rt.local.db.query("select media_id, node, time_point from public.mwcp_node_media where project_id=$1 and is_current and variant='clean'", [pid]);
+      for (const r of q.rows) {
+        const m = byMedia.get(r.media_id); if (!m) continue;
+        for (const t of [r.node, r.time_point]) if (t && known.has(t) && !m.time_point_ids.includes(t)) m.time_point_ids.push(t);
+      }
+    } catch (err) { log('timeline', { error: 'links: ' + err.message }); }
   }
   const srcDir = path.join(e.rt.dir, 'source');
   const sources = fs.existsSync(srcDir) ? fs.readdirSync(srcDir).filter(f => /\.(mp3|wav|m4a|aac|ogg|flac|mp4|mov|webm)$/i.test(f))
     .map(f => ({ filename: f, mime_type: /\.(mp4|mov|webm)$/i.test(f) ? 'video/' + f.split('.').pop().toLowerCase() : 'audio/' + f.split('.').pop().toLowerCase(), url: `/api/projects/${id}/file/source/${encodeURIComponent(f)}` })) : [];
-  return { media, sources };
+  return { media, sources, time_points };
 });
 route('GET', '/api/projects/:id/file/source/:name', async ({ id, name }, _b, req, _url, res) => {
   const dir = path.join(projectDir(id), 'source'), f = path.join(dir, decodeURIComponent(name));
@@ -260,17 +277,13 @@ route('GET', '/api/projects/:id/file/source/:name', async ({ id, name }, _b, req
 // render the timeline (same order as the Video tab) to <project>/renders/*.mp4 with this machine's FFmpeg
 route('POST', '/api/projects/:id/render', async ({ id }) => {
   const e = await ensureOpen(id);
-  const pid = e.rt.saProjectId();
-  const media = pid ? ((await e.rt.local.repo.media('user_local', 'list_media', { project_id: pid })).media || []).filter(m => m.status === 'ready') : [];
-  const fileOf = m => path.join(e.rt.local.mediaDir, ...String(m.object_path).split('/'));
-  const clips = media.filter(m => /^(image|video)\//.test(m.mime_type)).map(m => ({ kind: m.mime_type.startsWith('video') ? 'video' : 'image', file: fileOf(m) })).filter(c => fs.existsSync(c.file));
-  const srcDir = path.join(e.rt.dir, 'source');
-  const audio = [...media.filter(m => m.mime_type.startsWith('audio/')).map(fileOf),
-    ...(fs.existsSync(srcDir) ? fs.readdirSync(srcDir).filter(f => /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(f)).map(f => path.join(srcDir, f)) : [])].filter(f => fs.existsSync(f)).map(file => ({ file }));
+  // source of truth: the latest ready Morpheus Wire assembly receipt; none -> time-point order with one audio track
+  const plan = await resolveRenderPlan(e.rt, e.rt.saProjectId());
+  if (!plan.clips.length) throw Object.assign(new Error('No picture clips on the timeline yet'), { status: 409 });
   return background(id, 'render', async () => {
-    emit(id, { type: 'render_start', clips: clips.length, audio: audio.length });
-    const r = await renderTimeline(e.rt.dir, { clips, audio }, s => emit(id, { type: 'render_progress', seconds: s }));
-    emit(id, { type: 'render_done', file: path.relative(e.rt.dir, r.file), seconds: r.seconds, url: `/api/projects/${id}/file/renders/${encodeURIComponent(path.basename(r.file))}` });
+    emit(id, { type: 'render_start', mode: plan.mode, clips: plan.clips.length, audio: (plan.a1 ? 1 : 0) + plan.voiceovers.length });
+    const r = await renderTimeline(e.rt.dir, plan, s => emit(id, { type: 'render_progress', seconds: s }));
+    emit(id, { type: 'render_done', mode: plan.mode, file: path.relative(e.rt.dir, r.file), receipt: path.relative(e.rt.dir, r.receiptFile), seconds: r.seconds, url: `/api/projects/${id}/file/renders/${encodeURIComponent(path.basename(r.file))}` });
   });
 });
 route('GET', '/api/projects/:id/file/renders/:name', async ({ id, name }, _b, req, _url, res) => {
@@ -290,11 +303,23 @@ route('GET', '/api/projects/:id/media/(?<rest>.+)', async ({ id, rest }, _b, _re
   return undefined;
 });
 
+// approval host (engine/approval.mjs): Story Atom's own SDK approval widget is embedded as-is; only its Approve press approves a wave
+route('GET', '/api/sdk/graph-widget.html', async (_p, _b, _req, _url, res) => serveWidget(res));
+route('GET', '/api/projects/:id/approvals', async ({ id }) => listApprovals((await ensureOpen(id)).rt));
+// The three mutating approval routes answer only the UI's own origin (explicit allowlist computed at startup: the dev UI, this engine
+// serving the built UI, Electron), never a missing or 'null' Origin. /sdk-tool also needs the per-modal secret (X-Widget-Session).
+const STUDIO_PORT = Number(process.env.STUDIO_PORT || 5173);
+const UI_ORIGINS = new Set([...new Set([STUDIO_PORT, PORT])].flatMap(p => [`http://127.0.0.1:${p}`, `http://localhost:${p}`]).concat('app://morpheus'));
+const uiOnly = req => { if (!UI_ORIGINS.has(req.headers.origin || '')) throw Object.assign(new Error('UI_ORIGIN_REQUIRED'), { status: 403 }); };
+route('POST', '/api/projects/:id/approvals/preview', async ({ id }, body, req) => { uiOnly(req); return previewApproval((await ensureOpen(id)).rt, body, log); });
+route('POST', '/api/projects/:id/approvals/close', async ({ id }, body, req) => { uiOnly(req); return closeSession((await ensureOpen(id)).rt, body.session); });
+route('POST', '/api/projects/:id/sdk-tool', async ({ id }, body, req) => { uiOnly(req); return forwardSdkTool((await ensureOpen(id)).rt, body, req.headers['x-widget-session'], log); });
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x'), origin = req.headers.origin;
   if (!/^(127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(req.socket.remoteAddress)) return send(res, 403, { error: 'loopback only' });
   if (origin && !ALLOWED_ORIGINS.has(origin)) return send(res, 403, { error: 'origin not allowed' });
-  if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET,POST', 'access-control-allow-headers': 'content-type' }); return res.end(); }
+  if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET,POST', 'access-control-allow-headers': 'content-type, x-widget-session' }); return res.end(); }
   if (url.pathname === '/api/events') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', ...(origin ? { 'access-control-allow-origin': origin } : {}) });
     res.write(': connected\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return;

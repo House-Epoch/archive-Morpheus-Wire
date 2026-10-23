@@ -101,7 +101,7 @@ export function Chat({ project, providers, lastEvent, hasSource, onSourceAdded, 
         <div className="mw-composer-row">
           <button className="mw-link" onClick={() => file.current?.click()}>⊕ Attach</button>
           <input ref={file} type="file" hidden onChange={e => { const f = e.target.files?.[0]; if (f) attach(f); e.target.value = ''; }} />
-          <select className="mw-select" value={sel ? sel.provider + '|' + (sel.model ?? '') : ''} title="Provider and model for this project's chat"
+          <select className="mw-select" value={sel ? sel.provider + '|' + (sel.model ?? '') : ''} title="Provider and model for this project's chat. Stage 2 works best with a strong model such as Opus."
             onChange={e => { const [p, m] = e.target.value.split('|'); choose(p, m || undefined); }}>
             {!sel && <option value="">Model: auto</option>}
             {connected.map(p => (
@@ -115,6 +115,7 @@ export function Chat({ project, providers, lastEvent, hasSource, onSourceAdded, 
             {(sel ? effortsFor(sel.provider, sel.model) : EFFORTS).map(x => <option key={x} value={x}>{x}</option>)}
           </select>
           {sel && <span className="mw-activity" style={{ fontSize: 11.5 }} data-testid="chat-selection">{label(sel.provider, sel.model)}{sel.effort ? ' · ' + sel.effort : ''}</span>}
+          <span className="mw-muted mw-model-hint" style={{ fontSize: 11 }} data-testid="model-hint">Stage 2 works best with a strong model such as Opus.</span>
           <button className="mw-send" onClick={send} disabled={busy || !text.trim()} aria-label="Send">↑</button>
         </div>
       </div>
