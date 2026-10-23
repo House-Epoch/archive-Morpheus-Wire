@@ -13,11 +13,12 @@
 // stored in the private mwcp-media bucket and finalized with provenance and the job's frozen association.
 
 import { validateProviderArguments } from './provider-session.js';
+import { MAX_OUTPUT_BYTES } from './provider-output.js';
 
-const fail = (message, status = 502) => Object.assign(Error(message), { status });
+const fail = (message, status = 502, reason) => Object.assign(Error(message), { status }, reason ? { details: { reason } } : {});
 
 export const PROVIDER_IO = Object.freeze({
-  higgsfield: { importTool: 'media_import_url', pollTool: 'jobs_wait', maxJobs: 12, maxWaitSeconds: 10 },
+  higgsfield: { importTool: 'media_import_url', uploadTool: 'media_upload', confirmTool: 'media_confirm', pollTool: 'jobs_wait', maxJobs: 12, maxWaitSeconds: 10 },
 });
 export const ioFor = provider => PROVIDER_IO[provider] || (() => { throw fail('provider_io_unsupported', 400); })();
 
@@ -40,11 +41,53 @@ export function payloadOf(result) {
 export const mediasField = promptField => [...promptField.split('.').slice(0, -1), 'medias'].join('.');
 
 function importedId(result) {
-  if (!result || result.isError) throw fail('provider_import_failed');
+  if (!result || result.isError) throw fail('provider_import_failed', 502, 'import_error');
   const p = payloadOf(result);
   const id = [p?.media_id, p?.media?.id, p?.id].find(v => typeof v === 'string' && ID.test(v));
-  if (!id) throw fail('provider_import_failed');
+  if (!id) throw fail('provider_import_failed', 502, 'import_no_id');
   return id;
+}
+
+// A URL the provider can fetch: https to a non-loopback, non-private host.
+const publicHttps = u => {
+  try {
+    const x = new URL(u);
+    return x.protocol === 'https:' && !/^(localhost|\[?::1\]?|127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0)/i.test(x.hostname) && !x.hostname.endsWith('.localhost');
+  } catch { return false; }
+};
+
+// Presigned upload slot from media_upload: { upload_url | url | uploads[0] | files[0] } and its media id.
+function uploadSlot(result) {
+  if (!result || result.isError) throw fail('provider_import_failed', 502, 'upload_error');
+  const p = payloadOf(result) || {};
+  const cands = [p, p.uploads?.[0], p.files?.[0]].filter(c => c && typeof c === 'object');
+  const url = cands.flatMap(c => [c.upload_url, c.url]).find(v => typeof v === 'string' && v.startsWith('https://'));
+  if (!url) throw fail('provider_import_failed', 502, 'upload_no_url');
+  const id = cands.flatMap(c => [c.media_id, c.id]).find(v => typeof v === 'string' && ID.test(v));
+  if (!id) throw fail('provider_import_failed', 502, 'upload_no_media_id');
+  return { url, id };
+}
+
+// Uploads an asset's bytes through the provider's own upload flow: media_upload, PUT to the presigned URL, media_confirm.
+async function uploadInput(ctx, session, tools, io, asset) {
+  const upTool = tools.find(t => t.name === io.uploadTool), confirmTool = tools.find(t => t.name === io.confirmTool);
+  if (!upTool || !confirmTool) throw fail('provider_tool_not_found', 404);
+  const mime = asset.mime_type;
+  const upArgs = { filename: String(asset.object_path).split('/').pop(), content_type: mime };
+  validateProviderArguments(upTool, upArgs);
+  const slot = uploadSlot(await session.call(io.uploadTool, upArgs));
+  const bytes = Buffer.from(await ctx.repo.download(asset.object_path));
+  if (bytes.length > MAX_OUTPUT_BYTES) throw fail('provider_import_failed', 502, 'upload_too_large');
+  let res;
+  try {
+    res = await (ctx.fetch || globalThis.fetch)(slot.url, { method: 'PUT', headers: { 'content-type': mime }, body: bytes, signal: AbortSignal.timeout(30000) });
+  } catch { throw fail('provider_import_failed', 502, 'upload_put_failed'); }
+  if (!res.ok) throw fail('provider_import_failed', 502, 'upload_put_' + res.status);
+  const confirmArgs = { type: kindOf(mime), media_id: slot.id };
+  validateProviderArguments(confirmTool, confirmArgs);
+  const confirmed = await session.call(io.confirmTool, confirmArgs);
+  if (!confirmed || confirmed.isError) throw fail('provider_import_failed', 502, 'confirm_error');
+  return slot.id;
 }
 
 // Binds every frozen input of an approved job to a provider value and returns the bindings, in input order.
@@ -64,14 +107,21 @@ export async function bridgeInputs(ctx, session, tools, job, execute) {
       bindings.push({ role: input.role, media_id: input.media_id, value: asset.provider_job_id, source: 'provider_job' });
       continue;
     }
-    const tool = tools.find(t => t.name === io.importTool);
-    if (!tool) throw fail('provider_tool_not_found', 404);
-    // Signed for five minutes and imported at once: the provider fetches it during this call.
-    const url = await ctx.repo.preview(asset.object_path);
-    const args = { url, type: kindOf(asset.mime_type) };
-    validateProviderArguments(tool, args);
-    const value = importedId(await session.call(io.importTool, args));
-    bindings.push({ role: input.role, media_id: input.media_id, value, source: 'imported' });
+    const preview = await ctx.repo.preview(asset.object_path);
+    let value, source;
+    if (publicHttps(preview)) {
+      const tool = tools.find(t => t.name === io.importTool);
+      if (!tool) throw fail('provider_tool_not_found', 404);
+      // Signed for five minutes and imported at once: the provider fetches it during this call.
+      const args = { url: preview, type: kindOf(asset.mime_type) };
+      validateProviderArguments(tool, args);
+      value = importedId(await session.call(io.importTool, args)); source = 'imported';
+    } else {
+      // Local mode: the preview is a loopback address the provider cannot fetch, so the bytes are uploaded instead.
+      value = await uploadInput(ctx, session, tools, io, asset); source = 'uploaded';
+    }
+    console.log(JSON.stringify({ event: 'provider_input_bound', job_id: job.job_id, ordinal, source }));
+    bindings.push({ role: input.role, media_id: input.media_id, value, source });
   }
   const bound = await execute(ctx, 'bind_inputs', { project_id: job.project_id, job_id: job.job_id, bindings });
   return bound.inputs_bound;
