@@ -60,14 +60,14 @@ Retry in the existing project with `story_atom_add_source {project_id, file}` or
 
 - LEVEL FORM for each of the 40 LEVEL DAG kinds: name, description, born_from[] (only parents the source evidence states; otherwise empty, and a node without a parent stays as it is), time_points[], confidence, plus the kind fields (CAST, LOCATION, PROP, FACTION, WARDROBE, RELATIONSHIP).
 - TIME POINT FORM (`time_point`): give `time_point` and fill location, cast[], props[], action, dialogue[], time_of_day. An empty list or text means "none here".
-- SEMANTIC RELATION FORM (`semantic_relation`, from CLEANUP onward): source-supported done_by, spoken_by, involves, held_by and positioned_at facts cite existing source/target ids and time points. EXTRACT creates nodes first; defer these facts until CLEANUP supplies their code-assigned ids. To change both a source node's LEVEL fields and semantic facts, submit LEVEL updates first, read `story_atom_node`, then submit semantic facts separately through `story_atom_change` with the returned current version. Never guess the version increment. On `semantic_source_update_requires_reread`, preserve accepted writes and perform the supplied recovery read before retrying only the rejected semantic facts.
+- SEMANTIC RELATION FORM (`semantic_relation`, from CLEANUP onward): source-supported done_by, spoken_by, involves, held_by, positioned_at and same_as facts cite existing source/target ids and time points (same_as: same kind, this node is the same identity as the canonical target, nothing retired; position may be off_screen on spoken_by). EXTRACT creates nodes first; defer these facts until CLEANUP supplies their code-assigned ids. To change both a source node's LEVEL fields and semantic facts, submit LEVEL updates first, read `story_atom_node`, then submit semantic facts separately through `story_atom_change` with the returned current version. Never guess the version increment. On `semantic_source_update_requires_reread`, preserve accepted writes and perform the supplied recovery read before retrying only the rejected semantic facts.
 - STATE FORM (`state`, through `story_atom_change` only, after the person confirms states): of_node, differences, time_points[].
 - FLAG FORM (`flag`): raise {kind, node, message} or answer {flag, status: resolved|dismissed}.
 - To change a known node give `node` + `expected_version` from `known_nodes`. First write wins: a write against an old version is rejected and flagged; re-read and resubmit.
 
 ## Reading
 
-`story_atom_find`, `story_atom_node`, `story_atom_window` and `story_atom_source` return the verbatim 25-word source slices of the time points they touch.
+`story_atom_graph {project_id}` reads the whole graph (time points, nodes, born_from parents, semantic facts, counts). `story_atom_find`, `story_atom_node`, `story_atom_window` and `story_atom_source` return the verbatim 25-word source slices of the time points they touch.
 
 ## Every contact
 

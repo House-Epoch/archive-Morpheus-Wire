@@ -48,7 +48,7 @@ const DIRECT_RESULT=Symbol('sdk.direct_result');
 const jsonResult = out => {
   if(out?.[DIRECT_RESULT])return out[DIRECT_RESULT];
   const {_meta,...body}=out && typeof out==='object'?out:{text:out};
-  return { content:[{type:'text',text:typeof out==='string'?out:JSON.stringify(body)}], structuredContent:body,...(_meta?{_meta}:{}) };
+  return { content:[{type:'text',text:typeof out==='string'?out:out?.content_text||JSON.stringify(body)}], structuredContent:body,...(_meta?{_meta}:{}) };
 };
 
 export function createSdkBridge({store,env,morpheus,deps={},pressSecret}) {

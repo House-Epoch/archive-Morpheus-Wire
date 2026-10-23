@@ -8,7 +8,7 @@ import { createProject, ownedProject, listProjects } from './projects.mjs';
 import { startIngest, readRun, listRuns } from './runs.mjs';
 import { withContinuation, withRejectedChange } from './continuation.mjs';
 import { issueJob, submitJob, changeGraph, currentJob } from './pass.mjs';
-import { find, readNode, readWindow, readSource, overview } from './reads.mjs';
+import { find, readNode, readWindow, readGraph, readSource, overview } from './reads.mjs';
 import { openFlags, submitFlagForm, FLAG_FORM } from './flags.mjs';
 import { createWorkspace, selectWorkspace, reorderTimePoints, setWorkspaceStyle, deleteWorkspace, listWorkspaces, getWorkspace,
   buildWorkspaceForm, WORKSPACE_OUTPUTS } from './workspaces.mjs';
@@ -84,6 +84,8 @@ export const TOOLS = [
     inputSchema: obj({ project_id: project, node: s('Node id.') }, ['project_id', 'node']) },
   { name: 'story_atom_window', annotations: READ, description: 'Read the time points from..to with verbatim source text, their TIME POINT fields and the nodes touching them.',
     inputSchema: obj({ project_id: project, from: s('First time point id.'), to: s('Last time point id.') }, ['project_id', 'from', 'to']) },
+  { name: 'story_atom_graph', annotations: READ, description: 'Read the whole active graph: time points with verbatim text, nodes, born_from parents, semantic facts and counts.',
+    inputSchema: obj({ project_id: project }, ['project_id']) },
   { name: 'story_atom_source', annotations: READ, description: 'The verbatim 25-word source slices for the given time point ids.',
     inputSchema: obj({ project_id: project, time_points: { type: 'array', items: { type: 'string' } } }, ['project_id', 'time_points']) },
   { name: 'story_atom_add_source', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, _meta: { 'openai/fileParams': ['file'] }, description: ADD_SOURCE_PROMPT,
@@ -195,6 +197,7 @@ export async function callTool(ctx, user, name, a = {}) {
     case 'story_atom_find': await owned(); return find(store, a.project_id, a);
     case 'story_atom_node': await owned(); return readNode(store, a.project_id, a.node);
     case 'story_atom_window': await owned(); return readWindow(store, a.project_id, a.from, a.to);
+    case 'story_atom_graph': await owned(); return readGraph(store, a.project_id);
     case 'story_atom_source': await owned(); return readSource(store, a.project_id, a.time_points);
     case 'story_atom_run': {
       const r = await readRun(store, a.run);

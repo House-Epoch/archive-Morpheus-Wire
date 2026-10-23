@@ -3,6 +3,7 @@
 import { levelOf } from './level_dag.mjs';
 import { isTimePoint } from './ids.mjs';
 import { currentLinks } from './stale.mjs';
+import { loadGraph } from './validator.mjs';
 import { castBilling, resolveTimeOfDay } from './time_points.mjs';
 
 export const MAX_NODES = 60;
@@ -74,6 +75,32 @@ export async function readWindow(store, project_id, from, to) {
       time_of_day: tod.get(t.id), source_span: t.source_span })),
     nodes: nodes.filter(n => (n.time_points || []).some(id => ids.has(id))).slice(0, MAX_NODES * 2).map(brief),
   };
+}
+
+/** graph: the whole active graph in one read (time points, nodes, born_from parents, semantic facts, counts). */
+export async function readGraph(store, project_id) {
+  const [graph, { tps }] = await Promise.all([loadGraph(store, project_id), timePoints(store, project_id)]);
+  const nodes = [...graph.nodes.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const parents = {}, semantic = [], by_kind = {};
+  let born_from = 0;
+  for (const n of nodes) {
+    by_kind[n.kind] = (by_kind[n.kind] || 0) + 1;
+    const ps = graph.parents.get(n.id);
+    if (ps?.length) { parents[n.id] = [...ps]; born_from += ps.length; }
+    for (const r of Array.isArray(n.fields?._semantic_relations) ? n.fields._semantic_relations : [])
+      semantic.push({ node: n.id, relation: r.relation, target: r.target, time_points: r.time_points || [], ...(r.position !== undefined ? { position: r.position } : {}) });
+  }
+  const out = {
+    project_id,
+    time_points: tps.map(t => ({ id: t.id, order: t.order, text: t.text })),
+    nodes: nodes.map(n => ({ id: n.id, kind: n.kind, level: n.level, name: n.name, version: n.version, description: n.description, fields: n.fields,
+      time_points: n.time_points || [], ...(n.fields?._retired ? { retired: true } : {}) })),
+    parents, semantic,
+    counts: { nodes: nodes.length, by_kind, born_from, semantic: semantic.length },
+  };
+  // one-line text for the MCP content (non-enumerable: the payload travels in structuredContent only)
+  Object.defineProperty(out, 'content_text', { value: `Graph ${project_id}: ${tps.length} time points, ${nodes.length} nodes, ${born_from} born_from, ${semantic.length} semantic facts.` });
+  return out;
 }
 
 /** source: the verbatim 25-word slices for the given time point ids, in story order. */

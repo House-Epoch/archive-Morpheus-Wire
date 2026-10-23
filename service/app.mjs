@@ -99,7 +99,7 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
         await observe({ ...base, ok: true, latency_ms: Date.now() - t0 });
         // _meta is widget-only (HOST CONTRACT §5): the widget ticket rides there, never in the model's text or structuredContent
         const { _meta, ...r } = typeof out === 'object' && out ? out : { text: out };
-        const text = typeof out === 'string' ? out : JSON.stringify(r);
+        const text = typeof out === 'string' ? out : out?.content_text || JSON.stringify(r);
         return { content: [{ type: 'text', text }, { type: 'text', text: REINFORCEMENT }], ...(typeof out === 'object' && out ? { structuredContent: r } : {}), ...(_meta ? { _meta } : {}) };
       } catch (e) {
         const c = code(e);
