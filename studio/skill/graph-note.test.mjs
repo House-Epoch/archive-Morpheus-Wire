@@ -144,7 +144,7 @@ test('an inbox note during a level is triaged at the boundary and its levels run
   } });
   loopRef = t;
   await t.loop.start(); await t.loop.idle();
-  assert.deepEqual(t.asks, [1, 2, 'inbox', 2, 4, 3, 5, 6]);
+  assert.deepEqual(t.asks, [1, 2, 'inbox', 2, 3, 4, 5, 6]);
   const item = t.loop.status().inbox[0];
   assert.equal(item.status, 'applied');
   assert.deepEqual(item.levels, [2, 4]);

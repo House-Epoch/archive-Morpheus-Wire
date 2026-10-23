@@ -170,6 +170,7 @@ export class GraphNoteLoop {
       this.state = { ...freshState(this.project), ...saved };
       // a level that was running when the process died goes back to the front of the queue
       if (this.state.current) { this.state.queue.unshift(this.state.current); this.state.current = null; }
+      this.state.queue.sort((a, b) => a.level - b.level);
     }
   }
   _save() {
@@ -422,16 +423,20 @@ export class GraphNoteLoop {
     await this._save();
   }
 
-  /** The levels, ascending, go AHEAD of the remaining queue; a level already queued is moved up, not duplicated. */
+  /**
+   * The inbox jumps ahead of other work (it is handled at the next level boundary), but levels still run upward: the queue
+   * is kept in level order so every level is built on the finished level below. A level already queued carries the inbox
+   * ids too, it is not duplicated.
+   */
   _requeue(levels, ids) {
     if (!levels.length) return;
     const s = this.state, reason = 'inbox:' + ids.join(',');
-    const front = levels.map(level => {
-      const at = s.queue.findIndex(q => q.level === level);
-      if (at >= 0) { const [q] = s.queue.splice(at, 1); return { ...q, reason: q.reason === 'mvg_full_pass' ? reason : q.reason + ';' + reason, inbox: uniq([...arr(q.inbox), ...ids]) }; }
-      return { level, reason, inbox: [...ids] };
-    });
-    s.queue.unshift(...front);
+    for (const level of levels) {
+      const q = s.queue.find(x => x.level === level);
+      if (q) { q.reason = q.reason + ';' + reason; q.inbox = uniq([...arr(q.inbox), ...ids]); }
+      else s.queue.push({ level, reason, inbox: [...ids] });
+    }
+    s.queue.sort((a, b) => a.level - b.level);
     this._emit('inbox_requeued', { levels, inbox: ids });
   }
 
