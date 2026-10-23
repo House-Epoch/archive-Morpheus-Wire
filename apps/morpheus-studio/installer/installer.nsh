@@ -28,7 +28,7 @@
   !define MUI_CUSTOMFUNCTION_GUIINIT mwDarkFrame
 
   !define MUI_FINISHPAGE_TITLE "Morpheus Wire is ready"
-  !define MUI_FINISHPAGE_TEXT "The studio is installed with its own Python engine and FFmpeg.$\r$\n$\r$\nOpen Settings, then Models, to connect a model CLI and Higgsfield. Each takes one click: Morpheus Wire installs it and opens its sign-in."
+  !define MUI_FINISHPAGE_TEXT "The studio is installed with its own local engine.$\r$\n$\r$\nOpen Settings, then Models, to connect a model CLI and Higgsfield. Each takes one click: Morpheus Wire installs it and opens its sign-in."
   !define MUI_FINISHPAGE_TEXT_LARGE
   !define MUI_FINISHPAGE_LINK "Morpheus Wire on GitHub"
   !define MUI_FINISHPAGE_LINK_LOCATION "https://github.com/houseepoch/Morpheus-Wire-IO"
@@ -151,7 +151,7 @@
 
 !macro customWelcomePage
   !define MUI_WELCOMEPAGE_TITLE "Welcome to Morpheus Wire"
-  !define MUI_WELCOMEPAGE_TEXT "Story to screen, on your own machine: Morpheus Wire writes the story with you, designs the look, renders reference plates and Director Boards, and cuts the film.$\r$\n$\r$\nEverything the studio needs ships with it: a private Python engine with its packages, and FFmpeg. Nothing else has to be installed first.$\r$\n$\r$\nThis is an experimental, unsigned build. If Windows SmartScreen appears, choose More info, then Run anyway.$\r$\n$\r$\nClick Next to continue."
+  !define MUI_WELCOMEPAGE_TEXT "Story to screen, on your own machine: Morpheus Wire writes the story with you, designs the look, renders reference plates and Director Boards, and cuts the film.$\r$\n$\r$\nEverything the studio needs ships with it: the local engine and its tools. Nothing else has to be installed first.$\r$\n$\r$\nThis is an experimental, unsigned build. If Windows SmartScreen appears, choose More info, then Run anyway.$\r$\n$\r$\nClick Next to continue."
   !insertmacro MUI_PAGE_WELCOME
   ; The install-mode page electron-builder declares next (for me / for everyone) runs this at SHOW.
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW mwDarkPage

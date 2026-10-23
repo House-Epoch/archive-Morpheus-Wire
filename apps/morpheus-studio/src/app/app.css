@@ -130,7 +130,6 @@ input, select, textarea { font: inherit; color: var(--mw-text); }
 
 /* ---------- graph ---------- */
 .mw-graph, .mw-graph-host { position: absolute; inset: 0; }
-.mw-graph-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--mw-muted); font-size: 14px; pointer-events: none; }
 .mw-tabs-right { gap: 14px; }
 .mw-storyatom { display: flex; align-items: center; gap: 8px; }
 .mw-storyatom .mw-ring { width: 34px; height: 34px; }

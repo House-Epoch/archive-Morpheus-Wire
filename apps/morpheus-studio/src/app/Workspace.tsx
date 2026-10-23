@@ -63,7 +63,7 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
           </div>
         </nav>
         <div className="mw-tab-body">
-          {tab === 'graph' ? <GraphTab data={data} progress={{ done: progress, total, stage: data?.job?.stage, running: stage1.running }} /> : <VideoTab project={project} lastEvent={lastEvent} />}
+          {tab === 'graph' ? <GraphTab data={data} /> : <VideoTab project={project} lastEvent={lastEvent} />}
         </div>
       </section>
       {connectOpen && <ConnectApps project={project} onClose={() => setConnectOpen(false)} />}

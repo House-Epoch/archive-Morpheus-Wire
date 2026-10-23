@@ -17,16 +17,15 @@
   "scripts": {
     "dev": "npm run dev:web",
     "dev:web": "vite --configLoader runner --host 0.0.0.0",
-    "dev:electron": "electron electron/main.cjs",
+    "dev:electron": "electron .",
     "build": "npm run build:web",
     "build:web": "tsc -b && vite build --configLoader runner",
     "build:electron": "node scripts/build-electron.mjs",
-    "build:exe": "npm run build:electron && node scripts/build-exe.mjs",
+    "build:exe": "npm run build:electron && electron-builder --win",
     "lint": "eslint .",
     "test": "vitest run src --configLoader runner",
     "preview": "vite preview --configLoader runner",
-    "build:runtime": "python scripts/prepare_runtime.py",
-    "build:brand": "electron scripts/brand/render-brand.cjs installer/brand/raw && python scripts/brand/compose_brand.py installer/brand/raw installer electron/assets public"
+    "test:electron": "node --test electron"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
@@ -81,6 +80,7 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "engine/**/*",
       "package.json"
     ],
     "win": {
@@ -124,95 +124,6 @@
       "uninstallDisplayName": "Morpheus Wire",
       "artifactName": "Morpheus-Wire-Setup-${version}.${ext}"
     },
-    "extraResources": [
-      {
-        "from": "../../cli",
-        "to": "backend/cli",
-        "filter": [
-          "**/*",
-          "!**/__pycache__/**",
-          "!**/*.pyc",
-          "!**/tests/**"
-        ]
-      },
-      {
-        "from": "../../core",
-        "to": "backend/core",
-        "filter": [
-          "**/*",
-          "!**/__pycache__/**",
-          "!**/*.pyc",
-          "!**/tests/**"
-        ]
-      },
-      {
-        "from": "../../mcp",
-        "to": "backend/mcp",
-        "filter": [
-          "**/*",
-          "!**/__pycache__/**",
-          "!**/*.pyc",
-          "!**/tests/**"
-        ]
-      },
-      {
-        "from": "../../pipeline",
-        "to": "backend/pipeline",
-        "filter": [
-          "**/*",
-          "!**/__pycache__/**",
-          "!**/*.pyc",
-          "!**/tests/**"
-        ]
-      },
-      {
-        "from": "../../media",
-        "to": "backend/media",
-        "filter": [
-          "**/*",
-          "!**/__pycache__/**",
-          "!**/*.pyc",
-          "!**/tests/**"
-        ]
-      },
-      {
-        "from": "../../skills",
-        "to": "backend/skills",
-        "filter": [
-          "**/*",
-          "!**/__pycache__/**",
-          "!**/*.pyc",
-          "!**/tests/**",
-          "!story_atom/engine/samples/**",
-          "!story_atom/engine/docs/**",
-          "!**/.git*"
-        ]
-      },
-      {
-        "from": "../../requirements.txt",
-        "to": "backend/requirements.txt"
-      },
-      {
-        "from": "build/runtime/python",
-        "to": "python",
-        "filter": [
-          "**/*",
-          "!**/__pycache__/**",
-          "!**/*.pyc"
-        ]
-      },
-      {
-        "from": "build/runtime/bin",
-        "to": "bin"
-      },
-      {
-        "from": "build/demo",
-        "to": "demo",
-        "filter": [
-          "**/*"
-        ]
-      }
-    ],
     "electronDist": "node_modules/electron/dist",
     "copyright": "Copyright © 2026 House Epoch"
   }

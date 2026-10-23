@@ -12,7 +12,7 @@ if (typeof document !== 'undefined' && !document.getElementById('sa-graph-naviga
 }
 
 /** Story Atom's Graph Navigator, embedded: graph plane, time bar, in-view slider and the node track / detail panel. */
-export function GraphTab({ data, progress }: { data: GraphPayload | null; progress: { done: number; total: number; stage?: string; running: boolean } }) {
+export function GraphTab({ data }: { data: GraphPayload | null }) {
   const host = useRef<HTMLDivElement>(null);
   const nav = useRef<GraphNavigator | null>(null);
   const loadedFor = useRef<string | null>(null);
@@ -26,11 +26,9 @@ export function GraphTab({ data, progress }: { data: GraphPayload | null; progre
     else nav.current.sync(g);   // live: keeps the person's camera, window and selection
   }, [data]);
 
-  void progress;
   return (
     <div className="mw-graph">
       <div className="mw-graph-host" ref={host} />
-      {data && !data.graph.timepoints.length && <div className="mw-graph-empty">No source yet. Attach a script in the chat to start the graph.</div>}
     </div>
   );
 }

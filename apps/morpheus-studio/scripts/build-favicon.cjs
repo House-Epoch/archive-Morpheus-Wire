@@ -5,7 +5,7 @@
 //
 // Uses `sharp` (libvips-backed) for the rasterization, then hand-emits
 // a BMP-based ICO with multiple frames. Pillow is not available in this
-// repo's Python runtime on Windows ARM64; Node + sharp is already in
+// repo's toolchain on Windows ARM64; Node + sharp is already in
 // node_modules so we stay within the frontend toolchain.
 
 const fs = require('fs');

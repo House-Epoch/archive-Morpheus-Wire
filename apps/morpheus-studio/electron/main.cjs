@@ -1,309 +1,116 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, session, Menu, protocol, screen } = require('electron');
+// Electron shell: starts the local engine (engine/server.mjs), waits for its health route, then shows the UI.
+// The engine serves the built UI itself (dist/) and the /api routes, so the window needs no other bridge.
+const { app, BrowserWindow, Menu, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const os = require('os');
-const { pathToFileURL } = require('url');
-const { spawnSync } = require('child_process');
-const { rendererBoundary, APP_ORIGIN } = require('./renderer-boundary.cjs');
-const { handleAppRequest } = require('./app-protocol.cjs');
+const net = require('net');
+const http = require('http');
+const { spawn } = require('child_process');
 const { resolveAppIcon } = require('./app-icon.cjs');
-const { createStudioChannels } = require('./studio-channels.cjs');
-const { backendRoot, findPython: resolvePython, defaultProjectsDir } = require('./engine.cjs');
 
-const SETTINGS_FILE = process.env.MORPHEUS_SETTINGS_FILE || path.join(os.homedir(), '.morpheuswire', 'settings.json');
-const LOCAL_WORKSPACE_DATABASE = process.env.MORPHEUS_LOCAL_WORKSPACE_DB ||
-  path.join(os.homedir(), '.morpheuswire', 'local_workspace.sqlite3');
+const studioRoot = path.resolve(__dirname, '..');
+const devUrl = process.env.VITE_DEV_SERVER_URL || '';
+const stateFile = () => path.join(app.getPath('userData'), 'window-state.json');
 
-function loadLocalSettings() {
-  try { return JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch { return {}; }
-}
+let mainWindow = null;
+let engine = null;
+let quitting = false;
 
-function saveWindowState(bounds, maximized) {
-  // Merge into the existing settings file; never clobber other keys.
-  const settings = loadLocalSettings();
-  settings.electron = {
-    ...(settings.electron || {}),
-    windowWidth: Math.round(bounds.width),
-    windowHeight: Math.round(bounds.height),
-    windowX: Math.round(bounds.x),
-    windowY: Math.round(bounds.y),
-    windowMaximized: Boolean(maximized),
-  };
+const say = (msg) => console.log(`[shell] ${msg}`);
+
+function readState() { try { return JSON.parse(fs.readFileSync(stateFile(), 'utf8')); } catch { return {}; } }
+function saveState(win) {
   try {
-    fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
-    fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2), 'utf8');
-  } catch {}
+    const b = win.getNormalBounds();
+    fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
+    fs.writeFileSync(stateFile(), JSON.stringify({ ...b, maximized: win.isMaximized() }));
+  } catch { /* window state is a convenience only */ }
 }
 
-const repoRoot = backendRoot({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, devRoot: path.resolve(__dirname, '../../..') });
-const findPython = () => resolvePython({ settings: loadLocalSettings(), root: repoRoot });
-
-function projectsRoot() {
-  const configured = loadLocalSettings()?.workspace?.defaultProjectsDir;
-  if (typeof configured === 'string' && configured.trim()) return path.resolve(configured.trim());
-  return defaultProjectsDir({ packaged: app.isPackaged, documentsPath: app.getPath('documents') });
-}
-// The installed app carries FFmpeg in resources/bin; every engine process finds it on PATH.
-if (app.isPackaged) {
-  const bundledBin = path.join(process.resourcesPath, 'bin');
-  if (fs.existsSync(bundledBin)) process.env.PATH = `${bundledBin}${path.delimiter}${process.env.PATH || ''}`;
-  // The bundled Python carries its own packages; a user's own site-packages must not shadow them.
-  process.env.PYTHONNOUSERSITE = '1';
-  // Story text is full of typographic characters; never let a legacy console code page reject them.
-  process.env.PYTHONUTF8 = '1';
-}
-// Every engine process inherits this, so `init auto` lands somewhere writable.
-const initialProjectsRoot = projectsRoot();
-if (initialProjectsRoot && !process.env.MORPHEUS_PROJECTS_DIR) process.env.MORPHEUS_PROJECTS_DIR = initialProjectsRoot;
-
-const rendererDevUrl = process.env.VITE_DEV_SERVER_URL || `http://localhost:${loadLocalSettings()?.servers?.vitePort || 5173}`;
-const rendererDist = path.join(__dirname, '../dist');
-const trustedRenderer = rendererBoundary({ devUrl: rendererDevUrl });
-// The installed UI is served from app://studio so it and project media share one origin.
-protocol.registerSchemesAsPrivileged([
-  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
-]);
-let mainWindow;
-let splashWindow = null;
-let splashShownAt = 0;
-// The launch splash stays long enough for the mark to read, then hands over to the studio.
-const SPLASH_MIN_MS = 2600;
-
-function handleTrusted(channel, handler) {
-  ipcMain.handle(channel, (event, args) => {
-    if (!mainWindow || event.sender !== mainWindow.webContents ||
-        !trustedRenderer.allowedFrame(event.senderFrame, mainWindow.webContents)) {
-      throw new Error('This native operation requires the Morpheus application window.');
-    }
-    return handler(args ?? {}, event);
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
   });
 }
 
-const studio = createStudioChannels({
-  repoRoot, python: findPython, settingsFile: SETTINGS_FILE, workspaceDb: LOCAL_WORKSPACE_DATABASE,
-  projectsRoot, scanRepoProjects: !app.isPackaged, packaged: app.isPackaged,
-  chatTimeout: () => loadLocalSettings()?.llm?.timeoutSeconds,
-});
-for (const [channel, handler] of Object.entries(studio.handlers)) {
-  handleTrusted(channel, (args, event) => handler(args, { progress: (p) => event.sender.send('pipeline:progress', p) }));
-}
-app.on('before-quit', () => studio.dispose());
-
-handleTrusted('dialog:selectDirectory', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory'], title: 'Choose a folder' });
-  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
-});
-handleTrusted('dialog:selectFiles', async () => {
-  const result = await dialog.showOpenDialog(mainWindow, { properties: ['openFile', 'multiSelections'], title: 'Add to the chat' });
-  return result.canceled ? [] : result.filePaths;
-});
-handleTrusted('shell:openInExplorer', ({ path: target }) => {
-  if (target) shell.showItemInFolder(target);
-  return true;
-});
-handleTrusted('settings:openFile', async () => {
-  if (!fs.existsSync(SETTINGS_FILE)) await studio.handlers['settings:get']().catch(() => null);
-  if (!fs.existsSync(SETTINGS_FILE)) return { ok: false, error: 'Settings file could not be found.' };
-  shell.showItemInFolder(SETTINGS_FILE);
-  return { ok: true, path: SETTINGS_FILE };
-});
-/** PATH as Windows has it now (machine, then user), or null when it cannot be read. */
-function currentWindowsPath() {
-  if (process.platform !== 'win32') return null;
-  const read = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-    "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')"],
-  { encoding: 'utf8', windowsHide: true, timeout: 10000 });
-  const value = read.status === 0 ? String(read.stdout || '').trim().replace(/;+$/, '') : '';
-  return value || null;
+function healthy(port) {
+  return new Promise((resolve) => {
+    const req = http.get({ host: '127.0.0.1', port, path: '/api/health', timeout: 1500 }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => { try { resolve(res.statusCode === 200 && JSON.parse(body).ok === true); } catch { resolve(false); } });
+    });
+    req.on('error', () => resolve(false));
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+  });
 }
 
-// One restart path for the menu and the renderer: stop everything the studio
-// started (running stages, engine and model CLI processes, sign-in), then
-// relaunch the whole app on a fresh PATH, so tools installed or updated from
-// Settings during this session (Node.js, model CLIs, Higgsfield) are found.
-async function restartApp() {
-  try { await studio.dispose(); } catch {}
-  const fresh = currentWindowsPath();
-  if (fresh) process.env.PATH = fresh; // the relaunched app prepends its bundled tools again
-  app.relaunch();
-  app.exit(0);
+async function startEngine() {
+  const port = Number(process.env.MORPHEUS_ENGINE_PORT) || await freePort();
+  // Electron's own node runtime: no system Node.js is needed.
+  engine = spawn(process.execPath, [path.join(studioRoot, 'engine', 'server.mjs'), '--port', String(port)], {
+    cwd: studioRoot, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', MORPHEUS_ENGINE_PORT: String(port) },
+  });
+  say(`engine spawned pid=${engine.pid} port=${port}`);
+  engine.stdout.on('data', (d) => process.stdout.write(`[engine] ${d}`));
+  engine.stderr.on('data', (d) => process.stderr.write(`[engine] ${d}`));
+  let exited = null;
+  engine.on('exit', (code) => { exited = code; engine = null; say(`engine exited code=${code}`); if (!quitting) app.quit(); });
+  for (let i = 0; i < 120; i++) {
+    if (exited !== null) throw new Error(`The engine stopped during start-up (exit ${exited}).`);
+    if (await healthy(port)) { say(`engine health ok port=${port}`); return port; }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error('The engine did not answer its health route in time.');
 }
 
-handleTrusted('app:restart', () => { restartApp(); });
+function stopEngine() {
+  quitting = true;
+  if (engine && !engine.killed) { try { engine.kill(); } catch { /* already gone */ } }
+}
 
-// ---------------------------------------------------------------------------
-// Window
-
-/** The animated Morpheus Wire mark, on screen at once while the studio loads behind it. */
-function createSplash() {
+function createWindow(url) {
+  const st = readState();
   const icon = resolveAppIcon();
-  splashWindow = new BrowserWindow({
-    width: 560, height: 380, frame: false, transparent: true, resizable: false, maximizable: false,
-    minimizable: false, fullscreenable: false, center: true, alwaysOnTop: true, skipTaskbar: true,
-    title: 'Morpheus Wire', backgroundColor: '#00000000', ...(icon ? { icon } : {}),
+  mainWindow = new BrowserWindow({
+    width: st.width || 1440, height: st.height || 920,
+    ...(Number.isFinite(st.x) && Number.isFinite(st.y) ? { x: st.x, y: st.y } : {}),
+    minWidth: 1024, minHeight: 700, title: 'Morpheus Wire', backgroundColor: '#060b12', show: false,
+    ...(icon ? { icon } : {}),
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
   });
-  // Shown at once: the window stays transparent until the mark paints, and the studio (whose own
-  // first paint is just as quick) waits out the splash's minimum from here.
-  splashShownAt = Date.now();
-  splashWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  splashWindow.webContents.on('will-navigate', (event) => event.preventDefault());
-  splashWindow.on('closed', () => { splashWindow = null; });
-  const query = `?v=${encodeURIComponent(app.getVersion())}`;
-  const builtSplash = fs.existsSync(path.join(rendererDist, 'splash.html'));
-  if ((process.env.NODE_ENV === 'production' || app.isPackaged) && builtSplash) {
-    splashWindow.loadURL(`${APP_ORIGIN}/splash.html${query}`).catch(() => splashWindow?.close());
-  } else {
-    splashWindow.loadURL(`${rendererDevUrl}/splash.html${query}`).catch(() => {
-      if (builtSplash) splashWindow?.loadURL(`${APP_ORIGIN}/splash.html${query}`).catch(() => splashWindow?.close());
-      else splashWindow?.close();
-    });
-  }
-}
-
-/** Show the studio once it has painted and the splash has had its moment; the splash fades out. */
-function revealMain() {
-  const wait = splashWindow && splashShownAt ? Math.max(0, SPLASH_MIN_MS - (Date.now() - splashShownAt)) : 0;
-  setTimeout(() => {
-    mainWindow?.show();
-    const splash = splashWindow;
-    if (!splash) return;
-    let opacity = 1;
-    const fade = setInterval(() => {
-      opacity -= 0.1;
-      if (opacity <= 0 || splash.isDestroyed()) {
-        clearInterval(fade);
-        if (!splash.isDestroyed()) splash.close();
-        return;
-      }
-      splash.setOpacity(opacity);
-    }, 22);
-  }, wait);
-}
-
-function createWindow() {
-  const appIconPath = resolveAppIcon();
-  const settings = loadLocalSettings();
-  const saved = settings?.electron || {};
-  // Restore the previous position only when it lands on a display that exists.
-  const position = {};
-  if (Number.isFinite(saved.windowX) && Number.isFinite(saved.windowY)) {
-    const rect = { x: saved.windowX, y: saved.windowY, width: saved.windowWidth || 1440, height: saved.windowHeight || 920 };
-    const onScreen = screen.getAllDisplays().some((d) => {
-      const a = d.workArea;
-      return rect.x < a.x + a.width && rect.x + rect.width > a.x && rect.y < a.y + a.height && rect.y + rect.height > a.y;
-    });
-    if (onScreen) { position.x = saved.windowX; position.y = saved.windowY; }
-  }
-  mainWindow = new BrowserWindow({
-    width: saved.windowWidth || 1440,
-    height: saved.windowHeight || 920,
-    ...position,
-    minWidth: 1024,
-    minHeight: 700,
-    title: 'Morpheus Wire',
-    backgroundColor: '#060b12',
-    // Native framed window: the caption bar carries minimize, maximize/restore
-    // and close with the platform's spacing, and the menu bar stays visible.
-    frame: true,
-    titleBarStyle: 'default',
-    autoHideMenuBar: false,
-    show: false,
-    ...(appIconPath ? { icon: appIconPath } : {}),
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      nodeIntegration: false,
-      contextIsolation: true,
-      // Electron 44.5.1 on Windows does not expose the configured preload with
-      // sandbox=true. Node integration stays off and IPC frame validation stays on.
-      sandbox: false,
-      // The installed app serves media from its own origin; only the dev server
-      // needs its media requests redirected to local files.
-      webSecurity: app.isPackaged,
-    },
-  });
-  if (saved.windowMaximized) mainWindow.maximize();
-  // Paint only when the UI is ready, so the window never flashes a blank frame.
-  mainWindow.once('ready-to-show', () => revealMain());
-  // Remember the frame for the next launch (and for Restart).
-  mainWindow.on('close', () => {
-    if (!mainWindow) return;
-    saveWindowState(mainWindow.getNormalBounds(), mainWindow.isMaximized());
-  });
-  if (appIconPath && typeof mainWindow.setIcon === 'function') {
-    try { mainWindow.setIcon(appIconPath); } catch {}
-  }
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  mainWindow.webContents.on('will-navigate', (event) => {
-    if (!trustedRenderer.allowedUrl(event.url)) event.preventDefault();
-  });
-  mainWindow.webContents.on('will-redirect', (event) => {
-    if (event.isMainFrame && !trustedRenderer.allowedUrl(event.url)) event.preventDefault();
-  });
-  const builtUi = fs.existsSync(path.join(rendererDist, 'index.html'));
-  if ((process.env.NODE_ENV === 'production' || app.isPackaged) && builtUi) {
-    mainWindow.loadURL(`${APP_ORIGIN}/index.html`);
-  } else {
-    mainWindow.loadURL(rendererDevUrl).catch(() => {
-      if (builtUi) mainWindow.loadURL(`${APP_ORIGIN}/index.html`);
-      else setTimeout(() => mainWindow.loadURL(rendererDevUrl), 1500);
-    });
-  }
-  if (settings?.electron?.devTools === true) mainWindow.webContents.openDevTools({ mode: 'detach' });
+  if (st.maximized) mainWindow.maximize();
+  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.on('close', () => { if (mainWindow) saveState(mainWindow); });
   mainWindow.on('closed', () => { mainWindow = null; });
+  // The window only ever shows the UI origin; anything else opens in the system browser.
+  const origin = new URL(url).origin;
+  mainWindow.webContents.setWindowOpenHandler(({ url: target }) => {
+    if (/^https?:/i.test(target)) shell.openExternal(target);
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (event, target) => {
+    if (new URL(target).origin !== origin) { event.preventDefault(); if (/^https?:/i.test(target)) shell.openExternal(target); }
+  });
+  mainWindow.webContents.on('did-finish-load', () => say(`window loaded ${mainWindow?.webContents.getURL()}`));
+  mainWindow.webContents.on('did-fail-load', (_e, code, desc, failed) => say(`window load failed ${code} ${desc} ${failed}`));
+  mainWindow.loadURL(url);
 }
 
-function buildAppMenu() {
-  return Menu.buildFromTemplate([
-    { label: 'File', submenu: [
-      { label: 'Open Settings File…', click: () => { if (fs.existsSync(SETTINGS_FILE)) shell.showItemInFolder(SETTINGS_FILE); } },
-      { type: 'separator' },
-      // Relaunches the Electron app and every process it drives (engine
-      // channels, MCP sessions); each starts fresh on the way back up.
-      { label: 'Restart Morpheus Wire', accelerator: 'CmdOrCtrl+Shift+R', click: () => { restartApp(); } },
-      { type: 'separator' },
-      { role: 'quit' },
-    ] },
-    { label: 'View', submenu: [
-      { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => mainWindow?.webContents.reload() },
-      { type: 'separator' },
-      { role: 'toggleDevTools' },
-      { type: 'separator' },
-      { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
-      { type: 'separator' },
-      { role: 'togglefullscreen' },
-    ] },
-  ]);
-}
+app.on('before-quit', stopEngine);
+app.on('window-all-closed', () => app.quit());
 
-app.whenReady().then(() => {
-  if (process.platform === 'win32') app.setAppUserModelId('io.morpheuswire.studio');
-  Menu.setApplicationMenu(buildAppMenu());
-  protocol.handle('app', (request) => handleAppRequest(request, { distDir: rendererDist, mediaFile: studio.mediaFile }));
-  createSplash();
-  // On the dev server, project media URLs are redirected to the verified local files.
-  session.defaultSession.webRequest.onBeforeRequest(
-    { urls: ['http://*/api/projects/*/file/*', 'http://*/api/projects/*/thumbnail/*', 'http://*/bridge/projects/*/cover*'] },
-    (details, callback) => {
-      try {
-        if (!mainWindow || details.webContentsId !== mainWindow.webContents.id ||
-            !trustedRenderer.allowedFrame(details.frame, mainWindow.webContents)) {
-          return callback({});
-        }
-        const file = studio.mediaFile(details.url);
-        if (file) return callback({ redirectURL: pathToFileURL(file).toString() });
-      } catch {
-        // Invalid or uncontained requests never become local file redirects.
-      }
-      callback({});
-    },
-  );
-  createWindow();
-});
-
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
-app.on('activate', () => {
-  if (mainWindow === null) createWindow();
+app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null);
+  try {
+    const port = await startEngine();
+    createWindow(devUrl || `http://127.0.0.1:${port}/`);
+  } catch (e) {
+    say(`start-up failed: ${e.message}`);
+    stopEngine();
+    app.exit(1);
+  }
 });
