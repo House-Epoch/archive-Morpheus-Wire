@@ -72,6 +72,7 @@ column. Condensed:
 | proposed-nosweep | Power Rangers | 3 | 0.883 ± 0.114 | 1.00 | 0.75 | 141 ± 24 | 65 ± 14 | 0.44M |
 | charslice-v4 | Power Rangers | 5 | 0.870 ± 0.075 | 0.94 | 0.71 | – | – | 34k |
 | charslice-v1 (Story Atom text verbatim) | Power Rangers | 5 | 0.847 ± 0.077 | 1.00 | 0.71 | – | – | 34k |
+| **asbuilt (current order)** | Julie | 3 | **0.540 ± 0.192** | 0.84 | 0.23 | **0** | 38 ± 13 | 6.50M |
 | **asbuilt (current order)** | Power Rangers | 3 | **0.292 ± 0.047** | 0.84 | 0.28 | **0** | 23 ± 16 | 1.96M |
 
 Usage for the whole night so far: 1,876+ calls, all Codex gpt-6-luna medium, about 44M input tokens (8.8M cached). 0 Claude.
@@ -171,6 +172,18 @@ prompt, kept unchanged under 13c, so this is reported, not changed.
 sweep and living. Identity 0.40 ± 0.06 (precision 0.82, recall 0.28), consistency 0.36, 0 speaker links, 14 nested locations, 163 window-level
 L5 nodes, 6.1M tokens, about 34 min. Against `e2e-proposed3`: 0.96 ± 0.05, 92 speaker links, 56 nested, 4.7M tokens. (proposed3's
 wall time, about 47 min, was measured while other runs shared Codex.)
+
+**Cycle 23: Julie end to end (`e2e-proposed3`, ×3).** Luna Stage 1 on all 935 points, then proposed3. Identity **0.87 ±
+0.03** (precision 0.93), consistency 0.54, 188 speaker links, dialogue 99.7% byte-exact, 9.3M tokens, about 65 min. Lower than proposed3 on the
+older Julie Stage 1 baseline (0.96). Luna's Stage 1 writes 151–161 character nodes here (baseline 125), with 18–23 fragment names,
+and the gold covers fewer of them (45–54 scored pairs). Wrong pairs are fragment mix-ups ("IE" under Evan, "AN" under Adrian). Location
+nesting was unstable in this setting (73 ± 65; one run's location passes came back nearly empty). The matching `e2e-asbuilt`
+Julie runs were stopped by the 2-hour background limit during their sweep after Stage 1 finished. They are marked INCOMPLETE and
+not measured. Julie's current-order comparison is done on the existing Julie Stage 1 baseline instead (cycle 24).
+
+**Cycle 24: Julie, current order (`asbuilt`, ×3) on the same Stage 1 baseline.** Identity **0.54 ± 0.19** (precision
+0.84), consistency 0.23, 0 speaker links, 38 nested, 6.5M tokens, about 18 min. Against `proposed3-nosweep`: **0.964 ± 0.005**, 168 speaker
+links, 142 nested, 0.77M tokens.
 
 **Cycle 21: Stage 1 kind line (Q29, research only), first 120 points ×2.** Inconclusive. Both versions write a few
 non-people as characters in this stretch ("Running Footsteps", "Screaming" as built; "Rita's powerless state" and two action
