@@ -42,7 +42,7 @@ export function Settings({ providers, onClose, onChanged }: { providers: Provide
             if (Number.isInteger(v) && v >= 1 && v <= 40) localStorage.setItem('mw.stage1Cap', String(v));
           }} onBlur={() => setCap(Number(localStorage.getItem('mw.stage1Cap')) || 10)} />
         </label>
-        <p className="mw-muted">Each 25-word moment is read by one short-lived worker. More workers finish sooner and use your plan's limits faster.</p>
+        <p className="mw-muted">Each 25-token moment is read by one short-lived worker. More workers finish sooner and use your plan's limits faster.</p>
         <div className="mw-actions"><button className="mw-btn" onClick={onClose}>Done</button></div>
       </div>
     </div>

@@ -33,7 +33,8 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 
 export const engine = {
   health: () => req<{ ok: boolean; projects_root: string }>('GET', '/health'),
-  providers: () => req<{ providers: Provider[]; stage1_defaults: { provider: string; model: string; effort: string; cap: number } }>('GET', '/providers'),
+  providers: () => req<{ providers: Provider[] }>('GET', '/providers'),
+  stage1Plan: (id: string) => req<{ provider: string; model?: string; effort?: string; source: 'chat_selection' | 'first_connected' }>('GET', `/projects/${id}/stage1/plan`),
   install: (id: string) => req<Provider>('POST', `/providers/${id}/install`),
   authorize: (id: string) => req<Provider & { authUrl?: string }>('POST', `/providers/${id}/authorize`),
 
@@ -50,6 +51,9 @@ export const engine = {
     return data as { project_id: string; file: string };
   },
   stage1: (id: string, opts: { cap?: number; model?: string; effort?: string; providers?: string[] } = {}) => req('POST', `/projects/${id}/stage1`, opts),
+  jobs: (id: string) => req<{ running: { kind: string; started_at: string }[] }>('GET', `/projects/${id}/jobs`),
+  cancelStage1: (id: string) => req('POST', `/projects/${id}/stage1/cancel`, {}),
+  cancelStage2: (id: string) => req('POST', `/projects/${id}/stage2/cancel`, {}),
   stage2: (id: string, opts: { provider?: string; model?: string; effort?: string } = {}) => req('POST', `/projects/${id}/stage2`, opts),
 
   chat: (id: string) => req<{ selection: { provider: string; model?: string; reasoningEffort?: string } | null; history: ChatTurn[] }>('GET', `/projects/${id}/chat`),

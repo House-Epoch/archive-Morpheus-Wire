@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { engine, type EngineEvent, type Project, type Provider } from '../lib/engine';
 import { BrandMark } from '../components/studio/BrandMark';
-import { shortName } from '../lib/names';
+import { shortName, EFFORTS } from '../lib/names';
 
 type Line = { id: string; role: 'user' | 'director' | 'activity' | 'error'; text: string };
-const EFFORTS = ['medium', 'high', 'xhigh'];   // low / minimal are never offered here
 
 /** The project's one persistent conversation, driven through the person's own CLI with the local tools. */
-export function Chat({ project, providers, lastEvent, hasSource, onSourceAdded }: {
-  project: Project; providers: Provider[]; lastEvent: EngineEvent | null; hasSource: boolean; onSourceAdded: () => void;
+export function Chat({ project, providers, lastEvent, hasSource, onSourceAdded, onSelectionChanged }: {
+  project: Project; providers: Provider[]; lastEvent: EngineEvent | null; hasSource: boolean; onSourceAdded: () => void; onSelectionChanged?: () => void;
 }) {
   const [lines, setLines] = useState<Line[]>([]);
   const [text, setText] = useState('');
@@ -42,6 +41,8 @@ export function Chat({ project, providers, lastEvent, hasSource, onSourceAdded }
     if (e.type === 'source_added') add({ role: 'activity', text: `Added ${e.file}; cutting it into moments` });
     if (e.type === 'stage1_start') add({ role: 'activity', text: `Extracting ${e.remaining} moments with ${e.cap} workers` });
     if (e.type === 'stage1_done') add({ role: 'activity', text: `Extracted ${e.this_run} moments · ${e.written} writes · ${e.rejected} rejected · ${e.flagged} flagged` });
+    if (e.type === 'stage1_cancelled') add({ role: 'activity', text: `Extraction cancelled; ${e.judged} moments are saved and will be reused` });
+    if (e.type === 'stage2_cancelled') add({ role: 'activity', text: 'Alignment cancelled' });
     if (e.type === 'stage2_start') add({ role: 'activity', text: `Aligning the graph with ${e.provider}` });
     if (e.type === 'stage2_done') add({ role: e.status === 'ok' ? 'director' : 'error', text: e.text || `Stage 2 ended at ${e.stage}` });
   }, [lastEvent, project.id]);
@@ -58,7 +59,7 @@ export function Chat({ project, providers, lastEvent, hasSource, onSourceAdded }
     const next = { provider, model: provider === 'codex' ? 'gpt-6-luna' : undefined, effort: effort ?? sel?.effort ?? 'medium' };
     const prev = sel;
     setSel(next);   // show the choice at once; roll back if the engine refuses it
-    try { await engine.select(project.id, next); } catch (e: any) { setSel(prev); add({ role: 'error', text: e.message }); }
+    try { await engine.select(project.id, next); onSelectionChanged?.(); } catch (e: any) { setSel(prev); add({ role: 'error', text: e.message }); }
   };
   const attach = async (f: File) => {
     add({ role: 'activity', text: `Reading ${f.name}…` });

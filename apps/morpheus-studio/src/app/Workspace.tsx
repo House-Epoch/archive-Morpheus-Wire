@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { shortName } from '../lib/names';
 import { engine, openIssues, type EngineEvent, type GraphPayload, type Project, type Provider } from '../lib/engine';
 import { Chat } from './Chat';
 import { GraphTab, StoryAtomBadge } from './GraphTab';
@@ -14,6 +15,7 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
   const [chatWidth, setChatWidth] = useState(() => Number(localStorage.getItem('mw.chatWidth')) || 520);
   const pending = useRef<number | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
+  const [planKey, setPlanKey] = useState(0);   // bumps when the chat selection changes, so the derived Stage 1 setting is re-read
 
   const [sourceCount, setSourceCount] = useState(project.sources?.length ?? 0);   // scripts AND songs/clips the person added
   const load = useCallback(async () => {
@@ -22,16 +24,27 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
   }, [project.id]);
   useEffect(() => { load(); }, [load]);
 
+  // first paint and while a job runs: ask the engine what is running (jobs survive closing and reopening a project)
+  const syncJobs = useCallback(() => engine.jobs(project.id).then(r => {
+    const kinds = r.running.map(j => j.kind);
+    setStage1(s => ({ ...s, running: kinds.includes('stage1') }));
+    setStage2(s => ({ ...s, running: kinds.includes('stage2') }));
+  }).catch(() => {}), [project.id]);
+  useEffect(() => { syncJobs(); }, [syncJobs]);
+  const anyRunning = stage1.running || stage2.running;
+  useEffect(() => { if (!anyRunning) return; const t = window.setInterval(syncJobs, 5000); return () => window.clearInterval(t); }, [anyRunning, syncJobs]);
+
   // live: progress events and graph changes from the engine (debounced reloads keep the navigator smooth)
   useEffect(() => {
     const e = lastEvent;
     if (!e || e.project !== project.id) return;
     if (e.type === 'stage1_start') setStage1({ applied: e.total - e.remaining, total: e.total, running: true });
     if (e.type === 'stage1_progress') setStage1(s => ({ ...s, applied: e.applied, total: e.total, written: e.written, rejected: e.rejected, running: true }));
-    if (e.type === 'stage1_done' || e.type === 'stage1_error') setStage1(s => ({ ...s, running: false, ...(e.applied ? { applied: e.applied } : {}) }));
+    if (e.type === 'stage1_done' || e.type === 'stage1_error' || e.type === 'stage1_cancelled') load();   // the cursor and counts come from the graph, so refresh them now
+    if (e.type === 'stage1_done' || e.type === 'stage1_error' || e.type === 'stage1_cancelled') setStage1(s => ({ ...s, running: false, ...(e.applied ? { applied: e.applied } : {}) }));
     if (e.type === 'stage2_start' || e.type === 'stage2_progress') setStage2(s => ({ ...s, running: true }));
     if (e.type === 'stage2_round') setStage2(s => ({ ...s, round: e.round + 1, last: e.status }));
-    if (e.type === 'stage2_done' || e.type === 'stage2_error') { setStage2({ running: false, last: e.error || e.status }); load(); }
+    if (e.type === 'stage2_done' || e.type === 'stage2_error' || e.type === 'stage2_cancelled') { setStage2({ running: false, last: e.error || e.status }); load(); }
     if (e.graph_changed && pending.current === null) pending.current = window.setTimeout(() => { pending.current = null; load(); }, 900);
   }, [lastEvent, project.id, load]);
 
@@ -50,7 +63,7 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
 
   return (
     <div className="mw-workspace" style={{ gridTemplateColumns: `${chatWidth}px 8px minmax(0,1fr)` }}>
-      <Chat project={project} providers={providers} lastEvent={lastEvent} hasSource={Boolean(data?.graph.timepoints.length) || sourceCount > 0} onSourceAdded={load} />
+      <Chat project={project} providers={providers} lastEvent={lastEvent} hasSource={Boolean(data?.graph.timepoints.length) || sourceCount > 0} onSourceAdded={load} onSelectionChanged={() => setPlanKey(k => k + 1)} />
       <div className="mw-splitter" onPointerDown={drag} role="separator" aria-orientation="vertical"><span /></div>
       <section className="mw-right">
         <nav className="mw-tabs">
@@ -58,7 +71,7 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
           <button className={tab === 'video' ? 'is-on' : ''} onClick={() => setTab('video')}>Video</button>
           <div className="mw-tabs-right">
             <StoryAtomBadge done={progress} total={total} stage={data?.job?.stage} running={stage1.running} issues={openIssues(data?.job ?? null)} />
-            <PregraphControls project={project} total={total} extracted={progress} stage={data?.job?.stage} running={stage1.running} aligning={stage2.running} round={stage2.round} />
+            <PregraphControls planKey={planKey} project={project} total={total} extracted={progress} stage={data?.job?.stage} running={stage1.running} aligning={stage2.running} round={stage2.round} />
             <button className="mw-icon-btn" title="Use this project from another AI app" aria-label="Use from another AI app" onClick={() => setConnectOpen(true)}>⧉</button>
           </div>
         </nav>
@@ -72,21 +85,37 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
 }
 
 /** Stage 1 (parallel extract) and Stage 2 (cleanup to SATISFIED). Explicit buttons; the chat can also start them. */
-function PregraphControls({ project, total, extracted, stage, running, aligning, round }: { project: Project; total: number; extracted: number; stage?: string; running: boolean; aligning: boolean; round?: number }) {
+function PregraphControls({ planKey, project, total, extracted, stage, running, aligning, round }: { planKey: number; project: Project; total: number; extracted: number; stage?: string; running: boolean; aligning: boolean; round?: number }) {
   const [busy, setBusy] = useState('');
+  const [plan, setPlan] = useState<{ provider: string; model?: string; effort?: string; source: string } | null>(null);
+  useEffect(() => { engine.stage1Plan(project.id).then(setPlan).catch(() => setPlan(null)); }, [project.id, planKey]);
+  const planLabel = plan ? `Time points: ${shortName(plan.provider)}${plan.model ? ' ' + plan.model.replace(/^./, c => c.toUpperCase()) : ''} · ${plan.effort ?? 'default'}` : '';
+  const planNote = plan ? `Time points run on ${planLabel.replace('Time points: ', '')} (${plan.source === 'chat_selection' ? 'the chat's provider' : 'first connected provider'}, lightest model, lowest effort)` : undefined;
   const run = async (which: 1 | 2) => {
-    setBusy(which === 1 ? 'Starting…' : 'Starting…');
+    setBusy('Starting…');
     try { which === 1 ? await engine.stage1(project.id, { cap: Number(localStorage.getItem('mw.stage1Cap')) || undefined }) : await engine.stage2(project.id); }
     catch (e: any) { alert(e.message); } finally { setBusy(''); }
   };
+  const cancel = async (which: 1 | 2) => { try { await (which === 1 ? engine.cancelStage1(project.id) : engine.cancelStage2(project.id)); } catch (e: any) { alert(e.message); } };
+  const cancelBtn = (which: 1 | 2) => <button className="mw-btn mw-btn-sm" onClick={() => cancel(which)} title="Stop this run; saved work is kept">Cancel</button>;
   if (!total) return null;
+  if (running || aligning) return (   // a job is already running (possibly started before this view opened): no second start, only Cancel
+    <>
+      <button className={'mw-btn mw-btn-sm' + (running ? ' mw-btn-primary' : '')} disabled title="A run is in progress; the graph updates as it goes">
+        {running ? `Extracting ${extracted} / ${total}` : `Aligning…${round && round > 1 ? ` (round ${round})` : ''}`}
+      </button>
+      {cancelBtn(running ? 1 : 2)}
+    </>);
   if (stage === 'extract') return (
-    <button className="mw-btn mw-btn-sm mw-btn-primary" disabled={running || !!busy} onClick={() => run(1)}>
-      {running ? `Extracting ${extracted} / ${total}` : busy || (extracted ? `Continue extract (${extracted}/${total})` : `Extract ${total} moments`)}
-    </button>);
+    <>
+      {planLabel && <span className="mw-muted" title={planNote}>{planLabel}</span>}
+      <button className="mw-btn mw-btn-sm mw-btn-primary" disabled={!!busy} title={planNote} onClick={() => run(1)}>
+        {busy || (extracted ? `Continue extract (${extracted}/${total})` : `Extract ${total} moments`)}
+      </button>
+    </>);
   if (stage && stage !== 'satisfied') return (
-    <button className="mw-btn mw-btn-sm" disabled={aligning || !!busy} onClick={() => run(2)} title={aligning ? 'Stage 2 is running; the graph updates as it goes' : undefined}>
-      {aligning ? `Aligning…${round && round > 1 ? ` (round ${round})` : ''}` : busy || 'Align graph (Stage 2)'}
+    <button className="mw-btn mw-btn-sm" disabled={!!busy} onClick={() => run(2)}>
+      {busy || 'Align graph (Stage 2)'}
     </button>);
   return <span className="mw-tag is-good">Graph satisfied</span>;
 }

@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { cr, mw, ROOTS, STUDIO } from './deps.mjs';
 import { PROJECTS_ROOT, listProjects, createProject, projectDir, addSourceFile, readMeta } from './projects.mjs';
 import { openRuntime } from './runtime.mjs';
-import { runStage1, runStage2, STAGE1_DEFAULTS } from './pregraph.mjs';
+import { runStage1, runStage2, lightestFor } from './pregraph.mjs';
 import { openChat } from './chat.mjs';
 import { importConnections, mediaStatus, startConnect, finishConnect, checkConnection, disconnect } from './media.mjs';
 import { renderTimeline } from './render.mjs';
@@ -29,12 +29,17 @@ const emit = (project, ev) => {
 };
 
 // ---------- open projects ----------
-const open = new Map();   // id -> { rt, chat, jobs: {stage1?, stage2?, chat?} }
+const open = new Map();   // id -> { rt, chat, closeWhenIdle }
+// Engine-wide job registry: projectId -> kind -> { kind, started_at, controller, promise }. It lives outside the open entries, so a
+// running job survives closing and reopening its project (closing a busy project keeps its runtime until the jobs settle).
+const registry = new Map();
+const runningKinds = id => [...(registry.get(id)?.keys() ?? [])];
+const runningInfo = id => [...(registry.get(id)?.values() ?? [])].map(j => ({ kind: j.kind, started_at: j.started_at }));
 async function ensureOpen(id) {
   if (open.has(id)) return open.get(id);
   const rt = await openRuntime(projectDir(id), { log, enginePort: PORT });
   await importConnections(rt).catch(e => log('media', { event: 'import_failed', error: e.message }));
-  const entry = { rt, chat: null, jobs: {} };
+  const entry = { rt, chat: null, closeWhenIdle: false };
   open.set(id, entry);
   emit(id, { type: 'project_opened', storyatom: rt.saUrl, morpheus: rt.mwUrl });
   return entry;
@@ -49,10 +54,28 @@ async function chatOf(id) {
 }
 /** Run a long job in the background, one per kind per project; progress and the end go out as events. */
 function background(id, kind, fn) {
-  const e = open.get(id);
-  if (e.jobs[kind]) throw Object.assign(new Error('ALREADY_RUNNING'), { status: 409 });
-  e.jobs[kind] = fn().catch(err => { emit(id, { type: kind + '_error', error: String(err?.message || err) }); }).finally(() => { delete e.jobs[kind]; });
+  let jobs = registry.get(id);
+  if (jobs?.has(kind)) throw Object.assign(new Error('ALREADY_RUNNING'), { status: 409 });
+  if (!jobs) registry.set(id, jobs = new Map());
+  const controller = new AbortController();
+  const job = { kind, started_at: new Date().toISOString(), controller, promise: null };
+  job.promise = Promise.resolve().then(() => fn(controller.signal)).catch(err => { emit(id, { type: kind + '_error', error: String(err?.message || err) }); }).finally(() => {
+    const m = registry.get(id);
+    if (m?.get(kind) === job) m.delete(kind);
+    if (m && !m.size) registry.delete(id);
+    const e = open.get(id);
+    if (e?.closeWhenIdle && !registry.has(id)) { open.delete(id); e.rt.close().catch(() => {}); }   // a close requested while busy completes now
+  });
+  jobs.set(kind, job);
   return { started: kind };
+}
+/** Abort one running job of a project (its signal reaches the CLI calls, which kill their child processes). */
+function cancelJob(id, kind) {
+  const job = registry.get(id)?.get(kind);
+  if (!job) throw Object.assign(new Error('NOT_RUNNING'), { status: 409 });
+  job.controller.abort();
+  emit(id, { type: kind + '_cancelling' });
+  return { cancelling: kind };
 }
 
 // ---------- http ----------
@@ -73,7 +96,9 @@ route('GET', '/api/health', async () => ({ ok: true, engine: 'morpheus-wire-loca
 // providers: the INSTALL -> AUTHORIZE -> CONNECTED button
 // mcp: this CLI can load the project's local Story Atom + Morpheus Wire tools through cli-route (process/isolation.ts mcpArgs)
 const MCP_CAPABLE = new Set(['claude', 'codex']);
-route('GET', '/api/providers', async () => ({ providers: Object.values(await router.statusAll()).map(p => ({ ...p, mcp: MCP_CAPABLE.has(p.provider) })), stage1_defaults: STAGE1_DEFAULTS }));
+// grok and antigravity (agy) are not offered by the app
+const HIDDEN_PROVIDERS = new Set(['grok', 'agy', 'antigravity']);
+route('GET', '/api/providers', async () => ({ providers: Object.values(await router.statusAll()).filter(p => !HIDDEN_PROVIDERS.has(p.provider)).map(p => ({ ...p, mcp: MCP_CAPABLE.has(p.provider) })) }));
 route('POST', '/api/providers/:id/install', async ({ id }) => router.install(id, { onProgress: m => emit(null, { type: 'provider_progress', provider: id, message: m }) }));
 route('POST', '/api/providers/:id/authorize', async ({ id }) => router.authorize(id, { onProgress: m => emit(null, { type: 'provider_progress', provider: id, message: m }) }));
 
@@ -108,19 +133,28 @@ route('GET', '/api/projects', async () => ({ root: PROJECTS_ROOT, projects: list
 route('POST', '/api/projects', async (_, body) => createProject({ name: body.name, kind: body.kind }));
 route('POST', '/api/projects/:id/open', async ({ id }) => {
   const e = await ensureOpen(id);
+  e.closeWhenIdle = false;
   // opening a project resumes its one conversation and works through any queued task without being asked
   const queued = pendingTasks(e.rt.dir);
-  if (queued && !e.jobs.chat) background(id, 'chat', async () => {
+  if (queued && !registry.get(id)?.has('chat')) background(id, 'chat', async () => {
     const c = await chatOf(id);
     emit(id, { type: 'chat_resume', queued });
     const r = await c.open();
     for (const t of r.tasksRun) emit(id, { type: 'chat_reply', status: t.status, text: t.text, error: t.error, task: true, graph_changed: true });
     emit(id, { type: 'chat_resumed', session: r.sessionId, resumed: r.resumed, tasks_run: r.tasksRun.length });
   });
-  return { ...e.rt.meta(), id, storyatom: e.rt.saUrl, morpheus: e.rt.mwUrl, running: Object.keys(e.jobs), queued_tasks: queued };
+  return { ...e.rt.meta(), id, storyatom: e.rt.saUrl, morpheus: e.rt.mwUrl, running: runningKinds(id), queued_tasks: queued };
 });
 const pendingTasks = dir => { try { return fs.readFileSync(path.join(dir, '.morpheus', 'tasks', 'queue.jsonl'), 'utf8').split(/\r?\n/).filter(Boolean).map(l => JSON.parse(l)).filter(t => !t.status || t.status === 'queued').length; } catch { return 0; } };
-route('POST', '/api/projects/:id/close', async ({ id }) => { const e = open.get(id); if (e) { await e.rt.close(); open.delete(id); } return { closed: id }; });
+route('POST', '/api/projects/:id/close', async ({ id }) => {
+  const e = open.get(id);
+  if (e && registry.has(id)) { e.closeWhenIdle = true; return { closed: id, running: runningKinds(id), deferred: true }; }   // jobs keep their runtime; they are not killed
+  if (e) { await e.rt.close(); open.delete(id); }
+  return { closed: id };
+});
+route('GET', '/api/projects/:id/jobs', async ({ id }) => ({ running: runningInfo(id) }));
+route('POST', '/api/projects/:id/stage1/cancel', async ({ id }) => cancelJob(id, 'stage1'));
+route('POST', '/api/projects/:id/stage2/cancel', async ({ id }) => cancelJob(id, 'stage2'));
 route('GET', '/api/projects/:id/graph', async ({ id }) => (await ensureOpen(id)).rt.graph());
 
 // source: raw bytes (any file), saved into <project>/source, then ingested by Story Atom (docx/pdf/fdx/txt -> text -> time points)
@@ -145,12 +179,26 @@ route('POST', '/api/projects/:id/source', async ({ id }, _b, req, url) => {
 });
 
 // pregraph
-route('POST', '/api/projects/:id/stage1', async ({ id }, body) => { const e = await ensureOpen(id); return background(id, 'stage1', () => runStage1(e.rt, { ...body, router, emit: ev => emit(id, ev) })); });
+// Stage 1 (time points) runs on the project chat's current provider at that provider's lightest model and lowest effort;
+// everything after time points keeps the person's regular selection. providers/model/effort in the body are an explicit override.
+async function stage1Plan(id) {
+  const chat = await chatOf(id), conn = await connected();
+  const sel = chat.state?.selection;   // the stored choice only: reading it must not pick (and save) a random provider
+  const provider = sel && conn.includes(sel.provider) ? sel.provider : conn[0];
+  if (!provider) throw Object.assign(new Error('NO_CONNECTED_PROVIDER'), { status: 409 });
+  return { provider, ...lightestFor(provider), source: provider === sel?.provider ? 'chat_selection' : 'first_connected' };
+}
+route('GET', '/api/projects/:id/stage1/plan', async ({ id }) => stage1Plan(id));
+route('POST', '/api/projects/:id/stage1', async ({ id }, body) => {
+  const e = await ensureOpen(id);
+  const providers = body.providers?.length ? body.providers : [(await stage1Plan(id)).provider];
+  return background(id, 'stage1', signal => runStage1(e.rt, { ...body, providers, router, emit: ev => emit(id, ev), signal }));
+});
 route('POST', '/api/projects/:id/stage2', async ({ id }, body) => {
   const e = await ensureOpen(id);
   const sel = (await chatOf(id)).currentSelection?.() ?? null;
   const provider = body.provider || sel?.provider || (await connected())[0];
-  return background(id, 'stage2', () => runStage2(e.rt, { provider, model: body.model || sel?.model, effort: body.effort, router, emit: ev => emit(id, ev) }));
+  return background(id, 'stage2', signal => runStage2(e.rt, { provider, model: body.model || sel?.model, effort: body.effort, router, emit: ev => emit(id, ev), signal }));
 });
 
 // chat
@@ -272,5 +320,5 @@ server.listen(PORT, '127.0.0.1', () => {
   const t0 = Date.now();
   mw('src/core/local.js').then(m => m.ensureTemplate()).then(t => log('engine', { event: 'db_template_ready', template: t, ms: Date.now() - t0 }), e => log('engine', { event: 'db_template_failed', error: e.message }));
 });
-const shutdown = async () => { for (const [, e] of open) await e.rt.close().catch(() => {}); process.exit(0); };
+const shutdown = async () => { for (const [, jobs] of registry) for (const [, j] of jobs) j.controller.abort(); for (const [, e] of open) await e.rt.close().catch(() => {}); process.exit(0); };
 process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
