@@ -1,0 +1,131 @@
+{
+  "harness": 2,
+  "runId": "20261023-112352_s1-asbuilt_julie-s1_codex-gpt-6-luna-medium_r1_7bab",
+  "variant": "s1-asbuilt",
+  "desc": "Stage 1 as the app runs it: Story Atom extract per time point, tool-free single calls, 10 at a time (first 120 time points).",
+  "steps": [
+    [
+      "extract",
+      {
+        "limit": 120,
+        "concurrency": 10
+      }
+    ]
+  ],
+  "script": "julie-s1",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle16",
+  "rep": 1,
+  "started_at": "2026-10-23T11:23:52.696Z",
+  "step_ms": [
+    {
+      "step": "extract",
+      "ms": 181599
+    }
+  ],
+  "error": null,
+  "wall_ms": 182156,
+  "cursor": {
+    "stage": "extract",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 424,
+    "nodes_by_kind": {
+      "dialogue": 133,
+      "characters": 33,
+      "props": 71,
+      "action": 150,
+      "time_of_day": 5,
+      "locations": 26,
+      "wardrobe": 6
+    },
+    "born_from_edges": 2,
+    "identity": {
+      "characters": 33,
+      "groups": 0,
+      "grouped_nodes": 0,
+      "floating_characters": 32,
+      "ungrouped_characters": 33,
+      "clusters": []
+    },
+    "floating": {
+      "total": 421,
+      "by_kind": {
+        "dialogue": 131,
+        "props": 71,
+        "action": 150,
+        "time_of_day": 5,
+        "locations": 26,
+        "characters": 32,
+        "wardrobe": 6
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 133,
+      "byte_exact": 133,
+      "byte_exact_pct": 100,
+      "ws_exact": 133,
+      "changed_since_stage1": 0
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "stage1": {
+      "characters": 33,
+      "fragment_characters": 3,
+      "fragment_pct": 9.1,
+      "fragment_names": [
+        "Ilo",
+        "UNE",
+        "ING"
+      ],
+      "time_points_covered": 119,
+      "nodes_per_time_point": 3.56
+    },
+    "extra": {
+      "l1_l3_nodes": 0,
+      "l5_nodes": 0,
+      "locations_nested": 1,
+      "props_owned": 1,
+      "wardrobe_worn": 2
+    },
+    "calls": {
+      "by_stage": {
+        "extract": {
+          "calls": 120,
+          "failed": 0,
+          "input": 1096628,
+          "cached": 602752,
+          "output": 27059,
+          "ms": 1369123
+        }
+      },
+      "total": {
+        "calls": 120,
+        "failed": 0,
+        "input": 1096628,
+        "cached": 602752,
+        "output": 27059,
+        "ms": 1369123
+      }
+    },
+    "applies": {
+      "extract": {
+        "jobs": 120,
+        "written": 739,
+        "rejected": 2,
+        "empty_jobs": 0
+      }
+    }
+  }
+}

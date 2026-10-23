@@ -1,0 +1,133 @@
+{
+  "harness": 2,
+  "runId": "20261023-112656_s1-context1-strict_julie-s1_codex-gpt-6-luna-medium_r1_dfsq",
+  "variant": "s1-context1-strict",
+  "desc": "Stage 1 + neighbour context, with a stricter note: never copy neighbour text into any field; dialogue only from this time point.",
+  "steps": [
+    [
+      "extract",
+      {
+        "limit": 120,
+        "concurrency": 10,
+        "context": 1,
+        "contextNote": "Never copy words from the context into any field: dialogue text, action text and every quote come only from source, exactly as written there, even when a line continues into the next time point. A name may be completed from the context only to name a character or speaker."
+      }
+    ]
+  ],
+  "script": "julie-s1",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle16",
+  "rep": 1,
+  "started_at": "2026-10-23T11:26:56.328Z",
+  "step_ms": [
+    {
+      "step": "extract",
+      "ms": 170775
+    }
+  ],
+  "error": null,
+  "wall_ms": 170788,
+  "cursor": {
+    "stage": "extract",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 426,
+    "nodes_by_kind": {
+      "dialogue": 142,
+      "props": 65,
+      "characters": 32,
+      "action": 150,
+      "time_of_day": 6,
+      "locations": 24,
+      "wardrobe": 7
+    },
+    "born_from_edges": 7,
+    "identity": {
+      "characters": 32,
+      "groups": 0,
+      "grouped_nodes": 0,
+      "floating_characters": 29,
+      "ungrouped_characters": 32,
+      "clusters": []
+    },
+    "floating": {
+      "total": 416,
+      "by_kind": {
+        "dialogue": 140,
+        "props": 65,
+        "action": 145,
+        "time_of_day": 6,
+        "locations": 24,
+        "characters": 29,
+        "wardrobe": 7
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 142,
+      "byte_exact": 142,
+      "byte_exact_pct": 100,
+      "ws_exact": 142,
+      "changed_since_stage1": 1
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "stage1": {
+      "characters": 32,
+      "fragment_characters": 3,
+      "fragment_pct": 9.4,
+      "fragment_names": [
+        "ilo",
+        "UNE",
+        "E"
+      ],
+      "time_points_covered": 120,
+      "nodes_per_time_point": 3.55
+    },
+    "extra": {
+      "l1_l3_nodes": 0,
+      "l5_nodes": 0,
+      "locations_nested": 0,
+      "props_owned": 0,
+      "wardrobe_worn": 0
+    },
+    "calls": {
+      "by_stage": {
+        "extract": {
+          "calls": 120,
+          "failed": 0,
+          "input": 1116758,
+          "cached": 612608,
+          "output": 27636,
+          "ms": 1345033
+        }
+      },
+      "total": {
+        "calls": 120,
+        "failed": 0,
+        "input": 1116758,
+        "cached": 612608,
+        "output": 27636,
+        "ms": 1345033
+      }
+    },
+    "applies": {
+      "extract": {
+        "jobs": 120,
+        "written": 755,
+        "rejected": 4,
+        "empty_jobs": 0
+      }
+    }
+  }
+}

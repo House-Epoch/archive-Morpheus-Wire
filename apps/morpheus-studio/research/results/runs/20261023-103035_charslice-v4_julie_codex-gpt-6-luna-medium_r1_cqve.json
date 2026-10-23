@@ -140,13 +140,13 @@
       }
     },
     "gold": {
-      "gold_pairs": 146,
+      "gold_pairs": 148,
       "predicted_pairs": 0,
       "correct_pairs": 0,
       "precision": 0,
       "recall": 0,
       "f1": 0,
-      "gold_identities": 12,
+      "gold_identities": 14,
       "gold_identities_complete": 0,
       "wrong_pairs": [],
       "pairs": []

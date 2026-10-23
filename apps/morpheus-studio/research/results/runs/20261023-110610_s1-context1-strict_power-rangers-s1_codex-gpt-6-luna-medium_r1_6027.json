@@ -1,0 +1,136 @@
+{
+  "harness": 2,
+  "runId": "20261023-110610_s1-context1-strict_power-rangers-s1_codex-gpt-6-luna-medium_r1_6027",
+  "variant": "s1-context1-strict",
+  "desc": "Stage 1 + neighbour context, with a stricter note: never copy neighbour text into any field; dialogue only from this time point.",
+  "steps": [
+    [
+      "extract",
+      {
+        "limit": 120,
+        "concurrency": 10,
+        "context": 1,
+        "contextNote": "Never copy words from the context into any field: dialogue text, action text and every quote come only from source, exactly as written there, even when a line continues into the next time point. A name may be completed from the context only to name a character or speaker."
+      }
+    ]
+  ],
+  "script": "power-rangers-s1",
+  "model": {
+    "provider": "codex",
+    "model": "gpt-6-luna",
+    "effort": "medium"
+  },
+  "tag": "cycle13",
+  "rep": 1,
+  "started_at": "2026-10-23T11:06:10.075Z",
+  "step_ms": [
+    {
+      "step": "extract",
+      "ms": 165587
+    }
+  ],
+  "error": null,
+  "wall_ms": 165607,
+  "cursor": {
+    "stage": "extract",
+    "done": false
+  },
+  "metrics": {
+    "nodes": 316,
+    "nodes_by_kind": {
+      "time_of_day": 4,
+      "locations": 25,
+      "action": 115,
+      "dialogue": 98,
+      "characters": 56,
+      "props": 16,
+      "wardrobe": 2
+    },
+    "born_from_edges": 17,
+    "identity": {
+      "characters": 56,
+      "groups": 0,
+      "grouped_nodes": 0,
+      "floating_characters": 51,
+      "ungrouped_characters": 56,
+      "clusters": []
+    },
+    "floating": {
+      "total": 294,
+      "by_kind": {
+        "time_of_day": 4,
+        "locations": 25,
+        "action": 104,
+        "dialogue": 92,
+        "characters": 51,
+        "props": 16,
+        "wardrobe": 2
+      }
+    },
+    "relationships": {
+      "relationship_nodes": 0,
+      "semantic_facts": 0,
+      "by_relation": {},
+      "dialogue_with_speaker": 0
+    },
+    "dialogue": {
+      "total": 98,
+      "byte_exact": 96,
+      "byte_exact_pct": 98,
+      "ws_exact": 98,
+      "changed_since_stage1": 6
+    },
+    "retired": 0,
+    "retired_source_nodes": 0,
+    "stage1": {
+      "characters": 56,
+      "fragment_characters": 6,
+      "fragment_pct": 10.7,
+      "fragment_names": [
+        "AK TAYLOR",
+        "Z",
+        "AK",
+        "ory",
+        "OMMY",
+        "Greg"
+      ],
+      "time_points_covered": 119,
+      "nodes_per_time_point": 2.66
+    },
+    "extra": {
+      "l1_l3_nodes": 0,
+      "l5_nodes": 0,
+      "locations_nested": 0,
+      "props_owned": 0,
+      "wardrobe_worn": 0
+    },
+    "calls": {
+      "by_stage": {
+        "extract": {
+          "calls": 120,
+          "failed": 0,
+          "input": 1116713,
+          "cached": 521984,
+          "output": 24082,
+          "ms": 1271213
+        }
+      },
+      "total": {
+        "calls": 120,
+        "failed": 0,
+        "input": 1116713,
+        "cached": 521984,
+        "output": 24082,
+        "ms": 1271213
+      }
+    },
+    "applies": {
+      "extract": {
+        "jobs": 120,
+        "written": 577,
+        "rejected": 8,
+        "empty_jobs": 0
+      }
+    }
+  }
+}

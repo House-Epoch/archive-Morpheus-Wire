@@ -10,29 +10,36 @@ forms and writers. Nothing is validated, repaired, retired or deleted by code. H
 
 1. **Nik's hypothesis holds.** Identity grouping fails today because the 30-time-point sweep never shows the model the
    whole cast with its evidence. Story Atom's *own* same-identity instruction, given **the whole cast at once** (each
-   character with short source quotes), groups identities well on gpt-6-luna medium. As built: **F1 0.29 ± 0.05**, consistency 0.28.
-   Whole-cast character slice: **F1 0.85–0.89**, consistency 0.71–0.73. On a second script (Julie): **0.96 ± 0.03**.
-   The earlier Opus run scores 0.73 on the same scale. The Haiku fallback (14b) was not needed.
-2. **Best and most consistent identity step: `charslice-v6x2`**: the v6 prompt (explicit method, the model lists who
-   is who before writing the forms), run twice. The second call sees the groups the first made and adds the rest.
-   Power Rangers 0.89 ± 0.06 (5 runs, precision 1.00 in every run); Julie 0.96 ± 0.03 (3 runs). About 20–40 s and about 70k input
-   tokens in total.
-3. **The experimental order beats the current order on every graph metric.** Slices (characters, props, locations) →
-   relationships → 30-point sweep → living: identity F1 **0.90 ± 0.07** vs 0.29. Dialogue lines with a speaker:
-   **113 vs 0**. Locations nested: **63 vs 23**. Relationship nodes: **49 vs 26**. It costs about 20% more tokens (2.4M vs 2.0M per
-   Power Rangers run).
-4. **Where Living fits: last.** Living before the sweep (`slices-rel-living-sweep`) lost identity quality (0.83 vs 0.97 in
-   the same debug pair) and produced 0 semantic facts. As one call (about 119k tokens), Story Atom's living stage writes
-   nothing useful on Luna, before or after. A **whole-story pass** (the entire script, which is only about 12k tokens for
-   Power Rangers, plus Story Atom's forms for the chosen kinds only, with the living-stage prompt verbatim) writes 23–34 L1–L3
-   foundation nodes and 42–50 whole-story L5 nodes with 0 rejections.
-5. **Cheapest strong pipeline: `proposed-nosweep`**: characters ×2 → props → locations → relationships → whole-story
-   foundations → whole-story L5, with no window sweep. Identity 0.88 ± 0.11 (precision 1.00), 141 speaker links, 65 nested
-   locations, 25 foundation nodes, 46 L5 nodes, at **0.44M tokens and about 11 min**. The current order needs 1.96M tokens and 16 min.
-   Whether the sweep adds enough on top to justify 2M tokens is measured in cycle 12 (`proposed-sweep`, below).
-6. **A transport bug was losing good answers (Q27).** gpt-6-luna often ends a complete reply with one stray extra `}`.
-   The app's `parseForms` dropped the whole reply. Retries then came back lazier, often as an empty form. That hits Stage 1
-   time points too. Fixed on this branch (first complete JSON object; content untouched; unit test).
+   character with short source quotes), groups identities well on gpt-6-luna medium. Current order: **F1 0.29 ± 0.05**,
+   consistency 0.28. Whole-cast character slice: **F1 0.89–0.95** (Power Rangers) and **0.95–0.97** (Julie), precision
+   0.98–1.00, consistency 0.73–0.93. The earlier Opus run scores 0.73 on the same gold. The Haiku fallback (14b) was not
+   needed, and no Claude credits were used.
+2. **Best and most consistent identity step: the v6 character slice, run 2–3 times.** v6 = an explicit method plus the model
+   listing who is who before writing the forms. Each extra pass sees the groups already written and adds what is missing.
+   Three passes: Power Rangers **0.946 ± 0.026** (consistency 0.90), Julie 0.955 ± 0.049. Two passes: Power Rangers 0.89 ± 0.06,
+   Julie **0.974 ± 0.028** (6 runs, consistency 0.93). On the shapeshifter script a third pass sometimes adds plausible
+   but unproven links. About 70–125k input tokens and under 4 minutes.
+3. **The experimental order beats the current order on every graph metric.** Slices → relationships → 30-point sweep →
+   living: identity **0.90 ± 0.07 vs 0.29**, dialogue lines with a speaker **113 vs 0**, locations nested **63 vs 23**,
+   relationship nodes **49 vs 26**, for about 20% more tokens.
+4. **Where Living fits: last, or replaced.** Living before the sweep lost identity quality and wrote 0 semantic facts. As
+   one 119k-token call, Story Atom's living stage writes nothing useful on Luna in either place. A **whole-story pass** works:
+   the whole script (about 12k tokens for Power Rangers) plus only the forms being written, with the living-stage prompt verbatim.
+   It writes 20–34 L1–L3 foundation nodes and 35–50 whole-story L5 nodes with 0 rejections.
+5. **Recommended pipeline: `proposed2-nosweep`**: characters ×3 → props → locations → relationships → whole-story
+   foundations → whole-story L5. Power Rangers: identity **0.89 ± 0.06, precision 1.00**, 145 speaker links, 27 foundation
+   and 45 L5 nodes, **0.46M tokens**. Julie: **0.96 ± 0.03, precision 0.99**, 144 speaker links, 0.72M tokens. The current
+   order costs 1.96M tokens on Power Rangers for 0.29 and 0 speaker links.
+6. **The 30-point sweep is optional.** On top of the proposed passes (`proposed-sweep`) it adds relationship nodes (43 vs 15)
+   and about 190 window-level L5 nodes, and nudges identity recall (0.93). But it lowers precision (0.92 vs 1.00) and costs
+   about 6× the tokens (2.6M vs 0.44M).
+7. **A transport bug was losing good answers (Q27).** gpt-6-luna often ends a complete reply with a stray extra `}`. The
+   app's `parseForms` dropped the whole reply, and the retries came back lazier, often as an empty form. Fixed on this
+   branch (first complete JSON object; content untouched; unit test).
+8. **Stage 1:** the as-built fan-out is fine. Showing the neighbouring time point as read-only context with a strict "never copy
+   from it" note cuts cut-off names a little (8 → 5–6 on Power Rangers' first 120 points) and keeps dialogue verbatim (0
+   lines outside the source in 3 runs). The plain context note once stitched a line across a time-point edge. Small gain,
+   low priority: the Stage 2 character slice resolves the fragments anyway.
 
 ## Ranked table (Power Rangers unless noted; mean ± sd over repeats; variants with < 3 runs ranked last)
 
@@ -43,17 +50,25 @@ Identity columns use the hand-checked gold (`research/gold/*.json`, scoring only
 See [`apps/morpheus-studio/research/results/summary.md`](apps/morpheus-studio/research/results/summary.md) for every
 column. Condensed:
 
-| Rank | Variant | Runs | Identity F1 | Precision | Consistency | Speaker links | Locations nested | L1–L3 | L5 | Tokens in | Min |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | charslice-v6x2 (Julie) | 3 | 0.957 ± 0.031 | – | 0.85 | – | – | – | – | ~80k | 0.8 |
-| 2 | slices2-rel2-sweep-living | 3 | 0.902 ± 0.066 | 0.93 ± 0.12 | 0.76 | 113 ± 29 | 63 ± 9 | 28 ± 18 | 208 ± 20 | 2.40M | 26* |
-| 3 | charslice-v6x2 | 5 | 0.890 ± 0.061 | 1.00 | 0.73 | – | – | – | – | ~70k | 0.5 |
-| 4 | charslice-v4 | 5 | 0.870 ± 0.075 | 0.94 ± 0.12 | 0.71 | – | – | – | – | 34k | 0.3 |
-| 5 | charslice-v1 (Story Atom text verbatim) | 5 | 0.847 ± 0.077 | 1.00 | 0.71 | – | – | – | – | 34k | 0.3 |
-| 6 | proposed-nosweep | 3 | 0.883 ± 0.114 | 1.00 | 0.75 | 141 ± 24 | 65 ± 14 | 25 ± 8 | 46 ± 4 | 0.44M | 11* |
-| … | asbuilt (current order) | 3 | 0.292 ± 0.047 | 0.84 ± 0.15 | 0.28 | 0 | 23 ± 16 | 24 ± 21 | 166 ± 8 | 1.96M | 16* |
+| Variant | Script | Runs | Identity F1 | Precision | Consistency | Speaker links | Locations nested | Tokens in |
+|---|---|---|---|---|---|---|---|---|
+| charslice-v6x2 | Julie | 6 | 0.974 ± 0.028 | 0.99 | 0.93 | – | – | 83k |
+| proposed2-nosweep | Julie | 3 | 0.963 ± 0.033 | 0.99 | 0.90 | 144 ± 30 | 85 ± 79 | 0.72M |
+| charslice-v6x3 | Power Rangers | 5 | 0.946 ± 0.026 | 0.99 | 0.90 | – | – | 103k |
+| charslice-v6x3 | Julie | 3 | 0.955 ± 0.049 | 0.98 | 0.85 | – | – | 125k |
+| proposed-nosweep | Julie | 3 | 0.949 ± 0.036 | 0.96 | 0.83 | 133 ± 35 | 71 ± 62 | 0.68M |
+| proposed-sweep | Power Rangers | 3 | 0.926 ± 0.065 | 0.92 | 0.77 | 108 ± 33 | 72 ± 10 | 2.61M |
+| slices2-rel2-sweep-living | Power Rangers | 3 | 0.902 ± 0.066 | 0.93 | 0.76 | 113 ± 29 | 63 ± 9 | 2.40M |
+| proposed2-nosweep | Power Rangers | 3 | 0.892 ± 0.057 | 1.00 | 0.76 | 145 ± 16 | 36 ± 28 | 0.46M |
+| charslice-v6x2 | Power Rangers | 5 | 0.890 ± 0.061 | 1.00 | 0.73 | – | – | 70k |
+| proposed-nosweep | Power Rangers | 3 | 0.883 ± 0.114 | 1.00 | 0.75 | 141 ± 24 | 65 ± 14 | 0.44M |
+| charslice-v4 | Power Rangers | 5 | 0.870 ± 0.075 | 0.94 | 0.71 | – | – | 34k |
+| charslice-v1 (Story Atom text verbatim) | Power Rangers | 5 | 0.847 ± 0.077 | 1.00 | 0.71 | – | – | 34k |
+| **asbuilt (current order)** | Power Rangers | 3 | **0.292 ± 0.047** | 0.84 | 0.28 | **0** | 23 ± 16 | 1.96M |
 
-\* Wall times for the full pipelines were measured with several pipelines sharing Codex at once. Use the token counts to compare cost.
+Usage for the whole night so far: 1,876+ calls, all Codex gpt-6-luna medium, about 44M input tokens (8.8M cached). 0 Claude.
+
+* Wall times for the full pipelines were measured with several pipelines sharing Codex at once. Use the token counts to compare cost.
 
 ## Findings per cycle
 
@@ -107,17 +122,32 @@ the Stage 2 character slice.
 
 **Cycle 11: proposed-nosweep ×3.** See the table.
 
+**Cycle 12: does the sweep add enough? Proposed on Julie.** `proposed-sweep`: identity 0.93 ± 0.07 but precision 0.92; +28
+relationship nodes and about 190 window-level L5 nodes; 2.6M tokens (6×). `proposed-nosweep` on Julie: 0.95 ± 0.04.
+
+**Cycle 13/15/16: strict Stage 1 context.** See bottom line 8.
+
+**Cycle 14: a third character pass.** Power Rangers 0.946 ± 0.026 (best, consistency 0.90). Julie 0.955 ± 0.049, where a third
+pass sometimes adds photographed strangers or an unrelated "AN (V.O.)" under a person.
+
+**Gold corrections (honesty note).** Both gold files were corrected **after** looking at model output: Power Rangers once,
+Julie twice. Each correction cites the source text in the gold file's `revisions`/`evidence`, and every run of every variant
+was re-measured. Corrections went both ways: references made neutral as ambiguous (shapeshifter forms, unnamed figures) and
+same-person references added. The gold is never shown to a model.
+
+**Cycle 17: proposed2-nosweep (characters ×3).** Power Rangers 0.89 ± 0.06 (precision 1.00), Julie 0.96 ± 0.03 (precision
+0.99). Weak spot: the single locations call sometimes bails (Power Rangers nesting 36 ± 28). Next: locations ×2.
+
 ## Recommendation (for Nik's review; nothing merged)
 
-- Stage 2 order: **character slice (v6, twice) → locations slice → props slice → relationships (in_view) → whole-story
-  foundations → whole-story L5**, then optionally Story Atom's 30-point sweep. Living as a single call adds nothing on Luna.
-  If living stays, it goes **last**.
-- Keep Story Atom's own forms and writers. All of this is prompts, pass order and what each call is shown.
+- Stage 2 order: **character slice (v6) ×2–3 → props slice → locations slice → relationships (in_view) → whole-story
+  foundations (L1–L3) → whole-story L5**. Add Story Atom's 30-point sweep only when window-level L5 detail is wanted;
+  it costs about 6× and lowers identity precision. Living as one big call adds nothing on Luna. If kept, it goes **last**.
+- Everything stays Story Atom's own forms and writers. Only prompts, pass order and what each call is shown change.
 - Take the `parseForms` fix (Q27) regardless of the order decision.
 
 ## Open items / next experiments
 
-- `proposed-sweep` ×3 (does the sweep add enough to justify 2M tokens?) and `proposed-nosweep` on Julie ×3: cycle 12, running.
 - Stage 1 context note that forbids text from the neighbours in any field; a larger Stage 1 sample.
 - Props slice prompt (owners are rarely written). Q26 decision for prop/location identity.
 - 30-point sweep window size (needs a Story Atom constant to be configurable; research branch only).

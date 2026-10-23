@@ -2,27 +2,176 @@
   "script": "julie",
   "note": "Hand-checked same-identity clusters for the Julie Stage 1 baseline (125 characters), each fragment read against its source context (split speaker cues across 25-token time points). Scoring only; never shown to a model. In this script Julie is a shapeshifter ('There are other names. She changes'), so disguise links (June Bell, the old woman, the officers) are left neutral: grouping them is neither rewarded nor penalised. Pronoun nodes and unnamed roles are neutral.",
   "identities": {
-    "Evan Mercer": ["character_evan_mercer", "character_evan", "character_evan_2", "character_evan_v_o", "character_evan_v_o_2", "character_an", "character_ev", "character_van", "character_an_v_o"],
-    "Julie Hart": ["character_julie_hart", "character_julie_hart_2", "character_julie", "character_julie_2", "character_julie_o_s", "character_ulie", "character_jul", "character_ie", "character_j"],
-    "Milo Grant": ["character_milo_grant", "character_milo", "character_milo_2", "character_ilo"],
-    "Rosa Vega": ["character_rosa_vega", "character_rosa", "character_rosa_2", "character_osa", "character_r", "character_sa"],
-    "Ben Russo": ["character_ben_russo", "character_ben", "character_ben_2", "character_ben_phone"],
-    "June Bell": ["character_june_bell", "character_june", "character_june_2", "character_une", "character_mrs_bell"],
-    "Dr. Leena Shah": ["character_dr_leena_shah", "character_dr_shah", "character_dr_shah_2", "character_dr", "character_shah", "character_ah", "character_dr_2"],
-    "Adrian Voss": ["character_adrian_voss", "character_adrian", "character_adrian_2", "character_adri", "character_an_voss"],
-    "Nora": ["character_nora", "character_nora_2", "character_ora"],
-    "Inez": ["character_inez", "character_inez_2"],
-    "Officer Reed": ["character_officer_reed", "character_reed"],
-    "Daniel": ["character_daniel", "character_daniel_2"]
+    "Evan Mercer": [
+      "character_evan_mercer",
+      "character_evan",
+      "character_evan_2",
+      "character_evan_v_o",
+      "character_evan_v_o_2",
+      "character_an",
+      "character_ev",
+      "character_van",
+      "character_an_v_o"
+    ],
+    "Julie Hart": [
+      "character_julie_hart",
+      "character_julie_hart_2",
+      "character_julie",
+      "character_julie_2",
+      "character_julie_o_s",
+      "character_ulie",
+      "character_jul",
+      "character_ie",
+      "character_j"
+    ],
+    "Milo Grant": [
+      "character_milo_grant",
+      "character_milo",
+      "character_milo_2",
+      "character_ilo"
+    ],
+    "Rosa Vega": [
+      "character_rosa_vega",
+      "character_rosa",
+      "character_rosa_2",
+      "character_osa",
+      "character_r",
+      "character_sa"
+    ],
+    "Ben Russo": [
+      "character_ben_russo",
+      "character_ben",
+      "character_ben_2",
+      "character_ben_phone"
+    ],
+    "June Bell": [
+      "character_june_bell",
+      "character_june",
+      "character_june_2",
+      "character_une",
+      "character_mrs_bell"
+    ],
+    "Dr. Leena Shah": [
+      "character_dr_leena_shah",
+      "character_dr_shah",
+      "character_dr_shah_2",
+      "character_dr",
+      "character_shah",
+      "character_ah",
+      "character_dr_2"
+    ],
+    "Adrian Voss": [
+      "character_adrian_voss",
+      "character_adrian",
+      "character_adrian_2",
+      "character_adri",
+      "character_an_voss"
+    ],
+    "Nora": [
+      "character_nora",
+      "character_nora_2",
+      "character_ora"
+    ],
+    "Inez": [
+      "character_inez",
+      "character_inez_2"
+    ],
+    "Officer Reed": [
+      "character_officer_reed",
+      "character_reed"
+    ],
+    "Nurse": [
+      "character_nurse",
+      "character_nurse_2"
+    ],
+    "Attendant": [
+      "character_attendant",
+      "character_attendant_2"
+    ],
+    "Camera operator": [
+      "character_camera_operator",
+      "character_the_operator"
+    ]
   },
   "evidence": {
-    "character_an": "EV | AN Milo. The tap.", "character_ev": "EV | AN Inez.", "character_van": "E | van opens his door", "character_an_v_o": "EV | AN (V.O.)",
-    "character_ulie": "J | ULIE You haven't seen me", "character_jul": "JUL | IE Do you still drive", "character_ie": "JUL | IE", "character_j": "J | ULIE",
-    "character_ilo": "M | ILO Do I get an apology", "character_osa": "R | osa takes a bite", "character_r": "R | osa", "character_sa": "RO | SA Or she bought",
-    "character_une": "J | UNE I know.", "character_mrs_bell": "EVAN Little room, Mrs. Bell (to June Bell)",
-    "character_dr": "DR. | SHAH", "character_shah": "DR. | SHAH You'd been seen", "character_ah": "DR. SH | AH Yes.", "character_dr_2": "DR | ...",
-    "character_adri": "ADRI | AN VOSS", "character_an_voss": "ADRI | AN VOSS, 40s, the designer and host", "character_ora": "N | ORA Did we lose a part?", "character_reed": "OFFICER REED ... Reed gestures him"
+    "character_an": "EV | AN Milo. The tap.",
+    "character_ev": "EV | AN Inez.",
+    "character_van": "E | van opens his door",
+    "character_an_v_o": "EV | AN (V.O.)",
+    "character_ulie": "J | ULIE You haven't seen me",
+    "character_jul": "JUL | IE Do you still drive",
+    "character_ie": "JUL | IE",
+    "character_j": "J | ULIE",
+    "character_ilo": "M | ILO Do I get an apology",
+    "character_osa": "R | osa takes a bite",
+    "character_r": "R | osa",
+    "character_sa": "RO | SA Or she bought",
+    "character_une": "J | UNE I know.",
+    "character_mrs_bell": "EVAN Little room, Mrs. Bell (to June Bell)",
+    "character_dr": "DR. | SHAH",
+    "character_shah": "DR. | SHAH You'd been seen",
+    "character_ah": "DR. SH | AH Yes.",
+    "character_dr_2": "DR | ...",
+    "character_adri": "ADRI | AN VOSS",
+    "character_an_voss": "ADRI | AN VOSS, 40s, the designer and host",
+    "character_ora": "N | ORA Did we lose a part?",
+    "character_reed": "OFFICER REED ... Reed gestures him",
+    "character_nurse_2": "'A NURSE and an ATTENDANT appear' ... 'Gives the nurse a quiet nod'",
+    "character_attendant_2": "'The attendant ...' after 'A NURSE and an ATTENDANT'",
+    "character_the_operator": "'A CAMERA OPERATOR stands' ... 'She and the operator move on'"
   },
-  "neutral": ["character_owen", "character_old_woman", "character_onde_police_officer", "character_woman_o_s", "character_the_officer", "character_the_officer_2", "character_officer", "character_er", "character_male_officer", "character_male", "character_she_2", "character_door_holder", "character_m", "character_e", "character_ro", "character_bene", "character_s", "character_he", "character_he_2", "character_she", "character_him", "character_her", "character_her_2", "character_his", "character_me", "character_you", "character_the_woman", "character_interviewer", "character_interviewer_2", "character_interviewer_o_s", "character_ice_shirt", "character_luna", "character_nik"],
-  "revisions": []
+  "neutral": [
+    "character_owen",
+    "character_old_woman",
+    "character_onde_police_officer",
+    "character_woman_o_s",
+    "character_the_officer",
+    "character_the_officer_2",
+    "character_officer",
+    "character_er",
+    "character_male_officer",
+    "character_male",
+    "character_she_2",
+    "character_door_holder",
+    "character_m",
+    "character_e",
+    "character_ro",
+    "character_bene",
+    "character_s",
+    "character_he",
+    "character_he_2",
+    "character_she",
+    "character_him",
+    "character_her",
+    "character_her_2",
+    "character_his",
+    "character_me",
+    "character_you",
+    "character_the_woman",
+    "character_interviewer",
+    "character_interviewer_2",
+    "character_interviewer_o_s",
+    "character_ice_shirt",
+    "character_luna",
+    "character_nik",
+    "character_blonde",
+    "character_dark_haired_woman",
+    "character_a_different_woman",
+    "character_a_couple",
+    "character_woman",
+    "character_woman_2",
+    "character_martin",
+    "character_elise",
+    "character_another_man",
+    "character_man_2",
+    "character_daniel",
+    "character_daniel_2",
+    "character_graham"
+  ],
+  "revisions": [
+    {
+      "at": "2026-10-23 04:25 PDT",
+      "change": "Added Nurse, Attendant, Camera operator (same person, source quotes above). The women and men in the attic photographs (blonde, dark-haired woman, a different woman, a couple, Daniel, Graham, another man) and Martin/Elise made neutral: in this script Julie takes other forms across decades, so linking a photographed woman to Julie is plausible, not wrong. Every run re-measured."
+    }
+  ]
 }

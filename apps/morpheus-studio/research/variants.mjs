@@ -29,6 +29,7 @@ export const VARIANTS = {
   'charslice-v6': { desc: 'v4 + analysis first: the reply lists identities (canonical, members, why) before the forms.', steps: [CH('v6')] },
   'charslice-v4x2': { desc: 'v4 slice run twice: the second call sees the identity parents the first wrote and adds what is missing.', steps: [CH('v4'), CH('v4')] },
 
+  'charslice-v6x3': { desc: 'v6 slice run three times (each call sees the identity parents already written).', steps: [CH('v6'), CH('v6'), CH('v6')] },
   'charslice-v6x2': { desc: 'v6 slice run twice (second call sees the identity parents already written).', steps: [CH('v6'), CH('v6')] },
   'locslice-v2': { desc: 'Locations slice alone (nesting over the whole story), explicit reply shape.', steps: [LOC2] },
   'propslice-v2': { desc: 'Props slice alone (owners over the whole story), explicit reply shape.', steps: [PROP2] },
@@ -54,6 +55,8 @@ export const VARIANTS = {
     steps: [CH('v6'), CH('v6'), PROP2, LOC2, REL2, WHOLE_L13, WHOLE_L5] },
   'proposed-sweep': { desc: 'proposed-nosweep, then Story Atom 30-point sweep (cleanup + L5), then living.',
     steps: [CH('v6'), CH('v6'), PROP2, LOC2, REL2, WHOLE_L13, WHOLE_L5, ['sweep'], ['living']] },
+  'proposed2-nosweep': { desc: 'proposed-nosweep with the character slice run three times (v6 x3).',
+    steps: [CH('v6'), CH('v6'), CH('v6'), PROP2, LOC2, REL2, WHOLE_L13, WHOLE_L5] },
 
   // --- Stage 1 (use with --script power-rangers-s1 / julie-s1): the first 120 time points ---
   's1-asbuilt': { desc: 'Stage 1 as the app runs it: Story Atom extract per time point, tool-free single calls, 10 at a time (first 120 time points).', steps: [['extract', { limit: 120, concurrency: 10 }]] },
