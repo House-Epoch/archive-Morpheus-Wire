@@ -168,6 +168,11 @@ app.get('/studio-api/stream', route(async (req, res) => {
 // Validation sources live in STUDIO_SAMPLES_DIR (local runs only); every run starts a fresh, separately named project.
 const SAMPLES = env.STUDIO_SAMPLES_DIR ? path.resolve(env.STUDIO_SAMPLES_DIR) : null;
 const pregraphs = new Map();
+// Runs spend the operator's Replicate credit: only allowlisted people (STUDIO_PREGRAPH_USERS, emails), one active run
+// each, sources up to STUDIO_PREGRAPH_MAX_WORDS; any run can be cancelled; finished runs are dropped after an hour.
+const PREGRAPH_USERS = new Set(String(env.STUDIO_PREGRAPH_USERS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean));
+const PREGRAPH_MAX_WORDS = Number(env.STUDIO_PREGRAPH_MAX_WORDS) || 60000;
+setInterval(() => { for (const [id, st] of pregraphs) if (st.finished && Date.now() - Date.parse(st.finished) > 3600000) pregraphs.delete(id); }, 600000).unref();
 app.get('/studio-api/samples', route(async (req, res) => {
   await personFor(req);
   if (!SAMPLES) return res.json({ samples: [] });
@@ -176,12 +181,15 @@ app.get('/studio-api/samples', route(async (req, res) => {
 app.post('/studio-api/pregraph', route(async (req, res) => {
   const person = await personFor(req);
   if (!env.REPLICATE_API_TOKEN) throw fail(503, 'REPLICATE_API_TOKEN is not set.');
+  if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+  if ([...pregraphs.values()].some(st => st.user === person.id && st.status === 'running')) throw fail(409, 'pregraph_already_running');
   const { name, text, sample, stage1_model, stage1_only } = req.body || {};
   if (stage1_model !== undefined && !STAGE1_MODELS.has(stage1_model)) throw fail(400, 'invalid_stage1_model');
   if (typeof name !== 'string' || !name.trim() || name.length > 160) throw fail(400, 'invalid_name');
   let source = typeof text === 'string' ? text : '';
   if (!source && typeof sample === 'string' && SAMPLES && /^[a-z0-9-]+$/.test(sample)) source = await readFile(path.join(SAMPLES, sample + '.txt'), 'utf8');
   if (!source.trim()) throw fail(400, 'text_required');
+  if (source.split(/\s+/).filter(Boolean).length > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
   const sa = await mcp(person, 'sa');
   const started = await sa.call('story_atom_start', { text: source, name: name.trim() });
   const project = started?.structuredContent?.project_id;
@@ -189,9 +197,11 @@ app.post('/studio-api/pregraph', route(async (req, res) => {
   const id = 'pg_' + Date.now().toString(36);
   const state = { id, user: person.id, project, stage1_model: stage1_model ?? null, stage1_only: Boolean(stage1_only), name: name.trim(), sample: sample ?? null, words: source.split(/\s+/).filter(Boolean).length, status: 'running', started: new Date().toISOString(), events: [], result: null };
   pregraphs.set(id, state);
+  const stop = new AbortController();
+  state.stop = stop;
   const record = entry => recordCost({ user: person.id, ...entry });
   runPregraph({ client: { call: (n, a) => mcp(person, 'sa').then(c => c.call(n, a)) }, replicateToken: env.REPLICATE_API_TOKEN, project,
-    stage1Model: stage1_model, stage1Only: Boolean(stage1_only),
+    stage1Model: stage1_model, stage1Only: Boolean(stage1_only), signal: stop.signal,
     report: e => { state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); }, record })
     .then(r => { state.result = r; state.status = r.done ? 'done' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString(); })
     .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); });
@@ -210,7 +220,15 @@ app.get('/studio-api/pregraph/:id', route(async (req, res) => {
   const person = await personFor(req);
   const state = pregraphs.get(req.params.id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
-  res.json({ ...state, events: state.events.slice(-8) });
+  const { stop: _stop, ...shown } = state;
+  res.json({ ...shown, events: state.events.slice(-8) });
+}));
+app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
+  const person = await personFor(req);
+  const state = pregraphs.get(req.params.id);
+  if (!state || state.user !== person.id) throw fail(404, 'not_found');
+  state.stop?.abort();
+  res.json({ id: state.id, cancelling: state.status === 'running' });
 }));
 
 // The chat: Grok with both services' tools, streamed to the page as server-sent events.
