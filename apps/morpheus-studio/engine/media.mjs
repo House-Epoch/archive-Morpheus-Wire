@@ -165,3 +165,22 @@ export async function disconnect(rt, providerId) {
   await exclusive(async () => { const all = readAll(); delete all[providerId]; writeAll(all); });
   return r;
 }
+
+/** Read-only account reads from the provider (credit balance / transaction history), for spend evidence. Allow-listed tools only;
+ *  nothing here can generate or spend. Same connection path as checkConnection / listModels. */
+const ACCOUNT_TOOLS = { higgsfield: new Set(['balance', 'transactions', 'get_account_overview']) };
+export async function readAccount(rt, providerId, toolName, args = {}) {
+  const { providers, providerById } = rt.mwLocal;
+  const p = providerById(providerId);
+  if (!p || !visible(p)) throw Object.assign(new Error('NO_SUCH_PROVIDER'), { status: 404 });
+  if (!ACCOUNT_TOOLS[p.id]?.has(toolName)) throw Object.assign(new Error('TOOL_NOT_ALLOWED'), { status: 403 });
+  hookProviders(rt);
+  await syncSafe(rt);
+  return providers.session(p, LOCAL_USER, async session => {
+    const tool = (await session.tools()).find(t => t.name === toolName);
+    if (!tool) throw Object.assign(new Error('provider_tool_not_found'), { status: 404 });
+    const clean = Object.fromEntries(Object.entries(args).filter(([k, v]) => ['limit', 'cursor', 'after'].includes(k) && typeof v === 'string').map(([k, v]) => [k, k === 'limit' ? Math.min(100, Number(v) || 20) : v.slice(0, 200)]));
+    const res = await session.call(toolName, clean);
+    return { provider: p.id, tool: toolName, isError: !!res.isError, structured: res.structuredContent ?? null, text: (res.content || []).map(c => c.text || '').join('\n').slice(0, 20000), input_schema: tool.inputSchema };
+  });
+}
