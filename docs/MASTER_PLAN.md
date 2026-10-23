@@ -13,7 +13,7 @@ SCHEMA TREE (+ level node kinds) · MEDIA WIRING · FRAME REVIEW WIDGET · confi
 ## 3. Ingest pipeline (Story Atom)
 1. Segment source into 25-token time points.
 2. **Stage 1 EXTRACT** (window 1, parallel): cast, location, prop, action, dialogue, time of day, wardrobe. No born_from.
-3. **Stage 2 CLEANUP** (window 30 ≈ 750 tokens, source + graph): merge aliases; link wardrobe `worn_by`; easy reaches L2–L4: setting, era, principles, tone, story time, genre + theme candidates, world, culture, existence, advancements, events, information, factions; fill born_from.
+3. **Stage 2 CLEANUP** (window 30 ≈ 750 words, source + graph): merge aliases; link wardrobe `worn_by`; easy reaches L2–L4: setting, era, principles, tone, story time, genre + theme candidates, world, culture, existence, advancements, events, information, factions; fill born_from.
 4. **Stage 2B L5 PASS** (same window): goals, conflicts, arcs, plot, perspective, narrator, relationships, motifs, character interior as window candidates.
 5. **Stage 3 LIVING STAGE**: join window candidates, one theme and one genre, add Progression (L6); raise the rest of L6 (color, sound, ambience, camera, movement, narrative voice) as talking points with the person, then write what they agree to.
 6. **REHYDRATE** on new source: same passes over new time points; rebase flags where media exists.

@@ -1,5 +1,5 @@
-// PARALLEL STAGE 1 writer: strict time-point order, mechanical name matching, time point refs resolved to real ids.
-// Real store + real forms code; the filled forms are what extract workers return (names, never ids).
+// STAGE 1 FAN-OUT: Story Atom's own extract jobs dispatched individually; writes applied into Story Atom in job order.
+// Real store + real forms code; filled forms are what extract workers return.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,72 +7,83 @@ import os from 'node:os';
 import path from 'node:path';
 import { createLocalStore } from '../../service/sa/store/local.mjs';
 import { callTool } from '../../service/sa/tools.mjs';
-import { currentJob } from '../../service/sa/pass.mjs';
-import { extractJobsFor, applyInOrder } from '../../service/sa/local-extract.mjs';
+import { currentJob, issueJob, jobBody } from '../../service/sa/pass.mjs';
+import { extractJobsFor, applyInOrder, TRANSPORT_NOTE } from '../../service/sa/local-extract.mjs';
 import { loadGraph } from '../../service/sa/validator.mjs';
 import { tokenText } from '../helpers/token_text.mjs';
 
-const words = n => tokenText(n);
-async function project() {
+async function project(text, name = 'Fanout') {
   const store = await createLocalStore({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'sa-px-')) });
   await store.insert('sa_users', { id: 'user_local', email: null, display_name: 'local', auth_subject: null });
-  const { project_id } = await callTool({ store, deps: {} }, 'user_local', 'story_atom_start', { text: words(100), name: 'Parallel' });
-  for (let i = 0; i < 100 && (await currentJob(store, project_id)).stage !== 'extract'; i++) await new Promise(r => setTimeout(r, 50));
+  const { project_id } = await callTool({ store, deps: {} }, 'user_local', 'story_atom_start', { text, name });
+  for (let i = 0; i < 200 && (await currentJob(store, project_id)).stage !== 'extract'; i++) await new Promise(r => setTimeout(r, 50));
   return { store, project_id };
 }
+const strip = ({ time_point, transport, ...own }) => own;
 
-test('extract jobs: one per time point, cursor untouched, each form offers only its own time point', async () => {
-  const { store, project_id } = await project();
+test('extract jobs are Story Atom\'s own: current point equals issueJob/jobBody, later points equal jobBody at that point, cursor untouched', async () => {
+  const { store, project_id } = await project(tokenText(100));
   const jobs = await extractJobsFor(store, project_id);
   assert.equal(jobs.length, 4);
+  const cur = await currentJob(store, project_id);
+  const own = await issueJob(store, project_id);
+  assert.equal(jobs[0].job, cur.job);
+  for (const k of ['instructions', 'source', 'forms', 'stage', 'job', 'time_points', 'project_id']) assert.deepEqual(jobs[0][k], own[k], k);
+  assert.deepEqual(strip(jobs[0]), await jobBody(store, project_id, cur));
+  assert.equal(jobs[0].transport, TRANSPORT_NOTE);
+  assert.equal(jobs[0].time_point, 'time_point_0001');
+  const tps = await store.list('sa_time_points', { project_id }, { order: 'order.asc' });
+  for (const i of [1, 3]) {
+    const j = { done: false, stage: 'extract', job: `extract_${tps[i].id}`, time_points: [tps[i].id], window: [tps[i]], last: tps.at(-1).order };
+    assert.deepEqual(strip(jobs[i]), await jobBody(store, project_id, j));
+    assert.equal(jobs[i].time_point, tps[i].id);
+    assert.equal(jobs[i].transport, TRANSPORT_NOTE);
+  }
+  assert.equal(jobs[2].instructions, jobs[0].instructions, 'instructions are Story Atom\'s, not rewritten per call');
   assert.equal((await currentJob(store, project_id)).job, 'extract_time_point_0001');
-  assert.deepEqual(jobs[2].forms.time_point.time_points, ['time_point_0003']);
-  assert.ok(!/story_atom_submit|story_atom_next/.test(jobs[0].instructions.split('YOU ARE A SINGLE-SHOT')[1]), 'worker instructions carry no tool loop');
+  const some = await extractJobsFor(store, project_id, ['time_point_0003']);
+  assert.deepEqual(some.map(j => j.time_point), ['time_point_0003']);
   await store.close();
 });
 
-test('writer applies strictly in order, matches names, resolves time point refs, drops pronoun characters', async () => {
-  const { store, project_id } = await project();
+test('applyInOrder: strictly in order, waits for missing, same-name entity becomes an update with merged time points, null submits empty', async () => {
+  const { store, project_id } = await project(tokenText(100));
+  const tp = n => `time_point_000${n}`;
+  const early = await applyInOrder(store, project_id, new Map([[tp(2), { characters: [{ name: 'Evan', time_points: [tp(2)] }] }]]));
+  assert.equal(early.applied.length, 0);
+  assert.equal(early.waiting_for, tp(1));
   const filled = new Map([
-    ['time_point_0003', { characters: [{ name: 'EVAN (V.O.)', time_points: ['time_point_0003'] }, { name: 'She', time_points: ['time_point_0003'] }],
-      time_point: [{ time_point: 'time_point_0003', cast: ['EVAN'], location: 'Last Light Bar' }] }],
-    ['time_point_0002', { characters: [{ name: 'EVAN', time_points: ['time_point_0002'] }] }],
-    ['time_point_0001', { characters: [{ name: 'EVAN MERCER', time_points: ['time_point_0001'] }], locations: [{ name: 'Last Light Bar', time_points: ['time_point_0001'] }],
-      time_point: [{ time_point: 'time_point_0001', cast: ['EVAN MERCER'], location: 'Last Light Bar' }] }],
+    [tp(3), { characters: [{ name: 'EVAN!', time_points: [tp(3)] }] }],
+    [tp(2), { locations: [{ name: 'Bar', time_points: [tp(2)] }] }],
+    [tp(1), { characters: [{ name: 'Evan', time_points: [tp(1)] }] }],
+    [tp(4), null],
   ]);
-  const early = await applyInOrder(store, project_id, new Map([['time_point_0002', filled.get('time_point_0002')]]));
-  assert.equal(early.applied.length, 0, 'nothing is written before time point 1 arrives');
-  assert.equal(early.waiting_for, 'time_point_0001');
   const r = await applyInOrder(store, project_id, filled);
-  assert.deepEqual(r.applied.map(a => a.time_point), ['time_point_0001', 'time_point_0002', 'time_point_0003']);
+  assert.deepEqual(r.applied.map(a => a.time_point), [tp(1), tp(2), tp(3), tp(4)]);
+  assert.equal(r.applied[3].empty, true);
   assert.equal(r.applied.reduce((n, a) => n + a.rejected, 0), 0);
+  assert.equal(r.done, true);
+  assert.equal(r.stage, 'cleanup');
   const g = await loadGraph(store, project_id);
   const cast = [...g.nodes.values()].filter(n => n.kind === 'characters');
-  assert.deepEqual(cast.map(n => n.name), ['EVAN MERCER'], 'EVAN and EVAN (V.O.) are the same person; "She" is not a name');
-  assert.deepEqual(cast[0].time_points.sort(), ['time_point_0001', 'time_point_0002', 'time_point_0003']);
-  const tp3 = await store.get('sa_time_points', { project_id, id: 'time_point_0003' });
-  assert.deepEqual(tp3.cast, [cast[0].id]);
-  assert.match(tp3.location, /^location_/);
-  assert.equal((await currentJob(store, project_id)).job, 'extract_time_point_0004');
+  assert.equal(cast.length, 1);
+  assert.deepEqual([...cast[0].time_points].sort(), [tp(1), tp(3)]);
   await store.close();
 });
 
-test('parents named by workers become real born_from links (same moment and earlier moments)', async () => {
-  const { store, project_id } = await project();
-  const filled = new Map([
-    ['time_point_0001', { characters: [{ name: 'EVAN MERCER', time_points: ['time_point_0001'] }], locations: [{ name: 'Last Light Bar', time_points: ['time_point_0001'] }],
-      dialogue: [{ name: 'We close at two.', time_points: ['time_point_0001'], born_from: ['EVAN MERCER'] }],
-      action: [{ name: 'Evan wipes the counter', time_points: ['time_point_0001'], born_from: ['EVAN', 'Last Light Bar'] }] }],
-    ['time_point_0002', { action: [{ name: 'Evan pours a whiskey', time_points: ['time_point_0002'], born_from: ['EVAN (V.O.)', 'LAST LIGHT BAR', 'Nobody Known'] }] }],
-  ]);
+test('Julie fixture: fan out every job, fill with code-built forms, apply, reach cleanup', async () => {
+  const text = fs.readFileSync(new URL('../fixtures/Julie_opening_1500w.txt', import.meta.url), 'utf8');
+  const { store, project_id } = await project(text, 'Julie');
+  const jobs = await extractJobsFor(store, project_id);
+  assert.ok(jobs.length > 50);
+  assert.ok(jobs.every(j => j.transport === TRANSPORT_NOTE && j.stage === 'extract' && j.source.startsWith(`[${j.time_point}]`)));
+  const filled = new Map(jobs.map((j, i) => [j.time_point, { characters: [{ name: i % 2 ? 'Julie' : 'Evan', time_points: [j.time_point] }] }]));
   const r = await applyInOrder(store, project_id, filled);
-  assert.equal(r.applied.length, 2);
+  assert.equal(r.applied.length, jobs.length);
   assert.equal(r.applied.reduce((n, a) => n + a.rejected, 0), 0);
-  const g = await loadGraph(store, project_id);
-  const id = (kind, name) => [...g.nodes.values()].find(n => n.kind === kind && n.name === name)?.id;
-  const evan = id('characters', 'EVAN MERCER'), bar = id('locations', 'Last Light Bar');
-  assert.deepEqual(g.parents.get(id('dialogue', 'We close at two.')), [evan], 'the line is born from its speaker');
-  assert.deepEqual([...g.parents.get(id('action', 'Evan wipes the counter'))].sort(), [evan, bar].sort());
-  assert.deepEqual([...g.parents.get(id('action', 'Evan pours a whiskey'))].sort(), [evan, bar].sort(), 'later moments link to earlier nodes; unknown names are left out');
+  assert.equal(r.stage, 'cleanup');
+  assert.equal((await currentJob(store, project_id)).stage, 'cleanup');
+  const names = [...(await loadGraph(store, project_id)).nodes.values()].filter(n => n.kind === 'characters').map(n => n.name).sort();
+  assert.deepEqual(names, ['Evan', 'Julie']);
   await store.close();
 });

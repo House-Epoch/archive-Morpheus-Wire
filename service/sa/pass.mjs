@@ -24,7 +24,7 @@ const loop = readFileSync(new URL('../../skill/LOOP.md', import.meta.url), 'utf8
 const withLoop = text => { const i=text.indexOf('\n'); return i<0?text+'\n\n'+loop:text.slice(0,i)+'\n\n'+loop+'\n\n'+text.slice(i+1); };
 export const PROMPTS = Object.freeze(Object.fromEntries(['extract', 'cleanup', 'l5_pass', 'living_stage', 'rehydrate'].map(n => [n, withLoop(prompt(n))])));
 export const EXTRACT_WINDOW = Math.max(1, Number(process.env.SA_EXTRACT_WINDOW) || 1);   // 1 time point per call (slot 2)
-export const CLEANUP_WINDOW = 30;                                                         // ~750 tokens (slot 3)
+export const CLEANUP_WINDOW = 30;                                                         // ~750 words (slot 3)
 
 const L1_TO_L4 = KINDS.filter(k => levelOf(k) <= 4);
 const L5 = KINDS.filter(k => levelOf(k) === 5);
@@ -115,8 +115,10 @@ function receiptOf(job, stage, { written, rejected, rejected_kinds }) {
     ...(rejected_kinds.length ? { rejected_kinds } : {}) };
 }
 
-async function issueJobBody(store, project_id) {
-  const j = await currentJob(store, project_id);
+const issueJobBody = async (store, project_id) => jobBody(store, project_id, await currentJob(store, project_id));
+
+/** The job body (prompt + source + forms) for a job descriptor j, as currentJob builds it. */
+export async function jobBody(store, project_id, j) {
   if (j.stage === 'repair') return compactJobOptions({
     project_id,done:false,stage:'repair',job:null,validation:j.validation,
     instructions:'The living-stage pass finished, but the graph has validator rejections. Read the flag bucket. Repair the listed nodes using story_atom_change with these forms, node and expected_version; then call story_atom_next. Only zero current validator rejections is SATISFIED.',

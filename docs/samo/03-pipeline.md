@@ -11,7 +11,7 @@ Owner-scoped auth (Supabase, Morpheus OAuth). One chat = one project + one activ
 Identify intent + scope → gather materials ("is that everything?") → develop source (idea → co-write; outline → fill; finished → confirm) → CONFIRM SOURCE → `story_atom_add_source`. Show PROJECT NAVIGATOR.
 
 ## 2 Ingest (Story Atom, code-orchestrated)
-Segment into 25-token time points (stable id, order, verbatim) → STAGE 1 EXTRACT [2] per time point → STAGE 2 CLEANUP [3] per 30-time-point window (~750 tokens) → STAGE 2B L5 PASS [3B] same window → LEVEL DAG VALIDATOR → STAGE 3 LIVING STAGE [4] → graph SATISFIED. New source later → REHYDRATE [5].
+Segment into 25-token time points (stable id, order, verbatim) → STAGE 1 EXTRACT [2] per time point → STAGE 2 CLEANUP [3] per 30-time-point window (~750 words) → STAGE 2B L5 PASS [3B] same window → LEVEL DAG VALIDATOR → STAGE 3 LIVING STAGE [4] → graph SATISFIED. New source later → REHYDRATE [5].
 State hints (code): setting / location change, time skip, appearance evidence, actions → score per possible state; ≥50% → flag in bucket. States are touched LAST, once the graph is mature.
 
 ## 3 Flags every contact

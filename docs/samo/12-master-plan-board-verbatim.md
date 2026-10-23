@@ -2545,7 +2545,7 @@ CANONICAL: use only the SHARED CONTRACT glossary terms. WRITES: LEVEL FORM (L2�
 **[BOX GREY]** This Story Atom graph is your core memory: write, maintain and use it as your knowledge and understanding of this story, growing it through the six Story Atom levels — L1 Root Atoms, L2 Story Foundations, L3 World and Events, L4 Entities and Narratives, L5 Narrative Development, L6 Expression.  
   
 HOW THE GRAPH IS BUILT  
-The graph always rests on a temporal backbone: the story cut into 25-token time points (T_0001…), with every character, location, prop, dialogue and action pointed to the time points where it occurs. Reading any node or time window returns the exact source text. Everything above that backbone is written by agents like you, and the graph may be anywhere from bare backbone to nearly complete. Read what is there before you write.  
+The graph always rests on a temporal backbone: the story cut into 25-token time points (T_0001…), with every character, location, prop, dialogue and action pointed to the time points where it occurs. Reading any node or time window returns the exact source words. Everything above that backbone is written by agents like you, and the graph may be anywhere from bare backbone to nearly complete. Read what is there before you write.  
   
 WHAT YOU DO  
 Expand, write, maintain and elaborate the graph from your own understanding — the source, your knowledge, and the context of the work. You are free to create new nodes and take notes on anything you notice. FIRST PRIORITY: establish L1 Root Atoms and L2 Story Foundations as fast as possible — time, genre, theme, setting, era, principles, tone. They dictate everything else: every higher note points down to them and inherits their values. Write your best understanding early and refine it later rather than waiting.  
@@ -3732,7 +3732,7 @@ OPEN: output? · moments? · style (from STYLE LIBRARY or trial)
 **[BOX GREY]** MORPHEUS (code)
 
 **[BOX GREEN]** file-start / upload service  
-windows ~750 tokens
+windows ~750 words
 
 **[BOX YELLOW]** Reference batch: route table  
 turnaround · 3-step location · prop grid  
@@ -3770,8 +3770,8 @@ linked to graph nodes
 
 - ARROW: Sign in · open / create project → Owner-scoped auth (Supabase) · project id scopes: projects:r
 - ARROW: Owner-scoped auth (Supabase) · project id scopes: projects:r → AGENT.md [1] + role/soul reinforcement on every response
-- ARROW: Add source (script, story, doc) → file-start / upload service windows ~750 tokens
-- ARROW: file-start / upload service windows ~750 tokens → EXTRACT [2] → CLEANUP [3] six node types · appearance · cont
+- ARROW: Add source (script, story, doc) → file-start / upload service windows ~750 words
+- ARROW: file-start / upload service windows ~750 words → EXTRACT [2] → CLEANUP [3] six node types · appearance · cont
 - ARROW: EXTRACT [2] → CLEANUP [3] six node types · appearance · cont → GRAPH L1–L6 cast · location · prop · time point · dialogue ·
 - ARROW: Talk / answer questions → LIVING STAGE [4] · REHYDRATE [5] never edits states; raises 
 - ARROW: LIVING STAGE [4] · REHYDRATE [5] never edits states; raises  → GRAPH L1–L6 cast · location · prop · time point · dialogue ·
@@ -4285,7 +4285,7 @@ CLAUDE · OCT 19 — review holes closed (specs pushed on samo, both repos)
 • born_from pending until living stage  
 • no ceiling / savings / credit tracking  
 • one location per board; cast sheet cap 9  
-• 25 tokens = 1 time point = 5 s; Whisper check + one auto extend, then flag  
+• 25 tokens = 5 s; Whisper check + one auto extend, then flag  
 • first-write-wins nodes / newest-wins media jobs  
 • Story Atom owns projects + users; two connectors; web-home = gateway + OAuth  
 • Story Atom down → hold + reconnecting + flag  
