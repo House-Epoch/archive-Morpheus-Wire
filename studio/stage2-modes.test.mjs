@@ -123,6 +123,36 @@ test('callJob records a refused write as outcome refused with the reply text', a
   assert.equal(recs[0].refusal, 'WRONG STAGE');
 });
 
+test('callJob: a thrown story_atom_change is recorded as write_failed with written 0, and callJob still returns', async () => {
+  const { ctx, recs } = ctxWith({ ask: async () => ({ text: '{"props":[{"name":"x"}]}' }) });
+  ctx.client = { call: async () => { throw new Error('store timed out'); } };
+  const r = await callJob({ pass: 'cleanup', round: 1, job: 'cleanup_t1', system: 'S', user: 'u', offered: ['props'], ctx });
+  assert.equal(recs.length, 1);
+  assert.equal(recs[0].outcome, 'write_failed');
+  assert.equal(recs[0].refusal, 'store timed out');
+  assert.equal(recs[0].written, 0);
+  assert.deepEqual(r, { written: 0, rejected: 0, input_tokens: 0, output_tokens: 0 });
+});
+
+test('runRound: one failed write does not stop the other calls of the round', async () => {
+  const { ctx, recs } = ctxWith({ ask: async () => ({ text: '{}' }) });
+  const answers = { a: '{"props":[{"name":"bad"}]}', b: '{"props":[{"name":"ok"}]}' };
+  ctx.ask = async ({ prompt }) => ({ text: answers[JSON.parse(prompt).job] });
+  ctx.client = { call: async (name, args) => {
+    if (args.forms.props[0].name === 'bad') throw new Error('row rejected by db');
+    return { structuredContent: { written: 1, rejected: [] } };
+  } };
+  const jobs = [
+    { job: 'a', system: 'S', user: { job: 'a' }, offered: ['props'] },
+    { job: 'b', system: 'S', user: { job: 'b' }, offered: ['props'] },
+  ];
+  const t = await runRound(ctx, 'cleanup', 1, jobs);
+  assert.equal(t.written, 1);
+  assert.equal(recs.find(r => r.job === 'a').outcome, 'write_failed');
+  assert.equal(recs.find(r => r.job === 'b').outcome, 'answered');
+  assert.equal(recs.find(r => r.job === 'b').written, 1);
+});
+
 test('runRound returns null without calls when aborted', async () => {
   let asks = 0;
   const { ctx, recs, reports } = ctxWith({ ask: async () => { asks++; return { text: '{}' }; } });
@@ -146,9 +176,22 @@ test('runRound reports and records one line per round', async () => {
   assert.equal(line.project, 'p1');
 });
 
-test('unknown mode and proposed4 throw', async () => {
+test('unknown mode throws; proposed4 runs its passes through the read-only store (empty graph: no jobs, no writes)', async () => {
   await assert.rejects(runStage2Mode({ mode: 'nope' }), /unknown stage2_mode/);
-  await assert.rejects(runStage2Mode({ mode: 'proposed4' }), /proposed4 not ported yet/);
+  const { store } = fakeStore();
+  const empty = { ...store, list: async () => [] };
+  const { ctx, sent, recs } = ctxWith({ ask: async () => ({ text: '{}' }) });
+  ctx.store = empty;
+  ctx.mode = 'proposed4';
+  const r = await runStage2Mode(ctx);
+  // characters 3 + props 2 + locations 2 + relationships 2 + speakers 2 + foundations 2 + l5 2 (stage2Rounds 2)
+  assert.equal(r.rounds.length, 15);
+  // The slice passes build no jobs on an empty graph; the whole-story passes (foundations, l5) always build one job per round.
+  assert.deepEqual(r.rounds.filter(x => x.jobs > 0).map(x => x.pass + ':' + x.round), ['foundations:1', 'l5:1', 'foundations:2', 'l5:2']);
+  // Empty answers ({}) write nothing: no story_atom_change call; only the model and round records.
+  assert.equal(sent.length, 0);
+  assert.equal(recs.filter(r => r.kind === 'model').length, 4);
+  assert.ok(recs.every(r => r.kind === 'model' || r.kind === 'stage2_pass'));
 });
 
 test('cloud-parallel on the in-memory store: 2 windows of 35 time points, 2 rounds of each pass', async () => {

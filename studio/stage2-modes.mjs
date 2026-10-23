@@ -5,6 +5,7 @@
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { answerOf, JOB_SYSTEM } from './pregraph.mjs';
+import { runProposed4 } from './stage2/proposed4.mjs';
 
 export const STAGE2_MODES = ['cloud', 'cloud-parallel', 'proposed4'];
 
@@ -104,13 +105,20 @@ export async function callJob({ pass, round, job, system, user, offered, ctx }) 
 
   let written = 0, rejectedList = [], refusal;
   if (entries > 0) {
-    const reply = await client.call('story_atom_change', { project_id: project, forms: kept });
-    const sc = reply?.structuredContent ?? {};
-    written = sc.written ?? 0;
-    rejectedList = [...(sc.rejected ?? []), ...(sc.rejected_kinds ?? [])];
-    if (reply?.isError) {
-      outcome = 'refused';
-      refusal = String(reply.content?.[0]?.text ?? '').slice(0, 600);
+    // A thrown write is recorded for this job only: the other calls of the round still run and write.
+    try {
+      const reply = await client.call('story_atom_change', { project_id: project, forms: kept });
+      const sc = reply?.structuredContent ?? {};
+      written = sc.written ?? 0;
+      rejectedList = [...(sc.rejected ?? []), ...(sc.rejected_kinds ?? [])];
+      if (reply?.isError) {
+        outcome = 'refused';
+        refusal = String(reply.content?.[0]?.text ?? '').slice(0, 600);
+      }
+    } catch (error) {
+      outcome = 'write_failed';
+      written = 0;
+      refusal = String(error.message).slice(0, 600);
     }
   }
 
@@ -187,6 +195,10 @@ async function runCloudParallel(ctx) {
 
 export async function runStage2Mode(ctx) {
   if (ctx.mode === 'cloud-parallel') return runCloudParallel(ctx);
-  if (ctx.mode === 'proposed4') throw new Error('proposed4 not ported yet');
+  if (ctx.mode === 'proposed4') {
+    const lib = await saLib();
+    const base = ctx.store ?? lib.supabase.createSupabaseStore({ url: process.env.SUPABASE_URL, key: process.env.SUPABASE_SECRET_KEY });
+    return runProposed4(ctx, { lib, store: readOnly(base), runRound });
+  }
   throw new Error('unknown stage2_mode');
 }

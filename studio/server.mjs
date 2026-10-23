@@ -20,6 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { CONFIG, providerReady, runPregraph, stage1Windows } from './pregraph.mjs';
+import { STAGE2_MODES } from './stage2-modes.mjs';
 import { createFileStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
 import { runChatTurn, transcript, xaiCaller } from './chat.mjs';
@@ -236,7 +237,9 @@ app.get('/studio-api/samples', route(async (req, res) => {
  * sample), or an existing project by id (its pregraph continues from Story Atom's current job). Shared by the endpoint
  * and the Morpheus agent's studio_build_graph tool, with the same allowlist and limits.
  */
-async function startPregraph(person, { name, text, sample, project_id, stage1_only }, { approved = true } = {}) {
+async function startPregraph(person, { name, text, sample, project_id, stage1_only, stage2_mode }, { approved = true } = {}) {
+  // Checked before anything is created (a new project is started in Story Atom below).
+  if (stage2_mode !== undefined && !STAGE2_MODES.includes(stage2_mode)) throw fail(400, 'unknown stage2_mode');
   const ready = providerReady();
   if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
   if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
@@ -265,7 +268,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
     }
     const id = 'pg_' + randomUUID();
     // source: the original text for a new project (held for the run, never shown), null for an existing one.
-    const state = { id, user: person.id, project, source, stage1_only: Boolean(stage1_only), name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], result: null, stage1: null };
+    const state = { id, user: person.id, project, source, stage1_only: Boolean(stage1_only), stage2_mode: stage2_mode ?? CONFIG.stage2Mode, name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], result: null, stage1: null };
     pregraphs.set(id, state);
     // Spending waits for the person: a run the Morpheus agent asks for starts only from their Approve press.
     state.launch = () => launchPregraph(person, state);
@@ -302,7 +305,7 @@ function launchPregraph(person, state) {
   const record = entry => recordCost({ user: person.id, ...entry });
   const report = e => { state.events.push({ at: new Date().toISOString(), ...e }); if (state.events.length > 60) state.events.shift(); };
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
-  runPregraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, signal: stop.signal, report, record })
+  runPregraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, stage2Mode: state.stage2_mode, signal: stop.signal, report, record })
     .then(r => { state.result = r; state.stage1 = r.stage1 ?? null; state.status = r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString(); })
     .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); })
     .finally(() => { delete state.source; pregraphActive.delete(person.id); });

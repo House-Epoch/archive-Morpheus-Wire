@@ -250,6 +250,19 @@ test('runPregraph: submit answer lost to a timeout, the write landed -> no resub
   assert.ok(events.some(e => e.type === 'submit_answer_lost') && events.some(e => e.type === 'internal_error_recovered'));
 });
 
+test('runPregraph: a Stage 2 mode after Stage 1 is looked up in stage2-modes.mjs; an unknown one fails before any Story Atom write', async () => {
+  const job = { stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: { characters: { fields: { name: {} } } } };
+  const names = [];
+  const client = { call: async name => {
+    names.push(name);
+    if (name === 'story_atom_next') return sc(job);
+    throw new Error('unexpected ' + name);
+  } };
+  const config = { ...CONFIG, replicateToken: 'k', callModel: async () => ({ text: '{}', input: 1, output: 1 }) };
+  await assert.rejects(runPregraph({ client, project: 'p', stage2Mode: 'nope', config }), /unknown stage2_mode/);
+  assert.deepEqual(names, ['story_atom_next'], 'no submit and no change call');
+});
+
 test('runPregraph: a submit error that is not a lost answer still fails the run', async () => {
   await assert.rejects(recoveryRun([{ stage: 'cleanup', job: 'cleanup_1', instructions: 'C', forms: {} }], [new Error('boom')]), /boom/);
 });
