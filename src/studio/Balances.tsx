@@ -7,6 +7,19 @@ type Wallet = { balance: number; available: number; held: number; entries: Entry
 type Higgs = { configured: boolean; connected: boolean; use_subscription: boolean };
 
 export const refreshWallet = () => window.dispatchEvent(new Event('studio:wallet'));
+/** Opens the header's Video status popover (for example from the video editor's paused notice). */
+export const openVideoStatus = () => window.dispatchEvent(new Event('studio:video-open'));
+
+/** The last balance this person saw in this browser, shown while the wallet loads so the header looks the same on every screen. */
+const lastKey = (token: string) => {
+  try { const sub = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub; return typeof sub === 'string' && sub ? 'studio.wallet.last.' + sub : ''; } catch { return ''; }
+};
+const lastWallet = (token: string): Wallet | null => {
+  try {
+    const k = lastKey(token), v = k ? localStorage.getItem(k) : null, n = Number(v);
+    return v !== null && Number.isFinite(n) ? { balance: n, available: n, held: 0, entries: [] } : null;
+  } catch { return null; }
+};
 
 /** The one Higgsfield status the page shows: the header pill reads it, and every other view (the video editor) follows it. */
 let higgsShared: Higgs | null = null;
@@ -104,6 +117,7 @@ function useDismiss(open: boolean, close: (refocus: boolean) => void) {
 /** The two balances in the top bar: the credit wallet and the Higgsfield connection. */
 export function Balances({ token, showVideo = false }: { token: string; showVideo?: boolean }) {
   const [wallet, setWallet] = useState<Wallet | null>(null);
+  const [lastSeen] = useState<Wallet | null>(() => lastWallet(token));
   const [walletOpen, setWalletOpen] = useState(false);
   const [higgs, setHiggsLocal] = useState<Higgs | null>(higgsShared);
   const setHiggs = useCallback((h: Higgs | null) => { setHiggsLocal(h); publishHiggs(h); }, []);
@@ -118,7 +132,7 @@ export function Balances({ token, showVideo = false }: { token: string; showVide
   const higgsPill = useRef<HTMLButtonElement>(null);
 
   const loadWallet = useCallback(() => {
-    studio<Wallet>(token, '/wallet').then(setWallet).catch(() => setWallet(null));
+    studio<Wallet>(token, '/wallet').then(w => { setWallet(w); try { const k = lastKey(token); if (k) localStorage.setItem(k, String(w.balance)); } catch { /* storage unavailable */ } }).catch(() => setWallet(null));
   }, [token]);
   const loadHiggs = useCallback(() => {
     // A failed status read means connections are unavailable right now, not that the person is disconnected.
@@ -136,6 +150,12 @@ export function Balances({ token, showVideo = false }: { token: string; showVide
     window.addEventListener('focus', loadHiggs);
     return () => window.removeEventListener('focus', loadHiggs);
   }, [loadHiggs]);
+  useEffect(() => {
+    if (!showVideo) return;
+    const open = () => { setWalletOpen(false); setHiggsOpen(true); loadHiggs(); };
+    window.addEventListener('studio:video-open', open);
+    return () => window.removeEventListener('studio:video-open', open);
+  }, [showVideo, loadHiggs]);
 
   const closeWallet = useCallback((refocus = true) => { setWalletOpen(false); if (refocus) walletPill.current?.focus(); }, []);
   const closeHiggs = useCallback((refocus = true) => { setHiggsOpen(false); if (refocus) higgsPill.current?.focus(); }, []);
@@ -205,7 +225,7 @@ export function Balances({ token, showVideo = false }: { token: string; showVide
       <span className="st-pop" ref={walletRef}>
         <button type="button" className="st-pill" data-testid="wallet-pill" ref={walletPill} aria-expanded={walletOpen} aria-label={wallet ? 'Wallet: ' + num(wallet.balance) + ' credits' : 'Wallet'}
           onClick={() => { const next = !walletOpen; setWalletOpen(next); if (next) loadWallet(); }}>
-          {wallet ? <b>{num(wallet.balance)}<span className="st-cr-word"> credits</span></b> : <><span className="st-pill-skel" aria-hidden="true" /><span className="cc-sr">Loading credits</span></>}
+          {wallet || lastSeen ? <b>{num((wallet ?? lastSeen)!.balance)}<span className="st-cr-word"> credits</span><span className="st-cr-short" aria-hidden="true"> cr</span></b> : <><span className="st-pill-skel" aria-hidden="true" /><span className="cc-sr">Loading credits</span></>}
           <span className="cc-sr">Wallet</span>
         </button>
         {walletOpen ? <div className="st-backdrop" data-testid="wallet-backdrop" onClick={() => closeWallet()} /> : null}

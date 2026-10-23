@@ -94,5 +94,8 @@
 /* Stop replaces Send while a reply runs: a quiet outlined circle with a filled square, never the accent gradient. */
 .st-room .st-composer button.st-send.st-stop:not(:disabled) { background: transparent; color: #f4f6fa; border: 1.5px solid rgba(185, 198, 255, 0.55); box-shadow: none; transform: none; }
 .st-room .st-composer button.st-send.st-stop:not(:disabled):hover { background: rgba(155, 170, 255, 0.16); filter: none; box-shadow: none; transform: none; }
-.st-room .st-composer button.st-send.st-stop svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
+.st-room .st-composer button.st-send.st-stop svg { width: 14px; height: 14px; fill: currentColor; stroke: none; }
+/* Stop carries its word, not just a square. */
+.st-room .st-composer button.st-send.st-stop { width: auto; padding: 0 12px 0 10px; gap: 5px; border-radius: 999px; }
+.st-room .st-composer .st-stop-txt { font-size: 12.5px; font-weight: 600; }
 .st-room .st-composer textarea::placeholder { transition: color 0.15s; }

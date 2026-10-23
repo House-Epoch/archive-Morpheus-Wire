@@ -428,7 +428,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
             onPaste={e => { const t = e.clipboardData.getData('text/plain'); if (t.length >= PASTE_AS_SCRIPT) { e.preventDefault(); attachText('Pasted script', t); } }}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
           {busy
-            ? <button key="stop" type="button" className="st-send st-stop" aria-label="Stop reply" title="Stop" onClick={stopReply} data-testid="studio-stop"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" /></svg></button>
+            ? <button key="stop" type="button" className="st-send st-stop" aria-label="Stop reply" title="Stop" onClick={stopReply} data-testid="studio-stop"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" /></svg><span className="st-stop-txt" aria-hidden="true">Stop</span></button>
             : <button key="send" type="submit" className="st-send" aria-label="Send" title="Send" disabled={!draft.trim() && !attached} data-testid="studio-send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg></button>}
         </form>
       </section>

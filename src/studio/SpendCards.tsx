@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { studio } from './api';
 import { refreshWallet } from './Balances';
 import { StateBadge } from './ChatMessage';
+import { imageFailReason } from './chat-text';
 
 type Binding = { project_id: string; workspace_id: string; wave_id: string };
 type WaveView = {
@@ -184,10 +185,12 @@ export function ImageCard({ token, imageId, onRetry, onEdit, onStatus }: { token
 
   return (
     <div className="st-approve st-image-card" data-testid="image-card">
-      <div className="st-card-head"><strong>Your picture</strong>
-        {shown === 'stopped' ? <StateBadge tone="muted" label="Stopped waiting" />
-          : <span className="st-card-badges">{(b => b ? <StateBadge tone={b.tone} label={b.label} /> : null)(imageBadge(status))}
-            {status === 'running' ? <button type="button" className="st-link st-card-cancel" onClick={() => setStopped(true)} title="Stop waiting for this picture">Cancel</button> : null}</span>}</div>
+      {status !== 'failed' ? (
+        <div className="st-card-head"><strong>Your picture</strong>
+          {shown === 'stopped' ? <StateBadge tone="muted" label="Stopped waiting" />
+            : shown === 'running' ? null
+            : (b => b ? <span className="st-card-badges"><StateBadge tone={b.tone} label={b.label} /></span> : null)(imageBadge(status))}</div>
+      ) : null}
       {!view && !message ? <p role="status">Loading…</p> : null}
       {view && status === 'awaiting_approval' ? (
         <>
@@ -201,7 +204,12 @@ export function ImageCard({ token, imageId, onRetry, onEdit, onStatus }: { token
           </div>
         </>
       ) : null}
-      {shown === 'running' ? <p role="status" className="st-wait"><span className="st-spin" aria-hidden="true" />Usually under a minute.</p> : null}
+      {shown === 'running' ? (
+        <>
+          <p role="status" className="st-wait"><span className="st-spin" aria-hidden="true" />Usually under a minute.</p>
+          <div className="st-image-actions"><button type="button" className="cc-btn-quiet" onClick={() => setStopped(true)} title="Stop waiting for this picture">Cancel</button></div>
+        </>
+      ) : null}
       {shown === 'stopped' ? (
         <>
           <p role="status">Stopped waiting. If the picture still finishes, it will show here next time you open this chat.</p>
@@ -229,7 +237,8 @@ export function ImageCard({ token, imageId, onRetry, onEdit, onStatus }: { token
       ) : null}
       {status === 'failed' ? (
         <>
-          <p role="status" className="st-image-fail"><strong>Couldn't make this picture.</strong></p>
+          {/* The chat line above already says it was not made: the card gives the reason and the next steps. */}
+          <p role="status" className="st-image-reason">{imageFailReason(view?.error)}</p>
           {onRetry || onEdit ? (
             <div className="st-image-actions">
               {onRetry ? <button type="button" className="cc-btn-quiet" onClick={onRetry}>Try again</button> : null}

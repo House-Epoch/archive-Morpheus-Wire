@@ -76,7 +76,7 @@
 .st-msg .st-image-card { width: 100%; max-width: 100%; box-sizing: border-box; }
 .st-msg .st-image-card img { max-width: 100%; height: auto; display: block; }
 .st-msg .st-image-card .st-wait { color: rgba(214, 226, 255, 0.85); }
-.st-msg .st-image-card .st-image-fail strong { font: 600 13px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; text-transform: none; letter-spacing: 0; color: #ffb3b3; }
+.st-msg .st-image-card .st-image-reason { margin: 0; font-size: 13px; line-height: 1.45; color: rgba(214, 226, 255, 0.9); }
 .st-msg .st-image-card .st-image-used { font-size: 12px; color: rgba(200, 210, 240, 0.88); }
 .st-msg .st-approve small, .st-approve small { color: rgba(190, 204, 240, 0.78); }
 
@@ -110,7 +110,7 @@
 .st-image-card .st-image-caption { white-space: normal; overflow: visible; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .st-image-card .st-image-caption p { margin: 0; font-size: 12px; line-height: 1.4; color: rgba(200, 210, 240, 0.85); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .st-image-card .st-image-caption.is-open p { display: block; -webkit-line-clamp: unset; line-clamp: none; }
-.st-image-card .st-image-caption .st-link, .st-image-card .st-card-cancel { padding: 2px 0; font-size: 12px; font-weight: 600; color: #8df0ff; }
+.st-image-card .st-image-caption .st-link { padding: 2px 0; font-size: 12px; font-weight: 600; color: #8df0ff; }
 .st-card-badges { display: inline-flex; align-items: center; gap: 10px; }
 .st-image-actions { flex-wrap: wrap; }
 

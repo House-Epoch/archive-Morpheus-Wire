@@ -374,10 +374,12 @@ export function ComicPanel({ token, project, onAsk, onContent }: { token: string
                       </div>
                       <span className="st-cm-num st-ce-num">{n}</span>
                       <span className="st-ce-grip" aria-hidden="true" title="Drag to reorder"><Grip /></span>
-                      <button type="button" className="st-ce-icon st-ce-mv st-ce-mv-l" data-tip="Move earlier" data-move="earlier" data-testid={`comic-move-earlier-${n}`} aria-label={`Move page ${n} earlier`} disabled={i === 0}
-                        onClick={e => { e.stopPropagation(); move(i, i - 1, `earlier:${p.media_id}`); }}><Shift dir="left" /><span className="st-ce-mv-txt" aria-hidden="true">Earlier</span></button>
-                      <button type="button" className="st-ce-icon st-ce-mv st-ce-mv-r" data-tip="Move later" data-move="later" data-testid={`comic-move-later-${n}`} aria-label={`Move page ${n} later`} disabled={i === count - 1}
-                        onClick={e => { e.stopPropagation(); move(i, i + 1, `later:${p.media_id}`); }}><span className="st-ce-mv-txt" aria-hidden="true">Later</span><Shift dir="right" /></button>
+                      <div className="st-ce-moves">
+                        <button type="button" className="st-ce-icon st-ce-mv st-ce-mv-l" data-tip="Move earlier" data-move="earlier" data-testid={`comic-move-earlier-${n}`} aria-label={`Move page ${n} earlier`} disabled={i === 0}
+                          onClick={e => { e.stopPropagation(); move(i, i - 1, `earlier:${p.media_id}`); }}><Shift dir="left" /><span className="st-ce-mv-txt" aria-hidden="true">Move earlier</span></button>
+                        <button type="button" className="st-ce-icon st-ce-mv st-ce-mv-r" data-tip="Move later" data-move="later" data-testid={`comic-move-later-${n}`} aria-label={`Move page ${n} later`} disabled={i === count - 1}
+                          onClick={e => { e.stopPropagation(); move(i, i + 1, `later:${p.media_id}`); }}><span className="st-ce-mv-txt" aria-hidden="true">Move later</span><Shift dir="right" /></button>
+                      </div>
                     </div>
                   </div>
                 </li>

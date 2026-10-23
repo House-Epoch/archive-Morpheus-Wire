@@ -132,7 +132,7 @@
 .ed-tl-empty .ed-stack-text { display: none; }
 .ed-show-all { width: 100%; margin-top: 6px; }
 .ed-tl-hint { flex: none; margin: -2px 2px 0; font-size: 11.5px; color: var(--ed-muted); }
-.ed-quiet-group { flex: none; gap: 2px; margin-left: auto; flex-wrap: nowrap; }
+.ed-quiet-group { flex: none; gap: 6px; margin-left: auto; flex-wrap: nowrap; }
 .ed-tl-wrap { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
 .ed-tl-wrap::after { content: ''; position: absolute; top: 1px; right: 1px; bottom: 11px; width: 56px; border-radius: 0 9px 9px 0; background: linear-gradient(90deg, rgba(5, 7, 11, 0), rgba(5, 7, 11, 0.92)); pointer-events: none; opacity: 0; transition: opacity 0.2s; z-index: 6; }
 .ed-tl-wrap.has-more::after { opacity: 1; }
@@ -159,6 +159,7 @@
 .ed-dialogue { background: var(--ed-dialogue); cursor: pointer; }
 .ed-clip.is-selected, .ed-overlay.is-selected, .ed-dialogue.is-selected { outline: 2px solid #fff; outline-offset: 1px; z-index: 2; }
 .ed-clip-label { flex: 1; min-width: 0; padding: 0 10px; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.ed-clip-label.is-short { padding: 0 8px; text-overflow: clip; }
 .ed-grip { position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; background: rgba(255, 255, 255, 0.18); }
 .ed-grip.is-in { left: 0; }
 .ed-grip.is-out { right: 0; }
@@ -213,9 +214,9 @@
 .ed-root.is-mid .ed-timeline { flex: none; min-height: 0; }
 .ed-root.is-mid .ed-tl-wrap { flex: none; }
 .ed-root.is-mid .ed-tl { flex: none; height: auto; overflow-x: auto; overflow-y: hidden; }
-.ed-root.is-mid .ed-chips { flex-wrap: nowrap; overflow-x: auto; }
-.ed-root.is-mid .ed-chips::-webkit-scrollbar { display: none; }
-.ed-root.is-mid .ed-chips .ed-tl-label, .ed-root.is-mid .ed-chip > span { display: none; }
+/* Compact pane: the tray keeps its "+" icons and group labels and wraps to a second line when it must. */
+.ed-root.is-mid .ed-tl-tools { flex-wrap: wrap; }
+.ed-root.is-mid .ed-chips { flex: 1 1 auto; flex-wrap: wrap; overflow: visible; }
 .ed-root.is-mid .ed-chips { padding-bottom: 0; }
 .ed-root.is-mid .cc-btn-quiet.ed-mini { padding: 0 9px; }
 .ed-root.is-mid .ed-chips { gap: 4px 8px; }
@@ -224,7 +225,7 @@
 .ed-root.is-mid .ed-tl-tools { padding: 4px 6px; gap: 4px 8px; }
 .ed-root.is-mid .ed-tl-tools .cc-btn-quiet.ed-mini { font-size: 11px; padding: 0 7px; }
 .ed-root.is-mid .ed-tl-tools .ed-chips { gap: 4px 6px; }
-.ed-root.is-mid .ed-quiet-group { gap: 0; }
+.ed-root.is-mid .ed-quiet-group { gap: 6px; }
 .ed-root.is-mid .ed-chip { flex: none; }
 .ed-root.is-mid .ed-quiet-group { margin-left: auto; }
 .ed-root.is-mid .ed-ai { flex: none; }
@@ -313,7 +314,11 @@
 .ed-root.is-stacked .ed-render > .ed-render-actions { flex: 1 1 100%; min-width: 0; }
 
 /* Quiet notice when new video generation is paused. */
-.ed-paused { margin: 0; flex: none; padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(255, 196, 107, 0.22); background: rgba(255, 196, 107, 0.06); color: #e8c98a; font-size: 12px; line-height: 1.35; }
+.ed-paused { margin: 0; flex: none; display: flex; align-items: center; gap: 6px 12px; padding: 5px 6px 5px 10px; border-radius: 8px; border: 1px solid rgba(255, 196, 107, 0.22); background: rgba(255, 196, 107, 0.06); color: #e8c98a; font-size: 12px; line-height: 1.35; }
+.ed-paused p { margin: 0; flex: 1 1 auto; min-width: 0; }
+.ed-root .ed-paused .cc-btn-quiet.ed-mini { flex: none; height: 26px; padding: 0 10px; font-size: 11.5px; }
+.ed-root.is-stacked .ed-paused { flex-wrap: wrap; padding: 8px 10px; }
+.ed-root.is-stacked .ed-paused p { flex-basis: 100%; }
 
 /* Right column: Library | Edit with AI. The Library gets the full column height. */
 .ed-side-tabs { flex: none; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--ed-line); border-radius: 999px; background: var(--ed-card); align-self: flex-start; }
@@ -355,4 +360,21 @@
 /* When the editor scrolls (compact pane, phones), the render actions stay pinned to the bottom of the pane. */
 .ed-root.is-mid .ed-render, .ed-root.is-stacked .ed-render { position: sticky; bottom: 0; z-index: 8; margin: 0 -14px -12px; padding: 8px 14px 10px; background: #0b1020; border-top: 1px solid var(--ed-line); }
 .ed-root.is-stacked .ed-render { margin: 0 -10px -10px; padding: 8px 10px 10px; }
+/* Sticky offsets are measured inside the scroller's padding: pin the bar to the real bottom edge so no lane shows under it. */
+.ed-root.is-mid .ed-render { bottom: -12px; }
 .ed-root.is-stacked .ed-render > .ed-render-actions { flex-wrap: nowrap; }
+
+/* Phone width: Library and the add-text/transition tray share one scrolling row; clip tools sit beside the hint. */
+.ed-root.is-stacked .ed-tl-tools { flex-wrap: nowrap; gap: 6px; padding: 4px 6px; }
+.ed-root.is-stacked .ed-tl-tools > .ed-libbtn { order: -1; flex: none; width: auto; height: 26px; padding: 0 10px; gap: 4px; font-size: 11.5px; justify-content: center; border-color: rgba(155, 170, 255, 0.32); }
+.ed-root.is-stacked .ed-chips { flex: 1 1 auto; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); padding-right: 18px; }
+.ed-root.is-stacked .ed-chips::-webkit-scrollbar { display: none; }
+.ed-root.is-stacked .ed-chip-group { flex-wrap: nowrap; flex: none; }
+.ed-root.is-stacked .ed-chips .ed-tl-label { display: none; }
+.ed-root.is-stacked .ed-chip-div { display: block; }
+.ed-tl-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; }
+.ed-tl-sub .ed-tl-hint { margin: 0 2px; flex: 1 1 auto; min-width: 0; }
+.ed-root .ed-tl-sub .cc-btn-quiet.ed-mini { height: 26px; padding: 0 9px; font-size: 11.5px; }
+/* The pinned render bar never covers the last track when a lane is focused or scrolled to. */
+.st-pane:has(> .ed-root.is-stacked) { scroll-padding-bottom: 96px; }
+.ed-root.is-stacked .ed-timeline { padding-bottom: 4px; }

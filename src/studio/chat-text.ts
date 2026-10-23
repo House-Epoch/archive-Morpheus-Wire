@@ -155,11 +155,27 @@ export function nextSteps(text: string): string[] {
  * being made, a plain failure line when it failed. Words for a finished (or not yet approved) picture are left alone.
  */
 export function imageLead(text: string, status: string): string {
-  if (status === 'failed') return "I couldn't make that picture. No credits were used.";
+  if (status === 'failed') return "I couldn't make that picture.";
   if (status === 'stopped') return 'I stopped waiting for that picture.';
   if (status !== 'running') return text;
   const t = String(text ?? '').trim();
   const m = /^here(?:'s| is)\s+([\s\S]+)$/i.exec(t);
-  if (m) return 'Making a picture of ' + m[1].replace(/[.!]+\s*$/, '') + '…';
+  // Name the subject only ("the opening scene"), not the whole description, which the card already holds.
+  if (m) return 'Making a picture of ' + m[1].split(/\s*[:;—–]\s*|\s+-\s+/)[0].replace(/[.!,]+\s*$/, '').trim() + '.';
   return /\bhere(?:'s| is)\b|\b(?:done|ready|finished)\b/i.test(t) ? 'Making your picture…' : t;
+}
+
+/**
+ * One plain reason for a picture that was not made, from the job's stored error. Unknown or missing errors get a
+ * generic line. Credits are always returned for a failed picture.
+ */
+export function imageFailReason(error: string | null | undefined): string {
+  const e = String(error ?? '').toLowerCase();
+  const why = /content filter|nsfw|blocked/.test(e) ? 'The description was blocked by the content filter. Try plainer wording.'
+    : /reference/.test(e) ? 'A reference picture could not be read.'
+    : /refused/.test(e) ? 'The picture service turned this description down. Try simpler wording.'
+    : /cancel/.test(e) ? 'The picture was canceled before it finished.'
+    : /busy|rate limit|timed? ?out|unavailable/.test(e) ? 'The picture service is busy right now.'
+    : 'The picture service ran into a problem on its side.';
+  return why + ' No credits were used.';
 }

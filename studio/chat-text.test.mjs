@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMarkdown, scrubIds, dropCardStatus, layoutNeutral, nextSteps, imageLead } from '../src/studio/chat-text.ts';
+import { parseMarkdown, scrubIds, dropCardStatus, layoutNeutral, nextSteps, imageLead, imageFailReason } from '../src/studio/chat-text.ts';
 
 const inl = text => parseMarkdown(text)[0].inlines;
 
@@ -126,10 +126,17 @@ test('nextSteps turns a closing offer into short action labels', () => {
 
 test('imageLead never speaks of a picture that is not there', () => {
   const said = 'Here is the opening scene: Julie on the platform at dusk, the city behind her.';
-  assert.equal(imageLead(said, 'running'), 'Making a picture of the opening scene: Julie on the platform at dusk, the city behind her…');
-  assert.equal(imageLead(said, 'failed'), "I couldn't make that picture. No credits were used.");
+  assert.equal(imageLead(said, 'running'), 'Making a picture of the opening scene.');
+  assert.equal(imageLead(said, 'failed'), "I couldn't make that picture.");
   assert.equal(imageLead(said, 'stopped'), 'I stopped waiting for that picture.');
   assert.equal(imageLead(said, 'done'), said);
   assert.equal(imageLead("Done! It's ready.", 'running'), 'Making your picture…');
   assert.equal(imageLead('Sure, one moment.', 'running'), 'Sure, one moment.');
+});
+
+test('imageFailReason gives one plain reason and never the raw error', () => {
+  assert.equal(imageFailReason(null), 'The picture service ran into a problem on its side. No credits were used.');
+  assert.equal(imageFailReason('The image was blocked by the content filter. Your credits were returned.'), 'The description was blocked by the content filter. Try plainer wording. No credits were used.');
+  assert.equal(imageFailReason('The image service refused the request.'), 'The picture service turned this description down. Try simpler wording. No credits were used.');
+  assert.equal(imageFailReason('A reference image could not be read.'), 'A reference picture could not be read. No credits were used.');
 });

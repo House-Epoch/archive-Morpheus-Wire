@@ -8,8 +8,22 @@ const OV_NAME: Record<string, string> = { title: 'title', lower_third: 'name cap
 type AVTrack = Extract<Track, { kind: 'video' | 'audio' }>;
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
-/** A block shows its label only when a readable part of it fits; a narrower block keeps the name as its tooltip. */
-const fits = (px: number, text: string) => px - 20 >= Math.min(text.length * 6.5, 48);
+/**
+ * What a block of this width can show: the full name when a readable part of it fits, otherwise a short label (the
+ * first word, cut with an ellipsis) when at least three characters fit, otherwise nothing. The full name stays the tooltip.
+ */
+export const blockLabel = (px: number, text: string): { text: string; short: boolean } | null => {
+  const room = px - 20;
+  if (room >= Math.min(text.length * 6.5, 48)) return { text, short: false };
+  const n = Math.floor((px - 16) / 6.5);
+  if (n < 3) return null;
+  const word = (text.trim().split(/[\s,.;:!?…]+/)[0] || text.trim());
+  return { text: word.length <= n ? word : word.slice(0, n - 1) + '…', short: true };
+};
+const label = (px: number, text: string, max?: number) => {
+  const l = blockLabel(px, text);
+  return l ? <span className={'ed-clip-label' + (l.short ? ' is-short' : '')} style={l.short ? undefined : { maxWidth: max }}>{l.text}</span> : null;
+};
 
 /** Moves a clip to another track of the same kind with new values. */
 function placeClip(t: Timeline, id: string, trackId: string, patch: Partial<Clip>): Timeline {
@@ -155,7 +169,7 @@ export function EditorTimeline(props: {
         onPointerDown={e => begin(e, c.id, 'clip', c.start, c.in, c.out, clipEnd(c), tr.id, maxOut(m))} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(c.id); } }}>
         <span className="ed-grip is-in" data-edge="in" aria-hidden="true" />
-        {fits(clipLen(c) * zoom, name) ? <span className="ed-clip-label" style={{ maxWidth: labelMax(c.start * zoom) }}>{name}</span> : null}
+        {label(clipLen(c) * zoom, name, labelMax(c.start * zoom))}
         <span className="ed-grip is-out" data-edge="out" aria-hidden="true" />
       </div>
     );
@@ -198,7 +212,7 @@ export function EditorTimeline(props: {
               onPointerDown={e => begin(e, o.id, 'overlay', o.start, 0, 0, o.end, 'overlays', Infinity)} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
               onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(o.id); } }}>
               <span className="ed-grip is-in" data-edge="in" aria-hidden="true" />
-              {fits((o.end - o.start) * zoom, o.text || OV_NAME[o.type] || 'text') ? <span className="ed-clip-label" style={{ maxWidth: labelMax(o.start * zoom) }}>{o.text || OV_NAME[o.type] || 'text'}</span> : null}
+              {label((o.end - o.start) * zoom, o.text || OV_NAME[o.type] || 'text', labelMax(o.start * zoom))}
               <span className="ed-grip is-out" data-edge="out" aria-hidden="true" />
             </div>
           )))}
@@ -208,7 +222,7 @@ export function EditorTimeline(props: {
             <div key={c.id} className={'ed-dialogue' + (selected === c.id ? ' is-selected' : '')} role="button" tabIndex={0} data-testid="editor-dialogue-clip" data-id={c.id} aria-label={'Dialogue: ' + c.text}
               aria-pressed={selected === c.id} title={c.text} style={{ left: c.start * zoom, width: Math.max((c.end - c.start) * zoom, 8) }}
               onPointerDown={e => { if (e.button === 0) onSelect(c.id); }} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(c.id); } }}>
-              {fits((c.end - c.start) * zoom, c.text) ? <span className="ed-clip-label" style={{ maxWidth: labelMax(c.start * zoom) }}>{c.text}</span> : null}
+              {label((c.end - c.start) * zoom, c.text, labelMax(c.start * zoom))}
             </div>
           )), 'editor-track-' + dlg.id, capsBtn) : null}
           <div className="ed-row ed-add-row">

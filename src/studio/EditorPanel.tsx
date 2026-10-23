@@ -9,7 +9,7 @@ import {
   MAX_TRACKS, addClip, addTrack, clipEnd, compatibleTracks, displayName, fadeOpacity, findClip, fmtClock, fmtDur, mergeDialogue, newOverlay, removeItem, splitClip, timelineEnd, videoTracks, r3,
 } from './editor-model';
 import { EditorTimeline } from './EditorTimeline';
-import { useVideoStatus } from './Balances';
+import { openVideoStatus, useVideoStatus } from './Balances';
 
 const TRAY_TEXT: { type: OverlayType; label: string }[] = [
   { type: 'title', label: 'Title' }, { type: 'lower_third', label: 'Name caption' }, { type: 'caption', label: 'Caption' },
@@ -541,10 +541,23 @@ export function EditorPanel({ token, project, onAsk, onContent }: { token: strin
             ) : null}
           </section>
   );
+  const clipTools = !tlEmpty ? (
+    <div className="ed-actions ed-quiet-group" role="group" aria-label="Clip tools">
+      <button type="button" className="cc-btn-quiet ed-mini ed-muted" disabled={!selClip} onClick={split} title={selClip ? 'Split at the playhead (S)' : CLIP_HINT}>Split</button>
+      <button type="button" className="cc-btn-quiet ed-mini ed-muted" disabled={!selected || !(selClip || selOverlay || selDialogue)} data-testid="editor-delete" onClick={deleteSelected} title={selected ? 'Delete (Delete key)' : CLIP_HINT}>Delete</button>
+      <button type="button" className="cc-btn-quiet ed-mini ed-muted" data-testid="editor-transcribe" disabled={!canTranscribe} onClick={transcribe} title={canTranscribe ? "Turn the selected clip's speech into dialogue" : selClip ? 'This clip has no sound to transcribe.' : CLIP_HINT}>{busy === 'transcribe' ? 'Transcribing...' : 'Transcribe'}</button>
+    </div>
+  ) : null;
   return (
     <div className={'ed-root' + (mid ? ' is-mid' : '') + (stacked ? ' is-stacked' : '')} ref={rootEl} data-testid="editor-root" tabIndex={-1} onKeyDown={onKey}>
-      {video_status === 'paused' ? <p className="ed-paused" data-testid="editor-paused" role="status">Making new AI clips is paused. You can still edit and export.</p>
-        : video_status === 'disconnected' ? <p className="ed-paused" data-testid="editor-paused" role="status">Connect your Higgsfield account to make new AI clips. You can still edit and export.</p> : null}
+      {video_status === 'paused' || video_status === 'disconnected' ? (
+        <div className="ed-paused" data-testid="editor-paused" role="status">
+          <p>{video_status === 'paused'
+            ? "Making new AI clips is paused because our video service isn't responding. You can still edit and export."
+            : 'Connect your Higgsfield account to make new AI clips. You can still edit and export.'}</p>
+          <button type="button" className="cc-btn-quiet ed-mini" data-testid="editor-paused-check" onClick={openVideoStatus}>{video_status === 'paused' ? 'Check connection' : 'Connect'}</button>
+        </div>
+      ) : null}
       <div className="ed-top">
         <section className="ed-player-col" aria-label="Preview">
           <div className="ed-stage-wrap">
@@ -598,12 +611,11 @@ export function EditorPanel({ token, project, onAsk, onContent }: { token: strin
         </aside>
       </div>
 
-      {stacked ? <button type="button" className="cc-btn-quiet ed-libbtn" data-testid="editor-library-open" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}>Library ({media.length})<span aria-hidden="true">▴</span></button> : null}
-
       {selOverlay ? <Inspector o={selOverlay} onChange={patch => edit(t => ({ ...t, overlays: t.overlays.map(o => o.id === selOverlay.id ? { ...o, ...patch } : o) }))} onDelete={deleteSelected} /> : null}
 
       <section className="ed-timeline" aria-label="Timeline editor">
         <div className="ed-tl-tools" role="toolbar" aria-label="Timeline tools">
+          {stacked ? <button type="button" className="cc-btn-quiet ed-mini ed-libbtn" data-testid="editor-library-open" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}>Library ({media.length})<span aria-hidden="true">▴</span></button> : null}
           <div className="ed-chips">
             <div className="ed-chip-group" role="group" aria-label="Text" title="Text">
               <span className="ed-tl-label" aria-hidden="true">Text</span>
@@ -615,13 +627,10 @@ export function EditorPanel({ token, project, onAsk, onContent }: { token: strin
               {TRAY_FADES.map(t => <button key={t.type} type="button" className="cc-btn-quiet ed-mini ed-chip" data-testid={'editor-tray-' + t.type} onClick={() => addOverlay(t.type)}><span aria-hidden="true">+</span> {t.label}</button>)}
             </div>
           </div>
-          {!tlEmpty ? <div className="ed-actions ed-quiet-group" role="group" aria-label="Clip tools">
-            <button type="button" className="cc-btn-quiet ed-mini ed-muted" disabled={!selClip} onClick={split} title={selClip ? 'Split at the playhead (S)' : CLIP_HINT}>Split</button>
-            <button type="button" className="cc-btn-quiet ed-mini ed-muted" disabled={!selected || !(selClip || selOverlay || selDialogue)} data-testid="editor-delete" onClick={deleteSelected} title={selected ? 'Delete (Delete key)' : CLIP_HINT}>Delete</button>
-            <button type="button" className="cc-btn-quiet ed-mini ed-muted" data-testid="editor-transcribe" disabled={!canTranscribe} onClick={transcribe} title={canTranscribe ? "Turn the selected clip's speech into dialogue" : selClip ? 'This clip has no sound to transcribe.' : CLIP_HINT}>{busy === 'transcribe' ? 'Transcribing...' : 'Transcribe'}</button>
-          </div> : null}
+          {stacked || mid ? null : clipTools}
         </div>
-        {!tlEmpty && hintText ? <p className="ed-hint ed-tl-hint">{hintText}</p> : null}
+        {(stacked || mid) && clipTools ? <div className="ed-tl-sub">{hintText ? <p className="ed-hint ed-tl-hint">{selected || !stacked ? hintText : 'Select a clip to edit it.'}</p> : <span />}{clipTools}</div>
+          : !tlEmpty && hintText ? <p className="ed-hint ed-tl-hint">{hintText}</p> : null}
         <EditorTimeline onFit={z => { if (fitted.current !== project) { fitted.current = project; setZoom(z); } }} onZoom={d => setZoom(z => d > 0 ? Math.min(300, Math.round(z * 1.5)) : Math.max(10, Math.round(z / 1.5)))} empty={tlEmpty} timeline={timeline} media={mediaMap} zoom={zoom} playhead={playhead} selected={selected} onSelect={setSelected} onSeek={setPlayhead} onEdit={edit} onAddTrack={addTrackOf} />
       </section>
 
