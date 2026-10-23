@@ -120,8 +120,9 @@ export async function renderTimeline(projectDir, plan, onProgress = () => {}) {
   const rel = f => (f && path.isAbsolute(f) && path.resolve(f).startsWith(path.resolve(projectDir) + path.sep) ? path.relative(projectDir, f).split(path.sep).join('/') : f);
   const receipt = {
     mode: plan.mode || 'fallback',
+    ...(plan.warning ? { warning: plan.warning } : {}),
     assembly: plan.assembly || null,
-    clips: clips.map((c, i) => ({ media_id: c.media_id ?? null, file: rel(c.file), start_s: built.starts[i], dur_s: Number(Number(c.dur_s).toFixed(3)), muted: Boolean(c.muted), time_point: c.time_point ?? null })),
+    clips: clips.map((c, i) => ({ media_id: c.media_id ?? null, file: rel(c.file), start_s: built.starts[i], dur_s: Number(Number(c.dur_s).toFixed(3)), muted: Boolean(c.muted), time_point: c.time_point ?? null, role: c.role ?? null })),
     a1: a1 ? { ...(a1.media_id ? { media_id: a1.media_id } : {}), file: rel(a1.file) } : null,
     voiceovers: voiceovers.map(v => ({ ...(v.media_id ? { media_id: v.media_id } : {}), file: rel(v.file), at_seconds: v.at_seconds || 0 })),
     output: { file: rel(out), ffprobe: probe },

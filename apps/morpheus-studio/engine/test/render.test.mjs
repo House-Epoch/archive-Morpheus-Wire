@@ -51,3 +51,37 @@ test('empty clips and unknown length are refused', () => {
   assert.throws(() => buildPlan({ clips: [] }), /No picture clips/);
   assert.throws(() => buildPlan({ clips: [{ kind: 'video', file: 'x.mp4', dur_s: 0 }] }), /length unknown/);
 });
+
+// ---- fallback: story moments with sound -------------------------------------------------------------------------------
+import { selectShots, placeVoiceovers, pickAudioRow, linkTimePoint } from '../render-plan.mjs';
+
+const L = (link_id, media_id, role, o = {}) => ({ link_id, media_id, role, node: null, time_point: null, workspace_id: 'w1', created_at: '2026-01-01T00:00:00Z', ...o });
+
+test('shots: only frame/clip/comic_page on known time points; clip > frame > comic_page; newest wins; ordered by index', () => {
+  const links = [
+    L('1', 'm_sheet', 'sheet', { time_point: 'tp_a' }),
+    L('2', 'm_ref', 'reference', { time_point: 'tp_a' }),
+    L('3', 'm_f_old', 'frame', { time_point: 'tp_c', created_at: '2026-01-01T00:00:00Z' }),
+    L('4', 'm_f_new', 'frame', { time_point: 'tp_c', created_at: '2026-02-01T00:00:00Z' }),
+    L('5', 'm_clip', 'clip', { node: 'tp_b' }),            // node is a time point id
+    L('6', 'm_frame_b', 'frame', { time_point: 'tp_b', created_at: '2026-03-01T00:00:00Z' }),
+    L('7', 'm_comic', 'comic_page', { time_point: 'tp_a' }),
+    L('8', 'm_unknown', 'frame', { time_point: 'tp_zzz' }),
+  ];
+  const s = selectShots(links, tps);
+  assert.deepEqual(s.map(x => [x.time_point, x.link.media_id]), [['tp_a', 'm_comic'], ['tp_b', 'm_clip'], ['tp_c', 'm_f_new']]);
+  assert.deepEqual(selectShots([L('1', 'x', 'sheet', { time_point: 'tp_a' })], tps), []);
+  assert.equal(linkTimePoint({ node: 'char_1', time_point: null }, tps), null);
+});
+test('voiceover lands at its shot start, or the nearest following shot; none after -> dropped', () => {
+  const shots = [{ time_point: 'tp_a', start_s: 0 }, { time_point: 'tp_c', start_s: 5 }];   // tp_b has no shot
+  const vo = placeVoiceovers([L('1', 'v_a', 'voiceover', { time_point: 'tp_a' }), L('2', 'v_b', 'voiceover', { time_point: 'tp_b' }), L('3', 'v_none', 'voiceover', { node: 'tp_d' })],
+    shots, [...tps, { id: 'tp_d', index: 4 }]);
+  assert.deepEqual(vo.map(v => [v.media_id, v.time_point, v.at_seconds]), [['v_a', 'tp_a', 0], ['v_b', 'tp_c', 5]]);
+});
+test('A1 row: workspace owning most shots, else newest', () => {
+  const rows = [{ workspace_id: 'w1', a1: 'a', updated_at: '2026-01-02' }, { workspace_id: 'w2', a1: 'b', updated_at: '2026-01-01' }];
+  assert.equal(pickAudioRow(rows, [{ workspace_id: 'w2' }, { workspace_id: 'w2' }, { workspace_id: 'w1' }]).a1, 'b');
+  assert.equal(pickAudioRow(rows, []).a1, 'a');
+  assert.equal(pickAudioRow([], []), null);
+});

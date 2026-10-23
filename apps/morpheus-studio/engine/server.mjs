@@ -281,7 +281,24 @@ route('GET', '/api/projects/:id/timeline', async ({ id }) => {
     const story = await storyOrder(e.rt, pid, time_points);
     shown = media.filter(m => !story.derived.has(m.media_id)).map(m => ({ ...m, story_time_point: story.at.get(m.media_id) ?? null }));
   }
-  return { media: shown, sources, time_points };
+  // the plan the render will use, for the lanes (same function as POST /render)
+  let plan = null, plan_reason = null;
+  try {
+    const rp = await resolveRenderPlan(e.rt, pid);
+    const urlOf = f => {
+      if (!f) return null;
+      const rel = path.relative(e.rt.local.mediaDir, f);
+      if (!rel.startsWith('..') && !path.isAbsolute(rel)) return `/api/projects/${id}/media/${rel.split(path.sep).map(encodeURIComponent).join('/')}`;
+      return `/api/projects/${id}/file/source/${encodeURIComponent(path.basename(f))}`;
+    };
+    let t = 0;
+    const clips = rp.clips.map(c => { const o = { media_id: c.media_id ?? null, url: urlOf(c.file), kind: c.kind, time_point: c.time_point ?? null, role: c.role ?? null, start_s: Number(t.toFixed(3)), dur_s: Number(Number(c.dur_s).toFixed(3)) }; t += c.dur_s; return o; });
+    plan = { mode: rp.mode, clips,
+      a1: rp.a1 ? { ...(rp.a1.media_id ? { media_id: rp.a1.media_id } : { file: path.basename(rp.a1.file) }), url: urlOf(rp.a1.file) } : null,
+      voiceovers: rp.voiceovers.map(v => ({ media_id: v.media_id ?? null, url: urlOf(v.file), at_seconds: v.at_seconds || 0 })),
+      warning: rp.warning ?? null };
+  } catch (err) { plan_reason = err.message; if (!err.status) log('timeline', { error: 'plan: ' + err.message }); }
+  return { media: shown, sources, time_points, plan, plan_reason };
 });
 route('GET', '/api/projects/:id/file/source/:name', async ({ id, name }, _b, req, _url, res) => {
   const dir = path.join(projectDir(id), 'source'), f = path.join(dir, decodeURIComponent(name));
