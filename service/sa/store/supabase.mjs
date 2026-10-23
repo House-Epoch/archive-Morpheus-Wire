@@ -98,6 +98,38 @@ export function createSupabaseStore({ url = process.env.SUPABASE_URL, key = proc
       const rows = await call('DELETE', table, filterParams(where), undefined, 'return=representation');
       return rows.length;
     },
+    // Upsert rows in chunks of 500. columns = sorted union of keys per chunk so PostgREST sees one shape.
+    async bulkUpsert(table, rows) {
+      if (!rows.length) return 0;
+      const onConflict = keyCols(table).join(',');
+      for (let i = 0; i < rows.length; i += 500) {
+        const chunk = rows.slice(i, i + 500);
+        const columns = [...new Set(chunk.flatMap(r => Object.keys(r)))].sort();
+        const p = new URLSearchParams({ on_conflict: onConflict, columns: columns.join(',') });
+        await call('POST', table, p, chunk, 'resolution=merge-duplicates,missing=default,return=minimal');
+      }
+      return rows.length;
+    },
+    // Keys are grouped by every key column but the last; one DELETE per group with `in.(...)` on the last column.
+    // Returns the number of DELETE requests sent.
+    async bulkRemove(table, keys) {
+      if (!keys.length) return 0;
+      const cols = keyCols(table), last = cols[cols.length - 1], lead = cols.slice(0, -1);
+      const groups = new Map();
+      for (const key of keys) {
+        const gk = JSON.stringify(lead.map(c => key[c]));
+        if (!groups.has(gk)) groups.set(gk, { where: Object.fromEntries(lead.map(c => [c, key[c]])), values: new Set() });
+        groups.get(gk).values.add(key[last]);
+      }
+      for (const { where, values } of groups.values())
+        await call('DELETE', table, filterParams({ ...where, [last]: [...values] }), undefined, 'return=minimal');
+      return groups.size;
+    },
+    // One PATCH. An empty where is refused so a patch can never touch the whole table.
+    async updateWhere(table, where, patch) {
+      if (!where || !Object.keys(where).length) throw new Error('STORE_UPDATE_NEEDS_FILTER');
+      await call('PATCH', table, filterParams(where), patch, 'return=minimal');
+    },
   };
 }
 

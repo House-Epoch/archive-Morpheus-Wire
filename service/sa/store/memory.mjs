@@ -5,11 +5,20 @@ const UPDATED_AT = new Set(['sa_projects', 'sa_nodes', 'sa_workspaces', 'sa_runs
 const clone = v => (v === undefined ? v : structuredClone(v));
 const matches = (row, where = {}) => Object.entries(where).every(([c, v]) => Array.isArray(v) ? v.includes(row[c]) : row[c] === v);
 
-export function createMemoryStore() {
+// Optional change hook: onChange(table, keyString, beforeRow|null, afterRow|null), called synchronously per affected row.
+export function createMemoryStore({ onChange } = {}) {
   const tables = new Map();
   let identity = 0;
   const tableOf = t => { keyCols(t); if (!tables.has(t)) tables.set(t, new Map()); return tables.get(t); };
   const k = (t, key) => JSON.stringify(keyCols(t).map(c => key[c]));
+  const notify = (t, id, before, after) => { if (onChange) onChange(t, id, clone(before) ?? null, clone(after) ?? null); };
+  // Row for upsert: copy of the given row; created_at / at / id / updated_at only when missing.
+  const withDefaults = (table, row, now) => {
+    const r = clone(row);
+    if (table === 'sh_observations') { r.at ??= now; r.id ??= ++identity; } else r.created_at ??= now;
+    if (UPDATED_AT.has(table)) r.updated_at ??= now;
+    return r;
+  };
 
   return {
     kind: 'memory',
@@ -21,6 +30,7 @@ export function createMemoryStore() {
       const key = k(table, r);
       if (rows.has(key)) throw new Error('CONFLICT');
       rows.set(key, r);
+      notify(table, key, null, r);
       return clone(r);
     },
     async get(table, key, {includeRetired=false}={}) {
@@ -43,13 +53,59 @@ export function createMemoryStore() {
       const next = { ...cur, ...clone(patch), ...pickKey(table, cur) };
       if (UPDATED_AT.has(table)) next.updated_at = patch.updated_at ?? new Date().toISOString();
       rows.set(id, next);
+      notify(table, id, cur, next);
       return clone(next);
     },
     async remove(table, where) {
       const rows = tableOf(table); let n = 0;
-      for (const [id, r] of rows) if (matches(r, where)) { rows.delete(id); n++; }
+      for (const [id, r] of rows) if (matches(r, where)) { rows.delete(id); n++; notify(table, id, r, null); }
       return n;
+    },
+    // Replace each row by key (whole row). Never throws CONFLICT. Returns the row count.
+    async bulkUpsert(table, rows) {
+      if (!rows.length) return 0;
+      const store = tableOf(table), now = new Date().toISOString();
+      for (const row of rows) {
+        const r = withDefaults(table, row, now), id = k(table, r);
+        const before = store.get(id) ?? null;
+        store.set(id, r);
+        notify(table, id, before, r);
+      }
+      return rows.length;
+    },
+    // Delete each listed key that exists. Returns the number of rows removed (no HTTP requests in memory).
+    async bulkRemove(table, keys) {
+      if (!keys.length) return 0;
+      const store = tableOf(table); let n = 0;
+      for (const key of keys) {
+        const id = k(table, key), before = store.get(id);
+        if (!before) continue;
+        store.delete(id); n++;
+        notify(table, id, before, null);
+      }
+      return n;
+    },
+    // Patch every row matching where (same rules as update()). An empty where is refused, as in the Supabase store.
+    async updateWhere(table, where, patch) {
+      if (!where || !Object.keys(where).length) throw new Error('STORE_UPDATE_NEEDS_FILTER');
+      const store = tableOf(table);
+      for (const [id, cur] of store) {
+        if (!matches(cur, where)) continue;
+        const next = { ...cur, ...clone(patch), ...pickKey(table, cur) };
+        if (UPDATED_AT.has(table)) next.updated_at = patch.updated_at ?? new Date().toISOString();
+        store.set(id, next);
+        notify(table, id, cur, next);
+      }
+    },
+    // Raw set (row) or delete (null) by keyString. No defaults, no onChange. Used for undo and loading.
+    _put(table, keyString, row) {
+      const store = tableOf(table);
+      if (row === null || row === undefined) store.delete(keyString);
+      else store.set(keyString, clone(row));
+    },
+    // Clones of every raw row of the table, unfiltered (retired rows included).
+    _rows(table) {
+      return [...tableOf(table).values()].map(r => clone(r));
     },
   };
 }
-
