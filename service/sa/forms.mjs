@@ -27,7 +27,7 @@ const KIND_FIELDS = {
   characters: {
     appearance: text('How they look as stated: age, hair, clothing, face, condition, marks.'),
     marks: texts('Lasting marks stated in the source (scar over left eye, tattoo).'),
-    identity_of: ref(['characters'], 'The base identity this one is an age variant of; empty if none.'),
+    identity_of: ref(['characters'], 'The canonical identity (full-name node) this reference, appearance, alias or state belongs to; empty if none or unknown.'),
   },
   locations: {
     interior_exterior: { type: 'enum', enum: ['interior', 'exterior'], description: 'Interior or exterior, when the text shows it.' },
