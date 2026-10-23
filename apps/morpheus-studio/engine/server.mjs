@@ -38,8 +38,15 @@ const open = new Map();   // id -> { rt, chat, closeWhenIdle }
 const registry = new Map();
 const runningKinds = id => [...(registry.get(id)?.keys() ?? [])];
 const runningInfo = id => [...(registry.get(id)?.values() ?? [])].map(j => ({ kind: j.kind, started_at: j.started_at }));
+const opening = new Map();   // id -> promise: concurrent first requests share one runtime (one writer per project folder)
 async function ensureOpen(id) {
   if (open.has(id)) return open.get(id);
+  if (opening.has(id)) return opening.get(id);
+  const p = openEntry(id).finally(() => opening.delete(id));
+  opening.set(id, p);
+  return p;
+}
+async function openEntry(id) {
   const rt = await openRuntime(projectDir(id), { log, enginePort: PORT });
   await importConnections(rt).catch(e => log('media', { event: 'import_failed', error: e.message }));
   const entry = { rt, chat: null, closeWhenIdle: false };
@@ -52,8 +59,10 @@ async function ensureOpen(id) {
 async function connected() { const s = await router.statusAll(); return Object.values(s).filter(p => p.state === 'connected' && MCP_CAPABLE.has(p.provider)).map(p => p.provider); }
 async function chatOf(id) {
   const e = await ensureOpen(id);
-  if (!e.chat) e.chat = await openChat(e.rt, { connectedProviders: await connected(), router, enginePort: PORT });
-  return e.chat;
+  // one chat per project even when several requests arrive while it opens (two instances lost the person's selection)
+  e.chatOpening ??= (async () => openChat(e.rt, { connectedProviders: await connected(), router, enginePort: PORT }))()
+    .then(c => (e.chat = c), err => { e.chatOpening = null; throw err; });
+  return e.chat ?? await e.chatOpening;
 }
 /** Run a long job in the background, one per kind per project; progress and the end go out as events. */
 function background(id, kind, fn) {
