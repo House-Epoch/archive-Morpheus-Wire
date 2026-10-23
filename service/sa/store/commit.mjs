@@ -90,6 +90,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
   const held = new Map();         // project id -> lock holders + waiters (a project is idle only when absent)
   const lastUsed = new Map();     // project id -> time of its last transaction (or of its load)
   const lastRevision = new Map(); // project id -> highest revision this process has committed
+  const inBase = new Map();       // project id -> true once its sa_projects row is known to exist in base (FK for commit records)
   const totals = { commits: 0, groups: 0, applied: 0 };
   const isOn = p => typeof p === 'string' && enabled(p);
   let sweeper = null;
@@ -147,7 +148,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
       const entry = newEntry();
       const now = new Date().toISOString();
       const pr = await base.get('sa_projects', { id: p }, { includeRetired: true });
-      if (pr) entry.store._put('sa_projects', keyString('sa_projects', pr), pr);
+      if (pr) { inBase.set(p, true); entry.store._put('sa_projects', keyString('sa_projects', pr), pr); }
       for (const t of LOAD_TABLES) {
         for (const row of await base.list(t, { project_id: p }, { includeRetired: true })) entry.store._put(t, keyString(t, row), row);
       }
@@ -216,6 +217,20 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     }
   }
 
+  // Commit records are internal: run reads never see them (only an explicit kind 'graph_commit' read does).
+  const isGraph = row => row?.kind === 'graph_commit';
+  async function getRun(key, opts) {
+    const row = await base.get('sa_runs', key, opts);
+    return isGraph(row) ? null : row ?? null;
+  }
+  async function listRuns(where, opts) {
+    if (where?.kind === 'graph_commit') return base.list('sa_runs', where, opts);
+    checkOptions('sa_runs', opts ?? {});
+    const { limit, ...rest } = opts ?? {};
+    const rows = (await base.list('sa_runs', where, rest)).filter(r => !isGraph(r));
+    return limit === undefined ? rows : rows.slice(0, limit);
+  }
+
   // Durable writer: takes everything queued, stores it as one sa_runs row (group commit).
   function enqueue(p, st, epoch, seq, ops) {
     return new Promise((resolve, reject) => {
@@ -230,6 +245,17 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     st.writing = null;
   }
 
+  // sa_runs.project_id is a foreign key to sa_projects: the project row must be in base before its commit record is inserted.
+  // The row comes from this batch when it has one (and is upserted now), else from one base read when not yet known.
+  async function ensureProjectRow(p, ops) {
+    if (inBase.get(p)) return;
+    let row = null;
+    for (const op of ops) if (op.t === 'sa_projects' && op.r && op.r.id === p) row = op.r;
+    if (row) await base.bulkUpsert('sa_projects', [row]);
+    else row = await base.get('sa_projects', { id: p }, { includeRetired: true });
+    if (row) inBase.set(p, true);
+  }
+
   async function writeBatch(p, st, batch) {
     const live = [];
     for (const item of batch) {
@@ -238,12 +264,13 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     }
     if (!live.length) return;
     const record = {
-      project_id: null, kind: 'graph_commit', status: 'done', job: 0, jobs: live.length,
+      project_id: p, kind: 'graph_commit', status: 'done', job: 0, jobs: live.length,
       result: { project_id: p, seq_from: live[0].seq, seq_to: live[live.length - 1].seq, ops: live.flatMap(i => i.ops) },
       error: null, finished_at: null,
     };
     let id;
     try {
+      await ensureProjectRow(p, record.result.ops);
       id = await insertRun(record);
     } catch (error) {
       // Later commits were built on this one: drop the copy, reject this batch and everything queued after it.
@@ -424,6 +451,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     },
 
     async get(table, key, opts) {
+      if (table === 'sa_runs') return getRun(key, opts);
       if (!PROJECT_TABLES.has(table)) return base.get(table, key, opts);
       const p = key?.[idCol(table)];
       if (isOn(p)) return readProject(p, e => e.store.get(table, key, opts));
@@ -431,6 +459,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     },
 
     async list(table, where = {}, opts = {}) {
+      if (table === 'sa_runs') return listRuns(where, opts);
       if (!PROJECT_TABLES.has(table)) return base.list(table, where, opts);
       const o = opts ?? {};
       checkOptions(table, o);
@@ -483,7 +512,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
       const groups = new Map();
       let ops = 0;
       for (const row of rows) {
-        const p = row.result?.project_id;
+        const p = row.project_id ?? row.result?.project_id;
         if (!groups.has(p)) groups.set(p, []);
         groups.get(p).push({ id: row.id, ops: row.result?.ops ?? [] });
         ops += row.result?.ops?.length ?? 0;

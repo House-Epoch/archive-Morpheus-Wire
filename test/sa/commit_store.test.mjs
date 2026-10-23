@@ -23,10 +23,31 @@ const projectRows = (store, t) => (t === 'sa_projects'
   : store.list(t, { project_id: P }, { includeRetired: true }));
 const graphRuns = base => base.list('sa_runs', { kind: 'graph_commit' });
 
-// Store-only fixture: a base that stops applying (every bulk/update write throws), so commits stay job 0.
+// Memory base with the live database's rules on sa_runs: project_id NOT NULL and a foreign key to sa_projects(id).
+function strictMemory() {
+  const raw = createMemoryStore();
+  return {
+    ...raw,
+    async insert(table, row) {
+      if (table === 'sa_runs') {
+        if (row.project_id === null || row.project_id === undefined) throw new Error('STORE_ERROR');
+        if (!(await raw.get('sa_projects', { id: row.project_id }, { includeRetired: true }))) throw new Error('STORE_ERROR');
+      }
+      return raw.insert(table, row);
+    },
+  };
+}
+
+// Store-only fixture: a base that stops applying, so commits stay job 0. sa_projects upserts still pass, because a
+// commit record's foreign key needs its project row in base before the record is stored.
 function crashingBase(raw) {
   const down = async () => { throw new Error('DB_DOWN'); };
-  return { ...raw, bulkUpsert: down, bulkRemove: down, updateWhere: down };
+  return {
+    ...raw,
+    bulkUpsert: (t, rows) => (t === 'sa_projects' ? raw.bulkUpsert(t, rows) : down()),
+    bulkRemove: down,
+    updateWhere: down,
+  };
 }
 
 // The same sequence of calls, run once per store. Results are compared after stripping timestamps.
@@ -73,13 +94,13 @@ async function scenario(s) {
 
 test('contract parity: the commit store over memory gives the same results as the memory store', async () => {
   const plain = await scenario(createMemoryStore());
-  const commit = await scenario(createCommitStore({ base: createMemoryStore() }));
+  const commit = await scenario(createCommitStore({ base: strictMemory() }));
   assert.deepEqual(commit, plain);
   assert.ok(plain.some(([label, v]) => label === 'insert project again' && v === 'ERR:CONFLICT'));
 });
 
 test('one transaction stores one graph_commit row; a throwing transaction changes nothing and stores nothing', async () => {
-  const base = createMemoryStore();
+  const base = strictMemory();
   const store = createCommitStore({ base });
   await store.insert('sa_projects', { id: P, name: 'Tx', owner_id: 'user_t' });
   assert.equal((await graphRuns(base)).length, 1);
@@ -106,7 +127,7 @@ test('one transaction stores one graph_commit row; a throwing transaction change
 });
 
 test('after flush the base tables equal the memory copy and every graph_commit record is job 1', async () => {
-  const base = createMemoryStore();
+  const base = strictMemory();
   const store = createCommitStore({ base });
   await store.insert('sa_projects', { id: P, name: 'Flush', owner_id: 'user_f' });
   await store.insert('sa_sources', { project_id: P, id: 'source_0001', text: 'x' });
@@ -134,7 +155,7 @@ test('after flush the base tables equal the memory copy and every graph_commit r
 });
 
 test('group commit: concurrent transactions share sa_runs rows and all resolve with the right rows', async () => {
-  const base = createMemoryStore();
+  const base = strictMemory();
   const slow = { ...base, insert: async (t, r) => { if (t === 'sa_runs') await sleep(40); return base.insert(t, r); } };
   const store = createCommitStore({ base: slow });
   await store.insert('sa_projects', { id: P, name: 'Group', owner_id: 'user_g' });
@@ -153,7 +174,7 @@ test('group commit: concurrent transactions share sa_runs rows and all resolve w
 });
 
 test('crash: stored commits that were never applied are recovered by a new store, idempotently', async () => {
-  const raw = createMemoryStore();
+  const raw = strictMemory();
   const dying = createCommitStore({ base: crashingBase(raw) });
   await dying.insert('sa_projects', { id: P, name: 'Crash', owner_id: 'user_k' });
   await dying.insert('sa_nodes', { project_id: P, id: 'node_a', kind: 'props', name: 'a', version: 1 });
@@ -183,7 +204,7 @@ test('crash: stored commits that were never applied are recovered by a new store
 });
 
 test('overlay: unapplied project rows are seen by no-project-id reads, and revisions rise per commit', async () => {
-  const raw = createMemoryStore();
+  const raw = strictMemory();
   const store = createCommitStore({ base: crashingBase(raw) });
   await store.insert('sa_projects', { id: P, name: 'Before', owner_id: 'user_o' });
   const rev = async () => (await store.list('sa_graph_revisions', { project_id: [P] }))[0]?.revision;
@@ -196,7 +217,7 @@ test('overlay: unapplied project rows are seen by no-project-id reads, and revis
   assert.equal(owned.length, 1);
   assert.equal(owned[0].name, 'After');
   assert.equal(await rev(), 3);
-  assert.equal((await raw.list('sa_projects', { owner_id: 'user_o' })).length, 0, 'base has not received the commit');
+  assert.equal((await raw.get('sa_projects', { id: P })).name, 'Before', 'base has not received the update');
   assert.equal((await store.list('sa_nodes', { kind: 'props' })).map(n => n.id).join(), 'node_a');
   assert.equal((await raw.list('sa_graph_revisions', { project_id: P })).length, 0, 'revisions are never written to the base');
 });
@@ -227,7 +248,7 @@ test('ordering and limits through the commit store match supabase.mjs over the s
 });
 
 test('onCommit fires once per durable commit; an excluded project goes straight to base with no sa_runs rows', async () => {
-  const base = createMemoryStore();
+  const base = strictMemory();
   const X = 'project_excluded';
   const store = createCommitStore({ base, enabled: p => p !== X });
   const calls = [];
@@ -268,7 +289,7 @@ test('full flow: the plain store and the commit store leave identical project ro
   const plain = createMemoryStore();
   const plainId = await flow(plain, false);
 
-  const base = createMemoryStore();
+  const base = strictMemory();
   const commit = createCommitStore({ base });
   const commitId = await flow(commit, true);
   await commit.flush();
@@ -281,7 +302,7 @@ test('full flow: the plain store and the commit store leave identical project ro
 });
 
 test('two transactions on different projects can each list across projects without deadlock', async () => {
-  const store = createCommitStore({ base: createMemoryStore() });
+  const store = createCommitStore({ base: strictMemory() });
   const A = 'project_dl_a', B = 'project_dl_b';
   await store.insert('sa_projects', { id: A, name: 'A', owner_id: 'user_dl' });
   await store.insert('sa_projects', { id: B, name: 'B', owner_id: 'user_dl' });
@@ -301,7 +322,7 @@ test('two transactions on different projects can each list across projects witho
 });
 
 test('ownerOf reads the owner without loading a copy, and is null for a missing project', async () => {
-  const base = createMemoryStore();
+  const base = strictMemory();
   await base.insert('sa_projects', { id: P, name: 'Owner', owner_id: 'user_own' });
   const store = createCommitStore({ base });
   assert.equal(await store.ownerOf(P), 'user_own');
@@ -313,7 +334,7 @@ test('ownerOf reads the owner without loading a copy, and is null for a missing 
 });
 
 test('idle eviction: a project with no transaction for idleMs leaves stats().loaded and reloads correct rows', async () => {
-  const base = createMemoryStore();
+  const base = strictMemory();
   const store = createCommitStore({ base, idleMs: 50 });
   await store.insert('sa_projects', { id: P, name: 'Idle', owner_id: 'user_i' });
   await store.insert('sa_nodes', { project_id: P, id: 'node_a', kind: 'props', name: 'a', version: 1 });
@@ -325,4 +346,38 @@ test('idle eviction: a project with no transaction for idleMs leaves stats().loa
   assert.deepEqual(store.stats().loaded, [P], 'reloaded on read');
   assert.deepEqual(sortRows(strip(await store.list('sa_nodes', { project_id: P }))), sortRows(strip(await base.list('sa_nodes', { project_id: P }))));
   assert.equal((await store.list('sa_graph_revisions', { project_id: [P] }))[0].revision, 2, 'revision survives the reload');
+});
+
+test('new project through the commit store: the FK-strict base takes its commit records and flush writes the rows', async () => {
+  const base = strictMemory();
+  const store = createCommitStore({ base });
+  await store.transaction(P, async () => {
+    await store.insert('sa_projects', { id: P, name: 'New', owner_id: 'user_n' });
+    await store.insert('sa_time_points', { project_id: P, id: 'time_point_0001', order: 1, text: 't', source_span: {} });
+  });
+  await store.transaction(P, async () => {
+    await store.insert('sa_nodes', { project_id: P, id: 'node_a', kind: 'props', name: 'a', version: 1 });
+  });
+  await store.flush();
+  assert.equal((await base.get('sa_projects', { id: P })).name, 'New');
+  assert.equal((await base.list('sa_time_points', { project_id: P })).length, 1);
+  assert.equal((await base.list('sa_nodes', { project_id: P })).length, 1);
+  const commits = await graphRuns(base);
+  assert.ok(commits.length >= 2 && commits.every(r => r.project_id === P && r.job === 1), 'records carry project_id and are applied');
+});
+
+test('sa_runs reads hide graph_commit records unless asked by kind; limit applies after the filter', async () => {
+  const base = strictMemory();
+  const store = createCommitStore({ base });
+  await store.insert('sa_projects', { id: P, name: 'Runs', owner_id: 'user_r' });
+  await store.insert('sa_nodes', { project_id: P, id: 'node_a', kind: 'props', name: 'a', version: 1 });
+  await store.insert('sa_runs', { id: 'run_plain_1', project_id: P, kind: 'submit', status: 'done', job: 1, jobs: 1, result: {}, error: null, finished_at: null });
+  await store.flush();
+  const commits = await graphRuns(base);
+  assert.ok(commits.length >= 2);
+  assert.deepEqual((await store.list('sa_runs', { project_id: P })).map(r => r.id), ['run_plain_1']);
+  assert.deepEqual((await store.list('sa_runs', { project_id: P }, { limit: 1 })).map(r => r.id), ['run_plain_1']);
+  assert.equal((await store.list('sa_runs', { kind: 'graph_commit' })).length, commits.length);
+  assert.equal(await store.get('sa_runs', { id: commits[0].id }), null);
+  assert.equal((await store.get('sa_runs', { id: 'run_plain_1' })).kind, 'submit');
 });
