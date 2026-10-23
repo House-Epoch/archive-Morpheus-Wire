@@ -95,7 +95,8 @@ const notify = (url, token, method, session) => fetch(url, {
 
 // The OAuth client flows. store = repository.provider (the mwcp_provider SQL function).
 export function providerClient({ config, store, sealed, discover = discovery() }) {
-  const redirectFor = provider => config.issuer + '/providers/' + provider.id + '/callback';
+  // Local mode: the desktop app receives the sign-in on its own loopback address (RFC 8252), e.g. http://127.0.0.1:7700/api/media
+  const redirectFor = provider => (config.providerRedirectBase || config.issuer + '/providers') + '/' + provider.id + '/callback';
 
   async function client(provider, d) {
     const redirect_uri = redirectFor(provider);
