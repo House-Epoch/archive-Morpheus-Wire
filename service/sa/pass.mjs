@@ -147,7 +147,7 @@ const EXTRACT_FIELD_MAP = '\n\nFORM FIELD MAP (the forms are authoritative; writ
   '\n- character "appearance" {age, hair, clothing, face, condition, mark} -> appearance as one line; lasting marks also -> marks. character "kind" (cast / extra / group) and group "members" -> description (e.g. "group: silk merchants, salt commissioners").' +
   '\n- prop "state" (held / sitting) and "condition" -> appearance (e.g. "held; cracked").' +
   '\n- dialogue "kind": "on_screen_text" -> description "on-screen text".' +
-  '\n- "at" -> time_points. Edges (done_by, spoken_by, held_by, involves, positioned_at) are semantic_relation facts in CLEANUP, not EXTRACT fields.';
+  '\n- "at" -> time_points. Edges (done_by, spoken_by, held_by, involves, positioned_at, same_as) are semantic_relation facts in CLEANUP, not EXTRACT fields.';
 
 // Loop jobs: show only the window's time points in option lists (any existing id is still accepted by the writers).
 // A 400-time-point story otherwise re-sends every id in every job.
