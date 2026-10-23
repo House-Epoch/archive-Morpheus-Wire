@@ -1,0 +1,165 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { shapeIdentities, NAMES_PROP } from './identity.ts';
+
+type G = Parameters<typeof shapeIdentities>[0];
+
+const tp = (n: number) => ({ id: 'tp' + n, index: n, label: 'tp' + n });
+const node = (id: string, type: string, label: string, props: Record<string, unknown> = {}) => ({ id, type, label, props });
+const tpe = (source: string, n: number) => ({ source, target: 'tp' + n, kind: 'time_point' });
+
+function fixture(): G {
+  return {
+    timepoints: [tp(1), tp(2), tp(3), tp(4)],
+    nodes: [
+      node('c_evan', 'L4.CAST', 'EVAN', { version: 2, stale: false, _semantic_relations: [], mood: 'calm', empty: '' }),
+      node('c_evan_vo', 'L4.CAST', 'EVAN (V.O.)'),
+      node('c_mercer', 'L4.CAST', 'EVAN MERCER', { description: 'lead', note: null }),
+      node('d1', 'L6.DIALOGUE', 'Hello', { _semantic_relations: [{ relation: 'spoken_by', target: 'c_evan', time_points: ['tp1'] }] }),
+    ],
+    edges: [
+      { source: 'c_evan', target: 'c_mercer', kind: 'born_from' },
+      { source: 'c_evan_vo', target: 'c_mercer', kind: 'born_from' },
+      { source: 'c_evan_vo', target: 'c_evan', kind: 'ignored_cross' },
+      tpe('c_evan_vo', 1), tpe('c_evan', 3), tpe('c_mercer', 4), tpe('c_mercer', 3), tpe('d1', 1),
+    ],
+  };
+}
+
+test('name variants collapse onto the canonical parent', () => {
+  const s = shapeIdentities(fixture());
+  assert.deepEqual(s.graph.nodes.map((n) => n.id).sort(), ['c_mercer', 'd1']);
+  const m = s.graph.nodes.find((n) => n.id === 'c_mercer')!;
+  assert.deepEqual(m.props![NAMES_PROP], ['EVAN (V.O.)', 'EVAN']); // story order: V.O. at tp1, EVAN at tp3
+  assert.equal(m.props!.description, 'lead');
+  const tps = s.graph.edges.filter((e) => e.kind === 'time_point' && e.source === 'c_mercer').map((e) => e.target).sort();
+  assert.deepEqual(tps, ['tp1', 'tp3', 'tp4']);
+  assert.ok(!s.graph.edges.some((e) => e.source === e.target));
+  assert.ok(!s.graph.edges.some((e) => e.kind === 'born_from'));
+  const sp = s.graph.edges.find((e) => e.kind === 'spoken_by')!;
+  assert.deepEqual([sp.source, sp.target], ['d1', 'c_mercer']);
+  assert.equal(s.canonicalOf.get('c_evan'), 'c_mercer');
+  const grp = s.groups.get('c_mercer')!;
+  assert.deepEqual(grp.members.map((x) => x.id), ['c_evan_vo', 'c_evan']);
+  assert.deepEqual(grp.timepoints, ['tp3', 'tp4']);
+  assert.deepEqual(s.stats, { before: 4, after: 2, collapsed: { 'L4.CAST': 2 } });
+});
+
+test('client-safe props on every node', () => {
+  const s = shapeIdentities(fixture());
+  for (const n of s.graph.nodes) for (const k of Object.keys(n.props ?? {})) {
+    assert.ok(!k.startsWith('_') && k !== 'version' && k !== 'stale', k);
+  }
+  const d1 = s.graph.nodes.find((n) => n.id === 'd1')!;
+  assert.deepEqual(d1.props, {});
+});
+
+test('chain A->B->C has canonical C', () => {
+  const g: G = {
+    timepoints: [tp(1)],
+    nodes: [node('a', 'L4.CAST', 'A'), node('b', 'L4.CAST', 'B'), node('c', 'L4.CAST', 'C')],
+    edges: [{ source: 'a', target: 'b', kind: 'born_from' }, { source: 'b', target: 'c', kind: 'born_from' }],
+  };
+  const s = shapeIdentities(g);
+  assert.deepEqual(s.graph.nodes.map((n) => n.id), ['c']);
+  assert.deepEqual(s.graph.nodes[0].props![NAMES_PROP], ['A', 'B']);
+});
+
+test('same_as merges same-type nodes only', () => {
+  const g: G = {
+    timepoints: [tp(1)],
+    nodes: [
+      node('l1', 'L4.LOCATION', 'DINER', { _semantic_relations: [{ relation: 'same_as', target: 'l2', time_points: [] }] }),
+      node('l2', 'L4.LOCATION', 'THE DINER'),
+      node('p1', 'L4.PROP', 'KEY', { _semantic_relations: [{ relation: 'same_as', target: 'l2', time_points: [] }] }),
+    ],
+    edges: [],
+  };
+  const s = shapeIdentities(g);
+  assert.deepEqual(s.graph.nodes.map((n) => n.id).sort(), ['l2', 'p1']);
+  assert.equal(s.canonicalOf.get('l1'), 'l2');
+  assert.equal(s.canonicalOf.get('p1'), 'p1');
+  assert.ok(!s.graph.edges.some((e) => e.kind === 'same_as'));
+});
+
+test('disguise_of is never merged and wins over born_from', () => {
+  const g: G = {
+    timepoints: [tp(1), tp(2)],
+    nodes: [
+      node('x', 'L4.CAST', 'X', { _semantic_relations: [{ relation: 'disguise_of', target: 'y', time_points: ['tp2', 'tp1'] }] }),
+      node('y', 'L4.CAST', 'Y'),
+    ],
+    edges: [{ source: 'x', target: 'y', kind: 'born_from' }],
+  };
+  const s = shapeIdentities(g);
+  assert.equal(s.graph.nodes.length, 2);
+  assert.deepEqual(s.graph.edges, [{ source: 'x', target: 'y', kind: 'disguise_of' }]);
+  assert.deepEqual(s.disguises, [{ node: 'x', of: 'y', timepoints: ['tp1', 'tp2'] }]);
+  assert.deepEqual(s.stats, { before: 2, after: 2, collapsed: {} });
+});
+
+test('input is not mutated and shaping is deterministic', () => {
+  const g = fixture();
+  const before = JSON.stringify(g);
+  const a = shapeIdentities(g);
+  assert.equal(JSON.stringify(g), before);
+  const b = shapeIdentities(g);
+  assert.equal(JSON.stringify(a.graph), JSON.stringify(b.graph));
+});
+
+test('tie-break prefers most incoming links', () => {
+  const g: G = {
+    timepoints: [tp(1)],
+    nodes: [node('a', 'L4.CAST', 'A'), node('b', 'L4.CAST', 'B'), node('r1', 'L4.CAST', 'R1'), node('r2', 'L4.CAST', 'R2')],
+    edges: [
+      { source: 'a', target: 'r1', kind: 'born_from' },
+      { source: 'b', target: 'r1', kind: 'born_from' },
+      { source: 'b', target: 'r2', kind: 'born_from' },
+    ],
+  };
+  const s = shapeIdentities(g);
+  assert.deepEqual(s.graph.nodes.map((n) => n.id), ['r1']);
+});
+
+const DATA = new URL('../../../data/julie1.page-graph.json', import.meta.url);
+const STATS_OUT = new URL('../../../data/julie1.identity-stats.json', import.meta.url);
+
+test('real data: julie1', { skip: !fs.existsSync(DATA) }, () => {
+  const g = JSON.parse(fs.readFileSync(DATA, 'utf8')) as G;
+  const t0 = performance.now();
+  const s = shapeIdentities(g);
+  const ms = performance.now() - t0;
+  const sum = Object.values(s.stats.collapsed).reduce((a, b) => a + b, 0);
+  assert.equal(s.stats.after, s.stats.before - sum);
+  assert.equal(s.graph.nodes.length, s.stats.after);
+
+  const evan = ['EVAN', 'EVAN (V.O.)', 'EVAN MERCER'].map((l) => g.nodes.find((n) => n.label === l));
+  assert.ok(evan.every(Boolean), 'EVAN variants exist in data');
+  const canon = new Set(evan.map((n) => s.canonicalOf.get(n!.id)));
+  assert.equal(canon.size, 1, 'EVAN variants share one canonical');
+  const cid = [...canon][0]!;
+  assert.equal(s.graph.nodes.filter((n) => evan.some((e) => e!.id === n.id)).length, 1);
+  const union = new Set<string>();
+  for (const n of evan) for (const e of g.edges) if (e.kind === 'time_point' && e.source === n!.id) union.add(e.target);
+  const got = new Set(s.graph.edges.filter((e) => e.kind === 'time_point' && e.source === cid).map((e) => e.target));
+  assert.deepEqual([...got].sort(), [...union].sort());
+
+  const type = new Map(s.graph.nodes.map((n) => [n.id, n.type]));
+  for (const e of s.graph.edges) {
+    assert.notEqual(e.source, e.target, 'no self loop');
+    if (e.kind === 'born_from') assert.notEqual(type.get(e.source), type.get(e.target), 'no same-type born_from');
+  }
+
+  const groupsPerType: Record<string, number> = {};
+  const characters: string[] = [];
+  for (const gr of s.groups.values()) {
+    if (gr.members.length === 0) continue;
+    groupsPerType[gr.type] = (groupsPerType[gr.type] ?? 0) + 1;
+    if (gr.type.endsWith('.CAST')) characters.push(gr.label + ' <- ' + gr.members.map((m) => m.label).join(' | '));
+  }
+  const out = { stats: s.stats, groupsPerType, characterGroups: characters, disguises: s.disguises, edgesBefore: g.edges.length, edgesAfter: s.graph.edges.length, shapeMs: Math.round(ms * 10) / 10 };
+  fs.writeFileSync(STATS_OUT, JSON.stringify(out, null, 2));
+  console.log(JSON.stringify({ stats: s.stats, groupsPerType, shapeMs: out.shapeMs }));
+  for (const c of characters) console.log('  ' + c);
+});

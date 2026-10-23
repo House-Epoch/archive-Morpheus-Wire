@@ -214,6 +214,21 @@ app.get('/studio-api/stream', route(async (req, res) => {
   res.end();
 }));
 
+// The verbatim source lines for some time points (the graph details panel's evidence). Read-only.
+app.get('/studio-api/source', route(async (req, res) => {
+  const person = await personFor(req);
+  const project_id = String(req.query.project || '');
+  if (!/^project_[a-z0-9_]{1,160}$/.test(project_id)) throw fail(400, 'invalid_request');
+  const ids = [...new Set(String(req.query.tps || '').split(',').filter(Boolean))];
+  if (!ids.length || ids.length > 120 || !ids.every(id => /^[a-z0-9_]{1,200}$/i.test(id))) throw fail(400, 'invalid_request');
+  const result = await (await mcp(person, 'sa')).call('story_atom_source', { project_id, time_points: ids });
+  if (result?.isError) throw fail(502, 'source_unavailable');
+  let body = result?.structuredContent;
+  if (!body) { try { body = JSON.parse(resultText(result)); } catch { body = null; } }
+  const slices = (Array.isArray(body?.source) ? body.source : []).map(s => ({ id: String(s.time_point ?? ''), order: Number(s.order) || 0, text: String(s.text ?? '') })).filter(s => s.id);
+  res.json({ slices });
+}));
+
 // The fast pregraph, in the background: a new project from text, its pregraph filled by the configured provider (studio/pregraph.mjs).
 // Validation sources live in STUDIO_SAMPLES_DIR (local runs only); every run starts a fresh, separately named project.
 const SAMPLES = env.STUDIO_SAMPLES_DIR ? path.resolve(env.STUDIO_SAMPLES_DIR) : null;
