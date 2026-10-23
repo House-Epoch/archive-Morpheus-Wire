@@ -6,7 +6,7 @@
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { answerOf } from '../pregraph.mjs';
 import { countTokens } from '../windows.mjs';
 
@@ -28,14 +28,43 @@ const isEmpty = v => v === undefined || v === null || v === '' || (Array.isArray
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const inferredPrefix = (d, basedOn) => d.inferred === true ? '[inferred from: ' + arr(basedOn ?? d.based_on).map(String).join(', ') + '] ' : '';
 
-/** "kind: description | parents: a, b" for every kind of the level, from Story Atom's level_dag.json. */
+// Fields every kind has; the rest of a kind's form fields are its own (Story Atom forms.mjs fieldsOf).
+const LEVEL_FIELDS = new Set(['name', 'description', 'born_from', 'time_points', 'confidence']);
+const kindFields = (dag, kind) => dag?.fieldsOf ? Object.keys(dag.fieldsOf(kind)).filter(f => !LEVEL_FIELDS.has(f)) : null;
+
+/**
+ * "kind: description | parents: a, b | fields: x, y" for every kind of the level, plus the link rules. Seen live (Julie run 1):
+ * without the real field names the model invented fields (anchors, known_by, palette) and Story Atom refused the whole entry.
+ */
 export function buildSchemaLines(levelDag, level) {
-  return Object.entries(levelDag?.kinds ?? {}).filter(([, k]) => k.level === level)
-    .map(([kind, k]) => `${kind}: ${k.description ?? ''} | parents: ${arr(k.born_from).join(', ') || 'none'}`).join('\n');
+  const lines = Object.entries(levelDag?.kinds ?? {}).filter(([, k]) => k.level === level).map(([kind, k]) => {
+    const f = kindFields(levelDag, kind);
+    return `${kind}: ${k.description ?? ''} | parents: ${arr(k.born_from).join(', ') || 'none'}${f ? ' | fields: ' + (f.join(', ') || 'none beyond name, description, born_from, time_points') : ''}`;
+  });
+  if (levelDag?.rules) lines.push('LINKS (relation: source kind -> target kinds; a link\'s time_points must be time points of its source node): ' +
+    Object.entries(levelDag.rules).map(([r, x]) => `${r}: ${arr(x.from).join('|')} -> ${arr(x.to).join('|')}`).join('; '));
+  return lines.join('\n');
 }
-/** Story Atom's level DAG, read at runtime from the Story Atom checkout (STAGE2_SA_ROOT). */
+/** Story Atom's level DAG, read at runtime from the Story Atom checkout (STAGE2_SA_ROOT), with its form fields and link rules. */
 export async function loadLevelDag(root = process.env.STAGE2_SA_ROOT || DEFAULT_SA_ROOT) {
-  return JSON.parse(await readFile(path.join(path.resolve(root), 'config', 'level_dag.json'), 'utf8'));
+  const dir = path.resolve(root);
+  const dag = JSON.parse(await readFile(path.join(dir, 'config', 'level_dag.json'), 'utf8'));
+  try {
+    const [forms, sem] = await Promise.all([import(pathToFileURL(path.join(dir, 'service/sa/forms.mjs')).href), import(pathToFileURL(path.join(dir, 'service/sa/semantics.mjs')).href)]);
+    dag.fieldsOf = forms.fieldsOf;
+    dag.rules = Object.fromEntries(Object.entries(sem.SEMANTIC_RULES).filter(([r]) => RELATIONS.includes(r)));
+  } catch { /* fields and rules are guidance; the loop still runs without them */ }
+  return dag;
+}
+/** Entry fields as a kind's form takes them: known fields kept, internal (_x) dropped, any other field folded into the description. */
+function fitFields(dag, kind, fields) {
+  const allowed = kindFields(dag, kind), keep = {}, extra = [];
+  for (const [k, v] of Object.entries(fields && typeof fields === 'object' ? fields : {})) {
+    if (RESERVED.has(k) || k.startsWith('_') || isEmpty(v)) continue;
+    if (!allowed || allowed.includes(k)) keep[k] = v;
+    else extra.push(k.replace(/_/g, ' ') + ': ' + (typeof v === 'string' ? v : JSON.stringify(v)));
+  }
+  return { keep, extra: extra.join('; ') };
 }
 
 function indexOf(graph) {
@@ -54,7 +83,7 @@ const resolveNode = (ix, ref) => ix.byId.get(ref) ?? ix.byName.get(norm(ref)) ??
  * A model decision as Story Atom writes, against the graph as read: new nodes by kind (forms), updates (raw, merged later
  * against fresh versions) and links (raw, resolved later). A "new" node whose name already exists in its kind becomes an update.
  */
-export function toForms(decision, graph, { kinds } = {}) {
+export function toForms(decision, graph, { kinds, dag } = {}) {
   const d = decision && typeof decision === 'object' ? decision : {};
   const ix = indexOf(graph), tpIds = new Set(arr(graph?.time_points).map(t => t.id));
   const forms = {}, updates = [], links = [], skipped = { add: 0, update: 0, link: 0 };
@@ -73,10 +102,11 @@ export function toForms(decision, graph, { kinds } = {}) {
     const dup = ix.byKindName.get(kind + '|' + norm(name));
     if (dup) { updates.push({ node: dup.id, add_description: str(a.description), add_born_from: arr(a.born_from), fields: a.fields, inferred: a.inferred, based_on: a.based_on, converted: true }); continue; }
     if (earlier.has(norm(name))) { skipped.add++; continue; }
-    const entry = { name, description: inferredPrefix(a) + str(a.description), time_points: arr(a.time_points).filter(t => tpIds.has(t)), born_from: bornFrom(a.born_from) };
+    const { keep, extra } = fitFields(dag, kind, a.fields);
+    const entry = { name, description: inferredPrefix(a) + str(a.description) + (extra ? ' (' + extra + ')' : ''), time_points: arr(a.time_points).filter(t => tpIds.has(t)), born_from: bornFrom(a.born_from) };
     if (a.inferred === true) entry.confidence = 0.5;
     else if (typeof a.confidence === 'number' && a.confidence >= 0 && a.confidence <= 1) entry.confidence = a.confidence;
-    for (const [k, v] of Object.entries(a.fields && typeof a.fields === 'object' ? a.fields : {})) if (!RESERVED.has(k) && !isEmpty(v)) entry[k] = v;
+    Object.assign(entry, keep);
     (forms[kind] ||= []).push(entry);
     earlier.set(norm(name), name);
     added++;
@@ -99,10 +129,11 @@ export function toForms(decision, graph, { kinds } = {}) {
  * Append-only update entry for a node as read ({id, version, description, fields, born_from}): the description gets the new
  * line appended, born_from is unioned, fields are filled only where empty and list fields unioned. null when nothing changes.
  */
-export function mergeUpdate(existing, update, valid = null) {
+export function mergeUpdate(existing, update, valid = null, dag = null) {
   const entry = { node: existing.id, expected_version: existing.version };
   let changed = false;
-  const add = str(update.add_description).trim();
+  const { keep, extra } = fitFields(dag, existing.kind, update.fields);
+  const add = [str(update.add_description).trim(), extra].filter(Boolean).join(' ');
   if (add) {
     const text = inferredPrefix(update) + add, have = str(existing.description);
     if (!have.includes(add)) { entry.description = have ? have + ' ' + text : text; changed = true; }
@@ -111,8 +142,7 @@ export function mergeUpdate(existing, update, valid = null) {
   const more = uniq(arr(update.add_born_from).filter(x => typeof x === 'string' && (!valid || valid.has(x)) && x !== existing.id));
   const union = uniq([...have, ...more]);
   if (union.length > have.length) { entry.born_from = union; changed = true; }
-  for (const [k, v] of Object.entries(update.fields && typeof update.fields === 'object' ? update.fields : {})) {
-    if (RESERVED.has(k) || isEmpty(v)) continue;
+  for (const [k, v] of Object.entries(keep)) {
     const ev = existing.fields?.[k];
     if (Array.isArray(v)) {
       const base = Array.isArray(ev) ? ev : isEmpty(ev) ? [] : [ev];
@@ -124,7 +154,7 @@ export function mergeUpdate(existing, update, valid = null) {
 }
 
 /** Semantic entries for raw links against a fresh graph; invalid or already present links are skipped (counted). */
-export function linkEntries(links, graph) {
+export function linkEntries(links, graph, rules = null) {
   const ix = indexOf(graph), tpIds = new Set(arr(graph?.time_points).map(t => t.id));
   const have = new Set(arr(graph?.semantic).map(s => s.node + '|' + s.relation + '|' + s.target));
   const entries = [];
@@ -132,7 +162,12 @@ export function linkEntries(links, graph) {
   for (const l of links) {
     const src = resolveNode(ix, l.node), tgt = resolveNode(ix, l.target);
     if (!src || !tgt || src.id === tgt.id || have.has(src.id + '|' + l.relation + '|' + tgt.id)) { skipped++; continue; }
-    let tps = arr(l.time_points).filter(t => tpIds.has(t));
+    // Story Atom refuses a relation outside its rule for the source/target kinds (41 refusals live); it is skipped and counted here.
+    const rule = rules?.[l.relation];
+    if (rule && (!arr(rule.from).includes(src.kind) || !arr(rule.to).includes(tgt.kind))) { skipped++; continue; }
+    // A link's time points must be the source node's own; others are dropped, none left = all of the source's.
+    const own = new Set(arr(src.time_points));
+    let tps = arr(l.time_points).filter(t => tpIds.has(t) && own.has(t));
     if (!tps.length) tps = arr(src.time_points).filter(t => tpIds.has(t));
     if (!tps.length) { skipped++; continue; }
     have.add(src.id + '|' + l.relation + '|' + tgt.id);
@@ -339,7 +374,7 @@ export class GraphNoteLoop {
     const { decision, tokens } = await this._model('graph_note_L' + L, system, body);
     stats.tokens += tokens;
     if (decision.notes) stats.notes.push(String(decision.notes).slice(0, 400));
-    const plan = toForms(decision, graph, { kinds });
+    const plan = toForms(decision, graph, { kinds, dag });
     stats.inferred += plan.inferred; stats.skipped += plan.skipped.add + plan.skipped.update + plan.skipped.link;
     // (1) new nodes
     const w1 = await this._change(plan.forms);
@@ -350,7 +385,7 @@ export class GraphNoteLoop {
     const upd = [];
     for (const u of plan.updates) {
       const node = ix.byId.get(u.node);
-      const entry = node && mergeUpdate(node, u, valid);
+      const entry = node && mergeUpdate(node, u, valid, dag);
       if (entry) upd.push(entry); else stats.skipped++;
     }
     if (upd.length) {
@@ -366,7 +401,7 @@ export class GraphNoteLoop {
     let rest = links;
     for (let round = 0; rest.length && round < 8; round++) {
       const graph = await this._graph();
-      const { entries, skipped } = linkEntries(rest, graph);
+      const { entries, skipped } = linkEntries(rest, graph, (await this._dag()).rules);
       if (round === 0) stats.skipped += skipped;
       const now = [], later = [], seen = new Set();
       for (const e of entries) (seen.has(e.node) ? later : now).push(e), seen.add(e.node);
