@@ -136,7 +136,7 @@ export async function checkConnection(rt, providerId) {
 
 /** The provider's own model catalog (Higgsfield models_explore {action:'list'}): free and read-only, same connection path as checkConnection. */
 const CATALOG_TOOL = { higgsfield: 'models_explore' };
-export async function listModels(rt, providerId) {
+export async function listModels(rt, providerId, filter = {}) {
   const { providers, providerById } = rt.mwLocal;
   const p = providerById(providerId);
   if (!p || !visible(p)) throw Object.assign(new Error('NO_SUCH_PROVIDER'), { status: 404 });
@@ -147,7 +147,11 @@ export async function listModels(rt, providerId) {
   return providers.session(p, LOCAL_USER, async session => {   // token() is hooked: syncs in first, exports a refresh after
     const tool = (await session.tools()).find(t => t.name === name);
     if (!tool) throw Object.assign(new Error('provider_tool_not_found'), { status: 404 });
-    const res = await session.call(name, { action: 'list' });   // read-only listing; never a generate_* tool
+    // read-only catalog reads only (list / search / get); never a generate_* tool
+    const action = ['list', 'search', 'get'].includes(filter.action) ? filter.action : 'list';
+    const args = { action, ...Object.fromEntries(['query', 'type', 'input', 'model_id', 'after'].filter(k => typeof filter[k] === 'string' && filter[k]).map(k => [k, filter[k].slice(0, 200)])),
+      ...(Number(filter.limit) > 0 ? { limit: Math.min(100, Number(filter.limit)) } : {}) };
+    const res = await session.call(name, args);
     const text = (res.content || []).map(c => c.text || '').join('\n');
     let parsed = res.structuredContent ?? null;
     if (!parsed) { try { parsed = JSON.parse(text); } catch { /* keep text */ } }
