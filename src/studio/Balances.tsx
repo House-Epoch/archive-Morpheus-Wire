@@ -244,7 +244,7 @@ export function Balances({ token }: { token: string }) {
           aria-label={'Pay with ' + NAMES[payer] + (current ? ', ' + current : '')}
           onClick={() => { const next = !menuOpen; setMenuOpen(next); setWalletOpen(false); if (next) { loadWallet(); void loadProviders(); } }}>
           <img className="st-payer-logo" src={logo(payer)} alt="" aria-hidden="true" />
-          <span className="st-payer-name">{NAMES[payer]}</span>
+          <span className="st-payer-name">{NAMES[payer]}</span><span className="st-payer-short" aria-hidden="true">{payer === 'wallet' ? 'Wallet' : NAMES[payer]}</span>
           {current ? <b className={'st-payer-amt' + (payer === 'wallet' ? (low ? ' is-low' : '') : !media(payer)?.connected ? ' is-off' : '')}>{current}</b>
             : <><span className="st-pill-skel" aria-hidden="true" /><span className="cc-sr">Loading</span></>}
           <svg className="st-payer-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
@@ -253,11 +253,13 @@ export function Balances({ token }: { token: string }) {
         {menuOpen ? (
           <div className="st-popover st-payer-menu" role="menu" aria-label="Pay with" data-testid="payer-menu"
             onKeyDown={e => {
-              if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+              if (e.key === 'Tab') { closeMenu(false); return; }
+              if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
               e.preventDefault();
               const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"],[role="menuitem"]'));
               const at = items.indexOf(document.activeElement as HTMLButtonElement);
-              items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+              const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length;
+              items[next]?.focus();
             }}>
             <h2 className="st-pop-label">Pay with</h2>
             {(['wallet', 'higgsfield', 'runway'] as PayerId[]).map((id, i) => {
@@ -291,7 +293,7 @@ export function Balances({ token }: { token: string }) {
             <div className="st-request">
               <button type="button" className="cc-btn-quiet" data-testid="wallet-add-credits" onClick={() => { closeWallet(false); openTopUp(); }}>Add credits</button>
             </div>
-            {wallet && wallet.held > 0 ? <small>Available {num(wallet.available)} · Reserved {num(wallet.held)}</small> : null}
+            {wallet && wallet.held > 0 ? <small>Available {num(wallet.available)} · On hold {num(wallet.held)}</small> : null}
             <h3 className="st-pop-label">Activity</h3>
             {rows.length ? (
               <>
@@ -351,8 +353,8 @@ export function Balances({ token }: { token: string }) {
                 <p>You have not been charged. Until then, the team can add credits for you.</p>
               </div>
               <div className="cc-actions">
-                <button type="button" className="cc-btn-quiet" data-testid="topup-back" onClick={() => setTopUp({ amount: topUp.amount, step: 'pick' })}>Back</button>
-                <button type="button" className="splash-button" data-testid="request-credits" disabled={requesting || !!requestedAt} onClick={requestCredits}>
+                <button type="button" className="cc-btn-quiet" data-testid="topup-back" onClick={() => { setTopUp({ amount: topUp.amount, step: 'pick' }); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="topup-continue"]')?.focus()); }}>Back</button>
+                <button type="button" className="splash-button" data-testid="request-credits" autoFocus disabled={requesting || !!requestedAt} onClick={requestCredits}>
                   {requesting ? 'Sending…' : requestedAt ? 'Request sent' : 'Ask the team'}
                 </button>
               </div>

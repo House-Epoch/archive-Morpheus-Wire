@@ -85,7 +85,8 @@
 }
 
 /* Payer picker: one pill naming who pays, with that balance. */
-.st-balances .st-pill.st-payer { gap: 8px; padding: 0 10px 0 8px; }
+.st-balances .st-payer-short { display: none; }
+.st-balances .st-pill.st-payer { gap: 8px; height: 40px; padding: 0 12px 0 10px; }
 .st-balances .st-payer-logo { width: 18px; height: 18px; flex: none; border-radius: 5px; object-fit: contain; background: rgba(255, 255, 255, 0.06); padding: 2px; }
 .st-balances .st-payer-name { color: #e6ecfa; font-weight: 600; font-size: 12.5px; white-space: nowrap; }
 .st-balances .st-pill .st-payer-amt { font-size: 12px; font-weight: 600; color: #b5f1d1; white-space: nowrap; }
@@ -95,6 +96,7 @@
 .st-balances .st-pill[aria-expanded="true"] .st-payer-chev { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .st-balances .st-payer-chev { transition: none; } }
 
+.st-balances .st-wallet { width: 300px; }
 .st-balances .st-payer-menu { width: 300px; padding: 8px; gap: 2px; }
 .st-balances .st-payer-menu .st-pop-label { margin: 4px 8px 6px; }
 .st-balances .st-payer-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -107,7 +109,7 @@
 .st-balances .st-popover .st-payer-text small { font-size: 12px; color: rgba(200, 210, 240, 0.88); }
 .st-balances .st-popover .st-payer-text small.is-on { color: #b5f1d1; }
 .st-balances .st-payer-tick { width: 18px; height: 18px; flex: none; fill: none; stroke: #8df0ff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.st-balances .st-payer-cta { flex: none; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(141, 240, 255, 0.35); color: #8df0ff; font-size: 11.5px; font-weight: 600; }
+.st-balances .st-payer-cta { flex: none; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(141, 240, 255, 0.35); color: #8df0ff; font-size: 12px; font-weight: 600; }
 .st-balances .st-payer-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; padding: 8px 8px 2px; border-top: 1px solid rgba(155, 170, 255, 0.12); }
 
 /* Back-from-sign-in notice, next to the pill. */
@@ -133,8 +135,9 @@
 .st-pay-soon p { margin: 0; font-size: 12.5px; color: rgba(200, 210, 240, 0.88); }
 
 @media (max-width: 560px) {
+  .st-balances .st-pill.st-payer { height: 40px; padding: 0 10px 0 8px; gap: 6px; }
   .st-balances .st-payer-name { display: none; }
-  .st-balances .st-payer-amt::before { content: none; }
+  .st-balances .st-payer-short { display: inline; color: #e6ecfa; font-weight: 600; font-size: 12px; white-space: nowrap; }
   .st-balances .st-pay-notice { position: fixed; top: 56px; left: 12px; right: 12px; max-width: none; }
 }
 .st-balances .st-pill .st-payer-amt.is-low { color: #ffc46b; }
