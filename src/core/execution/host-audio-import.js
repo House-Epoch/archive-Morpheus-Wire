@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -54,6 +55,51 @@ export async function fetchHostAudio(file, { lookup, request, downloadImpl = dow
     if (type && type !== 'application/octet-stream' && type !== verified.mime) throw fail('audio_file_type_mismatch');
   }
   return { bytes: fetched.bytes, ...verified, ...await inspect(fetched.bytes, verified.mime) };
+}
+
+// Local mode only: the person's song lives in the local engine's project folder, not on an OpenAI file host. The only URL
+// accepted is the engine's own source-file route on 127.0.0.1 at the one engine port this app was created with.
+// Same bounded download, then the SAME verifyOutput + inspectAudio as the cloud path. No redirects, no other host/port/path.
+export function localAudioUrl(text, port) {
+  let url;
+  try { url = new URL(text); } catch { return null; }
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.port !== String(port) || url.username || url.password) return null;
+  const m = /^\/api\/projects\/[A-Za-z0-9_-]+\/file\/source\/([^/]+)$/.exec(url.pathname);
+  if (!m) return null;
+  let name; try { name = decodeURIComponent(m[1]); } catch { return null; }
+  return /[\\/]|^\.\.?$/.test(name) ? null : url;
+}
+export function localAudioFetcher(port, { inspect = inspectAudio, timeoutMs = 15000, maxBytes = MAX_OUTPUT_BYTES } = {}) {
+  return async function fetchLocalAudio(file) {
+    const url = localAudioUrl(file.download_url, port);
+    if (!url) throw fail('audio_file_origin_not_allowed');
+    let fetched;
+    try {
+      fetched = await new Promise((resolve, reject) => {
+        let settled = false;
+        const done = (error, value) => { if (settled) return; settled = true; clearTimeout(timer); error ? reject(error) : resolve(value); };
+        const req = http.request(url, { method: 'GET', agent: false, headers: { accept: 'audio/*' } }, res => {
+          if (res.statusCode !== 200) { res.resume(); return done(fail('audio_file_download_failed', 502)); }
+          const declared = Number(res.headers['content-length']);
+          if (Number.isFinite(declared) && declared > maxBytes) { res.destroy(); return done(fail('audio_file_download_failed', 502)); }
+          const chunks = []; let size = 0;
+          res.on('data', chunk => { size += chunk.length; if (size > maxBytes) { res.destroy(); return done(fail('audio_file_download_failed', 502)); } chunks.push(chunk); });
+          res.on('end', () => done(null, { bytes: Buffer.concat(chunks), contentType: res.headers['content-type'] || null }));
+          res.on('error', () => done(fail('audio_file_download_failed', 502)));
+        });
+        const timer = setTimeout(() => { req.destroy(); done(fail('audio_file_download_failed', 502)); }, timeoutMs);
+        req.on('error', () => done(fail('audio_file_download_failed', 502)));
+        req.end();
+      });
+    } catch { throw fail('audio_file_download_failed', 502); }
+    let verified;
+    try { verified = verifyOutput(fetched.bytes, fetched.contentType, 'audio'); } catch { throw fail('invalid_audio'); }
+    for (const declared of [file.mime_type]) {
+      const type = mime(declared);
+      if (type && type !== 'application/octet-stream' && type !== verified.mime) throw fail('audio_file_type_mismatch');
+    }
+    return { bytes: fetched.bytes, ...verified, ...await inspect(fetched.bytes, verified.mime) };
+  };
 }
 
 export async function importAudio(ctx, input) {

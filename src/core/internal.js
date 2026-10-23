@@ -56,7 +56,11 @@ export function internalRoutes(app, deps) {
     return withPress(ctx, { action: 'frame_regenerate', project_id: p.project_id, workspace_id: p.workspace_id, body: req.body }, work);
   }));
   app.post('/internal/review_wave',serviceAuth(config),run((req,res)=>reviewConversationWave(ctxFor(res),reviewWaveInput.parse(req.body))));
-  app.post('/internal/confirm_wave',serviceAuth(config),run((req,res)=>confirmConversationWave(ctxFor(res),confirmWaveInput.parse(req.body))));
+  // Local app: a conversation (chat/voice) answer never approves a paid wave; only the widget's Approve press (/internal/approve) does.
+  app.post('/internal/confirm_wave',serviceAuth(config),(req,res,next)=>{
+    if(config.local)return res.status(403).json({error:'WIDGET_APPROVAL_ONLY_LOCAL'});
+    run(()=>confirmConversationWave(ctxFor(res),confirmWaveInput.parse(req.body)))(req,res,next);
+  });
   app.post('/internal/approve', serviceAuth(config), run((req, res) => {
     const ctx = ctxFor(res), p = approval.parse(req.body), owner = res.locals.owner;
     return withPress(ctx, { action: 'approve', project_id: p.project_id, workspace_id: p.workspace_id, body: req.body }, async () => {

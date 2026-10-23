@@ -11,6 +11,7 @@ import { listedHosts } from './hosts.js';
 import { oauthRoutes } from './oauth.js';
 import { PROVIDERS, providerById, providerClient, sealer } from './providers.js';
 import { fetchProviderOutput } from './execution/provider-output.js';
+import { localAudioFetcher } from './execution/host-audio-import.js';
 import { clientMemory, negotiate } from './router.js';
 import { render, renderError } from './surfaces.js';
 import { APP_ONLY, TOOLS, UI_URI, descriptor, toolByName, toolsFor } from './tools/index.js';
@@ -119,7 +120,8 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   oauthRoutes(app, repo, config);
   executionApprovalRoutes(app, repo, config);
   const outputs = fetchOutput || ((provider, url, o) => fetchProviderOutput(url, { ...o, hosts: config.outputHosts[provider] || [] }));
-  const deps = { repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, log };
+  const deps = { repo, config, providers, outputs, storyAtom, transcribe, trimTail, runFfmpeg, log,
+    ...(local?.providerRedirectBase ? { fetchHostAudio: localAudioFetcher(new URL(config.providerRedirectBase).port) } : {}) };   // local: song files come from the engine's loopback source route
   internalRoutes(app, deps);
   app.locals.queue = queueRunner(deps);
   app.locals.storyAtom = storyAtom;
@@ -248,7 +250,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
       if (!loopback(req)) return res.status(403).json({ error: 'forbidden' });
       const file = mediaFile(config.local.mediaDir, decodeURIComponent(req.params[0]));
       if (!file) return res.status(404).json({ error: 'not_found' });
-      res.set('Cache-Control', 'private, max-age=300').sendFile(file);
+      res.set('Cache-Control', 'private, max-age=300').sendFile(file, { dotfiles: 'allow' });   // the media folder lives under <project>/.morpheus/; send ignores dot-directories by default
     });
     // providers: the media-provider OAuth client (Higgsfield, Runway) the local app drives directly for its one person
     app.locals.local = { identity: localIdentity, providers, PROVIDERS, providerById, sealedReady: sealed.ready,
