@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeOwners } from './time-graph-owners.mjs';
+import { writeOwners, writePresence } from './time-graph-owners.mjs';
 
 const mkGraph = () => ({
   nodes: [
@@ -121,4 +121,47 @@ test('empty owners: nothing called', async () => {
   const c = fake();
   const { out } = await run(c, []);
   assert.equal(out.given, 0); assert.equal(c.calls.length, 0);
+});
+
+test('presence: union of current and seen time points, one change call, names matched by kind + normName', async () => {
+  const g = mkGraph();
+  const calls = [];
+  const client = {
+    async call(name, args) {
+      calls.push([name, args]);
+      if (name === 'story_atom_graph') return { structuredContent: JSON.parse(JSON.stringify(g)) };
+      return { structuredContent: { written: Object.values(args.forms).flat().length } };
+    },
+  };
+  const rec = [], rep = [];
+  const out = await writePresence({
+    client, project: 'p', record: async r => rec.push(r), report: r => rep.push(r),
+    presence: [
+      { time_point: 'time_point_0003', kind: 'characters', name: 'ANN' },
+      { time_point: 'time_point_0002', kind: 'characters', name: 'Ann' },
+      { time_point: 'time_point_0003', kind: 'characters', name: ' ann ' },
+      { time_point: 'time_point_0004', kind: 'props', name: 'key' },
+      { time_point: 'time_point_0004', kind: 'characters', name: 'Nobody' },
+      { time_point: 'time_point_0004', kind: 'locations', name: 'Ann' },
+    ],
+  });
+  const changes = calls.filter(c => c[0] === 'story_atom_change');
+  assert.equal(changes.length, 1);
+  assert.deepEqual(changes[0][1].forms.characters, [{ node: 'character_ann', expected_version: 1, time_points: ['time_point_0001', 'time_point_0002', 'time_point_0003'] }]);
+  assert.deepEqual(changes[0][1].forms.props, [{ node: 'props_k', expected_version: 1, time_points: ['time_point_0001', 'time_point_0004'] }]);
+  assert.equal(out.nodes_extended, 2); assert.equal(out.time_points_added, 2); assert.equal(out.unresolved, 2); assert.equal(out.written, 2);
+  assert.equal(rec[0].kind, 'time_graph_presence'); assert.equal(rep[0].type, 'time_graph_presence'); assert.equal(typeof rec[0].ms, 'number');
+});
+
+test('presence: nothing to add means no write; more than 150 entries are chunked; a failed write is recorded not thrown', async () => {
+  const nodes = Array.from({ length: 160 }, (_, i) => ({ id: 'character_' + i, kind: 'characters', name: 'C' + i, version: 1, time_points: ['time_point_0001'] }));
+  const calls = [];
+  const mk = fail => ({ async call(name, args) { calls.push(name); if (name === 'story_atom_graph') return { structuredContent: { nodes } }; if (fail) throw new Error('boom'); return { structuredContent: { written: Object.values(args.forms).flat().length } }; } });
+  const quiet = await writePresence({ client: mk(false), project: 'p', presence: [{ time_point: 'time_point_0001', kind: 'characters', name: 'C1' }] });
+  assert.equal(quiet.nodes_extended, 0); assert.equal(calls.filter(c => c === 'story_atom_change').length, 0);
+  calls.length = 0;
+  const big = await writePresence({ client: mk(false), project: 'p', presence: nodes.map(n => ({ time_point: 'time_point_0002', kind: 'characters', name: n.name })) });
+  assert.equal(big.nodes_extended, 160); assert.equal(calls.filter(c => c === 'story_atom_change').length, 2);
+  const bad = await writePresence({ client: mk(true), project: 'p', presence: [{ time_point: 'time_point_0002', kind: 'characters', name: 'C1' }] });
+  assert.equal(bad.written, 0); assert.equal(bad.rejected, 1);
 });

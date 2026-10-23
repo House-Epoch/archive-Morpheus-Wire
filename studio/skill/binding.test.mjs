@@ -493,3 +493,74 @@ test('bindingPrompts: every call type, placeholders filled; dump script writes t
   execFileSync(process.execPath, [fileURLToPath(new URL('./dump-binding-prompts.mjs', import.meta.url)), dir]);
   assert.equal(readdirSync(dir).length, 18);
 });
+
+// ---- binding fixes: rosters, owner resolution, continuation pieces, missing-answer agreement
+const semRowOf = r => r.records.find(x => x.kind === 'binding_write' && x.stage === 'binding_2_semantic');
+const onlyRound2 = respond => ({ type, body, n }) => (['dialogue', 'action', 'wardrobe'].includes(type) || type.startsWith('tiebreak') ? respond({ type, body, n }) : {});
+
+test('compareItems: a missing answer is not a disagreement, different owners still are', () => {
+  const sig = e => e.s;
+  const m = (...e) => new Map(e.map(x => [x.node, x]));
+  const one = compareItems(m({ node: 'a', s: '1' }), m(), sig);
+  assert.equal(one.disputed.size, 0); assert.deepEqual(one.agreed, [{ node: 'a', s: '1' }]);
+  const other = compareItems(m({ node: 'a', s: '' }), m({ node: 'a', s: '2' }), sig);
+  assert.equal(other.disputed.size, 0); assert.deepEqual(other.agreed, [{ node: 'a', s: '2' }]);
+  assert.equal(compareItems(m({ node: 'a', s: '1' }), m({ node: 'a', s: '2' }), sig).disputed.size, 1);
+  assert.equal(compareItems(m({ node: 'a', s: '' }), m(), sig).agreed.length, 0);
+});
+
+test('dialogue: one answer gives the speaker, the other leaves it out -> written, no tie-break', async () => {
+  const sa = scenario();
+  const a = fakeAsk(onlyRound2(({ type, n }) => type === 'dialogue' ? { lines: n === 1 ? [{ node: 'd1', speaker: 'c3' }] : [{ node: 'd1' }] } : {}));
+  await run(sa, a.ask).go();
+  assert.equal(a.log.filter(l => l.type.startsWith('tiebreak')).length, 0);
+  assert.ok(sa.st.semantic.some(s => s.node === 'd1' && s.relation === 'spoken_by' && s.target === 'c3'));
+});
+
+test('dialogue: different speakers still go to tie-break', async () => {
+  const sa = scenario();
+  const a = fakeAsk(onlyRound2(({ type, n }) => type === 'dialogue' ? { lines: [{ node: 'd1', speaker: n === 1 ? 'c3' : 'c4' }] } : type === 'tiebreak:dialogue' ? { lines: [{ node: 'd1', speaker: 'c4' }] } : {}));
+  await run(sa, a.ask).go();
+  assert.equal(a.log.filter(l => l.type.startsWith('tiebreak')).length, 1);
+  assert.ok(sa.st.semantic.some(s => s.node === 'd1' && s.relation === 'spoken_by' && s.target === 'c4'));
+});
+
+test('owners resolve by canonical id, member id, name or also_called; roster carries every character; skips counted per reason', async () => {
+  const sa = scenario();
+  sa.st.parents.c1 = ['c3']; sa.st.parents.c2 = ['c3'];
+  const a = fakeAsk(onlyRound2(({ type }) => type === 'dialogue'
+    ? { lines: [{ node: 'd1', speaker: 'JULIE MERCER' }, { node: 'd2', speaker: 'jul' }, { node: 'd3', speaker: 'c3' }, { node: 'd4', speaker: 'Nobody Here' }] }
+    : type === 'action' ? { actions: [{ node: 'a1', done_by: ['evan', 'ghost'] }] } : {}));
+  const r = run(sa, a.ask);
+  await r.go();
+  const dlg = a.log.filter(l => l.type === 'dialogue');
+  for (const id of ['c3', 'c4', 'c5']) assert.ok(dlg[0].body.characters.some(c => c.node === id), id);
+  assert.deepEqual(dlg[0].body.characters.find(c => c.node === 'c3').also_called.sort(), ['IE', 'JUL']);
+  assert.ok(a.log.find(l => l.type === 'wardrobe').body.characters.some(c => c.node === 'c5'), 'wardrobe roster is every character');
+  const spoken = sa.st.semantic.filter(s => s.relation === 'spoken_by');
+  for (const id of ['d1', 'd2', 'd3']) assert.ok(spoken.some(s => s.node === id && s.target === 'c3'), id);
+  assert.ok(!spoken.some(s => s.node === 'd4'));
+  assert.ok(sa.st.semantic.some(s => s.node === 'a1' && s.relation === 'done_by' && s.target === 'c4'));
+  assert.equal(semRowOf(r).decision.action.skipped_by_reason.unknown, 1);
+});
+
+test('continuation pieces without their own owner take the first piece owner (dialogue speaker + off_screen, action doer)', async () => {
+  const sa = scenario();
+  const a = fakeAsk(onlyRound2(({ type }) => type === 'dialogue'
+    ? { lines: [{ node: 'd2', speaker: 'c4', off_screen: true }, { node: 'd4', speaker: 'c3' }], continuations: [{ members: ['d2', 'd3'] }] }
+    : type === 'action' ? { actions: [{ node: 'a1', done_by: ['c3'] }], continuations: [{ members: ['a1', 'a2'] }] } : {}));
+  await run(sa, a.ask).go();
+  const spoken = sa.st.semantic.filter(s => s.relation === 'spoken_by');
+  assert.ok(spoken.some(s => s.node === 'd3' && s.target === 'c4' && s.position === 'off_screen'));
+  assert.ok(sa.st.semantic.some(s => s.node === 'a2' && s.relation === 'done_by' && s.target === 'c3'));
+  const sb = scenario();
+  await run(sb, fakeAsk(onlyRound2(({ type }) => type === 'dialogue' ? { lines: [{ node: 'd2', speaker: 'c4' }, { node: 'd3', speaker: 'c3' }], continuations: [{ members: ['d2', 'd3'] }] } : {})).ask).go();
+  assert.ok(sb.st.semantic.some(s => s.node === 'd3' && s.relation === 'spoken_by' && s.target === 'c3'));
+  assert.ok(!sb.st.semantic.some(s => s.node === 'd3' && s.relation === 'spoken_by' && s.target === 'c4'));
+});
+
+test('prompts: job 2 asks for one entry per piece with the same speaker / doer', () => {
+  const p = bindingPrompts();
+  assert.ok(p.binding_dialogue.includes('Never join two different lines, even from the same speaker. Give every piece its own entry in lines with the same speaker.'));
+  assert.ok(p.binding_action.includes('Never join two different actions. Give every piece its own entry in actions with the same doer.'));
+});

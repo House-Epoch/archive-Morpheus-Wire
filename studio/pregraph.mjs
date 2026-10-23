@@ -14,7 +14,7 @@
 // failed call or a refused write is logged, and whatever Story Atom's validator reports at the end is information only
 // (Nik 21:01). Every model call is recorded with its measured tokens.
 import { normName, countTokens, timePointsOf } from './windows.mjs';
-import { writeOwners } from './time-graph-owners.mjs';
+import { writePresence, writeOwners } from './time-graph-owners.mjs';
 
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return v !== undefined && v !== '' && Number.isFinite(n) ? n : d; };
@@ -454,7 +454,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
 
   let job = await next();
   let summary = null;
-  const ownersSeen = [];
+  const ownersSeen = [], presenceSeen = [];
 
   if (!done(job) && job.stage === 'extract') {
     // ---- Stage 1 ------------------------------------------------------------------------------------------------
@@ -500,6 +500,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
       const forms = {};
       for (const row of answered) {
         if (Array.isArray(row.answer?.owners)) for (const o of row.answer.owners) if (o && typeof o === 'object') ownersSeen.push({ time_point: row.time_point, of: o.of, rel: o.rel, who: o.who });
+        for (const kind of NAMED) for (const raw of listOf(row.answer?.[kind])) { const [name] = itemOf(raw); if (normName(name)) presenceSeen.push({ time_point: row.time_point, kind, name }); }
         const f = stage1Forms(row.answer, row.time_point, known, offered);
         for (const [kind, list] of Object.entries(f)) {
           if (kind === 'time_point') forms.time_point = [...(forms.time_point || []), ...list];
@@ -530,6 +531,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
     await record({ kind: 'stage1_summary', ...summary });
     if (summary.failed) report({ type: 'windows_failed', failed: summary.failed, of: summary.calls });
   }
+  try { await writePresence({ client, project, presence: presenceSeen, record, report }); } catch (e) { report({ type: 'time_graph_presence_failed', error: String(e?.message ?? e) }); }
   try { await writeOwners({ client, project, owners: ownersSeen, record, report }); } catch (e) { report({ type: 'time_graph_owners_failed', error: String(e?.message ?? e) }); }
   if (stage1Only) { report({ type: 'stage1_done', ...tally }); return result({ stage1_done: true }, summary); }
 

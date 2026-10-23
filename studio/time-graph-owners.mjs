@@ -6,6 +6,7 @@ import { normName } from './windows.mjs';
 
 const RELS = { spoken_by: 'dialogue', done_by: 'action', held_by: 'props', worn_by: 'wardrobe' };
 const CHUNK = 150;
+const PRESENCE_KINDS = ['characters', 'locations', 'props', 'wardrobe'];
 
 const text = v => (typeof v === 'string' ? v : v == null ? '' : String(v));
 const idOf = v => (typeof v === 'string' ? v : v?.id ?? null);
@@ -58,6 +59,65 @@ async function change(client, project, forms) {
   } catch (e) {
     return { written: 0, rejected: count, error: text(e?.message ?? e).slice(0, 600) };
   }
+}
+
+/**
+ * Presence: a name Story Atom already holds is only referenced by the extract forms, so the node's own time_points never
+ * grew. Here each node (kind + normName(name)) gets the union of its time points and every time point the model's answers
+ * listed it at. Story Atom replaces time_points on an update (forms.mjs: values.time_points ?? current), so the union is sent.
+ * Bookkeeping of the model's own answer; nothing is filtered. A failed write is recorded, never thrown.
+ */
+export async function writePresence({ client, project, presence, record = async () => {}, report = () => {} }) {
+  const list = Array.isArray(presence) ? presence : [];
+  if (!list.length) return { nodes_extended: 0, time_points_added: 0, unresolved: 0, written: 0, rejected: 0 };
+  const t0 = Date.now();
+  let nodes_extended = 0, time_points_added = 0, unresolved = 0, written = 0, rejected = 0;
+  const errors = [];
+  const finish = async () => {
+    const out = { nodes_extended, time_points_added, unresolved, written, rejected };
+    const note = errors.length ? { errors } : {};
+    try { await record({ kind: 'time_graph_presence', project, ...out, ...note, ms: Date.now() - t0 }); } catch { /* recording never blocks */ }
+    try { report({ type: 'time_graph_presence', ...out, ...note, ms: Date.now() - t0 }); } catch { /* ignore */ }
+    return out;
+  };
+  try {
+    const idx = indexOf(await readGraph(client, project));
+    const seen = new Map();   // kind|normName -> Set(time points)
+    for (const p of list) {
+      const key = p?.kind + '|' + normName(text(p?.name));
+      if (!p?.kind || !normName(text(p?.name)) || !p.time_point) continue;
+      if (!seen.has(key)) seen.set(key, new Set());
+      seen.get(key).add(text(p.time_point));
+    }
+    const byKey = new Map();
+    for (const kind of PRESENCE_KINDS) for (const n of idx.byKind[kind] || []) {
+      const k = kind + '|' + normName(n.name);
+      if (!byKey.has(k)) byKey.set(k, []);
+      byKey.get(k).push(n);
+    }
+    const updates = [];
+    for (const [key, tps] of seen) {
+      const nodes = byKey.get(key);
+      if (!nodes) { unresolved++; continue; }
+      for (const n of nodes) {
+        const have = Array.isArray(n.time_points) ? n.time_points : [];
+        const fresh = [...tps].filter(t => !have.includes(t));
+        if (!fresh.length) continue;
+        nodes_extended++; time_points_added += fresh.length;
+        updates.push({ kind: n.kind, entry: { node: n.id, expected_version: n.version, time_points: [...have, ...fresh] } });
+      }
+    }
+    for (let i = 0; i < updates.length; i += CHUNK) {
+      const forms = {};
+      for (const u of updates.slice(i, i + CHUNK)) (forms[u.kind] ||= []).push(u.entry);
+      const res = await change(client, project, forms);
+      written += res.written; rejected += res.rejected;
+      if (res.error) errors.push(res.error);
+    }
+  } catch (e) {
+    errors.push(text(e?.message ?? e).slice(0, 600));
+  }
+  return finish();
 }
 
 export async function writeOwners({ client, project, owners, record = async () => {}, report = () => {} }) {

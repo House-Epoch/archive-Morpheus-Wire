@@ -114,13 +114,14 @@ export function compareGroups(a, b) {
   return { agreed, disputed };
 }
 
-/** Per-item comparison: an item is agreed when both answers give the same owner signature (sig(undefined) = no owner). */
+/** Per-item comparison: an item is agreed when both answers give the same owner signature (sig(undefined) = no owner) or one of them gives none. */
 export function compareItems(a, b, sig) {
   const agreed = [], disputed = new Set();
   for (const id of new Set([...a.keys(), ...b.keys()])) {
     const sa = a.has(id) ? sig(a.get(id)) : '', sb = b.has(id) ? sig(b.get(id)) : '';
-    if (sa !== sb) disputed.add(id);
-    else if (sa !== '') agreed.push(a.get(id) ?? b.get(id));
+    // A missing answer is not a disagreement: when one side gives an owner and the other leaves it out, the given one stands.
+    if (sa !== sb && sa !== '' && sb !== '') disputed.add(id);
+    else if (sa !== '' || sb !== '') agreed.push(sa !== '' ? a.get(id) : b.get(id));
   }
   return { agreed, disputed };
 }
@@ -622,8 +623,8 @@ function canonicalEntities(g, canon, kinds) {
 function rosterIn(g, entities, lo, hi, withKind) {
   const out = [];
   for (const e of entities.values()) {
-    let hit = false;
-    for (const i of e.idx) if (i >= lo && i <= hi) { hit = true; break; }
+    let hit = e.kind === 'characters';   // characters are few: every canonical character is always on the roster
+    if (!hit) for (const i of e.idx) if (i >= lo && i <= hi) { hit = true; break; }
     if (!hit) continue;
     out.push({
       node: e.node, name: g.nodes.get(e.node)?.name, ...(withKind ? { kind: e.kind } : {}),
@@ -633,12 +634,39 @@ function rosterIn(g, entities, lo, hi, withKind) {
   return out;
 }
 
+/**
+ * Owner resolver over a roster: a returned owner may be a canonical id, a member id (-> canonical), or a name / also_called
+ * string (normName match to the canonical's name or any member's name; a unique canonical only). resolve(raw) -> {id} | {reason}.
+ */
+function ownerResolver(g, canon, entities, rosterSet) {
+  const byName = new Map();
+  for (const e of entities.values()) {
+    if (!rosterSet.has(e.node)) continue;
+    for (const id of uniq([e.node, ...e.ids])) {
+      const k = normName(g.nodes.get(id)?.name);
+      if (!k) continue;
+      if (!byName.has(k)) byName.set(k, new Set());
+      byName.get(k).add(e.node);
+    }
+  }
+  const resolve = raw => {
+    if (typeof raw !== 'string' || !raw.trim()) return { reason: 'not_a_string' };
+    if (g.nodes.has(raw)) { const c = canon(raw); return rosterSet.has(c) ? { id: c } : { reason: 'not_in_roster' }; }
+    const hit = byName.get(normName(raw));
+    if (!hit) return { reason: 'unknown' };
+    return hit.size === 1 ? { id: [...hit][0] } : { reason: 'ambiguous_name' };
+  };
+  const owners = ids => uniq((Array.isArray(ids) ? ids : []).map(x => resolve(x).id).filter(Boolean));
+  owners.why = raw => resolve(raw).reason ?? null;
+  return owners;
+}
+
 const sortedJoin = list => uniq(list).sort().join(',');
 
 /** Dialogue / action: stretches of 40 time points, doubled + tie-break per stretch. Returns facts and counts. */
 async function stretchRow(ctx, g, ev, canon, cfg) {
   const nodes = g.byKind(cfg.kind);
-  const facts = new Map(), stats = { stretches: 0, disputed: 0, unresolved: 0, lines: 0 };
+  const facts = new Map(), stats = { stretches: 0, disputed: 0, unresolved: 0, lines: 0, inherited: 0, skipped_by_reason: {} };
   if (!nodes.length) return { facts, stats };
   const system = promptFile(cfg.kind), tbSystem = tiebreakSystem(cfg.kind, system);
   const entities = canonicalEntities(g, canon, cfg.rosterKinds);
@@ -649,8 +677,7 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
     const source = g.tps.slice(s, e + 1).map(t => ({ id: t.id, text: t.text }));
     const roster = rosterIn(g, entities, s - ROSTER_PAD, e + ROSTER_PAD, cfg.kind === 'action');
     const rosterSet = new Set(roster.map(r => r.node));
-    const mapId = id => (typeof id === 'string' && g.nodes.has(id) ? canon(id) : null);
-    const owners = ids => uniq((Array.isArray(ids) ? ids : []).map(mapId).filter(c => c && rosterSet.has(c)));
+    const owners = ownerResolver(g, canon, entities, rosterSet);
     const sig = cfg.sig(owners);
     const atOf = n => n.time_points.filter(t => { const i = g.tpIdx.get(t); return i >= s && i <= e; });
     const res = await resolveDoubled(ctx, {
@@ -660,13 +687,13 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
       evidenceOf: id => { const n = g.nodes.get(id); return { node: id, text: n.name, at: atOf(n), source: atOf(n).map(t => ({ id: t, text: g.tps[g.tpIdx.get(t)].text })) }; },
       groupKeys: ['continuations'], itemSpecs: { [cfg.itemKey]: sig }, extra: { [cfg.rosterKey]: roster },
     });
-    return { res, owners, rosterSet, mapId };
+    return { res, owners };
   }));
   const taken = new Set(), seenSame = new Set();
   for (const { res, owners } of results) {
     stats.stretches++; stats.disputed += res.disputed;
     for (const e of res.merged[cfg.itemKey] ?? []) {
-      for (const f of cfg.facts(e, owners, s => { stats.unresolved++; return s; })) {
+      for (const f of cfg.facts(e, owners, why => { stats.unresolved++; const r = why || 'unknown'; stats.skipped_by_reason[r] = (stats.skipped_by_reason[r] ?? 0) + 1; })) {
         const slot = f.relation === 'spoken_by' ? `${e.node}|spoken_by` : `${e.node}|${f.relation}|${f.target}`;
         if (taken.has(slot)) continue;
         taken.add(slot); stats.lines++;
@@ -681,28 +708,43 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
       }
     }
   }
+  // A later piece of one continuous line / action with no owner of its own takes the first piece's owner.
+  for (const { res } of results) {
+    for (const c of res.merged.continuations ?? []) {
+      const first = c.members[0];
+      for (let i = 1; i < c.members.length; i++) {
+        const m = c.members[i];
+        if (m === first) continue;
+        for (const rel of cfg.inherit) {
+          const mine = facts.get(m) ?? [];
+          if (mine.some(f => f.relation === rel)) continue;
+          for (const f of (facts.get(first) ?? []).filter(x => x.relation === rel)) { factsFor(facts, m, { ...f }); stats.inherited++; }
+        }
+      }
+    }
+  }
   return { facts, stats };
 }
 
 const DIALOGUE = {
-  kind: 'dialogue', rosterKinds: ['characters'], rosterKey: 'characters', bodyKey: 'dialogue', itemKey: 'lines',
+  kind: 'dialogue', inherit: ['spoken_by'], rosterKinds: ['characters'], rosterKey: 'characters', bodyKey: 'dialogue', itemKey: 'lines',
   sig: owners => e => { const o = owners([e?.speaker]); return o.length ? `${o[0]}|${e.off_screen === true}` : ''; },
   facts: (e, owners, miss) => {
     if (e.speaker === undefined || e.speaker === null || e.speaker === '') return [];
     const o = owners([e.speaker]);
-    if (!o.length) { miss(); return []; }
+    if (!o.length) { miss(owners.why(e.speaker)); return []; }
     return [{ relation: 'spoken_by', target: o[0], ...(e.off_screen === true ? { position: 'off_screen' } : {}) }];
   },
 };
 const ACTION = {
-  kind: 'action', rosterKinds: ['characters', 'props', 'locations'], rosterKey: 'roster', bodyKey: 'actions', itemKey: 'actions',
+  kind: 'action', inherit: ['done_by'], rosterKinds: ['characters', 'props', 'locations'], rosterKey: 'roster', bodyKey: 'actions', itemKey: 'actions',
   sig: owners => e => { const d = owners(e?.done_by), i = owners(e?.involves); return d.length || i.length ? `${sortedJoin(d)}|${sortedJoin(i)}` : ''; },
   facts: (e, owners, miss) => {
     const out = [];
     for (const [key, relation] of [['done_by', 'done_by'], ['involves', 'involves']]) {
       const raw = Array.isArray(e[key]) ? e[key] : [];
       const ok = owners(raw);
-      raw.filter(id => !owners([id]).length).forEach(() => miss());
+      raw.filter(id => !owners([id]).length).forEach(id => miss(owners.why(id)));
       for (const target of ok) if (target !== e.node) out.push({ relation, target });
     }
     return out;
@@ -715,10 +757,10 @@ const worn = n => (n.fields?.worn_by ?? n.worn_by ?? []).map(x => (typeof x === 
 async function wardrobeRow(ctx, g, ev, canon) {
   const nodes = g.byKind('wardrobe');
   const entities = canonicalEntities(g, canon, ['characters']);
-  const stats = { unresolved: 0 };
+  const stats = { unresolved: 0, skipped_by_reason: {} };
   const rosterOf = chunk => {
     const idx = chunk.flatMap(n => n.idx);
-    return idx.length ? rosterIn(g, entities, Math.min(...idx) - ROSTER_PAD, Math.max(...idx) + ROSTER_PAD) : [];
+    return idx.length ? rosterIn(g, entities, Math.min(...idx) - ROSTER_PAD, Math.max(...idx) + ROSTER_PAD) : rosterIn(g, entities, 1, 0);
   };
   const rosters = new Map();
   const res = await runChunkedRow(ctx, g, ev, {
@@ -726,7 +768,7 @@ async function wardrobeRow(ctx, g, ev, canon) {
     rowSpec: (chunk, i) => {
       const roster = rosterOf(chunk), set = new Set(roster.map(r => r.node));
       rosters.set(i, set);
-      const owners = ids => uniq((Array.isArray(ids) ? ids : []).map(id => (typeof id === 'string' && g.nodes.has(id) ? canon(id) : null)).filter(c => c && set.has(c)));
+      const owners = ownerResolver(g, canon, entities, set);
       chunk.forEach(n => rosters.set(n.id, { set, owners }));
       return { body: { nodes: chunk.map(n => ev(n.id)), characters: roster }, itemSpecs: { wardrobe: e => sortedJoin(owners(e?.worn_by)) }, extra: { characters: roster } };
     },
@@ -737,7 +779,7 @@ async function wardrobeRow(ctx, g, ev, canon) {
     if (!n || !r) continue;
     const raw = Array.isArray(e.worn_by) ? e.worn_by : [];
     const ok = r.owners(raw);
-    stats.unresolved += raw.filter(id => !r.owners([id]).length).length;
+    for (const id of raw) if (!r.owners([id]).length) { stats.unresolved++; const why = r.owners.why(id) || 'unknown'; stats.skipped_by_reason[why] = (stats.skipped_by_reason[why] ?? 0) + 1; }
     const merged = uniq([...worn(n), ...ok]);
     if (merged.length > worn(n).length) updates.push({ node: n.id, worn_by: merged });
   }
