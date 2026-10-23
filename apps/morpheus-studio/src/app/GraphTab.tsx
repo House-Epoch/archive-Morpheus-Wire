@@ -26,9 +26,18 @@ export function GraphTab({ data }: { data: GraphPayload | null }) {
     else nav.current.sync(g);   // live: keeps the person's camera, window and selection
   }, [data]);
 
+  // Cloud Studio's panel states. They sit beside the navigator, never inside it, and only when there is no graph to show.
+  const empty = data && data.graph.nodes.length === 0 && data.graph.timepoints.length === 0;
   return (
-    <div className="mw-graph">
-      <div className="mw-graph-host" ref={host} />
+    <div className="st-graph">
+      <div className="st-graph-root" ref={host} />
+      {!data ? (
+        <div className="st-fill st-graph-overlay"><p className="st-wait" role="status"><span className="st-spin" aria-hidden="true" />Opening your story graph…</p></div>
+      ) : empty ? (
+        <div className="st-fill st-graph-overlay" data-testid="graph-empty">
+          <div className="st-empty"><strong>No story yet</strong><p>Attach a script in the chat and your graph appears here.</p></div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -41,9 +50,9 @@ export function StoryAtomBadge({ done, total, stage, running }: { done: number; 
   const pct = Math.round((done / total) * 100);
   const label = stage === 'extract' ? (running ? 'Extracting' : 'Extract') : STAGE_LABEL[stage ?? ''] ?? stage ?? '';
   return (
-    <div className="mw-storyatom" title="Story Atom">
-      <svg viewBox="0 0 64 64" className="mw-ring"><circle cx="32" cy="32" r="27" /><circle cx="32" cy="32" r="27" style={{ strokeDasharray: `${(pct / 100) * 169.6} 169.6` }} /><text x="32" y="38">{pct}%</text></svg>
-      <div><b><i className="mw-dot" />Story Atom</b><span>{label} · {done}/{total}</span></div>
-    </div>
+    <span className="st-sa" title={`Story Atom: ${label} · ${done} of ${total} time points`} data-testid="storyatom-progress">
+      <span className="st-sa-bar" aria-hidden="true"><i style={{ width: pct + '%' }} /></span>
+      <b>Story Atom</b><span>{label} · {pct}%</span>
+    </span>
   );
 }

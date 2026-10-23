@@ -1,0 +1,99 @@
+/* Local adaptations of Cloud Studio's room (Cloud's files beside this one are copied unchanged).
+   Local fills the app window under its own top bar, keeps a resizable chat, a model picker and the pre-graph controls. */
+
+/* Room: fills the main area instead of the page; the 14px gap is the chat resize handle. */
+.st-room { height: 100%; gap: 0; background: #05070b; overflow: hidden; }
+.st-chat { flex: 0 0 var(--st-chat-w, 460px); max-width: none; height: auto; min-height: 0; }
+.st-panel { height: auto; min-height: 0; }
+.st-split { flex: none; width: 14px; cursor: col-resize; position: relative; }
+.st-split::after { content: ''; position: absolute; top: 50%; left: 5px; width: 4px; height: 44px; margin-top: -22px; border-radius: 2px; background: rgba(155, 170, 255, 0.18); opacity: 0; transition: opacity 0.15s; }
+.st-split:hover::after, .st-split:active::after { opacity: 1; }
+
+/* Chat head: project name left, the project's model and effort right, as quiet pills. */
+.st-room .st-chat-head { justify-content: space-between; min-height: 56px; }
+.st-room .st-chat-who { justify-content: flex-start; flex: 1 1 auto; }
+.st-pick { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
+.st-pick select { height: 30px; max-width: 190px; min-width: 0; padding: 0 26px 0 12px; border-radius: 999px; border: 1px solid rgba(155, 170, 255, 0.22); color: #dfe4ff; font: 600 12px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; cursor: pointer; appearance: none;
+  background: rgba(6, 9, 16, 0.55) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23aab4d4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 9px center / 12px 12px; }
+.st-pick select:hover { border-color: rgba(185, 198, 255, 0.45); }
+.st-pick select:focus-visible { outline: 2px solid #8df0ff; outline-offset: 2px; }
+.st-pick select option, .st-pick select optgroup { background: #0d1224; color: #f4f6fa; }
+.st-pick .st-pick-effort { max-width: 110px; }
+
+/* Assistant replies carry their copy action; chips for engine progress sit in the message column. */
+.st-room .st-msg.is-assistant > .st-copy { margin-top: 8px; height: 28px; padding: 0 12px; }
+.st-room .st-msg.is-assistant > .st-copy { opacity: 0; transition: opacity 0.15s; }
+.st-room .st-msg.is-assistant:hover > .st-copy, .st-room .st-msg.is-assistant:last-child > .st-copy, .st-room .st-msg.is-assistant > .st-copy:focus-visible { opacity: 1; }
+.st-room .st-activity-row .st-tools { margin: 0; }
+.st-room .st-composer { margin: 10px 24px 16px; }
+
+/* Tab rows never show a scrollbar (the global one would draw beside the tabs). */
+.st-room .st-tabs { overflow-y: hidden; scrollbar-width: none; }
+.st-room .st-tabs::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* Panel head: Cloud's tab row, Local's operation controls on the right (outside the graph canvas). */
+.st-panel-head { flex: none; display: flex; align-items: stretch; justify-content: space-between; gap: 12px; padding-right: 12px; border-bottom: 1px solid rgba(155, 170, 255, 0.12); min-width: 0; }
+.st-panel-head .st-tabs { border-bottom: 0; }
+.st-count { display: inline-grid; place-items: center; min-width: 20px; height: 18px; margin-left: 7px; padding: 0 6px; border-radius: 999px; background: rgba(155, 170, 255, 0.12); color: rgba(200, 210, 240, 0.85); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.st-ops { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 12px; }
+.st-est { color: rgba(170, 186, 230, 0.7); font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.st-room .st-ops .cc-btn-quiet.st-op { height: 30px; padding: 0 12px; font: 600 12px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; flex: none; }
+.st-room .st-ops .splash-button.st-op { height: 30px; padding: 0 14px; font-size: 12.5px; flex: none; }
+.st-room .st-ops .st-badge { flex: none; }
+.st-op-live { gap: 6px; }
+.st-op-live .st-spin { width: 10px; height: 10px; border-width: 1.5px; }
+.st-sa { display: inline-flex; align-items: center; gap: 7px; flex: none; color: rgba(200, 210, 240, 0.85); }
+.st-sa b { font-weight: 600; color: #f4f6fa; }
+.st-sa-bar { width: 44px; height: 4px; border-radius: 2px; background: rgba(155, 170, 255, 0.16); overflow: hidden; }
+.st-sa-bar i { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, #7b5cff, #8df0ff); }
+.st-icon-btn { flex: none; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: rgba(200, 210, 255, 0.75); cursor: pointer; }
+.st-icon-btn:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
+.st-icon-btn:focus-visible { outline: 2px solid #8df0ff; outline-offset: 2px; }
+.st-icon-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 1180px) { .st-est { display: none; } .st-sa > span:not(.st-sa-bar) { display: none; } }
+@media (max-width: 960px) { .st-sa b { display: none; } }
+
+/* Video tab on Cloud's editor chrome: a stage that fits the panel, story-order lanes, coverage strip. */
+.st-room .ed-root { min-height: 100%; }
+.st-room .ed-root { --ed-stage-w: max(280px, min(100%, 640px, calc((100dvh - 560px) * 16 / 9))); }
+/* One column (Local has no library or Edit-with-AI side): the player centred, then coverage, then the tracks, at every width. */
+/* Cloud's wide-pane rules size the top row for a player beside a side panel; Local has no side panel, so they are undone here. */
+.st-room .ed-root { height: auto; overflow: visible; }
+.st-room .ed-top { display: grid; grid-template-columns: minmax(0, 1fr) !important; height: auto !important; }
+.st-room .ed-player-col { height: auto !important; }
+.st-room .ed-stage-wrap { container-type: normal !important; justify-content: center !important; align-items: flex-start; }
+.st-room .ed-root > * { flex-shrink: 0; }
+.st-room .ed-root > .ed-timeline { flex: 1 0 auto; }
+.st-room .ed-player-col { align-items: center; }
+.st-room .ed-stage-wrap { width: 100%; }
+.st-room .ed-stage-wrap .ed-stage, .st-room .ed-controls { width: var(--ed-stage-w); }
+.ed-stage-empty p { margin: 0; max-width: 340px; text-align: center; }
+.ed-controls .ed-grow { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-center { text-align: center; }
+.ed-bad { color: var(--ed-bad); text-align: center; }
+.ed-coverage { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: rgba(155, 170, 255, 0.08); }
+.ed-coverage > i { flex: 1 1 0; min-width: 0; }
+.ed-coverage > i.is-covered { background: linear-gradient(90deg, #7b5cff, #8df0ff); }
+.st-room .ed-timeline { min-height: 150px; }
+.st-room .ed-tl { padding: 6px 0; }
+.ed-lane { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; min-height: calc(var(--ed-lane-h) + 6px); padding: 0 8px; }
+.ed-lane-head { font-size: 11.5px; font-weight: 600; color: #aab4d4; display: flex; align-items: center; gap: 6px; }
+.ed-lane-head::before { content: ''; width: 8px; height: 8px; border-radius: 2px; background: var(--ed-video); }
+.ed-lane-head.is-audio::before { background: var(--ed-audio); }
+.ed-lane-body { position: relative; height: var(--ed-lane-h); border-radius: 7px; background: rgba(155, 170, 255, 0.05); border: 1px solid var(--ed-line); overflow: hidden; }
+.ed-clip { position: absolute; top: 3px; bottom: 3px; border-radius: 5px; padding: 0 8px; font-size: 11px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #f4f6fa; }
+.ed-clip.is-video, .ed-clip.is-image { background: color-mix(in srgb, var(--ed-video) 55%, transparent); border: 1px solid var(--ed-video); }
+.ed-clip.is-audio { background: color-mix(in srgb, var(--ed-audio) 55%, transparent); border: 1px solid var(--ed-audio); }
+.ed-lanes-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px; text-align: center; color: var(--ed-muted); }
+.ed-lanes-empty strong { color: var(--ed-text); font-size: 13.5px; }
+.ed-lanes-empty p { margin: 0; font-size: 12px; }
+
+/* Phone: Cloud's room switcher; the resize handle is not needed. */
+@media (max-width: 760px) {
+  .st-room { gap: 8px; padding: 8px; }
+  .st-split { display: none; }
+  .st-chat { flex: 1 1 0; }
+  .st-panel-head { padding: 6px 8px; justify-content: flex-end; min-height: 44px; }
+  .st-sa, .st-ops .st-est { display: none; }
+  .st-pick select { max-width: 130px; }
+}

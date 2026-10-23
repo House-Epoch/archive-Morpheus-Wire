@@ -1,20 +1,63 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { shortName } from '../lib/names';
 import { engine, type EngineEvent, type GraphPayload, type Project, type Provider } from '../lib/engine';
-import { Chat } from './Chat';
+import { Chat, type ChatHandle } from './Chat';
 import { GraphTab, StoryAtomBadge } from './GraphTab';
 import { VideoTab } from './VideoTab';
 import { ConnectApps } from './ConnectApps';
 import { ApprovalHost } from './ApprovalHost';
 import { formatDuration, SECONDS_PER_TIME_POINT } from '../lib/duration';
+import './studio/base.css';
+import './studio/studio.css';
+import './studio/room.css';
+import './studio/chat.css';
+import './studio/editor.cloud.css';
+import './studio/local.css';
 
-/** The project: the director chat on the left, the Graph Navigator and the Video editor on the right. */
+type TabItem<T extends string> = { id: T; label: string; title?: string; count?: number };
+/** Cloud Studio's accessible tab row: roving tabIndex, Arrow/Home/End move focus and selection. */
+function Tabs<T extends string>({ items, value, onChange, prefix, label, className, controls }: { items: TabItem<T>[]; value: T; onChange: (id: T) => void; prefix: string; label: string; className: string; controls: (id: T) => string }) {
+  const row = useRef<HTMLDivElement>(null);
+  const key = (e: ReactKeyboardEvent) => {
+    const i = items.findIndex(x => x.id === value);
+    const next = e.key === 'ArrowRight' ? (i + 1) % items.length : e.key === 'ArrowLeft' ? (i - 1 + items.length) % items.length : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    onChange(items[next].id);
+    row.current?.querySelectorAll<HTMLButtonElement>('[role=tab]')[next]?.focus();
+  };
+  return (
+    <div ref={row} className={className} role="tablist" aria-label={label} onKeyDown={key}>
+      {items.map(t => (
+        <button key={t.id} type="button" role="tab" id={prefix + t.id} aria-selected={value === t.id} aria-controls={controls(t.id)} tabIndex={value === t.id ? 0 : -1} title={t.title} onClick={() => onChange(t.id)}>
+          {t.label}{t.count !== undefined ? <span className="st-count">{t.count.toLocaleString('en-US')}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+function useMobile() {
+  const q = '(max-width: 760px)';
+  const [m, setM] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(q);
+    const on = () => setM(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return m;
+}
+
+/** The project: the director chat on the left, the Graph Navigator and the Video editor on the right. Design: Cloud Studio's room. */
 export function Workspace({ project, providers, lastEvent }: { project: Project; providers: Provider[]; lastEvent: EngineEvent | null }) {
   const [tab, setTab] = useState<'graph' | 'video'>('graph');
+  const [mview, setMview] = useState<'chat' | 'graph' | 'video'>('chat');
+  const mobile = useMobile();
+  const chat = useRef<ChatHandle>(null);
   const [data, setData] = useState<GraphPayload | null>(null);
   const [stage1, setStage1] = useState<{ applied: number; total: number; running: boolean; written?: number; rejected?: number }>({ applied: 0, total: 0, running: project.running?.includes('stage1') ?? false });
   const [stage2, setStage2] = useState<{ running: boolean; round?: number; last?: string }>({ running: project.running?.includes('stage2') ?? false });
-  const [chatWidth, setChatWidth] = useState(() => Number(localStorage.getItem('mw.chatWidth')) || 520);
+  const [chatWidth, setChatWidth] = useState(() => Number(localStorage.getItem('mw.chatWidth')) || 460);
   const pending = useRef<number | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
   const [planKey, setPlanKey] = useState(0);   // bumps when the chat selection changes, so the derived Stage 1 setting is re-read
@@ -56,30 +99,47 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
   const cursor = windowed ? Math.max(0, (data?.job?.time_points?.[0] ? Number(data.job.time_points[0].replace(/\D+/g, '')) - 1 : 0)) : total;
   const progress = stage1.running ? stage1.applied : cursor;
 
+  // The gap between the chat and the views is the resize handle (no visible splitter, as in Cloud Studio).
   const drag = (ev: React.PointerEvent) => {
     const x0 = ev.clientX, w0 = chatWidth;
-    const move = (m: PointerEvent) => setChatWidth(Math.min(820, Math.max(340, w0 + m.clientX - x0)));
-    const up = (u: PointerEvent) => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); localStorage.setItem('mw.chatWidth', String(Math.min(820, Math.max(340, w0 + u.clientX - x0)))); };
+    const clamp = (x: number) => Math.min(820, Math.max(320, w0 + x - x0));
+    const move = (m: PointerEvent) => setChatWidth(clamp(m.clientX));
+    const up = (u: PointerEvent) => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); localStorage.setItem('mw.chatWidth', String(clamp(u.clientX))); };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   };
 
+  const graphShown = tab === 'graph' && !(mobile && mview === 'chat');
+  const videoShown = tab === 'video' && !(mobile && mview === 'chat');
+  // The graph stays mounted while hidden; nudge it to re-measure when it is shown again.
+  useEffect(() => {
+    if (!graphShown) return;
+    const f = requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    return () => cancelAnimationFrame(f);
+  }, [graphShown]);
+  const panelTabs: TabItem<'graph' | 'video'>[] = [{ id: 'graph', label: 'Graph', title: 'Graph Navigator', count: data?.graph.nodes.length ?? 0 }, { id: 'video', label: 'Video', title: 'Video Editor' }];
+  const roomTabs: TabItem<'chat' | 'graph' | 'video'>[] = [{ id: 'chat', label: 'Chat' }, ...panelTabs];
+
   return (
-    <div className="mw-workspace" style={{ gridTemplateColumns: `${chatWidth}px 8px minmax(0,1fr)` }}>
-      <Chat project={project} providers={providers} lastEvent={lastEvent} hasSource={Boolean(data?.graph.timepoints.length) || sourceCount > 0} onSourceAdded={load} onSelectionChanged={() => setPlanKey(k => k + 1)} />
-      <div className="mw-splitter" onPointerDown={drag} role="separator" aria-orientation="vertical"><span /></div>
-      <section className="mw-right">
-        <nav className="mw-tabs">
-          <button className={tab === 'graph' ? 'is-on' : ''} onClick={() => setTab('graph')}>Graph <span className="mw-count">{data?.graph.nodes.length ?? 0}</span></button>
-          <button className={tab === 'video' ? 'is-on' : ''} onClick={() => setTab('video')}>Video</button>
-          <div className="mw-tabs-right">
-            {total > 0 && <span className="mw-muted mw-est" title="1 time point = 5 s of calculated time">Est. {formatDuration(total * SECONDS_PER_TIME_POINT)} · {total.toLocaleString('en-US')} time points</span>}
+    <div className={'st-room ' + (mview === 'chat' ? 'is-m-chat' : 'is-m-panel')} data-testid="studio-room" style={{ ['--st-chat-w' as string]: chatWidth + 'px' }}>
+      <Tabs className="st-tabs st-mtabs" label="Room view" prefix="st-mtab-" items={roomTabs} value={mview}
+        controls={id => id === 'chat' ? 'st-chat' : 'st-tabpanel'} onChange={id => { setMview(id); if (id !== 'chat') setTab(id); }} />
+      <Chat ref={chat} project={project} providers={providers} lastEvent={lastEvent} hasSource={Boolean(data?.graph.timepoints.length) || sourceCount > 0} onSourceAdded={load} onSelectionChanged={() => setPlanKey(k => k + 1)} />
+      <div className="st-split" onPointerDown={drag} role="separator" aria-orientation="vertical" aria-label="Resize the chat" title="Drag to resize the chat" />
+      <section className="st-panel" aria-label="Project views">
+        <div className="st-panel-head">
+          <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={panelTabs} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
+          <div className="st-ops">
+            {total > 0 && <span className="st-est" title="1 time point = 5 s of calculated time">Est. {formatDuration(total * SECONDS_PER_TIME_POINT)} · {total.toLocaleString('en-US')} time points</span>}
             <StoryAtomBadge done={progress} total={total} stage={data?.job?.stage} running={stage1.running} />
             <PregraphControls planKey={planKey} project={project} total={total} extracted={progress} stage={data?.job?.stage} running={stage1.running} aligning={stage2.running} round={stage2.round} />
-            <button className="mw-icon-btn" title="Use this project from another AI app" aria-label="Use from another AI app" onClick={() => setConnectOpen(true)}>⧉</button>
+            <button type="button" className="st-icon-btn" title="Use this project from another AI app" aria-label="Use from another AI app" onClick={() => setConnectOpen(true)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+            </button>
           </div>
-        </nav>
-        <div className="mw-tab-body">
-          {tab === 'graph' ? <GraphTab data={data} /> : <VideoTab project={project} lastEvent={lastEvent} />}
+        </div>
+        <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
+          <div className="st-pane" hidden={!graphShown}><GraphTab data={data} /></div>
+          {videoShown ? <div className="st-pane"><VideoTab project={project} lastEvent={lastEvent} onAsk={t => { if (mobile) setMview('chat'); chat.current?.ask(t); }} /></div> : null}
         </div>
       </section>
       {connectOpen && <ConnectApps project={project} onClose={() => setConnectOpen(false)} />}
@@ -101,25 +161,25 @@ function PregraphControls({ planKey, project, total, extracted, stage, running, 
     catch (e: any) { alert(e.message); } finally { setBusy(''); }
   };
   const cancel = async (which: 1 | 2) => { try { await (which === 1 ? engine.cancelStage1(project.id) : engine.cancelStage2(project.id)); } catch (e: any) { alert(e.message); } };
-  const cancelBtn = (which: 1 | 2) => <button className="mw-btn mw-btn-sm" onClick={() => cancel(which)} title="Stop this run; saved work is kept">Cancel</button>;
+  const cancelBtn = (which: 1 | 2) => <button type="button" className="cc-btn-quiet st-op" onClick={() => cancel(which)} title="Stop this run; saved work is kept">Cancel</button>;
   if (!total) return null;
   if (running || aligning) return (   // a job is already running (possibly started before this view opened): no second start, only Cancel
     <>
-      <button className={'mw-btn mw-btn-sm' + (running ? ' mw-btn-primary' : '')} disabled title="A run is in progress; the graph updates as it goes">
-        {running ? `Extracting ${extracted} / ${total}` : `Aligning…${round && round > 1 ? ` (round ${round})` : ''}`}
-      </button>
+      <span className="st-badge is-cyan st-op-live" role="status" title="A run is in progress; the graph updates as it goes">
+        <span className="st-spin" aria-hidden="true" />{running ? `Extracting ${extracted} / ${total}` : `Aligning…${round && round > 1 ? ` (round ${round})` : ''}`}
+      </span>
       {cancelBtn(running ? 1 : 2)}
     </>);
   if (stage === 'extract') return (
     <>
-      {planLabel && <span className="mw-muted" title={planNote}>{planLabel}</span>}
-      <button className="mw-btn mw-btn-sm mw-btn-primary" disabled={!!busy} title={planNote} onClick={() => run(1)}>
+      {planLabel && <span className="st-est" title={planNote}>{planLabel}</span>}
+      <button type="button" className="splash-button st-op" disabled={!!busy} title={planNote} onClick={() => run(1)}>
         {busy || (extracted ? `Continue extract (${extracted}/${total})` : `Extract ${total} moments`)}
       </button>
     </>);
   if (stage && stage !== 'satisfied') return (
-    <button className="mw-btn mw-btn-sm" disabled={!!busy} onClick={() => run(2)}>
+    <button type="button" className="splash-button st-op" disabled={!!busy} onClick={() => run(2)}>
       {busy || 'Align graph (Stage 2)'}
     </button>);
-  return <span className="mw-tag is-good">Graph satisfied</span>;
+  return <span className="st-badge is-mint">Graph satisfied</span>;
 }

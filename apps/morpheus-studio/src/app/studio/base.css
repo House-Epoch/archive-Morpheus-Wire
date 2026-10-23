@@ -1,0 +1,26 @@
+/* Cloud Studio's shared controls (morpheuswire-homepage src/styles.css + cloud-connectors.css, branch cloud-studio/handoff-2026-10-23),
+   scoped to the room so they never reach the Graph Navigator's own DOM. */
+.st-room { font-family: 'Segoe UI Variable Display', 'Segoe UI', 'Manrope', system-ui, sans-serif; color: #f4f6fa; -webkit-font-smoothing: antialiased; }
+.st-room *, .st-room *::before, .st-room *::after { box-sizing: border-box; }
+
+/* One field and an arrow, like the splash's progress bar grown into an input. */
+.st-room .splash-field {
+  display: flex; align-items: center; gap: 6px; padding: 5px 5px 5px 16px;
+  border-radius: 999px; border: 1px solid rgba(155, 170, 255, 0.22); background: rgba(6, 9, 16, 0.55);
+  transition: border-color 0.25s, box-shadow 0.25s;
+}
+.st-room .splash-field:focus-within { border-color: rgba(185, 198, 255, 0.6); box-shadow: 0 0 0 4px rgba(123, 92, 255, 0.14), 0 0 30px rgba(77, 201, 255, 0.12); }
+.st-room .splash-field button, .st-room .splash-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; cursor: pointer; color: #0b0e14; font: inherit; font-weight: 700;
+  background: linear-gradient(110deg, #c4a6ff, #b9c6ff 55%, #8df0ff); transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s, box-shadow 0.25s;
+}
+.st-room .splash-field button { width: 36px; height: 36px; border-radius: 50%; flex: none; }
+.st-room .splash-field button:hover:not(:disabled), .st-room .splash-button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 26px rgba(123, 92, 255, 0.35); }
+.st-room .st-chat button:disabled, .st-room .st-panel-head button:disabled, .st-room .ed-root button:disabled { opacity: 0.45; cursor: default; }
+.st-room .st-chat svg, .st-room .ed-root svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.st-room .splash-button { height: 40px; padding: 0 18px; border-radius: 999px; font-size: 14px; }
+.st-room .splash-error { margin: 12px 0 0; max-width: 360px; font-size: 13px; color: #ff9f9f; }
+
+.st-room .cc-btn-quiet { height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(185, 198, 255, 0.4); background: transparent; color: #f4f6fa; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+.st-room .cc-btn-quiet:hover:not(:disabled) { background: rgba(155, 170, 255, 0.14); }
+.st-room .cc-actions { display: flex; flex-wrap: wrap; gap: 8px; }

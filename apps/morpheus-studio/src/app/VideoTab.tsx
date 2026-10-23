@@ -18,8 +18,8 @@ type Plan = {
   warning: string | null;
 };
 
-/** Plain lane view: picture clips on V1 (in story order), audio on A1, time point coverage, and the FFmpeg render. */
-export function VideoTab({ project, lastEvent }: { project: Project; lastEvent?: EngineEvent | null }) {
+/** Cloud Studio's editor layout over Local's plain lane view: picture clips on V1 (in story order), audio on A1, time point coverage, and the FFmpeg render. */
+export function VideoTab({ project, lastEvent, onAsk }: { project: Project; lastEvent?: EngineEvent | null; onAsk?: (text: string) => void }) {
   const [tl, setTl] = useState<Timeline | null>(null);
   const [durations, setDurations] = useState<Record<string, number>>({});
   const [render, setRender] = useState<{ state: 'idle' | 'running' | 'done' | 'error'; seconds?: number; url?: string; file?: string; error?: string }>({ state: 'idle' });
@@ -76,46 +76,71 @@ export function VideoTab({ project, lastEvent }: { project: Project; lastEvent?:
   }, [tl]);
 
   const total = Math.max(1, ...clips.map(c => c.from + c.seconds));
-  const lanes = [{ n: 0, label: 'V1' }, { n: 1, label: 'A1' }, ...(plan?.voiceovers.length ? [{ n: 2, label: 'VO' }] : [])];
-  if (!tl) return <div className="mw-video-empty">Loading the timeline…</div>;
+  const lanes = [{ n: 0, label: 'Video', kind: 'video' }, { n: 1, label: 'Music', kind: 'audio' }, ...(plan?.voiceovers.length ? [{ n: 2, label: 'Voice', kind: 'audio' }] : [])];
+  if (!tl) return (
+    <div className="ed-root is-loading" data-testid="editor-root" aria-busy="true">
+      <p className="ed-wait" role="status"><span className="ed-spin" aria-hidden="true" />Loading the editor…</p>
+      <div className="ed-stage-wrap" aria-hidden="true"><div className="ed-stage ed-skel" /></div>
+      <div className="ed-skel ed-skel-tl" aria-hidden="true" />
+    </div>
+  );
   const totalSec = timePoints.length * SECONDS_PER_TIME_POINT, coveredSec = timePoints.filter(t => covered.has(t.id)).length * SECONDS_PER_TIME_POINT;
   const pct = totalSec ? (coveredSec / totalSec) * 100 : 0;
+  const why = tl.plan_reason || 'No story frames or clips are linked to time points yet.';
+  const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   return (
-    <div className="mw-video">
-      <div className="mw-video-stage">
-        {render.state === 'done' && render.url
-          ? <video className="mw-video-player" src={render.url} controls />
-          : <div className="mw-video-empty">{plan ? 'Render the video to watch it here.' : (tl.plan_reason || 'No story frames or clips are linked to time points yet')}</div>}
+    <div className="ed-root" data-testid="editor-root">
+      <div className="ed-top">
+        <section className="ed-player-col" aria-label="Preview">
+          <div className="ed-stage-wrap">
+            <div className="ed-stage">
+              {render.state === 'done' && render.url
+                ? <video className="ed-video" src={render.url} controls data-testid="editor-player" />
+                : render.state === 'running'
+                ? <div className="ed-stage-empty" role="status"><p className="ed-wait"><span className="ed-spin" aria-hidden="true" />Rendering{render.seconds ? ' · ' + render.seconds.toFixed(1) + ' s' : ''}…</p></div>
+                : plan
+                ? <div className="ed-stage-empty"><strong>Ready to render</strong><p className="ed-hint">Render the video to watch it here.</p></div>
+                : <div className="ed-stage-empty" data-testid="editor-empty"><strong>Nothing to play yet</strong><p className="ed-hint">{why}</p>
+                    {onAsk ? <button type="button" className="cc-btn-quiet" onClick={() => onAsk('What can you make for the video so far?')}>Ask Morpheus what to make</button> : null}</div>}
+            </div>
+          </div>
+          <div className="ed-controls">
+            <span className="ed-time" data-testid="editor-time" title="Length of the cut">{clock(plan ? total : 0)}</span>
+            <span className="ed-hint ed-grow">{plan?.clips.length ?? 0} clip{plan?.clips.length === 1 ? '' : 's'}{plan?.warning === 'silent' ? ' · no music or voiceover yet, the render will be silent' : ''}</span>
+            <button type="button" className="splash-button" disabled={render.state === 'running' || !plan?.clips.length} onClick={startRender} data-testid="editor-render">
+              {render.state === 'running' ? <><span className="ed-spin" aria-hidden="true" />Rendering…</> : 'Render video'}
+            </button>
+          </div>
+          {render.state === 'done' && render.url ? <p className="ed-hint ed-center"><a className="st-link" href={render.url} target="_blank" rel="noreferrer">Open the rendered file{render.file ? ' · ' + render.file : ''}</a></p> : null}
+          {render.state === 'error' ? <p className="ed-hint ed-bad" role="alert">The render didn't finish: {render.error}</p> : null}
+        </section>
       </div>
-      <div className="mw-tracks">
-        {timePoints.length > 0 && (
-          <div className="mw-coverage">
-            <span className="mw-muted">Coverage: {coveredSec.toLocaleString('en-US')} s of {totalSec.toLocaleString('en-US')} s ({pct.toFixed(1)}%)</span>
-            <div className="mw-coverage-strip" role="img" aria-label="Time points with a picture linked">
-              {timePoints.map(t => <i key={t.id} className={covered.has(t.id) ? 'is-covered' : ''} title={`${t.id}${covered.has(t.id) ? '' : ' (no picture yet)'}`} />)}
-            </div>
+      {timePoints.length > 0 && (
+        <section className="ed-card" aria-label="Coverage">
+          <div className="ed-card-head"><h3>Coverage</h3><span className="ed-hint">{coveredSec.toLocaleString('en-US')} s of {totalSec.toLocaleString('en-US')} s with a picture ({pct.toFixed(1)}%)</span></div>
+          <div className="ed-coverage" role="img" aria-label={`Time points with a picture linked: ${pct.toFixed(1)}%`}>
+            {timePoints.map(t => <i key={t.id} className={covered.has(t.id) ? 'is-covered' : ''} title={`${t.id}${covered.has(t.id) ? '' : ' (no picture yet)'}`} />)}
           </div>
-        )}
-        {!plan && <div className="mw-muted">{tl.plan_reason || 'No story frames or clips are linked to time points yet'}</div>}
-        {plan && lanes.map(tr => (
-          <div className="mw-track" key={tr.n}>
-            <span className="mw-track-label">{tr.label}</span>
-            <div className="mw-track-lane">
-              {clips.filter(c => c.track === tr.n).map(c => (
-                <div key={c.id} className={'mw-clip is-' + c.kind} style={{ left: `${(c.from / total) * 100}%`, width: `${(c.seconds / total) * 100}%` }} title={c.name}>{c.name}</div>
-              ))}
-            </div>
+        </section>
+      )}
+      <section className="ed-timeline" aria-label="Timeline">
+        <div className="ed-tl-tools"><span className="ed-tl-label">Tracks</span><span className="ed-hint">{plan ? `${clock(total)} · in story order` : 'Empty'}</span></div>
+        <div className="ed-tl-wrap">
+          <div className="ed-tl">
+            {lanes.map(tr => (
+              <div className="ed-lane" key={tr.n}>
+                <span className={'ed-lane-head is-' + tr.kind}>{tr.label}</span>
+                <div className="ed-lane-body">
+                  {clips.filter(c => c.track === tr.n).map(c => (
+                    <div key={c.id} className={'ed-clip is-' + c.kind} style={{ left: `${(c.from / total) * 100}%`, width: `${(c.seconds / total) * 100}%` }} title={c.name}>{c.name}</div>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {!plan ? <div className="ed-lanes-empty"><strong>No clips yet</strong><p>{why}</p></div> : null}
           </div>
-        ))}
-        <div className="mw-render-row">
-          {plan?.warning === 'silent' && <span className="mw-muted">No music or voiceover yet: the render will be silent.</span>}
-          <span className="mw-muted">{total.toFixed(1)}s · {plan?.clips.length ?? 0} clip{plan?.clips.length === 1 ? '' : 's'}</span>
-          {render.state === 'running' && <span className="mw-muted">Rendering… {render.seconds ? render.seconds.toFixed(1) + 's' : ''}</span>}
-          {render.state === 'done' && <a className="mw-link" href={render.url} target="_blank" rel="noreferrer">Rendered {render.seconds ? render.seconds.toFixed(1) + 's' : ''} · {render.file}</a>}
-          {render.state === 'error' && <span className="mw-error">{render.error}</span>}
-          <button className="mw-btn mw-btn-sm mw-btn-primary" disabled={render.state === 'running' || !plan?.clips.length} onClick={startRender}>Render video</button>
         </div>
-      </div>
+      </section>
     </div>
   );
 }
