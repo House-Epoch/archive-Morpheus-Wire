@@ -28,6 +28,8 @@ export async function buildComicZip(pages, output) {
     const raw = await readFile(file);
     const img = sharp(raw, { limitInputPixels: MAX_PAGE_PIXELS });
     const meta = await img.metadata();
+    // Checked from the header for every format: PNG pages skip sharp's decode, so its own pixel limit would not apply.
+    if (!(meta.width * meta.height <= MAX_PAGE_PIXELS)) throw Object.assign(new Error('page_too_large'), { status: 413 });
     // Converted pages go to disk next to their source, so the zip re-reads them instead of holding every page.
     const pngFile = meta.format === 'png' ? file : file + '.png';
     const png = meta.format === 'png' ? raw : await img.png().toBuffer();
