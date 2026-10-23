@@ -15,13 +15,13 @@ export function normId(type, id, label) {
 }
 export const CORE = ['location', 'character', 'prop', 'action', 'dialogue'];
 export const INSTR = `STORY ATOM — TEMPORAL PASS (minimum viable graph). Read the time point below and list only these five node types:
-location — where this moment takes place. EVERY time point MUST have exactly one location. Nothing on screen = location_black. Before the story begins (titles, opening text) = location_intro_screen.
+location — where this moment takes place. Only when the text shows a place; no place shown = no location node.
 character — every person present or speaking. Add "details": short phrases for anything the text states about how they look in THIS moment (black hair, glasses, red leather jacket, bleeding lip). Only what is written; never invent. None stated = omit. Add "kind": "cast" (named, matters to the story), "extra" (one unnamed background person), or "group" (people who appear together as a unit, e.g. character_group_three_friends, with "members": [their names if given]).
 prop — each physical object that matters in the moment, with "state": "held" (in hand, worn, being used) or "sitting" (set down, unused, just there). Unclear = "sitting".
-action — each physical thing that happens and moves the story, labelled briefly (action_milo_slams_drawer). EVERY action gets action -done_by-> what caused it: a character, a prop, a location, or character_off_screen.
-dialogue — each line of speech or on-screen text. The label is the EXACT words as written, verbatim, not a summary. EVERY dialogue gets dialogue -spoken_by-> its speaker; speaker unknown = character_off_screen. Text with no speaker on a black or intro screen (titles, credits, transitions) = "kind": "on_screen_text" and no speaker.
+action — each physical thing that happens and moves the story, labelled briefly (action_milo_slams_drawer). Add action -done_by-> what caused it (a character, a prop or a location) only where the text states who or what acts.
+dialogue — each line of speech or on-screen text. The label is the EXACT words as written, verbatim, not a summary. Add dialogue -spoken_by-> its speaker only where the text shows who speaks. Text with no speaker (titles, credits, transitions) = "kind": "on_screen_text" and no speaker.
 NAMING: id = <tag>_<name>, lowercase snake_case, full word tags only. Characters, locations and props use the fullest name as written, titles attached (character_officer_reed, location_second_chance_records). If an id in KNOWN_IDS is the same thing, reuse it EXACTLY.
-CLOSE THE OWNERS NOW: dialogue -spoken_by-> character, action -done_by-> character/prop/location/character_off_screen, prop -held_by-> character when held, whenever the text shows who. Truly unclear = no edge. Never guess.
+CLOSE THE OWNERS NOW: dialogue -spoken_by-> character, action -done_by-> character/prop/location, prop -held_by-> character when held, whenever the text shows who. Truly unclear = no edge. Never guess.
 TOUCHES: every action -involves-> each prop, character or location it acts on or moves (action_chair_shifts -involves-> prop_chair; action_evan_climbs_stairs -involves-> location_last_light_side_stairs). Only what the text shows.
 BLOCKING: when the text says where a character is within the place, add character -positioned_at-> location with position: short words from the text ("on the stairs", "behind the counter"). No evidence = no edge. No other node types or connections.
 Every node lists the time point ids it appears in under "at".
@@ -81,12 +81,7 @@ export function absorbB(g, j, want, ans) {
 export function absorb(g, j, want, ans) {
   if (j.job === 'B_window') return absorbB(g, j, want, ans);
   if (!ans || !Array.isArray(ans.nodes)) return { rejected: 'answer.nodes must be an array (it may be empty).' };
-  const locAt = new Set(ans.nodes.filter(x => typeOf(normId(x?.type, x?.id, x?.label) || '') === 'location').flatMap(x => Array.isArray(x.at) && x.at.length ? x.at : [want[0]]));
-  const miss = want.filter(t => !locAt.has(t)); if (miss.length) return { rejected: `every time point needs a location (use location_black or location_intro_screen if empty). Missing: ${miss.join(', ')}` };
   const ids = new Set(ans.nodes.map(x => normId(x?.type, x?.id, x?.label)).filter(Boolean)), rid = x => normId(null, x) || x;
-  const own = new Set((ans.edges || []).filter(e => /spoken_by|done_by/.test(slug(e?.relation))).map(e => rid(e.from)));
-  const orphan = ans.nodes.filter(x => { const id = normId(x?.type, x?.id, x?.label) || '', t = typeOf(id); return (t === 'action' || (t === 'dialogue' && slug(x.kind) !== 'on_screen_text')) && !own.has(id) && !own.has(String(x.id)); }).map(x => x.id);
-  if (orphan.length) return { rejected: `every action needs done_by and every dialogue needs spoken_by (use character_off_screen if unknown; on-screen text uses kind on_screen_text). Missing: ${orphan.join(', ')}` };
   const L = layers(g)[j.job === 'A_point' ? 'A' : 'B'], map = new Map(); let nodes = 0, edges = 0, bad = 0;
   for (const x of ans.nodes) {
     const id = normId(x?.type, x?.id, x?.label); if (!id) { bad++; continue; } map.set(String(x.id ?? ''), id);
