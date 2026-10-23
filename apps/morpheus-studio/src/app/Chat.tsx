@@ -54,7 +54,7 @@ export function Chat({ project, providers, lastEvent, hasSource, onSourceAdded, 
     if (e.type === 'source_added') add({ role: 'activity', text: `Added ${e.file}; cutting it into moments` });
     if (e.type === 'stage1_start') add({ role: 'activity', text: `Extracting ${e.remaining} moments with ${e.cap} workers` });
     if (e.type === 'stage1_done') add({ role: 'activity', text: `Extracted ${e.this_run} moments · ${e.written} writes · ${e.rejected} rejected · ${e.flagged} flagged` });
-    if (e.type === 'stage1_cancelled') add({ role: 'activity', text: `Extraction cancelled; ${e.judged} moments are saved and will be reused` });
+    if (e.type === 'stage1_cancelled') add({ role: 'activity', text: `Extraction cancelled; ${e.applied} of ${e.total} moments are in the graph, saved replies will be reused` });
     if (e.type === 'stage2_cancelled') add({ role: 'activity', text: 'Alignment cancelled' });
     if (e.type === 'stage2_start') add({ role: 'activity', text: `Aligning the graph with ${label(e.provider, e.model)}${e.effort ? ' · ' + e.effort : ''}` });
     if (e.type === 'stage2_done') add({ role: e.status === 'ok' ? 'director' : 'error', text: e.text || `Stage 2 ended at ${e.stage}` });

@@ -36,17 +36,10 @@ export function GraphTab({ data }: { data: GraphPayload | null }) {
 const STAGE_LABEL: Record<string, string> = { extract: 'Extract', cleanup: 'Align', l5_pass: 'Structure', living_stage: 'Living stage', rehydrate: 'Rehydrate', repair: 'Repair', satisfied: 'Satisfied' };
 
 /** Story Atom progress, compact, for the tab bar (never on top of the graph). */
-export function StoryAtomBadge({ done, total, stage, running, issues }: { done: number; total: number; stage?: string; running: boolean; issues?: number | null }) {
+export function StoryAtomBadge({ done, total, stage, running }: { done: number; total: number; stage?: string; running: boolean }) {
   if (!total) return null;
   const pct = Math.round((done / total) * 100);
   const label = stage === 'extract' ? (running ? 'Extracting' : 'Extract') : STAGE_LABEL[stage ?? ''] ?? stage ?? '';
-  // in repair every time point is covered; what is left is the validator's open list
-  if (stage === 'repair' && typeof issues === 'number') return (
-    <div className="mw-storyatom" title="Story Atom: nodes the validator still rejects">
-      <svg viewBox="0 0 64 64" className="mw-ring"><circle cx="32" cy="32" r="27" /><circle cx="32" cy="32" r="27" style={{ strokeDasharray: '169.6 169.6' }} /><text x="32" y="38">{issues}</text></svg>
-      <div><b><i className="mw-dot" />Story Atom</b><span>{label} · {issues} open</span></div>
-    </div>
-  );
   return (
     <div className="mw-storyatom" title="Story Atom">
       <svg viewBox="0 0 64 64" className="mw-ring"><circle cx="32" cy="32" r="27" /><circle cx="32" cy="32" r="27" style={{ strokeDasharray: `${(pct / 100) * 169.6} 169.6` }} /><text x="32" y="38">{pct}%</text></svg>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { shortName } from '../lib/names';
-import { engine, openIssues, type EngineEvent, type GraphPayload, type Project, type Provider } from '../lib/engine';
+import { engine, type EngineEvent, type GraphPayload, type Project, type Provider } from '../lib/engine';
 import { Chat } from './Chat';
 import { GraphTab, StoryAtomBadge } from './GraphTab';
 import { VideoTab } from './VideoTab';
@@ -70,7 +70,7 @@ export function Workspace({ project, providers, lastEvent }: { project: Project;
           <button className={tab === 'graph' ? 'is-on' : ''} onClick={() => setTab('graph')}>Graph <span className="mw-count">{data?.graph.nodes.length ?? 0}</span></button>
           <button className={tab === 'video' ? 'is-on' : ''} onClick={() => setTab('video')}>Video</button>
           <div className="mw-tabs-right">
-            <StoryAtomBadge done={progress} total={total} stage={data?.job?.stage} running={stage1.running} issues={openIssues(data?.job ?? null)} />
+            <StoryAtomBadge done={progress} total={total} stage={data?.job?.stage} running={stage1.running} />
             <PregraphControls planKey={planKey} project={project} total={total} extracted={progress} stage={data?.job?.stage} running={stage1.running} aligning={stage2.running} round={stage2.round} />
             <button className="mw-icon-btn" title="Use this project from another AI app" aria-label="Use from another AI app" onClick={() => setConnectOpen(true)}>⧉</button>
           </div>
