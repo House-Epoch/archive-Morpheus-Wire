@@ -407,6 +407,7 @@
       "l5_nodes": 257,
       "locations_nested": 83,
       "props_owned": 14,
+      "location_parent_loops": 4,
       "wardrobe_worn": 9
     },
     "calls": {

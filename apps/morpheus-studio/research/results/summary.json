@@ -1,5 +1,110 @@
 [
   {
+    "variant": "proposed3-nosweep",
+    "script": "julie",
+    "model": "codex/gpt-6-luna/medium",
+    "runs": 3,
+    "errors": 0,
+    "f1": {
+      "mean": 0.964,
+      "sd": 0.005
+    },
+    "precision": {
+      "mean": 0.967,
+      "sd": 0.03
+    },
+    "recall": {
+      "mean": 0.962,
+      "sd": 0.038
+    },
+    "complete": {
+      "mean": 11.333,
+      "sd": 1.528
+    },
+    "groups": {
+      "mean": 15,
+      "sd": 1.732
+    },
+    "grouped": {
+      "mean": 69,
+      "sd": 10.583
+    },
+    "ungrouped_chars": {
+      "mean": 41.333,
+      "sd": 11.93
+    },
+    "floating": {
+      "mean": 1497,
+      "sd": 9.644
+    },
+    "relationship_nodes": {
+      "mean": 10.667,
+      "sd": 1.528
+    },
+    "semantic_facts": {
+      "mean": 179.333,
+      "sd": 37.978
+    },
+    "dialogue_speaker": {
+      "mean": 168,
+      "sd": 32.512
+    },
+    "dialogue_exact_pct": {
+      "mean": 100,
+      "sd": 0
+    },
+    "dialogue_changed": {
+      "mean": 0,
+      "sd": 0
+    },
+    "retired": {
+      "mean": 0,
+      "sd": 0
+    },
+    "locations_nested": {
+      "mean": 142,
+      "sd": 29.866
+    },
+    "l1_l3": {
+      "mean": 20,
+      "sd": 2.646
+    },
+    "l5": {
+      "mean": 33.333,
+      "sd": 6.658
+    },
+    "fragments": {
+      "mean": 19,
+      "sd": 0
+    },
+    "props_owned": {
+      "mean": 10,
+      "sd": 17.321
+    },
+    "tokens_in": {
+      "mean": 771366.667,
+      "sd": 560.78
+    },
+    "tokens_out": {
+      "mean": 27984,
+      "sd": 4261.634
+    },
+    "calls": {
+      "mean": 19,
+      "sd": 0
+    },
+    "failed_calls": {
+      "mean": 0,
+      "sd": 0
+    },
+    "wall_min": {
+      "mean": 11.116,
+      "sd": 0.382
+    },
+    "consistency_jaccard": 0.877,
+    "score": 0.959
+  },
+  {
     "variant": "charslice-v6x2",
     "script": "julie",
     "model": "codex/gpt-6-luna/medium",
@@ -523,6 +628,111 @@
     },
     "consistency_jaccard": 0.854,
     "score": 0.905
+  },
+  {
+    "variant": "proposed3-nosweep",
+    "script": "power-rangers",
+    "model": "codex/gpt-6-luna/medium",
+    "runs": 3,
+    "errors": 0,
+    "f1": {
+      "mean": 0.914,
+      "sd": 0.015
+    },
+    "precision": {
+      "mean": 0.994,
+      "sd": 0.01
+    },
+    "recall": {
+      "mean": 0.847,
+      "sd": 0.034
+    },
+    "complete": {
+      "mean": 7.667,
+      "sd": 0.577
+    },
+    "groups": {
+      "mean": 13,
+      "sd": 1.732
+    },
+    "grouped": {
+      "mean": 32.667,
+      "sd": 5.508
+    },
+    "ungrouped_chars": {
+      "mean": 60.667,
+      "sd": 7.638
+    },
+    "floating": {
+      "mean": 1134.333,
+      "sd": 7.371
+    },
+    "relationship_nodes": {
+      "mean": 19,
+      "sd": 3
+    },
+    "semantic_facts": {
+      "mean": 314.667,
+      "sd": 35.388
+    },
+    "dialogue_speaker": {
+      "mean": 138.333,
+      "sd": 21.502
+    },
+    "dialogue_exact_pct": {
+      "mean": 85.4,
+      "sd": 0
+    },
+    "dialogue_changed": {
+      "mean": 0,
+      "sd": 0
+    },
+    "retired": {
+      "mean": 0,
+      "sd": 0
+    },
+    "locations_nested": {
+      "mean": 71.667,
+      "sd": 4.163
+    },
+    "l1_l3": {
+      "mean": 22.667,
+      "sd": 3.786
+    },
+    "l5": {
+      "mean": 49,
+      "sd": 7.211
+    },
+    "fragments": {
+      "mean": 17,
+      "sd": 0
+    },
+    "props_owned": {
+      "mean": 14,
+      "sd": 6.928
+    },
+    "tokens_in": {
+      "mean": 496846.333,
+      "sd": 6789.94
+    },
+    "tokens_out": {
+      "mean": 41246.333,
+      "sd": 2644.378
+    },
+    "calls": {
+      "mean": 18.333,
+      "sd": 1.155
+    },
+    "failed_calls": {
+      "mean": 1.333,
+      "sd": 1.155
+    },
+    "wall_min": {
+      "mean": 10.971,
+      "sd": 0.439
+    },
+    "consistency_jaccard": 0.825,
+    "score": 0.899
   },
   {
     "variant": "proposed-sweep",
@@ -1893,7 +2103,7 @@
     "variant": "locslice-v2",
     "script": "power-rangers",
     "model": "codex/gpt-6-luna/medium",
-    "runs": 3,
+    "runs": 6,
     "errors": 0,
     "f1": {
       "mean": 0,
@@ -1952,8 +2162,8 @@
       "sd": 0
     },
     "locations_nested": {
-      "mean": 60,
-      "sd": 7.55
+      "mean": 49.333,
+      "sd": 22.879
     },
     "l1_l3": {
       "mean": 0,
@@ -1976,8 +2186,8 @@
       "sd": 0
     },
     "tokens_out": {
-      "mean": 1249.667,
-      "sd": 160.503
+      "mean": 1020.5,
+      "sd": 506.999
     },
     "calls": {
       "mean": 1,
@@ -1988,8 +2198,8 @@
       "sd": 0
     },
     "wall_min": {
-      "mean": 0.282,
-      "sd": 0.028
+      "mean": 0.242,
+      "sd": 0.077
     },
     "consistency_jaccard": 1,
     "score": 0
@@ -2095,6 +2305,111 @@
     "wall_min": {
       "mean": 0.183,
       "sd": 0.08
+    },
+    "consistency_jaccard": 1,
+    "score": 0
+  },
+  {
+    "variant": "locslice-v2x2",
+    "script": "power-rangers",
+    "model": "codex/gpt-6-luna/medium",
+    "runs": 5,
+    "errors": 0,
+    "f1": {
+      "mean": 0,
+      "sd": 0
+    },
+    "precision": {
+      "mean": 0,
+      "sd": 0
+    },
+    "recall": {
+      "mean": 0,
+      "sd": 0
+    },
+    "complete": {
+      "mean": 0,
+      "sd": 0
+    },
+    "groups": {
+      "mean": 0,
+      "sd": 0
+    },
+    "grouped": {
+      "mean": 0,
+      "sd": 0
+    },
+    "ungrouped_chars": {
+      "mean": 105,
+      "sd": 0
+    },
+    "floating": {
+      "mean": 1183,
+      "sd": 0
+    },
+    "relationship_nodes": {
+      "mean": 0,
+      "sd": 0
+    },
+    "semantic_facts": {
+      "mean": 0,
+      "sd": 0
+    },
+    "dialogue_speaker": {
+      "mean": 0,
+      "sd": 0
+    },
+    "dialogue_exact_pct": {
+      "mean": 85.4,
+      "sd": 0
+    },
+    "dialogue_changed": {
+      "mean": 0,
+      "sd": 0
+    },
+    "retired": {
+      "mean": 0,
+      "sd": 0
+    },
+    "locations_nested": {
+      "mean": 72.4,
+      "sd": 4.099
+    },
+    "l1_l3": {
+      "mean": 0,
+      "sd": 0
+    },
+    "l5": {
+      "mean": 0,
+      "sd": 0
+    },
+    "fragments": {
+      "mean": 17,
+      "sd": 0
+    },
+    "props_owned": {
+      "mean": 10,
+      "sd": 0
+    },
+    "tokens_in": {
+      "mean": 63478,
+      "sd": 0
+    },
+    "tokens_out": {
+      "mean": 2363,
+      "sd": 507.285
+    },
+    "calls": {
+      "mean": 2,
+      "sd": 0
+    },
+    "failed_calls": {
+      "mean": 0,
+      "sd": 0
+    },
+    "wall_min": {
+      "mean": 0.509,
+      "sd": 0.079
     },
     "consistency_jaccard": 1,
     "score": 0

@@ -26,9 +26,10 @@ forms and writers. Nothing is validated, repaired, retired or deleted by code. H
    one 119k-token call, Story Atom's living stage writes nothing useful on Luna in either place. A **whole-story pass** works:
    the whole script (about 12k tokens for Power Rangers) plus only the forms being written, with the living-stage prompt verbatim.
    It writes 20–34 L1–L3 foundation nodes and 35–50 whole-story L5 nodes with 0 rejections.
-5. **Recommended pipeline: `proposed2-nosweep`**: characters ×3 → props → locations → relationships → whole-story
-   foundations → whole-story L5. Power Rangers: identity **0.89 ± 0.06, precision 1.00**, 145 speaker links, 27 foundation
-   and 45 L5 nodes, **0.46M tokens**. Julie: **0.96 ± 0.03, precision 0.99**, 144 speaker links, 0.72M tokens. The current
+5. **Recommended pipeline: `proposed3-nosweep`** (best and most consistent): characters ×3 → props → locations ×2 →
+   relationships → whole-story foundations → whole-story L5. Power Rangers: identity **0.914 ± 0.015, precision 0.99**,
+   consistency 0.83, 138 speaker links (spot check: 18–19 of 20 correct), 72 ± 4 nested locations, 23 foundation and 49 L5
+   nodes, **0.50M tokens**. Julie: **0.964 ± 0.005, precision 0.97**, 168 speaker links, 142 nested, 0.77M tokens. The current
    order costs 1.96M tokens on Power Rangers for 0.29 and 0 speaker links.
 6. **The 30-point sweep is optional.** On top of the proposed passes (`proposed-sweep`) it adds relationship nodes (43 vs 15)
    and about 190 window-level L5 nodes, and nudges identity recall (0.93). But it lowers precision (0.92 vs 1.00) and costs
@@ -52,6 +53,8 @@ column. Condensed:
 
 | Variant | Script | Runs | Identity F1 | Precision | Consistency | Speaker links | Locations nested | Tokens in |
 |---|---|---|---|---|---|---|---|---|
+| **proposed3-nosweep** | Julie | 3 | **0.964 ± 0.005** | 0.97 | 0.88 | 168 ± 33 | 142 ± 30 | 0.77M |
+| **proposed3-nosweep** | Power Rangers | 3 | **0.914 ± 0.015** | 0.99 | 0.83 | 138 ± 22 | 72 ± 4 | 0.50M |
 | charslice-v6x2 | Julie | 6 | 0.974 ± 0.028 | 0.99 | 0.93 | – | – | 83k |
 | proposed2-nosweep | Julie | 3 | 0.963 ± 0.033 | 0.99 | 0.90 | 144 ± 30 | 85 ± 79 | 0.72M |
 | charslice-v6x3 | Power Rangers | 5 | 0.946 ± 0.026 | 0.99 | 0.90 | – | – | 103k |
@@ -136,11 +139,22 @@ was re-measured. Corrections went both ways: references made neutral as ambiguou
 same-person references added. The gold is never shown to a model.
 
 **Cycle 17: proposed2-nosweep (characters ×3).** Power Rangers 0.89 ± 0.06 (precision 1.00), Julie 0.96 ± 0.03 (precision
-0.99). Weak spot: the single locations call sometimes bails (Power Rangers nesting 36 ± 28). Next: locations ×2.
+0.99). Weak spot: the single locations call sometimes bails (Power Rangers nesting 36 ± 28).
+
+**Cycle 18: locations twice.** One pass: 49 ± 23 nested (6 runs). Two passes: **72 ± 4** (5 runs). Spot check: mostly sensible
+(kitchen inside family home, cave entrance inside Rita's forest, industrial ruins inside the warehouse district). Some
+Stage 1 misfiles are nested too ("beam struggle" is not a place). Story Atom stores location-parent LOOPS ("District" inside
+"abandoned warehouse district" and the reverse). They appear in every order, the current one included (0–4 nodes per run), because
+the write-time cycle check covers born_from only. Counted as a metric; Q28.
+
+**Speaker spot check** (20 random spoken_by links, `proposed2-nosweep`): 18 right, 1 wrong (Alpha 5's "These Power
+Coins…" credited to Koa), 1 on a Stage 1 misfile (the cue "KOA" captured as a dialogue line).
+
+**Cycle 19: `proposed3-nosweep` ×3 on both scripts.** The best and most consistent pipeline (see bottom line 5).
 
 ## Recommendation (for Nik's review; nothing merged)
 
-- Stage 2 order: **character slice (v6) ×2–3 → props slice → locations slice → relationships (in_view) → whole-story
+- Stage 2 order (`proposed3-nosweep`): **character slice (v6) ×3 → props slice → locations slice ×2 → relationships (in_view) → whole-story
   foundations (L1–L3) → whole-story L5**. Add Story Atom's 30-point sweep only when window-level L5 detail is wanted;
   it costs about 6× and lowers identity precision. Living as one big call adds nothing on Luna. If kept, it goes **last**.
 - Everything stays Story Atom's own forms and writers. Only prompts, pass order and what each call is shown change.

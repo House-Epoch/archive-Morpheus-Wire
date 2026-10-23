@@ -119,6 +119,7 @@ export function measure(runDir, { baselineDir, goldFile } = {}) {
     stage1: stage1Metrics(t, active),
     extra: { l1_l3_nodes: active.filter(n => (LEVELS[n.kind] ?? 9) <= 3 && n.kind !== 'time_of_day').length, l5_nodes: active.filter(n => LEVELS[n.kind] === 5).length,
       locations_nested: active.filter(n => n.kind === 'locations' && n.fields?.parent).length, props_owned: active.filter(n => n.kind === 'props' && n.fields?.owner).length,
+      location_parent_loops: (() => { const par = new Map(active.filter(n => n.kind === 'locations' && n.fields?.parent).map(n => [n.id, n.fields.parent])); let loops = 0; for (const start of par.keys()) { const seen = new Set([start]); let x = par.get(start); while (x && par.has(x) && !seen.has(x)) { seen.add(x); x = par.get(x); } if (x === start) loops++; } return loops; })(),   // locations on a parent loop (A inside B inside A)
       wardrobe_worn: active.filter(n => n.kind === 'wardrobe' && n.fields?.worn_by?.length).length },
     calls: callStats(path.join(runDir, 'calls.jsonl')), applies: applyStats(path.join(runDir, 'applies.jsonl')),
   };
