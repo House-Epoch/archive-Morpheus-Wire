@@ -1,9 +1,13 @@
 // Public form repairs. Retirement preserves the full node/version history and refuses referenced or media-bearing nodes.
 // This deliberately does not claim generic merge/split/retype or a cross-node transaction. One project writer remains required.
 import {loadGraph} from './validator.mjs';
-import {updateNode} from './nodes.mjs';
+import {updateNode,createNode,updateNodeMerged} from './nodes.mjs';
 import {raiseFlag} from './flags.mjs';
-import {SEMANTIC_RULES,semanticProblems,semanticKey} from './semantics.mjs';
+import {SEMANTIC_RULES,semanticKey} from './semantics.mjs';
+import {KINDS,kindOf,kindFromId} from './level_dag.mjs';
+import {nodeId} from './ids.mjs';
+import {asList,asEntry,GENERIC_KIND,resolveRef} from './forms.mjs';
+import {asText,noteLine,mergeNotes,humanize} from './notes.mjs';
 
 const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -25,55 +29,79 @@ export function buildRetireForm(graph) {
   },known_nodes:[...graph.nodes.values()].map(n=>({node:n.id,kind:n.kind,version:n.version})),
   how:'Retire only an unreferenced node without media. Correct time points and all incoming references first using their own forms. Refusal lists blockers. History remains readable by its original id. Generic merge/split/retype is unsupported.'};
 }
-export async function submitSemanticForm(store,{project_id,entries,written_by='system',deferredSources=new Set()}) {
-  const graph=await loadGraph(store,project_id),written=[],rejected=[],flags=[],groups=new Map();
-  for(const [index,e] of entries.entries()) {
-    const node=graph.nodes.get(e?.node),problems=[];
-    // Internal applyForms sequencing guard, never an expected-version adjustment or an automatic retry.
-    if(node && deferredSources.has(node.id)) {
-      const r=await reject(store,project_id,index,node.id,['This source also has a LEVEL update in this call. Preserve accepted writes, read the source with story_atom_node, and submit only its semantic facts in a separate story_atom_change call using the returned current version.']);
-      r.entry.problems[0].code='semantic_source_update_requires_reread';
-      r.entry.current_version=node.version;
-      r.entry.recovery={tool:'story_atom_node',arguments:{project_id,node:node.id},then:{tool:'story_atom_change',requires:['semantic_relation entries for this source using the read result current version']}};
-      rejected.push(r.entry);flags.push(...r.flags);continue;
+const KNOWN_SEMANTIC_KEYS=['node','expected_version','operation','relation','target','time_points','position'];
+const strings=v=>Array.isArray(v)?v:typeof v==='string'?[v]:null;
+/**
+ * Semantic facts never refuse. An entry that fits (a relation word and an active target) is stored structurally on the
+ * source node; any part that does not fit (target that does not resolve, unknown time point, unknown field, odd
+ * operation or position) is appended to the source node's notes as text. A source that does not exist is created as a
+ * node (kind from its id prefix, else the generic free-text kind). The version is always the current one: a lost race
+ * re-reads and applies again.
+ */
+export async function submitSemanticForm(store,{project_id,entries,written_by='system'}) {
+  const graph=await loadGraph(store,project_id),written=[],rejected=[],flags=[],groups=new Map(),created=new Map();
+  const resolve=(value,kinds=KINDS)=>{
+    if(typeof value!=='string'||!value.trim())return null;
+    if(graph.nodes.has(value))return value;
+    const r=resolveRef(value,kinds,graph);
+    return r.resolved?r.id:null;
+  };
+  for(const [index,raw] of asList(entries).entries()) {
+    const {entry:e,lines}=asEntry(raw);
+    for(const [key,v] of Object.entries(e))if(!KNOWN_SEMANTIC_KEYS.includes(key))lines.push(noteLine(key,v));
+    const op=e.operation==='remove'?'remove':'add';
+    if(e.operation!==undefined&&!['add','remove'].includes(e.operation))lines.push(noteLine('operation',e.operation));
+    const rel=typeof e.relation==='string'&&e.relation.trim()?e.relation.trim():null;
+    if(e.relation!==undefined&&rel===null)lines.push(noteLine('relation',e.relation));
+    const asked=strings(e.time_points)||[];
+    if(e.time_points!==undefined&&!strings(e.time_points))lines.push(noteLine('time_points',e.time_points));
+    const tps=[...new Set(asked.filter(t=>typeof t==='string'&&graph.timePoints.has(t)))],badTps=asked.filter(t=>!(typeof t==='string'&&graph.timePoints.has(t)));
+    if(badTps.length&&rel)lines.push(noteLine('time_points',badTps));
+    const position=typeof e.position==='string'?e.position:undefined;
+    if(e.position!==undefined&&position===undefined)lines.push(noteLine('position',e.position));
+    // source: an active node by id or exact name, else one created for it
+    let sourceId=resolve(e.node)||(typeof e.node==='string'?created.get(e.node):null)||null,isNew=false;
+    if(!sourceId) {
+      const kind=(typeof e.node==='string'&&kindFromId(e.node))||GENERIC_KIND,named=typeof e.node==='string'&&e.node.trim()?humanize(e.node,kindOf(kind).id_prefix)||e.node.trim():`${rel||'relation'} note`;
+      const id=nodeId(kind,named,x=>graph.nodes.has(x)||graph.reservedIds?.has(x));
+      const node=await createNode(store,{project_id,id,kind,name:named,time_points:tps,written_by});
+      graph.nodes.set(id,node);sourceId=id;isNew=true;
+      if(typeof e.node==='string')created.set(e.node,id);
+      if(e.node!==undefined)lines.push(noteLine('node',e.node));
     }
-    if(!object(e)) problems.push('entry must be an object');
-    else {
-      for(const key of Object.keys(e))if(!['node','expected_version','operation','relation','target','time_points','position'].includes(key))problems.push('unknown field '+key);
-      if(!node)problems.push('node must be an active same-project source');
-      if(!Number.isInteger(e.expected_version)||e.expected_version<1)problems.push('expected_version is required');
-      if(e.operation!==undefined&&!['add','remove'].includes(e.operation))problems.push('operation must be add or remove');
-      if(node)problems.push(...semanticProblems(node,e,graph));
+    const targetId=resolve(e.target);
+    let relation=null;
+    if(rel&&targetId)relation={relation:rel,target:targetId,time_points:tps,...(position!==undefined?{position}:{})};
+    else if(rel||e.target!==undefined) {
+      const shown=e.target===undefined?'':asText(e.target);
+      lines.push(`${op==='remove'?'remove ':''}${rel||'relation'}: ${shown}${asked.length?` (time points ${asked.map(asText).join(', ')})`:''}`);
     }
-    if(problems.length){const r=await reject(store,project_id,index,node?.id||null,problems);rejected.push(r.entry);flags.push(...r.flags);continue;}
-    if(!groups.has(node.id))groups.set(node.id,[]);
-    groups.get(node.id).push({index,e});
+    if(!groups.has(sourceId))groups.set(sourceId,[]);
+    groups.get(sourceId).push({index,op,relation,lines,isNew,expected_version:e.expected_version});
   }
   for(const [id,group] of groups) {
-    const node=graph.nodes.get(id);
-    if(group.some(({e})=>e.expected_version!==node.version)){
-      for(const {index}of group){const r=await reject(store,project_id,index,id,['Source version changed; re-read node and resubmit the semantic batch.'],'write_conflict');rejected.push(r.entry);flags.push(...r.flags);}continue;
-    }
-    let relations=canonical(node.fields?._semantic_relations||[]);
-    const before=canonical(relations);
-    for(const {e}of group) {
-      const item={relation:e.relation,target:e.target,time_points:[...new Set(e.time_points)].sort(),...(e.position!==undefined?{position:e.position}:{})};
-      const key=semanticKey(item),prior=relations.find(r=>semanticKey(r)===key);
-      if((e.operation||'add')==='remove')relations=relations.map(r=>semanticKey(r)!==key?r:{...r,time_points:r.time_points.filter(t=>!item.time_points.includes(t))}).filter(r=>r.time_points.length);
-      else if(prior)prior.time_points=[...new Set([...prior.time_points,...item.time_points])].sort();
-      else relations.push(item);
-    }
-    relations=canonical(relations);
-    if(same(before,relations)){
-      for(const {index}of group)written.push({index,node:id,version:node.version,unchanged:true});continue;
-    }
-    const r=await updateNode(store,{project_id,id,expected_version:node.version,patch:{fields:{...node.fields,_semantic_relations:relations}},written_by,reason:'semantic evidence changed'});
-    if(r.conflict!==undefined){
-      for(const {index}of group){const x=await reject(store,project_id,index,id,['Source version changed; re-read and resubmit.'],'write_conflict');rejected.push(x.entry);flags.push(...x.flags);}continue;
-    }
-    graph.nodes.set(id,r.node);
-    for(const {index}of group)written.push({index,node:id,version:r.node.version});
+    const noteLines=group.flatMap(g=>g.lines);
+    const r=await updateNodeMerged(store,{project_id,id,written_by,reason:'semantic evidence changed',expected_version:group.find(g=>Number.isInteger(g.expected_version))?.expected_version,
+      build:cur=>{
+        const prior=Array.isArray(cur.fields?._semantic_relations)?cur.fields._semantic_relations:[];
+        let relations=canonical(prior);
+        const before=canonical(relations);
+        for(const {op,relation} of group) {
+          if(!relation)continue;
+          const key=semanticKey(relation),hit=relations.find(r=>semanticKey(r)===key);
+          if(op==='remove')relations=relations.map(r=>semanticKey(r)!==key?r:{...r,time_points:r.time_points.filter(t=>!relation.time_points.includes(t))}).filter(r=>r.time_points.length);
+          else if(hit)hit.time_points=[...new Set([...hit.time_points,...relation.time_points])].sort();
+          else relations.push({...relation});
+        }
+        relations=canonical(relations);
+        const notes=mergeNotes(cur.fields?.notes,noteLines);
+        if(same(before,relations)&&!notes.added.length)return null;
+        return {fields:{...cur.fields,...(relations.length||Array.isArray(cur.fields?._semantic_relations)?{_semantic_relations:relations}:{}),...(notes.text?{notes:notes.text}:{})}};
+      }});
+    if(r.missing)continue;
+    for(const g of group)written.push({index:g.index,node:id,version:r.node.version,notes_added:g.lines,...(g.isNew?{created_source:true}:{}),...(r.unchanged?{unchanged:true}:{}),...(r.rebased?{rebased:r.rebased}:{})});
   }
+  written.sort((a,b)=>a.index-b.index);
   return {written,rejected,flags};
 }
 export async function submitRetireForm(store,{project_id,entries,written_by='system'}) {

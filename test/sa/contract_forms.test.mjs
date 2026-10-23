@@ -33,11 +33,16 @@ test('TIME POINT FORM: options from the graph; code owns id, order and source_sp
     { time_point: 'time_point_0004', cast: ['character_nobody'] },
     { time_point: 'time_point_0099', action: 'x' },
   ] });
-  assert.deepEqual(r.written.map(w => w.time_point), ['time_point_0001']);
-  assert.deepEqual(r.rejected.map(x => x.time_point), ['time_point_0002', 'time_point_0003', 'time_point_0004', 'time_point_0099']);
-  assert.match(r.rejected[1].problems[0].message, /order is set by code/);
+  assert.deepEqual(r.written.map(w => w.time_point), ['time_point_0001', 'time_point_0002', 'time_point_0003', 'time_point_0004', null]);
+  assert.deepEqual(r.rejected, []);
+  assert.deepEqual(r.written.map(w => w.notes_added), [[], ['time_of_day: midnight'], ['order: 9'], ['cast: ["character_nobody"]'], ['time_point: time_point_0099', 'action: x']]);
   const row = await store.get('sa_time_points', { project_id, id: 'time_point_0001' });
   assert.deepEqual([row.location, row.cast, row.time_of_day, row.order], ['location_last_light_bar', ['character_evan_mercer'], 'night', 1]);
+  assert.equal((await store.get('sa_time_points', { project_id, id: 'time_point_0003' })).order, 3);   // code-owned order is not overwritten
+  const notes = n => store.get('sa_nodes', { project_id, id: n });
+  assert.equal((await notes(r.written[1].notes_node)).fields.notes, 'time_of_day: midnight');
+  assert.deepEqual((await notes(r.written[1].notes_node)).time_points, ['time_point_0002']);
+  assert.equal((await notes(r.written[4].notes_node)).fields.notes, ['time_point: time_point_0099', 'action: x'].join('\n'));
 });
 
 test('TIME POINT FORM: a field left out is flagged as not captured; an explicit empty means none', async () => {
@@ -66,7 +71,9 @@ test('CAST billing is counted by code from time points; the agent cannot fill it
   assert.deepEqual((await castFor(store, project_id, ['time_point_0001'])).map(b => b.node), ['character_julie', 'character_evan_mercer']);
   assert.deepEqual((await castFor(store, project_id, ['time_point_0001', 'time_point_0004'], 2)).map(b => b.node), ['character_julie', 'character_bob']);
   const r = await submitForm(store, { project_id, kind: 'characters', entries: [{ name: 'Zed', billing: 1, time_points: ['time_point_0001'] }] });
-  assert.match(r.rejected[0].problems[0].message, /billing is counted by code/);
+  assert.deepEqual(r.rejected, []);
+  assert.deepEqual(r.written[0].notes_added, ['billing: 1']);   // text only; billing stays counted by code
+  assert.equal((await castBilling(store, project_id)).find(b => b.node === 'character_zed').billing, 4);
 });
 
 test('STATE FORM: code builds state ids, differences only, born from one base; base change makes it stale', async () => {
@@ -81,18 +88,24 @@ test('STATE FORM: code builds state ids, differences only, born from one base; b
     { of_node: 'character_julie', time_points: ['time_point_0002'] },
     { id: 'state_x', of_node: 'character_julie', differences: 'x', time_points: ['time_point_0002'] },
   ] });
-  assert.deepEqual(r.written.map(w => w.node), ['state_character_julie_1', 'state_character_julie_2']);
-  assert.equal(r.rejected.length, 3);
+  assert.deepEqual(r.written.map(w => w.node), ['state_character_julie_1', 'state_character_julie_2', 'information_state_character_julie_1', 'state_character_julie_3', 'state_character_julie_4']);
+  assert.deepEqual(r.rejected, []);
+  assert.equal((await store.get('sa_nodes', { project_id, id: 'information_state_character_julie_1' })).fields.notes,
+    ['form: state', 'of_node: state_character_julie_1', 'differences: state from state', 'time_points: ["time_point_0003"]'].join('\n'));
+  assert.equal((await store.get('sa_nodes', { project_id, id: 'state_character_julie_3' })).fields.differences, 'not stated');
+  assert.equal((await store.get('sa_nodes', { project_id, id: 'state_character_julie_4' })).fields.notes, 'id: state_x');
   const s = await store.get('sa_nodes', { project_id, id: 'state_character_julie_1' });
   assert.deepEqual([s.kind, s.level, s.fields.of_node, s.fields.differences], ['state', 4, 'character_julie', 'soaked hair, torn sleeve']);
   assert.deepEqual(await resolveAt(store, project_id, 'character_julie', 'time_point_0002'), { node: 'character_julie', state: 'state_character_julie_1' });
   assert.deepEqual(await resolveAt(store, project_id, 'character_julie', 'time_point_0001'), { node: 'character_julie', state: null });
-  assert.deepEqual(await propagateStale(store, project_id, 'character_julie'), ['state_character_julie_1', 'state_character_julie_2']);
-  // update with first-write-wins
+  assert.deepEqual(await propagateStale(store, project_id, 'character_julie'), ['state_character_julie_1', 'state_character_julie_2', 'state_character_julie_3', 'state_character_julie_4']);
+  // a stale expected_version re-reads and lands on the current version
   const up = await submitStateForm(store, { project_id, entries: [{ node: 'state_character_julie_1', expected_version: 1, differences: 'dry again' }] });
   assert.equal(up.written[0].version, 2);
-  const lost = await submitStateForm(store, { project_id, entries: [{ node: 'state_character_julie_1', expected_version: 1, differences: 'late' }] });
-  assert.equal(lost.rejected[0].problems[0].kind, 'write_conflict');
+  const late = await submitStateForm(store, { project_id, entries: [{ node: 'state_character_julie_1', expected_version: 1, differences: 'late' }] });
+  assert.deepEqual(late.rejected, []);
+  assert.equal(late.written[0].version, 3);
+  assert.equal((await store.get('sa_nodes', { project_id, id: 'state_character_julie_1' })).fields.differences, 'late');
   // the project validator accepts states (born from one existing base)
   assert.deepEqual((await validateProject(store, project_id)).problems.filter(p => p.node.startsWith('state_')), []);
 });

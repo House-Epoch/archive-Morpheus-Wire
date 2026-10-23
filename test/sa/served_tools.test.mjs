@@ -70,8 +70,12 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.equal(r.done, false);
     assert.equal(r.loop_status, 'NOT SATISFIED');
     assert.match(r.continuation, /^NOT SATISFIED/);
-    assert.match(r.continuation, /information only/);
-    assert.equal(r.rejected_kinds[0].kind, 'goals');            // the extract stage does not write goals
+    assert.deepEqual(r.rejected_kinds, []);                      // the extract stage does not list goals: written as a generic node, not refused
+    assert.deepEqual(r.rejected, []);
+    const loose = await sa.call(nik.token, 'story_atom_node', { project_id, node: 'information_not_now' });
+    assert.equal(loose.node.kind, 'information');
+    assert.equal(loose.node.name, 'Not now');
+    assert.equal(loose.node.fields.notes, ['form: goals', 'time_points: ["time_point_0001"]'].join('\n'));
     assert.ok(r.written >= 3);
     r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: r.next.job, forms: { characters: [{ name: 'Julie', time_points: [tp(2)] }] } });
     assert.ok(r.flags === undefined);
@@ -112,7 +116,9 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     const ch = await sa.call(nik.token, 'story_atom_change', { project_id, forms: { goals: [{ node: 'goal_get_out', expected_version: 1, description: 'Leave before the storm.' }] } });
     assert.equal(ch.written, 1);
     const late = await sa.call(nik.token, 'story_atom_change', { project_id, forms: { goals: [{ node: 'goal_get_out', expected_version: 1, description: 'Stay.' }] } });
-    assert.equal(late.rejected[0].problems[0].kind, 'write_conflict');
+    assert.equal(late.written, 1);   // stale expected_version: re-read and applied to the current version
+    assert.deepEqual(late.rejected, []);
+    assert.equal((await sa.call(nik.token, 'story_atom_node', { project_id, node: 'goal_get_out' })).node.version, 3);
     // run status, scoped to the owner
     assert.equal((await sa.call(nik.token, 'story_atom_run', { run: start.run })).status, 'done');
   } finally { await sa.close(); }

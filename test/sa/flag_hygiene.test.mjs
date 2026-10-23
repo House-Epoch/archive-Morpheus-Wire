@@ -7,30 +7,37 @@ import { submitForm } from '../../service/sa/forms.mjs';
 import { loadGraph } from '../../service/sa/validator.mjs';
 import { projectWithTimePoints } from '../helpers/project.mjs';
 
+const tpRow = async (store, project_id, id = 'time_point_0001') => (await store.list('sa_time_points', { project_id, id }))[0];
 const flagsOf = (store, project_id, kind, status) => store.list('sa_flags', { project_id, kind, ...(status ? { status } : {}) });
 
-test('a repair that covers every rejected field resolves the rejection flag', async () => {
+test('an unresolved time point reference is kept as text, raises no rejection flag, and a later repair writes it structured', async () => {
   const { store, project_id } = await projectWithTimePoints(2);
   const bad = await changeGraph(store, { project_id, forms: { time_point: [{ time_point: 'time_point_0001', location: 'Nowhere', cast: ['Nobody'], action: 'x' }] } });
-  assert.equal(bad.rejected.length, 1);
-  assert.equal((await flagsOf(store, project_id, 'invalid_form', 'open')).length, 1);
+  assert.deepEqual(bad.rejected, []);
+  assert.equal(bad.results, undefined);
+  assert.equal((await flagsOf(store, project_id, 'invalid_form')).length, 0);
+  const notes = (await store.list('sa_nodes', { project_id })).find(n => n.name === 'time_point_0001 notes');
+  assert.equal(notes.fields.notes, ['location: Nowhere', 'cast: ["Nobody"]'].join('\n'));
+  assert.equal((await tpRow(store, project_id)).action, 'x');   // the part that fits was written
   await changeGraph(store, { project_id, forms: { characters: [{ name: 'Mei', time_points: ['time_point_0001'] }], locations: [{ name: 'Lane', time_points: ['time_point_0001'] }] } });
   const fix = await changeGraph(store, { project_id, forms: { time_point: [{ time_point: 'time_point_0001', location: 'Lane', cast: ['Mei'], action: 'x' }] } });
   assert.deepEqual(fix.rejected, []);
-  const flags = await flagsOf(store, project_id, 'invalid_form');
-  assert.equal(flags.length, 1);
-  assert.equal(flags[0].status, 'resolved');
-  assert.ok(flags[0].resolved_at);
+  const row = await tpRow(store, project_id);
+  assert.deepEqual([row.location, row.cast], ['location_lane', ['character_mei']]);
+  assert.equal((await flagsOf(store, project_id, 'invalid_form')).length, 0);
 });
 
-test('a partial repair leaves the rejection open, and other time points are unaffected', async () => {
+test('a partial repair writes what fits and keeps the rest as text; other time points are unaffected', async () => {
   const { store, project_id } = await projectWithTimePoints(2);
   for (const tp of ['time_point_0001', 'time_point_0002'])
     await changeGraph(store, { project_id, forms: { time_point: [{ time_point: tp, location: 'Nowhere', cast: ['Nobody'] }] } });
   await changeGraph(store, { project_id, forms: { locations: [{ name: 'Lane', time_points: ['time_point_0001'] }] } });
-  await changeGraph(store, { project_id, forms: { time_point: [{ time_point: 'time_point_0001', location: 'Lane' }] } });   // cast not repaired
-  const open = await flagsOf(store, project_id, 'invalid_form', 'open');
-  assert.deepEqual(open.map(f => f.node).sort(), ['time_point_0001', 'time_point_0002']);
+  await changeGraph(store, { project_id, forms: { time_point: [{ time_point: 'time_point_0001', location: 'Lane', cast: ['Nobody'] }] } });   // cast still unknown
+  assert.equal((await tpRow(store, project_id)).location, 'location_lane');
+  assert.equal((await tpRow(store, project_id, 'time_point_0002')).location ?? null, null);
+  assert.equal((await flagsOf(store, project_id, 'invalid_form', 'open')).length, 0);
+  const notes = (await store.list('sa_nodes', { project_id })).filter(n => /notes$/.test(n.name)).map(n => [n.name, n.fields.notes]);
+  assert.deepEqual(notes, [['time_point_0001 notes', 'location: Nowhere\ncast: ["Nobody"]'], ['time_point_0002 notes', 'location: Nowhere\ncast: ["Nobody"]']]);
 });
 
 test('a node keeps one open optional-field notice: a changed missing set supersedes the older one', async () => {

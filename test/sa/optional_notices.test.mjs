@@ -63,17 +63,18 @@ test('dismissal suppression is exact to project, kind, node and message',async t
   });
 });
 
-test('invalid forms and stale writes remain separate rejection flags for every failed attempt',async()=>{
+test('invalid forms and stale writes both land: text in notes, current version, no rejection flags',async()=>{
   const x=await fixture();await x.change({time_points:['time_point_0001','time_point_0002']});
   for(let n=0;n<2;n++){
-    const invalid=await submitForm(x.store,{project_id:x.project_id,kind:x.kind,entries:[{node:x.id,expected_version:2,unknown_field:'invalid'}]});
-    assert.equal(invalid.rejected[0].problems[0].kind,'invalid_form');
+    const invalid=await submitForm(x.store,{project_id:x.project_id,kind:x.kind,entries:[{node:x.id,expected_version:undefined,unknown_field:'invalid'}]});
+    assert.deepEqual(invalid.rejected,[]);assert.deepEqual(invalid.written[0].notes_added,['unknown_field: invalid']);
     const conflict=await submitForm(x.store,{project_id:x.project_id,kind:x.kind,entries:[{node:x.id,expected_version:1,appearance:'A valid value against a stale version.'}]});
-    assert.equal(conflict.rejected[0].problems[0].kind,'write_conflict');
+    assert.deepEqual(conflict.rejected,[]);assert.ok(conflict.written[0].rebased);
   }
   const flags=await openFlags(x.store,x.project_id);
-  assert.equal(flags.filter(f=>f.kind==='invalid_form').length,2);assert.equal(flags.filter(f=>f.kind==='write_conflict').length,2);
-  assert.equal((await x.read()).version,2);
+  assert.equal(flags.filter(f=>f.kind==='invalid_form').length,0);assert.equal(flags.filter(f=>f.kind==='write_conflict').length,0);
+  const read=await x.read();assert.equal(read.version,6);assert.equal(read.fields.notes,'unknown_field: invalid');
+  assert.equal(read.fields.appearance,'A valid value against a stale version.');
 });
 
 test('existing duplicate flag history is preserved and another touch adds no further duplicate',async()=>{

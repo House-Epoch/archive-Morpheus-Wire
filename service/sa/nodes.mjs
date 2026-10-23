@@ -39,5 +39,23 @@ export async function updateNode(store, { project_id, id, expected_version, patc
   return { node, stale };
 }
 
+/**
+ * Organic update: re-read the node, build the patch against its CURRENT version and write it; a lost race re-reads and
+ * applies again until it lands. expected_version, when supplied, is only reported (rebased) and never refuses.
+ * build(current) returns the patch, or null when nothing changes. edges may be a list or a function of the node.
+ * returns {node, stale, rebased?, unchanged?} or {missing: true} when the node is gone.
+ */
+export async function updateNodeMerged(store, { project_id, id, build, edges, written_by = 'system', reason, expected_version }) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const cur = await store.get('sa_nodes', { project_id, id });
+    if (!cur) return { missing: true };
+    const patch = build(cur);
+    if (!patch) return { node: cur, stale: [], unchanged: true };
+    const r = await updateNode(store, { project_id, id, expected_version: cur.version, patch, edges: typeof edges === 'function' ? edges(cur) : edges, written_by, reason });
+    if (r.conflict === undefined) return { ...r, ...(Number.isInteger(expected_version) && expected_version !== cur.version ? { rebased: { expected_version, current_version: cur.version } } : {}) };
+  }
+  throw new Error('WRITE_CONTENTION');
+}
+
 export const nodeVersions = (store, project_id, node_id) =>
   store.list('sa_node_versions', { project_id, node_id }, { order: 'version.asc' });

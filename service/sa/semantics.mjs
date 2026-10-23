@@ -23,13 +23,13 @@ export function semanticProblems(node, relation, graph) {
 export function buildSemanticForm(graph) {
   const nodes=[...graph.nodes.values()],ids=nodes.map(n=>n.id).sort();
   return {form:'semantic_relation_form',fields:{
-    node:{type:'ref',required:true,options:ids,description:'Existing source node. Select its code-assigned id after extraction; its kind determines allowed relations.'},
-    expected_version:{type:'integer',minimum:1,required:true,description:'Current source version from known_nodes or story_atom_node; all entries for this source in one semantic batch use that version. After a LEVEL update, read the source again; never guess the next version.'},
+    node:{type:'ref',required:true,options:ids,description:'Source node: its code-assigned id (or exact name). Not found: a node is created for it.'},
+    expected_version:{type:'integer',minimum:1,description:'Optional. The write is applied to the current source version.'},
     operation:{type:'enum',enum:['add','remove'],description:'Add evidence (default), or remove only the cited time-point evidence.'},
     relation:{type:'enum',enum:Object.keys(SEMANTIC_RULES),required:true,description:'Meaning of this source-to-target fact; distinct from born_from.'},
-    target:{type:'ref',required:true,options:ids,description:'Existing target. Use relation_rules to choose its allowed kind.'},
-    time_points:{type:'ref[]',required:true,options:[...graph.timePoints].sort(),description:'Source-supported moments where this fact is true; must also belong to the source node.'},
+    target:{type:'ref',required:true,options:ids,description:'Target node id (or exact name). Not found: the fact is kept as text in the source notes.'},
+    time_points:{type:'ref[]',required:true,options:[...graph.timePoints].sort(),description:'Source-supported moments where this fact is true. Unknown ones are kept as text.'},
     position:{type:'text',description:'Source wording for positioned_at, or off_screen for spoken_by; omit for every other relation.'},
   },relation_rules:SEMANTIC_RULES,known_nodes:nodes.map(n=>({node:n.id,kind:n.kind,version:n.version})),
-  how:'One flat entry per semantic fact, after source and target ids exist. EXTRACT defers these facts to CLEANUP. Submit LEVEL updates to a source first, then read story_atom_node and submit that source semantic facts in a separate story_atom_change call with its current version. Do not mix those source writes or guess a version increment. Code groups semantic entries by source and writes one version per source. Adds are idempotent. No ids or born_from edges are created. Unsupported merge/split operations are not accepted.'};
+  how:'One flat entry per semantic fact. relation_rules are guidance: the usual relation words and kinds. Any relation word between any two nodes is stored. A fact that fits (relation + a target that resolves) is stored on the source node; anything that does not fit (target that does not resolve, unknown time point, extra field) is kept as text in the source notes, never refused. A source that does not exist yet is created. The write is applied to the source current version, so expected_version is optional. Adds are idempotent. No ids or born_from edges are created.'};
 }

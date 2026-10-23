@@ -2,9 +2,10 @@
 // A state is differences only, pinned to time point ids, edited from its own identity/base (never state-from-state).
 // Stored in sa_nodes as kind `state`, born_from = [of_node], so a change to the base makes the state stale (rule 11).
 // Code builds the id: state_<of_node>_<n>.
-import { checkEntry, isEmpty } from './forms.mjs';
-import { loadGraph, validateNode, STATE_KIND, STATE_BASE_KINDS } from './validator.mjs';
-import { createNode, updateNode } from './nodes.mjs';
+import { splitEntry, looseEntry, submitForm, asList, isEmpty, GENERIC_KIND } from './forms.mjs';
+import { loadGraph, STATE_KIND, STATE_BASE_KINDS } from './validator.mjs';
+import { createNode, updateNodeMerged } from './nodes.mjs';
+import { NOTES_DESCRIPTION, noteLine, mergeNotes } from './notes.mjs';
 import { raiseFlag } from './flags.mjs';
 import { stateId } from './ids.mjs';
 
@@ -13,6 +14,7 @@ export const STATE_FIELDS = Object.freeze({
   differences: { type: 'text', required: true, description: 'Only what differs from the base, in plain words (wet hair, broken arm).' },
   time_points: { type: 'ref[]', kinds: 'time_points', required: true, description: 'Every time point where this state shows.' },
   confidence: { type: 'number', min: 0, max: 1, description: 'How firmly the source supports it, from 0 to 1.' },
+  notes: { type: 'text', description: NOTES_DESCRIPTION },
 });
 
 export function buildStateForm(graph = null) {
@@ -26,53 +28,57 @@ export function buildStateForm(graph = null) {
   return {
     form: 'state_form', kind: STATE_KIND, fields,
     known_nodes: graph ? [...graph.nodes.values()].filter(n => n.kind === STATE_KIND).map(n => ({ node: n.id, of_node: n.fields?.of_node, version: n.version })) : undefined,
-    how: 'One entry per state. Differences only, from the base node, never from another state. To change a known state, give node + expected_version. Code builds every id.',
+    how: 'One entry per state. Differences only, from the base node, never from another state. To change a known state, give node; the change is applied to its current version. The fields guide: anything that does not fit (no base node, unknown time point, extra field) is kept as text in notes, never refused. Code builds every id.',
   };
 }
 
 export async function submitStateForm(store, { project_id, entries, written_by = 'system' }) {
-  if (!Array.isArray(entries)) throw new Error('ENTRIES_MUST_BE_A_LIST');
   const graph = await loadGraph(store, project_id);
   const written = [], rejected = [], flags = [];
   const flag = async (kind, node, message) => flags.push((await raiseFlag(store, { project_id, kind, node, message })).id);
-  for (const [index, entry] of entries.entries()) {
-    const { problems, values } = checkEntry(STATE_KIND, entry, graph, STATE_FIELDS, { nameRequired: false });
-    const current = entry?.node !== undefined ? graph.nodes.get(entry.node) : null;
-    if (problems.length) {
-      await flag('invalid_form', current?.id || null, `state entry ${index + 1}: ${problems.join('; ')}`);
-      rejected.push({ index, node: current?.id || null, problems: problems.map(message => ({ kind: 'invalid_form', message })) });
-      continue;
-    }
+  for (const [index, raw] of asList(entries).entries()) {
+    const { entry: e0, values, lines } = splitEntry(STATE_KIND, raw, graph, STATE_FIELDS);
+    let current = typeof e0.node === 'string' ? graph.nodes.get(e0.node) : null;
+    if (current && current.kind !== STATE_KIND) current = null;
+    if (e0.node !== undefined && !current) lines.push(noteLine('node', e0.node));
     const ofNode = values.of_node ?? current?.fields?.of_node;
-    const timePoints = values.time_points ?? current?.time_points ?? [];
-    const id = current ? current.id : stateId(ofNode, x => graph.nodes.has(x) || graph.reservedIds?.has(x));
-    const v = validateNode({ id, kind: STATE_KIND, born_from: [ofNode], time_points: timePoints }, graph, { pendingAllowed: false });
-    if (v.problems.length) {
-      for (const p of v.problems) await flag(p.kind, id, p.message);
-      rejected.push({ index, node: current ? id : null, problems: v.problems });
+    const base = typeof ofNode === 'string' ? graph.nodes.get(ofNode) : null;
+    const noteLines = [...(typeof values.notes === 'string' ? [values.notes] : []), ...lines];
+    if (!base || !STATE_BASE_KINDS.includes(base.kind)) {
+      // no base to be born from: the state lands as a loose free-text node, every field kept as text
+      const loose = looseEntry('state', raw);
+      const r = await submitForm(store, { project_id, kind: GENERIC_KIND, entries: [loose.entry], written_by });
+      graph.nodes.set(r.written[0].node, await store.get('sa_nodes', { project_id, id: r.written[0].node }));
+      flags.push(...r.flags);
+      written.push({ ...r.written[0], index, notes_added: loose.lines, created: true });
       continue;
     }
-    const base = graph.nodes.get(ofNode);
-    const fields = { of_node: ofNode, differences: values.differences ?? current?.fields?.differences };
-    let node, stale = [];
+    const timePoints = values.time_points ?? current?.time_points ?? [];
+    const differences = values.differences ?? current?.fields?.differences ?? (noteLines.length ? 'see notes' : 'not stated');
+    const id = current ? current.id : stateId(ofNode, x => graph.nodes.has(x) || graph.reservedIds?.has(x));
+    const edges = [{ parent_id: ofNode, parent_kind: base.kind, status: 'resolved' }];
+    const name = `${base.name}: ${differences}`;
+    let node, stale = [], rebased, created = !current;
     if (current) {
-      const patch = { time_points: timePoints, fields, name: `${base.name}: ${fields.differences}`, level: base.level };
-      if ('confidence' in values) patch.confidence = values.confidence;
-      const r = await updateNode(store, { project_id, id, expected_version: entry.expected_version, patch, edges: v.edges, written_by });
-      if (r.conflict !== undefined) {
-        const message = `${id}: write against version ${entry.expected_version} lost; current version is ${r.conflict} (first write wins). Re-read and resubmit.`;
-        await flag('write_conflict', id, message);
-        rejected.push({ index, node: id, problems: [{ kind: 'write_conflict', message }] });
-        continue;
-      }
-      ({ node, stale } = r);
-    } else {
-      node = await createNode(store, { project_id, id, kind: STATE_KIND, level: base.level, name: `${base.name}: ${fields.differences}`, fields,
-        time_points: timePoints, confidence: values.confidence ?? null, edges: v.edges, written_by });
+      const r = await updateNodeMerged(store, { project_id, id, written_by, expected_version: e0.expected_version, edges,
+        build: cur => {
+          const notes = mergeNotes(cur.fields?.notes, noteLines).text;
+          const patch = { time_points: values.time_points ?? cur.time_points ?? [], name, level: base.level,
+            fields: { ...cur.fields, of_node: ofNode, differences, ...(notes ? { notes } : {}) } };
+          if ('confidence' in values) patch.confidence = values.confidence;
+          return patch;
+        } });
+      if (r.missing) created = true;
+      else ({ node, stale, rebased } = r);
+    }
+    if (created) {
+      const notes = mergeNotes('', noteLines).text;
+      node = await createNode(store, { project_id, id, kind: STATE_KIND, level: base.level, name, fields: { of_node: ofNode, differences, ...(notes ? { notes } : {}) },
+        time_points: timePoints, confidence: values.confidence ?? null, edges, written_by });
     }
     graph.nodes.set(id, node); graph.parents.set(id, [ofNode]);
     if (isEmpty(node.confidence)) await flag('empty_optional_field', id, `${id}: optional fields left empty: confidence`);
-    written.push({ index, node: id, version: node.version, created: !current, ...(stale.length ? { stale } : {}) });
+    written.push({ index, node: id, version: node.version, created, notes_added: lines, ...(rebased ? { rebased } : {}), ...(stale.length ? { stale } : {}) });
   }
   return { written, rejected, flags };
 }

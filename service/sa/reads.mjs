@@ -23,14 +23,14 @@ function range(byId, from, to) {
 }
 const slicesOf = (ids, byId) => [...new Set(ids)].map(id => byId.get(id)).filter(Boolean).sort((a, b) => a.order - b.order).slice(0, MAX_SLICES).map(slice);
 
-/** find: query matches id / name / description; filter by kind, level, or a time point range (from/to). */
+/** find: query matches id / name / description / notes; filter by kind, level, or a time point range (from/to). */
 export async function find(store, project_id, { query, kind, level, from, to } = {}) {
   const [{ byId }, nodes] = await Promise.all([timePoints(store, project_id), store.list('sa_nodes', { project_id }, { order: 'id.asc' })]);
   const { lo, hi } = range(byId, from, to);
   const q = typeof query === 'string' ? query.toLowerCase().trim() : '';
   const lvl = level == null ? null : Number(String(level).replace(/^l/i, ''));
   const hits = nodes.filter(n => (!kind || n.kind === kind) && (lvl == null || n.level === lvl)
-    && (!q || [n.id, n.name, n.description].some(s => String(s || '').toLowerCase().includes(q)))
+    && (!q || [n.id, n.name, n.description, n.fields?.notes].some(s => String(s || '').toLowerCase().includes(q)))
     && (lo === -Infinity && hi === Infinity ? true : (n.time_points || []).some(id => { const o = byId.get(id)?.order; return o >= lo && o <= hi; })));
   const shown = hits.slice(0, MAX_NODES);
   return { project_id, total: hits.length, nodes: shown.map(brief), source: slicesOf(shown.flatMap(n => n.time_points || []), byId) };

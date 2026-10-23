@@ -3,14 +3,14 @@
 //   → STAGE 2B L5 PASS on the same window [3B] → LIVING STAGE [4] (validator findings are information only).
 //   New source later → its time points go through extract / cleanup / L5, then REHYDRATE [5] instead of the living stage.
 // Each job hands the agent the frozen prompt, the verbatim source and the forms (with option lists from the graph).
-// The agent fills forms only; code builds every id. Rejections are flags (rule 10) and listed in the reply; the loop
-// moves on; rejected entries are reported, never a gate.
+// The agent fills forms only; code builds every id. The forms guide and never gate: whatever does not fit a field is
+// kept as text in the node's notes (organic graph), so every write is stored and readable.
 // Progress lives on the project (sa_projects.graph_pass): the highest time point order each stage has covered.
 import { readFileSync } from 'node:fs';
 import { withContinuation } from './continuation.mjs';
 import { compactJobOptions } from './job-options.mjs';
 import { KINDS, levelOf } from './level_dag.mjs';
-import { buildForm, submitForm } from './forms.mjs';
+import { buildForm, submitForm, submitLoose, asList, GENERIC_KIND } from './forms.mjs';
 import {buildSemanticForm} from './semantics.mjs';
 import {buildRetireForm,submitSemanticForm,submitRetireForm} from './node-repair.mjs';
 import { loadGraph, validateProject } from './validator.mjs';
@@ -166,21 +166,19 @@ function scopeTimePointOptions(forms, windowIds) {
 const rank = k => (k === 'time_point' ? 7 : k === 'state' ? 8 : k === 'semantic_relation' ? 9 : k === 'node_retire' ? 10 : k === 'flag' ? 11 : levelOf(k));
 
 /**
- * Apply filled forms {kind: entries[]} allowed for `stage`. Returns {results: {kind: {written, rejected, ...}}, rejected_kinds}.
+ * Apply filled forms {kind: entries[]}. Nothing is refused: a kind the stage does not list, and any unknown kind, is
+ * written as generic free-text nodes with every field as notes text; entries that are not a list are wrapped in a list.
+ * Returns {results: {kind: {written, rejected, ...}}, rejected_kinds} where rejected_kinds stays empty.
  */
 export async function applyForms(store, { project_id, stage, forms, written_by = 'system' }) {
-  if (!forms || typeof forms !== 'object' || Array.isArray(forms)) throw new Error('FORMS_MUST_BE_AN_OBJECT');
-  const allowed = STAGE_FORMS[stage === 'rehydrate' ? 'living_stage' : stage];
+  if (forms === undefined || forms === null) forms = {};
+  if (typeof forms !== 'object' || Array.isArray(forms)) forms = { [GENERIC_KIND]: Array.isArray(forms) ? forms : [forms] };
+  const allowed = STAGE_FORMS[stage === 'rehydrate' ? 'living_stage' : stage] || [];
   const results = {}, rejected_kinds = [];
-  // A source's LEVEL write and semantic write are separate CAS operations. Never guess the version produced by an earlier form.
-  const deferredSources = new Set(Object.entries(forms)
-    .filter(([kind, entries]) => allowed.includes(kind) && KINDS.includes(kind) && Array.isArray(entries))
-    .flatMap(([, entries]) => entries.map(entry => entry?.node).filter(node => typeof node === 'string')));
   for (const kind of Object.keys(forms).sort((a, b) => (rank(a) ?? 99) - (rank(b) ?? 99))) {
-    const entries = forms[kind];
-    if (!allowed.includes(kind)) { rejected_kinds.push({ kind, problem: `the ${stage} stage does not write ${kind}; use one of: ${allowed.join(', ')}` }); continue; }
-    if (!Array.isArray(entries)) { rejected_kinds.push({ kind, problem: 'entries must be a list' }); continue; }
-    if (kind === 'semantic_relation') results[kind] = await submitSemanticForm(store, { project_id, entries, written_by, deferredSources });
+    const entries = asList(forms[kind]);
+    if (!allowed.includes(kind)) results[kind] = await submitLoose(store, { project_id, kind, entries, written_by });
+    else if (kind === 'semantic_relation') results[kind] = await submitSemanticForm(store, { project_id, entries, written_by });
     else if (kind === 'node_retire') results[kind] = await submitRetireForm(store, { project_id, entries, written_by });
     else if (kind === 'time_point') results[kind] = await submitTimePointForm(store, { project_id, entries });
     else if (kind === 'state') results[kind] = await submitStateForm(store, { project_id, entries, written_by });

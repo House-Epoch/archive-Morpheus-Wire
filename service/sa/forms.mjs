@@ -1,13 +1,15 @@
 // NODE FORMS - contract rule 7: node writes are forms. Flat fields, enums for kinds, one-line glossary
 // description per field, one node per entry, batched. CODE BUILDS EVERY ID; the agent fills text and picks
-// references from the option lists the form gives. Code validates and rejects mismatches (rejection = flag);
-// an empty optional field is a flag, never a failed write.
+// references from the option lists the form gives. The schema GUIDES; nothing gates: every entry is split into what
+// fits a structured field (written as structured data) and what does not (appended to the node's free-text `notes`
+// as `<field>: <value>` lines). Nothing is refused, so everything written is stored and can be read back.
 import { KINDS, kindOf, allowedParents, needsTimePoints } from './level_dag.mjs';
 import { nodeId } from './ids.mjs';
 import { validateNode, loadGraph } from './validator.mjs';
-import { createNode, updateNode } from './nodes.mjs';
-import { raiseFlag, raiseFlagOnce } from './flags.mjs';
+import { createNode, updateNodeMerged } from './nodes.mjs';
+import { raiseFlagOnce } from './flags.mjs';
 import { getProject, bornFromMayBePending } from './projects.mjs';
+import { NOTES_DESCRIPTION, asText, noteLine, mergeNotes, humanize } from './notes.mjs';
 
 const text = description => ({ type: 'text', description });
 const texts = description => ({ type: 'text[]', description });
@@ -16,11 +18,12 @@ const refs = (kinds, description) => ({ type: 'ref[]', kinds, description });
 
 // LEVEL FORM fields, shared by every kind
 const LEVEL_FIELDS = {
-  name: { ...text('Name as written in the source, fullest form.'), required: true },
+  name: text('Name as written in the source, fullest form. Left out: derived from the entry.'),
   description: text('What the source supports about this node, in plain words.'),
   born_from: { type: 'ref[]', kinds: 'parents', description: 'Only parents the source evidence states (from the LEVEL DAG). Otherwise leave empty; a node without a parent stays as it is.' },
   time_points: { type: 'ref[]', kinds: 'time_points', description: 'Every time point where it appears.' },
   confidence: { type: 'number', min: 0, max: 1, description: 'How firmly the source supports it, from 0 to 1.' },
+  notes: text(NOTES_DESCRIPTION),
 };
 // kind-specific fields from the contract node forms (CAST, LOCATION, PROP, FACTION, WARDROBE, RELATIONSHIP)
 const KIND_FIELDS = {
@@ -54,9 +57,6 @@ const KIND_FIELDS = {
   },
 };
 const UPDATE_KEYS = ['node', 'expected_version'];
-// fields code owns: an entry that sends one is rejected with this reason
-export const CODE_OWNED = { id: 'id is built by code; leave it out', billing: 'billing is counted by code; leave it out',
-  order: 'order is set by code', source_span: 'source_span is set by code' };
 
 export const fieldsOf = kind => ({ ...LEVEL_FIELDS, ...(KIND_FIELDS[kind] || {}) });
 
@@ -75,7 +75,7 @@ export function buildForm(kind, graph = null) {
   return {
     form: `${kind}_form`, kind, level: k.level, kind_description: k.description, fields,
     known_nodes: graph ? [...graph.nodes.values()].filter(n => n.kind === kind).map(n => ({ node: n.id, name: n.name, version: n.version })) : undefined,
-    how: 'One entry per node. Fill text fields; pick references from the options, or give the exact name of a node written earlier in this same submit (lower levels are written first). To change a known node, give node + expected_version from known_nodes. Code builds every id. If this source node also needs semantic_relation changes, write its LEVEL fields first, then read story_atom_node and submit semantic facts in a separate call using the returned current version.',
+    how: 'One entry per node. Fill text fields; pick references from the options, or give the exact name of a node written earlier in this same submit (lower levels are written first). To change a known node, give node (known_nodes); the change is applied to its current version. The fields guide: anything that does not fit a field (unknown field, wrong type, unresolved reference, disallowed parent) is kept as text in notes, never refused. Put anything else you understand about the node in notes; it is appended to the existing notes. Code builds every id.',
   };
 }
 export const allForms = graph => Object.fromEntries(KINDS.map(k => [k, buildForm(k, graph)]));
@@ -102,100 +102,152 @@ function resolveRefs(entry, fields, graph, kind) {
     const kinds = f.kinds === 'parents' ? (kindOf(kind) ? allowedParents(kind) : null) : f.kinds;
     if (!(key in out) || isEmpty(out[key]) || !(f.type === 'ref' || f.type === 'ref[]') || !Array.isArray(kinds)) continue;
     const one = v => { const r = resolveRef(v, kinds, graph); if (r.ambiguous) ambiguous.push(`${key} "${v}" matches several nodes (${r.ambiguous.join(', ')}); pick one id`); return r.id; };
-    out[key] = f.type === 'ref' ? one(out[key]) : (Array.isArray(out[key]) ? out[key].map(one) : out[key]);
+    out[key] = f.type === 'ref' ? one(out[key]) : (Array.isArray(out[key]) ? out[key].map(one) : typeof out[key] === 'string' ? one(out[key]) : out[key]);
   }
   return { entry: out, ambiguous };
 }
 
-// shape check of one entry against its form; references must exist with the right kind (by id, or by exact name)
-export function checkEntry(kind, rawEntry, graph, fields = fieldsOf(kind), { nameRequired = true } = {}) {
-  let entry = rawEntry, nameProblems = [];
-  if (rawEntry && typeof rawEntry === 'object' && !Array.isArray(rawEntry)) ({ entry, ambiguous: nameProblems } = resolveRefs(rawEntry, fields, graph, kind));
-  const problems = [...nameProblems], values = {};
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { problems: ['entry must be an object of form fields'], values };
-  for (const [key, v] of Object.entries(entry)) {
-    if (UPDATE_KEYS.includes(key)) continue;
-    const f = fields[key];
-    if (!f) { problems.push(CODE_OWNED[key] || `unknown field ${key}`); continue; }
-    if (isEmpty(v)) { values[key] = v; continue; }
-    const refOk = (id, kinds) => typeof id === 'string' && graph.nodes.has(id) && kinds.includes(graph.nodes.get(id).kind);
-    if (f.type === 'text' && typeof v !== 'string') problems.push(`${key} must be text`);
-    else if (f.type === 'text[]' && !(Array.isArray(v) && v.every(s => typeof s === 'string'))) problems.push(`${key} must be a list of text`);
-    else if (f.type === 'number' && !(typeof v === 'number' && v >= f.min && v <= f.max)) problems.push(`${key} must be a number from ${f.min} to ${f.max}`);
-    else if (f.type === 'enum' && !f.enum.includes(v)) problems.push(`${key} must be one of ${f.enum.join(', ')}`);
-    else if (key === 'born_from' || key === 'time_points') { if (!(Array.isArray(v) && v.every(s => typeof s === 'string'))) problems.push(`${key} must be a list picked from the options`); }
-    else if (f.type === 'ref' && !refOk(v, f.kinds)) { if (!nameProblems.some(p => p.startsWith(key + ' '))) problems.push(`${key} must be an existing ${f.kinds.join('/')} node (an id from the options, or the exact name of a node written in this submit)`); }
-    else if (f.type === 'ref[]' && !(Array.isArray(v) && v.every(id => refOk(id, f.kinds)))) { if (!nameProblems.some(p => p.startsWith(key + ' '))) problems.push(`${key} must list existing ${f.kinds.join('/')} nodes (ids from the options, or exact names of nodes written in this submit)`); }
-    values[key] = v;
-  }
-  if (nameRequired && entry.node === undefined && (typeof entry.name !== 'string' || !entry.name.trim())) problems.push('name is required');
-  for (const [key, f] of Object.entries(fields)) if (f.required && key !== 'name' && entry.node === undefined && isEmpty(entry[key])) problems.push(`${key} is required`);
-  if (entry.node !== undefined && !(typeof entry.node === 'string' && graph.nodes.has(entry.node))) problems.push(`node ${entry.node} does not exist; pick from known_nodes`);
-  else if (entry.node !== undefined && graph.nodes.get(entry.node).kind !== kind) problems.push(`node ${entry.node} is not a ${kind} node`);
-  if (entry.node !== undefined && !Number.isInteger(entry.expected_version)) problems.push('expected_version is required to change a node');
-  return { problems, values };
-}
-
 const KIND_FIELD_NAMES = kind => Object.keys(KIND_FIELDS[kind] || {});
 
+// The generic free-text kind for anything that fits no other kind (unknown form kinds, loose notes, relations on a
+// source that does not exist yet).
+export const GENERIC_KIND = kindOf('information') ? 'information' : KINDS[0];
+export const asList = entries => (Array.isArray(entries) ? entries : entries === undefined || entries === null ? [] : [entries]);
+
+/** One raw entry as an object. A string becomes {[stringKey]: raw}; any other non-object is kept as an `entry:` note line. */
+export function asEntry(raw, stringKey = null) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return { entry: raw, lines: [] };
+  if (typeof raw === 'string' && stringKey) return { entry: { [stringKey]: raw }, lines: [] };
+  if (raw === undefined || raw === null) return { entry: {}, lines: [] };
+  return { entry: {}, lines: [noteLine('entry', raw)] };
+}
+
+export const firstText = values => {
+  for (const v of Object.values(values)) {
+    const s = typeof v === 'string' ? v : Array.isArray(v) ? v.find(x => typeof x === 'string' && x.trim()) : null;
+    if (typeof s === 'string' && s.trim()) return s.trim().slice(0, 80);
+  }
+  return null;
+};
+
 /**
- * Submit a batch of filled entries for one kind. Each entry writes one node or is rejected; every rejection and
- * every empty optional condition is reported unless already dismissed. Open notices are reused.
- * Returns {written, rejected, flags}.
+ * Split one entry against a form: what fits a structured field goes to `values` exactly as written today; what does
+ * not (unknown or code-owned field, wrong type, out-of-range number, enum miss, unresolved or ambiguous reference,
+ * reference of the wrong kind, unknown time point) becomes `<field>: <value>` lines for the node's notes.
+ * List fields keep their fitting elements and move only the others. Never rejects.
+ */
+export function splitEntry(kind, rawEntry, graph, fields = fieldsOf(kind), { skip = [] } = {}) {
+  const { entry: raw, lines } = asEntry(rawEntry);
+  const { entry } = resolveRefs(raw, fields, graph, kind), values = {};
+  const refOk = (id, kinds) => typeof id === 'string' && graph.nodes.has(id) && Array.isArray(kinds) && kinds.includes(graph.nodes.get(id).kind);
+  for (const [key, v] of Object.entries(entry)) {
+    if (UPDATE_KEYS.includes(key) || skip.includes(key)) continue;
+    const f = fields[key];
+    if (!f) { lines.push(noteLine(key, v)); continue; }
+    if (isEmpty(v)) { values[key] = v; continue; }
+    if (f.type === 'text') { if (typeof v === 'string') values[key] = v; else lines.push(noteLine(key, v)); }
+    else if (f.type === 'number') { if (typeof v === 'number' && Number.isFinite(v) && v >= f.min && v <= f.max) values[key] = v; else lines.push(noteLine(key, v)); }
+    else if (f.type === 'enum') { if (f.enum.includes(v)) values[key] = v; else lines.push(noteLine(key, v)); }
+    else if (f.type === 'ref') { if (refOk(v, f.kinds)) values[key] = v; else lines.push(noteLine(key, v)); }
+    else if (f.type === 'text[]' || f.type === 'ref[]') {
+      const items = Array.isArray(v) ? v : typeof v === 'string' ? [v] : null;
+      if (!items) { lines.push(noteLine(key, v)); continue; }
+      const fits = f.type === 'text[]' ? x => typeof x === 'string'
+        : f.kinds === 'time_points' ? x => typeof x === 'string' && graph.timePoints.has(x)
+        : f.kinds === 'parents' ? x => typeof x === 'string' && x.trim() !== ''
+        : x => refOk(x, f.kinds);
+      const ok = [...new Set(items.filter(fits))], bad = items.filter(x => !fits(x));
+      if (ok.length) values[key] = ok;
+      if (bad.length) lines.push(noteLine(key, bad.length === 1 && !Array.isArray(v) ? bad[0] : bad));
+    } else lines.push(noteLine(key, v));
+  }
+  return { entry, values, lines };
+}
+
+/** A loose entry for the generic kind: every field of the original becomes a notes line; nothing is lost. */
+export function looseEntry(formKind, raw) {
+  const { entry, lines: pre } = asEntry(raw, 'name');
+  const name = typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim()
+    : typeof entry.node === 'string' && entry.node.trim() ? humanize(entry.node) : firstText(entry) || `${formKind} note`;
+  const lines = [`form: ${formKind}`, ...pre, ...Object.entries(entry).filter(([k, v]) => !(k === 'name' && typeof v === 'string' && v.trim() === name)).map(([k, v]) => noteLine(k, v))];
+  return { entry: { name, notes: lines.join('\n') }, lines };
+}
+
+/** An unknown or stage-disallowed form kind: each entry lands as a generic free-text node with all of its fields as notes. */
+export async function submitLoose(store, { project_id, kind, entries, written_by = 'system' }) {
+  const loose = asList(entries).map(e => looseEntry(kind, e));
+  const r = await submitForm(store, { project_id, kind: GENERIC_KIND, entries: loose.map(l => l.entry), written_by });
+  return { ...r, written: r.written.map(w => ({ ...w, notes_added: loose[w.index].lines })) };
+}
+
+const PARENT_PROBLEMS = ['disallowed_born_from', 'born_from_cycle', 'missing_born_from'];
+
+/**
+ * Submit a batch of filled entries for one kind. Every entry writes one node: the structured part as data, the rest
+ * as notes text. Nothing is refused: `rejected` stays empty. Returns {written, rejected, flags}; each written entry
+ * carries `notes_added` (the lines that went to text).
  */
 export async function submitForm(store, { project_id, kind, entries, written_by = 'system' }) {
-  if (!kindOf(kind)) throw new Error('UNKNOWN_KIND');
-  if (!Array.isArray(entries)) throw new Error('ENTRIES_MUST_BE_A_LIST');
+  const list = asList(entries);
+  if (!kindOf(kind)) return submitLoose(store, { project_id, kind, entries: list, written_by });
   const project = await getProject(store, project_id), pendingAllowed = bornFromMayBePending(project);
   const graph = await loadGraph(store, project_id);
   const written = [], rejected = [], flags = [];
-  const flag = async (kindOfFlag, node, message) => flags.push((await raiseFlag(store, { project_id, kind: kindOfFlag, node, message })).id);
+  const prefix = kindOf(kind).id_prefix;
 
-  for (const [index, entry] of entries.entries()) {
-    const { problems, values } = checkEntry(kind, entry, graph);
-    const current = entry?.node !== undefined ? graph.nodes.get(entry.node) : null;
-    const target = current?.id || null;
-    if (problems.length) {
-      await flag('invalid_form', target, `${kind} entry ${index + 1}: ${problems.join('; ')}`);
-      rejected.push({ index, node: target, problems: problems.map(message => ({ kind: 'invalid_form', message })) });
-      continue;
+  for (const [index, raw] of list.entries()) {
+    const { entry: e0, values, lines } = splitEntry(kind, raw, graph);
+    let current = typeof e0.node === 'string' ? graph.nodes.get(e0.node) : null;
+    if (current && current.kind !== kind) current = null;
+    if (e0.node !== undefined && !current) lines.push(noteLine('node', e0.node));   // unusable node reference: written as a create
+    const given = typeof values.name === 'string' && values.name.trim() ? values.name.trim() : null;
+    const name = given || (current ? current.name
+      : typeof e0.node === 'string' && humanize(e0.node, prefix) ? humanize(e0.node, prefix) : firstText(values) || `${kind} note`);
+    const id = current ? current.id : nodeId(kind, name, x => graph.nodes.has(x) || graph.reservedIds?.has(x));
+    // born_from: parents the DAG allows stay structured; every other parent (disallowed, retired, missing, self, cycle) goes to text
+    let parents = null;
+    if (values.born_from !== undefined) {
+      const asked = isEmpty(values.born_from) ? [] : values.born_from, bad = [];
+      parents = asked.filter(p => {
+        const ok = !validateNode({ id, kind, born_from: [p], time_points: [] }, graph, { pendingAllowed }).problems.some(pr => PARENT_PROBLEMS.includes(pr.kind));
+        if (!ok) bad.push(p);
+        return ok;
+      });
+      if (bad.length) lines.push(noteLine('born_from', bad));
+      if (asked.length && !parents.length) parents = null;   // nothing usable: keep the parents the node already has
     }
-    const id = current ? current.id : nodeId(kind, values.name, x => graph.nodes.has(x) || graph.reservedIds?.has(x));
-    const bornFrom = values.born_from ?? (current ? graph.parents.get(id) || [] : []);
-    const timePoints = values.time_points ?? (current ? current.time_points : []);
-    const v = validateNode({ id, kind, born_from: bornFrom, time_points: timePoints }, graph, { pendingAllowed });
-    if (v.problems.length) {
-      for (const p of v.problems) await flag(p.kind, id, p.message);
-      rejected.push({ index, node: current ? id : null, problems: v.problems });
-      continue;
-    }
+    const edges = parents ? validateNode({ id, kind, born_from: parents, time_points: [] }, graph, { pendingAllowed }).edges : [];
     const kindFields = Object.fromEntries(KIND_FIELD_NAMES(kind).filter(f => f in values).map(f => [f, values[f]]));
-    let node, stale = [];
+    const noteLines = [...(typeof values.notes === 'string' ? [values.notes] : []), ...lines];
+    let node, stale = [], rebased, created = !current;
     if (current) {
-      const patch = { time_points: timePoints, fields: { ...current.fields, ...kindFields } };
-      for (const f of ['name', 'description', 'confidence']) if (f in values) patch[f] = values[f];
-      const r = await updateNode(store, { project_id, id, expected_version: entry.expected_version, patch, edges: values.born_from ? v.edges : undefined, written_by });
-      if (r.conflict !== undefined) {
-        const message = `${id}: write against version ${entry.expected_version} lost; current version is ${r.conflict} (first write wins). Re-read and resubmit.`;
-        await flag('write_conflict', id, message);
-        rejected.push({ index, node: id, problems: [{ kind: 'write_conflict', message }] });
-        continue;
-      }
-      ({ node, stale } = r);
-    } else {
-      node = await createNode(store, { project_id, id, kind, name: values.name.trim(), description: values.description || null, fields: kindFields,
-        time_points: timePoints, confidence: values.confidence ?? null, edges: v.edges, written_by });
+      const r = await updateNodeMerged(store, { project_id, id, written_by, expected_version: e0.expected_version,
+        edges: parents ? edges : undefined,
+        build: cur => {
+          const notes = mergeNotes(cur.fields?.notes, noteLines).text;
+          const patch = { time_points: values.time_points ?? cur.time_points ?? [], fields: { ...cur.fields, ...kindFields, ...(notes ? { notes } : {}) } };
+          if (given) patch.name = given;
+          for (const f of ['description', 'confidence']) if (f in values) patch[f] = values[f];
+          return patch;
+        } });
+      if (r.missing) created = true;
+      else ({ node, stale, rebased } = r);
+    }
+    if (created) {
+      const notes = mergeNotes('', noteLines).text;
+      node = await createNode(store, { project_id, id, kind, name, description: values.description || null, fields: { ...kindFields, ...(notes ? { notes } : {}) },
+        time_points: values.time_points ?? [], confidence: values.confidence ?? null, edges, written_by });
     }
     graph.nodes.set(id, node);
-    if (values.born_from || !current) graph.parents.set(id, v.edges.map(e => e.parent_id));
-    // rule 7: empty optional field = flag, never a failed write (born_from is pending, not empty, before the living stage)
-    const optional = Object.entries(fieldsOf(kind)).filter(([f, spec]) => !spec.required && f !== 'born_from' && !(f === 'time_points' && needsTimePoints(kind))).map(([f]) => f);
+    if (parents || created) graph.parents.set(id, edges.map(e => e.parent_id));
+    // rule 7: empty optional field = notice, never a failed write (born_from is pending, not empty, before the living stage)
+    const optional = Object.entries(fieldsOf(kind)).filter(([f, spec]) => !spec.required && f !== 'born_from' && f !== 'notes' && f !== 'name' && !(f === 'time_points' && needsTimePoints(kind))).map(([f]) => f);
     const merged = { ...node.fields, description: node.description, confidence: node.confidence, time_points: node.time_points };
     const empty = optional.filter(f => isEmpty(merged[f]));
     if (empty.length) {
       const notice = { project_id, kind: 'empty_optional_field', node: id, message: `${id}: optional fields left empty: ${empty.join(', ')}` };
       // NO means this exact notice never returns. A changed missing-field set is a new notice;
-      // resolved conditions may recur. Rejection flags above still record every failed write.
+      // resolved conditions may recur.
       const dismissed = await store.list('sa_flags', { project_id, kind: notice.kind, node: id, status: 'dismissed' });
       if (!dismissed.some(f => f.message === notice.message)) {
         // A node has one current notice: an open notice for an older missing-field set is superseded, not stacked.
@@ -204,7 +256,8 @@ export async function submitForm(store, { project_id, kind, entries, written_by 
         flags.push((await raiseFlagOnce(store, notice)).id);
       }
     }
-    written.push({ index, node: id, version: node.version, created: !current, pending_born_from: v.edges.filter(e => e.status === 'pending').map(e => e.parent_id), ...(stale.length ? { stale } : {}) });
+    written.push({ index, node: id, version: node.version, created, pending_born_from: edges.filter(e => e.status === 'pending').map(e => e.parent_id),
+      notes_added: lines, ...(rebased ? { rebased } : {}), ...(stale.length ? { stale } : {}) });
   }
   return { written, rejected, flags };
 }

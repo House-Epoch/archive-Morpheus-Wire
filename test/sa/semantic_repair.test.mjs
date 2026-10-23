@@ -43,19 +43,29 @@ test('all temporal ownership and blocking roles validate source/target kind, ver
   ];
   const r=await submitSemanticForm(store,{project_id,entries:good});
   assert.equal(r.rejected.length,0);assert.equal(r.written.length,3);
-  const bad=await submitSemanticForm(store,{project_id,entries:[
+  const odd=await submitSemanticForm(store,{project_id,entries:[
     {...good[0],expected_version:2,target:'prop_lantern'},
     {...good[1],expected_version:2,relation:'spoken_by'},
     {...good[2],expected_version:2,time_points:['time_point_9999']},
     {...good[2],expected_version:2,target:'location_foreign'},
-    {...good[2],expected_version:1},
+    {...good[2],expected_version:1,position:undefined},
     {...good[2],expected_version:2,unknown:'field'},
     {...good[2],expected_version:2,time_points:'time_point_0001'},
   ]});
-  assert.equal(bad.written.length,0);assert.equal(bad.rejected.length,7);
-  assert.ok(bad.rejected.some(x=>x.problems[0].kind==='write_conflict'));
+  // nothing is refused: every relation word between any two kinds is stored, what does not fit is text on the source
+  assert.equal(odd.rejected.length,0);assert.equal(odd.written.length,7);
+  assert.deepEqual(odd.written.map(x=>x.index),[0,1,2,3,4,5,6]);
+  const dialogue=await readNode(store,project_id,'dialogue_they_can_see_us_now');
+  assert.ok(dialogue.semantic_relations.some(x=>x.relation==='spoken_by'&&x.target==='prop_lantern'));   // kind rules are guidance only
+  const ren=await readNode(store,project_id,'character_ren');
+  assert.match(ren.node.fields.notes,/time_points: \["time_point_9999"\]/);
+  assert.match(ren.node.fields.notes,/positioned_at: location_foreign \(time points time_point_0001, time_point_0002\)/);
+  assert.match(ren.node.fields.notes,/unknown: field/);
+  assert.ok(ren.semantic_relations.every(x=>x.target!=='location_foreign'));
+  assert.ok(ren.semantic_relations.some(x=>x.relation==='positioned_at'&&x.target==='location_lighthouse'));
+  assert.equal((await find(store,project_id,{query:'location_foreign'})).total,1);   // the text is found
 });
-test('cross-project semantic sources/targets and retirement replacements are refused',async()=>{
+test('cross-project semantic targets stay text, a missing source is created in this project, and retirement replacements are still refused',async()=>{
   const {store,project_id,user}=await fixture();
   const foreign=await createProject(store,{owner_id:user.id,name:'Other'});
   await store.insert('sa_time_points',{project_id:foreign.id,id:at[0],order:1,text:'other source'});
@@ -64,7 +74,15 @@ test('cross-project semantic sources/targets and retirement replacements are ref
     {node:'prop_lantern',expected_version:1,relation:'held_by',target:'character_foreign',time_points:[at[0]]},
     {node:'character_foreign',expected_version:1,relation:'positioned_at',target:'location_lighthouse',time_points:[at[0]]},
   ]});
-  assert.equal(r.rejected.length,2);
+  assert.equal(r.rejected.length,0);assert.equal(r.written.length,2);
+  const lantern=await readNode(store,project_id,'prop_lantern');
+  assert.deepEqual(lantern.semantic_relations,[]);
+  assert.equal(lantern.node.fields.notes,'held_by: character_foreign (time points time_point_0001)');
+  const created=await readNode(store,project_id,r.written[1].node);
+  assert.equal(created.node.kind,'characters');assert.equal(created.node.name,'foreign');
+  assert.equal(created.semantic_relations[0].target,'location_lighthouse');
+  assert.equal(r.written[1].created_source,true);
+  assert.deepEqual((await loadGraph(store,foreign.id)).nodes.get('character_foreign').fields,{});   // the other project is untouched
   const retired=await submitRetireForm(store,{project_id,entries:[{node:'prop_lantern',expected_version:1,reason:'Wrong type',time_points:[at[0]],replacement:'character_foreign'}]});
   assert.equal(retired.written.length,0);
 });
@@ -176,8 +194,10 @@ test('a retired id cannot be treated as a pending parent during extraction or re
   await submitForm(store,{project_id,kind:'genre',entries:[{name:'Noir',time_points:[at[0]]}]});
   assert.equal((await submitRetireForm(store,{project_id,entries:[{node:'genre_noir',expected_version:1,reason:'incorrect reading',time_points:[at[0]]}]})).written.length,1);
   const r=await submitForm(store,{project_id,kind:'tone',entries:[{name:'Bleak',born_from:['genre_noir'],time_points:[at[0]]}]});
-  assert.equal(r.written.length,0);assert.equal(r.rejected[0].problems[0].kind,'missing_born_from');
-  assert.match(r.rejected[0].problems[0].message,/retired/);
+  assert.equal(r.written.length,1);assert.deepEqual(r.rejected,[]);assert.deepEqual(r.written[0].pending_born_from,[]);
+  const tone=await readNode(store,project_id,'tone_bleak');
+  assert.deepEqual(tone.born_from,[]);   // no pending edge to a tombstone
+  assert.equal(tone.node.fields.notes,'born_from: ["genre_noir"]');
 });
 
 test('active parent reads exclude retired children while explicit retired-node reads preserve dependency audit',async()=>{
@@ -197,7 +217,10 @@ test('first extraction supplies no premature semantic refs; cleanup discovers as
   const job=await issueJob(store,project_id);
   assert.equal(job.stage,'extract');assert.equal(job.forms.semantic_relation,undefined);
   const rejected=await applyForms(store,{project_id,stage:'extract',forms:{semantic_relation:[]}});
-  assert.equal(rejected.rejected_kinds[0].kind,'semantic_relation');
+  assert.deepEqual(rejected.rejected_kinds,[]);
+  const loose=await applyForms(store,{project_id,stage:'extract',forms:{semantic_relation:[{node:'x',relation:'done_by'}]}});
+  assert.deepEqual(loose.rejected_kinds,[]);   // not listed by the extract stage: written as a generic node
+  assert.equal((await readNode(store,project_id,loose.results.semantic_relation.written[0].node)).node.kind,'information');
   const accepted=await submitJob(store,{project_id,job:job.job,forms:{
     characters:[{name:'Ren',time_points:[at[0]]}],
     action:[{name:'Lights lantern',time_points:[at[0]]}],
@@ -214,7 +237,7 @@ test('first extraction supplies no premature semantic refs; cleanup discovers as
   assert.equal(fact.rejected.length,0);
   assert.equal((await readNode(store,project_id,action.node)).semantic_relations[0].target,cast.node);
 });
-test('mixed LEVEL and semantic source writes defer only overlapping facts with a precise read recovery; fresh and stale CAS remain strict',async()=>{
+test('mixed LEVEL and semantic source writes in one call both land; a stale semantic version lands on the current one',async()=>{
   const {store,project_id}=await fixture();
   const action='action_lights_lantern';
   const fact={node:action,expected_version:1,relation:'done_by',target:'character_ren',time_points:at};
@@ -227,23 +250,16 @@ test('mixed LEVEL and semantic source writes defer only overlapping facts with a
     ],
   }});
   assert.equal(r.results.action.written[0].version,2);
-  assert.deepEqual(r.results.semantic_relation.written.map(x=>x.node),['prop_lantern']);
-  const rejected=r.results.semantic_relation.rejected;
-  assert.deepEqual(rejected.map(x=>x.index),[0,2]);
-  assert.ok(rejected.every(x=>x.problems[0].kind==='invalid_form'&&x.problems[0].code==='semantic_source_update_requires_reread'));
-  assert.ok(rejected.every(x=>x.current_version===2));
-  assert.deepEqual(rejected[0].recovery.arguments,{project_id,node:action});
-  assert.equal(rejected[0].recovery.tool,'story_atom_node');
-  assert.equal(rejected[0].recovery.then.tool,'story_atom_change');
+  assert.deepEqual(r.results.semantic_relation.rejected,[]);
+  assert.deepEqual(r.results.semantic_relation.written.map(x=>[x.index,x.node,x.version]),[[0,action,3],[1,'prop_lantern',2],[2,action,3]]);
   const fresh=await readNode(store,project_id,action);
   assert.equal(fresh.node.description,'Ren lights the lantern.');
-  assert.deepEqual(fresh.semantic_relations,[]);
-  const retry={...fact,expected_version:fresh.node.version};
-  const repaired=await applyForms(store,{project_id,stage:'change',forms:{semantic_relation:[retry]}});
-  assert.equal(repaired.results.semantic_relation.rejected.length,0);
-  assert.equal(repaired.results.semantic_relation.written[0].version,3);
-  const stale=await applyForms(store,{project_id,stage:'change',forms:{semantic_relation:[{...retry,relation:'involves',target:'prop_lantern'}]}});
-  assert.equal(stale.results.semantic_relation.written.length,0);
-  assert.equal(stale.results.semantic_relation.rejected[0].problems[0].kind,'write_conflict');
-  assert.equal((await readNode(store,project_id,action)).node.version,3);
+  assert.deepEqual(fresh.semantic_relations.map(x=>x.relation).sort(),['done_by','involves']);
+  const again=await applyForms(store,{project_id,stage:'change',forms:{semantic_relation:[{...fact,expected_version:fresh.node.version}]}});
+  assert.equal(again.results.semantic_relation.written[0].unchanged,true);
+  const stale=await applyForms(store,{project_id,stage:'change',forms:{semantic_relation:[{...fact,relation:'involves',target:'character_ren'}]}});
+  assert.deepEqual(stale.results.semantic_relation.rejected,[]);
+  assert.equal(stale.results.semantic_relation.written[0].version,4);
+  assert.deepEqual(stale.results.semantic_relation.written[0].rebased,{expected_version:1,current_version:3});
+  assert.equal((await readNode(store,project_id,action)).node.version,4);
 });

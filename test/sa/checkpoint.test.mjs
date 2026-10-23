@@ -15,16 +15,28 @@ async function submitWithRejection() {
   return { ...x, job, r };
 }
 
-test('a returning agent sees repairs still owed from an earlier submit', async () => {
+test('nothing in the submit is rejected: the unresolved location is kept as text on a notes node', async () => {
   const { store, project_id, r } = await submitWithRejection();
-  assert.equal(r.rejected.length, 1);
+  assert.deepEqual(r.rejected, []);
+  assert.deepEqual(r.rejected_kinds, []);
+  const resumed = await issueJob(store, project_id);
+  assert.equal(resumed.pending_repairs, undefined);
+  const notes = (await store.list('sa_nodes', { project_id })).find(n => n.name === 'time_point_0001 notes');
+  assert.equal(notes.fields.notes, 'location: Nowhere House');
+  assert.deepEqual(notes.time_points, ['time_point_0001']);
+});
+
+test('a returning agent sees repairs still owed from a refused retirement', async () => {
+  const { store, project_id } = await submitWithRejection();
+  const refused = await changeGraph(store, { project_id, forms: { node_retire: [{ node: 'character_mei', expected_version: 1, reason: 'test', time_points: ['time_point_0001'] }] } });
+  assert.equal(refused.rejected.length, 1);
   // fresh agent: only story_atom_next, no memory of the reply above
   const resumed = await issueJob(store, project_id);
   assert.equal(resumed.pending_repairs.count, 1);
-  assert.equal(resumed.pending_repairs.flags[0].node, 'time_point_0001');
+  assert.equal(resumed.pending_repairs.flags[0].node, 'character_mei');
   assert.doesNotMatch(resumed.instructions, /REPAIRS OWED/);
-  // repair it: the flag closes and the owed list disappears
-  await changeGraph(store, { project_id, forms: { locations: [{ name: 'Lane', time_points: ['time_point_0001'] }], time_point: [{ time_point: 'time_point_0001', location: 'Lane', cast: ['Mei'] }] } });
+  // answer it: the flag closes and the owed list disappears
+  await changeGraph(store, { project_id, forms: { flag: [{ flag: resumed.pending_repairs.flags[0].flag, status: 'resolved' }] } });
   const after = await issueJob(store, project_id);
   assert.equal(after.pending_repairs, undefined);
 });
@@ -34,8 +46,7 @@ test('the last submit receipt survives a lost reply, and a resubmit gets it back
   const resumed = await issueJob(store, project_id);
   assert.equal(resumed.last_submit.job, job.job);
   assert.equal(resumed.last_submit.written, r.written);
-  assert.equal(resumed.last_submit.rejected_total, 1);
-  assert.equal(resumed.last_submit.rejected[0].time_point, 'time_point_0001');
+  assert.equal(resumed.last_submit.rejected_total, 0);
   const nodesBefore = await store.list('sa_nodes', { project_id });
   const again = await submitJob(store, { project_id, job: job.job, forms: { characters: [{ name: 'Mei', time_points: ['time_point_0001'] }] } });
   assert.equal(again.accepted, false);

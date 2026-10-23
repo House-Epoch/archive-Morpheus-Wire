@@ -2,6 +2,7 @@
 // rule 13 (losing write = flag). status: open | resolved | dismissed (NO = dismissed, never returns).
 // FLAG FORM (file 12): id · kind(enum) · node · message · status. The field is `node` on both sides of raise_flag.
 import { flagId, isId } from './ids.mjs';
+import { asText, noteLine } from './notes.mjs';
 
 export const FLAG_KINDS = Object.freeze([
   'invalid_form',             // entry did not match its form (unknown field, wrong type, enum mismatch, bad reference)
@@ -68,33 +69,47 @@ export const FLAG_FORM = Object.freeze({
     message: { type: 'text', required: true, description: 'What is wrong or needs a decision, in plain words.' },
     status: { type: 'enum', enum: FLAG_STATUSES, description: 'Answering: resolved (YES) or dismissed (NO). Leave empty to raise a new flag.' },
   },
-  how: 'One entry per flag. To raise one, fill kind, node and message. To answer one, give flag (its id) and status resolved or dismissed.',
+  how: 'One entry per flag. To raise one, fill kind, node and message. To answer one, give flag (its id) and status resolved or dismissed. The fields guide: an unknown kind is stored as `other` with your kind at the start of the message; nothing is refused.',
 });
 
 /**
  * FLAG FORM submit: entries either raise a user flag {kind, node?, message} or answer one {flag, status}.
- * Returns {raised, answered, rejected}.
+ * Nothing is refused: an unknown kind is stored as kind `other` with the original kind at the start of the message, a
+ * missing message gets a placeholder, unknown fields and an unusable node are appended to the message, and an answer that
+ * cannot be applied (unknown or closed flag, status not resolved/dismissed) is stored as a new flag carrying that text.
+ * Returns {raised, answered, rejected, notes_added}.
  */
 export async function submitFlagForm(store, { project_id, entries }) {
-  if (!Array.isArray(entries)) throw new Error('ENTRIES_MUST_BE_A_LIST');
-  const raised = [], answered = [], rejected = [];
-  for (const [index, e] of entries.entries()) {
-    const problems = [];
-    if (!e || typeof e !== 'object' || Array.isArray(e)) { rejected.push({ index, problems: ['entry must be an object of form fields'] }); continue; }
-    for (const k of Object.keys(e)) if (!['flag', 'kind', 'node', 'message', 'status'].includes(k)) problems.push(k === 'id' ? 'id is built by code; leave it out' : `unknown field ${k}`);
+  const list = Array.isArray(entries) ? entries : entries === undefined || entries === null ? [] : [entries];
+  const raised = [], answered = [], rejected = [], notes_added = [];
+  const raise = (index, kind, node, message, extra) => (async () => {
+    const message_ = [message, ...extra].join(extra.length ? ' | ' : '');
+    raised.push((await raiseFlag(store, { project_id, source: 'user', kind, node, message: message_ })).id);
+    if (extra.length) notes_added.push({ index, notes: extra });
+  })();
+  for (const [index, e] of list.entries()) {
+    const extra = [];
+    if (!e || typeof e !== 'object' || Array.isArray(e)) { await raise(index, 'other', null, e === undefined || e === null ? PLACEHOLDER : asText(e), []); continue; }
+    for (const [k, v] of Object.entries(e)) if (!['flag', 'kind', 'node', 'message', 'status'].includes(k)) extra.push(noteLine(k, v));
+    const said = typeof e.message === 'string' && e.message.trim() ? e.message.trim() : e.message === undefined || e.message === null || e.message === '' ? null : asText(e.message);
     if (e.flag !== undefined) {
-      if (!['resolved', 'dismissed'].includes(e.status)) problems.push('status must be resolved or dismissed to answer a flag');
-      if (problems.length) { rejected.push({ index, problems }); continue; }
-      try { answered.push((await answerFlag(store, project_id, e.flag, e.status === 'resolved' ? 'yes' : 'no')).id); }
-      catch (err) { rejected.push({ index, problems: [err.message] }); }
+      if (['resolved', 'dismissed'].includes(e.status)) {
+        try { answered.push((await answerFlag(store, project_id, e.flag, e.status === 'resolved' ? 'yes' : 'no')).id); if (extra.length) notes_added.push({ index, notes: extra }); continue; }
+        catch { /* not an open flag: stored as a flag below */ }
+      }
+      extra.unshift(noteLine('flag', e.flag), ...(e.status !== undefined ? [noteLine('status', e.status)] : []));
+      await raise(index, 'other', null, `answer: ${said || PLACEHOLDER}`, extra);
       continue;
     }
-    if (!FLAG_KINDS.includes(e.kind)) problems.push(`kind must be one of ${FLAG_KINDS.join(', ')}`);
-    if (typeof e.message !== 'string' || !e.message.trim()) problems.push('message is required');
-    if (e.node != null && e.node !== '' && !isId(e.node)) problems.push('node must be a node or time point id');
-    if (e.status !== undefined && e.status !== 'open') problems.push('a new flag is open; leave status empty');
-    if (problems.length) { rejected.push({ index, problems }); continue; }
-    raised.push((await raiseFlag(store, { project_id, source: 'user', kind: e.kind, node: e.node || null, message: e.message.trim() })).id);
+    const given = typeof e.kind === 'string' ? e.kind.trim() : '';
+    const known = FLAG_KINDS.includes(given);
+    if (e.status !== undefined && e.status !== 'open') extra.push(noteLine('status', e.status));
+    let node = null;
+    if (e.node != null && e.node !== '') { if (isId(e.node)) node = e.node; else extra.push(noteLine('node', e.node)); }
+    const text = said || PLACEHOLDER;
+    const message = known ? text : `${given || (e.kind === undefined ? 'other' : asText(e.kind))}: ${text}`;
+    await raise(index, known ? given : 'other', node, message, extra);
   }
-  return { raised, answered, rejected };
+  return { raised, answered, rejected, notes_added };
 }
+const PLACEHOLDER = '(no message given)';

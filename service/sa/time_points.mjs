@@ -3,9 +3,12 @@
 // the agent fills the rest through this form. Time of day is set only when stated and holds until the next stated
 // change (02, 10): an empty time_of_day carries over from the last time point that states one.
 // CAST billing is counted by code from the time points, never filled by the agent.
-import { checkEntry, isEmpty } from './forms.mjs';
+import { splitEntry, asEntry, asList, isEmpty, GENERIC_KIND } from './forms.mjs';
 import { loadGraph } from './validator.mjs';
 import { raiseFlag } from './flags.mjs';
+import { createNode, updateNodeMerged } from './nodes.mjs';
+import { nodeId } from './ids.mjs';
+import { noteLine, mergeNotes } from './notes.mjs';
 
 export const TIME_OF_DAY = Object.freeze(['dawn', 'morning', 'midday', 'afternoon', 'late_afternoon', 'dusk', 'evening', 'night']);
 
@@ -31,38 +34,55 @@ export function buildTimePointForm(graph = null) {
     time_points: graph ? [...graph.timePoints].sort() : undefined,
     how: 'One entry per time point: give time_point (its id) and the fields you can fill from its text. id, order and source_span are set by code. ' +
       'location, cast and props take ids from the options, or the exact names of nodes written in this same submit (they are written before time points). ' +
-      'An empty list or empty text means "none here"; a field left out is flagged as not yet captured.',
+      'An empty list or empty text means "none here"; a field left out is flagged as not yet captured. The fields guide: anything that does not fit (unknown field, value that is not an option, unknown time point) is kept as text in a notes node, never refused.',
   };
 }
 
 /**
  * Submit TIME POINT FORM entries: [{time_point, location?, cast?, props?, action?, dialogue?, time_of_day?}].
- * Only the fields given are written. Rejections and fields left out raise flags. Returns {written, rejected, flags}.
+ * Only the fields given are written. Nothing is refused: what fits a field is written to the time point; what does not
+ * (unknown field, enum miss, unresolved reference, unknown time point) is kept as text on a notes node for that time
+ * point. Fields left out raise a notice. Returns {written, rejected, flags}.
  */
 export async function submitTimePointForm(store, { project_id, entries }) {
-  if (!Array.isArray(entries)) throw new Error('ENTRIES_MUST_BE_A_LIST');
   const graph = await loadGraph(store, project_id);
   const written = [], rejected = [], flags = [];
   const flag = async (kind, node, message) => flags.push((await raiseFlag(store, { project_id, kind, node, message })).id);
-  for (const [index, entry] of entries.entries()) {
-    const tp = entry?.time_point;
-    const { problems, values } = checkEntry('time_point', entry && typeof entry === 'object' ? Object.fromEntries(Object.entries(entry).filter(([k]) => k !== 'time_point')) : entry,
-      graph, TIME_POINT_FIELDS, { nameRequired: false });
-    if (!graph.timePoints.has(tp)) problems.push(`time_point ${tp} does not exist; pick from time_points`);
-    if (problems.length) {
-      await flag('invalid_form', graph.timePoints.has(tp) ? tp : null, `time point entry ${index + 1}: ${problems.join('; ')}`);
-      rejected.push({ index, time_point: tp ?? null, problems: problems.map(message => ({ kind: 'invalid_form', message })) });
-      continue;
+  for (const [index, raw] of asList(entries).entries()) {
+    const { entry: e0 } = asEntry(raw);
+    const tp = e0.time_point;
+    const known = typeof tp === 'string' && graph.timePoints.has(tp);
+    const { values, lines } = splitEntry('time_point', raw, graph, TIME_POINT_FIELDS, { skip: ['time_point'] });
+    if (e0.time_point !== undefined && !known) lines.push(noteLine('time_point', tp));
+    if (known) {
+      const patch = {};
+      for (const [k, v] of Object.entries(values)) patch[k] = k === 'location' || k === 'action' || k === 'time_of_day' ? (isEmpty(v) ? null : v) : (v ?? []);
+      const row = await store.update('sa_time_points', { project_id, id: tp }, patch);
+      await resolveRepairedRejections(store, project_id, tp, Object.keys(values));
+      const missing = FLAGGED_WHEN_MISSING.filter(f => !(f in values) && isEmpty(row[f]));
+      if (missing.length) await flag('empty_optional_field', tp, `${tp}: not yet captured: ${missing.join(', ')}`);
     }
-    const patch = {};
-    for (const [k, v] of Object.entries(values)) patch[k] = k === 'location' || k === 'action' || k === 'time_of_day' ? (isEmpty(v) ? null : v) : (v ?? []);
-    const row = await store.update('sa_time_points', { project_id, id: tp }, patch);
-    await resolveRepairedRejections(store, project_id, tp, Object.keys(values));
-    const missing = FLAGGED_WHEN_MISSING.filter(f => !(f in values) && isEmpty(row[f]));
-    if (missing.length) await flag('empty_optional_field', tp, `${tp}: not yet captured: ${missing.join(', ')}`);
-    written.push({ index, time_point: tp });
+    const kept = known ? lines : [...lines, ...Object.entries(values).map(([k, v]) => noteLine(k, v))];   // an unknown time point keeps every field as text
+    let note = null;
+    if (kept.length) note = await attachTimePointNotes(store, graph, project_id, typeof tp === 'string' && tp.trim() ? tp.trim() : null, known, kept);
+    written.push({ index, time_point: known ? tp : null, notes_added: kept, ...(note ? { notes_node: note } : {}) });
   }
   return { written, rejected, flags };
+}
+
+// Text that does not fit a time point lives on one notes node per time point (create it, or append to it); the node
+// links the time point when it exists, so it is found from that moment.
+async function attachTimePointNotes(store, graph, project_id, tp, known, lines) {
+  const name = `${tp || 'time point'} notes`, found = [...graph.nodes.values()].find(n => n.kind === GENERIC_KIND && n.name === name);
+  if (found) {
+    const r = await updateNodeMerged(store, { project_id, id: found.id, reason: 'time point notes added',
+      build: cur => { const m = mergeNotes(cur.fields?.notes, lines); return m.added.length ? { fields: { ...cur.fields, notes: m.text } } : null; } });
+    if (!r.missing) { graph.nodes.set(found.id, r.node); return found.id; }
+  }
+  const id = nodeId(GENERIC_KIND, name, x => graph.nodes.has(x) || graph.reservedIds?.has(x));
+  const node = await createNode(store, { project_id, id, kind: GENERIC_KIND, name, fields: { notes: mergeNotes('', lines).text }, time_points: known ? [tp] : [] });
+  graph.nodes.set(id, node);
+  return id;
 }
 
 // A rejected time point entry raises `invalid_form` ("time point entry N: location must ...; cast must ...").

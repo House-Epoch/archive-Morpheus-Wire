@@ -177,21 +177,20 @@ test('published loop output schemas match actual HTTP structured results, with e
  }finally{await sa.close();}
 });
 
-test('actual stale node submission returns an exact refresh read before corrected writing',async()=>{
+test('a stale node submission lands on the current version: nothing rejected, no refresh read owed',async()=>{
  const store=createMemoryStore(),p=await createProject(store,{owner_id:'user_writer',name:'Conflict refresh'});
  await store.insert('sa_time_points',{project_id:p.id,id:'time_point_0001',order:1,text:'Ren waits.'});
  await store.insert('sa_nodes',{project_id:p.id,id:'character_ren',kind:'characters',level:4,name:'Ren',description:'Already recorded.',fields:{},version:2,time_points:['time_point_0001']});
  const reply=await submitJob(store,{project_id:p.id,job:'extract_time_point_0001',forms:{
   characters:[{node:'character_ren',expected_version:1,description:'A stale edit.'}],
  }});
- assert.equal(reply.rejected[0].node,'character_ren');
- assert.equal(reply.rejected[0].problems[0].kind,'write_conflict');
- assert.equal(reply.next_action.kind,'submit_forms');
- assert.deepEqual(reply.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id:p.id,node:'character_ren'}}]);
- assert.match(reply.continuation,/Before any corrected write/);
- assert.match(reply.continuation,/never increment a stale version/);
- assert.equal((await store.get('sa_nodes',{project_id:p.id,id:'character_ren'})).version,2);
- assert.equal(Object.hasOwn(reply.next_action.read_before_write[0].arguments,'expected_version'),false);
+ assert.deepEqual(reply.rejected,[]);
+ assert.equal(reply.written,1);
+ assert.equal(Object.hasOwn(reply.next_action,'read_before_write'),false);
+ assert.doesNotMatch(reply.continuation||'',/Before any corrected write/);
+ const node=await store.get('sa_nodes',{project_id:p.id,id:'character_ren'});
+ assert.equal(node.version,3);
+ assert.equal(node.description,'A stale edit.');
 });
 test('refresh reads are conflict-only, deduplicated and never inferred from messages or targets',()=>{
  const conflict=node=>({node,problems:[{kind:'write_conflict',message:'Current version changed.'}]});
@@ -224,30 +223,24 @@ test('missing project context or malformed rejected node never produces a guesse
  assert.equal(Object.hasOwn(malformed.next_action,'read_before_write'),false);
 });
 
-test('rejected direct changes receive exact conflict reads without asserting unchecked graph state',async()=>{
+test('direct changes against a stale version land on the current version and read back',async()=>{
  const sa=await startStoryAtom(),nik=await sa.signIn('Direct conflict');
  try{
   const start=await sa.call(nik.token,'story_atom_start',{name:'Direct repair',text:'Ren waits.'});
   await settled(start.run);
   await sa.store.insert('sa_nodes',{project_id:start.project_id,id:'character_ren',kind:'characters',level:4,name:'Ren',description:'Already recorded.',fields:{},version:2,time_points:['time_point_0001']});
-  const failed=await sa.call(nik.token,'story_atom_change',{project_id:start.project_id,forms:{
-   characters:[{node:'character_ren',expected_version:1,description:'A stale direct edit.'}],
+  const landed=await sa.call(nik.token,'story_atom_change',{project_id:start.project_id,forms:{
+   characters:[{node:'character_ren',expected_version:1,description:'A stale direct edit.',mood:'wary'}],
   }});
-  assert.equal(failed.written,0);
-  assert.equal(failed.rejected[0].problems[0].kind,'write_conflict');
-  assert.equal(failed.next_action.kind,'continue');
-  assert.deepEqual(failed.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id:start.project_id,node:'character_ren'}}]);
-  assert.match(failed.continuation,/never increment a stale version/);
-  for(const key of ['done','graph_done','completion_scope'])assert.equal(Object.hasOwn(failed,key),false,key);
+  assert.equal(landed.written,1);
+  assert.deepEqual(landed.rejected,[]);
+  assert.equal(Object.hasOwn(landed,'next_action'),false);
+  assert.equal(Object.hasOwn(landed,'continuation'),false);
+  for(const key of ['done','graph_done','completion_scope'])assert.equal(Object.hasOwn(landed,key),false,key);
   const current=await sa.call(nik.token,'story_atom_node',{project_id:start.project_id,node:'character_ren'});
-  assert.equal(current.node.version,2);
-  const changed=await sa.call(nik.token,'story_atom_change',{project_id:start.project_id,forms:{
-   characters:[{node:'character_ren',expected_version:current.node.version,description:'A reconciled edit.'}],
-  }});
-  assert.equal(changed.written,1);
-  assert.deepEqual(changed.rejected,[]);
-  assert.equal(Object.hasOwn(changed,'next_action'),false);
-  assert.equal(Object.hasOwn(changed,'continuation'),false);
+  assert.equal(current.node.version,3);
+  assert.equal(current.node.description,'A stale direct edit.');
+  assert.equal(current.node.fields.notes,'mood: wary');
  }finally{await sa.close();}
 });
 
@@ -273,7 +266,7 @@ test('semantic sequencing code requires a source read; other invalid forms and m
  assert.match(reply.continuation,/Before any corrected write/);
  assert.equal(Object.hasOwn(reply.next_action.read_before_write[0].arguments,'expected_version'),false);
 });
-test('actual mixed-source change emits a fresh read before semantic retry and preserves successful receipt shape',async()=>{
+test('a LEVEL update and its semantic fact in one change both land on the same source',async()=>{
  const sa=await startStoryAtom(),nik=await sa.signIn('Semantic sequence');
  try{
   const start=await sa.call(nik.token,'story_atom_start',{name:'Semantic sequencing',text:'Ren lights the lantern.'});
@@ -286,26 +279,14 @@ test('actual mixed-source change emits a fresh read before semantic retry and pr
    action:[{node:fact.node,expected_version:1,description:'Ren lights the lantern.'}],semantic_relation:[fact],
   }});
   assert.ok(!envelope.isError);
-  const failed=envelope.structuredContent;
-  assert.deepEqual(failed,JSON.parse(envelope.content[0].text));
-  assert.equal(failed.written,1);
-  assert.equal(failed.rejected[0].problems[0].code,'semantic_source_update_requires_reread');
-  assert.equal(failed.rejected[0].current_version,2);
-  assert.equal(failed.next_action.kind,'continue');
-  assert.deepEqual(failed.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id:start.project_id,node:fact.node}}]);
-  assert.deepEqual(failed.rejected[0].recovery.arguments,failed.next_action.read_before_write[0].arguments);
-  for(const key of ['done','graph_done','completion_scope'])assert.equal(Object.hasOwn(failed,key),false,key);
-  const read=failed.next_action.read_before_write[0];
-  const current=await sa.call(nik.token,read.tool,read.arguments);
-  assert.equal(current.node.version,2);
-  assert.equal(current.node.description,'Ren lights the lantern.');
-  assert.deepEqual(current.semantic_relations,[]);
-  const changed=await sa.call(nik.token,'story_atom_change',{project_id:start.project_id,forms:{semantic_relation:[{...fact,expected_version:current.node.version}]}});
-  assert.equal(changed.written,1);assert.deepEqual(changed.rejected,[]);
-  assert.equal(Object.hasOwn(changed,'next_action'),false);
-  assert.equal(Object.hasOwn(changed,'continuation'),false);
+  const result=envelope.structuredContent;
+  assert.deepEqual(result,JSON.parse(envelope.content[0].text));
+  assert.equal(result.written,2);
+  assert.deepEqual(result.rejected,[]);
+  assert.equal(Object.hasOwn(result,'next_action'),false);
   const stored=await sa.call(nik.token,'story_atom_node',{project_id:start.project_id,node:fact.node});
   assert.equal(stored.node.version,3);
+  assert.equal(stored.node.description,'Ren lights the lantern.');
   assert.equal(stored.semantic_relations[0].target,'character_ren');
  }finally{await sa.close();}
 });

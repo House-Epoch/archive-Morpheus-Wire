@@ -30,15 +30,16 @@ test('the whole SA-1 flow runs on the Supabase store: ingest -> forms -> pending
   const win = await submitForm(store, { project_id, kind: 'characters', entries: [{ node: 'character_evan_mercer', expected_version: 1, appearance: 'red hair' }] });
   assert.deepEqual(win.written[0].stale, ['goal_escape']);
   const lose = await submitForm(store, { project_id, kind: 'characters', entries: [{ node: 'character_evan_mercer', expected_version: 1, appearance: 'blond' }] });
-  assert.equal(lose.rejected[0].problems[0].kind, 'write_conflict');
+  assert.deepEqual(lose.rejected, []);   // stale expected_version: re-read and applied to the current version
+  assert.equal(lose.written[0].version, 3);
 
   await markLivingStageComplete(store, project_id);
   const late = await submitForm(store, { project_id, kind: 'props', entries: [{ name: 'Lighter', time_points: at }] });
   assert.deepEqual(late.rejected, []);   // no parent: the node stays as it is
 
   const kinds = (await openFlags(store, project_id)).map(f => f.kind);
-  assert.ok(kinds.includes('write_conflict') && kinds.includes('missing_born_from'));
-  assert.deepEqual(fake.db.get('sa_node_versions').filter(v => v.node_id === 'character_evan_mercer').map(v => v.version), [1, 2]);
+  assert.ok(!kinds.includes('write_conflict') && kinds.includes('missing_born_from'));
+  assert.deepEqual(fake.db.get('sa_node_versions').filter(v => v.node_id === 'character_evan_mercer').map(v => v.version), [1, 2, 3]);
   assert.ok(fake.calls.every(c => c.headers.apikey === 'sb_secret_test'));
 });
 

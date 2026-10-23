@@ -26,17 +26,20 @@ test('first extract job: time points reference same-submit nodes by exact name',
   assert.deepEqual(row.props, ['prop_lanterns_of_the_lu_xian_pavilion']);
 });
 
-test('ids still work, unknown names still reject, and the message names both options', async () => {
+test('ids still work, unknown names are kept as text', async () => {
   const { store, project_id } = await projectWithTimePoints(2);
   await changeGraph(store, { project_id, forms: { locations: [{ name: 'Lu Xian Pavilion', time_points: ['time_point_0001'] }] } });
   const ok = await changeGraph(store, { project_id, forms: { time_point: [{ time_point: 'time_point_0001', location: 'location_lu_xian_pavilion' }] } });
   assert.deepEqual(ok.rejected, []);
   const bad = await changeGraph(store, { project_id, forms: { time_point: [{ time_point: 'time_point_0002', location: 'Nowhere House' }] } });
-  assert.equal(bad.rejected.length, 1);
-  assert.match(bad.rejected[0].problems[0].message, /exact name of a node written in this submit/);
+  assert.deepEqual(bad.rejected, []);
+  assert.equal((await tpRow(store, project_id, 'time_point_0002')).location ?? null, null);
+  assert.deepEqual(bad.results, undefined);
+  const notes = (await store.list('sa_nodes', { project_id })).find(n => n.name === 'time_point_0002 notes');
+  assert.equal(notes.fields.notes, 'location: Nowhere House');
 });
 
-test('a name never resolves to the wrong kind and an ambiguous name is rejected with the candidates', async () => {
+test('a name never resolves to the wrong kind and an ambiguous name is kept as text', async () => {
   const { store, project_id } = await projectWithTimePoints(2);
   await changeGraph(store, { project_id, forms: {
     characters: [{ name: 'Lin', time_points: ['time_point_0001'] }],
@@ -44,14 +47,17 @@ test('a name never resolves to the wrong kind and an ambiguous name is rejected 
   } });
   // kind-scoped: "Lin" as a location matches nothing
   const wrongKind = await changeGraph(store, { project_id, forms: { time_point: [{ time_point: 'time_point_0001', location: 'Lin' }] } });
-  assert.equal(wrongKind.rejected.length, 1);
+  assert.deepEqual(wrongKind.rejected, []);
+  assert.equal((await tpRow(store, project_id, 'time_point_0001')).location ?? null, null);
   // two characters named alike after normalization -> ambiguous
   await changeGraph(store, { project_id, forms: { characters: [{ name: 'lin ', time_points: ['time_point_0002'] }] } });
   const graph = await loadGraph(store, project_id);
   assert.equal([...graph.nodes.values()].filter(n => n.kind === 'characters').length, 2);
   const amb = await changeGraph(store, { project_id, forms: { time_point: [{ time_point: 'time_point_0002', cast: ['Lin'] }] } });
-  assert.equal(amb.rejected.length, 1);
-  assert.match(amb.rejected[0].problems[0].message, /matches several nodes \(character_lin, character_lin_2\)/);
+  assert.deepEqual(amb.rejected, []);
+  assert.deepEqual((await tpRow(store, project_id, 'time_point_0002')).cast ?? [], []);
+  const notes = (await store.list('sa_nodes', { project_id })).find(n => n.name === 'time_point_0002 notes');
+  assert.equal(notes.fields.notes, 'cast: ["Lin"]');
 });
 
 test('higher-level forms reference lower-level nodes by name in the same submit (wardrobe worn_by, location parent)', async () => {
