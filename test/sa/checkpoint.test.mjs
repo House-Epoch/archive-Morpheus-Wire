@@ -1,5 +1,5 @@
 // Checkpoint: an agent that returns after an interruption (dead host, compacted context, lost reply)
-// must see the repairs it still owes and the receipt of its last submit, not only the next job.
+// must see the receipt of its last submit, not only the next job.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { issueJob, submitJob, changeGraph } from '../../service/sa/pass.mjs';
@@ -15,19 +15,13 @@ async function submitWithRejection() {
   return { ...x, job, r };
 }
 
-test('a returning agent sees repairs still owed from an earlier submit', async () => {
+test('a returning agent is owed no repairs from an earlier submit (13f): the rejection stays in the receipt only', async () => {
   const { store, project_id, r } = await submitWithRejection();
   assert.equal(r.rejected.length, 1);
-  // fresh agent: only story_atom_next, no memory of the reply above
   const resumed = await issueJob(store, project_id);
-  assert.equal(resumed.pending_repairs.count, 1);
-  assert.equal(resumed.pending_repairs.flags[0].node, 'time_point_0001');
-  assert.match(resumed.instructions, /REPAIRS OWED: 1 rejected entry/);
-  // repair it: the flag closes and the owed list disappears
-  await changeGraph(store, { project_id, forms: { locations: [{ name: 'Lane', time_points: ['time_point_0001'] }], time_point: [{ time_point: 'time_point_0001', location: 'Lane', cast: ['Mei'] }] } });
-  const after = await issueJob(store, project_id);
-  assert.equal(after.pending_repairs, undefined);
-  assert.doesNotMatch(after.instructions, /REPAIRS OWED/);
+  assert.equal(resumed.pending_repairs, undefined);
+  assert.doesNotMatch(resumed.instructions, /REPAIRS OWED/);
+  assert.equal(resumed.last_submit.rejected_total, 1);
 });
 
 test('the last submit receipt survives a lost reply, and a resubmit gets it back instead of a bare refusal', async () => {

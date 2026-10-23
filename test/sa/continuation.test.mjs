@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {withContinuation} from '../../service/sa/continuation.mjs';
+import {withContinuation,withRejectedChange} from '../../service/sa/continuation.mjs';
 import {TOOLS,CONTINUATION_OUTPUT_SCHEMA} from '../../service/sa/tools.mjs';
 import {startStoryAtom} from '../helpers/sa_server.mjs';
 import {settled} from '../../service/sa/runs.mjs';
@@ -51,18 +51,16 @@ test('failed ingestion preserves recovery and cannot become a graph submission o
  assert.equal(storage.next_action.retry_source,false);
  assert.deepEqual(storage.next_action.requires,['storage_or_processing_repair']);
 });
-test('rejected entries require change without replaying accepted entries, including after validation',()=>{
+test('rejected entries in a submit never turn the loop back (13f): the next job continues and done is not blocked',()=>{
  const r=withContinuation({accepted:true,rejected:[{kind:'characters',entry:2,problem:'invalid ref'}],next:{project_id,done:false,stage:'cleanup',job:'cleanup_time_point_0001'}});
- assert.equal(r.next_action.kind,'repair_forms');
- assert.equal(r.next_action.only_rejected_entries,true);
- assert.equal(r.next_action.tool,'story_atom_change');
- assert.deepEqual(r.next_action.after,{tool:'story_atom_next',arguments:{project_id}});
+ assert.equal(r.next_action.kind,'submit_forms');
+ assert.equal(r.next_action.arguments.job,'cleanup_time_point_0001');
  assert.equal(r.resume.job,'cleanup_time_point_0001');
  const rejectedAtEnd=withContinuation({rejected_kinds:[{kind:'unknown'}],next:{project_id,done:true,stage:'satisfied',job:null}});
  assert.equal(rejectedAtEnd.graph_done,true);
- assert.equal(rejectedAtEnd.done,false);
- assert.equal(rejectedAtEnd.loop_status,'NOT SATISFIED');
- assert.equal(rejectedAtEnd.next_action.kind,'repair_forms');
+ assert.equal(rejectedAtEnd.done,true);
+ assert.equal(rejectedAtEnd.loop_status,'SATISFIED');
+ assert.equal(rejectedAtEnd.next_action.kind,'complete');
 });
 test('a paused or nonactionable response cannot invent a submission',()=>{
  const pause=withContinuation({project_id,status:'paused',done:false,job:'extract_time_point_0002'});
@@ -119,11 +117,9 @@ test('server completion, stale submissions and later invalidation have accurate 
  assert.equal(stale.done,true);
  assert.equal(stale.next_action.kind,'complete');
  await store.insert('sa_nodes',{project_id:p.id,id:'time_opening',kind:'time',level:1,name:'Opening',fields:{},version:1,time_points:[]});
- const repair=await issueJob(store,p.id);
- assert.equal(repair.done,false);
- assert.equal(repair.next_action.kind,'repair_forms');
- assert.equal(repair.next_action.only_rejected_entries,false);
- assert.match(repair.continuation,/story_atom_change/);
+ const still=await issueJob(store,p.id);   // 13f: a node without a parent or time point link does not reopen a finished pass
+ assert.equal(still.done,true);
+ assert.equal(still.next_action.kind,'complete');
 });
 test('the highest-priority loop contract is inside the first 512 skill/agent characters',()=>{
  for(const path of ['../../AGENTS.md','../../skill/SKILL.md']){
@@ -186,16 +182,18 @@ test('actual stale node submission returns an exact refresh read before correcte
  }});
  assert.equal(reply.rejected[0].node,'character_ren');
  assert.equal(reply.rejected[0].problems[0].kind,'write_conflict');
- assert.equal(reply.next_action.kind,'repair_forms');
- assert.deepEqual(reply.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id:p.id,node:'character_ren'}}]);
- assert.match(reply.continuation,/Before any corrected write/);
- assert.match(reply.continuation,/never increment a stale version/);
+ assert.equal(reply.next_action.kind,'submit_forms');   // 13f: the rejection is reported, the loop continues
+ assert.equal(Object.hasOwn(reply.next_action,'read_before_write'),false);
+ const direct=withRejectedChange({project_id:p.id,rejected:reply.rejected});   // the exact refresh read is for a later story_atom_change
+ assert.deepEqual(direct.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id:p.id,node:'character_ren'}}]);
+ assert.match(direct.continuation,/Before any corrected write/);
+ assert.match(direct.continuation,/never increment a stale version/);
  assert.equal((await store.get('sa_nodes',{project_id:p.id,id:'character_ren'})).version,2);
- assert.equal(Object.hasOwn(reply.next_action.read_before_write[0].arguments,'expected_version'),false);
+ assert.equal(Object.hasOwn(direct.next_action.read_before_write[0].arguments,'expected_version'),false);
 });
 test('refresh reads are conflict-only, deduplicated and never inferred from messages or targets',()=>{
  const conflict=node=>({node,problems:[{kind:'write_conflict',message:'Current version changed.'}]});
- const r=withContinuation({project_id,rejected:[
+ const r=withRejectedChange({project_id,rejected:[
   conflict('character_ren'),conflict('character_ren'),conflict('character_ivo'),
   {node:'prop_lantern',problems:[{kind:'invalid_form',message:'Wrong reference.'}]},
   {node:null,problems:[{kind:'write_conflict',message:'character_guessed should not be read'}]},
@@ -204,13 +202,13 @@ test('refresh reads are conflict-only, deduplicated and never inferred from mess
   {tool:'story_atom_node',arguments:{project_id,node:'character_ren'}},
   {tool:'story_atom_node',arguments:{project_id,node:'character_ivo'}},
  ]);
- const plain=withContinuation({project_id,rejected:[{node:'prop_lantern',problems:[{kind:'invalid_form'}]}],next:{project_id,done:false,job:'cleanup_time_point_0001'}});
+ const plain=withRejectedChange({project_id,rejected:[{node:'prop_lantern',problems:[{kind:'invalid_form'}]}],next:{project_id,done:false,job:'cleanup_time_point_0001'}});
  assert.equal(Object.hasOwn(plain.next_action,'read_before_write'),false);
  assert.doesNotMatch(plain.continuation,/Before any corrected write/);
 });
 test('conflict refresh list is bounded and reports remaining unique returned nodes',()=>{
  const rejected=Array.from({length:16},(_,i)=>({node:'character_test_'+i,problems:[{kind:'write_conflict'}]}));
- const r=withContinuation({project_id,rejected,next:{project_id,done:false,stage:'cleanup',job:'cleanup_time_point_0001'}});
+ const r=withRejectedChange({project_id,rejected,next:{project_id,done:false,stage:'cleanup',job:'cleanup_time_point_0001'}});
  assert.equal(r.next_action.read_before_write.length,12);
  assert.equal(r.next_action.read_before_write_more,4);
  assert.deepEqual(r.next_action.read_before_write[11],{tool:'story_atom_node',arguments:{project_id,node:'character_test_11'}});
@@ -218,9 +216,9 @@ test('conflict refresh list is bounded and reports remaining unique returned nod
 });
 test('missing project context or malformed rejected node never produces a guessed refresh action',()=>{
  const rejected=[{node:'character_ren',problems:[{kind:'write_conflict'}]}];
- const missing=withContinuation({rejected,next:{done:false,job:'cleanup_time_point_0001'}});
+ const missing=withRejectedChange({rejected,next:{done:false,job:'cleanup_time_point_0001'}});
  assert.equal(Object.hasOwn(missing.next_action,'read_before_write'),false);
- const malformed=withContinuation({project_id,rejected:[{node:'character_ren; guessed-command',problems:[{kind:'write_conflict'}]}],next:{project_id,done:false,job:'cleanup_time_point_0001'}});
+ const malformed=withRejectedChange({project_id,rejected:[{node:'character_ren; guessed-command',problems:[{kind:'write_conflict'}]}],next:{project_id,done:false,job:'cleanup_time_point_0001'}});
  assert.equal(Object.hasOwn(malformed.next_action,'read_before_write'),false);
 });
 
@@ -255,16 +253,16 @@ test('conflict refresh accepts long generated node IDs using the shared identifi
  const node=nodeId('characters','A'.repeat(260));
  assert.ok(node.length>200);
  assert.equal(isId(node),true);
- const reply=withContinuation({project_id,rejected:[{node,problems:[{kind:'write_conflict'}]}],next:{project_id,done:false,stage:'cleanup',job:'cleanup_time_point_0001'}});
+ const reply=withRejectedChange({project_id,rejected:[{node,problems:[{kind:'write_conflict'}]}],next:{project_id,done:false,stage:'cleanup',job:'cleanup_time_point_0001'}});
  assert.deepEqual(reply.next_action.read_before_write,[{tool:'story_atom_node',arguments:{project_id,node}}]);
- const malformed=withContinuation({project_id,rejected:[{node:'character__empty_segment',problems:[{kind:'write_conflict'}]}],next:{project_id,done:false,job:'cleanup_time_point_0001'}});
+ const malformed=withRejectedChange({project_id,rejected:[{node:'character__empty_segment',problems:[{kind:'write_conflict'}]}],next:{project_id,done:false,job:'cleanup_time_point_0001'}});
  assert.equal(isId('character__empty_segment'),false);
  assert.equal(Object.hasOwn(malformed.next_action,'read_before_write'),false);
 });
 
 test('semantic sequencing code requires a source read; other invalid forms and message text do not',()=>{
  const sequencing={node:'action_lights_lantern',problems:[{kind:'invalid_form',code:'semantic_source_update_requires_reread'}]};
- const reply=withContinuation({project_id,rejected:[
+ const reply=withRejectedChange({project_id,rejected:[
   sequencing,sequencing,
   {node:'prop_lantern',problems:[{kind:'invalid_form',message:'semantic_source_update_requires_reread'}]},
   {node:'character_ren',problems:[{kind:'invalid_form',code:'unknown_code'}]},

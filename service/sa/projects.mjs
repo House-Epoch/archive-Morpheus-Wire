@@ -1,7 +1,6 @@
 // PROJECTS + USERS - Story Atom owns both (DECIDED Oct 19). Ids are code-built: user_<name>, project_<name>.
 // User ids are authoritative for Story Atom and Morpheus Wire alike (the shared token carries them).
 import { projectId, userId } from './ids.mjs';
-import { validateProject } from './validator.mjs';
 
 async function insertWithSuffix(store, table, base, row) {
   for (let n = 1; n < 1000; n++) {
@@ -47,13 +46,11 @@ export async function ownedProject(store, user_id, project_id) {
 
 export const listProjects = (store, owner_id) => store.list('sa_projects', { owner_id }, { order: 'created_at.asc' });
 
-// After the LIVING STAGE has run, born_from must be complete (rule 15). Marking it complete re-runs the validator over
-// every node written before (MIGRATION step 7): each mismatch is a flag, never a silent fix.
+// Marking the LIVING STAGE complete only records the time (13f): no graph-wide validator sweep, no flags, no gate.
 export async function markLivingStageComplete(store, id, at = new Date().toISOString()) {
   const project = await store.update('sa_projects', { id }, { living_stage_completed_at: at });
   if (!project) throw new Error('NO_SUCH_PROJECT');
-  const validation = await validateProject(store, id);
-  return { project, validation };
+  return { project };
 }
 
 // New source re-opens the living stage for the new time points: born_from may be pending again until it has run (rule 15).

@@ -6,6 +6,7 @@ action — each physical thing that happens and moves the story, labelled briefl
 dialogue — each line of speech or on-screen text. The label is the EXACT words as written, verbatim, not a summary. EVERY dialogue gets dialogue -spoken_by-> its speaker; speaker unknown = character_off_screen. Text with no speaker on a black or intro screen (titles, credits, transitions) = "kind": "on_screen_text" and no speaker.
 time_of_day — ONLY when the text states or plainly shows it (night, dawn, late afternoon). One node per stated time of day, e.g. time_of_day_night. Not stated = no node; it carries over from the last one.
 NAMES: use the fullest name as written, titles attached (Officer Reed, Second Chance Records). If the thing already appears in the form's known list, select it instead of adding a new one.
+Full names only; never abbreviate or truncate a name.
 CLOSE THE OWNERS NOW: dialogue -spoken_by-> character, action -done_by-> character/prop/location/character_off_screen, prop -held_by-> character when held, whenever the text shows who. Truly unclear = no edge. Never guess.
 TOUCHES: every action -involves-> each prop, character or location it acts on or moves (action_chair_shifts -involves-> prop_chair; action_evan_climbs_stairs -involves-> location_last_light_side_stairs). Only what the text shows.
 BLOCKING: when the text says where a character is within the place, add character -positioned_at-> location with position: short words from the text ("on the stairs", "behind the counter"). No evidence = no edge. No other node types or connections.

@@ -49,7 +49,7 @@ test('born_from may be pending before the living stage, and is enforced after it
   const after = validateNode({ id: 'tone_bleak', kind: 'tone', born_from: ['genre_noir'], time_points: ['time_point_0001'] }, g, { pendingAllowed: false });
   assert.deepEqual(kinds(after), ['missing_born_from']);
   const emptyAfter = validateNode({ id: 'character_evan', kind: 'characters', born_from: [], time_points: ['time_point_0001'] }, g, { pendingAllowed: false });
-  assert.deepEqual(kinds(emptyAfter), ['missing_born_from']);
+  assert.deepEqual(kinds(emptyAfter), []);   // 13f: no parent is never a rejection
   // root kinds have no born_from at all
   assert.deepEqual(kinds(validateNode({ id: 'space_city', kind: 'space', born_from: [], time_points: ['time_point_0001'] }, g, { pendingAllowed: false })), []);
 });

@@ -71,7 +71,8 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.equal(r.done, false);
     assert.equal(r.loop_status, 'NOT SATISFIED');
     assert.match(r.continuation, /^NOT SATISFIED/);
-    assert.match(r.continuation, /repair only the rejected entries/);
+    assert.doesNotMatch(r.continuation, /repair only the rejected entries/);   // 13f: a rejected entry does not turn the loop back
+    assert.equal(r.next_action.kind, 'submit_forms');
     assert.equal(r.rejected_kinds[0].kind, 'goals');            // the extract stage does not write goals
     assert.ok(r.written >= 3);
     r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: r.next.job, forms: { characters: [{ name: 'Julie', time_points: [tp(2)] }] } });
@@ -89,12 +90,11 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.match(r.next.instructions, /core memory/);
     r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: 'living_stage', forms: {} });
     assert.equal(r.accepted, true);
-    // characters / locations / the duplicate Julie have empty born_from: the living stage validator flags them
-    assert.ok(r.validation.rejects >= 3);
-    assert.equal(r.next.done, false);
-    assert.equal(r.next.stage, 'repair');
-    assert.match(r.continuation, /Repair the listed validation problems/);
-    assert.ok(r.next.validation.rejects >= 3);
+    // characters / locations / the duplicate Julie have empty born_from: 13f, that is allowed; the last stage completes the pass
+    assert.equal(r.validation, undefined);
+    assert.equal(r.next.done, true);
+    assert.equal(r.next.stage, 'satisfied');
+    assert.equal(r.next_action.kind, 'complete');
     // reads
     const found = await sa.call(nik.token, 'story_atom_find', { project_id, query: 'julie' });
     assert.deepEqual(found.nodes.map(n => n.node), ['character_julie', 'character_julie_2']);
@@ -105,9 +105,10 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.deepEqual([win.time_points.length, win.time_points[0].location], [2, 'location_last_light_bar']);
     const src = await sa.call(nik.token, 'story_atom_source', { project_id, time_points: [tp(3)] });
     assert.equal(src.source[0].text, ' ' + words(60).split(' ').slice(50).join(' '));
-    // living stage writes through the same forms: born_from is now enforced, and first write wins
+    // living stage writes through the same forms: a node without a parent is written (13f), and first write wins
     const unparented = await sa.call(nik.token, 'story_atom_change', { project_id, forms: { characters: [{ node: 'character_julie', expected_version: 1, appearance: 'green coat' }] } });
-    assert.equal(unparented.rejected[0].problems[0].kind, 'missing_born_from');
+    assert.equal(unparented.written, 1);
+    assert.deepEqual(unparented.rejected, []);
     const ch = await sa.call(nik.token, 'story_atom_change', { project_id, forms: { goals: [{ node: 'goal_get_out', expected_version: 1, description: 'Leave before the storm.' }] } });
     assert.equal(ch.written, 1);
     const late = await sa.call(nik.token, 'story_atom_change', { project_id, forms: { goals: [{ node: 'goal_get_out', expected_version: 1, description: 'Stay.' }] } });

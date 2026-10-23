@@ -1,6 +1,6 @@
 // GRAPH PASS - the code-orchestrated ingest loop (03 §2), now over the store and the node forms:
 //   segment (background run) → STAGE 1 EXTRACT per time point [2] → STAGE 2 CLEANUP per 30-time-point window [3]
-//   → STAGE 2B L5 PASS on the same window [3B] → LIVING STAGE [4] (validator enforces born_from after it).
+//   → STAGE 2B L5 PASS on the same window [3B] → LIVING STAGE [4] (done = this last stage's windows complete).
 //   New source later → its time points go through extract / cleanup / L5, then REHYDRATE [5] instead of the living stage.
 // Each job hands the agent the frozen prompt, the verbatim source and the forms (with option lists from the graph).
 // The agent fills forms only; code builds every id. Rejections are flags (rule 10) and listed in the reply; the loop
@@ -13,7 +13,7 @@ import { KINDS, levelOf } from './level_dag.mjs';
 import { buildForm, submitForm } from './forms.mjs';
 import {buildSemanticForm} from './semantics.mjs';
 import {buildRetireForm,submitSemanticForm,submitRetireForm} from './node-repair.mjs';
-import { loadGraph, validateProject } from './validator.mjs';
+import { loadGraph } from './validator.mjs';
 import { buildTimePointForm, submitTimePointForm } from './time_points.mjs';
 import { buildStateForm, submitStateForm } from './states.mjs';
 import { FLAG_FORM, submitFlagForm } from './flags.mjs';
@@ -55,13 +55,7 @@ export async function currentJob(store, project_id) {
   else if (p.l5_through < p.cleanup_through) { stage = 'l5_pass'; window = tps.filter(t => t.order > p.l5_through && t.order <= p.cleanup_through); }
   else if (p.cleanup_through < last) { stage = 'cleanup'; window = span(tps, p.cleanup_through, CLEANUP_WINDOW); }
   else if (!project.living_stage_completed_at) { stage = p.rehydrate ? 'rehydrate' : 'living_stage'; window = []; }
-  else {
-    // A completed pass is not a valid graph. Recheck after living-stage changes
-    // without mutating flags during a read.
-    const validation = await validateProject(store, project_id, { raiseFlags: false });
-    if (validation.problems.length) return { done:false,stage:'repair',job:null,validation:{checked:validation.checked,rejects:validation.problems.length,problems:validation.problems} };
-    return { done: true, stage: 'satisfied', job: null };
-  }
+  else return { done: true, stage: 'satisfied', job: null };   // 13f: done = the last stage's windows complete; no validator gate
   const job = window.length ? `${stage}_${window[0].id}` : stage;
   return { done: false, stage, job, time_points: window.map(t => t.id), window, last };
 }
@@ -85,27 +79,13 @@ export async function issueJob(store, project_id, { includeLast = true } = {}) {
   return withContinuation(await withCheckpoint(store, project_id, await issueJobBody(store, project_id), { includeLast }));
 }
 
-// CHECKPOINT: what a returning agent needs besides the next job. Rejected entries advance the job, and the repair
-// instruction lived only in that one reply; an agent interrupted before repairing never saw it again. Open rejection
-// flags are the durable list of repairs owed (time point rejections close themselves when repaired), and the last
-// submit receipt survives a lost reply.
-const REPAIR_KINDS = Object.freeze(['invalid_form', 'write_conflict']);
-const MAX_PENDING_LISTED = 20, MAX_RECEIPT_REJECTS = 25;
-export async function pendingRepairs(store, project_id) {
-  const open = (await store.list('sa_flags', { project_id, status: 'open' }, { order: 'id.asc' })).filter(f => REPAIR_KINDS.includes(f.kind));
-  if (!open.length) return null;
-  return { count: open.length,
-    flags: open.slice(0, MAX_PENDING_LISTED).map(f => ({ flag: f.id, kind: f.kind, node: f.node ?? null, message: f.message })),
-    ...(open.length > MAX_PENDING_LISTED ? { more: open.length - MAX_PENDING_LISTED } : {}) };
-}
+// CHECKPOINT: the last submit receipt survives a lost reply. Rejected entries are reported in that receipt only; no
+// repair is owed and nothing here blocks the loop (13f).
+const MAX_RECEIPT_REJECTS = 25;
 async function withCheckpoint(store, project_id, job, { includeLast }) {
   if (!job || job.done || !job.job) return job;
-  const [pending, project] = await Promise.all([pendingRepairs(store, project_id), getProject(store, project_id)]);
-  const last = passOf(project).last_submit;
-  return { ...job,
-    ...(pending ? { pending_repairs: pending,
-      instructions: job.instructions + `\n\nREPAIRS OWED: ${pending.count} rejected entr${pending.count === 1 ? 'y' : 'ies'} from earlier submits ${pending.count === 1 ? 'is' : 'are'} still open (pending_repairs). Repair them with story_atom_change using current ids, then continue this job. A repaired time point closes its flag automatically; answer any other repaired flag with the flag form (status resolved).` } : {}),
-    ...(includeLast && last ? { last_submit: last } : {}) };
+  const last = passOf(await getProject(store, project_id)).last_submit;
+  return { ...job, ...(includeLast && last ? { last_submit: last } : {}) };
 }
 function receiptOf(job, stage, { written, rejected, rejected_kinds }) {
   return { job, stage, at: new Date().toISOString(), written, rejected_total: rejected.length + rejected_kinds.length,
@@ -119,17 +99,12 @@ const issueJobBody = async (store, project_id) => jobBody(store, project_id, awa
 
 /** The job body (prompt + source + forms) for a job descriptor j, as currentJob builds it. */
 export async function jobBody(store, project_id, j) {
-  if (j.stage === 'repair') return compactJobOptions({
-    project_id,done:false,stage:'repair',job:null,validation:j.validation,
-    instructions:'The living-stage pass finished, but the graph has validator rejections. Read the flag bucket. Repair the listed nodes using story_atom_change with these forms, node and expected_version; then call story_atom_next. Only zero current validator rejections is SATISFIED.',
-    forms:formsFor('change',await loadGraph(store,project_id)),
-  });
   if (j.done) {
     const graph=await loadGraph(store,project_id);
     const discover=form=>({...form,fields:Object.fromEntries(Object.entries(form.fields).map(([name,{options,...field}])=>[name,field])),known_nodes:undefined,
       discovery:'This completed-project schema omits potentially large option lists. Use story_atom_find and story_atom_node for active same-project ids, current versions and source time-point ids before writing.'});
     return compactJobOptions({project_id,done:true,stage:j.stage,job:null,validation_scope:'Structural DAG, supplied references and recorded semantic evidence; not source completeness, review approval or media readiness.',
-      instructions:'The graph is SATISFIED structurally. Read the flag bucket and source before production. The supplied semantic_relation and node_retire forms support explicit corrections through story_atom_change; do not submit a completed job. Correct references through their own forms before retiring an erroneous node. Generic merge/split/retype is unsupported.',
+      instructions:'The graph pass is complete. Read the flag bucket and source before production. The supplied semantic_relation and node_retire forms support explicit corrections through story_atom_change; do not submit a completed job. Correct references through their own forms before retiring an erroneous node. Generic merge/split/retype is unsupported.',
       forms:{semantic_relation:discover(buildSemanticForm(graph)),node_retire:discover(buildRetireForm(graph))}});
   }
   if (!j.job) return {project_id,done:false,stage:j.stage,job:null,
@@ -227,16 +202,15 @@ async function submitJobBody(store, { project_id, job, forms = {}, written_by = 
   const p = passOf(project);
   p.last_submit = receiptOf(job, cur.stage, summarize(applied));
   const through = cur.window.at(-1)?.order;
-  let validation;
   if (cur.stage === 'extract') p.extract_through = through;
   else if (cur.stage === 'cleanup') p.cleanup_through = through;
   else if (cur.stage === 'l5_pass') p.l5_through = through;
   else {
-    validation = (await markLivingStageComplete(store, project_id)).validation;
+    await markLivingStageComplete(store, project_id);
     p.rehydrate = true;   // from now on new source ends in REHYDRATE
   }
   await store.update('sa_projects', { id: project_id }, { graph_pass: p });
-  return { accepted: true, job, ...summarize(applied), ...(validation ? { validation: { checked: validation.checked, rejects: validation.problems.length, flags: validation.flags } } : {}),
+  return { accepted: true, job, ...summarize(applied),
     next: await issueJob(store, project_id, { includeLast: false }) };
 }
 

@@ -18,7 +18,7 @@ const refs = (kinds, description) => ({ type: 'ref[]', kinds, description });
 const LEVEL_FIELDS = {
   name: { ...text('Name as written in the source, fullest form.'), required: true },
   description: text('What the source supports about this node, in plain words.'),
-  born_from: { type: 'ref[]', kinds: 'parents', description: 'Its specific parents from the LEVEL DAG. May stay empty until the living stage.' },
+  born_from: { type: 'ref[]', kinds: 'parents', description: 'Its specific parents from the LEVEL DAG, only ones that exist. May stay empty; never invent a parent.' },
   time_points: { type: 'ref[]', kinds: 'time_points', description: 'Every time point where it appears.' },
   confidence: { type: 'number', min: 0, max: 1, description: 'How firmly the source supports it, from 0 to 1.' },
 };
