@@ -33,7 +33,7 @@ function Countdown({ at }: { at: number }) {
     const t = setInterval(() => setN(left()), 500);
     return () => clearInterval(t);
   }, [at]);
-  return <p className="st-retry-line" aria-hidden="true">Trying again in {n}s…</p>;
+  return <p className="st-retry-line" aria-hidden="true">Trying again in {n} {n === 1 ? 'second' : 'seconds'}…</p>;
 }
 
 /** The Story Atom Graph Navigator on the project's live graph: the snapshot, then each revision-checked patch. */
@@ -251,6 +251,10 @@ export function StudioRoom({ token, project }: { token: string; project: string 
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; turn.current?.abort(); turn.current = null; };
   }, [token, project]);
+  // Record that this project was just opened (for "Recently opened"); silent on failure.
+  useEffect(() => {
+    studio<{ opened_at?: string }>(token, '/projects/' + encodeURIComponent(project) + '/opened', { method: 'POST' }).catch(() => undefined);
+  }, [token, project]);
 
   // Pre-fill the composer from a panel's call to action, focus it, and on a phone show the chat.
   const ask = (text: string) => {
@@ -299,6 +303,11 @@ export function StudioRoom({ token, project }: { token: string; project: string 
     if (base.length && base[base.length - 1].role === 'user') base = base.slice(0, -1);
     submit(f.text, f.source, base);
   };
+  const resendLast = () => {
+    const last = messages[messages.length - 1];
+    if (busy || loading || !last || last.role !== 'user') return;
+    submit(last.content, null, messages.slice(0, -1));
+  };
   const submit = (text: string, source: Attached | null, prior: Message[]) => {
     const shown = text || (source ? 'Here is my script.' : '');
     setFailed(null);
@@ -342,7 +351,7 @@ export function StudioRoom({ token, project }: { token: string; project: string 
       <section ref={chatBox} className="st-chat" id="st-chat" aria-label="Chat">
         <header className="st-chat-head">
           <div className="st-chat-who">{name ? <strong title={name}>{name}</strong> : <><span className="st-skel-name" aria-hidden="true" /><span className="st-sr-only" role="status">Loading project name</span></>}</div>
-          <button type="button" className="cc-btn-quiet st-chat-new" onClick={reset} disabled={busy || loading} data-testid="studio-new-conversation">New chat</button></header>
+          <button type="button" className="cc-btn-quiet st-chat-new" onClick={reset} disabled={busy || loading || !messages.length} data-testid="studio-new-conversation">New chat</button></header>
         <div ref={scroller} className={'st-messages' + (scrolled ? ' is-scrolled' : '') + (aboveEnd ? ' is-above-end' : '')}
           onLoadCapture={e => {
             // A picture finishing late grows the list; stay on the newest if the image is in one of the last three messages.
@@ -366,16 +375,20 @@ export function StudioRoom({ token, project }: { token: string; project: string 
               {m.tools.map(t => t.name === 'generate_image' && typeof t.structured?.image_id === 'string' ? <ImageCard key={t.id} token={token} imageId={t.structured.image_id} onRetry={() => ask('Try making that image again.')} /> : null)}
               </MessageView>
               {busy && i === messages.length - 1 && m.role === 'assistant' && !m.content.trim() && !m.tools.length
-                ? <span className="st-typing" role="status" aria-label="Morpheus is replying"><i /><i /><i /></span> : null}
+                ? <span className="st-typing" role="status"><i /><i /><i /><span className="st-typing-label">Working on it…</span></span> : null}
             </div>
           ))}
+          {!loading && !busy && !failed && messages.length && messages[messages.length - 1].role === 'user' ? (
+            <p className="st-dangling" data-testid="chat-dangling">This message didn't get a reply.
+              {messages[messages.length - 1].attachment ? null : <button type="button" className="cc-btn-quiet st-copy" onClick={resendLast}>Send again</button>}</p>
+          ) : null}
           {failed ? (
             <div className="st-msg is-assistant st-failed" role="alert">
               <p>Morpheus couldn't reply just now.</p>
               <p className="st-failed-sub">Your message is kept.</p>
               <div className="st-failed-row">
                 <button type="button" className="cc-btn-quiet st-copy" onClick={retrySend} disabled={busy}>Try again</button>
-                {failed.text ? <CopyReply text={failed.text} label="Copy your message" /> : null}
+                {failed.text ? <CopyReply text={failed.text} label="Copy your message" word="Copy message" /> : null}
               </div>
             </div>
           ) : null}

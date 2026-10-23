@@ -440,6 +440,7 @@ app.post('/studio-api/projects', route(async (req, res) => {
   if (!name || name.length > 120) throw fail(400, 'invalid_name');
   const made = unwrap(await chatCtx(person, null).sa('story_atom_projects', { action: 'create', name }));
   if (!made?.project_id) throw fail(502, 'create_failed');
+  await store.setProject(person.id, made.project_id, { created_at: new Date().toISOString() }).catch(() => {});
   res.json({ project_id: made.project_id, name: made.name ?? name });
 }));
 app.get('/studio-api/projects/:id', route(async (req, res) => {
@@ -453,6 +454,13 @@ app.patch('/studio-api/projects/:id', route(async (req, res) => {
   if (req.body && 'archived' in req.body) patch.archived = req.body.archived;
   await store.setProject(person.id, req.params.id, patch);
   res.json(await findProject(person, req.params.id));
+}));
+app.post('/studio-api/projects/:id/opened', route(async (req, res) => {
+  const person = await personFor(req);
+  await findProject(person, req.params.id);
+  const opened_at = new Date().toISOString();
+  await store.setProject(person.id, req.params.id, { opened_at });
+  res.json({ opened_at });
 }));
 // A project's cover as a short-lived link: the first https url in the media delivery answer, kept 240 s per person and media.
 const coverCache = new Map();
@@ -476,7 +484,7 @@ app.get('/studio-api/projects/:id/cover', route(async (req, res) => {
   } catch { if (!res.headersSent) res.json({ url: null }); }
 }));
 
-registerComic(app, { personFor, mcp, recordCost, route, fail, env });
+registerComic(app, { personFor, mcp, recordCost, route, fail, env, store });
 // Phase 6 video editor: /studio-api/editor/* (studio/editor/routes.mjs; contract logs/p6-editor-contract.md). Data under .data/editor.
 registerEditor(app, { personFor, mcp, recordCost, route, fail, env, dataDir: path.dirname(COSTS) });
 

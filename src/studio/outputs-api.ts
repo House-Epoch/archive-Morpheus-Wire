@@ -51,3 +51,17 @@ export const listWorkspaces = (token: string, project: string, signal?: AbortSig
 export const getComicPages = (token: string, project: string, ws: string, signal?: AbortSignal) =>
   getJson<ComicPages>(token, `/comic/${enc(project)}/${enc(ws)}/pages`, signal);
 export const comicZipPath = (project: string, ws: string) => `${base}/comic/${enc(project)}/${enc(ws)}/zip`;
+
+/** Saves the page order (media ids, first page first). */
+export async function saveComicOrder(token: string, project: string, ws: string, ids: string[], signal?: AbortSignal): Promise<string[]> {
+  const r = await fetch(`${base}/comic/${enc(project)}/${enc(ws)}/order`, {
+    method: 'PUT',
+    headers: { ...headers(token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ media_ids: ids }),
+    signal,
+    cache: 'no-store',
+  });
+  if (!r.ok) return fail(r);
+  const body = await r.json().catch(() => ({})) as { media_ids?: string[] };
+  return body.media_ids ?? ids;
+}

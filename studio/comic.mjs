@@ -1,5 +1,6 @@
 // Comic export (operator side): a workspace's comic pages as one PDF plus the page PNGs, in a single zip.
 //   GET /studio-api/comic/:project/:workspace/pages  page list with fresh private links (for the Studio preview)
+//   PUT /studio-api/comic/:project/:workspace/order  { media_ids } the person's saved page order (used by pages and zip)
 //   GET /studio-api/comic/:project/:workspace/zip    comic.pdf + pages/page-001.png ... streamed as application/zip
 // Pages are read as the signed-in person through studio/media.mjs, so the services enforce ownership.
 import { readFile, writeFile } from 'node:fs/promises';
@@ -57,9 +58,18 @@ export async function buildComicZip(pages, output) {
   return { pages: pages.length, pdf_bytes: pdfBytes.length };
 }
 
+/** Pages whose media_id is in order come first, in that order; the rest follow in their original order. Unknown ids are ignored. */
+export function applyOrder(pages, order) {
+  if (!Array.isArray(order) || !order.length) return [...pages];
+  const rank = new Map();
+  order.forEach(id => { if (!rank.has(id)) rank.set(id, rank.size); });
+  const known = pages.filter(p => rank.has(p.media_id)).sort((a, b) => rank.get(a.media_id) - rank.get(b.media_id));
+  return [...known, ...pages.filter(p => !rank.has(p.media_id))];
+}
+
 const slug = s => String(s || 'comic').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'comic';
 
-export function registerComic(app, { personFor, mcp, recordCost, route, fail, env }) {
+export function registerComic(app, { personFor, mcp, recordCost, route, fail, env, store }) {
   const exporting = new Set(); // person ids with an export in flight
   const ids = req => {
     const { project, workspace } = req.params;
@@ -81,12 +91,20 @@ export function registerComic(app, { personFor, mcp, recordCost, route, fail, en
     const { project, workspace } = ids(req);
     const tools = mediaTools(person, mcp);
     const media = await workspaceMedia(tools, project, workspace);
+    media.pages = applyOrder(media.pages, await store?.getComicOrder(person.id, project, workspace));
     const links = await Promise.all(media.pages.map(p => deliveryLink(tools, project, p.media_id).catch(() => null)));
     res.json({
       workspace: { id: media.workspace.id, name: media.workspace.name, output: media.workspace.output },
       pages: media.pages.map((p, i) => ({ media_id: p.media_id, index: i + 1, width: p.width, height: p.height, mime_type: p.mime_type, url: links[i]?.url ?? null })),
       expires_at: links.some(Boolean) ? Math.min(...links.filter(Boolean).map(l => l.expires_at)) : null, // earliest lapse
     });
+  }));
+
+  app.put('/studio-api/comic/:project/:workspace/order', route(async (req, res) => {
+    const person = await personFor(req);
+    const { project, workspace } = ids(req);
+    const media_ids = await store.setComicOrder(person.id, project, workspace, req.body?.media_ids);
+    res.json({ media_ids });
   }));
 
   app.get('/studio-api/comic/:project/:workspace/zip', route(async (req, res) => {
@@ -101,6 +119,7 @@ export function registerComic(app, { personFor, mcp, recordCost, route, fail, en
     const tools = mediaTools(person, mcp);
     const media = await workspaceMedia(tools, project, workspace);
     if (!media.pages.length) throw fail(404, 'no_pages');
+    media.pages = applyOrder(media.pages, await store?.getComicOrder(person.id, project, workspace));
     // Per person: a cached page is only ever served back to someone whose own delivery lookup fetched it.
     const dir = path.resolve(HP, env.FILE_DIR || '.data', 'comic-cache', person.id, project);
     // Sequential: pages are large and links are short-lived but refreshed per download by cachedFile.

@@ -40,6 +40,90 @@ function tint(key: string): string {
   const spread = 20 + ((h >>> 9) % 40);
   return `radial-gradient(80% 60% at 30% 25%, hsl(${hue} 50% 26%) 0%, hsl(${(hue + spread) % 360} 44% 16%) 60%, hsl(${hue} 40% 10%) 100%)`;
 }
+type SortKey = 'added' | 'opened' | 'az' | 'za';
+const SORTS: { value: SortKey; label: string }[] = [
+  { value: 'added', label: 'Recently added' }, { value: 'opened', label: 'Recently opened' },
+  { value: 'az', label: 'Name A–Z' }, { value: 'za', label: 'Name Z–A' },
+];
+const SORT_KEY = 'studio.shelf.sort';
+function readSort(): SortKey {
+  try { const v = localStorage.getItem(SORT_KEY); return SORTS.some(s => s.value === v) ? v as SortKey : 'added'; } catch { return 'added'; }
+}
+/** Ranks every project by how recently it was added (higher = newer), tolerating missing backend fields. */
+function addedOrder(all: StudioProject[]): Map<string, number> {
+  const idx = new Map(all.map((p, i) => [p.project_id, i]));
+  const stamp = (p: StudioProject) => (p.created_at ? Date.parse(p.created_at) : NaN);
+  const ranked = all.every(p => typeof p.added_rank === 'number');
+  const dated = all.every(p => !Number.isNaN(stamp(p)));
+  const sorted = [...all].sort((a, b) =>
+    ranked ? (b.added_rank as number) - (a.added_rank as number)
+      : dated ? (stamp(b) - stamp(a)) || (idx.get(b.project_id)! - idx.get(a.project_id)!)
+        : idx.get(b.project_id)! - idx.get(a.project_id)!);
+  return new Map(sorted.map((p, i) => [p.project_id, i]));
+}
+function sortProjects(list: StudioProject[], all: StudioProject[], sort: SortKey): StudioProject[] {
+  const order = addedOrder(all);
+  const added = (a: StudioProject, b: StudioProject) => (order.get(a.project_id) ?? 0) - (order.get(b.project_id) ?? 0);
+  const opened = (p: StudioProject) => (p.opened_at ? Date.parse(p.opened_at) : NaN);
+  const name = (a: StudioProject, b: StudioProject) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+  return [...list].sort((a, b) => {
+    if (sort === 'az') return name(a, b) || added(a, b);
+    if (sort === 'za') return name(b, a) || added(a, b);
+    if (sort === 'opened') {
+      const oa = opened(a), ob = opened(b);
+      if (!Number.isNaN(oa) && !Number.isNaN(ob)) return (ob - oa) || added(a, b);
+      if (!Number.isNaN(oa)) return -1;
+      if (!Number.isNaN(ob)) return 1;
+    }
+    return added(a, b);
+  });
+}
+/** A quiet "Sort <value>" trigger with a small opaque menu; keyboard operable. */
+function SortControl({ value, onChange, disabled }: { value: SortKey; onChange: (v: SortKey) => void; disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const items = useRef<(HTMLButtonElement | null)[]>([]);
+  const current = SORTS.find(s => s.value === value) ?? SORTS[0];
+  useEffect(() => {
+    if (!open) return;
+    items.current[SORTS.findIndex(s => s.value === value)]?.focus();
+    const away = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [open, value]);
+  const close = () => { setOpen(false); trigger.current?.focus(); };
+  const triggerKey = (e: KeyboardEvent) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); } };
+  const menuKey = (e: KeyboardEvent) => {
+    const i = items.current.findIndex(el => el === document.activeElement);
+    const go = (n: number) => { e.preventDefault(); items.current[(n + SORTS.length) % SORTS.length]?.focus(); };
+    if (e.key === 'ArrowDown') go(i + 1);
+    else if (e.key === 'ArrowUp') go(i - 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(SORTS.length - 1);
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (e.key === 'Tab') setOpen(false);
+  };
+  return (
+    <div className="st-sort" ref={root}>
+      <button type="button" ref={trigger} className="st-sort-btn" aria-haspopup="menu" aria-expanded={open} disabled={disabled} data-testid="shelf-sort"
+        onClick={() => setOpen(o => !o)} onKeyDown={triggerKey}>
+        <span className="st-sort-label">Sort</span><span className="st-sort-value">{current.label}</span>
+        <svg className="st-sort-chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+      {open ? (
+        <div className="st-sort-menu" role="menu" aria-label="Sort projects" onKeyDown={menuKey}>
+          {SORTS.map((s, i) => (
+            <button type="button" key={s.value} role="menuitemradio" aria-checked={s.value === value} ref={el => { items.current[i] = el; }}
+              data-testid={'shelf-sort-' + s.value} onClick={() => { onChange(s.value); close(); }}>
+              <span className="st-sort-check" aria-hidden="true">{s.value === value ? '✓' : ''}</span>{s.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 /** A tape's label while it is being renamed: Save, Cancel, Escape, or back to the original name. */
 function RenameForm({ project, busy, onSave, onCancel }: { project: StudioProject; busy: boolean; onSave: (name: string | null) => void; onCancel: () => void }) {
   const [value, setValue] = useState(project.name);
@@ -72,6 +156,7 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [sort, setSort] = useState<SortKey>(readSort);
 
   const load = useCallback(() => {
     setLoadFailed(false);
@@ -124,22 +209,28 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
 
   const q = query.trim().toLowerCase();
   const archivedCount = (projects ?? []).filter(p => p.archived).length;
-  const shown = (projects ?? []).filter(p => (showArchived || !p.archived) && (!q || p.name.toLowerCase().includes(q)));
+  const shown = sortProjects((projects ?? []).filter(p => (showArchived || !p.archived) && (!q || p.name.toLowerCase().includes(q))), projects ?? [], sort);
+  const chooseSort = (v: SortKey) => { setSort(v); try { localStorage.setItem(SORT_KEY, v); } catch { /* storage unavailable */ } };
+  const loading = projects === null && !loadFailed;
+  const hasTools = loading || (projects !== null && projects.length > 0 && !loadFailed);
   return (
     <div className="st-shelf-page" data-testid="studio-shelf">
       <div className="st-shelf-head">
         <h1>PROJECTS</h1>
-        <div className="st-shelf-tools">
-          <label className="st-search"><span className="cc-sr">Find a project</span>
-            <input type="search" placeholder="Find a project" value={query} onChange={e => setQuery(e.target.value)} /></label>
-          {archivedCount > 0 ? (
-            <label className="st-shelf-archived">
-              <input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} data-testid="shelf-show-archived" />
-              Show archived ({archivedCount})
-            </label>
-          ) : null}
-          {projects !== null && !projects.length ? null : <button type="button" className="splash-button" onClick={() => setNaming(true)} data-testid="studio-new">New project</button>}
-        </div>
+        {hasTools ? (
+          <div className="st-shelf-tools">
+            <SortControl value={sort} onChange={chooseSort} disabled={loading} />
+            <label className="st-search"><span className="cc-sr">Find a project</span>
+              <input type="search" placeholder="Find a project" value={query} disabled={loading} onChange={e => setQuery(e.target.value)} /></label>
+            {archivedCount > 0 ? (
+              <label className="st-shelf-archived">
+                <input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} data-testid="shelf-show-archived" />
+                Show archived ({archivedCount})
+              </label>
+            ) : null}
+          </div>
+        ) : null}
+        {loadFailed || (projects !== null && !projects.length) ? null : <button type="button" className="splash-button st-shelf-new" onClick={() => setNaming(true)} data-testid="studio-new">New project</button>}
       </div>
       {error ? <p role="alert" className="splash-error">{error}</p> : null}
       <section className="st-case" aria-label="Your projects" aria-busy={projects === null && !loadFailed} ref={caseRef}>
@@ -147,12 +238,14 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
           <>
             <p className="cc-sr" role="status">Loading projects…</p>
             <div className="st-row" aria-hidden="true">
-              {[0, 1, 2].map(i => <div className="st-item" key={i}><div className="st-cover-wrap"><div className="st-tape st-skel" /></div></div>)}
+              {Array.from({ length: cols > 0 ? cols : 3 }, (_, i) => <div className="st-item" key={i}><div className="st-cover-wrap"><div className="st-tape st-skel" /></div></div>)}
+              <span className="st-plank" aria-hidden="true" />
             </div>
+            <p className="st-loading-line" aria-hidden="true">Loading projects…</p>
           </>
         ) : loadFailed ? (
           <div className="st-empty st-empty-shelf" data-testid="shelf-error">
-            <strong>Couldn't load your projects.</strong>
+            <strong>Couldn't load your projects</strong>
             <p>Check your connection and try again.</p>
             <button type="button" className="splash-button" onClick={load}>Try again</button>
           </div>
@@ -163,7 +256,21 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
             <button type="button" className="splash-button" onClick={() => setNaming(true)}>New project</button>
           </div>
         ) : projects !== null && projects.length && !shown.length && !naming ? (
-          <p className="st-empty-line">{q ? <>No projects match “{query.trim()}” <button type="button" className="st-clear" onClick={() => setQuery('')}>Clear search</button></> : 'No projects to show.'}</p>
+          <div className="st-empty st-empty-shelf" data-testid="shelf-no-results">
+            {q ? (
+              <>
+                <strong>No projects match “{query.trim()}”</strong>
+                <p>Try a different name.</p>
+                <button type="button" className="splash-button" onClick={() => setQuery('')}>Clear search</button>
+              </>
+            ) : (
+              <>
+                <strong>No projects to show</strong>
+                <p>Archived projects are hidden.</p>
+                <button type="button" className="splash-button" onClick={() => setShowArchived(true)}>Show archived</button>
+              </>
+            )}
+          </div>
         ) : null}
         {projects !== null && !loadFailed ? (() => {
           const cells: ReactNode[] = [];

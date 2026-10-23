@@ -181,7 +181,7 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
           </div>
         </>
       ) : null}
-      {status === 'running' ? <p role="status" className="st-wait"><span className="st-spin" aria-hidden="true" />Making your image…</p> : null}
+      {status === 'running' ? <p role="status" className="st-wait"><span className="st-spin" aria-hidden="true" />Usually under a minute.</p> : null}
       {status === 'done' ? (
         <>
           {src ? <img src={src} alt={view?.prompt} data-testid="chat-image" style={{ maxWidth: '100%' }} onClick={openFull} /> : null}
@@ -199,7 +199,7 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
       {status === 'failed' ? (
         <>
           <p role="status" className="st-image-fail"><strong>Couldn't make this image.</strong></p>
-          <p>No credits were used.</p>
+          <p>Something went wrong while making it, and no credits were used.</p>
           {onRetry ? null : <p>Ask Morpheus to try again.</p>}
           {onRetry ? <div className="st-image-actions"><button type="button" className="cc-btn-quiet" onClick={onRetry}>Try again</button></div> : null}
         </>

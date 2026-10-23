@@ -118,11 +118,12 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 
 /** Story Atom's project list merged with the Studio's own display names and archive flags. */
 export function mergeProjects(saList, storeMap = {}) {
-  return (saList || []).map(p => {
+  return (saList || []).map((p, added_rank) => {
     const own = storeMap[p.project_id] || {};
     return {
       project_id: p.project_id, name: own.name || p.name || p.project_id, source_name: p.source_name ?? p.name ?? null,
       cover_media_id: p.cover_media_id ?? null, archived: Boolean(own.archived),
+      added_rank, created_at: own.created_at ?? null, opened_at: own.opened_at ?? null,
     };
   });
 }

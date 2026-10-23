@@ -65,3 +65,11 @@
 .st-room .st-suggest .cc-btn-quiet { min-height: 0; height: 32px; padding: 0 14px; border-radius: 999px; font: 600 12px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; }
 /* The top bar already shows the project name on a phone. */
 @media (max-width: 560px) { .st-room .st-chat-who { display: none; } .st-room .st-chat-head { justify-content: flex-end; } }
+
+/* New chat: dimmed (not faded out) when there is nothing to clear, and on the title's row at phone width. */
+.st-room .st-chat-new:disabled { opacity: 0.6; cursor: default; }
+@media (max-width: 560px) {
+  .st-room .st-chat-who { display: flex; flex: 1 1 0; min-width: 0; justify-content: flex-start; }
+  .st-room .st-chat-who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st-room .st-chat-head { flex-wrap: nowrap; justify-content: space-between; }
+}

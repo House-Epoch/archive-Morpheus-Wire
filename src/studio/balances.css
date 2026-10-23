@@ -35,7 +35,7 @@
 .st-balances .st-popover p.st-hstatus.is-disconnected b, .st-balances .st-popover p.st-hstatus.is-unknown b { color: rgba(214, 226, 255, 0.85); }
 .st-balances .st-popover .st-checked { margin-top: 2px; color: rgba(200, 210, 240, 0.88); }
 
-/* Pill: the subject always stays ("Generation paused"). */
+/* Pill: the subject always stays ("Video · paused"). */
 .st-balances .st-hstate.is-unavailable { color: #f4c26b; }
 .st-balances .st-hstate.is-connected { color: #b5f1d1; }
 .st-balances .st-hstate.is-disconnected, .st-balances .st-hstate.is-unknown { color: rgba(214, 226, 255, 0.85); }
@@ -64,3 +64,13 @@
 .st-balances .st-pill .st-hstate.is-unavailable { color: #f4c26b; }
 .st-balances .st-pill .st-hstate.is-connected { color: #b5f1d1; }
 .st-balances .st-pill .st-hstate.is-disconnected, .st-balances .st-pill .st-hstate.is-unknown { color: #e6ecfa; }
+
+/* Credits pill while loading. */
+.st-balances .st-pill-skel { display: block; width: 56px; height: 12px; border-radius: 6px; background: linear-gradient(90deg, rgba(155, 170, 255, 0.12), rgba(155, 170, 255, 0.28), rgba(155, 170, 255, 0.12)); background-size: 200% 100%; animation: st-bal-shimmer 1.4s ease-in-out infinite; }
+@keyframes st-bal-shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .st-balances .st-pill-skel { animation: none; } }
+
+/* Bottom sheet on phones: keep content off the screen edge. */
+@media (max-width: 560px) {
+  .st-balances .st-popover { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); }
+}

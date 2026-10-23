@@ -1,6 +1,8 @@
 // Studio chat and project store. The interface is small so Supabase can replace the dev file backend later:
 //   appendChat(user, project, entries[]), readChat(user, project), clearChat(user, project),
-//   getProjects(user) -> { [project_id]: { name?, archived?, updated } }, setProject(user, project_id, { name?, archived? }),
+//   getProjects(user) -> { [project_id]: { name?, archived?, created_at?, opened_at?, updated } },
+//   setProject(user, project_id, { name?, archived?, created_at?, opened_at? }) (created_at/opened_at are server-only ISO strings),
+//   getComicOrder(user, project, workspace) -> string[] | null, setComicOrder(user, project, workspace, media_ids[]) (a person's comic page order),
 //   putSource(user, project, { name, text }), getSource(user, project) -> { name, text, words, at } | null (the attached script).
 import { appendFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -9,6 +11,13 @@ const USER = /^[A-Za-z0-9_-]{1,80}$/;
 const PROJECT = /^project_[a-z0-9_]{1,160}$/;
 const bad = message => Object.assign(new Error(message), { status: 400 });
 const okUser = user => { if (typeof user !== 'string' || !USER.test(user)) throw bad('invalid_user'); return user; };
+const WORKSPACE = /^workspace_[a-z0-9_]{1,160}$/;
+const MEDIA_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
+const okWorkspace = workspace => { if (typeof workspace !== 'string' || !WORKSPACE.test(workspace)) throw bad('invalid_workspace'); return workspace; };
+const okOrder = ids => {
+  if (!Array.isArray(ids) || ids.length > 300 || ids.some(i => typeof i !== 'string' || !MEDIA_ID.test(i)) || new Set(ids).size !== ids.length) throw bad('invalid_order');
+  return [...ids];
+};
 const okProject = project => { if (typeof project !== 'string' || !PROJECT.test(project)) throw bad('invalid_project'); return project; };
 
 /** Applies a patch to one project entry (shared by both backends). */
@@ -23,6 +32,13 @@ function patchEntry(current, patch) {
   if (patch && 'archived' in patch) {
     if (typeof patch.archived !== 'boolean') throw bad('invalid_archived');
     if (patch.archived) next.archived = true; else delete next.archived;
+  }
+  for (const field of ['created_at', 'opened_at']) {
+    if (patch && field in patch) {
+      const v = patch[field];
+      if (typeof v !== 'string' || Number.isNaN(Date.parse(v))) throw bad('invalid_' + field);
+      next[field] = v;
+    }
   }
   next.updated = new Date().toISOString();
   return next;
@@ -53,6 +69,11 @@ export function createFileStore(dir) {
   const chatFile = (user, project) => path.join(dir, 'chats', okUser(user), okProject(project) + '.jsonl');
   const projectsFile = user => path.join(dir, 'projects', okUser(user) + '.json');
   const sourceFile = (user, project) => path.join(dir, 'sources', okUser(user), okProject(project) + '.json');
+  const orderFile = (user, project) => path.join(dir, 'comic-order', okUser(user), okProject(project) + '.json');
+  const readOrders = async file => {
+    try { const v = JSON.parse(await readFile(file, 'utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+    catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return {}; throw error; }
+  };
   const readProjects = async user => {
     try { const v = JSON.parse(await readFile(projectsFile(user), 'utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
     catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return {}; throw error; }
@@ -94,6 +115,24 @@ export function createFileStore(dir) {
       try { return JSON.parse(await serial(file, () => readFile(file, 'utf8'))); }
       catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return null; throw error; }
     },
+    async getComicOrder(user, project, workspace) {
+      const file = orderFile(user, project); okWorkspace(workspace);
+      const all = await serial(file, () => readOrders(file));
+      return Array.isArray(all[workspace]) ? all[workspace] : null;
+    },
+    async setComicOrder(user, project, workspace, media_ids) {
+      const file = orderFile(user, project); okWorkspace(workspace);
+      const ids = okOrder(media_ids);
+      await serial(file, async () => {
+        const all = await readOrders(file);
+        all[workspace] = ids;
+        await mkdir(path.dirname(file), { recursive: true });
+        const tmp = file + '.tmp';
+        await writeFile(tmp, JSON.stringify(all));
+        await rename(tmp, file);
+      });
+      return [...ids];
+    },
     async getProjects(user) {
       const file = projectsFile(user);
       return serial(file, () => readProjects(user));
@@ -115,7 +154,7 @@ export function createFileStore(dir) {
 }
 
 export function createMemoryStore() {
-  const chats = new Map(), projects = new Map(), sources = new Map();
+  const chats = new Map(), projects = new Map(), sources = new Map(), orders = new Map();
   const key = (user, project) => okUser(user) + '/' + okProject(project);
   return {
     async appendChat(user, project, entries) { const k = key(user, project); chats.set(k, [...(chats.get(k) || []), ...structuredClone(entries || [])]); },
@@ -123,6 +162,12 @@ export function createMemoryStore() {
     async clearChat(user, project) { chats.delete(key(user, project)); },
     async putSource(user, project, source) { const e = sourceEntry(source); sources.set(key(user, project), e); return { name: e.name, words: e.words }; },
     async getSource(user, project) { return structuredClone(sources.get(key(user, project)) || null); },
+    async getComicOrder(user, project, workspace) { okWorkspace(workspace); return structuredClone(orders.get(key(user, project) + '/' + workspace) || null); },
+    async setComicOrder(user, project, workspace, media_ids) {
+      const k = key(user, project) + '/' + okWorkspace(workspace), ids = okOrder(media_ids);
+      orders.set(k, ids);
+      return [...ids];
+    },
     async getProjects(user) { return structuredClone(projects.get(okUser(user)) || {}); },
     async setProject(user, project_id, patch) {
       okProject(project_id);

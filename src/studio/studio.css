@@ -11,7 +11,7 @@
 .st-balances b { font-weight: 600; color: #f4f6fa; }
 
 /* Shelf: glass shelves, tapes with their 2:3 covers, the name on a label on the shelf edge. */
-.st-shelf-page { flex: 1; overflow-y: auto; padding: 28px 16px 48px; }
+.st-shelf-page { flex: 1; overflow-y: auto; scrollbar-gutter: stable; padding: 28px 16px 48px; }
 .st-shelf-head, .st-case { width: min(1120px, 100%); margin: 0 auto; }
 .st-shelf-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 22px; }
 .st-shelf-head h1 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0.34em; }
@@ -188,7 +188,6 @@
 .st-backdrop { display: none; }
 .st-hstate { font-weight: 400; color: rgba(214, 226, 255, 0.8); }
 .st-hsep { display: inline; }
-@media (max-width: 560px) { .st-hsep { display: none; } }
 .st-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .st-pop-close { width: 32px; height: 32px; flex: none; margin: -6px -6px -6px 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: rgba(196, 206, 236, 0.85); cursor: pointer; }
 .st-pop-close:hover { background: rgba(155, 170, 255, 0.12); }
@@ -258,7 +257,9 @@
   .st-page .st-back.has-label .st-back-label { display: none; }
 }
 @media (max-width: 560px) {
-  .st-page.in-room .st-bar-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; line-height: 1.2; text-overflow: clip; }
+  .st-page.in-room .st-bar-name { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 1.2; }
+  .st-page .st-bar { padding: 0 12px; }
+  .st-page .st-bar-left { padding-right: 0; }
 }
 
 /* Top bar project name while it loads. */

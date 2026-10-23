@@ -187,7 +187,12 @@ test('projects: list merge, hide archived, rename and archive ownership', async 
   assert.equal(foreign.ok, false);
   assert.equal(foreign.data.error, 'not_found');
   assert.equal((await listMerged(ctx))[0].archived, true);
-  assert.deepEqual(mergeProjects([{ project_id: P, name: 'N' }], {})[0], { project_id: P, name: 'N', source_name: 'N', cover_media_id: null, archived: false });
+  assert.deepEqual(mergeProjects([{ project_id: P, name: 'N' }], {})[0], { project_id: P, name: 'N', source_name: 'N', cover_media_id: null, archived: false, added_rank: 0, created_at: null, opened_at: null });
+  const two = mergeProjects([{ project_id: 'project_x', name: 'X' }, { project_id: P, name: 'N' }], { [P]: { created_at: '2026-01-01T00:00:00.000Z', opened_at: '2026-02-01T00:00:00.000Z' } });
+  assert.deepEqual(two.map(p => p.added_rank), [0, 1]);
+  assert.equal(two[1].created_at, '2026-01-01T00:00:00.000Z');
+  assert.equal(two[1].opened_at, '2026-02-01T00:00:00.000Z');
+  assert.equal(two[0].opened_at, null);
 });
 
 test('skills: registry and slices', () => {

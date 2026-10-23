@@ -90,7 +90,7 @@ function useDismiss(open: boolean, close: (refocus: boolean) => void) {
 }
 
 /** The two balances in the top bar: the credit wallet and the Higgsfield connection. */
-export function Balances({ token }: { token: string }) {
+export function Balances({ token, showVideo = false }: { token: string; showVideo?: boolean }) {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [walletOpen, setWalletOpen] = useState(false);
   const [higgs, setHiggs] = useState<Higgs | null>(null);
@@ -192,7 +192,7 @@ export function Balances({ token }: { token: string }) {
       <span className="st-pop" ref={walletRef}>
         <button type="button" className="st-pill" data-testid="wallet-pill" ref={walletPill} aria-expanded={walletOpen}
           onClick={() => { const next = !walletOpen; setWalletOpen(next); if (next) loadWallet(); }}>
-          <b>{wallet ? num(wallet.balance) + ' credits' : '—'}</b>
+          {wallet ? <b>{num(wallet.balance) + ' credits'}</b> : <><span className="st-pill-skel" aria-hidden="true" /><span className="cc-sr">Loading credits</span></>}
           <span className="cc-sr">Wallet</span>
         </button>
         {walletOpen ? <div className="st-backdrop" data-testid="wallet-backdrop" onClick={() => closeWallet()} /> : null}
@@ -231,17 +231,17 @@ export function Balances({ token }: { token: string }) {
           </div>
         ) : null}
       </span>
-      <span className="st-pop" ref={higgsRef}>
-        <button type="button" className="st-pill st-pill-higgs" data-testid="higgsfield-pill" ref={higgsPill} aria-expanded={higgsOpen} aria-label={'Generation: ' + hText}
+      {showVideo ? <span className="st-pop" ref={higgsRef}>
+        <button type="button" className="st-pill st-pill-higgs" data-testid="higgsfield-pill" ref={higgsPill} aria-expanded={higgsOpen} aria-label={'Video: ' + hText}
           onClick={() => { const next = !higgsOpen; setHiggsOpen(next); if (next) loadHiggs(); }}>
           {hState === 'unknown' ? <i className="st-spin" aria-hidden="true" /> : <i className={'st-dot is-' + hState} aria-hidden="true" />}
-          <b className="st-hname">Generation</b>
+          <b className="st-hname">Video</b>
           <span className={'st-hstate is-' + hState} aria-hidden="true"><span className="st-hsep">· </span>{pillWord}</span>
         </button>
         {higgsOpen ? <div className="st-backdrop" data-testid="higgsfield-backdrop" onClick={() => closeHiggs()} /> : null}
         {higgsOpen ? (
-          <div className="st-popover" role="dialog" aria-label="Generation status" data-testid="higgsfield-panel">
-            <div className="st-pop-head"><h2 className="st-pop-title">Generation</h2><CloseButton onClick={() => closeHiggs()} btnRef={higgsClose} /></div>
+          <div className="st-popover" role="dialog" aria-label="Video status" data-testid="higgsfield-panel">
+            <div className="st-pop-head"><h2 className="st-pop-title">Video</h2><CloseButton onClick={() => closeHiggs()} btnRef={higgsClose} /></div>
             <p className={'st-muted st-hstatus is-' + hState}>{hState === 'unknown' ? <i className="st-spin" aria-hidden="true" /> : <i className={'st-dot is-' + hState} aria-hidden="true" />}<b>{hText}</b></p>
             {higgs && !higgs.configured ? (
               <>
@@ -273,7 +273,7 @@ export function Balances({ token }: { token: string }) {
             {ago ? <small className="st-checked" role="status">{ago}</small> : null}
           </div>
         ) : null}
-      </span>
+      </span> : null}
     </div>
   );
 }

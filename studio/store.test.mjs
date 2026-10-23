@@ -72,3 +72,43 @@ test('file store: corrupt or partial last line is tolerated; writes serialize', 
     assert.deepEqual((await readdir(path.join(dir, 'projects'))).sort(), ['u1.json']);
   });
 });
+
+for (const kind of ['file', 'memory']) {
+  test(`${kind} store: created_at/opened_at are validated ISO strings`, async () => {
+    const run = async s => {
+      const t = '2026-01-02T03:04:05.000Z';
+      await s.setProject('u1', P, { created_at: t });
+      const e = await s.setProject('u1', P, { opened_at: '2026-02-03T00:00:00.000Z' });
+      assert.equal(e.created_at, t);
+      assert.equal(e.opened_at, '2026-02-03T00:00:00.000Z');
+      assert.ok(e.updated);
+      await assert.rejects(() => s.setProject('u1', P, { opened_at: 'nope' }), x => x.status === 400);
+      await assert.rejects(() => s.setProject('u1', P, { created_at: 5 }), x => x.status === 400);
+    };
+    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+  });
+
+  test(`${kind} store: comic order round-trip and validation`, async () => {
+    const run = async s => {
+      const W = 'workspace_comic', W2 = 'workspace_other';
+      assert.equal(await s.getComicOrder('u1', P, W), null);
+      assert.deepEqual(await s.setComicOrder('u1', P, W, ['media_b', 'media_a']), ['media_b', 'media_a']);
+      await s.setComicOrder('u1', P, W2, ['media_c']);
+      assert.deepEqual(await s.getComicOrder('u1', P, W), ['media_b', 'media_a']);
+      assert.deepEqual(await s.getComicOrder('u1', P, W2), ['media_c']);
+      assert.equal(await s.getComicOrder('u2', P, W), null);
+      assert.deepEqual(await s.setComicOrder('u1', P, W, []), []);
+      assert.deepEqual(await s.getComicOrder('u1', P, W), []);
+      const bad = (...a) => assert.rejects(() => s.setComicOrder('u1', P, ...a), e => e.status === 400);
+      await bad('bad', ['a']);
+      await bad(W, 'a');
+      await bad(W, ['a', 'a']);
+      await bad(W, ['has space']);
+      await bad(W, [1]);
+      await bad(W, Array.from({ length: 301 }, (_, i) => 'm' + i));
+      await assert.rejects(() => s.getComicOrder('u1', P, 'nope'), e => e.status === 400);
+      await s.setComicOrder('u1', P, W, Array.from({ length: 300 }, (_, i) => 'm' + i));
+    };
+    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+  });
+}

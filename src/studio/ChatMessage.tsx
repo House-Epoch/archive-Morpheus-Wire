@@ -8,22 +8,22 @@ export type ToolChip = Omit<ChatTool, 'state'> & { state: 'running' | 'ok' | 'fa
 export type Message = Omit<ChatMessage, 'tools'> & { tools: ToolChip[] };
 
 const LABELS: Record<string, [string, string]> = {
-  projects: ['Checking projects', 'Checked projects'],
-  add_source: ['Adding the script', 'Script added'],
-  graph_find: ['Looking through your story', 'Searched the graph'],
-  graph_node: ['Looking through your story', 'Read the story'],
-  graph_window: ['Looking through your story', 'Read the story'],
-  graph_flags: ['Checking your story', 'Checked the graph'],
-  build_graph: ['Preparing the graph build', 'Graph build prepared'],
-  build_graph_status: ['Checking progress', 'Checked progress'],
-  workspace: ['Checking outputs', 'Checked outputs'],
-  media: ['Checking media', 'Checked media'],
-  wave: ['Preparing an estimate', 'Estimate ready'],
-  generate_image: ['Preparing your image', 'Image prepared'],
+  projects: ['Checking your projects', 'Checked your projects'],
+  add_source: ['Adding your script', 'Added your script'],
+  graph_find: ['Looking through your story', 'Looked through your story'],
+  graph_node: ['Looking through your story', 'Read part of your story'],
+  graph_window: ['Looking through your story', 'Read part of your story'],
+  graph_flags: ['Checking your story for problems', 'Checked your story for problems'],
+  build_graph: ['Preparing your story graph', 'Prepared your story graph'],
+  build_graph_status: ['Checking how the graph is going', 'Checked how the graph is going'],
+  workspace: ['Checking what you have made', 'Checked what you have made'],
+  media: ['Checking your images and video', 'Checked your images and video'],
+  wave: ['Working out the cost', 'Worked out the cost'],
+  generate_image: ['Getting your image ready', 'Image ready to approve'],
 };
 const FAILED: Record<string, string> = {
-  add_source: "Couldn't add the script", build_graph: "Couldn't prepare the graph build",
-  wave: "Couldn't prepare the estimate", generate_image: "Couldn't prepare the image",
+  add_source: "Couldn't add the script", build_graph: "Couldn't prepare your story graph",
+  wave: "Couldn't work out the cost", generate_image: "Couldn't get your image ready",
 };
 const chipText = (t: ToolChip) => {
   const [running, done] = LABELS[t.name] ?? ['Working on it', 'Done'];
@@ -83,7 +83,7 @@ function Chips({ ids, tools, only }: { ids: string[]; tools: ToolChip[]; only?: 
 }
 
 /** A quiet action that copies a reply's plain text and says "Copied" for a moment. */
-export function CopyReply({ text, label = 'Copy this reply' }: { text: string; label?: string }) {
+export function CopyReply({ text, label = 'Copy this reply', word = 'Copy' }: { text: string; label?: string; word?: string }) {
   const [done, setDone] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -93,7 +93,7 @@ export function CopyReply({ text, label = 'Copy this reply' }: { text: string; l
   };
   return <button type="button" className="cc-btn-quiet st-copy" onClick={copy} aria-label={label}>
     <svg viewBox="0 0 24 24" aria-hidden="true">{done ? <path d="m5 12.5 4.5 4.5L19 7.5" /> : <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></>}</svg>
-    <span aria-live="polite">{done ? 'Copied' : 'Copy'}</span></button>;
+    <span aria-live="polite">{done ? 'Copied' : word}</span></button>;
 }
 const plain = (t: string) => t.replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/^#{1,3}\s+/gm, '').trim();
 

@@ -37,7 +37,7 @@ export function StudioPage({ token, project, onGo }: { token: string; project: s
             : <span className="st-bar-name" title={name || undefined}>{name || 'Untitled project'}</span>) : null}
           <span className="st-crumb">Studio</span>
         </div>
-        <Balances token={token} />
+        <Balances token={token} showVideo={!!project} />
       </header>
       {project ? <StudioRoom token={token} project={project} /> : <StudioShelf token={token} onOpen={id => onGo('studio/' + id)} />}
     </div>
