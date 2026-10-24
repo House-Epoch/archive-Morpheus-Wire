@@ -33,6 +33,7 @@ import { registerEditor } from './editor/routes.mjs';
 import { createFileWallet } from './wallet.mjs';
 import { createPrefs, higgsfieldClient } from './higgsfield.mjs';
 import { createImages, sendImageFile } from './images.mjs';
+import { exploreFilePath, makeExploreImages } from './explore-images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 
@@ -496,6 +497,7 @@ function chatCtx(person, project) {
     idempotencyKey: () => 'studio_' + randomUUID(),
     requestImage: args => images.request(person.id, args),
     imageStatus: id => images.get(person.id, id),
+    explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY }),
   };
 }
 
@@ -740,6 +742,11 @@ app.post('/studio-api/images/:id/decline', route(async (req, res) => {
 app.get('/studio-api/images/:id/file', route(async (req, res) => {
   const file = await images.filePath((await personFor(req)).id, req.params.id);
   await sendImageFile(res, file);
+}));
+app.get('/studio-api/explore/:id', route(async (req, res) => {
+  const file = exploreFilePath({ person: (await personFor(req)).id, id: req.params.id });
+  if (!file) throw fail(404, 'not_found');
+  await sendImageFile(res, { path: file, contentType: 'image/png' });
 }));
 
 app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: XAI_MODEL })));
