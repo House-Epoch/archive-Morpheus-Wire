@@ -198,7 +198,12 @@ export function skillToolCtx(ops, person) {
     graphNote: {
       status: project => ops.graphNoteStatus(person, project),
       start: project => ops.graphNoteStart(person, project),
-      note: (project, { text, name } = {}) => ops.graphNoteInbox(person, project, { kind: 'note', text, name }),
+      // The chat writes notes and corrections only; a source comes through addSource.
+      note: (project, { text, kind = 'note', name } = {}) => {
+        if (kind !== 'note' && kind !== 'correction') throw fail(400, 'invalid_request');
+        return ops.graphNoteInbox(person, project, { kind, text, name });
+      },
+      receipt: (project, id) => ops.graphNoteReceipt(person, project, id),
     },
     addSource: {
       suggest: (project, { text, name } = {}) => ops.addSourceSuggest(person, project, { text, name }),

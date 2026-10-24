@@ -16,6 +16,7 @@ function fakeOps() {
   return {
     calls,
     graphNoteStatus: op('graphNoteStatus'), graphNoteStart: op('graphNoteStart'), graphNoteInbox: op('graphNoteInbox'),
+    graphNoteReceipt: op('graphNoteReceipt'),
     addSourceSuggest: op('addSourceSuggest'), addSourceView: op('addSourceView'), addSourceSubmit: op('addSourceSubmit'), addSourceCancel: op('addSourceCancel'),
   };
 }
@@ -47,10 +48,21 @@ test('skillToolCtx: each chat call reaches the same operation with this person b
   assert.deepEqual(cancel, ['addSourceCancel', person, P]);
 });
 
-test('skillToolCtx: the note goes to the inbox as kind note, never as a correction or source', () => {
+test('skillToolCtx: note defaults to kind note; a correction is passed as a correction; a source is refused before any call', async () => {
   const ops = fakeOps();
-  skillToolCtx(ops, person).graphNote.note(P, { text: 'x' });
-  assert.deepEqual(ops.calls[0][3], { kind: 'note', text: 'x', name: undefined });
+  const ctx = skillToolCtx(ops, person);
+  ctx.graphNote.note(P, { text: 'x' });
+  ctx.graphNote.note(P, { text: 'no, the bathroom is upstairs', kind: 'correction', name: 'Fix' });
+  assert.deepEqual(ops.calls[0], ['graphNoteInbox', person, P, { kind: 'note', text: 'x', name: undefined }]);
+  assert.deepEqual(ops.calls[1], ['graphNoteInbox', person, P, { kind: 'correction', text: 'no, the bathroom is upstairs', name: 'Fix' }]);
+  assert.throws(() => ctx.graphNote.note(P, { text: 'a scene', kind: 'source' }), { status: 400, message: 'invalid_request' });
+  assert.equal(ops.calls.length, 2);
+});
+
+test('skillToolCtx: receipt goes to the receipt operation with this person, project and id', () => {
+  const ops = fakeOps();
+  assert.deepEqual(skillToolCtx(ops, person).graphNote.receipt(P, 'inbox_3'), { name: 'graphNoteReceipt' });
+  assert.deepEqual(ops.calls[0], ['graphNoteReceipt', person, P, 'inbox_3']);
 });
 
 function realOps(env = {}, dataDir = undefined) {
