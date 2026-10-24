@@ -251,14 +251,14 @@ test('no chat-skills note text is in SYSTEM: notes load through the skill tool (
   assert.doesNotMatch(s, /How to run the story skills/);
 });
 
-test('PROMPT_VERSION is chat-5 and every model cost record carries it', async () => {
-  assert.equal(PROMPT_VERSION, 'chat-5');
+test('PROMPT_VERSION is chat-6 and every model cost record carries it', async () => {
+  assert.equal(PROMPT_VERSION, 'chat-6');
   const store = createMemoryStore();
   const recorded = [];
   const callModel = async () => ({ text: 'ok', calls: [], usage: { prompt_tokens: 10 } });
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
   const rec = recorded.find(r => r.kind === 'model');
-  assert.equal(rec.prompt_version, 'chat-5');
+  assert.equal(rec.prompt_version, 'chat-6');
 });
 
 test('persona (chat-5): the chat is the driver and gatekeeper, walks the phases touch-and-go, and holds the gate', () => {
@@ -692,6 +692,8 @@ test('CLAIM_RE: six sentences that claim a story change are caught', () => {
     "I've merged the two characters.",
     'Mr. Grant is recorded as the owner of the shop.',
     "The bathroom has been moved to Julie's house.",
+    'That cold-blue 90s look is already set.',
+    'The look is set for Julie now.',
   ];
   for (const s of claims) assert.match(s, CLAIM_RE, s);
 });
@@ -702,6 +704,7 @@ test('CLAIM_RE: four plain replies that claim nothing are not caught', () => {
     'Shall I do that? I can merge them once you say yes.',
     'The story is now in your hands, so where do we start?',
     'Mr. Grant has been part of this from the start.',
+    'The cold-blue look is noted for when your story is ready.',
   ];
   for (const s of plain) assert.doesNotMatch(s, CLAIM_RE, s);
 });
@@ -795,4 +798,11 @@ test('unfinished project: the first model call is build_graph, and no read runs 
   assert.deepEqual(recorded.filter(r => r.kind === 'tool').map(r => r.tool), ['build_graph'], 'build_graph is the only tool before the reply');
   const entries = await store.readChat('u1', P);
   assert.equal(entries.find(e => e.role === 'tool').ok, true);
+});
+
+test('plain words (chat-6): no narration of lookups, saves or retries, and a held answer is never set, saved or in', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  assert.match(s, /Never narrate your lookups, saves, retries or the build: say only the result, in story words, then the next question\./);
+  assert.match(s, /A held answer is never set, saved or in; say it is "noted"\./);
+  assert.doesNotMatch(s, /Lead-ins:/, 'the lead-in rule asked for narration before tool calls; it is gone');
 });

@@ -1,7 +1,7 @@
 // Build notices (N1): the card's Approve and each green ticker step reach the chat as a hidden turn, answered once per run and step.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NOTICE_STEPS, noticeOf, runChatTurn, transcript } from './chat.mjs';
+import { NEXT_QUESTION, NOTICE_STEPS, noticeOf, oneQuestion, runChatTurn, transcript } from './chat.mjs';
 import { personTurns as coverTurns } from './chat-tools/create-cover.mjs';
 import { personTurns as graphEditTurns } from './skills/graph-edit/index.mjs';
 import { createMemoryStore } from './store.mjs';
@@ -103,4 +103,50 @@ test('notices are not person turns: the cover and graph-edit counts skip them', 
   const ctx = { person, store };
   assert.equal(await coverTurns(ctx, P), 1);
   assert.equal(await graphEditTurns(ctx, P), 1);
+});
+
+// The Complete reply in the scorer's run had no "?": the one-question guard must cover notice turns like person turns.
+test('a notice reply with no question and a rewrite with none either: the turn ends in exactly one question', async () => {
+  const store = createMemoryStore();
+  const reply = 'Your story is in. I will match what we already decided before we pick the form.';
+  const script = [{ text: reply, calls: [], usage: {} }, { text: reply, calls: [], usage: {} }];
+  const callModel = async () => script.shift();
+  await runChatTurn({ person, project: P, text: '', notice: noticeOf({ run: 'pg_1', step: 'complete' }), store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true });
+  const last = (await store.readChat('u1', P)).at(-1).content;
+  assert.equal((last.match(/\?/g) || []).length, 1);
+  assert.equal(oneQuestion(last), true);
+  assert.ok(last.startsWith('Your story is in.'), last);
+  assert.equal(last.endsWith(NEXT_QUESTION), true, last);
+});
+
+test('a notice turn whose last message is empty after a tool call is written by the final call and ends in one question', async () => {
+  const store = createMemoryStore();
+  const script = [
+    { text: 'Your story is in. I will match what we already decided before we pick the form.', calls: [{ id: 'c1', name: 'no_such_tool', args: '{}' }], usage: {} },
+    { text: '', calls: [], usage: {} },
+    { text: '', calls: [], usage: {} },
+  ];
+  const callModel = async () => script.shift();
+  await runChatTurn({ person, project: P, text: '', notice: noticeOf({ run: 'pg_1', step: 'complete' }), store, ctx: mkCtx(store), callModel, model: 'm', questionGuard: true });
+  const entries = await store.readChat('u1', P);
+  const replies = entries.filter(e => e.role === 'assistant' && !e.tool_calls && e.content);
+  assert.equal(replies.length, 1, 'one written reply after the tool call');
+  assert.equal(oneQuestion(replies[0].content), true, replies[0].content);
+  assert.equal(replies[0].content, NEXT_QUESTION);
+  assert.equal(script.length, 0, 'the final call ran');
+});
+
+test('two identical notices 1 s apart: the second is dropped before any model call', async () => {
+  const store = createMemoryStore();
+  let calls = 0;
+  const callModel = async () => { calls++; return { text: 'Done. What next?', calls: [], usage: {} }; };
+  const base = { person, project: P, store, ctx: mkCtx(store), callModel, model: 'm' };
+  const notice = noticeOf({ run: 'pg_1', step: 'learning' });
+  await runChatTurn({ ...base, text: '', notice });
+  const after = (await store.readChat('u1', P)).length;
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  const again = await runChatTurn({ ...base, text: '', notice });
+  assert.equal(again.skipped, true);
+  assert.equal(calls, 1, 'the model was called once for the two notices');
+  assert.equal((await store.readChat('u1', P)).length, after, 'the repeat appended nothing');
 });

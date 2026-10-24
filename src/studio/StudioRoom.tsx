@@ -9,7 +9,7 @@ import { ExploreCard, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
-import { FAILED_STATUSES, newlyDone, tickerOf, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
+import { BEFORE_RUN, FAILED_STATUSES, newlyDone, tickerOf, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 
 type Attached = { name: string; text: string; words: number };
@@ -272,6 +272,8 @@ function ApproveRun({ token, run, project, status, onOpen, onNotice }: { token: 
         const b = await r.json().catch(() => ({})) as { project?: unknown };
         if (!r.ok) throw Error('approve');
         if (typeof b.project === 'string' && b.project !== project) setElsewhere(b.project);
+        // The press starts a run with no green step: its first read is compared with that, so a step green by the first poll is announced.
+        lastTicker.current = BEFORE_RUN;
         setPolling(true);
         onNotice({ run: runId, step: 'started' });
       })
