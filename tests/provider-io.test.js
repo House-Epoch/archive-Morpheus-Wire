@@ -208,15 +208,16 @@ test('MCP route: inputs imported at dispatch, results polled without approval, s
   // Linked with the frozen association; a tagged copy (name burned in) sits beside it on the same node.
   const links = await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_ren', tagged: true });
   assert.deepEqual(links.links.filter(l => l.slot === 'cast_state').map(l => [l.variant, l.role, l.slot, l.workspace_id]).sort(), [['clean', 'reference', 'cast_state', 'workspace_trailer'], ['tagged', 'reference', 'cast_state', 'workspace_trailer']]);
-  // The state sheet is also cut at its known lines (04): five crops on the same node, each with its tagged copy.
-  assert.deepEqual(links.links.filter(l => l.variant === 'clean' && l.slot !== 'cast_state').map(l => l.slot).sort(), ['cast_state_back', 'cast_state_eyes', 'cast_state_front', 'cast_state_icon', 'cast_state_strip']);
+  // The state sheet is also cut at its known lines (04): eight crops on the same node, each with its tagged copy.
+  assert.deepEqual(links.links.filter(l => l.variant === 'clean' && l.slot !== 'cast_state').map(l => l.slot).sort(), ['cast_state_back', 'cast_state_back_head', 'cast_state_eyes', 'cast_state_front',
+    'cast_state_icon', 'cast_state_profile_left', 'cast_state_profile_right', 'cast_state_strip']);
   const tagged = links.links.find(l => l.variant === 'tagged' && l.slot === 'cast_state');
   assert.equal(links.media.find(m => m.media_id === tagged.media_id).clean_media_id, out.media_id);
   // The person sees the clean copy only.
   assert.deepEqual((await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_ren' })).links.filter(l => l.slot === 'cast_state').map(l => l.media_id), [out.media_id]);
   // Story Atom is not configured here, so the link_media handoff is held (contract fields, clean copy only).
   assert.deepEqual((await held(s.db, 'link_media')).filter(p => p.media_id === out.media_id).map(p => [p.node, p.media_id, p.role, p.workspace_id, p.time_point, p.rebase]), [['character_ren', out.media_id, 'reference', 'workspace_trailer', null, false]]);
-  assert.equal((await held(s.db, 'link_media')).length, 6, 'the sheet and its five crops, clean copies only');
+  assert.equal((await held(s.db, 'link_media')).length, 9, 'the sheet and its eight crops, clean copies only');
   // Collecting again changes nothing and calls no generator.
   const again = jobOf(await s.call('collect_provider_job', { project_id: PROJECT, job_id: prep.job_id }));
   assert.equal(again.outputs.length, 1); assert.equal(remote.count('generate_image'), 1); assert.equal(fetched.length, 1);

@@ -22,12 +22,12 @@ const association = z.object({ role, node: nodeId.optional(), targets: z.array(t
 // (media ids of their crops) and the location top-down.
 const crop = mediaId.optional();
 const dissect = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('turnaround') }).strict(),
+  z.object({ kind: z.literal('turnaround'), mark: z.boolean().optional() }).strict(),
   z.object({ kind: z.literal('prop_grid'), cells: z.array(z.object({ node: nodeId }).strict()).min(1).max(36) }).strict(),
   z.object({ kind: z.literal('storyboard'), board: z.object({ node: nodeId.optional(),
     time_points: z.array(z.object({ time_point: timePoint, verbatim: z.string().max(4000).default(''),
       dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict()).min(1).max(6),
-    cast: z.array(z.object({ node: nodeId, front: crop, back: crop, icon: crop, eyes: crop, strip: crop, sheet: crop }).strict()).max(18).default([]),
+    cast: z.array(z.object({ node: nodeId, front: crop, back: crop, icon: crop, eyes: crop, strip: crop, mark: crop, sheet: crop }).strict()).max(18).default([]),
     location_topdown: crop }).strict() }).strict(),
 ]);
 const dialogue = z.array(z.object({ time_point: timePoint, lines: z.array(z.string().max(2000)).max(20) }).strict()).max(6);

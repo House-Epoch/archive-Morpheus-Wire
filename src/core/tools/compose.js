@@ -13,14 +13,14 @@ const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 const name = z.string().trim().min(1).max(100);
 const timePoints = z.array(timePoint).max(600);
 const castImages = z.object({ front: mediaId.optional(), back: mediaId.optional(), icon: mediaId.optional(), back_of_head: mediaId.optional(),
-  eyes: mediaId.optional(), rest: z.array(mediaId).max(4).optional() }).strict();
+  eyes: mediaId.optional(), mark: mediaId.optional(), rest: z.array(mediaId).max(4).optional() }).strict();
 // A time point's graph details as read from Story Atom (TIME POINT form): entity ids, never source text.
 const graphTimePoint = z.object({ time_point: timePoint, location: nodeId.optional(), parent_location: nodeId.optional(), time_of_day: z.string().max(60).optional(),
   cast: z.array(nodeId).max(30).default([]), props: z.array(nodeId).max(30).default([]), action: z.string().max(2000).optional() }).strict();
 const boardText = z.object({ time_point: timePoint, verbatim: z.string().max(4000).default(''),
   dialogue: z.array(z.object({ speaker: z.string().max(100).optional(), line: z.string().max(2000) }).strict()).max(20).default([]) }).strict();
 const sidebarCast = z.object({ node: nodeId, front: mediaId.optional(), back: mediaId.optional(), icon: mediaId.optional(), eyes: mediaId.optional(),
-  strip: mediaId.optional(), sheet: mediaId.optional() }).strict();
+  strip: mediaId.optional(), mark: mediaId.optional(), sheet: mediaId.optional() }).strict();
 const read = { bucket: 'media_drive', scope: ['projects:read', 'media:read'], readOnly: true, render: 'json' };
 const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, render: 'json' };
 
