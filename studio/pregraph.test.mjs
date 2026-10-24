@@ -294,3 +294,58 @@ test('CONFIG stage2Mode defaults to binding when PREGRAPH_STAGE2_MODE is unset',
   assert.equal(out, 'binding');
   assert.equal(CONFIG.stage2Mode, process.env.PREGRAPH_STAGE2_MODE || 'binding');
 });
+
+test('Time Graph bulk save: answers stashed until every call is back, failed calls retried alone, ONE all_windows submit', async () => {
+  const tps = [1, 2, 3, 4, 5].map(i => ({ time_point: 'time_point_000' + i, order: i, text: `text of point ${i}` }));
+  const job = { stage: 'extract', job: 'extract_time_point_0001', time_points: 'time_point_0001..time_point_0004', windows: { size: 4, total: 2, staged: 0, open: ['extract_time_point_0001', 'extract_time_point_0005'] },
+    instructions: 'extract it', forms: { characters: { fields: { name: {} }, known_nodes: [] }, time_point: { fields: {} } } };
+  const log = [], submits = [];
+  let saved = false;
+  const client = { call: async (name, a) => {
+    if (name === 'story_atom_next') return sc(saved ? { done: true, stage: 'satisfied', validation: { problems: [] } } : job);
+    if (name === 'story_atom_projects') return sc({ time_points: 5 });
+    if (name === 'story_atom_source') return sc({ source: [...tps].reverse() });
+    if (name === 'story_atom_submit') { log.push('submit'); submits.push(a); saved = true; return sc({ accepted: true, bulk: true, last_submit: { written: 7, rejected_total: 0 }, next: { done: true, stage: 'satisfied' } }); }
+    if (name === 'story_atom_change' || name === 'story_atom_graph') return sc({ written: 0, nodes: [], edges: [] });
+    throw new Error('unexpected ' + name);
+  } };
+  const tries = {};
+  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', provider: 'replicate', parallel: 0, stage1Batch: 1, stage1Retries: 2, callModel: async a => {
+    const n = Number(a.prompt.match(/time_point_000(\d)/)[1]);
+    tries[n] = (tries[n] || 0) + 1;
+    await new Promise(r => setTimeout(r, (6 - n) * 10));
+    log.push('model' + n);
+    if (n === 2 && tries[n] === 1) throw new Error('model down');   // not a transport error: stage1Call does not retry it itself
+    return { text: JSON.stringify({ characters: ['Ann'], action: 'act ' + n }), input: 100, output: 12 };
+  } };
+  const events = [], rows = [];
+  await runPregraph({ client, project: 'p', record: e => rows.push(e), report: e => events.push(e), config });
+  assert.equal(submits.length, 1, 'one submit for the whole Time Graph');
+  assert.equal(submits[0].all_windows, true);
+  assert.equal(submits[0].job, 'extract_time_point_0001');
+  assert.equal(log.indexOf('submit'), log.length - 1, 'nothing is written before every call (and the retry) is back');
+  assert.deepEqual(tries, { 1: 1, 2: 2, 3: 1, 4: 1, 5: 1 }, 'only the failed call goes again');
+  assert.deepEqual(submits[0].forms.time_point.map(t => t.action), ['act 1', 'act 2', 'act 3', 'act 4', 'act 5'], 'story order');
+  assert.equal(submits[0].forms.characters.length, 1, 'Ann once, with every time point');
+  assert.equal(submits[0].forms.characters[0].time_points.length, 5);
+  assert.deepEqual(events.filter(e => e.type === 'stage1_retry').map(e => e.calls), [1]);
+  assert.ok(events.some(e => e.type === 'stage1_saved' && e.bulk && e.time_points === 5));
+  assert.ok(rows.some(x => x.kind === 'stage1_submit' && x.bulk));
+});
+
+test('Time Graph bulk save falls back to the per-job loop when Story Atom offers no windows (older Story Atom)', async () => {
+  const tps = [1, 2].map(i => ({ time_point: 'time_point_000' + i, order: i, text: `text ${i}` }));
+  const jobs = [1, 2].map(i => ({ stage: 'extract', job: 'extract_' + i, time_points: `time_point_000${i}..time_point_000${i}`, instructions: 'x', forms: { time_point: { fields: {} } } }));
+  let cursor = 0; const submits = [];
+  const client = { call: async (name, a) => {
+    if (name === 'story_atom_next') return sc(cursor < 2 ? jobs[cursor] : { done: true, stage: 'satisfied', validation: { problems: [] } });
+    if (name === 'story_atom_projects') return sc({ time_points: 2 });
+    if (name === 'story_atom_source') return sc({ source: tps });
+    if (name === 'story_atom_submit') { submits.push(a); cursor++; return sc({ accepted: true, last_submit: { written: 1 } }); }
+    if (name === 'story_atom_change' || name === 'story_atom_graph') return sc({ written: 0, nodes: [], edges: [] });
+    throw new Error('unexpected ' + name);
+  } };
+  const config = { ...CONFIG, stage2Mode: 'cloud', replicateToken: 'k', provider: 'replicate', stage1Batch: 1, callModel: async () => ({ text: '{"action":"a"}', input: 1, output: 1 }) };
+  await runPregraph({ client, project: 'p', config });
+  assert.deepEqual(submits.map(s => [s.job, s.all_windows]), [['extract_1', undefined], ['extract_2', undefined]]);
+});

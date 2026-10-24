@@ -646,8 +646,8 @@ export async function runPregraph({ client, project, report = () => {}, record =
   // Transport recovery, not a validator: Story Atom can answer a submit INTERNAL_ERROR after its writes landed. Ask next:
   // a moved cursor means the write landed (go on with that job, empty receipt); an unmoved one gets the SAME forms once more
   // (Story Atom's already_applied guard makes that safe). A second failure stays a refusal. Forms are never changed.
-  const submit = async (job, forms) => {
-    const args = { project_id: project, job: job.job, forms };
+  const submit = async (job, forms, extra = {}) => {
+    const args = { project_id: project, job: job.job, forms, ...extra };
     // Seen live (directive 20 run): a large save outlasted the operator's 120 s wait for Story Atom's answer while Story
     // Atom kept writing. A timed-out or dropped answer is the same case as INTERNAL_ERROR, with a longer watch: the write
     // may still be running, and a resubmit while it runs would write the forms twice.
@@ -730,14 +730,8 @@ export async function runPregraph({ client, project, report = () => {}, record =
     fan.catch(() => {});
     const bail = extra => { ctl.abort(); return result(extra); };
 
-    // Same-kind same-name reconcile is Story Atom's own: each job's forms carry known_nodes, rebuilt from the graph
-    // after every submit, so a name Story Atom already holds is referenced, never created again.
-    while (!done(job) && job.stage === 'extract') {
-      if (aborted()) return bail({ stopped: true });
-      const ids = idsOf(job), unknown = ids.filter(id => !waiting.has(id));
-      if (!ids.length || unknown.length) { const reason = 'job covers unknown time points: ' + (unknown.join(', ') || job.time_points); report({ type: 'blocked', job: job.job, reason }); return bail({ blocked: true, job: job.job, reason }); }
-      const answered = await Promise.race([Promise.all(ids.map(id => waiting.get(id).promise)), new Promise(r => { if (signal?.aborted) r(null); else signal?.addEventListener('abort', () => r(null)); })]);
-      if (!answered || aborted()) return bail({ stopped: true });
+    // One submit's forms from answered rows (story order); owners and presence are kept for the writes after Stage 1.
+    const formsOf = (job, answered) => {
       const offered = Object.keys(job.forms || {});
       const known = {}, fieldsOf = {};
       for (const k of KINDS) if (job.forms?.[k]) known[k] = job.forms[k].known_nodes || [];
@@ -751,7 +745,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
           if (kind === 'time_point') forms.time_point = [...(forms.time_point || []), ...list];
           else if (kind === 'dialogue') forms.dialogue = [...(forms.dialogue || []), ...list];
           else {
-            // Same name from another time point of this job: merge its time_points into the first entry (each keeps its tag).
+            // Same name from another time point of this submit: merge its time_points into the first entry (each keeps its tag).
             const mine = forms[kind] || (forms[kind] = []);
             for (const e of list) {
               const first = mine.find(m => normName(m.name) === normName(e.name));
@@ -761,6 +755,47 @@ export async function runPregraph({ client, project, report = () => {}, record =
           }
         }
       }
+      return forms;
+    };
+
+    // TIME GRAPH BULK SAVE (Nik): every answer is stashed in memory and nothing is written while calls are out. Then
+    // only the failed calls go again (alone, up to stage1Retries rounds), and every time point goes to Story Atom in ONE
+    // submit (all_windows): one write, one graph load. Used when Story Atom offers it (job.windows) on an unscoped run;
+    // otherwise the per-job loop below runs as before.
+    if (!scope && job.windows && config.stage1Bulk !== false) {
+      await fan;
+      for (let round = 1; round <= (config.stage1Retries ?? 2); round++) {
+        const failed = rows.filter(c => c.error && c.error !== 'aborted');
+        if (!failed.length || aborted()) break;
+        report({ type: 'stage1_retry', round, calls: failed.length });
+        await pool(failed, limitOf(config, failed.length), async c => {
+          rows[rows.indexOf(c)] = await stage1Call({ tps: c.rows.map(r => ({ time_point: r.time_point, text: r.text })), config, signal: ctl.signal, record, context });
+        });
+      }
+      if (aborted()) return bail({ stopped: true });
+      const order = new Map(texts.map((t, i) => [t.time_point, i]));
+      const answered = rows.flatMap(c => c.rows).sort((a, b) => order.get(a.time_point) - order.get(b.time_point));
+      const forms = formsOf(job, answered);
+      const s0 = Date.now();
+      const { reply, recovered, moved } = await submit(job, forms, { all_windows: true });
+      submitMs += Date.now() - s0;
+      if (refused(reply)) return blockedBy(job, reply);
+      tally.flagged += countOf(reply); tally.jobs++; tally.time_points += answered.length;
+      await record({ kind: 'stage1_submit', project, job: job.job, bulk: true, sent: Object.fromEntries(Object.entries(forms).map(([k, v]) => [k, v.length])), written: receiptOf(reply).written, rejected: countOf(reply),
+        offered: Object.keys(job.forms || {}), forms, receipt: jsonSafe(receiptOf(reply)), ...(recovered ? { recovered: true } : {}) });
+      report({ type: 'stage1_saved', bulk: true, time_points: answered.length, save_ms: Date.now() - s0, wave_ms: s0 - started, ...tally });
+      job = recovered ? moved : await after(reply);
+    }
+
+    // Same-kind same-name reconcile is Story Atom's own: each job's forms carry known_nodes, rebuilt from the graph
+    // after every submit, so a name Story Atom already holds is referenced, never created again.
+    while (!done(job) && job.stage === 'extract') {
+      if (aborted()) return bail({ stopped: true });
+      const ids = idsOf(job), unknown = ids.filter(id => !waiting.has(id));
+      if (!ids.length || unknown.length) { const reason = 'job covers unknown time points: ' + (unknown.join(', ') || job.time_points); report({ type: 'blocked', job: job.job, reason }); return bail({ blocked: true, job: job.job, reason }); }
+      const answered = await Promise.race([Promise.all(ids.map(id => waiting.get(id).promise)), new Promise(r => { if (signal?.aborted) r(null); else signal?.addEventListener('abort', () => r(null)); })]);
+      if (!answered || aborted()) return bail({ stopped: true });
+      const forms = formsOf(job, answered);
       const s0 = Date.now();
       const { reply, recovered, moved } = await submit(job, forms);
       submitMs += Date.now() - s0;
