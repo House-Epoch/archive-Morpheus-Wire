@@ -71,6 +71,6 @@ export function checkDecisions(decisions) {
 }
 
 /** The review tool's arguments: only the fields the action takes (undefined ones are left out). */
-export function reviewArgs({ project_id, action, wave_id, decisions, workspace_id, storyboard }) {
-  return Object.fromEntries(Object.entries({ action, project_id, wave_id, decisions, workspace_id, storyboard }).filter(([, v]) => v !== undefined));
+export function reviewArgs({ project_id, action, wave_id, decisions }) {
+  return Object.fromEntries(Object.entries({ action, project_id, wave_id, decisions }).filter(([, v]) => v !== undefined));
 }

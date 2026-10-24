@@ -10,7 +10,7 @@ relatedTo: [make-references, generate-cast-references, generate-location-referen
 # build-storyboard
 
 ## What it does
-Turns up to six consecutive time points into storyboard frames: one frame per time point, 5 seconds each. The frames are made in one Nano Banana 2.1 edit of a 3x2 storyboard template, then cut and checked. The person reviews each frame; a rejected frame is re-edited alone, in one batch; an approved storyboard goes on to image, video and final output. The composed director board is an internal input to video and is never shown, previewed, linked, downloaded or named to the person. The entry maps the chosen time points onto the chat `wave` tool, wave `storyboards`, as an estimate or an approval request. The review of the frames is `reviewStoryboard` (descriptor `REVIEW_STORYBOARD`), which calls the chat tool `review`: `results` reads the frames as one list, `submit` keeps or redoes each frame, and `approve_storyboard` approves the storyboard once every frame is kept. Its arguments are `workspace_id` and `storyboard` (the storyboard node).
+Turns up to six consecutive time points into storyboard frames: one frame per time point, 5 seconds each. The frames are made in one Nano Banana 2.1 edit of a 3x2 storyboard template, then cut and checked. The person reviews each frame; a rejected frame is re-edited alone, in one batch; an approved storyboard goes on to image, video and final output. The composed director board is an internal input to video and is never shown, previewed, linked, downloaded or named to the person. The entry maps the chosen time points onto the chat `wave` tool, wave `storyboards`, as an estimate or an approval request. The review of the frames is `reviewStoryboard` (descriptor `REVIEW_STORYBOARD`), which calls the chat tool `review`: `results` reads the frames as one list, `submit` keeps or redoes each frame. Approving the storyboard is not in chat yet: it needs the person's own approval card, which is not built.
 
 ## When to use it
 - The reference pictures the scenes need are done (`make-references`, or the cast and location skills).
@@ -82,7 +82,7 @@ For the chat agent. The person hears about frames, never about boards, layouts o
 - Estimate: "The storyboard for the bar scene is six frames, about <estimate_credits> credits. Want me to send the frames for your approval?"
 - After request: "Approve the frames card to start. Nothing is made until you do."
 - Done: "The storyboard frames are ready. Look them over, and tell me which frame to redo."
-- Review: read the frames with `reviewStoryboard` `results` and tell the person the list and the total. Record keep or redo per frame with `submit`; only rejected frames are redone, as one wave they approve. When every frame is kept and the person asks, `approve_storyboard` records the approval; video and final output come only after that. Never say a frame is kept, redone or approved before the review call returns ok.
+- Review: read the frames with `reviewStoryboard` `results` and tell the person the list and the total. Record keep or redo per frame with `submit`; only rejected frames are redone, as one wave they approve. The storyboard is not approved in chat, so video and final output wait for the person's own approval, which is not built yet. Never say a frame is kept, redone or approved before the review call returns ok.
 - Stopped: "One frame did not pass its checks. I've flagged it for a look."
 - Never say "board", "director board", "composition" or "internal".
 

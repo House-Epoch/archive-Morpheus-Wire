@@ -390,24 +390,16 @@ test('review tool: submit with no redo returns the result without an approval ca
   assert.equal(r.data.approve, undefined);
 });
 
-test('review tool: approve_storyboard records the approval with the storyboard node and workspace', async () => {
-  const ctx = stubCtx();
-  const r = await runTool(ctx, 'review', JSON.stringify({ action: 'approve_storyboard', workspace_id: 'ws_1', storyboard: 'bar_scene' }));
-  assert.equal(r.ok, true);
-  assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'approve_storyboard', { project_id: P, workspace_id: 'ws_1', board: 'bar_scene' }]);
-});
-
-test('review tool: bad input is refused before any service call', async () => {
+test('review tool: bad input is refused before any service call, including any storyboard approval', async () => {
   const bad = [
     { action: 'results' },
     { action: 'submit', wave_id: WAVE },
     { action: 'submit', wave_id: WAVE, decisions: [{ item: 'a', decision: 'keep' }, { item: 'a', decision: 'redo' }] },
     { action: 'submit', wave_id: WAVE, decisions: [{ item: 'a', decision: 'approve' }] },
     { action: 'results', wave_id: WAVE, decisions: [{ item: 'a', decision: 'keep' }] },
-    { action: 'approve_storyboard', storyboard: 'bar_scene' },
-    { action: 'approve_storyboard', workspace_id: 'ws_1' },
-    { action: 'approve_storyboard', workspace_id: 'ws_1', storyboard: 'bar scene!' },
     { action: 'results', wave_id: 'wave_short' },
+    { action: 'approve_storyboard', wave_id: WAVE, storyboard: 'bar_scene', workspace_id: 'ws_1' },
+    { action: 'approve_storyboard', storyboard: 'bar_scene' },
   ];
   for (const args of bad) {
     const ctx = stubCtx();
@@ -418,17 +410,24 @@ test('review tool: bad input is refused before any service call', async () => {
 });
 
 test('review tool: a refusal from Morpheus Wire comes back as a tool error', async () => {
-  const ctx = stubCtx({ morpheus: async () => ({ isError: true, content: [{ type: 'text', text: 'STORYBOARD_NOT_READY: frames still in review' }] }) });
-  const r = await runTool(ctx, 'review', JSON.stringify({ action: 'approve_storyboard', workspace_id: 'ws_1', storyboard: 'bar_scene' }));
+  const ctx = stubCtx({ morpheus: async () => ({ isError: true, content: [{ type: 'text', text: 'FRAMES_NOT_REVIEWED: frames still in review' }] }) });
+  const r = await runTool(ctx, 'review', JSON.stringify({ action: 'submit', wave_id: WAVE, decisions: [{ item: 'julie:front', decision: 'keep' }] }));
   assert.equal(r.ok, false);
   assert.match(r.data.error, /frames still in review/);
 });
 
-test('review tool: the model sees the three actions, and its description names frames, never an internal board', () => {
+test('review tool: approval is not reachable from chat: two actions, no storyboard field, and approve_storyboard is forbidden everywhere', () => {
   const tool = modelTools().find(t => t.function.name === 'review');
   assert.ok(tool, 'review is registered');
-  assert.deepEqual(tool.function.parameters.properties.action.enum, ['results', 'submit', 'approve_storyboard']);
+  assert.deepEqual(tool.function.parameters.properties.action.enum, ['results', 'submit']);
+  assert.equal(tool.function.parameters.properties.storyboard, undefined);
   assert.deepEqual(tool.function.parameters.required, ['action']);
+  assert.ok(FORBIDDEN.has('approve_storyboard'));
+  assert.ok(FORBIDDEN.has('morpheus_approve_storyboard'));
+});
+
+test('review tool: the model sees the review in plain words, and its description names frames, never an internal board', () => {
+  const tool = modelTools().find(t => t.function.name === 'review');
   assert.match(tool.function.description, /one list/);
   assert.match(tool.function.description, /only rejected items are redone/);
   assert.match(tool.function.description, /after the storyboard is approved/);

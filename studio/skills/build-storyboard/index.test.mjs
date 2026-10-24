@@ -55,12 +55,13 @@ test('a refused wave call keeps the tool error as the code', async () => {
 
 const WAVE = 'wave_' + 'd'.repeat(32);
 
-test('review descriptor: frames only, never a board; approval comes before video', () => {
+test('review descriptor: frames only, never a board; no approval in chat', () => {
   assert.equal(REVIEW_STORYBOARD.name, 'build-storyboard-review');
-  assert.deepEqual(REVIEW_STORYBOARD.input_schema.properties.action.enum, ['results', 'submit', 'approve_storyboard']);
-  assert.deepEqual(REVIEW_STORYBOARD.input_schema.required, ['project_id', 'action']);
+  assert.deepEqual(REVIEW_STORYBOARD.input_schema.properties.action.enum, ['results', 'submit']);
+  assert.deepEqual(REVIEW_STORYBOARD.input_schema.required, ['project_id', 'wave_id', 'action']);
+  assert.equal(REVIEW_STORYBOARD.input_schema.properties.storyboard, undefined);
   assert.match(REVIEW_STORYBOARD.description, /only rejected frames are redone/);
-  assert.match(REVIEW_STORYBOARD.description, /after that approval/);
+  assert.match(REVIEW_STORYBOARD.description, /Approving the storyboard is not in chat/);
   assert.doesNotMatch(JSON.stringify(REVIEW_STORYBOARD), /director|compose/i);
 });
 
@@ -75,25 +76,17 @@ test('results and submit go to the review tool with the wave; submit carries one
   ]);
 });
 
-test('approve_storyboard sends the workspace and the storyboard, and nothing else', async () => {
-  const s = stub({ ok: true, data: { frames: 6 } });
-  const out = await reviewStoryboard({ ctx: {}, run: s.run, project_id: PROJECT, action: 'approve_storyboard', workspace_id: 'ws_1', storyboard: 'bar_scene' });
-  assert.deepEqual(s.calls, [['review', { action: 'approve_storyboard', project_id: PROJECT, workspace_id: 'ws_1', storyboard: 'bar_scene' }]]);
-  assert.equal(out.frames, 6);
-});
-
-test('review refusals come before any call: wrong fields for the action, repeats, bad values', async () => {
+test('review refusals come before any call: approval or unknown actions, wrong fields, repeats', async () => {
   const dup = [{ item: 'time_point_0001:frame', decision: 'keep' }, { item: 'time_point_0001:frame', decision: 'redo' }];
   const bad = [
     { project_id: PROJECT, action: 'results' },
     { project_id: PROJECT, action: 'submit', wave_id: WAVE },
     { project_id: PROJECT, action: 'submit', wave_id: WAVE, decisions: dup },
     { project_id: PROJECT, action: 'results', wave_id: WAVE, decisions: dup },
-    { project_id: PROJECT, action: 'results', wave_id: WAVE, workspace_id: 'ws_1' },
-    { project_id: PROJECT, action: 'approve_storyboard', storyboard: 'bar_scene' },
-    { project_id: PROJECT, action: 'approve_storyboard', workspace_id: 'ws_1', storyboard: 'bar_scene', wave_id: WAVE },
-    { project_id: PROJECT, action: 'approve_storyboard', workspace_id: 'ws_1', storyboard: 'bar scene' },
+    { project_id: PROJECT, action: 'approve_storyboard', wave_id: WAVE },
+    { project_id: PROJECT, action: 'approve_storyboard', wave_id: WAVE, storyboard: 'bar_scene', workspace_id: 'ws_1' },
     { project_id: PROJECT, action: 'publish', wave_id: WAVE },
+    { project_id: PROJECT, action: 'results', wave_id: WAVE, storyboard: 'bar_scene' },
     { action: 'results', wave_id: WAVE },
   ];
   for (const input of bad) {
