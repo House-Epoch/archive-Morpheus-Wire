@@ -77,7 +77,9 @@ export const TOOLS = [
   { name: 'story_atom_next', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: READ, description: 'The current job for a project: the prompt, the verbatim source and the forms to fill. While the source is still being cut, it returns the run status; poll again. {done:true} = graph SATISFIED.',
     inputSchema: obj({ project_id: project }, ['project_id']) },
   { name: 'story_atom_submit', outputSchema: CONTINUATION_OUTPUT_SCHEMA, annotations: WRITE, description: 'Submit the filled forms for the current job: {project_id, job, forms: {<form kind>: [entries]}}. Code builds every id. Returns what was written (notes_added lists what was kept as text in notes) and the next job. Nothing is refused: the forms guide. Keep looping until done.',
-    inputSchema: obj({ project_id: project, job: s('The job id from story_atom_next.'), forms: formsSchema }, ['project_id', 'job', 'forms']) },
+    inputSchema: obj({ project_id: project, job: s('The job id from story_atom_next.'), forms: formsSchema,
+      all_windows: { type: 'boolean', description: 'Extract only: these forms answer EVERY pending extract time point. One bulk write; the pass moves on to cleanup.' },
+      batch_time_points: { type: 'array', items: { type: 'string' }, description: 'Extract only: the time point ids these forms answer (any set, any order). Written now as one batch; the pass moves on once every time point is in. A replayed batch writes nothing.' } }, ['project_id', 'job', 'forms']) },
   { name: 'story_atom_change', annotations: WRITE, description: 'Living stage: write the graph through the same forms outside the job loop (any LEVEL kind, time_point, state, flag). To change a known node give node; the change is applied to its current version, and anything that does not fit a field is kept as text in notes. Notes are appended by default; to replace a known node\'s notes text give node, replace_notes: true and notes (the full new text; "" removes the notes). Earlier versions stay readable.',
     inputSchema: obj({ project_id: project, forms: formsSchema }, ['project_id', 'forms']) },
   { name: 'story_atom_find', annotations: READ, description: 'Search the graph: query matches id / name / description; filter by kind, level (1-6) or a time point range (from/to). Returns the verbatim source slices of the time points it touches.',
@@ -204,7 +206,7 @@ export async function callTool(ctx, user, name, a = {}) {
     case 'story_atom_submit': {
       await owned();
       const t0 = Date.now();
-      const result = await submitJob(store, { project_id: a.project_id, job: a.job, forms: a.forms, written_by: user });
+      const result = await submitJob(store, { project_id: a.project_id, job: a.job, forms: a.forms, written_by: user, all_windows: a.all_windows === true, ...(Array.isArray(a.batch_time_points) ? { batch_time_points: a.batch_time_points } : {}) });
       if (process.env.SA_RECORD_SUBMITS) {   // proof recorder: one JSON line per submit; never throws
         try {
           appendFileSync(process.env.SA_RECORD_SUBMITS, JSON.stringify({ at: new Date().toISOString(), project_id: a.project_id, job: a.job, ms: Date.now() - t0, accepted: result?.accepted, forms: a.forms }) + '\n');

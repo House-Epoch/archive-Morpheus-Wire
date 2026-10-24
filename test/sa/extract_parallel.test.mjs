@@ -120,3 +120,63 @@ test('commit-save store (Nik\'s stack): parallel window submits, each in its own
   assert.deepEqual(nodes.filter(n => n.kind === 'characters').map(n => n.id), ['character_mei']);
   assert.equal((await base.get('sa_projects', { id: project_id })).graph_pass.extract_through, 12);
 });
+
+test('bulk: one all_windows submit writes every window once, reconciled, and moves to cleanup', async () => {
+  const { store, project_id } = await projectWithTimePoints(12);
+  const job = await issueJob(store, project_id);
+  const forms = { characters: [{ name: 'Mei', time_points: [tp(1)] }, { name: 'mei', time_points: [tp(9)] }],
+    locations: [{ name: 'Lu Xian Pavilion', time_points: [tp(2), tp(6)] }],
+    time_point: [{ time_point: tp(1), cast: ['Mei'], location: 'Lu Xian Pavilion' }, { time_point: tp(9), cast: ['Mei'] }] };
+  const r = await submitJob(store, { project_id, job: job.job, forms, all_windows: true });
+  assert.deepEqual([r.accepted, r.batch, r.saved, r.progress], [true, true, 12, { done: 12, of: 12 }]);
+  assert.deepEqual(r.rejected, []);
+  assert.equal(r.next.stage, 'cleanup');
+  const graph = await loadGraph(store, project_id);
+  const mei = [...graph.nodes.values()].filter(n => n.kind === 'characters');
+  assert.deepEqual(mei.map(n => [n.id, n.time_points]), [['character_mei', [tp(1), tp(9)]]]);
+  // a lost-answer resubmit of the same bulk is answered from the receipt, never written twice
+  const again = await submitJob(store, { project_id, job: job.job, forms, all_windows: true });
+  assert.deepEqual([again.accepted, again.already_applied, again.written], [true, true, 0]);
+  assert.equal([...(await loadGraph(store, project_id)).nodes.values()].filter(n => n.kind === 'characters').length, 1);
+});
+
+test('all_windows from any open extract job covers every pending time point', async () => {
+  const { store, project_id } = await projectWithTimePoints(8);
+  const r = await submitJob(store, { project_id, job: jobAt(2), forms: {}, all_windows: true });
+  assert.deepEqual([r.batch, r.saved, r.next.stage], [true, 8, 'cleanup']);
+});
+
+test('batch save: any set of time points, written at once, visible before the stage ends; the last batch moves the cursor', async () => {
+  const { store, project_id } = await projectWithTimePoints(10);
+  const job = await issueJob(store, project_id);
+  const ann = (...ids) => ({ characters: [{ name: 'Ann', time_points: ids }], time_point: ids.map(id => ({ time_point: id, action: 'act ' + id })) });
+  const b1 = await submitJob(store, { project_id, job: job.job, forms: ann(tp(7), tp(3)), batch_time_points: [tp(7), tp(3)] });
+  assert.deepEqual([b1.accepted, b1.saved, b1.progress, b1.next.stage], [true, 2, { done: 2, of: 10 }, 'extract']);
+  let graph = await loadGraph(store, project_id);
+  assert.deepEqual([...graph.nodes.values()].filter(n => n.kind === 'characters').map(n => n.time_points), [[tp(7), tp(3)]], 'batch 1 is in the graph already');
+  assert.ok(!b1.next.windows.open.includes(`extract_${tp(3)}`) && b1.next.time_points.startsWith(tp(1)), 'done points leave the open windows');
+  // replay of a lost answer: nothing written twice
+  const replay = await submitJob(store, { project_id, job: job.job, forms: ann(tp(7), tp(3)), batch_time_points: [tp(7), tp(3)] });
+  assert.deepEqual([replay.accepted, replay.already_applied, replay.written], [true, true, 0]);
+  const rest = [1, 2, 4, 5, 6, 8, 9, 10].map(tp);
+  const b2 = await submitJob(store, { project_id, job: b1.next.job, forms: ann(...rest), batch_time_points: rest });
+  assert.deepEqual([b2.saved, b2.progress, b2.next.stage], [8, { done: 10, of: 10 }, 'cleanup']);
+  graph = await loadGraph(store, project_id);
+  const chars = [...graph.nodes.values()].filter(n => n.kind === 'characters');
+  assert.deepEqual(chars.map(n => [n.id, n.time_points.length]), [['character_ann', 10]], 'the second batch lands on the node the first one made');
+  const late = await submitJob(store, { project_id, job: job.job, forms: ann(tp(1)), batch_time_points: [tp(1)] });
+  assert.deepEqual([late.accepted, late.already_applied, late.written], [true, true, 0]);
+});
+
+test('batch save: concurrent batches serialize and every time point is written once', async () => {
+  const { store, project_id } = await projectWithTimePoints(9);
+  const job = await issueJob(store, project_id);
+  const groups = [[1, 2, 3], [4, 5, 6], [7, 8, 9]].map(g => g.map(tp));
+  const replies = await Promise.all(groups.map(ids => submitJob(store, { project_id, job: job.job, batch_time_points: ids,
+    forms: { characters: [{ name: 'Ann', time_points: ids }], props: [{ name: 'Fan ' + ids[0], time_points: ids }] } })));
+  assert.ok(replies.every(r => r.accepted && r.saved === 3));
+  assert.equal(replies.filter(r => r.next.stage === 'cleanup').length, 1);
+  const graph = await loadGraph(store, project_id);
+  assert.deepEqual([...graph.nodes.values()].filter(n => n.kind === 'characters').map(n => n.time_points.length), [9]);
+  assert.equal([...graph.nodes.values()].filter(n => n.kind === 'props').length, 3);
+});
