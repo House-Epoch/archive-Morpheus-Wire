@@ -159,7 +159,60 @@ async function http(url, init, signal) {
 export const FORMAT_STATE = { jsonSchema: true, cacheKey: true, fallbackReason: null };
 const formatRefused = (status, body) => status === 400 && /response_format|json_schema|strict/i.test(String(body?.error?.message ?? '') + String(body?.error?.param ?? ''));
 const cacheKeyRefused = (status, body) => status === 400 && /prompt_cache_key/i.test(String(body?.error?.message ?? '') + String(body?.error?.param ?? ''));
+/**
+ * Directive C1 (correction.wadd.5): the Responses API. chat/completions refuses function tools together with a reasoning effort,
+ * so any openai call that carries tools goes here. Messages are converted to Responses input items (assistant tool calls echoed as
+ * function_call, tool results as function_call_output). Returns the same shape callModel returns on the chat path, so the caller's
+ * loop is unchanged. A 429 is waited out and the same call retried, as on the chat path.
+ */
+export async function responsesCall({ model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, signal, config = CONFIG }) {
+  const input = [];
+  if (messages?.length) {
+    for (const m of messages) {
+      if (m.role === 'tool') input.push({ type: 'function_call_output', call_id: m.tool_call_id, output: String(m.content ?? '') });
+      else if (m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length) {
+        if (m.content) input.push({ role: 'assistant', content: m.content });
+        for (const c of m.tool_calls) input.push({ type: 'function_call', call_id: c.id, name: c.function?.name, arguments: c.function?.arguments ?? '{}' });
+      } else input.push({ role: m.role, content: m.content ?? '' });
+    }
+  } else {
+    if (system) input.push({ role: 'system', content: system });
+    input.push({ role: 'user', content: prompt ?? '' });
+  }
+  const body = JSON.stringify({ model: model.replace(/^openai\//, ''), input,
+    tools: tools.map(t => ({ type: 'function', name: t.function.name, description: t.function.description, parameters: t.function.parameters })),
+    ...(effort ? { reasoning: { effort } } : {}), ...(maxTokens ? { max_output_tokens: maxTokens } : {}),
+    ...(responseFormat ? { text: { format: { type: 'json_schema', ...responseFormat.json_schema } } } : {}),
+    ...(cacheKey ? { prompt_cache_key: cacheKey } : {}) });
+  const doFetch = config.fetch ?? fetch;
+  let limited = 0, waited = 0;
+  for (;;) {
+    let res;
+    try { res = await doFetch(`${config.openaiBase}/responses`, { method: 'POST', headers: { Authorization: 'Bearer ' + config.openaiKey, 'Content-Type': 'application/json' }, body, signal }); }
+    catch (e) { if (signal?.aborted) throw e; throw new TransportError('network: ' + e.message); }
+    const data = await res.json().catch(() => ({}));
+    const limits = limitsOf(res.headers);
+    if (res.status === 429 && data.error?.code !== 'insufficient_quota') {
+      const ms = retryWaitMs(res.headers, limited++, config);
+      config.onRateLimit?.({ attempt: limited, wait_ms: ms, code: data.error?.code ?? data.error?.type ?? null, limits });
+      waited += ms; await sleep(ms);
+      if (signal?.aborted) throw new Error('aborted');
+      continue;
+    }
+    if (!res.ok) throw Object.assign(new TransportError(`http ${res.status}: ${String(data.error?.message || data.error || '').slice(0, 300)}`), { limited, waited });
+    const out = Array.isArray(data.output) ? data.output : [];
+    const text = out.filter(i => i.type === 'message').flatMap(i => i.content ?? []).filter(c => c.type === 'output_text').map(c => c.text).join('');
+    const calls = out.filter(i => i.type === 'function_call').map(i => ({ id: i.call_id ?? i.id, type: 'function', function: { name: i.name, arguments: i.arguments ?? '{}' } }));
+    const u = data.usage || {};
+    const cached = nz(u.input_tokens_details?.cached_tokens);
+    return { api: 'responses', text, calls, input: nz(u.input_tokens), output: nz(u.output_tokens), reasoning: nz(u.output_tokens_details?.reasoning_tokens),
+      cached: cached ?? 0, uncached: nz(u.input_tokens) !== undefined ? nz(u.input_tokens) - (cached ?? 0) : undefined,
+      format: responseFormat ? 'json_schema' : 'none', cache_key: cacheKey ?? null, id: data.id, metrics: u, limits, rate_limited: limited, rate_wait_ms: waited };
+  }
+}
+
 export async function callModel({ model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, verbosity, signal, config = CONFIG }) {
+  if (config.provider === 'openai' && tools?.length) return responsesCall({ model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, signal, config });
   if (config.provider === 'openai') {
     const state = config.formatState ?? FORMAT_STATE;
     const bodyFor = () => {
