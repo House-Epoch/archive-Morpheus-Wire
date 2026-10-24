@@ -66,7 +66,7 @@ State is saved with `fileStateStore` at `FILE_DIR/graph-note/<project>.mesh.json
 
 **What it does.** Looks at every open unresolved mention or extra (a vague name or a pronoun that the Binding pass could not resolve) and tries to resolve it from the wider source. Each flag gets one investigation and then closes. The graph changes only through the owning level's specialist.
 
-**When it runs.** It starts with the mesh: the server's start route starts it after the mesh starts (the `graphNote()` `start` action does not). It has its own watcher and its own flag list, separate from the postman and the six level inboxes. It polls the graph every 3 seconds and again on each mesh change (`specialist_done`, `settled`). When its list is empty it idles; when a new flag appears it fires again.
+**When it runs.** It starts with the mesh: the graph note entry (`graphNote()` `start` or `resume`, which the server's start route also calls) starts it after the mesh starts. It is one object per project, so a second start does not start a second one. It has its own watcher and its own flag list, separate from the postman and the six level inboxes. It polls the graph every 3 seconds and again on each mesh change (`specialist_done`, `settled`). When its list is empty it idles; when a new flag appears it fires again.
 
 **Inputs (the flags it admits).** A node carrying `unresolved: true` and not `investigated: true`, when the node is a character or a location. A Story Atom flag of kind `review_finding` or `state_evidence` on such a node also enters. Every other Story Atom flag (for example `empty_optional_field`) is counted by kind and filtered out before any call is made. A node enters once.
 

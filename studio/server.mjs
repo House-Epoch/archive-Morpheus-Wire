@@ -426,6 +426,7 @@ async function graphNoteFor(person, project) {
     investigator = new Investigator({ project, client, ask: callModel, config: CONFIG, mesh: loop, dir: investDir,
       store: fileStateStore(investDir, project + '.state') });
   }
+  if (investigator) loop.investigator = investigator;   // the graph note entry (graphNote start/resume) starts it with the mesh
   graphNotes.set(project, { user: person.id, loop, investigator });
   graphNoteEvents.set(project, events);
   return loop;
@@ -435,7 +436,6 @@ app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   const person = await personFor(req);
   const loop = await graphNoteFor(person, projectParam(req.params.project));
   await graphNote(loop, { action: 'start' });
-  graphNotes.get(projectParam(req.params.project))?.investigator?.start().catch(() => undefined);   // alongside the mesh, never awaited by it
   res.json(graphNoteView(loop, req.params.project));
 }));
 // Proof only (directive 61, no UI): the Investigator's flags in and out, its queue and its timeline. Read only.
