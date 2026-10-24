@@ -1043,33 +1043,34 @@ var f = [
 				alpha: .78
 			}));
 		});
-		let h = this._bubbleText ??= [], g = e.filter((e) => S(e.type) && e.a > .15);
-		for (; h.length < g.length;) {
-			let e = new i({
-				text: "",
-				style: {
-					fontFamily: "Segoe UI",
-					fontSize: 10,
-					fill: 1448226,
-					wordWrap: !0,
-					breakWords: !0,
-					wordWrapWidth: 162.79999999999998,
-					lineHeight: 13
-				},
-				resolution: 3
-			});
-			e.anchor.set(.5, .5), this.labels.addChild(e), h.push(e);
-		}
-		h.forEach((e, r) => {
-			let i = g[r];
-			if (e.visible = !!i, !i) return;
-			if (i === t) {
-				e.visible = !1;
-				return;
+		// MW patch (viewer-latency): each speech bubble keeps its own text object, so a bubble appearing or leaving
+		// never re-rasterises the text of every other bubble.
+		let h = this._bubbleText ??= /* @__PURE__ */ new Map(), g = new Set(e.filter((e) => S(e.type) && e.a > .15)), _f = this._bubbleFree ??= [];
+		for (let [e, t] of h) g.has(e) && this.nodes.get(e.id) === e || (t.visible = !1, h.delete(e), _f.push(t));
+		for (let e of g) {
+			let r = h.get(e);
+			if (!r) {
+				r = _f.pop() ?? new i({
+					text: "",
+					style: {
+						fontFamily: "Segoe UI",
+						fontSize: 10,
+						fill: 1448226,
+						wordWrap: !0,
+						breakWords: !0,
+						wordWrapWidth: 162.79999999999998,
+						lineHeight: 13
+					},
+					resolution: 3
+				}), r.parent || (r.anchor.set(.5, .5), this.labels.addChild(r)), h.set(e, r);
 			}
-			let a = this.bb(i);
-			a.dot ? e.visible = !1 : (e.text !== a.L && (e.text = a.L), e.style.wordWrapWidth = a.w - 10, e.style.fontSize !== a.fs && (e.style.fontSize = a.fs, e.style.lineHeight = a.lh), e.position.set(i.x, i.y), e.alpha = i.a * (t && i !== t && !n.has(i.id) ? .35 : 1));
-		});
+			if (r.visible = !0, e === t) {
+				r.visible = !1;
+				continue;
+			}
+			let a = this.bb(e);
+			a.dot ? r.visible = !1 : (r.text !== a.L && (r.text = a.L), r.style.wordWrapWidth !== a.w - 10 && (r.style.wordWrapWidth = a.w - 10), r.style.fontSize !== a.fs && (r.style.fontSize = a.fs, r.style.lineHeight = a.lh), r.position.set(e.x, e.y), r.alpha = e.a * (t && e !== t && !n.has(e.id) ? .35 : 1));
+		}
 		let _ = this.topText;
 		if (_.visible = !1, t && S(t.type)) {
 			let e = this.bb(t);
