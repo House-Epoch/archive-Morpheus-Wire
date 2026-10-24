@@ -18,6 +18,7 @@ import { appendFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
 import { createClient } from '@supabase/supabase-js';
 import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
 import { preGraph } from './skills/pre-graph/index.mjs';
@@ -332,7 +333,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
     }
     const id = 'pg_' + randomUUID();
     // source: the original text for a new project (held for the run, never shown), null for an existing one.
-    const state = { id, user: person.id, project, source, stage1_only: Boolean(stage1_only), stage2_mode: stage2_mode ?? CONFIG.stage2Mode, name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], result: null, stage1: null };
+    const state = { id, user: person.id, project, source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only), stage2_mode: stage2_mode ?? CONFIG.stage2Mode, name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], result: null, stage1: null };
     pregraphs.set(id, state);
     // Spending waits for the person: a run the Morpheus agent asks for starts only from their Approve press.
     state.launch = () => launchPregraph(person, state);
@@ -499,6 +500,8 @@ function chatCtx(person, project) {
       return { run_id: r.id, project_id: r.project, status: r.status };
     },
     pregraphView: id => pregraphView(person, id),
+    activeBuild: () => activeBuildOf(pregraphs, person.id),
+    builds: project => buildsOf(pregraphs, person.id, project),
     readSkill: async (name, offset, length) => {
       try { return readSkillFile(name, offset, length); }
       catch (error) {

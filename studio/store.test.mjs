@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, appendFile, readdir } from 'node:fs/promises';
+import { mkdtemp, rm, appendFile, readdir, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createFileStore, createMemoryStore } from './store.mjs';
@@ -112,3 +112,44 @@ for (const kind of ['file', 'memory']) {
     if (kind === 'file') await withStores(run); else await run(createMemoryStore());
   });
 }
+
+const HELD_NOTE = (n, name = 'Julie') => ({ id: 'held_' + n, name, fields: { age: 'early 30s' }, text: 'She is in her early 30s.', at: '2026-10-24T10:00:00.000Z' });
+
+for (const kind of ['file', 'memory']) {
+  test(kind + ' store: held notes read empty, write whole, read back', async () => {
+    const run = async s => {
+      assert.deepEqual(await s.readHeld('u1', P), []);
+      await s.writeHeld('u1', P, [HELD_NOTE(1), HELD_NOTE(2, 'Rosa')]);
+      assert.deepEqual((await s.readHeld('u1', P)).map(n => n.id), ['held_1', 'held_2']);
+      await s.writeHeld('u1', P, [HELD_NOTE(2, 'Rosa')]);
+      assert.deepEqual((await s.readHeld('u1', P)).map(n => n.name), ['Rosa']);
+      assert.deepEqual(await s.readHeld('u2', P), []);
+      await s.writeHeld('u1', P, []);
+      assert.deepEqual(await s.readHeld('u1', P), []);
+    };
+    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+  });
+
+  test(kind + ' store: held notes refuse bad ids, too many notes, and bad user or project', async () => {
+    const run = async s => {
+      await assert.rejects(s.writeHeld('u1', P, [{ id: '../x', name: 'a' }]), /invalid_held/);
+      await assert.rejects(s.writeHeld('u1', P, [null]), /invalid_held/);
+      await assert.rejects(s.writeHeld('u1', P, 'nope'), /invalid_held/);
+      await assert.rejects(s.writeHeld('u1', P, Array.from({ length: 101 }, (_, i) => HELD_NOTE(i + 1))), /invalid_held/);
+      await assert.rejects(s.readHeld('../u', P), /invalid_user/);
+      await assert.rejects(s.writeHeld('u1', '../x', []), /invalid_project/);
+      assert.equal((await s.writeHeld('u1', P, Array.from({ length: 100 }, (_, i) => HELD_NOTE(i + 1)))).length, 100);
+    };
+    if (kind === 'file') await withStores(run); else await run(createMemoryStore());
+  });
+}
+
+test('file store: held notes are one file per person and project, written atomically', async () => {
+  await withStores(async (s, dir) => {
+    await s.writeHeld('u1', P, [HELD_NOTE(1)]);
+    const files = await readdir(path.join(dir, 'held', 'u1'));
+    assert.deepEqual(files, [P + '.json']);
+    assert.deepEqual(JSON.parse(await readFile(path.join(dir, 'held', 'u1', P + '.json'), 'utf8')).map(n => n.id), ['held_1']);
+    assert.deepEqual(files.filter(f => f.endsWith('.tmp')), []);
+  });
+});

@@ -1,0 +1,230 @@
+// Chat tool for the create-cover skill: what the cover still needs, the answers held while a build runs, the match of held answers
+// to the graph after the build, and the link of an approved cover picture to the style node.
+// Reads: ctx.sa (story_atom_projects, story_atom_find, story_atom_node through fill_fields) and ctx.store (held notes).
+// Writes: details only through the fill_fields handler (write, one Graph Note correction each); the picture link through ctx.morpheus
+// (link_node_media, the same call and args shape as the media tool). ctx.activeBuild() and ctx.builds() come from chatCtx; absent = no build.
+import { createHash } from 'node:crypto';
+import { COVER_NEEDS } from '../skills/create-cover/index.mjs';
+import { FIELDS, TOOLS as FILL_TOOLS, normName } from './fill-fields.mjs';
+import { needProject, obj, sa, unwrap } from '../tool-helpers.mjs';
+
+const ACTIONS = ['plan', 'hold', 'held', 'progress', 'match', 'set'];
+const HELD_MAX = 100;
+const MAIN = 3;
+const SEEN_PROJECTS = 50;
+const SEEN_NAMES = 500;
+const FILLABLE = ['characters', 'locations', 'props'];
+const TYPE_OF_KIND = { characters: 'cast', character: 'cast', locations: 'location', location: 'location', props: 'prop', prop: 'prop' };
+const ALL_FIELDS = [...new Set(Object.values(FIELDS).flat())];
+// Plain words for the cast fields the plan lists.
+const LABEL = { appearance: 'look', age: 'age', wardrobe: 'outfit', marks: 'any marks' };
+
+const txt = v => (typeof v === 'string' ? v.trim() : '');
+const hasText = v => (typeof v === 'string' ? v.trim() !== '' : Boolean(v));
+/** Plain list: "a, b and c". */
+const words = list => (list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
+const fill = () => FILL_TOOLS.find(t => t.name === 'fill_fields');
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Whole-word containment of one normalised name in another. */
+const wordIn = (hay, needle) => Boolean(needle) && new RegExp(`(?:^|\\s)${escapeRe(needle)}(?:\\s|$)`).test(hay);
+
+/** The build of this project, or null. A build for another project does not block this one. */
+async function buildFor(ctx, project) {
+  const b = typeof ctx.activeBuild === 'function' ? await ctx.activeBuild() : null;
+  return b && b.project === project ? b : null;
+}
+
+async function overviewOf(ctx, project) {
+  return (await sa(ctx, 'story_atom_projects', { action: 'open', project_id: project })) ?? {};
+}
+
+/** Nodes of one kind from the graph search (the same search as graph_find). */
+async function nodesOf(ctx, project, kind) {
+  const res = await sa(ctx, 'story_atom_find', { project_id: project, kind });
+  return (Array.isArray(res?.nodes) ? res.nodes : []).map(n => ({ id: n.node ?? n.id, name: n.name, kind: n.kind ?? n.type, count: Number(n.time_points ?? n.count) }))
+    .filter(n => n.id && n.name);
+}
+
+/** All visual nodes of the graph (characters, locations, props), in one list. */
+async function fillableOf(ctx, project) {
+  const out = [];
+  for (const kind of FILLABLE) out.push(...await nodesOf(ctx, project, kind));
+  return out.filter(n => TYPE_OF_KIND[n.kind]);
+}
+
+/** The main characters: the most time points (top 3) when the search carries a count, else the first three. */
+async function mainCast(ctx, project) {
+  const cast = await nodesOf(ctx, project, 'characters');
+  const counted = cast.filter(n => Number.isFinite(n.count));
+  const pool = counted.length ? [...counted].sort((a, b) => b.count - a.count) : cast;
+  return pool.slice(0, MAIN);
+}
+
+async function plan(ctx, project) {
+  if (await buildFor(ctx, project)) return { building: true, needs: COVER_NEEDS, main_cast: [], tell: null };
+  const ov = await overviewOf(ctx, project);
+  const main_cast = [];
+  for (const c of await mainCast(ctx, project)) {
+    const chk = (await fill().handler(ctx, { action: 'check', node: c.id, project_id: project })) ?? {};
+    main_cast.push({ name: c.name, missing: (chk.missing ?? []).map(f => LABEL[f] ?? f) });
+  }
+  const needs = [];
+  if (!hasText(ov.style)) needs.push('style (look, palette, rendering)');
+  if (!hasText(ov.genre) || !hasText(ov.tone)) needs.push('genre and tone');
+  for (const c of main_cast) if (c.missing.length) needs.push(`${c.name}'s ${words(c.missing)}`);
+  needs.push('notable props and places');
+  const tell = `The cover still needs: ${words(needs)}.`;
+  return { building: false, needs, main_cast: main_cast.map(c => ({ name: c.name, missing: c.missing })), tell };
+}
+
+const nextId = held => `held_${held.reduce((m, n) => Math.max(m, Number(String(n.id).slice(5)) || 0), 0) + 1}`;
+
+async function hold(ctx, project, a) {
+  const name = txt(a.name);
+  if (!name) throw new Error('name_required');
+  const fields = {};
+  for (const [k, v] of Object.entries(a.fields && typeof a.fields === 'object' ? a.fields : {})) {
+    if (!ALL_FIELDS.includes(k)) throw new Error('invalid_field: ' + k);
+    if (txt(v)) fields[k] = txt(v).slice(0, 500);
+  }
+  const text = txt(a.text).slice(0, 2000);
+  if (!Object.keys(fields).length && !text) throw new Error('nothing_to_hold');
+  // Held only while a build runs or before any graph exists; a finished graph takes the answer now.
+  if (!(await buildFor(ctx, project))) {
+    const ov = await overviewOf(ctx, project);
+    if (Number(ov.time_points) > 0) return { held: false, write_now: true, tell: null };
+  }
+  const held = await ctx.store.readHeld(ctx.person.id, project);
+  if (held.length >= HELD_MAX) throw new Error(`held_limit: ${HELD_MAX} notes for this project`);
+  const note = { id: nextId(held), name, fields, text, at: new Date().toISOString() };
+  await ctx.store.writeHeld(ctx.person.id, project, [...held, note]);
+  return { held: true, id: note.id, count: held.length + 1, tell: null };
+}
+
+async function listHeld(ctx, project) {
+  const held = await ctx.store.readHeld(ctx.person.id, project);
+  return { notes: held.map(n => ({ id: n.id, name: n.name, fields: n.fields })), tell: null };
+}
+
+// Names already reported, per person and project (normalised), bounded: the oldest owner and the oldest names go first.
+const seen = new Map();
+function seenSet(owner) {
+  if (!seen.has(owner)) {
+    if (seen.size >= SEEN_PROJECTS) seen.delete(seen.keys().next().value);
+    seen.set(owner, new Set());
+  }
+  return seen.get(owner);
+}
+
+async function progress(ctx, project) {
+  const owner = ctx.person.id + '/' + project;
+  if (!(await buildFor(ctx, project))) return { building: false, new: [], seen_count: seenSet(owner).size, unheard: [], tell: null };
+  const nodes = await fillableOf(ctx, project);
+  const keys = new Set(nodes.map(n => normName(n.name)));
+  const mem = seenSet(owner);
+  const fresh = [];
+  for (const n of nodes) {
+    const k = normName(n.name);
+    if (!mem.has(k)) { mem.add(k); fresh.push(n.name); }
+  }
+  while (mem.size > SEEN_NAMES) mem.delete(mem.values().next().value);
+  const held = await ctx.store.readHeld(ctx.person.id, project);
+  const unheard = [...new Set(held.map(n => n.name).filter(name => !keys.has(normName(name))))];
+  return { building: true, new: [...new Set(fresh)], seen_count: mem.size, unheard, tell: null };
+}
+
+/** The graph nodes a held name may mean: equal after normalising, the name inside the node name, or the node name inside the name. */
+export function candidatesFor(nodes, name) {
+  const q = normName(name);
+  return nodes.filter(n => { const h = normName(n.name); return h === q || wordIn(h, q) || wordIn(q, h); });
+}
+
+/** The question for one ambiguous or unknown name, in plain words. */
+function askTell(item) {
+  // The name's own node is left out of the question when another candidate exists: "Is Mary the same person as Aunt Mary".
+  const others = item.candidates.filter(c => normName(c) !== normName(item.name));
+  const c = others.length ? others : item.candidates;
+  if (!c.length) return `Is ${item.name} a new character, or another name?`;
+  if (c.length === 1) return `Is ${item.name} the same person as ${c[0]}, or someone else?`;
+  if (c.length === 2) return `Is ${item.name} the same person as ${words(c)}, or someone else?`;
+  return `Which one is ${item.name}: ${words(c)}, or someone else?`;
+}
+
+async function match(ctx, project, a) {
+  if (await buildFor(ctx, project)) return { status: 'building', tell: null };
+  const choices = a.choices && typeof a.choices === 'object' ? a.choices : {};
+  let rest = await ctx.store.readHeld(ctx.person.id, project);
+  const nodes = await fillableOf(ctx, project);
+  const written = [], ask = [], missing = [], failed = [];
+  for (const note of [...rest]) {
+    const cands = candidatesFor(nodes, note.name);
+    let pick = null;
+    if (typeof choices[note.id] === 'string') pick = cands.find(c => normName(c.name) === normName(choices[note.id])) ?? null;
+    else if (cands.length === 1) pick = cands[0];
+    if (!pick) {
+      if (cands.length === 0 && typeof choices[note.id] !== 'string') ask.push({ id: note.id, name: note.name, candidates: [] });
+      else if (cands.length === 0) missing.push({ id: note.id, name: note.name });
+      else ask.push({ id: note.id, name: note.name, candidates: cands.map(c => c.name) });
+      continue;
+    }
+    const type = TYPE_OF_KIND[pick.kind];
+    const fields = Object.fromEntries(Object.entries(note.fields ?? {}).filter(([k]) => FIELDS[type].includes(k)));
+    if (!Object.keys(fields).length) { failed.push({ id: note.id, name: note.name }); continue; }
+    let r;
+    try { r = await fill().handler(ctx, { action: 'write', node: pick.id, fields, project_id: project }); }
+    catch { failed.push({ id: note.id, name: note.name }); continue; }
+    if (r?.accepted === false && !r.already) { failed.push({ id: note.id, name: note.name }); continue; }
+    written.push({ name: note.name, node_name: pick.name, note_id: note.id });
+    rest = rest.filter(n => n.id !== note.id);
+    await ctx.store.writeHeld(ctx.person.id, project, rest);
+  }
+  const names = [...new Set(written.map(w => w.name))];
+  const parts = [];
+  if (names.length) parts.push(`Saved what you told me about ${words(names)}.`);
+  if (ask.length) parts.push(askTell(ask[0]));
+  else if (failed.length) parts.push(`Some of it did not land yet: ${words([...new Set(failed.map(f => f.name))])}. Want me to send it again?`);
+  return { written, ask, missing, failed, tell: parts.length ? parts.join(' ') : null };
+}
+
+/** The same key the media tool makes for a link, so a repeated link is one write. */
+function linkKey(project, node, media_id, role) {
+  return 'link_' + createHash('sha256').update([project, node, media_id, role, ''].join('|')).digest('hex').slice(0, 24);
+}
+
+async function setCover(ctx, project, a) {
+  const nodes = await nodesOf(ctx, project, 'expression');
+  const style = nodes.find(n => /expression/i.test(String(n.kind ?? '')));
+  if (!style) return { linked: false, tell: null, note: 'no style node yet' };
+  for (const role of ['cover', 'style_ref']) {
+    const args = { project_id: project, media_id: a.media_id, node: style.id, role, idempotency_key: linkKey(project, style.id, a.media_id, role) };
+    unwrap(await ctx.morpheus('link_node_media', args));
+  }
+  return { linked: true, roles: ['cover', 'style_ref'], tell: 'Saved. The picture is now the cover and the look of the story.' };
+}
+
+export const TOOLS = [
+  {
+    name: 'cover',
+    description: 'The story cover. plan: what it still needs. hold: an answer during a build. held: held answers. progress: new names while building. match: write held answers after the build. set: link the approved picture.',
+    params: obj({
+      action: { type: 'string', enum: ACTIONS },
+      name: { type: 'string', maxLength: 120 },
+      fields: { type: 'object' },
+      text: { type: 'string', maxLength: 2000 },
+      choices: { type: 'object' },
+      media_id: { type: 'string' },
+    }, ['action']),
+    async handler(ctx, a) {
+      if (!ACTIONS.includes(a.action)) throw new Error('invalid_action');
+      const project = needProject(ctx, a);
+      if (a.action === 'plan') return plan(ctx, project);
+      if (a.action === 'hold') return hold(ctx, project, a);
+      if (a.action === 'held') return listHeld(ctx, project);
+      if (a.action === 'progress') return progress(ctx, project);
+      if (a.action === 'match') return match(ctx, project, a);
+      if (!/^media_[0-9a-f]{32}$/.test(String(a.media_id ?? ''))) throw new Error('media_id_required');
+      return setCover(ctx, project, a);
+    },
+  },
+];
+
