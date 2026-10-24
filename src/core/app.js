@@ -70,6 +70,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
   // v0.2 §2); otherwise the local OAuth tokens of this service (development and tests). Story Atom owns users, so a homepage
   // session is the same token and resolves to the same user_<name> id.
   const sharedToken = Boolean(config.storyAtomUrl && config.serviceToken);
+  config.sharedToken = sharedToken;
   if (sharedToken) repo = { ...repo, identity: async token => (await storyAtom.verifyToken(token)).owner };
   const sealed = sealer(env.PROVIDER_TOKEN_KEY);
   config.providersReady = sealed.ready;
