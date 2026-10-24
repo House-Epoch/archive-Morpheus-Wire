@@ -132,11 +132,10 @@ var f = [
         <div data-bar class="relative cursor-pointer select-none border-t border-ink-700 bg-ink-950/60">
           <div data-track class="absolute inset-x-8 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-ink-700"></div>
           <div data-win title="Drag to move the window, drag an edge to resize it" style="height:14px;background:rgba(92,200,255,.14);border:1px solid rgba(92,200,255,.55);touch-action:none" class="absolute top-1/2 -translate-y-1/2 cursor-grab rounded-full active:cursor-grabbing">
-            <div data-win-line style="position:absolute;left:16px;right:16px;top:50%;height:3px;transform:translateY(-50%);border-radius:9999px;background:rgba(92,200,255,.8);pointer-events:none"></div>
-            <div data-win-edge="l" style="position:absolute;left:-5px;top:-5px;bottom:-5px;width:14px;cursor:ew-resize"></div>
-            <div data-win-edge="r" style="position:absolute;right:-5px;top:-5px;bottom:-5px;width:14px;cursor:ew-resize"></div>
+            <div data-win-line style="position:absolute;left:6px;right:6px;top:50%;height:3px;transform:translateY(-50%);border-radius:9999px;background:rgba(92,200,255,.8);pointer-events:none"></div>
+            <div data-win-edge="l" style="position:absolute;left:-4px;top:-5px;bottom:-5px;width:10px;cursor:ew-resize"></div>
+            <div data-win-edge="r" style="position:absolute;right:-4px;top:-5px;bottom:-5px;width:10px;cursor:ew-resize"></div>
           </div>
-          <div data-thumb style="width:22px;height:22px;background:var(--color-ink-900);border:2px solid var(--color-focus);box-shadow:0 0 14px rgba(92,200,255,.55)" class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 bg-ink-900 transition-transform hover:scale-110 active:scale-95"></div>
         </div>
       </div>
       <div class="gn-sidebar-rail flex justify-center border-l border-ink-700 bg-ink-950/60 pt-3">
@@ -159,7 +158,6 @@ var f = [
 			bar: r("bar"),
 			track: r("track"),
 			win: r("win"),
-			thumb: r("thumb"),
 			span: r("span"),
 			spanVal: r("spanval"),
 			hud: r("hud")
@@ -1395,22 +1393,21 @@ var f = [
 		this.barMotion = [];
 		let t = this.tps.length;
 		if (!t) {
-			this.el.win.style.opacity = this.el.thumb.style.opacity = "0";
+			this.el.win.style.opacity = "0";
 			return;
 		}
 		let n = this.el.track.getBoundingClientRect(), r = this.el.bar.getBoundingClientRect(), i = (e) => n.left - r.left + e / Math.max(t - 1, 1) * n.width, [a, o] = this.windowRange();
-		this.el.win.style.opacity = this.el.thumb.style.opacity = "1";
+		this.el.win.style.opacity = "1";
 		let s = {
 			type: "spring",
 			stiffness: 420,
 			damping: 38
 		}, c = {
-			// MW patch (viewer-latency): the strip reaches 16 px past each end of the window (the inner line is the
-			// exact range), so its edges stay outside the knob and can be grabbed at any zoom.
-			left: `${i(a) - 16}px`,
-			width: `${Math.max(3, i(o) - i(a)) + 32}px`
-		}, l = { left: `${i(this.center)}px` };
-		e ? this.barMotion = [d(this.el.win, c, s), d(this.el.thumb, l, s)] : (Object.assign(this.el.win.style, c), Object.assign(this.el.thumb.style, l));
+			// MW patch (viewer-latency): the strip reaches 6 px past each end of the window (the inner line is the exact range).
+			left: `${i(a) - 6}px`,
+			width: `${Math.max(12, i(o) - i(a)) + 12}px`
+		};
+		e ? this.barMotion = [d(this.el.win, c, s)] : Object.assign(this.el.win.style, c);
 		let u = this.stats();
 		this.el.hud.style.display = "none", `${u.nodes}${u.edges}${a + 1}${o + 1}${t}`;
 	}

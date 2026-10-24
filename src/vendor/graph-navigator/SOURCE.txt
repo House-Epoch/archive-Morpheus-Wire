@@ -21,3 +21,5 @@ this lead's scope); patched here, upstream it there.
 MW patch (viewer-latency, 2026-10-24, Nik): the timeline window strip is back and draggable. Drag its body to move the
 window, drag an edge to resize it (the other edge stays). The strip reaches 16 px past each end of the window so the edges
 sit outside the knob; the inner line is the exact range. Up/Down resize it around a fixed center (knob does not move).
+
+MW patch (viewer-latency, 2026-10-24 15:03, Nik): the round timeline knob is removed. The blue window strip is the only control (drag, edge resize, arrow keys); clicking the bar elsewhere centres the window there.
