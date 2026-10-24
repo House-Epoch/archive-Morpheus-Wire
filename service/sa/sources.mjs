@@ -100,13 +100,17 @@ export function segmentSource(store, project_id, source_id, { after_time_point =
       const plan = after_time_point === null ? appendPlan(existing, chunks.length)
         : insertPlan(existing, await placementAnchor(store, project_id, after_time_point), chunks.length);
       const ids = [];
+      const rows = chunks.map((i, n) => ({ project_id, id: plan[n].id, order: plan[n].order, text: w.slice(i, i + TIME_POINT_WORDS).join(' '),
+        source_span: { source_id, word_start: i, word_end: Math.min(i + TIME_POINT_WORDS, w.length) - 1 },
+        location: null, cast: [], props: [], action: null, dialogue: [], time_of_day: null, media: [] }));
       try {
-        for (const [n, i] of chunks.entries()) {
-          await store.insert('sa_time_points', { project_id, id: plan[n].id, order: plan[n].order, text: w.slice(i, i + TIME_POINT_WORDS).join(' '),
-            source_span: { source_id, word_start: i, word_end: Math.min(i + TIME_POINT_WORDS, w.length) - 1 },
-            location: null, cast: [], props: [], action: null, dialogue: [], time_of_day: null, media: [] });
-          ids.push(plan[n].id);
+        // Speed (seen live: 835 time points took ~65 s): on the commit store every insert outside a transaction was its own
+        // durable commit. One transaction writes the whole cut as ONE commit and undoes itself on any failure.
+        if (typeof store.transaction === 'function' && store.commit) {
+          await store.transaction(project_id, async () => { for (const r of rows) { await store.insert('sa_time_points', r); ids.push(r.id); } });
+          return ids;
         }
+        for (const r of rows) { await store.insert('sa_time_points', r); ids.push(r.id); }
         return ids;
       } catch (e) {
         for (const id of ids) await store.remove('sa_time_points', { project_id, id }).catch(() => {});
