@@ -143,3 +143,21 @@ test('imageSize reads PNG, JPEG and WebP headers and returns null for other byte
   assert.deepEqual(imageSize(webp), { width: 100, height: 50 });
   assert.equal(imageSize(Buffer.from('not an image at all, just text')), null);
 });
+
+test('uploadMedia: a Morpheus Wire refusal of the upload tools is media_upload_unavailable (503), with no PUT', async () => {
+  for (const message of ['unknown_tool', 'reserve_media_upload is not available', 'This connection lacks media:write. Reconnect to grant it.']) {
+    const mw = fakeMw({ fail: { reserve_media_upload: message } });
+    const put = fakePut(200);
+    const error = await codeOf(uploadMedia(mw, P, FILE, { fetchImpl: put.fetchImpl }));
+    assert.equal(error.message, 'media_upload_unavailable', message);
+    assert.equal(error.status, 503);
+    assert.equal(put.puts.length, 0);
+  }
+});
+
+test('uploadMedia: a refused finalize is media_upload_unavailable too; an ordinary finalize failure keeps its own code', async () => {
+  const refused = await codeOf(uploadMedia(fakeMw({ fail: { finalize_media_upload: 'unknown_tool' } }), P, FILE, { fetchImpl: fakePut(200).fetchImpl }));
+  assert.equal(refused.message, 'media_upload_unavailable');
+  const ordinary = await codeOf(uploadMedia(fakeMw({ fail: { finalize_media_upload: 'size_mismatch' } }), P, FILE, { fetchImpl: fakePut(200).fetchImpl }));
+  assert.equal(ordinary.message, 'upload_finalize_failed');
+});

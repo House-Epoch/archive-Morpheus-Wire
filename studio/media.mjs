@@ -112,6 +112,10 @@ export async function deliveryLink(tools, project, media_id) {
 }
 
 const coded = (code, status, cause) => Object.assign(new Error(code), { status, ...(cause ? { cause } : {}) });
+// Morpheus Wire refuses the upload tools on a Studio session (APP_ONLY, or the media scope is missing): mediaTools says
+// "is not available" for a tool it does not list, and the server answers "unknown_tool" or "This connection lacks media:...".
+const MEDIA_REFUSED = /is not available|unknown_tool|lacks .*media:/;
+const stepFailed = (code, cause) => MEDIA_REFUSED.test(cause?.message || '') ? coded('media_upload_unavailable', 503, cause) : coded(code, 502, cause);
 
 /**
  * Store bytes as a Morpheus Wire media item: reserve_media_upload, PUT the bytes to the signed upload URL that the reserve
@@ -125,7 +129,7 @@ export async function uploadMedia(tools, project, { bytes, mime_type, filename, 
   if (!UPLOAD_MIME.includes(mime_type) || !UPLOAD_FILENAME.test(filename || '') || filename.includes('..')) throw coded('upload_invalid', 400);
   let reserved;
   try { reserved = await tools.call('reserve_media_upload', { project_id: project, idempotency_key: idempotency_key + ':reserve', filename, mime_type, size: bytes.length }); }
-  catch (cause) { throw coded('upload_reserve_failed', 502, cause); }
+  catch (cause) { throw stepFailed('upload_reserve_failed', cause); }
   const media_id = data(reserved).media_id;
   if (!isMediaId(media_id)) throw coded('upload_reserve_failed', 502);
   const target = reserved?._meta?.upload;
@@ -136,7 +140,7 @@ export async function uploadMedia(tools, project, { bytes, mime_type, filename, 
   if (!put.ok) throw Object.assign(coded('upload_put_failed', 502), { upload_status: put.status });
   let final;
   try { final = data(await tools.call('finalize_media_upload', { project_id: project, idempotency_key: idempotency_key + ':finalize', media_id })); }
-  catch (cause) { throw coded('upload_finalize_failed', 502, cause); }
+  catch (cause) { throw stepFailed('upload_finalize_failed', cause); }
   if (final.status !== undefined && final.status !== 'ready') throw coded('upload_not_ready', 409);
   const size = imageSize(bytes) || {};
   return { media_id, width: Number(final.width) || size.width || null, height: Number(final.height) || size.height || null };

@@ -30,7 +30,7 @@ import { STAGE2_MODES } from './stage2-modes.mjs';
 import { createFileStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
 import { runChatTurn, transcript, xaiCaller } from './chat.mjs';
-import { ATTACHMENT_ID } from './attachments.mjs';
+import { ATTACHMENT_ID, storeAttachmentMedia } from './attachments.mjs';
 import { mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
@@ -609,7 +609,11 @@ app.post('/studio-api/attachments',
     const project = projectParam(String(req.query.project || ''));
     const type = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
     const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    res.json(await store.putAttachment(req.person.id, project, { name: req.query.name, type, bytes }));
+    const saved = await store.putAttachment(req.person.id, project, { name: req.query.name, type, bytes });
+    // An image also goes into Morpheus Wire for linking; a refusal is recorded on the attachment, which stays usable.
+    if (saved.kind !== 'image') return res.json(saved);
+    res.json(await storeAttachmentMedia({ store, user: req.person.id, project, attachment: saved, bytes, type,
+      upload: file => uploadMedia(mediaTools(req.person, mcp), project, file) }));
   }));
 app.get('/studio-api/attachments/:id', route(async (req, res) => {
   const person = await personFor(req);

@@ -27,7 +27,28 @@ export function attachmentMeta({ name, type, bytes }) {
 }
 
 /** The metadata a transcript and the stored chat entry keep (never bytes). */
-export const attachmentRef = ({ id, name, type, size, kind }) => ({ id, name, type, size, kind });
+export const attachmentRef = ({ id, name, type, size, kind, media_id }) => ({ id, name, type, size, kind, ...(media_id ? { media_id } : {}) });
+
+// Morpheus Wire takes these image types only (its mime enum has no GIF).
+const MEDIA_EXT = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' };
+
+/**
+ * An attached image also goes into Morpheus Wire, so the chat can link it to a story node. upload(file) is
+ * uploadMedia bound to the person's session. Whatever fails, the attachment stays usable: media_id or media_error is
+ * stored on it (the error is the coded reason, such as media_upload_unavailable).
+ */
+export async function storeAttachmentMedia({ store, user, project, attachment, bytes, type, upload }) {
+  let media;
+  if (!MEDIA_EXT[type]) media = { media_error: 'media_type_unsupported' };
+  else {
+    try {
+      const stored = await upload({ bytes, mime_type: type, filename: attachment.id + MEDIA_EXT[type], idempotency_key: 'attachment-upload-' + attachment.id });
+      media = { media_id: stored.media_id };
+    } catch (error) { media = { media_error: error?.message || 'media_upload_failed' }; }
+  }
+  await store.attachMedia(user, project, attachment.id, media);
+  return { ...attachment, ...media };
+}
 
 /** Extracts the text of a PDF (pdf.js legacy build). Throws when the file cannot be parsed. */
 export async function pdfText(bytes) {
@@ -54,6 +75,8 @@ export async function turnContent(text, files = []) {
   for (const f of files) {
     if (f.kind === 'image') {
       images.push({ type: 'image_url', image_url: { url: 'data:' + f.type + ';base64,' + Buffer.from(f.bytes).toString('base64') } });
+      if (f.media_id) notes.push(`[Attached image "${f.name}" is in Morpheus Wire as ${f.media_id}. Use that media_id to link it to a story node.]`);
+      else if (f.media_error) notes.push(`[Attached image "${f.name}" is held by the Studio. It is not in Morpheus Wire (${f.media_error}), so it cannot be linked to a story node yet.]`);
     } else if (f.kind === 'pdf') {
       notes.push(await pdfNote(f));
     } else if (f.kind === 'text') {

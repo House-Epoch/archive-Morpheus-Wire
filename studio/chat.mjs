@@ -48,7 +48,7 @@ export function buildModelHistory(entries, { maxEntries = 60, oldToolChars = 150
   for (let i = 0; i < list.length; i++) {
     const e = list[i];
     if (e.role === 'user') {
-      const earlier = (e.files || []).map(f => `[Earlier ${f.kind} "${f.name}" (${f.id})]`);
+      const earlier = (e.files || []).map(f => `[Earlier ${f.kind} "${f.name}" (${f.id}${f.media_id ? ', media_id ' + f.media_id : ''})]`);
       out.push({ role: 'user', content: e === live ? liveContent : [String(e.content ?? ''), ...earlier].filter(Boolean).join('\n\n') });
       continue;
     }

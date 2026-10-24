@@ -129,13 +129,23 @@ export function createFileStore(dir) {
       await writeFile(attachmentFile(user, project, id, '.json'), JSON.stringify(meta)); // the metadata lands last: it marks a complete file
       return { id, ...meta };
     },
+    // Records where the file went in Morpheus Wire (media_id), or why it did not (media_error). The metadata is rewritten whole.
+    async attachMedia(user, project, id, media) {
+      if (!ATTACHMENT_ID.test(String(id))) throw Object.assign(new Error('attachment_not_found'), { status: 404 });
+      const file = attachmentFile(user, project, id, '.json');
+      let meta;
+      try { meta = JSON.parse(await readFile(file, 'utf8')); }
+      catch (error) { throw error.code === 'ENOENT' || error instanceof SyntaxError ? Object.assign(new Error('attachment_not_found'), { status: 404 }) : error; }
+      await writeFile(file + '.tmp', JSON.stringify({ ...meta, ...media }));
+      await rename(file + '.tmp', file);
+    },
     async getAttachment(user, project, id) {
       okUser(user); okProject(project);
       if (!ATTACHMENT_ID.test(String(id))) return null;
       try {
         const meta = JSON.parse(await readFile(attachmentFile(user, project, id, '.json'), 'utf8'));
         const bytes = await readFile(attachmentFile(user, project, id, '.bin'));
-        return { name: meta.name, type: meta.type, size: meta.size, kind: meta.kind, bytes };
+        return { name: meta.name, type: meta.type, size: meta.size, kind: meta.kind, ...(meta.media_id ? { media_id: meta.media_id } : {}), ...(meta.media_error ? { media_error: meta.media_error } : {}), bytes };
       } catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return null; throw error; }
     },
     async getComicOrder(user, project, workspace) {
@@ -185,6 +195,11 @@ export function createMemoryStore() {
       const id = 'att_' + randomBytes(8).toString('hex');
       attachments.set(key(user, project) + '/' + id, { meta, bytes: Buffer.from(file.bytes) });
       return { id, ...meta };
+    },
+    async attachMedia(user, project, id, media) {
+      const held = attachments.get(key(user, project) + '/' + id);
+      if (!held) throw Object.assign(new Error('attachment_not_found'), { status: 404 });
+      Object.assign(held.meta, media);
     },
     async getAttachment(user, project, id) {
       if (!ATTACHMENT_ID.test(String(id))) return null;

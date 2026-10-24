@@ -6,7 +6,7 @@ import path from 'node:path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createFileStore, createMemoryStore } from './store.mjs';
 import { buildModelHistory, runChatTurn, transcript } from './chat.mjs';
-import { ATTACHMENT_ID, turnContent } from './attachments.mjs';
+import { ATTACHMENT_ID, attachmentRef, storeAttachmentMedia, turnContent } from './attachments.mjs';
 
 const P = 'project_julie_opening';
 const person = { id: 'u1', email: 'x@example.invalid' };
@@ -115,4 +115,69 @@ test('turnContent: a text-only turn stays a plain string; transcript exposes fil
   const messages = transcript(await store.readChat('u1', P));
   assert.deepEqual(messages[0].files, [{ id: made.id, name: 'shot.png', type: 'image/png', size: PNG.length, kind: 'image' }]);
   assert.equal(messages[0].content, 'Look.');
+});
+
+const MEDIA = 'media_' + 'e'.repeat(32);
+
+test('an attached image is stored in Morpheus Wire: media_id is kept on the attachment, the bytes stay local', async () => {
+  const store = createMemoryStore();
+  const made = await store.putAttachment('u1', P, { name: 'evan.png', type: 'image/png', bytes: PNG });
+  const seen = [];
+  const upload = async file => { seen.push(file); return { media_id: MEDIA, width: 1, height: 1 }; };
+  const out = await storeAttachmentMedia({ store, user: 'u1', project: P, attachment: made, bytes: PNG, type: 'image/png', upload });
+  assert.equal(out.media_id, MEDIA);
+  assert.equal(out.media_error, undefined);
+  assert.deepEqual(seen, [{ bytes: PNG, mime_type: 'image/png', filename: made.id + '.png', idempotency_key: 'attachment-upload-' + made.id }]);
+  const held = await store.getAttachment('u1', P, made.id);
+  assert.equal(held.media_id, MEDIA);
+  assert.ok(held.bytes.equals(PNG), 'the local attachment is unchanged');
+});
+
+test('a refused Morpheus Wire upload keeps the attachment usable and records media_upload_unavailable', async () => {
+  const store = createMemoryStore();
+  const made = await store.putAttachment('u1', P, { name: 'evan.png', type: 'image/png', bytes: PNG });
+  const upload = async () => { throw Object.assign(new Error('media_upload_unavailable'), { status: 503 }); };
+  const out = await storeAttachmentMedia({ store, user: 'u1', project: P, attachment: made, bytes: PNG, type: 'image/png', upload });
+  assert.equal(out.media_error, 'media_upload_unavailable');
+  assert.equal(out.media_id, undefined);
+  const held = await store.getAttachment('u1', P, made.id);
+  assert.equal(held.media_error, 'media_upload_unavailable');
+  assert.ok(held.bytes.equals(PNG));
+  // The chat is told, and the model still gets the picture.
+  const content = await turnContent('Use this as Evan\'s picture', [{ id: made.id, ...held }]);
+  assert.equal(content[0].text, 'Use this as Evan\'s picture\n\n[Attached image "evan.png" is held by the Studio. It is not in Morpheus Wire (media_upload_unavailable), so it cannot be linked to a story node yet.]');
+  assert.equal(content[1].type, 'image_url');
+});
+
+test('GIF is not a Morpheus Wire type: no upload is attempted and the reason is recorded', async () => {
+  const store = createMemoryStore();
+  const made = await store.putAttachment('u1', P, { name: 'loop.gif', type: 'image/gif', bytes: PNG });
+  let called = false;
+  const out = await storeAttachmentMedia({ store, user: 'u1', project: P, attachment: made, bytes: PNG, type: 'image/gif', upload: async () => { called = true; } });
+  assert.equal(called, false);
+  assert.equal(out.media_error, 'media_type_unsupported');
+});
+
+test('turnContent names the media_id of a stored image; attachmentRef keeps it only when present', async () => {
+  const withMedia = { id: 'att_' + 'f'.repeat(16), name: 'evan.png', type: 'image/png', size: 8, kind: 'image', media_id: MEDIA, bytes: PNG };
+  const content = await turnContent('Use it', [withMedia]);
+  assert.equal(content[0].text, `Use it\n\n[Attached image "evan.png" is in Morpheus Wire as ${MEDIA}. Use that media_id to link it to a story node.]`);
+  assert.deepEqual(attachmentRef(withMedia), { id: withMedia.id, name: 'evan.png', type: 'image/png', size: 8, kind: 'image', media_id: MEDIA });
+  const { media_id, ...plain } = withMedia;
+  assert.deepEqual(attachmentRef(plain), { id: plain.id, name: 'evan.png', type: 'image/png', size: 8, kind: 'image' });
+});
+
+test('file store: attachMedia writes the link to disk and getAttachment returns it', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'att-media-'));
+  try {
+    const store = createFileStore(dir);
+    const made = await store.putAttachment('u1', P, { name: 'evan.png', type: 'image/png', bytes: PNG });
+    await store.attachMedia('u1', P, made.id, { media_id: MEDIA });
+    const back = await store.getAttachment('u1', P, made.id);
+    assert.equal(back.media_id, MEDIA);
+    assert.equal(back.media_error, undefined);
+    assert.equal(back.kind, 'image');
+    assert.ok(back.bytes.equals(PNG));
+    await assert.rejects(store.attachMedia('u1', P, 'att_' + '0'.repeat(16), { media_id: MEDIA }), { status: 404 });
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
