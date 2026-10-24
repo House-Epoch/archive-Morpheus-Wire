@@ -24,11 +24,13 @@ For the chat agent. Read this before you change anything structural. The person 
 - `op`: `rename`, `fold`, `nest`, `link`, `unlink`, `retire`, `move`.
 - `node` and `target` are the names the person used, never ids. The open project is the only one changed.
 - `name`: the new name (rename). `relation`: `refers_to`, `persona`, `owner` or `present_at` (link and unlink; `persona` is a refers_to link between two characters). `time_point`: a part of the story's id (`time_point_...`), from a read of the node or from a search result; never invent it (move, and present_at).
-- `confirm: true` only after the person says yes to the plan. retire and fold without it return `{ plan, ask }` and change nothing.
+- `confirm: true` only after the person says yes to the plan. retire and fold without it return `{ plan, ask }`, store that plan for the person and project, and change nothing.
+- The yes must come in a later message than the plan, for the same operation and the same nodes, within 30 minutes. A `confirm: true` that does not match the stored plan is refused with `confirm_first` and changes nothing: send the plan again and ask.
 
 **Answers**
 - `{ ask, choices? }`: a name matched nothing or more than one thing. Ask that one question, with the choices in plain words; send nothing else. Do not guess.
-- `{ plan, ask }`: retire and fold. Say the plan in plain words, then ask "Shall I do that?". After a yes, call again with `confirm: true`.
+- `{ plan, ask }`: retire and fold. Say the plan in plain words, then ask "Shall I do that?". After a yes in the person's next message, call again with `confirm: true`.
+- A `confirm_first` error: the plan is not on record for this change. Say the plan again and ask; do not retry the confirm in the same message.
 - `{ done, not_done, tell }`: the change ran and was read back. Say `tell` as it is, in plain words. Never say a change landed when `done` does not show it.
 - `{ held, tell }`: a build is running for this story. Say `tell`; the change waits for the build.
 

@@ -1,17 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { graphEdit } from './index.mjs';
+import { createFileStore, createMemoryStore } from '../../store.mjs';
 
 const P = 'project_test';
 
 /** A small in-memory Story Atom: nodes and moments. Writes apply the forms the way the graph does; a refused retire comes back in `rejected`. */
-function fakeGraph({ nodes = base().nodes, moments = base().moments, parents = base().parents, building = null, drop = false, refuse = {} } = {}) {
+function fakeGraph({ nodes = base().nodes, moments = base().moments, parents = base().parents, building = null, drop = false, refuse = {}, store = createMemoryStore() } = {}) {
   const N = structuredClone(nodes);
   const M = structuredClone(moments);
   const Pa = structuredClone(parents);
   const calls = [];
   const ctx = {
-    project: P, calls, activeBuild: () => building,
+    project: P, calls, activeBuild: () => building, store, person: { id: 'u1' },
     async sa(name, args) {
       calls.push({ name, args });
       if (name === 'story_atom_find') {
@@ -97,6 +101,12 @@ function base() {
 }
 
 const input = (op, extra = {}) => ({ op, ...extra });
+/** The person's yes, in a later message: the plan is made, the person writes again, then the confirm runs. */
+async function yes(g, a) {
+  await graphEdit({ ctx: g.ctx, ...a, confirm: false });
+  await g.ctx.store.appendChat('u1', P, [{ role: 'user', content: 'yes' }]);
+  return graphEdit({ ctx: g.ctx, ...a });
+}
 
 test('rename: the new name goes in the characters form, and the read shows it', async () => {
   const g = fakeGraph();
@@ -214,7 +224,7 @@ test('retire without confirm: the plan and the question, nothing written', async
 
 test('retire with confirm: the node_retire form carries the version read and its own moments', async () => {
   const g = fakeGraph();
-  const out = await graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner', confirm: true }) });
+  const out = await yes(g, input('retire', { node: 'as an adult business owner', confirm: true }));
   assert.deepEqual(g.writes()[0].forms, { node_retire: [{ node: 'character_adult', expected_version: 1, reason: 'retired at the person\'s request', time_points: ['time_point_0002'] }] });
   assert.deepEqual(out.done, ['as an adult business owner is retired. It no longer shows in the story.']);
   assert.equal(g.N.character_adult.retired, true);
@@ -222,7 +232,7 @@ test('retire with confirm: the node_retire form carries the version read and its
 
 test('retire refused by the graph: the plain reason, and the node is still there', async () => {
   const g = fakeGraph({ refuse: { character_adult: 'Incoming references remain: born_from:character_grant' } });
-  const out = await graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner', confirm: true }) });
+  const out = await yes(g, input('retire', { node: 'as an adult business owner', confirm: true }));
   assert.deepEqual(out.not_done, ['I couldn\'t retire as an adult business owner: other parts of the story still link to it.']);
   assert.equal(g.N.character_adult.retired, false);
   assert.deepEqual(out.done, []);
@@ -241,7 +251,7 @@ test('fold: the name decides the winner, whichever way it was asked; the plan fi
 
 test('fold with confirm: moments move to the winner in full, then the loser retires with the winner as replacement', async () => {
   const g = fakeGraph();
-  const out = await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) });
+  const out = await yes(g, input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }));
   const [moves, retire] = g.writes();
   assert.deepEqual(moves.forms, {
     time_point: [{ time_point: 'time_point_0002', cast: ['character_grant'] }],
@@ -263,7 +273,7 @@ test('fold: two names of the same kind (both proper, or both descriptive) ask wh
 
 test('fold: a refusal at the retire step says what moved and what is still there', async () => {
   const g = fakeGraph({ refuse: { character_adult: 'Incoming references remain: node:character_x' } });
-  const out = await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) });
+  const out = await yes(g, input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }));
   assert.deepEqual(out.done, ['The moments of as an adult business owner are now with Mr. Grant.']);
   assert.deepEqual(out.not_done, ['as an adult business owner is still in the story: other parts of the story still link to it.']);
   assert.equal(g.N.character_adult.retired, false);
@@ -315,7 +325,7 @@ test('fold with outgoing facts: the loser\'s facts go to the winner (not to itse
     { relation: 'refers_to', target: 'character_julie', time_points: ['time_point_0002'] },
     { relation: 'refers_to', target: 'character_grant', time_points: ['time_point_0002'] },
   ];
-  const out = await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) });
+  const out = await yes(g, input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }));
   const add = g.writes().find(w => w.forms.semantic_relation?.some(e => e.operation === 'add'));
   assert.deepEqual(add.forms, { semantic_relation: [{ node: 'character_grant', operation: 'add', relation: 'refers_to', target: 'character_julie', time_points: ['time_point_0002'] }] });
   const remove = g.writes().find(w => w.forms.semantic_relation?.some(e => e.operation === 'remove' && e.node === 'character_adult'));
@@ -333,7 +343,7 @@ test('fold with outgoing facts: the loser\'s facts go to the winner (not to itse
 test('fold with incoming facts: a fact another item holds on the loser is re-pointed to the winner, then the loser retires', async () => {
   const g = fakeGraph();
   g.N.character_julie.semantic_relations = [{ relation: 'refers_to', target: 'character_adult', time_points: ['time_point_0001'] }];
-  const out = await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) });
+  const out = await yes(g, input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }));
   const re = g.writes().find(w => w.forms.semantic_relation?.some(e => e.node === 'character_julie'));
   assert.deepEqual(re.forms.semantic_relation, [
     { node: 'character_julie', operation: 'remove', relation: 'refers_to', target: 'character_adult', time_points: ['time_point_0001'] },
@@ -347,7 +357,7 @@ test('fold with incoming facts: a fact another item holds on the loser is re-poi
 test('fold with a prop owned by the loser: the owner moves to the winner, then the loser retires', async () => {
   const g = fakeGraph();
   g.N.prop_key.fields.owner = 'character_adult';
-  await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) });
+  await yes(g, input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }));
   const owner = g.writes().find(w => w.forms.props);
   assert.deepEqual(owner.forms, { props: [{ node: 'prop_key', owner: 'character_grant' }] });
   assert.equal(g.N.prop_key.fields.owner, 'character_grant');
@@ -360,7 +370,7 @@ test('fold with a place whose parent is the loser: the parent moves to the winne
   nodes.location_back = { node: 'location_back', kind: 'locations', name: 'a back room', version: 1, fields: {}, time_point_ids: ['time_point_0003'], retired: false, semantic_relations: [] };
   nodes.location_bath.fields.parent = 'location_back';
   const g = fakeGraph({ nodes });
-  const out = await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'a back room', target: 'Julie House', confirm: true }) });
+  const out = await yes(g, input('fold', { node: 'a back room', target: 'Julie House', confirm: true }));
   const [, nest, retire] = g.writes();
   assert.deepEqual(nest.forms, { locations: [{ node: 'location_bath', parent: 'location_house' }] });
   assert.equal(g.N.location_bath.fields.parent, 'location_house');
@@ -371,7 +381,7 @@ test('fold with a place whose parent is the loser: the parent moves to the winne
 
 test('fold with a child whose born_from is the loser: the child\'s parents move to the winner, then the loser retires', async () => {
   const g = fakeGraph({ parents: { character_rosa: ['character_adult'] } });
-  await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) });
+  await yes(g, input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }));
   const born = g.writes().find(w => w.forms.characters?.some(e => 'born_from' in e));
   assert.deepEqual(born.forms, { characters: [{ node: 'character_rosa', born_from: ['character_grant'] }] });
   assert.equal(g.N.character_adult.retired, true);
@@ -380,7 +390,7 @@ test('fold with a child whose born_from is the loser: the child\'s parents move 
 test('fold with a reference that cannot move: nothing is written, nothing retired, and the reply says what is left', async () => {
   const g = fakeGraph();
   g.N.character_rosa.fields.favourite = 'character_adult';
-  const out = await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) });
+  const out = await yes(g, input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }));
   assert.deepEqual(out.done, []);
   assert.deepEqual(out.not_done, [
     'Rosa still points at as an adult business owner.',
@@ -402,7 +412,7 @@ test('fold where a move is refused partway: the retire is not sent, and the repl
     }
     return realCall(name, args);
   };
-  const out = await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) });
+  const out = await yes(g, input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }));
   assert.deepEqual(out.done, ['The moments of as an adult business owner are now with Mr. Grant.']);
   assert.deepEqual(out.not_done, [
     'Links from as an adult business owner could not move to Mr. Grant: the graph would not take that change.',
@@ -411,4 +421,81 @@ test('fold where a move is refused partway: the retire is not sent, and the repl
   ]);
   assert.equal(g.writes().some(w => w.forms.node_retire), false);
   assert.equal(g.N.character_adult.retired, false);
+});
+
+// Confirm is applied only against a plan: the same op and nodes, from an earlier message of the person's, within 30 minutes.
+const refusal = /^Error: confirm_first: tell the person the plan and ask; apply only after their yes\.$/;
+const says = (g, text = 'yes') => g.ctx.store.appendChat('u1', P, [{ role: 'user', content: text }]);
+
+test('confirm in the same message as the plan: refused, nothing written, the plan kept', async () => {
+  const g = fakeGraph();
+  await graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner' }) });
+  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner', confirm: true }) }), refusal);
+  assert.equal(g.writes().length, 0);
+  assert.equal(g.N.character_adult.retired, false);
+  assert.ok(await g.ctx.store.readGraphPlan('u1', P));
+});
+
+test('confirm after a new person message: applies, and the plan is cleared', async () => {
+  const g = fakeGraph();
+  await graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner' }) });
+  await says(g);
+  const out = await graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner', confirm: true }) });
+  assert.equal(g.N.character_adult.retired, true);
+  assert.match(out.tell, /retired/);
+  assert.equal(await g.ctx.store.readGraphPlan('u1', P), null);
+  // the applied plan is gone: a confirm for another node, after a new message, has nothing to apply
+  await says(g, 'yes again');
+  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'Rosa', confirm: true }) }), refusal);
+  assert.equal(g.N.character_rosa.retired, false);
+});
+
+test('confirm for different nodes than the plan: refused, nothing written', async () => {
+  const g = fakeGraph();
+  await graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner' }) });
+  await says(g);
+  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'Rosa', confirm: true }) }), refusal);
+  assert.equal(g.writes().length, 0);
+  assert.equal(g.N.character_rosa.retired, false);
+});
+
+test('confirm for a different op than the plan: refused, nothing written', async () => {
+  const g = fakeGraph();
+  await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant' }) });
+  await says(g);
+  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner', confirm: true }) }), refusal);
+  assert.equal(g.writes().length, 0);
+});
+
+test('no plan: confirm refused, nothing written', async () => {
+  const g = fakeGraph();
+  await says(g);
+  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) }), refusal);
+  assert.equal(g.writes().length, 0);
+});
+
+test('a plan older than 30 minutes is void: confirm refused, nothing written', async () => {
+  const g = fakeGraph();
+  await graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner' }) });
+  const plan = await g.ctx.store.readGraphPlan('u1', P);
+  await g.ctx.store.writeGraphPlan('u1', P, { ...plan, at: Date.now() - 30 * 60 * 1000 - 1 });
+  await says(g);
+  await assert.rejects(graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner', confirm: true }) }), refusal);
+  assert.equal(g.writes().length, 0);
+});
+
+test('plan survives a store reload: the plan is read from disk by a new store, then applied', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'graph-edit-plan-'));
+  try {
+    const g = fakeGraph({ store: createFileStore(dir) });
+    await graphEdit({ ctx: g.ctx, ...input('retire', { node: 'as an adult business owner' }) });
+    // a restart: a new store on the same folder, and the person writes again
+    const reloaded = fakeGraph({ store: createFileStore(dir) });
+    await says(reloaded);
+    const out = await graphEdit({ ctx: reloaded.ctx, ...input('retire', { node: 'as an adult business owner', confirm: true }) });
+    assert.equal(reloaded.N.character_adult.retired, true);
+    assert.match(out.tell, /retired/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

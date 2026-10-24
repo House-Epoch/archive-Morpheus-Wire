@@ -8,6 +8,7 @@
 //   getAttachmentText(user, project, id) -> { name, text, words } | { name, text: null, words: 0, convert_error } | null (the converted text of a document file),
 //   latestDocumentAttachment(user, project) -> { id, name, text, words } | null (the newest readable document file of the project).
 //   readHeld(user, project) -> notes[] (empty when none), writeHeld(user, project, notes[]) replaces the list (the answers held while a build runs).
+//   readGraphPlan(user, project) -> { op, nodes, turns, at } | null, writeGraphPlan(user, project, plan | null) (the graph-edit plan awaiting a yes; null clears it).
 // A document file (pdf, doc, text) is converted once at upload (studio/convert.mjs); the text sits beside the file as <id>.txt.
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -97,6 +98,7 @@ export function createFileStore(dir) {
   const sourceFile = (user, project) => path.join(dir, 'sources', okUser(user), okProject(project) + '.json');
   const orderFile = (user, project) => path.join(dir, 'comic-order', okUser(user), okProject(project) + '.json');
   const heldFile = (user, project) => path.join(dir, 'held', okUser(user), okProject(project) + '.json');
+  const planFile = (user, project) => path.join(dir, 'graph-plans', okUser(user), okProject(project) + '.json');
   // Ids are generated here and checked again on read, so a file path never comes from the request or the file name.
   const attachmentFile = (user, project, id, ext) => path.join(dir, 'attachments', okUser(user), okProject(project), id + ext);
   const readOrders = async file => {
@@ -266,6 +268,20 @@ export function createFileStore(dir) {
       });
       return structuredClone(list);
     },
+    async readGraphPlan(user, project) {
+      const file = planFile(user, project);
+      try { const v = JSON.parse(await serial(file, () => readFile(file, 'utf8'))); return v && typeof v === 'object' ? v : null; }
+      catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return null; throw error; }
+    },
+    async writeGraphPlan(user, project, plan) {
+      const file = planFile(user, project);
+      await serial(file, async () => {
+        if (plan === null) { await rm(file, { force: true }); return; }
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file + '.tmp', JSON.stringify(plan));
+        await rename(file + '.tmp', file);
+      });
+    },
     async getProjects(user) {
       const file = projectsFile(user);
       return serial(file, () => readProjects(user));
@@ -287,7 +303,7 @@ export function createFileStore(dir) {
 }
 
 export function createMemoryStore() {
-  const chats = new Map(), projects = new Map(), sources = new Map(), orders = new Map(), attachments = new Map(), held = new Map();
+  const chats = new Map(), projects = new Map(), sources = new Map(), orders = new Map(), attachments = new Map(), held = new Map(), plans = new Map();
   const key = (user, project) => okUser(user) + '/' + okProject(project);
   return {
     async putAttachment(user, project, file) {
@@ -339,6 +355,8 @@ export function createMemoryStore() {
     },
     async readHeld(user, project) { return structuredClone(held.get(key(user, project)) || []); },
     async writeHeld(user, project, notes) { const list = okHeld(notes); held.set(key(user, project), list); return structuredClone(list); },
+    async readGraphPlan(user, project) { return structuredClone(plans.get(key(user, project)) || null); },
+    async writeGraphPlan(user, project, plan) { if (plan === null) plans.delete(key(user, project)); else plans.set(key(user, project), structuredClone(plan)); },
     async getProjects(user) { return structuredClone(projects.get(okUser(user)) || {}); },
     async setProject(user, project_id, patch) {
       okProject(project_id);

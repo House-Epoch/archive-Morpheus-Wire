@@ -19,6 +19,10 @@ const unique = xs => [...new Set(xs)];
 const proper = name => { const s = String(name ?? '').trim(); return /^[A-Z]/.test(s) && !/^(A|An|The)\s/.test(s); };
 const outcome = (done, not_done) => ({ done, not_done, tell: [...done, ...not_done].join(' ') });
 const choose = names => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
+const PLAN_MS = 30 * 60 * 1000;
+const CONFIRM_FIRST = 'confirm_first: tell the person the plan and ask; apply only after their yes.';
+/** How many messages the person has sent in this project's chat. A plan is applied only at a count above the one it was made at. */
+const personTurns = async (ctx, project) => (await ctx.store.readChat(ctx.person.id, project)).filter(e => e?.role === 'user').length;
 
 /** Plain words for why the graph refused a change. The refusal's own text is never shown. */
 function refusal(entry) {
@@ -191,7 +195,11 @@ async function retire(ctx, project, a) {
   const x = await pick(ctx, project, a.node);
   if (x.stop) return x.stop;
   const n = x.node;
-  if (a.confirm !== true) return { plan: `I will retire ${n.name}. It drops out of the story and cannot be brought back from here.`, ask: 'Shall I do that?' };
+  if (a.confirm !== true) {
+    await planFor(ctx, project, 'retire', [n.node]);
+    return { plan: `I will retire ${n.name}. It drops out of the story and cannot be brought back from here.`, ask: 'Shall I do that?' };
+  }
+  await applyPlan(ctx, project, 'retire', [n.node]);
   const reason = String(a.reason ?? '').trim() || 'retired at the person\'s request';
   const no = await write(ctx, project, { node_retire: [{ node: n.node, expected_version: n.version, reason, time_points: n.time_point_ids }] });
   if (no) return outcome([], [`I couldn't retire ${n.name}: ${refusal(no)}`]);
@@ -217,6 +225,21 @@ function pointingAt(g, id) {
     .filter(([key, v]) => key !== '_semantic_relations' && refersTo(v, id))
     .map(([key]) => ({ node: n, key })));
   return { born, semantic, fields };
+}
+
+/** The plan step: stores what the person is told, with the person's turn count at that moment. */
+const planFor = (ctx, project, op, nodes) => personTurns(ctx, project).then(turns => ctx.store.writeGraphPlan(ctx.person.id, project, { op, nodes, turns, at: Date.now() }));
+
+/**
+ * The confirm step: applies only the plan this op made for these nodes, in an earlier message of the person's, and not after 30 minutes.
+ * A refused confirm writes nothing and keeps the plan; a plan that is applied is cleared.
+ */
+async function applyPlan(ctx, project, op, nodes) {
+  const plan = await ctx.store.readGraphPlan(ctx.person.id, project);
+  const same = Boolean(plan) && plan.op === op && Array.isArray(plan.nodes) && plan.nodes.length === nodes.length && plan.nodes.every((id, i) => id === nodes[i]);
+  const fresh = Boolean(plan) && Date.now() - plan.at <= PLAN_MS;
+  if (!same || !fresh || (await personTurns(ctx, project)) <= plan.turns) throw new Error(CONFIRM_FIRST);
+  await ctx.store.writeGraphPlan(ctx.person.id, project, null);
 }
 
 /**
@@ -331,8 +354,10 @@ async function fold(ctx, project, a) {
   if (proper(A.name) === proper(B.name)) return { ask: `Which one stays: ${choose([A.name, B.name])}?`, choices: [A.name, B.name] };
   const [W, L] = proper(A.name) ? [A, B] : [B, A];
   if (a.confirm !== true) {
+    await planFor(ctx, project, 'fold', [A.node, B.node]);
     return { plan: `${L.name} will be folded into ${W.name}: its moments and links move to ${W.name}, and ${L.name} drops out of the story. This cannot be undone.`, ask: 'Shall I do that?' };
   }
+  await applyPlan(ctx, project, 'fold', [A.node, B.node]);
   return foldApply(ctx, project, W, L);
 }
 
@@ -373,6 +398,7 @@ async function building(ctx, project) {
 /**
  * Runs one graph operation for the chat. input: { op, node, target?, name?, relation?, time_point?, confirm?, reason? }.
  * Returns { done, not_done, tell } after the read-back, { ask, choices? } when a name is unclear, { plan, ask } before a retire or fold.
+ * confirm: true applies a retire or fold only against the plan stored by an earlier message of the person's; otherwise it throws confirm_first.
  */
 export async function graphEdit(input = {}) {
   const { ctx } = input;
