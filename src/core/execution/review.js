@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '../press.js';
 import { routeOf } from './routes.js';
+import { isBoardLink, isInternalMedia } from '../board-policy.js';
 import { UNIT, WAVES, assertStyleConfirmed, coded, priceSlot } from './waves.js';
 
 // Review of a finished wave (MEDIA_LOCKED §2 WALK ALL RESULTS and ONE APPROVAL; §7 storyboard review and approval).
@@ -162,8 +163,22 @@ export async function approveStoryboard(ctx, { project_id, workspace_id, board }
 // anything is stored or submitted. Routes not in STORYBOARD_GATED_ROUTES are not affected.
 export async function assertStoryboardApproved(ctx, p) {
   if (!STORYBOARD_GATED_ROUTES.has(p.route)) return;
+  const refuse = (reason) => coded('storyboard_not_approved', 409, { board: p.node ?? null, route: p.route, reason });
   const state = p.workspace_id && p.node
     ? await ctx.repo.wave(ctx.owner, 'storyboard_read', { project_id: p.project_id, workspace_id: p.workspace_id, board: p.node })
     : null;
-  if (state?.approved !== true) throw coded('storyboard_not_approved', 409, { board: p.node ?? null, route: p.route });
+  if (state?.approved !== true) throw refuse('not_approved');
+  // The approval covers this board only: the clip must not be made in another workspace, and every internal board input
+  // must be linked under the approved node as its board (a board approved here cannot feed a clip of another board).
+  if (p.association?.workspace_id && p.association.workspace_id !== p.workspace_id) throw refuse('workspace_mismatch');
+  const boardInputs = [];
+  for (const input of p.inputs ?? []) {
+    const media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: input.media_id });
+    if (isInternalMedia(media)) boardInputs.push(input.media_id);
+  }
+  if (!boardInputs.length) return;
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.node })).links;
+  for (const media_id of boardInputs) {
+    if (!links.some(l => l.media_id === media_id && isBoardLink(l))) throw refuse('board_input_not_of_board');
+  }
 }

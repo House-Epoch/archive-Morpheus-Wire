@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { prepareProviderJob } from '../src/core/execution/jobs.js';
 import { safeError } from '../src/core/app.js';
+import { assertStoryboardApproved } from '../src/core/execution/review.js';
 
 // The storyboard gate runs first in prepare: a clip for a board the person has not approved is refused before anything is
 // stored, submitted or priced. A context with only the wave read is enough: nothing past the gate is reached for a refusal.
@@ -42,4 +43,20 @@ test('the refusal reaches the person by its reason, not as a generic failure', (
   for (const code of ['storyboard_not_approved', 'style_not_confirmed', 'review_incomplete', 'not_keepable']) {
     assert.equal(safeError(Object.assign(new Error(code), { status: 409 })), code, code);
   }
+});
+
+test('an approved board feeds only its own clip: a board input must be linked under the approved node as its board', async () => {
+  const OTHER = 'time_block_' + 'o'.repeat(24);
+  const media = { media_board: { metadata: { kind: 'morpheus.director_board/v1' } }, media_clean: { metadata: {} } };
+  const links = { [BOARD]: [{ media_id: 'media_board', role: 'board', slot: 'director_board' }], [OTHER]: [] };
+  const ctx = { owner: 'user_nik', repo: {
+    wave: async () => ({ approved: true }),
+    media: async (owner, kind, p) => (kind === 'media_capability' ? media[p.media_id] : { links: links[p.node] ?? [] }),
+  } };
+  const clip = (over = {}) => ({ ...clipRequest, ...over });
+  const refusal = (over, reason) => assert.rejects(assertStoryboardApproved(ctx, clip(over)), err => err.message === 'storyboard_not_approved' && err.details.reason === reason, reason);
+  await assertStoryboardApproved(ctx, clip({ inputs: [{ role: 'image_references', media_id: 'media_clean' }] }));
+  await assertStoryboardApproved(ctx, clip({ inputs: [{ role: 'image_references', media_id: 'media_board' }] }));
+  await refusal({ node: OTHER, inputs: [{ role: 'image_references', media_id: 'media_board' }] }, 'board_input_not_of_board');
+  await refusal({ association: { workspace_id: 'workspace_other' } }, 'workspace_mismatch');
 });
