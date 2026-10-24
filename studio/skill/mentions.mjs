@@ -25,6 +25,7 @@ import {
   windowAt, namesAny, contextAt, WIDE,
 } from './binding.mjs';
 import { PRONOUNS, personalName } from './schema.mjs';
+import { encode } from 'gpt-tokenizer/encoding/o200k_base';
 
 export const MENTION_CHUNK = 12;      // mentions per call: small calls, many in parallel, so the mention calls end inside the Round 1 wave
 export const WINDOW = { before: 4, after: 1, words: 150 };   // ~200 tokens of source around a mention
@@ -92,8 +93,8 @@ function windowTps(g, tp, cfg = WINDOW) {
 const windowLines = tps => tps.map(t => `[${t.id}] ${String(t.text ?? '').replace(/\s+/g, ' ').trim()}`).join('\n');
 
 /** The verbatim source around one time point: "[time_point_id] text" lines. */
-export function windowFor(g, tp) {
-  return windowLines(windowTps(g, tp));
+export function windowFor(g, tp, win = WINDOW) {
+  return windowLines(windowTps(g, tp, win));
 }
 
 /**
@@ -104,6 +105,32 @@ export function locationWindow(g, tp, placeNames) {
   const narrow = windowTps(g, tp);
   if (namesAny(narrow.map(t => t.text).join(' '), placeNames)) return { tps: narrow, wide: false };
   return { tps: windowTps(g, tp, WIDE), wide: true };
+}
+
+/** Widening per side for the investigator (directive 61d): each side of the mention window grows by at least this many tokens. */
+export const WIDEN_TOKENS = 200;
+const tokensOf = text => encode(text).length;
+
+/**
+ * The investigator's widened source window around one time point: the mention window (WINDOW) plus at least WIDEN_TOKENS more
+ * tokens on EACH side (whole time points; the last one may overshoot). Returns {text, time_points, base_tokens, left_tokens,
+ * right_tokens, chars} so the log shows the real widths. null when the time point is not in the source.
+ */
+export function widenedWindow(g, tp, widen = WIDEN_TOKENS) {
+  const i = g.tpIdx.get(tp);
+  if (i === undefined) return null;
+  const n = g.tps.length, text = t => String(t.text ?? '').replace(/\s+/g, ' ').trim();
+  const bLo = Math.max(0, i - WINDOW.before), bHi = Math.min(n - 1, i + WINDOW.after);
+  const side = (a, b) => (a > b ? 0 : tokensOf(g.tps.slice(a, b + 1).map(text).join('\n')));
+  let lo = bLo, hi = bHi;
+  while (lo > 0 && side(lo, bLo - 1) < widen) lo--;
+  while (hi < n - 1 && side(bHi + 1, hi) < widen) hi++;
+  const parts = g.tps.slice(lo, hi + 1);
+  const body = parts.map(t => `[${t.id}] ${text(t)}`).join('\n');
+  return {
+    text: body, time_points: parts.map(t => t.id), base_tokens: side(bLo, bHi), left_tokens: side(lo, bLo - 1), right_tokens: side(bHi + 1, hi),
+    chars: body.length,
+  };
 }
 
 const nameOf = (g, id) => g.nodes.get(id)?.name ?? id;
@@ -238,6 +265,10 @@ export async function writeMentions(ctx, kind, row) {
   return stats;
 }
 
+/** The extra tag of a character left open (directive 66): the same notes line Binding writes; `left` = its open time points. */
+export const extraLine = left => `role: extra (background character at ${left.join(', ')}; the text does not show who this is)`;
+export const ROLE_EXTRA = /^role: extra\b/;
+
 /** Mark every mention node still unresolved after Round 1 (AMEND 53 / 53b); a line already on the node is not written twice. */
 export async function markUnresolved(ctx) {
   const g = await readGraph(ctx);
@@ -247,7 +278,7 @@ export async function markUnresolved(ctx) {
     for (const [id, left] of mentionState(g, kind).open) {
       const n = g.nodes.get(id), have = String(n.fields?.notes ?? n.notes ?? '');
       const list = [`unresolved: true (time points: ${left.join(', ')})`];
-      if (kind === 'characters') list.push(`role: extra (background character at ${left.join(', ')}; the text does not show who this is)`);
+      if (kind === 'characters') list.push(extraLine(left));
       const fresh = list.filter(line => !have.includes(line));
       marked++;
       if (fresh.length) lines.set(id, fresh);

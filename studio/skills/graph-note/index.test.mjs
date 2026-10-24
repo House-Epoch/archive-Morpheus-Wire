@@ -107,3 +107,62 @@ test('descriptor output names the applied_rippling receipt status and its meanin
   assert.ok(GRAPH_NOTE.output.includes('applied_rippling'));
   assert.ok(GRAPH_NOTE.output.includes('(not final)'));
 });
+
+// ---------------------------------------------------------------- the Investigator starts with the entry call (correction 4)
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url));
+if (!process.env.STAGE2_SA_ROOT) {
+  const guess = path.resolve(here, '../../../../storyatom/storyatom-cloud-mcp-commit');
+  if (fs.existsSync(guess)) process.env.STAGE2_SA_ROOT = guess;
+}
+const { Investigator } = await import('../../skill/investigator.mjs');
+
+/** A Story Atom with one open unresolved character, so the investigator has one flag to take. */
+function openSA() {
+  const g = {
+    time_points: [{ id: 'time_point_0001', order: 1, text: 'A stranger leaned on the bar.' }],
+    nodes: [{ id: 'character_stranger', kind: 'characters', name: 'a stranger', description: '', fields: { notes: 'unresolved: true (time points: time_point_0001)' }, time_points: ['time_point_0001'], version: 1 }],
+    parents: {}, semantic: [],
+  };
+  return { async call(name) {
+    if (name === 'story_atom_graph') return { structuredContent: g };
+    if (name === 'story_atom_flags') return { structuredContent: { flags: [] } };
+    if (name === 'story_atom_node') return { structuredContent: { versions: [] } };
+    throw new Error('unexpected ' + name);
+  } };
+}
+const openAnswer = async () => ({ text: JSON.stringify({ decision: 'open', relation: 'none', target_id: '', evidence_chain: [], reason: 'no evidence' }), input: 1, output: 1 });
+const invConfig = { provider: 'test', repairModel: 'm', repairMaxTokens: 1000, investigator: { pollMs: 1000000 } };
+
+test('graphNote start and resume start the attached Investigator; the mesh result is unchanged', async () => {
+  for (const action of ['start', 'resume']) {
+    const loop = fakeLoop();
+    let started = 0;
+    loop.investigator = { start: async () => { started++; return { running: true }; } };
+    assert.deepEqual(await graphNote(loop, { action }), { running: true });
+    assert.equal(started, 1, action + ': the investigator started once');
+  }
+});
+
+test('a loop without an Investigator (sequential mode) starts normally', async () => {
+  const loop = fakeLoop();
+  assert.deepEqual(await graphNote(loop, { action: 'start' }), { running: true });
+  assert.deepEqual(loop.calls, [['start']]);
+});
+
+test('start twice: one Investigator, one watcher, and it runs its flag', async () => {
+  const inv = new Investigator({ project: 'project_x', client: openSA(), ask: openAnswer, config: invConfig });
+  const loop = fakeLoop();
+  loop.investigator = inv;
+  await graphNote(loop, { action: 'start' });
+  const timer = inv.timer;
+  assert.ok(timer, 'the watcher is running after start');
+  await graphNote(loop, { action: 'start' });
+  assert.equal(inv.timer, timer, 'the second start keeps the same watcher (no second one)');
+  await inv.idle();
+  assert.equal(inv.counts.in, 1, 'one flag queued');
+  assert.equal(inv.counts.calls, 1, 'one call, not one per start');
+  inv.stop();
+});

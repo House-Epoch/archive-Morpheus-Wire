@@ -10,6 +10,7 @@
 // Latest note wins: a replaced description/field value is overwritten on the node (no "Earlier version" lines in its notes); the
 // prior value stays readable in Story Atom's node versions (directive 57). No cost rows (directive 55g): operational events only, through report().
 import { answerOf } from '../pregraph.mjs';
+import { ROLE_EXTRA } from './mentions.mjs';   // the extra tag Binding writes (directive 66)
 import { schemaBlock, rosterBlock, S, idField, ENUM_BUDGET, loadPrompt, tier1Text } from './schema.mjs';
 import { GraphNoteBase, LEVEL_NAMES, PART_SIZE, levelKinds, levelRelations, levelFormat, toForms, mergeUpdate, indexOf, resolveNode, fitFields,
   inferredPrefix, canonOfGraph, attachDeferred } from './graph-note.mjs';
@@ -128,11 +129,14 @@ const freshMesh = project => ({
   receipts: {}, ripple_counts: {}, provenance: {}, completed: [], failed: [], max_parallel: 0, runs: 0, last_error: null, postman_log: [],
 });
 const POSTMAN_LOG_MAX = 20;
+// Events after which the graph may have changed: the Investigator (investigator.mjs) looks at the graph again (directive 61b).
+const CHANGE_EVENTS = new Set(['specialist_done', 'settled']);
+const INVESTIGATED = 'investigated: true';   // the line an investigator closure leaves on the flagged node (directive 61e)
 
 export class GraphNoteMesh extends GraphNoteBase {
-  constructor({ project, client, ask, config = {}, report = () => {}, store, defs = null, signal }) {
+  constructor({ project, client, ask, config = {}, report = () => {}, store, defs = null, signal, onChange = null }) {
     super();
-    Object.assign(this, { project, client, ask, config, report, store, signal, defs });
+    Object.assign(this, { project, client, ask, config, report, store, signal, defs, onChange });
     this.record = async () => {};   // directive 55g: the mesh writes no cost rows
     this.state = freshMesh(project);
     this._busy = { postman: false, ...Object.fromEntries(LEVELS.map(L => [L, false])) };
@@ -144,6 +148,7 @@ export class GraphNoteMesh extends GraphNoteBase {
     this.ready = this._load();
   }
   opt(k) { return this.config[k] ?? MESH_DEFAULTS[k]; }
+  _emit(event, extra = {}) { super._emit(event, extra); if (CHANGE_EVENTS.has(event)) { try { this.onChange?.(event); } catch { /* a change hook never blocks the mesh */ } } }
 
   async _load() {
     const saved = await this.store?.load?.();
@@ -209,6 +214,15 @@ export class GraphNoteMesh extends GraphNoteBase {
     this._emit('inbox_added', { item: id, kind });
     this._pump();
     return id;
+  }
+
+  /** A correction from the Investigator (investigator.mjs): straight into the postbox, routed by the postman to hint_level. No receipt. */
+  async correction({ text, hint_level, hint_kind = null, about = [], mark = [], extra = null }) {
+    await this.ready;
+    if (!str(text).trim() || !validLevel(hint_level)) throw new Error('invalid_correction');
+    this._post({ type: 'correction', text, hint_level: validLevel(hint_level), hint_kind, about: arr(about), mark: arr(mark).filter(x => typeof x === 'string'), extra: extra && typeof extra.node === 'string' ? extra : null, from_level: 'investigator', origin_notes: [], direct: false, depth: 0 });
+    await this._save();
+    this._pump();
   }
 
   receipt(id) { const r = this.state.receipts[id]; return r ? clone(r) : null; }
@@ -329,7 +343,7 @@ export class GraphNoteMesh extends GraphNoteBase {
     const pointer = { item: post.type === 'bounce' ? post.original_item : post.id, part: slot.part, of: slot.of, spans: spansOf(source_text, fragment) };
     const li = this._levelItem({ item: pointer.item, type, fragment, about, why, origin_notes: arr(post.origin_notes), direct: post.direct === true,
       depth: post.depth ?? 0, bounces: post.bounces ?? 0, hops: post.hops ?? 0, seq: post.seq, at: post.at, pointer, source_text,
-      ...(post.time_points ? { time_points: post.time_points } : {}), ...(post.hint_kind ? { hint_kind: post.hint_kind } : {}) }, level);
+      ...(post.time_points ? { time_points: post.time_points } : {}), ...(post.hint_kind ? { hint_kind: post.hint_kind } : {}), ...(arr(post.mark).length ? { mark: post.mark } : {}), ...(post.extra ? { extra: post.extra } : {}) }, level);
     if (post.type === 'bounce' || (post.origin_seq !== undefined)) { li.seq = post.origin_seq ?? li.seq; li.at = post.origin_at ?? li.at; }
     s.inboxes[level].push(li);
     for (const r of this._receiptsOf(li)) {
@@ -712,6 +726,36 @@ export class GraphNoteMesh extends GraphNoteBase {
       if (entry) { if (!entry.notes) delete entry.notes; upd.push(entry); }
     }
     stats.identity += counts.identity ?? 0; stats.notes_written += counts.notes ?? 0;
+    // (3b) investigator closures (directives 61e, 66), in this level's own write: the flagged nodes of this level get the
+    // investigated line; a character closed as an extra gets the role: extra line (the form Binding writes), a character that
+    // attached loses its role: extra line (replace_notes: the notes text is replaced whole, nothing else dropped).
+    const closing = new Map();
+    for (const id of uniq(batch.flatMap(i => arr(i.mark)))) closing.set(id, { mark: true, extra: null, line: null });
+    for (const i of batch) if (i.extra) { const t = closing.get(i.extra.node) ?? { mark: false, extra: null, line: null }; t.extra = i.extra.action === 'tag' ? 'tag' : 'untag'; t.line = str(i.extra.line) || null; closing.set(i.extra.node, t); }
+    for (const [id, t] of closing) {
+      const n = ix.byId.get(id);
+      if (!n || this._levelOf(defs, n) !== L) continue;
+      const e = upd.find(x => x.node === id);
+      const current = String(n.fields?.notes ?? n.notes ?? '').split('\n').map(x => x.trim()).filter(Boolean);
+      const hasExtra = current.some(l => ROLE_EXTRA.test(l));
+      const adds = [...(e?.notes ? String(e.notes).split('\n').map(x => x.trim()).filter(Boolean) : []), ...(t.mark ? [INVESTIGATED] : [])];
+      if (t.extra === 'untag' && hasExtra) {
+        // replace: the current lines without the extra tag, plus this closing's own lines (the whole notes text is sent)
+        const next = uniq([...current.filter(l => !ROLE_EXTRA.test(l)), ...adds]);
+        const entry = e ?? { node: id, expected_version: n.version };
+        if (!e) upd.push(entry);
+        entry.notes = next.join('\n'); entry.replace_notes = true;
+        stats.extra_removed = (stats.extra_removed ?? 0) + 1;
+      } else {
+        const tag = t.extra === 'tag' && !hasExtra && t.line ? [t.line] : [];
+        if (tag.length) stats.extra_tagged = (stats.extra_tagged ?? 0) + 1;
+        const appended = uniq([...adds, ...tag]).filter(l => !current.includes(l));
+        if (!appended.length) { if (!e && t.mark) stats.investigated = (stats.investigated ?? 0) + 1; continue; }
+        if (e) e.notes = appended.join('\n');
+        else upd.push({ node: id, expected_version: n.version, notes: appended.join('\n') });
+      }
+      stats.investigated = (stats.investigated ?? 0) + (t.mark ? 1 : 0);
+    }
     attachDeferred(upd, counts, ix, stats);
     if (upd.length) {
       const byKind = {};

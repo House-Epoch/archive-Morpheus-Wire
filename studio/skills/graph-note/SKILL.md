@@ -71,9 +71,6 @@ GET  /studio-api/graph-note/project_example/receipt/inbox_3
 - **Full pass.** `start()` queues one `full_pass` item in each of the six inboxes on the first run (`graph-note-mesh.mjs:180`).
 - **Retries on a model call** (`_askModel`, `graph-note.mjs:395-410`): one retry on a transport error. If reasoning uses the whole output budget with no answer, one more call at double `maxTokens`. A postman batch makes at most two asks (`graph-note.mjs:451-461`).
 
-### Investigator (background repair watcher)
-Investigator section: supplied by the Repair Lead (storyatom-loop-investigator), merged at final merge.
-
 ## Rules it keeps
 - **Evidence only.** A specialist writes what the note and the time-point text support. Ripples never invent: a ripple may only link or update existing nodes. Its creates, and any write marked inferred, are held and never written (`graph-note-mesh.mjs:621-629`, `:664`). A held item is listed on the receipt as `held` (`:627`).
 - **One writer per level.** A specialist writes only nodes of its own level's kinds (`graph-note-mesh.mjs:639-646`). Other content is forwarded to its owner (`_forward`, `:594-608`).
@@ -83,6 +80,33 @@ Investigator section: supplied by the Repair Lead (storyatom-loop-investigator),
 - **Nothing dropped.** Every item gets a receipt. Capped ripples are recorded as `capped` (`graph-note-mesh.mjs:314-318`). Items forwarded more than `hopsMax` (3) times are recorded as `unplaced` on the receipt (`graph-note-mesh.mjs:599`). Inbox capacity is `inboxMax` (50): above it a new item is refused with `inbox_full`, not dropped silently.
 - **One active mesh per project.** The route holds one mesh per project and rejects a different person's access (`graphNoteFor`, `server.mjs:402-405`).
 - **Autostart.** After pre-graph reports `mvg` in binding mode, the server starts the mesh unless `GRAPH_NOTE_AUTOSTART=0` (`server.mjs:337-338`).
+## Investigator (background repair, inside graph note)
+
+**What it does.** Looks at every open unresolved mention or extra (a vague name or a pronoun that the Binding pass could not resolve) and tries to resolve it from the wider source. Each flag gets one investigation and then closes. The graph changes only through the owning level's specialist.
+
+**When it runs.** It starts with the mesh: the graph note entry (`graphNote()` `start` or `resume`, which the server's start route also calls) starts it after the mesh starts. It is one object per project, so a second start does not start a second one. It has its own watcher and its own flag list, separate from the postman and the six level inboxes. It polls the graph every 3 seconds and again on each mesh change (`specialist_done`, `settled`). When its list is empty it idles; when a new flag appears it fires again.
+
+**Inputs (the flags it admits).** A node carrying `unresolved: true` and not `investigated: true`, when the node is a character or a location. A Story Atom flag of kind `review_finding` or `state_evidence` on such a node also enters. Every other Story Atom flag (for example `empty_optional_field`) is counted by kind and filtered out before any call is made. A node enters once.
+
+**Outputs.** One correction per flag, routed through the postman to the owning level (the level of the node's kind):
+- attach: `refers_to`, `part_of` or `absorb` to one related node, with the evidence chain (verbatim quotes with their time point ids);
+- open: no link; the reason and the steps looked at;
+- both: `investigated: true` on the node; a character closed as open gets `role: extra (background character at <time points>; the text does not show who this is)`; a character that attaches loses its `role: extra` line; locations are never tagged.
+The owning level's specialist writes these in its own write, with its other changes.
+
+**What runs inside.** One model call per flag, all in parallel, at most 8 in flight. Model `repairModel`, reasoning effort medium, no retries. The evidence for each call: the flag's time-point windows, widened by at least 200 tokens on each side (measured); the related characters and locations (on the same and the neighbouring time points, named in the widened text, or on a location's part_of chain), at most 40, nearest first; earlier versions of up to 4 nodes from Story Atom; the user's notes that name the flag. Prompt: `studio/skill/prompts/investigator.md`, schema first, answer form `{decision, relation, target_id, evidence_chain, reason}`.
+
+**Rules.** Evidence only. Code keeps an attach only when the target is one of the related nodes and at least one quote is verbatim in the windows; otherwise it becomes open. One pass: every flag closes; no retries, no re-queue. One writer per level: the investigator never writes a node. Pure background: no chat lines, no UI, no receipts. Nothing is dropped: a flag that does not resolve leaves its node as it was, plus the investigated line.
+
+**Errors.** A failed model call or a failed correction closes the flag as `error` with no correction. The node is left as it was, not marked investigated, so it stays unresolved and is reported as an error in the status. A failed Story Atom flag read is logged once and the scan goes on. A failed poll is logged as `poll_failed`. After a restart, a flag whose call was running goes back to the queue.
+
+**Status and log.** `GET /studio-api/investigator/:project` is read only, for proof, and answers only the project's owner (404 otherwise). It returns `running`, `settled`, `queued`, `in_flight`, `counts`, `sa_flags` (seen and filtered by kind, entering), `flags[]` and `timeline`. The JSONL log is `FILE_DIR/investigator/<project>.jsonl` (rows `flag_in`, `call_start`, `call_end` with the input counts and the parsed answer, `correction`, `closed`). The state is `FILE_DIR/investigator/<project>.state.json`.
+
+**Proof** (project `project_repair_lead_investigator_extras_tagged_run_4`, a fresh Julie copy, run 4). 21 flags in (14 characters, 7 locations). 131 Story Atom flags seen, all `empty_optional_field`, all filtered, no call spent on them. 21 calls, 21 closed (closed == in). 1 attach (`a table` part_of `the last light bar`, written as the location's `parent`), 20 open. Unresolved lines went from 21 to 1 resolved by link and 20 investigated-open. The 14 open characters carry `role: extra`; the locations carry none. The investigator window was 55 s. The note was sent during the run and applied after the investigator's last close, with 7 mesh events inside that window. Mesh start to settled: 292 s.
+
+## Prompts
+`studio/skill/prompts/graph_note_postman.md`, `studio/skill/prompts/graph_note_specialist.md` (`{{LEVEL}}` and `{{LEVEL_NAME}}` filled per level). Legacy for sequential mode: `graph_note_level.md`, `graph_note_inbox.md`.
+
 
 ## Errors and what they mean
 - `invalid_request` (400): a bad action, a blank `text`, a bad `id`, or a missing loop. From `index.mjs:27`, `server.mjs:442`.

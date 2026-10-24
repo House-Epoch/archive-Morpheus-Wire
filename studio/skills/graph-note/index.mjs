@@ -29,7 +29,13 @@ const invalid = () => Object.assign(new Error('invalid_request'), { code: 'inval
 /** Runs one action on a GraphNoteMesh (or a GraphNoteLoop). Throws Error code 'invalid_request' on bad input, 'not_found' for an unknown receipt. */
 export async function graphNote(loop, { action, text, name, id } = {}) {
   if (!loop || !ACTIONS.includes(action)) throw invalid();
-  if (action === 'start' || action === 'resume') return loop.start();
+  if (action === 'start' || action === 'resume') {
+    const status = await loop.start();
+    // the project's Investigator runs alongside the mesh (directive 61b). It is one object per project (the server attaches it to the
+    // loop); Investigator.start() is idempotent, so a second start never creates or starts a second watcher. Not awaited: the mesh never waits on it.
+    loop.investigator?.start().catch(() => undefined);
+    return status;
+  }
   if (action === 'status') { await loop.ready; return loop.status(); }
   if (action === 'receipt') {
     if (typeof id !== 'string' || !/^inbox_\d+$/.test(id)) throw invalid();

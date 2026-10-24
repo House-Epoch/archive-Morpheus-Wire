@@ -5,3 +5,6 @@ dist/
 supabase/.temp/
 logs/
 .data-loop/
+
+# Local runtime state (investigator logs, mesh state, operator data); never commit
+.data-repair/
