@@ -36,7 +36,8 @@ test('source sizes per Figma: landscape views 2048x1152, icon and prop 2048x2048
   assert.equal(ROUTES.prop_mode.size, '2048x2048');
   // The size is route metadata: the provider arguments stay the aspect ratio only.
   assert.equal(providerArguments('prop_grid').arguments.params.size, undefined);
-  assert.equal(ROUTES.prop_grid.args.aspect_ratio, '1:1');
+  // The canvas follows the cell count (propGridShape), set at prepare; the route itself has no fixed ratio.
+  assert.equal(ROUTES.prop_grid.aspect, 'grid');
 });
 
 test('time-point frame routes take the workspace aspect; storyboard keeps its 21:9 template', () => {

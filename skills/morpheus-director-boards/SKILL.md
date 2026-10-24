@@ -1,6 +1,6 @@
 ---
 name: morpheus-director-boards
-description: Generate the storyboards of a workspace - one board per six consecutive time points of one location, made in one 21:9 generation from the shot layout sheet, the reference sheets and the style reference - review each frame, and act on the FRAME REVIEW decisions.
+description: Generate the storyboards of a workspace - one board per six consecutive time points of one location, made in one 21:9 generation from the shot layout sheet, the reference sheets and the STYLE LINE sentence - review each frame, and act on the FRAME REVIEW decisions.
 ---
 
 # Storyboards
@@ -26,11 +26,14 @@ free) groups the workspace's time points into boards by these rules; use it, nev
 2. The location sheet (the dollhouse top-down first, then the perspective icon and sub-locations).
 3. The cast sheet (billing order; a state at the time point replaces its identity crops).
 4. The prop sheet (each prop's cell at the time point).
-5. The style reference: the only place the style image is used in a storyboard.
+The inputs are, in order: 1 the layout sheet (the template), then the cast sheet, the location sheet and the prop sheet.
+The style is a sentence, never an image.
 
-The prompt is the source only: `[STYLE LINE] Six film frames, one per cell of image 1, in order: 1 [verbatim T1] … 6
-[verbatim T6]`. One `nano_banana_2_1` generation at 21:9 (3024×1296), dissected by code into six frames (1008×648, trimmed
-to 1008×567, upscaled to 1088×612). Reference sheets are stitched from the TAGGED copies of the references.
+**The service builds the prompt**: the STYLE LINE sentence, then the one-shot scene edit from the board's frames (each
+frame's verbatim text and dialogue, one per cell, in order). Send `graph: {style_line}` and the frames in `dissect`; a
+prompt sent with `route: "storyboard"` is refused (`preset_route_prompt`). One `nano_banana_2_1` generation at 21:9
+(3024×1296), dissected by code into six frames (1008×648, trimmed to 1008×567, upscaled to 1088×612). Reference sheets
+are stitched from the TAGGED copies of the references.
 
 ## Run
 
@@ -39,7 +42,7 @@ to 1008×567, upscaled to 1088×612). Reference sheets are stitched from the TAG
 2. When `read_wave` says `approved`, build each board's inputs with `compose_board_sheets` (code, free): the board node,
    its time points' graph details from Story Atom (location, time of day, cast, props, action; never source text), each
    cast member's crops and states, the location's top-down, icon and sub-locations, each prop's cells and states, and
-   the style reference. It returns `provider_inputs` in the order above: `{media_id, role: "image_references"}` objects
+   the STYLE LINE (a sentence, carried in the prompt). It returns `provider_inputs` in the order above: `{media_id, role: "image_references"}` objects
    ready for the provider request. `generation_inputs` remains a media-id list for existing consumers.
 3. Prepare each board with `prepare_provider_job` (`route: "storyboard"`, the `wave_id` and `item_key`, `inputs` =
    `provider_inputs`, association `role: "board"` on the board node with `workspace_id`) and `dissect`:
@@ -63,7 +66,7 @@ to 1008×567, upscaled to 1088×612). Reference sheets are stitched from the TAG
 ## Never
 
 - Never mix two locations on one board, and never put more than nine cast on a cast sheet.
-- Never use the style reference anywhere but the storyboard's last input.
+- Never send the style as an image: it is a sentence in the storyboard prompt, built by the service.
 - Never show the person the internal director board, a tagged copy or the layout sheet.
 - Never treat a provider receipt as a frame: a frame is stored, linked and reviewed.
 

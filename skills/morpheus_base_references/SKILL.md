@@ -16,14 +16,17 @@ lists an identity or base slot for a subject (`cast_turnaround`, `location_draft
    graph owns the facts; the reference only realizes them.
 2. Inventory the creator's uploads and the media already linked to the node (`list_node_media`). A promoted upload is
    linked with `link_node_media` (`role: "reference"`, the node, the slot) and counts as filled: nothing is generated.
-3. Fill the route's template from the graph, word for word (04 media wiring):
-   - cast: `[STYLE LINE] Character turnaround sheet of [NAME]: [age], [hair], [clothing], [face], [condition]. Panel A
-     full body front, B full body back, C head-and-shoulders icon, D both-eyes close-up strip, E [mark close-up | mini head
-     turnaround]. Plain white, no text.` 16:9, 2048×1152, on Seedream 5 Flash, text only. Code dissects A, B (648×1152),
-     C (752²), D and E (752×197).
-   - location: the dollhouse draft from exactly 90° above (text only), then the eye-level perspective icon from the draft,
-     then the final top-down edited from the draft to the icon's quality; all on Nano Banana 2.1.
-   - prop: one square-cell grid, the base first then each state in order, on Seedream 5 Flash; cell 1 is the icon.
+3. **The service builds the prompt.** Send the graph fields (`graph`), never a prompt, for `cast_turnaround`,
+   `location_draft`, `location_icon`, `location_final` and `prop_grid`; the templates live in code
+   (`src/core/prompts/presets.js`). A prompt sent with these routes is refused (`preset_route_prompt`). STYLE LINE and
+   CONTENTS are read from Story Atom when you do not send them.
+   - cast: the turnaround sheet of NAME from its look: A front and B back full body, C head-and-shoulders icon, D eyes
+     close-up, E the mark close-up or the profiles and back of head. 16:9, 2048×1152, on Seedream 5 Flash, text only.
+     Code dissects the sheet at known lines.
+   - location: the dollhouse draft from exactly 90° above (text only), then the eye-level perspective icon from the
+     draft, then the final top-down edited from the draft to the icon's quality (`inputs`: `step: "perspective"` as
+     image 1, `step: "draft"` as image 2); all on Nano Banana 2.1.
+   - prop: one grid of square cells, the base first then each state in order, on Seedream 5 Flash; cell 1 is the icon.
 4. Price and approve through the `references` wave (`estimate_wave`, `request_wave_approval`, the APPROVE widget), then
    prepare, submit and collect through `morpheus_provider_execution`. No media is generated merely by reading this skill.
 5. Review the result against the node before the person sees it (`morpheus_visual_review_and_refinement`); raise a flag

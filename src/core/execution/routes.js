@@ -26,7 +26,8 @@ const CLIP_ARGS = { mode: 'omni_reference', resolution: VIDEO_RESOLUTION, bitrat
 // after a failed check, 03 §7; the clip's one automatic dialogue extension, 03 dialogue overrun recovery).
 export const ROUTES = Object.freeze({
   cast_turnaround: text('16:9', { wave: 'references', size: '2048x1152', max_jobs: 2 }),
-  prop_grid: text('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
+  // aspect 'grid': the canvas is the ratio of cols × rows for the cell count (propGridShape), set at prepare.
+  prop_grid: { ...IMAGE, model: SEEDREAM, args: {}, fallback: null, aspect: 'grid', wave: 'references', size: SQUARE, max_jobs: 2 },
   identity_variant: edit('16:9', { wave: 'references', max_jobs: 2 }),
   cast_state: edit('16:9', { wave: 'references', max_jobs: 2 }),
   person_age: edit('16:9', { wave: 'references', max_jobs: 2 }),

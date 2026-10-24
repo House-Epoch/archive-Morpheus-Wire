@@ -102,11 +102,12 @@ export function castTurnaroundPrompt({ style_line, name, look, mark }) {
 // Preset prompt + agent's form → all six scenes painted into the cells in ONE image." Frame fields: spec line 276
 // "block · seconds · per frame: action, shot, line+speaker"; dialogue format line 185 'EVAN: "Dialogue line for this beat."'.
 // INFERRED: the spec has no full edit sentence. This is composed from those fragments; a board can have 1 to 6 frames.
+// A frame's dialogue is a list of { speaker, line } (a storyboard's text bands), or the single speaker/line pair.
 export function boardEditPrompt({ frames = [] }) {
   if (frames.length < 1 || frames.length > 6) throw new Error('board_frames_out_of_range');
   const scenes = frames.map((f, i) => join(
     `Scene ${i + 1}${f.shot ? ` (${clean(f.shot)})` : ''}: ${clean(f.action)}.`,
-    f.speaker && f.line ? `${clean(f.speaker)}: "${clean(f.line)}"` : ''));
+    join(...(f.dialogue ?? (f.speaker && f.line ? [{ speaker: f.speaker, line: f.line }] : [])).map(d => (d.speaker ? `${clean(d.speaker)}: "${clean(d.line)}"` : `"${clean(d.line)}"`)))));
   return join(`Edit image 1. Paint all ${frames.length} scenes into the cells of the template in ONE image, one scene per cell, in order.`,
     ...scenes);
 }

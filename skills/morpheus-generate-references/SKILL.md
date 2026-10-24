@@ -31,7 +31,7 @@ the workspace needs and lacks (`required_media`); Morpheus Wire prices, makes, s
 | location | `location_draft` → `location_icon` → `location_final` | Dollhouse cutaway from exactly 90° above (draft, text only); an eye-level perspective icon from the draft; the final top-down edited from the draft to the icon's quality. |
 | sublocation, landmark, tour | `sublocation` / `place_landmark` / `tour` | Drawn in the parent's dollhouse; its own eye-level perspective. |
 | location state | `location_state` | Physical changes only, an edit of the top-down. Lighting and time of day are not states. |
-| prop | `prop_grid` | One square-cell grid of the base and its states, in order, on Seedream 5 Flash; the base cell is the icon. |
+| prop | `prop_grid` | One grid of square cells, the base and its states in order, on Seedream 5 Flash; the canvas is cols × rows (set by the service); the base cell is the icon. |
 | prop mode | `prop_mode` | An edit of the prop's base. |
 
 Order: identities and bases first (they have no image inputs), then everything edited from them.
@@ -40,8 +40,13 @@ Order: identities and bases first (they have no image inputs), then everything e
 
 1. Show the person the list and the estimate, then `request_wave_approval`. Nothing is paid until the person approves the frozen wave by button or explicit contextual chat/voice confirmation.
 2. When `read_wave` says `approved`, prepare each item with `prepare_provider_job` (`wave_id`, `item_key`, the item's
-   `route`, the template filled from the graph word for word, the inputs in order) as `morpheus_provider_execution`
-   describes. The association is `role: "reference"` (or `icon`, `state`, `sheet` for crops), the item's `node` and
+   `route`, `graph`, `inputs`) as `morpheus_provider_execution` describes. **The service builds the prompt** for
+   `cast_turnaround`, `prop_grid`, `location_draft`, `location_icon` and `location_final`: send the graph fields in
+   `graph` (`name`, `look`, `mark`, `states`, `contents`, `lighting`, `style_line`) and no prompt. STYLE LINE and
+   CONTENTS you do not send are read from Story Atom; a prompt sent with these routes is refused (`preset_route_prompt`).
+   `location_icon` takes one input, `{step: "draft"}`; `location_final` takes two, `{step: "perspective"}` (image 1)
+   and `{step: "draft"}` (image 2). An `identity_variant` takes `parent_node`: the service edits the parent's base sheet
+   (refused as `parent_sheet_missing` when there is none). Other routes take the prompt the template gives. The association is `role: "reference"` (or `icon`, `state`, `sheet` for crops), the item's `node` and
    `slot`, and the `workspace_id`.
 3. Collect each job until it is `ingested`. The service checks the file (valid, ratio, not blank), stores the clean
    original, keeps a tagged copy (the node's name in a black box, top right) for generation, links both to the node and

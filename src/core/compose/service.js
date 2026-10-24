@@ -7,6 +7,7 @@ import { castSheet, locationSheet, propSheet, resolveAt } from './reference-shee
 import { dissectPropGrid, dissectStoryboard, dissectTurnaround } from './dissect.js';
 import { composeDirectorBoard } from './director-board.js';
 import { mp4Info } from './assembly.js';
+import { boardInputOrder, chooseLocationTopdown } from '../prompts/presets.js';
 
 // The compositors as service jobs (01 §2: Morpheus owns the compositors; 04: read → fill → route → output + dissect →
 // write). Everything here is code: no prompt, no judgement, no paid call. Stored results are derived media: crops are shown
@@ -49,6 +50,13 @@ export function splitBoards(timePoints) {
 const LAYOUTS = { shots: shotLayoutSheet, panels: panelLayoutSheet, single: tps => singleCellSheet(tps[0]) };
 const appearsIn = (node, tps, field) => tps.filter(tp => (tp[field] || []).includes(node)).map(tp => tp.time_point);
 
+// The location's top-down for its sheet: the final top-down (step 3), or step 1 alone when the caller says step 3 drifted
+// from the layout (spec 385). A location with no draft and no drift answer keeps its top-down as given.
+export function locationTopdownOf(location) {
+  if (location.draft === undefined && location.drifted === undefined) return location.topdown;
+  return chooseLocationTopdown({ final: location.topdown, draft: location.draft, drifted: location.drifted === true }).image;
+}
+
 // Load the image map of a resolved entity: { name: media_id } → { name: bytes } (tagged copies).
 async function loadImages(ctx, project_id, images) {
   const out = {};
@@ -88,7 +96,7 @@ export async function composeBoardSheets(ctx, p) {
   }
   if (p.location) {
     const at = tps.map(t => t.time_point);
-    const base = resolveAt({ node: p.location.node, images: { topdown: p.location.topdown, icon: p.location.icon }, states: p.location.states }, at);
+    const base = resolveAt({ node: p.location.node, images: { topdown: locationTopdownOf(p.location), icon: p.location.icon }, states: p.location.states }, at);
     const loaded = await loadImages(ctx, p.project_id, base.images);
     const subs = [];
     for (const s of p.location.sublocations || []) if (s.icon) subs.push({ node: s.node, connections: s.connections, icon: await bytesOf(ctx, p.project_id, s.icon) });
@@ -108,12 +116,16 @@ export async function composeBoardSheets(ctx, p) {
     sheets.prop = await storeDerived(ctx, p.project_id, { bytes: s.bytes, filename: 'prop_sheet.png', kind: 'morpheus.prop_sheet/v1', internal: true, details: { ...details, cut: s.cut } });
     cut.prop = s.cut;
   }
+  // One-shot board inputs (spec 165): template (the layout sheet), then cast, location, props. The style is a sentence in
+  // the prompt (style_sentence), never an image.
+  const { images: generation_inputs, style_sentence } = boardInputOrder({ template: sheets.layout, cast: sheets.cast ? [sheets.cast] : [],
+    location: sheets.location, props: sheets.prop ? [sheets.prop] : [], style_line: p.style_line });
+  // The video's inputs after the director board keep their own order: location → cast → prop.
   const order = ['location', 'cast', 'prop'].filter(k => sheets[k]).map(k => sheets[k]);
-  const generation_inputs = [sheets.layout, ...order, ...(p.style_ref ? [p.style_ref] : [])];
   return {
     project_id: p.project_id, workspace_id: p.workspace_id, node: p.node, layout: p.layout || 'shots', sheets, cut,
     // Keep the media-id list for existing consumers; provider requests require typed input objects.
-    generation_inputs,
+    generation_inputs, style_sentence,
     provider_inputs: generation_inputs.map(media_id => ({ media_id, role: 'image_references' })),
     video_inputs_after_board: order,
     layout_cells: layout.cells.filter(c => c.time_point).map(c => ({ time_point: c.time_point, font_size: c.font_size, overflow: c.overflow })),

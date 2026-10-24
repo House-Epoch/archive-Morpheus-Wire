@@ -31,8 +31,11 @@ const KEY_PART = /^[a-z0-9_]+$/;
 
 // One priced item for one slot of one node. A clip is priced at 5 s per time point (at most 30 s) plus its one automatic
 // dialogue extension, which its APPROVE covers (03).
+// An item names its route when Story Atom gives one (identity_variant on a cast_turnaround slot: an edit of its parent).
+export const routeName = entry => entry.route || entry.slot;
 export function priceSlot(workspace_id, entry) {
-  const route = routeOf(entry.slot);
+  const name = routeName(entry);
+  const route = routeOf(name);
   if (!route) return null;
   const time_point = entry.time_point ?? null;
   const params = { model: route.model, ...route.args };
@@ -40,11 +43,12 @@ export function priceSlot(workspace_id, entry) {
   const seconds = route.per_second ? clipSeconds(entry.time_points?.length) : null;
   const main = tablePrice(params, seconds);
   if (main == null) throw refused('No route-table price for ' + route.model, [entry.slot]);
-  const extend = entry.slot === 'clip' ? tablePrice({ model: routeOf('clip_extend').model, ...routeOf('clip_extend').args }, EXTEND_TAIL_SECONDS) : 0;
+  const extend = name === 'clip' ? tablePrice({ model: routeOf('clip_extend').model, ...routeOf('clip_extend').args }, EXTEND_TAIL_SECONDS) : 0;
   const key = [entry.node, entry.slot, time_point].filter(Boolean).join(':');
   return {
-    key, node: entry.node, slot: entry.slot, kind: entry.kind ?? null, ...(time_point ? { time_point } : {}), route: entry.slot, stage: stageOf(entry.slot),
-    label: entry.node + ' · ' + entry.slot.replace(/_/g, ' ') + (time_point ? ' · ' + time_point : '') + (seconds ? ' (' + seconds + ' s)' : ''),
+    key, node: entry.node, slot: entry.slot, kind: entry.kind ?? null, ...(time_point ? { time_point } : {}), route: name, stage: stageOf(name),
+    ...(entry.parent ? { parent: entry.parent } : {}),
+    label: entry.node + ' · ' + name.replace(/_/g, ' ') + (time_point ? ' · ' + time_point : '') + (seconds ? ' (' + seconds + ' s)' : ''),
     tool: route.tool, model: route.model, fallback: route.fallback || null, params, fallback_params,
     credits: round2(main + extend), fallback_credits: fallback_params ? tablePrice(fallback_params, seconds) : null,
     ...(seconds ? { seconds } : {}), ...(extend ? { extension_credits: extend } : {}),
@@ -73,7 +77,7 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
     }
   } else {
     for (const r of await ctx.storyAtom.requiredMedia(ctx.owner, project_id, workspace_id)) {
-      const route = routeOf(r.slot);
+      const route = routeOf(routeName(r));
       if (!route || !KEY_PART.test(String(r.node || ''))) { unrouted.push({ node: r.node, slot: r.slot, reason: 'no_route' }); continue; }
       if (route.wave === wave) items.push(priceSlot(workspace_id, r));
     }

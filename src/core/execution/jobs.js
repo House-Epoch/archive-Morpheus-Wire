@@ -6,6 +6,8 @@ import { extensionOf } from './provider-output.js';
 import { afterLink, generationInput } from './links.js';
 import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
 import { dissectAfterIngest } from '../compose/service.js';
+import { propGridShape } from '../compose/dissect.js';
+import { PRESET_FIELDS, PRESET_ROUTES, isSet, missingPresetFields, orderPresetInputs, presetPrompt } from '../prompts/route-prompts.js';
 
 // Generations cut at known lines after they are stored (04 OUTPUT + DISSECT): a cast turnaround and its edits by default;
 // a prop grid and a storyboard say what their cells are when they are prepared.
@@ -92,17 +94,61 @@ export function applyVideoDefaults(tool, args, field, { allowAbove = false } = {
 
 // The prompt is code-filled from the route's template (04: schema → media, no agent judgement); it is written at
 // prompt_field. Inputs are Morpheus media; an input with a tagged copy is replaced by it (generation gets tagged copies).
+// Story Atom's graph fields for a preset route: what the caller gave, then STYLE LINE / CONTENTS read from Story Atom for
+// whatever is still unset. A Story Atom that cannot answer leaves the field missing; the route is refused, not guessed.
+async function presetFields(ctx, p) {
+  const fields = { ...(p.graph ?? {}) };
+  const unset = PRESET_FIELDS[p.route].fromStoryAtom.filter(k => !isSet(fields[k]));
+  if (unset.length) {
+    let answer = {};
+    try { answer = (await ctx.storyAtom?.graphFields?.(ctx.owner, { project_id: p.project_id, workspace_id: p.workspace_id ?? null, node: p.node ?? null })) ?? {}; }
+    catch (error) { if (error.message === 'story_atom_unavailable') throw error; }
+    for (const k of unset) if (answer[k] !== undefined) fields[k] = answer[k];
+  }
+  const missing = missingPresetFields(p.route, fields);
+  if (missing.length) throw Object.assign(fail('preset_field_missing'), { details: { route: p.route, missing } });
+  return fields;
+}
+// Identity variants (an age, Story Atom's identity_variant with a parent) are edits of the parent's base sheet only.
+async function parentSheet(ctx, p) {
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.parent_node, role: 'reference' })).links;
+  const base = links.find(l => l.slot === 'cast_turnaround' && !l.is_stale);
+  if (!base) throw fail('parent_sheet_missing', 409);
+  return base.media_id;
+}
+
 export async function prepareProviderJob(ctx, p) {
-  const route = routeOf(p.route);
-  if (!route) throw fail('invalid_request');
+  const base = routeOf(p.route);
+  if (!base) throw fail('invalid_request');
+  const preset = PRESET_ROUTES.has(p.route);
+  if (preset && p.prompt !== undefined) throw Object.assign(fail('preset_route_prompt'), { details: { route: p.route } });
+  if (!preset && !p.prompt) throw fail('invalid_request');
   const dissect = dissectFor(p);
   if (['storyboard', 'prop_grid'].includes(p.route) && dissect?.kind !== p.route) throw fail(p.route + '_dissect_required');
   const tool = (await providerTools(ctx, p.provider)).find(t => t.name === p.tool);
   if (!tool) throw fail('provider_tool_not_found', 404);
   if (promptSchema(tool.inputSchema, p.prompt_field)?.type !== 'string') throw fail('provider_prompt_field_invalid');
-  let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, p.arguments, p.prompt_field), p.prompt_field, p.prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
+  let prompt = p.prompt, route = base;
+  if (preset) {
+    const fields = await presetFields(ctx, p);
+    if (p.route === 'prop_grid') {
+      // The canvas is the shape of the cells (base + states): the dissect's square-cell check reads the same shape.
+      const cells = fields.states.length + 1;
+      if (dissect.cells.length !== cells) throw fail('prop_grid_cells_mismatch', 400);
+      route = { ...base, args: { aspect_ratio: propGridShape(cells).aspect_ratio } };
+    }
+    const frames = p.route === 'storyboard' ? dissect.board.time_points.map(tp => ({ action: tp.verbatim, dialogue: tp.dialogue ?? [] })) : undefined;
+    prompt = presetPrompt(p.route, { ...fields, frames });
+  }
+  let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, p.arguments, p.prompt_field), p.prompt_field, prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
+  let requested = orderPresetInputs(p.route, p.inputs || []);
+  if (p.route === 'identity_variant') {
+    if (!p.parent_node) throw fail('parent_node_required');
+    if (requested.length) throw fail('identity_variant_input_fixed');
+    requested = [{ role: 'image_references', media_id: await parentSheet(ctx, p) }];
+  }
   const inputs = [];
-  for (const i of p.inputs || []) inputs.push({ role: i.role, media_id: await generationInput(ctx, p.project_id, i.media_id) });
+  for (const i of requested) inputs.push({ role: i.role, media_id: await generationInput(ctx, p.project_id, i.media_id) });
   const medias_field = inputs.length ? mediasField(p.prompt_field) : null;
   if (inputs.length) {
     ioFor(p.provider);

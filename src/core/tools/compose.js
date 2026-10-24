@@ -40,17 +40,19 @@ export const composeTools = [
     description: 'Program-built inputs of one storyboard (layout shots), one regenerated frame (single, one time point, 16:9) or one comic page (panels, 2:3): the layout sheet ' +
       '(each cell only that time point\'s graph details, auto-fit) and the location, cast (cap 9, billing order) and prop sheets holding only what appears in these time points, ' +
       'each entity resolved to its state at the time point, priority-drop when crowded. Returns provider_inputs ready for prepare_provider_job.inputs, ' +
-      'plus generation_inputs media ids in the same decided order (layout → location → cast → prop → style ref) ' +
+      'plus generation_inputs media ids in the one-shot order (layout sheet as template → cast → location → prop); the STYLE LINE is a sentence in the prompt, not an image (style_sentence) ' +
       'and the sheets for the video (after the director board). Sheets are working files: never listed to the person.',
     input: z.object({ ...scope, node: nodeId, layout: z.enum(['shots', 'single', 'panels']).default('shots'), time_points: z.array(graphTimePoint).min(1).max(6),
       cast: z.array(z.object({ node: nodeId, name: name.optional(), billing: z.number().int().min(1).max(999).optional(), images: castImages,
         states: z.array(z.object({ node: nodeId, time_points: timePoints, images: castImages }).strict()).max(20).default([]) }).strict()).max(60).default([]),
-      location: z.object({ node: nodeId, name: name.optional(), topdown: mediaId.optional(), icon: mediaId.optional(),
+      // draft = location step 1 (the dollhouse draft); drifted = step 3 no longer matches the layout, so step 1 alone is used.
+      location: z.object({ node: nodeId, name: name.optional(), topdown: mediaId.optional(), draft: mediaId.optional(), drifted: z.boolean().optional(), icon: mediaId.optional(),
         states: z.array(z.object({ node: nodeId, time_points: timePoints, images: z.object({ topdown: mediaId.optional(), icon: mediaId.optional() }).strict() }).strict()).max(20).default([]),
         sublocations: z.array(z.object({ node: nodeId, icon: mediaId, connections: z.number().int().min(0).default(0) }).strict()).max(30).default([]) }).strict().optional(),
       props: z.array(z.object({ node: nodeId, name: name.optional(), connections: z.number().int().min(0).default(0), cell: mediaId,
         states: z.array(z.object({ node: nodeId, time_points: timePoints, cell: mediaId }).strict()).max(20).default([]) }).strict()).max(60).default([]),
-      style_ref: mediaId.optional() }).strict().refine(v => v.layout !== 'single' || v.time_points.length === 1, 'single takes one time point'),
+      // The project STYLE LINE, as the sentence the board prompt carries (the style is text, not a reference image).
+      style_line: z.string().trim().min(1).max(2000).optional() }).strict().refine(v => v.layout !== 'single' || v.time_points.length === 1, 'single takes one time point'),
     run: async (ctx, p) => {
       const data = await composeBoardSheets(ctx, p);
       return { data, summary: 'Built the ' + p.layout + ' layout sheet and ' + plural(Object.keys(data.sheets).length - 1, 'reference sheet') + ' for ' + p.node + '.' };

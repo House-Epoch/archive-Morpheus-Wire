@@ -39,7 +39,9 @@ MCP catalog ids.
 | Route | Tool | Model | Arguments | Fallback model | Fallback arguments |
 |---|---|---|---|---|---|
 | `cast_turnaround` | `generate_image` | `seedream_5_flash` | aspect_ratio=16:9 | — | — |
-| `prop_grid` | `generate_image` | `seedream_5_flash` | aspect_ratio=1:1 | — | — |
+| `prop_grid` | `generate_image` |  `seedream_5_flash` |  | — | — |
+
+`prop_grid` has no fixed aspect: `prepare_provider_job` sets the canvas to the cols × rows of its cells (base + states).
 | `identity_variant` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
 | `cast_state` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
 | `person_age` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |

@@ -59,7 +59,6 @@ test('compose_board_sheets: layout + location + cast + prop sheets of only what 
   const evan = { front: await crop(648, 1152, '#a00'), icon: await crop(752, 752, '#f00') };
   const absent = { front: await crop(648, 1152, '#aa0') };
   const topdown = await crop(2048, 1152, '#ccc'), icon = await crop(1024, 1024, '#999'), locket = await crop(512, 512, '#c90');
-  const style = await crop(2048, 1152, '#f0f');
   const tps = [
     { time_point: 'time_point_0001', location: 'location_diner', time_of_day: 'night', cast: ['character_julie'], props: ['prop_locket'], action: 'Julie waits.' },
     { time_point: 'time_point_0002', location: 'location_diner', cast: ['character_julie', 'character_evan_mercer'], action: 'Evan sits down.' },
@@ -67,16 +66,18 @@ test('compose_board_sheets: layout + location + cast + prop sheets of only what 
   const r = ok(await call('compose_board_sheets', { project_id: PROJECT, workspace_id: WS, node: 'board_0001', time_points: tps,
     cast: [{ node: 'character_julie', name: 'Julie', billing: 1, images: julie, states: [{ node: 'state_julie_wet', time_points: ['time_point_0001'], images: wet }] },
       { node: 'character_evan_mercer', billing: 2, images: evan }, { node: 'character_absent', billing: 3, images: absent }],
-    location: { node: 'location_diner', name: 'Diner', topdown, icon }, props: [{ node: 'prop_locket', cell: locket, connections: 4 }], style_ref: style }));
-  assert.deepEqual(r.generation_inputs, [r.sheets.layout, r.sheets.location, r.sheets.cast, r.sheets.prop, style], 'layout → location → cast → prop → style ref');
+    location: { node: 'location_diner', name: 'Diner', topdown, icon }, props: [{ node: 'prop_locket', cell: locket, connections: 4 }], style_line: 'Hand-inked noir, rain-soaked streets.' }));
+  // Spec 165: template (the layout sheet) → cast → location → props; the style is a sentence, not an image.
+  assert.deepEqual(r.generation_inputs, [r.sheets.layout, r.sheets.cast, r.sheets.location, r.sheets.prop], 'template → cast → location → props');
+  assert.equal(r.style_sentence, 'Hand-inked noir, rain-soaked streets.');
   // The served compositor output must be usable by the real strict provider tool schema without caller conversion.
   const prepare = executionTools.find(tool => tool.name === 'prepare_provider_job');
   const request = { project_id: PROJECT, workspace_id: WS, route: 'storyboard', provider: 'higgsfield', tool: 'generate_image',
-    prompt: 'Six film frames in order.', association: { node: 'board_0001', role: 'board', workspace_id: WS },
+    association: { node: 'board_0001', role: 'board', workspace_id: WS }, graph: { style_line: 'Hand-inked noir, rain-soaked streets.' },
     dissect: { kind: 'storyboard', board: { time_points: tps.map(tp => ({ time_point: tp.time_point, verbatim: 'Source.' })) } },
     idempotency_key: 'compose-handoff-0001' };
   const parsed = prepare.input.parse({ ...request, inputs: r.provider_inputs });
-  assert.deepEqual(parsed.inputs.map(input => input.media_id), [r.sheets.layout, r.sheets.location, r.sheets.cast, r.sheets.prop, style]);
+  assert.deepEqual(parsed.inputs.map(input => input.media_id), [r.sheets.layout, r.sheets.cast, r.sheets.location, r.sheets.prop]);
   assert.ok(parsed.inputs.every(input => input.role === 'image_references'));
   assert.equal(prepare.input.safeParse({ ...request, inputs: r.generation_inputs }).success, false, 'legacy bare ids are not provider input objects');
   assert.deepEqual(r.video_inputs_after_board, [r.sheets.location, r.sheets.cast, r.sheets.prop], 'no style ref for video');
@@ -151,7 +152,7 @@ test('after a turnaround or a prop grid is stored: crops and cells linked to the
   assert.deepEqual(await dims(await bytes(cells.media[0].media_id)), [512, 512]);
   // A storyboard or prop grid cannot be prepared without saying what its cells are.
   const { prepareProviderJob } = await import('../src/core/execution/jobs.js');
-  await assert.rejects(prepareProviderJob(ctx, { project_id: PROJECT, route: 'storyboard', provider: 'higgsfield', tool: 'generate_image', prompt: 'x' }), /storyboard_dissect_required/);
+  await assert.rejects(prepareProviderJob(ctx, { project_id: PROJECT, route: 'storyboard', provider: 'higgsfield', tool: 'generate_image', graph: { style_line: 'Noir.' } }), /storyboard_dissect_required/);
 });
 
 test('style transfer: each core reference edited with the workspace style ref as image 2, on the style_transfer route of the wave', () => {
