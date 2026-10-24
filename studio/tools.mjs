@@ -4,6 +4,7 @@
 // pregraph waits for their Approve button.
 //   ctx: { person, project, sa(name,args), morpheus(native,args), startPregraph(args), pregraphView(run_id), store,
 //          readSkill(name, offset, length), idempotencyKey(), requestImage(args) }
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -159,6 +160,45 @@ export function waveCard(out) {
 }
 const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
 
+// Roles and id shapes match the live Morpheus Wire schema of link_node_media. The help text is what the chat agent reads.
+export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly'];
+const NODE_ID = '^[a-z][a-z0-9]*(_[a-z0-9]+)*$';
+const TIME_POINT_ID = /^time_point_[0-9]{4,}$/;
+const TIME_POINT_SUB_ID = /^time_point_[0-9]{4,}_[0-9]{2,}$/;
+const LINK_ROLE_HELP = 'icon = the node\'s base picture, shown in its dot (never a state). frame = a time point\'s picture (needs time_point, or a node that is the time point). '
+  + 'state = a look that differs from the base. reference, sheet, board, clip, comic_page, cover, style_ref, audio_track, voiceover, assembly = as named.';
+
+/** Deterministic key so a repeated link of the same media to the same node and role is one write, not two. */
+export function linkKey(project, node, media_id, role, time_point) {
+  return 'link_' + createHash('sha256').update([project, node, media_id, role, time_point ?? ''].join('|')).digest('hex').slice(0, 24);
+}
+
+// Morpheus rejects time point sub-ids (time_point_NNNN_KK), so they are refused here before any call.
+function timePointId(id) {
+  if (TIME_POINT_SUB_ID.test(id)) throw new Error('time_point_sub_id_not_supported');
+  if (!TIME_POINT_ID.test(id)) throw new Error('time_point_invalid');
+  return id;
+}
+
+async function linkMedia(ctx, a) {
+  const project_id = needProject(ctx, a);
+  if (!a.media_id) throw new Error('media_id_required');
+  if (!a.node) throw new Error('node_required');
+  if (!a.role) throw new Error('role_required');
+  if (a.time_point !== undefined) timePointId(a.time_point);
+  if (a.node.startsWith('time_point_')) timePointId(a.node);
+  // A frame is the picture of a time point. Story Atom accepts the time point as the node itself.
+  let time_point = a.time_point;
+  if (a.role === 'frame' && !time_point) {
+    if (!TIME_POINT_ID.test(a.node)) throw new Error('time_point_required_for_frame');
+    time_point = a.node;
+  }
+  const args = clean({ project_id, media_id: a.media_id, node: a.node, role: a.role, time_point, label: a.label, workspace_id: a.workspace_id,
+    rebase: a.rebase === true ? true : undefined,
+    idempotency_key: linkKey(project_id, a.node, a.media_id, a.role, time_point) });
+  return mw(ctx, 'link_node_media', args);
+}
+
 // ---------------------------------------------------------------- tools
 export const TOOLS = [
   {
@@ -261,10 +301,18 @@ export const TOOLS = [
   },
   {
     name: 'media',
-    description: 'List a project\'s media, or get a delivery link for one media_id.',
-    params: obj({ action: { type: 'string', enum: ['list', 'delivery'] }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
+    description: 'List a project\'s media, get a delivery link for one media_id, or link a media_id to a story node in a role. Say what you linked in plain words (the node\'s name, "its picture"), never ids.',
+    params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link'] }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
+      node: { type: 'string', pattern: NODE_ID, maxLength: 160, description: 'Story Atom node id to attach the media to (link only).' },
+      role: { type: 'string', enum: LINK_ROLES, description: LINK_ROLE_HELP },
+      // Shape checked in the handler, so a sub-id gets its own coded error rather than a generic schema refusal.
+      time_point: { type: 'string', maxLength: 60, description: 'Time point id, like time_point_0012. Required for role frame unless node is the time point.' },
+      label: { type: 'string', minLength: 1, maxLength: 100, description: 'Short name for the link (link only).' },
+      workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
+      rebase: { type: 'boolean', description: 'true when this picture replaces the base look; pictures made from the old one are marked stale' },
       limit: { type: 'integer', minimum: 1, maximum: 100 }, offset: { type: 'integer', minimum: 0 } }, ['action']),
     async handler(ctx, a) {
+      if (a.action === 'link') return linkMedia(ctx, a);
       const { action, ...rest } = a;
       const args = clean({ ...rest, project_id: needProject(ctx, a) });
       if (action === 'delivery') { if (!a.media_id) throw new Error('media_id_required'); return mw(ctx, 'get_media_delivery', args); }
