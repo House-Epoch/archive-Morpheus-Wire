@@ -25,7 +25,7 @@ the workspace needs and lacks (`required_media`); Morpheus Wire prices, makes, s
 
 | Subject | Route | How |
 |---|---|---|
-| cast identity | `cast_turnaround` | One text-only 16:9 sheet, 2048×1152, on Seedream 5 Flash: A full body front, B full body back, C head-and-shoulders icon, D both-eyes strip, E mark close-up or mini head turnaround. Plain white, no text. |
+| cast identity | `cast_turnaround` | One 16:9 sheet, 2048×1152, on Seedream 5 Flash as an edit of the shipped template: A full body front, B full body back, C head-and-shoulders icon, D both-eyes strip, E1/E2/E3 head profiles and back of head, or a mark close-up. Image 2 is the workspace style reference. |
 | cast age variant | `identity_variant` / `person_age` | A new identity edited from the base sheet (Nano Banana 2.1). |
 | cast state, wardrobe, condition | `cast_state` / `wardrobe` / `condition` | "Edit image 1. Same person, same sheet layout and panels. Change only: [difference]." Image 1 is the cast member's OWN identity sheet, never another state. |
 | location | `location_draft` → `location_icon` → `location_final` | Dollhouse cutaway from exactly 90° above (draft, text only, Seedream 5 Flash); an eye-level perspective icon from the draft and the style reference image; the final top-down edited from the icon and the draft, no style image. No automatic drift check: the person may keep the draft as the top-down (a plain link). |
@@ -42,9 +42,10 @@ Order: identities and bases first (they have no image inputs), then everything e
 2. When `read_wave` says `approved`, prepare each item with `prepare_provider_job` (`wave_id`, `item_key`, the item's
    `route`, `graph`, `inputs`) as `morpheus_provider_execution` describes. **The service builds the prompt** for
    `cast_turnaround`, `prop_base`, `prop_grid`, `location_draft`, `location_icon`, `location_final` and `sublocation`: send the
-   graph fields in `graph` (`name`, `look`, `mark`, `states`, `contents`, `lighting`, `style_line`, or a `location_slice`
+   graph fields in `graph` (a cast: `name`, `appearance`, `age`, `wardrobe`, `mark`; a prop: `name`, `look`, `states`; locations: `contents`, `lighting`; all: `style_line`, or a `location_slice`
    whose people and their actions the service strips) and no prompt. STYLE LINE and CONTENTS you do not send are read
    from Story Atom; a prompt sent with these routes is refused (`preset_route_prompt`).
+   A cast turnaround takes `{step: "style"}` (image 2, required) and optionally `{step: "photo"}` (image 3); the service adds the template as image 1.
    `location_icon` and `sublocation` take two inputs, `{step: "draft"}` (image 1) and `{step: "style"}` (image 2, the style
    reference); `location_final` takes two, `{step: "perspective"}` (image 1) and `{step: "draft"}` (image 2), no style
    image; `prop_grid` takes one, `{step: "base"}`, the only image.

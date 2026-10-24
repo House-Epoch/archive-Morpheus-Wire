@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import sharp from 'sharp';
+import { media, users, PROJECT } from './helpers.js';
+import { mcpService, stack } from './stack.js';
+import { fakeStoryAtom } from './fake-story-atom.js';
+import { CAST_TEMPLATE, castTemplateBytes, castTemplateMediaId } from '../src/core/compose/cast-template.js';
+import { expectedRatio, prepareProviderJob } from '../src/core/execution/jobs.js';
+import { ROUTES } from '../src/core/execution/routes.js';
+import { castTurnaroundPrompt } from '../src/core/prompts/presets.js';
+import { orderPresetInputs } from '../src/core/prompts/route-prompts.js';
+
+// Cast base turnaround (CAST STEP 1, round 2): the template is a shipped asset, image 1 of every cast generation; the route is
+// a Seedream 5 Flash edit; image 2 is the STYLE REFERENCE and image 3 the optional photo. Nothing here calls a provider.
+
+const OWNER = users[0];
+const TEMPLATE = 'media_' + 't'.repeat(32);
+const STYLE = 'media_' + 's'.repeat(32), PHOTO = 'media_' + 'p'.repeat(32);
+const TOOL = { name: 'generate_image', description: '', inputSchema: { type: 'object', properties: { params: { type: 'object', properties: {
+  prompt: { type: 'string' }, model: { type: 'string' }, aspect_ratio: { type: 'string' }, medias: { type: 'array' } } } } } };
+const castFields = { name: 'EVAN MERCER', appearance: 'mid-40s, short dark hair', age: '45', wardrobe: 'grey suit', style_line: 'Graphic noir, muted teal.' };
+const sha = b => createHash('sha256').update(b).digest('hex');
+
+test('the template is the shipped 2048×1152 PNG, pinned by size and sha256 and never redrawn', async () => {
+  const bytes = await readFile(new URL('../assets/templates/cast-template-2048x1152.png', import.meta.url));
+  assert.equal(bytes.length, CAST_TEMPLATE.bytes);
+  assert.equal(sha(bytes), CAST_TEMPLATE.sha256);
+  const meta = await sharp(bytes).metadata();
+  assert.deepEqual([meta.format, meta.width, meta.height], ['png', 2048, 1152]);
+  assert.ok((await castTemplateBytes()).equals(bytes), 'the loader returns the same bytes');
+});
+
+test('the cast route is a Seedream 5 Flash edit at 16:9 on the template size; identity variants and states stay Nano Banana edits', () => {
+  const c = ROUTES.cast_turnaround;
+  assert.deepEqual([c.tool, c.model, c.args.aspect_ratio, c.size, c.fallback, c.media_role], ['generate_image', 'seedream_5_flash', '16:9', '2048x1152', null, 'image_references']);
+  for (const r of ['identity_variant', 'cast_state', 'person_age', 'wardrobe', 'condition']) assert.equal(ROUTES[r].model, 'nano_banana_2_1', r);
+  assert.equal(expectedRatio({ spec: { arguments: { params: c.args } } }), 16 / 9, 'the output check expects 16:9');
+});
+
+test('cast inputs: image 2 is the style reference (required), image 3 the photo (optional), in the order the prompt names them', () => {
+  const style = { role: 'image_references', media_id: STYLE, step: 'style' }, photo = { role: 'image_references', media_id: PHOTO, step: 'photo' };
+  assert.deepEqual(orderPresetInputs('cast_turnaround', [photo, style]), [style, photo], 'the prompt order, not the caller order');
+  assert.deepEqual(orderPresetInputs('cast_turnaround', [style]), [style]);
+  for (const bad of [[], [photo], [style, { ...style, media_id: 'media_' + 'x'.repeat(32) }], [style, photo, photo], [{ role: 'image_references', media_id: STYLE }]]) {
+    assert.throws(() => orderPresetInputs('cast_turnaround', bad), err => err.message === 'cast_turnaround_inputs', JSON.stringify(bad.map(i => i.step)));
+  }
+});
+
+test('the prompt is the verbatim CAST STEP 1 text built from the fields; the photo line and mark sentence are conditional', () => {
+  const plain = castTurnaroundPrompt(castFields);
+  assert.ok(plain.startsWith('Edit image 1. Image 1 is a character reference-sheet template'));
+  assert.ok(plain.endsWith('Match the art style, palette and rendering of image 2 exactly. Graphic noir, muted teal.'));
+  assert.ok(!plain.includes('image 3'));
+  assert.ok(!plain.includes('Replace the bottom-right strip'));
+});
+
+// A fake provider session, repository and Story Atom: media ids are fixed, the template reservation comes back ready.
+function fakeCtx() {
+  const h = { prepared: [] };
+  h.spec = () => h.prepared.at(-1).spec;
+  h.ctx = {
+    owner: OWNER, config: {},
+    providers: { session: async (provider, owner, fn) => fn({ tools: async () => [TOOL] }) },
+    repo: {
+      execution: async (owner, action, p) => {
+        if (action !== 'prepare') throw new Error('unexpected ' + action);
+        h.prepared.push(p);
+        return { job_id: 'job_cast', project_id: PROJECT, state: 'prepared', version: 1, spec: p.spec, outputs: [], inputs_bound: [] };
+      },
+      media: async (owner, action, p) => {
+        if (action === 'reserve_media_upload') return { media_id: TEMPLATE, status: 'ready', object_path: 'service/' + TEMPLATE };
+        if (action === 'media_capability') return p.media_id === TEMPLATE ? { status: 'ready', media_id: TEMPLATE, sha256: CAST_TEMPLATE.sha256 } : { status: 'ready', media_id: p.media_id };
+        throw new Error('unexpected ' + action);
+      },
+    },
+    storyAtom: { graphFields: async () => ({}) },
+  };
+  return h;
+}
+const prep = (extra = {}) => ({ project_id: PROJECT, idempotency_key: 'cast-prepare-0001', provider: 'higgsfield', tool: 'generate_image', route: 'cast_turnaround',
+  prompt_field: 'params.prompt', arguments: { params: {} }, graph: castFields, ...extra });
+
+test('prepare: image 1 is the service template, then the style reference, then the photo; the prompt names image 3 only when there is one', async () => {
+  const h = fakeCtx();
+  await prepareProviderJob(h.ctx, prep({ inputs: [{ role: 'image_references', media_id: PHOTO, step: 'photo' }, { role: 'image_references', media_id: STYLE, step: 'style' }] }));
+  const spec = h.spec();
+  assert.deepEqual(spec.inputs.map(i => i.media_id), [TEMPLATE, STYLE, PHOTO]);
+  assert.equal(spec.medias_field, 'params.medias');
+  assert.deepEqual(spec.arguments.params.medias, [{ role: 'image_references', value: TEMPLATE }, { role: 'image_references', value: STYLE }, { role: 'image_references', value: PHOTO }]);
+  assert.equal(spec.arguments.params.prompt, castTurnaroundPrompt({ ...castFields, photo: true }).trim());
+  assert.deepEqual([spec.arguments.params.model, spec.arguments.params.aspect_ratio], ['seedream_5_flash', '16:9']);
+});
+
+test('prepare without a photo: two inputs (template, style) and no photo line', async () => {
+  const h = fakeCtx();
+  await prepareProviderJob(h.ctx, prep({ inputs: [{ role: 'image_references', media_id: STYLE, step: 'style' }] }));
+  assert.deepEqual(h.spec().inputs.map(i => i.media_id), [TEMPLATE, STYLE]);
+  assert.ok(!h.spec().arguments.params.prompt.includes('image 3'));
+});
+
+test('prepare refuses a cast without its style reference before anything is stored', async () => {
+  const h = fakeCtx();
+  await assert.rejects(prepareProviderJob(h.ctx, prep({ inputs: [] })), err => err.message === 'cast_turnaround_inputs');
+  assert.equal(h.prepared.length, 0);
+});
+
+// The template as a real Morpheus media item of a real project (the same database as the rest of the suite).
+test('castTemplateMediaId imports the template once per project: hidden from the media list, bytes identical, same id on the next call', async t => {
+  const sa = await fakeStoryAtom(); t.after(sa.close);
+  const s = await stack({ service: { ...mcpService, ui: '<!doctype html><title>media</title>' }, env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token } }); t.after(s.close);
+  sa.state.tokens.set(s.token, { user_id: OWNER });
+  const ctx = { repo: s.repo, owner: OWNER };
+  const first = await castTemplateMediaId(ctx, PROJECT);
+  const second = await castTemplateMediaId(ctx, PROJECT);
+  assert.equal(second, first, 'the reservation is idempotent');
+  const row = await s.repo.media(OWNER, 'media_capability', { project_id: PROJECT, media_id: first });
+  assert.equal(row.status, 'ready');
+  assert.equal(row.sha256, CAST_TEMPLATE.sha256);
+  assert.equal(row.metadata.internal, true);
+  assert.ok((await s.repo.download(row.object_path)).equals(await castTemplateBytes()), 'stored bytes are the shipped file');
+  const listed = await s.repo.media(OWNER, 'list_media', { project_id: PROJECT });
+  assert.ok(!listed.media.some(m => m.media_id === first), 'the template is not in the person\'s media list');
+  const count = await s.db.query("select count(*)::int n from public.mwcp_media where project_id=$1 and metadata->>'asset'='cast_template'", [PROJECT]);
+  assert.equal(count.rows[0].n, 1, 'one template per project');
+});

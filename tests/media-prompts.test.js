@@ -101,16 +101,35 @@ test('prop state grid with an odd cell count adds white padding and says so; no 
   assert.ok(!s.includes('image 2'));
 });
 
-test('cast turnaround keeps the head trio when there is no mark and the base gradient',()=>{
-  assert.equal(P.castTurnaroundPrompt({style_line:'Graphic noir, muted teal.', name:'EVAN MERCER', look:'mid-40s, short dark hair, grey suit', mark:'none'}),
-    'Graphic noir, muted teal. One 16:9 turnaround sheet of EVAN MERCER: mid-40s, short dark hair, grey suit. A · FRONT 9:16 · full body · neutral · white-grey gradient bg. B · BACK 9:16 · full body · neutral · white-grey gradient bg. C · ICON (3/4 face) 1:1 · head + shoulders · white. D · EYES close-up. E1 L-profile, E2 R-profile, E3 back of head.');
+// CAST STEP 1 (Story House 420:2381), verbatim: the sentences are the spec's, the [FIELDS] are filled, one spec line per line.
+const CAST_HEAD = 'Edit image 1. Image 1 is a character reference-sheet template: a white canvas divided by black grid lines into labeled cells. Paint ONE character, EVAN MERCER, into the cells. Keep every grid line and cell boundary exactly where it is and fill each cell edge to edge.';
+const CAST_CELLS = [
+  'Cell A (left): full-body FRONT view, standing, neutral pose, arms relaxed, head to feet inside the cell.',
+  'Cell B (middle): full-body BACK view, same pose and same scale as A.',
+  'Cell C (right, large): three-quarter face portrait, head and shoulders, on pure white.',
+  'Cell D (top-right strip): close-up of both eyes.',
+  'Bottom-right strip: E1 left profile of the head, E2 right profile of the head, E3 back of the head.'];
+const CAST_TAIL = 'Same person, same face, same proportions and same wardrobe in every cell. Cells A, B, D and E on a soft white-to-grey gradient; cell C on pure white. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.';
+const castFields = { style_line: 'Graphic noir, muted teal.', name: 'EVAN MERCER', appearance: 'mid-40s, short dark hair', age: '45', wardrobe: 'grey suit' };
+
+test('cast turnaround is the verbatim CAST STEP 1 prompt with the graph fields filled (no mark, no photo)',()=>{
+  assert.equal(P.castTurnaroundPrompt(castFields), [CAST_HEAD, 'Character: mid-40s, short dark hair. Age 45. Wearing grey suit.', ...CAST_CELLS, CAST_TAIL,
+    'Match the art style, palette and rendering of image 2 exactly. Graphic noir, muted teal.'].join('\n'));
 });
 
-test('cast turnaround replaces the head trio with a mark close-up when the cast has a mark',()=>{
-  const s = P.castTurnaroundPrompt({style_line:'', name:'RUTH', look:'older woman', mark:'scar across left eyebrow'});
-  assert.ok(s.endsWith('E · close-up of the mark: scar across left eyebrow.'));
-  assert.ok(!s.includes('L-profile'));
-  assert.ok(s.includes('C · ICON (3/4 face) 1:1 · head + shoulders · white.'));
+test('cast turnaround: the mark sentence appears only when there is a notable mark, in the strip position',()=>{
+  const s = P.castTurnaroundPrompt({ ...castFields, mark: 'scar across left eyebrow' });
+  assert.ok(s.includes('\nReplace the bottom-right strip with one close-up of scar across left eyebrow.\n'));
+  assert.ok(s.indexOf('Replace the bottom-right strip') > s.indexOf('Bottom-right strip: E1'));
+  assert.equal(P.castTurnaroundPrompt({ ...castFields, mark: 'none' }), P.castTurnaroundPrompt(castFields), '"none" is no mark');
+  assert.ok(!P.castTurnaroundPrompt(castFields).includes('Replace the bottom-right strip'));
+});
+
+test('cast turnaround: the photo line is added only with image 3, straight after the character line',()=>{
+  const s = P.castTurnaroundPrompt({ ...castFields, photo: true }).split('\n');
+  assert.equal(s[2], 'Match the person in image 3 exactly.');
+  assert.ok(s[1].startsWith('Character: '));
+  assert.ok(!P.castTurnaroundPrompt(castFields).includes('image 3'));
 });
 
 test('board edit prompt numbers each scene and quotes dialogue in the spec format',()=>{

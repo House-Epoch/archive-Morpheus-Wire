@@ -7,7 +7,7 @@ export const PRESET_ROUTES = Object.freeze(new Set(['cast_turnaround', 'prop_bas
 // The graph fields each route needs. `required` must all be set once Story Atom has been asked; `fromStoryAtom` are read
 // from Story Atom when the caller leaves them out (STYLE LINE, location CONTENTS).
 export const PRESET_FIELDS = Object.freeze({
-  cast_turnaround: { required: ['name', 'look', 'style_line'], fromStoryAtom: ['style_line'] },
+  cast_turnaround: { required: ['name', 'appearance', 'age', 'wardrobe', 'style_line'], fromStoryAtom: ['style_line'] },
   prop_base: { required: ['name', 'look', 'style_line'], fromStoryAtom: ['style_line'] },
   // The state grid is an edit of the base: the base is the only image, so the STYLE LINE is not needed here.
   prop_grid: { required: ['name', 'states'], fromStoryAtom: [] },
@@ -40,7 +40,7 @@ export function missingPresetFields(route, fields) {
 // { action, dialogue: [{ speaker, line }] }, one per frame, in cell order.
 export function presetPrompt(route, f) {
   switch (route) {
-    case 'cast_turnaround': return castTurnaroundPrompt(f);
+    case 'cast_turnaround': return castTurnaroundPrompt({ ...f, photo: f.photo === true });
     case 'prop_base': return propBasePrompt({ style_line: f.style_line, name: f.name, look: f.look });
     // Cell 1 is the base (image 1); the states follow in the order given (gridShape and the cut lines depend on that order).
     case 'prop_grid': return propGridEditPrompt({ name: f.name, states: f.states ?? [] });
@@ -56,8 +56,15 @@ export function presetPrompt(route, f) {
 }
 
 // Preset inputs in the order their prompt names them. location_final: image 1 = step 2 (perspective), image 2 = step 1
-// (draft), never changed. location_icon: its one input is the step 1 draft. Other routes take their inputs as given.
+// (draft), never changed. location_icon: its one input is the step 1 draft. cast_turnaround: image 2 = the STYLE REFERENCE
+// (required), image 3 = the person's own photo (optional); image 1, the template, is added by the service. Other routes
+// take their inputs as given.
 export function orderPresetInputs(route, inputs) {
+  if (route === 'cast_turnaround') {
+    const style = inputs.filter(i => i.step === 'style'), photo = inputs.filter(i => i.step === 'photo');
+    if (style.length !== 1 || photo.length > 1 || inputs.length !== style.length + photo.length) throw coded('cast_turnaround_inputs', { expected: ['style', 'photo?'] });
+    return [...style, ...photo];
+  }
   const expected = PRESET_STEPS[route];
   if (!expected) {
     if (inputs.some(i => i.step !== undefined)) throw coded('input_step_not_allowed', { route });
