@@ -95,7 +95,7 @@ test('plan takes the first three characters when the search has no count', async
 test('hold while a build runs: appended as a held note with the contract shape', async () => {
   const ctx = fakeCtx({ build: { run_id: 'pg_1', project: P, status: 'running' } });
   const r = await run(ctx, { action: 'hold', name: 'Julie', fields: { age: 'early 30s' }, text: 'She is in her early thirties.' });
-  assert.deepEqual(r, { held: true, id: 'held_1', count: 1, tell: null });
+  assert.deepEqual(r, { held: true, id: 'held_1', count: 1, tell: 'Noted for when your story is ready.' });
   const [note] = await ctx.store.readHeld('u1', P);
   assert.equal(note.id, 'held_1');
   assert.equal(note.name, 'Julie');

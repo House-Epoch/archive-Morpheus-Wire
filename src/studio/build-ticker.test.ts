@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { tickerOf, seenOf, keyOf, newlyDone, FAILED_STATUSES, type SeenKey, type TickerState } from './build-ticker.ts';
+import { BEFORE_RUN, tickerOf, seenOf, keyOf, newlyDone, FAILED_STATUSES, type SeenKey, type TickerState } from './build-ticker.ts';
 import { seenKey } from '../../studio/pregraph-record.mjs';
 
 const { events } = JSON.parse(fs.readFileSync(new URL('./fixtures/build-events.json', import.meta.url), 'utf8')) as { events: Record<string, unknown>[] };
@@ -366,6 +366,20 @@ test('newlyDone: a stage-1-only end turns Learning green once', () => {
   const first = tickerOf([{ type: 'stage1' }], 'running');
   const end = tickerOf([{ type: 'stage1' }, { type: 'stage1_done' }], 'stage1_done');
   assert.deepEqual(newlyDone(first, end), ['learning']);
+});
+
+test('newlyDone from the pre-run baseline: a first read already past Learning still announces it, once', () => {
+  // The press on Approve starts from BEFORE_RUN, so the poll that lands late (Learning and Relating both green) is not a silent baseline.
+  const firstRead = tickerOf(through(8), 'running');
+  assert.deepEqual(newlyDone(BEFORE_RUN, firstRead), ['learning', 'relating']);
+  assert.deepEqual(newlyDone(firstRead, tickerOf(through(8), 'running')), [], 'the same read again announces nothing');
+});
+
+test('newlyDone: two steps green between polls are both announced, in order, each once through Complete', () => {
+  // Polls at 0, 8, 10 (the fixture's events): Learning and Relating turn green together, then Verifying and Complete together at done.
+  const reads = [BEFORE_RUN, tickerOf(through(8), 'running'), tickerOf(through(10), 'done')];
+  const announced = reads.slice(1).flatMap((after, i) => newlyDone(reads[i], after));
+  assert.deepEqual(announced, ['learning', 'relating', 'verifying', 'complete']);
 });
 
 test('a resumed run seeded with the saved stage: Learning done, Relating active, before any event lands', () => {

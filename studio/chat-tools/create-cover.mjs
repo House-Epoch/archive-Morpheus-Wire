@@ -117,7 +117,8 @@ async function hold(ctx, project, a) {
   if (held.length >= HELD_MAX) throw new Error(`held_limit: ${HELD_MAX} notes for this project`);
   const note = { id: nextId(held), name, fields, text, at: new Date().toISOString() };
   await ctx.store.writeHeld(ctx.person.id, project, [...held, note]);
-  return { held: true, id: note.id, count: held.length + 1, tell: null };
+  // A held answer is not set or saved yet: the tell says so, so the reply cannot call it done.
+  return { held: true, id: note.id, count: held.length + 1, tell: 'Noted for when your story is ready.' };
 }
 
 async function listHeld(ctx, project) {
