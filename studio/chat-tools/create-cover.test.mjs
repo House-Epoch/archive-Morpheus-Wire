@@ -299,3 +299,13 @@ test('hold errors name the right fields, so a wrong call corrects itself', async
   await assert.rejects(run(ctx, { action: 'hold', fields: { julie_look: 'seventeen' } }), /name_required/);
   await assert.rejects(run(ctx, { action: 'hold', name: 'Julie', fields: { julie_look: 'seventeen' } }), /invalid_field: julie_look\. Fields: cast: appearance, age/);
 });
+
+test('match "Mary" when the graph has only "Aunt Mary": asked, not written to Aunt Mary', async () => {
+  const ctx = fakeCtx({ graph: [julie, auntMary] });
+  await ctx.store.writeHeld('u1', P, [{ id: 'held_1', name: 'Mary', fields: { appearance: 'grey bun' }, text: '', at: 'x' }]);
+  const m = await run(ctx, { action: 'match' });
+  assert.equal(m.written.length, 0);
+  assert.deepEqual(m.ask.map(x => x.candidates), [['Aunt Mary']]);
+  assert.match(m.tell, /Is Mary the same person as Aunt Mary, or someone else\?/);
+  assert.equal(ctx.notes.length, 0);
+});

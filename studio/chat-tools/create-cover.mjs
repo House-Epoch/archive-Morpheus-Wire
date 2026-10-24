@@ -167,7 +167,8 @@ async function match(ctx, project, a) {
     const cands = isStyleNote(note.fields) ? nodes.filter(n => n.kind === 'media_style') : candidatesFor(nodes.filter(n => n.kind !== 'media_style'), note.name);
     let pick = null;
     if (typeof choices[note.id] === 'string') pick = cands.find(c => normName(c.name) === normName(choices[note.id])) ?? null;
-    else if (cands.length === 1) pick = cands[0];
+    // Written without asking only when the one candidate has exactly the held name; a partial match (Mary / Aunt Mary) is asked.
+    else if (cands.length === 1 && (isStyleNote(note.fields) || normName(cands[0].name) === normName(note.name))) pick = cands[0];
     if (!pick) {
       if (cands.length === 0 && typeof choices[note.id] !== 'string') ask.push({ id: note.id, name: note.name, candidates: [] });
       else if (cands.length === 0) missing.push({ id: note.id, name: note.name });
