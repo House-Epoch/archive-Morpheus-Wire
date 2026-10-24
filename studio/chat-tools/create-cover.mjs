@@ -169,9 +169,9 @@ function askTell(item) {
   return `Which one is ${item.name}: ${words(c)}, or someone else?`;
 }
 
-/** How many messages the person has sent in this project's chat. A pending ask is answered only by a count above the one it was made at. */
-async function personTurns(ctx, project) {
-  return (await ctx.store.readChat(ctx.person.id, project)).filter(e => e?.role === 'user').length;
+/** How many messages the person has sent in this project's chat (build notices are the Studio's, not the person's). A pending ask is answered only by a count above the one it was made at. */
+export async function personTurns(ctx, project) {
+  return (await ctx.store.readChat(ctx.person.id, project)).filter(e => e?.role === 'user' && !e.notice).length;
 }
 
 async function match(ctx, project, a) {

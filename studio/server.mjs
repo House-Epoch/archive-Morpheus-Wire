@@ -26,7 +26,7 @@ import { createSkillOps, projectParam, skillToolCtx } from './skill-ops.mjs';
 import { STAGE2_MODES } from './stage2-modes.mjs';
 import { createFileStore } from './store.mjs';
 import { TOOLS, listMerged, readSkillFile, unwrap } from './tools.mjs';
-import { runChatTurn, transcript, xaiCaller } from './chat.mjs';
+import { noticeOf, runChatTurn, transcript, xaiCaller } from './chat.mjs';
 import { ATTACHMENT_ID, storeAttachmentMedia } from './attachments.mjs';
 import { mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
@@ -556,7 +556,11 @@ app.post('/studio-api/chat', route(async (req, res) => {
   // Optional files: ids from POST /studio-api/attachments, each checked for this person and project below.
   const fileIds = body.files ?? [];
   if (!Array.isArray(fileIds) || fileIds.length > 8 || fileIds.some(id => typeof id !== 'string')) throw fail(400, 'invalid_request');
-  if (typeof text !== 'string' || (!text.trim() && body.source === undefined && !fileIds.length)) throw fail(400, 'invalid_request');
+  // A build notice (the card's Approve or a ticker step) carries no words and no files: the model text is written by the server.
+  const notice = body.notice === undefined ? null : noticeOf(body.notice);
+  if (body.notice !== undefined && (!notice || body.source !== undefined || fileIds.length)) throw fail(400, 'invalid_request');
+  if (notice) text = '';
+  if (typeof text !== 'string' || (!text.trim() && body.source === undefined && !fileIds.length && !notice)) throw fail(400, 'invalid_request');
   if (text.length > 200000) throw fail(413, 'message_too_long');
   const project = projectParam(body.project);
   const files = [];
@@ -579,7 +583,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
     res.on('close', () => { if (!res.writableEnded) stop.abort(); });
     const send = (event, data) => { if (!stop.signal.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); };
     await runChatTurn({
-      person, project, text, attachment, files, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true,
+      person, project, text, attachment, files, notice, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true,
       callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });

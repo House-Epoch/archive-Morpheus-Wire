@@ -9,7 +9,7 @@ import { ExploreCard, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
-import { FAILED_STATUSES, tickerOf, type SeenKey } from './build-ticker';
+import { FAILED_STATUSES, newlyDone, tickerOf, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 
 type Attached = { name: string; text: string; words: number };
@@ -185,7 +185,10 @@ const seenOfView = (v: unknown): SeenKey[] | undefined => Array.isArray(v)
   : undefined;
 const snapshotOf = (v: { status?: unknown; events?: unknown; seen?: unknown }): RunSnapshot => ({ status: typeof v.status === 'string' ? v.status : '', events: Array.isArray(v.events) ? v.events : [], seen: seenOfView(v.seen) });
 
-function ApproveRun({ token, run, project, status, onOpen, onRetry }: { token: string; run: string; project: string; status: string; onOpen: (id: string) => void; onRetry: () => void; }) {
+// A build notice for the chat: the Approve press ('started'), then each ticker step that turns green. The room sends it as a hidden turn.
+type Notice = { run: string; step: 'started' | NoticeStep };
+
+function ApproveRun({ token, run, project, status, onOpen, onRetry, onNotice }: { token: string; run: string; project: string; status: string; onOpen: (id: string) => void; onRetry: () => void; onNotice: (n: Notice) => void; }) {
   const [phase, setPhase] = useState<BuildPhase>(() => startPhase(status));
   // The last read of the run: its status and events drive the ticker (rebuilt from the same events after a reload).
   const [snap, setSnap] = useState<RunSnapshot>({ status, events: [] });
@@ -248,6 +251,7 @@ function ApproveRun({ token, run, project, status, onOpen, onRetry }: { token: s
         if (!r.ok) throw Error('approve');
         if (typeof b.project === 'string' && b.project !== project) setElsewhere(b.project);
         setPolling(true);
+        onNotice({ run, step: 'started' });
       })
       .catch(() => setPhase('failed'));
   };
@@ -261,6 +265,15 @@ function ApproveRun({ token, run, project, status, onOpen, onRetry }: { token: s
 
   // The ticker replaces the Starting spinner once the run's first event lands; it stays on the card, updated in place.
   const ticker = tickerOf(snap.events, snap.status, snap.seen);
+  // Each step that turns green is announced once. The baseline is the first ticker that has events, so steps already green
+  // when the card reads a live run (a reopened chat) are not news; the room dedupes what it sends.
+  const lastTicker = useRef<Ticker | null>(null);
+  const stepStates = ticker.steps.map(s => s.state).join();
+  useEffect(() => {
+    if (!lastTicker.current) { if (ticker.started) lastTicker.current = ticker; return; }
+    for (const step of newlyDone(lastTicker.current, ticker)) onNotice({ run, step });
+    lastTicker.current = ticker;
+  }, [stepStates]);
   const starting = phase === 'starting' || (phase === 'building' && !ticker.started);
   const showTicker = ticker.started && (phase === 'building' || phase === 'done' || phase === 'partial' || phase === 'failed');
   const stopped = ticker.steps.some(s => s.state === 'failed');
@@ -375,6 +388,15 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   const [scrolled, setScrolled] = useState(false);
   const [aboveEnd, setAboveEnd] = useState(false);
   const turn = useRef<AbortController | null>(null);
+  // Build notices wait here while a person turn runs; one is sent at a time. Each run and step is queued once per page.
+  const [notices, setNotices] = useState<(Notice & { project: string })[]>([]);
+  const noticed = useRef(new Set<string>());
+  const queueNotice = (n: Notice) => {
+    const key = n.run + ':' + n.step;
+    if (noticed.current.has(key)) return;
+    noticed.current.add(key);
+    setNotices(q => [...q, { ...n, project }]);
+  };
   const toEnd = () => { const s = scroller.current; if (s) s.scrollTop = s.scrollHeight; };
   // Follow new messages only while the reader is near the bottom; a new project or a finished load opens at the newest.
   useEffect(() => { if (stick.current) toEnd(); }, [messages, loading]);
@@ -519,26 +541,27 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       : all.map((m, i) => i === all.length - 1 ? { ...m, tools: m.tools.map(x => x.state === 'running' ? { ...x, state: 'failed' as const } : x) } : m));
     setBusy(false);
   };
-  const submit = (text: string, source: Attached | null, prior: Message[], attach: ChatFile[] = []) => {
+  // A build notice (notice set) is the Studio speaking: no person bubble, the draft and attachments stay as they are.
+  const submit = (text: string, source: Attached | null, prior: Message[], attach: ChatFile[] = [], notice: Notice | null = null) => {
     const shown = text || (source ? 'Here is my script.' : '');
     setFailed(null);
-    const history = [...prior, { role: 'user' as const, content: shown, tools: [], ...(source ? { attachment: { name: source.name, words: source.words } } : {}), ...(attach.length ? { files: attach } : {}) }];
+    const history = notice ? prior : [...prior, { role: 'user' as const, content: shown, tools: [], ...(source ? { attachment: { name: source.name, words: source.words } } : {}), ...(attach.length ? { files: attach } : {}) }];
     setMessages([...history, { role: 'assistant', content: '', tools: [], segments: [] }]);
     stick.current = true;
-    setDraft(''); setAttached(null); setBusy(true); setError('');
-    if (box.current) box.current.style.height = '';
+    setBusy(true); setError('');
+    if (!notice) { setDraft(''); setAttached(null); if (box.current) box.current.style.height = ''; }
     const update = (fn: (m: Message) => Message) => setMessages(all => all.length ? [...all.slice(0, -1), fn(all[all.length - 1])] : all);
     const stop = new AbortController();
     turn.current = stop;
     let gone = false;
-    // A reply that never started is dropped; one that began stays, and the person can resend the same text.
+    // A reply that never started is dropped; one that began stays, and the person can resend the same text. A notice is not resent.
     const fail = () => {
       setError('');
       setMessages(all => all.length && all[all.length - 1].role === 'assistant' && !all[all.length - 1].content && !all[all.length - 1].tools.length ? all.slice(0, -1) : all);
-      setFailed({ text, source, files: attach });
+      if (!notice) setFailed({ text, source, files: attach });
     };
     readEvents('/studio-api/chat', { token, method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project, text, ...(source ? { source: { name: source.name, text: source.text } } : {}), ...(attach.length ? { files: attach.map(f => f.id) } : {}) }) }, (event, data) => {
+      body: JSON.stringify({ project, text, ...(notice ? { notice } : {}), ...(source ? { source: { name: source.name, text: source.text } } : {}), ...(attach.length ? { files: attach.map(f => f.id) } : {}) }) }, (event, data) => {
       if (stop.signal.aborted) return;
       const d = data as { delta?: string; from?: string; id?: string; name?: string; ok?: boolean; text?: string; message?: string; structured?: ToolChip['structured'] };
       if (event === 'text') update(m => addText(m, d.delta ?? ''));
@@ -550,11 +573,20 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       .catch(err => {
         if (stop.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
         const msg = err instanceof Error ? err.message : '';
-        if (msg === 'chat_busy') { setMessages(all => all.slice(0, -2)); setDraft(text); setAttached(source); setFiles(fs => [...attach.map(f => ({ ...f, key: nextKey() })), ...fs]); setError('The agent is still answering. Try again in a moment.'); }
+        if (notice && msg === 'chat_busy') { setMessages(all => all.slice(0, -1)); window.setTimeout(() => setNotices(q => [{ ...notice, project }, ...q]), 3000); }
+        else if (msg === 'chat_busy') { setMessages(all => all.slice(0, -2)); setDraft(text); setAttached(source); setFiles(fs => [...attach.map(f => ({ ...f, key: nextKey() })), ...fs]); setError('The agent is still answering. Try again in a moment.'); }
         else if (!gone) fail();
       })
       .finally(() => { if (!stop.signal.aborted) setBusy(false); if (turn.current === stop) turn.current = null; });
   };
+  // The next queued build notice goes out when no person turn is running; the state change it makes starts the next one.
+  // A notice for a project that is no longer open is dropped: it belongs to that project's chat, not this one.
+  useEffect(() => {
+    if (busy || loading || !notices.length) return;
+    const [next, ...rest] = notices;
+    setNotices(rest);
+    if (next.project === project) submit('', null, messages, [], { run: next.run, step: next.step });
+  }, [busy, loading, notices]);
 
   return (
     <div className={'st-room ' + (mview === 'chat' ? 'is-m-chat' : 'is-m-panel')} data-testid="studio-room">
@@ -581,7 +613,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
-              {m.tools.filter(t => t.name === 'build_graph' && typeof t.structured?.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} project={project} status={String(t.structured?.status ?? '')} onOpen={onOpen} onRetry={() => ask('Build the graph again.')} />)}
+              {m.tools.filter(t => t.name === 'build_graph' && typeof t.structured?.run_id === 'string').map(t => <ApproveRun key={t.id} token={token} run={t.structured!.run_id as string} project={project} status={String(t.structured?.status ?? '')} onOpen={onOpen} onRetry={() => ask('Build the graph again.')} onNotice={queueNotice} />)}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}

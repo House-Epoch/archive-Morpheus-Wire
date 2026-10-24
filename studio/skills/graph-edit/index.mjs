@@ -21,8 +21,8 @@ const outcome = (done, not_done) => ({ done, not_done, tell: [...done, ...not_do
 const choose = names => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
 const PLAN_MS = 30 * 60 * 1000;
 const CONFIRM_FIRST = 'confirm_first: tell the person the plan and ask; apply only after their yes.';
-/** How many messages the person has sent in this project's chat. A plan is applied only at a count above the one it was made at. */
-const personTurns = async (ctx, project) => (await ctx.store.readChat(ctx.person.id, project)).filter(e => e?.role === 'user').length;
+/** How many messages the person has sent in this project's chat (build notices are the Studio's, not the person's). A plan is applied only at a count above the one it was made at. */
+export const personTurns = async (ctx, project) => (await ctx.store.readChat(ctx.person.id, project)).filter(e => e?.role === 'user' && !e.notice).length;
 
 /** Plain words for why the graph refused a change. The refusal's own text is never shown. */
 function refusal(entry) {
