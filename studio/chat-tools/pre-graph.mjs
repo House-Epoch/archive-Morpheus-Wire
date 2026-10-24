@@ -108,7 +108,7 @@ function tellOf(status, name, counts) {
 export const TOOLS = [
   {
     name: 'build_graph',
-    description: 'Builds the graph of a script or an approved treatment (not a scene or note). Under 150 words of text: refused, write the story first. Project open: text goes into it if empty. None open: name + text makes one. Waits for Approve; you cannot approve.',
+    description: 'Builds the graph of a script or approved treatment (not a scene or note). Under 150 words of text: refused, write the story first. Project open: text goes into it if empty. None open: name + text makes one. Waits for Approve; you cannot approve.',
     params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, attachment_id: ATTACHMENT, project_id: PID_NOTE }),
     async handler(ctx, a) {
       // A short pasted text is an idea, not a story: no run starts. Attached scripts and project_id-only calls are not gated.
@@ -146,7 +146,7 @@ export const TOOLS = [
   },
   {
     name: 'build_graph_status',
-    description: 'Status of a build_graph run, by run_id. Call it when the person asks, or after Approve. Say the "tell" text when it changes; never narrate steps.',
+    description: 'Status of a build_graph run, by run_id. Call it when the person asks, or after Approve. Say the "tell" when it changes; never narrate steps.',
     params: obj({ run_id: RUN }, ['run_id']),
     async handler(ctx, a) {
       const v = await ctx.pregraphView(a.run_id);
