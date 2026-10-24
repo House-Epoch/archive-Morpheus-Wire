@@ -8,7 +8,7 @@ import { studio, type StudioProject } from './api';
 
 /**
  * The Studio, full window: the shelf of projects, or one project's room. The top bar goes back (room to shelf, shelf
- * to home) and shows the two balances: the credit wallet and the Higgsfield connection.
+ * to home) and shows the payer picker: who pays for generation and their balance.
  */
 export function StudioPage({ token, project, onGo }: { token: string; project: string | null; onGo: (route: string) => void }) {
   const [name, setName] = useState('');
@@ -37,7 +37,7 @@ export function StudioPage({ token, project, onGo }: { token: string; project: s
             : <span className="st-bar-name" title={name || undefined}>{name || 'Untitled project'}</span>) : null}
           <span className="st-crumb">Studio</span>
         </div>
-        <Balances token={token} showVideo={!!project} />
+        <Balances token={token} />
       </header>
       {project ? <StudioRoom token={token} project={project} onOpen={id => onGo('studio/' + id)} /> : <StudioShelf token={token} onOpen={id => onGo('studio/' + id)} />}
     </div>

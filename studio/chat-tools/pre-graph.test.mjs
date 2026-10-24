@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TOOLS } from './pre-graph.mjs';
@@ -40,7 +41,7 @@ test('new project from pasted text starts unapproved and asks for Approve', asyn
   assert.deepEqual(ctx.calls.sa, []);
   assert.equal(out.status, 'awaiting_approval');
   assert.equal(out.run_id, 'run_abc');
-  assert.equal(out.tell, 'Your script is ready. Press Approve on the card to build the graph for Julie.');
+  assert.equal(out.tell, 'Your story is ready. Press Approve on the card to build the graph for Julie.');
 });
 
 test('open empty project + pasted script: the script goes into that project and it builds there, no new project', async () => {
@@ -54,7 +55,7 @@ test('open empty project + pasted script: the script goes into that project and 
     run_id: 'run_abc',
     project_id: 'project_open',
     status: 'awaiting_approval',
-    tell: 'Your script is ready. Press Approve on the card to build the graph for this project.',
+    tell: 'Your story is ready. Press Approve on the card to build the graph for this project.',
   });
 });
 
@@ -142,7 +143,7 @@ test('existing project_id starts that project and no new text is sent', async ()
   assert.deepEqual(ctx.calls.start, [{ project_id: 'project_abc' }]);
   assert.equal(out.project_id, 'project_abc');
   assert.equal(out.status, 'awaiting_approval');
-  assert.equal(out.tell, 'Your script is ready. Press Approve on the card to build the graph for this project.');
+  assert.equal(out.tell, 'Your story is ready. Press Approve on the card to build the graph for this project.');
 });
 
 test('existing project falls back to the open project when project_id is omitted', async () => {
@@ -160,14 +161,14 @@ test('no approval input is exposed and the model cannot approve', () => {
 
 test('status mapping: each run status gets its plain sentence', async () => {
   const cases = [
-    ['running', 'The graph for your project is being built. I\'ll tell you when it\'s ready.'],
+    ['running', 'The graph for your project is being built. Meanwhile, let\'s work on the details.'],
     ['stopped', 'The build stopped before it finished. Do you want me to try again?'],
     ['blocked', 'The build stopped before it finished. Do you want me to try again?'],
     ['needs_repair', 'The build stopped before it finished. Do you want me to try again?'],
     ['failed', 'The build stopped before it finished. Do you want me to try again?'],
     ['expired', 'The approval window closed, so nothing was built. Do you want me to ask again?'],
     ['declined', 'The build was declined, so nothing was built.'],
-    ['awaiting_approval', 'Your script is ready. Press Approve on the card to build the graph for your project.'],
+    ['awaiting_approval', 'Your story is ready. Press Approve on the card to build the graph for your project.'],
   ];
   for (const [status, tell] of cases) {
     const ctx = fakeCtx({ views: { run_1: { run_id: 'run_1', status } } });
@@ -207,4 +208,54 @@ test('tell strings never carry run ids, project ids or internal terms', async ()
   }
   const started = await tool('build_graph').handler(fakeCtx(), { project_id: 'project_zz' });
   assert.doesNotMatch(started.tell, /run_|project_/);
+});
+
+// One build per person: while a build is awaiting approval or running, build_graph starts nothing.
+const sha = s => createHash('sha256').update(s).digest('hex');
+const withBuild = (ctx, build) => ({ ...ctx, activeBuild: () => build });
+
+test('a build already running in this project: already_building, no run starts, no Story Atom call', async () => {
+  const ctx = withBuild(fakeCtx({ project: 'project_julie' }), { run_id: 'pg_1', project: 'project_julie', status: 'running', source_hash: sha('other'), started: 'x', requested: 'x' });
+  const out = await tool('build_graph').handler(ctx, { name: 'Julie', text: TREATMENT });
+  assert.deepEqual(out, { status: 'already_building', tell: "Your story is already being built. Let's keep going on the details meanwhile." });
+  assert.deepEqual(ctx.calls.start, []);
+  assert.deepEqual(ctx.calls.sa, []);
+});
+
+test('the same text sent to another project while building: already_building (source hash equal)', async () => {
+  const ctx = withBuild(fakeCtx({ project: 'project_other' }), { run_id: 'pg_2', project: 'project_julie', status: 'awaiting_approval', source_hash: sha(TREATMENT), started: null, requested: 'x' });
+  const out = await tool('build_graph').handler(ctx, { text: TREATMENT });
+  assert.equal(out.status, 'already_building');
+  assert.deepEqual(ctx.calls.start, []);
+});
+
+test('another story while a build runs (other project, other text): busy, nothing started', async () => {
+  const ctx = withBuild(fakeCtx({ project: 'project_other' }), { run_id: 'pg_3', project: 'project_julie', status: 'running', source_hash: sha(TREATMENT), started: 'x', requested: 'x' });
+  const out = await tool('build_graph').handler(ctx, { name: 'Mara', text: TREATMENT.replace('Julie', 'Mara') });
+  assert.deepEqual(out, { status: 'busy', tell: 'Another story is being built right now. I can start this one when it is done.' });
+  assert.deepEqual(ctx.calls.start, []);
+});
+
+test('project_id-only call for the project that is building: already_building; for another one: busy', async () => {
+  const build = { run_id: 'pg_4', project: 'project_julie', status: 'running', source_hash: null, started: 'x', requested: 'x' };
+  const same = withBuild(fakeCtx(), build);
+  assert.equal((await tool('build_graph').handler(same, { project_id: 'project_julie' })).status, 'already_building');
+  const other = withBuild(fakeCtx(), build);
+  assert.equal((await tool('build_graph').handler(other, { project_id: 'project_mara' })).status, 'busy');
+  assert.deepEqual(same.calls.start, []);
+  assert.deepEqual(other.calls.start, []);
+});
+
+test('no build running (activeBuild returns null or is absent): the build starts as before', async () => {
+  const withNull = withBuild(fakeCtx(), null);
+  const out = await tool('build_graph').handler(withNull, { name: 'Julie', text: TREATMENT });
+  assert.equal(out.status, 'awaiting_approval');
+  assert.equal(withNull.calls.start.length, 1);
+  const absent = fakeCtx();
+  await tool('build_graph').handler(absent, { name: 'Julie', text: TREATMENT });
+  assert.equal(absent.calls.start.length, 1);
+});
+
+test('the build_graph description does not grow (still under 260 characters)', () => {
+  assert.ok(tool('build_graph').description.length <= 260, String(tool('build_graph').description.length));
 });

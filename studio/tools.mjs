@@ -161,8 +161,8 @@ export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'clip
 const NODE_ID = '^[a-z][a-z0-9]*(_[a-z0-9]+)*$';
 const TIME_POINT_ID = /^time_point_[0-9]{4,}$/;
 const TIME_POINT_SUB_ID = /^time_point_[0-9]{4,}_[0-9]{2,}$/;
-const LINK_ROLE_HELP = 'icon = the node\'s base picture, shown in its dot (never a state). frame = a storyboard frame, the picture of a time point (needs time_point, or a node that is the time point). '
-  + 'state = a look that differs from the base. reference, sheet, clip, comic_page, cover, style_ref, audio_track, voiceover, assembly = as named.';
+const LINK_ROLE_HELP = 'icon = the node\'s base picture, shown in its dot (never a state). frame = a storyboard frame, the picture of a time point (see time_point). '
+  + 'state = a look other than the base. Others as named.';
 
 /** Deterministic key so a repeated link of the same media to the same node and role is one write, not two. */
 export function linkKey(project, node, media_id, role, time_point) {
@@ -250,7 +250,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'workspace',
-    description: 'Workspaces: list, create, select, or set aspect (shape). Before create or aspect, ASK the person which shape (16:9 wide film, 9:16 tall social, 1:1 square, 4:5, 2:3, 3:2, 21:9, 4:3, 3:4); pass aspect_ratio. Never guess.',
+    description: 'Workspaces: list, create, select, or set aspect. Before create or aspect, ASK the person the shape; never guess.',
     params: obj({ action: { type: 'string', enum: ['list', 'create', 'select', 'aspect'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       name: { type: 'string', maxLength: 120 }, output: { type: 'string', enum: ['film', 'trailer', 'social', 'comic', 'music_video'] },
       time_points: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 500 },
@@ -259,15 +259,15 @@ const BASE_TOOLS = [
   },
   {
     name: 'media',
-    description: 'List a project\'s media, get a delivery link for one media_id, or link a media_id to a story node in a role. Say what you linked in plain words (the node\'s name, "its picture"), never ids.',
+    description: 'List media, get a delivery link, or link a media_id to a node in a role. Plain words, never ids.',
     params: obj({ action: { type: 'string', enum: ['list', 'delivery', 'link'] }, project_id: PID_NOTE, media_id: { type: 'string', pattern: '^media_[0-9a-f]{32}$' },
-      node: { type: 'string', pattern: NODE_ID, maxLength: 160, description: 'Node id to attach to (link only).' },
+      node: { type: 'string', pattern: NODE_ID, maxLength: 160 },
       role: { type: 'string', enum: LINK_ROLES, description: LINK_ROLE_HELP },
       // Shape checked in the handler, so a sub-id gets its own coded error rather than a generic schema refusal.
-      time_point: { type: 'string', maxLength: 60, description: 'Like time_point_0012. Needed for frame unless node is one.' },
-      label: { type: 'string', minLength: 1, maxLength: 100, description: 'Short name (link only).' },
+      time_point: { type: 'string', maxLength: 60, description: 'For frame, unless node is one.' },
+      label: { type: 'string', minLength: 1, maxLength: 100 },
       workspace_id: { type: 'string', pattern: NODE_ID, maxLength: 160 },
-      rebase: { type: 'boolean', description: 'true when this picture replaces the base look; pictures made from the old one are marked stale' },
+      rebase: { type: 'boolean', description: 'true when this replaces the base look; pictures made from the old one are marked stale' },
       limit: { type: 'integer', minimum: 1, maximum: 100 }, offset: { type: 'integer', minimum: 0 } }, ['action']),
     async handler(ctx, a) {
       if (a.action === 'link') return linkMedia(ctx, a);
@@ -279,7 +279,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'wave',
-    description: 'Estimate a generation wave, request the person\'s approval for it, or read it. The person approves on the card shown in the chat.',
+    description: 'Estimate a wave, request approval, or read it. The person approves on the card; never you.',
     params: obj({ action: { type: 'string', enum: ['estimate', 'request_approval', 'read'] }, project_id: PID_NOTE, workspace_id: { type: 'string', maxLength: 100 },
       wave: { type: 'string', enum: ['references', 'cover', 'storyboards', 'output', 'rebuild'] }, wave_id: { type: 'string', pattern: '^wave_[0-9a-f]{32}$' },
       include: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 }, exclude: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 200 } }, ['action']),
@@ -320,9 +320,9 @@ const BASE_TOOLS = [
   },
   {
     name: 'generate_image',
-    description: 'Ask to make one image (GPT Image 2.5) from a prompt, optionally from reference media; nothing is spent until the person presses Approve. Without aspect_ratio it uses the workspace shape. Then link it to the scene it is for.',
+    description: 'Ask to make one image from a prompt and optional references; nothing is spent until the person presses Approve. Then link it to its scene.',
     params: obj({ project_id: PID_NOTE, prompt: { type: 'string', minLength: 1, maxLength: 5000 },
-      aspect_ratio: { type: 'string', enum: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'] },
+      aspect_ratio: { type: 'string', enum: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'], description: 'Default: the workspace shape.' },
       resolution: { type: 'string', enum: ['1k', '2k'] }, quality: { type: 'string', enum: ['medium', 'high'] },
       reference_media_ids: { type: 'array', items: { type: 'string', pattern: '^media_[0-9a-f]{32}$' }, maxItems: 4 } }, ['prompt']),
     async handler(ctx, a) {
@@ -335,7 +335,7 @@ const BASE_TOOLS = [
   },
   {
     name: 'image_status',
-    description: 'Read an image the person approved: its status and, once it is done, its media_id to link it with (media_error says why it is not in Morpheus Wire).',
+    description: 'An approved image: status, then its media_id to link (media_error: why it is not in Morpheus Wire).',
     params: obj({ image_id: { type: 'string', pattern: '^img_[0-9a-f]{32}$' } }, ['image_id']),
     async handler(ctx, a) {
       const v = await ctx.imageStatus(a.image_id);
@@ -346,15 +346,15 @@ const BASE_TOOLS = [
   },
   {
     name: 'states',
-    description: 'After the story graph is complete, suggest the looks that change per character and read them out in plain words; the person chooses, and only chosen looks are made. Never read ids aloud.',
+    description: 'After the graph is complete, suggest looks per character; read them in plain words. The person chooses. Never read ids aloud.',
     params: obj({ action: { type: 'string', enum: ['list', 'suggest', 'accept', 'decline', 'confirm', 'drop', 'add', 'swap'] }, project_id: PID_NOTE,
-      suggestions: { type: 'array', items: { type: ['integer', 'string'] }, maxItems: 50, description: 'For accept and decline: suggestion indexes (1-based) or keys, from suggest.' },
-      decide: { type: 'boolean', description: 'For suggest, accept and decline: run the decision step (cached). Default true.' },
-      states: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 50, description: 'State ids to confirm or drop.' },
-      state: { type: 'string', maxLength: 100, description: 'State id, for swap.' },
-      of_node: { type: 'string', pattern: NODE_ID, maxLength: 160, description: 'Cast member, location, prop or wardrobe id, for add.' },
-      differences: { type: 'string', minLength: 1, maxLength: 500, description: 'What differs from the base, in plain words (wet hair, broken arm). For add and swap.' },
-      time_points: { type: 'array', items: { type: 'string', maxLength: 60 }, maxItems: 200, description: 'Time point ids where the state shows. Required for add.' } }, ['action']),
+      suggestions: { type: 'array', items: { type: ['integer', 'string'] }, maxItems: 50 },
+      decide: { type: 'boolean' },
+      states: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 50 },
+      state: { type: 'string', maxLength: 100 },
+      of_node: { type: 'string', pattern: NODE_ID, maxLength: 160, description: 'Cast, location, prop or wardrobe id (add).' },
+      differences: { type: 'string', minLength: 1, maxLength: 500 },
+      time_points: { type: 'array', items: { type: 'string', maxLength: 60 }, maxItems: 200, description: 'Required for add.' } }, ['action']),
     handler: (ctx, a) => sa(ctx, 'story_atom_states', clean({ ...a, project_id: needProject(ctx, a) })),
   },
   // TODO(editor/comic): studio/editor.mjs only exposes HTTP routes and askOpus, and studio/comic.mjs only HTTP routes;

@@ -9,7 +9,7 @@ const KNOWN: Provider[] = [
   { id: 'higgsfield', name: 'Higgsfield', about: 'Image and video generation', mcpUrl: '', connection: null },
   { id: 'runway', name: 'Runway', about: 'Video generation and editing', mcpUrl: '', connection: null },
 ];
-const REASONS: Record<string, string> = {
+export const REASONS: Record<string, string> = {
   invalid_state: 'That sign-in link expired or was already used. Start again.',
   provider_token_failed: 'The provider did not issue a token. Try again.',
   provider_grant_invalid: 'The provider rejected the sign-in. Try again.',

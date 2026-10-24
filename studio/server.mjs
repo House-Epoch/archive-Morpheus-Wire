@@ -18,6 +18,7 @@ import { appendFile, mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { activeBuildOf, buildsOf, sourceHashOf } from './build-facts.mjs';
 import { createClient } from '@supabase/supabase-js';
 import { CONFIG, callModel, providerReady, stage1Windows } from './pregraph.mjs';
 import { preGraph } from './skills/pre-graph/index.mjs';
@@ -31,8 +32,9 @@ import { mediaTools, uploadMedia } from './media.mjs';
 import { registerComic } from './comic.mjs';
 import { registerEditor } from './editor/routes.mjs';
 import { createFileWallet } from './wallet.mjs';
-import { createPrefs, higgsfieldClient } from './higgsfield.mjs';
+import { createPrefs, higgsfieldClient, PAYERS, providerBalance } from './higgsfield.mjs';
 import { createImages, sendImageFile } from './images.mjs';
+import { exploreFilePath, makeExploreImages } from './explore-images.mjs';
 import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
@@ -343,7 +345,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
     }
     const id = 'pg_' + randomUUID();
     // source: the original text for a new project (held for the run, never shown), null for an existing one.
-    const state = { id, user: person.id, project, source, stage1_only: Boolean(stage1_only), stage2_mode: stage2_mode ?? CONFIG.stage2Mode, name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], seen: {}, eventCount: 0, result: null, stage1: null };
+    const state = { id, user: person.id, project, source, source_hash: sourceHashOf(source), stage1_only: Boolean(stage1_only), stage2_mode: stage2_mode ?? CONFIG.stage2Mode, name: name?.trim() ?? null, sample: sample ?? null, words, status: approved ? 'running' : 'awaiting_approval', requested: new Date().toISOString(), started: null, events: [], seen: {}, eventCount: 0, result: null, stage1: null };
     pregraphs.set(id, state);
     // Spending waits for the person: a run the Morpheus agent asks for starts only from their Approve press.
     state.launch = () => launchPregraph(person, state);
@@ -547,6 +549,8 @@ function chatCtx(person, project) {
     },
     pregraphView: id => pregraphView(person, id),
     resumePregraph: id => resumePregraph(person, id),
+    activeBuild: () => activeBuildOf(pregraphs, person.id),
+    builds: project => buildsOf(pregraphs, person.id, project),
     readSkill: async (name, offset, length) => {
       try { return readSkillFile(name, offset, length); }
       catch (error) {
@@ -557,6 +561,7 @@ function chatCtx(person, project) {
     idempotencyKey: () => 'studio_' + randomUUID(),
     requestImage: args => images.request(person.id, args),
     imageStatus: id => images.get(person.id, id),
+    explore: prompts => makeExploreImages({ person: person.id, project, prompts, key: env.OPENAI_API_KEY }),
   };
 }
 
@@ -622,7 +627,7 @@ app.post('/studio-api/chat', route(async (req, res) => {
     res.on('close', () => { if (!res.writableEnded) stop.abort(); });
     const send = (event, data) => { if (!stop.signal.aborted) res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'); };
     await runChatTurn({
-      person, project, text, attachment, files, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL,
+      person, project, text, attachment, files, store, ctx: chatCtx(person, project), send, signal: stop.signal, model: XAI_MODEL, questionGuard: true,
       callModel: xaiCaller({ url: XAI_URL, key: env.XAI_API_KEY, model: XAI_MODEL }),
       record: entry => recordCost({ user: person.id, ...entry }),
     });
@@ -760,6 +765,44 @@ app.post('/studio-api/higgsfield/preference', route(async (req, res) => {
   res.json(await higgsfieldStatusSafe(person));
 }));
 
+// Provider picker: who pays for generation. The wallet is always there; Higgsfield and Runway are the person's own
+// accounts, connected through the same Morpheus /providers sign-in the homepage Connectors page uses. Credits stay
+// null until Morpheus reports a provider's remaining balance.
+const MEDIA = [{ id: 'higgsfield', name: 'Higgsfield' }, { id: 'runway', name: 'Runway' }];
+app.get('/studio-api/providers', route(async (req, res) => {
+  const person = await personFor(req);
+  const pref = await prefs.get(person.id);
+  let list = null;
+  try { list = await providersCall(person, 'GET', '/connections'); } catch (e) { if (e?.status !== 502) throw e; }
+  res.json({
+    payer: pref.payer,
+    available: Boolean(list),
+    providers: MEDIA.map(m => {
+      const p = (list?.providers || []).find(x => x.id === m.id);
+      return { id: m.id, name: m.name, configured: Boolean(list?.configured && p), connected: Boolean(p?.connection), credits: null };
+    }),
+  });
+}));
+app.post('/studio-api/providers/:id/connect', route(async (req, res) => {
+  const person = await personFor(req);
+  if (!MEDIA.some(m => m.id === req.params.id)) throw fail(400, 'invalid_provider');
+  const { url } = await providersCall(person, 'POST', '/' + req.params.id + '/start');
+  if (typeof url !== 'string' || !/^https:\/\//.test(url)) throw fail(502, 'connect_unavailable');
+  res.json({ url });
+}));
+app.post('/studio-api/providers/payer', route(async (req, res) => {
+  const person = await personFor(req);
+  const payer = req.body?.payer;
+  if (!PAYERS.includes(payer)) throw fail(400, 'invalid_payer');
+  res.json(await prefs.set(person.id, { payer }));
+}));
+// Credits for one provider, { credits, reason? }: null with a reason until the provider documents a balance endpoint.
+app.get('/studio-api/providers/:id/balance', route(async (req, res) => {
+  await personFor(req);
+  if (!MEDIA.some(m => m.id === req.params.id)) throw fail(400, 'invalid_provider');
+  res.json(await providerBalance(req.params.id, { key: env.HIGGSFIELD_API_KEY }));
+}));
+
 // Wave spend approval (studio/waves.mjs): the press ticket is minted and kept here, keyed by person + wave, and pressed
 // only from the person's own click on the chat card. The chat model has no path to these routes.
 const waves = createWaveApprovals({ call: (person, name, args) => mcp(person, 'sdk').then(c => c.call(name, args)) });
@@ -801,6 +844,11 @@ app.post('/studio-api/images/:id/decline', route(async (req, res) => {
 app.get('/studio-api/images/:id/file', route(async (req, res) => {
   const file = await images.filePath((await personFor(req)).id, req.params.id);
   await sendImageFile(res, file);
+}));
+app.get('/studio-api/explore/:id', route(async (req, res) => {
+  const file = exploreFilePath({ person: (await personFor(req)).id, id: req.params.id });
+  if (!file) throw fail(404, 'not_found');
+  await sendImageFile(res, { path: file, contentType: 'image/png' });
 }));
 
 app.listen(PORT, () => console.log(JSON.stringify({ studio: 'listening', port: PORT, homepage: HOMEPAGE, model: XAI_MODEL })));
