@@ -10,7 +10,7 @@ import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
 import { FAILED_STATUSES, tickerOf, type SeenKey } from './build-ticker';
-import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, fileSize, type Message, type ToolChip } from './ChatMessage';
+import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 
 type Attached = { name: string; text: string; words: number };
 // A chip for a file in the composer: id is empty until its upload lands.
