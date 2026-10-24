@@ -67,7 +67,8 @@
   .st-shelf-page .st-sort-menu { min-width: 160px; }
   .st-shelf-page .st-search input { width: 100%; height: 40px; box-sizing: border-box; }
   .st-shelf-page .st-shelf-tools .splash-button, .st-shelf-page .st-shelf-new { height: 40px; padding-top: 0; padding-bottom: 0; }
-  .st-shelf-page .st-shelf-archived { order: 3; flex-basis: 100%; }
+  .st-shelf-page .st-shelf-archived { order: 3; flex: 0 0 auto; }
+  .st-shelf-page .st-shelf-tools:has(.st-shelf-archived)::after { content: ''; order: 2; flex-basis: 100%; height: 0; margin-top: -8px; }
   .st-shelf-page .st-case { padding: 18px 12px 4px; }
   .st-shelf-page .st-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
   .st-shelf-page .st-plank { left: -6px; right: -6px; }
