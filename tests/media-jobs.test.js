@@ -134,7 +134,7 @@ test('prepare: the frozen spec carries the route model and ratio, and a mismatch
     if (action !== 'prepare') throw new Error('unexpected ' + action);
     return { job_id: 'job_prepared', project_id: PROJECT, state: 'prepared', version: 1, spec: p.spec, outputs: [], inputs_bound: [] };
   };
-  const prep = { project_id: PROJECT, idempotency_key: 'prepare-key-0001', provider: 'higgsfield', route: 'cast_state', tool: 'generate_image',
+  const prep = { project_id: PROJECT, idempotency_key: 'prepare-key-0001', provider: 'higgsfield', route: 'person_age', tool: 'generate_image',
     prompt_field: 'params.prompt', prompt: PROMPT, arguments: { params: {} } };
   await prepareProviderJob(h.ctx, prep);
   const spec = called(h, 'prepare')[0].p.spec;

@@ -108,10 +108,10 @@ test('MCP routes: prepare on a route, exact manifest approval, one provider call
   const remote=await providerServer();t.after(remote.close); const key=randomBytes(32).toString('base64');
   const s=await stack({env:{PROVIDER_TOKEN_KEY:key,PROVIDER_DISPATCH_ENABLED:'true'},discover:async()=>({resource:remote.url})});t.after(s.close);
   await connect(s,key);
-  const args={project_id:PROJECT,provider:'higgsfield',route:'cast_state',tool:'generate_image',prompt:'A rainy courtyard',prompt_field:'prompt',arguments:{model:'fixture'},idempotency_key:'route-prepare-0001'};
+  const args={project_id:PROJECT,provider:'higgsfield',route:'person_age',tool:'generate_image',prompt:'A rainy courtyard',prompt_field:'prompt',arguments:{model:'fixture'},idempotency_key:'route-prepare-0001'};
   assert.equal((await s.call('prepare_provider_job',{...args,route:'media_style_sample'})).isError,true);
   const prep=jobFrom(await s.call('prepare_provider_job',args)); assert.equal(prep.state,'prepared');assert.equal(remote.state.calls,0);
-  assert.equal(prep.spec.arguments.prompt,'A rainy courtyard'); assert.equal(prep.spec.route,'cast_state');
+  assert.equal(prep.spec.arguments.prompt,'A rainy courtyard'); assert.equal(prep.spec.route,'person_age');
   const unapproved=await s.call('execute_provider_job',{project_id:PROJECT,job_id:prep.job_id,expected_version:prep.version});assert.equal(unapproved.isError,true);assert.equal(remote.state.calls,0);
   const review=await fetch(s.url+'/operations/jobs/'+prep.job_id,{headers:{origin:'https://home.test',authorization:'Bearer session-0'}});
   assert.equal(review.status,200);const reviewed=await review.json();assert.equal(reviewed.spec.arguments.prompt,prep.spec.arguments.prompt);assert.equal(reviewed.lease_id,undefined);
@@ -134,7 +134,7 @@ test('provider contract drift prevents submission; a disconnected response becom
   const remote=await providerServer();t.after(remote.close);const key=randomBytes(32).toString('base64');
   const s=await stack({env:{PROVIDER_TOKEN_KEY:key,PROVIDER_DISPATCH_ENABLED:'true'},discover:async()=>({resource:remote.url})});t.after(s.close);
   await connect(s,key);
-  const j=jobFrom(await s.call('prepare_provider_job',{project_id:PROJECT,provider:'higgsfield',route:'cast_state',tool:'generate_image',prompt:'A garden',prompt_field:'prompt',arguments:{model:'fixture'},idempotency_key:'drift-prepare-0001'}));
+  const j=jobFrom(await s.call('prepare_provider_job',{project_id:PROJECT,provider:'higgsfield',route:'person_age',tool:'generate_image',prompt:'A garden',prompt_field:'prompt',arguments:{model:'fixture'},idempotency_key:'drift-prepare-0001'}));
   const a=await approve(s.db,j);
   remote.state.tools.description='Changed tool meaning';
   const args={project_id:PROJECT,job_id:j.job_id,expected_version:a.version};

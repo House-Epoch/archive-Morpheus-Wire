@@ -7,7 +7,7 @@ import { afterLink, generationInput } from './links.js';
 import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
 import { dissectAfterIngest } from '../compose/service.js';
 import { propGridShape } from '../compose/dissect.js';
-import { PRESET_FIELDS, PRESET_ROUTES, isSet, missingPresetFields, orderPresetInputs, presetPrompt } from '../prompts/route-prompts.js';
+import { PRESET_FIELDS, PRESET_ROUTES, PRESET_STEPS, isSet, missingPresetFields, orderPresetInputs, presetPrompt } from '../prompts/route-prompts.js';
 import { locationContentsTags } from '../prompts/presets.js';
 import { presetAssociation } from './preset-links.js';
 import { castTemplateMediaId } from '../compose/cast-template.js';
@@ -28,7 +28,9 @@ const storyAtomUp = ctx => { if (ctx.storyAtom?.isDown()) throw fail('story_atom
 export function jobView(job) {
   return {
     kind: 'morpheus.provider_job/v2', job_id: job.job_id, project_id: job.project_id, workspace_id: job.workspace_id ?? null, version: job.version,
-    state: job.state, provider: job.spec.provider, route: job.spec.route, tool: job.spec.tool, manifest_hash: job.manifest_hash,
+    // A prepared job whose parent image is not stored yet reads as waiting_parent (the store keeps it 'prepared', never approvable to run).
+    state: job.spec.waiting_parent && job.state === 'prepared' ? 'waiting_parent' : job.state, provider: job.spec.provider, route: job.spec.route, tool: job.spec.tool, manifest_hash: job.manifest_hash,
+    waiting_parent: job.spec.waiting_parent?.missing ?? null,
     output_key: job.output_key ?? null, superseded_by: job.superseded_by ?? null, extension_of: job.extension_of ?? null,
     approval_expires_at: job.approval_expires_at, reconciliation_due: job.reconciliation_due,
     error_code: job.error_code, provider_reported_error: job.response?.isError === true,
@@ -99,29 +101,103 @@ export function applyVideoDefaults(tool, args, field, { allowAbove = false } = {
 // The prompt is code-filled from the route's template (04: schema → media, no agent judgement); it is written at
 // prompt_field. Inputs are Morpheus media. A tag-role input names the node it is linked under (node); its name-tagged copy is
 // stamped at dispatch (provider-io.js bridgeInputs), never stored, so the frozen input carries the clean id.
-// Story Atom's graph fields for a preset route: what the caller gave, then STYLE LINE / CONTENTS read from Story Atom for
-// whatever is still unset. A Story Atom that cannot answer leaves the field missing; the route is refused, not guessed.
-async function presetFields(ctx, p) {
+// Story Atom's graph answer (graph_fields) for a route or a node. A Story Atom that cannot answer gives {}: a field it does not
+// give stays missing and the route is refused, not guessed. An unreachable Story Atom is passed on (07).
+async function storyAnswer(ctx, p, node) {
+  try { return (await ctx.storyAtom?.graphFields?.(ctx.owner, { project_id: p.project_id, workspace_id: p.workspace_id ?? null, node })) ?? {}; }
+  catch (error) { if (error.message === 'story_atom_unavailable') throw error; return {}; }
+}
+// Story Atom's graph fields for a preset route: what the caller gave, then STYLE LINE / CONTENTS read from Story Atom for whatever
+// is still unset. `style`: the caller leaves the STYLE REFERENCE to the graph, so the answer is read even when every field is set.
+async function presetFields(ctx, p, style) {
   const fields = { ...(p.graph ?? {}) };
   const unset = PRESET_FIELDS[p.route].fromStoryAtom.filter(k => !isSet(fields[k]));
-  if (unset.length) {
-    let answer = {};
-    try { answer = (await ctx.storyAtom?.graphFields?.(ctx.owner, { project_id: p.project_id, workspace_id: p.workspace_id ?? null, node: p.node ?? null })) ?? {}; }
-    catch (error) { if (error.message === 'story_atom_unavailable') throw error; }
-    for (const k of unset) if (answer[k] !== undefined) fields[k] = answer[k];
-  }
+  const answer = unset.length || style ? await storyAnswer(ctx, p, p.node ?? null) : {};
+  for (const k of unset) if (answer[k] !== undefined) fields[k] = answer[k];
   // Round 2: a location slice given by the caller becomes the CONTENTS tags, built by code with the people stripped.
   if (isSet(fields.location_slice)) fields.contents = locationContentsTags(fields.location_slice);
   const missing = missingPresetFields(p.route, fields);
   if (missing.length) throw Object.assign(fail('preset_field_missing'), { details: { route: p.route, missing } });
-  return fields;
+  return { fields, answer };
 }
-// Identity variants (an age, Story Atom's identity_variant with a parent) are edits of the parent's base sheet only.
-async function parentSheet(ctx, p) {
-  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: p.project_id, node: p.parent_node, role: 'reference' })).links;
-  const base = links.find(l => l.slot === 'cast_turnaround' && !l.is_stale);
-  if (!base) throw fail('parent_sheet_missing', 409);
-  return base.media_id;
+
+// The current (not stale) link of one slot on a node: the graph's image for that step, or null.
+async function slotLink(ctx, project_id, node, slot) {
+  const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id, node })).links;
+  return links.find(l => l.slot === slot && !l.is_stale) ?? null;
+}
+
+// Routes whose caller may leave a parent image out and let the graph supply it (the dependency tree). Caller inputs win.
+// cast_turnaround takes Story Atom's STYLE REFERENCE; the others take the graph's own step images (chainedImage).
+const CHAINED_STEPS = Object.freeze({ cast_turnaround: ['style'], ...PRESET_STEPS });
+// A state route edits its state's own base: the slot of the base image on the state's of_node (identity sheet or prop base).
+// Only a confirmed state may run (6.5). location_state has no wired base here: the caller's inputs stand.
+const STATE_BASE_SLOT = Object.freeze({ cast_state: 'cast_turnaround', wardrobe: 'cast_turnaround', condition: 'cast_turnaround',
+  prop_mode: 'prop_base', location_state: null });
+
+// One chained step read from the graph. A parent image that is not stored yet is a waiting result, not a refusal. The style
+// reference is Story Atom's: without one the route is refused (style_not_confirmed).
+async function chainedImage(ctx, p, step, answer) {
+  if (step === 'style') {
+    if (!answer.style_ref) throw fail('style_not_confirmed', 409);
+    return { image: { role: 'image_references', media_id: answer.style_ref, ...(answer.media_style ? { node: answer.media_style } : {}), step } };
+  }
+  // A sub-location's step 1 is its parent's draft (it has no top-down of its own).
+  const parentDraft = step === 'draft' && p.route === 'sublocation';
+  const node = parentDraft ? p.parent_node : p.node;
+  if (!node) throw fail(parentDraft ? 'parent_node_required' : 'node_required');
+  const slot = { draft: 'location_draft', perspective: 'location_icon', base: 'prop_base' }[step];
+  const link = await slotLink(ctx, p.project_id, node, slot);
+  return link ? { image: { role: 'image_references', media_id: link.media_id, node, step } } : { waiting: { step, node, slot } };
+}
+
+// A state route runs only for a confirmed state of this node (6.5). The answer is the graph's own state record: { node,
+// of_node, confirmed, dropped }. Anything else, a state Story Atom does not know included, is state_not_confirmed.
+async function confirmedState(ctx, p) {
+  if (!p.node) throw fail('state_node_required');
+  const state = (await storyAnswer(ctx, p, p.node)).state;
+  if (!state || state.node !== p.node || state.confirmed !== true || state.dropped === true || !state.of_node) throw fail('state_not_confirmed', 409);
+  return state;
+}
+// A state route: its one input is its own base on of_node. A caller input is accepted only as that base; a state's media never
+// feeds another state (state_from_state).
+async function stateInputs(ctx, p, given) {
+  const state = await confirmedState(ctx, p);
+  if (given.some(i => String(i.node ?? '').startsWith('state_'))) throw fail('state_from_state', 409);
+  const base = STATE_BASE_SLOT[p.route];
+  if (!base) return { requested: orderPresetInputs(p.route, given), waiting: [] };
+  const own = await slotLink(ctx, p.project_id, state.of_node, base);
+  if (given.length) {
+    if (!own || given.some(i => i.media_id !== own.media_id)) throw fail('state_input_not_identity', 409);
+    return { requested: orderPresetInputs(p.route, given), waiting: [] };
+  }
+  return own ? { requested: [{ role: 'image_references', media_id: own.media_id, node: state.of_node }], waiting: [] }
+    : { requested: [], waiting: [{ step: 'identity', node: state.of_node, slot: base }] };
+}
+
+// The inputs a route is prepared with: the caller's own, then each step it left out read from the graph. Returns { requested,
+// waiting }; `waiting` lists the parent images not stored yet (the job is then prepared as waiting_parent, see below).
+async function requestedInputs(ctx, p, answer) {
+  const given = p.inputs || [];
+  if (p.route === 'identity_variant') {
+    if (!p.parent_node) throw fail('parent_node_required');
+    if (given.length) throw fail('identity_variant_input_fixed');
+    const sheet = await slotLink(ctx, p.project_id, p.parent_node, 'cast_turnaround');
+    return sheet ? { requested: [{ role: 'image_references', media_id: sheet.media_id, node: p.parent_node }], waiting: [] }
+      : { requested: [], waiting: [{ step: 'identity', node: p.parent_node, slot: 'cast_turnaround' }] };
+  }
+  if (STATE_BASE_SLOT[p.route] !== undefined) return stateInputs(ctx, p, given);
+  const steps = CHAINED_STEPS[p.route];
+  if (!steps) return { requested: orderPresetInputs(p.route, given), waiting: [] };
+  const filled = [...given], waiting = [];
+  for (const step of steps) {
+    if (given.some(i => i.step === step)) continue;
+    const found = await chainedImage(ctx, p, step, answer);
+    if (found.waiting) waiting.push(found.waiting); else filled.push(found.image);
+  }
+  // The step shape is checked on what is known; a waiting step is a placeholder that carries only its step name.
+  const checked = orderPresetInputs(p.route, [...filled, ...waiting.map(w => ({ role: 'image_references', media_id: null, step: w.step }))]);
+  return { requested: waiting.length ? [] : checked, waiting };
 }
 
 export async function prepareProviderJob(ctx, p) {
@@ -137,9 +213,12 @@ export async function prepareProviderJob(ctx, p) {
   const tool = (await providerTools(ctx, p.provider)).find(t => t.name === p.tool);
   if (!tool) throw fail('provider_tool_not_found', 404);
   if (promptSchema(tool.inputSchema, p.prompt_field)?.type !== 'string') throw fail('provider_prompt_field_invalid');
-  let prompt = p.prompt, route = base;
+  let prompt = p.prompt, route = base, answer = {};
   if (preset) {
-    const fields = await presetFields(ctx, p);
+    const style = (CHAINED_STEPS[p.route] ?? []).includes('style') && !(p.inputs || []).some(i => i.step === 'style');
+    const read = await presetFields(ctx, p, style);
+    const fields = read.fields;
+    answer = read.answer;
     if (p.route === 'prop_grid') {
       // The canvas is the shape of the cells (base + states): the dissect's square-cell check reads the same shape.
       const cells = fields.states.length + 1;
@@ -151,16 +230,14 @@ export async function prepareProviderJob(ctx, p) {
     prompt = presetPrompt(p.route, { ...fields, frames, photo });
   }
   let args = applyVideoDefaults(tool, setPath(routeArguments(p.route, route, p.arguments, p.prompt_field), p.prompt_field, prompt.trim()), p.prompt_field, { allowAbove: p.allow_above_480p === true });
-  let requested = orderPresetInputs(p.route, p.inputs || []);
-  if (p.route === 'identity_variant') {
-    if (!p.parent_node) throw fail('parent_node_required');
-    if (requested.length) throw fail('identity_variant_input_fixed');
-    requested = [{ role: 'image_references', media_id: await parentSheet(ctx, p), node: p.parent_node }];
-  }
-  // The cast template is image 1 of every cast turnaround: imported by the service, first in the order the prompt names.
-  if (p.route === 'cast_turnaround') requested = [{ role: 'image_references', media_id: await castTemplateMediaId(ctx, p.project_id) }, ...requested];
+  const { requested, waiting } = await requestedInputs(ctx, p, answer);
   const inputs = [];
-  for (const i of requested) inputs.push({ role: i.role, media_id: await generationInput(ctx, p.project_id, i.media_id, { node: i.node ?? null }), ...(i.node ? { node: i.node } : {}) });
+  // A waiting job has no inputs yet: a prepare under a new idempotency_key reads them once the parents are stored.
+  if (!waiting.length) {
+    // The cast template is image 1 of every cast turnaround: imported by the service, first in the order the prompt names.
+    const ordered = p.route === 'cast_turnaround' ? [{ role: 'image_references', media_id: await castTemplateMediaId(ctx, p.project_id) }, ...requested] : requested;
+    for (const i of ordered) inputs.push({ role: i.role, media_id: await generationInput(ctx, p.project_id, i.media_id, { node: i.node ?? null }), ...(i.node ? { node: i.node } : {}) });
+  }
   const medias_field = inputs.length ? mediasField(p.prompt_field) : null;
   if (inputs.length) {
     ioFor(p.provider);
@@ -178,9 +255,12 @@ export async function prepareProviderJob(ctx, p) {
       arguments: args, schema_hash: toolContractHash(tool),
       ...(inputs.length ? { inputs, medias_field } : {}), ...(association ? { association } : {}),
       ...(p.dialogue?.length ? { dialogue: p.dialogue } : {}), ...(p.tag_details ? { tag_details: p.tag_details } : {}),
-      ...(dissect ? { dissect } : {}),
+      ...(dissect ? { dissect } : {}), ...(waiting.length ? { waiting_parent: { missing: waiting } } : {}),
     } });
-  return jobResult(job);
+  if (!waiting.length) return jobResult(job);
+  const list = waiting.map(w => w.step + ' of ' + w.node).join('; ');
+  return { ...jobResult(job, { waiting_parent: waiting }),
+    summary: `Job ${job.job_id} waits for its parent image (${list}). It is not submitted. Prepare it again with a new idempotency_key once the parent is stored; the waiting job is never submitted and can be cancelled.` };
 }
 
 export async function executeProviderJob(ctx, p) {
@@ -189,6 +269,8 @@ export async function executeProviderJob(ctx, p) {
   // Never re-submit a previously claimed request, including an unknown outcome.
   if (['dispatching', 'response_received', 'needs_reconciliation', 'cancelled', 'ingested', 'provider_failed'].includes(existing.state)) return jobResult(existing);
   if (existing.state !== 'approved') throw Object.assign(fail('APPROVAL_REQUIRED', 403), { details: { reason: 'This job waits for the APPROVE widget; a chat yes is not approval' } });
+  // A job waiting for a parent image has no inputs: it is never submitted, even when it was approved.
+  if (existing.spec.waiting_parent) throw Object.assign(fail('parent_not_ready', 409), { details: { missing: existing.spec.waiting_parent.missing } });
   storyAtomUp(ctx);
   const provider = providerFor(existing.spec.provider);
   return ctx.providers.session(provider, ctx.owner, async session => {

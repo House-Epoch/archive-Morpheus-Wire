@@ -72,8 +72,12 @@ test('item 1: cast_turnaround prompt is the code template of the graph fields; o
   assert.deepEqual([params.model, params.aspect_ratio], ['seedream_5_flash', '16:9']);
   await rejectsWith(prepareProviderJob(h.ctx, prep('cast_turnaround', { graph: { name: 'Julie' }, inputs: [{ role: 'image_references', media_id: style, step: 'style' }] })), 'preset_field_missing');
   await assert.rejects(prepareProviderJob(h.ctx, prep('cast_state', {})), err => err.message === 'invalid_request', 'an edit route still needs its caller prompt');
-  await prepareProviderJob(h.ctx, prep('cast_state', { prompt: 'Edit image 1. Change only: rain-soaked coat.', arguments: { params: {} } }));
-  assert.equal(h.spec().arguments.params.prompt, 'Edit image 1. Change only: rain-soaked coat.');
+  // A state route needs its node and a confirmed state (6.5); its caller prompt stands and its one input is its own identity sheet.
+  const st = harness({ sa: { state: { node: 'state_julie_tired', of_node: 'character_julie', confirmed: true, dropped: false } },
+    links: { character_julie: [{ slot: 'cast_turnaround', role: 'reference', media_id: media('c'), is_stale: false }] } });
+  await prepareProviderJob(st.ctx, prep('cast_state', { node: 'state_julie_tired', prompt: 'Edit image 1. Change only: rain-soaked coat.', arguments: { params: {} } }));
+  assert.equal(st.spec().arguments.params.prompt, 'Edit image 1. Change only: rain-soaked coat.');
+  assert.deepEqual(st.spec().inputs, [{ role: 'image_references', media_id: media('c'), node: 'character_julie' }]);
 });
 
 test('item 1 (round 2): location_icon is the perspective prompt with the style match line; image 1 = draft, image 2 = style reference; location_final is the constant prompt', async () => {
@@ -85,7 +89,8 @@ test('item 1 (round 2): location_icon is the perspective prompt with the style m
   assert.match(h.spec().arguments.params.prompt, /Match the art style, palette and rendering of image 2 exactly\.$/);
   assert.deepEqual(h.spec().inputs.map(i => i.media_id), [draft, style]);
   assert.deepEqual(h.saCalls.at(-1), { project_id: PROJECT, workspace_id: null, node: null }, 'contents are read from Story Atom when the caller leaves them out');
-  await assert.rejects(prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner' }, inputs: [icon[0]] })), err => err.message === 'location_icon_inputs');
+  // The draft alone: the STYLE REFERENCE is read from Story Atom, and this Story Atom has none, so the route is refused.
+  await assert.rejects(prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner' }, inputs: [icon[0]] })), err => err.message === 'style_not_confirmed');
   await prepareProviderJob(h.ctx, prep('location_final', { inputs: [{ role: 'image_references', media_id: draft, step: 'draft' }, { role: 'image_references', media_id: media('b'), step: 'perspective' }] }));
   assert.equal(h.spec().arguments.params.prompt, LOCATION_FINAL_PROMPT);
   assert.equal(h.spec().inputs.length, 2, 'step 3 takes the two images only: no style image');
@@ -146,7 +151,10 @@ test('item 3 (round 2): prop_grid is an edit of the base (the only image); its c
   const dissect = { kind: 'prop_grid', cells: ['base', ...states].map(node => ({ node: 'prop_locket_' + node })) };
   const base = [{ role: 'image_references', media_id: media('b'), step: 'base' }];
   const h = harness();
-  await assert.rejects(prepareProviderJob(h.ctx, prep('prop_grid', { dissect, graph: { name: 'Locket', states } })), err => err.message === 'prop_grid_inputs', 'the base is required');
+  // No base is stored for the prop yet: the job waits for it (never refused, never submitted).
+  await prepareProviderJob(h.ctx, prep('prop_grid', { node: 'prop_locket', dissect, graph: { name: 'Locket', states } }));
+  assert.deepEqual(h.spec().waiting_parent.missing, [{ step: 'base', node: 'prop_locket', slot: 'prop_base' }], 'the base is the prop\'s own link');
+  assert.equal(h.spec().inputs, undefined, 'a waiting job has no inputs');
   await prepareProviderJob(h.ctx, prep('prop_grid', { dissect, inputs: base, graph: { name: 'Locket', states } }));
   const params = h.spec().arguments.params;
   assert.equal(params.aspect_ratio, '3:2', '5 cells = 3 columns × 2 rows');
@@ -232,8 +240,11 @@ test('item 6: identity variant input is the parent\'s current base sheet; no par
   assert.equal(h.spec().arguments.params.model, 'nano_banana_2_1');
 
   const noSheet = harness({ links: { character_julie: [{ slot: 'cast_turnaround', role: 'reference', media_id: media('e'), is_stale: true }] } });
-  await assert.rejects(prepareProviderJob(noSheet.ctx, prep('identity_variant', { prompt, parent_node: 'character_julie' })), err => err.message === 'parent_sheet_missing' && err.status === 409);
-  assert.equal(noSheet.prepared.length, 0);
+  // No current sheet for the parent yet: the variant is stored as waiting (never submitted), its parent named.
+  const waiting = await prepareProviderJob(noSheet.ctx, prep('identity_variant', { prompt, parent_node: 'character_julie' }));
+  assert.equal(waiting.data.state, 'waiting_parent');
+  assert.deepEqual(noSheet.spec().waiting_parent.missing, [{ step: 'identity', node: 'character_julie', slot: 'cast_turnaround' }]);
+  assert.equal(noSheet.spec().inputs, undefined, 'no input until the sheet is stored');
 
   await assert.rejects(prepareProviderJob(h.ctx, prep('identity_variant', { prompt, parent_node: 'character_julie', inputs: [{ role: 'image_references', media_id: media('f') }] })),
     err => err.message === 'identity_variant_input_fixed');

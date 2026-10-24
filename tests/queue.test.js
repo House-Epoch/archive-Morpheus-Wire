@@ -46,7 +46,7 @@ async function wired(t, { transcripts = [] } = {}) {
   const read = async id => s.repo.execution(users[0], 'read', { project_id: PROJECT, job_id: id });
   return { sa, remote, s, clock, approve, read, trimmed, queue: s.app.locals.queue };
 }
-const image = (key, node) => ({ project_id: PROJECT, workspace_id: WS, provider: 'higgsfield', route: 'cast_state', tool: 'generate_image', prompt: 'Character turnaround sheet of ' + node,
+const image = (key, node) => ({ project_id: PROJECT, workspace_id: WS, provider: 'higgsfield', route: 'person_age', tool: 'generate_image', prompt: 'Character turnaround sheet of ' + node,
   arguments: { params: { model: 'nano_banana_2_1' } }, association: { role: 'reference', node, slot: 'cast_turnaround', workspace_id: WS }, output_key: WS + ':' + node + '_cast_turnaround', idempotency_key: key });
 
 test('dialogue comparison: word for word, in order, struck time points, the first missing one and the extension prompt', () => {

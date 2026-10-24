@@ -17,7 +17,7 @@ const rpc = async (db, action, p, owner = users[0]) =>
   (await db.query('select public.mwcp_execution($1,$2,$3::jsonb) result', [owner, action, JSON.stringify(p)])).rows[0].result;
 const approve = async (db, j) => (await db.query('select public.mwcp_execution_approve($1,$2,$3,$4) result', [users[0], j.job_id, j.manifest_hash, j.version])).rows[0].result;
 const png = (w = 4, h = 3) => { const b = Buffer.alloc(64); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b); b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'latin1'); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
-const spec = (extra = {}) => ({ provider: 'higgsfield', route: 'cast_state', tool: 'generate_image', arguments: { params: { model: 'nano_banana_2_1', prompt: 'x' } },
+const spec = (extra = {}) => ({ provider: 'higgsfield', route: 'person_age', tool: 'generate_image', arguments: { params: { model: 'nano_banana_2_1', prompt: 'x' } },
   schema_hash: 'a'.repeat(64), ...extra });
 
 test('output guard: origin allowlist, public addresses only, signatures, size and type agreement', async () => {
@@ -105,7 +105,7 @@ test('execution SQL: frozen inputs, binding only after approval, claim refuses u
   const foreign = (await readyMedia(db, { owner: users[1] })).media_id;
   await assert.rejects(rpc(db, 'prepare', { project_id: PROJECT, idempotency_key: key('job'), spec: spec({ inputs: [{ role: 'image_references', media_id: foreign }] }) }), /media_not_ready/);
   let j = await rpc(db, 'prepare', { project_id: PROJECT, idempotency_key: key('job'), workspace_id: 'workspace_trailer',
-    spec: spec({ inputs, association: { role: 'reference', node: 'character_ren', slot: 'cast_state', association_meta: { plate: 'base' } } }) });
+    spec: spec({ inputs, association: { role: 'reference', node: 'character_ren', slot: 'person_age', association_meta: { plate: 'base' } } }) });
   assert.deepEqual([j.state, j.inputs_bound, j.outputs], ['prepared', [], []]);
   const bindings = [{ role: 'image_references', media_id: plate, value: 'hf-media-1', source: 'imported' }];
   await assert.rejects(rpc(db, 'bind_inputs', { project_id: PROJECT, job_id: j.job_id, bindings }), /APPROVAL_REQUIRED/);
@@ -135,11 +135,11 @@ test('execution SQL: frozen inputs, binding only after approval, claim refuses u
   await assert.rejects(rpc(db, 'ingest_complete', { project_id: PROJECT, job_id: j.job_id, media_ids: [slot.media_id] }), /invalid_state/);
   const done = await finalize();
   assert.equal(done.media.status, 'ready'); assert.equal(done.media.object_path, undefined);
-  assert.deepEqual([done.media.source, done.media.provider, done.media.provider_job_id, done.media.job_id, done.media.metadata.route], ['generation', 'higgsfield', pj, j.job_id, 'cast_state']);
+  assert.deepEqual([done.media.source, done.media.provider, done.media.provider_job_id, done.media.job_id, done.media.metadata.route], ['generation', 'higgsfield', pj, j.job_id, 'person_age']);
   assert.equal(done.media.metadata.inputs[0].value, 'hf-media-1');
   // Linked with the job's frozen association and its request order, in the job's workspace.
   const link = done.association.links[0];
-  assert.deepEqual([link.node, link.role, link.slot, link.workspace_id, link.association_meta.plate, link.created_by_job_id, link.is_current], ['character_ren', 'reference', 'cast_state', 'workspace_trailer', 'base', j.job_id, true]);
+  assert.deepEqual([link.node, link.role, link.slot, link.workspace_id, link.association_meta.plate, link.created_by_job_id, link.is_current], ['character_ren', 'reference', 'person_age', 'workspace_trailer', 'base', j.job_id, true]);
   const ingested = await rpc(db, 'ingest_complete', { project_id: PROJECT, job_id: j.job_id, media_ids: [slot.media_id] });
   assert.deepEqual([ingested.state, ingested.outputs.length, ingested.outputs[0].sha256], ['ingested', 1, 'c'.repeat(64)]);
   await assert.rejects(rpc(db, 'ingest_fail', { project_id: PROJECT, job_id: j.job_id, error_code: 'provider_job_failed' }), /invalid_state/);
@@ -163,8 +163,8 @@ async function wired(t, { production = false } = {}) {
   await s.db.query("select public.mwcp_provider('conn_put',$1::jsonb)", [JSON.stringify({ owner: users[0], provider: 'higgsfield', authorization_server: 'https://auth.test', client_id: 'test', access_enc: sealer(tokenKey).seal('provider-test-secret'), scope: 'images' })]);
   return { s, remote, fetched };
 }
-const association = { role: 'reference', node: 'character_ren', slot: 'cast_state', workspace_id: 'workspace_trailer', label: 'Ren' };
-const prepareArgs = (inputs, idem, extra = {}) => ({ project_id: PROJECT, provider: 'higgsfield', route: 'cast_state', tool: 'generate_image', prompt_field: 'params.prompt',
+const association = { role: 'reference', node: 'character_ren', slot: 'person_age', workspace_id: 'workspace_trailer', label: 'Ren' };
+const prepareArgs = (inputs, idem, extra = {}) => ({ project_id: PROJECT, provider: 'higgsfield', route: 'person_age', tool: 'generate_image', prompt_field: 'params.prompt',
   prompt: 'Edit image 1. Same person, same sheet layout and panels. Change only: rain-soaked coat.', arguments: { params: { model: 'nano_banana_2_1' } }, inputs, association, idempotency_key: idem, ...extra });
 
 test('MCP route: inputs imported at dispatch, results polled without approval, stored, linked, tagged and handed over', async t => {
@@ -207,12 +207,12 @@ test('MCP route: inputs imported at dispatch, results polled without approval, s
   assert.equal(out.metadata.manifest_hash, prep.manifest_hash); assert.equal(out.metadata.source_host, 'cdn.higgsfield.ai');
   // Linked with the frozen association. No tagged copy is stored: the name-tagged copy is made at dispatch (spec:11).
   const links = await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_ren', tagged: true });
-  assert.deepEqual(links.links.filter(l => l.slot === 'cast_state').map(l => [l.variant, l.role, l.slot, l.workspace_id]), [['clean', 'reference', 'cast_state', 'workspace_trailer']]);
+  assert.deepEqual(links.links.filter(l => l.slot === 'person_age').map(l => [l.variant, l.role, l.slot, l.workspace_id]), [['clean', 'reference', 'person_age', 'workspace_trailer']]);
   // The state sheet is also cut at its known lines (04): eight crops on the same node, clean copies only.
-  assert.deepEqual(links.links.filter(l => l.variant === 'clean' && l.slot !== 'cast_state').map(l => l.slot).sort(), ['cast_state_back', 'cast_state_back_head', 'cast_state_eyes', 'cast_state_front',
-    'cast_state_icon', 'cast_state_profile_left', 'cast_state_profile_right', 'cast_state_strip']);
+  assert.deepEqual(links.links.filter(l => l.variant === 'clean' && l.slot !== 'person_age').map(l => l.slot).sort(), ['person_age_back', 'person_age_back_head', 'person_age_eyes', 'person_age_front',
+    'person_age_icon', 'person_age_profile_left', 'person_age_profile_right', 'person_age_strip']);
   // The person sees the clean copy only.
-  assert.deepEqual((await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_ren' })).links.filter(l => l.slot === 'cast_state').map(l => l.media_id), [out.media_id]);
+  assert.deepEqual((await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_ren' })).links.filter(l => l.slot === 'person_age').map(l => l.media_id), [out.media_id]);
   // Story Atom is not configured here, so the link_media handoff is held (contract fields, clean copy only).
   assert.deepEqual((await held(s.db, 'link_media')).filter(p => p.media_id === out.media_id).map(p => [p.node, p.media_id, p.role, p.workspace_id, p.time_point, p.rebase]), [['character_ren', out.media_id, 'reference', 'workspace_trailer', null, false]]);
   assert.equal((await held(s.db, 'link_media')).length, 9, 'the sheet and its eight crops, clean copies only');

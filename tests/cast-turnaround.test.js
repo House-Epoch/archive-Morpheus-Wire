@@ -101,8 +101,9 @@ test('prepare without a photo: two inputs (template, style) and no photo line', 
 });
 
 test('prepare refuses a cast without its style reference before anything is stored', async () => {
+  // No style input, and Story Atom has no STYLE REFERENCE to read: refused (style_not_confirmed), never guessed.
   const h = fakeCtx();
-  await assert.rejects(prepareProviderJob(h.ctx, prep({ inputs: [] })), err => err.message === 'cast_turnaround_inputs');
+  await assert.rejects(prepareProviderJob(h.ctx, prep({ inputs: [] })), err => err.message === 'style_not_confirmed');
   assert.equal(h.prepared.length, 0);
 });
 
