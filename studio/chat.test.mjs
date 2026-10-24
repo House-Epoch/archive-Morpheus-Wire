@@ -201,14 +201,37 @@ test('no chat-skills note text is in SYSTEM: notes load through the skill tool (
   assert.doesNotMatch(s, /How to run the story skills/);
 });
 
-test('PROMPT_VERSION is chat-4 and every model cost record carries it', async () => {
-  assert.equal(PROMPT_VERSION, 'chat-4');
+test('PROMPT_VERSION is chat-5 and every model cost record carries it', async () => {
+  assert.equal(PROMPT_VERSION, 'chat-5');
   const store = createMemoryStore();
   const recorded = [];
   const callModel = async () => ({ text: 'ok', calls: [], usage: { prompt_tokens: 10 } });
   await runChatTurn({ person, project: P, text: 'hi', store, ctx: mkCtx(store), callModel, model: 'm', record: async r => recorded.push(r) });
   const rec = recorded.find(r => r.kind === 'model');
-  assert.equal(rec.prompt_version, 'chat-4');
+  assert.equal(rec.prompt_version, 'chat-5');
+});
+
+test('persona (chat-5): the chat is the driver and gatekeeper, walks the phases touch-and-go, and holds the gate', () => {
+  const s = SYSTEM(P, ['story-atom'], '', { now: 'COVER' });
+  assert.match(s, /You are the driver and gatekeeper of the whole operation, never passive: lead, never wait to be led\./);
+  assert.match(s, /Walk the seven phases as touch-and-go points: confirm a good-enough phase in a few plain words, say where we are, move on\./);
+  assert.match(s, /Gatekeeper: do not move on while the current phase's Exit is missing; ask for the missing item\./);
+  assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up on the same thread when vague, else the next gap\./);
+  assert.match(s, /Never name phase codes, skills or tools to the person; say where we are in plain words\./);
+  assert.doesNotMatch(s, /Never name phases, skills or tools/);
+});
+
+test('persona (chat-5): passive replies get one concrete default and one question to confirm or change it', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  assert.match(s, /Passive replies \("ok", "sure", "you decide", "whatever", "I don't know", "sounds good"\): propose one concrete default and ask one question to confirm or change it\./);
+});
+
+test('caps (chat-5): SYSTEM under 6500 chars and the tool JSON under 12500 chars', async () => {
+  const { modelTools } = await import('./tools.mjs');
+  const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: phaseOf({ project: P, timePoints: 0 }) });
+  assert.ok(s.length < 6500, 'SYSTEM length ' + s.length);
+  assert.ok(JSON.stringify(modelTools()).length < 12500, 'tool JSON length ' + JSON.stringify(modelTools()).length);
+  assert.equal(s.split('\n')[0], 'You are an investigative screenwriter and director. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.');
 });
 
 test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () => {
@@ -354,7 +377,7 @@ test('attached script: a short one is answered from the text on the next turn to
 test('persona: every reply ends with exactly one specific question; the loop and the gap order are in SYSTEM; the old one-or-two line is gone', () => {
   const s = SYSTEM(P, ['story-atom']);
   assert.match(s, /Every reply ends with exactly one specific question as its last line; any options go above it as a short list\. One "\?" per reply\. Never an open or dead-end reply\./);
-  assert.match(s, /Loop: take each answer \(write it, or hold it during a build\), then ask the next question on the same thread or pick the next gap\./);
+  assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up on the same thread when vague, else the next gap\./);
   assert.match(s, /Gap order: cover \(style, genre, tone\), main cast looks, places, then anything unresolved in the graph\. Keep prying; never wait for the person to lead, during a build too\./);
   assert.doesNotMatch(s, /One or two questions/);
   assert.doesNotMatch(s, /At most 2/);
