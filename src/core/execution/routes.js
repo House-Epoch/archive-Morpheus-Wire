@@ -6,6 +6,8 @@
 //   GPT Image 2.5 flare   comic pages only (high, 2:3); Nano Banana 2.1 is its fallback
 //   Seedance 2.5          clips: omni_reference, 480p, native audio, at most 30 s
 //   text2speech_v2        voiceover (Higgsfield, ElevenLabs engine)
+import { coded } from '../prompts/route-prompts.js';
+
 export const SEEDREAM = 'seedream_5_flash', NANO = 'nano_banana_2_1', GPT = 'gpt_image_2_5', SEEDANCE = 'seedance_2_5', SPEECH = 'text2speech_v2';
 export const VIDEO_RESOLUTION = '480p';
 export const CLIP_MAX_SECONDS = 30, SECONDS_PER_TIME_POINT = 5, EXTEND_TAIL_SECONDS = 3;
@@ -37,7 +39,9 @@ export const ROUTES = Object.freeze({
   person_age: edit('16:9', { wave: 'references', max_jobs: 2 }),
   wardrobe: edit('16:9', { wave: 'references', max_jobs: 2 }),
   condition: edit('16:9', { wave: 'references', max_jobs: 2 }),
-  prop_mode: edit('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
+  // Lead ruling (8.6): prop STATES are made only through the prop state grid (prop_grid, Seedream 5 Flash). A single per-state
+  // job is refused by routeOf (prop_state_via_grid); the entry stays so the table names the refused route.
+  prop_mode: { ...edit('1:1', { wave: null, size: SQUARE, max_jobs: 2 }), refused: 'prop_state_via_grid' },
   // Step 1 of a location: dollhouse top-down draft, TEXT ONLY, Seedream 5 Flash, 1 credit (round 2 locked routes; the
   // earlier Nano Banana draft is superseded). No media inputs, so no media_role. Steps 2 and 3 are Nano Banana 2.1 edits.
   location_draft: { tool: 'generate_image', model: SEEDREAM, args: { aspect_ratio: '16:9' }, fallback: null,
@@ -66,7 +70,11 @@ export const ROUTES = Object.freeze({
   voiceover: { tool: 'generate_audio', wave: 'output', model: SPEECH, args: { variant: 'elevenlabs', voice_type: 'preset' }, fallback: null, max_jobs: 1 },
 });
 export const VIDEO_MODELS = new Set([SEEDANCE]);
-export const routeOf = name => ROUTES[name] || null;
+export const routeOf = name => {
+  const route = ROUTES[name] || null;
+  if (route?.refused) throw coded(route.refused, { route: name });
+  return route;
+};
 
 // Route-table prices in Higgsfield credits (01 rule 12: the only cost shown, at APPROVE; no ledger, no ceiling).
 export const PRICE_TABLE = Object.freeze({

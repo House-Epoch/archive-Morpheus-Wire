@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ROUTES, NANO, GPT, SEEDREAM, providerArguments } from '../src/core/execution/routes.js';
+import { ROUTES, NANO, GPT, SEEDREAM, providerArguments, routeOf } from '../src/core/execution/routes.js';
 import { priceSlot, waveItems, KINDS } from '../src/core/execution/waves.js';
 import { castSidebarLayout, BOARD } from '../src/core/compose/director-board.js';
 import { waveTools } from '../src/core/tools/waves.js';
@@ -147,4 +147,14 @@ test('the wave tools take kinds: optional, the five kinds only; default is all k
   assert.throws(() => estimate.input.parse({ ...base, kinds: ['vehicle'] }));
   const request = waveTools.find(t => t.name === 'request_wave_approval');
   assert.deepEqual(request.input.parse({ ...base, kinds: ['state'], idempotency_key: 'idem-000001' }).kinds, ['state']);
+});
+
+// Lead ruling (8.6): a prop state is made only through the prop state grid; the single per-state route is refused.
+test('prop_mode (one prop state at a time) is refused with prop_state_via_grid; the prop state grid still routes', () => {
+  assert.throws(() => routeOf('prop_mode'), err => err.message === 'prop_state_via_grid' && err.status === 400 && err.details.route === 'prop_mode');
+  assert.throws(() => providerArguments('prop_mode'), err => err.message === 'prop_state_via_grid');
+  assert.equal(routeOf('prop_grid').model, SEEDREAM);
+  assert.equal(routeOf('prop_grid').aspect, 'grid');
+  assert.equal(routeOf('cast_state').model, NANO, 'cast and location states stay Nano Banana');
+  assert.equal(routeOf('location_state').model, NANO);
 });
