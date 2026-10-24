@@ -1,4 +1,5 @@
 // Typed calls to the operator's output endpoints (the Comic export), as the signed-in person.
+import { newTrace, TRACE_HEADER } from './api';
 
 export type OutputKind = 'film' | 'trailer' | 'social' | 'music_video' | 'comic';
 export type OutputWorkspace = { id: string; name: string; output: OutputKind };
@@ -12,7 +13,7 @@ export class ApiError extends Error {
 
 const base = '/studio-api';
 const enc = encodeURIComponent;
-const headers = (token: string): Record<string, string> => ({ Authorization: 'Bearer ' + token });
+const headers = (token: string): Record<string, string> => ({ Authorization: 'Bearer ' + token, [TRACE_HEADER]: newTrace('r') });
 
 async function fail(r: Response): Promise<never> {
   const body = await r.json().catch(() => ({})) as { error?: string };

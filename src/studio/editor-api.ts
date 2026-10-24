@@ -1,5 +1,5 @@
 // The video editor's calls to the Studio operator, and the timeline shapes (see the Phase 6 contract).
-import { studio } from './api';
+import { newTrace, studio, TRACE_HEADER } from './api';
 export type Transition = { type: 'fade' | 'dissolve'; duration: number } | null;
 export type Clip = { id: string; media_id: string; start: number; in: number; out: number; volume: number; transition_in?: Transition; transition_out?: Transition; fade_in?: number; fade_out?: number };
 export type Word = { text: string; start: number; end: number };
@@ -24,7 +24,7 @@ const base = (project: string) => '/studio-api/editor/' + encodeURIComponent(pro
 
 /** A JSON call to the editor routes; a failed answer throws an EditorError with the server's code. */
 export async function editorCall<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = { Authorization: 'Bearer ' + token };
+  const headers: Record<string, string> = { Authorization: 'Bearer ' + token, [TRACE_HEADER]: newTrace('r') };
   if (init.body !== undefined && typeof init.body === 'string') headers['Content-Type'] = 'application/json';
   const r = await fetch(path, { ...init, headers: { ...headers, ...(init.headers as Record<string, string> | undefined) }, cache: 'no-store' });
   const body = await r.json().catch(() => ({})) as { error?: string; errors?: string[] } & Record<string, unknown>;

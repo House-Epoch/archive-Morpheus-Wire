@@ -105,3 +105,8 @@
 /* Neutral variant of the failed-reply card (no reply yet). */
 .st-msg.st-failed.is-neutral { border-color: rgba(155, 170, 255, 0.2); background: rgba(155, 170, 255, 0.06); color: rgba(214, 226, 255, 0.92); }
 .st-msg.st-failed.is-neutral .st-failed-sub { color: rgba(190, 204, 240, 0.78); }
+
+/* Ref codes (E-…) shown beside an error: muted, small, selectable so they can be quoted. */
+.st-ref { font-size: 12px; line-height: 1.4; opacity: 0.72; white-space: nowrap; user-select: text; font-variant-numeric: tabular-nums; }
+/* The calm card when a part of the Studio stopped rendering: it fills the body under the Studio bar. */
+.st-page > .st-crash { flex: 1 1 auto; min-height: 0; }

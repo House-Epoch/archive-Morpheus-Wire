@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { studio } from './api';
+import { newTrace, studio, TRACE_HEADER } from './api';
 import { refreshWallet } from './Balances';
 import { StateBadge } from './ChatMessage';
 
@@ -136,7 +136,7 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
   useEffect(() => {
     if (!hasFile) return;
     let url = '', live = true;
-    fetch('/studio-api' + path + '/file', { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' })
+    fetch('/studio-api' + path + '/file', { headers: { Authorization: 'Bearer ' + token, [TRACE_HEADER]: newTrace('r') }, cache: 'no-store' })
       .then(r => { if (!r.ok) throw Error('file'); return r.blob(); })
       .then(b => { if (live) { url = URL.createObjectURL(b); setSrc(url); } })
       .catch(() => { if (live) setMessage('We could not show the image.'); });

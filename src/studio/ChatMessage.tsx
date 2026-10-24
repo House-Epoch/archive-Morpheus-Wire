@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AssistantText, UserText } from './ChatText';
 import type { ChatMessage, ChatSegment, ChatTool } from './api';
 import { dropCardStatus } from './chat-text';
@@ -43,6 +43,11 @@ const chipText = (t: ToolChip) => {
   return t.state === 'running' ? running + '…' : t.state === 'ok' ? done : FAILED[t.name] ?? "Couldn't finish that";
 };
 
+/** A short, muted reference code (E-…) the person can quote to support; the text is selectable. */
+export function RefNote({ code }: { code: string }) {
+  return <span className="st-ref" data-testid="error-ref">Ref {code}</span>;
+}
+
 /** One small status pill for a card or a tool: tone sets the colour, the label says the state in plain words. */
 export function StateBadge({ tone, label }: { tone: 'amber' | 'cyan' | 'mint' | 'red' | 'muted'; label: string }) {
   return <span className={'st-badge is-' + tone} data-state={tone}>{label}</span>;
@@ -75,22 +80,31 @@ const visibleTool = (t: ToolChip) => !hasCardResult(t) && (t.name in LABELS ? t.
 
 function Chips({ ids, tools, only }: { ids: string[]; tools: ToolChip[]; only?: 'failed' | 'rest' }) {
   const shown = ids.map(id => tools.find(t => t.id === id)).filter((t): t is ToolChip => !!t && visibleTool(t) && (only === 'failed' ? t.state === 'failed' : only === 'rest' ? t.state !== 'failed' : true));
-  const groups: { text: string; state: ToolChip['state']; n: number }[] = [];
+  const groups: { text: string; state: ToolChip['state']; n: number; error?: string; ref?: string }[] = [];
   for (const t of shown) {
     const text = chipText(t);
     const g = groups.find(x => x.text === text);
-    if (!g) groups.push({ text, state: t.state, n: 1 });
-    else { g.n++; if (t.state === 'running') g.state = 'running'; }
+    const st = t.structured && typeof t.structured === 'object' ? t.structured : null;
+    const error = st && typeof st.error === 'string' ? st.error : undefined;
+    const ref = st && typeof st.ref === 'string' ? st.ref : undefined;
+    if (!g) groups.push({ text, state: t.state, n: 1, error, ref });
+    else { g.n++; if (t.state === 'running') g.state = 'running'; if (!g.error && error) g.error = error; if (!g.ref && ref) g.ref = ref; }
   }
   if (!groups.length) return null;
   return (
     <div className="st-tools">
-      {groups.map(g => (
-        <span key={g.text} className={'st-tool is-' + g.state} title="">
-          <i className="st-tool-ico" aria-hidden="true">{g.state === 'ok' ? '✓' : g.state === 'failed' ? '!' : ''}</i>
-          {g.text}{g.n > 1 ? ' · ' + g.n : ''}
-        </span>
-      ))}
+      {groups.map(g => {
+        const detail = [g.error, g.ref ? 'Ref ' + g.ref : ''].filter(Boolean).join(' · ');
+        return (
+          <Fragment key={g.text}>
+            <span className={'st-tool is-' + g.state} title={detail || undefined}>
+              <i className="st-tool-ico" aria-hidden="true">{g.state === 'ok' ? '✓' : g.state === 'failed' ? '!' : ''}</i>
+              {g.text}{g.n > 1 ? ' · ' + g.n : ''}
+            </span>
+            {g.state === 'failed' && g.ref ? <RefNote code={g.ref} /> : null}
+          </Fragment>
+        );
+      })}
     </div>
   );
 }

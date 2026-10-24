@@ -5,10 +5,10 @@ import './room.css';
 import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
 import { ImageCard, WaveCard } from './SpendCards';
-import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
+import { readEvents, refOf, reportClientError, studio, studioCall, StudioError, type ChatFile, type ChatMessage, type StudioProject } from './api';
 import { shapeIdentities, type Shaped } from './identity';
 import { IdentityPanel } from './IdentityPanel';
-import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, fileSize, type Message, type ToolChip } from './ChatMessage';
+import { CopyReply, KindIcon, MessageView, RefNote, StateBadge, addText, addTool, fileSize, type Message, type ToolChip } from './ChatMessage';
 
 type Attached = { name: string; text: string; words: number };
 // A chip for a file in the composer: id is empty until its upload lands.
@@ -102,7 +102,7 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
         stop.signal.addEventListener('abort', onStop);
         try {
           // Story Atom sends a keep-alive about every 10 s, so 35 s of silence means the stream is dead.
-          await readEvents('/studio-api/stream?project=' + encodeURIComponent(project), { token, idleMs: 35000 }, (event, data) => {
+          await readEvents('/studio-api/stream?project=' + encodeURIComponent(project), { token, idleMs: 35000, reportFailures: false }, (event, data) => {
             if (event === 'snapshot') {
               const d = data as { revision: string; graph: Graph };
               graph = d.graph; revision = d.revision; wait = 1000; setPhase('live');
@@ -116,9 +116,12 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
               show(graph, true);
             }
           }, cur.signal);
-        } catch {
+        } catch (err) {
           if (stop.signal.aborted) return;
+          // Every stream failure is reported (the API layer leaves this stream to here), so it lands in the log.
           // No snapshot ever loaded: the calm empty state, not an alert. The retry below keeps going quietly.
+          void reportClientError({ kind: 'fetch_failed', path: '/studio-api/stream', project, message: err instanceof Error ? err.message : undefined,
+            status: err instanceof StudioError ? err.status : undefined, trace: err instanceof StudioError ? err.trace : undefined, ref: refOf(err) ?? undefined });
           setPhase(graph ? 'reconnecting' : 'empty');
         } finally {
           stop.signal.removeEventListener('abort', onStop);
@@ -152,18 +155,17 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
 /** The person's approval for a graph build the Morpheus agent asked for: nothing spends until Approve. */
 function ApproveRun({ token, run, project, onOpen }: { token: string; run: string; project: string; onOpen: (id: string) => void }) {
   const [state, setState] = useState<'waiting' | 'busy' | 'approved' | 'declined' | string>('waiting');
+  const [ref, setRef] = useState<string | null>(null);
   // The project the build actually runs in, when it is not the one open here (the safety net for a build started elsewhere).
   const [elsewhere, setElsewhere] = useState<string | null>(null);
   const act = (approve: boolean) => {
-    setState('busy');
-    fetch('/studio-api/pregraph/' + encodeURIComponent(run) + (approve ? '/approve' : ''), { method: approve ? 'POST' : 'DELETE', headers: { Authorization: 'Bearer ' + token } })
-      .then(async r => {
-        const b = await r.json().catch(() => ({})) as { error?: string; project?: string };
-        if (!r.ok) throw Error(b.error || 'It did not go through.');
+    setState('busy'); setRef(null);
+    studioCall<{ project?: string }>(token, '/pregraph/' + encodeURIComponent(run) + (approve ? '/approve' : ''), { method: approve ? 'POST' : 'DELETE' }, 'It did not go through.')
+      .then(b => {
         if (approve && typeof b.project === 'string' && b.project !== project) setElsewhere(b.project);
         setState(approve ? 'approved' : 'declined');
       })
-      .catch(e => setState(e.message));
+      .catch(e => { setRef(refOf(e)); setState(e instanceof Error ? e.message : 'It did not go through.'); });
   };
   return (
     <div className="st-approve" role="group" aria-label="Approve the graph build">
@@ -182,6 +184,7 @@ function ApproveRun({ token, run, project, onOpen }: { token: string; run: strin
       ) : <>
         <p role="status" className={state === 'approved' || state === 'declined' ? 'st-approve-done' : 'splash-error'}>
           {state === 'approved' ? (elsewhere ? `The graph is building in ${knownNames.get(elsewhere) || 'another project'}.` : 'Approved. The graph is building.') : state === 'declined' ? 'Not started.' : state}
+          {ref ? <>{' '}<RefNote code={ref} /></> : null}
         </p>
         {elsewhere ? <div className="cc-actions"><button type="button" className="cc-btn-quiet" onClick={() => onOpen(elsewhere)}>Open it</button></div> : null}
       </>}
@@ -252,8 +255,11 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [failed, setFailed] = useState<{ text: string; source: Attached | null; files: ChatFile[] } | null>(null);
+  const [error, setErr] = useState('');
+  const [errorRef, setErrorRef] = useState<string | null>(null);
+  // Every error message in this room goes through here, so a ref never outlives the message it belongs to.
+  const setError = (text: string, ref?: string | null) => { setErr(text); setErrorRef(ref ?? null); };
+  const [failed, setFailed] = useState<{ text: string; source: Attached | null; files: ChatFile[]; ref?: string; message?: string } | null>(null);
   const [name, setName] = useState(() => knownNames.get(project) ?? '');
   const [loading, setLoading] = useState(true);
   const scroller = useRef<HTMLDivElement>(null);
@@ -289,7 +295,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       .catch(() => { if (live) setName(knownNames.get(project) || 'Untitled project'); });
     studio<{ messages?: ChatMessage[] }>(token, '/chat?project=' + encodeURIComponent(project))
       .then(r => { if (live) setMessages((r.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] }))); })
-      .catch(() => { if (live) setError('The earlier conversation could not be loaded.'); })
+      .catch(e => { if (live) setError('The earlier conversation could not be loaded.', refOf(e)); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; turn.current?.abort(); turn.current = null; uploads.current.forEach(c => c.abort()); uploads.current.clear(); };
   }, [token, project]);
@@ -315,7 +321,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     if (busy || !window.confirm('Start a new conversation? The current one will be cleared.')) return;
     setError('');
     studio<{ ok: boolean }>(token, '/chat?project=' + encodeURIComponent(project), { method: 'DELETE' })
-      .then(() => setMessages([])).catch(e => setError(e.message));
+      .then(() => setMessages([])).catch(e => setError(e.message, refOf(e)));
   };
 
   const attachText = (name: string, text: string) => {
@@ -357,7 +363,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
       uploads.current.delete(key);
       if (ctrl.signal.aborted) return;
       setFiles(fs => fs.filter(f => f.key !== key));
-      setError(uploadError(e));
+      setError(uploadError(e), refOf(e));
     }
   };
   const removeFile = (key: string) => {
@@ -420,25 +426,25 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     turn.current = stop;
     let gone = false;
     // A reply that never started is dropped; one that began stays, and the person can resend the same text.
-    const fail = () => {
+    const fail = (ref?: string, message?: string) => {
       setError('');
       setMessages(all => all.length && all[all.length - 1].role === 'assistant' && !all[all.length - 1].content && !all[all.length - 1].tools.length ? all.slice(0, -1) : all);
-      setFailed({ text, source, files: attach });
+      setFailed({ text, source, files: attach, ref, message });
     };
     readEvents('/studio-api/chat', { token, method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ project, text, ...(source ? { source: { name: source.name, text: source.text } } : {}), ...(attach.length ? { files: attach.map(f => f.id) } : {}) }) }, (event, data) => {
       if (stop.signal.aborted) return;
-      const d = data as { delta?: string; id?: string; name?: string; ok?: boolean; text?: string; message?: string; structured?: ToolChip['structured'] };
+      const d = data as { delta?: string; id?: string; name?: string; ok?: boolean; text?: string; message?: string; ref?: string; structured?: ToolChip['structured'] };
       if (event === 'text') update(m => addText(m, d.delta ?? ''));
       else if (event === 'tool') update(m => addTool(m, { id: d.id ?? '', name: d.name ?? '', state: 'running' }));
       else if (event === 'tool_result') update(m => ({ ...m, tools: m.tools.map(t => t.id === d.id ? { ...t, state: d.ok ? 'ok' : 'failed', text: d.text, structured: d.structured } : t) }));
-      else if (event === 'error') { gone = true; fail(); }
+      else if (event === 'error') { gone = true; fail(typeof d.ref === 'string' ? d.ref : undefined, typeof d.message === 'string' ? d.message : undefined); }
     }, stop.signal)
       .catch(err => {
         if (stop.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
         const msg = err instanceof Error ? err.message : '';
         if (msg === 'chat_busy') { setMessages(all => all.slice(0, -2)); setDraft(text); setAttached(source); setFiles(fs => [...attach.map(f => ({ ...f, key: nextKey() })), ...fs]); setError('The agent is still answering. Try again in a moment.'); }
-        else if (!gone) fail();
+        else if (!gone) fail(refOf(err) ?? undefined, msg || undefined);
       })
       .finally(() => { if (!stop.signal.aborted) setBusy(false); if (turn.current === stop) turn.current = null; });
   };
@@ -486,16 +492,17 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             </div>
           ) : null}
           {failed ? (
-            <div className="st-msg is-assistant st-failed" role="alert">
+            <div className="st-msg is-assistant st-failed" role="alert" title={failed.message || undefined}>
               <p>Morpheus couldn't reply just now.</p>
               <p className="st-failed-sub">Your message is kept.</p>
+              {failed.ref ? <RefNote code={failed.ref} /> : null}
               <div className="st-failed-row">
                 <button type="button" className="cc-btn-quiet st-copy" onClick={retrySend} disabled={busy}>Try again</button>
                 {failed.text ? <CopyReply text={failed.text} label="Copy your message" word="Copy message" /> : null}
               </div>
             </div>
           ) : null}
-          {error ? <p role="alert" className="splash-error">{error}</p> : null}
+          {error ? <p role="alert" className="splash-error">{error}{errorRef ? <>{' '}<RefNote code={errorRef} /></> : null}</p> : null}
         </div>
         {attached ? (
           <div className="st-attach" data-testid="composer-attachment">

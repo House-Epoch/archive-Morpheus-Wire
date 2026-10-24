@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { studio, type StudioProject } from './api';
-import { Countdown } from './ChatMessage';
+import { refOf, studio, type StudioProject } from './api';
+import { Countdown, RefNote } from './ChatMessage';
 import './shelf.css';
 
 /** Optional fields the project data may carry; read defensively because the type does not promise them. */
@@ -145,8 +145,12 @@ function RenameForm({ project, busy, onSave, onCancel }: { project: StudioProjec
 /** Project select: every project is a tape on a glass shelf, its title set on the cover. */
 export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: string) => void }) {
   const [projects, setProjects] = useState<StudioProject[] | null>(null);
-  const [error, setError] = useState('');
+  const [error, setErr] = useState('');
+  const [errorRef, setErrorRef] = useState<string | null>(null);
+  // Every error on the shelf goes through here, so a ref never outlives the message it belongs to.
+  const setError = (text: string, ref?: string | null) => { setErr(text); setErrorRef(ref ?? null); };
   const [loadFailed, setLoadFailed] = useState(false);
+  const [loadRef, setLoadRef] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [failures, setFailures] = useState(0);
   const [retryAt, setRetryAt] = useState<number | null>(null);
@@ -165,8 +169,8 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
   const load = useCallback(() => {
     setRetrying(true);
     studio<{ projects?: StudioProject[] }>(token, '/projects')
-      .then(r => { setProjects(r.projects ?? []); setLoadFailed(false); setFailures(0); })
-      .catch(() => { setLoadFailed(true); setFailures(n => n + 1); })
+      .then(r => { setProjects(r.projects ?? []); setLoadFailed(false); setLoadRef(null); setFailures(0); })
+      .catch(e => { setLoadFailed(true); setLoadRef(refOf(e)); setFailures(n => n + 1); })
       .finally(() => setRetrying(false));
   }, [token]);
   useEffect(() => { load(); }, [load]);
@@ -210,14 +214,14 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
     setBusy(true); setError('');
     studio<{ project_id?: string }>(token, '/projects', { method: 'POST', body: JSON.stringify({ name: name.trim() }) })
       .then(r => { if (!r.project_id) throw Error('The project was not created.'); onOpen(r.project_id); })
-      .catch(err => { setError(err.message); setBusy(false); });
+      .catch(err => { setError(err.message, refOf(err)); setBusy(false); });
   };
 
   const patch = (id: string, body: { name?: string | null; archived?: boolean }) => {
     setSaving(true); setError('');
     return studio<StudioProject>(token, '/projects/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify(body) })
       .then(updated => { setProjects(all => (all ?? []).map(p => p.project_id === id ? { ...p, ...updated } : p)); return true; })
-      .catch(err => { setError(err.message); return false; })
+      .catch(err => { setError(err.message, refOf(err)); return false; })
       .finally(() => setSaving(false));
   };
 
@@ -245,7 +249,7 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
         ) : null}
         {projects !== null && !projects.length && !loadFailed ? null : <button type="button" className="splash-button st-shelf-new" disabled={loadFailed} onClick={() => setNaming(true)} data-testid="studio-new">New project</button>}
       </div>
-      {error ? <p role="alert" className="splash-error">{error}</p> : null}
+      {error ? <p role="alert" className="splash-error">{error}{errorRef ? <>{' '}<RefNote code={errorRef} /></> : null}</p> : null}
       <section className="st-case" aria-label="Your projects" aria-busy={projects === null && !loadFailed} ref={caseRef}>
         {projects === null && !loadFailed ? (
           <>
@@ -260,6 +264,7 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
           <div className="st-empty st-empty-shelf" data-testid="shelf-error" role="alert">
             <strong>Couldn't load your projects</strong>
             <p>Your projects are safe. Check your connection and try again.</p>
+            {loadRef ? <RefNote code={loadRef} /> : null}
             {retrying ? <p className="st-retry-line"><span className="st-spin" aria-hidden="true" />Trying…</p>
               : retryAt ? <Countdown at={retryAt} /> : null}
             <button type="button" className="cc-btn-quiet" disabled={retrying} onClick={() => { setFailures(0); load(); }}>Try again</button>

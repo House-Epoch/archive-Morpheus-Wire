@@ -1,0 +1,18 @@
+/* Owner-only debug panel: a dark right-side sheet under the Studio bar (st- prefix, same palette as studio.css). */
+.st-debug-toggle { height: 32px; min-height: 0; padding: 0 12px; border-radius: 999px; font: 600 12px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; color: rgba(196, 206, 236, 0.8); }
+.st-debug-panel { position: fixed; top: 56px; right: 0; bottom: 0; z-index: 30; box-sizing: border-box; width: 100%; max-width: 520px; overflow-y: auto; padding: 18px 18px 28px; background: #0a0d16; border-left: 1px solid rgba(155, 170, 255, 0.18); box-shadow: -16px 0 40px rgba(0, 0, 0, 0.5); color: #f4f6fa; font: 13px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif; text-align: left; }
+.st-debug-panel:focus { outline: none; }
+.st-debug-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.st-debug-head strong { font-size: 14px; font-weight: 600; }
+.st-debug-actions { display: flex; gap: 8px; }
+.st-debug-actions .cc-btn-quiet, .st-debug-copy { height: 30px; min-height: 0; padding: 0 12px; border-radius: 999px; font: 600 12px/1 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+.st-debug-err { margin: 0 0 12px; color: #ffd0d0; }
+.st-debug-empty { margin: 8px 0; color: rgba(170, 186, 230, 0.7); }
+.st-debug-list { list-style: none; margin: 0; padding: 0; }
+.st-debug-row { padding: 10px 0; border-top: 1px solid rgba(155, 170, 255, 0.12); }
+.st-debug-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.st-debug-time { font-variant-numeric: tabular-nums; font-size: 12px; color: rgba(170, 186, 230, 0.75); }
+.st-debug-ref { font: 600 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; color: #c4a6ff; user-select: text; }
+.st-debug-ev { flex: 1 1 auto; min-width: 0; font-size: 12px; color: rgba(196, 206, 236, 0.8); overflow-wrap: anywhere; }
+.st-debug-msg { margin-top: 4px; color: #ffd0d0; overflow-wrap: anywhere; user-select: text; }
+.st-debug-meta { margin-top: 2px; font-size: 12px; color: rgba(170, 186, 230, 0.7); overflow-wrap: anywhere; user-select: text; }

@@ -4,7 +4,10 @@ import './studio.css';
 import { Balances } from './Balances';
 import { StudioRoom } from './StudioRoom';
 import { StudioShelf } from './StudioShelf';
-import { studio, type StudioProject } from './api';
+import { DebugPanel } from './DebugPanel';
+import { ErrorBoundary } from './ErrorBoundary';
+import { installErrorCapture } from './observe';
+import { setReportToken, studio, type StudioProject } from './api';
 
 /**
  * The Studio, full window: the shelf of projects, or one project's room. The top bar goes back (room to shelf, shelf
@@ -13,6 +16,9 @@ import { studio, type StudioProject } from './api';
 export function StudioPage({ token, project, onGo }: { token: string; project: string | null; onGo: (route: string) => void }) {
   const [name, setName] = useState('');
   const [nameState, setNameState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  // Browser errors go to the operator's log under the person's token; the capture is installed once.
+  useEffect(() => { setReportToken(token); }, [token]);
+  useEffect(() => { installErrorCapture(); }, []);
   useEffect(() => {
     setName(''); setNameState('loading');
     if (!project) return;
@@ -38,8 +44,11 @@ export function StudioPage({ token, project, onGo }: { token: string; project: s
           <span className="st-crumb">Studio</span>
         </div>
         <Balances token={token} showVideo={!!project} />
+        {project ? <DebugPanel token={token} project={project} /> : null}
       </header>
-      {project ? <StudioRoom token={token} project={project} onOpen={id => onGo('studio/' + id)} /> : <StudioShelf token={token} onOpen={id => onGo('studio/' + id)} />}
+      <ErrorBoundary key={project ?? 'shelf'}>
+        {project ? <StudioRoom token={token} project={project} onOpen={id => onGo('studio/' + id)} /> : <StudioShelf token={token} onOpen={id => onGo('studio/' + id)} />}
+      </ErrorBoundary>
     </div>
   );
 }

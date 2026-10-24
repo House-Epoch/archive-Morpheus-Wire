@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Graph } from '../vendor/graph-navigator/graph-navigator.js';
 import type { Shaped } from './identity';
+import { newTrace, TRACE_HEADER } from './api';
 
 type Nav = { selectById(id: string | null): boolean };
 
@@ -100,7 +101,7 @@ export function IdentityPanel({ token, project, graph, shaped, nodeId, nav, rang
     const chunks: string[][] = [];
     for (let i = 0; i < missing.length; i += 120) chunks.push(missing.slice(i, i + 120));
     Promise.all(chunks.map(async ids => {
-      const r = await fetch('/studio-api/source?project=' + encodeURIComponent(project) + '&tps=' + ids.map(encodeURIComponent).join(','), { headers: { Authorization: 'Bearer ' + token }, signal: stop.signal });
+      const r = await fetch('/studio-api/source?project=' + encodeURIComponent(project) + '&tps=' + ids.map(encodeURIComponent).join(','), { headers: { Authorization: 'Bearer ' + token, [TRACE_HEADER]: newTrace('r') }, signal: stop.signal });
       if (!r.ok) throw Error('source');
       const b = await r.json() as { slices?: { id: string; text: string }[] };
       for (const s of b.slices ?? []) lines.set(lineKey(project, s.id), s.text);
