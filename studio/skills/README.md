@@ -10,4 +10,6 @@ How they connect: pre-graph -> graph note <- add source. Pre-graph hands its MVG
 
 Conversation-driven operation: the chat agent runs these skills from what the person says; each SKILL.md has a "Conversation-driven operation" section (today only pre-graph is wired to chat, through `build_graph`).
 
+Cover skill (not one of the three): **create-cover** (`create-cover/`, steps `COVER_STEPS` in `create-cover/index.mjs`). After pre-graph, the chat puts a cover on the story: the look, genre and tone, the main characters, props and places. It writes through fill-media-fields (`fill_fields`) and holds answers while the graph builds (`cover` tool, `studio/chat-tools/create-cover.mjs`); the approved cover picture is linked to the style node. It feeds the media skills.
+
 Supporting skill (not one of the three): **fill-media-fields** (`fill-media-fields/`, steps `FILL_STEPS` in `fill-media-fields/index.mjs`). The chat tool `fill_fields` (`studio/chat-tools/fill-fields.mjs`) checks a character, place or prop for the details its picture needs, shows example options, and writes only what the person picked, through graph note.
