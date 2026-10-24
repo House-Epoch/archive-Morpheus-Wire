@@ -510,7 +510,7 @@ app.post('/studio-api/add-source/:project/submit', route(async (req, res) => {
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
   if (state.status !== 'suggested') throw fail(409, 'no_suggestion');
   // No confirmed placement yet: nothing is written; the suggested placement is returned for the person to confirm.
-  if (!req.body || !('after' in req.body)) return res.json({ id: state.id, project, status: 'needs placement confirmation', suggested: state.result?.form?.placement ?? null, placement_written: false });
+  if (!req.body || !('after' in req.body)) return res.json({ id: state.id, project, status: 'needs placement confirmation', suggested: state.result?.form ?? null, placement_written: false });
   const after = req.body.after;
   if (after !== null && (typeof after !== 'string' || !after)) throw fail(400, 'invalid_request');
   if (pregraphActive.has(person.id) || addSourceActive.has(person.id)) throw fail(409, 'pregraph_already_running');

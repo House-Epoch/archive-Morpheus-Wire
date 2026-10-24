@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addSource, contextOf } from './index.mjs';
 
-// correction.wadd.5 C2: addSource inserts after the confirmed time point (or appends), gives the form to the pre-graph as context,
+// correction.wadd.5/6: addSource inserts after the confirmed time point (or appends), gives the form to the pre-graph as context,
 // and writes nothing else: no location carry (directive 69).
 const OLD = [
   { id: 'time_point_0001', text: 'Rosa opens the door at dawn.', order: 1 },
@@ -79,11 +79,10 @@ test('nothing but the reads, the add and the pre-graph: no location carry and no
   assert.equal(sa.calls.some(([n]) => n === 'story_atom_change' || n === 'story_atom_window'), false);
 });
 
-test('the form goes to the pre-graph as its context; without a form the context is null', async () => {
-  const sa = fakeStoryAtom();
+test('the form goes to the pre-graph as its context; without a form no context is forwarded (prompts byte-identical)', async () => {
   const log = [];
-  const form = { placement: { after_time_point: 'time_point_0002', reason: 'Evan is at the bar.' } };
-  const out = await addSource({ client: sa, project: 'project_julie', text: NEW_TEXT, after_time_point: 'time_point_0002', context: contextOf(form), form, poll: noSleep, run: fakeRun(log) });
+  const form = { after_time_point: 'time_point_0002', reason: 'Evan is at the bar.', evidence: [], who: [], per_new_time_point: [], relations: [] };
+  const out = await addSource({ client: fakeStoryAtom(), project: 'project_julie', text: NEW_TEXT, after_time_point: 'time_point_0002', context: contextOf(form), form, poll: noSleep, run: fakeRun(log) });
   assert.match(log[0].context, /Placement: after time_point_0002/);
   assert.equal(out.context_sent, true);
   const bare = [];
@@ -93,12 +92,12 @@ test('the form goes to the pre-graph as its context; without a form the context 
 
 test('the source goes to the inbox with the new time points, and each relation of the form goes as a note', async () => {
   const loop = fakeLoop();
-  const form = { relations: [{ relation: 'continues', from: 'character_rosa', to: 'character_rosa', time_points: ['time_point_0003'], evidence: 'Rosa leaves the bar at night.' }] };
+  const form = { relations: [{ kind: 'continues', to_node_id: 'character_rosa', why: 'Rosa leaves the bar at night.' }] };
   const out = await addSource({ client: fakeStoryAtom(), project: 'project_julie', text: NEW_TEXT, after_time_point: 'time_point_0002', form, loop, poll: noSleep, run: fakeRun([]) });
   assert.equal(loop.items[0].kind, 'source');
   assert.deepEqual(loop.items[0].time_points, ['time_point_0002_01', 'time_point_0002_02']);
   assert.equal(loop.items[1].kind, 'note');
-  assert.match(loop.items[1].text, /continues character_rosa/);
+  assert.match(loop.items[1].text, /continues character_rosa\. Rosa leaves the bar at night\./);
   assert.equal(out.relation_notes.length, 1);
 });
 
@@ -128,20 +127,20 @@ test('bad input is invalid_request and touches nothing', async () => {
   assert.equal(sa.calls.length, 0);
 });
 
-test('contextOf writes the form as plain lines and is null for an empty form', () => {
+test('contextOf writes the V2 form as plain lines and is null for an empty form', () => {
   const form = {
-    placement: { after_time_point: 'time_point_0002', before_time_point: 'time_point_0003', reason: 'Evan is at the bar.' },
-    blocks: [{ index: 1, place: { node: 'location_harbor', name: 'harbor office', from: 'text' }, time_of_day: { value: 'night', from: 'text' }, cast: [{ mention: 'Rosa', node: 'character_rosa', new: false }] }],
-    who: [{ mention: 'he', node: 'character_evan', decision: 'existing' }],
-    relations: [{ relation: 'continues', from: 'character_rosa', to: 'character_rosa', time_points: ['time_point_0003'] }],
-    open: [{ mention: 'the man', why: 'no evidence' }],
+    after_time_point: 'time_point_0002', reason: 'Evan is at the bar.',
+    evidence: [{ time_point: 'time_point_0002', quote: 'Evan waits in the bar.' }],
+    who: [{ mention: 'Evan', node_id: 'character_evan', why: 'the same man' }],
+    per_new_time_point: [{ place: 'harbor office', time_of_day: 'night' }],
+    relations: [{ to_node_id: 'character_rosa', kind: 'continues', why: 'Rosa leaves the bar.' }],
   };
   const text = contextOf(form);
-  assert.match(text, /Placement: after time_point_0002, before time_point_0003\. Evan is at the bar\./);
-  assert.match(text, /Block 1: place harbor office \(location_harbor\), from text; time of day night \(from text\); cast Rosa -> character_rosa/);
-  assert.match(text, /Who: he -> character_evan/);
-  assert.match(text, /Relation: character_rosa continues character_rosa at time_point_0003/);
-  assert.match(text, /Open: the man \(no evidence\)/);
+  assert.match(text, /^Placement: after time_point_0002\. Evan is at the bar\./);
+  assert.match(text, /Evidence: time_point_0002 "Evan waits in the bar\."/);
+  assert.match(text, /Who: Evan -> character_evan \(the same man\)/);
+  assert.match(text, /New time point 1: place harbor office; time of day night/);
+  assert.match(text, /Relation: continues character_rosa \(Rosa leaves the bar\.\)/);
   assert.equal(contextOf({}), null);
   assert.equal(contextOf(null), null);
 });
