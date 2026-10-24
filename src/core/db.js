@@ -66,6 +66,8 @@ export function repository(db) {
     approveExecution: (owner, job, manifestHash, expectedVersion) => rpc('mwcp_execution_approve', {
       p_owner: owner, p_job: job, p_manifest_hash: manifestHash, p_expected_version: expectedVersion,
     }),
+    // wb10: the person's one-job APPROVE press (mwcp_execution_press, v20); the caller's owner is the only owner it can touch.
+    executionPress: (owner, p) => rpc('mwcp_execution_press', { p_owner: owner, p }),
     ready: async () => {
       if (!db) return false;
       const { error } = await db.from('mwcp_media').select('media_id').limit(0);

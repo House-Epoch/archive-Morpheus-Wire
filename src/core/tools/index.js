@@ -21,6 +21,8 @@ export const TOOLS = BASE.map(t => {
 });
 export const toolByName = name => TOOLS.find(t => t.name === name) || null;
 
+// Studio-only tools (the Studio's own press on one image card) are listed and callable only from the Studio's client, never by a model host.
+export const personOnlyAllowed = (tool, profile) => !tool.studioOnly || profile.host === 'studio';
 // Upload and preview tools only make sense where the inline widget can hold a file and a signed URL.
 // They are refused, not only hidden, on every other surface.
 export const APP_ONLY = new Set(['reserve_media_upload', 'finalize_media_upload', 'select_media', 'refresh_media_preview']);
@@ -36,6 +38,7 @@ export function toolsFor(profile) {
     if (t.macro && profile.orchestrate !== 'server_batched') return false;
     if (profile.orchestrate === 'server_batched' && !t.macro && !BATCHED.has(t.name)) return false;
     if (!appOnlyAllowed(t.name, profile)) return false;
+    if (!personOnlyAllowed(t, profile)) return false;
     if (t.mutation && profile.reasoning === 'read_only') return false;
     return true;
   });

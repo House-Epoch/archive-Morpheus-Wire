@@ -13,7 +13,7 @@ import { PROVIDERS, providerById, providerClient, sealer } from './providers.js'
 import { fetchProviderOutput } from './execution/provider-output.js';
 import { clientMemory, negotiate } from './router.js';
 import { render, renderError } from './surfaces.js';
-import { TOOLS, UI_URI, appOnlyAllowed, descriptor, toolByName, toolsFor } from './tools/index.js';
+import { TOOLS, UI_URI, appOnlyAllowed, descriptor, personOnlyAllowed, toolByName, toolsFor } from './tools/index.js';
 import { ORCHESTRATION_PROMPTS } from './orchestration-skills.js';
 import { storyAtom as storyAtomLink } from './story-atom.js';
 import { internalRoutes } from './internal.js';
@@ -216,7 +216,7 @@ export function createApp({ env = process.env, service, repo, discover, fetchOut
     server.setRequestHandler(CallToolRequestSchema, async request => {
       const tool = toolByName(request.params.name);
       // App-only tools (uploads, selections, previews) are refused, not only hidden, outside the inline workspace.
-      if (!tool || !appOnlyAllowed(tool.name, profile)) return renderError({ message: 'unknown_tool', profile });
+      if (!tool || !appOnlyAllowed(tool.name, profile) || !personOnlyAllowed(tool, profile)) return renderError({ message: 'unknown_tool', profile });
       const missing = tool.scopes.filter(s => !identity.scopes.includes(s));
       if (missing.length) return renderError({ tool, profile, message: 'This connection lacks ' + missing.join(', ') + '. Reconnect to grant it.', challenge: challengeHeader('insufficient_scope') });
       try {

@@ -67,6 +67,10 @@ export const ROUTES = Object.freeze({
   // The one automatic dialogue extension: the clip's last seconds as the input video, the clip's matching settings.
   clip_extend: { tool: 'generate_video', media_role: 'image_references', video_role: 'video_references', wave: null, model: SEEDANCE,
     args: { ...CLIP_ARGS, mode: 'video_edit' }, fallback: null, max_jobs: 1, per_second: true },
+  // Free-form image (the Studio's text-to-image on the person's own Higgsfield grant, GPT Image 2.5 flare, the same model and
+  // params as the Studio's wallet path). Not a wave item: the caller gives the prompt, aspect_ratio, quality and resolution, and
+  // the job is priced from the table row for its quality and resolution (jobs.js freeImageArguments). Optional reference media.
+  image_free: { ...IMAGE, model: GPT, args: { variant: 'flare' }, fallback: null, wave: null, free: true, max_jobs: 1 },
   voiceover: { tool: 'generate_audio', wave: 'output', model: SPEECH, args: { variant: 'elevenlabs', voice_type: 'preset' }, fallback: null, max_jobs: 1 },
 });
 export const VIDEO_MODELS = new Set([SEEDANCE]);

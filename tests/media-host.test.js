@@ -64,11 +64,11 @@ test('the inline app still gets all four app-only tools', () => {
   for (const name of [...UPLOADS, ...APP_TOOLS]) assert.equal(appOnlyAllowed(name, inline), true, name);
 });
 
-test('the allow list changes nothing else: only the two upload tools move across to the Studio', () => {
+test('the allow list changes nothing else: the two upload tools and the Studio press move across to the Studio', () => {
   const studioNames = new Set(names(studio()));
   const genericNames = new Set(names(negotiate({ clientInfo: { name: 'some-agent' }, scopes: ALL, service: mcpService })));
   const extra = [...studioNames].filter(n => !genericNames.has(n));
-  assert.deepEqual(extra.sort(), [...UPLOADS].sort());
+  assert.deepEqual(extra.sort(), [...UPLOADS, 'approve_provider_job'].sort());
   for (const tool of TOOLS.filter(t => !UPLOADS.includes(t.name))) {
     assert.equal(appOnlyAllowed(tool.name, studio()), appOnlyAllowed(tool.name, { surface: 'chat_exposed', allow_tools: [] }), tool.name);
   }

@@ -72,6 +72,7 @@ export function setPath(args, field, value) {
 export const WORKSPACE_RATIOS = Object.freeze(['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4']);
 export function routeArguments(name, route, args, promptField) {
   if (!String(promptField).startsWith('params.')) return args;
+  if (route.free) return freeImageArguments(name, route, args);
   const params = args?.params && typeof args.params === 'object' && !Array.isArray(args.params) ? args.params : {};
   const ratio = route.args?.aspect_ratio;
   const fields = [];
@@ -83,6 +84,22 @@ export function routeArguments(name, route, args, promptField) {
   if (fields.length) throw Object.assign(fail('route_mismatch'), { details: { route: name, fields } });
   const aspect = params.aspect_ratio ?? ratio;
   return { ...args, params: { ...params, model: route.model, ...(aspect !== undefined ? { aspect_ratio: aspect } : {}) } };
+}
+// image_free (the Studio's free-form image, GPT Image 2.5 flare): the caller names the aspect ratio, quality and resolution of the
+// same params the Studio's wallet path sends. Every value is checked, and a job whose quality and resolution have no row in the
+// price table (high at 1k has none) is refused: nothing is frozen that cannot be priced.
+export const FREE_IMAGE = Object.freeze({ aspect_ratio: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'], quality: ['medium', 'high'], resolution: ['1k', '2k'] });
+export function freeImageArguments(name, route, args) {
+  const params = args?.params && typeof args.params === 'object' && !Array.isArray(args.params) ? args.params : {};
+  const fields = [];
+  if (params.model !== undefined && params.model !== route.model) fields.push('model');
+  if (params.variant !== undefined && params.variant !== route.args.variant) fields.push('variant');
+  for (const [key, allowed] of Object.entries(FREE_IMAGE)) if (!allowed.includes(params[key])) fields.push(key);
+  if (fields.length) throw Object.assign(fail('invalid_request'), { details: { route: name, fields } });
+  if (tablePrice({ model: route.model, quality: params.quality, resolution: params.resolution }) === null) {
+    throw Object.assign(fail('price_not_in_table', 409), { details: { route: name, quality: params.quality, resolution: params.resolution } });
+  }
+  return { ...args, params: { ...params, model: route.model, variant: route.args.variant } };
 }
 const VIDEO_TOOL = /video/i;
 // Video renders at 480p standard bitrate unless the person asked for more: Higgsfield video models default to 720p.
@@ -262,7 +279,8 @@ export async function prepareProviderJob(ctx, p) {
       ...(STORYBOARD_GATED_ROUTES.has(p.route) ? { board: p.node ?? null } : {}),
       ...(dissect ? { dissect } : {}), ...(waiting.length ? { waiting_parent: { missing: waiting } } : {}),
     } });
-  if (!waiting.length) return jobResult(job);
+  // A free-form image shows its route-table price on the card (the price is a function of the frozen params, which the press binds).
+  if (!waiting.length) return jobResult(job, base.free ? { estimate_credits: tablePrice(args.params) } : {});
   const list = waiting.map(w => w.step + ' of ' + w.node).join('; ');
   return { ...jobResult(job, { waiting_parent: waiting }),
     summary: `Job ${job.job_id} waits for its parent image (${list}). It is not submitted. Prepare it again with a new idempotency_key once the parent is stored; the waiting job is never submitted and can be cancelled.` };
@@ -304,6 +322,13 @@ export async function executeProviderJob(ctx, p) {
       }
     }
   });
+}
+
+// wb10 Studio press: approves ONE prepared job of its owner, bound to the manifest_hash the card showed and the version it was shown
+// at. The SQL press (mwcp_execution_press, v20) checks owner, project, hash, version and state, is idempotent and records the press.
+// It submits nothing: execute_provider_job runs an approved job, once.
+export async function approveProviderJob(ctx, p) {
+  return jobResult(await ctx.repo.executionPress(ctx.owner, p));
 }
 
 const flagKind = (ctx, job, kind, message) => ctx.storyAtom.raiseFlag(ctx.owner, { project_id: job.project_id, kind, node: job.spec.association?.node ?? null, message });

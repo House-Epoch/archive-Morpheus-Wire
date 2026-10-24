@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
+import { approveProviderJob, cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
 import { ROUTES } from '../execution/routes.js';
 import { coded, waveItemRequest } from '../execution/waves.js';
@@ -108,6 +108,10 @@ export const executionTools = [
     description: 'Submit one unexpired, approved frozen request (the queue runner does this on its own). Refused while Story Atom is unreachable: nothing new starts then. ' +
       'Never resubmits a claimed job; timeout/crash outcomes require reconciliation.',
     input: z.object({ ...job, ...version }).strict(), run: executeProviderJob },
+  { ...write, name: 'approve_provider_job', title: 'Approve one prepared provider job (Studio press)', studioOnly: true,
+    description: 'The Studio\'s Approve on one prepared image card. Approves one prepared job of the owner, bound to the manifest_hash the card showed and the version it was shown at: ' +
+      'another hash, version or state is refused. Idempotent. Submits nothing: execute_provider_job runs the approved job once.',
+    input: z.object({ ...job, manifest_hash: z.string().regex(/^[a-f0-9]{64}$/), ...version }).strict(), run: approveProviderJob },
   { ...write, name: 'collect_provider_job', title: 'Collect and store a provider result', openWorld: true,
     description: 'For a job in response_received: read the provider\'s job status (no spend), download and verify each result, store it and link it with the job\'s association; ' +
       'links are handed to Story Atom or held while it is unreachable. A clip\'s dialogue is checked with Whisper and gets at most one automatic extension. ' +
