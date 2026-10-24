@@ -956,12 +956,14 @@ var f = [
 			// A merged name glides into the node that absorbed it and fades as it lands; a removed point fades in place.
 			let e = performance.now();
 			this.ghosts = this.ghosts.filter((t) => {
-				let n = Math.min(1, (e - t.t0) / (t.to ? 420 : 260)), r = 1 - (1 - n) ** 3, i = t.to ?? t;
+				let n = Math.min(1, (e - t.t0) / (t.to ? 420 : 260)), r = n < .5 ? 4 * n ** 3 : 1 - (-2 * n + 2) ** 3 / 2, i = t.to ?? t;
 				if (n >= 1 || t.to && (this.nodes.get(i.id) !== i || !Number.isFinite(i.x))) return !1;
-				return t.to && c.circle(i.x, i.y, i.r + 4 + 6 * r).stroke({
-					width: 1.5,
+				return t.to && c.circle(i.x, i.y, i.r + 5 + 7 * r).fill({
 					color: E(t.hue, 82, 70),
-					alpha: .5 * Math.sin(Math.PI * n)
+					alpha: .1 * Math.sin(Math.PI * n)
+				}).circle(i.x, i.y, i.r + 2 + 4 * r).fill({
+					color: E(t.hue, 82, 70),
+					alpha: .16 * Math.sin(Math.PI * n)
 				}), c.circle(t.x + (i.x - t.x) * r, t.y + (i.y - t.y) * r, Math.max(1.5, t.r * (1 - .4 * r))).fill({
 					color: E(t.hue, 82, 62),
 					alpha: t.a * (1 - n * n)
