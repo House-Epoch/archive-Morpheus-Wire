@@ -6,8 +6,9 @@ import { fileURLToPath } from 'node:url';
 import {
   runBinding, bindingPrompts, bindingTier1s, candidatesOf, compareGroups, compareItems, normGroups, expandReadings, stretches,
   indexGraph, canonicalMap, makeEvidence, pickCanonical, planPyramid, pyramidDepths, writeLocationParents,
+  nameMatches, nameEvidenceOf, contextAt, locationEvidence, windowAt, namesAny, NARROW, WIDE,
 } from './binding.mjs';
-import { mentionParentCands } from './mentions.mjs';
+import { mentionParentCands, locationWindow } from './mentions.mjs';
 import { STAGE2_MODES, runStage2Mode } from '../stage2-modes.mjs';
 import { loadDefs, IDENTITY_REASON, identityNote } from './schema.mjs';
 
