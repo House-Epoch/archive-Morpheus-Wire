@@ -40,8 +40,8 @@ test('the skill tool is in the model tools: closed schema, description under 260
   assert.equal(TOOLS[0].name, 'skill');
 });
 
-test('the twelve skill names are the contract names, in phase order', () => {
-  assert.deepEqual(SKILL_NAMES, ['story-first', 'pre-graph', 'graph-note', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
+test('the thirteen skill names are the contract names, in phase order', () => {
+  assert.deepEqual(SKILL_NAMES, ['story-first', 'pre-graph', 'graph-note', 'graph-edit', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
     'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard']);
 });
 
@@ -152,6 +152,29 @@ test('run: a folder without its entry function is no_entry', async () => {
 test('run: any name that is not one of the six picture skills is not_runnable', async () => {
   await assert.rejects(() => TOOLS[0].handler({}, { action: 'run', name: 'pre-graph', input: {} }), /not_runnable/);
   await assert.rejects(() => TOOLS[0].handler({}, { action: 'run', name: 'story-first', input: {} }), /not_runnable/);
+});
+
+test('load graph-edit on the real folder: its steps (when to use it, conversation-driven operation), under the cap', async () => {
+  const r = await TOOLS[0].handler({}, { action: 'load', name: 'graph-edit' });
+  assert.equal(r.name, 'graph-edit');
+  assert.match(r.steps, /^## When to use it/m);
+  assert.match(r.steps, /^## Conversation-driven operation/m);
+  assert.match(r.steps, /name: graph-edit/);
+  assert.doesNotMatch(r.steps, /^## What it does/m);
+  assert.ok(r.steps.length <= STEPS_CAP, 'length ' + r.steps.length);
+});
+
+test('run graph-edit: reaches its entry with the input and the Studio context; the input cannot replace the context', async () => {
+  await withTree({ 'skills/graph-edit/index.mjs': 'export async function graphEdit(args) { return { got: args }; }\n' }, async dir => {
+    const r = await handlerFor({ chatSkillsDir: dir, skillsDir: path.join(dir, 'skills') })(ctxObj, { action: 'run', name: 'graph-edit', input: { op: 'rename', ctx: 'evil', node: 'Julie' } });
+    assert.equal(r.got.ctx, ctxObj);
+    assert.equal(r.got.op, 'rename');
+    assert.equal(r.got.node, 'Julie');
+  });
+});
+
+test('run graph-edit on the real entry: no open project is refused by the entry itself', async () => {
+  await assert.rejects(() => TOOLS[0].handler({ project: null }, { action: 'run', name: 'graph-edit', input: { op: 'rename', node: 'Julie', name: 'X' } }), /no_project/);
 });
 
 test('through runTool: an unknown skill is a failed result, never a throw; a load returns the steps', async () => {

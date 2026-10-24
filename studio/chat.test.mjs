@@ -177,9 +177,9 @@ test('chat-skills notes carry version: 4 in frontmatter; loadSkillNotes strips i
   assert.doesNotMatch(loadSkillNotes(dir), /version: [23]/);
 });
 
-test('the skills catalog: all twelve names once each, in phase order, one line each', () => {
+test('the skills catalog: all thirteen names once each, in phase order, one line each', () => {
   const s = SYSTEM(P, ['story-atom']);
-  const names = ['story-first', 'pre-graph', 'graph-note', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
+  const names = ['story-first', 'pre-graph', 'graph-note', 'graph-edit', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
     'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard'];
   const catalog = s.split('\n').filter(l => l.startsWith('- '));
   assert.deepEqual(catalog.map(l => l.slice(2).split(':')[0]), names);
@@ -383,10 +383,11 @@ test('persona: every reply ends with exactly one specific question; the loop and
   assert.doesNotMatch(s, /At most 2/);
 });
 
-test('truthful rule: a change is claimed only from a tool result in this turn; a correction goes to graph_note at once', () => {
+test('truthful rule: a change is claimed only from a tool result in this turn; structural changes go to graph-edit at once', () => {
   const s = SYSTEM(P, ['story-atom']);
   assert.match(s, /Changes: say a change is made, sent or saved only from a tool result in this turn\./);
-  assert.match(s, /A correction goes to graph_note \(kind correction\) at once; never promise it without the call\./);
+  assert.match(s, /Rename, merge, nest, link, unlink, retire or move: load graph-edit, then run it at once\./);
+  assert.match(s, /Looks, ages and other story details: graph_note \(kind correction for a wrong one\)\./);
   assert.match(s, /If no tool can make the change, say plainly it cannot be done yet\./);
 });
 

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { obj } from '../tool-helpers.mjs';
 
-export const SKILL_NAMES = ['story-first', 'pre-graph', 'graph-note', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
+export const SKILL_NAMES = ['story-first', 'pre-graph', 'graph-note', 'graph-edit', 'add-source', 'create-cover', 'fill-media-fields', 'suggest-states',
   'generate-cast-references', 'generate-location-references', 'generate-prop-references', 'make-references', 'build-storyboard'];
 
 // The six picture skills: the entry function in their index.mjs, and the existing tool they run through while the folder is missing.
@@ -19,6 +19,8 @@ const PICTURE = {
   'suggest-states': { fn: 'suggestStates', use: 'states' },
   'build-storyboard': { fn: 'buildStoryboard', use: 'wave storyboards' },
 };
+// What the skill tool can run: the six picture skills, and graph-edit (its entry in skills/graph-edit/index.mjs).
+const RUNNABLE = { ...PICTURE, 'graph-edit': { fn: 'graphEdit' } };
 export const STEPS_CAP = 6000;
 
 /** A note or SKILL.md text without its YAML frontmatter, with CRLF normalized and trailing spaces removed. */
@@ -58,7 +60,7 @@ const notYet = name => ({ available: false, use: PICTURE[name]?.use ?? null, tel
 export function skillTool(dirs) {
   return {
     name: 'skill',
-    description: 'Skill steps: load before a skill\'s first use, then follow them. run: picture skills only. Never name skills to the person.',
+    description: 'Skill steps: load before a skill\'s first use, then follow them. run: picture skills and graph-edit. Never name skills to the person.',
     params: obj({
       action: { type: 'string', enum: ['load', 'run'] },
       name: { type: 'string', maxLength: 60 },
@@ -72,7 +74,7 @@ export function skillTool(dirs) {
         if (steps === null) return notYet(name);
         return { name, steps: steps.slice(0, STEPS_CAP), tell: null };
       }
-      const spec = PICTURE[name];
+      const spec = RUNNABLE[name];
       if (!spec) throw new Error('not_runnable');
       const file = path.join(dirs.skillsDir, name, 'index.mjs');
       if (!existsSync(file)) return notYet(name);
