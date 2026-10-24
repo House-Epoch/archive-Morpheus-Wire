@@ -40,7 +40,8 @@ export function redact(value, depth = 0) {
   if (Array.isArray(value)) return value.slice(0, 30).map(v => redact(v, depth + 1));
   const out = {};
   for (const [k, v] of Object.entries(value).slice(0, 60)) {
-    if (SECRET_KEY.test(k)) out[k] = v ? '[redacted]' : v;
+    // Counts and flags are never secrets (prompt_tokens, has_token); only string or object values under a secret key are masked.
+    if (SECRET_KEY.test(k) && typeof v !== 'number' && typeof v !== 'boolean') out[k] = v ? '[redacted]' : v;
     else if (CONTENT_KEY.test(k) && v != null) out[k] = '[omitted ' + (typeof v === 'string' ? v.length + ' chars' : Buffer.isBuffer(v) ? v.length + ' bytes' : typeof v) + ']';
     else out[k] = redact(v, depth + 1);
   }
