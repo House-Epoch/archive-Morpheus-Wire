@@ -805,3 +805,75 @@ test('an about id that is not a node is kept as text in the delivery, never drop
   assert.equal(t.mesh.receipt('inbox_1').status, 'applied');
   assert.ok(allEmpty(t.mesh.status()));
 });
+
+// ---- directive 69 3a: content over the hop cap is written as text; the cap stops routing only
+test('over the hop cap: no correction is routed on; the content is written as notes on the node it is about and the receipt says where', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }, { kind: 'setting', name: 'Port City', description: 'A port.', time_points: ['time_point_0001'] }] });
+  const [mara, port] = sa.g.nodes.map(n => n.id);
+  const t = make({ sa, config: { ...CONFIG, hopsMax: 0 },
+    postman: body => (body.items[0].type === 'note' ? { deliveries: [{ item: body.items[0].item, level: 4, fragment: body.items[0].text, about: [mara], why: 'w' }], none: [] } : settle(body)),
+    level: (L) => (L === 4 ? { update: [{ node: port, item: 'inbox_1', add_description: 'Always raining.', set_description: null, set_fields: null, add_born_from: [], fields: null, inferred: false, based_on: [] }] } : {}) });
+  await t.mesh.inbox({ kind: 'note', text: 'Mara wants to leave the port city, where it is always raining.' });
+  await t.mesh.idle();
+  assert.equal(t.asks.filter(a => a.who === 'postman').flatMap(a => a.body.items).filter(i => i.type === 'correction').length, 0, 'the cap stops routing: no correction is posted');
+  assert.equal(sa.node('Port City').description, 'A port.', 'the description is not written over the cap');
+  assert.match(sa.node('Port City').fields.notes, /^Over the hop cap \(L4 -> L2, setting\): Update setting \S+ "Port City"/m);
+  const r = t.mesh.receipt('inbox_1');
+  assert.equal(r.status, 'applied');
+  assert.deepEqual(r.landed.map(x => x.landed_on.map(n => n.name)), [['Port City']]);
+  assert.match(r.receipt, /Over the hop cap, kept as notes: L4 to L2: Port City \(setting\)/);
+  assert.ok(ev(t, 'over_cap').length === 1);
+  assert.equal(t.mesh.status().rejected.total, 0);
+  assert.ok(allEmpty(t.mesh.status()));
+});
+
+test('over the hop cap with no node about: the text lands on the first node of the level it was headed for (a name in the text first)', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }, { kind: 'goals', name: 'Escape plan', description: 'Plan A.', time_points: ['time_point_0001'] }] });
+  const t = make({ sa, config: { ...CONFIG, hopsMax: 0 },
+    postman: body => (body.items[0].type === 'note' ? { deliveries: [{ item: body.items[0].item, level: 4, fragment: body.items[0].text, about: [], why: 'w' }], none: [] } : settle(body)),
+    level: (L, body) => (L === 4 && body.items[0].type === 'note' ? { add: [{ kind: 'goals', item: 'inbox_1', name: 'Leave the port', description: 'Mara wants to leave.', time_points: ['time_point_0001'], born_from: [sa.g.nodes[0].id], inferred: false, based_on: [] }] } : {}) });
+  await t.mesh.inbox({ kind: 'note', text: 'Mara wants to leave the port city.' });
+  await t.mesh.idle();
+  assert.equal(sa.node('Leave the port'), undefined, 'the over-cap goal is not created as a node');
+  assert.match(sa.node('Escape plan').fields.notes, /^Over the hop cap \(L4 -> L5, goals\): Add goals "Leave the port"/m);
+  const r = t.mesh.receipt('inbox_1');
+  assert.deepEqual(r.landed.map(x => x.landed_on.map(n => n.name)), [['Escape plan']]);
+  assert.equal(r.status, 'applied');
+});
+
+test('over the hop cap with no node at the target level: the text is kept on the receipt only, and the receipt says so', async () => {
+  const sa = fakeSA({ nodes: [{ kind: 'characters', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'] }] });
+  const before = sa.g.nodes.length;
+  const t = make({ sa, config: { ...CONFIG, hopsMax: 0 },
+    postman: body => (body.items[0].type === 'note' ? { deliveries: [{ item: body.items[0].item, level: 4, fragment: body.items[0].text, about: [], why: 'w' }], none: [] } : settle(body)),
+    level: (L, body) => (L === 4 && body.items[0].type === 'note' ? { add: [{ kind: 'goals', item: 'inbox_1', name: 'Leave the port', description: 'Mara wants to leave.', time_points: ['time_point_0001'], born_from: [sa.g.nodes[0].id], inferred: false, based_on: [] }] } : {}) });
+  await t.mesh.inbox({ kind: 'note', text: 'Mara wants to leave the port city.' });
+  await t.mesh.idle();
+  assert.equal(sa.g.nodes.length, before);
+  const r = t.mesh.receipt('inbox_1');
+  assert.equal(r.landed.length, 1);
+  assert.equal(r.landed[0].landed_on, null);
+  assert.match(r.receipt, /receipt only, no node at that level/);
+  assert.equal(r.status, 'applied');
+});
+
+// ---- directive 69 3b: Story Atom's rejected writes, per level and total, in the status and the saved state
+test('status and saved state count Story Atom rejected writes per level and in total (every write result)', async () => {
+  const sa = fakeSA();
+  let rejectOnce = true;
+  const orig = sa.call.bind(sa);
+  sa.call = async (name, args) => {
+    if (name === 'story_atom_change' && rejectOnce && args.forms.characters) { rejectOnce = false; return { structuredContent: { written: 0, rejected: [{ entry: args.forms.characters[0] }] } }; }
+    return orig(name, args);
+  };
+  const t = make({ sa,
+    postman: body => (body.items[0].type === 'note' ? { deliveries: [{ item: body.items[0].item, level: 4, fragment: body.items[0].text, about: [], why: 'w' }], none: [] } : settle(body)),
+    level: (L, body) => (L === 4 && body.items[0].type === 'note' ? { add: [{ kind: 'characters', item: 'inbox_1', name: 'Mara', description: 'A pilot.', time_points: ['time_point_0001'], born_from: [], inferred: false, based_on: [] }] } : {}) });
+  await t.mesh.inbox({ kind: 'note', text: 'Mara is 40.' });
+  await t.mesh.idle();
+  const s = t.mesh.status();
+  assert.deepEqual(s.rejected, { total: 1, by_level: { L1: 0, L2: 0, L3: 0, L4: 1, L5: 0, L6: 0 } });
+  assert.equal(Object.values(s.rejected.by_level).reduce((a, b) => a + b, 0), s.rejected.total);
+  assert.equal(s.completed.find(c => c.level === 4).rejected, 1);
+  assert.equal(t.store.data.rejected.total, 1, 'the count is saved with the state');
+});

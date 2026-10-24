@@ -126,6 +126,7 @@ const freshMesh = project => ({
   project, mode: 'mesh', started: false, seq: 0, user_seq: 0, post_seq: 0, delivery_seq: 0,
   postbox: [], postman: null, inboxes: Object.fromEntries(LEVELS.map(L => [L, []])), running: Object.fromEntries(LEVELS.map(L => [L, null])),
   receipts: {}, ripple_counts: {}, provenance: {}, completed: [], failed: [], max_parallel: 0, runs: 0, last_error: null, postman_log: [],
+  rejected: { total: 0, by_level: Object.fromEntries(LEVELS.map(L => ['L' + L, 0])) },   // Story Atom's rejected writes: every write result, per level and total (directive 69 3b)
 });
 const POSTMAN_LOG_MAX = 20;
 
@@ -224,6 +225,7 @@ export class GraphNoteMesh extends GraphNoteBase {
       inboxes: Object.fromEntries(LEVELS.map(L => ['L' + L, s.inboxes[L].map(view)])),
       completed: s.completed.map(c => ({ ...c })), failed: s.failed.map(({ items, ...f }) => ({ ...f, items: arr(items).map(i => i.item) })),
       receipts: Object.values(s.receipts).map(clone), runs: s.runs, last_error: s.last_error,
+      rejected: { total: s.rejected.total, by_level: { ...s.rejected.by_level } },
     };
   }
 
@@ -295,9 +297,10 @@ export class GraphNoteMesh extends GraphNoteBase {
     const rip = r.ripples.length ? ' Ripples: ' + r.ripples.map(x => `L${x.level} ${x.status}`).join(', ') + '.' : '';
     const open = r.ripples.filter(d => d.status === 'queued' || d.status === 'running');
     const waiting = open.length ? open.map(x => `L${x.level} ${x.status}`).join(', ') : 'changes not yet routed';
+    const landed = arr(r.landed).length ? ' Over the hop cap, kept as notes: ' + r.landed.map(x => `L${x.from_level} to L${x.level}: ${x.landed_on ? x.landed_on.map(n => `${n.name} (${n.kind})`).join(', ') : 'receipt only, no node at that level'}`).join('; ') + '.' : '';
     const tail = rippling ? ` Deliveries applied. Ripples still in flight: ${waiting}. Not applied yet.` : ` ${failed ? 'Failed' : 'Applied'} at ${r.applied_at}.`;
     return `${r.kind[0].toUpperCase() + r.kind.slice(1)} ${r.id} (seq ${r.seq}, ${r.at}) was routed to ${uniq(done.map(d => 'L' + d.level)).join(', ') || 'no level'}. `
-      + done.map(d => `L${d.level} ${d.status}: ${d.applied || d.fragment.slice(0, 160)}`).join(' ') + rip + tail;
+      + done.map(d => `L${d.level} ${d.status}: ${d.applied || d.fragment.slice(0, 160)}`).join(' ') + rip + landed + tail;
   }
   /**
    * One delivery of a postbox item into a level inbox. A change report's delivery is a ripple and obeys the ripple cap.
@@ -577,7 +580,7 @@ export class GraphNoteMesh extends GraphNoteBase {
         if (acc.bounced.has(i.delivery)) continue;
         this._markDelivery(i, { status: 'applied', applied: acc.receipts.get(i.item) ?? (changed.length ? `L${L}: ${stats.added} added, ${stats.updated} updated, ${stats.links} linked` : `L${L}: nothing new to write`), done_at: now() });
       }
-      s.completed.push({ level: L, at: now(), items: uniq(batch.map(i => i.item)), added: stats.added, updated: stats.updated, links: stats.links, converted: stats.converted, bounced: stats.bounced, notes_written: stats.notes_written });
+      s.completed.push({ level: L, at: now(), items: uniq(batch.map(i => i.item)), added: stats.added, updated: stats.updated, links: stats.links, converted: stats.converted, bounced: stats.bounced, notes_written: stats.notes_written, rejected: stats.rejected });
       s.last_error = null;   // the batch went through: its earlier error is no longer the current one
     } catch (e) {
       const error = String(e?.message ?? e).slice(0, 600);
@@ -586,6 +589,8 @@ export class GraphNoteMesh extends GraphNoteBase {
       for (const i of batch) if (!acc.bounced.has(i.delivery)) this._markDelivery(i, { status: 'failed', applied: error });
       this._emit('specialist_failed', { level: L, error });
     }
+    s.rejected.by_level[`L${L}`] = (s.rejected.by_level[`L${L}`] ?? 0) + stats.rejected;   // every write result of this batch, success or failure
+    s.rejected.total += stats.rejected;
     s.running[L] = null;
     this._checkReceipts(batch.flatMap(i => arr(i.origin_notes)));
     await this._save();
@@ -598,9 +603,8 @@ export class GraphNoteMesh extends GraphNoteBase {
     const src = from.length ? from : batch;
     const hops = Math.max(0, ...src.map(i => i.hops ?? 0)) + 1;
     const origin_notes = uniq(src.flatMap(i => arr(i.origin_notes)));
-    if (hops > this.opt('hopsMax')) {   // forwarded too often: kept on the receipt and in the event log, never written by a non-owner
-      for (const r of origin_notes.map(id => this.state.receipts[id]).filter(Boolean)) (r.unplaced ||= []).push({ from_level: L, level, text });
-      this._emit('unplaced', { level: L, to_level: level, origin_notes, text: text.slice(0, 300) });
+    if (hops > this.opt('hopsMax')) {   // the cap stops routing (no correction is posted); the content is still written, as text, by _landOverCap
+      (stats.over_cap ||= []).push({ from_level: L, level, kind, text, about, origin_notes, hops });
       return;
     }
     const top = src.reduce((a, b) => (b.seq > a.seq ? b : a), src[0]);
@@ -608,6 +612,42 @@ export class GraphNoteMesh extends GraphNoteBase {
       hops, origin_seq: top?.seq, origin_at: top?.at });
     stats.converted++;
     this._emit('converted', { level: L, to_level: level, kind, origin_notes });
+  }
+
+  /**
+   * Content over the hop cap (directive 69 3a): written as notes text on the node(s) it is about; without one, on the nearest node of the
+   * level it was headed for (a node of that level named in the text, else the first node of that level in the graph). With no node
+   * at that level at all, the text lands on the receipt only. Every receipt it came from says where it landed. Nothing is dropped.
+   */
+  async _landOverCap(L, over, ctx, stats) {
+    if (!over.length) return;
+    const defs = await this._dag();
+    const g = await this._graph();
+    const ix = indexOf(g);
+    const byKind = {};
+    for (const o of over) {
+      const text = str(o.text);
+      let targets = arr(o.about).map(id => ix.byId.get(id)).filter(Boolean);
+      if (!targets.length) {
+        const here = g.nodes.filter(n => this._levelOf(defs, n) === o.level);
+        const named = here.filter(n => str(n.name).trim().length >= 3 && text.toLowerCase().includes(str(n.name).trim().toLowerCase()));
+        targets = named.length ? named : here.slice(0, 1);
+      }
+      const line = `Over the hop cap (L${o.from_level} -> L${o.level}, ${o.kind || 'content'}): ${text}`;
+      for (const n of targets) {
+        (byKind[n.kind] ||= []);
+        let e = byKind[n.kind].find(x => x.node === n.id);
+        if (!e) { e = { node: n.id, expected_version: n.version }; byKind[n.kind].push(e); }
+        e.notes = [e.notes, line].filter(Boolean).join('\n');
+      }
+      const rec = { from_level: o.from_level, level: o.level, text: text.slice(0, 300), landed_on: targets.length ? targets.map(n => ({ node: n.id, name: n.name, kind: n.kind })) : null };
+      for (const r of arr(o.origin_notes).map(id => this.state.receipts[id]).filter(Boolean)) { (r.landed ||= []).push(rec); this._refreshReceipt(r); }
+      this._emit('over_cap', { level: L, to_level: o.level, origin_notes: o.origin_notes, landed_on: rec.landed_on ? rec.landed_on.map(n => n.node) : [] });
+    }
+    if (Object.keys(byKind).length) {
+      const w = await this._change(byKind, null, ctx);
+      stats.updated += w.written; stats.rejected += w.rejected;
+    }
   }
 
   /** Writes one specialist decision: own-level adds, updates (replace = latest note wins), links; the rest is forwarded. */
@@ -711,6 +751,8 @@ export class GraphNoteMesh extends GraphNoteBase {
     }
     // (4) links (pointers; they may point to any level's nodes). A link with no node at either end goes to L4 as information, like the unattached ones above.
     for (const x of await this._writeLinks(plan.links, stats, ctx)) this._forward(L, batch, { level: 4, kind: 'information', text: describe('Link with no node at either end', x), item: null }, stats);
+    // (4b) content over the hop cap is written as text where it belongs (directive 69 3a); the cap only stopped its routing
+    await this._landOverCap(L, stats.over_cap?.splice(0) ?? [], ctx, stats);
     // (5) what changed, for the change report
     const g2 = await this._graph();
     const before = new Map(g0.nodes.map(n => [n.id, n]));
