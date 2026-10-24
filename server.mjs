@@ -19,7 +19,7 @@
 import express from 'express';
 import { cloudConfig, sdkConfig, storyAtomConfig } from './chatgpt-config.mjs';
 import { mountOAuthGateway } from './oauth-gateway.mjs';
-import { SPA_ROUTE, studioUnavailable } from './studio-guard.mjs';
+import { SPA_ROUTE, studioGate } from './studio-guard.mjs';
 import path from 'node:path';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -457,8 +457,9 @@ app.put('/api/admin/upload', async (req, res) => {
 });
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
-// The Studio is not deployed on this site: its API says so in JSON instead of falling through to the page.
-app.use('/studio-api', studioUnavailable);
+// The Studio is a separate service (STUDIO_INTERNAL_URL, private network). Unset: its API says so in JSON
+// instead of falling through to the page. Set: the request is streamed to the Studio service unchanged.
+app.use('/studio-api', studioGate(env.STUDIO_INTERNAL_URL, { log }));
 
 if (existsSync(dist)) {
   // Built assets carry a content hash in their names, so they can be cached for good.
