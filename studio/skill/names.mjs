@@ -43,6 +43,10 @@ const SUFFIX_RE = new RegExp(
   'i',
 );
 
+// Scene heading wrapping: a leading INT./EXT. (or I/E) and a trailing time of day after a dash.
+const SCENE_PREFIX_RE = /^(?:INT|EXT|INT\/EXT|I\/E)\.?\s+/i;
+const SCENE_SUFFIX_RE = /\s+-\s+(?:DAY|NIGHT|MORNING|AFTERNOON|EVENING|DUSK|DAWN|CONTINUOUS|LATER)$/i;
+
 function clean(raw) {
   return String(raw ?? '')
     .replace(/\([^)]*\)/g, ' ')
@@ -64,7 +68,8 @@ function isCapWord(word) {
  * @returns {1|2|3|4|5|6}
  */
 export function nameTier(name) {
-  let s = clean(name);
+  // a scene heading wrapped around a place ('INT. JULIE APARTMENT - NIGHT') is the place's name, not a description
+  let s = clean(name).replace(SCENE_PREFIX_RE, '').replace(SCENE_SUFFIX_RE, '').trim();
   if (!s) return 6;
   if (PRONOUNS.has(s.toLowerCase())) return 5;
 

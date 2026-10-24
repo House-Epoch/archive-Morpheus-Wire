@@ -1,6 +1,6 @@
 // Slice tool for the binding calls: the model reads verbatim source by node or time point id, then answers.
 // Pure ESM, no top-level side effects.
-import { tieredMessages } from './schema.mjs';
+import { tieredMessages, responseFormat, cacheKey } from './schema.mjs';
 
 export const SLICE_TOOL = {
   type: 'function',
@@ -110,15 +110,19 @@ export async function toolLoop(ask, {
   const usage = { input: 0, output: 0, reasoning: 0, cached: 0 };
   let text = '';
   let rounds = 0;
+  let answerFormat = null;
 
   for (let round = 1; ; round++) {
     rounds = round;
     const lastRound = round >= maxRounds;
+    // the same ask arguments as tieredCall (schema.mjs): wrapped response format, cache key, prompt
     const out = await ask({
-      callType, model, system: tier1, messages, tools: lastRound ? undefined : tools,
-      responseFormat: format ?? undefined, effort, maxTokens, signal, config,
+      callType, model, system: tier1, prompt: [tier2, tier3].filter(Boolean).join('\n\n'), messages, tools: lastRound ? undefined : tools,
+      responseFormat: format ? responseFormat(callType, format) : undefined, cacheKey: cacheKey(callType, tier1, tier2),
+      effort, maxTokens, signal, config,
     });
     for (const k of Object.keys(usage)) usage[k] += num(out?.[k]);
+    answerFormat = out?.format ?? answerFormat;
 
     const calls = Array.isArray(out?.calls) ? out.calls : [];
     if (!calls.length || lastRound) { text = out?.text ?? ''; break; }
@@ -139,5 +143,5 @@ export async function toolLoop(ask, {
     }
   }
 
-  return { text, rounds, toolCalls, ...usage };
+  return { text, rounds, toolCalls, ...usage, format: answerFormat };
 }

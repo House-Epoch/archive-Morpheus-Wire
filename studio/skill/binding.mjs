@@ -8,10 +8,13 @@ import { contextBlock } from './context-block.mjs';
 import { answerOf } from '../pregraph.mjs';
 import {
   loadDefs, schemaBlock, rosterBlock, tieredCall, usageFields, S, idField, newVsReused, nameKey, loadPrompt, tier1Text,
-  identityConflict, identityNote, IDENTITY_REASON, prepareWrite, sendDeferredNotes, deferredForms, ENUM_BUDGET, castMention,
+  identityConflict, identityNote, IDENTITY_REASON, prepareWrite, sendDeferredNotes, deferredForms, ENUM_BUDGET, castMention, cacheKey,
 } from './schema.mjs';
 // mentions.mjs imports this module too (a cycle with no top-level use on either side): mentionClass judges a name as a mention or a place
 import { mentionClass as mentionClassOf } from './mentions.mjs';
+import { bestName, bestMember } from './names.mjs';
+import { headingOnly, smallestFirst } from './places.mjs';
+import { SLICE_TOOL, fullListBlock, toolLoop } from './slice-tool.mjs';
 
 export const CHUNK = 60;            // nodes per round 1 / wardrobe call
 export const STRETCH = 40;          // time points per dialogue / action call
@@ -19,6 +22,9 @@ export const ROSTER_PAD = 2;        // time points of roster context around a st
 export const WRITE_CHUNK = 150;     // semantic entries per story_atom_change
 export const TOD_CHUNK = 200;       // time point writes per story_atom_change
 export const EVIDENCE_WORDS = 150;  // word budget of one node's evidence (about 200 tokens)
+export const SLICE_LOG_CAP = 50;    // read_slices arguments kept on one model row
+// round 1 kinds sent as ONE call holding the whole list (never chunked); the model reads the source through read_slices
+const FULL_LIST_KINDS = new Set(['characters', 'locations', 'props']);
 export const READINGS = ['dawn', 'morning', 'midday', 'afternoon', 'late_afternoon', 'dusk', 'evening', 'night'];
 // Add Source (directive 62): with ctx.scope (a Set of time point ids) Binding works on those time points only. The rest of the
 // graph stays as read-only context (candidates, rosters, identities); groups, readings, stretches and mentions outside it are not written.
@@ -93,7 +99,12 @@ export function answerFormat(defs, callType, ids = null) {
   });
   switch (kind) {
     case 'locations': return S.obj({ groups: groups(), parents: S.arr(parentItem(), 'PARENTS: one entry per location that sits inside another place; [] when none') });
-    case 'characters': case 'props': return S.obj({ groups: groups() });
+    // personas: two characters that are one person under different names (a persona and its alias); a link, never a group
+    case 'characters': return S.obj({
+      groups: groups(),
+      personas: S.arr(S.obj({ a: own(), b: own(), evidence: S.str('the exact source words that show the two names are one person in two personas; empty when none') })),
+    });
+    case 'props': return S.obj({ groups: groups() });
     case 'time_of_day': {
       const reading = () => S.enum(defs.timeOfDay, 'time of day reading');
       return variant === 'tiebreak'
@@ -175,7 +186,6 @@ function refsNews(decision, snap) {
 // ---------------------------------------------------------------- pure helpers
 export const normName = s => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const nameTokens = s => normName(s).split(' ').filter(t => t.length >= 3 && !STOP.has(t));
-const longest = names => names.reduce((best, n) => (String(n ?? '').length > best.length ? String(n) : best), '');
 const chunkOf = (arr, size) => Array.from({ length: Math.ceil(arr.length / size) }, (_, i) => arr.slice(i * size, (i + 1) * size));
 const uniq = list => [...new Set(list)];
 
@@ -217,7 +227,8 @@ export function normGroups(list, valid, nameOf = id => id) {
     if (members.length < 2) continue;
     members.forEach(id => seen.add(id));
     out.push({
-      canonical: typeof g.canonical === 'string' && g.canonical.trim() ? g.canonical.trim() : longest(members.map(nameOf)),
+      // the model's canonical is one candidate among the member names: a description never wins over a name
+      canonical: String(bestName([typeof g.canonical === 'string' ? g.canonical : '', ...members.map(nameOf)]) ?? '').trim(),
       members, evidence: Array.isArray(g.evidence) ? g.evidence.filter(x => typeof x === 'string') : [],
       ...(typeof g.why === 'string' ? { why: g.why } : {}),
     });
@@ -243,7 +254,7 @@ export function compareGroups(a, b) {
   for (const id of new Set([...ca.keys(), ...cb.keys()])) if ((ca.get(id) ?? id) !== (cb.get(id) ?? id)) disputed.add(id);
   const agreed = a.filter(g => g.members.every(id => !disputed.has(id))).map(g => {
     const other = b.find(h => key(h) === key(g));
-    return { ...g, canonical: longest([g.canonical, other?.canonical]) };
+    return { ...g, canonical: bestName([g.canonical, other?.canonical]) };
   });
   return { agreed, disputed };
 }
@@ -282,12 +293,49 @@ export function expandReadings(changes, tpIds) {
   return out;
 }
 
-/** The node that carries the identity: the member whose normName equals the canonical name, else the longest-named member. */
+/** The node that carries the identity: the member whose normName equals the canonical name, else the strongest name (names.mjs bestMember). */
 export function pickCanonical(group, nodes) {
   const cn = normName(group.canonical);
   const hit = group.members.find(id => normName(nodes.get(id)?.name) === cn);
   if (hit) return hit;
-  return group.members.reduce((best, id) => (String(nodes.get(id)?.name ?? '').length > String(nodes.get(best)?.name ?? '').length ? id : best), group.members[0]);
+  return bestMember(group.members, id => nodes.get(id)?.name, id => nodes.get(id)?.time_points?.length ?? 0) ?? group.members[0];
+}
+
+/** The member names and their time point counts (bestName input): one count per name. */
+const namesOf = (nodes, ids) => {
+  const names = ids.map(id => nodes.get(id)?.name ?? id);
+  const counts = new Map(ids.map(id => [nodes.get(id)?.name ?? id, nodes.get(id)?.time_points?.length ?? 0]));
+  return { names, counts };
+};
+
+/**
+ * Personas (answer `personas: [{a, b}]`): two different ids, each pair once. A persona pair is a link, never a group.
+ * Returns [{a, b}] restricted to the valid ids.
+ */
+export function normPersonas(list, valid) {
+  const seen = new Set(), out = [];
+  for (const p of Array.isArray(list) ? list : []) {
+    if (!p || typeof p !== 'object' || typeof p.a !== 'string' || typeof p.b !== 'string') continue;
+    if (p.a === p.b || !valid.has(p.a) || !valid.has(p.b)) continue;
+    const key = [p.a, p.b].sort().join('\u0001');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ a: p.a, b: p.b });
+  }
+  return out;
+}
+
+/** Groups with a persona pair split: the second persona leaves the group; a group left with one member is dropped. */
+export function splitPersonas(groups, personas) {
+  let out = groups;
+  for (const { a, b } of personas) {
+    out = out.flatMap(gr => {
+      if (!gr.members.includes(a) || !gr.members.includes(b)) return [gr];
+      const members = gr.members.filter(id => id !== b);
+      return members.length >= 2 ? [{ ...gr, members }] : [];
+    });
+  }
+  return out;
 }
 
 /** Start/end indices of stretches of `size` time points overlapping by 1 that hold at least one of the given indices. */
@@ -473,23 +521,36 @@ async function recordWrite(ctx, round, name, tally, decision) {
  * snapshot roster (ctx.snap), Tier 3 = the call's body. The model row carries the cost fields of the LAST attempt (call_type,
  * response_format, cache_key, tier1_hash, tier2_hash); cached_tokens / uncached_tokens are summed over all attempts.
  */
-async function callBinding(ctx, { round, kind, job, variant = '', body, snap: given = null }) {
+async function callBinding(ctx, { round, kind, job, variant = '', body, snap: given = null, tools = null, listNodes = [] }) {
   const { config, ask, record, project, signal, context = null } = ctx;
   const defs = ctx.defs ??= await loadDefs();
   const snap = given ?? (ctx.snap ??= makeSnap(defs, indexGraph({})));
   const callType = variant ? `binding_${variant}_${kind}` : `binding_${kind}`;
-  const tier1 = tier1For(defs, callType), tier2 = snap.tier2, tier3 = contextBlock(context) + JSON.stringify(body), format = snap.format(callType);
+  const tier1 = tier1For(defs, callType), tier2 = snap.tier2, format = snap.format(callType);
+  // tools (the indexed graph): the whole list is the body and the source is read through read_slices, not sent in the body
+  const tier3 = tools
+    ? contextBlock(context) + fullListBlock(tools, listNodes) + '\n\nCANDIDATES (hints only): ' + JSON.stringify(body?.candidates ?? [])
+    : contextBlock(context) + JSON.stringify(body);
   // the tie-break input is kept so it can be shown afterwards (names only: Nik, pronouns vs names)
   if (variant === 'tiebreak') try { await record?.({ kind: 'binding_tiebreak_input', project, call_type: callType, job, body: JSON.stringify(body).slice(0, 20000) }); } catch { /* recording never blocks */ }
   const effort = config.bindingEffort ?? 'high';
   const started = new Date(), t0 = Date.now();
   let attempts = 0, input = 0, output = 0, reasoning = 0, cached = 0, uncached = 0, text = '', decision = null, outcome = 'unparsed';
   let fields = usageFields(null, callType, tier1, tier2);
+  let toolRounds = 0;
+  const readSlices = [];
   for (let i = 0; i < ATTEMPTS && !signal?.aborted; i++) {
     attempts++;
     let res;
     try {
-      res = await tieredCall(ask, { callType, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens: config.repairMaxTokens, signal, config });
+      if (tools) {
+        const loop = await toolLoop(ask, {
+          callType, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens: config.repairMaxTokens, signal, config, g: tools, maxRounds: 8,
+          onTool: ({ name, args }) => { if (name === 'read_slices' && readSlices.length < SLICE_LOG_CAP) readSlices.push(args); },
+        });
+        toolRounds += loop.rounds;
+        res = { out: loop, fields: usageFields({ ...loop, cache_key: cacheKey(callType, tier1, tier2) }, callType, tier1, tier2) };
+      } else res = await tieredCall(ask, { callType, tier1, tier2, tier3, format, model: config.repairModel, effort, maxTokens: config.repairMaxTokens, signal, config });
     } catch {
       outcome = 'failed';
       continue;
@@ -513,6 +574,7 @@ async function callBinding(ctx, { round, kind, job, variant = '', body, snap: gi
     input_tokens: input, output_tokens: output, total_tokens: input + output, reasoning_tokens: reasoning,
     ...fields, cached_tokens: cached, uncached_tokens: uncached, ...newVsReused({ refs, news }, snap.ids, snap.names),
     ms: Date.now() - t0, attempts, outcome, raw: text.slice(0, 4000), decision,
+    ...(tools ? { tool_calls: toolRounds, read_slices: readSlices } : {}),
     started_at: started.toISOString(), ended_at: new Date().toISOString(),
   });
   return decision;
@@ -541,18 +603,23 @@ async function resolveDoubled(ctx, o) {
     return {
       groups: Object.fromEntries(groupKeys.map(k => [k, normGroups(d[k], o.valid, o.nameOf)])),
       items: Object.fromEntries(Object.keys(itemSpecs).map(k => [k, normItems(d[k], o.valid)])),
+      personas: normPersonas(d.personas, o.valid),
     };
   };
-  const emit = n => ({ ...Object.fromEntries(groupKeys.map(k => [k, n.groups[k]])), ...Object.fromEntries(Object.keys(itemSpecs).map(k => [k, [...n.items[k].values()]])) });
+  const emit = n => ({
+    ...Object.fromEntries(groupKeys.map(k => [k, n.groups[k]])), ...Object.fromEntries(Object.keys(itemSpecs).map(k => [k, [...n.items[k].values()]])),
+    ...(o.personas ? { personas: n.personas } : {}),
+  });
   // every answer's entries for the item keys, unmerged (directive 59: the parent candidates of every answer count as votes)
   const allRaw = (...ns) => Object.fromEntries(Object.keys(itemSpecs).map(k => [k, ns.flatMap(n => (n ? [...n.items[k].values()] : []))]));
+  const call = (job, body) => callBinding(ctx, { round: o.round, kind: o.kind, job, body, tools: o.tools ?? null, listNodes: o.listNodes ?? [] });
   if (!doubledOn(ctx)) {
     // Nik (FINAL): one call per row or chunk, no doubled pair and no tie-break; the second full pass is the check.
-    const S = norm(await callBinding(ctx, { round: o.round, kind: o.kind, job: o.job, body: o.body }));
+    const S = norm(await call(o.job, o.body));
     return S ? { merged: emit(S), raw: allRaw(S), disputed: 0, tiebreak: false, doubled: false }
       : { merged: emit(norm({})), raw: allRaw(), disputed: 0, tiebreak: false, doubled: false, failed: true };
   }
-  const [A, B] = (await Promise.all(['a', 'b'].map(s => callBinding(ctx, { round: o.round, kind: o.kind, job: `${o.job}_${s}`, body: o.body })))).map(norm);
+  const [A, B] = (await Promise.all(['a', 'b'].map(s => call(`${o.job}_${s}`, o.body)))).map(norm);
   if (!A && !B) return { merged: emit(norm({})), raw: allRaw(), disputed: 0, tiebreak: false, doubled: false, failed: true };
   if (!A || !B) return { merged: emit(A ?? B), raw: allRaw(A ?? B), disputed: 0, tiebreak: false, doubled: false };
 
@@ -568,6 +635,8 @@ async function resolveDoubled(ctx, o) {
     c.disputed.forEach(id => disputed.add(id));
     merged[k] = c.agreed;
   }
+  // personas are links, not votes: both passes' pairs are kept (one entry per pair)
+  if (o.personas) merged.personas = normPersonas([...A.personas, ...B.personas], o.valid);
   if (!disputed.size) return { merged, raw: allRaw(A, B), disputed: 0, tiebreak: false, doubled: true };
 
   const touching = (n) => ({
@@ -590,23 +659,27 @@ async function resolveDoubled(ctx, o) {
 // ---------------------------------------------------------------- round 1: identity groups per kind
 /** Chunk a row in story order (<= CHUNK), doubled calls per chunk, then one reconcile when chunked. Returns {groups, ...extra merged lists}. */
 async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys = [] }) {
-  if (!nodes.length) return { groups: [], stats: { chunks: 0, disputed: 0 } };
+  if (!nodes.length) return { groups: [], personas: [], stats: { chunks: 0, disputed: 0 } };
   const nameOf = id => g.nodes.get(id)?.name ?? id;
-  const chunks = chunkOf(nodes, CHUNK);
+  // round 1 characters, locations and props: one call holds the whole list (no chunks, so no reconcile); wardrobe keeps CHUNK
+  const whole = FULL_LIST_KINDS.has(kind);
+  const chunks = whole ? [nodes] : chunkOf(nodes, CHUNK);
   const results = await Promise.all(chunks.map((chunk, i) => {
     const spec = rowSpec(chunk, i);
     return resolveDoubled(ctx, {
       round, kind, job: chunks.length > 1 ? `${kind}_chunk${i + 1}` : kind,
       body: spec.body, valid: new Set(chunk.map(n => n.id)), nameOf, evidenceOf: ev,
       groupKeys: ['groups'], itemSpecs: spec.itemSpecs ?? {}, extra: spec.extra,
+      tools: whole ? g : null, listNodes: chunk, personas: kind === 'characters',
     });
   }));
   const items = {};
   for (const k of itemKeys) items[k] = results.flatMap(r => r.merged[k] ?? []);
   const raw = Object.fromEntries(Object.keys(results[0]?.raw ?? {}).map(k => [k, results.flatMap(r => r.raw?.[k] ?? [])]));
   const chunkGroups = results.map(r => r.merged.groups ?? []);
+  const personas = results.flatMap(r => r.merged.personas ?? []);
   const stats = { chunks: chunks.length, disputed: results.reduce((n, r) => n + r.disputed, 0), tiebreaks: results.filter(r => r.tiebreak).length };
-  if (chunks.length === 1) return { groups: chunkGroups[0], items, raw, stats };
+  if (chunks.length === 1) return { groups: chunkGroups[0], personas, items, raw, stats };
 
   // ONE reconcile over the chunk results (not doubled)
   const rItems = [], grouped = new Set(), byId = new Map();
@@ -624,9 +697,11 @@ async function runChunkedRow(ctx, g, ev, { round, kind, nodes, rowSpec, itemKeys
   const groups = [];
   chunkGroups.forEach((list, i) => list.forEach((gr, j) => { if (!joinedItems.has(`group_${i + 1}_${j + 1}`)) groups.push(gr); }));
   for (const j of joins) {
+    const memberIds = uniq(j.members.flatMap(id => byId.get(id).members));
+    const counts = new Map(memberIds.map(m => [nameOf(m), g.nodes.get(m)?.time_points?.length ?? 0]));
     groups.push({
-      canonical: longest(j.members.map(id => byId.get(id).canonical)),
-      members: uniq(j.members.flatMap(id => byId.get(id).members)),
+      canonical: bestName(j.members.map(id => byId.get(id).canonical), counts),
+      members: memberIds,
       evidence: j.evidence, ...(j.why ? { why: j.why } : {}),
     });
   }
@@ -640,17 +715,32 @@ const parentSig = e => normName(typeof e?.parent === 'string' ? e.parent : '');
 // directive 65: the same name family (canonical key) is one place in code, no model call: its non-canonical members are left out of the row
 const kindRow = async (ctx, g, ev, kind) => {
   const fam = kind === 'locations' ? nameFamilies(g) : { groups: [], drop: new Set() };
+  // Nik (pronouns vs names): identity work is keyed on names only; a pronoun / vague mention node never goes in (the mention calls resolve it).
+  // Locations: a scene heading with no place in it is never listed; the rest go smallest and vaguest first.
+  const listed = g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name)) && !(kind === 'locations' && headingOnly(n.name)));
   const row = await runChunkedRow(ctx, g, ev, {
-    // Nik (pronouns vs names): identity work is keyed on names only; a pronoun / vague mention node never goes in (the mention calls resolve it)
-    round: 1, kind, nodes: g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name))),
+    round: 1, kind, nodes: kind === 'locations' ? smallestFirst(listed) : listed,
     rowSpec: chunk => {
       const locEv = kind === 'locations' ? locationEvidence(g, ev, canonicalMap(g)) : null;
       return { body: { nodes: chunk.map(n => (locEv ? locEv(n.id) : ev(n.id))), candidates: candidatesOf(chunk) }, ...(kind === 'locations' ? { itemSpecs: { parents: parentSig } } : {}) };
     },
     itemKeys: kind === 'locations' ? ['parents'] : [],
   });
-  return { ...row, groups: [...fam.groups, ...row.groups] };
+  const groups = [...fam.groups, ...row.groups];
+  return { ...row, groups: kind === 'characters' ? splitPersonas(groups, row.personas ?? []) : groups };
 };
+
+/** Personas: each pair of a persona answer is written as a notes line on BOTH nodes (Story Atom has no persona relation). */
+async function writePersonas(ctx, tally, personas, g) {
+  if (!personas?.length) return;
+  const lines = new Map();
+  const add = (id, line) => { if (!lines.has(id)) lines.set(id, []); lines.get(id).push(line); };
+  for (const { a, b } of personas) {
+    add(a, `persona of ${g.nodes.get(b)?.name ?? b} (${b})`);
+    add(b, `persona of ${g.nodes.get(a)?.name ?? a} (${a})`);
+  }
+  await writeNotes(ctx, tally, lines);
+}
 
 /** time_of_day: one call (doubled), changes expanded to one reading per time point, tie-break on disputed time points and nodes. */
 async function todRow(ctx, g, ev) {
@@ -1086,7 +1176,8 @@ export function nameFamilies(g) {
   const groups = [], drop = new Set();
   for (const [key, members] of byKey) {
     if (members.length < 2) continue;
-    const canonical = longest(members.map(id => g.nodes.get(id).name));
+    const { names, counts } = namesOf(g.nodes, members);
+    const canonical = bestName(names, counts);
     groups.push({ canonical, members, evidence: `same place after name cleanup (key "${key}")` });
     const keep = pickCanonical({ canonical, members }, g.nodes);
     for (const id of members) if (id !== keep) drop.add(id);
@@ -1386,8 +1477,9 @@ async function runRound1(ctx) {
 
   let t = newTally('binding_1_characters');
   await guard(ctx, 'write characters', () => writeCharacterGroups(ctx, t, chars.groups));
-  await recordWrite(ctx, 1, 'characters', t, { groups: brief(chars.groups), stats: chars.stats });
-  out.characters = { groups: chars.groups.length, written: t.written, rejected: t.rejected, stats: chars.stats };
+  await guard(ctx, 'write personas', () => writePersonas(ctx, t, chars.personas, g));
+  await recordWrite(ctx, 1, 'characters', t, { groups: brief(chars.groups), personas: chars.personas?.length ?? 0, stats: chars.stats });
+  out.characters = { groups: chars.groups.length, personas: chars.personas?.length ?? 0, written: t.written, rejected: t.rejected, stats: chars.stats };
 
   for (const [kind, row] of [['locations', locs], ['props', props]]) {
     t = newTally(`binding_1_${kind}`);
