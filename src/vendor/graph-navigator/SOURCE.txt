@@ -11,3 +11,9 @@ same day (Nik's dump override): no reveal or entrance animation; new points sett
 drawn and then stay; time point columns are sized for the full window so arrivals never re-space them; a new time point
 starts in its column; bubbles on screen keep their size when a patch lands. Each change
 is marked "MW patch (viewer-latency)" in graph-navigator.js. Re-apply after a rebuild (or upstream it to storyatom-cloud-mcp).
+
+MW patch (viewer-latency, 2026-10-24, Nik): arrow keys are split. Up/Down change only the IN VIEW bar, Left/Right only the
+timeline knob, also while the IN VIEW slider has focus (its native arrows are taken over). Other inputs and text areas keep
+their arrows; Escape still clears the selection. The timeline's window strip is hidden so a zoom change leaves the
+horizontal bar still. Source of this file: storyatom/storyatom-cloud-mcp/display/graph-navigator (Story Atom repo, out of
+this lead's scope); patched here, upstream it there.

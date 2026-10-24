@@ -1199,8 +1199,19 @@ var f = [
 		this.el.bar.addEventListener("pointerup", i), this.el.bar.addEventListener("pointercancel", i), this.el.bar.addEventListener("wheel", (e) => {
 			e.preventDefault(), this.glide(e);
 		}, { passive: !1 }), this.el.toggle.addEventListener("click", () => this.setPanelOpen(!this.panelOpen)), this.el.span.addEventListener("input", () => this.setWindow(this.center, Number(this.el.span.value))), this.el.vis.addEventListener("scroll", () => this.opts.onViewChange?.(), !0), this.el.detail.addEventListener("scroll", () => this.opts.onViewChange?.(), !0), window.addEventListener("keydown", (e) => {
-			let t = e.target.tagName;
-			t !== "INPUT" && t !== "TEXTAREA" && (e.key === "ArrowRight" && this.setWindow(this.center + 1), e.key === "ArrowLeft" && this.setWindow(this.center - 1), e.key === "ArrowUp" && this.setWindow(this.center, this.span + 1), e.key === "ArrowDown" && this.setWindow(this.center, this.span - 1), e.key === "Escape" && this.select(null));
+			// MW patch (viewer-latency): arrows are split. Up/Down move only the IN VIEW bar, Left/Right only the
+			// timeline knob. The IN VIEW slider keeps focus after a drag, so its native arrows (Left/Right = zoom)
+			// are taken over here; other inputs, text areas and editable text keep their arrows.
+			let t = e.target, n = t === this.el.span;
+			if (!n && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+			if (e.key === "Escape") return this.select(null);
+			let r = {
+				ArrowRight: [1, 0],
+				ArrowLeft: [-1, 0],
+				ArrowUp: [0, 1],
+				ArrowDown: [0, -1]
+			}[e.key];
+			r && (n && e.preventDefault(), this.setWindow(this.center + r[0], this.span + r[1]));
 		}), this.el.vis.addEventListener("click", (e) => {
 			let t = e.target.closest("[data-pick]");
 			if (t) {
@@ -1360,7 +1371,7 @@ var f = [
 			return;
 		}
 		let n = this.el.track.getBoundingClientRect(), r = this.el.bar.getBoundingClientRect(), i = (e) => n.left - r.left + e / Math.max(t - 1, 1) * n.width, [a, o] = this.windowRange();
-		this.el.win.style.opacity = this.el.thumb.style.opacity = "1";
+		this.el.win.style.opacity = "0", this.el.thumb.style.opacity = "1";
 		let s = {
 			type: "spring",
 			stiffness: 420,
