@@ -143,6 +143,16 @@ test('SYSTEM is compact and carries the rules', () => {
   assert.match(SYSTEM(null, []), /No project is open/);
 });
 
+test('SYSTEM states the direct-call rule: the skill tool comes first, no read_skill or graph reads before it', () => {
+  const s = SYSTEM(P, ['story-atom']);
+  assert.match(s, /Direct-call rule: a message matching a story skill gets that skill tool first, at once; no read_skill or graph reads before it\./);
+  assert.match(s, /Story detail or correction \(graph built\): graph_note\./);
+  assert.match(s, /New scene or pages: add_source suggest\./);
+  assert.match(s, /New script: build_graph\./);
+  assert.match(s, /read_skill only explains how things work\./);
+  assert.match(s, /Graph reads \(graph_find, graph_node, graph_window, graph_flags\) only for a question about the story\./);
+});
+
 test('story skill notes: read in name order from the folder; a missing folder adds nothing; SYSTEM appends them', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'chat-skills-'));
   try {
