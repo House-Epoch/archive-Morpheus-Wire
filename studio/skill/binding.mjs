@@ -23,7 +23,7 @@ const ONE = { characters: 'person', locations: 'place', props: 'object', wardrob
 
 // ---------------------------------------------------------------- call types, schema options, answer forms
 // callType = binding_<kind> | binding_tiebreak_<kind> | binding_reconcile_<kind> (reconcile: characters, locations, props, wardrobe)
-// | binding_refine_<kind> (refinement passes, directive 53: characters, locations; studio/skill/refine.mjs).
+// | binding_mentions_<kind> (Round 1 mention calls, directive 53 / OVERRIDE 8: characters, locations; studio/skill/mentions.mjs).
 const BASE_KINDS = ['characters', 'locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe'];
 const SCHEMA_OPTS = {
   characters: { kinds: ['characters'], relations: [] },
@@ -34,17 +34,17 @@ const SCHEMA_OPTS = {
   action: { kinds: ['action', 'characters', 'props', 'locations'], relations: ['done_by', 'involves', 'same_as'] },
   wardrobe: { kinds: ['wardrobe', 'characters'], relations: ['same_as'] },
 };
-// Refinement passes (directive 53): mentions resolved per time point (refers_to), identities linked (born_from / same_as), places nested (parent).
-export const REFINE_KINDS = ['characters', 'locations'];
-const REFINE_SCHEMA = {
+// Round 1 mention calls (directive 53 / OVERRIDE 8): pronouns and vague mentions resolved per time point (refers_to), in the Round 1 wave.
+export const MENTION_KINDS = ['characters', 'locations'];
+const MENTION_SCHEMA = {
   characters: { kinds: ['characters'], relations: ['refers_to'] },
-  locations: { kinds: ['locations'], relations: ['same_as', 'refers_to'] },
+  locations: { kinds: ['locations'], relations: ['refers_to'] },
 };
 const OWNER_KINDS = { dialogue: ['characters'], action: ['characters', 'props', 'locations'], wardrobe: ['characters'] };
 const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (whole, k) => (k in vars ? vars[k] : whole));
 const parseCallType = callType => {
-  const m = /^binding_(?:(tiebreak|reconcile|refine)_)?(.+)$/.exec(callType);
-  if (!m || !SCHEMA_OPTS[m[2]] || (m[1] === 'refine' && !REFINE_SCHEMA[m[2]])) throw new Error('unknown binding call type ' + callType);
+  const m = /^binding_(?:(tiebreak|reconcile|mentions)_)?(.+)$/.exec(callType);
+  if (!m || !SCHEMA_OPTS[m[2]] || (m[1] === 'mentions' && !MENTION_SCHEMA[m[2]])) throw new Error('unknown binding call type ' + callType);
   return { variant: m[1] ?? '', kind: m[2] };
 };
 
@@ -67,18 +67,14 @@ export function answerFormat(defs, callType, ids = null) {
   const owners = d => S.arr(id(OWNER_KINDS[kind] ?? [], d));
   const continuations = () => S.arr(S.obj({ members: S.arr(own()) }));
   if (variant === 'reconcile') return S.obj({ groups: groups() });
-  if (variant === 'refine') {
-    const mention = S.obj({
+  if (variant === 'mentions') return S.obj({
+    mentions: S.arr(S.obj({
       node: own(), time_point: tp('time point id of this mention'),
-      refers_to: id([kind], `canonical ${kind} id the text shows this mention is; null when the text does not show it`, true),
+      refers_to: id([kind], `named ${kind} id the text shows this mention is; null when the text does not show it`, true),
       evidence: S.str('the exact source words that show it; empty when unresolved'),
       status: S.enum(['resolved', 'unresolved'], 'resolved only with evidence'),
-    });
-    return S.obj({
-      mentions: S.arr(mention), groups: groups(),
-      ...(kind === 'locations' ? { parents: S.arr(S.obj({ node: own(), parent: id([kind], 'id of the place it sits inside'), evidence: S.str('the exact source words that show it') })) } : {}),
-    });
-  }
+    })),
+  });
   switch (kind) {
     case 'characters': case 'locations': case 'props': return S.obj({ groups: groups() });
     case 'time_of_day': {
@@ -107,8 +103,8 @@ export function tier1For(defs, callType) {
   const cache = tier1Cache.get(defs);
   if (!cache.has(callType)) {
     const { variant, kind } = parseCallType(callType);
-    const prompt = fill(loadPrompt(variant === 'refine' ? `binding_refine_${kind}` : variant ? `binding_${variant}` : `binding_${kind}`), { KIND: kind, ONE: ONE[kind] });
-    cache.set(callType, tier1Text({ schema: schemaBlock(defs, variant === 'refine' ? REFINE_SCHEMA[kind] : SCHEMA_OPTS[kind]), prompt, format: answerFormat(defs, callType, null) }));
+    const prompt = fill(loadPrompt(variant === 'mentions' ? `binding_mentions_${kind}` : variant ? `binding_${variant}` : `binding_${kind}`), { KIND: kind, ONE: ONE[kind] });
+    cache.set(callType, tier1Text({ schema: schemaBlock(defs, variant === 'mentions' ? MENTION_SCHEMA[kind] : SCHEMA_OPTS[kind]), prompt, format: answerFormat(defs, callType, null) }));
   }
   return cache.get(callType);
 }
@@ -116,7 +112,7 @@ export function tier1For(defs, callType) {
 const callTypesOf = () => [
   ...BASE_KINDS.flatMap(kind => [`binding_${kind}`, `binding_tiebreak_${kind}`]),
   ...Object.keys(ONE).map(kind => `binding_reconcile_${kind}`),
-  ...REFINE_KINDS.map(kind => `binding_refine_${kind}`),
+  ...MENTION_KINDS.map(kind => `binding_mentions_${kind}`),
 ];
 
 /** {callType: Tier 1 text} for every call type. */
@@ -822,12 +818,17 @@ async function runRound1(ctx) {
   ctx.defs ??= await loadDefs();
   ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 1 call (including tie-breaks and reconciles)
   const ev = makeEvidence(g);
+  const M = await import('./mentions.mjs');
   const out = {};
-  const [chars, locs, props, tod] = await Promise.all([
+  // one wave: grouping calls per kind and the mention calls (pronouns, vague mentions) for characters and locations, all in parallel
+  const noMentions = { mentions: [], decisions: [], calls: 0, error: true };
+  const [chars, locs, props, tod, charMentions, locMentions] = await Promise.all([
     guard(ctx, 'characters', () => kindRow(ctx, g, ev, 'characters'), { groups: [], stats: { error: true } }),
     guard(ctx, 'locations', () => kindRow(ctx, g, ev, 'locations'), { groups: [], stats: { error: true } }),
     guard(ctx, 'props', () => kindRow(ctx, g, ev, 'props'), { groups: [], stats: { error: true } }),
     guard(ctx, 'time_of_day', () => todRow(ctx, g, ev), { readings: new Map(), groups: [], stats: { error: true } }),
+    guard(ctx, 'character mentions', () => M.mentionRow(ctx, g, 'characters'), noMentions),
+    guard(ctx, 'location mentions', () => M.mentionRow(ctx, g, 'locations'), noMentions),
   ]);
   if (ctx.signal?.aborted) return out;
   const brief = groups => groups.map(({ canonical, members }) => ({ canonical, members }));
@@ -852,6 +853,13 @@ async function runRound1(ctx) {
   await guard(ctx, 'write time_of_day', () => writeFacts(ctx, t, gg => sameAsFacts(gg, tod.groups)));
   await recordWrite(ctx, 1, 'time_of_day', t, { readings: entries.length, groups: brief(tod.groups), stats: tod.stats });
   out.time_of_day = { readings: entries.length, groups: tod.groups.length, written: t.written, rejected: t.rejected, stats: tod.stats };
+
+  // mentions after the groups, so every resolution points at the canonical identity; then what is still open is marked (extras)
+  out.mentions = {};
+  for (const [kind, row] of [['characters', charMentions], ['locations', locMentions]]) {
+    out.mentions[kind] = await guard(ctx, `write ${kind} mentions`, () => M.writeMentions(ctx, kind, row), { error: true });
+  }
+  out.marked = await guard(ctx, 'mark unresolved', () => M.markUnresolved(ctx), { error: true });
   return out;
 }
 
@@ -917,15 +925,11 @@ const sortedJoin = list => uniq(list).sort().join(',');
 // survives the doubled-call comparison and is written as `<relation>: <text>` in notes.
 const rawSig = raws => { const t = uniq((Array.isArray(raws) ? raws : [raws]).filter(x => x !== undefined && x !== null && String(x).trim() !== '').map(x => normName(typeof x === 'string' ? x : JSON.stringify(x)))); return t.length ? 'raw:' + t.sort().join(',') : ''; };
 
-/**
- * Dialogue / action: stretches of 40 time points, doubled + tie-break per stretch. Returns facts, counts and the nodes whose owner
- * went to notes as text (noted). loop 2 (directive 54): only the nodes in `focus`; a line that already has a speaker keeps it and
- * a different speaker is written as text.
- */
-async function stretchRow(ctx, g, ev, canon, cfg, { loop = 1, focus = null } = {}) {
-  const nodes = g.byKind(cfg.kind).filter(n => !focus || focus.has(n.id));
-  const facts = new Map(), noted = new Set(), stats = { stretches: 0, disputed: 0, unresolved: 0, noted: 0, lines: 0, inherited: 0, noted_by_reason: {} };   // unresolved stays 0: an owner that does not resolve is written as text (noted)
-  if (!nodes.length) return { facts, stats, noted };
+/** Dialogue / action: stretches of 40 time points, doubled + tie-break per stretch. Returns facts and counts. */
+async function stretchRow(ctx, g, ev, canon, cfg) {
+  const nodes = g.byKind(cfg.kind);
+  const facts = new Map(), stats = { stretches: 0, disputed: 0, unresolved: 0, noted: 0, lines: 0, inherited: 0, noted_by_reason: {} };   // unresolved stays 0: an owner that does not resolve is written as text (noted)
+  if (!nodes.length) return { facts, stats };
   const entities = canonicalEntities(g, canon, cfg.rosterKinds);
   const nameOf = id => g.nodes.get(id)?.name ?? id;
   const spans = stretches(g.tps.length, STRETCH, (s, e) => nodes.some(n => n.idx.some(i => i >= s && i <= e)));
@@ -938,7 +942,7 @@ async function stretchRow(ctx, g, ev, canon, cfg, { loop = 1, focus = null } = {
     const sig = cfg.sig(owners);
     const atOf = n => n.time_points.filter(t => { const i = g.tpIdx.get(t); return i >= s && i <= e; });
     const res = await resolveDoubled(ctx, {
-      round: 2, kind: cfg.kind, job: `${cfg.kind}_${k + 1}${loop > 1 ? `_loop${loop}` : ''}`,
+      round: 2, kind: cfg.kind, job: `${cfg.kind}_${k + 1}`,
       body: { source, [cfg.bodyKey]: inside.map(n => ({ node: n.id, text: n.name, at: atOf(n) })), [cfg.rosterKey]: roster },
       valid: new Set(inside.map(n => n.id)), nameOf,
       evidenceOf: id => { const n = g.nodes.get(id); return { node: id, text: n.name, at: atOf(n), source: atOf(n).map(t => ({ id: t, text: g.tps[g.tpIdx.get(t)].text })) }; },
@@ -947,16 +951,15 @@ async function stretchRow(ctx, g, ev, canon, cfg, { loop = 1, focus = null } = {
     return { res, owners };
   }));
   const taken = new Map(), seenSame = new Set();
-  if (loop > 1) for (const s of g.semantic) if (s.relation === 'spoken_by' && g.nodes.has(s.target)) taken.set(`${s.node}|spoken_by`, canon(s.target));
   for (const { res, owners } of results) {
     stats.stretches++; stats.disputed += res.disputed;
     for (const e of res.merged[cfg.itemKey] ?? []) {
-      for (const f of cfg.facts(e, owners, why => { stats.noted++; noted.add(e.node); const r = why || 'unknown'; stats.noted_by_reason[r] = (stats.noted_by_reason[r] ?? 0) + 1; })) {
+      for (const f of cfg.facts(e, owners, why => { stats.noted++; const r = why || 'unknown'; stats.noted_by_reason[r] = (stats.noted_by_reason[r] ?? 0) + 1; })) {
         const textOnly = f.text_only !== undefined;
         const slot = textOnly ? `${e.node}|text|${f.relation}|${f.text_only}` : f.relation === 'spoken_by' ? `${e.node}|spoken_by` : `${e.node}|${f.relation}|${f.target}`;
         if (taken.has(slot)) {
           // the same fact again is a no-op; a different speaker for a line that has one is kept as text, not dropped
-          if (!textOnly && f.relation === 'spoken_by' && taken.get(slot) !== f.target) { factsFor(facts, e.node, { relation: 'spoken_by', text_only: nameOf(f.target) }); stats.lines++; noted.add(e.node); }
+          if (!textOnly && f.relation === 'spoken_by' && taken.get(slot) !== f.target) { factsFor(facts, e.node, { relation: 'spoken_by', text_only: nameOf(f.target) }); stats.lines++; }
           continue;
         }
         taken.set(slot, f.target); stats.lines++;
@@ -986,7 +989,7 @@ async function stretchRow(ctx, g, ev, canon, cfg, { loop = 1, focus = null } = {
       }
     }
   }
-  return { facts, stats, noted };
+  return { facts, stats };
 }
 
 const DIALOGUE = {
@@ -1016,10 +1019,9 @@ const ACTION = {
 
 const worn = n => (n.fields?.worn_by ?? n.worn_by ?? []).map(x => (typeof x === 'string' ? x : x?.id ?? x?.node)).filter(Boolean);
 
-/** Wardrobe: chunked like round 1, doubled; worn_by (level) per node, groups (same_as) after. loop 2: only the nodes in `focus`. */
-async function wardrobeRow(ctx, g, ev, canon, { focus = null } = {}) {
-  const nodes = g.byKind('wardrobe').filter(n => !focus || focus.has(n.id));
-  const noted = new Set();
+/** Wardrobe: chunked like round 1, doubled; worn_by (level) per node, groups (same_as) after. */
+async function wardrobeRow(ctx, g, ev, canon) {
+  const nodes = g.byKind('wardrobe');
   const entities = canonicalEntities(g, canon, ['characters']);
   const stats = { unresolved: 0, noted: 0, noted_by_reason: {} };   // unresolved stays 0: an owner that does not resolve is written as text (noted)
   const rosterOf = chunk => {
@@ -1038,124 +1040,90 @@ async function wardrobeRow(ctx, g, ev, canon, { focus = null } = {}) {
     },
   });
   const updates = [];
-  for (const e of res.items?.wardrobe ?? []) {   // no items when the row has no node (loop 2 with nothing left to bind)
+  for (const e of res.items?.wardrobe ?? []) {   // no items when the row has no node
     const n = g.nodes.get(e.node), r = rosters.get(e.node);
     if (!n || !r) continue;
     const raw = Array.isArray(e.worn_by) ? e.worn_by : [];
     const ok = r.owners(raw);
     const notes = [];
-    for (const id of raw) if (!r.owners([id]).length) { stats.noted++; noted.add(n.id); const why = r.owners.why(id) || 'unknown'; stats.noted_by_reason[why] = (stats.noted_by_reason[why] ?? 0) + 1; notes.push(`worn_by: ${typeof id === 'string' ? id : JSON.stringify(id)}`); }
+    for (const id of raw) if (!r.owners([id]).length) { stats.noted++; const why = r.owners.why(id) || 'unknown'; stats.noted_by_reason[why] = (stats.noted_by_reason[why] ?? 0) + 1; notes.push(`worn_by: ${typeof id === 'string' ? id : JSON.stringify(id)}`); }
     const merged = uniq([...worn(n), ...ok]);
     if (merged.length > worn(n).length || notes.length) updates.push({ node: n.id, ...(merged.length > worn(n).length ? { worn_by: merged } : {}), ...(notes.length ? { notes: notes.join('\n') } : {}) });
   }
-  return { updates, groups: res.groups, stats: { ...res.stats, ...stats }, noted };
+  return { updates, groups: res.groups, stats: { ...res.stats, ...stats } };
 }
 
-/**
- * Round 2 nodes still to bind in loop 2 (directive 54), from a fresh graph: dialogue without a spoken_by link, action without a
- * done_by link, wardrobe without a wearer, plus every node whose owner loop 1 wrote as text (noted).
- */
-export function round2Focus(g, noted = {}) {
-  const linked = rel => new Set(g.semantic.filter(s => s.relation === rel && g.nodes.has(s.target)).map(s => s.node));
-  const spoken = linked('spoken_by'), done = linked('done_by'), wornRel = linked('worn_by');
-  const pick = (kind, owned) => new Set(g.byKind(kind).filter(n => !owned(n) || noted[kind]?.has(n.id)).map(n => n.id));
-  return {
-    dialogue: pick('dialogue', n => spoken.has(n.id)), action: pick('action', n => done.has(n.id)),
-    wardrobe: pick('wardrobe', n => worn(n).length > 0 || wornRel.has(n.id)),
-  };
-}
-
-/** One Round 2 loop. loop 1 binds every dialogue / action / wardrobe node; loop 2 only the nodes in focus (round2Focus). */
-async function runRound2(ctx, { loop = 1, focus = null } = {}) {
+async function runRound2(ctx) {
   const g = await readGraph(ctx);
   ctx.defs ??= await loadDefs();
   ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 2 call (including tie-breaks and reconciles)
   const ev = makeEvidence(g), canon = canonicalMap(g);
-  const none = () => ({ facts: new Map(), stats: { error: true }, noted: new Set() });
   const [dlg, act, ward] = await Promise.all([
-    guard(ctx, 'dialogue', () => stretchRow(ctx, g, ev, canon, DIALOGUE, { loop, focus: focus?.dialogue }), none()),
-    guard(ctx, 'action', () => stretchRow(ctx, g, ev, canon, ACTION, { loop, focus: focus?.action }), none()),
-    guard(ctx, 'wardrobe', () => wardrobeRow(ctx, g, ev, canon, { focus: focus?.wardrobe }), { updates: [], groups: [], stats: { error: true }, noted: new Set() }),
+    guard(ctx, 'dialogue', () => stretchRow(ctx, g, ev, canon, DIALOGUE), { facts: new Map(), stats: { error: true } }),
+    guard(ctx, 'action', () => stretchRow(ctx, g, ev, canon, ACTION), { facts: new Map(), stats: { error: true } }),
+    guard(ctx, 'wardrobe', () => wardrobeRow(ctx, g, ev, canon), { updates: [], groups: [], stats: { error: true } }),
   ]);
-  const sfx = loop > 1 ? `_loop${loop}` : '';
-  const out = { loop, noted: { dialogue: dlg.noted, action: act.noted, wardrobe: ward.noted }, ...(focus ? { focus: Object.fromEntries(Object.entries(focus).map(([k, v]) => [k, v.size])) } : {}) };
+  const out = {};
   if (ctx.signal?.aborted) return out;
 
   // level updates first (a level update must land in an earlier call than the semantic facts of the same node)
-  let t = newTally(`binding_2_levels${sfx}`);
+  let t = newTally('binding_2_levels');
   await guard(ctx, 'write worn_by', async () => {
     const fresh = await readGraph(ctx);
-    const entries = ward.updates.filter(u => fresh.nodes.has(u.node)).map(u => {
-      const n = fresh.nodes.get(u.node), notes = (u.notes ?? '').split(NL).filter(line => line && !hasNote(n, line)).join(NL);
-      return { node: u.node, expected_version: n.version, ...(u.worn_by ? { worn_by: u.worn_by } : {}), ...(notes ? { notes } : {}) };
-    }).filter(e => e.worn_by || e.notes);
+    const entries = ward.updates.filter(u => fresh.nodes.has(u.node)).map(u => ({ node: u.node, expected_version: fresh.nodes.get(u.node).version, ...(u.worn_by ? { worn_by: u.worn_by } : {}), ...(u.notes ? { notes: u.notes } : {}) }));
     const read = { sc: fresh.raw };
     for (const part of chunkOf(entries, WRITE_CHUNK)) await send(ctx, t, { wardrobe: part }, read);
   });
   t.notes_written += ward.updates.filter(u => u.notes).reduce((n, u) => n + u.notes.split('\n').length, 0);
-  await recordWrite(ctx, 2, `levels${sfx}`, t, { loop, worn_by: ward.updates.length });
+  await recordWrite(ctx, 2, 'levels', t, { worn_by: ward.updates.length });
   out.levels = { worn_by: ward.updates.length, written: t.written, rejected: t.rejected };
 
   // then semantic facts from a fresh read (new versions)
-  t = newTally(`binding_2_semantic${sfx}`);
+  t = newTally('binding_2_semantic');
   t.unresolved = 0;   // nothing is dropped: an owner that does not resolve is written as notes text (stats.noted)
   await guard(ctx, 'write semantic', () => writeFacts(ctx, t, gg => {
     const all = new Map();
     for (const m of [dlg.facts, act.facts]) for (const [id, list] of m) for (const f of list) factsFor(all, id, f);
     return sameAsFacts(gg, ward.groups, all);
   }));
-  await recordWrite(ctx, 2, `semantic${sfx}`, t, { loop, dialogue: dlg.stats, action: act.stats, wardrobe: ward.stats });
+  await recordWrite(ctx, 2, 'semantic', t, { dialogue: dlg.stats, action: act.stats, wardrobe: ward.stats });
   out.semantic = { written: t.written, rejected: t.rejected, unresolved: t.unresolved, notes_written: t.notes_written, dialogue: dlg.stats, action: act.stats, wardrobe: ward.stats };
   return out;
 }
 
 // ---------------------------------------------------------------- entry
 /**
- * ctx = {client, project, ask, config, record, report, signal}. Returns {round1, refine, round2, round2_loops, mvg_ms}.
- * Order (directive 54 / AMEND 5b): Round 1 -> Round 1 loops (studio/skill/refine.mjs: characters + locations; config.refinePasses
- * = max, default 3, 0 = off; config.refineMinPasses = min, default 1; a loop that adds no link ends them) -> Round 2 loops
- * (config.round2Loops, default 2: loop 2 re-reads the graph and binds only what is still without an owner or was noted in loop 1)
- * -> 'binding_loops_done' -> the MVG marker ('mvg'). Every loop emits one 'binding_loop' record (refine.mjs emitLoop). No cost.
+ * ctx = {client, project, ask, config, record, report, signal}. Returns {round1, round2, mvg_ms}.
+ * Order (OVERRIDE 8 = directive 58: one Round 1, one Round 2, no extra loops): Round 1 (grouping + mention calls in one parallel
+ * wave; studio/skill/mentions.mjs resolves pronouns and vague mentions per time point, marks the rest as extras) -> Round 2
+ * (dialogue, action, wardrobe owners) -> 'binding_loops_done' -> the MVG marker ('mvg'). Rows 'binding_loop' R0 (before
+ * Binding), R1, R2 carry the counts (mentions.mjs emitLoop). No cost.
  */
 export async function runBinding(input) {
   const ctx = { ...input, mode: 'binding', record: input.record ?? (async () => {}), report: input.report ?? (() => {}) };
-  const maxR1 = Math.max(0, Math.floor(Number(ctx.config?.refinePasses ?? 3) || 0));
-  const minR1 = Math.max(1, Math.floor(Number(ctx.config?.refineMinPasses ?? 1) || 1));
-  const r2Loops = Math.max(1, Math.floor(Number(ctx.config?.round2Loops ?? 2) || 2));
-  const R = await import('./refine.mjs');
+  const M = await import('./mentions.mjs');
+  const row = (o) => guard(ctx, 'round row', () => M.emitLoop(ctx, o), null);
+  const r0 = await row({ loop: 'R0', round: 0, label: 'before Binding (Time Graph output)' });
   const t0 = Date.now();
   const round1 = await runRound1(ctx);
   const t1 = Date.now();
-  if (ctx.signal?.aborted) return { round1, refine: null, round2: null, round2_loops: [], mvg_ms: null };
-  const refine = maxR1 ? await guard(ctx, 'refine', () => R.runRefine(ctx, { maxPasses: maxR1, minPasses: Math.min(minR1, maxR1) }), { error: true }) : null;
+  const r1 = await row({ loop: 'R1', round: 1, label: 'Binding Round 1 (groups + mentions)', before: r0?.counts, wall_ms: t1 - t0, extra: { mentions: round1.mentions ?? null } });
+  if (ctx.signal?.aborted) return { round1, round2: null, mvg_ms: null };
+  const round2 = await runRound2(ctx);
   const t2 = Date.now();
-  let prev = refine?.counts ?? await guard(ctx, 'loop counts', async () => R.loopCounts(await readGraph(ctx)), null);
-  const round2_loops = [];
-  let noted = null, last = null;
-  for (let loop = 1; loop <= r2Loops; loop++) {
-    if (ctx.signal?.aborted) break;
-    const ts = Date.now();
-    const focus = loop > 1 ? round2Focus(await readGraph(ctx), noted ?? {}) : null;
-    const out = await runRound2(ctx, { loop, focus });
-    round2_loops.push(out);
-    noted = out.noted;
-    const label = loop === 1 ? 'Binding Round 2 loop 1 (dialogue, action, wardrobe owners)' : `Binding Round 2 loop ${loop} (still without an owner or noted in loop ${loop - 1})`;
-    const emitted = await guard(ctx, 'loop record', () => R.emitLoop(ctx, { loop: `R2.${loop}`, round: 2, pass: loop, label, before: prev, wall_ms: Date.now() - ts, extra: out.focus ? { focus: out.focus } : {} }), null);
-    if (emitted) { prev = emitted.counts; last = emitted.row; }
-  }
-  const t3 = Date.now();
-  const final = last ?? refine?.rows?.at(-1) ?? null;
+  const r2 = await row({ loop: 'R2', round: 2, label: 'Binding Round 2 (dialogue, action, wardrobe owners)', before: r1?.counts, wall_ms: t2 - t1 });
+  const final = r2?.row ?? r1?.row ?? null;
   const done = {
-    project: ctx.project, r1_loops: refine?.loops ?? 0, r1_stop: refine?.stop ?? (maxR1 ? 'error' : 'off'), r2_loops: round2_loops.length,
-    marked: refine?.marked ?? 0, unresolved_extras: final?.unresolved_extras ?? [], unresolved_locations: final?.unresolved_locations ?? [], at: new Date().toISOString(),
+    project: ctx.project, r1_loops: 1, r2_loops: 1, marked: round1.marked?.marked ?? 0,
+    unresolved_extras: final?.unresolved_extras ?? [], unresolved_locations: final?.unresolved_locations ?? [], at: new Date().toISOString(),
   };
   ctx.report({ type: 'binding_loops_done', ...done });
   await ctx.record({ kind: 'binding_loops_done', ...done });
-  const mvg = { ms_round1: t1 - t0, ms_r1_loops: t2 - t1, ms_round2: t3 - t2, ms_total: t3 - t0, r1_loops: done.r1_loops, r2_loops: done.r2_loops };
+  const mvg = { ms_round1: t1 - t0, ms_round2: t2 - t1, ms_total: t2 - t0 };
   ctx.report({ type: 'mvg', project: ctx.project, ...mvg });
   await ctx.record({ kind: 'mvg', project: ctx.project, ...mvg });
-  return { round1, refine, round2: round2_loops[0] ?? null, round2_loops, mvg_ms: mvg.ms_total };
+  return { round1, round2, mvg_ms: mvg.ms_total };
 }
 
-// Internals shared with the refinement passes (studio/skill/refine.mjs).
+// Internals shared with the Round 1 mention calls (studio/skill/mentions.mjs).
 export { readGraph, callBinding, makeSnap, writeCharacterGroups, writeFacts, writeNotes, send, newTally, recordWrite, guard, chunkOf, uniq };

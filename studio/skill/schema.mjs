@@ -317,9 +317,9 @@ export const reasonKey = r => String(r).replace(/\b(?:time_point|character|locat
 
 // ---------------------------------------------------------------- prompt files + Tier 1 text
 const promptCache = new Map();
-/** The call type's instructions: studio/skill/prompts/<name>.md, trimmed, read once. */
+/** The call type's instructions: studio/skill/prompts/<name>.md, LF line endings (checkout-independent Tier 1), trimmed, read once. */
 export function loadPrompt(name) {
-  if (!promptCache.has(name)) promptCache.set(name, readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), 'utf8').trim());
+  if (!promptCache.has(name)) promptCache.set(name, readFileSync(new URL(`./prompts/${name}.md`, import.meta.url), 'utf8').replace(/\r\n/g, '\n').trim());
   return promptCache.get(name);
 }
 /** Tier 1 system text: schema block first, then the instructions, then the answer form rendered from the enforced JSON schema. Pure. */
