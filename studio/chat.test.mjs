@@ -199,7 +199,7 @@ test('SYSTEM is compact and carries the rules', () => {
 
 test('SYSTEM carries the media rules: storyboard review in the Studio, references gate, fill_fields trigger, looks line kept', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Storyboard: frames are reviewed in the Studio, never in chat\. Never show, name or describe a director board\./);
+  assert.match(s, /Storyboard: frames are reviewed in the Studio, never in chat\. Never show, name or describe the internal frame sheets\./);
   assert.match(s, /References \(character, place, prop pictures\) start only after the graph is built and look and style are confirmed\./);
   assert.match(s, /Fill-in \(direct call\): how a character, place or prop looks or wears, an undecided look \("I haven't decided", "make her older"\), or picture details: fill_fields at once, no graph_find\./);
   assert.match(s, /Offer options; write back only the pick\./);
@@ -239,7 +239,7 @@ test('the skills catalog: all thirteen names once each, in phase order, one line
 });
 
 test('SYSTEM opens with the role line, verbatim', () => {
-  assert.equal(SYSTEM(P, []).split('\n')[0], 'You are an investigative screenwriter and director. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.');
+  assert.equal(SYSTEM(P, []).split('\n')[0], 'You are an investigative screenwriter. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.');
 });
 
 test('no chat-skills note text is in SYSTEM: notes load through the skill tool (Tier 2), not by default', () => {
@@ -281,7 +281,7 @@ test('caps (chat-5): SYSTEM under 6500 chars and the tool JSON under 12500 chars
   const s = SYSTEM(P, ['story-atom', 'morpheus-agents'], '', { now: phaseOf({ project: P, timePoints: 0 }) });
   assert.ok(s.length < 6500, 'SYSTEM length ' + s.length);
   assert.ok(JSON.stringify(modelTools()).length < 12500, 'tool JSON length ' + JSON.stringify(modelTools()).length);
-  assert.equal(s.split('\n')[0], 'You are an investigative screenwriter and director. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.');
+  assert.equal(s.split('\n')[0], 'You are an investigative screenwriter. Your job is to identify all the information needed to tell and describe the story, through natural conversation and interviewing of the person.');
 });
 
 test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () => {
