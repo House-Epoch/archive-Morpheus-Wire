@@ -167,6 +167,12 @@ export async function requiredMedia(store, project_id, workspace_id) {
 
   const items = [];
   const need = (n, slot, roles, extra = {}) => { if (!has(currentLinks(n.media), roles, workspace_id)) items.push({ node: n.id, slot, kind: 'reference', ...extra }); };
+  // i3 §4.2 (Morpheus Wire look reuse): a state item carries its identity (of_node), its differences, its time points and whether it
+  // has media already, plus `states`: EVERY confirmed, not-dropped state of that identity (id, differences, has_media), so a twin
+  // that already has media can be found even though it is not itself an item. Morpheus Wire groups by of_node (waves.js reuseStates).
+  const stateFields = (s, base) => ({ of_node: base.id, differences: s.fields?.differences ?? null, time_points: s.time_points || [],
+    has_media: has(currentLinks(s.media), ['state', 'reference'], workspace_id), states: nodes.filter(t => stateConfirmed(t) && t.fields?.of_node === base.id)
+      .map(t => ({ id: t.id, differences: t.fields?.differences ?? null, has_media: has(currentLinks(t.media), ['state', 'reference'], workspace_id) })) });
   // a location step is filled only by a link of that very slot (one draft never fills the final)
   const needSlot = (n, slot) => { if (!currentLinks(n.media).some(l => l.slot === slot && (!l.workspace_id || l.workspace_id === workspace_id))) items.push({ node: n.id, slot, kind: 'reference' }); };
   // A prop (MEDIA_LOCKED §5): one base (slot prop_base, route prop_base) while it has no image; ONE state grid (slot prop_grid,
@@ -197,7 +203,7 @@ export async function requiredMedia(store, project_id, workspace_id) {
       const base = byId.get(n.fields?.of_node);
       // a prop state has no slot of its own: it is a cell of its prop's grid (propItems)
       const slot = { characters: 'cast_state', locations: 'location_state', wardrobe: 'wardrobe' }[base?.kind];
-      if (slot) need(n, slot, ['state', 'reference']);
+      if (slot) need(n, slot, ['state', 'reference'], stateFields(n, base));
     }
   }
   const tpRow = new Map(tps.map(t => [t.id, t]));
