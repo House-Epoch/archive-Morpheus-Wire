@@ -715,9 +715,12 @@ const parentSig = e => normName(typeof e?.parent === 'string' ? e.parent : '');
 // directive 65: the same name family (canonical key) is one place in code, no model call: its non-canonical members are left out of the row
 const kindRow = async (ctx, g, ev, kind) => {
   const fam = kind === 'locations' ? nameFamilies(g) : kind === 'characters' ? shortFormFamilies(g) : { groups: [], drop: new Set() };
+  const canon = canonicalMap(g);
   // Nik (pronouns vs names): identity work is keyed on names only; a pronoun / vague mention node never goes in (the mention calls resolve it).
   // Locations: a scene heading with no place in it is never listed; the rest go smallest and vaguest first.
-  const listed = g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name)) && !(kind === 'locations' && headingOnly(n.name)));
+  // cleanupOnly: a node that binding already merged into another is not listed again; its canonical one is listed once.
+  const listed = g.byKind(kind).filter(n => !fam.drop.has(n.id) && !(kind === 'characters' && castMention(n.name)) && !(kind === 'locations' && headingOnly(n.name))
+    && (ctx.cleanupOnly !== true || canon(n.id) === n.id));
   const row = await runChunkedRow(ctx, g, ev, {
     round: 1, kind, nodes: kind === 'locations' ? smallestFirst(listed) : listed,
     rowSpec: chunk => {
@@ -1764,7 +1767,8 @@ async function runRound2(ctx) {
  * Binding), R1, R2 carry the counts (mentions.mjs emitLoop). No cost.
  */
 export async function runBinding(input) {
-  const ctx = { ...input, mode: 'binding', record: input.record ?? (async () => {}), report: input.report ?? (() => {}) };
+  const record = input.record ?? (async () => {}), report = input.report ?? (() => {});
+  const ctx = { ...input, mode: 'binding', record: input.cleanupOnly === true ? asCleanup(record) : record, report: input.cleanupOnly === true ? asCleanup(report) : report };
   const M = await import('./mentions.mjs');
   const row = (o) => guard(ctx, 'round row', () => M.emitLoop(ctx, o), null);
   // Nik (FINAL): TWO full passes, R1 -> R2 -> R1 -> R2; each round reads the graph fresh, so the second R1 sees the
@@ -1799,6 +1803,12 @@ export async function runBinding(input) {
   await ctx.record({ kind: 'mvg', project: ctx.project, ...mvg });
   return { round1, round2, mvg_ms: mvg.ms_total };
 }
+
+/** The cleanup stage (cleanupOnly): every record row and report event is stamped stage:'cleanup'; the stage it had moves to sub_stage. */
+const asCleanup = fn => row => fn({ ...row, stage: 'cleanup', ...(row?.stage && row.stage !== 'cleanup' ? { sub_stage: row.stage } : {}) });
+
+/** The cleanup stage: today's whole-list binding, fed only what binding left (per kind, the canonical nodes). */
+export const runCleanup = ctx => runBinding({ ...ctx, cleanupOnly: true });
 
 // Internals shared with the Round 1 mention calls (studio/skill/mentions.mjs).
 export { readGraph, callBinding, makeSnap, writeCharacterGroups, writeFacts, writeNotes, send, newTally, recordWrite, guard, chunkOf, uniq };
