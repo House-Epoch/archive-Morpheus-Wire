@@ -70,8 +70,37 @@ const relationOf = a => {
   return a.relation;
 };
 
-/** The node a name points to: one exact name match, or a question. Never a guess. */
-async function pick(ctx, project, name) {
+const momentsOf = n => (typeof n?.time_points === 'number' ? n.time_points : Array.isArray(n?.time_point_ids) ? n.time_point_ids.length : null);
+const ORDINALS = ['the first one', 'the second one', 'the third one', 'the fourth one', 'the fifth one'];
+/**
+ * Plain descriptions for same-named things, from how many moments each one has: "the one in most of the story", "the one in a single scene".
+ * When two still read the same, or a count is missing, the labels are ordinals (the first one, the second one).
+ */
+function describeAll(cands) {
+  const counts = cands.map(momentsOf);
+  const known = counts.filter(c => c !== null);
+  const max = known.length ? Math.max(...known) : null;
+  const leader = known.filter(c => c === max).length === 1;
+  const labels = counts.map(c => {
+    if (c === null) return null;
+    if (c === 1) return 'the one in a single scene';
+    if (c === max && leader) return 'the one in most of the story';
+    return `the one in ${c} scenes`;
+  });
+  const clash = labels.some((l, i) => l === null || labels.indexOf(l) !== i);
+  return clash ? cands.map((_, i) => ORDINALS[i] ?? `the number ${i + 1} one`) : labels;
+}
+
+/**
+ * The node a name points to: one exact name match, or a question. Never a guess.
+ * `role` is node or target; `pin` is a node the person already chose at a which-one question for that role.
+ * A question carries its options (label + node id), so the next message can answer it by words or by index.
+ */
+async function pick(ctx, project, name, role = 'node', pin = null) {
+  if (pin) {
+    const chosen = await readNode(ctx, project, pin);
+    if (chosen) return { node: chosen };
+  }
   const want = String(name ?? '').trim();
   if (!want) throw new Error('name_required');
   const found = await findNamed(ctx, project, want);
@@ -81,23 +110,28 @@ async function pick(ctx, project, name) {
     if (full) return { node: full };
   }
   if (exact.length || found.length) {
-    const names = unique((exact.length ? exact : found).map(n => n.name)).slice(0, 5);
-    return { stop: { ask: `Which one do you mean: ${choose(names)}?`, choices: names } };
+    const cands = (exact.length ? exact : found).slice(0, 5);
+    const sameName = unique(cands.map(n => n.name)).length < cands.length;
+    const labels = sameName ? describeAll(cands) : cands.map(n => n.name);
+    const options = cands.map((n, i) => ({ label: labels[i], node: idOf(n), name: n.name }));
+    return { stop: { ask: `Which one do you mean: ${choose(labels)}?`, choices: labels, options, role } };
   }
   return { stop: { ask: `I can't find ${want} in the story. Who do you mean?` } };
 }
+/** pick for a field of the input (node or target), with any choice the person already made for it. */
+const pickIn = (ctx, project, a, role) => pick(ctx, project, a[role], role, a.pins?.[role] ?? null);
 
 /** Two nodes: `node` and `target`. Either one may stop the op with a question. */
 async function pair(ctx, project, a) {
-  const x = await pick(ctx, project, a.node);
+  const x = await pickIn(ctx, project, a, 'node');
   if (x.stop) return x;
-  const y = await pick(ctx, project, a.target);
+  const y = await pickIn(ctx, project, a, 'target');
   if (y.stop) return y;
   return { from: x.node, to: y.node };
 }
 
 async function rename(ctx, project, a) {
-  const x = await pick(ctx, project, a.node);
+  const x = await pickIn(ctx, project, a, 'node');
   if (x.stop) return x.stop;
   const n = x.node;
   const to = String(a.name ?? '').trim();
@@ -160,11 +194,11 @@ async function persona(ctx, project, c, t) {
 
 async function link(ctx, project, a) {
   const rel = relationOf(a);
-  const x = await pick(ctx, project, a.node);
+  const x = await pickIn(ctx, project, a, 'node');
   if (x.stop) return x.stop;
   const c = x.node;
   if (rel === 'present_at') return placeIn(ctx, project, c, moment(a.time_point), true);
-  const y = await pick(ctx, project, a.target);
+  const y = await pickIn(ctx, project, a, 'target');
   if (y.stop) return y.stop;
   const t = y.node;
   if (rel === 'persona') return persona(ctx, project, c, t);
@@ -189,11 +223,11 @@ async function link(ctx, project, a) {
 
 async function unlink(ctx, project, a) {
   const rel = relationOf(a);
-  const x = await pick(ctx, project, a.node);
+  const x = await pickIn(ctx, project, a, 'node');
   if (x.stop) return x.stop;
   const c = x.node;
   if (rel === 'present_at') return placeIn(ctx, project, c, moment(a.time_point), false);
-  const y = await pick(ctx, project, a.target);
+  const y = await pickIn(ctx, project, a, 'target');
   if (y.stop) return y.stop;
   const t = y.node;
   if (rel === 'persona') return outcome([], [`Removing a persona note from ${c.name} is not supported yet.`]);
@@ -212,7 +246,7 @@ async function unlink(ctx, project, a) {
 }
 
 async function retire(ctx, project, a) {
-  const x = await pick(ctx, project, a.node);
+  const x = await pickIn(ctx, project, a, 'node');
   if (x.stop) return x.stop;
   const n = x.node;
   if (a.confirm !== true) {
@@ -415,9 +449,48 @@ async function building(ctx, project) {
   return Boolean(b && b.project === project && LIVE.has(b.status));
 }
 
+// A which-one question is stored in the graph-plan slot as { kind: 'choice' }: the op, the input so far, the role that is open and its options.
+// No plan check reads it (applyPlan needs a plan's nodes), and a retire or fold plan overwrites it.
+const FILLER = new Set(['the', 'one', 'in', 'of', 'a', 'an']);
+const keepInput = ({ op, node, target, name, relation, time_point, reason, pins }) => ({ op, node, target, name, relation, time_point, reason, pins });
+/** The option the person meant: a number is its index; words match an option's label (all its words said, or the label exactly). One match only. */
+function matchOption(options, choice) {
+  if (typeof choice === 'number') return Number.isInteger(choice) ? options[choice] ?? null : null;
+  const text = norm(choice);
+  if (!text) return null;
+  const exact = options.find(o => norm(o.label) === text);
+  if (exact) return exact;
+  const said = new Set(text.split(/[^a-z0-9]+/).filter(Boolean));
+  const hits = options.filter(o => {
+    const keys = norm(o.label).split(/[^a-z0-9]+/).filter(w => w && !FILLER.has(w));
+    return keys.length > 0 && keys.every(w => said.has(w));
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+/** Reads the person's answer to a which-one question: resolves it, or asks again with the same choices. Nothing is written here. */
+async function answerChoice(ctx, project, input) {
+  const pending = await ctx.store.readGraphPlan(ctx.person.id, project);
+  const live = pending?.kind === 'choice' && pending.op === input.op && Date.now() - pending.at <= PLAN_MS && (await personTurns(ctx, project)) > pending.turns;
+  if (!live) throw new Error('no_pending_choice');
+  const hit = matchOption(pending.options, input.choice);
+  if (!hit) {
+    const labels = pending.options.map(o => o.label);
+    await ctx.store.writeGraphPlan(ctx.person.id, project, { ...pending, turns: await personTurns(ctx, project), at: Date.now() });
+    return { again: { ask: `Which one do you mean: ${choose(labels)}?`, choices: labels } };
+  }
+  await ctx.store.writeGraphPlan(ctx.person.id, project, null);
+  return { input: { ...pending.input, op: pending.op, pins: { ...(pending.input.pins ?? {}), [pending.role]: hit.node } } };
+}
+/** Stores the which-one question for the person's next message, and returns what the chat is told. */
+async function askChoice(ctx, project, a, out) {
+  await ctx.store.writeGraphPlan(ctx.person.id, project, { kind: 'choice', op: a.op, role: out.role, options: out.options, input: keepInput(a), turns: await personTurns(ctx, project), at: Date.now() });
+  return { ask: out.ask, choices: out.choices };
+}
+
 /**
- * Runs one graph operation for the chat. input: { op, node, target?, name?, relation?, time_point?, confirm?, reason? }.
+ * Runs one graph operation for the chat. input: { op, node, target?, name?, relation?, time_point?, confirm?, reason?, choice? }.
  * Returns { done, not_done, tell } after the read-back, { ask, choices? } when a name is unclear, { plan, ask } before a retire or fold.
+ * choice: the person's answer to the last which-one question, as their words or the 0-based index of the option in choices; it continues that op.
  * confirm: true applies a retire or fold only against the plan stored by an earlier message of the person's; otherwise it throws confirm_first.
  */
 export async function graphEdit(input = {}) {
@@ -426,5 +499,12 @@ export async function graphEdit(input = {}) {
   const project = ctx?.project;
   if (!project) throw new Error('no_project');
   if (await building(ctx, project)) return { held: true, done: [], not_done: [], tell: "I'll make that change once the story is built." };
-  return RUN[input.op](ctx, project, input);
+  let a = input;
+  if (input.choice !== undefined && input.choice !== null) {
+    const answer = await answerChoice(ctx, project, input);
+    if (answer.again) return answer.again;
+    a = { ...answer.input, ctx };
+  }
+  const out = await RUN[a.op](ctx, project, a);
+  return out?.options ? askChoice(ctx, project, a, out) : out;
 }
