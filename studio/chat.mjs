@@ -67,6 +67,16 @@ export function buildModelHistory(entries, { maxEntries = 60, oldToolChars = 150
 
 const dataObject = data => (data && typeof data === 'object' ? data : null);
 
+// Attached scripts up to this many characters are shown to the model in full; longer ones stay in the store only.
+export const SHORT_SCRIPT_CHARS = 20000;
+const ATTACHED_RULE = 'Pass attached: true to add_source or build_graph only when the person asks to add it to the story or build the graph.';
+
+/** The note the model reads about an attached file: short text inline, a long one held by the Studio. */
+function attachedNote(attachment, text) {
+  if (text) return `[Attached file "${attachment.name}" (${attachment.words} words):\n${text}]\nAnswer from this text. ${ATTACHED_RULE}`;
+  return `[Attached file "${attachment.name}" (${attachment.words} words). The Studio holds the exact text; it is too long to show here. ${ATTACHED_RULE}]`;
+}
+
 /**
  * One user turn: persist the message, then loop model -> tools until the model answers without calls, turns run out or the
  * signal aborts. Every entry is persisted as soon as it exists, so an abort keeps what happened.
@@ -74,8 +84,9 @@ const dataObject = data => (data && typeof data === 'object' ? data : null);
 export async function runChatTurn({ person, project, text, attachment = null, files = [], store, ctx, callModel, send = () => undefined, signal, record = async () => undefined, model, maxTurns = 12, skillNames = Object.keys(SKILLS) }) {
   const user = person.id;
   const stored = await store.readChat(user, project);
-  // An attached script is held by the store; the model reads one note about it, never the text itself.
-  const note = attachment ? `[Attached script "${attachment.name}", ${attachment.words} words. The Studio holds the exact text: pass attached: true to add_source or build_graph instead of copying it.]` : '';
+  // An attached file is held by the store. A short one is read in this turn; a long one is only referenced.
+  const held = attachment ? await store.getSource(user, project) : null;
+  const note = attachment ? attachedNote(attachment, held?.text && held.text.length <= SHORT_SCRIPT_CHARS ? held.text : null) : '';
   // Files persist as references only (never bytes); their model content is built once for this turn, below.
   const userEntry = { role: 'user', content: [text, note].filter(Boolean).join('\n\n'), ...(attachment ? { display: text, attachment } : {}), ...(files.length ? { files: files.map(attachmentRef) } : {}), at: new Date().toISOString() };
   await store.appendChat(user, project, [userEntry]);

@@ -140,17 +140,48 @@ test('SYSTEM is compact and carries the rules', () => {
   assert.match(SYSTEM(null, []), /No project is open/);
 });
 
-test('attached script: the model sees a note, never the text; the transcript shows the message and a chip', async () => {
+test('attached script: a long one is referenced only; the model never sees its text; the transcript shows the message and a chip', async () => {
   const store = createMemoryStore();
-  const secret = 'JULIE: a line only the attachment holds.';
+  const secret = 'JULIE: a line only the attachment holds. ' + 'filler '.repeat(4000);
+  assert.ok(secret.length > 20000);
   await store.putSource('u1', P, { name: 'julie.txt', text: secret });
   let seen;
   const callModel = async ({ messages }) => { seen = messages; return { text: 'Got it.', calls: [], usage: {} }; };
-  await runChatTurn({ person, project: P, store, ctx: mkCtx(store), callModel, model: 'm', text: 'Graph this.', attachment: { name: 'julie.txt', words: 8 } });
+  await runChatTurn({ person, project: P, store, ctx: mkCtx(store), callModel, model: 'm', text: 'Graph this.', attachment: { name: 'julie.txt', words: 4008 } });
   const user = seen.find(m => m.role === 'user').content;
-  assert.match(user, /Attached script "julie.txt", 8 words/);
+  assert.match(user, /Attached file "julie.txt" \(4008 words\)\. The Studio holds the exact text/);
+  assert.match(user, /only when the person asks to add it to the story or build the graph/);
   assert.ok(!JSON.stringify(seen).includes('only the attachment holds'));
-  const t = transcript(await store.readChat('u1', P));
+  const entries = await store.readChat('u1', P);
+  assert.ok(!JSON.stringify(entries).includes('only the attachment holds'));
+  const t = transcript(entries);
   assert.equal(t[0].content, 'Graph this.');
-  assert.deepEqual(t[0].attachment, { name: 'julie.txt', words: 8 });
+  assert.deepEqual(t[0].attachment, { name: 'julie.txt', words: 4008 });
+});
+
+test('attached script: a short one is read in this turn, and the transcript still shows only what the person typed', async () => {
+  const store = createMemoryStore();
+  const notes = 'Our town is Brindle Hollow.\nThe bell rings at dusk.';
+  await store.putSource('u1', P, { name: 'notes.md', text: notes });
+  let seen;
+  const callModel = async ({ messages }) => { seen = messages; return { text: 'Brindle Hollow.', calls: [], usage: {} }; };
+  await runChatTurn({ person, project: P, store, ctx: mkCtx(store), callModel, model: 'm', text: 'What town is in my notes?', attachment: { name: 'notes.md', words: 9 } });
+  const user = seen.find(m => m.role === 'user').content;
+  assert.match(user, /^What town is in my notes\?\n\n\[Attached file "notes.md" \(9 words\):\nOur town is Brindle Hollow\./);
+  assert.match(user, /Answer from this text\. Pass attached: true to add_source or build_graph only when the person asks/);
+  assert.ok(!/Attached script/.test(user));
+  const t = transcript(await store.readChat('u1', P));
+  assert.equal(t[0].content, 'What town is in my notes?');
+});
+
+test('attached script: a short one is answered from the text on the next turn too', async () => {
+  const store = createMemoryStore();
+  await store.putSource('u1', P, { name: 'notes.md', text: 'Our town is Brindle Hollow.' });
+  const seen = [];
+  const callModel = async ({ messages }) => { seen.push(messages); return { text: 'ok', calls: [], usage: {} }; };
+  const base = { person, project: P, store, ctx: mkCtx(store), callModel, model: 'm' };
+  await runChatTurn({ ...base, text: 'Read this.', attachment: { name: 'notes.md', words: 4 } });
+  await runChatTurn({ ...base, text: 'And now?' });
+  const earlier = seen[1].find(m => m.role === 'user' && /Attached file/.test(m.content));
+  assert.match(earlier.content, /Our town is Brindle Hollow\./);
 });
