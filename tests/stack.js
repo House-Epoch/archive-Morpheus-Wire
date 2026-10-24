@@ -66,6 +66,10 @@ export function makeRepo(db) {
           bytes.set(path, Buffer.from(body));
           return { data: { path }, error: null };
         },
+        remove: async paths => {
+          for (const path of paths) { bytes.delete(path); await db.query("delete from storage.objects where bucket_id='mwcp-media' and name=$1", [path]); }
+          return { data: paths, error: null };
+        },
         download: async path => (bytes.has(path) ? { data: new Blob([bytes.get(path)]), error: null } : { data: null, error: Error('fixture object missing') }),
       }),
     },

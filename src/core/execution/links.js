@@ -63,6 +63,21 @@ export async function linkMedia(ctx, project_id, link, { idempotency_key, label 
   return { ...data, tagged: after.tagged, handed: after.handed, held: after.held };
 }
 
+// The generation copy of a clean original, stamped in memory now and never stored (spec:11). Returns the bytes only: no
+// derive slot, no media row, nothing for a list or a delivery to show. Used when a reference or the style reference is
+// handed to the provider.
+export async function generationCopy(ctx, project_id, media_id, { role, node, label }) {
+  if (!tagRole(role)) throw Object.assign(Error('media_not_taggable'), { status: 409 });
+  const media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id });
+  if (media.status !== 'ready' || media.variant !== 'clean' || !/^image\/(png|jpeg|webp)$/.test(media.mime_type)) {
+    throw Object.assign(Error('media_not_taggable'), { status: 409 });
+  }
+  const bytes = await ctx.repo.download(media.object_path);
+  const tag = role === 'style_ref' ? await tagStyleReference(bytes)
+    : await tagReference(bytes, { label: label || nameOf(node), cid: node, sourceRevision: media.sha256 || media.media_id });
+  return { bytes: tag.bytes, mime_type: tag.mime_type, label: tag.label, sha256: tag.sha256 };
+}
+
 // What generation receives for an input: the tagged copy when there is one. A clean reference that has no tagged copy
 // yet (tagging failed or has not run) is refused, never sent in its place.
 export async function generationInput(ctx, project_id, media_id) {
