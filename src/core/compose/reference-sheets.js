@@ -7,13 +7,45 @@ export const SHEET = Object.freeze({ width: 2048, height: 1152, gap: 8, min_heig
 export const CAST_CAP = 9;
 const fail = m => Object.assign(Error(m), { status: 400 });
 
-// Time point resolve (04, no generation): for an entity at T, the state whose time points include T, else its identity/base.
+// A state's look is pinned to its own time point IDs: exact IDs only (a string never matches by substring).
+const pinned = s => [].concat(s.time_points ?? []).filter(t => typeof t === 'string');
+const hasMedia = s => Object.values(s.images || {}).some(Boolean);
+// The differences from the identity's own sheet, as a stable key. Null (no differences given) = no key = never reused.
+const canon = v => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ')
+  : Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v);
+export const differenceKey = s => (s.differences == null || s.differences === '' ? null : JSON.stringify(canon(s.differences)));
+// For each state (of one identity), the index of the state whose media it uses: the first state with identical differences that
+// has media (itself included), or -1 while none of that group has media yet.
+function sourceIndexes(states) {
+  const groups = new Map();
+  states.forEach((s, i) => {
+    const key = differenceKey(s);
+    if (key !== null) groups.set(key, [...(groups.get(key) || []), i]);
+  });
+  return states.map((s, i) => {
+    const key = differenceKey(s);
+    const group = key === null ? [i] : groups.get(key);
+    return group.find(j => hasMedia(states[j])) ?? -1;
+  });
+}
+// Wave pricing: call this on one identity's states before pricing a state's sheet. source is the node whose media the state uses
+// (its own, or a reused twin's), or null when no state of its group has media yet. A state with source !== null needs no new image.
+export function reuseFor(states = []) {
+  return sourceIndexes(states).map((src, i) => ({ node: states[i].node, source: src < 0 ? null : states[src].node, reuses: src >= 0 && src !== i }));
+}
+
+// Time point resolve (04, no generation): for an entity at T, the state pinned to T, else its identity/base. A state's media is
+// the reused source's when it has identical differences with another state of the same identity (reuseFor).
 // A board covers up to six time points: an entity takes its look at the first of them where it appears.
 export function resolveAt(entity, timePoints) {
   const at = [].concat(timePoints);
+  const states = entity.states || [];
+  const sources = sourceIndexes(states);
   for (const t of at) {
-    const state = (entity.states || []).find(s => (s.time_points || []).includes(t));
-    if (state) return { node: state.node, images: state.images, state: true };
+    const i = states.findIndex(s => pinned(s).includes(t));
+    if (i < 0) continue;
+    const src = sources[i] < 0 ? i : sources[i];
+    return { node: states[src].node, images: states[src].images, state: true, reused: src !== i };
   }
   return { node: entity.node, images: entity.images, state: false };
 }

@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import { checkImage } from '../execution/provider-output.js';
 
 // DISSECT at known lines (04 + 12 MEDIA WIRING): no detection, no judgement. A generated image is first brought to the
 // canvas it was asked for (a provider may return a slightly different size at the same ratio), then cut at fixed boxes.
@@ -63,13 +64,16 @@ export async function dissectPropGrid(bytes, n) {
 export const STORYBOARD = Object.freeze({ width: 3024, height: 1296, cols: 3, rows: 2, cell: { w: 1008, h: 648 }, trim: { top: 40, bottom: 41 },
   frame: { w: 1008, h: 567 }, board_frame: { w: 1088, h: 612 } });
 export const frameBox = i => ({ x: (i % 3) * STORYBOARD.cell.w, y: Math.floor(i / 3) * STORYBOARD.cell.h + STORYBOARD.trim.top, w: STORYBOARD.frame.w, h: STORYBOARD.frame.h });
+// Each cut frame gets the basic checks on its own: it decodes, is 16:9 after the trim, and is not blank (checkImage). A frame
+// that fails is kept and marked in problems (ok false) so the review shows it; the other frames continue as cut.
 export async function dissectStoryboard(bytes, count = 6) {
   if (!Number.isInteger(count) || count < 1 || count > 6) throw Object.assign(Error('invalid_request'), { status: 400 });
   const grid = await canvas(bytes, STORYBOARD.width, STORYBOARD.height);
   const frames = [];
   for (let i = 0; i < count; i++) {
     const original = await cut(grid, frameBox(i));
-    frames.push({ index: i, original, board: await upscale(original) });
+    const { problems } = await checkImage(original, { expectRatio: STORYBOARD.frame.w / STORYBOARD.frame.h });
+    frames.push({ index: i, original, board: await upscale(original), problems, ok: problems.length === 0 });
   }
   return frames;
 }
