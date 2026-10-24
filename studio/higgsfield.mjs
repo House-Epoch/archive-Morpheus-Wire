@@ -71,17 +71,18 @@ export async function providerBalance(provider, { key } = {}) {
  *   'wallet'     -> { payer, wallet: true }   Morpheus Wallet hold and settle, as before.
  *   'higgsfield' -> { payer, wallet: false }  the Higgsfield account behind HIGGSFIELD_API_KEY; no wallet debit.
  *   'runway'     -> refused: no Studio generation path for Runway yet.
- * higgsfieldReady: whether HIGGSFIELD_API_KEY is configured in the Studio process (its value is never read here).
+ * usable: whether the chosen account can serve this person now. The caller works it out: the Studio key is present, and
+ * for 'higgsfield' the person has connected Higgsfield (their key-less generations would otherwise draw on the Studio's account).
  */
-export function payerRoute(payer, { higgsfieldReady = true } = {}) {
+export function payerRoute(payer, { usable = true } = {}) {
   const refuse = (status, message) => Object.assign(new Error(message), { status });
   if (payer === 'runway') throw refuse(501, 'runway_not_supported_yet');
   if (payer === 'higgsfield') {
-    if (!higgsfieldReady) throw refuse(409, 'payer_not_connected');
+    if (!usable) throw refuse(409, 'payer_not_connected');
     return { payer, wallet: false };
   }
   if (payer !== 'wallet') throw refuse(400, 'invalid_payer');
-  if (!higgsfieldReady) throw refuse(503, 'images_unavailable');
+  if (!usable) throw refuse(503, 'images_unavailable');
   return { payer, wallet: true };
 }
 

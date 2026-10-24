@@ -507,7 +507,7 @@ function chatCtx(person, project) {
       }
     },
     idempotencyKey: () => 'studio_' + randomUUID(),
-    requestImage: args => images.request(person.id, args),
+    requestImage: args => images.request(person.id, args, { person }),
     imageStatus: id => images.get(person.id, id),
   };
 }
@@ -781,11 +781,19 @@ const resolveRefs = async (person, project, ids) => Promise.all(ids.map(async me
   if (!url) throw fail(502, 'reference_unavailable');
   return url;
 }));
+// The saved payer and whether it can serve this person now: the Studio key is set, and a Higgsfield payer also needs the
+// person's own Higgsfield connection, so nobody draws on the Studio's account without connecting.
+const imagePayer = async (user, person) => {
+  const { payer } = await prefs.get(user);
+  const key = Boolean(env.HIGGSFIELD_API_KEY);
+  if (payer !== 'higgsfield' || !key) return { payer, usable: key };
+  return { payer, usable: (await higgsfieldStatus(person)).connected };
+};
 const images = createImages({
   dir: DATA, wallet, resolveRefs, record: entry => recordCost(entry),
   upload: (person, project, file) => uploadMedia(mediaTools(person, mcp), project, file),
   higgsfield: higgsfieldClient({ key: env.HIGGSFIELD_API_KEY }), reserve: Number(env.STUDIO_IMAGE_RESERVE) || 5,
-  payerOf: async user => (await prefs.get(user)).payer, higgsfieldReady: Boolean(env.HIGGSFIELD_API_KEY),
+  payerOf: imagePayer,
 });
 app.get('/studio-api/images/:id', route(async (req, res) => {
   res.json(await images.get((await personFor(req)).id, req.params.id));

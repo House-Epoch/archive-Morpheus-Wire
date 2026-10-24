@@ -56,7 +56,7 @@ const MSG = {
 
 export function createImages({
   dir, wallet, higgsfield, resolveRefs = async () => [], record = async () => {}, upload = null,
-  payerOf = async () => 'wallet', higgsfieldReady = true,
+  payerOf = async () => ({ payer: 'wallet', usable: true }), // -> { payer, usable } for this user (and person, when given)
   reserve = 5, pollMs = 3000, timeoutMs = 600000, fetchImpl = fetch,
   sleep = ms => new Promise(r => setTimeout(r, ms)),
 }) {
@@ -212,10 +212,11 @@ export function createImages({
   }
 
   return {
-    async request(user, opts = {}) {
+    async request(user, opts = {}, { person } = {}) {
       okUser(user);
       const { project_id, prompt, aspect_ratio = '1:1', resolution = '1k', quality = 'medium', reference_media_ids = [] } = opts;
-      const payer = payerRoute(await payerOf(user), { higgsfieldReady }).payer;
+      const { payer, usable } = await payerOf(user, person);
+      payerRoute(payer, { usable });
       if (typeof project_id !== 'string' || !project_id || project_id.length > 200) throw bad('invalid_project');
       if (typeof prompt !== 'string' || prompt.length < 1 || prompt.length > 5000) throw bad('invalid_prompt');
       if (!ASPECTS.includes(aspect_ratio)) throw bad('invalid_aspect_ratio');
@@ -244,7 +245,8 @@ export function createImages({
     async approve(user, id, { person } = {}) {
       const rec = await load(user, id);
       // The payer is read before the status check below, which then runs synchronously with the status change.
-      const route = payerRoute(await payerOf(user), { higgsfieldReady });
+      const { payer, usable } = await payerOf(user, person);
+      const route = payerRoute(payer, { usable });
       if (rec.status !== 'awaiting_approval') throw fail(409, 'not_awaiting_approval');
       // The card the person approved named one payer; a changed choice needs a new card, not this approval.
       if ((rec.payer || 'wallet') !== route.payer) throw fail(409, 'payer_changed');

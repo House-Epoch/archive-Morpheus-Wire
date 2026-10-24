@@ -39,11 +39,12 @@ function fakeWallet() {
 const base = { project_id: 'project_one', prompt: 'a red fox' };
 const noSleep = async () => {};
 
-async function imagesWith({ dir, stub, wallet, payer, higgsfieldReady = true }) {
+/** usable: whether the chosen account can serve this person (the Studio key set, and for Higgsfield the person connected). */
+async function imagesWith({ dir, stub, wallet, payer, usable = true }) {
   const higgsfield = higgsfieldClient({ key: KEY, fetchImpl: stub.fetchImpl });
-  const state = { payer };
-  const images = createImages({ dir, wallet, higgsfield, payerOf: async () => state.payer, higgsfieldReady,
-    pollMs: 0, sleep: noSleep, fetchImpl: stub.fetchImpl });
+  const state = { payer, usable, seen: [] };
+  const payerOf = async (user, person) => { state.seen.push({ user, person }); return { payer: state.payer, usable: state.usable }; };
+  const images = createImages({ dir, wallet, higgsfield, payerOf, pollMs: 0, sleep: noSleep, fetchImpl: stub.fetchImpl });
   return { images, state };
 }
 
@@ -56,8 +57,8 @@ test('payerRoute: wallet bills the wallet, higgsfield does not, runway is refuse
   assert.deepEqual(payerRoute('wallet'), { payer: 'wallet', wallet: true });
   assert.deepEqual(payerRoute('higgsfield'), { payer: 'higgsfield', wallet: false });
   assert.throws(() => payerRoute('runway'), { message: 'runway_not_supported_yet', status: 501 });
-  assert.throws(() => payerRoute('higgsfield', { higgsfieldReady: false }), { message: 'payer_not_connected', status: 409 });
-  assert.throws(() => payerRoute('wallet', { higgsfieldReady: false }), { message: 'images_unavailable', status: 503 });
+  assert.throws(() => payerRoute('higgsfield', { usable: false }), { message: 'payer_not_connected', status: 409 });
+  assert.throws(() => payerRoute('wallet', { usable: false }), { message: 'images_unavailable', status: 503 });
   assert.throws(() => payerRoute('card'), { message: 'invalid_payer', status: 400 });
 });
 
@@ -100,17 +101,24 @@ test('higgsfield picked but not usable: approve refuses with payer_not_connected
   const stub = stubFetch(), wallet = fakeWallet();
   const ready = await imagesWith({ dir, stub, wallet, payer: 'higgsfield' });
   const v = await ready.images.request('u1', base);
-  const notReady = await imagesWith({ dir, stub, wallet, payer: 'higgsfield', higgsfieldReady: false });
-  assert.deepEqual(await codeOf(notReady.images.approve('u1', v.image_id, { person: 'p1' })), { code: 'payer_not_connected', status: 409 });
+  ready.state.usable = false; // the person's Higgsfield connection is gone before the press
+  assert.deepEqual(await codeOf(ready.images.approve('u1', v.image_id, { person: 'p1' })), { code: 'payer_not_connected', status: 409 });
   assert.equal(stub.submits().length, 0);
   assert.equal(wallet.calls.hold.length, 0);
-  assert.equal((await notReady.images.get('u1', v.image_id)).status, 'awaiting_approval');
+  assert.equal((await ready.images.get('u1', v.image_id)).status, 'awaiting_approval');
 });
 
 test('higgsfield picked but not usable: request refuses before any card is made', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'bill-nr-'));
-  const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', higgsfieldReady: false });
+  const { images } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'higgsfield', usable: false });
   assert.deepEqual(await codeOf(images.request('u1', base)), { code: 'payer_not_connected', status: 409 });
+});
+
+test('the readiness check receives the person, so it can read their own connection', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'bill-pp-'));
+  const { images, state } = await imagesWith({ dir, stub: stubFetch(), wallet: fakeWallet(), payer: 'wallet' });
+  await images.request('u1', base, { person: 'P' });
+  assert.deepEqual(state.seen, [{ user: 'u1', person: 'P' }]);
 });
 
 test('runway picked: refused with runway_not_supported_yet, nothing held or submitted', async () => {
