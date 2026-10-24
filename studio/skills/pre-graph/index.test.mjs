@@ -32,6 +32,15 @@ test('no mvg event: mvg false, status mapped; stage2Mode override passes through
   assert.equal(out.status, 'blocked');
   assert.equal(out.done, false);
 });
+test('stage1Only and source pass through to run; source is not required', async () => {
+  let seen;
+  await preGraph({ client, project: 'project_a', source: 'text', stage1Only: true, run: async a => { seen = a; return {}; } });
+  assert.equal(seen.stage1Only, true);
+  assert.equal(seen.source, 'text');
+  assert.equal(seen.stage2Mode, 'binding');
+  await preGraph({ client, project: 'project_a', run: async a => { seen = a; return {}; } });
+  assert.equal(seen.source, undefined);
+});
 test('run errors propagate', async () => {
   await assert.rejects(preGraph({ client, project: 'project_a', run: async () => { throw new Error('boom'); } }), /boom/);
 });
