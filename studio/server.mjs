@@ -208,15 +208,25 @@ app.post('/studio-api/call', route(async (req, res) => {
 
 // The Graph Navigator's live feed: open_workspace issues a short-lived stream ticket; its snapshot and revision-checked
 // patches are relayed to the page as they come. The page reconnects (and so renews the ticket) when it ends.
+// One op-log line per failed stream, so the cause shows without the browser. A token never reaches the log.
+function logStreamFailed(project, step, status, detail, token) {
+  const text = String(detail ?? '').split(token || '\u0000').join('[redacted]').slice(0, 200);
+  console.log(JSON.stringify({ event: 'stream_failed', project, step, status: status ?? null, detail: text }));
+}
 app.get('/studio-api/stream', route(async (req, res) => {
   const person = await personFor(req);
   const project = String(req.query.project || '');
   if (!/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_request');
-  const opened = await (await mcp(person, 'sdk')).call('open_workspace', { project_id: project });
+  let opened;
+  try { opened = await (await mcp(person, 'sdk')).call('open_workspace', { project_id: project }); }
+  catch (error) { logStreamFailed(project, 'open_workspace', error.status, error.message); throw error; }
   const spec = opened?._meta?.stream;
-  if (!spec?.url || !spec.token) throw fail(502, 'stream_unavailable');
+  if (opened?.isError || !spec?.url || !spec.token) { logStreamFailed(project, 'open_workspace', null, resultText(opened) || 'no stream ticket'); throw fail(502, 'stream_unavailable'); }
   const upstream = await fetch(spec.url, { headers: { Authorization: 'Bearer ' + spec.token }, cache: 'no-store' });
-  if (!upstream.ok || !upstream.body) throw fail(502, 'stream_failed');
+  if (!upstream.ok || !upstream.body) {
+    logStreamFailed(project, 'upstream', upstream.status, (await upstream.text().catch(() => '')) || upstream.statusText, spec.token);
+    throw fail(502, 'stream_failed');
+  }
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
   res.flushHeaders();
   const reader = upstream.body.getReader();
@@ -276,6 +286,7 @@ app.get('/studio-api/samples', route(async (req, res) => {
  * and the Morpheus agent's studio_build_graph tool, with the same allowlist and limits.
  */
 async function startPregraph(person, { name, text, sample, project_id, stage1_only, stage2_mode }, { approved = true } = {}) {
+  // Given with project_id, text builds into that (empty) project; without it, a new project is started from name and text.
   // Checked before anything is created (a new project is started in Story Atom below).
   if (stage2_mode !== undefined && !STAGE2_MODES.includes(stage2_mode)) throw fail(400, 'unknown stage2_mode');
   const ready = providerReady();
@@ -290,16 +301,26 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
       // An existing project is held to the same cap, counted from Story Atom's overview (about 25 words per time point).
       const overview = (await (await mcp(person, 'sa')).call('story_atom_projects', { action: 'open', project_id }))?.structuredContent ?? {};
       if (!overview.project_id) throw fail(404, 'not_found');
-      words = (Number(overview.time_points) || 0) * 25;
-      if (words > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
-      project = project_id;
+      if (text === undefined) {
+        words = (Number(overview.time_points) || 0) * 25;
+        if (words > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
+        project = project_id;
+      } else {
+        // A script builds into a project with no story yet; a project with time points takes new pages by add_source.
+        if ((Number(overview.time_points) || 0) > 0) throw fail(409, 'project_has_story');
+        if (name !== undefined && (typeof name !== 'string' || name.length > 160)) throw fail(400, 'invalid_name');
+        source = typeof text === 'string' ? text : '';
+        words = checkSource(source);
+        const title = (typeof name === 'string' && name.trim()) || overview.name || 'Untitled project';
+        const started = await (await mcp(person, 'sa')).call('story_atom_start', { text: source, name: title, project_id });
+        project = started?.structuredContent?.project_id;
+        if (project !== project_id) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
+      }
     } else {
       if (typeof name !== 'string' || !name.trim() || name.length > 160) throw fail(400, 'invalid_name');
       source = typeof text === 'string' ? text : '';
       if (!source && typeof sample === 'string' && SAMPLES && /^[a-z0-9-]+$/.test(sample)) source = await readFile(path.join(SAMPLES, sample + '.txt'), 'utf8');
-      if (!source.trim()) throw fail(400, 'text_required');
-      if (source.length > PREGRAPH_MAX_CHARS || source.split(/\s+/).filter(Boolean).length > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
-      words = source.split(/\s+/).filter(Boolean).length;
+      words = checkSource(source);
       const started = await (await mcp(person, 'sa')).call('story_atom_start', { text: source, name: name.trim() });
       project = started?.structuredContent?.project_id;
       if (!project) throw fail(502, 'story_atom_start: ' + resultText(started).slice(0, 300));
@@ -313,6 +334,13 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
     if (approved) state.launch();
     return { id, project, status: state.status };
   } catch (error) { pregraphActive.delete(person.id); throw error; }
+}
+/** The same limits for every script a run takes (new project or an empty one); returns its word count. */
+function checkSource(source) {
+  if (!source.trim()) throw fail(400, 'text_required');
+  const words = source.split(/\s+/).filter(Boolean).length;
+  if (source.length > PREGRAPH_MAX_CHARS || words > PREGRAPH_MAX_WORDS) throw fail(413, 'source_too_long');
+  return words;
 }
 const SESSION_WAIT_MS = Number(env.STUDIO_SESSION_WAIT_MS) || 21600000;
 const isAuthError = e => e?.status === 401 || e?.message === 'session_expired';
@@ -579,7 +607,9 @@ function chatCtx(person, project) {
     sa: (name, args) => mcp(person, 'sa').then(c => c.call(name, args)),
     morpheus: (native, args) => media.call(native, args),
     startPregraph: async args => {
-      const r = await startPregraph(person, args.project_id !== undefined ? { project_id: args.project_id } : { name: args.name, text: args.text }, { approved: false });
+      const input = args.project_id === undefined ? { name: args.name, text: args.text }
+        : args.text === undefined ? { project_id: args.project_id } : { project_id: args.project_id, name: args.name, text: args.text };
+      const r = await startPregraph(person, input, { approved: false });
       return { run_id: r.id, project_id: r.project, status: r.status };
     },
     pregraphView: id => pregraphView(person, id),

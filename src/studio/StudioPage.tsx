@@ -39,7 +39,7 @@ export function StudioPage({ token, project, onGo }: { token: string; project: s
         </div>
         <Balances token={token} showVideo={!!project} />
       </header>
-      {project ? <StudioRoom token={token} project={project} /> : <StudioShelf token={token} onOpen={id => onGo('studio/' + id)} />}
+      {project ? <StudioRoom token={token} project={project} onOpen={id => onGo('studio/' + id)} /> : <StudioShelf token={token} onOpen={id => onGo('studio/' + id)} />}
     </div>
   );
 }

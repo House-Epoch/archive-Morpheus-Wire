@@ -115,6 +115,13 @@ const needProject = (ctx, args) => {
 };
 const sa = async (ctx, name, args) => unwrap(await ctx.sa(name, args));
 const mw = async (ctx, native, args) => unwrap(await ctx.morpheus(native, args));
+/** A project takes its first script only while it has no time points; the rest arrive by add_source. */
+async function hasStory(ctx, project_id) {
+  const opened = await sa(ctx, 'story_atom_projects', { action: 'open', project_id });
+  const points = Number(opened?.time_points);
+  if (!Number.isFinite(points)) throw new Error('project_state_unknown');
+  return points > 0;
+}
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
 /** Story Atom's project list merged with the Studio's own display names and archive flags. */
@@ -266,16 +273,19 @@ export const TOOLS = [
   },
   {
     name: 'build_graph',
-    description: "Ask to build a graph: a new project from name and complete verbatim text (or attached: true for the person's attached script), or project_id of an existing one. It waits for the person to press Approve.",
+    description: 'Build the story graph. With a project open and no story yet, text (or attached: true) builds into it; otherwise use add_source. No project open: name and text make a new one. project_id: an existing one. Waits for Approve.',
     params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, project_id: PID }),
     async handler(ctx, a) {
+      const open = a.project_id ?? ctx.project;
       let args;
-      if (a.attached) {
-        const source = await attachedSource(ctx);
-        args = { name: a.name || source.name, text: source.text };
-      } else if (a.text !== undefined || a.name !== undefined) {
-        if (!a.name || !a.text) throw new Error('name_and_text_required');
-        args = { name: a.name, text: a.text };
+      if (a.attached || a.text !== undefined || a.name !== undefined) {
+        const script = a.attached ? await attachedSource(ctx) : { name: a.name, text: a.text };
+        if (!script.text || (!open && !script.name)) throw new Error('name_and_text_required');
+        if (open) {
+          // The script goes into the project the person has open, never a new one beside it.
+          if (await hasStory(ctx, open)) throw new Error('project_has_story: this project already has a story; use add_source for new pages');
+          args = clean({ project_id: open, text: script.text, name: a.name });
+        } else args = { name: script.name, text: script.text };
       } else args = { project_id: needProject(ctx, a) };
       const r = await ctx.startPregraph(args);
       return { run_id: r.run_id, project_id: r.project_id, status: 'awaiting_approval', note: 'Waiting for the person to press Approve. It does not start until they do.' };

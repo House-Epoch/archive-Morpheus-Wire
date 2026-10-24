@@ -16,6 +16,7 @@ function stubCtx(extra = {}) {
     async sa(name, args) {
       calls.push(['sa', name, args]);
       if (name === 'story_atom_projects' && args.action === 'list') return ok({ projects: [{ project_id: P, name: 'Julie Opening', source_name: 'julie.txt', cover_media_id: null }] });
+      if (name === 'story_atom_projects' && args.action === 'open') return ok({ project_id: args.project_id, time_points: extra.time_points ?? 0 });
       return ok({ stub: name });
     },
     async morpheus(native, args) { calls.push(['morpheus', native, args]); return ok({ stub: native, url: 'https://x.invalid/a' }); },
@@ -88,16 +89,38 @@ test('build_graph: approved or extra args rejected; always startPregraph, never 
     assert.equal(r.data.error, 'invalid_arguments');
   }
   assert.equal(ctx.calls.length, 0);
-  const a = await runTool(ctx, 'build_graph', JSON.stringify({ name: 'Night', text: 'INT. FERRY' }));
+  // No project open: name and text make a new project, as before.
+  const fresh = stubCtx({ project: null });
+  const a = await runTool(fresh, 'build_graph', JSON.stringify({ name: 'Night', text: 'INT. FERRY' }));
   assert.equal(a.ok, true);
   assert.equal(a.data.status, 'awaiting_approval');
   assert.equal(a.data.run_id, 'pg_1');
+  assert.deepEqual(fresh.calls, [['startPregraph', { name: 'Night', text: 'INT. FERRY' }]]);
   const b = await runTool(ctx, 'build_graph', '{}');
   assert.equal(b.ok, true);
-  assert.deepEqual(ctx.calls.map(c => c[0]), ['startPregraph', 'startPregraph']);
-  assert.deepEqual(ctx.calls[1][1], { project_id: P });
+  assert.deepEqual(ctx.calls, [['startPregraph', { project_id: P }]]);
   const s = await runTool(ctx, 'build_graph_status', '{"run_id":"pg_1"}');
   assert.equal(s.data.latest.length, 3);
+});
+
+test('build_graph: text builds into the open project while it has no story; a storied project is refused', async () => {
+  const empty = stubCtx();
+  const a = await runTool(empty, 'build_graph', JSON.stringify({ text: 'INT. FERRY - NIGHT' }));
+  assert.equal(a.ok, true);
+  assert.deepEqual(empty.calls, [['sa', 'story_atom_projects', { action: 'open', project_id: P }], ['startPregraph', { project_id: P, text: 'INT. FERRY - NIGHT' }]]);
+  const named = await runTool(empty, 'build_graph', JSON.stringify({ name: 'Ferry', text: 'INT. FERRY' }));
+  assert.equal(named.ok, true);
+  assert.deepEqual(empty.calls[empty.calls.length - 1], ['startPregraph', { project_id: P, text: 'INT. FERRY', name: 'Ferry' }]);
+  const nameOnly = await runTool(empty, 'build_graph', JSON.stringify({ name: 'Ferry' }));
+  assert.equal(nameOnly.ok, false);
+  assert.equal(nameOnly.data.error, 'name_and_text_required');
+
+  const storied = stubCtx({ time_points: 4 });
+  const e = await runTool(storied, 'build_graph', JSON.stringify({ text: 'INT. FERRY' }));
+  assert.equal(e.ok, false);
+  assert.match(e.data.error, /^project_has_story/);
+  assert.ok(!storied.calls.some(c => c[0] === 'startPregraph'), 'no run, and no new project, for a storied project');
+  assert.ok(!storied.calls.some(c => c[0] === 'sa' && c[1] === 'story_atom_start'));
 });
 
 test('wave: no approve action; request_approval injects the idempotency key', async () => {
@@ -213,7 +236,7 @@ test('attached script: add_source and build_graph pass the stored text byte-for-
   assert.equal((await runTool(ctx, 'add_source', JSON.stringify({ attached: true }))).ok, true);
   assert.equal(ctx.calls.find(c => c[1] === 'story_atom_add_source')[2].text, script);
   assert.equal((await runTool(ctx, 'build_graph', JSON.stringify({ attached: true }))).ok, true);
-  assert.deepEqual(ctx.calls.find(c => c[0] === 'startPregraph')[1], { name: 'julie.txt', text: script });
+  assert.deepEqual(ctx.calls.find(c => c[0] === 'startPregraph')[1], { project_id: P, text: script }); // the open, empty project
   const other = stubCtx({ person: { id: 'u2', email: 'y@example.invalid' }, store: ctx.store });
   assert.equal((await runTool(other, 'build_graph', JSON.stringify({ attached: true }))).ok, false); // another person's attachment is not visible
 });
