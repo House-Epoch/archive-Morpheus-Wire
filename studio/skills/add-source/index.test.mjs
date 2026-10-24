@@ -48,11 +48,11 @@ function fakeRun(log) {
 
 const noSleep = { tries: 3, pollMs: 0 };
 
-test('descriptor is a valid schema object', () => {
+test('descriptor names both entry calls and their required fields', () => {
   assert.equal(ADD_SOURCE.name, 'add-source');
-  assert.equal(ADD_SOURCE.input_schema.type, 'object');
-  assert.deepEqual(ADD_SOURCE.input_schema.required, ['project_id', 'text']);
-  assert.equal(ADD_SOURCE.input_schema.additionalProperties, false);
+  assert.deepEqual(ADD_SOURCE.input_schema.suggest.required, ['project_id', 'text']);
+  assert.deepEqual(ADD_SOURCE.input_schema.submit.required, ['project_id', 'text', 'confirmed_after']);
+  assert.equal(ADD_SOURCE.input_schema.submit.additionalProperties, false);
 });
 
 test('only the new text goes to Story Atom and to the pipeline', async () => {

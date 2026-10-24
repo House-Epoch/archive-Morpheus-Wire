@@ -159,12 +159,13 @@ async function http(url, init, signal) {
 export const FORMAT_STATE = { jsonSchema: true, cacheKey: true, fallbackReason: null };
 const formatRefused = (status, body) => status === 400 && /response_format|json_schema|strict/i.test(String(body?.error?.message ?? '') + String(body?.error?.param ?? ''));
 const cacheKeyRefused = (status, body) => status === 400 && /prompt_cache_key/i.test(String(body?.error?.message ?? '') + String(body?.error?.param ?? ''));
-export async function callModel({ model, system, prompt, messages, responseFormat, cacheKey, effort, maxTokens, verbosity, signal, config = CONFIG }) {
+export async function callModel({ model, system, prompt, messages, tools, responseFormat, cacheKey, effort, maxTokens, verbosity, signal, config = CONFIG }) {
   if (config.provider === 'openai') {
     const state = config.formatState ?? FORMAT_STATE;
     const bodyFor = () => {
       const fmt = !responseFormat ? null : state.jsonSchema ? responseFormat : { type: 'json_object' };
       return JSON.stringify({ model: model.replace(/^openai\//, ''), messages: messages ?? [{ role: 'system', content: system }, { role: 'user', content: prompt }],
+        ...(tools?.length ? { tools } : {}),
         ...(effort ? { reasoning_effort: effort } : {}), max_completion_tokens: maxTokens, ...(verbosity ? { verbosity } : {}),
         ...(fmt ? { response_format: fmt } : {}), ...(cacheKey && state.cacheKey ? { prompt_cache_key: cacheKey } : {}) });
     };
@@ -195,7 +196,7 @@ export async function callModel({ model, system, prompt, messages, responseForma
       if (!res.ok) throw Object.assign(new TransportError(`http ${res.status}: ${String(body.error?.message || body.error || '').slice(0, 300)}`), { limited, waited });
       const u = body.usage || {};
       const cached = nz(u.prompt_tokens_details?.cached_tokens);
-      return { text: String(body.choices?.[0]?.message?.content ?? ''), input: nz(u.prompt_tokens), output: nz(u.completion_tokens),
+      return { text: String(body.choices?.[0]?.message?.content ?? ''), calls: body.choices?.[0]?.message?.tool_calls ?? [], input: nz(u.prompt_tokens), output: nz(u.completion_tokens),
         reasoning: nz(u.completion_tokens_details?.reasoning_tokens), cached: cached ?? 0,
         uncached: nz(u.prompt_tokens) !== undefined ? nz(u.prompt_tokens) - (cached ?? 0) : undefined,
         format: !responseFormat ? 'none' : state.jsonSchema ? 'json_schema' : 'json_object', cache_key: cacheKey && state.cacheKey ? cacheKey : null,
