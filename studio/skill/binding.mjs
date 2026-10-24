@@ -849,9 +849,9 @@ const inText = (text, words) => { const w = normName(words); return !!w && ` ${n
 // moments (the locations and characters present at its time point and at +/-1..2 around it, and the notes on those nodes); (c) a wider
 // source window (WIDE, ~600 tokens) where the nearby text names no other location. The model still decides; the code only shows evidence.
 export const NARROW = { before: 4, after: 1, words: 150 };   // ~200 tokens around a moment
-export const WIDE = { before: 8, after: 3, words: 450 };     // ~400-600 tokens: where the nearby text names no container
+export const WIDE = { before: 5, after: 2, words: 300 };     // ~400 tokens: only where the nearby text names no container
 const POSSESSIVE = /^(.+?)['’]s\b/i;
-const CONTEXT_SPAN = 2, CONTEXT_PICKS = 3, CONTEXT_NOTES = 8;
+const CONTEXT_SPAN = 2, CONTEXT_PICKS = 3, CONTEXT_LINES = 12, CONTEXT_NOTES = 4, NOTE_CHARS = 120, CHAIN_SPAN = 2;
 
 /** The source window around time point index i: `cfg` words, the oldest moments dropped first past the word cap (the moment itself kept). */
 export function windowAt(g, i, cfg = NARROW) {
@@ -900,14 +900,66 @@ export function nameMatches(part, cands) {
   return out;
 }
 
-/** Name evidence of one place (canonical node id): [{part, id, name, via}] over every part of its slash / possessive name; [] otherwise. */
+// a whole place can hold the owner's rooms ("Julie's House" holds JULIE'S BATHROOM); a room name ("JULIE'S GARDEN BEDROOM") cannot
+const BUILDING = new Set(['house', 'home', 'apartment', 'flat', 'residence', 'condo', 'loft', 'shop', 'office', 'hotel', 'motel', 'cabin', 'place']);
+const containerEligible = name => {
+  const s = String(name ?? '');
+  if (s.includes('/')) return false;
+  return !POSSESSIVE.test(s) || BUILDING.has(canonicalKey(s).split(' ').at(-1));
+};
+
+/**
+ * Name evidence of one place (canonical node id): [{part, id, name, via}]. A slash name 'A / B' is child B with parent candidate A: only
+ * part A gives candidates, never B. A possessive part gives the owner's places. Places whose own name is a slash or possessive form are
+ * never containers ('JULIE'S GARDEN BEDROOM' is not the parent of 'JULIE'S BATHROOM'). [] when the name has no such form.
+ */
 export function nameEvidenceOf(g, id, canon = x => x) {
   const n = g.nodes.get(id);
   if (!n || !hasNameEvidenceForm(n.name)) return [];
   const self = canon(id);
-  // a slash-named place is a part of another place, never the container of a name part
-  const cands = uniq(g.byKind('locations').map(x => canon(x.id))).filter(c => c !== self && g.nodes.has(c) && !String(g.nodes.get(c).name ?? '').includes('/')).map(c => ({ id: c, name: g.nodes.get(c).name }));
-  return nameParts(n.name).flatMap(part => nameMatches(part, cands).map(m => ({ part, ...m })));
+  const cands = uniq(g.byKind('locations').map(x => canon(x.id)))
+    .filter(c => c !== self && g.nodes.has(c) && containerEligible(g.nodes.get(c).name))
+    .map(c => ({ id: c, name: g.nodes.get(c).name }));
+  const parts = nameParts(n.name);
+  const usable = parts.length > 1 ? parts.slice(0, 1) : parts;
+  return usable.flatMap(part => nameMatches(part, cands).map(m => ({ part, ...m })));
+}
+
+/**
+ * The node chain that backs a possessive parent ("JULIE'S BATHROOM" in "Julie's House"): the owner's place is present within
+ * +/-CHAIN_SPAN time points of one of the place's moments, or the owner is present there with no other place. Returns the chain text, or null.
+ */
+export function chainFor(g, id, parent) {
+  const n = g.nodes.get(id), O = g.nodes.get(parent);
+  const pm = n ? POSSESSIVE.exec(String(n.name ?? '')) : null;
+  if (!pm || !O || id === parent) return null;
+  const owner = normName(pm[1]), on = normName(O.name).replace(/^the /, '');
+  if (!(on === owner || on.startsWith(owner + ' s '))) return null;   // only the owner's own places back a possessive name
+  const locs = g.byKind('locations'), chars = g.byKind('characters');
+  for (const i of n.idx) for (let d = -CHAIN_SPAN; d <= CHAIN_SPAN; d++) {
+    const j = i + d;
+    if (j >= 0 && j < g.tps.length && O.idx.includes(j)) return `"${n.name}" named at ${g.tps[i].id}; ${O.name} (${parent}) present at ${g.tps[j].id}`;
+  }
+  for (const i of n.idx) for (let d = -CHAIN_SPAN; d <= CHAIN_SPAN; d++) {
+    const j = i + d;
+    if (j < 0 || j >= g.tps.length) continue;
+    const own = chars.find(c => normName(c.name) === owner && c.idx.includes(j));
+    if (own && !locs.some(l => l.id !== id && l.idx.includes(j))) return `"${n.name}" named at ${g.tps[i].id}; ${own.name} (${own.id}) present at ${g.tps[j].id} with no other place there`;
+  }
+  return null;
+}
+
+/** Parent candidates from possessive names with a node chain, built in code (the same claim check as the answers). */
+export function possessiveCands(g, canon = x => x) {
+  const out = [];
+  for (const n of g.byKind('locations')) {
+    if (mentionClassOf(n.name) || canon(n.id) !== n.id || !POSSESSIVE.test(String(n.name))) continue;
+    for (const m of nameEvidenceOf(g, n.id, canon).filter(e => e.via === 'possessive')) {
+      const chain = chainFor(g, n.id, m.id);
+      if (chain) out.push({ node: n.id, parent: m.id, evidence: chain, time_point: g.tps[n.idx[0]]?.id ?? '', via: 'possessive chain' });
+    }
+  }
+  return out;
 }
 
 /**
@@ -916,8 +968,8 @@ export function nameEvidenceOf(g, id, canon = x => x) {
  */
 export function contextAt(g, indices, self = null) {
   const locs = g.byKind('locations'), chars = g.byKind('characters');
-  const label = n => `${n.name} (${n.id})`;
-  const moments = [], noted = new Map();
+  const ref = n => `${n.id} ${n.name}`;
+  const lines = [], noted = new Map();
   for (const p of indices) {
     if (p === undefined) continue;
     for (let d = -CONTEXT_SPAN; d <= CONTEXT_SPAN; d++) {
@@ -925,16 +977,17 @@ export function contextAt(g, indices, self = null) {
       if (i < 0 || i >= g.tps.length) continue;
       const here = locs.filter(n => n.id !== self && n.idx.includes(i)), who = chars.filter(n => n.idx.includes(i));
       if (!here.length && !who.length) continue;
-      moments.push({ time_point: g.tps[i].id, offset: d, locations: here.map(label), characters: who.map(label) });
+      lines.push({ abs: Math.abs(d), i, text: `${g.tps[i].id}: ${[...here, ...who].map(ref).join('; ')}` });
       for (const n of [...here, ...who]) if (!noted.has(n.id)) noted.set(n.id, n);
     }
   }
+  const present = uniq(lines.sort((a, b) => a.abs - b.abs || a.i - b.i).slice(0, CONTEXT_LINES).sort((a, b) => a.i - b.i).map(l => l.text));
   const notes = [];
   for (const n of noted.values()) {
     const text = notesOf(n).replace(/\s+/g, ' ').trim();
-    if (text && notes.length < CONTEXT_NOTES) notes.push({ node: label(n), note: text.slice(0, 160) });
+    if (text && notes.length < CONTEXT_NOTES) notes.push(`${ref(n)}: ${text.slice(0, NOTE_CHARS)}`);
   }
-  return { moments, notes };
+  return { present, notes };
 }
 
 /** The moment indices a place is looked at by (its own, at most CONTEXT_PICKS evenly spread). */
@@ -956,7 +1009,9 @@ export function locationEvidence(g, ev, canon = x => x) {
       wide = { time_point: g.tps[i].id, text: windowAt(g, i, WIDE).map(t => `[${t.id}] ${String(t.text ?? '').replace(/\s+/g, ' ').trim()}`).join('\n') };
       break;
     }
-    return { ...ev(id), name_evidence: nameEvidenceOf(g, id, canon), context: contextAt(g, picks, id), ...(wide ? { wide } : {}) };
+    // a possessive match carries its node chain (null when the graph does not back it): the answer may use it, the claim check takes it
+    const name_evidence = nameEvidenceOf(g, id, canon).map(e => (e.via === 'possessive' ? { ...e, chain: chainFor(g, id, e.id) } : e));
+    return { ...ev(id), name_evidence, context: contextAt(g, picks, id), ...(wide ? { wide } : {}) };
   };
 }
 
@@ -1166,7 +1221,10 @@ function parentEnv(g) {
       const ev = nameEvidenceOf(g, c.node, canon);
       const t = String(c.parent ?? '').trim();
       const hit = ev.find(e => (g.nodes.has(t) && canon(t) === e.id) || nameKey(e.name) === nameKey(t));
-      return hit ? `name "${hit.part}" names ${hit.name} (${hit.via})` : null;
+      if (!hit) return null;
+      // a possessive name is evidence only with its node chain (the owner's place, or the owner present, found in code)
+      if (hit.via === 'possessive') return chainFor(g, c.node, hit.id);
+      return `name "${hit.part}" names ${hit.name} (${hit.via})`;
     },
     evidenceIn: c => {
       const parts = String(c.evidence ?? '').split(/\.\.\.|…/).map(normName).filter(Boolean);
@@ -1293,7 +1351,7 @@ async function runRound1(ctx) {
   out.name_families = familyStats(g);
   out.sub_places = sub.parents.length;
   // directive 59: every parent candidate of the wave (grouping answers, tie-break answers, location mention answers, same_as-to-part_of)
-  const parentCands = [...(locs.raw?.parents ?? []), ...M.mentionParentCands(locMentions), ...sub.parents];
+  const parentCands = [...(locs.raw?.parents ?? []), ...M.mentionParentCands(locMentions), ...sub.parents, ...possessiveCands(g, canonicalMap(g))];
 
   let t = newTally('binding_1_characters');
   await guard(ctx, 'write characters', () => writeCharacterGroups(ctx, t, chars.groups));

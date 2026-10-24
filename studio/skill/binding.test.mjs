@@ -7,7 +7,7 @@ import {
   runBinding, bindingPrompts, bindingTier1s, candidatesOf, compareGroups, compareItems, normGroups, expandReadings, stretches,
   indexGraph, canonicalMap, makeEvidence, pickCanonical, planPyramid, pyramidDepths, writeLocationParents,
   nameMatches, nameEvidenceOf, contextAt, locationEvidence, windowAt, namesAny, NARROW, WIDE,
-  canonicalKey, nameParts, nameFamilies, familyStats, splitSubPlaces, isSubPlace, pickIdx,
+  canonicalKey, nameParts, nameFamilies, familyStats, splitSubPlaces, isSubPlace, pickIdx, chainFor, possessiveCands,
 } from './binding.mjs';
 import { mentionParentCands, locationWindow } from './mentions.mjs';
 import { STAGE2_MODES, runStage2Mode } from '../stage2-modes.mjs';
@@ -1062,7 +1062,8 @@ test('name evidence: a slash name matches the existing places it names; a place 
     walk: { name: 'THE LAST LIGHT / SIDEWALK', at: ['tp5'] },
     plain: { name: 'SIDE STAIRS', at: ['tp7'] },
   });
-  assert.deepEqual(nameEvidenceOf(g, 'stairs').map(e => [e.part, e.id, e.via]), [['THE LAST LIGHT', 'bar', 'prefix'], ['SIDE STAIRS', 'plain', 'prefix']]);
+  // only part A of a slash name gives candidates: the child part SIDE STAIRS does not look for a parent
+  assert.deepEqual(nameEvidenceOf(g, 'stairs').map(e => [e.part, e.id, e.via]), [['THE LAST LIGHT', 'bar', 'prefix']]);
   assert.deepEqual(nameEvidenceOf(g, 'plain'), []);
 });
 
@@ -1073,10 +1074,9 @@ test('neighbour context: locations and characters present at the moment and +/-2
     julie: { name: 'JULIE', kind: 'characters', at: ['tp3', 'tp4', 'tp9'] },
   });
   const c = contextAt(g, [5], 'booth');
-  assert.deepEqual(c.moments.map(m => [m.time_point, m.offset]), [['tp3', -2], ['tp4', -1]]);
-  assert.ok(c.moments.some(m => m.locations.some(l => l.startsWith('THE LAST LIGHT BAR')) && m.characters.some(l => l.startsWith('JULIE'))));
-  assert.ok(!c.moments.some(m => m.locations.some(l => l.startsWith('CORNER BOOTH'))), 'the node itself is left out');
-  assert.ok(c.notes.some(n => n.node.startsWith('THE LAST LIGHT BAR') && n.note === 'Julie works here'));
+  assert.deepEqual(c.present, ['tp3: bar THE LAST LIGHT BAR; julie JULIE', 'tp4: bar THE LAST LIGHT BAR; julie JULIE']);
+  assert.ok(!c.present.some(l => l.includes('booth')), 'the node itself is left out');
+  assert.deepEqual(c.notes, ['bar THE LAST LIGHT BAR: Julie works here']);
 });
 
 test('window widening: the wide window is longer than the narrow one; no wide window when the narrow text names another place', () => {
@@ -1096,6 +1096,52 @@ test('window widening: the wide window is longer than the narrow one; no wide wi
   const w = locationEvidence(other, makeEvidence(other), x => x)('b');
   assert.equal(w.wide, undefined, 'the narrow window names another place: no wide window');
   assert.ok(w.name_evidence && w.context && w.evidence);
+});
+
+test('possessive places: the owner\'s place or the owner present (no other place) is the node chain; a possessive name is never a container', () => {
+  const texts = Array.from({ length: 12 }, (_, i) => `text ${i}`);
+  const g = evGraph({
+    house: { name: "Julie's House", at: ['tp8'] },
+    bath: { name: "JULIE'S BATHROOM", at: ['tp9'] },
+    bed: { name: "JULIE'S GARDEN BEDROOM", at: ['tp3'] },
+    julie: { name: 'JULIE', kind: 'characters', at: ['tp2', 'tp3'] },
+    other: { name: 'THE LAST LIGHT BAR', at: ['tp5'] },
+    pl: { name: "JULIE'S PORCH", at: ['tp5'] },
+    julie2: { name: 'MARA', kind: 'characters', at: ['tp5'] },
+  }, { texts });
+  // the owner's house is at tp8, one time point from the bathroom at tp9: place support
+  assert.match(chainFor(g, 'bath', 'house'), /JULIE'S BATHROOM" named at tp9; Julie's House \(house\) present at tp8/);
+  assert.deepEqual(nameEvidenceOf(g, 'bath').map(e => [e.id, e.via]), [['house', 'possessive']], 'the garden bedroom is not a container');
+  // the garden bedroom at tp3: no house near it, but Julie present at tp2-3 with no other place there: owner support
+  assert.match(chainFor(g, 'bed', 'house') ?? '', /present at tp2 with no other place there|present at tp3 with no other place there/);
+  assert.equal(chainFor(g, 'pl', 'other'), null, 'only the owner\'s places can back a possessive name');
+  const cands = possessiveCands(g);
+  assert.ok(cands.some(c => c.node === 'bath' && c.parent === 'house' && /named at tp9/.test(c.evidence)));
+});
+
+test('a possessive name with no owner-place or owner present near it has no chain', () => {
+  const g = evGraph({ house: { name: "Julie's House", at: ['tp8'] }, bath: { name: "JULIE'S BATHROOM", at: ['tp1'] } });
+  assert.equal(chainFor(g, 'bath', 'house'), null);
+});
+
+test('compact context: at most twelve lines, notes at most 120 characters and six of them', () => {
+  const nodes = { self: { name: 'SELF', at: ['tp10'] } };
+  for (let i = 0; i < 9; i++) nodes[`loc${i}`] = { name: `PLACE ${i}`, at: [`tp${i + 1}`, `tp${i + 2}`], fields: { notes: 'n'.repeat(300) } };
+  const g = evGraph(nodes, { texts: Array.from({ length: 14 }, (_, i) => `t${i}`) });
+  const c = contextAt(g, [5, 6, 7], 'self');
+  assert.ok(c.present.length <= 12);
+  assert.ok(c.notes.length <= 6);
+  for (const n of c.notes) assert.ok(n.split(': ').slice(1).join(': ').length <= 120, 'note trimmed');
+});
+
+test('slash names: only part A gives a parent candidate (EVAN\'S APARTMENT / LANDING is not a child of LANDING)', () => {
+  const g = evGraph({
+    landing: { name: 'landing', at: ['tp4'] },
+    apt: { name: "EVAN'S APARTMENT", at: ['tp1'] },
+    lp: { name: "EVAN'S APARTMENT / LANDING", at: ['tp4'] },
+  });
+  const ev = nameEvidenceOf(g, 'lp').map(e => e.part);
+  assert.ok(ev.every(p => p === "EVAN'S APARTMENT"), 'the child part is not a parent name');
 });
 
 test('pickIdx: at most three moments, spread over the place', () => {
