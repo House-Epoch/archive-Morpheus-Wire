@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import https from 'node:https';
 import { isIP } from 'node:net';
+import sharp from 'sharp';
 
 // Provider output ingestion: a provider result URL becomes stored bytes only through these checks. The origin is an
 // allowlisted provider CDN over HTTPS on the default port; every address the name resolves to is public, and the
@@ -109,6 +110,50 @@ export function sniff(b) {
 const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'video/mp4': 'mp4', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/ogg': 'ogg' };
 export const extensionOf = mime => EXT[mime];
 
+// Pixel size from the header bytes alone (PNG, JPEG, WebP), so the synchronous verifyOutput can report it. Decoding and
+// the content checks (blank, ratio) are checkImage's job, which needs sharp and is async.
+export function imageSize(b) {
+  if (b.length >= 24 && at(b, 12, 'IHDR')) return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8) { // JPEG: walk the segments to the first start-of-frame marker
+    let i = 2;
+    while (i + 9 <= b.length && b[i] === 0xff) {
+      const marker = b[i + 1];
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) };
+      i += 2 + b.readUInt16BE(i + 2);
+    }
+    return null;
+  }
+  if (b.length >= 30 && at(b, 0, 'RIFF') && at(b, 8, 'WEBP')) {
+    const chunk = b.toString('latin1', 12, 16);
+    if (chunk === 'VP8X') return { width: 1 + b.readUIntLE(24, 3), height: 1 + b.readUIntLE(27, 3) };
+    if (chunk === 'VP8L' && b[20] === 0x2f) { const bits = b.readUInt32LE(21); return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 }; }
+    if (chunk === 'VP8 ' && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
+  }
+  return null;
+}
+
+// AUTO CHECKS for an image: it must decode, and may be required to have a width/height ratio (within tolerance) and must
+// not be near-uniform (every channel's standard deviation under 3). Problems: invalid, ratio, blank.
+export async function checkImage(buffer, { expectRatio = null, tolerance = 0.04 } = {}) {
+  let meta, stats;
+  try {
+    const image = sharp(buffer, { failOn: 'error', limitInputPixels: 80_000_000 });
+    meta = await image.metadata();
+    stats = await image.stats();
+  } catch {
+    return { ok: false, width: null, height: null, problems: ['invalid'] };
+  }
+  const { width, height } = meta;
+  if (!width || !height) return { ok: false, width: null, height: null, problems: ['invalid'] };
+  const problems = [];
+  if (expectRatio && Math.abs(width / height - expectRatio) / expectRatio > tolerance) problems.push('ratio');
+  if (stats.channels.every(c => c.stdev < 3)) problems.push('blank');
+  return { ok: problems.length === 0, width, height, problems };
+}
+
+// Synchronous header checks (type, size, declared MIME agreement) and the header dimensions. The content checks
+// (decode, ratio, blank) run in checkImage; fetchProviderOutput adds them, so problems here is [] or ['invalid'] for an
+// image whose header does not give a size. Callers that need the content checks use fetchProviderOutput or checkImage.
 export function verifyOutput(bytes, contentType, expectedKind = null, maxBytes = MAX_OUTPUT_BYTES) {
   if (!bytes.length) throw fail('output_type_unrecognized');
   if (bytes.length > maxBytes) throw fail('output_too_large');
@@ -118,13 +163,17 @@ export function verifyOutput(bytes, contentType, expectedKind = null, maxBytes =
   if (expectedKind && kind !== expectedKind) throw fail('output_mime_mismatch');
   const declared = String(contentType || '').split(';')[0].trim().toLowerCase();
   if (declared && declared !== 'application/octet-stream' && declared.split('/')[0] !== kind) throw fail('output_mime_mismatch');
-  const png = mime === 'image/png' && bytes.length >= 24 && at(bytes, 12, 'IHDR');
+  const dims = kind === 'image' ? imageSize(bytes) : null;
+  const problems = kind === 'image' && !dims ? ['invalid'] : [];
   return { mime, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
-    ...(png ? { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) } : {}) };
+    width: dims?.width ?? null, height: dims?.height ?? null, problems };
 }
 
 export async function fetchProviderOutput(text, { hosts, expectedKind = null, lookup, request } = {}) {
   const vetted = await vetOutputUrl(text, { hosts, lookup });
   const { bytes, contentType } = await download(vetted, { request });
-  return { bytes, ...verifyOutput(bytes, contentType, expectedKind), source_host: vetted.url.hostname };
+  const verified = verifyOutput(bytes, contentType, expectedKind);
+  const image = verified.mime.startsWith('image/') ? await checkImage(bytes) : null;
+  return { bytes, ...verified, ...(image ? { width: image.width, height: image.height, problems: image.problems } : {}),
+    source_host: vetted.url.hostname };
 }
