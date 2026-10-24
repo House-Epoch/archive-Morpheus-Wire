@@ -428,17 +428,15 @@ app.post('/studio-api/pregraph/sample', route(async (req, res) => {
 app.get('/studio-api/pregraph/:id', route(async (req, res) => {
   res.json(pregraphView(await personFor(req), req.params.id));
 }));
-// Try again on a failed or interrupted build: the same project's pregraph continues from Story Atom's current job, with no new
-// project, no add-scene offer and no approval card. Answers 409 with the live run's id when this project already has one.
-app.post('/studio-api/pregraph/resume', route(async (req, res) => {
-  const person = await personFor(req);
+// Try again on a failed or interrupted build, and build_graph on an unfinished project: the same project's pregraph continues from
+// Story Atom's current job, with no new project, no add-scene offer and no approval card. Answers 409 with the live run's id when this project already has one.
+async function resumeRun(person, project) {
   const ready = providerReady();
   if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
   if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
-  const project = req.body?.project;
   if (typeof project !== 'string' || !/^project_[a-z0-9_]{1,160}$/.test(project)) throw fail(400, 'invalid_project');
   const blocked = resumeBlock({ busy: pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id), active: activeBuildOf(pregraphs, person.id), project });
-  if (blocked) return res.status(409).json(blocked);
+  if (blocked) return { blocked };
   // Reserved before any await, as startPregraph does: two quick Try agains cannot both start a run.
   pregraphActive.add(person.id);
   try {
@@ -451,12 +449,17 @@ app.post('/studio-api/pregraph/resume', route(async (req, res) => {
     pregraphs.set(id, state);
     logLine({ kind: 'pregraph_resume', project, user: person.id, run_id: id, seeded: Object.keys(state.seen) });
     launchPregraph(person, state);
-    res.json({ id, project, status: state.status });
+    return { run: { id, project, status: state.status } };
   } catch (error) {
     pregraphActive.delete(person.id);
     logLine({ kind: 'pregraph_resume_failed', status: error.status, error: safeText(error.message), body: errorBody(error), project, user: person.id });
     throw error;
   }
+}
+app.post('/studio-api/pregraph/resume', route(async (req, res) => {
+  const r = await resumeRun(await personFor(req), req.body?.project);
+  if (r.blocked) return res.status(409).json(r.blocked);
+  res.json(r.run);
 }));
 app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
   const person = await personFor(req);
@@ -532,6 +535,7 @@ function chatCtx(person, project) {
       return { run_id: r.id, project_id: r.project, status: r.status };
     },
     pregraphView: id => pregraphView(person, id),
+    resumePregraph: project => resumeRun(person, project),
     activeBuild: () => activeBuildOf(pregraphs, person.id),
     builds: project => buildsOf(pregraphs, person.id, project),
     readSkill: async (name, offset, length) => {
