@@ -9,8 +9,9 @@ relatedTo: [pre-graph.md, add-source.md]
 Graph Note grows the story graph after the first build is approved. It runs on its own in the background. The person can add details and corrections from the chat.
 
 ## Tool `graph_note`
-- `note` with `text`: a detail or a correction, in the person's own words, unchanged. Examples: "Rosa is Julie's cousin", "That's wrong, the bathroom is in Julie's house". It is queued and applied in the background; the loop starts itself if it is stopped.
-- `status`: how many of the person's notes are waiting or applied, and whether the story is up to date.
+- `note` with `text` and `kind`: the person's own words, unchanged. Use `kind: "correction"` when they say the graph is wrong ("That's wrong, the bathroom is in Julie's house"); otherwise `kind: "note"` for a new detail ("Rosa is Julie's cousin"). It is queued and applied in the background; the loop starts itself if it is stopped.
+- `receipt` with `id` (the `note_id` from `note`): whether that note is in the story yet.
+- `status`: how many of the person's notes are waiting, applied or failed, and whether the story is up to date.
 - `start`: begin growing the story (only after the graph build was approved).
 - A new scene or new pages are not a note: use `add_source`.
 
