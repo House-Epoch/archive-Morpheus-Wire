@@ -317,7 +317,11 @@ var f = [
 		// MW patch (viewer-latency): a patch never rebuilds or runs physics synchronously. Existing points keep their
 		// place; new points appear at full size at once (Nik 2026-10-24: speed beats a staged reveal); links between points that were
 		// already on screen (a binding, a merge) free only those points; the physics then runs one step per frame.
-		let fresh = new Set(m), moved = new Set(retyped), now = performance.now(), joined = new Set();
+		let fresh = new Set(m), moved = new Set(retyped), now = performance.now(), joined = new Set(), oldTp = new Set(c);
+		// A time point that just arrived starts in its column (it was added before the window was known), so it and its
+		// points never slide in from the edge.
+		this.placeLinear();
+		for (let e of this.tps) e && !oldTp.has(e.id) && (e.fx = e.x = e.tx, e.y = e.fy);
 		for (let t of gone) {
 			if (t.linear || t.type === b) continue;
 			let n = hint?.mergedInto?.get(t.id), r = n && n !== t.id ? this.nodes.get(n) : void 0;
@@ -354,7 +358,7 @@ var f = [
 			}
 			!o && i && (t.x = n / i + (Math.random() - .5) * 24, t.y = r / i + (Math.random() - .5) * 24, t.vx = t.vy = 0, t._seeded = !0);
 		}
-		let tx0 = new Map(this.tps.filter(Boolean).map((e) => [e, e.tx]));
+		let tx0 = new Map(this.tps.filter((e) => e && oldTp.has(e.id)).map((e) => [e, e.tx]));
 		this.sim.stop(), this.keepLayout = !1, this.settleAt = 0, this.commit(0, !0), this.placeLinear(), this.snapAppearance(), this.refreshCollide(), this.releasePins();
 		let shifted = !1;
 		for (let [e, t] of tx0) if (t != null && e.act && Math.abs(e.tx - t) > 1) {
@@ -365,7 +369,26 @@ var f = [
 			fx: e.fx,
 			fy: e.fy
 		}), e.fx = e.x, e.fy = e.y, e.vx = e.vy = 0);
-		this.sim.alpha(Math.max(this.sim.alpha(), .3)).restart(), l && !this.selected && this.opts.onSelect?.(null);
+		// MW patch (viewer-latency): new points settle before they are first drawn, within about 10 ms, while every other
+		// point is held; they appear where they rest and stay there. Points a binding moved then ease as before.
+		let fr = this.sim.nodes().filter((e) => fresh.has(e) && !joined.has(e) && !e.linear);
+		if (fr.length) {
+			let held = [];
+			for (let e of this.sim.nodes()) e.linear || e.type === b || e.fx != null || fr.includes(e) || (held.push(e), e.fx = e.x, e.fy = e.y);
+			this.sim.alpha(.6);
+			let t0 = performance.now(), k = 0;
+			do
+				this.sim.tick(), k++;
+			while (k < 300 && performance.now() - t0 < 10);
+			for (let e of held) e.fx = e.fy = void 0, e.vx = e.vy = 0;
+			// Settled new points then stay where they were first drawn, like every other point, until the patch settles.
+			for (let e of fr) e.fx == null && (this.pins.set(e, {
+				fx: e.fx,
+				fy: e.fy
+			}), e.fx = e.x, e.fy = e.y), e.vx = e.vy = 0;
+			this.sim.alpha(.12);
+		}
+		this.sim.alpha(Math.max(this.sim.alpha(), fr.length && !moved.size ? .12 : .3)).restart(), l && !this.selected && this.opts.onSelect?.(null);
 	}
 	/** Give back the positions held still while a patch settled. */
 	releasePins() {
@@ -584,7 +607,9 @@ var f = [
 		return 50 + (/location/.test(n) ? .08 : /character|cast/.test(n) ? .34 : /prop/.test(n) ? .88 + ([...e.id].reduce((e, t) => e * 37 + t.charCodeAt(0) | 0, 3) >>> 0) % 1e3 / 1e3 * .06 : /dialogue/.test(n) ? .64 : /action/.test(n) ? .72 + ([...e.id].reduce((e, t) => e * 33 + t.charCodeAt(0) | 0, 5) >>> 0) % 1e3 / 1e3 * .12 : .6) * (t - 50) + (/character|cast/.test(n) ? 40 : 0);
 	}
 	tpTargetX(e) {
-		let [t, n] = this.windowRange(), r = n - t + 1, i = this.W;
+		// MW patch (viewer-latency): a time point keeps its column while the graph grows. Columns are sized for the full
+		// window (span), not for the time points that have arrived so far, so a new time point never re-spaces the others.
+		let [t, n] = this.windowRange(), r = Math.max(n - t + 1, this.span), i = this.W;
 		return e < t ? -24 - (t - e) * 6 : e > n ? i + 24 + (e - n) * 6 : i * (e - t + .5) / r;
 	}
 	placeLinear(e = !1) {
