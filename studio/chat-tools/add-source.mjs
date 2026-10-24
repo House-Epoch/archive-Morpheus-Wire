@@ -1,7 +1,7 @@
 // Studio chat tool: add_source. Replaces the old add_source tool in studio/tools.mjs. Two steps the person confirms in the chat:
 // suggest reads where the new pages fit and writes nothing; confirm adds them after the time point the person agreed to.
 // Every action calls the same functions as the add-source routes (studio/server.mjs) through ctx.addSource.
-import { attachedSource, ATTACHED, clean, needProject, obj, PID_NOTE, sa } from '../tool-helpers.mjs';
+import { attachedSource, attachmentById, ATTACHED, ATTACHMENT, clean, needProject, obj, PID_NOTE, sa } from '../tool-helpers.mjs';
 
 // How long suggest waits for the placement: every intervalMs, up to timeoutMs. Exported so tests can shorten it.
 export const POLL = { intervalMs: 2000, timeoutMs: 150000 };
@@ -99,7 +99,7 @@ async function whileNotBusy(call) {
 
 async function suggest(ctx, a) {
   const project_id = needProject(ctx, a);
-  const source = a.attached ? await attachedSource(ctx) : null;
+  const source = a.attachment_id ? await attachmentById(ctx, a.attachment_id) : a.attached ? await attachedSource(ctx) : null;
   const text = source ? source.text : a.text;
   if (!text) throw new Error('text_or_attached_required');
   const started = await whileNotBusy(() => ctx.addSource.suggest(project_id, clean({ text, name: a.name ?? source?.name })));
@@ -148,6 +148,7 @@ export const TOOLS = [{
     project_id: PID_NOTE,
     text: { type: 'string', minLength: 1, maxLength: 600000, description: 'The new pages only (suggest).' },
     attached: ATTACHED,
+    attachment_id: ATTACHMENT,
     name: { type: 'string', maxLength: 200, description: 'A short name for the new pages (optional).' },
     after: { type: 'string', minLength: 1, maxLength: 200, description: 'The time point the person confirmed (confirm only).' },
   }, ['action']),

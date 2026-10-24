@@ -224,7 +224,7 @@ test('attached script: a short one is read in this turn, and the transcript stil
   await runChatTurn({ person, project: P, store, ctx: mkCtx(store), callModel, model: 'm', text: 'What town is in my notes?', attachment: { name: 'notes.md', words: 9 } });
   const user = seen.find(m => m.role === 'user').content;
   assert.match(user, /^What town is in my notes\?\n\n\[Attached file "notes.md" \(9 words\):\nOur town is Brindle Hollow\./);
-  assert.match(user, /Answer from this text\. Pass attached: true to add_source or build_graph only when the person asks/);
+  assert.match(user, /Answer from this text\. Pass attached: true to add_source or build_graph for the pasted script, or attachment_id .* only when the person asks/);
   assert.ok(!/Attached script/.test(user));
   const t = transcript(await store.readChat('u1', P));
   assert.equal(t[0].content, 'What town is in my notes?');
