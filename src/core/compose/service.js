@@ -7,7 +7,7 @@ import { castSheet, locationSheet, propSheet, resolveAt } from './reference-shee
 import { dissectPropGrid, dissectStoryboard, dissectTurnaround } from './dissect.js';
 import { composeDirectorBoard } from './director-board.js';
 import { mp4Info } from './assembly.js';
-import { boardInputOrder, chooseLocationTopdown } from '../prompts/presets.js';
+import { boardInputOrder } from '../prompts/presets.js';
 
 // The compositors as service jobs (01 §2: Morpheus owns the compositors; 04: read → fill → route → output + dissect →
 // write). Everything here is code: no prompt, no judgement, no paid call. Stored results are derived media: crops are shown
@@ -50,13 +50,6 @@ export function splitBoards(timePoints) {
 const LAYOUTS = { shots: shotLayoutSheet, panels: panelLayoutSheet, single: tps => singleCellSheet(tps[0]) };
 const appearsIn = (node, tps, field) => tps.filter(tp => (tp[field] || []).includes(node)).map(tp => tp.time_point);
 
-// The location's top-down for its sheet: the final top-down (step 3), or step 1 alone when the caller says step 3 drifted
-// from the layout (spec 385). A location with no draft and no drift answer keeps its top-down as given.
-export function locationTopdownOf(location) {
-  if (location.draft === undefined && location.drifted === undefined) return location.topdown;
-  return chooseLocationTopdown({ final: location.topdown, draft: location.draft, drifted: location.drifted === true }).image;
-}
-
 // Load the image map of a resolved entity: { name: media_id } → { name: bytes } (tagged copies).
 async function loadImages(ctx, project_id, images) {
   const out = {};
@@ -96,7 +89,8 @@ export async function composeBoardSheets(ctx, p) {
   }
   if (p.location) {
     const at = tps.map(t => t.time_point);
-    const base = resolveAt({ node: p.location.node, images: { topdown: locationTopdownOf(p.location), icon: p.location.icon }, states: p.location.states }, at);
+    // The top-down is the one the location links (step 3, or step 1 when the person chose to keep it): nothing is decided here.
+    const base = resolveAt({ node: p.location.node, images: { topdown: p.location.topdown, icon: p.location.icon }, states: p.location.states }, at);
     const loaded = await loadImages(ctx, p.project_id, base.images);
     const subs = [];
     for (const s of p.location.sublocations || []) if (s.icon) subs.push({ node: s.node, connections: s.connections, icon: await bytesOf(ctx, p.project_id, s.icon) });

@@ -39,21 +39,22 @@ MCP catalog ids.
 | Route | Tool | Model | Arguments | Fallback model | Fallback arguments |
 |---|---|---|---|---|---|
 | `cast_turnaround` | `generate_image` | `seedream_5_flash` | aspect_ratio=16:9 | — | — |
+| `prop_base` | `generate_image` | `seedream_5_flash` | aspect_ratio=1:1 | — | — |
 | `prop_grid` | `generate_image` |  `seedream_5_flash` |  | — | — |
 
-`prop_grid` has no fixed aspect: `prepare_provider_job` sets the canvas to the cols × rows of its cells (base + states).
+`prop_grid` has no fixed aspect: `prepare_provider_job` sets the canvas to the cols × rows of its cells (base + states). It is an edit: its one input is the prop base (`step: "base"`), and it takes no style image.
 | `identity_variant` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
 | `cast_state` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
 | `person_age` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
 | `wardrobe` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
 | `condition` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
 | `prop_mode` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=1:1 |
-| `location_draft` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
+| `location_draft` | `generate_image` | `seedream_5_flash` | aspect_ratio=16:9 | — | — |
 | `location_icon` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=1:1 |
 | `location_final` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
 | `location_state` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
 | `place_landmark` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
-| `sublocation` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
+| `sublocation` | `generate_image` | `nano_banana_2_1` | aspect_ratio=1:1 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=1:1 |
 | `tour` | `generate_image` | `nano_banana_2_1` | aspect_ratio=21:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=21:9 |
 | `style_transfer` | `generate_image` | `nano_banana_2_1` | aspect_ratio=16:9 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=16:9 |
 | `cover_edit` | `generate_image` | `nano_banana_2_1` | aspect_ratio=2:3 | `gpt_image_2_5` | variant=flare, quality=medium, aspect_ratio=2:3 |
@@ -67,11 +68,11 @@ MCP catalog ids.
 
 Notes that change what you tell the person:
 
-- Seedream 5 Flash makes the first, text-only image of a cast member (the turnaround sheet) and a prop's state grid.
-  Every later image of the same subject is an edit of an existing image on Nano Banana 2.1 (GPT Image 2.5 flare medium
+- Seedream 5 Flash makes the first, text-only image of a cast member (the turnaround sheet), a prop's base (`prop_base`)
+  and a location's step 1 draft (`location_draft`). A prop's state grid (`prop_grid`) is a Seedream 5 Flash edit of the base.
+  Every other image of the same subject is an edit of an existing image on Nano Banana 2.1 (GPT Image 2.5 flare medium
   is its fallback). Never make a second image of an existing subject from text alone.
-- A location's step 1 draft (`location_draft`) is the other text-only image: Nano Banana 2.1 with no image inputs, 16:9.
-  Steps 2 (icon) and 3 (final) are edits.
+- Location steps 2 (`location_icon`, and a sub-location's `sublocation`) and 3 (`location_final`) are Nano Banana 2.1 edits.
 - `frame_edit` and `frame_regenerate` take the workspace's chosen aspect; their rows write no ratio, so prepare must supply it.
 - A storyboard is one 21:9 generation of six frames (3024×1296), dissected by code; comic pages are GPT Image 2.5 flare
   high at 2:3, fewer panels allowed.

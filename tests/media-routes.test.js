@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ROUTES, NANO, GPT, providerArguments } from '../src/core/execution/routes.js';
+import { ROUTES, NANO, GPT, SEEDREAM, providerArguments } from '../src/core/execution/routes.js';
 import { priceSlot, waveItems, KINDS } from '../src/core/execution/waves.js';
 import { castSidebarLayout, BOARD } from '../src/core/compose/director-board.js';
 import { waveTools } from '../src/core/tools/waves.js';
@@ -10,14 +10,14 @@ const WS = 'workspace_0001';
 // Rectangles overlap when they share area (touching edges are fine).
 const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-test('location step 1 is a text-only Nano Banana draft with the GPT fallback; steps 2 and 3 stay edits', () => {
+test('round 2: location step 1 is a text-only Seedream 5 Flash draft (1 credit); steps 2 and 3 stay Nano Banana edits', () => {
   const draft = ROUTES.location_draft;
-  assert.equal(draft.model, NANO);
-  assert.equal(draft.fallback, GPT);
-  assert.deepEqual(draft.fallback_args, { variant: 'flare', quality: 'medium', aspect_ratio: '16:9' });
+  assert.equal(draft.model, SEEDREAM);
+  assert.equal(draft.fallback, null);
   assert.equal(draft.media_role, undefined, 'text only: no image inputs');
-  assert.deepEqual(providerArguments('location_draft').arguments.params, { model: NANO, aspect_ratio: '16:9' });
-  assert.equal(priceSlot(WS, { node: 'location_bar', slot: 'location_draft' }).credits, 1.5);
+  assert.equal(draft.tool, 'generate_image');
+  assert.deepEqual(providerArguments('location_draft').arguments.params, { model: SEEDREAM, aspect_ratio: '16:9' });
+  assert.equal(priceSlot(WS, { node: 'location_bar', slot: 'location_draft' }).credits, 1);
 
   assert.equal(ROUTES.location_icon.model, NANO);
   assert.equal(ROUTES.location_icon.fallback, GPT);
@@ -30,8 +30,9 @@ test('source sizes per Figma: landscape views 2048x1152, icon and prop 2048x2048
   assert.equal(ROUTES.location_draft.size, '2048x1152');
   assert.equal(ROUTES.location_final.size, '2048x1152');
   assert.equal(ROUTES.location_state.size, '2048x1152');
-  assert.equal(ROUTES.sublocation.size, '2048x1152');
+  assert.equal(ROUTES.sublocation.size, '2048x2048', 'a sub-location has only its step 2 (1:1 icon)');
   assert.equal(ROUTES.location_icon.size, '2048x2048');
+  assert.equal(ROUTES.prop_base.size, '2048x2048');
   assert.equal(ROUTES.prop_grid.size, '2048x2048');
   assert.equal(ROUTES.prop_mode.size, '2048x2048');
   // The size is route metadata: the provider arguments stay the aspect ratio only.

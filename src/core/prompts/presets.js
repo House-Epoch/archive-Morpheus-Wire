@@ -28,14 +28,82 @@ export function locationDraftPrompt({ style_line, name, contents = [] }) {
 //    this exact space, matching the floor plan's layout and object placement. [GRAPH CONTENTS TAGS]. Crisp detail, rich
 //    real textures, [LIGHTING], no people, no text."
 // INFERRED: an empty contents list or missing lighting drops that fragment; the rest of the sentence stays verbatim.
-export function locationPerspectivePrompt({ name, contents = [], lighting }) {
+// Round 2: image 2 is the STYLE REFERENCE, so the step 2 prompt ends with the match line (styleMatch). Used by the location
+// icon and by a sub-location's own step 2 (its input is the parent's step 1 draft).
+export const STYLE_MATCH_LINE = 'Match the art style, palette and rendering of image 2 exactly.';
+export function locationPerspectivePrompt({ name, contents = [], lighting, styleMatch = false }) {
   const c = tags(contents);
   return join(`The reference image is a top-down floor plan of ${clean(name)}.`,
     "Render a perspective view at eye level inside this exact space, matching the floor plan's layout and object placement.",
     c && `${c}.`,
     'Crisp detail, rich real textures,',
     clean(lighting) && `${clean(lighting)},`,
-    'no people, no text.');
+    'no people, no text.',
+    styleMatch && STYLE_MATCH_LINE);
+}
+
+// [GRAPH CONTENTS TAGS] (round 2, Nik): the FULL Story Atom location slice (node + description, sub-locations, props and
+// objects, fixtures, layout notes, interior|exterior) with ALL people and cast and their actions stripped.
+// Structural strip: any key naming people or actions is dropped, and any item typed as a person is dropped.
+// Text strip (INFERRED heuristic): a sentence of a remaining text that names a cast member is dropped too.
+// Only the slice's own location fields are read (description, fixtures, props, objects, sub-locations, layout notes,
+// interior_exterior); cast, people and action keys are never read, so they never reach the tags.
+const PERSON_TYPES = new Set(['person', 'character', 'cast', 'actor', 'people', 'identity']);
+const castNames = slice => {
+  const names = [];
+  for (const k of ['cast', 'people', 'characters', 'performers', 'actors']) {
+    for (const p of [].concat(slice?.[k] ?? [])) names.push(typeof p === 'string' ? p : clean(p?.name));
+  }
+  return names.map(clean).filter(Boolean);
+};
+// Drop the sentences that name anyone in the cast (their actions are sentences about them).
+const dropPeopleSentences = (text, names) => {
+  if (!names.length) return clean(text);
+  return clean(String(text ?? '').split(/(?<=[.!?])\s+/).filter(s => !names.some(n => s.toLowerCase().includes(n.toLowerCase()))).join(' '));
+};
+export function locationContentsTags(slice = {}) {
+  const names = castNames(slice);
+  const keep = v => !(v && typeof v === 'object' && PERSON_TYPES.has(clean(v.type ?? v.kind).toLowerCase()));
+  const text = v => {
+    if (typeof v === 'string') return dropPeopleSentences(v, names);
+    if (!v || typeof v !== 'object') return '';
+    return [v.name, v.description, v.state, v.notes].map(x => dropPeopleSentences(x, names)).filter(Boolean).join(': ');
+  };
+  const list = key => [].concat(slice[key] ?? []).filter(keep).map(text).filter(Boolean);
+  const kind = clean(slice.interior_exterior ?? slice.type).toLowerCase();
+  const out = [
+    kind === 'interior' || kind === 'exterior' ? kind : '',
+    dropPeopleSentences(slice.description, names),
+    ...list('fixtures'),
+    ...list('props'),
+    ...list('objects'),
+    ...list('sublocations'),
+    dropPeopleSentences(slice.layout_notes ?? slice.layout, names),
+  ].map(clean).filter(Boolean);
+  return [...new Set(out)];
+}
+
+// Prop base (round 2): TEXT ONLY, Seedream 5 Flash. The preset prop prompt, the prop slice (look) and the STYLE LINE; no
+// template, no style image. INFERRED: the spec file gives the prop section as a summary; the wording is composed from the
+// same fragments as the earlier grid prompt, and is not yet checked against the Story House prop text (node 168:2311).
+export function propBasePrompt({ style_line, name, look }) {
+  return join(style_line,
+    `${clean(name)}: ${clean(look)}.`,
+    'One image, one 1:1 prop, isolated, 3/4 view, neutral studio light, plain white surround.',
+    'No people, no text, no labels.');
+}
+
+// Prop state grid (round 2): an EDIT of the base; image 1 = the base is the ONLY image, no style image. The prompt lists the
+// state deltas and the rows x cols. INFERRED (see propBasePrompt). Cell 1 is the base unchanged; states follow in order.
+export function propGridEditPrompt({ name, states = [] }) {
+  const { cols, rows, padding } = gridShape(states.length + 1);
+  const deltas = states.map((s, i) => `${i + 2} ${clean(s)}`);
+  return join('Edit image 1. Image 1 is the only reference: the base prop ' + clean(name) + '.',
+    `Lay out ${cols} columns by ${rows} rows of equal square cells on one white canvas, each cell the same prop, the same view and the same scale.`,
+    'Cell 1 is the base exactly as in image 1.',
+    deltas.length && `Change only the physical state in each following cell, in reading order: ${deltas.join(', ')}.`,
+    padding && 'Leave the spare cells white.',
+    'Isolated, 3/4 view, no people, no text, no labels.');
 }
 
 // Spec 168:2309, line 384, "STEP 3 · FINAL TOP-DOWN · 16:9 · image 1 = STEP 2, image 2 = STEP 1 · STATIC PROMPT":
@@ -47,16 +115,8 @@ export const LOCATION_FINAL_PROMPT = 'Edit image 2. Keep the dollhouse cutaway e
 export const LOCATION_FINAL_INPUTS = Object.freeze(['perspective', 'draft']);
 export function locationFinalPrompt() { return LOCATION_FINAL_PROMPT; }
 
-// Spec 168:2311 RULES, line 385: "Fallback: if step 3 drifts the layout, use step 1 alone."
-// Returns the top-down to use. The drift check itself is not in this module; the caller passes `drifted`.
-export function chooseLocationTopdown({ final, draft, drifted }) {
-  if (!drifted) {
-    if (!final) throw new Error('location_final_missing');
-    return { source: 'final', image: final };
-  }
-  if (!draft) throw new Error('location_draft_missing');
-  return { source: 'draft', image: draft };
-}
+// Round 2 (Nik): NO automatic drift analysis or fallback. The person may choose to keep step 1 as the top-down; that is an
+// explicit link (preset-links.js keepDraftAsTopdown), never a computed choice.
 
 // Spec 168:2385-2424 and sticky 168:2425: "cols = ceil(√N) · rows = ceil(N ÷ cols) · canvas = cols × rows squares";
 // "pads with white cells so the cut lines stay exact".
@@ -65,20 +125,6 @@ export function gridShape(n) {
   const cols = Math.ceil(Math.sqrt(n));
   const rows = Math.ceil(n / cols);
   return { cols, rows, padding: cols * rows - n };
-}
-
-// Spec 168:2321 "1:1 · isolated · 3/4 view" (base prop), 168:2343 "every state in ONE image · no labels",
-// 168:2381 "ONE IMAGE, ONE 1:1 CELL PER STATE", sticky 168:2425 "pads with white cells".
-// INFERRED: the spec has no full grid sentence. This is composed from those fragments; the cell list is the states in order.
-export function propGridPrompt({ style_line, name, look, states = [] }) {
-  const { cols, rows, padding } = gridShape(states.length);
-  return join(style_line,
-    `${clean(name)}: ${clean(look)}.`,
-    `One image, one 1:1 cell per state, ${cols} columns by ${rows} rows.`,
-    padding && `White padding cells fill the spare space so the cut lines stay exact.`,
-    'Each cell: the prop isolated · 3/4 view.',
-    `Cells in reading order: ${states.map((s, i) => `${i + 1} ${clean(s)}`).join(', ')}.`,
-    'Every state in ONE image · no labels.');
 }
 
 // Spec 168:2168 "9:16 · full body · neutral · gradient bg" (base), 168:2178 "1:1 · head + shoulders · white" (icon),

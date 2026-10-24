@@ -45,8 +45,8 @@ export const composeTools = [
     input: z.object({ ...scope, node: nodeId, layout: z.enum(['shots', 'single', 'panels']).default('shots'), time_points: z.array(graphTimePoint).min(1).max(6),
       cast: z.array(z.object({ node: nodeId, name: name.optional(), billing: z.number().int().min(1).max(999).optional(), images: castImages,
         states: z.array(z.object({ node: nodeId, time_points: timePoints, images: castImages }).strict()).max(20).default([]) }).strict()).max(60).default([]),
-      // draft = location step 1 (the dollhouse draft); drifted = step 3 no longer matches the layout, so step 1 alone is used.
-      location: z.object({ node: nodeId, name: name.optional(), topdown: mediaId.optional(), draft: mediaId.optional(), drifted: z.boolean().optional(), icon: mediaId.optional(),
+      // topdown = the top-down the location links: step 3, or step 1 when the person chose to keep it (no automatic choice).
+      location: z.object({ node: nodeId, name: name.optional(), topdown: mediaId.optional(), icon: mediaId.optional(),
         states: z.array(z.object({ node: nodeId, time_points: timePoints, images: z.object({ topdown: mediaId.optional(), icon: mediaId.optional() }).strict() }).strict()).max(20).default([]),
         sublocations: z.array(z.object({ node: nodeId, icon: mediaId, connections: z.number().int().min(0).default(0) }).strict()).max(30).default([]) }).strict().optional(),
       props: z.array(z.object({ node: nodeId, name: name.optional(), connections: z.number().int().min(0).default(0), cell: mediaId,

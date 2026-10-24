@@ -11,12 +11,15 @@ const version = { expected_version: z.number().int().positive() };
 const provider = z.enum(['higgsfield', 'runway']);
 // An input: the provider medias role and the Morpheus media item it carries (its tagged copy is sent when there is one).
 // step names an input of a preset route (location_final: perspective = image 1, draft = image 2; location_icon: draft).
-const input = z.object({ role: z.string().regex(/^[a-z_]{1,40}$/), media_id: mediaId, step: z.enum(['draft', 'perspective']).optional() }).strict();
+const input = z.object({ role: z.string().regex(/^[a-z_]{1,40}$/), media_id: mediaId, step: z.enum(['draft', 'perspective', 'style', 'base']).optional() }).strict();
 // The graph fields a preset route builds its prompt from (the caller gives fields, never the prompt). Unset STYLE LINE and
 // CONTENTS are read from Story Atom.
 const graphFields = z.object({ name: z.string().trim().min(1).max(100).optional(), look: z.string().max(2000).optional(), mark: z.string().max(200).optional(),
   contents: z.array(z.string().max(200)).max(50).optional(), lighting: z.string().max(200).optional(), states: z.array(z.string().max(200)).max(35).optional(),
-  style_line: z.string().max(2000).optional() }).strict();
+  style_line: z.string().max(2000).optional(),
+  // The full Story Atom location slice (node, description, sub-locations, props, fixtures, layout notes, interior|exterior).
+  // Built into CONTENTS tags by code with all people and cast and their actions stripped (presets.js locationContentsTags).
+  location_slice: z.record(z.string(), z.unknown()).optional() }).strict();
 // Where the stored result lands: link_media fields, frozen with the job (01 §3; time_point is the snap-back).
 const target = z.object({ node: nodeId, time_point: timePoint.optional() }).strict();
 const association = z.object({ role, node: nodeId.optional(), targets: z.array(target).min(1).max(30).optional(), slot: slotId.optional(),
@@ -53,8 +56,8 @@ export const executionTools = [
         next_offset: p.offset + p.length < json.length ? p.offset + p.length : null }, render: 'document', summary: 'Read the live provider schema; no generation submitted.' }; } },
   { ...write, name: 'prepare_provider_job', title: 'Prepare a provider execution request', openWorld: true,
     description: 'Freeze one schema-validated media request on a route of the route table (' + Object.keys(ROUTES).length + ' routes). ' +
-      'cast_turnaround, prop_grid, location_draft, location_icon, location_final and storyboard build their prompt in code from graph (name, look, mark, states, contents, lighting, style_line; ' +
-      'STYLE LINE and CONTENTS are read from Story Atom when unset); a prompt sent with them is refused (preset_route_prompt). Other routes take the prompt, written at prompt_field ' +
+      'cast_turnaround, prop_base, prop_grid, location_draft, location_icon, location_final, sublocation and storyboard build their prompt in code from graph (name, look, mark, states, contents, lighting, style_line; ' +
+      'STYLE LINE and CONTENTS are read from Story Atom when unset; a location_slice given becomes CONTENTS with people stripped); a prompt sent with them is refused (preset_route_prompt). Other routes take the prompt, written at prompt_field ' +
       '(params.prompt on Higgsfield); video is held to 480p standard bitrate unless allow_above_480p records that the person asked for more. inputs carry Morpheus media (tagged copies are sent). ' +
       'association is where the result is linked. With wave_id and item_key a job of an approved wave is admitted at once; otherwise it waits for the APPROVE widget. ' +
       'output_key names the output: a newer request for the same output cancels an older one still queued. dissect says how the stored result is cut at known lines ' +

@@ -8,6 +8,8 @@ import { STILL_MISSING, compareDialogue, extensionPrompt } from './dialogue.js';
 import { dissectAfterIngest } from '../compose/service.js';
 import { propGridShape } from '../compose/dissect.js';
 import { PRESET_FIELDS, PRESET_ROUTES, isSet, missingPresetFields, orderPresetInputs, presetPrompt } from '../prompts/route-prompts.js';
+import { locationContentsTags } from '../prompts/presets.js';
+import { presetAssociation } from './preset-links.js';
 
 // Generations cut at known lines after they are stored (04 OUTPUT + DISSECT): a cast turnaround and its edits by default;
 // a prop grid and a storyboard say what their cells are when they are prepared.
@@ -105,6 +107,8 @@ async function presetFields(ctx, p) {
     catch (error) { if (error.message === 'story_atom_unavailable') throw error; }
     for (const k of unset) if (answer[k] !== undefined) fields[k] = answer[k];
   }
+  // Round 2: a location slice given by the caller becomes the CONTENTS tags, built by code with the people stripped.
+  if (isSet(fields.location_slice)) fields.contents = locationContentsTags(fields.location_slice);
   const missing = missingPresetFields(p.route, fields);
   if (missing.length) throw Object.assign(fail('preset_field_missing'), { details: { route: p.route, missing } });
   return fields;
@@ -158,11 +162,13 @@ export async function prepareProviderJob(ctx, p) {
   }
   validateProviderArguments(tool, args);
   const wave = p.wave_id ? { wave_id: p.wave_id, item_key: p.item_key } : {};
+  // A location or prop preset output is linked by its route (preset-links.js) unless the caller gives an association.
+  const association = p.association ?? presetAssociation(p.route, { node: p.node, parent_node: p.parent_node });
   const job = await execute(ctx, 'prepare', { project_id: p.project_id, idempotency_key: p.idempotency_key, ...wave,
     ...(p.workspace_id ? { workspace_id: p.workspace_id } : {}), ...(p.output_key ? { output_key: p.output_key } : {}), spec: {
       kind: 'morpheus.provider_request/v2', provider: p.provider, route: p.route, tool: p.tool, tool_description: tool.description || '',
       arguments: args, schema_hash: toolContractHash(tool),
-      ...(inputs.length ? { inputs, medias_field } : {}), ...(p.association ? { association: p.association } : {}),
+      ...(inputs.length ? { inputs, medias_field } : {}), ...(association ? { association } : {}),
       ...(p.dialogue?.length ? { dialogue: p.dialogue } : {}), ...(p.tag_details ? { tag_details: p.tag_details } : {}),
       ...(dissect ? { dissect } : {}),
     } });

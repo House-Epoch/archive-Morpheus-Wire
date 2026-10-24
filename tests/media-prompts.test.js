@@ -31,11 +31,41 @@ test('location step 3 is one static string that never takes arguments',()=>{
   assert.deepEqual(P.LOCATION_FINAL_INPUTS, ['perspective', 'draft']);
 });
 
-test('location top-down falls back to step 1 only when step 3 drifted',()=>{
-  assert.deepEqual(P.chooseLocationTopdown({final:'F', draft:'D', drifted:false}), {source:'final', image:'F'});
-  assert.deepEqual(P.chooseLocationTopdown({final:'F', draft:'D', drifted:true}), {source:'draft', image:'D'});
-  assert.throws(()=>P.chooseLocationTopdown({final:'F', draft:null, drifted:true}), /location_draft_missing/);
-  assert.throws(()=>P.chooseLocationTopdown({final:null, draft:'D', drifted:false}), /location_final_missing/);
+test('round 2: no automatic drift analysis or top-down choice exists in the prompt layer',()=>{
+  assert.equal(P.chooseLocationTopdown, undefined);
+});
+
+test('location step 2 with the style reference ends with the match line; without it the sentence is unchanged',()=>{
+  const plain = P.locationPerspectivePrompt({name:'ALLEY', contents:[], lighting:''});
+  assert.equal(P.locationPerspectivePrompt({name:'ALLEY', contents:[], lighting:'', styleMatch:true}),
+    plain + ' Match the art style, palette and rendering of image 2 exactly.');
+});
+
+test('location contents tags are the whole slice with every person and their actions stripped',()=>{
+  const slice = {
+    node: 'location_diner', name: 'Diner', interior_exterior: 'interior',
+    description: 'A chrome diner with a long counter. Julie wipes the counter every night. Tall windows face the street.',
+    cast: [{ name: 'Julie', role: 'waitress' }, { name: 'Marcus', role: 'cook' }],
+    actions: ['Julie pours coffee', 'Marcus slams the grill'],
+    fixtures: ['neon sign', { name: 'booth row', description: 'red vinyl booths. Marcus sits in the third one.' }],
+    props: [{ name: 'jukebox', description: 'chrome, lit' }, { type: 'character', name: 'Julie' }],
+    sublocations: [{ name: 'back kitchen', description: 'steel counters' }],
+    layout_notes: 'Counter runs left to right. Julie stands behind it.',
+  };
+  const tags = P.locationContentsTags(slice);
+  const text = tags.join(' | ');
+  for (const gone of ['Julie', 'Marcus', 'pours', 'slams', 'wipes', 'sits', 'stands']) assert.ok(!text.includes(gone), gone);
+  assert.ok(tags.includes('interior'));
+  assert.ok(text.includes('chrome diner with a long counter'));
+  assert.ok(text.includes('Tall windows face the street.'));
+  assert.ok(text.includes('neon sign') && text.includes('booth row: red vinyl booths') && text.includes('jukebox: chrome, lit'));
+  assert.ok(text.includes('back kitchen: steel counters'));
+  assert.ok(text.includes('Counter runs left to right.'));
+});
+
+test('location contents with no cast keep the description and drop nothing else',()=>{
+  assert.deepEqual(P.locationContentsTags({ interior_exterior: 'exterior', description: 'Alley behind the bar.', props: ['dumpster'] }),
+    ['exterior', 'Alley behind the bar.', 'dumpster']);
 });
 
 test('grid shape follows cols = ceil(sqrt N), rows = ceil(N / cols) with white padding',()=>{
@@ -49,17 +79,26 @@ test('grid shape follows cols = ceil(sqrt N), rows = ceil(N / cols) with white p
   assert.throws(()=>P.gridShape(0), /grid_states_required/);
 });
 
-test('prop grid is isolated, 3/4 view, no labels, one 1:1 cell per state in state order',()=>{
-  assert.equal(P.propGridPrompt({style_line:'Graphic noir, muted teal.', name:'REVOLVER', look:'six-shot, blued steel, walnut grip', states:['base','chrome','fired','rusted']}),
-    'Graphic noir, muted teal. REVOLVER: six-shot, blued steel, walnut grip. One image, one 1:1 cell per state, 2 columns by 2 rows. Each cell: the prop isolated · 3/4 view. Cells in reading order: 1 base, 2 chrome, 3 fired, 4 rusted. Every state in ONE image · no labels.');
+test('prop base is text only: the preset prop sentence, the prop slice and the STYLE LINE, no image reference in the text',()=>{
+  assert.equal(P.propBasePrompt({style_line:'Graphic noir, muted teal.', name:'REVOLVER', look:'six-shot, blued steel, walnut grip'}),
+    'Graphic noir, muted teal. REVOLVER: six-shot, blued steel, walnut grip. One image, one 1:1 prop, isolated, 3/4 view, neutral studio light, plain white surround. No people, no text, no labels.');
+  assert.ok(!P.propBasePrompt({style_line:'x', name:'K', look:'y'}).includes('image 2'));
 });
 
-test('prop grid with an odd state count adds white padding and says so',()=>{
-  const s = P.propGridPrompt({style_line:'', name:'KEY', look:'brass', states:['base','worn','bent']});
+test('prop state grid is an edit of image 1 only: the state deltas in cell order and the rows x cols',()=>{
+  const s = P.propGridEditPrompt({name:'REVOLVER', states:['chrome','fired','rusted']});
+  assert.ok(s.startsWith('Edit image 1. Image 1 is the only reference: the base prop REVOLVER.'));
+  assert.ok(s.includes('2 columns by 2 rows of equal square cells'));
+  assert.ok(s.includes('Cell 1 is the base exactly as in image 1.'));
+  assert.ok(s.includes('in reading order: 2 chrome, 3 fired, 4 rusted.'));
+  assert.ok(!s.includes('Leave the spare cells white.'), 'base + 3 states = 4 cells fill a 2x2 grid: no spare cell');
+});
+
+test('prop state grid with an odd cell count adds white padding and says so; no style image is named',()=>{
+  const s = P.propGridEditPrompt({name:'KEY', states:['worn','bent']});
   assert.ok(s.includes('2 columns by 2 rows'));
-  assert.ok(s.includes('White padding cells fill the spare space so the cut lines stay exact.'));
-  assert.ok(s.includes('isolated · 3/4 view'));
-  assert.ok(s.endsWith('Every state in ONE image · no labels.'));
+  assert.ok(s.includes('Leave the spare cells white.'));
+  assert.ok(!s.includes('image 2'));
 });
 
 test('cast turnaround keeps the head trio when there is no mark and the base gradient',()=>{

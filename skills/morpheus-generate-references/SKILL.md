@@ -28,10 +28,10 @@ the workspace needs and lacks (`required_media`); Morpheus Wire prices, makes, s
 | cast identity | `cast_turnaround` | One text-only 16:9 sheet, 2048×1152, on Seedream 5 Flash: A full body front, B full body back, C head-and-shoulders icon, D both-eyes strip, E mark close-up or mini head turnaround. Plain white, no text. |
 | cast age variant | `identity_variant` / `person_age` | A new identity edited from the base sheet (Nano Banana 2.1). |
 | cast state, wardrobe, condition | `cast_state` / `wardrobe` / `condition` | "Edit image 1. Same person, same sheet layout and panels. Change only: [difference]." Image 1 is the cast member's OWN identity sheet, never another state. |
-| location | `location_draft` → `location_icon` → `location_final` | Dollhouse cutaway from exactly 90° above (draft, text only); an eye-level perspective icon from the draft; the final top-down edited from the draft to the icon's quality. |
-| sublocation, landmark, tour | `sublocation` / `place_landmark` / `tour` | Drawn in the parent's dollhouse; its own eye-level perspective. |
+| location | `location_draft` → `location_icon` → `location_final` | Dollhouse cutaway from exactly 90° above (draft, text only, Seedream 5 Flash); an eye-level perspective icon from the draft and the style reference image; the final top-down edited from the icon and the draft, no style image. No automatic drift check: the person may keep the draft as the top-down (a plain link). |
+| sublocation, landmark, tour | `sublocation` / `place_landmark` / `tour` | A sub-location has no top-down of its own: only its eye-level perspective (step 2), an edit of the parent's draft. |
 | location state | `location_state` | Physical changes only, an edit of the top-down. Lighting and time of day are not states. |
-| prop | `prop_grid` | One grid of square cells, the base and its states in order, on Seedream 5 Flash; the canvas is cols × rows (set by the service); the base cell is the icon. |
+| prop | `prop_base` → `prop_grid` | The base, text only on Seedream 5 Flash (no template, no style image); then one grid of equal square cells, an edit of the base (the base is the only image), the base first and its states in order; the canvas is cols × rows (set by the service); the base cell is the icon. |
 | prop mode | `prop_mode` | An edit of the prop's base. |
 
 Order: identities and bases first (they have no image inputs), then everything edited from them.
@@ -41,11 +41,15 @@ Order: identities and bases first (they have no image inputs), then everything e
 1. Show the person the list and the estimate, then `request_wave_approval`. Nothing is paid until the person approves the frozen wave by button or explicit contextual chat/voice confirmation.
 2. When `read_wave` says `approved`, prepare each item with `prepare_provider_job` (`wave_id`, `item_key`, the item's
    `route`, `graph`, `inputs`) as `morpheus_provider_execution` describes. **The service builds the prompt** for
-   `cast_turnaround`, `prop_grid`, `location_draft`, `location_icon` and `location_final`: send the graph fields in
-   `graph` (`name`, `look`, `mark`, `states`, `contents`, `lighting`, `style_line`) and no prompt. STYLE LINE and
-   CONTENTS you do not send are read from Story Atom; a prompt sent with these routes is refused (`preset_route_prompt`).
-   `location_icon` takes one input, `{step: "draft"}`; `location_final` takes two, `{step: "perspective"}` (image 1)
-   and `{step: "draft"}` (image 2). An `identity_variant` takes `parent_node`: the service edits the parent's base sheet
+   `cast_turnaround`, `prop_base`, `prop_grid`, `location_draft`, `location_icon`, `location_final` and `sublocation`: send the
+   graph fields in `graph` (`name`, `look`, `mark`, `states`, `contents`, `lighting`, `style_line`, or a `location_slice`
+   whose people and their actions the service strips) and no prompt. STYLE LINE and CONTENTS you do not send are read
+   from Story Atom; a prompt sent with these routes is refused (`preset_route_prompt`).
+   `location_icon` and `sublocation` take two inputs, `{step: "draft"}` (image 1) and `{step: "style"}` (image 2, the style
+   reference); `location_final` takes two, `{step: "perspective"}` (image 1) and `{step: "draft"}` (image 2), no style
+   image; `prop_grid` takes one, `{step: "base"}`, the only image.
+   The outputs link by role and slot: the draft `reference`/`location_draft`, the icon `icon`/`location_icon`, the top-down
+   `reference`/`location_topdown`, the prop base `reference`/`prop_base`; a sub-location's icon carries `parent_node`. An `identity_variant` takes `parent_node`: the service edits the parent's base sheet
    (refused as `parent_sheet_missing` when there is none). Other routes take the prompt the template gives. The association is `role: "reference"` (or `icon`, `state`, `sheet` for crops), the item's `node` and
    `slot`, and the `workspace_id`.
 3. Collect each job until it is `ingested`. The service checks the file (valid, ratio, not blank), stores the clean

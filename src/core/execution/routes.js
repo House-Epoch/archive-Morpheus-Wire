@@ -26,6 +26,9 @@ const CLIP_ARGS = { mode: 'omni_reference', resolution: VIDEO_RESOLUTION, bitrat
 // after a failed check, 03 §7; the clip's one automatic dialogue extension, 03 dialogue overrun recovery).
 export const ROUTES = Object.freeze({
   cast_turnaround: text('16:9', { wave: 'references', size: '2048x1152', max_jobs: 2 }),
+  // Prop base (round 2, Nik): text only, Seedream 5 Flash, 1:1. No template, no style image; the STYLE LINE is text.
+  prop_base: { ...IMAGE, model: SEEDREAM, args: aspectArgs('1:1'), fallback: null, wave: 'references', size: SQUARE, max_jobs: 2 },
+  // Prop state grid (round 2): an EDIT of the base, which is the ONLY image input. Seedream 5 Flash, 1 credit.
   // aspect 'grid': the canvas is the ratio of cols × rows for the cell count (propGridShape), set at prepare.
   prop_grid: { ...IMAGE, model: SEEDREAM, args: {}, fallback: null, aspect: 'grid', wave: 'references', size: SQUARE, max_jobs: 2 },
   identity_variant: edit('16:9', { wave: 'references', max_jobs: 2 }),
@@ -34,15 +37,17 @@ export const ROUTES = Object.freeze({
   wardrobe: edit('16:9', { wave: 'references', max_jobs: 2 }),
   condition: edit('16:9', { wave: 'references', max_jobs: 2 }),
   prop_mode: edit('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
-  // Step 1 of a location: dollhouse top-down draft, text only, on Nano Banana (GENERATE header, audit row H5: all three
-  // location steps stay on nano_banana_2_1). No media inputs, so no media_role. Steps 2 and 3 are edits.
-  location_draft: { tool: 'generate_image', model: NANO, args: { aspect_ratio: '16:9' }, fallback: GPT, fallback_args: { variant: 'flare', quality: 'medium', aspect_ratio: '16:9' },
+  // Step 1 of a location: dollhouse top-down draft, TEXT ONLY, Seedream 5 Flash, 1 credit (round 2 locked routes; the
+  // earlier Nano Banana draft is superseded). No media inputs, so no media_role. Steps 2 and 3 are Nano Banana 2.1 edits.
+  location_draft: { tool: 'generate_image', model: SEEDREAM, args: { aspect_ratio: '16:9' }, fallback: null,
     wave: 'references', size: LANDSCAPE, max_jobs: 2 },
   location_icon: edit('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
   location_final: edit('16:9', { wave: 'references', size: LANDSCAPE, max_jobs: 2 }),
   location_state: edit('16:9', { wave: 'references', size: LANDSCAPE, max_jobs: 2 }),
   place_landmark: edit('16:9', { wave: 'references', max_jobs: 2 }),
-  sublocation: edit('16:9', { wave: 'references', size: LANDSCAPE, max_jobs: 2 }),
+  // A sub-location has no top-down of its own: only its step 2 perspective (1:1, the icon shape), an edit of the parent's
+  // step 1 draft (INFERRED: the step 2 shape of the spec applies to the sub-location too).
+  sublocation: edit('1:1', { wave: 'references', size: SQUARE, max_jobs: 2 }),
   tour: edit('21:9', { wave: 'references', max_jobs: 2 }),
   style_transfer: edit('16:9', { wave: 'references', max_jobs: 2 }),
   cover_edit: edit('2:3', { wave: 'cover', max_jobs: 2 }),
