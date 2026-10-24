@@ -166,7 +166,7 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
  */
 // 'partial': a stage-1-only run ended normally (its first part is done); it is not a failure and is not red.
 type BuildPhase = 'waiting' | 'starting' | 'building' | 'done' | 'partial' | 'failed' | 'declined';
-const DIDNT_FINISH = "The build didn't finish. Ask in the chat to try again.";
+const DIDNT_FINISH = "This didn't finish.";
 const runUrl = (run: string) => '/studio-api/pregraph/' + encodeURIComponent(run);
 /** The phase a run's status and events read as; null while the run has no event yet (still starting). */
 function phaseOf(status: string, events: unknown[]): BuildPhase | null {
