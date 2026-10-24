@@ -91,9 +91,9 @@ export function schemaBlock(defs, { title = 'STORY ATOM SCHEMA', kinds = Object.
 
 /** Canonical naming, shown with ids Story Atom's own nodeId builds. */
 export function namingLine(defs) {
-  const ex = [['characters', 'Evan Mercer'], ['characters', 'Dr. Leena Shah'], ['locations', "Julie's Apartment"], ['props', 'Cell Phone']]
+  const ex = [['characters', 'Tony Stark'], ['characters', 'Captain Jack Sparrow'], ['locations', 'Wayne Manor'], ['props', 'Cell Phone']]
     .filter(([k]) => defs.kinds[k]).map(([k, n]) => `${n} -> ${defs.nodeId(k, n)}`).join(', ');
-  return `NAMING: code builds every id from the kind prefix and the name in full-word lowercase snake_case (${ex}; time points time_point_0001). Never invent an id for a new node; give its name, the fullest form exactly as the source writes it (titles attached), and code builds the id.`;
+  return `NAMING: code builds every id from the kind prefix and the name in full-word lowercase snake_case (${ex}; time points time_point_0001). Never invent an id for a new node; give its name in this order of preference: full proper name with title, then title + last name, then first or last name, then short role; never a pronoun. Code builds the id.`;
 }
 export const FORM_RULE = 'FORM RULE: reference an existing node by its id whenever one exists (EXISTING NODES). Create a new node only when none matches, and then only through this schema (its kinds, its fields, its relations) with canonical naming.';
 
