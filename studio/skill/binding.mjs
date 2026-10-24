@@ -1463,8 +1463,52 @@ export async function writeLocationParents(ctx, cands) {
   return stats;
 }
 
+// ---------------------------------------------------------------- resume (RESUME-CONTRACT.md)
+// ctx.checkpoint = {get(key), async set(key, val)} (studio/run-journal.mjs). Absent = today's behaviour exactly.
+// Keys: binding.p<pass>.r<round>.answers | .w.<step> | .done, and binding.done. Stored values are plain JSON.
+const SKIPPED = Symbol('skipped');
+const rkey = (pass, round, tail) => `binding.p${pass}.r${round}.${tail}`;
+/** Plain JSON for the checkpoint: a Map or Set becomes its entries array under a tag; unpackJson restores it. */
+const packJson = v => JSON.parse(JSON.stringify(v, (_, x) => (x instanceof Map ? { __map: [...x] } : x instanceof Set ? { __set: [...x] } : x)));
+function unpackJson(x) {
+  if (Array.isArray(x)) return x.map(unpackJson);
+  if (!x || typeof x !== 'object') return x;
+  const keys = Object.keys(x);
+  if (keys.length === 1 && keys[0] === '__map') return new Map(x.__map.map(([k, v]) => [unpackJson(k), unpackJson(v)]));
+  if (keys.length === 1 && keys[0] === '__set') return new Set(x.__set.map(unpackJson));
+  return Object.fromEntries(keys.map(k => [k, unpackJson(x[k])]));
+}
+/** A model wave: its answers come from the checkpoint when they are set (no model call), else it runs and they are stored. null when aborted. */
+async function wave(ctx, key, run) {
+  const saved = ctx.checkpoint?.get(key);
+  if (saved !== undefined) ctx.report?.({ type: 'step_skipped', key });
+  const rows = saved !== undefined ? unpackJson(saved) : await run();
+  if (ctx.signal?.aborted) return null;
+  if (saved === undefined) await ctx.checkpoint?.set(key, packJson(rows));
+  return rows;
+}
+/** One write step: skipped when its key is set; else it runs under guard and its key is set only when it did not throw. */
+async function step(ctx, key, label, fn, failed = undefined) {
+  if (ctx.checkpoint?.get(key) !== undefined) { ctx.report?.({ type: 'step_skipped', key }); return SKIPPED; }
+  const r = await guard(ctx, label, async () => ({ value: await fn() }), null);
+  if (!r) return failed;
+  await ctx.checkpoint?.set(key, true);
+  return r.value;
+}
+const kept = r => (r === SKIPPED ? null : r);   // a step skipped in this process has no counts here (its counts were in the earlier run)
+/** A round: its stored result when its .done key is set (skipped), else it runs now. fresh = it ran in this process. */
+async function roundOnce(ctx, key, run) {
+  const stored = ctx.checkpoint?.get(key);
+  if (stored !== undefined) { ctx.report?.({ type: 'step_skipped', key }); return { result: unpackJson(stored), fresh: false }; }
+  return { result: await run(), fresh: true };
+}
+/** Round finished: its small result is stored under its .done key (never for an aborted run). */
+async function markDone(ctx, key, result) {
+  if (!ctx.signal?.aborted) await ctx.checkpoint?.set(key, packJson(result));
+}
+
 // ---------------------------------------------------------------- round 1
-async function runRound1(ctx) {
+async function runRound1(ctx, pass) {
   const g = await readGraph(ctx);
   ctx.defs ??= await loadDefs();
   ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 1 call (including tie-breaks and reconciles)
@@ -1473,15 +1517,19 @@ async function runRound1(ctx) {
   const out = {};
   // one wave: grouping calls per kind and the mention calls (pronouns, vague mentions) for characters and locations, all in parallel
   const noMentions = { mentions: [], decisions: [], calls: 0, error: true };
-  const [chars, locs, props, tod, charMentions, locMentions] = await Promise.all([
-    guard(ctx, 'characters', () => kindRow(ctx, g, ev, 'characters'), { groups: [], stats: { error: true } }),
-    guard(ctx, 'locations', () => kindRow(ctx, g, ev, 'locations'), { groups: [], stats: { error: true } }),
-    guard(ctx, 'props', () => kindRow(ctx, g, ev, 'props'), { groups: [], stats: { error: true } }),
-    guard(ctx, 'time_of_day', () => todRow(ctx, g, ev), { readings: new Map(), groups: [], stats: { error: true } }),
-    guard(ctx, 'character mentions', () => M.mentionRow(ctx, g, 'characters'), noMentions),
-    guard(ctx, 'location mentions', () => M.mentionRow(ctx, g, 'locations'), noMentions),
-  ]);
-  if (ctx.signal?.aborted) return out;
+  const rows = await wave(ctx, rkey(pass, 1, 'answers'), async () => {
+    const [chars, locs, props, tod, charMentions, locMentions] = await Promise.all([
+      guard(ctx, 'characters', () => kindRow(ctx, g, ev, 'characters'), { groups: [], stats: { error: true } }),
+      guard(ctx, 'locations', () => kindRow(ctx, g, ev, 'locations'), { groups: [], stats: { error: true } }),
+      guard(ctx, 'props', () => kindRow(ctx, g, ev, 'props'), { groups: [], stats: { error: true } }),
+      guard(ctx, 'time_of_day', () => todRow(ctx, g, ev), { readings: new Map(), groups: [], stats: { error: true } }),
+      guard(ctx, 'character mentions', () => M.mentionRow(ctx, g, 'characters'), noMentions),
+      guard(ctx, 'location mentions', () => M.mentionRow(ctx, g, 'locations'), noMentions),
+    ]);
+    return { chars, locs, props, tod, charMentions, locMentions };
+  });
+  if (!rows) return out;
+  const { chars, locs, props, tod, charMentions, locMentions } = rows;
   for (const row of [chars, locs, props, tod]) row.groups = scopedGroups(ctx, g, row.groups);
   const brief = groups => groups.map(({ canonical, members }) => ({ canonical, members }));
   // directive 65: a same_as between a place and its part (corner booth, side stairs) is a parent, not a merge
@@ -1492,36 +1540,37 @@ async function runRound1(ctx) {
   // directive 59: every parent candidate of the wave (grouping answers, tie-break answers, location mention answers, same_as-to-part_of)
   const parentCands = [...(locs.raw?.parents ?? []), ...M.mentionParentCands(locMentions), ...sub.parents, ...possessiveCands(g, canonicalMap(g))];
 
+  const w = tail => rkey(pass, 1, 'w.' + tail);
   let t = newTally('binding_1_characters');
-  await guard(ctx, 'write characters', () => writeCharacterGroups(ctx, t, chars.groups));
-  await guard(ctx, 'write personas', () => writePersonas(ctx, t, chars.personas, g));
-  await recordWrite(ctx, 1, 'characters', t, { groups: brief(chars.groups), personas: chars.personas?.length ?? 0, stats: chars.stats });
+  const wrote = await step(ctx, w('characters'), 'write characters', () => writeCharacterGroups(ctx, t, chars.groups));
+  const wrotePersonas = await step(ctx, w('personas'), 'write personas', () => writePersonas(ctx, t, chars.personas, g));
+  if (wrote !== SKIPPED || wrotePersonas !== SKIPPED) await recordWrite(ctx, 1, 'characters', t, { groups: brief(chars.groups), personas: chars.personas?.length ?? 0, stats: chars.stats });
   out.characters = { groups: chars.groups.length, personas: chars.personas?.length ?? 0, written: t.written, rejected: t.rejected, stats: chars.stats };
 
   for (const [kind, row] of [['locations', locs], ['props', props]]) {
     t = newTally(`binding_1_${kind}`);
-    await guard(ctx, 'write ' + kind, () => writeFacts(ctx, t, gg => sameAsFacts(gg, row.groups)));
-    await recordWrite(ctx, 1, kind, t, { groups: brief(row.groups), stats: row.stats });
+    const wroteFacts = await step(ctx, w(kind), 'write ' + kind, () => writeFacts(ctx, t, gg => sameAsFacts(gg, row.groups)));
+    if (wroteFacts !== SKIPPED) await recordWrite(ctx, 1, kind, t, { groups: brief(row.groups), stats: row.stats });
     out[kind] = { groups: row.groups.length, written: t.written, rejected: t.rejected, stats: row.stats };
   }
 
   t = newTally('binding_1_time_of_day');
   const entries = [...tod.readings].filter(([time_point]) => inScope(ctx, time_point)).map(([time_point, time_of_day]) => ({ time_point, time_of_day }));
-  await guard(ctx, 'write time_point', async () => {
+  const wroteTp = await step(ctx, w('time_point'), 'write time_point', async () => {
     for (const part of chunkOf(entries, TOD_CHUNK)) await send(ctx, t, { time_point: part });
   });
-  await guard(ctx, 'write time_of_day', () => writeFacts(ctx, t, gg => sameAsFacts(gg, tod.groups)));
-  await recordWrite(ctx, 1, 'time_of_day', t, { readings: entries.length, groups: brief(tod.groups), stats: tod.stats });
+  const wroteTod = await step(ctx, w('time_of_day'), 'write time_of_day', () => writeFacts(ctx, t, gg => sameAsFacts(gg, tod.groups)));
+  if (wroteTp !== SKIPPED || wroteTod !== SKIPPED) await recordWrite(ctx, 1, 'time_of_day', t, { readings: entries.length, groups: brief(tod.groups), stats: tod.stats });
   out.time_of_day = { readings: entries.length, groups: tod.groups.length, written: t.written, rejected: t.rejected, stats: tod.stats };
 
   // mentions after the groups, so every resolution points at the canonical identity; then what is still open is marked (extras)
   out.mentions = {};
   for (const [kind, row] of [['characters', charMentions], ['locations', locMentions]]) {
-    out.mentions[kind] = await guard(ctx, `write ${kind} mentions`, () => M.writeMentions(ctx, kind, row), { error: true });
+    out.mentions[kind] = kept(await step(ctx, w(`mentions_${kind}`), `write ${kind} mentions`, () => M.writeMentions(ctx, kind, row), { error: true }));
   }
   // after the mentions: places are canonical, so every parent lands on the one place it belongs to
-  out.parents = await guard(ctx, 'write location parents', () => writeLocationParents(ctx, parentCands), { error: true });
-  out.marked = await guard(ctx, 'mark unresolved', () => M.markUnresolved(ctx), { error: true });
+  out.parents = kept(await step(ctx, w('parents'), 'write location parents', () => writeLocationParents(ctx, parentCands), { error: true }));
+  out.marked = kept(await step(ctx, w('marked'), 'mark unresolved', () => M.markUnresolved(ctx), { error: true }));
   return out;
 }
 
@@ -1717,40 +1766,45 @@ async function wardrobeRow(ctx, g, ev, canon) {
   return { updates, groups: res.groups, stats: { ...res.stats, ...stats } };
 }
 
-async function runRound2(ctx) {
+async function runRound2(ctx, pass) {
   const g = await readGraph(ctx);
   ctx.defs ??= await loadDefs();
   ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 2 call (including tie-breaks and reconciles)
   const ev = makeEvidence(g), canon = canonicalMap(g);
-  const [dlg, act, ward] = await Promise.all([
-    guard(ctx, 'dialogue', () => stretchRow(ctx, g, ev, canon, DIALOGUE), { facts: new Map(), stats: { error: true } }),
-    guard(ctx, 'action', () => stretchRow(ctx, g, ev, canon, ACTION), { facts: new Map(), stats: { error: true } }),
-    guard(ctx, 'wardrobe', () => wardrobeRow(ctx, g, ev, canon), { updates: [], groups: [], stats: { error: true } }),
-  ]);
   const out = {};
-  if (ctx.signal?.aborted) return out;
+  const rows = await wave(ctx, rkey(pass, 2, 'answers'), async () => {
+    const [dlg, act, ward] = await Promise.all([
+      guard(ctx, 'dialogue', () => stretchRow(ctx, g, ev, canon, DIALOGUE), { facts: new Map(), stats: { error: true } }),
+      guard(ctx, 'action', () => stretchRow(ctx, g, ev, canon, ACTION), { facts: new Map(), stats: { error: true } }),
+      guard(ctx, 'wardrobe', () => wardrobeRow(ctx, g, ev, canon), { updates: [], groups: [], stats: { error: true } }),
+    ]);
+    return { dlg, act, ward };
+  });
+  if (!rows) return out;
+  const { dlg, act, ward } = rows;
 
+  const w = tail => rkey(pass, 2, 'w.' + tail);
   // level updates first (a level update must land in an earlier call than the semantic facts of the same node)
   let t = newTally('binding_2_levels');
-  await guard(ctx, 'write worn_by', async () => {
+  const wroteLevels = await step(ctx, w('levels'), 'write worn_by', async () => {
     const fresh = await readGraph(ctx);
     const entries = ward.updates.filter(u => fresh.nodes.has(u.node)).map(u => ({ node: u.node, expected_version: fresh.nodes.get(u.node).version, ...(u.worn_by ? { worn_by: u.worn_by } : {}), ...(u.notes ? { notes: u.notes } : {}) }));
     const read = { sc: fresh.raw };
     for (const part of chunkOf(entries, WRITE_CHUNK)) await send(ctx, t, { wardrobe: part }, read);
   });
   t.notes_written += ward.updates.filter(u => u.notes).reduce((n, u) => n + u.notes.split('\n').length, 0);
-  await recordWrite(ctx, 2, 'levels', t, { worn_by: ward.updates.length });
+  if (wroteLevels !== SKIPPED) await recordWrite(ctx, 2, 'levels', t, { worn_by: ward.updates.length });
   out.levels = { worn_by: ward.updates.length, written: t.written, rejected: t.rejected };
 
   // then semantic facts from a fresh read (new versions)
   t = newTally('binding_2_semantic');
   t.unresolved = 0;   // nothing is dropped: an owner that does not resolve is written as notes text (stats.noted)
-  await guard(ctx, 'write semantic', () => writeFacts(ctx, t, gg => {
+  const wroteSemantic = await step(ctx, w('semantic'), 'write semantic', () => writeFacts(ctx, t, gg => {
     const all = new Map();
     for (const m of [dlg.facts, act.facts]) for (const [id, list] of m) for (const f of list) factsFor(all, id, f);
     return sameAsFacts(gg, ward.groups, all);
   }));
-  await recordWrite(ctx, 2, 'semantic', t, { dialogue: dlg.stats, action: act.stats, wardrobe: ward.stats });
+  if (wroteSemantic !== SKIPPED) await recordWrite(ctx, 2, 'semantic', t, { dialogue: dlg.stats, action: act.stats, wardrobe: ward.stats });
   out.semantic = { written: t.written, rejected: t.rejected, unresolved: t.unresolved, notes_written: t.notes_written, dialogue: dlg.stats, action: act.stats, wardrobe: ward.stats };
   return out;
 }
@@ -1762,9 +1816,18 @@ async function runRound2(ctx) {
  * wave; studio/skill/mentions.mjs resolves pronouns and vague mentions per time point, marks the rest as extras) -> Round 2
  * (dialogue, action, wardrobe owners) -> 'binding_loops_done' -> the MVG marker ('mvg'). Rows 'binding_loop' R0 (before
  * Binding), R1, R2 carry the counts (mentions.mjs emitLoop). No cost.
+ * Resume (ctx.checkpoint, RESUME-CONTRACT.md): binding.done -> the stage ran, its 'mvg' is reported again and nothing else runs;
+ * a round whose .done key is set is skipped and its stored result used; see wave / step above for answers and write steps.
  */
 export async function runBinding(input) {
   const ctx = { ...input, mode: 'binding', record: input.record ?? (async () => {}), report: input.report ?? (() => {}) };
+  const cp = ctx.checkpoint;
+  const finished = cp?.get('binding.done');
+  if (finished !== undefined) {
+    ctx.report({ type: 'step_skipped', key: 'binding.done' });
+    ctx.report({ type: 'mvg', project: ctx.project, ...finished });
+    return { round1: null, round2: null, mvg_ms: finished.ms_total };
+  }
   const M = await import('./mentions.mjs');
   const row = (o) => guard(ctx, 'round row', () => M.emitLoop(ctx, o), null);
   // Nik (FINAL): TWO full passes, R1 -> R2 -> R1 -> R2; each round reads the graph fresh, so the second R1 sees the
@@ -1775,16 +1838,22 @@ export async function runBinding(input) {
   let round1 = null, round2 = null, t = t0;
   for (let pass = 1; pass <= passes; pass++) {
     const tag = pass === 1 ? '' : ` (pass ${pass})`;
-    round1 = await runRound1(ctx);
+    const k1 = rkey(pass, 1, 'done');
+    const r1 = await roundOnce(ctx, k1, () => runRound1(ctx, pass));
+    round1 = r1.result;
     let now = Date.now(); ms.round1 += now - t;
     prev = await row({ loop: pass === 1 ? 'R1' : `R1.${pass}`, round: 1, label: `Binding Round 1 (groups + mentions + parents)${tag}`, before: prev?.counts, wall_ms: now - t,
       extra: { pass, mentions: round1.mentions ?? null, parents: round1.parents ?? null } }) ?? prev;
     t = now;
+    if (r1.fresh) await markDone(ctx, k1, round1);
     if (ctx.signal?.aborted) return { round1, round2, mvg_ms: null };
-    round2 = await runRound2(ctx);
+    const k2 = rkey(pass, 2, 'done');
+    const r2 = await roundOnce(ctx, k2, () => runRound2(ctx, pass));
+    round2 = r2.result;
     now = Date.now(); ms.round2 += now - t;
     prev = await row({ loop: pass === 1 ? 'R2' : `R2.${pass}`, round: 2, label: `Binding Round 2 (dialogue, action, wardrobe owners)${tag}`, before: prev?.counts, wall_ms: now - t, extra: { pass } }) ?? prev;
     t = now;
+    if (r2.fresh) await markDone(ctx, k2, round2);
     if (ctx.signal?.aborted) return { round1, round2, mvg_ms: null };
   }
   const final = prev?.row ?? null;
@@ -1797,6 +1866,7 @@ export async function runBinding(input) {
   const mvg = { ms_round1: ms.round1, ms_round2: ms.round2, ms_total: t - t0 };
   ctx.report({ type: 'mvg', project: ctx.project, ...mvg });
   await ctx.record({ kind: 'mvg', project: ctx.project, ...mvg });
+  await cp?.set('binding.done', mvg);
   return { round1, round2, mvg_ms: mvg.ms_total };
 }
 
