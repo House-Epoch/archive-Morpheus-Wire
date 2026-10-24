@@ -37,6 +37,7 @@ import { createWaveApprovals } from './waves.mjs';
 import { callAllowed } from './allow.mjs';
 import { errorBody, logLine, safeText } from './toollog.mjs';
 import { recordEvent, seenList } from './pregraph-record.mjs';
+import { RESUMABLE, canResume, createRunJournal, throttle } from './run-journal.mjs';
 
 const env = process.env;
 const PORT = Number(env.STUDIO_PORT) || 3100;
@@ -266,11 +267,21 @@ const PREGRAPH_MAX_CHARS = Number(env.STUDIO_PREGRAPH_MAX_CHARS) || 600000;
 // People with a run starting or running: reserved before any await, so two quick requests can't both start one.
 const pregraphActive = new Set();
 const samplesActive = new Set();
+// Run journal (studio/run-journal.mjs): a run is saved on create and on every status change, and on events at most once a
+// second per run. On start, the journals load back: a run that was running is 'interrupted' and can resume under its id.
+const journal = createRunJournal({ dir: path.join(path.dirname(COSTS), 'pregraph-runs') });
+const persistRun = state => journal.save(state).catch(error => logLine({ kind: 'pregraph_journal_failed', run: state.id, error: safeText(error.message) }));
+const eventSaves = new Map();
+function persistEventsSoon(state) {
+  if (!eventSaves.has(state.id)) eventSaves.set(state.id, throttle(() => persistRun(state), 1000));
+  eventSaves.get(state.id)();
+}
+for (const state of journal.load()) { pregraphs.set(state.id, state); persistRun(state); }
 setInterval(() => {
   for (const [id, st] of pregraphs) {
     // An unapproved run lapses after 30 minutes and frees the person's slot.
-    if (st.status === 'awaiting_approval' && Date.now() - Date.parse(st.requested) > 1800000) { st.status = 'expired'; st.finished = new Date().toISOString(); delete st.launch; pregraphActive.delete(st.user); }
-    if (st.finished && Date.now() - Date.parse(st.finished) > 3600000) pregraphs.delete(id);
+    if (st.status === 'awaiting_approval' && Date.now() - Date.parse(st.requested) > 1800000) { st.status = 'expired'; st.finished = new Date().toISOString(); delete st.launch; pregraphActive.delete(st.user); persistRun(st); }
+    if (st.finished && Date.now() - Date.parse(st.finished) > 3600000) { pregraphs.delete(id); eventSaves.delete(id); }
   }
   skillOps.sweep();
 }, 60000).unref();
@@ -336,6 +347,7 @@ async function startPregraph(person, { name, text, sample, project_id, stage1_on
     pregraphs.set(id, state);
     // Spending waits for the person: a run the Morpheus agent asks for starts only from their Approve press.
     state.launch = () => launchPregraph(person, state);
+    persistRun(state);
     if (approved) state.launch();
     return { id, project, status: state.status };
   } catch (error) {
@@ -373,30 +385,62 @@ async function callWithSession(fn, { report, signal, waitMs = SESSION_WAIT_MS, r
 }
 /** Starts an approved run: the pregraph in the background, its progress and outcome kept on its state. */
 function launchPregraph(person, state) {
-  state.status = 'running'; state.started = new Date().toISOString(); delete state.launch;
+  state.status = 'running'; state.started = new Date().toISOString(); state.finished = null; delete state.launch;
+  persistRun(state);
   const stop = new AbortController();
   state.stop = stop;
   const live = livePerson(person);
   const record = entry => recordCost({ user: person.id, ...entry });
-  const report = e => recordEvent(state, e);
+  // Stage 1 is over once it finished or was skipped (a resumed run), and Stage 2 starts only after it.
+  const report = e => {
+    if (e?.type === 'stage1_skipped' || e?.type === 'stage1_done' || e?.type === 'stage2_mode') state.stage1_done = true;
+    recordEvent(state, e);
+    persistEventsSoon(state);
+  };
   const client = { call: (n, a) => callWithSession(() => mcp(live, 'sa').then(c => c.call(n, a)), { report, signal: stop.signal }) };
-  preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, stage2Mode: state.stage2_mode, signal: stop.signal, report, record })
+  preGraph({ client, project: state.project, source: state.source, stage1Only: state.stage1_only, stage2Mode: state.stage2_mode, signal: stop.signal, report, record, checkpoint: journal.checkpointFor(state) })
     .then(({ result: r }) => {
       state.result = r; state.stage1 = r.stage1 ?? null; state.status = r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stage1_done ? 'stage1_done' : r.blocked ? 'blocked' : 'stopped'; state.finished = new Date().toISOString();
+      persistRun(state);
       // The minimum viable graph is built (binding mode reported 'mvg'): the Graph Note loop grows the rest, level by level.
       if (state.stage2_mode === 'binding' && state.mvg && env.GRAPH_NOTE_AUTOSTART !== '0') {
         skillOps.graphNoteLoop(person, state.project).then(l => l.start()).catch(e => report({ type: 'graph_note_autostart_failed', error: String(e?.message ?? e).slice(0, 300) }));
       }
     })
-    .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); })
+    .catch(e => { state.status = 'failed'; state.result = { error: e.message }; state.finished = new Date().toISOString(); persistRun(state); })
     .finally(() => { delete state.source; pregraphActive.delete(person.id); });
 }
-/** A run as its owner sees it: status, counts, the latest events, and every ticker key the run has produced (`seen`, not capped). */
+/**
+ * Resumes a run that did not finish, under the same id: the same state and checkpoint, no new project (the run's project
+ * exists). The person's one active run is checked as for a new run; the status must be resumable (studio/run-journal.mjs).
+ */
+function resumePregraph(person, id) {
+  if (!PREGRAPH_USERS.has(String(person.email || '').toLowerCase())) throw fail(403, 'pregraph_not_allowed');
+  const ready = providerReady();
+  if (!ready.ok) throw fail(503, (ready.missing_key_name || 'provider key') + ' is not set.');
+  const state = pregraphs.get(id);
+  const blocked = canResume(state, person, pregraphActive.has(person.id) || skillOps.addSourceBusy(person.id));
+  if (blocked === 'not_found') throw fail(404, 'not_found');
+  if (blocked) throw fail(409, blocked);
+  pregraphActive.add(person.id);
+  const from_status = state.status;
+  const steps_done = Object.keys(state.checkpoint ?? {});
+  state.resumed_at = [...(state.resumed_at ?? []), new Date().toISOString()];
+  recordEvent(state, { type: 'resumed', from_status, steps_done });
+  launchPregraph(person, state);
+  return { id: state.id, project: state.project, status: state.status };
+}
+/**
+ * A run as its owner sees it: status, counts, the latest events, and every ticker key the run has produced (`seen`, not capped).
+ * Resume: `resumable` (its status can resume), `resumed_at` (each resume's time), `steps_done` (the checkpoint keys set, in
+ * order of the run's steps; the values are not shown) and `stage1_done` (Stage 1 finished or was skipped).
+ */
 function pregraphView(person, id) {
   const state = pregraphs.get(id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
-  const { stop: _stop, launch: _launch, source: _source, seen: _seen, ...shown } = state;
-  return { ...shown, events: state.events.slice(-8), seen: seenList(state.seen) };
+  const { stop: _stop, launch: _launch, source: _source, seen: _seen, checkpoint: _checkpoint, ...shown } = state;
+  return { ...shown, events: state.events.slice(-8), seen: seenList(state.seen),
+    resumable: RESUMABLE.has(state.status), resumed_at: state.resumed_at ?? [], steps_done: Object.keys(state.checkpoint ?? {}), stage1_done: Boolean(state.stage1_done) };
 }
 app.post('/studio-api/pregraph', route(async (req, res) => {
   const person = await personFor(req);
@@ -433,11 +477,14 @@ app.post('/studio-api/pregraph/:id/approve', route(async (req, res) => {
   state.launch();
   res.json({ id: state.id, project: state.project, status: state.status });
 }));
+app.post('/studio-api/pregraph/:id/resume', route(async (req, res) => {
+  res.json(resumePregraph(await personFor(req), req.params.id));
+}));
 app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
   const person = await personFor(req);
   const state = pregraphs.get(req.params.id);
   if (!state || state.user !== person.id) throw fail(404, 'not_found');
-  if (state.status === 'awaiting_approval') { state.status = 'declined'; state.finished = new Date().toISOString(); delete state.launch; pregraphActive.delete(person.id); }
+  if (state.status === 'awaiting_approval') { state.status = 'declined'; state.finished = new Date().toISOString(); delete state.launch; pregraphActive.delete(person.id); persistRun(state); }
   state.stop?.abort();
   res.json({ id: state.id, cancelling: state.status === 'running' });
 }));
@@ -499,6 +546,7 @@ function chatCtx(person, project) {
       return { run_id: r.id, project_id: r.project, status: r.status };
     },
     pregraphView: id => pregraphView(person, id),
+    resumePregraph: id => resumePregraph(person, id),
     readSkill: async (name, offset, length) => {
       try { return readSkillFile(name, offset, length); }
       catch (error) {

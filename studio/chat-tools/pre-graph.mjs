@@ -2,12 +2,15 @@
 import { ATTACHED, ATTACHMENT, PID_NOTE, attachedSource, attachmentById, clean, needProject, obj, sa } from '../tool-helpers.mjs';
 
 const RUN = { type: 'string', minLength: 1, maxLength: 80 };
+// A resumable run keeps its id: build_graph with run_id relaunches that same run (studio/run-journal.mjs).
+const RESUME_ID = { type: 'string', pattern: '^pg_[0-9a-f-]{36}$', maxLength: 80 };
 
 /** The plain sentence the person is told for each run status. Never carries ids, levels or file names. */
 const TELL = {
   awaiting_approval: name => `Your script is ready. Press Approve on the card to build the graph for ${name}.`,
   running: name => `The graph for ${name} is being built. I'll tell you when it's ready.`,
   done: name => `The graph for ${name} is ready.`,
+  interrupted: () => 'The build was interrupted before it finished. Do you want me to resume it?',
   stopped: () => 'The build stopped before it finished. Do you want me to try again?',
   blocked: () => 'The build stopped before it finished. Do you want me to try again?',
   needs_repair: () => 'The build stopped before it finished. Do you want me to try again?',
@@ -67,9 +70,14 @@ function tellOf(status, name, counts) {
 export const TOOLS = [
   {
     name: 'build_graph',
-    description: 'Builds the graph of a script or an approved treatment (not a scene or note). Under 150 words of text: refused, write the story first. Project open: text goes into it if empty. None open: name + text makes one. Waits for Approve; you cannot approve.',
-    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, attachment_id: ATTACHMENT, project_id: PID_NOTE }),
+    description: 'Builds the graph of a script or treatment; run_id resumes an interrupted build. Waits for Approve; you cannot approve.',
+    params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, attachment_id: ATTACHMENT, project_id: PID_NOTE, run_id: RESUME_ID }),
     async handler(ctx, a) {
+      // A run_id resumes that run under the same id: no new project, no Approve (the person approved it when it first started).
+      if (a.run_id !== undefined) {
+        const r = await ctx.resumePregraph(a.run_id);
+        return { run_id: r.id, project_id: r.project, status: r.status, tell: TELL.running('this project') };
+      }
       // A short pasted text is an idea, not a story: no run starts. Attached scripts and project_id-only calls are not gated.
       if (!a.attached && a.text !== undefined && wordsOf(a.text) < MIN_WORDS) {
         return { status: 'needs_treatment', tell: null, note: 'Too short to build. Write the full treatment with the person first and build only after they approve it.' };

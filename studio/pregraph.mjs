@@ -639,7 +639,7 @@ export async function placeScope({ client, project, scope, config = CONFIG, sign
  * stage; Story Atom's validator findings at that point are returned as information (`validator`), never acted on.
  * `source` is accepted for compatibility; the time point texts are always read from Story Atom.
  */
-export async function runPregraph({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, stage2Mode, scope, replicateToken, config: given, context = null }) {
+export async function runPregraph({ client, project, report = () => {}, record = async () => {}, signal, stage1Only = false, stage2Mode, scope, replicateToken, config: given, context = null, checkpoint }) {
   const config = given ?? (replicateToken ? { ...CONFIG, replicateToken } : CONFIG);
   const ready = providerReady(config);
   if (!ready.ok) throw new Error('missing ' + ready.missing_key_name);
@@ -718,6 +718,8 @@ export async function runPregraph({ client, project, report = () => {}, record =
   const placeOf = p => (p ? { place: { placed: p.placed.length, unplaced: p.unplaced.length, failed: p.failed.length, written: p.written } } : {});
   let job = await next();
   let summary = null, place = null;
+  // A resumed run whose first job is already past Stage 1 (Story Atom's cursor is ahead): Stage 1 does not run again.
+  if (done(job) || (job.stage && job.stage !== 'extract')) report({ type: 'stage1_skipped', stage: job.stage ?? null });
   const ownersSeen = [], presenceSeen = [];
 
   // add-source (scope) and the job is not extract: the place of each new time point, read from its own text, before Binding.
@@ -870,7 +872,7 @@ export async function runPregraph({ client, project, report = () => {}, record =
     const { runStage2Mode } = await import('./stage2-modes.mjs');
     const t2 = Date.now();
     report({ type: 'stage2_mode', mode });
-    await runStage2Mode({ mode, client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}), ...(context ? { context } : {}) });
+    await runStage2Mode({ mode, client, project, ask, config, record, report, signal, ...(scope ? { scope } : {}), ...(context ? { context } : {}), ...(checkpoint ? { checkpoint } : {}) });
     await record({ kind: 'stage2_mode_done', mode, project, ms: Date.now() - t2 });
     // Close-out: the passes wrote through story_atom_change, which does not move Story Atom's cursor. Walk the cursor
     // to the end with EMPTY submits (no model calls, nothing written) so the project ends done like any run.

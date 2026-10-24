@@ -25,11 +25,11 @@ const statusOf = r => r.done ? 'done' : r.needs_repair ? 'needs_repair' : r.stag
  * Runs the pregraph for `project` in binding mode. `client.call(name, args)` calls Story Atom as the person; `report(event)` gets
  * progress; `record(entry)` gets the cost log; `signal` aborts. `run` is injectable for tests. Errors propagate (the caller marks 'failed').
  */
-export async function preGraph({ client, project, source, report = () => {}, record = async () => {}, signal, config, stage1Only, stage2Mode = 'binding', scope, context = null, run = runPregraph }) {
+export async function preGraph({ client, project, source, report = () => {}, record = async () => {}, signal, config, stage1Only, stage2Mode = 'binding', scope, context = null, checkpoint, run = runPregraph }) {
   if (!client || typeof client.call !== 'function') throw Object.assign(new Error('invalid_request'), { code: 'invalid_request' });
   if (typeof project !== 'string' || !project) throw Object.assign(new Error('invalid_request'), { code: 'invalid_request' });
   let mvg = false;
   const seen = e => { if (e?.type === 'mvg') mvg = true; return report(e); };
-  const result = await run({ client, project, source, report: seen, record, signal, stage1Only, stage2Mode, ...(scope ? { scope } : {}), ...(config ? { config } : {}), ...(context ? { context } : {}) });
+  const result = await run({ client, project, source, report: seen, record, signal, stage1Only, stage2Mode, ...(scope ? { scope } : {}), ...(config ? { config } : {}), ...(context ? { context } : {}), ...(checkpoint ? { checkpoint } : {}) });
   return { project, mvg, done: Boolean(result.done), status: statusOf(result), result };
 }
