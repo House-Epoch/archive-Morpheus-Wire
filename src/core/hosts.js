@@ -19,6 +19,10 @@ export const HOSTS = [
   { id: 'grokbot', name: 'Grokbot', tier: 3, orchestrate: 'server_batched', service: 'mcp', match: /grok[\s_-]?bot/i, setupUrl: null },
   { id: 'grok', name: 'Grok', tier: 2, orchestrate: 'server_batched', service: 'mcp', match: /grok|xai/i, setupUrl: null },
   { id: 'kimi', name: 'Kimi', tier: 2, orchestrate: 'server_batched', service: 'mcp', match: /kimi|moonshot/i, setupUrl: null },
+  // The Morpheus Wire Studio is its own chat app, not a listed host. It may write a picture in: the two upload tools only, on its chat surface.
+  // Anchored, so only the exact initialize name matches. The person's scopes and ownership checks still apply to every call.
+  { id: 'studio', name: 'Morpheus Wire Studio', tier: 2, orchestrate: 'autonomous_loop', service: 'mcp', match: /^morpheuswire-studio$/i, setupUrl: null, listed: false,
+    allow: ['reserve_media_upload', 'finalize_media_upload'] },
   { id: 'cli', name: 'CLI agent', tier: 3, orchestrate: 'autonomous_loop', service: 'mcp', match: /claude[ -]?code|codex|opencode|aider|\bcli\b/i, setupUrl: null, listed: false },
 ];
 

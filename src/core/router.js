@@ -47,6 +47,8 @@ export function negotiate({ hint, clientInfo, capabilities, oauthClientName, use
     media_drive: surface === 'inline_app' && granted.includes('media:write') ? 'stream_and_sync' : 'reference_only',
     reasoning: granted.includes('projects:write') ? 'read_write' : 'read_only',
     ui_mime: surface === 'inline_app' ? host.uiMime || RESOURCE_MIME_TYPE : null,
+    // App-only tools this host may still call outside the inline app (see hosts.js allow).
+    allow_tools: host.allow || [],
     signals,
   };
 }
