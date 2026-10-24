@@ -8,13 +8,13 @@ import { flagTools } from './flags.js';
 import { mediaTools } from './media.js';
 import { schemas } from './schemas.js';
 import { systemTools } from './system.js';
-import { waveTools } from './waves.js';
+import { reviewTools, waveTools } from './waves.js';
 
 export const UI_URI = 'ui://morpheus-wire/workspace.html';
 
 // Morpheus Wire is the media layer (docs/samo 08 §4): required media waves, media and links, the provider job loop, flags
 // audio and the compositors (sheets, director board, style transfer, assembly). The graph, projects, workspaces, documents and node writes are Story Atom's tools.
-const BASE = [...systemTools, ...doctrineTools, ...mediaTools, ...executionTools, ...waveTools, ...flagTools, ...audioTools, ...composeTools, ...assemblyJobTools];
+const BASE = [...systemTools, ...doctrineTools, ...mediaTools, ...executionTools, ...waveTools, ...reviewTools, ...flagTools, ...audioTools, ...composeTools, ...assemblyJobTools];
 export const TOOLS = BASE.map(t => {
   if (!t.input && !schemas[t.name]) throw Error('Missing schema for ' + t.name);
   return { ...t, input: t.input || schemas[t.name], scopes: [t.scope].flat().filter(Boolean) };
@@ -28,7 +28,7 @@ export const APP_ONLY = new Set(['reserve_media_upload', 'finalize_media_upload'
 export const appOnlyAllowed = (name, profile) => !APP_ONLY.has(name) || profile.surface === 'inline_app' || (profile.allow_tools || []).includes(name);
 // What a one-call-per-turn host sees besides the macros.
 const BATCHED = new Set(['service_status', 'get_profile', 'get_media_delivery', 'list_media_providers', 'get_agent_policy', 'get_skill', 'get_workflow_contract', 'get_stage_doctrine',
-  'list_workflow_instructions', 'read_workflow_instruction', 'list_media', 'link_node_media', 'list_node_media', 'import_style_reference', ...executionTools.map(t => t.name), ...waveTools.map(t => t.name),
+  'list_workflow_instructions', 'read_workflow_instruction', 'list_media', 'link_node_media', 'list_node_media', 'import_style_reference', ...executionTools.map(t => t.name), ...waveTools.map(t => t.name), ...reviewTools.map(t => t.name),
   ...flagTools.map(t => t.name), ...audioTools.map(t => t.name), ...composeTools.map(t => t.name), ...assemblyJobTools.map(t => t.name)]);
 
 export function toolsFor(profile) {

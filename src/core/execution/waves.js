@@ -16,6 +16,8 @@ export const WAVES = Object.freeze({
 });
 export const UNIT = 'Higgsfield credits';
 export const refused = (reason, missing = []) => Object.assign(Error('PLAN_REFUSED'), { status: 409, category: 'invalid_input', details: { reason, missing } });
+// A refusal whose message is its own code (style_not_confirmed, storyboard_not_approved, ...), with the reason in details.
+export const coded = (code, status = 409, details = {}) => Object.assign(Error(code), { status, category: 'invalid_input', details: { reason: code, ...details } });
 // Build order of a rebuild (03 §10 / 12 EDITOR PATH B): references → cover → storyboards → video / comic → audio.
 // A later stage of a rebuild wave starts only when every earlier item has run (mwcp_execution claim, REBUILD_WAITING).
 export const STAGE = Object.freeze({ references: 1, cover: 2, storyboards: 3, output: 4, audio: 5 });
@@ -91,6 +93,19 @@ export async function waveItems(ctx, project_id, workspace_id, wave, { kinds = [
   const unique = [...new Map(scoped.map(i => [i.key, i])).values()];
   // A rebuild also returns the stale_set it was made from (the REBASE press's decision key is bound to it).
   return { items: unique, unrouted, ...(wave === 'rebuild' ? { stale } : {}) };
+}
+
+// MEDIA_LOCKED §2 (row 2.0): make-references only after the story and the style are confirmed. The style reference is the
+// one Story Atom holds for the project (graph_fields.style_ref). Without it no references wave is estimated, requested or redone.
+// A Story Atom that is down stops the call as it does everywhere; one that cannot answer the question refuses the wave.
+export async function assertStyleConfirmed(ctx, project_id, workspace_id) {
+  let answer;
+  try { answer = await ctx.storyAtom.graphFields(ctx.owner, { project_id, workspace_id, node: null }); }
+  catch (error) {
+    if (error.message === 'story_atom_unavailable' || error.message === 'story_atom_not_configured') throw error;
+    throw coded('style_not_confirmed', 409, { workspace_id, reason: 'style_unreadable' });
+  }
+  if (!answer?.style_ref) throw coded('style_not_confirmed', 409, { workspace_id, reason: 'style_not_confirmed' });
 }
 
 export const estimate = items => ({ estimate_credits: round2(items.reduce((sum, it) => sum + it.credits, 0)), unit: UNIT, price_source: 'route_table', price_table_checked: PRICE_TABLE.checked });

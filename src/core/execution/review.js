@@ -1,0 +1,169 @@
+import { createHash } from 'node:crypto';
+import { canonicalJson } from '../press.js';
+import { routeOf } from './routes.js';
+import { UNIT, WAVES, assertStyleConfirmed, coded, priceSlot } from './waves.js';
+
+// Review of a finished wave (MEDIA_LOCKED §2 WALK ALL RESULTS and ONE APPROVAL; §7 storyboard review and approval).
+//   1. The person sees one list of everything the wave made, and one total (count, credits spent, credits of the redo).
+//   2. The person decides keep or redo for every row. The rejected rows are redone TOGETHER in ONE redo wave, each item
+//      priced from the route table, each with its own references (bound when its job is prepared). The redo wave waits for
+//      the APPROVE press like any wave; nothing runs here.
+//   3. A storyboard is reviewed frame by frame. Its composed board is internal (board-policy.js) and is never a row.
+//      Approving the storyboard records an approval per board; the clip route refuses to start for a board not approved.
+//
+// Decisions and storyboard approvals are kept by the wave gateway's review actions (review_record, review_read,
+// storyboard_approve, storyboard_read). Those actions and their table are a PROPOSAL (_media/runs/g5-review.md): until they
+// are deployed every review call answers with the store's error, and the storyboard gate refuses (fail closed).
+
+const TERMINAL = new Set(['ingested', 'provider_failed', 'cancelled']);
+const FRAME_ROUTE = 'frame_regenerate';
+// Routes that produce a clip of a board: the board must be approved before one starts.
+export const STORYBOARD_GATED_ROUTES = new Set(['clip']);
+const round2 = n => Math.round(n * 100) / 100;
+const byItem = (a, b) => (a.item < b.item ? -1 : a.item > b.item ? 1 : 0);
+
+// The wave kind a redo runs in: the rows' own wave when they share one, else a rebuild (its stages keep the build order).
+const waveOfRoute = route => (route.startsWith('frame_') ? 'storyboards' : routeOf(route)?.wave ?? null);
+export const redoWaveOf = routes => {
+  const kinds = [...new Set(routes.map(waveOfRoute))];
+  return kinds.length === 1 && kinds[0] ? kinds[0] : 'rebuild';
+};
+
+const checkOf = job => {
+  if (job.state === 'ingested') return 'passed';
+  if (job.state === 'cancelled') return 'cancelled';
+  if (job.error_code === 'auto_check_failed' || job.state === 'provider_failed') return 'failed';
+  return 'pending';
+};
+
+// A frame is the storyboard's own output on its time point (compose/service.js: role frame, slot storyboard_frame).
+// The current one for this board wins; a stale or another board's frame is not the frame of this row.
+async function frameOf(ctx, project_id, time_point, board) {
+  const { links } = await ctx.repo.media(ctx.owner, 'node_links', { project_id, node: time_point, role: 'frame' });
+  return links.find(l => !l.is_stale && (l.association_meta?.board_node ?? board) === board) ?? null;
+}
+
+// Rows of a wave, one per output the person reviews. A FRAME row's item is board:time_point, the same item in every wave,
+// so a redo of that frame is decided against the same item. Any other row's item is its job id. The composed board is
+// never a row: a storyboard that finished gives its frames, and one that did not gives a single row with no preview.
+export async function reviewRows(ctx, project_id, wave) {
+  const rows = [];
+  for (const { job_id } of wave.jobs) {
+    const job = await ctx.repo.execution(ctx.owner, 'read', { project_id, job_id });
+    const route = job.spec?.route, node = job.spec?.association?.node ?? null;
+    const association = job.spec?.association || {};
+    const base = { job_id, item_key: job.item_key ?? null, node, route, state: job.state, checks: checkOf(job), flags: job.error_code ? [job.error_code] : [] };
+    const time_points = (job.spec?.dissect?.board?.time_points ?? []).map(t => t.time_point);
+    if (route === 'storyboard' && job.state === 'ingested') {
+      for (const time_point of time_points) {
+        const frame = await frameOf(ctx, project_id, time_point, node);
+        rows.push({ ...base, item: node + ':' + time_point, role: 'frame', time_point, checks: frame ? 'passed' : 'missing',
+          preview: frame ? { media_id: frame.media_id } : null, redo: { node, route: FRAME_ROUTE, time_point } });
+      }
+    } else if (route === 'storyboard') {
+      rows.push({ ...base, item: job_id, role: 'storyboard', preview: null, redo: { node, route, time_points } });
+    } else {
+      const ready = (job.outputs || []).find(o => o.status === 'ready');
+      const time_point = association.time_point ?? null;
+      rows.push({ ...base, item: job_id, role: association.role ?? route, time_point,
+        preview: routeOf(route)?.wave === 'references' && ready ? { media_id: ready.media_id } : null,
+        redo: { node, route, time_point, time_points: association.time_points } });
+    }
+  }
+  return rows;
+}
+const publicRow = ({ redo, ...row }) => row;
+const entryOf = row => ({ ...row.redo, slot: row.redo.route, route: row.redo.route });
+
+// A finished wave: approved (or its approval expired) with every job at a final state. Anything else has nothing to review yet.
+async function finishedWave(ctx, project_id, wave_id) {
+  const wave = await ctx.repo.wave(ctx.owner, 'read', { project_id, wave_id });
+  if (!['approved', 'expired'].includes(wave.state)) throw coded('wave_not_approved', 409, { state: wave.state });
+  const open = wave.jobs.filter(j => !TERMINAL.has(j.state));
+  if (!wave.jobs.length || open.length) throw coded('wave_not_finished', 409, { jobs: wave.jobs.length, open_jobs: open.length });
+  return wave;
+}
+
+// The latest decision for each item of the workspace (keep or redo), as recorded by submitReview.
+async function decisionsOf(ctx, project_id, workspace_id) {
+  const { decisions } = await ctx.repo.wave(ctx.owner, 'review_read', { project_id, workspace_id });
+  return new Map((decisions ?? []).map(d => [d.item, d]));
+}
+
+// WALK ALL RESULTS: one list and one total for a finished wave. Read only.
+export async function reviewResults(ctx, { project_id, wave_id }) {
+  const wave = await finishedWave(ctx, project_id, wave_id);
+  const rows = await reviewRows(ctx, project_id, wave);
+  const decided = await decisionsOf(ctx, project_id, wave.workspace_id);
+  // Credits spent: the item of every job that was stored, once per item (a storyboard is one item for all its frames).
+  const prices = new Map(wave.items.map(i => [i.key, Number(i.credits)]));
+  const stored = new Set(wave.jobs.filter(j => j.state === 'ingested').map(j => j.item_key));
+  const credits_spent = round2([...stored].reduce((sum, key) => sum + (prices.get(key) ?? 0), 0));
+  // The redo this review proposed (its decisions carry the redo wave's id).
+  const redoId = [...decided.values()].find(d => d.wave_id === wave_id && d.redo_wave_id)?.redo_wave_id ?? null;
+  const redo = redoId ? await ctx.repo.wave(ctx.owner, 'read', { project_id, wave_id: redoId }) : null;
+  const flagged = rows.filter(r => r.checks !== 'passed' || r.flags.length > 0).length;
+  return {
+    project_id, workspace_id: wave.workspace_id, wave_id, wave: wave.wave, title: WAVES[wave.wave].title, unit: UNIT,
+    rows: rows.map(r => ({ ...publicRow(r), decision: decided.get(r.item)?.decision ?? null })),
+    total: { rows: rows.length, passed: rows.length - flagged, flagged, credits_spent, redo_rows: redo ? redo.items.length : 0,
+      redo_credits: redo ? round2(Number(redo.estimate_credits)) : 0, unit: UNIT },
+    redo,
+  };
+}
+
+// ONE APPROVAL of the edit batch. Every row needs a decision; a keep is only for a row whose checks passed. The rejected
+// rows become ONE redo wave (request, not approved): priced from the route table, each item alone.
+export async function submitReview(ctx, { project_id, wave_id, decisions }) {
+  const wave = await finishedWave(ctx, project_id, wave_id);
+  const rows = await reviewRows(ctx, project_id, wave);
+  const rowOf = new Map(rows.map(r => [r.item, r]));
+  const given = new Set();
+  for (const d of decisions) {
+    if (!rowOf.has(d.item)) throw coded('unknown_item', 400, { item: d.item });
+    if (given.has(d.item)) throw coded('duplicate_item', 400, { item: d.item });
+    given.add(d.item);
+    if (d.decision === 'keep' && rowOf.get(d.item).checks !== 'passed') throw coded('not_keepable', 409, { item: d.item, checks: rowOf.get(d.item).checks });
+  }
+  const missing = rows.map(r => r.item).filter(item => !given.has(item));
+  if (missing.length) throw coded('review_incomplete', 409, { missing });
+
+  const rejected = decisions.filter(d => d.decision === 'redo').map(d => rowOf.get(d.item));
+  let redo = null;
+  if (rejected.length) {
+    const items = rejected.map(r => priceSlot(wave.workspace_id, entryOf(r)));
+    if (items.includes(null)) throw coded('no_route', 409, { items: rejected.filter((_, i) => items[i] === null).map(r => r.item) });
+    const wave_kind = redoWaveOf(items.map(i => i.route));
+    if (wave_kind === 'references') await assertStyleConfirmed(ctx, project_id, wave.workspace_id);
+    const sorted = [...decisions].sort(byItem);
+    const idempotency_key = 'review-' + createHash('sha256').update(canonicalJson({ wave_id, decisions: sorted })).digest('hex').slice(0, 40);
+    redo = await ctx.repo.wave(ctx.owner, 'request', { project_id, workspace_id: wave.workspace_id, wave: wave_kind, items, idempotency_key });
+  }
+  await ctx.repo.wave(ctx.owner, 'review_record', { project_id, workspace_id: wave.workspace_id, wave_id, redo_wave_id: redo?.wave_id ?? null,
+    decisions: decisions.map(d => ({ item: d.item, decision: d.decision, note: d.note ?? null })) });
+  // A board with a frame or the board itself sent back is approved again only after its redo is reviewed.
+  for (const board of new Set(rejected.filter(r => r.role === 'frame' || r.role === 'storyboard').map(r => r.node)))
+    await ctx.repo.wave(ctx.owner, 'storyboard_approve', { project_id, workspace_id: wave.workspace_id, board, approved: false });
+  return { project_id, workspace_id: wave.workspace_id, wave_id, decided: decisions.length, rejected: rejected.length, redo };
+}
+
+// STORYBOARD APPROVAL: the person approves a board once every frame of it is kept. Records approval only; spends nothing.
+// The frames' decisions are the latest decisions of the workspace for items board:time_point.
+export async function approveStoryboard(ctx, { project_id, workspace_id, board }) {
+  const frames = [...(await decisionsOf(ctx, project_id, workspace_id)).values()].filter(d => d.item.startsWith(board + ':'));
+  if (!frames.length) throw coded('storyboard_not_found', 404, { board });
+  const open = frames.filter(d => d.decision !== 'keep').map(d => d.item).sort();
+  if (open.length) throw coded('frames_not_approved', 409, { board, frames: open });
+  await ctx.repo.wave(ctx.owner, 'storyboard_approve', { project_id, workspace_id, board, approved: true });
+  return { project_id, workspace_id, board, approved: true, frames: frames.length };
+}
+
+// THE GATE (MEDIA_LOCKED §7): a clip of a board starts only when the board is approved. jobs.js calls it in prepare, before
+// anything is stored or submitted. Routes not in STORYBOARD_GATED_ROUTES are not affected.
+export async function assertStoryboardApproved(ctx, p) {
+  if (!STORYBOARD_GATED_ROUTES.has(p.route)) return;
+  const state = p.workspace_id && p.node
+    ? await ctx.repo.wave(ctx.owner, 'storyboard_read', { project_id: p.project_id, workspace_id: p.workspace_id, board: p.node })
+    : null;
+  if (state?.approved !== true) throw coded('storyboard_not_approved', 409, { board: p.node ?? null, route: p.route });
+}
