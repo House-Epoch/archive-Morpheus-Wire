@@ -45,7 +45,7 @@ export function loadDefs(root = process.env.STAGE2_SA_ROOT || DEFAULT_SA_ROOT) {
 }
 
 // Fields every kind shares (Story Atom LEVEL FORM); the rest of fieldsOf(kind) are the kind's own.
-export const LEVEL_FIELD_NAMES = ['name', 'description', 'born_from', 'time_points', 'confidence'];
+export const LEVEL_FIELD_NAMES = ['name', 'description', 'born_from', 'time_points', 'confidence', 'notes'];   // notes: free text, appended on update (Story Atom LEVEL FORM)
 export const kindFieldNames = (defs, kind) => Object.keys(defs.fieldsOf(kind)).filter(f => !LEVEL_FIELD_NAMES.includes(f));
 
 // ---------------------------------------------------------------- Tier 1: the schema block
@@ -229,7 +229,7 @@ export function newVsReused({ refs = [], news = [] }, existingIds = new Set(), e
   return { new_nodes: created, reused_nodes: reused };
 }
 
-// ---------------------------------------------------------------- pre-validation (before story_atom_change)
+// ---------------------------------------------------------------- pre-validation (advisory; nothing is dropped)
 /**
  * Story Atom's graph shape for its own checks, from a story_atom_graph read: {nodes: Map, parents: Map, timePoints: Set, reservedIds: Set}.
  */
@@ -241,73 +241,78 @@ export function saGraph(read) {
 }
 
 /**
- * Checks forms the way Story Atom's story_atom_change will (its own checkEntry, validateNode, semanticProblems), BEFORE
- * sending. Entries that would be refused are skipped and counted with the reason; the rest go through unchanged. Node
- * entries written earlier in the same forms are visible to later entries by name (as Story Atom resolves them).
- * Returns {forms, skipped: [{kind, index, node?, name?, reasons}], reasons: {reason: count}}.
+ * Checks forms the way Story Atom's story_atom_change will (its own checkEntry, validateNode, semanticProblems) BEFORE
+ * sending, for INFORMATION only. NO mechanical operator on the graph: every entry the model wrote is returned in `forms`,
+ * unchanged, whatever the checks say. `skipped` is always empty; what the checks found is listed in `advisory`
+ * ([{kind, index, node?, name?, reasons}]) with `reasons` counted, so a refusal that Story Atom may still raise is visible
+ * before it happens. Node entries written earlier in the same forms are visible to later entries by name.
+ * Returns {forms, skipped: [], reasons: {}, advisory, advisory_reasons: {reason: count}}.
  */
 export function prevalidate(defs, read, forms) {
-  const graph = saGraph(read), kept = {}, skipped = [], reasons = {};
-  const skip = (kind, index, entry, list) => {
-    skipped.push({ kind, index, ...(entry?.node ? { node: entry.node } : {}), ...(entry?.name ? { name: String(entry.name).slice(0, 80) } : {}), reasons: list });
-    for (const r of list) { const key = reasonKey(r); reasons[key] = (reasons[key] ?? 0) + 1; }
+  const graph = saGraph(read), kept = {}, advisory = [], advisory_reasons = {};
+  const note = (kind, index, entry, list) => {
+    advisory.push({ kind, index, ...(entry?.node ? { node: entry.node } : {}), ...(entry?.name ? { name: String(entry.name).slice(0, 80) } : {}), reasons: list });
+    for (const r of list) { const key = reasonKey(r); advisory_reasons[key] = (advisory_reasons[key] ?? 0) + 1; }
   };
   for (const [kind, entries] of Object.entries(forms ?? {})) {
-    if (!Array.isArray(entries)) continue;
-    if (kind === 'semantic_relation') {
-      kept[kind] = [];
-      entries.forEach((e, i) => {
-        const node = graph.nodes.get(e?.node);
-        const problems = node ? defs.semanticProblems(node, e, graph) : ['source node does not exist'];
-        if (node && !Number.isInteger(e?.expected_version)) problems.push('expected_version is required');
-        if (problems.length) skip(kind, i, e, problems); else kept[kind].push(e);
-      });
-      continue;
-    }
-    if (kind === 'time_point') {
-      kept[kind] = [];
-      entries.forEach((e, i) => {
-        const problems = [];
-        if (!graph.timePoints.has(e?.time_point)) problems.push(`time point ${e?.time_point} does not exist`);
-        for (const [k, v] of Object.entries(e ?? {})) {
-          if (k === 'time_point') continue;
-          const f = defs.timePointFields[k];
-          if (!f) { problems.push(`unknown field ${k}`); continue; }
-          if (f.type === 'enum' && v != null && v !== '' && !f.enum.includes(v)) problems.push(`${k} must be one of ${f.enum.join(', ')}`);
-          const ok = id => graph.nodes.has(id) && f.kinds.includes(graph.nodes.get(id).kind) || [...graph.nodes.values()].some(n => f.kinds.includes(n.kind) && nameKey(n.name) === nameKey(id));
-          if (f.type === 'ref' && v && !ok(v)) problems.push(`${k} must be an existing ${f.kinds.join('/')} node`);
-          if (f.type === 'ref[]' && Array.isArray(v) && !v.every(ok)) problems.push(`${k} must list existing ${f.kinds.join('/')} nodes`);
-        }
-        if (problems.length) skip(kind, i, e, problems); else kept[kind].push(e);
-      });
-      continue;
-    }
-    if (!defs.kinds[kind]) { entries.forEach((e, i) => skip(kind, i, e, [`unknown kind ${kind}`])); continue; }
-    kept[kind] = [];
-    entries.forEach((e, i) => {
-      const { problems } = defs.checkEntry(kind, e, graph);
-      if (!problems.length) {
-        // the node as Story Atom would build it: references resolved by name, versions and parents checked
-        const current = e.node !== undefined ? graph.nodes.get(e.node) : null;
-        const id = current ? current.id : defs.nodeId(kind, e.name, x => graph.nodes.has(x));
-        const resolve = list => arr(list).map(x => graph.nodes.has(x) ? x : ([...graph.nodes.values()].find(n => nameKey(n.name) === nameKey(x) && defs.allowedParents(kind).includes(n.kind))?.id ?? x));
-        const bornFrom = e.born_from !== undefined ? resolve(e.born_from) : (current ? graph.parents.get(id) ?? [] : []);
-        const tps = e.time_points ?? (current ? current.time_points : []);
-        const v = defs.validateNode({ id, kind, born_from: bornFrom, time_points: tps }, graph, { pendingAllowed: true });
-        problems.push(...v.problems.map(p => p.message));
-        if (current && e.expected_version !== current.version) problems.push(`write_conflict: expected_version ${e.expected_version} is not the current version ${current.version}`);
-        if (!problems.length && !current) {
-          graph.nodes.set(id, { id, kind, name: e.name, time_points: arr(tps), version: 1 });   // visible to later entries by name
-          graph.parents.set(id, bornFrom);
-        }
+    if (!Array.isArray(entries)) { kept[kind] = entries; continue; }
+    kept[kind] = [...entries];
+    try {
+      if (kind === 'semantic_relation') {
+        if (typeof defs.semanticProblems !== 'function') continue;
+        entries.forEach((e, i) => {
+          const node = graph.nodes.get(e?.node);
+          const problems = node ? defs.semanticProblems(node, e, graph) : ['source node does not exist'];
+          if (node && !Number.isInteger(e?.expected_version)) problems.push('expected_version is required');
+          if (problems.length) note(kind, i, e, problems);
+        });
+        continue;
       }
-      if (problems.length) skip(kind, i, e, problems); else kept[kind].push(e);
-    });
+      if (kind === 'time_point') {
+        entries.forEach((e, i) => {
+          const problems = [];
+          if (!graph.timePoints.has(e?.time_point)) problems.push(`time point ${e?.time_point} does not exist`);
+          for (const [k, v] of Object.entries(e ?? {})) {
+            if (k === 'time_point') continue;
+            const f = defs.timePointFields[k];
+            if (!f) { problems.push(`unknown field ${k}`); continue; }
+            if (f.type === 'enum' && v != null && v !== '' && !f.enum.includes(v)) problems.push(`${k} must be one of ${f.enum.join(', ')}`);
+            const ok = id => graph.nodes.has(id) && f.kinds.includes(graph.nodes.get(id).kind) || [...graph.nodes.values()].some(n => f.kinds.includes(n.kind) && nameKey(n.name) === nameKey(id));
+            if (f.type === 'ref' && v && !ok(v)) problems.push(`${k} must be an existing ${f.kinds.join('/')} node`);
+            if (f.type === 'ref[]' && Array.isArray(v) && !v.every(ok)) problems.push(`${k} must list existing ${f.kinds.join('/')} nodes`);
+          }
+          if (problems.length) note(kind, i, e, problems);
+        });
+        continue;
+      }
+      if (!defs.kinds[kind]) { entries.forEach((e, i) => note(kind, i, e, [`unknown kind ${kind}`])); continue; }
+      if (typeof defs.checkEntry !== 'function' || typeof defs.validateNode !== 'function') continue;   // Story Atom no longer exports its pre-checks: it keeps misfits as notes itself
+      entries.forEach((e, i) => {
+        const { problems } = defs.checkEntry(kind, e, graph);
+        if (!problems.length) {
+          // the node as Story Atom would build it: references resolved by name, versions and parents checked
+          const current = e.node !== undefined ? graph.nodes.get(e.node) : null;
+          const id = current ? current.id : defs.nodeId(kind, e.name, x => graph.nodes.has(x));
+          const resolve = list => arr(list).map(x => graph.nodes.has(x) ? x : ([...graph.nodes.values()].find(n => nameKey(n.name) === nameKey(x) && defs.allowedParents(kind).includes(n.kind))?.id ?? x));
+          const bornFrom = e.born_from !== undefined ? resolve(e.born_from) : (current ? graph.parents.get(id) ?? [] : []);
+          const tps = e.time_points ?? (current ? current.time_points : []);
+          const v = defs.validateNode({ id, kind, born_from: bornFrom, time_points: tps }, graph, { pendingAllowed: true });
+          problems.push(...v.problems.map(p => p.message));
+          if (current && e.expected_version !== current.version) problems.push(`write_conflict: expected_version ${e.expected_version} is not the current version ${current.version}`);
+          if (!current) {
+            graph.nodes.set(id, { id, kind, name: e.name, time_points: arr(tps), version: 1 });   // visible to later entries by name (it is sent either way)
+            graph.parents.set(id, bornFrom);
+          }
+        }
+        if (problems.length) note(kind, i, e, problems);
+      });
+    } catch (error) {
+      note(kind, -1, null, ['advisory check failed: ' + String(error?.message ?? error).slice(0, 120)]);
+    }
   }
-  for (const k of Object.keys(kept)) if (!kept[k].length) delete kept[k];
-  return { forms: kept, skipped, reasons };
+  return { forms: kept, skipped: [], reasons: {}, advisory, advisory_reasons };
 }
-/** A refusal reason without its ids, so the same reason groups together. */
+/** A reason without its ids, so the same reason groups together. */
 export const reasonKey = r => String(r).replace(/\b(?:time_point|character|location|prop|wardrobe|dialogue|action)[a-z0-9_]*\b/g, '<id>').replace(/"[^"]*"/g, '"..."').replace(/\d+/g, 'N').slice(0, 160);
 
 // ---------------------------------------------------------------- prompt files + Tier 1 text
@@ -323,7 +328,11 @@ export function tier1Text({ schema, prompt, format }) {
 }
 
 // ---------------------------------------------------------------- identity rule (a persona is never born from a differently named persona)
+// Guidance, not a drop: when two differently named personas were grouped, no identity link is written and BOTH nodes get a
+// text line in notes (identityNote) so the grouping is not lost.
 export const IDENTITY_REASON = 'identity link between differently named personas';
+/** The notes line for a grouping that was kept distinct: `<label> grouped with <name> (<id>); kept distinct: differently named persona`. */
+export const identityNote = (label, name, id) => `${label} grouped with ${name}${id ? ` (${id})` : ''}; kept distinct: differently named persona`;
 const TITLES = new Set(['mr', 'mrs', 'ms', 'miss', 'dr', 'doctor', 'officer', 'detective', 'det', 'sgt', 'sergeant', 'captain', 'capt', 'lt', 'lieutenant', 'agent',
   'professor', 'prof', 'sir', 'madam', 'lady', 'lord', 'aunt', 'uncle', 'father', 'mother']);
 const ARTICLES = new Set(['a', 'an', 'the', 'his', 'her', 'their', 'my', 'your', 'our', 'its']);
@@ -351,153 +360,233 @@ export function identityConflict(nameA, nameB) {
 }
 
 // ---------------------------------------------------------------- repair in code, before prevalidate
+// Repairs CONVERT shape (a name into an id, a string into a list, a number into range); they never delete content. Whatever
+// does not fit a field (unknown field, value outside an enum, a reference that resolves to nothing, an unsupported relation,
+// an unknown time point, a differently named persona) is sent as plain text in the node's `notes` field, one line each.
+export const NOTES = 'notes';
 const normEnum = v => String(v).trim().toLowerCase().replace(/[\s-]+/g, '_');
 const asText = v => Array.isArray(v) ? v.map(x => typeof x === 'object' && x ? asText(x) : String(x)).join('; ')
   : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${typeof x === 'object' && x ? asText(x) : x}`).join('; ') : String(v);
-const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+const hasValue = v => !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length));
+const joinNotes = (a, b) => [a, b].filter(x => typeof x === 'string' && x).join('\n');
 
 /**
- * Repairs in code what can be repaired before prevalidate; never mutates the input. read = story_atom_graph structuredContent.
- * Returns {forms, repairs: {reason: count}, identity: [{kind, node?, name?, parent, reason}]}.
+ * Repairs in code what can be repaired before prevalidate; never mutates the input and never drops content. read =
+ * story_atom_graph structuredContent. opts.label names the stage in identity lines ('Binding', 'Graph Note').
+ * Returns {forms, repairs: {reason: count}, identity: [{kind, node?, name?, parent, parent_name, reason}], deferred: [{node, line}],
+ * unattached: [{kind, ...}], notes_written}. `deferred` = notes for nodes that have no entry in these forms (send them after, in
+ * their own change, with a fresh version: sendDeferredNotes). `unattached` = text that has no node to ride on (a time point has
+ * no notes field); it is returned for the record, never lost silently.
  */
-export function repairForms(defs, read, forms) {
-  const graph = saGraph(read), repairs = {}, identity = [], out = {};
+export function repairForms(defs, read, forms, { label = 'Write' } = {}) {
+  const graph = saGraph(read), repairs = {}, identity = [], out = {}, deferred = [], unattached = [];
+  let notesWritten = 0;
   const bump = r => { repairs[r] = (repairs[r] ?? 0) + 1; };
   const existing = [...graph.nodes.values()];
-  const created = [];   // {kind, name} written earlier in these forms
+  const created = [];   // {kind, name, entry} written earlier in these forms
   const sameName = (list, name) => list.filter(n => nameKey(n.name) === nameKey(name));
   const enumFix = (f, v) => {
     if (f.type !== 'enum' || typeof v !== 'string' || f.enum.includes(v)) return { ok: true, v };
     const hit = f.enum.find(x => normEnum(x) === normEnum(v));
     return hit !== undefined ? { ok: true, v: hit } : { ok: false };
   };
-  for (const [kind, list] of Object.entries(forms ?? {})) {
-    if (!Array.isArray(list)) { out[kind] = list; continue; }
+  // a note for a node that is not the entry being repaired: an existing node (deferred) or one created earlier in these forms (its entry)
+  const noteTo = (node, line) => {
+    notesWritten++;
+    if (node.entry) node.entry.notes = joinNotes(node.entry.notes, line);
+    else deferred.push({ node: node.id, line });
+  };
+  // the node a value refers to, of the given kinds: an existing id, a unique existing name, or a node created earlier in these forms
+  const refNode = (kinds, v) => {
+    if (typeof v !== 'string' || !v.trim()) return null;
+    const n = graph.nodes.get(v);
+    if (n) return kinds.includes(n.kind) ? { id: n.id, kind: n.kind, name: n.name } : null;
+    const hits = [...existing.filter(x => kinds.includes(x.kind)).map(x => ({ id: x.id, kind: x.kind, name: x.name })), ...created.filter(c => kinds.includes(c.kind))].filter(x => nameKey(x.name) === nameKey(v));
+    return hits.length === 1 ? hits[0] : null;
+  };
+  const charNode = v => refNode(['characters'], v);
+  const keys = Object.keys(forms ?? {}), order = [...keys.filter(k => k !== 'time_point'), ...keys.filter(k => k === 'time_point')];   // time points last: they point at nodes written in the same forms
+  const done = {};
+  for (const kind of order) {
+    const list = forms[kind];
+    if (!Array.isArray(list)) { done[kind] = list; continue; }
     if (kind === 'semantic_relation') {
-      out[kind] = [];
+      done[kind] = [];
       for (const e0 of list) {
         const src = e0 && graph.nodes.get(e0.node);
-        if (!src) { out[kind].push(e0); continue; }
+        if (!src || (e0.operation !== undefined && e0.operation !== 'add')) { done[kind].push(e0); continue; }
         const rule = defs.rules[e0.relation];
-        const tgt = graph.nodes.get(e0.target);
-        if (!rule || !rule.from.includes(src.kind) || (tgt && !rule.to.includes(tgt.kind))) { bump('relation not supported for source/target kind'); continue; }
-        const e = { ...e0 };
-        if (!tgt && typeof e.target === 'string') {
-          const hit = sameName(existing.filter(n => rule.to.includes(n.kind)), e.target);
-          if (hit.length === 1) { e.target = hit[0].id; bump('target resolved by name'); }
+        const targetText = typeof e0.target === 'string' ? e0.target : e0.target == null ? '' : asText(e0.target);
+        let tgt = graph.nodes.get(e0.target);
+        if (!tgt && typeof e0.target === 'string') {
+          const hit = sameName(existing.filter(n => !rule || rule.to.includes(n.kind)), e0.target);
+          if (hit.length === 1) { tgt = hit[0]; bump('target resolved by name'); }
         }
+        const asNote = why => { noteTo({ id: src.id }, `${e0.relation}: ${tgt ? tgt.name : targetText}`); bump(`relation sent as notes (${why})`); };
+        if (!rule || !rule.from.includes(src.kind)) { asNote('relation not supported for this source kind'); continue; }
+        if (!tgt) { asNote('target not found'); continue; }
+        if (!rule.to.includes(tgt.kind)) { asNote('relation not supported for this target kind'); continue; }
+        if (e0.relation === 'same_as' && src.kind === 'characters' && tgt.kind === 'characters' && identityConflict(src.name, tgt.name)) {
+          identity.push({ kind: 'semantic_relation', node: src.id, name: String(src.name), parent: tgt.id, parent_name: tgt.name, reason: IDENTITY_REASON });
+          bump(IDENTITY_REASON);
+          noteTo({ id: src.id }, identityNote(label, tgt.name, tgt.id));
+          noteTo({ id: tgt.id }, identityNote(label, src.name, src.id));
+          continue;
+        }
+        const e = { ...e0, target: tgt.id };
         if (Array.isArray(e.time_points)) {
-          let tps = e.time_points.filter(t => src.time_points.includes(t));
+          const own = e.time_points.filter(t => src.time_points.includes(t));
+          const lost = e.time_points.filter(t => !src.time_points.includes(t));
+          let tps = own;
           if (!tps.length) tps = [...src.time_points];
-          if (tps.length !== e.time_points.length || tps.some((t, i) => t !== e.time_points[i])) { e.time_points = tps; bump('time_points intersected with source node'); }
+          if (lost.length) { noteTo({ id: src.id }, `${e0.relation}: ${tgt.name} (time points not on this node: ${lost.join(', ')})`); bump('time_points not on source node sent as notes'); }
+          if (tps.length !== e.time_points.length || tps.some((t, i) => t !== e.time_points[i])) { e.time_points = tps; bump('time_points fitted to source node'); }
         }
         if (!Number.isInteger(e.expected_version)) { e.expected_version = src.version; bump('expected_version filled'); }
-        out[kind].push(e);
+        done[kind].push(e);
       }
       continue;
     }
     if (kind === 'time_point') {
-      out[kind] = list.map(e0 => {
+      // A time point has no notes field: Story Atom keeps what does not fit (unknown field, value that is not an option, unknown time
+      // point) as text in a notes node itself, so every field goes through exactly as written; only the case of an enum value is fitted.
+      const tpf = defs.timePointFields;
+      done[kind] = list.map(e0 => {
         if (!e0 || typeof e0 !== 'object') return e0;
         const e = { ...e0 };
-        for (const [k, v] of Object.entries(e)) {
-          const f = defs.timePointFields[k];
-          if (!f || f.type !== 'enum') continue;
+        for (const [k, v] of Object.entries(e0)) {
+          const f = tpf[k];
+          if (f?.type !== 'enum') continue;
           const r = enumFix(f, v);
-          if (!r.ok) { delete e[k]; bump('enum value not allowed removed'); } else if (r.v !== v) { e[k] = r.v; bump('enum value normalised'); }
+          if (r.ok && r.v !== v) { e[k] = r.v; bump('enum value normalised'); }
         }
         return e;
       });
       continue;
     }
-    if (!defs.kinds[kind]) { out[kind] = list; continue; }
-    const fields = defs.fieldsOf(kind), allowed = defs.allowedParents(kind);
-    out[kind] = [];
+    if (!defs.kinds[kind]) { done[kind] = list; continue; }
+    const fields = defs.fieldsOf(kind), allowed = defs.allowedParents(kind), isChar = kind === 'characters';
+    done[kind] = [];
     for (const e0 of list) {
-      if (!e0 || typeof e0 !== 'object') { out[kind].push(e0); continue; }
+      if (!e0 || typeof e0 !== 'object') { done[kind].push(e0); continue; }
       const e = { ...e0 }, current = e.node !== undefined ? graph.nodes.get(e.node) : null;
-      const fold = [];
-      // field coercion + unknown fields
+      const lines = [];   // notes lines of this entry
+      const entryName = e.name ?? current?.name;
+      const had = current ? graph.parents.get(current.id) ?? [] : [];
+      // identity: a differently named persona is never linked; both nodes get a notes line
+      const conflict = v => {
+        if (had.includes(v)) return false;   // append-only: a parent already in the graph stays, only new links are held back
+        const pn = charNode(v);
+        if (!pn || !entryName || !identityConflict(entryName, pn.name)) return false;
+        identity.push({ kind, ...(e.node ? { node: e.node } : {}), name: String(entryName), parent: pn.id ?? v, parent_name: pn.name, reason: IDENTITY_REASON });
+        bump(IDENTITY_REASON);
+        lines.push(identityNote(label, pn.name, pn.id));
+        noteTo(pn.entry ? pn : { id: pn.id }, identityNote(label, entryName, current?.id));
+        return true;
+      };
       for (const [k, v] of Object.entries(e0)) {
         if (k === 'node' || k === 'expected_version') continue;
+        if (k === NOTES) { if (hasValue(v)) e[k] = typeof v === 'string' ? v : asText(v); else delete e[k]; continue; }
+        if (isChar && k === 'identity_of' && typeof v === 'string' && v && conflict(v)) { delete e[k]; continue; }
         const f = fields[k];
-        if (!f) {
-          delete e[k];
-          if (v !== null && v !== undefined && v !== '') fold.push(`${k}: ${asText(v)}`);
-          bump('unknown field folded into description');
-          continue;
-        }
+        if (!f) { delete e[k]; if (hasValue(v)) lines.push(`${k}: ${asText(v)}`); bump('unknown field sent as notes'); continue; }
         if (k === 'born_from' || k === 'time_points') continue;
         if (f.type === 'text[]' && typeof v === 'string') { e[k] = [v]; bump('field coerced to declared type'); }
+        else if (f.type === 'text[]' && Array.isArray(v) && v.some(x => typeof x !== 'string')) { e[k] = v.map(x => typeof x === 'string' ? x : asText(x)); bump('field coerced to declared type'); }
         else if (f.type === 'text' && v && typeof v === 'object') { e[k] = asText(v); bump('field coerced to declared type'); }
+        else if (f.type === 'text' && typeof v === 'number') { e[k] = String(v); bump('field coerced to declared type'); }
         else if (f.type === 'number') {
           let n = typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : v;
           if (typeof n === 'number') { if (f.min !== undefined) n = Math.max(f.min, n); if (f.max !== undefined) n = Math.min(f.max, n); }
-          if (n !== v) { e[k] = n; bump('field coerced to declared type'); }
+          if (typeof n !== 'number' && hasValue(n)) { delete e[k]; lines.push(`${k}: ${asText(v)}`); bump('field value sent as notes'); }
+          else if (n !== v) { e[k] = n; bump('field coerced to declared type'); }
         } else if (f.type === 'enum') {
           const r = enumFix(f, v);
-          if (!r.ok) { delete e[k]; bump('enum value not allowed removed'); } else if (r.v !== v) { e[k] = r.v; bump('enum value normalised'); }
+          if (!r.ok) { delete e[k]; if (hasValue(v)) lines.push(`${k}: ${asText(v)}`); bump('enum value not allowed sent as notes'); } else if (r.v !== v) { e[k] = r.v; bump('enum value normalised'); }
+        } else if ((f.type === 'ref' || f.type === 'ref[]') && Array.isArray(f.kinds) && hasValue(v)) {
+          const one = x => refNode(f.kinds, x);
+          if (f.type === 'ref' && !one(v)) { delete e[k]; lines.push(`${k}: ${asText(v)}`); bump('unresolved reference sent as notes'); }
+          else if (f.type === 'ref[]' && Array.isArray(v) && v.some(x => !one(x))) {
+            e[k] = v.filter(one); lines.push(`${k}: ${v.filter(x => !one(x)).map(asText).join(', ')}`); bump('unresolved reference sent as notes');
+          }
         }
       }
-      if (fold.length) e.description = [typeof e.description === 'string' && e.description ? e.description : null, ...fold].filter(Boolean).join('; ');
       if (e.node !== undefined && current && !Number.isInteger(e.expected_version)) { e.expected_version = current.version; bump('expected_version filled'); }
       if (Array.isArray(e.time_points)) {
-        const keep = e.time_points.filter(t => graph.timePoints.has(t));
-        for (let i = keep.length; i < e.time_points.length; i++) bump('unknown time_points dropped');
+        const keep = e.time_points.filter(t => graph.timePoints.has(t)), lost = e.time_points.filter(t => !graph.timePoints.has(t));
+        if (lost.length) { lines.push(`time_points: ${lost.join(', ')}`); bump('unknown time_points sent as notes'); }
         e.time_points = keep;
       }
-      // parents + identity
-      const entryName = e.name ?? current?.name;
-      let filtered = false;
-      const isChar = kind === 'characters';
-      const charName = v => {   // name of the character the value points at (existing id, existing name or created earlier), else null
-        const n = graph.nodes.get(v);
-        if (n) return n.kind === 'characters' ? n.name : null;
-        const hit = sameName(existing.filter(x => x.kind === 'characters'), v)[0] ?? created.find(c => c.kind === 'characters' && nameKey(c.name) === nameKey(v));
-        return hit ? hit.name : null;
-      };
-      const had = current ? graph.parents.get(current.id) ?? [] : [];
-      const conflict = v => {
-        if (had.includes(v)) return false;   // append-only: a parent already in the graph is never removed here, only new links are refused
-        const pn = charName(v);
-        if (pn === null || !entryName || !identityConflict(entryName, pn)) return false;
-        identity.push({ kind, ...(e.node ? { node: e.node } : {}), name: String(entryName), parent: v, reason: IDENTITY_REASON });
-        bump(IDENTITY_REASON); filtered = true;
-        return true;
-      };
       if (Array.isArray(e.born_from)) {
         const keep = [];
         for (const v of e.born_from) {
           let val = v;
           const n = typeof v === 'string' ? graph.nodes.get(v) : null;
-          if (n) { if (!allowed.includes(n.kind)) { bump('parent of disallowed kind dropped'); continue; } }
+          if (n) { if (!allowed.includes(n.kind)) { lines.push(`born_from: ${n.name} (${n.id})`); bump('parent of disallowed kind sent as notes'); continue; } }
           else {
             const hits = [...existing.filter(x => allowed.includes(x.kind)), ...created.filter(c => allowed.includes(c.kind))].filter(x => nameKey(x.name) === nameKey(v));
-            if (hits.length !== 1) { bump('unresolvable parent dropped'); continue; }
+            if (hits.length !== 1) { lines.push(`born_from: ${asText(v)}`); bump('unresolvable parent sent as notes'); continue; }
             if (hits[0].id) val = hits[0].id;
             bump('parent resolved by name');
           }
           if (isChar && conflict(val)) continue;
           keep.push(val);
         }
-        e.born_from = keep;
+        e.born_from = [...new Set(keep)];
       }
-      if (isChar && typeof e.identity_of === 'string' && e.identity_of && conflict(e.identity_of)) delete e.identity_of;
-      if (filtered && current) {
-        const rest = Object.keys(e).filter(k => k !== 'node' && k !== 'expected_version' && !(k === 'born_from' && sameSet(e.born_from, graph.parents.get(current.id) ?? [])));
-        if (!rest.length) continue;
-      }
-      if (e.node === undefined && e.name) created.push({ kind, name: e.name });
-      out[kind].push(e);
+      if (lines.length) { notesWritten += lines.length; e[NOTES] = joinNotes(e[NOTES], lines.join('\n')); }
+      if (e.node === undefined && e.name) created.push({ kind, name: e.name, entry: e });
+      done[kind].push(e);
     }
   }
-  return { forms: out, repairs, identity };
+  for (const k of keys) out[k] = done[k];
+  // notes for existing nodes that are in these forms ride on their own entry (one entry per node, one version)
+  const rest = [];
+  for (const d of deferred) {
+    const n = graph.nodes.get(d.node), entry = n && Array.isArray(out[n.kind]) ? out[n.kind].find(x => x && x.node === n.id) : null;
+    if (entry) entry[NOTES] = joinNotes(entry[NOTES], d.line); else rest.push(d);
+  }
+  return { forms: out, repairs, identity, deferred: rest, unattached, notes_written: notesWritten };
 }
 
-/** repairForms, then prevalidate. skipped lists identity refusals first; reasons merges both counts. */
-export function prepareWrite(defs, read, forms) {
-  const r = repairForms(defs, read, forms), p = prevalidate(defs, read, r.forms);
-  const reasons = { ...p.reasons };
-  if (r.identity.length) reasons[IDENTITY_REASON] = (reasons[IDENTITY_REASON] ?? 0) + r.identity.length;
-  return { forms: p.forms, skipped: [...r.identity.map(x => ({ ...x, reasons: [IDENTITY_REASON] })), ...p.skipped], reasons, repairs: r.repairs };
+/** Notes entries (one per node, fresh versions) for deferred lines: {kind: [{node, expected_version, notes}]}. read = story_atom_graph structuredContent. */
+export function deferredForms(read, deferred) {
+  const graph = saGraph(read), by = new Map(), forms = {};
+  for (const d of arr(deferred)) { if (!by.has(d.node)) by.set(d.node, []); by.get(d.node).push(d.line); }
+  for (const [id, lines] of by) {
+    const n = graph.nodes.get(id);
+    if (!n) continue;
+    (forms[n.kind] ||= []).push({ node: id, expected_version: n.version, [NOTES]: lines.join('\n') });
+  }
+  return forms;
+}
+/**
+ * Sends deferred notes: reads the graph fresh (versions moved with the main write), one story_atom_change of notes-only
+ * entries. A failure is returned, never thrown. Returns {written, rejected, lines, error?}.
+ */
+export async function sendDeferredNotes(client, project, deferred) {
+  const lines = arr(deferred).length;
+  if (!lines) return { written: 0, rejected: 0, lines: 0 };
+  try {
+    const g = await client.call('story_atom_graph', { project_id: project });
+    const forms = deferredForms(g?.structuredContent ?? {}, deferred);
+    if (!Object.keys(forms).length) return { written: 0, rejected: 0, lines, error: 'no node to attach the notes to' };
+    const reply = await client.call('story_atom_change', { project_id: project, forms });
+    const sc = reply?.structuredContent ?? {};
+    const rejected = [...arr(sc.rejected), ...arr(sc.rejected_kinds)].length;
+    return { written: Number(sc.written) || 0, rejected, lines, ...(reply?.isError ? { error: String(reply.content?.[0]?.text ?? 'refused').slice(0, 300) } : {}) };
+  } catch (error) { return { written: 0, rejected: 0, lines, error: String(error?.message ?? error).slice(0, 300) }; }
+}
+
+/**
+ * repairForms, then prevalidate (advisory). Nothing is skipped: forms holds every entry the model wrote (shape-converted, with
+ * what did not fit as text in notes). skipped is always []; reasons counts identity groupings kept distinct (information).
+ * Returns {forms, skipped: [], reasons, repairs, identity, deferred, unattached, notes_written, advisory, advisory_reasons}.
+ */
+export function prepareWrite(defs, read, forms, opts = {}) {
+  const r = repairForms(defs, read, forms, opts), p = prevalidate(defs, read, r.forms);
+  const reasons = {};
+  if (r.identity.length) reasons[IDENTITY_REASON] = r.identity.length;
+  return { forms: p.forms, skipped: [], reasons, repairs: r.repairs, identity: r.identity, deferred: r.deferred, unattached: r.unattached, notes_written: r.notes_written,
+    advisory: p.advisory, advisory_reasons: p.advisory_reasons };
 }

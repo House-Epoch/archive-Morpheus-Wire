@@ -7,7 +7,7 @@
 import { answerOf } from '../pregraph.mjs';
 import {
   loadDefs, schemaBlock, rosterBlock, tieredCall, usageFields, S, idField, newVsReused, nameKey, loadPrompt, tier1Text,
-  identityConflict, IDENTITY_REASON, prepareWrite, ENUM_BUDGET,
+  identityConflict, identityNote, IDENTITY_REASON, prepareWrite, sendDeferredNotes, deferredForms, ENUM_BUDGET,
 } from './schema.mjs';
 
 export const CHUNK = 60;            // nodes per round 1 / wardrobe call
@@ -357,14 +357,15 @@ const countsOf = forms => Object.fromEntries(Object.entries(forms ?? {}).map(([k
 const total = counts => Object.values(counts).reduce((n, x) => n + x, 0);
 
 /**
- * Pre-validate (repair + Story Atom's own checks, schema.mjs prepareWrite) against the current graph, send only what would be
- * accepted, record one 'prevalidate' row. read = {sc} holding a story_atom_graph structuredContent just read by the caller (used
- * once, then dropped because the graph changes with every write); without it the graph is read here. Returns the write result
- * plus prevalidate_skipped.
+ * Repair (shape only) and advisory pre-validation (schema.mjs prepareWrite) against the current graph, then send EVERYTHING
+ * the model wrote: nothing is skipped, filtered or refused here. What does not fit a field goes as text in the node's notes.
+ * Records one 'prevalidate' row. read = {sc} holding a story_atom_graph structuredContent just read by the caller (used once,
+ * then dropped because the graph changes with every write); without it the graph is read here. Returns the write result
+ * plus prevalidate_skipped (always 0) and notes_written.
  */
 async function change(ctx, forms, { tally = null, read = null } = {}) {
   for (const key of Object.keys(forms)) if (FORBIDDEN.test(key)) throw new Error('binding never sends ' + key);
-  let payload = forms, skippedN = 0;
+  let payload = forms, notesN = 0, deferred = [];
   try {
     const defs = ctx.defs ??= await loadDefs();
     let sc = read?.sc;
@@ -374,35 +375,48 @@ async function change(ctx, forms, { tally = null, read = null } = {}) {
       sc = r?.structuredContent;
       if (!sc || r?.isError) throw new Error('story_atom_graph returned no graph');
     }
-    const prep = prepareWrite(defs, sc, forms);
-    payload = prep.forms; skippedN = prep.skipped.length;
+    const prep = prepareWrite(defs, sc, forms, { label: 'Binding' });
+    payload = prep.forms; notesN = prep.notes_written; deferred = prep.deferred;
+    if (tally && prep.identity.length) {
+      tally.identity += prep.identity.length;
+      tally.reasons[IDENTITY_REASON] = (tally.reasons[IDENTITY_REASON] ?? 0) + prep.identity.length;
+    }
     await ctx.record({
       kind: 'prevalidate', stage: tally?.stage ?? 'binding', mode: 'binding', project: ctx.project,
-      sent: countsOf(forms), kept: countsOf(payload), skipped: skippedN, reasons: prep.reasons, repairs: prep.repairs,
-      skipped_sample: prep.skipped.slice(0, 8), at: new Date().toISOString(),
+      sent: countsOf(forms), kept: countsOf(payload), skipped: 0, notes_written: notesN, reasons: prep.reasons, repairs: prep.repairs,
+      advisory_count: prep.advisory.length, advisory_sample: prep.advisory.slice(0, 8), ...(prep.unattached.length ? { unattached: prep.unattached.slice(0, 20) } : {}),
+      at: new Date().toISOString(),
     });
-    if (!total(countsOf(payload))) return { written: 0, rejected: [], prevalidate_skipped: skippedN };
   } catch (error) {
     await ctx.record({ kind: 'binding_error', mode: 'binding', project: ctx.project, label: 'prevalidate', error: String(error.message).slice(0, 600) });
-    payload = forms; skippedN = 0;
+    payload = forms; notesN = 0; deferred = [];
   }
-  try {
-    const reply = await ctx.client.call('story_atom_change', { project_id: ctx.project, forms: payload });
-    const sc = reply?.structuredContent ?? {};
-    return {
-      written: sc.written ?? 0, prevalidate_skipped: skippedN,
-      rejected: [...(Array.isArray(sc.rejected) ? sc.rejected : []), ...(Array.isArray(sc.rejected_kinds) ? sc.rejected_kinds : [])],
-      ...(reply?.isError ? { error: String(reply.content?.[0]?.text ?? 'refused').slice(0, 600) } : {}),
-    };
-  } catch (error) {
-    return { written: 0, rejected: [], prevalidate_skipped: skippedN, error: String(error.message).slice(0, 600) };
+  const result = { written: 0, prevalidate_skipped: 0, notes_written: notesN, rejected: [] };
+  if (total(countsOf(payload))) {
+    try {
+      const reply = await ctx.client.call('story_atom_change', { project_id: ctx.project, forms: payload });
+      const sc = reply?.structuredContent ?? {};
+      result.written = sc.written ?? 0;
+      result.rejected = [...(Array.isArray(sc.rejected) ? sc.rejected : []), ...(Array.isArray(sc.rejected_kinds) ? sc.rejected_kinds : [])];
+      if (reply?.isError) result.error = String(reply.content?.[0]?.text ?? 'refused').slice(0, 600);
+    } catch (error) {
+      result.error = String(error.message).slice(0, 600);
+    }
   }
+  if (deferred.length) {   // notes for nodes that had no entry in this write: their own change, fresh versions
+    const d = await sendDeferredNotes(ctx.client, ctx.project, deferred);
+    result.written += d.written; result.rejected.push(...Array.from({ length: d.rejected }, () => ({ deferred_notes: true })));
+    if (d.error) result.error = result.error ?? d.error;
+  }
+  return result;
 }
 
-const newTally = stage => ({ stage, written: 0, rejected: 0, sample: [], errors: [], skipped: 0, unresolved: 0, identity: 0, prevalidate_skipped: 0, reasons: {} });
+// skipped / prevalidate_skipped / unresolved are kept for the health tool and always read 0 now (nothing is dropped); notes_written counts the non-fitting items sent as text.
+const newTally = stage => ({ stage, written: 0, rejected: 0, sample: [], errors: [], skipped: 0, unresolved: 0, identity: 0, prevalidate_skipped: 0, notes_written: 0, reasons: {} });
 function add(t, r) {
   t.written += r.written; t.rejected += r.rejected.length;
   t.prevalidate_skipped += r.prevalidate_skipped ?? 0;
+  t.notes_written += r.notes_written ?? 0;
   t.sample.push(...r.rejected.slice(0, 4));
   if (r.error) t.errors.push(r.error);
 }
@@ -413,10 +427,10 @@ async function recordWrite(ctx, round, name, tally, decision) {
   const row = {
     kind: 'binding_write', stage: `binding_${round}_${name}`, mode: 'binding', round, project: ctx.project,
     written: tally.written, rejected: tally.rejected, rejected_sample: tally.sample.slice(0, 8), errors: tally.errors.slice(0, 4),
-    skipped: tally.skipped, identity: tally.identity, prevalidate_skipped: tally.prevalidate_skipped, reasons: tally.reasons,
+    skipped: tally.skipped, identity: tally.identity, prevalidate_skipped: tally.prevalidate_skipped, notes_written: tally.notes_written, reasons: tally.reasons,
     unresolved: tally.unresolved, decision, at: new Date().toISOString(),
   };
-  ctx.report?.({ type: 'binding_write', mode: 'binding', round, phase: name, written: tally.written, rejected: tally.rejected, unresolved: tally.unresolved });
+  ctx.report?.({ type: 'binding_write', mode: 'binding', round, phase: name, written: tally.written, rejected: tally.rejected, unresolved: tally.unresolved, notes_written: tally.notes_written });
   await ctx.record(row);
 }
 
@@ -638,26 +652,50 @@ export function sameAsFacts(g, groups, map = new Map()) {
     const target = pickCanonical({ ...gr, members }, g.nodes);
     for (const id of members) {
       if (id === target) continue;
-      if (g.semantic.some(s => s.node === target && s.relation === 'same_as' && s.target === id)) continue;   // would close a loop
+      // the reverse link already exists (a link now would close a loop): the grouping is sent as text in notes instead
+      if (g.semantic.some(s => s.node === target && s.relation === 'same_as' && s.target === id)) { factsFor(map, id, { relation: 'same_as', text_only: target }); continue; }
       factsFor(map, id, { relation: 'same_as', target });
     }
   }
   return map;
 }
 
-/** Read the graph fresh, turn facts (Map node -> [{relation, target, position?}]) into semantic_relation entries, chunks of 150 never splitting a node. */
+/**
+ * Sends notes lines (Map node id -> [line]) as level updates with fresh versions, in chunks. Only nodes that exist can carry a
+ * line; the lines are counted in tally.notes_written.
+ */
+async function writeNotes(ctx, tally, lines) {
+  if (!lines.size) return;
+  const g = await readGraph(ctx);
+  const deferred = [...lines].filter(([id]) => g.nodes.has(id)).flatMap(([node, list]) => uniq(list).map(line => ({ node, line })));
+  if (!deferred.length) return;
+  tally.notes_written += deferred.length;
+  const forms = deferredForms(g.raw, deferred);
+  const read = { sc: g.raw };
+  for (const [kind, list] of Object.entries(forms)) for (const part of chunkOf(list, WRITE_CHUNK)) await send(ctx, tally, { [kind]: part }, read);
+}
+
+/**
+ * Read the graph fresh, turn facts (Map node -> [{relation, target, position?} | {relation, text_only}]) into semantic_relation
+ * entries, chunks of 150 never splitting a node. A fact whose target does not resolve (or points at its own node, or is text_only)
+ * is written as `<relation>: <target text>` in the source node's notes; a link that is already in the graph is not written twice.
+ */
 async function writeFacts(ctx, tally, build) {
   const g = await readGraph(ctx);
   const facts = build(g);
   const have = new Set(g.semantic.map(s => `${s.node}|${s.relation}|${s.target}`));
-  const perNode = [];
+  const label = t => g.nodes.get(t)?.name ?? t;
+  const perNode = [], noteLines = new Map();
+  const noteOn = (id, line) => { if (!noteLines.has(id)) noteLines.set(id, []); noteLines.get(id).push(line); };
   for (const [id, list] of facts) {
     const n = g.nodes.get(id);
     if (!n) continue;
     const entries = [];
     for (const f of list) {
+      if (f.text_only !== undefined) { noteOn(id, `${f.relation}: ${label(f.text_only)}`); continue; }
       const key = `${id}|${f.relation}|${f.target}`;
-      if (!g.nodes.has(f.target) || have.has(key) || id === f.target) { tally.skipped++; continue; }
+      if (!g.nodes.has(f.target) || id === f.target) { noteOn(id, `${f.relation}: ${label(f.target)}`); continue; }
+      if (have.has(key)) continue;   // already in the graph: nothing to write twice
       have.add(key);
       entries.push({ node: id, expected_version: n.version, operation: 'add', relation: f.relation, target: f.target, time_points: f.time_points ?? n.time_points, ...(f.position ? { position: f.position } : {}) });
     }
@@ -671,33 +709,44 @@ async function writeFacts(ctx, tally, build) {
     batch.push(...entries);
   }
   await flush();
+  await writeNotes(ctx, tally, noteLines);   // after the links: a level update moves the node's version
 }
 
-/** Characters: one identity parent per group (a member that already is the parent, else a new node), every other member born_from it. */
+/**
+ * Characters: one identity parent per group (a member that already is the parent, else a new node), every other member born_from it.
+ * Differently named personas are never linked (identity rule): such a member gets no link and a notes line on both nodes
+ * (`Binding grouped with <name> (<id>); kept distinct: differently named persona`); it is counted in tally.identity, never skipped.
+ */
 async function writeCharacterGroups(ctx, tally, groups) {
   if (!groups.length) return;
   let g = await readGraph(ctx);
-  const plan = [];
-  const fresh = [];
+  const plan = [], fresh = [], conflicts = [], noteLines = new Map();
+  const noteOn = (id, line) => { if (!noteLines.has(id)) noteLines.set(id, []); noteLines.get(id).push(line); };
   for (const gr of groups) {
     let members = gr.members.filter(id => g.nodes.get(id)?.kind === 'characters');
-    // two differently named personas are never one node (identity rule): drop the members that conflict with the canonical name
     const conflicting = members.filter(id => identityConflict(g.nodes.get(id).name, gr.canonical));
+    let entry = null;
     if (conflicting.length) {
       members = members.filter(id => !conflicting.includes(id));
-      tally.identity += conflicting.length; tally.skipped += conflicting.length;
+      tally.identity += conflicting.length;
       tally.reasons[IDENTITY_REASON] = (tally.reasons[IDENTITY_REASON] ?? 0) + conflicting.length;
     }
-    if (members.length < 2) continue;
-    const cn = normName(gr.canonical);
-    let parent = members.find(id => normName(g.nodes.get(id).name) === cn && !charParents(g, id).length);
-    if (!parent) parent = uniq(members.flatMap(id => charParents(g, id))).find(p => normName(g.nodes.get(p).name) === cn);
-    const entry = { canonical: gr.canonical, members, parent };
-    if (!parent) {
-      fresh.push({ name: gr.canonical, description: 'Identity of: ' + members.map(id => g.nodes.get(id).name).join(', '), time_points: uniq(members.flatMap(id => g.nodes.get(id).time_points)) });
-      entry.needsNew = true;
+    if (members.length >= 2) {
+      const cn = normName(gr.canonical);
+      let parent = members.find(id => normName(g.nodes.get(id).name) === cn && !charParents(g, id).length);
+      if (!parent) parent = uniq(members.flatMap(id => charParents(g, id))).find(p => normName(g.nodes.get(p).name) === cn);
+      entry = { canonical: gr.canonical, members, parent };
+      if (!parent) {
+        fresh.push({ name: gr.canonical, description: 'Identity of: ' + members.map(id => g.nodes.get(id).name).join(', '), time_points: uniq(members.flatMap(id => g.nodes.get(id).time_points)) });
+        entry.needsNew = true;
+      }
+      plan.push(entry);
     }
-    plan.push(entry);
+    if (conflicting.length) {
+      const cn = normName(gr.canonical);
+      const named = [...g.nodes.values()].filter(n => n.kind === 'characters' && normName(n.name) === cn && !conflicting.includes(n.id));
+      conflicts.push({ canonical: gr.canonical, ids: conflicting, canonId: (named.find(n => gr.members.includes(n.id)) ?? named[0])?.id ?? null, entry });
+    }
   }
   if (fresh.length) {
     const before = new Set(g.nodes.keys());
@@ -706,7 +755,15 @@ async function writeCharacterGroups(ctx, tally, groups) {
     for (const p of plan) {
       if (!p.needsNew) continue;
       const nn = [...g.nodes.values()].find(n => n.kind === 'characters' && !before.has(n.id) && n.name === p.canonical);
-      if (nn) { p.parent = nn.id; before.add(nn.id); } else tally.unresolved++;
+      if (nn) { p.parent = nn.id; before.add(nn.id); }
+      else for (const id of p.members) noteOn(id, `born_from: ${p.canonical}`);   // the identity parent was not found after the write: the grouping stays as text
+    }
+  }
+  for (const c of conflicts) {
+    const canonId = c.canonId ?? c.entry?.parent ?? null;
+    for (const id of c.ids) {
+      noteOn(id, identityNote('Binding', c.canonical, canonId));
+      if (canonId) noteOn(canonId, identityNote('Binding', g.nodes.get(id)?.name ?? id, id));
     }
   }
   const updates = [];
@@ -715,9 +772,19 @@ async function writeCharacterGroups(ctx, tally, groups) {
     for (const id of p.members) {
       if (id === p.parent) continue;
       const n = g.nodes.get(id), parents = g.parents[id] ?? [];
-      if (parents.includes(p.parent)) { tally.skipped++; continue; }
+      if (parents.includes(p.parent)) continue;   // already linked: nothing to write twice
       updates.push({ node: id, expected_version: n.version, born_from: [...parents.filter(x => g.nodes.get(x)?.kind !== 'characters'), p.parent] });
     }
+  }
+  // notes ride on the node's own update when there is one (one entry per node, one version), else on a notes-only update
+  const byNode = new Map(updates.map(u => [u.node, u]));
+  for (const [id, list] of noteLines) {
+    const n = g.nodes.get(id);
+    if (!n) continue;
+    const text = uniq(list).join('\n');
+    tally.notes_written += uniq(list).length;
+    if (byNode.has(id)) byNode.get(id).notes = text;
+    else { const u = { node: id, expected_version: n.version, notes: text }; byNode.set(id, u); updates.push(u); }
   }
   const read = { sc: g.raw };
   for (const part of chunkOf(updates, WRITE_CHUNK)) await send(ctx, tally, { characters: part }, read);
@@ -820,11 +887,14 @@ function ownerResolver(g, canon, entities, rosterSet) {
 }
 
 const sortedJoin = list => uniq(list).sort().join(',');
+// An answer whose owners ALL fail to resolve must not vanish as "no owner": its signature is the owner text as written, so the answer
+// survives the doubled-call comparison and is written as `<relation>: <text>` in notes.
+const rawSig = raws => { const t = uniq((Array.isArray(raws) ? raws : [raws]).filter(x => x !== undefined && x !== null && String(x).trim() !== '').map(x => normName(typeof x === 'string' ? x : JSON.stringify(x)))); return t.length ? 'raw:' + t.sort().join(',') : ''; };
 
 /** Dialogue / action: stretches of 40 time points, doubled + tie-break per stretch. Returns facts and counts. */
 async function stretchRow(ctx, g, ev, canon, cfg) {
   const nodes = g.byKind(cfg.kind);
-  const facts = new Map(), stats = { stretches: 0, disputed: 0, unresolved: 0, lines: 0, inherited: 0, skipped_by_reason: {} };
+  const facts = new Map(), stats = { stretches: 0, disputed: 0, unresolved: 0, noted: 0, lines: 0, inherited: 0, noted_by_reason: {} };   // unresolved stays 0: an owner that does not resolve is written as text (noted)
   if (!nodes.length) return { facts, stats };
   const entities = canonicalEntities(g, canon, cfg.rosterKinds);
   const nameOf = id => g.nodes.get(id)?.name ?? id;
@@ -846,14 +916,19 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
     });
     return { res, owners };
   }));
-  const taken = new Set(), seenSame = new Set();
+  const taken = new Map(), seenSame = new Set();
   for (const { res, owners } of results) {
     stats.stretches++; stats.disputed += res.disputed;
     for (const e of res.merged[cfg.itemKey] ?? []) {
-      for (const f of cfg.facts(e, owners, why => { stats.unresolved++; const r = why || 'unknown'; stats.skipped_by_reason[r] = (stats.skipped_by_reason[r] ?? 0) + 1; })) {
-        const slot = f.relation === 'spoken_by' ? `${e.node}|spoken_by` : `${e.node}|${f.relation}|${f.target}`;
-        if (taken.has(slot)) continue;
-        taken.add(slot); stats.lines++;
+      for (const f of cfg.facts(e, owners, why => { stats.noted++; const r = why || 'unknown'; stats.noted_by_reason[r] = (stats.noted_by_reason[r] ?? 0) + 1; })) {
+        const textOnly = f.text_only !== undefined;
+        const slot = textOnly ? `${e.node}|text|${f.relation}|${f.text_only}` : f.relation === 'spoken_by' ? `${e.node}|spoken_by` : `${e.node}|${f.relation}|${f.target}`;
+        if (taken.has(slot)) {
+          // the same fact again is a no-op; a different speaker for a line that has one is kept as text, not dropped
+          if (!textOnly && f.relation === 'spoken_by' && taken.get(slot) !== f.target) { factsFor(facts, e.node, { relation: 'spoken_by', text_only: nameOf(f.target) }); stats.lines++; }
+          continue;
+        }
+        taken.set(slot, f.target); stats.lines++;
         factsFor(facts, e.node, f);
       }
     }
@@ -885,24 +960,24 @@ async function stretchRow(ctx, g, ev, canon, cfg) {
 
 const DIALOGUE = {
   kind: 'dialogue', inherit: ['spoken_by'], rosterKinds: ['characters'], rosterKey: 'characters', bodyKey: 'dialogue', itemKey: 'lines',
-  sig: owners => e => { const o = owners([e?.speaker]); return o.length ? `${o[0]}|${e.off_screen === true}` : ''; },
+  sig: owners => e => { const o = owners([e?.speaker]); return o.length ? `${o[0]}|${e.off_screen === true}` : rawSig(e?.speaker); },
   facts: (e, owners, miss) => {
     if (e.speaker === undefined || e.speaker === null || e.speaker === '') return [];
     const o = owners([e.speaker]);
-    if (!o.length) { miss(owners.why(e.speaker)); return []; }
+    if (!o.length) { miss(owners.why(e.speaker)); return [{ relation: 'spoken_by', text_only: String(e.speaker) }]; }
     return [{ relation: 'spoken_by', target: o[0], ...(e.off_screen === true ? { position: 'off_screen' } : {}) }];
   },
 };
 const ACTION = {
   kind: 'action', inherit: ['done_by'], rosterKinds: ['characters', 'props', 'locations'], rosterKey: 'roster', bodyKey: 'actions', itemKey: 'actions',
-  sig: owners => e => { const d = owners(e?.done_by), i = owners(e?.involves); return d.length || i.length ? `${sortedJoin(d)}|${sortedJoin(i)}` : ''; },
+  sig: owners => e => { const d = owners(e?.done_by), i = owners(e?.involves); return d.length || i.length ? `${sortedJoin(d)}|${sortedJoin(i)}` : rawSig([...(Array.isArray(e?.done_by) ? e.done_by : []), ...(Array.isArray(e?.involves) ? e.involves : [])]); },
   facts: (e, owners, miss) => {
     const out = [];
     for (const [key, relation] of [['done_by', 'done_by'], ['involves', 'involves']]) {
       const raw = Array.isArray(e[key]) ? e[key] : [];
       const ok = owners(raw);
-      raw.filter(id => !owners([id]).length).forEach(id => miss(owners.why(id)));
-      for (const target of ok) if (target !== e.node) out.push({ relation, target });
+      raw.filter(id => !owners([id]).length).forEach(id => { miss(owners.why(id)); out.push({ relation, text_only: String(id) }); });
+      for (const target of ok) out.push({ relation, target });   // a link to the node itself is written as text by writeFacts
     }
     return out;
   },
@@ -914,7 +989,7 @@ const worn = n => (n.fields?.worn_by ?? n.worn_by ?? []).map(x => (typeof x === 
 async function wardrobeRow(ctx, g, ev, canon) {
   const nodes = g.byKind('wardrobe');
   const entities = canonicalEntities(g, canon, ['characters']);
-  const stats = { unresolved: 0, skipped_by_reason: {} };
+  const stats = { unresolved: 0, noted: 0, noted_by_reason: {} };   // unresolved stays 0: an owner that does not resolve is written as text (noted)
   const rosterOf = chunk => {
     const idx = chunk.flatMap(n => n.idx);
     return idx.length ? rosterIn(g, entities, Math.min(...idx) - ROSTER_PAD, Math.max(...idx) + ROSTER_PAD) : rosterIn(g, entities, 1, 0);
@@ -927,7 +1002,7 @@ async function wardrobeRow(ctx, g, ev, canon) {
       rosters.set(i, set);
       const owners = ownerResolver(g, canon, entities, set);
       chunk.forEach(n => rosters.set(n.id, { set, owners }));
-      return { body: { nodes: chunk.map(n => ev(n.id)), characters: roster }, itemSpecs: { wardrobe: e => sortedJoin(owners(e?.worn_by)) }, extra: { characters: roster } };
+      return { body: { nodes: chunk.map(n => ev(n.id)), characters: roster }, itemSpecs: { wardrobe: e => sortedJoin(owners(e?.worn_by)) || rawSig(e?.worn_by) }, extra: { characters: roster } };
     },
   });
   const updates = [];
@@ -936,9 +1011,10 @@ async function wardrobeRow(ctx, g, ev, canon) {
     if (!n || !r) continue;
     const raw = Array.isArray(e.worn_by) ? e.worn_by : [];
     const ok = r.owners(raw);
-    for (const id of raw) if (!r.owners([id]).length) { stats.unresolved++; const why = r.owners.why(id) || 'unknown'; stats.skipped_by_reason[why] = (stats.skipped_by_reason[why] ?? 0) + 1; }
+    const notes = [];
+    for (const id of raw) if (!r.owners([id]).length) { stats.noted++; const why = r.owners.why(id) || 'unknown'; stats.noted_by_reason[why] = (stats.noted_by_reason[why] ?? 0) + 1; notes.push(`worn_by: ${typeof id === 'string' ? id : JSON.stringify(id)}`); }
     const merged = uniq([...worn(n), ...ok]);
-    if (merged.length > worn(n).length) updates.push({ node: n.id, worn_by: merged });
+    if (merged.length > worn(n).length || notes.length) updates.push({ node: n.id, ...(merged.length > worn(n).length ? { worn_by: merged } : {}), ...(notes.length ? { notes: notes.join('\n') } : {}) });
   }
   return { updates, groups: res.groups, stats: { ...res.stats, ...stats } };
 }
@@ -960,23 +1036,24 @@ async function runRound2(ctx) {
   let t = newTally('binding_2_levels');
   await guard(ctx, 'write worn_by', async () => {
     const fresh = await readGraph(ctx);
-    const entries = ward.updates.filter(u => fresh.nodes.has(u.node)).map(u => ({ node: u.node, expected_version: fresh.nodes.get(u.node).version, worn_by: u.worn_by }));
+    const entries = ward.updates.filter(u => fresh.nodes.has(u.node)).map(u => ({ node: u.node, expected_version: fresh.nodes.get(u.node).version, ...(u.worn_by ? { worn_by: u.worn_by } : {}), ...(u.notes ? { notes: u.notes } : {}) }));
     const read = { sc: fresh.raw };
     for (const part of chunkOf(entries, WRITE_CHUNK)) await send(ctx, t, { wardrobe: part }, read);
   });
+  t.notes_written += ward.updates.filter(u => u.notes).reduce((n, u) => n + u.notes.split('\n').length, 0);
   await recordWrite(ctx, 2, 'levels', t, { worn_by: ward.updates.length });
   out.levels = { worn_by: ward.updates.length, written: t.written, rejected: t.rejected };
 
   // then semantic facts from a fresh read (new versions)
   t = newTally('binding_2_semantic');
-  t.unresolved = (dlg.stats.unresolved ?? 0) + (act.stats.unresolved ?? 0) + (ward.stats.unresolved ?? 0);
+  t.unresolved = 0;   // nothing is dropped: an owner that does not resolve is written as notes text (stats.noted)
   await guard(ctx, 'write semantic', () => writeFacts(ctx, t, gg => {
     const all = new Map();
     for (const m of [dlg.facts, act.facts]) for (const [id, list] of m) for (const f of list) factsFor(all, id, f);
     return sameAsFacts(gg, ward.groups, all);
   }));
   await recordWrite(ctx, 2, 'semantic', t, { dialogue: dlg.stats, action: act.stats, wardrobe: ward.stats });
-  out.semantic = { written: t.written, rejected: t.rejected, unresolved: t.unresolved, dialogue: dlg.stats, action: act.stats, wardrobe: ward.stats };
+  out.semantic = { written: t.written, rejected: t.rejected, unresolved: t.unresolved, notes_written: t.notes_written, dialogue: dlg.stats, action: act.stats, wardrobe: ward.stats };
   return out;
 }
 

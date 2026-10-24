@@ -8,7 +8,7 @@ import {
   indexGraph, canonicalMap, makeEvidence, pickCanonical,
 } from './binding.mjs';
 import { STAGE2_MODES, runStage2Mode } from '../stage2-modes.mjs';
-import { loadDefs, IDENTITY_REASON } from './schema.mjs';
+import { loadDefs, IDENTITY_REASON, identityNote } from './schema.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 if (!process.env.STAGE2_SA_ROOT) {
@@ -56,6 +56,7 @@ function fakeSA({ tps, nodes, parents = {} }) {
             if (!n || e.expected_version !== n.version) { rejected.push({ ...e, reason: 'version' }); continue; }
             if (e.born_from) st.parents[e.node] = e.born_from;
             if (e.worn_by) n.fields.worn_by = e.worn_by;
+            if (e.notes) n.fields.notes = [n.fields.notes, e.notes].filter(Boolean).join('\n');   // notes are appended on update (Story Atom)
             n.version++; written++; continue;
           }
           const id = `n_${++st.counter}`;
@@ -257,14 +258,17 @@ test('full run: doubled calls, characters parent reuse, same_as, time of day, di
   assert.equal(spoken.filter(s => s.node === 'd1').length, 1);
   assert.ok(same.some(s => s.node === 'd3' && s.target === 'd2'));
 
-  // action: done_by canonical, involves props canonical (p1 -> p2), ghost doer counted unresolved, never written
+  // action: done_by canonical, involves props canonical (p1 -> p2), ghost doer is not a node: written as text in the action's notes
   const sem = sa.st.semantic;
   assert.ok(sem.some(s => s.node === 'a1' && s.relation === 'done_by' && s.target === 'c3'));
   assert.ok(sem.some(s => s.node === 'a1' && s.relation === 'involves' && s.target === 'p2'));
   assert.ok(sem.some(s => s.node === 'a2' && s.relation === 'done_by' && s.target === 'c4'));
   assert.ok(!sem.some(s => s.target === 'ghost'));
   const semRow = r.records.find(x => x.kind === 'binding_write' && x.stage === 'binding_2_semantic');
-  assert.equal(semRow.unresolved, 1);   // the ghost doer (a repeated entry for d1 is ignored: first answer wins)
+  assert.equal(semRow.unresolved, 0);   // nothing is dropped: the ghost doer is text in notes
+  assert.equal(semRow.skipped, 0); assert.equal(semRow.prevalidate_skipped, 0);
+  assert.ok(semRow.notes_written >= 1);
+  assert.equal(sa.st.nodes.get('a2').fields.notes, 'done_by: ghost');
 
   // wardrobe: worn_by level update lands in a call BEFORE the semantic facts, which are then written at the new versions
   assert.deepEqual(sa.st.nodes.get('w1').fields.worn_by, ['c3']);
@@ -453,6 +457,20 @@ test('wardrobe worn_by merges with the existing level value', async () => {
   assert.deepEqual(sa.st.nodes.get('w1').fields.worn_by, ['c5', 'c4']);
 });
 
+test('wardrobe: a worn_by that resolves to no character is text in the wardrobe notes, the resolved one is still written', async () => {
+  const sa = scenario();
+  const a = fakeAsk(({ type }) => type === 'wardrobe' ? { wardrobe: [{ node: 'w1', worn_by: ['c4', 'The Mystery Guest'] }, { node: 'w2', worn_by: ['Someone Unknown'] }] } : {});
+  const r = run(sa, a.ask);
+  await r.go();
+  assert.deepEqual(sa.st.nodes.get('w1').fields.worn_by, ['c4']);
+  assert.equal(sa.st.nodes.get('w1').fields.notes, 'worn_by: The Mystery Guest');
+  assert.equal(sa.st.nodes.get('w2').fields.notes, 'worn_by: Someone Unknown');
+  const row = r.records.find(x => x.kind === 'binding_write' && x.stage === 'binding_2_levels');
+  assert.equal(row.notes_written, 2); assert.equal(row.unresolved, 0); assert.equal(row.skipped, 0); assert.equal(row.prevalidate_skipped, 0);
+  assert.equal(semRowOf(r).decision.wardrobe.unresolved, 0);
+  assert.equal(semRowOf(r).decision.wardrobe.noted, 2);
+});
+
 test('unparsed answers are retried up to 3 attempts and recorded; a dead call never blocks the others', async () => {
   const sa = scenario();
   const a = fakeAsk(({ type, n }) => type === 'props' ? 'not json at all' : type === 'locations' ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] } : {});
@@ -552,8 +570,12 @@ test('owners resolve by canonical id, member id, name or also_called; roster car
   const spoken = sa.st.semantic.filter(s => s.relation === 'spoken_by');
   for (const id of ['d1', 'd2', 'd3']) assert.ok(spoken.some(s => s.node === id && s.target === 'c3'), id);
   assert.ok(!spoken.some(s => s.node === 'd4'));
+  assert.equal(sa.st.nodes.get('d4').fields.notes, 'spoken_by: Nobody Here');   // an owner that does not resolve is text on the source node: "<relation>: <target text>"
   assert.ok(sa.st.semantic.some(s => s.node === 'a1' && s.relation === 'done_by' && s.target === 'c4'));
-  assert.equal(semRowOf(r).decision.action.skipped_by_reason.unknown, 1);
+  assert.equal(sa.st.nodes.get('a1').fields.notes, 'done_by: ghost');
+  assert.equal(semRowOf(r).decision.action.noted_by_reason.unknown, 1);
+  assert.equal(semRowOf(r).decision.action.unresolved, 0);
+  assert.equal(semRowOf(r).unresolved, 0);
 });
 
 test('continuation pieces without their own owner take the first piece owner (dialogue speaker + off_screen, action doer)', async () => {
@@ -632,7 +654,7 @@ test('model cost row carries call type, cache fields, hashes and new / reused co
   assert.equal(chars[0].tier1_hash, chars[1].tier1_hash);
 });
 
-test('identity filter: differently named members are dropped from a character group, counted, never written', async () => {
+test('identity: differently named members get no link, a notes line on BOTH nodes, are counted in identity and nothing is skipped', async () => {
   const t = i => `time_point_${String(i + 1).padStart(4, '0')}`;
   const sa = fakeSA({
     tps: baseTps,
@@ -652,16 +674,27 @@ test('identity filter: differently named members are dropped from a character gr
   const row = r.records.find(x => x.kind === 'binding_write' && x.stage === 'binding_1_characters');
   assert.equal(row.identity, 1);
   assert.equal(row.reasons[IDENTITY_REASON], 1);
-  assert.ok(row.skipped >= 1);
-  // a group left with fewer than two members is skipped entirely
+  assert.equal(row.skipped, 0); assert.equal(row.prevalidate_skipped, 0); assert.equal(row.unresolved, 0);
+  assert.equal(row.notes_written, 2);
+  assert.equal(sa.st.nodes.get('julie').fields.notes, identityNote('Binding', 'JUNE BELL', 'june_bell'));
+  assert.equal(sa.st.nodes.get('june_bell').fields.notes, identityNote('Binding', 'JULIE', 'julie'));
+  assert.equal(identityNote('Binding', 'JUNE BELL', 'june_bell'), 'Binding grouped with JUNE BELL (june_bell); kept distinct: differently named persona');
+  assert.equal(sa.st.nodes.get('june').fields.notes, undefined);
+  // a group left with fewer than two members writes no link at all, but both nodes still carry the line
   const sb = fakeSA({ tps: baseTps, nodes: [{ id: 'julie', kind: 'characters', name: 'JULIE', time_points: [t(0)] }, { id: 'reed', kind: 'characters', name: 'OFFICER REED', time_points: [t(1)] }] });
   const rb = run(sb, fakeAsk(({ type }) => type === 'characters' ? { groups: [grp('OFFICER REED', ['julie', 'reed'])] } : {}).ask);
   await rb.go();
   assert.deepEqual(sb.st.parents, {});
-  assert.equal(sb.calls.filter(c => c.name === 'story_atom_change' && c.args.forms.characters).length, 0);
+  const writes = sb.calls.filter(c => c.name === 'story_atom_change' && c.args.forms.characters);
+  assert.equal(writes.length, 1);
+  assert.ok(writes[0].args.forms.characters.every(e => !('born_from' in e)), 'no identity link is written');
+  assert.equal(sb.st.nodes.get('julie').fields.notes, identityNote('Binding', 'OFFICER REED', 'reed'));
+  assert.equal(sb.st.nodes.get('reed').fields.notes, identityNote('Binding', 'JULIE', 'julie'));
+  const rowb = rb.records.find(x => x.kind === 'binding_write' && x.stage === 'binding_1_characters');
+  assert.equal(rowb.identity, 1); assert.equal(rowb.skipped, 0);
 });
 
-test('prevalidate: one row per write, an entry Story Atom would refuse is not sent, counts reach the write row', async () => {
+test('prevalidate sends everything: one row per write, an entry the checks flag is still sent, advisory counts reach the row', async () => {
   const sa = scenario();
   const a = fakeAsk(({ type }) => type === 'locations' ? { groups: [grp('INT. JULIE APARTMENT - NIGHT', ['l1', 'l2'])] }
     : type === 'props' ? { groups: [grp("JULIE'S PHONE", ['p1', 'p2'])] } : {});
@@ -674,17 +707,18 @@ test('prevalidate: one row per write, an entry Story Atom would refuse is not se
   assert.equal(loc.mode, 'binding');
   assert.equal(loc.project, 'p1');
   assert.deepEqual(loc.sent, { semantic_relation: 1 });
-  assert.deepEqual(loc.kept, {});
-  assert.equal(loc.skipped, 1);
-  assert.equal(loc.skipped_sample[0].node, 'l2');
-  assert.ok(Object.keys(loc.reasons).some(k => k.includes('blocked by test rule')));
+  assert.deepEqual(loc.kept, { semantic_relation: 1 });
+  assert.equal(loc.skipped, 0);
+  assert.equal(loc.advisory_count, 1);
+  assert.equal(loc.advisory_sample[0].node, 'l2');
+  assert.ok(loc.advisory_sample[0].reasons.some(k => k.includes('blocked by test rule')));
   assert.ok('repairs' in loc);
-  // not sent: no semantic write mentions l2; the valid props entry went through
-  assert.ok(!sa.calls.some(c => c.name === 'story_atom_change' && c.args.forms.semantic_relation?.some(e => e.node === 'l2')));
+  // sent: the flagged l2 entry and the props entry both went through
+  assert.ok(sa.calls.some(c => c.name === 'story_atom_change' && c.args.forms.semantic_relation?.some(e => e.node === 'l2')));
   assert.ok(sa.calls.some(c => c.name === 'story_atom_change' && c.args.forms.semantic_relation?.some(e => e.node === 'p1')));
   const wrow = r.records.find(x => x.kind === 'binding_write' && x.stage === 'binding_1_locations');
-  assert.equal(wrow.prevalidate_skipped, 1);
-  assert.equal(wrow.written, 0);
+  assert.equal(wrow.prevalidate_skipped, 0);
+  assert.equal(wrow.written, 1);
   const prow = rows.find(x => x.stage === 'binding_1_props');
   assert.deepEqual(prow.kept, { semantic_relation: 1 });
   assert.equal(prow.skipped, 0);

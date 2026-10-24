@@ -64,17 +64,24 @@ test('wardrobe version moves after the level write and is re-read', async () => 
   assert.equal(g.nodes.find(n => n.id === 'wardrobe_c').version, 5);
 });
 
-test('unresolved: unknown owner, missing item, bad rel, ambiguous action; no change call when nothing resolves', async () => {
+test('unresolved owner links are not dropped: text on the node they belong to ("<relation>: <text>"), no semantic call when nothing resolves', async () => {
   const c = fake();
-  const { out } = await run(c, [
+  const { out, rec } = await run(c, [
     { time_point: 'time_point_0001', of: 'Hello there.', rel: 'spoken_by', who: 'Nobody' },
     { time_point: 'time_point_0001', of: 'no such line', rel: 'spoken_by', who: 'Ann' },
     { time_point: 'time_point_0001', of: 'x', rel: 'bogus', who: 'Ann' },
     { time_point: 'time_point_0001', of: 'runs', rel: 'done_by', who: 'Ann' },
     null, 'garbage',
   ]);
-  assert.equal(out.resolved, 0); assert.equal(out.unresolved, 6);
-  assert.deepEqual(c.log, ['story_atom_graph']);
+  assert.equal(out.resolved, 0);
+  assert.equal(out.unresolved, 2, 'only the two entries that are not even objects have no node to carry text');
+  assert.equal(out.notes_written, 4);
+  assert.equal(out.by_relation.spoken_by.noted, 2);
+  assert.ok(!c.calls.some(x => x[0] === 'story_atom_change' && x[1].forms.semantic_relation));
+  const notes = Object.assign({}, ...c.calls.filter(x => x[0] === 'story_atom_change').flatMap(x => Object.values(x[1].forms).flat().map(e => ({ [e.node]: e.notes }))));
+  assert.equal(notes.dialogue_a, 'spoken_by: Nobody');
+  assert.deepEqual(notes.character_ann.split('\n'), ['spoken_by (inverse): no such line', 'bogus (inverse): x', 'done_by (inverse): runs']);
+  assert.ok(notes.character_ann && rec.some(r => r.kind === 'time_graph_owners' && r.notes_written === 4));
 });
 
 test('dedupes identical (node, relation, target)', async () => {
@@ -168,12 +175,12 @@ test('presence: nothing to add means no write; more than 150 entries are chunked
   assert.equal(bad.written, 0); assert.equal(bad.rejected, 1);
 });
 
-// Prevalidate (stub definitions: dialogue -> characters spoken_by is the only relation; a target other than Bob is refused).
+// Prevalidate (stub definitions: dialogue -> characters spoken_by is the only relation; a target other than Bob is flagged, never held back).
 const stubDefs = {
   kinds: {}, timePointFields: {}, rules: { spoken_by: { from: ['dialogue'], to: ['characters'] } },
   semanticProblems: (node, e) => (e.target === 'character_bob' ? [] : ['target is not allowed']),
 };
-test('prevalidate: an entry prepareWrite refuses is skipped, the rest is sent, one prevalidate row is recorded', async () => {
+test('prevalidate sends everything: a flagged entry is still sent, one prevalidate row is recorded with the advisory', async () => {
   const c = fake();
   const rec = [];
   const out = await writeOwners({ client: c, project: 'p', defs: stubDefs, record: async r => rec.push(r), owners: [
@@ -181,19 +188,19 @@ test('prevalidate: an entry prepareWrite refuses is skipped, the rest is sent, o
     { time_point: 'time_point_0001', of: 'goodbye', rel: 'spoken_by', who: 'Bob' },
   ] });
   const sem = c.calls.find(x => x[0] === 'story_atom_change')[1].forms.semantic_relation;
-  assert.deepEqual(sem.map(e => e.target), ['character_bob']);
+  assert.deepEqual(sem.map(e => e.target), ['character_ann', 'character_bob']);
   const row = rec.find(r => r.kind === 'prevalidate');
   assert.equal(row.stage, 'time_graph_owners'); assert.equal(row.project, 'p');
-  assert.equal(row.sent, 2); assert.equal(row.kept, 1); assert.equal(row.skipped, 1);
-  assert.deepEqual(row.reasons, { 'target is not allowed': 1 });
-  assert.equal(row.skipped_sample.length, 1);
-  assert.equal(out.written, 1); assert.equal(out.rejected, 1);
+  assert.equal(row.sent, 2); assert.equal(row.kept, 2); assert.equal(row.skipped, 0);
+  assert.deepEqual(row.reasons, {});
+  assert.equal(row.advisory_count, 1); assert.equal(row.advisory_sample[0].reasons[0], 'target is not allowed');
+  assert.equal(out.written, 2); assert.equal(out.rejected, 0);
 });
 
-test('prevalidate: when every entry is refused nothing is sent', async () => {
+test('prevalidate: when every entry is flagged everything is still sent', async () => {
   const c = fake();
   const rec = [];
   await writeOwners({ client: c, project: 'p', defs: stubDefs, record: async r => rec.push(r), owners: [{ time_point: 'time_point_0001', of: 'Hello there.', rel: 'spoken_by', who: 'Ann' }] });
-  assert.equal(c.calls.filter(x => x[0] === 'story_atom_change').length, 0);
-  assert.equal(rec.find(r => r.kind === 'prevalidate').kept, 0);
+  assert.equal(c.calls.filter(x => x[0] === 'story_atom_change').length, 1);
+  assert.equal(rec.find(r => r.kind === 'prevalidate').kept, 1);
 });
