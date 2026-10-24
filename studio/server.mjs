@@ -828,10 +828,15 @@ const CLIENT_KINDS = new Set(['page_error', 'unhandled_rejection', 'fetch_failed
 const clientRate = new Map();
 app.post('/studio-api/client-log', async (req, res) => {
   const key = req.ip || 'ip';
-  const now = Date.now(), c = clientRate.get(key) || { n: 0, until: now + 60000 };
+  const now = Date.now();
+  // Per address 60 a minute, and 600 a minute in all, so many addresses cannot flood the log either.
+  if (clientRate.size > 5000) for (const [k, v] of clientRate) if (now > v.until) clientRate.delete(k);
+  const all = clientRate.get('*') || { n: 0, until: now + 60000 };
+  if (now > all.until) { all.n = 0; all.until = now + 60000; }
+  const c = clientRate.get(key) || (clientRate.size > 5000 ? null : { n: 0, until: now + 60000 });
+  if (!c || ++all.n > 600) { clientRate.set('*', all); return res.status(429).json({ error: 'rate_limited' }); }
   if (now > c.until) { c.n = 0; c.until = now + 60000; }
-  c.n++; clientRate.set(key, c);
-  if (clientRate.size > 5000) clientRate.clear();
+  c.n++; clientRate.set(key, c); clientRate.set('*', all);
   if (c.n > 60) return res.status(429).json({ error: 'rate_limited' });
   const b = req.body && typeof req.body === 'object' ? req.body : {};
   if (!CLIENT_KINDS.has(b.kind)) return res.status(400).json({ error: 'invalid_request' });
