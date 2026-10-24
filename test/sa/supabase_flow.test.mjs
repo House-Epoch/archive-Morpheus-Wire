@@ -63,7 +63,7 @@ test('the served loop and the Morpheus handoffs run the same over the Supabase a
         ? { characters: [{ name: 'Julie', time_points: ['time_point_0001'] }], time_point: [{ time_point: 'time_point_0001', cast: ['character_julie'] }] } : {};
       job = (await sa.call(nik.token, 'story_atom_submit', { project_id, job: job.job, forms })).next;
     }
-    assert.deepEqual(stages, ['extract', 'extract', 'cleanup', 'l5_pass', 'living_stage']);
+    assert.deepEqual(stages, ['extract', 'cleanup', 'l5_pass', 'living_stage']);
     assert.equal(job.done,true);
     assert.equal(job.stage,'satisfied');
     assert.ok(job.validation.rejects>0);
