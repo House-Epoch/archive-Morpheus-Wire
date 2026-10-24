@@ -48,12 +48,21 @@ test('a notice turn: the model reads the Studio line, the reply ends in one ques
   assert.match(ui[0].content, /\?$/);
 });
 
-test('the started notice asks the first question: the media type', async () => {
+test('the started notice asks an interview question, not the media type', async () => {
   const store = createMemoryStore();
   const seen = [];
-  const callModel = async ({ messages }) => { seen.push(messages); return { text: 'The build has started. What media type: film, series, short or music video?', calls: [], usage: {} }; };
+  const callModel = async ({ messages }) => { seen.push(messages); return { text: 'The build has started. What should the look and style feel like?', calls: [], usage: {} }; };
   await runChatTurn({ person, project: P, text: '', notice: noticeOf({ run: 'pg_1', step: 'started' }), store, ctx: mkCtx(store), callModel, model: 'm' });
-  assert.match(seen[0].at(-1).content, /media type/);
+  assert.match(seen[0].at(-1).content, /look and style/);
+  assert.doesNotMatch(seen[0].at(-1).content, /media type/);
+});
+
+test('the complete notice asks what we are making: a comic, a storyboard or a video', async () => {
+  const store = createMemoryStore();
+  const seen = [];
+  const callModel = async ({ messages }) => { seen.push(messages); return { text: 'The build is complete. What are we making: a comic, a storyboard or a video?', calls: [], usage: {} }; };
+  await runChatTurn({ person, project: P, text: '', notice: noticeOf({ run: 'pg_1', step: 'complete' }), store, ctx: mkCtx(store), callModel, model: 'm' });
+  assert.match(seen[0].at(-1).content, /what are we making, a comic, a storyboard or a video\?/);
 });
 
 test('a notice reply with no question is rewritten once so the turn ends in one question', async () => {

@@ -37,11 +37,11 @@ export const FAIL_GUARD = 'Your last tool call failed. Fix the call and retry, o
 export const NOTICE_STEPS = ['started', 'learning', 'relating', 'verifying', 'complete'];
 const NOTICE_PREFIX = '[Build notice, from the Studio, not the person] ';
 const NOTICE_LINES = {
-  started: 'The build has started. Say so in a few plain words, then ask your first question: what media type it is (film, series, short or music video).',
+  started: 'The build has started. Say so in a few plain words, then ask one interview question from the script: the look and style, or a main character\'s look.',
   learning: 'The Learning step is done. Say so in one short plain line, then ask one question for the next gap.',
   relating: 'The Relating step is done. Say so in one short plain line, then ask one question for the next gap.',
   verifying: 'The Verifying step is done. Say so in one short plain line, then ask one question for the next gap.',
-  complete: 'The build is complete. Say so in one short plain line, then ask one question for the next gap.',
+  complete: 'The build is complete. Say so in one short plain line, then ask one question with three options listed above it: what are we making, a comic, a storyboard or a video?',
 };
 /** A notice from the request body: { run, step }, the run id checked by shape. The key is what the chat remembers (one answer per run and step). */
 export function noticeOf(raw) {
@@ -84,7 +84,7 @@ const RULES = [
 const PHASES = [
   '1 STORY: a mature script stands as is; an idea is built into a visual treatment with the person (story-first). Exit: the person approves the script or treatment.',
   '2 GRAPH: build_graph. While it builds, keep the chat live: interview from the script, cover first (style, genre, tone, main characters and looks); hold answers with cover hold; never write mid-build or start a second build of the same story. Exit: build done, held notes written (cover match).',
-  '3 COVER: right after the graph, first move: "let us put a cover on it" (create-cover). Exit: cover approved, style line, style reference, main cast described.',
+  '3 COVER: ask what we are making (comic, storyboard or video), then cover (create-cover). Exit: cover approved, style, cast.',
   '4 CAST LOOKS: each main character\'s profile and story looks (fill-media-fields, suggest-states, generate-cast-references). Exit: looks chosen, references approved.',
   '5 WORLD: places and props that matter (fill-media-fields, generate-location-references, generate-prop-references, make-references). Exit: references approved.',
   '6 STORYBOARD: beat by beat frames, reviewed in the Studio (build-storyboard). Exit: storyboard approved.',
