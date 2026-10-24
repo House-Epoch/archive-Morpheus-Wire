@@ -6,6 +6,8 @@ import { attachedSource } from './tool-helpers.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
+/** A full-length script: 180 words, over the 150-word gate of build_graph. */
+const LONG_SCRIPT = 'INT. FERRY - NIGHT. Julie stands at the rail while the engine hums below her. '.repeat(12).trim();
 const MEDIA = 'media_' + 'a'.repeat(32);
 const WAVE = 'wave_' + 'b'.repeat(32);
 const ok = data => ({ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] });
@@ -94,11 +96,11 @@ test('build_graph: approved or extra args rejected; always startPregraph, never 
   assert.equal(ctx.calls.length, 0);
   // No project open: name and text make a new project, as before.
   const fresh = stubCtx({ project: null });
-  const a = await runTool(fresh, 'build_graph', JSON.stringify({ name: 'Night', text: 'INT. FERRY' }));
+  const a = await runTool(fresh, 'build_graph', JSON.stringify({ name: 'Night', text: LONG_SCRIPT }));
   assert.equal(a.ok, true);
   assert.equal(a.data.status, 'awaiting_approval');
   assert.equal(a.data.run_id, 'pg_1');
-  assert.deepEqual(fresh.calls, [['startPregraph', { name: 'Night', text: 'INT. FERRY' }]]);
+  assert.deepEqual(fresh.calls, [['startPregraph', { name: 'Night', text: LONG_SCRIPT }]]);
   const b = await runTool(ctx, 'build_graph', '{}');
   assert.equal(b.ok, true);
   assert.deepEqual(ctx.calls, [['startPregraph', { project_id: P }]]);
@@ -119,18 +121,18 @@ test('skill tools: every chat skill tool is in TOOLS, and a skill tool replaces 
 
 test('build_graph: text builds into the open project while it has no story; a storied project is refused', async () => {
   const empty = stubCtx();
-  const a = await runTool(empty, 'build_graph', JSON.stringify({ text: 'INT. FERRY - NIGHT' }));
+  const a = await runTool(empty, 'build_graph', JSON.stringify({ text: LONG_SCRIPT }));
   assert.equal(a.ok, true);
-  assert.deepEqual(empty.calls, [['sa', 'story_atom_projects', { action: 'open', project_id: P }], ['startPregraph', { project_id: P, text: 'INT. FERRY - NIGHT' }]]);
-  const named = await runTool(empty, 'build_graph', JSON.stringify({ name: 'Ferry', text: 'INT. FERRY' }));
+  assert.deepEqual(empty.calls, [['sa', 'story_atom_projects', { action: 'open', project_id: P }], ['startPregraph', { project_id: P, text: LONG_SCRIPT }]]);
+  const named = await runTool(empty, 'build_graph', JSON.stringify({ name: 'Ferry', text: LONG_SCRIPT }));
   assert.equal(named.ok, true);
-  assert.deepEqual(empty.calls[empty.calls.length - 1], ['startPregraph', { project_id: P, text: 'INT. FERRY', name: 'Ferry' }]);
+  assert.deepEqual(empty.calls[empty.calls.length - 1], ['startPregraph', { project_id: P, text: LONG_SCRIPT, name: 'Ferry' }]);
   const nameOnly = await runTool(empty, 'build_graph', JSON.stringify({ name: 'Ferry' }));
   assert.equal(nameOnly.ok, false);
   assert.equal(nameOnly.data.error, 'name_and_text_required');
 
   const storied = stubCtx({ time_points: 4 });
-  const e = await runTool(storied, 'build_graph', JSON.stringify({ text: 'INT. FERRY' }));
+  const e = await runTool(storied, 'build_graph', JSON.stringify({ text: LONG_SCRIPT }));
   assert.equal(e.ok, true);
   assert.equal(e.data.status, 'has_graph');
   assert.ok(!storied.calls.some(c => c[0] === 'startPregraph'), 'no run, and no new project, for a storied project');
