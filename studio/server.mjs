@@ -439,7 +439,8 @@ app.get('/studio-api/graph-note/:project', route(async (req, res) => {
 app.post('/studio-api/graph-note/:project/inbox', route(async (req, res) => {
   const person = await personFor(req);
   const { kind, text, name } = req.body || {};
-  if (!(GRAPH_NOTE_MODE === 'mesh' ? ['note', 'source', 'correction'] : ['note', 'source']).includes(kind) || typeof text !== 'string' || !text.trim()) throw fail(400, 'invalid_request');
+  if (!['note', 'source', 'correction'].includes(kind) || typeof text !== 'string' || !text.trim()) throw fail(400, 'invalid_request');
+  if (kind === 'correction' && GRAPH_NOTE_MODE !== 'mesh') throw fail(400, 'unsupported_kind');   // the sequential loop takes only note and source
   if (text.length > PREGRAPH_MAX_CHARS) throw fail(413, 'source_too_long');
   const loop = await graphNoteFor(person, projectParam(req.params.project));
   res.json(await graphNote(loop, { action: kind, text, name }));
