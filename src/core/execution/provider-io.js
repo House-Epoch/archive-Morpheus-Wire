@@ -13,6 +13,7 @@
 // stored in the private mwcp-media bucket and finalized with provenance and the job's frozen association.
 
 import { validateProviderArguments } from './provider-session.js';
+import { generationCopy, tagLinkOf } from './links.js';
 
 const fail = (message, status = 502) => Object.assign(Error(message), { status });
 
@@ -47,25 +48,47 @@ function importedId(result) {
   return id;
 }
 
+// A clean original that carries a tag role (reference, icon, state, sheet, style_ref) is never bound to the provider's own
+// copy of it, which is untagged. Its name-tagged copy is stamped now under the node the input names, stored as a short-
+// lived object for this job only, imported, and removed. It is never a media row.
 // Binds every frozen input of an approved job to a provider value and returns the bindings, in input order.
 export async function bridgeInputs(ctx, session, tools, job, execute) {
   const inputs = job.spec.inputs || [];
   if (!inputs.length) return [];
   if ((job.inputs_bound || []).length === inputs.length) return job.inputs_bound;
   const io = ioFor(job.spec.provider);
+  const importTool = () => {
+    const tool = tools.find(t => t.name === io.importTool);
+    if (!tool) throw fail('provider_tool_not_found', 404);
+    return tool;
+  };
   const bindings = [];
   for (const [ordinal, input] of inputs.entries()) {
     const known = (job.inputs_bound || []).find(b => b.ordinal === ordinal);
     if (known) { bindings.push(known); continue; }
     const asset = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: job.project_id, media_id: input.media_id });
     if (asset.status !== 'ready') throw fail('media_not_ready', 409);
+    const tagRole = asset.variant === 'clean' && asset.needs_tag ? await tagLinkOf(ctx, job.project_id, input.node, input.media_id) : null;
+    if (asset.variant === 'clean' && asset.needs_tag && !tagRole) throw fail(input.node ? 'input_node_not_linked' : 'input_node_required', 409);
+    if (tagRole) {
+      const copy = await generationCopy(ctx, job.project_id, input.media_id, { role: tagRole, node: input.node });
+      const path = `${job.project_id}/${input.media_id}/gen-${job.job_id}-${ordinal}.png`;
+      await ctx.repo.store(path, copy.bytes, copy.mime_type);
+      let value;
+      try {
+        const args = { url: await ctx.repo.preview(path), type: kindOf(copy.mime_type) };
+        validateProviderArguments(importTool(), args);
+        value = importedId(await session.call(io.importTool, args));
+      } finally { await removeCopy(ctx, job, path, input); }
+      bindings.push({ role: input.role, media_id: input.media_id, value, source: 'imported' });
+      continue;
+    }
     // Made by a recorded job on this provider: the provider already holds it under that job id.
     if (asset.provider === job.spec.provider && asset.provider_job_id && UUID.test(asset.provider_job_id)) {
       bindings.push({ role: input.role, media_id: input.media_id, value: asset.provider_job_id, source: 'provider_job' });
       continue;
     }
-    const tool = tools.find(t => t.name === io.importTool);
-    if (!tool) throw fail('provider_tool_not_found', 404);
+    const tool = importTool();
     // Signed for five minutes and imported at once: the provider fetches it during this call.
     const url = await ctx.repo.preview(asset.object_path);
     const args = { url, type: kindOf(asset.mime_type) };
@@ -75,6 +98,15 @@ export async function bridgeInputs(ctx, session, tools, job, execute) {
   }
   const bound = await execute(ctx, 'bind_inputs', { project_id: job.project_id, job_id: job.job_id, bindings });
   return bound.inputs_bound;
+}
+
+// The short-lived generation copy is deleted once the provider has taken it. A failed delete is flagged, never a failed job.
+async function removeCopy(ctx, job, path, input) {
+  try { await ctx.repo.remove(path); }
+  catch {
+    try { await ctx.storyAtom?.raiseFlag(ctx.owner, { project_id: job.project_id, kind: 'tagging_failed', node: input.node ?? null,
+      message: 'A temporary generation copy could not be removed from storage. It holds no media record and is not linked; it can be deleted by hand.' }); } catch {}
+  }
 }
 
 // The arguments actually sent: the frozen arguments with each input's placeholder replaced by its bound provider value.

@@ -120,6 +120,11 @@ export function repository(db) {
       if (!bytes.length || bytes.length > maxBytes) throw fail('Source media invalid', 422);
       return bytes;
     },
+    // Deletes one storage object (a short-lived generation copy). Never a media row.
+    remove: async path => {
+      const { error } = await storage().remove([path]);
+      if (error) throw fail('Storage unavailable', 502);
+    },
     store: async (path, bytes, contentType) => {
       const { error } = await storage().upload(path, bytes, { contentType, upsert: true });
       if (error) throw fail('Storage unavailable', 502);

@@ -7,6 +7,7 @@ import { fakeStoryAtom } from './fake-story-atom.js';
 import { bytesOf, dissectAfterIngest } from '../src/core/compose/service.js';
 import { isBoardLink, isInternalMedia } from '../src/core/board-policy.js';
 import { priceSlot } from '../src/core/execution/waves.js';
+import { linkMedia } from '../src/core/execution/links.js';
 
 // Round 2 (Nik): the composed director board is INTERNAL ONLY. No user-facing call returns a board URL, preview or delivery;
 // the storyboard FRAMES stay visible; the video pipeline still reads the board in code.
@@ -107,6 +108,19 @@ test('compose_director_board returns ids only, and the video still reads the boa
   assert.equal(isInternalMedia({ metadata: meta }), true);
   refusal(await call('get_media_delivery', { project_id: PROJECT, media_id: payload.media_id }), 'board_internal');
   assert.notEqual(payload.media_id, boardId, 'a fresh recomposition is a new internal file');
+});
+
+test('a location top-down linked as a reference still composes the board: it is read clean, with no node to tag under', async t => {
+  const h = await wired(t);
+  const grid = await h.put(await solid(3024, 1296, '#345'));
+  const front = await h.put(await solid(648, 1152, '#0a0')), topdown = await h.put(await solid(2048, 1152, '#ccc'));
+  await linkMedia(h.ctx, PROJECT, { media_id: topdown, node: 'location_0001', role: 'reference', slot: 'location_topdown' }, { idempotency_key: 'loc-topdown-1' });
+  const tps = [1, 2, 3, 4, 5, 6].map(n => ({ time_point: 'time_point_000' + n, verbatim: 'Source ' + n, dialogue: [] }));
+  const job = { job_id: 'job_' + 'c'.repeat(32), project_id: PROJECT, workspace_id: WS, spec: { route: 'storyboard', association: { node: BOARD_NODE, role: 'board', workspace_id: WS },
+    dissect: { kind: 'storyboard', board: { time_points: tps, cast: [{ node: 'character_julie', front }], location_topdown: topdown } } } };
+  const out = await dissectAfterIngest(h.ctx, job, { media_id: grid, bytes: await solid(3024, 1296, '#345'), mime: 'image/png' });
+  const board = await bytesOf(h.ctx, PROJECT, out.director_board.media_id, { tagged: false });
+  assert.deepEqual(await dims(board), [5040, 2160]);
 });
 
 test('Story Atom is never handed the board, but it is handed the frames', async t => {

@@ -130,7 +130,7 @@ test('after a storyboard is stored: six frames linked to their time points (snap
   assert.equal(meta.details.frames.length, 6);
 });
 
-test('after a turnaround or a prop grid is stored: crops and cells linked to their nodes, with tagged copies', async t => {
+test('after a turnaround or a prop grid is stored: crops and cells linked to their nodes, clean copies only', async t => {
   const { s, ctx, put, bytes } = await wired(t);
   const regions = await Promise.all(Object.values(TURNAROUND.crops).map(async (c, i) => ({ input: await solid(c.w, c.h, { r: 40 * i, g: 90, b: 10 }), left: c.x, top: c.y })));
   const sheet = await put(await sharp({ create: { width: 2048, height: 1152, channels: 3, background: '#fff' } }).composite(regions).png().toBuffer());
@@ -140,7 +140,7 @@ test('after a turnaround or a prop grid is stored: crops and cells linked to the
   const links = (await media(s.db, 'node_links', { project_id: PROJECT, node: 'character_julie', tagged: true })).links;
   assert.deepEqual(links.filter(l => l.variant === 'clean').map(l => [l.role, l.slot]).sort(), [['icon', 'cast_turnaround_icon'], ['reference', 'cast_turnaround_back'], ['reference', 'cast_turnaround_back_head'],
     ['reference', 'cast_turnaround_eyes'], ['reference', 'cast_turnaround_front'], ['reference', 'cast_turnaround_profile_left'], ['reference', 'cast_turnaround_profile_right'], ['reference', 'cast_turnaround_strip']]);
-  assert.equal(links.filter(l => l.variant === 'tagged').length, 8, 'each crop gets its name-tagged copy for generation');
+  assert.equal(links.filter(l => l.variant === 'tagged').length, 0, 'no name-tagged copy is stored: it is made at dispatch');
   assert.deepEqual(await dims(await bytes(out.media[2].media_id)), [752, 752]);
   // Prop grid: cell 0 is the prop's icon, the others its states in order.
   const grid = await put(await solid(1024, 1024, '#c90'));

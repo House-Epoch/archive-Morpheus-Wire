@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { nameOf } from '../ids.js';
-import { generationInput, linkMedia } from '../execution/links.js';
+import { generationCopy, generationInput, linkMedia, tagLinkOf } from '../execution/links.js';
 import { panelLayoutSheet, shotLayoutSheet, singleCellSheet } from './layout-sheet.js';
 import { castSheet, locationSheet, propSheet, resolveAt } from './reference-sheets.js';
 import { dissectPropGrid, dissectStoryboard, dissectTurnaround } from './dissect.js';
@@ -15,10 +15,17 @@ import { boardInputOrder } from '../prompts/presets.js';
 const fail = (m, status = 400) => Object.assign(Error(m), { status });
 const sha = b => createHash('sha256').update(b).digest('hex');
 
-// Stored bytes of a media item. For generation inputs the tagged copy (12 rule 18), as generation would receive it.
-export async function bytesOf(ctx, project_id, media_id, { tagged = true } = {}) {
+// Stored bytes of a media item. For generation inputs the name-tagged copy (12 rule 18) under the node the item is linked to,
+// stamped in memory and never stored: the bytes generation would receive.
+export async function bytesOf(ctx, project_id, media_id, { tagged = true, node = null } = {}) {
   ctx.assemblySignal?.throwIfAborted();
-  const id = tagged ? await generationInput(ctx, project_id, media_id) : media_id;
+  const role = tagged ? await tagLinkOf(ctx, project_id, node, media_id) : null;
+  if (role) {
+    const copy = await generationCopy(ctx, project_id, media_id, { role, node });
+    ctx.assemblySignal?.throwIfAborted();
+    return copy.bytes;
+  }
+  const id = tagged ? await generationInput(ctx, project_id, media_id, { node }) : media_id;
   const m = await ctx.repo.media(ctx.owner, 'media_capability', { project_id, media_id: id });
   if (m.status !== 'ready') throw fail('media_not_ready', 409);
   const bytes = await ctx.repo.download(m.object_path);
@@ -50,12 +57,12 @@ export function splitBoards(timePoints) {
 const LAYOUTS = { shots: shotLayoutSheet, panels: panelLayoutSheet, single: tps => singleCellSheet(tps[0]) };
 const appearsIn = (node, tps, field) => tps.filter(tp => (tp[field] || []).includes(node)).map(tp => tp.time_point);
 
-// Load the image map of a resolved entity: { name: media_id } → { name: bytes } (tagged copies).
-async function loadImages(ctx, project_id, images) {
+// Load the image map of a resolved entity: { name: media_id } → { name: bytes } (tagged copies, under the entity's node).
+async function loadImages(ctx, project_id, images, node) {
   const out = {};
   for (const [name, v] of Object.entries(images || {})) {
-    if (Array.isArray(v)) { out[name] = []; for (const id of v) out[name].push(await bytesOf(ctx, project_id, id)); }
-    else if (v) out[name] = await bytesOf(ctx, project_id, v);
+    if (Array.isArray(v)) { out[name] = []; for (const id of v) out[name].push(await bytesOf(ctx, project_id, id, { node })); }
+    else if (v) out[name] = await bytesOf(ctx, project_id, v, { node });
   }
   return out;
 }
@@ -80,7 +87,7 @@ export async function composeBoardSheets(ctx, p) {
     const at = appearsIn(c.node, tps, 'cast');
     if (!at.length) continue;
     const r = resolveAt(c, at);
-    cast.push({ node: c.node, billing: c.billing, images: await loadImages(ctx, p.project_id, r.images) });
+    cast.push({ node: c.node, billing: c.billing, images: await loadImages(ctx, p.project_id, r.images, r.node) });
   }
   if (cast.length) {
     const s = await castSheet(cast);
@@ -91,9 +98,9 @@ export async function composeBoardSheets(ctx, p) {
     const at = tps.map(t => t.time_point);
     // The top-down is the one the location links (step 3, or step 1 when the person chose to keep it): nothing is decided here.
     const base = resolveAt({ node: p.location.node, images: { topdown: p.location.topdown, icon: p.location.icon }, states: p.location.states }, at);
-    const loaded = await loadImages(ctx, p.project_id, base.images);
+    const loaded = await loadImages(ctx, p.project_id, base.images, base.node);
     const subs = [];
-    for (const s of p.location.sublocations || []) if (s.icon) subs.push({ node: s.node, connections: s.connections, icon: await bytesOf(ctx, p.project_id, s.icon) });
+    for (const s of p.location.sublocations || []) if (s.icon) subs.push({ node: s.node, connections: s.connections, icon: await bytesOf(ctx, p.project_id, s.icon, { node: s.node }) });
     const s = await locationSheet({ node: p.location.node, topdown: loaded.topdown, icon: loaded.icon, sublocations: subs });
     sheets.location = await storeDerived(ctx, p.project_id, { bytes: s.bytes, filename: 'location_sheet.png', kind: 'morpheus.location_sheet/v1', internal: true, details: { ...details, cut: s.cut } });
     cut.location = s.cut;
@@ -103,7 +110,7 @@ export async function composeBoardSheets(ctx, p) {
     const at = appearsIn(pr.node, tps, 'props');
     if (!at.length) continue;
     const r = resolveAt({ node: pr.node, images: { cell: pr.cell }, states: (pr.states || []).map(s => ({ ...s, images: { cell: s.cell } })) }, at);
-    props.push({ node: pr.node, connections: pr.connections, cell: (await loadImages(ctx, p.project_id, r.images)).cell });
+    props.push({ node: pr.node, connections: pr.connections, cell: (await loadImages(ctx, p.project_id, r.images, r.node)).cell });
   }
   if (props.length) {
     const s = await propSheet(props);
@@ -132,8 +139,9 @@ export async function directorBoard(ctx, p) {
   const frames = [];
   for (const f of p.frames) frames.push({ ...f, image: await bytesOf(ctx, p.project_id, f.media_id, { tagged: false }) });
   const cast = [];
-  for (const c of p.cast || []) cast.push({ node: c.node, images: await loadImages(ctx, p.project_id, { front: c.front, back: c.back, icon: c.icon, eyes: c.eyes, strip: c.strip, mark: c.mark, sheet: c.sheet }) });
-  const location = p.location_topdown ? await bytesOf(ctx, p.project_id, p.location_topdown) : null;
+  for (const c of p.cast || []) cast.push({ node: c.node, images: await loadImages(ctx, p.project_id, { front: c.front, back: c.back, icon: c.icon, eyes: c.eyes, strip: c.strip, mark: c.mark, sheet: c.sheet }, c.node) });
+  // The location top-down arrives as a bare media id (no node), so it is read clean: a tag-role input needs its node (input_node_required).
+  const location = p.location_topdown ? await bytesOf(ctx, p.project_id, p.location_topdown, { tagged: false }) : null;
   const board = await composeDirectorBoard({ frames, cast, location });
   const media_id = await storeDerived(ctx, p.project_id, { bytes: board.bytes, filename: 'director_board.png', kind: 'morpheus.director_board/v1', internal: true,
     of_media_id: p.of_media_id ?? null, details: { workspace_id: p.workspace_id, node: p.node, frames: p.frames.map(f => ({ time_point: f.time_point, media_id: f.media_id })) } });

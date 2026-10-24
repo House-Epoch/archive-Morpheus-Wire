@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { EventEmitter } from 'node:events';
 import { fetchHostStyle, hostFileOriginAllowed, importStyleReference, MAX_STYLE_BYTES } from '../src/core/execution/host-style-import.js';
+import { generationCopy } from '../src/core/execution/links.js';
 import { callNativeMedia, nativeMediaCatalog } from '../src/core/native-media.js';
 
 const owner = 'user_style_owner', project_id = 'project_style_test', workspace_id = 'workspace_film';
@@ -89,11 +90,10 @@ test('chosen import stores real clean/tagged bytes, stable provenance and next l
   assert.equal(result.data.next_action.arguments.slot, 'style_reference');
   assert.equal(result.data.next_action.arguments.node, workspace_id);
   assert.equal(x.records.get(result.data.media_id).variant, 'clean');
-  assert.equal(x.records.get(result.data.tagged_media_id).status, 'ready');
-  assert.equal(x.records.get(result.data.tagged_media_id).variant, 'tagged');
-  const tagged = x.objects.get(x.records.get(result.data.tagged_media_id).object_path);
-  assert.equal((await sharp(tagged).metadata()).format, 'png');
-  assert.notDeepEqual(tagged, x.objects.get(x.records.get(result.data.media_id).object_path));
+  // No tagged copy is stored: the STYLE REFERENCE ONLY copy is stamped for generation when the style is used.
+  assert.equal(result.data.tagged_media_id, undefined);
+  assert.equal([...x.records.values()].some(r => r.variant === 'tagged'), false);
+  assert.equal(x.records.size, 1);
   const fingerprint = JSON.stringify({ result, events: x.events });
   assert.ok(!fingerprint.includes('private_signed_capability'));
   assert.ok(!fingerprint.includes(attachment.file_id), 'expiring host transport identities do not bind durable idempotency');
@@ -103,19 +103,19 @@ test('same bytes and idempotency key resume one media across renewed host capabi
   const x = await fixture();
   const a = (await importStyleReference(x.ctx, input)).data;
   const b = (await importStyleReference(x.ctx, { ...input, file: { ...attachment, file_id: 'renewed-host-file', download_url: url + '&renewed=1' } })).data;
-  assert.equal(a.media_id, b.media_id); assert.equal(a.tagged_media_id, b.tagged_media_id);
-  assert.equal(x.records.size, 2);
+  assert.equal(a.media_id, b.media_id);
+  assert.equal(x.records.size, 1);
   const other = await sharp({ create: { width: 200, height: 160, channels: 3, background: '#f11111' } }).png().toBuffer();
   x.ctx.fetchHostStyle = file => fetchHostStyle(file, { lookup: publicLookup, downloadImpl: async () => ({ bytes: other, contentType: 'image/png' }) });
   await assert.rejects(importStyleReference(x.ctx, input), /idempotency_conflict/);
-  assert.equal(x.records.size, 2);
+  assert.equal(x.records.size, 1);
 });
 test('interrupted storage resumes saved reservation without duplicate clean media', async () => {
   const x = await fixture(); x.failNextStore();
   await assert.rejects(importStyleReference(x.ctx, input), /storage unavailable/);
   const saved = [...x.records.keys()][0];
   const result = await importStyleReference(x.ctx, input);
-  assert.equal(result.data.media_id, saved); assert.equal(x.records.size, 2);
+  assert.equal(result.data.media_id, saved); assert.equal(x.records.size, 1);
 });
 test('host download refuses non-host origins, credentials, redirects, private/mixed DNS and oversized data', async () => {
   assert.ok(hostFileOriginAllowed('files.oaiusercontent.com'));
@@ -146,30 +146,30 @@ test('image signature, MIME, full decoder and size constraints reject invalid im
   await assert.rejects(fetchHostStyle(attachment, { lookup: publicLookup, downloadImpl: async () => ({ bytes: tiny, contentType: 'image/png' }) }), /invalid_style_image/);
 });
 
-test('tagging failure raises the canonical flag, preserves the error, and resumes the same clean media', async () => {
+test('a failed store of the chosen image raises the canonical flag, preserves the error, and resumes the same clean media', async () => {
   const x = await fixture(), store = x.repo.store;
-  x.repo.store = async (path, bytes, type) => { if (path.endsWith('/tagged.png')) throw Error('derivative storage unavailable'); return store(path, bytes, type); };
-  await assert.rejects(importStyleReference(x.ctx, input), /derivative storage unavailable/);
+  x.repo.store = async (path, bytes, type) => { if (path.endsWith('/style.png')) throw Error('style storage unavailable'); return store(path, bytes, type); };
+  await assert.rejects(importStyleReference(x.ctx, input), /style storage unavailable/);
   assert.equal(x.flags.length, 1);
-  assert.equal(x.flags[0].kind, 'tagging_failed');
+  assert.equal(x.flags[0].kind, 'style_import_failed');
   assert.equal(x.flags[0].node, workspace_id);
   assert.equal(x.flags[0].project_id, project_id);
   const clean = [...x.records.values()].find(m => m.variant === 'clean');
-  assert.equal(clean.status, 'ready');
+  assert.equal(clean.status, 'pending');
   x.repo.store = store;
   const recovered = (await importStyleReference(x.ctx, input)).data;
   assert.equal(recovered.media_id, clean.media_id);
-  assert.equal(x.records.size, 2);
+  assert.equal(x.records.size, 1);
 });
-test('EXIF-oriented JPEG style imports produce a tagged copy on the correctly rotated canvas', async () => {
+test('EXIF-oriented JPEG style imports produce a generation copy on the correctly rotated canvas', async () => {
   for (const orientation of [6, 8]) {
     const x = await fixture();
     const bytes = await sharp({ create: { width: 200, height: 160, channels: 3, background: '#315b72' } }).jpeg().withMetadata({ orientation }).toBuffer();
     x.ctx.fetchHostStyle = file => fetchHostStyle(file, { lookup: publicLookup, downloadImpl: async () => ({ bytes, contentType: 'image/jpeg' }) });
     const result = await importStyleReference(x.ctx, { ...input, file: { ...attachment, mime_type: 'image/jpeg', file_name: 'chosen.jpg' } });
     assert.equal(result.data.width, 160); assert.equal(result.data.height, 200);
-    const tagged = x.objects.get(x.records.get(result.data.tagged_media_id).object_path);
-    const info = await sharp(tagged).metadata();
+    const copy = await generationCopy({ repo: x.repo, owner }, project_id, result.data.media_id, { role: 'style_ref', node: workspace_id });
+    const info = await sharp(copy.bytes).metadata();
     assert.equal(info.width, 160); assert.equal(info.height, 200);
     assert.equal(x.flags.length, 0);
   }

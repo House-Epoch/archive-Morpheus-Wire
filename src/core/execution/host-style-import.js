@@ -3,7 +3,6 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { projectId, workspaceId } from '../ids.js';
 import { download, vetOutputUrl, verifyOutput, extensionOf } from './provider-output.js';
-import { ensureTaggedCopy } from './links.js';
 
 // The host uploads a cloud-workspace path before the MCP call. The server receives
 // this capability object, never a local path. Signed URL query strings stay out of receipts.
@@ -75,10 +74,8 @@ export async function importStyleReference(ctx, input) {
     // Failure reporting stays in Story Atom. An unavailable flag handoff must not
     // replace the original error or turn a partial import into a success.
     try { await ctx.storyAtom.raiseFlag(ctx.owner, { project_id: p.project_id, node: p.workspace_id,
-      kind: error.styleImportTagging ? 'tagging_failed' : 'style_import_failed',
-      message: error.styleImportTagging
-        ? 'The chosen style image was stored but its STYLE REFERENCE ONLY copy is not ready. Retry the same file and idempotency key after the error is resolved.'
-        : 'The chosen style image could not be imported. No paid job ran. Retry the same file and idempotency key after the error is resolved.' }); } catch {}
+      kind: 'style_import_failed',
+      message: 'The chosen style image could not be imported. No paid job ran. Retry the same file and idempotency key after the error is resolved.' }); } catch {}
     throw error;
   }
 }
@@ -102,13 +99,9 @@ async function storeChosenStyle(ctx, p) {
     media = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: p.project_id, media_id: reservation.media_id });
   }
   if (media.status !== 'ready' || media.variant !== 'clean' || media.sha256 !== file.sha256) throw fail('style_import_not_ready', 409);
-  let tagged;
-  try {
-    tagged = await ensureTaggedCopy(ctx, p.project_id, media.media_id, { node: p.workspace_id, role: 'style_ref' });
-    if (!tagged) throw fail('style_import_not_ready', 409);
-  } catch (error) { error.styleImportTagging = true; throw error; }
+  // The STYLE REFERENCE ONLY copy is stamped for generation when the style is used, never stored (spec:11).
   return {
-    data: { project_id: p.project_id, workspace_id: p.workspace_id, media_id: media.media_id, tagged_media_id: tagged,
+    data: { project_id: p.project_id, workspace_id: p.workspace_id, media_id: media.media_id,
       status: 'ready', mime_type: media.mime_type, sha256: media.sha256, width: file.width, height: file.height,
       provenance: metadata, linked: false, paid: false,
       next_action: { kind: 'link_media', tool: 'link_node_media', arguments: {
@@ -116,13 +109,13 @@ async function storeChosenStyle(ctx, p) {
         media_id: media.media_id, role: 'style_ref', slot: 'style_reference',
         idempotency_key: 'style-import-link-' + key,
       } } },
-    summary: 'Stored the chosen style image and its tagged copy. Link it to this workspace, then record the workspace style in Story Atom. No paid job ran.',
+    summary: 'Stored the chosen style image. Link it to this workspace, then record the workspace style in Story Atom. No paid job ran.',
   };
 }
 export const styleImportTool = {
   name: 'import_style_reference', title: 'Import chosen style reference', bucket: 'media_drive',
   scope: ['projects:write', 'media:write'], mutation: true, openWorld: true, render: 'json',
   fileParams: ['file'], input: importStyleInput,
-  description: 'Import the style-trial image the person has already chosen. The file attachment is uploaded by the host from its cloud-workspace path. Stores a verified private clean image and STYLE REFERENCE ONLY tagged copy; returns media ids and the next link operation. Does not choose a style, write the graph, link automatically, approve spending or run a provider.',
+  description: 'Import the style-trial image the person has already chosen. The file attachment is uploaded by the host from its cloud-workspace path. Stores a verified private clean image (its STYLE REFERENCE ONLY copy is made for generation, never stored); returns the media id and the next link operation. Does not choose a style, write the graph, link automatically, approve spending or run a provider.',
   run: importStyleReference,
 };

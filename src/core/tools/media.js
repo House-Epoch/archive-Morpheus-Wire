@@ -127,14 +127,14 @@ export const mediaTools = [
     name: 'link_node_media', title: 'Link media to a node', bucket: 'media_drive', scope: ['projects:write', 'media:read'], render: 'receipt', mutation: true, ui: true, widget: true,
     description: 'link_media: put a finished media item on a Story Atom node with a role (reference, icon, state, sheet, frame, board, clip, comic_page, cover, style_ref, audio_track, voiceover), ' +
       'optionally for a workspace and a time point, with rebase true when it becomes a new base. targets links one frame or clip to every time point it covers. ' +
-      'The newest link for the same output becomes current; earlier ones stay as version history. References and the style reference also get a tagged copy for generation. ' +
+      'The newest link for the same output becomes current; earlier ones stay as version history. A reference, icon, state, sheet or style reference is given its name-tagged copy for generation at dispatch, never stored. ' +
       'The link is handed to Story Atom, or held until it is reachable.',
     run: async (ctx, p) => {
       if (p.role === 'board') throw boardInternal();
       await refuseInternal(ctx, p.project_id, [p.media_id]);
-      const data = await linkMedia(ctx, p.project_id, linkInput(p), { idempotency_key: p.idempotency_key, label: p.label });
+      const data = await linkMedia(ctx, p.project_id, linkInput(p), { idempotency_key: p.idempotency_key });
       return {
-        data: { project_id: p.project_id, media_id: p.media_id, role: p.role, links: data.links, tagged: data.tagged, held: data.held },
+        data: { project_id: p.project_id, media_id: p.media_id, role: p.role, links: data.links, held: data.held },
         summary: 'Linked the ' + p.role.replace(/_/g, ' ') + ' to ' + where(p) + (data.held ? '; Story Atom will get the link when it is back.' : '.'),
         view: { project_id: p.project_id, tab: 'graph', focus: p.node || p.targets[0].node },
       };
@@ -167,7 +167,7 @@ export const mediaTools = [
       if (p.links.some(l => l.role === 'board')) throw boardInternal();
       await refuseInternal(ctx, p.project_id, p.links.map(l => l.media_id));
       const results = [];
-      for (const [i, l] of p.links.entries()) results.push(await linkMedia(ctx, p.project_id, linkInput(l), { idempotency_key: p.idempotency_key + ':' + i, label: l.label }));
+      for (const [i, l] of p.links.entries()) results.push(await linkMedia(ctx, p.project_id, linkInput(l), { idempotency_key: p.idempotency_key + ':' + i }));
       return { data: { project_id: p.project_id, links: results.flatMap(r => r.links), held: results.some(r => r.held) }, summary: 'Updated ' + plural(p.links.length, 'media link') + '.',
         view: { project_id: p.project_id, tab: 'graph' } };
     },
