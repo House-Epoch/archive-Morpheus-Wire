@@ -40,7 +40,7 @@ test('new project from pasted text starts unapproved and asks for Approve', asyn
   assert.deepEqual(ctx.calls.sa, []);
   assert.equal(out.status, 'awaiting_approval');
   assert.equal(out.run_id, 'run_abc');
-  assert.equal(out.tell, 'Your script is ready. Press Approve on the card to build the graph for Julie.');
+  assert.equal(out.tell, 'Your story is ready. Press Approve on the card to build the graph for Julie.');
 });
 
 test('open empty project + pasted script: the script goes into that project and it builds there, no new project', async () => {
@@ -54,7 +54,7 @@ test('open empty project + pasted script: the script goes into that project and 
     run_id: 'run_abc',
     project_id: 'project_open',
     status: 'awaiting_approval',
-    tell: 'Your script is ready. Press Approve on the card to build the graph for this project.',
+    tell: 'Your story is ready. Press Approve on the card to build the graph for this project.',
   });
 });
 
@@ -142,7 +142,7 @@ test('existing project_id starts that project and no new text is sent', async ()
   assert.deepEqual(ctx.calls.start, [{ project_id: 'project_abc' }]);
   assert.equal(out.project_id, 'project_abc');
   assert.equal(out.status, 'awaiting_approval');
-  assert.equal(out.tell, 'Your script is ready. Press Approve on the card to build the graph for this project.');
+  assert.equal(out.tell, 'Your story is ready. Press Approve on the card to build the graph for this project.');
 });
 
 test('existing project falls back to the open project when project_id is omitted', async () => {
@@ -167,7 +167,7 @@ test('status mapping: each run status gets its plain sentence', async () => {
     ['failed', 'The build stopped before it finished. Do you want me to try again?'],
     ['expired', 'The approval window closed, so nothing was built. Do you want me to ask again?'],
     ['declined', 'The build was declined, so nothing was built.'],
-    ['awaiting_approval', 'Your script is ready. Press Approve on the card to build the graph for your project.'],
+    ['awaiting_approval', 'Your story is ready. Press Approve on the card to build the graph for your project.'],
   ];
   for (const [status, tell] of cases) {
     const ctx = fakeCtx({ views: { run_1: { run_id: 'run_1', status } } });

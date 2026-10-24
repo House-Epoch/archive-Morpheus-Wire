@@ -5,7 +5,7 @@ const RUN = { type: 'string', minLength: 1, maxLength: 80 };
 
 /** The plain sentence the person is told for each run status. Never carries ids, levels or file names. */
 const TELL = {
-  awaiting_approval: name => `Your script is ready. Press Approve on the card to build the graph for ${name}.`,
+  awaiting_approval: name => `Your story is ready. Press Approve on the card to build the graph for ${name}.`,
   running: name => `The graph for ${name} is being built. I'll tell you when it's ready.`,
   done: name => `The graph for ${name} is ready.`,
   stopped: () => 'The build stopped before it finished. Do you want me to try again?',

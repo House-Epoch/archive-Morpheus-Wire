@@ -173,7 +173,7 @@ function ApproveRun({ token, run, project, onOpen }: { token: string; run: strin
           : state === 'approved' ? <StateBadge tone="mint" label="Approved" />
           : state === 'declined' ? <StateBadge tone="muted" label="Not approved" />
           : <StateBadge tone="red" label="Didn't finish" />}</div>
-      <p>Reads your script and builds the story graph. Uses credits.</p>
+      <p>Your story is ready. Builds the story graph from it. Uses credits.</p>
       {state === 'waiting' || state === 'busy' ? (
         <div className="cc-actions">
           <button type="button" className="cc-btn-quiet" disabled={state === 'busy'} onClick={() => act(false)}>Not yet</button>
