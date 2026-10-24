@@ -98,7 +98,7 @@ export function windowFor(g, tp) {
 
 /**
  * Directive 64 (location mentions): the window of one moment is the narrow one (~200 tokens) when it names another place; where the nearby
- * text names no place, the wide one (~600 tokens). Returns {tps, wide}.
+ * text names no place, the wide one (WIDE = 300 words, ~400 tokens). Returns {tps, wide}.
  */
 export function locationWindow(g, tp, placeNames) {
   const narrow = windowTps(g, tp);

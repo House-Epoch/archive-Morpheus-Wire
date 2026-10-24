@@ -16,6 +16,7 @@ After the minimum viable graph (MVG) exists, the graph grows level by level thro
 - Right after pre-graph reports `mvg` (the server starts it automatically; see Rules and How to run).
 - When the person sends a note, a pasted source or a correction for a project that already has an MVG.
 - To read the status of the mesh or the receipt of an earlier item.
+- No chat tool calls this skill yet (studio/tools.mjs has no graph-note entry); the Chat Lead wires it.
 
 ## Inputs
 - Entry descriptor `GRAPH_NOTE` (`studio/skills/graph-note/index.mjs:4`), `additionalProperties: false`:

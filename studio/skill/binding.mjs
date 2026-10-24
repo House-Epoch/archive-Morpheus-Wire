@@ -847,7 +847,7 @@ const inText = (text, words) => { const w = normName(words); return !!w && ` ${n
 // Evidence in the Round 1 location calls, all built in code: (a) name evidence (a slash or possessive name names its parts: 'THE LAST LIGHT /
 // SIDE STAIRS' names THE LAST LIGHT, "JULIE'S BATHROOM" names JULIE), matched to existing location nodes; (b) the context of a place's
 // moments (the locations and characters present at its time point and at +/-1..2 around it, and the notes on those nodes); (c) a wider
-// source window (WIDE, ~600 tokens) where the nearby text names no other location. The model still decides; the code only shows evidence.
+// source window (WIDE = 300 words, ~400 tokens) where the nearby text names no other location. The model still decides; the code only shows evidence.
 export const NARROW = { before: 4, after: 1, words: 150 };   // ~200 tokens around a moment
 export const WIDE = { before: 5, after: 2, words: 300 };     // ~400 tokens: only where the nearby text names no container
 const POSSESSIVE = /^(.+?)['’]s\b/i;

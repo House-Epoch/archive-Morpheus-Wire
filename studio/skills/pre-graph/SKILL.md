@@ -16,6 +16,7 @@ Turns a project's source text into its minimum viable graph (MVG). Step one is T
 - A new project has source text and needs its first complete graph.
 - An existing project has time points but no MVG yet.
 - Do not use it to add a scene to a graph that already has an MVG. Use `add-source` for that, and `graph-note` for notes and corrections.
+- Chat wiring (current): the chat tool `build_graph` (`studio/tools.mjs:228`) calls `ctx.startPregraph` (`tools.mjs:240`), which is `chatCtx` at `studio/server.mjs:468-469` with `approved: false`. The run waits for the person's Approve press (`POST /studio-api/pregraph/:id/approve`, `server.mjs:378`) and does not start before it.
 
 ## Inputs
 - Entry descriptor `PRE_GRAPH` (`studio/skills/pre-graph/index.mjs:5`). Exactly one of:

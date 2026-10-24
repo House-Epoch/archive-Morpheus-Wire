@@ -394,7 +394,7 @@ app.delete('/studio-api/pregraph/:id', route(async (req, res) => {
 
 // Graph Note (directive 55): one per project, grows the graph after the minimum viable graph. Default: GraphNoteMesh
 // (studio/skill/graph-note-mesh.mjs), a postman plus six parallel level specialists, medium effort, no cost rows (55g); state in
-// FILE_DIR/graph-note/<project>.mesh.json. GRAPH_NOTE_MODE=sequential keeps the old GraphNoteLoop (level by level, cost rows,
+// FILE_DIR/graph-note/<project>.mesh.json. GRAPH_NOTE_MODE=sequential keeps the old GraphNoteLoop (level by level,
 // state in FILE_DIR/graph-note/<project>.json). Same allowlist and project ownership as the pregraph; a restart resumes.
 const GRAPH_NOTE_MODE = env.GRAPH_NOTE_MODE === 'sequential' ? 'sequential' : 'mesh';
 const graphNotes = new Map();
