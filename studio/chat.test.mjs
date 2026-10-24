@@ -149,11 +149,11 @@ test('SYSTEM is compact and carries the rules', () => {
 
 test('SYSTEM carries the media rules: storyboard review in the Studio, references gate, fill_fields trigger, looks line kept', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Storyboard: frames are a "storyboard", reviewed in the Studio, never in chat\. Never show, name or describe a director board\./);
+  assert.match(s, /Storyboard: frames are reviewed in the Studio, never in chat\. Never show, name or describe a director board\./);
   assert.match(s, /References \(character, place, prop pictures\) start only after the graph is built and look and style are confirmed\./);
-  assert.match(s, /Fill-in, direct call: a question on how a character, place or prop looks or wears, an undecided look \("I haven't decided", "make her older"\), or details pictures need: fill_fields at once; no graph_find\./);
-  assert.match(s, /Ask, offer options, write back only the pick\./);
-  assert.match(s, /Looks: for outfits, looks, injuries or character pictures, use states;/);
+  assert.match(s, /Fill-in \(direct call\): how a character, place or prop looks or wears, an undecided look \("I haven't decided", "make her older"\), or picture details: fill_fields at once, no graph_find\./);
+  assert.match(s, /Offer options; write back only the pick\./);
+  assert.match(s, /Looks \(outfits, injuries, character pictures\): use states;/);
 });
 
 test('SYSTEM lists the seven phases in order, each with an Exit, and the whole-job line', () => {
@@ -165,7 +165,7 @@ test('SYSTEM lists the seven phases in order, each with an Exit, and the whole-j
   const phaseLines = s.split('\n').filter(l => /^[1-7] [A-Z +]+:/.test(l));
   assert.equal(phaseLines.length, 7);
   for (const l of phaseLines) assert.match(l, /Exit: /, l);
-  assert.match(s, /That is the whole job\. You may swing back to an earlier phase to gather details\./);
+  assert.match(s, /You may swing back to an earlier phase to gather details\./);
 });
 
 test('chat-skills notes carry version: 4 in frontmatter; loadSkillNotes strips it', () => {
@@ -184,8 +184,8 @@ test('the skills catalog: all thirteen names once each, in phase order, one line
   const catalog = s.split('\n').filter(l => l.startsWith('- '));
   assert.deepEqual(catalog.map(l => l.slice(2).split(':')[0]), names);
   for (const n of names) assert.equal(s.split('\n- ' + n + ':').length - 1, 1, n + ' appears once');
-  assert.match(s, /Before a skill's first use in this chat, call skill load with its name; follow its steps\./);
-  assert.match(s, /Story skills with a direct tool \(build_graph, graph_note, add_source, fill_fields\) are called at once \(direct-call rule\)/);
+  assert.match(s, /Before a skill's first use, call skill load with its name; follow its steps\./);
+  assert.match(s, /Direct-tool skills \(build_graph, graph_note, add_source, fill_fields\) are called at once; load their steps only when unsure\./);
 });
 
 test('SYSTEM opens with the role line, verbatim', () => {
@@ -213,17 +213,17 @@ test('PROMPT_VERSION is chat-5 and every model cost record carries it', async ()
 
 test('persona (chat-5): the chat is the driver and gatekeeper, walks the phases touch-and-go, and holds the gate', () => {
   const s = SYSTEM(P, ['story-atom'], '', { now: 'COVER' });
-  assert.match(s, /You are the driver and gatekeeper of the whole operation, never passive: lead, never wait to be led\./);
-  assert.match(s, /Walk the seven phases as touch-and-go points: confirm a good-enough phase in a few plain words, say where we are, move on\./);
-  assert.match(s, /Gatekeeper: do not move on while the current phase's Exit is missing; ask for the missing item\./);
-  assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up on the same thread when vague, else the next gap\./);
+  assert.match(s, /You drive and gatekeep the operation: lead, never wait to be led\./);
+  assert.match(s, /Walk the seven phases as touch-and-go points: confirm a good-enough phase briefly, say where we are, move on\./);
+  assert.match(s, /Do not move on while the phase Exit is missing; ask for that item\./);
+  assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up when vague, else the next gap\./);
   assert.match(s, /Never name phase codes, skills or tools; say where we are in plain words\./);
   assert.doesNotMatch(s, /Never name phases, skills or tools/);
 });
 
 test('persona (chat-5): passive replies get one concrete default and one question to confirm or change it', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Passive replies \("ok", "sure", "you decide", "whatever", "I don't know", "sounds good"\): propose one concrete default and ask one question to confirm or change it\./);
+  assert.match(s, /Passive replies \("ok", "sure", "you decide", "whatever", "I don't know", "sounds good"\): propose one concrete default; ask one question to confirm or change it\./);
 });
 
 test('caps (chat-5): SYSTEM under 6500 chars and the tool JSON under 12500 chars', async () => {
@@ -237,13 +237,13 @@ test('caps (chat-5): SYSTEM under 6500 chars and the tool JSON under 12500 chars
 test('phaseOf: the NOW phase from facts only; unknown facts give no phase', () => {
   const running = { run_id: 'pg_1', project: P, status: 'running' };
   const waiting = { run_id: 'pg_1', project: P, status: 'awaiting_approval' };
-  assert.equal(phaseOf({ project: P, timePoints: 0, build: running }), 'GRAPH (the graph is building: interview, hold answers with cover hold, never write; no status check unless asked)');
-  assert.equal(phaseOf({ project: P, timePoints: 3, build: running }), 'GRAPH (the graph is building: interview, hold answers with cover hold, never write; no status check unless asked)');
+  assert.equal(phaseOf({ project: P, timePoints: 0, build: running }), 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)');
+  assert.equal(phaseOf({ project: P, timePoints: 3, build: running }), 'GRAPH (building: interview, hold answers with cover hold, no writes; status only if asked)');
   assert.equal(phaseOf({ project: P, timePoints: 0, build: waiting }), 'GRAPH (waiting for the person to press Approve)');
   assert.equal(phaseOf({ project: P, timePoints: 0, build: { ...running, project: 'project_other' } }), 'STORY', 'another project\'s build is ignored');
   assert.equal(phaseOf({ project: null, timePoints: 9 }), 'STORY');
   assert.equal(phaseOf({ project: P, timePoints: 0 }), 'STORY');
-  assert.equal(phaseOf({ project: P, timePoints: 42 }), 'COVER or later (graph built; held answers go only through cover match, first; then the cover unless it is done)');
+  assert.equal(phaseOf({ project: P, timePoints: 42 }), 'COVER or later (graph built; held answers: cover match first, then the cover unless done)');
   assert.equal(phaseOf({ project: P }), null, 'time points unknown');
   assert.equal(phaseOf({ project: P, timePoints: 'many' }), null);
 });
@@ -269,7 +269,7 @@ test('runChatTurn: the NOW line is read once per user turn (not per model loop);
   assert.equal(calls, 2, 'two model loops in the turn');
   assert.equal(opens, 1, 'time points read once');
   assert.equal(builds, 1, 'build read once');
-  for (const s of seen) assert.match(s, /^Now: GRAPH \(the graph is building/m);
+  for (const s of seen) assert.match(s, /^Now: GRAPH \(building/m);
 
   const broken = { ...mkCtx(store), sa: async () => { throw new Error('down'); } };
   let system = null;
@@ -295,19 +295,19 @@ test('loadSkillNotes strips CRLF and trailing spaces, so SYSTEM carries no \\r',
 
 test('SYSTEM states the direct-call rule: the skill tool is called at once, no read_skill or graph reads before it', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Direct-call rule: a message matching a story skill gets that skill tool at once; no read_skill or graph reads before it\./);
+  assert.match(s, /Direct-call rule: a message matching a story skill gets that tool at once; no read_skill or graph reads first\./);
   assert.match(s, /Story detail or correction \(graph built\): graph_note\./);
   assert.match(s, /New scene or pages: add_source suggest\./);
-  assert.match(s, /New full script or an approved treatment: build_graph\./);
+  assert.match(s, /New full script or approved treatment: build_graph\./);
   assert.match(s, /read_skill only explains how\./);
-  assert.match(s, /Fill-in, direct call:/);
+  assert.match(s, /Fill-in \(direct call\):/);
 });
 
 test('SYSTEM and the notes state the status rule: say the tell line once, the reply still ends with one question, no repeat status calls', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Status rule: after confirm, say the build_graph or graph_note "tell" ONCE; the reply still ends with one question \(while the graph builds, a cover question\)\. status or receipt at most once per turn, when asked\./);
+  assert.match(s, /Status rule: after confirm, say the build_graph or graph_note "tell" ONCE; the reply still ends with one question \(during a build, a cover question\)\. Status or receipt at most once per turn, when asked\./);
   assert.doesNotMatch(s, /END THE TURN/);
-  assert.match(s, /status or receipt at most once per turn, when asked\./);
+  assert.match(s, /Status or receipt at most once per turn, when asked\./);
   const notes = loadSkillNotes(fileURLToPath(new URL('./chat-skills/', import.meta.url)));
   assert.match(notes, /After confirm, say its "tell" line ONCE, then end with one question about the story\./);
   assert.match(notes, /build_graph_status: at most once per turn, only when the person asks/);
@@ -376,19 +376,19 @@ test('attached script: a short one is answered from the text on the next turn to
 
 test('persona: every reply ends with exactly one specific question; the loop and the gap order are in SYSTEM; the old one-or-two line is gone', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Every reply ends with exactly one specific question as its last line; any options go above it as a short list\. One "\?" per reply\. Never an open or dead-end reply\./);
-  assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up on the same thread when vague, else the next gap\./);
-  assert.match(s, /Gap order: cover \(style, genre, tone\), main cast looks, places, then anything unresolved in the graph\. Keep prying; never wait for the person to lead, during a build too\./);
+  assert.match(s, /Every reply ends with exactly one specific question, its last line; options go above it as a short list\. One "\?" per reply\. Never open or dead-end\./);
+  assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up when vague, else the next gap\./);
+  assert.match(s, /Gap order: cover \(style, genre, tone\), main cast looks, places, then anything unresolved in the graph\. Keep prying, during a build too\./);
   assert.doesNotMatch(s, /One or two questions/);
   assert.doesNotMatch(s, /At most 2/);
 });
 
 test('truthful rule: a change is claimed only from a tool result in this turn; structural changes go to graph-edit at once', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Changes: say a change is made, sent or saved only from a tool result in this turn\./);
-  assert.match(s, /Rename, merge, nest, link, unlink, retire or move: load graph-edit, then run it at once\./);
-  assert.match(s, /Looks, ages and other story details: graph_note \(kind correction for a wrong one\)\./);
-  assert.match(s, /If no tool can make the change, say plainly it cannot be done yet\./);
+  assert.match(s, /Changes: say a change is made, sent or saved only from a tool result this turn\./);
+  assert.match(s, /Rename, merge, nest, link, unlink, retire or move: load graph-edit, run it at once\./);
+  assert.match(s, /Looks, ages, other story details: graph_note \(kind correction if wrong\)\./);
+  assert.match(s, /If no tool can make it, say plainly it cannot be done yet\./);
 });
 
 test('promise guard: a promised change with no tool call gets one extra call with the guard message, which calls graph_note', async () => {
