@@ -111,6 +111,9 @@ var f = [
 	lastFrameAt = 0;
 	nodeDragActive = !1;
 	timelineDragActive = !1;
+	pins = /* @__PURE__ */ new Map();
+	ghosts = [];
+	boost = !1;
 	constructor(e, t = {}) {
 		this.root = e, this.opts = t, e.classList.add("sa-graph-navigator");
 		let n = `gn-sidebar-${_.nextSidebarId++}`;
@@ -169,8 +172,43 @@ var f = [
 			let e = [this.W, this.H];
 			this.measure(), (e[0] !== this.W || e[1] !== this.H) && (this.userLayoutChange(), this.placeLinear(!0), this.renderBar(!1), this.reheat(.2));
 		}).observe(this.el.stage), this.sim.on("end", () => {
-			this.nodeDragActive || this.timelineDragActive || (this.freezeLayout(), this.opts.onViewChange?.());
-		}), this.app.ticker.add(() => this.frame()), this.bindInput();
+			this.nodeDragActive || this.timelineDragActive || (this.releasePins(), this.freezeLayout(), this.opts.onViewChange?.());
+		}), this.app.ticker.add(() => this.frame()), this.bindInput(), this.warmUp();
+	}
+	/** MW patch (viewer-latency): draw every primitive once while the graph is still on its way, so the first real frame does not pay for shader and batch setup. */
+	warmUp() {
+		this.edgeG.moveTo(0, 0).lineTo(1, 1).stroke({
+			width: 1,
+			color: 16777215,
+			alpha: .01
+		}), this.nodeG.circle(-50, -50, 3).fill({
+			color: 16777215,
+			alpha: .01
+		}).roundRect(-60, -60, 8, 8, 2).stroke({
+			width: 1,
+			color: 16777215,
+			alpha: .01
+		}).poly([
+			-70,
+			-70,
+			-68,
+			-66,
+			-66,
+			-70
+		]).fill({
+			color: 16777215,
+			alpha: .01
+		}), this.topText.text = "Warm", this.topText.position.set(-100, -100);
+		let e = new i({
+			text: "0123456789",
+			style: {
+				fontFamily: "Segoe UI",
+				fontSize: 11,
+				fill: 15001844
+			},
+			resolution: 2
+		});
+		e.position.set(-200, -200), this.labels.addChild(e), this.app.render(), this.labels.removeChild(e), e.destroy(), this.edgeG.clear(), this.nodeG.clear(), this.topText.text = "";
 	}
 	measure() {
 		let e = this.el.stage.getBoundingClientRect();
@@ -195,7 +233,7 @@ var f = [
 			let [t, r] = this.windowRange();
 			(this.center < t || this.center > r) && (this.center = t + Math.max(0, Math.min(r - t, Math.round(i(n.center, t) - i(n.windowStart, t)))));
 		}
-		cancelAnimationFrame(this.gRaf), this.gRaf = 0, this.gTarget = null, this.gPos = this.center, this.selected = typeof n?.selected == "string" ? this.nodes.get(n.selected) ?? null : null, this.world.position.set(i(n?.camera?.x, 0), i(n?.camera?.y, 0)), this.world.scale.set(Math.max(.1, Math.min(10, i(n?.camera?.scale, 1)))), this.el.span.value = String(this.span), this.el.spanVal.textContent = String(this.span), this.commit(0, !0), this.placeLinear(!0);
+		cancelAnimationFrame(this.gRaf), this.gRaf = 0, this.gTarget = null, this.gPos = this.center, this.selected = typeof n?.selected == "string" ? this.nodes.get(n.selected) ?? null : null, this.world.position.set(i(n?.camera?.x, 0), i(n?.camera?.y, 0)), this.world.scale.set(Math.max(.1, Math.min(10, i(n?.camera?.scale, 1)))), this.el.span.value = String(this.span), this.el.spanVal.textContent = String(this.span), this.placeLinear(!0), this.commit(0, !0), this.placeLinear(!0);
 		let o = [], s = this.W / Math.max(1, i(n?.viewport?.width, this.W)), c = this.H / Math.max(1, i(n?.viewport?.height, this.H));
 		for (let e of Array.isArray(n?.layout) ? n.layout : []) {
 			let t = this.nodes.get(e?.id);
@@ -208,21 +246,24 @@ var f = [
 				oy: e.oy
 			}));
 		}
-		this.snapAppearance(), this.frame(), this.refreshCollide(), this.sim.alpha(n ? .3 : 1);
-		for (let e = 0; e < (n ? 40 : 220); e++) this.sim.tick();
-		for (let { n: e, fx: t, fy: n } of o) e.fx = t, e.fy = n, e.vx = e.vy = 0;
-		this.placeLinear(!0), this.snapAppearance(), this.frame(), this.freezeLayout(), this.restoreDetailScroll(Math.max(0, i(n?.detailScroll, 0))), this.el.vis.scrollTop = Math.max(0, i(n?.tracksScroll, 0));
+		this.pins.clear(), this.ghosts = [], this.snapAppearance(), this.reveal();
+		for (let { n: e, fx: t, fy: n } of o) this.pins.set(e, {
+			fx: t,
+			fy: n
+		});
+		this.refreshCollide(), this.keepLayout = !1, this.boost = !n && performance.now() + 50, this.sim.alpha(n ? .3 : 1).restart(), this.restoreDetailScroll(Math.max(0, i(n?.detailScroll, 0))), this.el.vis.scrollTop = Math.max(0, i(n?.tracksScroll, 0));
 		for (let e of this.el.vis.querySelectorAll("[data-scroll-key]")) e.scrollTop = Math.max(0, i(n?.trackListScroll?.[e.dataset.scrollKey], 0));
 	}
-	async sync(e) {
+	async sync(e, hint) {
 		await this.ready;
+		let gone = [];
 		let [t] = this.windowRange(), n = this.tps[this.center]?.id, r = this.center - t, i = this.selected?.type === b && this.inWindow(this.selected.timeIndex) ? this.selected.id : n ?? this.tps[t]?.id, a = (i ? this.nodes.get(i)?.timeIndex ?? t : t) - t, o = new Set(this.sim.nodes().map((e) => e.id)), s = new Map(this.sim.nodes().filter((e) => !e.linear).map((e) => [e.id, {
 			x: e.x,
 			y: e.y,
 			fx: e.fx,
 			fy: e.fy
 		}])), c = this.tps.map((e) => e?.id), l = this.selected?.id, u = new Set([...e.nodes, ...e.timepoints].map((e) => e.id)), d = !1;
-		for (let e of this.nodes.keys()) u.has(e) || (this.releaseFrame(e), this.nodes.delete(e), this.adj.delete(e), this.labOff.delete(e), d = !0, this.selected?.id === e && (this.selected = null), this.hover?.id === e && (this.hover = null));
+		for (let e of this.nodes.keys()) u.has(e) || (gone.push(this.nodes.get(e)), this.releaseFrame(e), this.nodes.delete(e), this.adj.delete(e), this.labOff.delete(e), d = !0, this.selected?.id === e && (this.selected = null), this.hover?.id === e && (this.hover = null));
 		let f = new Set(e.edges.map((e) => JSON.stringify([
 			e.source,
 			e.target,
@@ -253,10 +294,10 @@ var f = [
 				}
 			}), this.tps[t.index] = e) : this.addTimepoint(t, !0);
 		}
-		let m = [], g = !1;
+		let m = [], g = !1, retyped = [];
 		for (let t of e.nodes) {
 			let e = this.nodes.get(t.id);
-			e ? (g ||= e.type !== t.type, e.linear && !x(t.type) && (e.fx = e.fy = void 0), Object.assign(e, t, {
+			e ? (e.type !== t.type && (g = !0, retyped.push(e)), e.linear && !x(t.type) && (e.fx = e.fy = void 0), Object.assign(e, t, {
 				level: h(t.type),
 				linear: x(t.type),
 				props: t.props,
@@ -272,20 +313,55 @@ var f = [
 		}
 		this.windowStart = Math.max(0, i ? (this.nodes.get(i)?.timeIndex ?? t + a) - a : t), this.center = Math.max(0, Math.min(n ? this.nodes.get(n)?.timeIndex ?? this.center : this.center, Math.max(0, this.tps.length - 1)));
 		let [y, S] = this.windowRange();
-		(this.center < y || this.center > S) && (this.center = y + Math.max(0, Math.min(S - y, r))), this.sim.stop(), this.keepLayout = !1, this.settleAt = 0, this.commit(0, !0), this.placeLinear(!0), this.snapAppearance(), this.refreshCollide();
-		let C = [];
-		for (let [e, t] of s) {
-			let n = this.nodes.get(e);
-			n && !n.linear && (C.push({
-				n,
-				fx: t.fx,
-				fy: t.fy
-			}), n.x = n.fx = t.x, n.y = n.fy = t.y, n.vx = n.vy = 0);
+		(this.center < y || this.center > S) && (this.center = y + Math.max(0, Math.min(S - y, r)));
+		// MW patch (viewer-latency): a patch never rebuilds or runs physics synchronously. Existing points keep their
+		// place; new points start beside the neighbours they already have and ease in; links between points that were
+		// already on screen (a binding, a merge) free only those points; the physics then runs one step per frame.
+		let fresh = new Set(m), moved = new Set(retyped), now = performance.now();
+		for (let t of this.links.slice(_)) t.source.type !== b && t.target.type !== b && !fresh.has(t.source) && !fresh.has(t.target) && (moved.add(t.source), moved.add(t.target));
+		for (let t of gone) {
+			let n = hint?.mergedInto?.get(t.id), r = n && n !== t.id ? this.nodes.get(n) : void 0;
+			r && !t.linear && t.type !== b && t.a > .05 && Number.isFinite(t.x) && (this.ghosts.push({
+				x: t.x,
+				y: t.y,
+				r: t.r,
+				a: t.a,
+				hue: D(t),
+				to: r,
+				t0: now
+			}), moved.add(r));
 		}
-		this.sim.alpha(.3);
-		for (let e = 0; e < 40; e++) this.sim.tick();
-		for (let { n: e, fx: t, fy: n } of C) e.fx = t, e.fy = n, e.vx = e.vy = 0;
-		this.snapAppearance(), this.freezeLayout(o), l && !this.selected && this.opts.onSelect?.(null);
+		for (let t of m) {
+			if (t.linear) continue;
+			let n = 0, r = 0, i = 0;
+			for (let e of this.adj.get(t.id)) {
+				let a = this.nodes.get(e);
+				a && a.type !== b && !fresh.has(a) && Number.isFinite(a.x) && a.r > .5 && (n += a.x, r += a.y, i++);
+			}
+			i && (t.x = n / i + (Math.random() - .5) * 24, t.y = r / i + (Math.random() - .5) * 24, t.vx = t.vy = 0, t._seeded = !0);
+		}
+		let tx0 = new Map(this.tps.filter(Boolean).map((e) => [e, e.tx]));
+		this.sim.stop(), this.keepLayout = !1, this.settleAt = 0, this.commit(0, !0), this.placeLinear(), this.refreshCollide(), this.releasePins();
+		let shifted = !1;
+		for (let [e, t] of tx0) if (t != null && e.act && Math.abs(e.tx - t) > 1) {
+			shifted = !0;
+			break;
+		}
+		if (!shifted) for (let e of this.sim.nodes()) e.linear || e.type === b || fresh.has(e) || moved.has(e) || e.fx != null || (this.pins.set(e, {
+			fx: e.fx,
+			fy: e.fy
+		}), e.fx = e.x, e.fy = e.y, e.vx = e.vy = 0);
+		this.sim.alpha(Math.max(this.sim.alpha(), .3)).restart(), l && !this.selected && this.opts.onSelect?.(null);
+	}
+	/** Give back the positions held still while a patch settled. */
+	releasePins() {
+		for (let [e, t] of this.pins) e.fx = t.fx, e.fy = t.fy, e.vx = e.vy = 0;
+		this.pins.clear();
+	}
+	/** One overlapping entrance for a freshly loaded graph: points sweep in from left to right within about half a second. */
+	reveal() {
+		let e = performance.now();
+		for (let t of this.sim.nodes()) t.type !== b && (t.r = 0, t.a = 0, t._rv = e + Math.max(0, Math.min(1, (t.x ?? 0) / Math.max(1, this.W))) * 220 + Math.random() * 40);
 	}
 	addTimepoint(e, t = !1) {
 		let n = {
@@ -339,7 +415,7 @@ var f = [
 	commit(e, t = !1) {
 		this.computeActivity();
 		let n = [...this.nodes.values()].filter((e) => this.visible(e) && this.inScope(e)), r = new Set(n);
-		for (let e of n) if (!e.linear && e.r < .5) {
+		for (let e of n) if (!e.linear && e.r < .5 && !e._seeded) {
 			let t = 0, n = 0;
 			for (let r of this.adj.get(e.id)) {
 				let e = this.nodes.get(r);
@@ -347,7 +423,7 @@ var f = [
 			}
 			n && (e.x = t / n + (Math.random() - .5) * 30, e.y = this.levelY(e) + (Math.random() - .5) * 20, e.vx = e.vy = 0);
 		}
-		for (let e of this.nodes.values()) r.has(e) || (e.r = 0, e.a = 0, this.labOff.delete(e.id));
+		for (let e of this.nodes.values()) r.has(e) || (e.r = 0, e.a = 0, e._seeded = !1, this.labOff.delete(e.id));
 		this.sim.nodes(n);
 		let i = n.filter((e) => !e.linear).length || 1, a = this.W * (this.tpY - 60);
 		this.sim.force("charge").strength(-Math.max(30, Math.min(600, a / i / 9)) * (this.anchored ? 1 : .4)).distanceMax(Math.max(this.W, this.H)), this.sim.force("link").distance((e) => e.tp ? 0 : Math.max(40, Math.min(160, Math.sqrt(a / i) * .9))), this.sim.force("link").links(this.links.filter((e) => r.has(e.source) && r.has(e.target))), this.el.span.max = String(Math.max(1, this.tps.length)), this.computeActivity(), this.placeLinear(), this.renderBar(!t), this.renderVis(), this.renderDetail(), this.reheat(e);
@@ -485,11 +561,11 @@ var f = [
 		for (let n of this.sim.nodes()) n.r = n.type === b ? n.act ? 7 : 4 : n.act ? Math.min(30, 3 + 2.6 * Math.sqrt(n.sdeg ?? 0)) : 2.6, n.a = e && n !== e && !t.has(n.id) ? .12 : n.act ? .95 : .28;
 	}
 	freezeLayout(e = new Set(this.sim.nodes().map((e) => e.id))) {
-		this.keepLayout = !0, this.stableIds = e, this.settleAt = 0, this.sim.alpha(0).stop();
+		this.keepLayout = !0, this.boost = !1, this.stableIds = e, this.settleAt = 0, this.sim.alpha(0).stop();
 		for (let e of this.sim.nodes()) e.vx = e.vy = 0;
 	}
 	userLayoutChange() {
-		this.keepLayout = !1, this.stableIds.clear(), this.settleAt = performance.now() + 2500;
+		this.releasePins(), this.keepLayout = !1, this.stableIds.clear(), this.settleAt = performance.now() + 2500;
 	}
 	levelY(e) {
 		if (e.type === b) return this.tpY;
@@ -700,7 +776,7 @@ var f = [
 		this.lastFrameAt = e;
 		let n = !this.keepLayout && this.settleAt > 0 && e >= this.settleAt && !this.nodeDragActive && !this.timelineDragActive;
 		n && (this.sim.stop(), this.placeLinear(!0), this.snapAppearance());
-		let r = 1 - .84 ** (t / (1e3 / 60));
+		let r = 1 - .84 ** (t / (1e3 / 60)), lk = 1 - .86 ** (t / (1e3 / 60));
 		for (let e of this.tps) e && (e.fx += (e.tx - e.fx) * r, e.x = e.fx, e.y = e.fy, Math.abs(e.tx - e.fx) > .5 && this.reheat(.3));
 		let i = this.sim.nodes();
 		for (let e of i) if (e.linear && e.type !== b) {
@@ -708,14 +784,28 @@ var f = [
 			e.bx0 = t, e.bx1 = n, e.fx = e.x = (t + n) / 2, e.fy = e.y = this.beatY;
 		}
 		if (n) {
+			// MW patch (viewer-latency): settle in slices of about 8 ms per frame, never one long task.
 			this.refreshCollide();
-			for (let e = 0; e < 220 && this.sim.alpha() >= this.sim.alphaMin(); e++) this.sim.tick();
-			this.sim.alpha() < this.sim.alphaMin() ? (this.freezeLayout(), this.opts.onViewChange?.()) : (this.settleAt = e + 250, this.sim.restart());
+			let t = performance.now();
+			do
+				this.sim.tick();
+			while (performance.now() - t < 8 && this.sim.alpha() >= this.sim.alphaMin());
+			this.sim.alpha() < this.sim.alphaMin() ? (this.releasePins(), this.freezeLayout(), this.opts.onViewChange?.()) : this.settleAt = e;
+		} else if (this.boost && e > this.boost && !this.keepLayout && !this.nodeDragActive && this.sim.alpha() >= this.sim.alphaMin()) {
+			// A freshly loaded graph settles faster: extra steps within about 6 ms of each frame.
+			let t = performance.now();
+			do
+				this.sim.tick();
+			while (performance.now() - t < 6 && this.sim.alpha() >= this.sim.alphaMin());
 		}
 		let a = this.selected ?? this.hover, o = a ? this.scopedNeighbours(a) : null;
 		for (let e of i) {
 			let t = e.act ? Math.min(30, 3 + 2.6 * Math.sqrt(e.sdeg ?? 0)) : 2.6, n = e.act ? 7 : 4, r = a && e !== a && !o.has(e.id) ? .12 : e.act ? .95 : .28;
-			e.r += ((e.type === b ? n : t) - e.r) * .14, e.a += (r - e.a) * .14;
+			if (e._rv) {
+				if (performance.now() < e._rv) continue;
+				e._rv = 0;
+			}
+			e.r += ((e.type === b ? n : t) - e.r) * lk, e.a += (r - e.a) * lk;
 		}
 		let s = this.edgeG.clear(), c = this.nodeG.clear(), l = new Set(i);
 		this.topG.clear();
@@ -847,6 +937,18 @@ var f = [
 					alpha: .9
 				});
 			}
+		}
+		if (this.ghosts.length) {
+			// A merged name glides into the node that absorbed it and fades as it lands.
+			let e = performance.now();
+			this.ghosts = this.ghosts.filter((t) => {
+				let n = Math.min(1, (e - t.t0) / 320), r = 1 - (1 - n) ** 3, i = t.to;
+				if (n >= 1 || !this.nodes.has(i.id) || !Number.isFinite(i.x)) return !1;
+				return c.circle(t.x + (i.x - t.x) * r, t.y + (i.y - t.y) * r, Math.max(1.5, t.r * (1 - .6 * r))).fill({
+					color: E(t.hue, 82, 62),
+					alpha: t.a * (1 - n)
+				}), !0;
+			});
 		}
 		this.drawLabels(i, a, o);
 	}

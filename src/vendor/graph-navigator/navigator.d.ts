@@ -80,7 +80,10 @@ export declare class GraphNavigator {
     private get tpY();
     private get beatY();
     load(g: Graph, view?: NavigatorViewState): Promise<void>;
-    sync(g: Graph): Promise<void>;
+    /** Apply a new revision in place: existing points stay put, new ones ease in, merged names glide into `mergedInto`. */
+    sync(g: Graph, hint?: {
+        mergedInto?: ReadonlyMap<string, string>;
+    }): Promise<void>;
     addTimepoint(t: TimePoint, quiet?: boolean): void;
     addNode(d: GNode, quiet?: boolean): void;
     addEdge(e: GEdge, quiet?: boolean): void;

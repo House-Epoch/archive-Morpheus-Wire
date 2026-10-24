@@ -87,14 +87,20 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
     }, 0);
     el.addEventListener('dblclick', onDouble);
     const stop = new AbortController();
-    let graph: Graph | null = null, revision = '', wait = 1000;
+    let graph: Graph | null = null, revision = '', wait = 1000, loaded = false, frame = 0;
     // One node per identity: the navigator gets the shaped graph; the panel keeps the raw one for every name's evidence.
-    const show = (g: Graph, keepView: boolean) => {
+    // The first snapshot loads; every later revision is applied in place, so points already on screen keep their place.
+    const show = (g: Graph, first: boolean) => {
       const shaped = shapeIdentities(g);
       rawRef.current = g; shapedRef.current = shaped; setNodes(shaped.graph.nodes.length); setRev(x => x + 1);
       setDetail(d => d && shaped.graph.nodes.some(n => n.id === d) ? d : null);
-      if (import.meta.env.DEV) Object.assign(el, { __shaped: shaped, __inject: (edit: (g: Graph) => Graph) => { if (graph) show(graph = edit(structuredClone(graph)), true); } });
-      void nav.load(shaped.graph, keepView ? nav.captureView() : undefined).then(readWindow);
+      if (import.meta.env.DEV) Object.assign(el, { __shaped: shaped, __inject: (edit: (g: Graph) => Graph) => { if (graph) { graph = edit(structuredClone(graph)); paint(); } } });
+      void (first ? nav.load(shaped.graph) : nav.sync(shaped.graph, { mergedInto: shaped.canonicalOf })).then(readWindow);
+    };
+    // Data is applied the moment it arrives; the graph is reshaped and drawn at most once per frame.
+    const paint = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; if (graph) show(graph, false); });
     };
     const run = async () => {
       while (!stop.signal.aborted) {
@@ -107,14 +113,16 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
             if (event === 'snapshot') {
               const d = data as { revision: string; graph: Graph };
               graph = d.graph; revision = d.revision; wait = 1000; setPhase('live');
-              show(graph, false);
+              // A reconnect's snapshot updates the graph already on screen instead of building it again.
+              if (loaded) paint();
+              else { loaded = true; cancelAnimationFrame(frame); frame = 0; show(graph, true); }
             } else if (event === 'patch') {
               const d = data as Patch;
               if (!graph || d.base !== revision) throw Error('revision gap');
               graph = { ...graph, project: d.project, nodes: apply(graph.nodes, d.nodes, x => x.id),
                 timepoints: apply(graph.timepoints, d.timepoints, x => x.id).sort((a, b) => a.index - b.index), edges: apply(graph.edges, d.edges, edgeKey) };
               revision = d.revision;
-              show(graph, true);
+              paint();
             }
           }, cur.signal);
         } catch {
@@ -129,7 +137,7 @@ function GraphPanel({ token, project }: { token: string; project: string }) {
       }
     };
     void run();
-    return () => { stop.abort(); el.removeEventListener('dblclick', onDouble); navRef.current = null; if (box.current) box.current.replaceChildren(); };
+    return () => { stop.abort(); cancelAnimationFrame(frame); el.removeEventListener('dblclick', onDouble); navRef.current = null; if (box.current) box.current.replaceChildren(); };
   }, [token, project]);
   return (
     <div className="st-graph">
