@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { cancelProviderJob, collectProviderJob, executeProviderJob, executionUpdates, prepareProviderJob, providerTools, readProviderJob, recoverProviderJob } from '../execution/jobs.js';
 import { toolContractHash } from '../execution/provider-session.js';
 import { ROUTES } from '../execution/routes.js';
+import { coded, waveItemRequest } from '../execution/waves.js';
 import { jobId, mediaId, nodeId, projectId, slotId, timePoint, waveId, workspaceId } from '../ids.js';
 import { role } from './schemas.js';
 
@@ -9,6 +10,8 @@ const project = { project_id: projectId };
 const job = { ...project, job_id: jobId };
 const version = { expected_version: z.number().int().positive() };
 const provider = z.enum(['higgsfield', 'runway']);
+// A wave item's key, as the wave stores it (node:slot or node:slot:time_point).
+const itemKey = z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/);
 // An input: the provider medias role and the Morpheus media item it carries. A reference, icon, state, sheet or style reference
 // names the node it is linked under (node); it is sent as its name-tagged copy, stamped when the job is dispatched.
 // step names an input of a preset route (location_final: perspective = image 1, draft = image 2; location_icon: draft;
@@ -45,6 +48,25 @@ const dissect = z.discriminatedUnion('kind', [
 const dialogue = z.array(z.object({ time_point: timePoint, lines: z.array(z.string().max(2000)).max(20) }).strict()).max(6);
 const read = { bucket: 'media_drive', scope: ['projects:read', 'media:read'], readOnly: true, render: 'json' };
 const write = { bucket: 'media_drive', scope: ['projects:write', 'media:write'], mutation: true, render: 'json' };
+// The graph is the source (Nik): a wave item is prepared from the approved wave's own record. The route, node, parent, tool and
+// priced params are the item's; the inputs (template, style reference, parent sheet, chained images) and the prompt fields come
+// from the graph. Only the wave, the item key and the provider are named; nothing here submits a job.
+async function prepareWaveItem(ctx, p) {
+  const wave = await ctx.repo.wave(ctx.owner, 'read', { project_id: p.project_id, wave_id: p.wave_id });
+  if (!wave) throw coded('WAVE_UNKNOWN', 404, { wave_id: p.wave_id });
+  if (wave.state !== 'approved') throw coded('WAVE_NOT_APPROVED', 403, { wave_id: p.wave_id, state: wave.state });
+  const request = await waveItemRequest(ctx, { project_id: p.project_id, wave_id: p.wave_id, item_key: p.item });
+  const graph = await itemGraph(ctx, p, request);
+  // The prompt field is the provider's default: a wave item never names its own.
+  return prepareProviderJob(ctx, { ...request, graph, provider: p.provider, idempotency_key: p.idempotency_key, prompt_field: 'params.prompt' });
+}
+// The fields a preset route builds its prompt from, read from Story Atom for the item's own node. An answer Story Atom does not give
+// stays unset and the route is refused (preset_field_missing), never guessed. An unreachable Story Atom stops the prepare.
+const GRAPH_FIELDS = ['name', 'look', 'mark', 'appearance', 'age', 'wardrobe', 'contents', 'lighting', 'states', 'style_line', 'location_slice'];
+async function itemGraph(ctx, p, request) {
+  const answer = (await ctx.storyAtom.graphFields(ctx.owner, { project_id: p.project_id, workspace_id: request.workspace_id, node: request.node })) ?? {};
+  return Object.fromEntries(GRAPH_FIELDS.filter(k => answer[k] !== undefined && answer[k] !== null).map(k => [k, answer[k]]));
+}
 export const executionTools = [
   { ...read, name: 'list_provider_tools', title: 'Read connected provider tools', openWorld: true,
     description: 'Read the connected Higgsfield or Runway MCP tool catalog without executing provider tools. Tool schemas are available by exact name.',
@@ -58,7 +80,8 @@ export const executionTools = [
         schema_hash: toolContractHash(t), offset: p.offset, content: json.slice(p.offset, p.offset + p.length), total_characters: json.length,
         next_offset: p.offset + p.length < json.length ? p.offset + p.length : null }, render: 'document', summary: 'Read the live provider schema; no generation submitted.' }; } },
   { ...write, name: 'prepare_provider_job', title: 'Prepare a provider execution request', openWorld: true,
-    description: 'Freeze one schema-validated media request on a route of the route table (' + Object.keys(ROUTES).length + ' routes). ' +
+    description: 'Freeze one schema-validated media request on a route of the route table (' + Object.keys(ROUTES).length + ' routes) for a free-form edit. ' +
+      'Wave items use prepare_wave_item, which takes the route, inputs and fields from the approved wave and the graph; a wave item given here is still checked against the wave. ' +
       'cast_turnaround, prop_base, prop_grid, location_draft, location_icon, location_final, sublocation and storyboard build their prompt in code from graph (name, appearance, age, wardrobe, mark, look, states, contents, lighting, style_line; ' +
       'a cast turnaround takes inputs step style (image 2, required) and step photo (image 3, optional); the service adds the template as image 1; ' +
       'STYLE LINE and CONTENTS are read from Story Atom when unset; a location_slice given becomes CONTENTS with people stripped); a prompt sent with them is refused (preset_route_prompt). Other routes take the prompt, written at prompt_field ' +
@@ -73,6 +96,11 @@ export const executionTools = [
       dialogue: dialogue.optional(), tag_details: z.string().max(4000).optional(), dissect: dissect.optional(),
       wave_id: waveId.optional(), item_key: z.string().regex(/^[a-z0-9_]+(:[a-z0-9_]+){0,4}$/).optional(),
       idempotency_key: z.string().min(8).max(100) }).strict().refine(v => Boolean(v.wave_id) === Boolean(v.item_key), 'wave_id and item_key go together'), run: prepareProviderJob },
+  { ...write, name: 'prepare_wave_item', title: 'Prepare one item of an approved wave', openWorld: true,
+    description: 'Freeze the provider request of one item of an APPROVED wave (use this for every wave item). Name only the wave, the item key and an idempotency key: ' +
+      'the route, node, parent, tool and priced params come from the item the wave stored; inputs (the cast template, the STYLE REFERENCE, a parent sheet, chained images) and prompt fields come from the graph. ' +
+      'Refused when the wave is unknown (WAVE_UNKNOWN), not approved (WAVE_NOT_APPROVED) or has no such item (WAVE_ITEM_UNKNOWN). An approved wave admits the job at once. Does not submit paid work.',
+    input: z.object({ ...project, wave_id: waveId, item: itemKey, provider: provider.default('higgsfield'), idempotency_key: z.string().min(8).max(100) }).strict(), run: prepareWaveItem },
   { ...read, name: 'read_provider_job', title: 'Read an execution receipt', widget: true,
     description: 'Read the durable job state. response_received does not mean media is ready.',
     input: z.object(job).strict(), run: readProviderJob },
