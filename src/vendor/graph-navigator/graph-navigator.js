@@ -317,28 +317,42 @@ var f = [
 		// MW patch (viewer-latency): a patch never rebuilds or runs physics synchronously. Existing points keep their
 		// place; new points start beside the neighbours they already have and ease in; links between points that were
 		// already on screen (a binding, a merge) free only those points; the physics then runs one step per frame.
-		let fresh = new Set(m), moved = new Set(retyped), now = performance.now();
-		for (let t of this.links.slice(_)) t.source.type !== b && t.target.type !== b && !fresh.has(t.source) && !fresh.has(t.target) && (moved.add(t.source), moved.add(t.target));
+		let fresh = new Set(m), moved = new Set(retyped), now = performance.now(), joined = new Set();
 		for (let t of gone) {
+			if (t.linear || t.type === b) continue;
 			let n = hint?.mergedInto?.get(t.id), r = n && n !== t.id ? this.nodes.get(n) : void 0;
-			r && !t.linear && t.type !== b && t.a > .05 && Number.isFinite(t.x) && (this.ghosts.push({
+			// A name that became a new canonical node: the new node takes the old one's place and look, so it never jumps.
+			if (r && fresh.has(r) && !r._seeded) {
+				r.x = t.x, r.y = t.y, r.vx = r.vy = 0, r.r = t.r, r.a = t.a, r._seeded = !0, joined.add(r);
+				continue;
+			}
+			// Otherwise a merged name glides into the node that absorbed it; a plain removal fades where it stood.
+			t.a > .05 && Number.isFinite(t.x) && (this.ghosts.push({
 				x: t.x,
 				y: t.y,
 				r: t.r,
 				a: t.a,
 				hue: D(t),
-				to: r,
+				to: r ?? null,
 				t0: now
-			}), moved.add(r));
+			}), r && joined.add(r));
 		}
+		// Links between points that were already on screen free both ends, except the links a merge brings to its survivor.
+		for (let t of this.links.slice(_)) t.source.type !== b && t.target.type !== b && !fresh.has(t.source) && !fresh.has(t.target) && !joined.has(t.source) && !joined.has(t.target) && (moved.add(t.source), moved.add(t.target));
+		// A new point with no time point in view starts beside the neighbours it already has (time-anchored points are
+		// seeded at their time point by commit).
 		for (let t of m) {
-			if (t.linear) continue;
-			let n = 0, r = 0, i = 0;
+			if (t.linear || t._seeded) continue;
+			let n = 0, r = 0, i = 0, o = !1;
 			for (let e of this.adj.get(t.id)) {
 				let a = this.nodes.get(e);
-				a && a.type !== b && !fresh.has(a) && Number.isFinite(a.x) && a.r > .5 && (n += a.x, r += a.y, i++);
+				if (a?.type === b) {
+					this.anchored && this.inWindow(a.timeIndex) && (o = !0);
+					continue;
+				}
+				a && !fresh.has(a) && Number.isFinite(a.x) && a.r > .5 && (n += a.x, r += a.y, i++);
 			}
-			i && (t.x = n / i + (Math.random() - .5) * 24, t.y = r / i + (Math.random() - .5) * 24, t.vx = t.vy = 0, t._seeded = !0);
+			!o && i && (t.x = n / i + (Math.random() - .5) * 24, t.y = r / i + (Math.random() - .5) * 24, t.vx = t.vy = 0, t._seeded = !0);
 		}
 		let tx0 = new Map(this.tps.filter(Boolean).map((e) => [e, e.tx]));
 		this.sim.stop(), this.keepLayout = !1, this.settleAt = 0, this.commit(0, !0), this.placeLinear(), this.refreshCollide(), this.releasePins();
@@ -347,7 +361,7 @@ var f = [
 			shifted = !0;
 			break;
 		}
-		if (!shifted) for (let e of this.sim.nodes()) e.linear || e.type === b || fresh.has(e) || moved.has(e) || e.fx != null || (this.pins.set(e, {
+		if (!shifted) for (let e of this.sim.nodes()) e.linear || e.type === b || fresh.has(e) && !joined.has(e) || moved.has(e) || e.fx != null || (this.pins.set(e, {
 			fx: e.fx,
 			fy: e.fy
 		}), e.fx = e.x, e.fy = e.y, e.vx = e.vy = 0);
@@ -939,14 +953,18 @@ var f = [
 			}
 		}
 		if (this.ghosts.length) {
-			// A merged name glides into the node that absorbed it and fades as it lands.
+			// A merged name glides into the node that absorbed it and fades as it lands; a removed point fades in place.
 			let e = performance.now();
 			this.ghosts = this.ghosts.filter((t) => {
-				let n = Math.min(1, (e - t.t0) / 320), r = 1 - (1 - n) ** 3, i = t.to;
-				if (n >= 1 || !this.nodes.has(i.id) || !Number.isFinite(i.x)) return !1;
-				return c.circle(t.x + (i.x - t.x) * r, t.y + (i.y - t.y) * r, Math.max(1.5, t.r * (1 - .6 * r))).fill({
+				let n = Math.min(1, (e - t.t0) / (t.to ? 420 : 260)), r = 1 - (1 - n) ** 3, i = t.to ?? t;
+				if (n >= 1 || t.to && (this.nodes.get(i.id) !== i || !Number.isFinite(i.x))) return !1;
+				return t.to && c.circle(i.x, i.y, i.r + 4 + 6 * r).stroke({
+					width: 1.5,
+					color: E(t.hue, 82, 70),
+					alpha: .5 * Math.sin(Math.PI * n)
+				}), c.circle(t.x + (i.x - t.x) * r, t.y + (i.y - t.y) * r, Math.max(1.5, t.r * (1 - .4 * r))).fill({
 					color: E(t.hue, 82, 62),
-					alpha: t.a * (1 - n)
+					alpha: t.a * (1 - n * n)
 				}), !0;
 			});
 		}
