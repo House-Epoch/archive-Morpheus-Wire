@@ -22,7 +22,7 @@ import { ffmpegTail, whisperTranscriber } from './execution/dialogue.js';
 import { ffmpegRunner } from './compose/assembly.js';
 import { STORY_ID } from './ids.js';
 
-const PUBLIC_ERRORS = new Set(['approval_presentation_stale','approval_context_mismatch','approval_confirmation_required','style_file_origin_not_allowed', 'style_file_download_failed', 'invalid_style_image', 'style_file_type_mismatch', 'style_import_not_ready', 'unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key',
+const PUBLIC_ERRORS = new Set(['board_internal', 'approval_presentation_stale','approval_context_mismatch','approval_confirmation_required','style_file_origin_not_allowed', 'style_file_download_failed', 'invalid_style_image', 'style_file_type_mismatch', 'style_import_not_ready', 'unauthorized', 'invalid_request', 'invalid_scope', 'invalid_target', 'invalid_offset', 'invalid_idempotency_key',
   'invalid_filename', 'not_found', 'idempotency_conflict', 'selection_revision_conflict', 'storage_object_mismatch', 'media_not_ready', 'unknown_action', 'invalid_state',
   'providers_not_configured', 'provider_not_connected', 'provider_reconnect_required', 'provider_unauthorized', 'provider_unavailable', 'provider_discovery_failed',
   'provider_registration_failed', 'provider_token_failed', 'provider_grant_invalid', 'provider_rpc_error', 'unknown_tool', 'provider_dispatch_disabled',

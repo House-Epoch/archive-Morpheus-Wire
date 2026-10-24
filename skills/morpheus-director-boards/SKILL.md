@@ -37,8 +37,8 @@ are stitched from the TAGGED copies of the references.
 
 ## Run
 
-1. `estimate_wave` with `project_id`, `workspace_id` and `wave: "storyboards"`: one `storyboard` item per board, 3 credits
-   each. Show it, then `request_wave_approval`; nothing is paid until the person approves the frozen wave by button or contextual chat/voice confirmation.
+1. `estimate_wave` with `project_id`, `workspace_id` and `wave: "storyboards"`: one `storyboard` item per board. Show it as
+   storyboard FRAMES: each item's `frames` (its time points) × `credits_per_frame`, never as boards. Then `request_wave_approval`; nothing is paid until the person approves the frozen wave by button or contextual chat/voice confirmation.
 2. When `read_wave` says `approved`, build each board's inputs with `compose_board_sheets` (code, free): the board node,
    its time points' graph details from Story Atom (location, time of day, cast, props, action; never source text), each
    cast member's crops and states, the location's top-down, icon and sub-locations, each prop's cells and states, and
@@ -61,7 +61,8 @@ are stitched from the TAGGED copies of the references.
    - **keep**.
    The decisions are recorded with `frame_flag` (`time_point`, `value`: regenerate, edit or keep) and handed to Story
    Atom. You never approve a regenerate yourself.
-6. When every frame is kept, the board is approved and queued for video. Redoing a whole scene reruns its grid.
+6. When every frame is kept, the storyboard is approved and its output generation (video or comic pages) is queued. The internal
+   director board is that output's first input; it is never shown, previewed or linked to the person. Redoing a whole scene reruns its grid.
 
 ## Never
 
