@@ -533,3 +533,22 @@ test('postman keeps throwing: after postmanTries the batch is recorded in s.fail
   assert.deepEqual(t.mesh.receipt(id).deliveries.map(d => d.level), [4]);
   assert.ok(allEmpty(t.mesh.status()));
 });
+
+test('last_error: a failed postman call sets it; the re-sent call that answers clears it, so the status does not keep a settled error', async () => {
+  let calls = 0;
+  const t = make({ postman: body => {
+    if (body.items[0].type !== 'note') return settle(body);
+    if (++calls === 1) throw new Error('postman: first answer lost');
+    return { deliveries: [{ item: body.items[0].item, level: 4, fragment: 'Mara is left handed', about: [], why: 'w' }], none: [] };
+  } });
+  let atPostmanDone;   // read at postman_done, before any specialist runs (a specialist success also clears it)
+  await t.mesh.start(); await t.mesh.idle();
+  t.mesh.report = e => { t.events.push(e); if (e.event === 'postman_done') atPostmanDone = t.mesh.state.last_error; };
+  const id = await t.mesh.inbox({ kind: 'note', text: 'Mara is left handed.' });
+  await t.mesh.idle();
+  assert.equal(calls, 2, 'call 1 failed, the re-sent call answered');
+  assert.equal(ev(t, 'postman_failed').length, 1);
+  assert.equal(atPostmanDone, null, 'the answer clears last_error at once');
+  assert.equal(t.mesh.receipt(id).status, 'applied');
+  assert.equal(t.mesh.status().last_error, null);
+});

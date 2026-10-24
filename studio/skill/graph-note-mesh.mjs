@@ -448,7 +448,7 @@ export class GraphNoteMesh extends GraphNoteBase {
       s.postman_log = [...arr(s.postman_log), a].slice(-POSTMAN_LOG_MAX);
       this._emit('postman_answer', { run: a.run, call, deliveries: a.deliveries, none: a.none });
     };
-    const askPostman = async (call, args) => { const d = await this._ask('graph_note_postman', args); record(call, d); take(d); };
+    const askPostman = async (call, args) => { const d = await this._ask('graph_note_postman', args); record(call, d); take(d); s.last_error = null; };   // a good answer clears the last error
     try { await askPostman(1, { tier1, tier2, tier3: JSON.stringify({ items: batch.map(i => this._postView(i, graph)) }), format }); }
     catch (e) { s.last_error = String(e?.message ?? e).slice(0, 600); this._emit('postman_failed', { items: batch.map(i => i.id), error: s.last_error }); }
     let missing = batch.filter(i => must(i) && !got.get(i.id).length);
@@ -562,6 +562,7 @@ export class GraphNoteMesh extends GraphNoteBase {
         this._markDelivery(i, { status: 'applied', applied: acc.receipts.get(i.item) ?? (changed.length ? `L${L}: ${stats.added} added, ${stats.updated} updated, ${stats.links} linked` : `L${L}: nothing new to write`), done_at: now() });
       }
       s.completed.push({ level: L, at: now(), items: uniq(batch.map(i => i.item)), added: stats.added, updated: stats.updated, links: stats.links, converted: stats.converted, bounced: stats.bounced, notes_written: stats.notes_written });
+      s.last_error = null;   // the batch went through: its earlier error is no longer the current one
     } catch (e) {
       const error = String(e?.message ?? e).slice(0, 600);
       s.failed.push({ level: L, at: now(), error, items: batch.map(i => ({ ...i })) });
