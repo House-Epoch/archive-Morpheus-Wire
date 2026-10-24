@@ -413,6 +413,24 @@ async function graphNoteFor(person, project) {
   graphNoteEvents.set(project, events);
   return loop;
 }
+/**
+ * Graph Note for the chat. Resume and inbox only touch a loop the approved pipeline already started (the person pressed
+ * Approve on the pre-graph), so the chat model can never start spending on its own.
+ */
+function chatGraphNote(person) {
+  const started = async project => {
+    const loop = await graphNoteFor(person, project);
+    await loop.ready;
+    if (!loop.state.started) throw new Error('graph_not_built_yet: Graph Note starts by itself once the approved graph build finishes');
+    return loop;
+  };
+  const view = loop => ({ ...loop.status(), started: Boolean(loop.state.started) });
+  return {
+    status: async project => { const loop = await graphNoteFor(person, project); await loop.ready; return view(loop); },
+    resume: async project => { const loop = await started(project); await loop.start(); return view(loop); },
+    inbox: async (project, item) => { const loop = await started(project); const id = await loop.inbox(item); return { id, status: view(loop) }; },
+  };
+}
 const graphNoteView = (loop, project) => ({ ...loop.status(), events: (graphNoteEvents.get(project) || []).slice(-8) });
 app.post('/studio-api/graph-note/:project/start', route(async (req, res) => {
   const person = await personFor(req);
@@ -447,11 +465,14 @@ function chatCtx(person, project) {
     person, project, store,
     sa: (name, args) => mcp(person, 'sa').then(c => c.call(name, args)),
     morpheus: (native, args) => media.call(native, args),
+    // The pre-graph skill: always the minimum viable graph (Time Graph -> Binding), so Graph Note starts after it.
     startPregraph: async args => {
-      const r = await startPregraph(person, args.project_id !== undefined ? { project_id: args.project_id } : { name: args.name, text: args.text }, { approved: false });
+      const r = await startPregraph(person, { ...(args.project_id !== undefined ? { project_id: args.project_id } : { name: args.name, text: args.text }), stage2_mode: 'binding' }, { approved: false });
       return { run_id: r.id, project_id: r.project, status: r.status };
     },
     pregraphView: id => pregraphView(person, id),
+    // The graph note skill: the same per-project GraphNoteLoop the pipeline autostarts, never a second one.
+    graphNote: chatGraphNote(person),
     readSkill: async (name, offset, length) => {
       try { return readSkillFile(name, offset, length); }
       catch (error) {

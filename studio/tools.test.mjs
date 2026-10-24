@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FORBIDDEN, SKILLS, TOOLS, listMerged, mergeProjects, modelTools, readSkillFile, runTool, validateArgs } from './tools.mjs';
+import { pipelineStep, FORBIDDEN, SKILLS, TOOLS, listMerged, mergeProjects, modelTools, readSkillFile, runTool, validateArgs } from './tools.mjs';
 import { createMemoryStore } from './store.mjs';
 
 const P = 'project_julie_opening';
@@ -212,8 +212,45 @@ test('attached script: add_source and build_graph pass the stored text byte-for-
   await ctx.store.putSource('u1', P, { name: 'julie.txt', text: script });
   assert.equal((await runTool(ctx, 'add_source', JSON.stringify({ attached: true }))).ok, true);
   assert.equal(ctx.calls.find(c => c[1] === 'story_atom_add_source')[2].text, script);
+  // On the open project, build_graph puts the script into that project (only while it has no time points) and builds there.
+  ctx.calls.length = 0;
   assert.equal((await runTool(ctx, 'build_graph', JSON.stringify({ attached: true }))).ok, true);
-  assert.deepEqual(ctx.calls.find(c => c[0] === 'startPregraph')[1], { name: 'julie.txt', text: script });
+  assert.equal(ctx.calls.find(c => c[1] === 'story_atom_add_source')[2].text, script);
+  assert.deepEqual(ctx.calls.find(c => c[0] === 'startPregraph')[1], { project_id: P });
+  // With a name it is a new project from the exact text.
+  assert.equal((await runTool(ctx, 'build_graph', JSON.stringify({ attached: true, name: 'Julie copy' }))).ok, true);
+  assert.deepEqual(ctx.calls.filter(c => c[0] === 'startPregraph')[1][1], { name: 'Julie copy', text: script });
   const other = stubCtx({ person: { id: 'u2', email: 'y@example.invalid' }, store: ctx.store });
   assert.equal((await runTool(other, 'build_graph', JSON.stringify({ attached: true }))).ok, false); // another person's attachment is not visible
+});
+
+test('graph_note: status, resume, note and attached source go to the one loop; nothing without a project', async () => {
+  const seen = [];
+  const graphNote = {
+    status: async p => { seen.push(['status', p]); return { started: true, running: true, current_level: 2, completed: [{ level: 1 }], queue: [{ level: 3 }, { level: 4 }], failed: [], inbox: [] }; },
+    resume: async p => { seen.push(['resume', p]); return { started: true, running: true, queue: [], completed: [], failed: [], inbox: [] }; },
+    inbox: async (p, item) => { seen.push(['inbox', p, item]); return { id: 'inbox_1', status: { started: true, running: true, current_level: 2, queue: [], completed: [], failed: [], inbox: [{ id: 'inbox_1', kind: item.kind, status: 'pending', text: 'x' }] } }; },
+  };
+  const ctx = stubCtx({ graphNote });
+  const st = await runTool(ctx, 'graph_note', JSON.stringify({ action: 'status' }));
+  assert.deepEqual(st.data, { started: true, running: true, current_level: 2, completed_levels: [1], queued_levels: [3, 4], failed_levels: [], inbox: [] });
+  assert.equal((await runTool(ctx, 'graph_note', JSON.stringify({ action: 'resume' }))).ok, true);
+  const n = await runTool(ctx, 'graph_note', JSON.stringify({ action: 'note', text: 'June Bell is Julie in disguise.' }));
+  assert.equal(n.ok, true);
+  assert.equal(n.data.inbox_id, 'inbox_1');
+  assert.deepEqual(seen.at(-1), ['inbox', P, { kind: 'note', text: 'June Bell is Julie in disguise.' }]);
+  assert.equal((await runTool(ctx, 'graph_note', JSON.stringify({ action: 'note' }))).ok, false); // no text
+  assert.equal((await runTool(ctx, 'graph_note', JSON.stringify({ action: 'add_source', attached: true }))).ok, false); // nothing attached
+  await ctx.store.putSource('u1', P, { name: 'more.txt', text: 'EXT. ROOF - NIGHT' });
+  assert.equal((await runTool(ctx, 'graph_note', JSON.stringify({ action: 'add_source', attached: true }))).ok, true);
+  assert.deepEqual(seen.at(-1), ['inbox', P, { kind: 'source', text: 'EXT. ROOF - NIGHT', name: 'more.txt' }]);
+  const none = stubCtx({ graphNote, project: null });
+  assert.equal((await runTool(none, 'graph_note', JSON.stringify({ action: 'status' }))).ok, false);
+});
+
+test('build_graph_status names the skill step: Time Graph, Binding, Graph Note', async () => {
+  assert.equal(pipelineStep({ status: 'awaiting_approval' }), 'waiting_for_approve');
+  assert.equal(pipelineStep({ status: 'running' }, [{ type: 'progress' }]), 'time_graph');
+  assert.equal(pipelineStep({ status: 'running' }, [{ type: 'stage2_mode' }]), 'binding');
+  assert.equal(pipelineStep({ status: 'done', mvg: true }, []), 'graph_note');
 });

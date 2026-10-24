@@ -154,3 +154,36 @@ test('attached script: the model sees a note, never the text; the transcript sho
   assert.equal(t[0].content, 'Graph this.');
   assert.deepEqual(t[0].attachment, { name: 'julie.txt', words: 8 });
 });
+
+test('runChatTurn: an empty answer after reading guides continues to the tool call (the empty-reply turn)', async () => {
+  const store = createMemoryStore();
+  const seen = [];
+  const script = [
+    { text: 'Loading the guide.', calls: [toolCall('c1', 'read_skill', { name: 'pre-graph' })], usage: {} },
+    { text: '', calls: [], usage: null }, // the empty reply seen live
+    { text: '', calls: [toolCall('c2', 'build_graph', { attached: true })], usage: {} },
+    { text: 'Press Approve on the card to start.', calls: [], usage: {} },
+  ];
+  const callModel = async ({ messages }) => { seen.push(messages); return script.shift(); };
+  await store.putSource('u1', P, { name: 'orchid.md', text: 'INT. SHOP - DAY' });
+  await runChatTurn({ person, project: P, store, ctx: { ...mkCtx(store), readSkill: async () => ({ content: 'guide' }) }, callModel, model: 'm', text: 'Build the graph.' });
+  const entries = await store.readChat('u1', P);
+  assert.deepEqual(entries.map(e => e.role), ['user', 'assistant', 'tool', 'assistant', 'tool', 'assistant']);
+  assert.equal(entries[3].tool_calls[0].function.name, 'build_graph');
+  assert.equal(seen[2].at(-1).role, 'system'); // the retry carries the continue nudge
+  assert.match(seen[2].at(-1).content, /Continue the task/);
+  assert.equal(seen[3].at(-1).role, 'tool'); // and the next call does not
+});
+
+test('runChatTurn: a stream that breaks off is asked again; repeated empties end with one plain line', async () => {
+  const store = createMemoryStore();
+  let n = 0;
+  const callModel = async () => { n++; if (n === 1) throw Object.assign(new Error('xAI stream ended without an answer'), { retryable: true }); return { text: '', calls: [], usage: null }; };
+  const sent = [];
+  await runChatTurn({ person, project: P, store, ctx: mkCtx(store), callModel, model: 'm', text: 'hi', send: (e, d) => sent.push([e, d]) });
+  assert.equal(n, 3);
+  const entries = await store.readChat('u1', P);
+  assert.deepEqual(entries.map(e => e.role), ['user', 'assistant']);
+  assert.match(entries[1].content, /Could you say that again/);
+  assert.ok(!sent.some(([e]) => e === 'error'));
+});

@@ -3,7 +3,8 @@
 // approves spending on the approval card in the chat (their own click, server routes the model cannot call), and a
 // pregraph waits for their Approve button.
 //   ctx: { person, project, sa(name,args), morpheus(native,args), startPregraph(args), pregraphView(run_id), store,
-//          readSkill(name, offset, length), idempotencyKey(), requestImage(args) }
+//          readSkill(name, offset, length), idempotencyKey(), requestImage(args),
+//          graphNote: { status(project), resume(project), inbox(project, {kind, text, name}) -> {id, status} } }
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,9 +13,13 @@ import { fileURLToPath } from 'node:url';
 const rootOf = (envName, rel) => envName ? path.resolve(envName) : fileURLToPath(new URL(rel, import.meta.url));
 const SA_ROOT = rootOf(process.env.STUDIO_SKILL_ROOT_SA, '../../../storyatom/storyatom-cloud-mcp/skill/');
 const MW_ROOT = rootOf(process.env.STUDIO_SKILL_ROOT_MW, '../../morpheus-cloud-mcp/');
+// The chat's own short guides for the two Story Atom skills it runs (pre-graph, graph note).
+const CHAT_ROOT = fileURLToPath(new URL('./chat-skills/', import.meta.url));
 
 function discoverSkills() {
   const out = {
+    'pre-graph': path.join(CHAT_ROOT, 'pre-graph.md'),
+    'graph-note': path.join(CHAT_ROOT, 'graph-note.md'),
     'story-atom': path.join(SA_ROOT, 'SKILL.md'),
     'story-atom-loop': path.join(SA_ROOT, 'LOOP.md'),
     'story-atom-add-source': path.join(SA_ROOT, 'ADD-SOURCE.md'),
@@ -157,6 +162,24 @@ export function waveCard(out) {
     note: a ? 'The person approves on the card shown in the chat. You cannot approve, and a chat reply is not approval.' : undefined,
   });
 }
+/** A Graph Note loop as the chat sees it: which level runs, which are done or waiting, and where each inbox item is. */
+export function graphNoteCard(s) {
+  const d = s && typeof s === 'object' ? s : {};
+  const levels = list => [...new Set((Array.isArray(list) ? list : []).map(x => x?.level).filter(Number.isInteger))].sort((x, y) => x - y);
+  return clean({
+    started: d.started, running: d.running, current_level: d.current_level ?? null,
+    completed_levels: levels(d.completed), queued_levels: levels(d.queue), failed_levels: levels(d.failed),
+    inbox: Array.isArray(d.inbox) ? d.inbox.slice(-5).map(i => clean({ id: i.id, kind: i.kind, status: i.status, levels: i.levels })) : undefined,
+  });
+}
+/** Where a pre-graph run is, in the skill's own step names: Time Graph, Binding, then Graph Note. */
+export function pipelineStep(v, events = []) {
+  if (v?.status === 'awaiting_approval') return 'waiting_for_approve';
+  if (v?.mvg) return 'graph_note';
+  const types = new Set((events || []).map(e => e?.type));
+  if (types.has('stage2_mode') || types.has('binding_write')) return 'binding';
+  return v?.status === 'running' ? 'time_graph' : v?.status;
+}
 const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
 
 // ---------------------------------------------------------------- tools
@@ -226,11 +249,17 @@ export const TOOLS = [
   },
   {
     name: 'build_graph',
-    description: "Ask to build a graph: a new project from name and complete verbatim text (or attached: true for the person's attached script), or project_id of an existing one. It waits for the person to press Approve.",
+    description: "Pre-graph skill (Time Graph, then Binding; Graph Note follows). attached: true builds the open project from the attached script; or name + verbatim text for a new project; or project_id. Waits for the person's Approve press.",
     params: obj({ name: { type: 'string', minLength: 1, maxLength: 160 }, text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, project_id: PID }),
     async handler(ctx, a) {
       let args;
-      if (a.attached) {
+      if (a.attached && ctx.project && !a.name && a.project_id === undefined) {
+        // The open project is the person's: its script goes into it (once), and the graph is built there, never in a copy.
+        const source = await attachedSource(ctx);
+        const overview = await sa(ctx, 'story_atom_projects', { action: 'open', project_id: ctx.project });
+        if (!(Number(overview?.time_points) > 0)) await sa(ctx, 'story_atom_add_source', { project_id: ctx.project, text: source.text });
+        args = { project_id: ctx.project };
+      } else if (a.attached) {
         const source = await attachedSource(ctx);
         args = { name: a.name || source.name, text: source.text };
       } else if (a.text !== undefined || a.name !== undefined) {
@@ -248,7 +277,25 @@ export const TOOLS = [
     async handler(ctx, a) {
       const v = await ctx.pregraphView(a.run_id);
       const events = v.events || v.latest || [];
-      return { run_id: v.run_id ?? v.id, project_id: v.project_id ?? v.project, status: v.status, result: v.result, started: v.started, finished: v.finished, latest: events.slice(-3) };
+      const project_id = v.project_id ?? v.project;
+      const graph_note = v.mvg && ctx.graphNote ? graphNoteCard(await ctx.graphNote.status(project_id).catch(() => null)) : undefined;
+      return clean({ run_id: v.run_id ?? v.id, project_id, status: v.status, step: pipelineStep(v, events), result: v.result, started: v.started, finished: v.finished, latest: events.slice(-3), graph_note });
+    },
+  },
+  {
+    name: 'graph_note',
+    description: "Graph Note skill, for a project whose graph build the person approved: status, resume, or send the person's note (or added source text, or attached: true) to the running Graph Note loop. It is applied at the next level.",
+    params: obj({ action: { type: 'string', enum: ['status', 'resume', 'note', 'add_source'] }, project_id: PID_NOTE,
+      text: { type: 'string', minLength: 1, maxLength: 600000 }, attached: ATTACHED, name: { type: 'string', maxLength: 200 } }, ['action']),
+    async handler(ctx, a) {
+      const project_id = needProject(ctx, a);
+      if (a.action === 'status') return graphNoteCard(await ctx.graphNote.status(project_id));
+      if (a.action === 'resume') return graphNoteCard(await ctx.graphNote.resume(project_id));
+      let text = a.text, name = a.name;
+      if (a.action === 'add_source' && a.attached) { const source = await attachedSource(ctx); text = source.text; name = name || source.name; }
+      if (!text || !text.trim()) throw new Error('text_required');
+      const out = await ctx.graphNote.inbox(project_id, clean({ kind: a.action === 'note' ? 'note' : 'source', text, name }));
+      return { ...graphNoteCard(out.status), inbox_id: out.id, note: 'Received. It is applied when the current level finishes.' };
     },
   },
   {
