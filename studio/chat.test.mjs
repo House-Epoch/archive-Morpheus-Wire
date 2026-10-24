@@ -149,11 +149,11 @@ test('SYSTEM is compact and carries the rules', () => {
 
 test('SYSTEM carries the media rules: storyboard review in the Studio, references gate, fill_fields trigger, looks line kept', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Storyboard: the person sees frames as a "storyboard"; review is in the Studio, never in chat\. Never show, name or describe any director board\./);
+  assert.match(s, /Storyboard: frames are a "storyboard", reviewed in the Studio, never in chat\. Never show, name or describe a director board\./);
   assert.match(s, /References \(character, place, prop pictures\) start only after the graph is built and look and style are confirmed\./);
-  assert.match(s, /Fill-in, direct call: a question on how a character, place or prop looks or what they wear, an undecided look \("I haven't decided", "make her older"\), or details pictures need: fill_fields first at once; no graph_find\./);
-  assert.match(s, /Ask, offer options, write back only their pick\./);
-  assert.match(s, /Looks: for outfits, looks or injuries, or before character pictures, use states;/);
+  assert.match(s, /Fill-in, direct call: a question on how a character, place or prop looks or wears, an undecided look \("I haven't decided", "make her older"\), or details pictures need: fill_fields at once; no graph_find\./);
+  assert.match(s, /Ask, offer options, write back only the pick\./);
+  assert.match(s, /Looks: for outfits, looks, injuries or character pictures, use states;/);
 });
 
 test('SYSTEM lists the seven phases in order, each with an Exit, and the whole-job line', () => {
@@ -217,7 +217,7 @@ test('persona (chat-5): the chat is the driver and gatekeeper, walks the phases 
   assert.match(s, /Walk the seven phases as touch-and-go points: confirm a good-enough phase in a few plain words, say where we are, move on\./);
   assert.match(s, /Gatekeeper: do not move on while the current phase's Exit is missing; ask for the missing item\./);
   assert.match(s, /Drill down on every answer \(write it, or hold it during a build\): one follow-up on the same thread when vague, else the next gap\./);
-  assert.match(s, /Never name phase codes, skills or tools to the person; say where we are in plain words\./);
+  assert.match(s, /Never name phase codes, skills or tools; say where we are in plain words\./);
   assert.doesNotMatch(s, /Never name phases, skills or tools/);
 });
 
@@ -293,13 +293,13 @@ test('loadSkillNotes strips CRLF and trailing spaces, so SYSTEM carries no \\r',
   }
 });
 
-test('SYSTEM states the direct-call rule: the skill tool comes first, no read_skill or graph reads before it', () => {
+test('SYSTEM states the direct-call rule: the skill tool is called at once, no read_skill or graph reads before it', () => {
   const s = SYSTEM(P, ['story-atom']);
-  assert.match(s, /Direct-call rule: a message matching a story skill gets that skill tool first, at once; no read_skill or graph reads before it\./);
+  assert.match(s, /Direct-call rule: a message matching a story skill gets that skill tool at once; no read_skill or graph reads before it\./);
   assert.match(s, /Story detail or correction \(graph built\): graph_note\./);
   assert.match(s, /New scene or pages: add_source suggest\./);
   assert.match(s, /New full script or an approved treatment: build_graph\./);
-  assert.match(s, /read_skill only explains how things work\./);
+  assert.match(s, /read_skill only explains how\./);
   assert.match(s, /Fill-in, direct call:/);
 });
 
