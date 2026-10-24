@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import { fitText, TEXT_FLOOR } from '../src/core/compose/text.js';
 import { cellParagraphs, layoutCells, panelLayoutSheet, shotLayoutSheet, singleCellSheet, SHOT_LAYOUT } from '../src/core/compose/layout-sheet.js';
 import { TURNAROUND, STORYBOARD, dissectPropGrid, dissectStoryboard, dissectTurnaround, frameBox, propGridShape } from '../src/core/compose/dissect.js';
-import { CAST_CAP, castItems, castSheet, locationItems, locationSheet, priorityPack, propItems, propSheet, resolveAt } from '../src/core/compose/reference-sheets.js';
+import { CAST_CAP, castItems, castSheet, differenceKey, locationItems, locationSheet, priorityPack, propItems, propSheet, resolveAt, reuseFor } from '../src/core/compose/reference-sheets.js';
 import { BOARD, bandParagraphs, castSidebarLayout, composeDirectorBoard, frameRect } from '../src/core/compose/director-board.js';
 
 const solid = (width, height, color) => sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer();
@@ -105,10 +105,49 @@ test('storyboard: 3024×1296 → six 1008×648 cells → trim 40 top / 41 bottom
   assert.equal(STORYBOARD.cell.h - STORYBOARD.trim.top - STORYBOARD.trim.bottom, STORYBOARD.frame.h);
 });
 
+test('storyboard checks: every cut frame is checked; a blank frame is marked and the other frames continue', async () => {
+  const noise = (width, height) => sharp({ create: { width, height, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 50 } } }).png().toBuffer();
+  const grid = await sharp(await noise(3024, 1296)).composite([{ input: await solid(1008, 648, { r: 9, g: 9, b: 9 }), left: 1008, top: 0 }]).png().toBuffer();
+  const frames = await dissectStoryboard(grid, 6);
+  assert.equal(frames.length, 6, 'a blank frame does not stop the cut');
+  assert.deepEqual(frames[1].problems, ['blank']);
+  assert.equal(frames[1].ok, false);
+  for (const i of [0, 2, 3, 4, 5]) assert.deepEqual([frames[i].problems, frames[i].ok], [[], true], 'frame ' + i);
+  assert.deepEqual(await size(frames[1].original), [1008, 567], 'the marked frame is still kept as cut');
+});
+
 test('time point resolve: the state whose time points include T, else the identity', () => {
   const julie = { node: 'character_julie', images: { front: 'base' }, states: [{ node: 'state_julie_wet', time_points: ['time_point_0003'], images: { front: 'wet' } }] };
   assert.equal(resolveAt(julie, 'time_point_0001').images.front, 'base');
   assert.deepEqual([resolveAt(julie, ['time_point_0002', 'time_point_0003']).node, resolveAt(julie, ['time_point_0003']).state], ['state_julie_wet', true]);
+  // A state's look applies only at its pinned time points: not before, not after, and never by a partial ID match.
+  assert.equal(resolveAt(julie, 'time_point_0004').state, false);
+  assert.equal(resolveAt({ ...julie, states: [{ node: 's', time_points: 'time_point_00031', images: { front: 'x' } }] }, 'time_point_0003').state, false);
+});
+
+test('states: identical differences on one identity share one look (the first with media); other differences never share', () => {
+  const states = [
+    { node: 'state_a', time_points: ['time_point_0002'], differences: 'wet hair,  torn coat', images: {} },
+    { node: 'state_b', time_points: ['time_point_0004'], differences: 'wet hair, torn coat', images: { front: 'wet' } },
+    { node: 'state_c', time_points: ['time_point_0005'], differences: 'bruised', images: { front: 'bruise' } },
+    { node: 'state_d', time_points: ['time_point_0006'], differences: { coat: 'torn', hair: 'wet' }, images: {} },
+    { node: 'state_e', time_points: ['time_point_0007'], differences: { hair: 'wet', coat: 'torn' }, images: {} },
+    { node: 'state_f', time_points: ['time_point_0008'], images: {} },
+  ];
+  const julie = { node: 'character_julie', images: { front: 'base' }, states };
+  const at2 = resolveAt(julie, 'time_point_0002');
+  assert.deepEqual([at2.node, at2.images.front, at2.reused], ['state_b', 'wet', true], 'state_a reuses the media of state_b');
+  assert.deepEqual([resolveAt(julie, 'time_point_0004').node, resolveAt(julie, 'time_point_0004').reused], ['state_b', false]);
+  assert.equal(resolveAt(julie, 'time_point_0005').images.front, 'bruise', 'other differences keep their own look');
+  assert.deepEqual(resolveAt(julie, 'time_point_0006').node, 'state_d', 'no media in the group: nothing to reuse yet');
+  const at8 = resolveAt(julie, 'time_point_0008');
+  assert.deepEqual([at8.node, at8.reused], ['state_f', false], 'a state with no differences is never reused');
+  assert.equal(at8.images.front, undefined);
+
+  assert.deepEqual(reuseFor(states).map(r => [r.node, r.source, r.reuses]), [
+    ['state_a', 'state_b', true], ['state_b', 'state_b', false], ['state_c', 'state_c', false],
+    ['state_d', null, false], ['state_e', null, false], ['state_f', null, false]]);
+  assert.equal(differenceKey({}), null);
 });
 
 test('priority-drop: top images keep a usable size; crowding cuts the lowest priority first, never a higher one', () => {
