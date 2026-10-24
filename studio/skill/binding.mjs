@@ -22,7 +22,8 @@ const STOP = new Set(['the', 'a', 'an', 'of', 'int', 'ext', 'day', 'night', 'con
 const ONE = { characters: 'person', locations: 'place', props: 'object', wardrobe: 'outfit' };
 
 // ---------------------------------------------------------------- call types, schema options, answer forms
-// callType = binding_<kind> | binding_tiebreak_<kind> | binding_reconcile_<kind> (reconcile: characters, locations, props, wardrobe).
+// callType = binding_<kind> | binding_tiebreak_<kind> | binding_reconcile_<kind> (reconcile: characters, locations, props, wardrobe)
+// | binding_mentions_<kind> (Round 1 mention calls, directive 53 / OVERRIDE 8: characters, locations; studio/skill/mentions.mjs).
 const BASE_KINDS = ['characters', 'locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe'];
 const SCHEMA_OPTS = {
   characters: { kinds: ['characters'], relations: [] },
@@ -33,11 +34,17 @@ const SCHEMA_OPTS = {
   action: { kinds: ['action', 'characters', 'props', 'locations'], relations: ['done_by', 'involves', 'same_as'] },
   wardrobe: { kinds: ['wardrobe', 'characters'], relations: ['same_as'] },
 };
+// Round 1 mention calls (directive 53 / OVERRIDE 8): pronouns and vague mentions resolved per time point (refers_to), in the Round 1 wave.
+export const MENTION_KINDS = ['characters', 'locations'];
+const MENTION_SCHEMA = {
+  characters: { kinds: ['characters'], relations: ['refers_to'] },
+  locations: { kinds: ['locations'], relations: ['refers_to'] },
+};
 const OWNER_KINDS = { dialogue: ['characters'], action: ['characters', 'props', 'locations'], wardrobe: ['characters'] };
 const fill = (text, vars) => text.replace(/\{\{(\w+)\}\}/g, (whole, k) => (k in vars ? vars[k] : whole));
 const parseCallType = callType => {
-  const m = /^binding_(?:(tiebreak|reconcile)_)?(.+)$/.exec(callType);
-  if (!m || !SCHEMA_OPTS[m[2]]) throw new Error('unknown binding call type ' + callType);
+  const m = /^binding_(?:(tiebreak|reconcile|mentions)_)?(.+)$/.exec(callType);
+  if (!m || !SCHEMA_OPTS[m[2]] || (m[1] === 'mentions' && !MENTION_SCHEMA[m[2]])) throw new Error('unknown binding call type ' + callType);
   return { variant: m[1] ?? '', kind: m[2] };
 };
 
@@ -60,6 +67,14 @@ export function answerFormat(defs, callType, ids = null) {
   const owners = d => S.arr(id(OWNER_KINDS[kind] ?? [], d));
   const continuations = () => S.arr(S.obj({ members: S.arr(own()) }));
   if (variant === 'reconcile') return S.obj({ groups: groups() });
+  if (variant === 'mentions') return S.obj({
+    mentions: S.arr(S.obj({
+      node: own(), time_point: tp('time point id of this mention'),
+      refers_to: id([kind], `named ${kind} id the text shows this mention is; null when the text does not show it`, true),
+      evidence: S.str('the exact source words that show it; empty when unresolved'),
+      status: S.enum(['resolved', 'unresolved'], 'resolved only with evidence'),
+    })),
+  });
   switch (kind) {
     case 'characters': case 'locations': case 'props': return S.obj({ groups: groups() });
     case 'time_of_day': {
@@ -88,8 +103,8 @@ export function tier1For(defs, callType) {
   const cache = tier1Cache.get(defs);
   if (!cache.has(callType)) {
     const { variant, kind } = parseCallType(callType);
-    const prompt = fill(loadPrompt(variant ? `binding_${variant}` : `binding_${kind}`), { KIND: kind, ONE: ONE[kind] });
-    cache.set(callType, tier1Text({ schema: schemaBlock(defs, SCHEMA_OPTS[kind]), prompt, format: answerFormat(defs, callType, null) }));
+    const prompt = fill(loadPrompt(variant === 'mentions' ? `binding_mentions_${kind}` : variant ? `binding_${variant}` : `binding_${kind}`), { KIND: kind, ONE: ONE[kind] });
+    cache.set(callType, tier1Text({ schema: schemaBlock(defs, variant === 'mentions' ? MENTION_SCHEMA[kind] : SCHEMA_OPTS[kind]), prompt, format: answerFormat(defs, callType, null) }));
   }
   return cache.get(callType);
 }
@@ -97,6 +112,7 @@ export function tier1For(defs, callType) {
 const callTypesOf = () => [
   ...BASE_KINDS.flatMap(kind => [`binding_${kind}`, `binding_tiebreak_${kind}`]),
   ...Object.keys(ONE).map(kind => `binding_reconcile_${kind}`),
+  ...MENTION_KINDS.map(kind => `binding_mentions_${kind}`),
 ];
 
 /** {callType: Tier 1 text} for every call type. */
@@ -109,8 +125,8 @@ export const bindingPrompts = defs => bindingTier1s(defs);
 
 // ---------------------------------------------------------------- Tier 2: one snapshot per round
 /** The round's snapshot read: roster text (Tier 2), ids by kind for the enums, existing ids / names for new-vs-reused. */
-function makeSnap(defs, g) {
-  const nodes = [...g.nodes.values()].map(({ id, kind, name }) => ({ id, kind, name }));
+function makeSnap(defs, g, { kinds = null } = {}) {
+  const nodes = [...g.nodes.values()].filter(n => !kinds || kinds.includes(n.kind)).map(({ id, kind, name }) => ({ id, kind, name }));
   const byKind = new Map();
   for (const n of nodes) { if (!byKind.has(n.kind)) byKind.set(n.kind, []); byKind.get(n.kind).push(n.id); }
   const formats = new Map();
@@ -440,10 +456,10 @@ async function recordWrite(ctx, round, name, tally, decision) {
  * snapshot roster (ctx.snap), Tier 3 = the call's body. The model row carries the cost fields of the LAST attempt (call_type,
  * response_format, cache_key, tier1_hash, tier2_hash); cached_tokens / uncached_tokens are summed over all attempts.
  */
-async function callBinding(ctx, { round, kind, job, variant = '', body }) {
+async function callBinding(ctx, { round, kind, job, variant = '', body, snap: given = null }) {
   const { config, ask, record, project, signal } = ctx;
   const defs = ctx.defs ??= await loadDefs();
-  const snap = ctx.snap ??= makeSnap(defs, indexGraph({}));
+  const snap = given ?? (ctx.snap ??= makeSnap(defs, indexGraph({})));
   const callType = variant ? `binding_${variant}_${kind}` : `binding_${kind}`;
   const tier1 = tier1For(defs, callType), tier2 = snap.tier2, tier3 = JSON.stringify(body), format = snap.format(callType);
   const effort = config.bindingEffort ?? 'high';
@@ -660,6 +676,11 @@ export function sameAsFacts(g, groups, map = new Map()) {
   return map;
 }
 
+const NL = '\n';
+const notesOf = n => String(n?.fields?.notes ?? n?.notes ?? '');
+/** True when the node's notes already hold this exact line. */
+export const hasNote = (n, line) => notesOf(n).split(NL).some(l => l.trim() === String(line).trim());
+
 /**
  * Sends notes lines (Map node id -> [line]) as level updates with fresh versions, in chunks. Only nodes that exist can carry a
  * line; the lines are counted in tally.notes_written.
@@ -667,7 +688,8 @@ export function sameAsFacts(g, groups, map = new Map()) {
 async function writeNotes(ctx, tally, lines) {
   if (!lines.size) return;
   const g = await readGraph(ctx);
-  const deferred = [...lines].filter(([id]) => g.nodes.has(id)).flatMap(([node, list]) => uniq(list).map(line => ({ node, line })));
+  // a line the node already carries (e.g. the same owner text from an earlier loop) is not written twice
+  const deferred = [...lines].filter(([id]) => g.nodes.has(id)).flatMap(([node, list]) => uniq(list).filter(line => !hasNote(g.nodes.get(node), line)).map(line => ({ node, line })));
   if (!deferred.length) return;
   tally.notes_written += deferred.length;
   const forms = deferredForms(g.raw, deferred);
@@ -796,12 +818,17 @@ async function runRound1(ctx) {
   ctx.defs ??= await loadDefs();
   ctx.snap = makeSnap(ctx.defs, g);   // Tier 2 of every round 1 call (including tie-breaks and reconciles)
   const ev = makeEvidence(g);
+  const M = await import('./mentions.mjs');
   const out = {};
-  const [chars, locs, props, tod] = await Promise.all([
+  // one wave: grouping calls per kind and the mention calls (pronouns, vague mentions) for characters and locations, all in parallel
+  const noMentions = { mentions: [], decisions: [], calls: 0, error: true };
+  const [chars, locs, props, tod, charMentions, locMentions] = await Promise.all([
     guard(ctx, 'characters', () => kindRow(ctx, g, ev, 'characters'), { groups: [], stats: { error: true } }),
     guard(ctx, 'locations', () => kindRow(ctx, g, ev, 'locations'), { groups: [], stats: { error: true } }),
     guard(ctx, 'props', () => kindRow(ctx, g, ev, 'props'), { groups: [], stats: { error: true } }),
     guard(ctx, 'time_of_day', () => todRow(ctx, g, ev), { readings: new Map(), groups: [], stats: { error: true } }),
+    guard(ctx, 'character mentions', () => M.mentionRow(ctx, g, 'characters'), noMentions),
+    guard(ctx, 'location mentions', () => M.mentionRow(ctx, g, 'locations'), noMentions),
   ]);
   if (ctx.signal?.aborted) return out;
   const brief = groups => groups.map(({ canonical, members }) => ({ canonical, members }));
@@ -826,6 +853,13 @@ async function runRound1(ctx) {
   await guard(ctx, 'write time_of_day', () => writeFacts(ctx, t, gg => sameAsFacts(gg, tod.groups)));
   await recordWrite(ctx, 1, 'time_of_day', t, { readings: entries.length, groups: brief(tod.groups), stats: tod.stats });
   out.time_of_day = { readings: entries.length, groups: tod.groups.length, written: t.written, rejected: t.rejected, stats: tod.stats };
+
+  // mentions after the groups, so every resolution points at the canonical identity; then what is still open is marked (extras)
+  out.mentions = {};
+  for (const [kind, row] of [['characters', charMentions], ['locations', locMentions]]) {
+    out.mentions[kind] = await guard(ctx, `write ${kind} mentions`, () => M.writeMentions(ctx, kind, row), { error: true });
+  }
+  out.marked = await guard(ctx, 'mark unresolved', () => M.markUnresolved(ctx), { error: true });
   return out;
 }
 
@@ -1006,7 +1040,7 @@ async function wardrobeRow(ctx, g, ev, canon) {
     },
   });
   const updates = [];
-  for (const e of res.items.wardrobe ?? []) {
+  for (const e of res.items?.wardrobe ?? []) {   // no items when the row has no node
     const n = g.nodes.get(e.node), r = rosters.get(e.node);
     if (!n || !r) continue;
     const raw = Array.isArray(e.worn_by) ? e.worn_by : [];
@@ -1058,17 +1092,38 @@ async function runRound2(ctx) {
 }
 
 // ---------------------------------------------------------------- entry
-/** ctx = {client, project, ask, config, record, report, signal}. Returns {round1, round2, mvg_ms}. */
+/**
+ * ctx = {client, project, ask, config, record, report, signal}. Returns {round1, round2, mvg_ms}.
+ * Order (OVERRIDE 8 = directive 58: one Round 1, one Round 2, no extra loops): Round 1 (grouping + mention calls in one parallel
+ * wave; studio/skill/mentions.mjs resolves pronouns and vague mentions per time point, marks the rest as extras) -> Round 2
+ * (dialogue, action, wardrobe owners) -> 'binding_loops_done' -> the MVG marker ('mvg'). Rows 'binding_loop' R0 (before
+ * Binding), R1, R2 carry the counts (mentions.mjs emitLoop). No cost.
+ */
 export async function runBinding(input) {
   const ctx = { ...input, mode: 'binding', record: input.record ?? (async () => {}), report: input.report ?? (() => {}) };
+  const M = await import('./mentions.mjs');
+  const row = (o) => guard(ctx, 'round row', () => M.emitLoop(ctx, o), null);
+  const r0 = await row({ loop: 'R0', round: 0, label: 'before Binding (Time Graph output)' });
   const t0 = Date.now();
   const round1 = await runRound1(ctx);
   const t1 = Date.now();
+  const r1 = await row({ loop: 'R1', round: 1, label: 'Binding Round 1 (groups + mentions)', before: r0?.counts, wall_ms: t1 - t0, extra: { mentions: round1.mentions ?? null } });
   if (ctx.signal?.aborted) return { round1, round2: null, mvg_ms: null };
   const round2 = await runRound2(ctx);
   const t2 = Date.now();
+  const r2 = await row({ loop: 'R2', round: 2, label: 'Binding Round 2 (dialogue, action, wardrobe owners)', before: r1?.counts, wall_ms: t2 - t1 });
+  const final = r2?.row ?? r1?.row ?? null;
+  const done = {
+    project: ctx.project, r1_loops: 1, r2_loops: 1, marked: round1.marked?.marked ?? 0,
+    unresolved_extras: final?.unresolved_extras ?? [], unresolved_locations: final?.unresolved_locations ?? [], at: new Date().toISOString(),
+  };
+  ctx.report({ type: 'binding_loops_done', ...done });
+  await ctx.record({ kind: 'binding_loops_done', ...done });
   const mvg = { ms_round1: t1 - t0, ms_round2: t2 - t1, ms_total: t2 - t0 };
   ctx.report({ type: 'mvg', project: ctx.project, ...mvg });
   await ctx.record({ kind: 'mvg', project: ctx.project, ...mvg });
   return { round1, round2, mvg_ms: mvg.ms_total };
 }
+
+// Internals shared with the Round 1 mention calls (studio/skill/mentions.mjs).
+export { readGraph, callBinding, makeSnap, writeCharacterGroups, writeFacts, writeNotes, send, newTally, recordWrite, guard, chunkOf, uniq };

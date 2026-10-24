@@ -159,6 +159,8 @@ function fullRespond({ type, body }) {
       continuations: [],
     };
     case 'wardrobe': return { wardrobe: [{ node: 'w1', worn_by: ['c1'] }, { node: 'w2', worn_by: ['c5'] }], groups: [grp('HER RED COAT', ['w1', 'w2'])] };
+    // Round 1 mention calls (studio/skill/mentions.mjs): asked only when a mention node exists
+    case 'mentions_characters': case 'mentions_locations': return { mentions: [] };
     default: throw new Error('unexpected call ' + type);
   }
 }
@@ -226,6 +228,7 @@ test('full run: doubled calls, characters parent reuse, same_as, time of day, di
   const out = await r.go();
 
   // doubled: every binding call ran twice with identical input and no tie-break was needed
+  // one Round 1, one Round 2 (OVERRIDE 8): 2 calls per kind, no loop re-asks
   for (const t of ['characters', 'locations', 'props', 'time_of_day', 'dialogue', 'action', 'wardrobe']) assert.equal(a.count(t), 2, t);
   assert.equal([...a.log].filter(l => l.type.startsWith('tiebreak')).length, 0);
   const chars = a.log.filter(l => l.type === 'characters');
@@ -285,7 +288,7 @@ test('full run: doubled calls, characters parent reuse, same_as, time of day, di
   const model = r.records.filter(x => x.kind === 'model');
   assert.ok(model.every(m => m.stage.startsWith('binding_') && m.tokens !== null && m.attempts >= 1 && m.decision && typeof m.raw === 'string'));
   assert.ok(model.some(m => m.stage === 'binding_1_characters' && m.job === 'characters_a'));
-  assert.equal(r.records.filter(x => x.kind === 'binding_write').length, 6);   // characters, locations, props, time_of_day, levels, semantic
+  assert.equal(r.records.filter(x => x.kind === 'binding_write').length, 9);   // Round 1: 4 kinds + 2 mention kinds + mark unresolved; Round 2: levels + semantic
   assert.ok(r.records.some(x => x.kind === 'mvg' && x.ms_total >= 0));
   assert.ok(r.reports.some(x => x.type === 'mvg'));
   assert.equal(typeof out.mvg_ms, 'number');
@@ -310,7 +313,7 @@ test('characters: a NEW identity parent is created when no member carries the ca
   assert.equal(sa.st.parents[created.id], undefined);                       // never attached to itself
   const order = sa.calls.filter(c => c.name === 'story_atom_change').map(c => Object.keys(c.args.forms)[0]);
   assert.deepEqual(order.slice(0, 2), ['characters', 'characters']);          // create, then update
-  assert.ok(sa.calls[2].args.forms.characters[0].name === 'EVAN MERCER' || sa.calls.some(c => c.args.forms?.characters?.[0]?.name === 'EVAN MERCER'));
+  assert.ok(sa.calls.some(c => c.args.forms?.characters?.[0]?.name === 'EVAN MERCER'));
 });
 
 test('a member keeps its non-character parents when attached under an identity', async () => {
@@ -509,7 +512,9 @@ test('pickCanonical and canonicalMap', () => {
 
 test('bindingPrompts: every call type, placeholders filled, schema block first, answer form last', () => {
   const p = bindingPrompts(defs);
-  assert.equal(Object.keys(p).length, 18);
+  // 7 base kinds x (binding + tiebreak) + 4 reconciles + 2 Round 1 mention calls (characters, locations)
+  assert.equal(Object.keys(p).length, 20);
+  assert.ok(p.binding_mentions_characters && p.binding_mentions_locations);
   assert.deepEqual(p, bindingTier1s(defs));
   for (const [name, text] of Object.entries(p)) {
     assert.ok(!text.includes('{{'), name);
@@ -722,4 +727,88 @@ test('prevalidate sends everything: one row per write, an entry the checks flag 
   const prow = rows.find(x => x.stage === 'binding_1_props');
   assert.deepEqual(prow.kept, { semantic_relation: 1 });
   assert.equal(prow.skipped, 0);
+});
+
+// ---- one Round 1 (groups + mentions in one wave) and one Round 2 (OVERRIDE 8 = directive 58: no extra loops)
+test('one Round 1 and one Round 2: rows R0, R1, R2; no loop re-asks; no binding_error', async () => {
+  const sa = scenario();
+  const a = fakeAsk(fullRespond);
+  const r = run(sa, a.ask);
+  const out = await r.go();
+  assert.ok(out.round1 && out.round2 && typeof out.mvg_ms === 'number');
+  assert.deepEqual(r.reports.filter(x => x.type === 'binding_loop').map(x => x.loop), ['R0', 'R1', 'R2']);
+  const done = r.records.find(x => x.kind === 'binding_loops_done');
+  assert.equal(done.r1_loops, 1);
+  assert.equal(done.r2_loops, 1);
+  assert.equal(a.count('mentions_characters'), 0);   // no mention node in this scenario: no mention call
+  assert.deepEqual(r.records.filter(x => x.kind === 'binding_error'), []);
+  const mvg = r.records.find(x => x.kind === 'mvg');
+  assert.ok('ms_round1' in mvg && 'ms_round2' in mvg && !('ms_r1_loops' in mvg));
+});
+
+test('Round 1 mentions: "she" resolved with evidence in the Round 1 wave (refers_to at the time point, absorbed as a whole); "the man" without evidence stays an extra', async () => {
+  const sa = fakeSA({
+    tps: ['She opens the door.', 'JULIE MERCER waits by the window.', 'The man walks past.'],
+    nodes: [
+      { id: 'c3', kind: 'characters', name: 'JULIE MERCER', time_points: ['time_point_0002'] },
+      { id: 'cH', kind: 'characters', name: 'she', time_points: ['time_point_0001'] },
+      { id: 'cM', kind: 'characters', name: 'the man', time_points: ['time_point_0003'] },
+    ],
+  });
+  const a = fakeAsk(({ type, body }) => {
+    if (type === 'mentions_characters') return { mentions: body.mentions.map(m => m.node === 'cH'
+      ? { node: 'cH', time_point: m.time_point, refers_to: 'c3', evidence: 'JULIE MERCER waits by the window', status: 'resolved' }
+      : { node: m.node, time_point: m.time_point, refers_to: 'c3', evidence: '', status: 'unresolved' }) };
+    return { groups: [], mentions: [] };
+  });
+  const r = run(sa, a.ask);
+  await r.go();
+  // one mention call (both mentions in one chunk), in Round 1, with the window and the named characters present in it
+  assert.equal(a.count('mentions_characters'), 1);
+  const call = a.log.find(l => l.type === 'mentions_characters');
+  const she = call.body.mentions.find(m => m.node === 'cH');
+  assert.ok(she.window.includes('[time_point_0001] She opens the door.'));
+  assert.deepEqual(she.present.map(p => p.id), ['c3']);
+  assert.ok(call.system.includes('RESOLVE DECISIVELY WHEN THE TEXT SHOWS IT'));
+  // resolved: refers_to at that time point, evidence as text, and the mention node absorbed by the character (born_from)
+  assert.ok(sa.st.semantic.some(s => s.node === 'cH' && s.relation === 'refers_to' && s.target === 'c3' && s.time_points.includes('time_point_0001')));
+  assert.ok(sa.st.nodes.get('cH').fields.notes.includes('refers_to time_point_0001: JULIE MERCER (c3) - "JULIE MERCER waits by the window"'));
+  assert.ok((sa.st.parents.cH ?? []).includes('c3'));
+  // unresolved: no link, the suggestion without evidence as text, marked as an extra
+  assert.ok(!sa.st.semantic.some(s => s.node === 'cM' && s.relation === 'refers_to'));
+  assert.ok(!(sa.st.parents.cM ?? []).includes('c3'));
+  const notes = sa.st.nodes.get('cM').fields.notes;
+  assert.ok(notes.includes('possibly JULIE MERCER (c3) - not resolved'));
+  assert.ok(notes.includes('role: extra'));
+  assert.ok(notes.includes('unresolved: true'));
+  // rows: R1 shows the pronoun closed and the vague mention still open; nothing deleted
+  const rows = r.records.filter(x => x.kind === 'binding_loop');
+  const [r0, r1] = rows;
+  assert.equal(r0.pronoun_nodes_open, 1);
+  assert.equal(r1.pronoun_nodes_open, 0);
+  assert.equal(r1.vague_nodes_open, 1);
+  assert.deepEqual(r1.unresolved_extras.map(x => x.node), ['cM']);
+  assert.ok(r1.merges.refers_to >= 1);
+  assert.ok(['c3', 'cH', 'cM'].every(id => sa.st.nodes.has(id)));
+});
+
+test('mentionClass: pronouns, vague descriptions (also ALL CAPS cues) and names', async () => {
+  const { mentionClass } = await import('./mentions.mjs');
+  for (const n of ['he', 'him', 'his', 'she', 'her', 'they', 'I', 'you']) assert.equal(mentionClass(n), 'pronoun', n);
+  for (const n of ['the man', 'the woman', 'the men', 'a customer', 'THE MAN', 'AN OLDER WOMAN', 'Commander', 'this room']) assert.equal(mentionClass(n), 'vague', n);
+  for (const n of ['JULIE', 'JULIE MERCER', 'Commander Zhao', 'OFFICER REED', 'June Bell', 'THE LAST LIGHT BAR', 'THE LAST LIGHT BAR / KITCHEN & BACK HALL', "INT. JULIE'S APARTMENT - NIGHT"]) assert.equal(mentionClass(n), null, n);
+});
+
+test('binding_loop rows carry the table fields and no cost fields', async () => {
+  const sa = scenario();
+  const r = run(sa, fakeAsk(fullRespond).ask);
+  await r.go();
+  const row = r.records.find(x => x.kind === 'binding_loop' && x.loop === 'R1');
+  for (const k of ['project', 'loop', 'round', 'label', 'character_nodes', 'location_nodes', 'character_identities', 'location_identities',
+    'pronoun_nodes_total', 'pronoun_nodes_open', 'vague_nodes_total', 'vague_nodes_open', 'links', 'merges', 'merges_total', 'changed', 'owners', 'unresolved_extras', 'unresolved_locations', 'wall_ms', 'at']) {
+    assert.ok(k in row, k);
+  }
+  assert.ok(!/cost|token|usd|price/i.test(JSON.stringify(Object.keys(row))));
+  assert.equal(row.round, 1);
+  assert.equal(row.character_nodes, 5);
 });
