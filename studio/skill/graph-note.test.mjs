@@ -135,7 +135,7 @@ test('updates are append only, inferred is marked, no node_retire is ever sent',
   assert.ok(old.description.startsWith('[inferred from: ' + mara + ', time_point_0002] '));
   assert.equal(old.confidence, 0.5);
   assert.deepEqual(t.sa.g.parents[old.id], [mara]); // Mara by name and id deduped
-  assert.equal(old.fields.notes, 'born_from: unknown thing');   // the parent that is no node is text in notes, not dropped
+  assert.equal(old.fields.notes, 'born_from: unknown thing (kept: text landing, no target)');   // the parent that is no node is text in notes, not dropped
   assert.equal(t.sa.g.nodes.find(x => x.name === 'Hangar').confidence, 0.9);
   assert.equal(t.sa.g.semantic.length, 1); // the link to 'nobody' has no target node: it is text on the source node
   assert.equal(n(mara).fields.notes, 'positioned_at: nobody');
@@ -307,7 +307,7 @@ test('the cost row carries call type, cache fields, response format, tier hashes
   assert.equal(row.new_nodes, 1); assert.equal(row.reused_nodes, 2);   // Hangar new; Mara by name + the update node
 });
 
-test('identity: a differently named persona never becomes a born_from parent; a descriptor may', async () => {
+test('identity (directive 69): the model\'s persona links are written as given; no identity gate in code', async () => {
   const sa = fakeSA({ nodes: [
     { kind: 'characters', name: 'Julie', time_points: ['time_point_0001'] }, { kind: 'characters', name: 'June', time_points: ['time_point_0001'] },
     { kind: 'characters', name: 'June Bell', time_points: ['time_point_0001'] }, { kind: 'characters', name: 'An older woman', time_points: ['time_point_0001'] }] });
@@ -316,19 +316,13 @@ test('identity: a differently named persona never becomes a born_from parent; a 
     add: [{ kind: 'characters', name: 'Officer Reed', description: 'Julie as a cop.', time_points: ['time_point_0001'], born_from: ['Julie'] }],
     update: [{ node: june, add_description: 'Julie in disguise.', add_born_from: [julie] }, { node: older, add_description: 'Is June Bell.', add_born_from: [bell] }] }) });
   await t.loop.start(); await t.loop.idle();
-  assert.deepEqual(sa.g.parents[june], []);
+  // directive 69 (W69E): no identity gate in code. The model's persona links are written as given; the rule is a prompt rule
+  assert.deepEqual(sa.g.parents[june], [julie]);
   const reed = sa.g.nodes.find(n => n.name === 'Officer Reed');
-  assert.deepEqual(sa.g.parents[reed.id], []);
+  assert.deepEqual(sa.g.parents[reed.id], [julie]);
   assert.deepEqual(sa.g.parents[older], [bell]);
-  // no link, but the grouping is kept as text on BOTH nodes of each pair; nothing is skipped
-  const node = id => sa.g.nodes.find(n => n.id === id);
-  assert.ok(node(june).fields.notes.includes(`Graph Note grouped with Julie (${julie}); kept distinct: differently named persona`));
-  assert.ok(reed.fields.notes.includes(`Graph Note grouped with Julie (${julie}); kept distinct: differently named persona`));
-  const julieLines = node(julie).fields.notes.split('\n');
-  assert.ok(julieLines.includes(`Graph Note grouped with June (${june}); kept distinct: differently named persona`), julieLines.join(' | '));
-  assert.ok(julieLines.includes('Graph Note grouped with Officer Reed; kept distinct: differently named persona'), julieLines.join(' | '));
   const lvl = t.rows.find(r => r.kind === 'graph_note_level' && r.level === 4);
-  assert.equal(lvl.identity, 2); assert.equal(lvl.identity_skipped, 0); assert.equal(lvl.skipped, 0); assert.equal(lvl.prevalidate_skipped, 0);
+  assert.equal(lvl.identity_skipped, 0); assert.equal(lvl.skipped, 0); assert.equal(lvl.prevalidate_skipped, 0);
 });
 
 test('prevalidate: a row is recorded and EVERY entry is sent; what does not fit is text in notes', async () => {
@@ -345,21 +339,21 @@ test('prevalidate: a row is recorded and EVERY entry is sent; what does not fit 
   const pier = sent.find(e => e.name === 'Pier');
   assert.ok(pier, 'the entry with an unknown time point is sent');
   assert.deepEqual(pier.time_points, []);
-  assert.equal(pier.notes, 'time_points: time_point_9999');
+  assert.equal(pier.notes, 'time_points: time_point_9999 (kept: text landing, no target)');
   const lvl = t.rows.find(r => r.kind === 'graph_note_level' && r.level === 4);
   assert.equal(lvl.prevalidate_skipped, 0); assert.equal(lvl.skipped, 0); assert.equal(lvl.notes_written, 1);
-  assert.equal(sa.g.nodes.find(n => n.name === 'Pier').fields.notes, 'time_points: time_point_9999');
+  assert.equal(sa.g.nodes.find(n => n.name === 'Pier').fields.notes, 'time_points: time_point_9999 (kept: text landing, no target)');
 });
 
-test('an unknown field from the model is sent in notes, not dropped or folded into the description', async () => {
+test('an unknown field from the model stays text in notes; a value outside an enum is written as given (directive 69)', async () => {
   const sa = fakeSA({ nodes: [] });
   const t = make({ sa, script: async ({ level }) => level !== 4 ? reply({}) : reply({ add: [{ kind: 'locations', name: 'Hangar', description: 'Big.', time_points: ['time_point_0001'], born_from: [], fields: { colour_palette: 'rust and grey', interior_exterior: 'sideways' } }] }) });
   await t.loop.start(); await t.loop.idle();
   const hangar = sa.g.nodes.find(n => n.name === 'Hangar');
   assert.equal(hangar.description, 'Big.');
-  assert.equal(hangar.fields.notes, 'colour palette: rust and grey\ninterior_exterior: sideways');
+  assert.equal(hangar.fields.notes, 'colour palette: rust and grey');
   assert.equal(hangar.fields.colour_palette, undefined);
-  assert.equal(hangar.fields.interior_exterior, undefined);
+  assert.equal(hangar.fields.interior_exterior, 'sideways');   // written as given (W69E: no enum gate in code)
 });
 
 test('a level whose reasoning spends the whole budget retries once at the same effort with twice the budget', async () => {
