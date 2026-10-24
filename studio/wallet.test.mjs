@@ -4,10 +4,13 @@ import { mkdtemp, readFile, appendFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createFileWallet, createMemoryWallet, LABELS } from './wallet.mjs';
+import { createSupabaseWallet } from './db/money.mjs';
+import { createFakeRest } from './db/fake-supabase.mjs';
 
 const backends = {
   memory: async () => createMemoryWallet(),
   file: async () => createFileWallet(await mkdtemp(path.join(os.tmpdir(), 'wallet-'))),
+  supabase: async () => createSupabaseWallet({ rest: createFakeRest() }),
 };
 const rejects = (p, status, message) => assert.rejects(p, e => e.status === status && (!message || e.message === message));
 

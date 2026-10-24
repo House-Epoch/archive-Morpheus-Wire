@@ -65,35 +65,47 @@ export async function providerBalance(provider, { key } = {}) {
   return { credits: null, reason: 'balance_not_available' };
 }
 
-/** Per-user preferences: { use_subscription: boolean, payer: one of PAYERS }, defaults false and 'wallet'. */
-export function createPrefs(dir) {
-  const file = user => {
-    if (typeof user !== 'string' || !USER.test(user)) throw bad('invalid_user');
-    return path.join(dir, 'prefs', user + '.json');
-  };
+/**
+ * Per-user preferences over any backend: read(user) -> saved object | null, write(user, next) -> void.
+ * Shape: { use_subscription: boolean, payer: one of PAYERS }, defaults false and 'wallet'.
+ */
+export function createPrefsOver({ read, write }) {
+  const checkUser = user => { if (typeof user !== 'string' || !USER.test(user)) throw bad('invalid_user'); return user; };
   const clean = v => ({ use_subscription: v?.use_subscription === true, payer: PAYERS.includes(v?.payer) ? v.payer : 'wallet' });
-  const get = async user => {
-    try {
-      return clean(JSON.parse(await readFile(file(user), 'utf8')));
-    } catch (error) {
-      if (error.code === 'ENOENT' || error instanceof SyntaxError) return clean(null);
-      throw error;
-    }
-  };
+  const get = async user => clean(await read(checkUser(user)));
   return {
     get,
     /** Changes only the fields given; the others keep their saved values. */
     async set(user, { use_subscription, payer } = {}) {
-      const f = file(user);
+      checkUser(user);
       if (use_subscription !== undefined && typeof use_subscription !== 'boolean') throw bad('invalid_use_subscription');
       if (payer !== undefined && !PAYERS.includes(payer)) throw bad('invalid_payer');
       if (use_subscription === undefined && payer === undefined) throw bad('invalid_use_subscription');
       const next = clean({ ...await get(user), ...(use_subscription === undefined ? {} : { use_subscription }), ...(payer === undefined ? {} : { payer }) });
+      await write(user, next);
+      return next;
+    },
+  };
+}
+
+/** File backend: one JSON file per person under <dir>/prefs. */
+export function createPrefs(dir) {
+  const file = user => path.join(dir, 'prefs', user + '.json');
+  return createPrefsOver({
+    async read(user) {
+      try {
+        return JSON.parse(await readFile(file(user), 'utf8'));
+      } catch (error) {
+        if (error.code === 'ENOENT' || error instanceof SyntaxError) return null;
+        throw error;
+      }
+    },
+    async write(user, next) {
+      const f = file(user);
       await mkdir(path.dirname(f), { recursive: true });
       const tmp = f + '.tmp';
       await writeFile(tmp, JSON.stringify(next));
       await rename(tmp, f);
-      return next;
     },
-  };
+  });
 }
