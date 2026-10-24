@@ -173,13 +173,15 @@ export function waveCard(out) {
 }
 const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false });
 
-// Roles and id shapes match the live Morpheus Wire schema of link_node_media. The help text is what the chat agent reads.
-export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'board', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly'];
+// Roles and id shapes match the live Morpheus Wire schema of link_node_media, less 'board': the composed director board is
+// internal only, so the chat never links, offers or names one. The chat works in storyboard frames (role 'frame').
+// The help text is what the chat agent reads.
+export const LINK_ROLES = ['reference', 'icon', 'state', 'sheet', 'frame', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly'];
 const NODE_ID = '^[a-z][a-z0-9]*(_[a-z0-9]+)*$';
 const TIME_POINT_ID = /^time_point_[0-9]{4,}$/;
 const TIME_POINT_SUB_ID = /^time_point_[0-9]{4,}_[0-9]{2,}$/;
-const LINK_ROLE_HELP = 'icon = the node\'s base picture, shown in its dot (never a state). frame = a time point\'s picture (needs time_point, or a node that is the time point). '
-  + 'state = a look that differs from the base. reference, sheet, board, clip, comic_page, cover, style_ref, audio_track, voiceover, assembly = as named.';
+const LINK_ROLE_HELP = 'icon = the node\'s base picture, shown in its dot (never a state). frame = a storyboard frame, the picture of a time point (needs time_point, or a node that is the time point). '
+  + 'state = a look that differs from the base. reference, sheet, clip, comic_page, cover, style_ref, audio_track, voiceover, assembly = as named.';
 
 /** Deterministic key so a repeated link of the same media to the same node and role is one write, not two. */
 export function linkKey(project, node, media_id, role, time_point) {

@@ -9,7 +9,8 @@ type Wave = {
   expires_at: string | null; approved_at: string | null;
 };
 
-const TITLE: Record<Wave['wave'], string> = { references: 'Reference plates', cover: 'Cover', frames: 'Director Boards', output: 'Output media' };
+// The frames wave reads as storyboard frames: one picture per frame, never a composed sheet.
+const TITLE: Record<Wave['wave'], string> = { references: 'Reference plates', cover: 'Cover', frames: 'Storyboard frames', output: 'Output media' };
 const SOURCE: Record<string, string> = { provider_quote: 'quoted by the provider', price_table: 'from the price table', mixed: 'quoted by the provider where it could, else from the price table' };
 const credits = (n: number | null | undefined) => (n == null ? '—' : (Math.round(Number(n) * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 }));
 const when = (v: string | null) => (v ? new Date(v).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');
