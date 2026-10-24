@@ -10,7 +10,7 @@ relatedTo: [graph-note, fill-media-fields]
 # graph-edit
 
 ## What it does
-Makes one structural change to the open project's graph and reports only what a read of the graph shows afterwards. Operations: `rename`, `fold` (merge one node into another), `nest` (a place inside a place), `link` and `unlink` (a persona link or other reference between two characters or places, an owner of a prop, a character or prop in a part of the story), `retire` (remove a wrong node), `move` (a part of the story from one node to another). Entry `graphEdit(input)` in `studio/skills/graph-edit/index.mjs`, reached through the `skill` tool with `action: run`.
+Makes one structural change to the open project's graph and reports only what a read of the graph shows afterwards. Operations: `rename`, `fold` (merge one node into another: its moments, links, owner and child links move to the kept node first, and it retires only when nothing is left pointing at it), `nest` (a place inside a place), `link` and `unlink` (a persona link or other reference between two characters or places, an owner of a prop, a character or prop in a part of the story), `retire` (remove a wrong node), `move` (a part of the story from one node to another). Entry `graphEdit(input)` in `studio/skills/graph-edit/index.mjs`, reached through the `skill` tool with `action: run`.
 
 ## When to use it
 - A request to rename, merge, nest, link, unlink, retire or move something in the story: "that's the same person as X", "X is a persona of Y", "remove the bakery, it's wrong", "the bathroom scene is in Julie's house, not the shop".

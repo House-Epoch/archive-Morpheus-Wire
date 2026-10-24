@@ -5,9 +5,10 @@ import { graphEdit } from './index.mjs';
 const P = 'project_test';
 
 /** A small in-memory Story Atom: nodes and moments. Writes apply the forms the way the graph does; a refused retire comes back in `rejected`. */
-function fakeGraph({ nodes = base().nodes, moments = base().moments, building = null, drop = false, refuse = {} } = {}) {
+function fakeGraph({ nodes = base().nodes, moments = base().moments, parents = base().parents, building = null, drop = false, refuse = {} } = {}) {
   const N = structuredClone(nodes);
   const M = structuredClone(moments);
+  const Pa = structuredClone(parents);
   const calls = [];
   const ctx = {
     project: P, calls, activeBuild: () => building,
@@ -26,10 +27,16 @@ function fakeGraph({ nodes = base().nodes, moments = base().moments, building = 
           node: { node: n.node, kind: n.kind, name: n.name, version: n.version, retired: Boolean(n.retired), fields: structuredClone(n.fields), time_point_ids: [...n.time_point_ids] },
           semantic_relations: structuredClone(n.semantic_relations ?? []) } };
       }
+      if (name === 'story_atom_graph') {
+        return { structuredContent: { project_id: P,
+          nodes: Object.values(N).filter(n => !n.retired).map(n => ({ id: n.node, kind: n.kind, name: n.name, version: n.version, fields: structuredClone(n.fields), time_points: [...n.time_point_ids] })),
+          parents: structuredClone(Pa),
+          semantic: Object.values(N).flatMap(n => (n.semantic_relations ?? []).map(r => ({ node: n.node, ...structuredClone(r) }))) } };
+      }
       if (name === 'story_atom_change') {
         const rejected = [];
         calls[calls.length - 1].forms = structuredClone(args.forms);
-        if (!drop) apply(args.forms, N, M, refuse, rejected);
+        if (!drop) apply(args.forms, N, M, Pa, refuse, rejected);
         return { structuredContent: { written: [], rejected } };
       }
       throw new Error('unexpected ' + name);
@@ -38,7 +45,7 @@ function fakeGraph({ nodes = base().nodes, moments = base().moments, building = 
   return { ctx, N, M, calls, writes: () => calls.filter(c => c.name === 'story_atom_change') };
 }
 
-function apply(forms, N, M, refuse, rejected) {
+function apply(forms, N, M, Pa, refuse, rejected) {
   for (const e of forms.time_point ?? []) {
     for (const k of ['cast', 'props', 'location']) if (k in e) M[e.time_point][k] = e[k];
   }
@@ -48,6 +55,7 @@ function apply(forms, N, M, refuse, rejected) {
       if ('name' in e) n.name = e.name;
       if ('parent' in e) n.fields.parent = e.parent;
       if ('owner' in e) n.fields.owner = e.owner;
+      if ('born_from' in e) Pa[e.node] = [...e.born_from];
       if ('time_points' in e) n.time_point_ids = [...e.time_points];
       n.version += 1;
     }
@@ -69,6 +77,7 @@ function apply(forms, N, M, refuse, rejected) {
 function base() {
   const node = (node, kind, name, time_point_ids, fields = {}, version = 1) => ({ node, kind, name, version, fields, time_point_ids, retired: false, semantic_relations: [] });
   return {
+    parents: {},
     nodes: {
       character_grant: node('character_grant', 'characters', 'Mr. Grant', ['time_point_0001', 'time_point_0002'], {}, 3),
       character_adult: node('character_adult', 'characters', 'as an adult business owner', ['time_point_0002']),
@@ -298,4 +307,108 @@ test('bad input: an unknown op, a missing open project, a missing moment or rela
   await assert.rejects(() => graphEdit({ ctx: { ...g.ctx, project: null }, op: 'rename', node: 'Julie', name: 'X' }), /no_project/);
   await assert.rejects(() => graphEdit({ ctx: g.ctx, ...input('link', { node: 'Rosa', target: 'Julie', relation: 'present_at' }) }), /time_point_required/);
   await assert.rejects(() => graphEdit({ ctx: g.ctx, ...input('link', { node: 'Rosa', target: 'Julie' }) }), /relation_required/);
+});
+
+test('fold with outgoing facts: the loser\'s facts go to the winner (not to itself), leave the loser, then the loser retires', async () => {
+  const g = fakeGraph();
+  g.N.character_adult.semantic_relations = [
+    { relation: 'refers_to', target: 'character_julie', time_points: ['time_point_0002'] },
+    { relation: 'refers_to', target: 'character_grant', time_points: ['time_point_0002'] },
+  ];
+  const out = await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) });
+  const add = g.writes().find(w => w.forms.semantic_relation?.some(e => e.operation === 'add'));
+  assert.deepEqual(add.forms, { semantic_relation: [{ node: 'character_grant', operation: 'add', relation: 'refers_to', target: 'character_julie', time_points: ['time_point_0002'] }] });
+  const remove = g.writes().find(w => w.forms.semantic_relation?.some(e => e.operation === 'remove' && e.node === 'character_adult'));
+  assert.deepEqual(remove.forms, { semantic_relation: [
+    { node: 'character_adult', operation: 'remove', relation: 'refers_to', target: 'character_julie', time_points: ['time_point_0002'] },
+    { node: 'character_adult', operation: 'remove', relation: 'refers_to', target: 'character_grant', time_points: ['time_point_0002'] },
+  ] });
+  assert.deepEqual(g.N.character_grant.semantic_relations, [{ relation: 'refers_to', target: 'character_julie', time_points: ['time_point_0002'] }]);
+  assert.deepEqual(g.N.character_adult.semantic_relations, []);
+  assert.equal(g.writes().at(-1).forms.node_retire[0].node, 'character_adult');
+  assert.equal(g.N.character_adult.retired, true);
+  assert.match(out.done.join(' '), /The links of as an adult business owner are now with Mr\. Grant\./);
+});
+
+test('fold with incoming facts: a fact another item holds on the loser is re-pointed to the winner, then the loser retires', async () => {
+  const g = fakeGraph();
+  g.N.character_julie.semantic_relations = [{ relation: 'refers_to', target: 'character_adult', time_points: ['time_point_0001'] }];
+  const out = await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) });
+  const re = g.writes().find(w => w.forms.semantic_relation?.some(e => e.node === 'character_julie'));
+  assert.deepEqual(re.forms.semantic_relation, [
+    { node: 'character_julie', operation: 'remove', relation: 'refers_to', target: 'character_adult', time_points: ['time_point_0001'] },
+    { node: 'character_julie', operation: 'add', relation: 'refers_to', target: 'character_grant', time_points: ['time_point_0001'] },
+  ]);
+  assert.deepEqual(g.N.character_julie.semantic_relations, [{ relation: 'refers_to', target: 'character_grant', time_points: ['time_point_0001'] }]);
+  assert.equal(g.N.character_adult.retired, true);
+  assert.match(out.done.join(' '), /Links to as an adult business owner now point at Mr\. Grant\./);
+});
+
+test('fold with a prop owned by the loser: the owner moves to the winner, then the loser retires', async () => {
+  const g = fakeGraph();
+  g.N.prop_key.fields.owner = 'character_adult';
+  await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) });
+  const owner = g.writes().find(w => w.forms.props);
+  assert.deepEqual(owner.forms, { props: [{ node: 'prop_key', owner: 'character_grant' }] });
+  assert.equal(g.N.prop_key.fields.owner, 'character_grant');
+  assert.equal(g.writes().at(-1).forms.node_retire[0].node, 'character_adult');
+  assert.equal(g.N.character_adult.retired, true);
+});
+
+test('fold with a place whose parent is the loser: the parent moves to the winner, then the loser retires', async () => {
+  const nodes = base().nodes;
+  nodes.location_back = { node: 'location_back', kind: 'locations', name: 'a back room', version: 1, fields: {}, time_point_ids: ['time_point_0003'], retired: false, semantic_relations: [] };
+  nodes.location_bath.fields.parent = 'location_back';
+  const g = fakeGraph({ nodes });
+  const out = await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'a back room', target: 'Julie House', confirm: true }) });
+  const [, nest, retire] = g.writes();
+  assert.deepEqual(nest.forms, { locations: [{ node: 'location_bath', parent: 'location_house' }] });
+  assert.equal(g.N.location_bath.fields.parent, 'location_house');
+  assert.deepEqual(retire.forms.node_retire[0], { node: 'location_back', expected_version: 1, reason: 'folded into Julie House', time_points: ['time_point_0003'], replacement: 'location_house' });
+  assert.equal(g.N.location_back.retired, true);
+  assert.equal(out.done.at(-1), 'a back room is folded into Julie House and no longer shows in the story.');
+});
+
+test('fold with a child whose born_from is the loser: the child\'s parents move to the winner, then the loser retires', async () => {
+  const g = fakeGraph({ parents: { character_rosa: ['character_adult'] } });
+  await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) });
+  const born = g.writes().find(w => w.forms.characters?.some(e => 'born_from' in e));
+  assert.deepEqual(born.forms, { characters: [{ node: 'character_rosa', born_from: ['character_grant'] }] });
+  assert.equal(g.N.character_adult.retired, true);
+});
+
+test('fold with a reference that cannot move: nothing is written, nothing retired, and the reply says what is left', async () => {
+  const g = fakeGraph();
+  g.N.character_rosa.fields.favourite = 'character_adult';
+  const out = await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) });
+  assert.deepEqual(out.done, []);
+  assert.deepEqual(out.not_done, [
+    'Rosa still points at as an adult business owner.',
+    'as an adult business owner is still in the story, so nothing was retired.',
+    'To finish, move the rest to Mr. Grant first, then fold again.',
+  ]);
+  assert.equal(g.writes().length, 0);
+  assert.equal(g.N.character_adult.retired, false);
+});
+
+test('fold where a move is refused partway: the retire is not sent, and the reply lists what did move', async () => {
+  const g = fakeGraph();
+  g.N.character_adult.semantic_relations = [{ relation: 'refers_to', target: 'character_julie', time_points: ['time_point_0002'] }];
+  const realCall = g.ctx.sa;
+  g.ctx.sa = async (name, args) => {
+    if (name === 'story_atom_change' && args.forms.semantic_relation?.some(e => e.operation === 'add')) {
+      g.calls.push({ name, args, forms: structuredClone(args.forms) });
+      return { structuredContent: { written: [], rejected: [{ kind: 'invalid_form', message: 'refused' }] } };
+    }
+    return realCall(name, args);
+  };
+  const out = await graphEdit({ ctx: g.ctx, ...input('fold', { node: 'as an adult business owner', target: 'Mr. Grant', confirm: true }) });
+  assert.deepEqual(out.done, ['The moments of as an adult business owner are now with Mr. Grant.']);
+  assert.deepEqual(out.not_done, [
+    'Links from as an adult business owner could not move to Mr. Grant: the graph would not take that change.',
+    'as an adult business owner is still in the story, so nothing was retired.',
+    'To finish, move the rest to Mr. Grant first, then fold again.',
+  ]);
+  assert.equal(g.writes().some(w => w.forms.node_retire), false);
+  assert.equal(g.N.character_adult.retired, false);
 });

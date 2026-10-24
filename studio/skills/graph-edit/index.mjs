@@ -201,16 +201,49 @@ async function retire(ctx, project, a) {
     : outcome([], [`${n.name} is still in the story.`]);
 }
 
-/** Fold: the moments and the list of the loser move to the winner, then the loser retires with the winner as its replacement. */
+// The form kind that holds each reference field, by field name (forms.mjs). A reference in any other field cannot be moved by fold.
+const REF_FORM = { owner: 'props', parent: 'locations', identity_of: 'characters', worn_by: 'wardrobe', members: 'factions', from: 'relationships', to: 'relationships' };
+const refersTo = (v, id) => v === id || (Array.isArray(v) ? v.some(x => refersTo(x, id)) : Boolean(v) && typeof v === 'object' && Object.values(v).some(x => refersTo(x, id)));
+const posOf = r => (r.position !== undefined ? { position: r.position } : {});
+const graphRead = (ctx, project) => sa(ctx, 'story_atom_graph', { project_id: project });
+const nameIn = (g, id) => g.nodes.find(n => n.id === id)?.name ?? 'another item';
+
+/** What still points at a node, as the whole-graph read shows it. Checks what node_retire refuses on (node-repair.mjs:125-130). */
+function pointingAt(g, id) {
+  const others = g.nodes.filter(n => n.id !== id);
+  const born = others.filter(n => (g.parents?.[n.id] ?? []).includes(id));
+  const semantic = (g.semantic ?? []).filter(r => r.target === id && r.node !== id);
+  const fields = others.flatMap(n => Object.entries(n.fields ?? {})
+    .filter(([key, v]) => key !== '_semantic_relations' && refersTo(v, id))
+    .map(([key]) => ({ node: n, key })));
+  return { born, semantic, fields };
+}
+
+/**
+ * Fold: everything that points at or from the loser moves to the winner, then the loser retires with the winner as its replacement.
+ * Order: moments, the loser's own facts, facts other items hold on the loser, fields that name it, child links. Each step is read back.
+ * Anything that cannot move stops the fold before the retire, and the reply says what is left.
+ */
 async function foldApply(ctx, project, W, L) {
+  const done = [];
+  const g0 = await graphRead(ctx, project);
+  const own = L.semantic_relations ?? [];
+  const toWinner = own.filter(r => r.target !== W.node && r.target !== L.node);
+  const pointing = pointingAt(g0, L.node);
+  const stuckAt = left => outcome(done, [...left, `${L.name} is still in the story, so nothing was retired.`, `To finish, move the rest to ${W.name} first, then fold again.`]);
+
+  // Checked before any write: a field this op cannot re-point stops the fold with nothing changed.
+  const blocked = pointing.fields.filter(({ node: c, key }) => REF_FORM[key] !== c.kind).map(({ node: c }) => `${c.name} still points at ${L.name}.`);
+  if (blocked.length) return stuckAt(blocked);
+
+  // 1. moments; the winner cites every moment its moved facts stand on
   const moments = [];
   for (const t of L.time_point_ids) {
     const m = await readMoment(ctx, project, t);
     if (valueIn(m, L.kind, L.node)) moments.push({ time_point: t, ...revised(m, L.kind, { out: L.node, into: W.node }) });
   }
-  const joined = unique([...W.time_point_ids, ...L.time_point_ids]);
-  const moves = moments.length > 0 || joined.length !== W.time_point_ids.length;
-  if (moves) {
+  const joined = unique([...W.time_point_ids, ...L.time_point_ids, ...toWinner.flatMap(r => r.time_points ?? [])]);
+  if (moments.length > 0 || joined.length !== W.time_point_ids.length) {
     const forms = { ...(moments.length ? { time_point: moments } : {}), [W.kind]: [{ node: W.node, time_points: joined }] };
     const no = await write(ctx, project, forms);
     if (no) return outcome([], [`I couldn't fold ${L.name} into ${W.name}: ${refusal(no)}`]);
@@ -218,8 +251,68 @@ async function foldApply(ctx, project, W, L) {
     if (!L.time_point_ids.every(t => (w2?.time_point_ids ?? []).includes(t))) {
       return outcome([], [`The moments of ${L.name} did not move to ${W.name}, so ${L.name} is still in the story.`]);
     }
+    done.push(`The moments of ${L.name} are now with ${W.name}.`);
   }
-  const done = [`The moments of ${L.name} are now with ${W.name}.`];
+
+  // 2. the loser's own facts: add to the winner (not to itself), then remove from the loser
+  if (toWinner.length) {
+    const no = await write(ctx, project, { semantic_relation: toWinner.map(r => ({ node: W.node, operation: 'add', relation: r.relation, target: r.target, time_points: r.time_points, ...posOf(r) })) });
+    if (no) return stuckAt([`Links from ${L.name} could not move to ${W.name}: ${refusal(no)}`]);
+  }
+  if (own.length) {
+    const no = await write(ctx, project, { semantic_relation: own.map(r => ({ node: L.node, operation: 'remove', relation: r.relation, target: r.target, time_points: r.time_points, ...posOf(r) })) });
+    if (no) return stuckAt([`${L.name} still has its own links: ${refusal(no)}`]);
+    if (toWinner.length) done.push(`The links of ${L.name} are now with ${W.name}.`);
+  }
+
+  // 3. facts other items hold on the loser: remove, and add the same fact to the winner (not to the winner itself)
+  if (pointing.semantic.length) {
+    const forms = pointing.semantic.flatMap(r => [
+      { node: r.node, operation: 'remove', relation: r.relation, target: L.node, time_points: r.time_points, ...posOf(r) },
+      ...(r.node === W.node ? [] : [{ node: r.node, operation: 'add', relation: r.relation, target: W.node, time_points: r.time_points, ...posOf(r) }]),
+    ]);
+    const no = await write(ctx, project, { semantic_relation: forms });
+    if (no) return stuckAt([`Links to ${L.name} from other items could not move to ${W.name}: ${refusal(no)}`]);
+    done.push(`Links to ${L.name} now point at ${W.name}.`);
+  }
+
+  // 4. fields that name the loser: owner, parent and the other reference fields in REF_FORM
+  if (pointing.fields.length) {
+    const byForm = {};
+    for (const { node: c, key } of pointing.fields) {
+      const v = c.fields[key];
+      (byForm[c.kind] ??= []).push({ node: c.id, [key]: Array.isArray(v) ? unique(v.map(x => (x === L.node ? W.node : x))) : W.node });
+    }
+    const no = await write(ctx, project, byForm);
+    if (no) return stuckAt([`Things that point at ${L.name} could not move to ${W.name}: ${refusal(no)}`]);
+    done.push(`Things that pointed at ${L.name} now point at ${W.name}.`);
+  }
+
+  // 5. child items whose parents include the loser: the same parents with the winner in place of the loser
+  if (pointing.born.length) {
+    const byForm = {};
+    for (const c of pointing.born) (byForm[c.kind] ??= []).push({ node: c.id, born_from: unique([...(g0.parents[c.id] ?? []).filter(p => p !== L.node), W.node]) });
+    const no = await write(ctx, project, byForm);
+    if (no) return stuckAt(pointing.born.map(c => `${c.name} still comes from ${L.name}: ${refusal(no)}`));
+    done.push(`Items that came from ${L.name} now come from ${W.name}.`);
+  }
+
+  // 6. read back: nothing points at the loser, the winner holds the moved facts, the loser holds none of its own
+  const g1 = await graphRead(ctx, project);
+  const left = pointingAt(g1, L.node);
+  const l1 = await readNode(ctx, project, L.node);
+  const w1 = await readNode(ctx, project, W.node);
+  const winnerHas = r => (w1?.semantic_relations ?? []).some(x => x.relation === r.relation && x.target === r.target);
+  const leftovers = [
+    ...left.born.map(c => `${c.name} still comes from ${L.name}.`),
+    ...left.semantic.map(r => `${nameIn(g1, r.node)} is still linked to ${L.name}.`),
+    ...left.fields.map(({ node: c }) => `${c.name} still points at ${L.name}.`),
+    ...(l1?.semantic_relations ?? []).filter(r => r.target !== L.node).map(r => `${L.name} still has a link to ${nameIn(g1, r.target)}.`),
+    ...toWinner.filter(r => !winnerHas(r)).map(r => `The link from ${L.name} to ${nameIn(g1, r.target)} did not arrive at ${W.name}.`),
+  ];
+  if (leftovers.length) return stuckAt(leftovers);
+
+  // 7. retire, with the winner as the replacement
   const l2 = await readNode(ctx, project, L.node);
   const no = await write(ctx, project, { node_retire: [{ node: l2.node, expected_version: l2.version, reason: `folded into ${W.name}`, time_points: l2.time_point_ids, replacement: W.node }] });
   if (no) return outcome(done, [`${L.name} is still in the story: ${refusal(no)}`]);
